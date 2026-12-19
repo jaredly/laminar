@@ -23,6 +23,7 @@ import type {
 import { listed } from './infer/context.ts';
 import { AnnotationResolver } from './infer/annotations.ts';
 import { IntegerLiterals } from './infer/literals.ts';
+import { EffectAndThrowChecker } from './infer/effects.ts';
 import { NominalResolver } from './infer/nominal.ts';
 import { DiagnosticExplainer, constantUnder } from './infer/explain.ts';
 export type {
@@ -127,7 +128,6 @@ import {
     NO_THROWS,
 } from './types.ts';
 import {
-    Throws,
     type Later,
     type Passed,
     type PassedValue,
@@ -136,7 +136,7 @@ import {
     type ThrowSighting,
     type Variable,
 } from '../throws.ts';
-import { EffectTrace, type EffectSightings, type FunctionValue } from '../effect-sightings.ts';
+import { type EffectSightings, type FunctionValue } from '../effect-sightings.ts';
 import { freshEffect, type EffectEntry } from '../effects.ts';
 import { similarName } from './similar-name.ts';
 import { methodTargetFromScheme, requireMethodEligibility, type MethodTarget } from './methods.ts';
@@ -155,7 +155,7 @@ import {
     valueOf,
     type Hint,
 } from './hints.ts';
-import { unwind, overlapping, type Handler, type Hazard, type Pending } from '../unwind.ts';
+import { overlapping, type Handler, type Pending } from '../unwind.ts';
 
 /** Whether a pattern takes every value of its type. */
 const irrefutable = (p: Pat): boolean =>
@@ -165,46 +165,6 @@ const irrefutable = (p: Pat): boolean =>
     (p.type === 'record' && p.fields.every((f) => irrefutable(f.pat))) ||
     // A wrapper has one shape.
     (p.type === 'constructor' && !!p.wrapper && p.args.every(irrefutable));
-/**
- * A structural key for solver types, for comparing two resolved types without unifying them.
- * Metas that are still unknown compare by identity, so attempting a comparison commits nothing.
- * Effects are not part of type identity, as in `typeKey`.
- */
-const tyKey = (t: Ty): string => {
-    switch (t.tag) {
-        case 'meta':
-            return `m${t.id}`;
-        case 'rigid':
-            return `r${t.id}`;
-        case 'con':
-            return `c${JSON.stringify([t.name, t.args.map(tyKey)])}`;
-        case 'tuple':
-            return `t${JSON.stringify(t.items.map(tyKey))}`;
-        case 'record':
-            return `o${JSON.stringify([
-                t.fields.map((f) => [f.name, tyKey(f.type)]),
-                t.rest ? tyKey(t.rest) : null,
-            ])}`;
-        case 'union':
-            return `u${tyKey(t.row)}`;
-        case 'needs':
-            return `n${JSON.stringify([
-                t.entries.map((e) => [e.name, tyKey(e.type)]),
-                t.rest ? tyKey(t.rest) : null,
-            ])}`;
-        case 'fn':
-            return `f${JSON.stringify([
-                t.args.map(flowTyKey),
-                flowTyKey(t.result),
-                t.needs ? tyKey(t.needs) : null,
-                t.throws ? tyKey(t.throws) : null,
-            ])}`;
-    }
-};
-const flowTyKey = (f: FlowTy): string =>
-    f.tag === 'plain'
-        ? `p:${tyKey(f.value)}:${tyKey(f.mode)}`
-        : `l:${tyKey(f.read)}:${tyKey(f.write)}:${tyKey(f.replaceable)}:${tyKey(f.owned)}`;
 /** Whether a written type lists needs anywhere. */
 /** Every `!` term written in `type`. */
 const effectTerms = (type: unknown, found = new Set<object>()): Set<object> => {
@@ -365,6 +325,8 @@ export class Inferencer implements InferContext {
     readonly annotations: AnnotationResolver;
     readonly nominal: NominalResolver;
     readonly literals: IntegerLiterals;
+    /** What the body performs and throws, and where a throw leaves its lenses and places. */
+    readonly effects: EffectAndThrowChecker;
     private types = new Map<object, FlowTy>();
     /** The ownership of each expression: shared if it is a plain read or holds one. */
     private modes = new Map<object, Ty>();
@@ -398,7 +360,35 @@ export class Inferencer implements InferContext {
             valueType: (node) => this.valueTypes.get(node),
         });
         this.literals = new IntegerLiterals(this);
-        this.throws = new Throws(this.solver);
+        this.effects = new EffectAndThrowChecker(
+            this,
+            this.explain,
+            {
+                places: this.places,
+                temporaries: this.temporaries,
+                at: (type, path, loc) => this.at(type, path, loc),
+                replaceAt: (type, path, value, loc) => this.replaceAt(type, path, value, loc),
+                closeWrappers: (type, empty, loc) => this.closeWrappers(type, empty, loc),
+                erase: (type, empty) => this.erase(type, empty),
+            },
+            {
+                declaredLinear: (name) => this.nominal.declaredLinear(name),
+                ast: () => this.ast,
+                type: () => this.type,
+                memberTypes: () => this.group.members.map((m) => m.type!),
+                externalVariables: () => this.externalVariables(),
+                later: () => this.later(),
+                coveredCases: (type, patterns) => this.nominal.coveredCases(type, patterns),
+                throwsCoercion: (node, expected, actual) => {
+                    this.builder.throwsCoercions.push({
+                        node: this.builder.node(node),
+                        expected,
+                        actual,
+                    });
+                },
+            },
+            group.silenced,
+        );
         this.silenced = group.silenced;
         this.builder = new ElaborationBuilder(context);
         this.declarations = new Map(options.declarations);
@@ -839,20 +829,8 @@ export class Inferencer implements InferContext {
     private parameterTypes: Ty[] = [];
     /** What the definition's own body throws, as against what only its row lists. */
     private ownErrors: ReadonlyMap<string, number> = new Map();
-    /** What each body did that may perform an effect. */
-    private readonly trace = new EffectTrace();
-    /** The effect variables of the definition's own body and of its returned lens's end. */
-    private ownPerforms?: { body: number; cleanup?: number };
-    /** The effect variable of each closure's body, for the calls that are given it. */
-    private closurePerforms = new WeakMap<object, number>();
-    /** What `injected` holds, as far as effects are concerned. */
-    private injectedEffects: ReadonlyMap<string, readonly FunctionValue[]> = new Map();
-    /** Every place the definition's own body saw each case. */
-    private ownSightings: ReadonlyMap<string, readonly ThrowSighting[]> = new Map();
     /** The stable identity of a member a dot call selected, keyed by the node it built. */
     private calleeDefinitions = new WeakMap<object, string>();
-    /** What each closure's own body saw thrown, for the calls that are given it. */
-    private closureSightings = new WeakMap<object, ReadonlyMap<string, readonly ThrowSighting[]>>();
     /** The functions each `inject` around the code being checked supplies, by name. */
     private injected: ReadonlyMap<string, readonly PassedValue[]> = new Map();
     /** The group's, so that a member's scheme says why, whichever body required it. */
@@ -861,9 +839,6 @@ export class Inferencer implements InferContext {
     private inherited = new Set<string>();
     /** The `loopedErrors` of what the item uses. */
     private loopedErrors = new Map<string, string>();
-    private readonly throws: Throws;
-    /** The effect variable of the body being checked, which what it calls goes into. */
-    private performs = freshEffect();
     /** Where what is thrown by the code being checked goes. */
     private sink!: Sink;
     /** What the item itself throws: what a call of itself does. */
@@ -873,8 +848,6 @@ export class Inferencer implements InferContext {
      * the definition itself throws. See `Throws.settle`.
      */
     private external: Ty[] = [];
-    /** The throws rows opened by `widen`, which are empty unless something fills them. */
-    private widenedThrows: Ty[] = [];
     /** The path being checked has thrown, so what follows on it never runs. */
     private diverged = false;
     /** The path being checked has met a recovery trap, so nothing on it need be left in order. */
@@ -883,15 +856,8 @@ export class Inferencer implements InferContext {
     private tails = new Map<object, Ty>();
     /** The places in scope, with what a throw may not lose. */
     private places = new Map<Root, { name: string; kept?: boolean }>();
-    /** Lenses whose ends are pending, oldest first. */
-    private pending: Pending<Root>[] = [];
     /** Values built for an expression that is not finished. */
     private temporaries: { type: Ty; loc: number }[] = [];
-    private handlers: Handler<Root>[] = [];
-    /** What would go wrong if rows turn out to throw, judged once every type is known. */
-    private hazards: Hazard[] = [];
-    /** Places a throw could leave still holding something, if its row can throw. */
-    private liveAtThrow: { root: Root; row: Ty }[] = [];
     /** The branches that always throw, which say nothing about what follows. */
     private divergent = new WeakSet<object>();
     private sharedPattern = false;
@@ -1213,30 +1179,6 @@ export class Inferencer implements InferContext {
             this.temporaries.push({ type, loc: (node as { loc: number }).loc });
         return type;
     }
-    /** Run `run`, collecting what it performs in `effects` and not in the body around it. */
-    private under<T>(effects: number, run: () => T): T {
-        const surrounding = this.performs;
-        this.performs = effects;
-        try {
-            return run();
-        } finally {
-            this.performs = surrounding;
-        }
-    }
-    /** The body being checked ends a lens, or may: it performs what that does. */
-    private performsEnd(effects: number, at = this.solver.at?.loc ?? NOWHERE): void {
-        this.includeEnd(effects, this.performs, this.solver.at?.loc ?? NOWHERE, at);
-    }
-    /** `into` performs the end of a lens, which provenance places at `at`. */
-    private includeEnd(effects: number, into: number, loc: number, at = loc): void {
-        this.solver.effects.include(effects, into, loc, 'end');
-        this.trace.record(into, { kind: 'end', loc: at, effects });
-    }
-    /** End a lens here: `run` is its end, and `effects` collects what that performs. */
-    private endLens(effects: number, run: () => void, at?: number): void {
-        this.under(effects, run);
-        this.performsEnd(effects, at);
-    }
     /**
      * The parts of a composite lens, each set up while those before it are pending: a throw
      * on the way ends them. Returns what ends each.
@@ -1248,75 +1190,13 @@ export class Inferencer implements InferContext {
                 effects = freshEffect();
             const end: Pending<Root> = { what: 'a lens', effects };
             pending.push(end);
-            this.pending.push(end);
+            this.effects.pending.push(end);
             return Object.assign(view, {
-                end: (t: Ty) => this.endLens(effects, () => view.put(t), part.loc),
+                end: (t: Ty) => this.effects.endLens(effects, () => view.put(t), part.loc),
             });
         });
-        pending.forEach((end) => this.endPending(end));
+        pending.forEach((end) => this.effects.endPending(end));
         return views;
-    }
-    private endPending(end: Pending<Root>): void {
-        this.pending.splice(this.pending.lastIndexOf(end), 1);
-    }
-    /** End a lens, learning what that puts back where it left nothing. */
-    private watch(end: Pending<Root>, run: () => void): void {
-        this.endPending(end);
-        const before = [...this.places.keys()].map(
-            (root) => [root, root.empty.map((p) => [...p])] as const,
-        );
-        run();
-        end.restores = before.flatMap(([root, empty]) =>
-            empty
-                .filter(
-                    (path) => !root.empty.some((p) => JSON.stringify(p) === JSON.stringify(path)),
-                )
-                .map((path) => ({
-                    root,
-                    path,
-                    type: this.at(root.type, path, NOWHERE),
-                })),
-        );
-    }
-    private neverThrows(row: Ty): boolean {
-        const t = this.solver.prune(row);
-        return t.tag === 'record' && !t.fields.length && !t.rest;
-    }
-    private throwPoint(row: Ty, loc: number, what: string): void {
-        if (this.neverThrows(row)) return;
-        // Leaving by throwing ends the lenses this body still holds on the way to the handler.
-        const { pending, outer } = this.handlers[this.handlers.length - 1]!;
-        for (const end of this.pending.slice(pending))
-            if (end.effects !== undefined && !end.holds?.root.moved)
-                this.performsEnd(end.effects, loc);
-        for (const [root] of this.places)
-            if (root.ownedLens && !root.moved && !outer.has(root))
-                this.performsEnd(root.ownedLens.effects, loc);
-        this.handlers[this.handlers.length - 1]!.points.push({
-            row,
-            loc,
-            what,
-            places: [...this.places].map(([root, place]) => ({
-                root,
-                ...place,
-                type: root.type,
-                empty: root.empty.map((p) => [...p]),
-                moved: root.moved,
-                owned: !!root.ownedLens,
-            })),
-            temporaries: [...this.temporaries],
-            pending: [...this.pending],
-        });
-    }
-    private newHandler(outer: Set<Root>): Handler<Root> {
-        const handler: Handler<Root> = {
-            outer,
-            pending: this.pending.length,
-            temporaries: this.temporaries.length,
-            points: [],
-        };
-        this.handlers.push(handler);
-        return handler;
     }
     private erase(type: Ty, empty: Step[][]): Ty {
         const root: Root = {
@@ -1330,84 +1210,6 @@ export class Inferencer implements InferContext {
             if (!empty.some((p) => p.length < path.length && this.overlaps(p, path)))
                 this.put({ root, path }, tuple(), 0, false, true);
         return root.type;
-    }
-    private unwound(point: Handler<Root>['points'][number], handler: Handler<Root>) {
-        const result = unwind(point, handler, {
-            at: (type, path) => this.at(type, path, point.loc),
-            replace: (type, path, value, empty) =>
-                this.closeWrappers(this.replaceAt(type, path, value, point.loc), empty, point.loc),
-            erase: (type, empty) => this.erase(type, empty),
-        });
-        this.hazards.push(...result.hazards);
-        result.lost.forEach((root) => this.liveAtThrow.push({ root, row: point.row }));
-        return result;
-    }
-    /**
-     * Judge each thing a throw would leave wrong, now that types are known. Where the row may
-     * still be anything, such as a callback's, the first resort is to require that it throw
-     * nothing.
-     */
-    private resolveHazards(items: readonly Ty[]): void {
-        // A row no member's type mentions is one nothing can add to any more. A recursive
-        // call in a function that throws nothing is such a case.
-        const mentioned = new Set(items.flatMap((t) => [...this.solver.free(t)]));
-        for (const { row } of this.hazards) {
-            const tail = this.throws.tail(row);
-            if (tail && !mentioned.has(tail.id)) this.solver.closeRow(tail, NOWHERE);
-        }
-        const certain = (h: Hazard) =>
-            h.kind === 'hole' ||
-            (h.kind === 'lost' &&
-                isLinear(this.solver.resolve(h.type), this.nominal.declaredLinear));
-        for (const hazard of this.hazards.filter(certain)) this.forbidThrow(hazard, mentioned);
-        for (const hazard of this.hazards.filter((h) => !certain(h))) {
-            if (this.neverThrows(hazard.row)) continue;
-            if (hazard.kind === 'lost') {
-                // What is dropped on the way out must be something that can be dropped.
-                this.solver.abandoned(hazard.type);
-                this.solver.require('Droppable', hazard.type, hazard.loc, [
-                    'linear-live-at-throw',
-                    `${this.explain.describe(
-                        hazard,
-                    )}. To hold a linear value across it, write a signature in which it throws nothing, as in \`={e, []}>\``,
-                ]);
-            } else if (hazard.kind === 'retyped') {
-                const same = (a: Ty, b: Ty) =>
-                    JSON.stringify(this.solver.resolve(a)) ===
-                    JSON.stringify(this.solver.resolve(b));
-                if (same(hazard.found, hazard.expected)) continue;
-                // A row not yet known gives way before the types do: a lens that may change
-                // type stays able to, and what it is given has to throw nothing.
-                const row = this.solver.prune(hazard.row);
-                const tail = this.throws.tail(row);
-                if (
-                    !(row.tag === 'record' && row.fields.length) &&
-                    tail &&
-                    this.silence(tail, hazard.loc, mentioned, () => this.explain.describe(hazard))
-                )
-                    continue;
-                try {
-                    this.solver.unify(hazard.found, hazard.expected, hazard.loc);
-                } catch (e) {
-                    if (!(e instanceof TypeDiagnostic)) throw e;
-                    this.forbidThrow(hazard, mentioned);
-                }
-            }
-        }
-        this.hazards = [];
-    }
-    /** The throw at fault must be one that never happens. */
-    private forbidThrow(hazard: Hazard, mentioned: ReadonlySet<number>): void {
-        const row = this.solver.prune(hazard.row);
-        const named = row.tag === 'record' && row.fields.length > 0;
-        const tail = this.throws.tail(row);
-        const why = () => this.explain.describe(hazard);
-        if (named || (tail && !this.silence(tail, hazard.loc, mentioned, why)))
-            this.error(
-                hazard.kind === 'lost' ? 'linear-live-at-throw' : 'unrestored-lens-on-throw',
-                hazard.loc,
-                this.explain.describe(hazard),
-            );
     }
     private freshBinding(type: Ty): Binding {
         return {
@@ -1493,23 +1295,6 @@ export class Inferencer implements InferContext {
                     return;
                 }
     }
-    /**
-     * Require that an unknown row hold nothing. If something outside has a say in it, a
-     * caller may later find it cannot pass what it meant to, and `why` is what to tell it.
-     */
-    private silence(
-        row: Ty,
-        loc: number,
-        outside: ReadonlySet<number>,
-        why: () => string,
-    ): boolean {
-        const tail = this.throws.tail(row);
-        if (!tail) return false;
-        const reason = outside.has(tail.id) ? why() : undefined;
-        if (!this.solver.closeRow(tail, loc)) return false;
-        if (reason) this.silenced.add(reason);
-        return true;
-    }
     /** Fit an argument or a call to the callee named `name`, saying why if errors differ. */
     private fitting<T>(name: string | undefined, scheme: Scheme | undefined, fit: () => T): T {
         const reasons = scheme?.silenced;
@@ -1536,7 +1321,7 @@ export class Inferencer implements InferContext {
         if (type.tag !== 'fn') return undefined;
         const takesSilent = (t: Ty): boolean => {
             const r = this.solver.prune(t);
-            if (r.tag === 'fn') return !r.throws || this.neverThrows(r.throws);
+            if (r.tag === 'fn') return !r.throws || this.effects.neverThrows(r.throws);
             if (r.tag === 'tuple') return r.items.some(takesSilent);
             return r.tag === 'record' && r.fields.some((f) => takesSilent(f.type));
         };
@@ -1654,7 +1439,7 @@ export class Inferencer implements InferContext {
         }
         this.statedLimit =
             declaration && ast.type === 'fn' ? this.statedThrows(declaration) : undefined;
-        this.selfThrows = this.statedLimit ?? this.throws.freshRow(ast.loc);
+        this.selfThrows = this.statedLimit ?? this.effects.throws.freshRow(ast.loc);
         if (ast.type === 'fn' && ast.name) {
             this.reserved(ast.name, ast.loc);
             // Recursion is reusable at runtime, but monomorphic during inference.
@@ -1765,11 +1550,11 @@ export class Inferencer implements InferContext {
     }
     private checkBody(): void {
         const ast = this.ast;
-        const item = (this.sink = this.itemSink = this.throws.sink());
+        const item = (this.sink = this.itemSink = this.effects.throws.sink());
         // Nothing catches what the item itself throws, so nothing needs to be left in order.
-        this.newHandler(new Set());
+        this.effects.newHandler(new Set());
         const type = (this.type = this.linear(ast, this.scope));
-        this.handlers.pop();
+        this.effects.handlers.pop();
         if (this.sink !== item) throw new Error('Unbalanced throw sinks');
         if (this.monotype)
             this.expect(this.monotype, type, ast.loc, () => ({
@@ -1796,23 +1581,23 @@ export class Inferencer implements InferContext {
         for (const m of members) {
             m.deferred.forEach((check) => check());
             m.requireNoNeeds(m.rootNeeds, m.ast.loc);
-            m.requireNoThrows(m.itemSink);
-            m.requireNoConstantEffects();
+            m.effects.requireNoThrows(m.itemSink);
+            m.effects.requireNoConstantEffects();
         }
         group.silentTasks.forEach((check) => check());
         if (group.mutual) Inferencer.settleGroupCallbacks(group);
         for (const m of members) {
             const protect = given();
             m.closeOwnNeeds(m.type!, protect);
-            m.closeOwnThrows(m.type!, m.declaration?.ann, protect);
+            m.effects.closeOwnThrows(m.type!, m.declaration?.ann, protect);
         }
         // A throw found by any body is judged against what every row has turned out to be.
-        first.hazards = members.flatMap((m) => {
-            const found = m.hazards;
-            m.hazards = [];
+        first.effects.hazards = members.flatMap((m) => {
+            const found = m.effects.hazards;
+            m.effects.hazards = [];
             return found;
         });
-        first.resolveHazards(types());
+        first.effects.resolveHazards(types());
         // A signature limits the body itself, with its own effect variables fixed, so that
         // what is refused is reported where the body does it.
         for (const m of members) {
@@ -1879,7 +1664,7 @@ export class Inferencer implements InferContext {
     private static settleGroupThrows(group: Group, given: () => Set<number>): void {
         const solver = group.solver,
             first = group.members[0]!,
-            throws = first.throws;
+            throws = first.effects.throws;
         const listed = (row: Ty) => {
             const t = solver.prune(row);
             return t.tag === 'record' ? t.fields : [];
@@ -1929,13 +1714,13 @@ export class Inferencer implements InferContext {
         const row = this.solver.prune(into.row);
         if (row.tag !== 'record') return;
         for (const { name, type } of row.fields) {
-            const tail = this.throws.tail(from);
-            if (!tail || !this.throws.bindable(tail)) return;
+            const tail = this.effects.throws.tail(from);
+            if (!tail || !this.effects.throws.bindable(tail)) return;
             if (into.origins.has(name) || this.solver.rowLacks(tail.id)?.has(name)) continue;
             const t = this.solver.prune(from);
             if (t.tag === 'record' && t.fields.some((f) => f.name === name)) continue;
             this.solver.markRow(tail, 'union', loc);
-            const rest = this.throws.freshRow(loc);
+            const rest = this.effects.throws.freshRow(loc);
             this.solver.unify(tail, this.solver.row([{ name, type }], rest, loc, 'union'), loc);
         }
     }
@@ -2138,11 +1923,11 @@ export class Inferencer implements InferContext {
     }
     /** Where the definition's own body and returned lens perform each effect. */
     private effectSightings(): (() => EffectSightings) | undefined {
-        const own = this.ownPerforms,
+        const own = this.effects.ownPerforms,
             type = this.solver.prune(this.type!);
         if (!own || type.tag !== 'fn') return undefined;
         const graph = this.solver.effects,
-            trace = this.trace,
+            trace = this.effects.trace,
             arrow = type.effects;
         return () => {
             const body = new Map(trace.resolve(graph, own.body));
@@ -2195,7 +1980,7 @@ export class Inferencer implements InferContext {
             acceptsLinear: new Set(callsOnce),
             type: this.solver.resolve(type),
             scheme,
-            throwSightings: this.ownSightings,
+            throwSightings: this.effects.ownSightings,
             effectSightings: this.effectSightings(),
             types: new Map(
                 [...this.types].map(([n, t]) => [n, mapFlow(t, (v) => this.solver.resolve(v))]),
@@ -2218,7 +2003,7 @@ export class Inferencer implements InferContext {
         if (stated.tag !== 'plain' || stated.value.tag !== 'fn') return undefined;
         this.closeOwnVariable(stated.value, []);
         const row = this.solver.prune(stated.value.throws ?? NO_THROWS);
-        const tail = this.throws.tail(row);
+        const tail = this.effects.throws.tail(row);
         if (tail?.tag === 'meta') this.solver.frozen.add(tail.id);
         return row;
     }
@@ -2226,91 +2011,6 @@ export class Inferencer implements InferContext {
     private statedType(declaration: Decl): (Ty & { tag: 'fn' }) | undefined {
         const stated = this.annotations.annotation(declaration.ann, new Map());
         return stated.tag === 'plain' && stated.value.tag === 'fn' ? stated.value : undefined;
-    }
-    /** The item itself must not throw: nothing would catch it. */
-    private requireNoThrows(item: Sink): void {
-        this.throws.settle(item, new Set());
-        const row = this.solver.prune(item.row);
-        if (row.tag === 'record' && row.fields.length) {
-            // In defer mode a top-level expression may throw beyond the entry's row: the throw
-            // escapes and aborts the run. A named definition, strict mode, and every other
-            // item still report it, since none of them has anywhere to carry it.
-            const named = this.ast.type === 'fn' && !!this.ast.name;
-            if (named || !this.options.allowEntryThrows) {
-                const listed = row.fields.map((f) => f.name);
-                this.error(
-                    'uncaught-error',
-                    item.origins.get(listed[0]!) ?? NOWHERE,
-                    `Nothing catches ${listed.join(', ')}, thrown here`,
-                );
-            }
-        }
-        const tail = this.throws.tail(row);
-        if (tail) this.solver.closeRow(tail, NOWHERE);
-    }
-    /**
-     * Evaluating a constant must have no effects. Its value is the body of the function that
-     * stands for it, so that function's arrow is what must have none. This does not rest on
-     * `constant-literal`, which refuses every call by its syntax.
-     */
-    private requireNoConstantEffects(): void {
-        const n = this.ast;
-        if (n.type !== 'fn' || !n.constant) return;
-        const type = this.solver.prune(this.type!);
-        if (type.tag !== 'fn') return;
-        const found = this.solver.effects.held(type.effects);
-        if (!found) return;
-        this.error(
-            'effect-in-constant',
-            found.path.filter((e) => e.loc >= 0).at(-1)?.loc ?? n.loc,
-            `The constant \`${n.name}\` can have no effects, but this performs \`${found.written}\``,
-        );
-    }
-    /**
-     * An arrow the definition answers with throws only what its body does: a remainder that
-     * nothing else mentions is empty. It can still go where more may be thrown: see `widen`.
-     */
-    private closeOwnThrows(
-        type: Ty,
-        written: Type | undefined,
-        /** What a parameter of some member mentions, so a caller has a say in. */
-        given: ReadonlySet<number>,
-    ): void {
-        const uses = new Map<number, number>();
-        mapType(this.solver.resolve(type), (v) => {
-            if (v.tag === 'meta') uses.set(v.id, (uses.get(v.id) ?? 0) + 1);
-            return undefined;
-        });
-        // Where a signature lists errors, it says what that arrow throws.
-        const visit = (type: Ty, said: Type | undefined): void => {
-            const t = this.solver.prune(type);
-            const written = said?.type === 'mut' ? said.value : said;
-            if (t.tag === 'tuple')
-                t.items.forEach((v, i) =>
-                    visit(v, written?.type === 'tuple' ? written.items[i] : undefined),
-                );
-            if (t.tag !== 'fn') return;
-            const arrow = written?.type === 'fn' ? written : undefined;
-            const tail = t.throws && this.throws.tail(t.throws);
-            if (
-                tail &&
-                uses.get(tail.id) === 1 &&
-                !given.has(tail.id) &&
-                arrow?.needs === undefined
-            )
-                this.solver.closeRow(tail, NOWHERE);
-            if (t.result.tag === 'plain') visit(t.result.value, arrow?.body);
-        };
-        visit(type, written);
-        // What `widen` opened and no use filled, and no member's type mentions.
-        const mentioned = new Set(
-            this.group.members.flatMap((m) => [...this.solver.free(m.type!)]),
-        );
-        for (const row of this.widenedThrows) {
-            const tail = this.throws.tail(row);
-            if (tail && !mentioned.has(tail.id)) this.solver.closeRow(tail, NOWHERE);
-        }
-        this.widenedThrows = [];
     }
     /** The variables that something outside the code being checked has a say in. */
     private externalVariables(): Set<number> {
@@ -2917,9 +2617,9 @@ export class Inferencer implements InferContext {
                 // In front of any outer entry of the same name, which it hides.
                 this.ambient = needs([{ name: n.name, type: entry }], outer);
                 const supplied = this.injected,
-                    effectful = this.injectedEffects;
+                    effectful = this.effects.injectedEffects;
                 this.injected = new Map(supplied).set(n.name, this.passedValues(n.value, entry));
-                this.injectedEffects = new Map(effectful).set(
+                this.effects.injectedEffects = new Map(effectful).set(
                     n.name,
                     this.effectValues(n.value, entry),
                 );
@@ -2928,7 +2628,7 @@ export class Inferencer implements InferContext {
                 } finally {
                     this.ambient = outer;
                     this.injected = supplied;
-                    this.injectedEffects = effectful;
+                    this.effects.injectedEffects = effectful;
                 }
             }
             case 'constructor': {
@@ -3076,7 +2776,7 @@ export class Inferencer implements InferContext {
         const value = this.linear(n.value, env, union(this.solver.fresh()));
         let t = this.solver.shape(value);
         if (t.tag === 'meta') {
-            this.expect(t, union(this.throws.freshRow(n.loc)), n.loc, () => ({
+            this.expect(t, union(this.effects.throws.freshRow(n.loc)), n.loc, () => ({
                 subject: 'what `throw` throws',
                 expected: 1,
             }));
@@ -3092,8 +2792,8 @@ export class Inferencer implements InferContext {
                     : `Only a structural union can be thrown, and this is ${shown}`,
             );
         }
-        this.throws.include(this.sink, t.row, n.loc, { kind: 'throw' });
-        this.throwPoint(t.row, n.loc, '`throw`');
+        this.effects.throws.include(this.sink, t.row, n.loc, { kind: 'throw' });
+        this.effects.throwPoint(t.row, n.loc, '`throw`');
         this.diverged = true;
         // Nothing comes back, so this stands for any type.
         return this.solver.fresh();
@@ -3101,7 +2801,7 @@ export class Inferencer implements InferContext {
     /** `try body catch {...}`: the arms match a union of everything the body can throw. */
     private tryBody(n: Linear & { type: 'try' }, env: Env, expected?: Hint): Ty {
         const surrounding = this.sink,
-            thrown: Sink = { ...this.throws.sink(), caught: true },
+            thrown: Sink = { ...this.effects.throws.sink(), caught: true },
             result = this.solver.fresh(),
             caught = union(thrown.row);
         if (!n.cases.length) this.error('empty-case', n.loc, '`catch` requires at least one arm');
@@ -3115,7 +2815,7 @@ export class Inferencer implements InferContext {
                 node: n.body,
                 run: () => {
                     this.sink = thrown;
-                    const handler = this.newHandler(this.inScope());
+                    const handler = this.effects.newHandler(this.inScope());
                     const uses = this.recursiveUses.length;
                     try {
                         const found = this.linear(n.body, env, expected);
@@ -3130,12 +2830,12 @@ export class Inferencer implements InferContext {
                                     });
                     } finally {
                         this.sink = surrounding;
-                        this.handlers.pop();
+                        this.effects.handlers.pop();
                     }
                     // Arms may then name cases that nothing left in the body throws.
-                    if (this.trapped) this.includeNamed(thrown, n.cases);
+                    if (this.trapped) this.effects.includeNamed(thrown, n.cases);
                     unfinished = this.trapped;
-                    this.settleTry(thrown);
+                    this.effects.settleTry(thrown);
                     found = this.caughtState(handler, roots, found, n.loc);
                 },
             },
@@ -3143,7 +2843,7 @@ export class Inferencer implements InferContext {
                 node: arm.body,
                 start: () => found,
                 run: () => {
-                    if (!unfinished) this.requireCatchable(arm.pat, thrown);
+                    if (!unfinished) this.effects.requireCatchable(arm.pat, thrown);
                     const sub = new Map(env);
                     this.armPattern(n.cases, at, caught, sub);
                     const wanted = either(this.solver, expected, result);
@@ -3174,21 +2874,9 @@ export class Inferencer implements InferContext {
         const joined = this.builder.branches.at(-1)!;
         this.restorePaths(roots, found);
         joined.caught = this.states(env);
-        this.rethrow(n, thrown, surrounding);
+        this.effects.rethrow(n, thrown, surrounding);
         this.restorePaths(roots, after);
         return result;
-    }
-    /** Have `thrown` hold each case the arms name, whether or not anything throws it. */
-    private includeNamed(thrown: Sink, arms: readonly { pat: Pat }[]): void {
-        for (const { pat } of arms) {
-            if (pat.type !== 'constructor' || pat.of) continue;
-            const row = this.solver.prune(thrown.row);
-            if (row.tag === 'record' && row.fields.some((f) => f.name === pat.name)) continue;
-            const held = tuple(...pat.args.map(() => this.solver.fresh()));
-            this.throws.include(thrown, record([{ name: pat.name, type: held }]), pat.loc, {
-                kind: 'throw',
-            });
-        }
     }
     /**
      * What a `catch` finds: the places that outlive its `try`, as the throws that reach it
@@ -3201,9 +2889,9 @@ export class Inferencer implements InferContext {
         loc: number,
     ): PathState[] {
         const reaching = handler.points
-            .filter((point) => !this.neverThrows(point.row))
+            .filter((point) => !this.effects.neverThrows(point.row))
             .map((point) => {
-                const { states } = this.unwound(point, handler);
+                const { states } = this.effects.unwound(point, handler);
                 return {
                     point,
                     states: roots.map((root, i): PathState => {
@@ -3227,9 +2915,10 @@ export class Inferencer implements InferContext {
         for (const { point, states } of reaching)
             joined.forEach((after, i) => {
                 const lens = roots[i]!.ownedLens;
-                if (lens && after.moved && !states[i]!.moved) this.performsEnd(lens.effects, loc);
+                if (lens && after.moved && !states[i]!.moved)
+                    this.effects.performsEnd(lens.effects, loc);
                 if (after.moved && !states[i]!.moved && states[i]!.empty.length)
-                    this.hazards.push({
+                    this.effects.hazards.push({
                         kind: 'hole',
                         row: point.row,
                         loc: point.loc,
@@ -3245,7 +2934,7 @@ export class Inferencer implements InferContext {
                     if (states[i]!.empty.some((p) => overlapping(p, path))) continue;
                     const part = this.partAt(states[i]!.type, path);
                     if (part)
-                        this.hazards.push({
+                        this.effects.hazards.push({
                             kind: 'lost',
                             row: point.row,
                             loc: point.loc,
@@ -3256,15 +2945,6 @@ export class Inferencer implements InferContext {
                 }
             });
         return joined;
-    }
-    /** The `try` body is done: close the part of what it throws that nothing can add to. */
-    private settleTry(thrown: Sink): void {
-        const external = this.externalVariables();
-        this.throws.settle(thrown, external, this.later());
-        const tail = this.throws.tail(thrown.row);
-        // Still open if what the group's other bodies throw is yet to arrive.
-        if (tail?.tag === 'meta' && !this.externalVariables().has(tail.id))
-            this.solver.closeRow(tail, NOWHERE);
     }
     /**
      * In a group of several, the way to leave a row to be included once every body is
@@ -3287,7 +2967,7 @@ export class Inferencer implements InferContext {
     /** Whether the row variable `id` is one that another body may still add to. */
     private isUnfinished(id: number, parameters: readonly Ty[]): boolean {
         const rows = [...this.group.members.map((m) => m.selfThrows), ...this.group.openRows];
-        if (rows.some((row) => this.throws.tail(row)?.id === id)) return true;
+        if (rows.some((row) => this.effects.throws.tail(row)?.id === id)) return true;
         // A function that a member not yet checked returns throws what its body will.
         const results: Ty[] = [],
             given = [...parameters];
@@ -3300,40 +2980,6 @@ export class Inferencer implements InferContext {
         }
         const free = (types: Ty[]) => types.some((t) => this.solver.free(t).has(id));
         return free(results) && !free(given);
-    }
-    /** An arm for something that is never thrown is most likely a misspelled case. */
-    private requireCatchable(pat: Pat, thrown: Sink): void {
-        if (pat.type !== 'constructor' || pat.of) return;
-        const row = this.solver.prune(thrown.row);
-        if (row.tag !== 'record' || row.rest) return;
-        const listed = row.fields.map((f) => f.name);
-        if (listed.includes(pat.name)) return;
-        const meant = similarName(pat.name, listed);
-        this.error(
-            'unreachable-catch',
-            pat.loc,
-            `Nothing in this \`try\` throws ${pat.name}${meant ? `. Did you mean ${meant}?` : ''}`,
-        );
-    }
-    private rethrow(n: Linear & { type: 'try' }, thrown: Sink, into: Sink): void {
-        if (n.cases.some((c) => ['id', 'drop', 'others'].includes(c.pat.type))) return;
-        // A case is caught if an arm takes it whatever it holds.
-        const handled = this.nominal.coveredCases(
-            union(thrown.row),
-            n.cases.map((c) => c.pat),
-        );
-        const row = this.solver.prune(thrown.row);
-        const rest =
-            row.tag === 'record'
-                ? this.solver.row(
-                      row.fields.filter((f) => !handled.has(f.name)),
-                      row.rest,
-                      n.loc,
-                      'union',
-                  )
-                : row;
-        this.throws.include(into, rest, n.loc, { kind: 'rethrow' }, thrown);
-        this.throwPoint(rest, n.loc, 'this `try`');
     }
     /**
      * Pure mode: `#name` copies an entry each time, and a function value is never copied. A
@@ -3534,13 +3180,13 @@ export class Inferencer implements InferContext {
         const t = this.solver.prune(type);
         if (t.tag !== 'fn' || !t.args.every((a) => a.tag === 'plain')) return type;
         const thrown = this.solver.prune(t.throws ?? NO_THROWS);
-        const closed = !this.throws.tail(thrown) && thrown.tag === 'record';
+        const closed = !this.effects.throws.tail(thrown) && thrown.tag === 'record';
         if (t.needs && !closed) return type;
         let wider = thrown;
         if (closed) {
-            const rest = this.throws.freshRow(0);
+            const rest = this.effects.throws.freshRow(0);
             wider = this.solver.row(thrown.fields, rest, 0, 'union');
-            this.widenedThrows.push(rest);
+            this.effects.widenedThrows.push(rest);
         }
         return { ...t, needs: t.needs ?? this.solver.fresh(), throws: wider };
     }
@@ -3887,13 +3533,13 @@ export class Inferencer implements InferContext {
         captured: { captured: Binding; final: Ty }[],
     ): void {
         for (const point of handler.points) {
-            if (this.neverThrows(point.row)) continue;
-            const { states } = this.unwound(point, handler);
+            if (this.effects.neverThrows(point.row)) continue;
+            const { states } = this.effects.unwound(point, handler);
             for (const { captured: lens, final } of captured) {
                 const state = states.get(lens.root);
                 // An empty one is a hole, which the unwinding has found already.
                 if (state && !state.moved && !state.empty.length)
-                    this.hazards.push({
+                    this.effects.hazards.push({
                         row: point.row,
                         loc: point.loc,
                         what: point.what,
@@ -3909,10 +3555,10 @@ export class Inferencer implements InferContext {
                 const base = { row: point.row, loc: point.loc, what: point.what };
                 const name = this.places.get(exit.root.root)!.name;
                 if (state.empty.length) {
-                    this.hazards.push({ ...base, kind: 'hole', name });
+                    this.effects.hazards.push({ ...base, kind: 'hole', name });
                     continue;
                 }
-                this.hazards.push({
+                this.effects.hazards.push({
                     ...base,
                     kind: 'retyped',
                     name,
@@ -3921,7 +3567,7 @@ export class Inferencer implements InferContext {
                 });
                 // A returned lens decides what is written back, and a throw returns none.
                 if (returnsLens)
-                    this.hazards.push({
+                    this.effects.hazards.push({
                         ...base,
                         kind: 'retyped',
                         name,
@@ -4023,10 +3669,10 @@ export class Inferencer implements InferContext {
                 if (!name.startsWith('$plain')) stateTypes.push(type);
             }
         }
-        const surroundingPerforms = this.performs,
-            performs = (this.performs = freshEffect());
-        this.trace.closure(performs);
-        this.closurePerforms.set(n, performs);
+        const surroundingPerforms = this.effects.performs,
+            performs = (this.effects.performs = freshEffect());
+        this.effects.trace.closure(performs);
+        this.effects.closurePerforms.set(n, performs);
         const surrounding = this.ambient;
         const limited = n === this.rootFunction ? this.limit : undefined;
         // Creating a closure needs nothing: its caller supplies what its body uses.
@@ -4038,12 +3684,12 @@ export class Inferencer implements InferContext {
         // What its body uses is what its caller injects, not what is injected around it.
         const surroundingInjected = this.injected;
         this.injected = new Map();
-        const surroundingEffects = this.injectedEffects;
-        this.injectedEffects = new Map();
+        const surroundingEffects = this.effects.injectedEffects;
+        this.effects.injectedEffects = new Map();
         this.trapped = false;
         const surroundingSink = this.sink,
             own = n === this.rootFunction,
-            thrown = (this.sink = this.throws.sink(own ? this.selfThrows : undefined)),
+            thrown = (this.sink = this.effects.throws.sink(own ? this.selfThrows : undefined)),
             outside = this.external.length;
         const exits: { root: Binding; read: Ty; write: Ty }[] = [];
         const seen = new Map<string, Spot>();
@@ -4079,7 +3725,7 @@ export class Inferencer implements InferContext {
                 root.replaceable = permission;
                 const effects = freshEffect();
                 if (a.ownedLens) root.root.ownedLens = { effects };
-                this.trace.lens(effects, {
+                this.effects.trace.lens(effects, {
                     kind: 'parameter',
                     name: names(a.pat)[0] ?? 'a lens',
                 });
@@ -4164,7 +3810,7 @@ export class Inferencer implements InferContext {
         let ofResult: number | undefined;
         /** Whether an arm of the returned lens may itself end what another keeps. */
         let mayEndHere = true;
-        const handler = this.newHandler(outerPlaces);
+        const handler = this.effects.newHandler(outerPlaces);
         if (n.body.type === 'lens') {
             const view = this.lens(n.body.lens, sub),
                 write = this.solver.fresh();
@@ -4180,7 +3826,7 @@ export class Inferencer implements InferContext {
             // What ending the returned lens does is the caller's, not this body's.
             const returned = (ofResult = freshEffect());
             mayEndHere = hasBranch(n.body.lens);
-            this.under(returned, () => view.put(write));
+            this.effects.under(returned, () => view.put(write));
             const rests = new Set(
                 (view.provenance ?? view.targets).flatMap(owners).map((t) => t.root),
             );
@@ -4188,7 +3834,7 @@ export class Inferencer implements InferContext {
             for (const { root } of exits) {
                 const lens = root.root.ownedLens;
                 if (!lens || !(rests.has(root.root) || used.has(root.root))) continue;
-                this.includeEnd(lens.effects, returned, n.loc);
+                this.effects.includeEnd(lens.effects, returned, n.loc);
                 // Where an arm may leave it behind, this body may end it too.
                 if (rests.has(root.root) && !hasBranch(n.body.lens)) passedOn.add(root.root);
             }
@@ -4209,7 +3855,7 @@ export class Inferencer implements InferContext {
             const value = this.linear(n.body, sub, wanted);
             result = plain(value, this.modeOf(n.body));
         }
-        this.handlers.pop();
+        this.effects.handlers.pop();
         this.leaveByThrowing(handler, exits, n.body.type === 'lens', lensEnds);
         // A body that traps never gives anything back.
         const trapped = this.trapped;
@@ -4223,8 +3869,8 @@ export class Inferencer implements InferContext {
         for (const { root } of [...exits, ...lensEnds.map((v) => ({ root: v.captured }))]) {
             const lens = root.root.ownedLens;
             if (!lens || root.root.moved || passedOn.has(root.root)) continue;
-            if (ofResult !== undefined) this.includeEnd(lens.effects, ofResult, n.loc);
-            if (mayEndHere) this.performsEnd(lens.effects, n.loc);
+            if (ofResult !== undefined) this.effects.includeEnd(lens.effects, ofResult, n.loc);
+            if (mayEndHere) this.effects.performsEnd(lens.effects, n.loc);
         }
         lensEnds.forEach((v) => {
             if (!trapped) this.solver.unify(v.final, this.ending(v.captured, n.loc), n.loc);
@@ -4277,22 +3923,22 @@ export class Inferencer implements InferContext {
         );
         const variables = this.externalVariables();
         // What the definition itself throws is settled by its own body.
-        if (own) variables.delete(this.throws.tail(this.selfThrows)?.id ?? -1);
-        this.throws.settle(thrown, variables, later);
+        if (own) variables.delete(this.effects.throws.tail(this.selfThrows)?.id ?? -1);
+        this.effects.throws.settle(thrown, variables, later);
         if (own) {
             this.ownErrors = thrown.origins;
-            this.ownSightings = thrown.sightings;
+            this.effects.ownSightings = thrown.sightings;
         }
         this.external.length = outside;
         this.sink = surroundingSink;
         this.injected = surroundingInjected;
-        this.injectedEffects = surroundingEffects;
-        if (own) this.ownPerforms = { body: performs, cleanup: ofResult };
-        this.closureSightings.set(n, thrown.sightings);
+        this.effects.injectedEffects = surroundingEffects;
+        if (own) this.effects.ownPerforms = { body: performs, cleanup: ofResult };
+        this.effects.closureSightings.set(n, thrown.sightings);
         this.diverged = surroundingDiverged;
         this.trapped = surroundingTrapped;
         this.forget(outerPlaces);
-        this.performs = surroundingPerforms;
+        this.effects.performs = surroundingPerforms;
         return fn(args, result, capture, limited?.type ?? needed, thrown.row, performs);
     }
     /**
@@ -4335,7 +3981,9 @@ export class Inferencer implements InferContext {
                 root = sub.get(a.pat.text)!.root;
             const consumed = (s: RawState) => s.empty.some((path) => !path.length);
             if (
-                !this.liveAtThrow.some((l) => l.root === root && !this.neverThrows(l.row)) &&
+                !this.effects.liveAtThrow.some(
+                    (l) => l.root === root && !this.effects.neverThrows(l.row),
+                ) &&
                 consumed(this.state(root)) &&
                 !this.builder.captures.some((c) => c.from === id) &&
                 this.builder.uses
@@ -4629,9 +4277,9 @@ export class Inferencer implements InferContext {
                     name: this.places.get(b.root)?.name ?? 'a lens',
                 },
             };
-            this.pending.push(end);
+            this.effects.pending.push(end);
             const close = () => {
-                this.endPending(end);
+                this.effects.endPending(end);
                 this.forget(scope);
                 // End the borrow before checking the owner's restored state.
                 const before = this.state(b.root);
@@ -4759,16 +4407,16 @@ export class Inferencer implements InferContext {
             holds: { root: focus.root, path: [], name },
             effects,
         };
-        this.pending.push(end);
+        this.effects.pending.push(end);
         const close = () => {
             focus.root.borrows.delete(loan);
             const final = this.ending(focus, n.loc);
             if (!focus.root.moved) end.final = final;
             protections.forEach(({ target, borrow }) => target.root.borrows.delete(borrow));
             // The producer's cleanup is checked here wherever the lens ends.
-            this.watch(end, () => this.under(effects, () => view.put(final)));
+            this.effects.watch(end, () => this.effects.under(effects, () => view.put(final)));
             // One that moved is its new holder's to end.
-            if (!focus.root.moved) this.performsEnd(effects, n.loc);
+            if (!focus.root.moved) this.effects.performsEnd(effects, n.loc);
             this.forget(scope);
             this.builder.scopes.push({
                 node: this.builder.node(n),
@@ -4966,14 +4614,16 @@ export class Inferencer implements InferContext {
             what: 'a lens',
             holds: { root: view.root, path: [], name },
         };
-        this.pending.push(end);
+        this.effects.pending.push(end);
         return () => {
             view.root.borrows.delete(loan);
             const final = this.ending(view, at.loc);
             if (!view.root.moved) end.final = final;
             owner.root.borrows.delete(protection);
             // What the end puts back is checked here wherever the lens ends.
-            this.watch(end, () => this.put(owner, this.rebuilt(arm.pat, written, final), at.loc));
+            this.effects.watch(end, () =>
+                this.put(owner, this.rebuilt(arm.pat, written, final), at.loc),
+            );
             this.forget(scope);
         };
     }
@@ -5218,9 +4868,9 @@ export class Inferencer implements InferContext {
     private parametersThatThrow(signature: Ty | undefined, count: number): boolean[] {
         if (signature?.tag !== 'fn') return new Array(count).fill(true);
         // Most calls: nothing is thrown, so nothing needs to be looked into.
-        if (!signature.throws || this.neverThrows(signature.throws))
+        if (!signature.throws || this.effects.neverThrows(signature.throws))
             return new Array(count).fill(false);
-        const tail = this.throws.tail(signature.throws);
+        const tail = this.effects.throws.tail(signature.throws);
         return Array.from({ length: count }, (_, i) => {
             const parameter = valueOf(signature.args[i]);
             if (!parameter) return true;
@@ -5231,7 +4881,7 @@ export class Inferencer implements InferContext {
     /** The functions that the expression `n`, of type `type`, hands over. */
     private passedValues(n: Linear, type: Ty | undefined): readonly PassedValue[] {
         if (n.type === 'fn') {
-            const sightings = this.closureSightings.get(n);
+            const sightings = this.effects.closureSightings.get(n);
             return sightings ? [{ kind: 'inline', loc: n.loc, sightings }] : [];
         }
         const dependency = dependencyRoot(n);
@@ -5273,12 +4923,12 @@ export class Inferencer implements InferContext {
     /** As `passedValues`, for effects, which are not known until everything is solved. */
     private effectValues(n: Linear, type: Ty | undefined): readonly FunctionValue[] {
         if (n.type === 'fn') {
-            const performs = this.closurePerforms.get(n);
+            const performs = this.effects.closurePerforms.get(n);
             return performs === undefined ? [] : [{ kind: 'inline', loc: n.loc, performs }];
         }
         const dependency = dependencyRoot(n);
         if (dependency) {
-            const supplied = this.injectedEffects.get(dependency.name);
+            const supplied = this.effects.injectedEffects.get(dependency.name);
             if (supplied) return supplied;
         }
         const parts =
@@ -5351,7 +5001,7 @@ export class Inferencer implements InferContext {
                 this.disjoint(view.targets, n.loc, earlier.view.targets);
             const effects = freshEffect();
             const end: Pending<Root> = { what: 'a lens argument', effects };
-            this.pending.push(end);
+            this.effects.pending.push(end);
             lenses.set(i, {
                 effects,
                 source: a.lens,
@@ -5391,7 +5041,7 @@ export class Inferencer implements InferContext {
         const needNames = this.neededNames(signature);
         const performsOwn =
             signature.tag === 'fn'
-                ? this.trace.names(this.solver.effects, [signature.effects])
+                ? this.effects.trace.names(this.solver.effects, [signature.effects])
                 : [];
         const performsThrough = this.parametersThatPerform(
             this.group.byName.has((calleeNode as { text?: string }).text ?? '')
@@ -5461,7 +5111,7 @@ export class Inferencer implements InferContext {
                 expected?.tag === 'plain' ? this.solver.prune(expected.value) : undefined;
             const actual = this.solver.prune(value);
             if (spawning && i === 0 && actual.tag === 'fn')
-                this.requireSilentTask(actual.throws ?? NO_THROWS, n.loc);
+                this.effects.requireSilentTask(actual.throws ?? NO_THROWS, n.loc);
             let supplied = value;
             if (
                 accepts?.includes(i) &&
@@ -5543,7 +5193,7 @@ export class Inferencer implements InferContext {
             ? target.selfThrows
             : known.tag === 'fn'
               ? (known.throws ?? NO_THROWS)
-              : this.throws.freshRow(n.loc);
+              : this.effects.throws.freshRow(n.loc);
         const performed = freshEffect(),
             resultEffects = freshEffect();
         /** Filled as lens arguments turn out to move. */
@@ -5573,7 +5223,7 @@ export class Inferencer implements InferContext {
                 throw miscounted(e, n, given, argsNodes, calleeNode);
             }
         });
-        this.solver.effects.include(performed, this.performs, n.loc, 'call');
+        this.solver.effects.include(performed, this.effects.performs, n.loc, 'call');
         {
             const dependency = dependencyRoot(calleeNode);
             const name =
@@ -5595,10 +5245,10 @@ export class Inferencer implements InferContext {
                 for (const need of this.neededNames(passedTypes[i]!)) needed.add(need);
             });
             for (const need of dependency ? [dependency.name] : needed)
-                for (const value of this.injectedEffects.get(need) ?? [])
+                for (const value of this.effects.injectedEffects.get(need) ?? [])
                     passed.push({ value, dependency: need });
             const written = name ?? dependency?.written;
-            this.trace.record(this.performs, {
+            this.effects.trace.record(this.effects.performs, {
                 kind: 'call',
                 moved,
                 loc: n.loc,
@@ -5610,7 +5260,7 @@ export class Inferencer implements InferContext {
                 ...(local ? { local: true as const } : {}),
             });
             if (lensResult)
-                this.trace.lens(resultEffects, {
+                this.effects.trace.lens(resultEffects, {
                     kind: 'producer',
                     name: written ?? 'a function',
                     ...(local || !definition ? {} : { definition }),
@@ -5619,8 +5269,9 @@ export class Inferencer implements InferContext {
         // A detached call's spawn effect comes only from the selected platform's checked
         // operation (its generated wrapper); inference never introduces one by name.
         if ((n as { detached?: boolean }).detached) {
-            if (other) this.group.silentTasks.push(() => this.requireSilentTask(thrown, n.loc));
-            else this.requireSilentTask(thrown, n.loc);
+            if (other)
+                this.group.silentTasks.push(() => this.effects.requireSilentTask(thrown, n.loc));
+            else this.effects.requireSilentTask(thrown, n.loc);
         } else {
             // An operator is spelled by its `op` node, which names a builtin intrinsic
             // (`/` is `native//`), so it resolves the same way a named callee does.
@@ -5635,7 +5286,7 @@ export class Inferencer implements InferContext {
                 (name ? this.options.definitions?.get(name) : undefined);
             const dependency = dependencyRoot(calleeNode);
             const passed: Passed[] = [];
-            if (!this.neverThrows(thrown)) {
+            if (!this.effects.neverThrows(thrown)) {
                 argsNodes.forEach((a, i) => {
                     if (a.type === 'lens' || !carries[i]) return;
                     for (const value of this.passedValues(a, passedTypes[i]))
@@ -5647,7 +5298,7 @@ export class Inferencer implements InferContext {
                         passed.push({ value, dependency: need });
             }
             const written = name ?? dependency?.written;
-            this.throws.include(this.sink, thrown, n.loc, {
+            this.effects.throws.include(this.sink, thrown, n.loc, {
                 kind: 'call',
                 ...(written ? { callee: { name: written, definition } } : {}),
                 own,
@@ -5670,15 +5321,15 @@ export class Inferencer implements InferContext {
         for (const argument of lenses.values())
             if (this.solver.lensOwnership(argument.owned) === 'owned') {
                 moved.push(argument.effects);
-                this.watch(argument.end, () => this.moveLens(n, argument));
+                this.effects.watch(argument.end, () => this.moveLens(n, argument));
             } else borrowed.push(argument);
         // Lenses end like nested scopes: the last one set up is restored first.
         const restore = () =>
             [...borrowed]
                 .reverse()
                 .forEach((l) =>
-                    this.watch(l.end, () =>
-                        this.endLens(l.effects, () => l.view.put(l.replacement), n.loc),
+                    this.effects.watch(l.end, () =>
+                        this.effects.endLens(l.effects, () => l.view.put(l.replacement), n.loc),
                     ),
                 );
         // What a member's signature publishes as shared, its callers in the group get so too.
@@ -5707,7 +5358,7 @@ export class Inferencer implements InferContext {
         if (!lensResult) {
             restore();
             // A callee that throws leaves its lenses as one that returns does.
-            this.throwPoint(thrown, n.loc, what);
+            this.effects.throwPoint(thrown, n.loc, what);
             if (copy && !copy.path.length) {
                 copy.root.callsOnce = copiedOnce;
                 this.callsOnce.set(n, copiedOnce);
@@ -5715,7 +5366,7 @@ export class Inferencer implements InferContext {
             return { read, put: () => {}, targets: [] };
         }
         // A callee that throws gives no lens, so what it borrows is still to be put back.
-        this.throwPoint(thrown, n.loc, what);
+        this.effects.throwPoint(thrown, n.loc, what);
         // A moved lens is the callee's now, so the result does not hang off the caller's storage.
         return {
             read,
@@ -5726,7 +5377,7 @@ export class Inferencer implements InferContext {
             put: (t) => {
                 this.solver.unify(write, t, n.loc);
                 // The callee's cleanup runs here.
-                this.performsEnd(resultEffects, n.loc);
+                this.effects.performsEnd(resultEffects, n.loc);
                 restore();
             },
         };
@@ -5772,21 +5423,6 @@ export class Inferencer implements InferContext {
         if (expected?.tag !== 'fn') passed.unstated = true;
         return passed;
     }
-    /** Nothing waits for a spawned task, so nothing could catch what it threw. */
-    private requireSilentTask(thrown: Ty, loc: number): void {
-        const row = this.solver.prune(thrown);
-        const named = row.tag === 'record' ? row.fields.map((f) => f.name) : [];
-        const tail = this.throws.tail(row);
-        const why = () => 'it is called in a spawned task, where nothing could catch an error';
-        if (named.length || (tail && !this.silence(tail, loc, this.externalVariables(), why)))
-            this.error(
-                'throw-in-task',
-                loc,
-                `A spawned task cannot throw${
-                    named.length ? `, and this one can throw ${named.join(', ')}` : ''
-                }; catch the errors inside it`,
-            );
-    }
     private moveLens(n: Linear | Lens, { source, view, replacement, effects }: LensArgument): void {
         const loc = (n as { loc: number }).loc;
         if (!view.owned || this.solver.lensOwnership(view.owned) !== 'owned')
@@ -5797,7 +5433,7 @@ export class Inferencer implements InferContext {
             );
         if (view.holder) this.movable(view.holder, loc);
         // Its new holder ends it, so nothing here performs what that does.
-        this.under(effects, () => view.put(replacement));
+        this.effects.under(effects, () => view.put(replacement));
         if (view.holder) {
             this.solver.effects.include(view.holder.root.ownedLens!.effects, effects, loc);
             view.holder.root.moved = true;
@@ -5935,7 +5571,7 @@ export class Inferencer implements InferContext {
         if (expected.tag !== 'fn') return value;
         if (argument.open) return value;
         // Defer mode: the value may throw cases the parameter does not list.
-        const coerced = this.coercedThrows(argument, expected, node);
+        const coerced = this.effects.coercedThrows(argument, expected, node);
         const thrown = coerced ?? argument.throws;
         const as = (capture: Capture | undefined) =>
             fn(argument.args, argument.result, capture, argument.needs, thrown, argument.effects);
@@ -5949,59 +5585,6 @@ export class Inferencer implements InferContext {
         if (expected.capture === 'linear' || !argument.capture) return as(expected.capture);
         if (!accepts?.includes(index)) this.unaccepted(node, argument.capture);
         return as(expected.capture);
-    }
-    /**
-     * Defer mode: a function value may throw cases its parameter's row does not list. Accept it
-     * when every case both rows name has the same payload type; the cases only the value names
-     * escape uncaught at the boundary lowering builds. Returns the row to fit the call with (the
-     * parameter's), or `undefined` when the argument still fits as it is.
-     *
-     * The comparison is structural and commits no substitution. Open rows other than the empty
-     * remainder `widen` adds are left to the ordinary unify/widen path.
-     */
-    private coercedThrows(
-        argument: Ty & { tag: 'fn' },
-        expected: Ty & { tag: 'fn' },
-        node: Linear,
-    ): Ty | undefined {
-        if (!this.options.allowEntryThrows) return undefined;
-        const actual = this.solver.prune(argument.throws ?? NO_THROWS);
-        const wanted = this.solver.prune(expected.throws ?? NO_THROWS);
-        if (actual.tag !== 'record' || wanted.tag !== 'record') return undefined;
-        // What the parameter says it can catch must be settled.
-        if (this.throws.tail(wanted)) return undefined;
-        const tail = this.throws.tail(actual);
-        if (tail && !this.openedByWiden(tail)) return undefined;
-        let extra = false;
-        for (const field of actual.fields) {
-            const match = wanted.fields.find((f) => f.name === field.name);
-            if (!match) {
-                extra = true;
-                continue;
-            }
-            // A shared case must carry the same payload, or the consumer's arm binds wrongly.
-            if (tyKey(this.solver.resolve(field.type)) !== tyKey(this.solver.resolve(match.type)))
-                return undefined;
-        }
-        // The accepted direction is `widen`'s, and records nothing here.
-        if (!extra) return undefined;
-        const loc = (node as { loc: number }).loc;
-        // Only `widen`'s own remainder may be closed here; nothing else can add to it.
-        if (tail && !this.solver.closeRow(tail, loc)) return undefined;
-        const actualType = fn(
-            argument.args,
-            argument.result,
-            argument.capture,
-            argument.needs,
-            this.solver.prune(argument.throws ?? NO_THROWS),
-            argument.effects,
-        );
-        this.builder.throwsCoercions.push({
-            node: this.builder.node(node),
-            expected,
-            actual: actualType,
-        });
-        return wanted;
     }
     /**
      * Check that a value of the global `actual` may be passed as a parameter whose type is the
@@ -6052,26 +5635,6 @@ export class Inferencer implements InferContext {
         );
         this.solver.clearBounds();
     }
-    /** Whether `row` is a remainder that `widen` opened, which nothing else can fill. */
-    private openedByWiden(row: Variable): boolean {
-        return this.widenedThrows.some((opened) => {
-            const t = this.solver.prune(opened);
-            return (t.tag === 'meta' || t.tag === 'rigid') && t.id === row.id;
-        });
-    }
-    /** A cleanup runs while an error may already be on its way out. */
-    private requireNoCleanupThrows(cleanup: Sink, loc: number): void {
-        const row = this.solver.prune(cleanup.row);
-        const names = row.tag === 'record' ? row.fields.map((f) => f.name) : [];
-        const tail = this.throws.tail(row);
-        const why = () => 'it is called in the cleanup of a lens, which cannot throw';
-        if (names.length || (tail && !this.silence(tail, loc, this.externalVariables(), why)))
-            this.error(
-                'throw-in-cleanup',
-                cleanup.origins.get(names[0]!) ?? loc,
-                'The cleanup of a lens cannot throw; catch the error inside it',
-            );
-    }
     private aslens(n: Lens & { type: 'aslens' }, env: Env): View {
         const read = this.linear(n.value, env);
         const temporary = this.freshBinding(read);
@@ -6106,15 +5669,15 @@ export class Inferencer implements InferContext {
             const surrounding = this.ambient;
             this.ambient = NO_NEEDS;
             const surroundingSink = this.sink,
-                cleanupThrows = (this.sink = this.throws.sink());
+                cleanupThrows = (this.sink = this.effects.throws.sink());
             const scope = this.inScope();
             // Nothing leaves a cleanup by throwing.
-            const handlers = this.handlers.length;
-            this.newHandler(scope);
+            const handlers = this.effects.handlers.length;
+            this.effects.newHandler(scope);
             try {
                 this.linear(n.body, sub);
-                this.throws.settle(cleanupThrows, this.externalVariables(), this.later());
-                this.requireNoCleanupThrows(cleanupThrows, n.loc);
+                this.effects.throws.settle(cleanupThrows, this.externalVariables(), this.later());
+                this.effects.requireNoCleanupThrows(cleanupThrows, n.loc);
             } catch (e) {
                 if (e instanceof TypeDiagnostic && e.code === 'missing-dependency')
                     this.error(
@@ -6124,7 +5687,7 @@ export class Inferencer implements InferContext {
                     );
                 throw e;
             } finally {
-                this.handlers.length = handlers;
+                this.effects.handlers.length = handlers;
                 this.sink = surroundingSink;
                 this.ambient = surrounding;
             }
@@ -6557,7 +6120,7 @@ export class Inferencer implements InferContext {
                 !initial[i]!.moved &&
                 finished.some((states) => !states[i]!.moved)
             )
-                this.performsEnd(r.ownedLens.effects, n.loc);
+                this.effects.performsEnd(r.ownedLens.effects, n.loc);
         });
         branchRecord.output = this.states(env);
         this.builder.branches.push(branchRecord);

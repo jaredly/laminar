@@ -178,7 +178,7 @@ the explainer phase.
 - `numberLiteral`/`checkLiterals` (numeric literal typing) go with this phase into a small
   `literals.ts`; they only need `solver`, `integerLiterals`, and scalar tables.
 
-### Phase 5: `EffectAndThrowChecker` (complex)
+### Phase 5: `EffectAndThrowChecker` (complex) (done)
 
 - Move `performs`, `under`, `performsEnd`, `includeEnd`, `endLens`, `endPending`, `watch`,
   `neverThrows`, `throwPoint`, `newHandler`, `unwound`, `resolveHazards`, `forbidThrow`,
@@ -361,3 +361,30 @@ Recorded on the clean tree at HEAD `e1cde3c1` (worktree
   (`deferred-type-errors-defaults` "runs with --target ts", `method-calls-integration` "supports
   imported opaque and builtin receiver calls"). `laminar check` output on `basic.errors.fl` and
   `flow.errors.fl` matches the pre-change tree.
+
+### Phase 5 verification
+
+- `infer/effects.ts` holds `EffectAndThrowChecker` with the listed methods plus `silence` and
+  `openedByWiden` (private, only moved code calls them) and `tyKey`/`flowTyKey` (only
+  `coercedThrows` used them). It owns `throws`, `performs`, `handlers`, `hazards`, `pending`,
+  `trace`, `ownPerforms`, `closurePerforms`, `injectedEffects`, `ownSightings`,
+  `closureSightings`, and also `widenedThrows` and `liveAtThrow`, which only the moved code and
+  its direct callers (`widen`, `leaveByThrowing`'s caller) touch. Inferencer reaches all of them
+  as `this.effects.*`; the old members are deleted.
+- `RootEnds` (in `context.ts`) is what a lens end or a throw needs of the places: `places`,
+  `temporaries`, `at`, `replaceAt`, `closeWrappers`, `erase`. `Inferencer` provides it as an
+  object built in its constructor, so those methods stay private; phase 6 replaces it with the
+  place environment. The rest of what the checker asks of the body is an `EffectsHost`:
+  `declaredLinear`, `ast`, `type`, `memberTypes`, `externalVariables`, `later`, `coveredCases`,
+  `throwsCoercion`. The group's `silenced` set is passed in.
+- Stayed in `Inferencer`: `lensParts` (it sets up lenses through `lens`), `erase` (it uses
+  `put`, a place operation), `externalVariables`/`later`/`isUnfinished`/`nameCaught`
+  (group state), `caughtState` and `leaveByThrowing` (they join place states and `Pat`
+  handling), `throwValue` and `tryBody` (visitor arms, phase 7). `settleGroupThrows` and
+  `settleGroupCallbacks` stay static and use `first.effects.throws`.
+- `bun run typecheck`, `bun run format:check`: pass. `infer.ts` is now 6,220 lines. Targeted
+  suites (verification set, infer-layout, basic.errors.fl, aslens*, effect-provenance,
+  checked-*, effects-ir, entry, linear-try, throw*, typed-ir-throws): all pass except the known
+  `diagnostics-coverage` failure and `throws-execution` "an uncaught top-level error in the
+  TypeScript target" (5 tests), which fails identically on the pre-change tree. `laminar check`
+  output on `basic.errors.fl` and `flow.errors.fl` matches the pre-change tree.

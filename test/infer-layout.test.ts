@@ -48,6 +48,18 @@ const allowedImports: Record<string, readonly string[]> = {
         'annotations',
         'context',
     ],
+    effects: [
+        '../../effect-sightings',
+        '../../effects',
+        '../../throws',
+        '../../unwind',
+        '../ast',
+        '../linear',
+        '../similar-name',
+        '../types',
+        'context',
+        'explain',
+    ],
     literals: ['../../scalars', '../types', 'context'],
     explain: ['../../unwind', '../ast', '../identity', '../mismatch', '../types', 'context'],
 };

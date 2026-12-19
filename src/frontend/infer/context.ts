@@ -212,3 +212,23 @@ export interface InferContext {
 /** `a`, `a and b` or `a, b and c`. */
 export const listed = (items: string[], joint: string): string =>
     items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} ${joint} ${items.at(-1)}`;
+
+/**
+ * What ending a lens or leaving by a throw needs to know of the places in scope: which roots
+ * there are, and how to read, rebuild and empty the types they hold. The inferencer answers for
+ * it until the place environment is a concern of its own.
+ */
+export interface RootEnds {
+    /** The places in scope, with what a throw may not lose. */
+    readonly places: Map<Root, { name: string; kept?: boolean }>;
+    /** Values built for an expression that is not finished. */
+    readonly temporaries: { type: Ty; loc: number }[];
+    /** The part of `type` at `path`. */
+    at(type: Ty, path: Step[], loc: number): Ty;
+    /** `type` with the part at `path` replaced by `value`. */
+    replaceAt(type: Ty, path: Step[], value: Ty, loc: number): Ty;
+    /** `type` with every wrapper that has nothing `empty` under it closed again. */
+    closeWrappers(type: Ty, empty: Step[][], loc: number): Ty;
+    /** `type` with each of the `empty` paths made empty. */
+    erase(type: Ty, empty: Step[][]): Ty;
+}
