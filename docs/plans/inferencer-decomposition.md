@@ -149,7 +149,7 @@ the explainer phase.
 - Verify with the diagnostics suites and both `.errors.fl` fixtures; message text must be
   byte-identical.
 
-### Phase 3: `AnnotationResolver` (complex)
+### Phase 3: `AnnotationResolver` (complex) (done)
 
 - Move `annotation`, `annotationInner`, `constr`, `unionAnnotation`, `unionRow`,
   `parameterAnnotation`, `parameterType`, `resultType`, `valueAnnotation`, `arrowEffects`,
@@ -315,3 +315,20 @@ Recorded on the clean tree at HEAD `e1cde3c1` (worktree
 - `test/basic.errors.fl.test.ts` (the only test that names a `.errors.fl` fixture): 6 pass.
   `flow.errors.fl` is named by no test; its CLI `check` output was diffed against the
   pre-change tree and matches, as does `basic.errors.fl`.
+
+### Phase 3 verification
+
+- `infer/annotations.ts` holds `AnnotationResolver` with the listed methods, plus `isRowName`,
+  `isClosedNeed` and `sharedResult` (all read the same tables or are called by moved code) and
+  `isKinded`. It owns `effectVariables`, `signatureTerms`/`signatureEffects`, `parameterEffects`,
+  `statedLensEffects`, `inferOmitted`, `omitted` and `resolvingAlias`. Nothing outside the
+  annotation code reads the effect tables, so no read-only view was needed yet; revisit in phase 5.
+- It takes `InferContext`, a `typeDefinitions` accessor (until phase 4 moves the table) and an
+  `AliasLookup` callback; `expandAlias`/`aliasBody` stay in `Inferencer`. Call sites use
+  `this.annotations.*`; the old methods are deleted.
+- `bun run typecheck` and `bun run format:check`: pass. `infer.ts` is now 7,820 lines.
+- Targeted suites (infer, infer-representations, infer-layout, basic.errors.fl, diagnostics,
+  diagnostics-mutations, effects, linear-throws, function-ownership, effect-provenance,
+  nominal-data, borrowed-patterns, lens-branches, aslens*): all pass except the known
+  pre-existing `diagnostics-coverage` failure. `laminar check` output on `basic.errors.fl` and
+  `flow.errors.fl` matches the pre-change tree apart from the absolute file path.

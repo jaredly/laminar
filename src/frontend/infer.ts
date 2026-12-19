@@ -21,6 +21,7 @@ import type {
     TypeHeader,
     View,
 } from './infer/context.ts';
+import { AnnotationResolver } from './infer/annotations.ts';
 import { DiagnosticExplainer, constantUnder } from './infer/explain.ts';
 export type {
     DeclaredNames,
@@ -86,12 +87,10 @@ import {
     type Term,
     type Type,
     type Decl,
-    type EffectTerm,
     type Id,
     type Focus,
     type TypeDecl,
     type RecordItem,
-    type NeedsItem,
 } from './ast.ts';
 import {
     Solver,
@@ -144,7 +143,7 @@ import { EffectTrace, type EffectSightings, type FunctionValue } from '../effect
 import { freshEffect, type EffectEntry } from '../effects.ts';
 import { similarName } from './similar-name.ts';
 import { methodTargetFromScheme, requireMethodEligibility, type MethodTarget } from './methods.ts';
-import { builtinTypeArity, isBuiltinTypeName } from './type-names.ts';
+import { isBuiltinTypeName } from './type-names.ts';
 export { isBuiltinTypeName };
 import {
     Matcher,
@@ -271,8 +270,6 @@ export type Inference = {
     effectSightings?: () => EffectSightings;
 };
 
-/** A function whose kind cannot be shared or copied, so every position of it is owned. */
-const isKinded = (t: Ty): boolean => t.tag === 'fn' && !!t.capture;
 /** Whether a written type has a function type anywhere in it. */
 const writesFunction = (type: unknown): boolean =>
     !!type &&
@@ -377,6 +374,7 @@ export class Inferencer implements InferContext {
     readonly solver: Solver;
     /** Words for why a check failed; reads the node types below through `NodeTypes`. */
     readonly explain: DiagnosticExplainer;
+    readonly annotations: AnnotationResolver;
     private types = new Map<object, FlowTy>();
     /** The ownership of each expression: shared if it is a plain read or holds one. */
     private modes = new Map<object, Ty>();
@@ -401,7 +399,6 @@ export class Inferencer implements InferContext {
     private typeDefinitions: ReadonlyMap<string, TypeDefinition | TypeHeader>;
     /** The finished definitions, for what reads whole types. */
     private declared: TypeDefinitions;
-    private resolvingAlias = false;
     /** Every constructor of every nominal type, by its type and tag. */
     private constructors: Map<string, Scheme>;
     /**
@@ -432,6 +429,11 @@ export class Inferencer implements InferContext {
         this.explain = new DiagnosticExplainer(this.solver, this.options, {
             valueType: (node) => this.valueTypes.get(node),
         });
+        this.annotations = new AnnotationResolver(
+            this,
+            () => this.typeDefinitions,
+            (definition, params) => this.expandAlias(definition, params),
+        );
         this.throws = new Throws(this.solver);
         this.silenced = group.silenced;
         this.typeDefinitions = typeDefinitions;
@@ -861,19 +863,6 @@ export class Inferencer implements InferContext {
     private readonly throws: Throws;
     /** The effect variable of the body being checked, which what it calls goes into. */
     private performs = freshEffect();
-    /** The effect variables each scope of type names has, by what each is written as. */
-    private effectVariables = new WeakMap<Map<string, Ty>, Map<string, number>>();
-    /**
-     * The `!` terms of the definition's own signature, and the variable each name among them
-     * stands for. Every reading of the signature shares them, and the body may not decide
-     * what they hold.
-     */
-    private signatureTerms = new Set<object>();
-    private signatureEffects = new Map<string, number>();
-    /** Whether the annotation being read is of what a function is given. */
-    private parameterEffects = false;
-    /** The lens types read that were written with a `!` suffix. */
-    private statedLensEffects = new WeakSet<FlowTy>();
     /** Where what is thrown by the code being checked goes. */
     private sink!: Sink;
     /** What the item itself throws: what a call of itself does. */
@@ -920,10 +909,6 @@ export class Inferencer implements InferContext {
         value: Ty;
         loc: number;
     }[] = [];
-    /** Whether an arrow that says nothing about needs has them inferred. */
-    private inferOmitted = true;
-    /** Collects the rows made for such arrows while a signature is read. */
-    private omitted?: number[];
     /** A name a closure captures is unbound where the body first uses it. */
     private found(
         env: Env,
@@ -1500,7 +1485,7 @@ export class Inferencer implements InferContext {
             }[] = [];
             for (const { node, params } of headers) {
                 if (node.type !== 'nominal') {
-                    this.annotation(node.alias, params, true);
+                    this.annotations.annotation(node.alias, params, true);
                     definitions.set(node.name.text, {
                         kind: 'alias',
                         params: [...params.keys()],
@@ -1518,7 +1503,7 @@ export class Inferencer implements InferContext {
                     continue;
                 }
                 // Nothing here has needs to infer, so a bare arrow needs nothing.
-                this.inferOmitted = false;
+                this.annotations.inferOmitted = false;
                 const loc = node.backing.loc ?? node.loc;
                 // The fields whose defaults this declaration carries. They belong to the
                 // nominal type rather than the backing record, so the backing keeps none.
@@ -1562,10 +1547,10 @@ export class Inferencer implements InferContext {
                               })),
                           }
                         : node.backing;
-                const backing = this.valueAnnotation(backingType, params, true);
+                const backing = this.annotations.valueAnnotation(backingType, params, true);
                 this.requireClosed(backing, loc, 'A `:=` type');
                 nominals.push({ node, params, backing, loc, defaults });
-                this.inferOmitted = true;
+                this.annotations.inferOmitted = true;
             }
             this.requireUniform(nominals);
             const constructors = new Map<string, Scheme>();
@@ -1653,7 +1638,7 @@ export class Inferencer implements InferContext {
             return { definitions, constructors };
         } finally {
             this.typeDefinitions = previous;
-            this.inferOmitted = true;
+            this.annotations.inferOmitted = true;
         }
     }
     /** Expand an already checked alias in its defining scope, including unused parameters. */
@@ -1667,12 +1652,12 @@ export class Inferencer implements InferContext {
         definition: TypeDefinition & { kind: 'alias' },
         params: Map<string, Ty>,
     ): FlowTy {
-        const previous = this.resolvingAlias;
-        this.resolvingAlias = true;
+        const previous = this.annotations.resolvingAlias;
+        this.annotations.resolvingAlias = true;
         try {
-            return this.annotation(definition.body, params, true);
+            return this.annotations.annotation(definition.body, params, true);
         } finally {
-            this.resolvingAlias = previous;
+            this.annotations.resolvingAlias = previous;
         }
     }
 
@@ -2208,9 +2193,9 @@ export class Inferencer implements InferContext {
      * checked body would publish, without anything only the body could have added.
      */
     recoverySignature(ast: Linear & { type: 'fn' }, declaration: Decl): Scheme {
-        this.signatureTerms = effectTerms(declaration.ann);
+        this.annotations.signatureTerms = effectTerms(declaration.ann);
         if (ast.constant) this.constantType(ast.name!, declaration);
-        const type = this.annotation(declaration.ann, new Map());
+        const type = this.annotations.annotation(declaration.ann, new Map());
         if (type.tag !== 'plain' || type.value.tag !== 'fn')
             this.error(
                 'annotation-mismatch',
@@ -2226,7 +2211,7 @@ export class Inferencer implements InferContext {
         const stated = signature.needs && this.solver.prune(signature.needs);
         if (
             declaration.ann.type === 'fn' &&
-            declaration.ann.needs?.every((item) => this.isClosedNeed(item)) &&
+            declaration.ann.needs?.every((item) => this.annotations.isClosedNeed(item)) &&
             stated?.tag === 'needs' &&
             stated.entries.length
         )
@@ -2273,17 +2258,17 @@ export class Inferencer implements InferContext {
         const prepared = this.builder.prepare(ast, declaration);
         this.ast = ast = prepared.ast;
         this.declaration = declaration = prepared.declaration;
-        if (declaration) this.signatureTerms = effectTerms(declaration.ann);
+        if (declaration) this.annotations.signatureTerms = effectTerms(declaration.ann);
         this.scope = this.env();
         // Evaluating a top-level item can use no dependency but those it injects itself.
         this.rootNeeds = this.ambient = this.solver.fresh();
         this.limit = undefined;
         if (
             declaration?.ann.type === 'fn' &&
-            declaration.ann.needs?.every((item) => this.isClosedNeed(item)) &&
+            declaration.ann.needs?.every((item) => this.annotations.isClosedNeed(item)) &&
             ast.type === 'fn'
         ) {
-            const stated = this.annotation(declaration.ann, new Map());
+            const stated = this.annotations.annotation(declaration.ann, new Map());
             const body =
                 stated.tag === 'plain' && stated.value.tag === 'fn'
                     ? (stated.value.needs ?? NO_NEEDS)
@@ -2394,10 +2379,16 @@ export class Inferencer implements InferContext {
                     : undefined;
             if (this.signature)
                 this.seed(value(args[i]!), valueOf(this.signature.args[i]), written);
-            if (a.typ) this.seed(value(args[i]!), valueOf(this.annotation(a.typ, vars)), a.typ);
+            if (a.typ)
+                this.seed(
+                    value(args[i]!),
+                    valueOf(this.annotations.annotation(a.typ, vars)),
+                    a.typ,
+                );
         });
         if (this.signature) this.seed(value(result), valueOf(this.signature.result));
-        if (n.ann) this.seed(value(result), valueOf(this.annotation(n.ann, vars)), n.ann);
+        if (n.ann)
+            this.seed(value(result), valueOf(this.annotations.annotation(n.ann, vars)), n.ann);
     }
     /** What the member's one type says of parameter `index`, as far as it says anything. */
     private sharedParameter(index: number): Ty | undefined {
@@ -2458,14 +2449,15 @@ export class Inferencer implements InferContext {
         // what is refused is reported where the body does it.
         for (const m of members) {
             if (!m.declaration) continue;
-            const written = m.annotation(m.declaration.ann, new Map());
+            const written = m.annotations.annotation(m.declaration.ann, new Map());
             if (written.tag === 'plain') solver.linkEffects(m.type!, written.value);
         }
         solver.checkEffects();
         const stated = members.map((m) => {
-            const omitted: number[] = (m.omitted = []);
-            const declared = m.declaration && m.annotation(m.declaration.ann, new Map());
-            m.omitted = undefined;
+            const omitted: number[] = (m.annotations.omitted = []);
+            const declared =
+                m.declaration && m.annotations.annotation(m.declaration.ann, new Map());
+            m.annotations.omitted = undefined;
             if (declared?.tag === 'plain') m.closeOwnVariable(declared.value, omitted);
             if (declared?.tag === 'plain') m.statedModes(declared.value, m.type!);
             return { declared, omitted };
@@ -2854,7 +2846,7 @@ export class Inferencer implements InferContext {
      */
     private statedThrows(declaration: Decl): Ty | undefined {
         if (declaration.ann.type !== 'fn' || declaration.ann.needs === undefined) return undefined;
-        const stated = this.annotation(declaration.ann, new Map());
+        const stated = this.annotations.annotation(declaration.ann, new Map());
         if (stated.tag !== 'plain' || stated.value.tag !== 'fn') return undefined;
         this.closeOwnVariable(stated.value, []);
         const row = this.solver.prune(stated.value.throws ?? NO_THROWS);
@@ -2864,7 +2856,7 @@ export class Inferencer implements InferContext {
     }
     /** The function type a definition's signature writes, with fresh variables of its own. */
     private statedType(declaration: Decl): (Ty & { tag: 'fn' }) | undefined {
-        const stated = this.annotation(declaration.ann, new Map());
+        const stated = this.annotations.annotation(declaration.ann, new Map());
         return stated.tag === 'plain' && stated.value.tag === 'fn' ? stated.value : undefined;
     }
     /** The item itself must not throw: nothing would catch it. */
@@ -2997,468 +2989,6 @@ export class Inferencer implements InferContext {
             : OWNED_LENS;
     }
     /**
-     * Resolve a named type. Builtins and declared types win over type variables; in a
-     * `closed` scope (type declaration bodies) every variable must already be bound.
-     */
-    private constr(id: Id, args: Type[], vars: Map<string, Ty>, closed: boolean): FlowTy {
-        const arity = (expected: number) => {
-            if (args.length !== expected)
-                this.error(
-                    'type-arity',
-                    id.loc,
-                    `Type ${id.text} expects ${expected} argument${
-                        expected === 1 ? '' : 's'
-                    }, found ${args.length}`,
-                );
-        };
-        if (isBuiltinTypeName(id.text)) {
-            arity(builtinTypeArity[id.text]);
-            const named = con(id.text, ...args.map((t) => this.valueAnnotation(t, vars, closed)));
-            this.solver.channels(named);
-            return plain(named);
-        }
-        const definition =
-            this.typeDefinitions.get(id.text) ??
-            (this.resolvingAlias ? this.options.aliasDefinitions?.get(id.text) : undefined);
-        if (definition) {
-            arity(definition.params.length);
-            const values = args.map((t) => this.valueAnnotation(t, vars, closed));
-            if (definition.kind !== 'alias') return plain(con(id.text, ...values));
-            // Alias bodies were validated as closed over their parameters at declaration.
-            return this.expandAlias(
-                definition,
-                new Map(definition.params.map((name, i) => [name, values[i]])),
-            );
-        }
-        if (args.length || !/^[a-z]/.test(id.text) || (closed && !vars.has(id.text)))
-            this.error(
-                'unknown-type',
-                id.loc,
-                `Unknown type ${id.text}${this.meant(id.text, [
-                    ...Object.keys(builtinTypeArity),
-                    ...this.typeDefinitions.keys(),
-                ])}`,
-            );
-        if (!vars.has(id.text)) vars.set(id.text, this.solver.fresh());
-        return plain(vars.get(id.text)!);
-    }
-    private annotation(t: Type, vars: Map<string, Ty>, closed = false): FlowTy {
-        try {
-            return this.annotationInner(t, vars, closed);
-        } catch (e) {
-            throw endingAt(e, t);
-        }
-    }
-    private annotationInner(t: Type, vars: Map<string, Ty>, closed: boolean): FlowTy {
-        switch (t.type) {
-            case 'id': {
-                return this.constr(t, [], vars, closed);
-            }
-            case 'lens': {
-                const a = this.valueAnnotation(t.left, vars, closed);
-                const lens = flow(
-                    a,
-                    t.right ? this.valueAnnotation(t.right, vars, closed) : a,
-                    t.replaceable === false ? FIXED : REPLACEABLE,
-                    t.owned ? OWNED_LENS : BORROWED_LENS,
-                    t.effects ? this.effectSet(t.effects, t.loc ?? NOWHERE, vars) : freshEffect(),
-                );
-                if (t.effects) this.statedLensEffects.add(lens);
-                return lens;
-            }
-            case 'constr': {
-                return this.constr(t.name, t.args ?? [], vars, closed);
-            }
-            case 'tuple':
-                return plain(tuple(...t.items.map((v) => this.valueAnnotation(v, vars, closed))));
-            case 'record': {
-                const fields = this.uniqueFields(t.fields, t.loc).map((f) => {
-                    if (f.default !== undefined)
-                        this.error(
-                            'default-position',
-                            f.default.loc ?? t.loc,
-                            'field defaults are only allowed in a nominal record backing',
-                        );
-                    return { name: f.name, type: this.valueAnnotation(f.type, vars, closed) };
-                });
-                const rest = !t.rest
-                    ? undefined
-                    : t.rest.text === '_' && !closed
-                      ? this.solver.fresh()
-                      : this.valueAnnotation(t.rest, vars, closed);
-                return plain(this.solver.row(fields, rest, t.loc));
-            }
-            case 'union':
-                return plain(this.unionAnnotation(t, vars, closed));
-            case 'mut':
-                this.error(
-                    'invalid-mut',
-                    t.loc,
-                    '`mut` marks a parameter in a function type, as in `(mut a) => b`',
-                );
-            case 'fn': {
-                const parameter = this.parameterEffects;
-                const args = t.args.map((v) => this.parameterType(v, vars, closed));
-                let needed: Ty | undefined, thrown: Ty | undefined;
-                this.parameterEffects = parameter;
-                const effects = this.arrowEffects(t, vars);
-                const items = t.needs?.filter((item) => !('effects' in item));
-                if (items) ({ needed, thrown } = this.effectsAnnotation(items, vars, closed));
-                else if (this.inferOmitted) {
-                    needed = this.solver.fresh();
-                    thrown = this.freshThrows(0);
-                    for (const row of [needed, thrown])
-                        this.omitted?.push((row as Ty & { tag: 'meta' }).id);
-                }
-                const result = this.resultType(t.body, args, vars, closed);
-                if (t.kind && !this.options.linearTypes)
-                    this.error('dual-only', NOWHERE, `\`${t.kind}\` needs dual mode`);
-                const capture: Capture | undefined =
-                    t.kind === 'once' ? 'state' : t.kind ? 'linear' : undefined;
-                return plain(fn(args, result, capture, needed, thrown, effects));
-            }
-        }
-    }
-    private unionAnnotation(
-        t: Type & { type: 'union' },
-        vars: Map<string, Ty>,
-        closed: boolean,
-    ): Ty {
-        const seen = new Map<string, Spot>();
-        const cases = t.cases.map((c) => {
-            const first = seen.get(c.name);
-            if (first)
-                this.error(
-                    'duplicate-case',
-                    c.loc,
-                    `Duplicate union case ${c.name}`,
-                    this.labelled(first, 'it is first here'),
-                );
-            seen.set(c.name, c);
-            return {
-                name: c.name,
-                args: c.args.map((a) => this.valueAnnotation(a, vars, closed)),
-            };
-        });
-        const rest = !t.rest
-            ? undefined
-            : t.rest.text === '_' && !closed
-              ? this.solver.fresh()
-              : this.unionRow(this.valueAnnotation(t.rest, vars, closed), t.rest.loc);
-        return this.solver.cases(cases, rest, t.loc);
-    }
-    /**
-     * The row `...r` splices: `r` names a union, as `{...r}` names a record. A name seen
-     * nowhere else yet becomes a union over a new row.
-     */
-    private unionRow(spliced: Ty, loc: number): Ty {
-        const t = this.solver.prune(spliced);
-        if (t.tag === 'union') return t.row;
-        if (t.tag === 'meta' && this.solver.rowKind(t.id) === undefined) {
-            const row = this.solver.fresh() as Ty & { tag: 'meta' };
-            this.solver.markRow(row, 'union', loc);
-            this.solver.unify(t, union(row), loc);
-            return row;
-        }
-        return this.error(
-            'type-mismatch',
-            loc,
-            `Only a union can be spliced into a union, found ${printType(
-                this.solver.resolve(t),
-                undefined,
-                this.options.linearTypes,
-            )}`,
-        );
-    }
-    private parameterAnnotation(t: Type, vars: Map<string, Ty>, closed = false): FlowTy {
-        const outer = this.parameterEffects;
-        this.parameterEffects = true;
-        try {
-            return this.annotation(t, vars, closed);
-        } finally {
-            this.parameterEffects = outer;
-        }
-    }
-    /**
-     * The effect variable of a written arrow, from its `!` terms. With none it is inferred;
-     * with any, they are all it may perform.
-     */
-    private arrowEffects(t: Type & { type: 'fn' }, vars: Map<string, Ty>): number {
-        const items = t.needs?.flatMap((item) => ('effects' in item ? [item] : [])) ?? [];
-        const loc = t.loc ?? NOWHERE;
-        if (!items.length) {
-            // A declared type has no body to infer from.
-            if (!this.inferOmitted)
-                this.error(
-                    'missing-effects',
-                    loc,
-                    'A function that a `:=` type holds must say what effects it has',
-                );
-            return freshEffect();
-        }
-        if (items.length > 1 && items.some((item) => !item.effects.length))
-            this.error(
-                'invalid-effects',
-                items.find((item) => !item.effects.length)!.loc,
-                '`![]` says there are no effects, so no other `!` term can be beside it',
-            );
-        return this.effectSet(
-            items.flatMap((item) => item.effects),
-            loc,
-            vars,
-        );
-    }
-    /** A variable limited to what the terms of one arrow or lens list. */
-    private effectSet(terms: readonly EffectTerm[], loc: number, vars: Map<string, Ty>): number {
-        // A declared type has no body to infer from.
-        const declared = !this.inferOmitted;
-        const names = new Set<string>(),
-            variables = new Set<number>();
-        let scope = this.effectVariables.get(vars);
-        if (!scope) this.effectVariables.set(vars, (scope = new Map()));
-        for (const term of terms) {
-            const { name, loc } = term;
-            const own = this.signatureTerms.has(term);
-            const held = own ? this.signatureEffects : scope;
-            if (/^[a-z_]/.test(name.text)) {
-                if (declared)
-                    this.error(
-                        'open-effects',
-                        loc,
-                        `A \`:=\` type has no effect parameters, so \`!${name.text}\` cannot be used in what it holds`,
-                    );
-                let found = held.get(name.text);
-                if (found === undefined) {
-                    held.set(name.text, (found = freshEffect()));
-                    if (own) this.solver.effects.rigid(found, name.text, loc);
-                }
-                variables.add(found);
-            } else for (const effect of this.namedEffects(name, loc, new Set())) names.add(effect);
-        }
-        if (!names.size && variables.size === 1) return [...variables][0]!;
-        const effects = freshEffect();
-        for (const name of names) this.solver.effects.add(effects, name, NOWHERE);
-        for (const variable of variables) this.solver.effects.include(variable, effects, NOWHERE);
-        this.solver.effects.limit(effects, {
-            names: [...names].sort(),
-            vars: [...variables],
-            loc,
-            ...(this.parameterEffects ? { parameter: true as const } : {}),
-        });
-        return effects;
-    }
-    /** An effect, or those an alias such as `type Io = [Stdout, Stdin]` lists. */
-    private namedEffects(name: Id, loc: number, seen: Set<string>): string[] {
-        const definition =
-            this.typeDefinitions.get(name.text) ?? this.options.aliasDefinitions?.get(name.text);
-        if (definition?.kind === 'alias' && definition.effectId) return [definition.effectId];
-        const aliased = this.options.effectAliases?.get(name.text);
-        if (aliased) return [aliased];
-        if (definition?.kind === 'alias' && !definition.params.length && !seen.has(name.text)) {
-            seen.add(name.text);
-            const body = definition.body;
-            if (body.type === 'id') return this.namedEffects(body, loc, seen);
-            if (body.type === 'union' && body.cases.every((c) => !c.args.length))
-                return [
-                    ...body.cases.flatMap((c) =>
-                        this.namedEffects(
-                            { type: 'id', text: c.effectReference ?? c.name, loc: c.loc },
-                            loc,
-                            new Set(seen),
-                        ),
-                    ),
-                    ...(body.rest ? this.namedEffects(body.rest, loc, seen) : []),
-                ];
-        }
-        return this.error('unknown-effect', loc, `Unknown effect ${name.text}`);
-    }
-    /** A declared type has no body to infer a lens's effects from either. */
-    private requireLensEffects(lens: FlowTy, loc: number): void {
-        if (!this.inferOmitted && !this.statedLensEffects.has(lens))
-            this.error(
-                'missing-effects',
-                loc,
-                'A lens in a function that a `:=` type holds must say what ending it may perform, as in `~A![]`',
-            );
-    }
-    /**
-     * A parameter of a written function type. In dual mode, as in a definition, an unmarked one
-     * only reads its argument and a `mut` one takes ownership of it. A lens says so itself.
-     */
-    private parameterType(t: Type, vars: Map<string, Ty>, closed: boolean): FlowTy {
-        const dual = this.options.linearTypes;
-        if (t.type === 'mut') {
-            if (!dual) this.error('dual-only', t.loc, '`mut` needs dual mode');
-            return plain(this.valueAnnotation(t.value, vars, closed), OWNED);
-        }
-        const a = this.parameterAnnotation(t, vars, closed);
-        if (a.tag === 'flow') {
-            const owned = this.solver.lensOwnership(a.owned) === 'owned';
-            if (!owned && this.statedLensEffects.has(a))
-                this.error(
-                    'invalid-effects',
-                    t.loc ?? NOWHERE,
-                    'A borrowed lens parameter is never ended by the function that takes it, so it has no effects; remove the `!` suffix, or write `mut ~A` if the function takes the lens',
-                );
-            if (owned) this.requireLensEffects(a, t.loc ?? NOWHERE);
-        }
-        if (!dual || a.tag !== 'plain') return a;
-        return plain(a.value, isKinded(a.value) ? OWNED : SHARED);
-    }
-    /**
-     * The result of a written function type. In dual mode an unmarked one is shared, so it
-     * cannot be linear, and a `mut` one is the caller's. A lens says its own ownership, which
-     * has to be the one its parameters give it.
-     */
-    private resultType(t: Type, args: FlowTy[], vars: Map<string, Ty>, closed: boolean): FlowTy {
-        const dual = this.options.linearTypes;
-        const loc = t.loc ?? NOWHERE;
-        if (t.type === 'mut') {
-            if (!dual) this.error('dual-only', loc, '`mut` needs dual mode');
-            return plain(this.valueAnnotation(t.value, vars, closed), OWNED);
-        }
-        const result = this.annotation(t, vars, closed);
-        if (result.tag === 'flow') {
-            this.requireLensEffects(result, loc);
-            const borrows = args.some(
-                (a) => a.tag === 'flow' && this.solver.lensOwnership(a.owned) !== 'owned',
-            );
-            const owned = this.solver.lensOwnership(result.owned) === 'owned';
-            if (owned === borrows)
-                this.error(
-                    'lens-ownership-mismatch',
-                    loc,
-                    borrows
-                        ? 'This function borrows a lens, so the lens it returns is borrowed: write it without `mut`'
-                        : 'This function borrows no lens, so the lens it returns is owned: write it `mut ~A`',
-                );
-            return result;
-        }
-        if (!dual) return result;
-        // A kind that cannot be shared says the result is owned by itself.
-        if (isKinded(result.value)) return result;
-        this.sharedResult(result.value, loc);
-        return plain(result.value, SHARED);
-    }
-    private sharedResult(type: Ty, loc: number): void {
-        this.solver.require('Copyable', type, loc, [
-            'linear-plain',
-            'A result not written `mut` is shared, so it cannot be linear; write `=> mut T`',
-        ]);
-    }
-    /** Whether an item of `={...}>` names particular entries, rather than a row variable. */
-    private isClosedNeed(item: NeedsItem): boolean {
-        if ('effects' in item) return true;
-        if ('rest' in item) return false;
-        return 'name' in item || !this.isRowName(item.include);
-    }
-    private isRowName(type: Type): type is Id {
-        return (
-            type.type === 'id' &&
-            /^[a-z]/.test(type.text) &&
-            !isBuiltinTypeName(type.text) &&
-            !this.typeDefinitions.has(type.text)
-        );
-    }
-    /** A throws row that nothing has said anything about yet. */
-    private freshThrows(loc: number): Ty {
-        const row = this.solver.fresh() as Ty & { tag: 'meta' };
-        this.solver.markRow(row, 'union', loc);
-        return row;
-    }
-    /**
-     * `={...}>`. Records and fields are what a function needs, merged, with at most one row
-     * variable. Unions are what it throws. Where there is a union, the unions are all it
-     * throws; otherwise a row variable stands for what is needed and for what is thrown.
-     */
-    private effectsAnnotation(
-        items: NeedsItem[],
-        vars: Map<string, Ty>,
-        closed: boolean,
-    ): { needed: Ty; thrown?: Ty } {
-        const entries: Need[] = [];
-        let rest: Ty | undefined;
-        /** The name of the row variable, which names a throws row too. */
-        let variable: Id | undefined;
-        const thrown: { row: Ty; loc: number }[] = [];
-        const add = (name: string, type: Ty, loc: number) => {
-            if (entries.some((e) => e.name === name))
-                this.error('duplicate-dependency', loc, `The dependency ${name} is listed twice`);
-            this.solver.selfContained(type, loc);
-            entries.push({ name, type, from: loc });
-        };
-        const remainder = (id: Id) => {
-            if (rest) this.error('invalid-needs', id.loc, 'At most one row variable can be listed');
-            variable = id;
-            rest =
-                id.text === '_' && !closed
-                    ? this.solver.fresh()
-                    : this.valueAnnotation(id, vars, closed);
-        };
-        for (const item of items) {
-            if ('effects' in item) continue;
-            if ('rest' in item) remainder(item.rest);
-            else if ('name' in item) {
-                if (item.default !== undefined)
-                    this.error(
-                        'default-position',
-                        item.default.loc,
-                        'A dependency cannot have a default; field defaults are only allowed in a nominal record backing',
-                    );
-                add(item.name, this.valueAnnotation(item.type, vars, closed), item.loc);
-            } else if (this.isRowName(item.include)) remainder(item.include);
-            else {
-                const type = this.solver.prune(this.valueAnnotation(item.include, vars, closed));
-                if (type.tag === 'union') thrown.push({ row: type.row, loc: item.loc });
-                else if (type.tag !== 'record' || type.rest)
-                    this.error(
-                        'invalid-needs',
-                        item.loc,
-                        'A list in `={...}>` names closed record types, fields, unions that are thrown, and one row variable',
-                    );
-                else type.fields.forEach((f) => add(f.name, f.type, item.loc));
-            }
-        }
-        const needed = needs(entries, rest);
-        if (thrown.length) return { needed, thrown: this.mergedThrows(thrown) };
-        // A union declaration infers nothing, so there a variable only stands for needs.
-        if (!variable || closed) return { needed };
-        const key = `$throws:${variable.text}`;
-        let row = variable.text === '_' ? undefined : vars.get(key);
-        if (!row) {
-            row = this.freshThrows(variable.loc);
-            if (variable.text !== '_') vars.set(key, row);
-        }
-        return { needed, thrown: row };
-    }
-    /** Several unions as one throws row: no case twice, and at most one of them open. */
-    private mergedThrows(unions: { row: Ty; loc: number }[]): Ty {
-        if (unions.length === 1) return this.solver.prune(unions[0]!.row);
-        const fields = new Map<string, Ty>();
-        let rest: Ty | undefined;
-        for (const { row, loc } of unions) {
-            let t: Ty | undefined = this.solver.prune(row);
-            if (t.tag === 'record') {
-                for (const f of t.fields) {
-                    if (fields.has(f.name))
-                        this.error('duplicate-case', loc, `The error ${f.name} is listed twice`);
-                    fields.set(f.name, f.type);
-                }
-                t = t.rest;
-            }
-            if (!t) continue;
-            if (rest)
-                this.error('invalid-needs', loc, 'At most one of the unions thrown can be open');
-            rest = t;
-        }
-        return this.solver.row(
-            [...fields].map(([name, type]) => ({ name, type })),
-            rest,
-            unions[0]!.loc,
-            'union',
-        );
-    }
-    /**
      * A throws row that only the signature's own arrow mentions brings nothing: no argument
      * can say what is in it.
      */
@@ -3473,36 +3003,6 @@ export class Inferencer implements InferContext {
             return undefined;
         });
         if (uses === 1) this.solver.closeRow(tail, NOWHERE);
-    }
-    private valueAnnotation(t: Type, vars: Map<string, Ty>, closed = false): Ty {
-        const a = this.annotation(t, vars, closed);
-        if (a.tag !== 'plain')
-            return this.error(
-                'mode-mismatch',
-                t.loc ?? NOWHERE,
-                'Lens types are only allowed in function argument/result positions',
-            );
-        return a.value;
-    }
-    private uniqueFields<F extends { name: string; loc: number }>(fields: F[], loc: number): F[] {
-        const seen = new Map<string, F>();
-        for (const f of fields) {
-            const first = seen.get(f.name);
-            if (first)
-                this.error(
-                    'duplicate-field',
-                    f.loc ?? loc,
-                    `Duplicate record field ${f.name}`,
-                    this.labelled(first, 'it is first here'),
-                );
-            seen.set(f.name, f);
-        }
-        return fields;
-    }
-    private components(type: Ty, count: number, loc: number): Ty[] {
-        const items = Array.from({ length: count }, () => this.solver.fresh());
-        this.solver.unify(type, tuple(...items), loc);
-        return items;
     }
     private reserved(identity: string, loc: number): void {
         // A module graph names a declaration by its identity; the word is what was written.
@@ -3645,7 +3145,7 @@ export class Inferencer implements InferContext {
             case 'tuple': {
                 this.matching(
                     () => this.explain.patternReason(),
-                    () => this.components(type, p.items.length, p.loc),
+                    () => this.annotations.components(type, p.items.length, p.loc),
                 ).forEach((v, i) =>
                     this.pattern(
                         p.items[i],
@@ -3685,7 +3185,7 @@ export class Inferencer implements InferContext {
                     );
                 if (p.rest && p.rest.type !== 'id' && p.rest.type !== 'drop')
                     this.error('invalid-rest', p.rest.loc, '`...` takes a name or `_`');
-                const fields = this.uniqueFields(p.fields, p.loc).map((f) => ({
+                const fields = this.annotations.uniqueFields(p.fields, p.loc).map((f) => ({
                     ...f,
                     type: this.solver.fresh(),
                 }));
@@ -4530,7 +4030,7 @@ export class Inferencer implements InferContext {
                       );
             case 'record': {
                 // Fields evaluate in source order; the type is order-independent.
-                this.uniqueFields(n.fields, n.loc);
+                this.annotations.uniqueFields(n.fields, n.loc);
                 const wrapper = this.recordType(n, expected),
                     key = wrapper && constructorKey(wrapper, wrapper);
                 if (key) this.resolved.set(n, key);
@@ -5178,7 +4678,7 @@ export class Inferencer implements InferContext {
         this.solver.settleOpenModes();
         for (const { mode, from, parameter, value, loc } of this.conversions) {
             if (!this.options.linearTypes || this.solver.modeOf(mode) === from) continue;
-            if (!parameter) this.sharedResult(value, loc);
+            if (!parameter) this.annotations.sharedResult(value, loc);
             else {
                 // Whoever receives it may only read it, so may neither consume it nor object
                 // to its being kept.
@@ -5268,7 +4768,7 @@ export class Inferencer implements InferContext {
                 'The signature says the result is `mut`, but the definition returns a shared value; `dup` it',
             );
         if (wanted !== 'shared') return inferred;
-        this.sharedResult(own.result.value, loc);
+        this.annotations.sharedResult(own.result.value, loc);
         return { ...found, result: plain(found.result.value, SHARED) };
     }
     /**
@@ -5719,7 +5219,7 @@ export class Inferencer implements InferContext {
         const root = n === this.rootFunction ? this.signature : undefined;
         const args = n.args.map((a, i): FlowTy => {
             const read = this.solver.fresh();
-            const annotated = a.typ && this.parameterAnnotation(a.typ, vars);
+            const annotated = a.typ && this.annotations.parameterAnnotation(a.typ, vars);
             const stated =
                 root && this.rootDeclaration?.ann.type === 'fn'
                     ? this.rootDeclaration.ann.args[i]
@@ -5804,7 +5304,12 @@ export class Inferencer implements InferContext {
                         ) ||
                             statesNeeds(declared))))
             )
-                this.solver.unifyFlow(type, this.annotation(declared, vars), a.pat.loc, false);
+                this.solver.unifyFlow(
+                    type,
+                    this.annotations.annotation(declared, vars),
+                    a.pat.loc,
+                    false,
+                );
             return type;
         });
         const parameterIds = new Set(parameters.flat());
@@ -5858,13 +5363,13 @@ export class Inferencer implements InferContext {
             const wanted = either(
                 this.solver,
                 root && valueOf(root.result),
-                n.ann ? valueOf(this.annotation(n.ann, vars)) : undefined,
+                n.ann ? valueOf(this.annotations.annotation(n.ann, vars)) : undefined,
                 resultHint(this.solver, expected),
             );
             const stated = root
                 ? valueOf(root.result)
                 : n.ann
-                  ? valueOf(this.annotation(n.ann, vars))
+                  ? valueOf(this.annotations.annotation(n.ann, vars))
                   : undefined;
             if (this.options.recovery && stated) this.expectTails(n.body, stated);
             const value = this.linear(n.body, sub, wanted);
@@ -5893,7 +5398,7 @@ export class Inferencer implements InferContext {
                 this.solver.unify(v.final, v.captured.root.type, n.loc);
         });
         if (n.ann) {
-            const stated = this.annotation(n.ann, vars);
+            const stated = this.annotations.annotation(n.ann, vars);
             this.matching(
                 () => ({
                     subject: 'the result of this function',
@@ -6524,7 +6029,7 @@ export class Inferencer implements InferContext {
     private rebuiltInner(matched: Pat, written: Pat, view: Ty): Ty {
         /** The parts of `view`, one for each of `parts`. */
         const each = (parts: Pat[], of: Pat[]): Ty[] => {
-            const views = this.components(view, parts.length, matched.loc);
+            const views = this.annotations.components(view, parts.length, matched.loc);
             return parts.map((p, i) => this.rebuilt(p, of[i]!, views[i]!));
         };
         switch (matched.type) {
@@ -6722,7 +6227,9 @@ export class Inferencer implements InferContext {
                     targets,
                     provenance: views.flatMap((v) => v.provenance ?? v.targets),
                     put: (t) =>
-                        this.components(t, views.length, n.loc).forEach((v, i) => views[i].end(v)),
+                        this.annotations
+                            .components(t, views.length, n.loc)
+                            .forEach((v, i) => views[i].end(v)),
                 };
             }
             case 'apply':

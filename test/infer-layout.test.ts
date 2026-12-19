@@ -10,6 +10,15 @@ const inferDirectory = join(import.meta.dir, '../src/frontend/infer');
 
 const allowedImports: Record<string, readonly string[]> = {
     // Outside-directory targets are listed by their normalized path, as the scan sees them.
+    annotations: [
+        '../../effects',
+        '../ast',
+        '../constraints',
+        '../mismatch',
+        '../type-names',
+        '../types',
+        'context',
+    ],
     context: [
         '../../check-options',
         '../../diagnostics',
