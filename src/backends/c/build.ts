@@ -9,8 +9,6 @@ import { parseRun } from '@/src/backend/protocol.ts';
 export type BuildOptions = {
     compiler: string;
     target?: TargetConfig;
-    wasm?: boolean;
-    node?: string;
     optimize?: boolean;
     sanitize?: boolean;
     expected?: unknown[];
@@ -58,7 +56,7 @@ function version(command: string): Promise<string> {
 export async function buildAndRun(source: string, options: BuildOptions): Promise<unknown[]> {
     const directory = await mkdtemp(join(tmpdir(), 'laminar-c-'));
     const input = join(directory, 'program.c'),
-        output = join(directory, options.wasm ? 'program.js' : 'program');
+        output = join(directory, 'program');
     const args = [
         '-std=c11',
         '-Wall',
@@ -77,15 +75,11 @@ export async function buildAndRun(source: string, options: BuildOptions): Promis
             '-fno-omit-frame-pointer',
             '-fno-sanitize-recover=all',
         );
-    if (options.wasm) args.push('-sENVIRONMENT=node', '-sEXIT_RUNTIME=1', '-sASSERTIONS=1');
     await writeFile(input, source);
-    const [compilerVersion, runtimeVersion] = await Promise.all([
-        version(options.compiler),
-        options.wasm ? version(options.node ?? 'node') : undefined,
-    ]);
+    const compilerVersion = await version(options.compiler);
     await writeFile(
         join(directory, 'build.json'),
-        JSON.stringify({ options, args, compilerVersion, runtimeVersion }, null, 2),
+        JSON.stringify({ options, args, compilerVersion }, null, 2),
     );
     const run = async (
         command: string,
@@ -98,11 +92,10 @@ export async function buildAndRun(source: string, options: BuildOptions): Promis
             env.ASAN_OPTIONS = [env.ASAN_OPTIONS, 'detect_stack_use_after_return=1']
                 .filter(Boolean)
                 .join(':');
-        // Host SDK include injection breaks Emscripten and bypasses native system-header treatment.
+        // Host SDK include injection bypasses native system-header treatment.
         delete env.CPATH;
         delete env.C_INCLUDE_PATH;
         delete env.CPLUS_INCLUDE_PATH;
-        if (options.wasm) delete env.SDKROOT;
         const result = await runProcess(command, args, env, input);
         if (result.error || result.status !== 0) {
             await writeFile(
@@ -131,7 +124,6 @@ export async function buildAndRun(source: string, options: BuildOptions): Promis
     delete buildEnv.CPATH;
     delete buildEnv.C_INCLUDE_PATH;
     delete buildEnv.CPLUS_INCLUDE_PATH;
-    if (options.wasm) delete buildEnv.SDKROOT;
     await cachedBuild(
         {
             source,
@@ -141,13 +133,10 @@ export async function buildAndRun(source: string, options: BuildOptions): Promis
             flags: args.map((a) => (a === input ? '<input>' : a === output ? '<output>' : a)),
             env: buildEnv,
             output,
-            bypass: options.wasm,
         },
         () => run(options.compiler, args, 'c-build'),
     );
-    const text = options.wasm
-        ? await run(options.node ?? 'node', [output], 'c-runtime', options.stdin)
-        : await run(output, [], 'c-runtime', options.stdin);
+    const text = await run(output, [], 'c-runtime', options.stdin);
     try {
         const { results, output } = parseRun(text);
         if (options.expected && JSON.stringify(results) !== JSON.stringify(options.expected))

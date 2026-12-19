@@ -22,8 +22,7 @@ const outputBindings = (source: string) =>
  * `LAMINAR_BACKENDS=reference,native,go,linear`. Without it, the typed-IR reference
  * always runs, and `LAMINAR_EXEC=1` adds every compiled backend. The shared corpus also
  * runs `linear`, the value-passing backend, which needs no toolchain: see
- * `corpusBackends`. Wasm is not a corpus backend: it builds the same C as native through
- * Emscripten.
+ * `corpusBackends`.
  */
 export type BackendName = 'reference' | 'native' | 'go' | 'linear' | 'ts';
 export const backendNames: readonly BackendName[] = ['reference', 'native', 'go', 'linear', 'ts'];
@@ -57,7 +56,7 @@ function hasTool(command: string, args: string[]) {
     return toolchains.get(command)!;
 }
 
-/** A selected CI backend must be available. Emscripten joins native when installed. */
+/** A selected CI backend must be available. */
 export function backendAvailable(name: BackendName): boolean {
     const present =
         name === 'reference' ||
@@ -70,9 +69,7 @@ export function backendAvailable(name: BackendName): boolean {
     return present;
 }
 
-export function executionEnabled(name: 'native' | 'go' | 'wasm32') {
-    if (name === 'wasm32')
-        return selectedBackends().includes('native') && hasTool('emcc', ['--version']);
+export function executionEnabled(name: 'native' | 'go') {
     return selectedBackends().includes(name) && backendAvailable(name);
 }
 

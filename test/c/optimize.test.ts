@@ -37,10 +37,6 @@ for (const [name, source, expected] of samples) {
                     expected,
                 ]);
             }
-            if (executionEnabled('wasm32'))
-                expect(
-                    await buildAndRun(code, { compiler: 'emcc', wasm: true, optimize: true }),
-                ).toEqual([expected]);
         }
     }, 60000);
 }

@@ -237,7 +237,7 @@ rejects "unbound-name" { size }
         expect(run('test', file)).toContain('2 passed');
         for (const target of ['reference', 'js'])
             expect(run('run', file, '--target', target).trim()).toBe('2');
-        for (const target of ['native', 'go', 'wasm32', 'js'] as const) {
+        for (const target of ['native', 'go', 'js'] as const) {
             if (target !== 'js' && !executionEnabled(target)) continue;
             const output = target === 'js' ? [] : ['-o', join(directory, `emit-${target}`)];
             expect(run('emit', file, '--target', target, ...output).length).toBeGreaterThan(0);
