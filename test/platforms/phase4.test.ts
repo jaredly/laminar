@@ -1,5 +1,5 @@
-// Phase 4 gates: a TypeScript host/driver (including tasks) and Emscripten Node as a separate
-// deployment environment, while unsupported environments fail before any tool runs.
+// Phase 4 gates: a TypeScript host/driver (including tasks) and portable deployment environments,
+// while unsupported environments fail before any tool runs.
 import { afterAll, describe, expect, test } from 'bun:test';
 import {
     cpSync,

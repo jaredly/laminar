@@ -1,4 +1,4 @@
-// Platform unions 04 stage 9: one small corpus, one transcript, six profiles, for recursive types
+// Platform unions 04 stage 9: one small corpus, one transcript, five profiles, for recursive types
 // and nominal sums. `wasm-direct-node` joined in wasm platform stage 3 phase 6: its recursive
 // nominals are named wire definitions with a depth argument (see the engine measurements below).
 //
@@ -18,7 +18,7 @@
 //     that grows a value past the cap), and a host-built cyclic value refused instead of looped on;
 //   - a recursive value in a checked-error payload next to a real error, valid, at the cap and over it.
 //
-// Each host prints the same transcript, which is compared against one expected text, so the six
+// Each host prints the same transcript, which is compared against one expected text, so the five
 // profiles are compared with one another and not merely each with itself. Browser profiles have no
 // executable: `ts-browser` imports the built ES module and asks it for the transcript (the
 // repository's existing browser harness).

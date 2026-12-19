@@ -1,4 +1,4 @@
-// Platform unions stage 6: one small corpus, one transcript, six profiles.
+// Platform unions stage 6: one small corpus, one transcript, four profiles.
 //
 // A real host for each profile (a C program, a Go program and a TypeScript driver) builds the
 // same Laminar module through the artifact assembler and runs the same script: `Found("héllo ✓")`
@@ -8,7 +8,7 @@
 // multi-payload case, byte payloads copied across the call, and a union carried inside a
 // checked-error payload beside a real declared error (whose case numbers collide with the union's
 // on purpose). Each host prints the same transcript, which is compared against one expected text,
-// so the six profiles are compared with one another and not merely each with itself.
+// so the four profiles are compared with one another and not merely each with itself.
 //
 // Browser profiles have no executable: `ts-browser` imports the built ES module and asks it for
 // the transcript, which is the repository's existing browser conformance harness (built products

@@ -303,8 +303,8 @@ That is the shape of the boundary between the two kinds of change: an author dec
 operation, and then had to wait for the compiler. Once unions are supported, step 3 is an ordinary
 declaration-only extension again (the same three edits as steps 1 and 2): `Env.lookup` builds a union in
 each host, and `Env.describe` takes one and inspects it, so the walkthrough shows construction and
-inspection on C, Go and ts-node. The browser profiles are not walkthrough adapters; they
-run the same union corpus in `test/boundary/union-conformance.test.ts` (see below).
+inspection on C, Go and ts-node. The browser profile is not a walkthrough adapter; it
+runs the same union corpus in `test/boundary/union-conformance.test.ts` (see below).
 
 ### What a union is at the boundary
 
@@ -399,8 +399,8 @@ switch (value.tag) { case 'Found': return value.items[0]; case 'Missing': return
   generator version changed, so cached builds of unions-free programs are rebuilt once).
 
 Conformance is `test/boundary/union-conformance.test.ts`: one Laminar module and one transcript, run by
-a real host on each of the six profiles (`c-native`, `go-native`, `ts-node`, `ts-browser` and the two
-direct Wasm profiles, whose built modules are imported in-process), covering
+a real host on each of the four profiles (`c-native`, `go-native`, `ts-node` and `ts-browser`, whose
+built module is imported in-process), covering
 `Found("héllo ✓")` and `Missing()`, union parameters and results in both directions, a nested union, a
 multi-payload case, byte payloads copied across the call, and a union carried in a checked-error payload
 beside a real declared error. A profile whose toolchain is missing is skipped with a warning and an
@@ -435,7 +435,8 @@ is bytes.
   path; that is the measurement-driven work of tasks 05 and 06.
 
 Conformance is `test/boundary/list-conformance.test.ts`: one module and one transcript run by a real host
-on each of the six profiles, covering a hosted operation that takes a string and returns a list of records
+on each of the five profiles (`c-native`, `go-native`, `ts-node`, `ts-browser` and `wasm-direct-node`),
+covering a hosted operation that takes a string and returns a list of records
 (`List({id: Int, name: String})`, reached through an exported wrapper),
 an exported step that takes and returns a list of records (empty, three rows and 20000 rows, with the
 input and the producer's storage clobbered after the call), `Vector(Float)` in and a union that carries
@@ -500,8 +501,9 @@ JavaScriptCore in a browser are not measured, so the cap is not advertised for t
   every ABI fingerprint and cache key, so cached builds are rebuilt once. Nothing about a boundary without these
   types changes except that fingerprint.
 
-Conformance is `test/boundary/recursive-conformance.test.ts`: one module and one transcript run by a real host
-on each of the six profiles (the optimizer off and on, C under the sanitizers), covering `Tree` through a
+Conformance is `test/boundary/recursive-conformance.test.ts`: one module and one transcript run by a real
+host on each of the five profiles (`c-native`, `go-native`, `ts-node`, `ts-browser` and `wasm-direct-node`;
+the optimizer off and on, C under the sanitizers), covering `Tree` through a
 list with the host's storage freed and the producer released before the result is read, a leaf, the empty
 branch and 20000 children, `Chain`, mutual recursion, a nominal sum with and without payloads, the generic
 `Node(Msg)` as parameter and result, the depth cap (999 links accepted, 1000 and 100000 refused; a program that

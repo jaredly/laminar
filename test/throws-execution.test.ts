@@ -52,9 +52,9 @@ for (const backend of selectedBackends().filter((b) => b !== 'reference'))
             },
         );
 
-// Wasm builds the same C through Emscripten.
+// The C target emits the same throws programs.
 for (const sample of throwsSamples)
-    it(`emits C for wasm: ${sample.name}`, () => {
+    it(`emits C: ${sample.name}`, () => {
         expect(() =>
             compileSource(checkedEntry(sample.source), { target: cTestTarget('test') }),
         ).not.toThrow();

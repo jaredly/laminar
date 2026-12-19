@@ -387,7 +387,7 @@ describe('step 3: a payload union', () => {
     // Both cases, through real hosts: the host builds `Found("héllo ✓")` and `Missing()` with the
     // generated constructors (a hosted result), and inspects the same two values on the way back
     // (a hosted parameter). C, Go and ts-node must print the same text. The walkthrough has no
-    // browser or Emscripten adapters; those profiles run the same union corpus in
+    // browser adapter; the browser profile runs the same union corpus in
     // test/boundary/union-conformance.test.ts.
     const lookupOutput = 'found: héllo ✓\nmissing\nhost saw: Found(héllo ✓)\nhost saw: Missing\n';
     it('constructs and inspects both cases on every available adapter', () => {

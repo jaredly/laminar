@@ -4,6 +4,10 @@ Status: audit and proposed direction (not an implementation plan)
 Date: 2026-12-17
 Base: `main` at `48ba77a8`
 
+Update (2026-12-19): the Emscripten targets (`emscripten-node` and the Emscripten
+`wasm-browser`) were retired, and boundary recipes now use `profile` as their only
+discriminator; see [`retire-emscripten-targets.md`](../done/retire-emscripten-targets.md).
+
 This is a structural audit of the TypeScript compiler, evaluator, boundary/platform
 layer, playground, and repository layout. It looks for dead and historical code,
 duplication, unclear ownership, and dependency cycles that make changes expensive.

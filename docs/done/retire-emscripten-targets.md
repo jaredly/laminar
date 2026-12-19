@@ -1,6 +1,6 @@
 # Remove the Emscripten targets and make profiles the recipe discriminator
 
-Status: proposed.
+Status: complete.
 
 Delete `emscripten-node` and `wasm-browser`, then collapse the remaining recipe
 kinds into `BoundaryProfile`. After the deletion the two lists are 1:1, so a second
@@ -20,8 +20,8 @@ kinds into `BoundaryProfile`. After the deletion the two lists are 1:1, so a sec
   same cleanup only if it does not sprawl.
 - `AssemblyRecipe` becomes a union discriminated by `profile`; delete `kind` from
   emitted recipes and switch assembly/recipe consumers to `profile`. Update the
-  follow-up [boundary-assembly-drivers.md](boundary-assembly-drivers.md) to key drivers
-  by profile.
+  follow-up [boundary-assembly-drivers.md](../plans/boundary-assembly-drivers.md) to key
+  drivers by profile.
 
 ## Phases
 
@@ -54,7 +54,7 @@ and golden snapshots. Remove duplicate section/kind spellings where the profile 
 says the same thing, and revise [boundary-assembly-drivers.md](boundary-assembly-drivers.md)
 to key `AssemblyDriver`s by profile (optional phase 7 gets smaller).
 
-### 5. Verify and close out — simple
+### 5. Verify and close out — simple (complete)
 Grep for leftover `emscripten`, `emcc`, `wasm32`, `c-wasm32`, `stackBytes` and
 `recipe.kind` references; check tests and docs. Run typecheck, format check, web build,
 golden snapshots, boundary/assembly/platform suites and the direct-Wasm Node/browser

@@ -1,4 +1,4 @@
-// Platform unions 03 stage 6: one small corpus, one transcript, six profiles, for lists and vectors.
+// Platform unions 03 stage 6: one small corpus, one transcript, five profiles, for lists and vectors.
 // `wasm-direct-node` joined in wasm platform stage 3 phase 5: a `List` is a nil/cons chain in the
 // guest and crosses its bridge as one wire list, converted by loops.
 //
@@ -16,7 +16,7 @@
 //   - `Vector(Float)` in and a union that carries a list (`Found(List(String))`) out;
 //   - a list of unions, a list of lists, and `Vector(U8)` (bytes) beside `List(U8)` (a list).
 //
-// Each host prints the same transcript, which is compared against one expected text, so the six
+// Each host prints the same transcript, which is compared against one expected text, so the five
 // profiles are compared with one another and not merely each with itself. Browser profiles have no
 // executable: `ts-browser` imports the built ES module and asks it for the transcript (the
 // repository's existing browser harness).

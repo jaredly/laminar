@@ -86,7 +86,7 @@ it('rejects signatures wider than the host contract', () => {
     module.functions.push(func('wide', 1001));
     expect(() => encodeWasm(module)).toThrow(/1000 parameters/);
 });
-it('validates and keys the direct target independently of Emscripten and runtime', () => {
+it('validates and keys the direct target independently of runtime', () => {
     const target = wasmTarget();
     expect(targetKey(target)).not.toBe(targetKey(wasmTarget({ runtime: 'wasm-browser' })));
     for (const bad of [

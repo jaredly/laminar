@@ -1388,8 +1388,7 @@ test "t" { assertEqual(uses(), 1) }`),
     });
 });
 
-// Compiled backends run only when selected, as for the shared corpus; C through
-// Emscripten joins the native one where its toolchain is.
+// Compiled backends run only when selected, as for the shared corpus.
 
 describe('mutual recursion on the backends', () => {
     for (const sample of [...mutualRecursionSamples, entryFirstSample]) {

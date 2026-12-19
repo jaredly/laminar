@@ -35,7 +35,7 @@ is a recommendation, not a settled decision.
 
 - Accept `--target ts` with `--hot-reload`/`--repl` (and keep `reference` as the default when no
   target is given). Update the usage text and the target-refusal message. `--target native`, `go`,
-  `wasm32`, `wasm`, `js`, `linear` stay explicitly unsupported until their own task.
+  `wasm`, `js`, `linear` stay explicitly unsupported until their own task.
 - Let `runHotCli` take a session factory (or an engine) instead of constructing the reference
   session directly. `cli-runner` selects `createTsHotSession` for `ts` and supplies:
   - `hostOperations`: `demoIoHostOperations(stdout, files, { suspend })` for `local:demo-io`; an
