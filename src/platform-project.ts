@@ -278,12 +278,12 @@ export function deriveAssemblyFiles(
             files.push({ path, bytes: file.file.bytes });
         }
     };
-    if (section.section.kind === 'c-native') {
+    if (section.profile === 'c-native') {
         const c = section.section;
         for (const root of c.sourceRoots) addTree(root, `source root ${JSON.stringify(root)}`);
         for (const root of c.includeRoots) addTree(root, `include root ${JSON.stringify(root)}`);
         for (const source of c.sources) addFile(source, `source ${JSON.stringify(source)}`);
-    } else if (section.section.kind === 'go-native') {
+    } else if (section.profile === 'go-native') {
         addTree(section.section.module, `Go module ${JSON.stringify(section.section.module)}`);
     } else {
         addTree(

@@ -91,7 +91,7 @@ describe('the keeper platform assembles for the reference interface', () => {
 
             it('selects ABI 3 and declares no operations module', () => {
                 expect(emitted.abiVersion).toBe(3);
-                expect(emitted.recipe.kind).toBe(target === 'ts' ? 'ts-node' : 'ts-browser');
+                expect(emitted.recipe.profile).toBe(target === 'ts' ? 'ts-node' : 'ts-browser');
                 expect('operations' in emitted.recipe).toBe(false);
             });
 

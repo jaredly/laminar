@@ -142,7 +142,7 @@ describe('browser profiles without a toolchain', () => {
         expect(project.product).toBe('embedded');
         const emitted = emitProject(project);
         expect(emitted.recipe.output).toBe('module');
-        expect(emitted.recipe.kind).toBe('ts-browser');
+        expect(emitted.recipe.profile).toBe('ts-browser');
         const paths = emitted.files.map((f) => f.path);
         expect(paths).toContain('laminar_generated/program.ts');
         expect(paths).toContain('laminar_generated/schema/config.ts');

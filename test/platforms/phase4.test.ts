@@ -114,7 +114,6 @@ describe('TypeScript host and driver', () => {
         const paths = emitted.files.map((file) => file.path);
         expect(paths).toContain('laminar_generated/program.ts');
         expect(paths).toContain('build/recipe.json');
-        expect(emitted.recipe.kind).toBe('ts-node');
         expect(emitted.recipe.profile).toBe('ts-node');
         expect(emitted.recipe.executable).toBe('dist/host/ts/driver.js');
         expect(

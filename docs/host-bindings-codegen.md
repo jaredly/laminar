@@ -284,8 +284,10 @@ Bool accepts only 0/1 in C.
   `files`. Stage 3 stages these relative paths verbatim, then stages host sources and assets
   derived from the validated assembly declaration.
 - The recipe carries `profile`, `targetKey`, ABI/generator versions and fingerprint, `output`,
-  `bindings`, `assets`, generated file hashes and `additionalFingerprints`. C adds `sources`,
-  `sourceRoots` and `includeRoots`; Go adds `module`.
+  `bindings`, `assets`, generated file hashes and `additionalFingerprints`. `profile` is the
+  discriminant of the recipe union (there is no separate `kind`): C adds `sources`, `sourceRoots`
+  and `includeRoots`; Go adds `module`; the TypeScript and direct Wasm profiles add `module`,
+  `entry` and optional `operations` (direct Wasm also records `bridgeVersion`).
 - Without an assembly declaration, C sources/roots contain generated inputs and the Go module is
   `"."`. With a declaration, emission includes the selected host source/module declarations.
 - Generated `.c`/`.go` files must be compiled together with their bindings; C needs the

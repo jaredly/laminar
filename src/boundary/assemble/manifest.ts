@@ -8,9 +8,8 @@ import type {
     AssemblyCNativeSection,
     AssemblyGoNativeSection,
     AssemblyInput,
-    AssemblyTSBrowserSection,
-    AssemblyTSNodeSection,
-    AssemblyWasmDirectNodeSection,
+    AssemblyTSSection,
+    AssemblyWasmDirectSection,
     BoundaryDiagnostic,
     BoundaryProfile,
     ValidatedAssemblySection,
@@ -296,7 +295,6 @@ const cSection = (
     }
 
     return {
-        kind: 'c-native',
         sources,
         sourceRoots,
         includeRoots,
@@ -340,7 +338,6 @@ const goSection = (
     const assets = parseAssets(table.assets, where, diagnostics);
 
     return {
-        kind: 'go-native',
         module: module ?? '',
         assets,
     };
@@ -349,13 +346,14 @@ const goSection = (
 const tsSection = (
     table: { readonly [k: string]: JsonValue },
     diagnostics: BoundaryDiagnostic[],
-    kind: 'ts-node' | 'ts-browser' | 'wasm-direct-node' | 'wasm-direct-browser' = 'ts-node',
-): AssemblyTSNodeSection | AssemblyTSBrowserSection | AssemblyWasmDirectNodeSection => {
-    const where = `the ${kind} assembly`;
+    profile: 'ts-node' | 'ts-browser' | 'wasm-direct-node' | 'wasm-direct-browser',
+): AssemblyTSSection | AssemblyWasmDirectSection => {
+    const where = `the ${profile} assembly`;
+    const directWasm = isDirectWasmProfile(profile);
     diagnostics.push(
         ...unknownFields(
             table,
-            kind === 'wasm-direct-node' || kind === 'wasm-direct-browser'
+            directWasm
                 ? ['module', 'entry', 'operations', 'maxMemoryPages', 'assets']
                 : ['module', 'entry', 'operations', 'assets'],
             where,
@@ -410,14 +408,13 @@ const tsSection = (
             );
         else maxMemoryPages = pages;
     }
-    return {
-        kind,
+    const section: AssemblyTSSection = {
         module: module ?? '',
         entry: entry ?? '',
         ...(operations !== undefined ? { operations } : {}),
-        ...(maxMemoryPages !== undefined ? { maxMemoryPages } : {}),
         assets,
-    } as AssemblyTSNodeSection | AssemblyTSBrowserSection | AssemblyWasmDirectNodeSection;
+    };
+    return directWasm && maxMemoryPages !== undefined ? { ...section, maxMemoryPages } : section;
 };
 
 /**
@@ -441,31 +438,56 @@ export function validateAssemblyDeclaration(
             ),
         );
     const diagnostics: BoundaryDiagnostic[] = [];
-    const section =
-        profile === 'c-native'
-            ? cSection(declaration, diagnostics)
-            : profile === 'go-native'
-              ? goSection(declaration, diagnostics)
-              : tsSection(
-                    declaration,
-                    diagnostics,
-                    profile === 'ts-browser'
-                        ? 'ts-browser'
-                        : isDirectWasmProfile(profile)
-                          ? (profile as 'wasm-direct-node' | 'wasm-direct-browser')
-                          : 'ts-node',
-                );
-    if (diagnostics.length) return invalid(...diagnostics);
+    const bindingDiagnostics: BoundaryDiagnostic[] = [];
     let bindings: string | undefined;
-    if (assembly.bindings !== undefined) {
-        bindings = normalizePathField(assembly.bindings, 'the generated bindings', diagnostics);
-        if (diagnostics.length) return invalid(...diagnostics);
+    if (assembly.bindings !== undefined)
+        bindings = normalizePathField(
+            assembly.bindings,
+            'the generated bindings',
+            bindingDiagnostics,
+        );
+    const withBindings = <T extends { readonly bindings?: string }>(section: T): T =>
+        bindings === undefined ? section : { ...section, bindings };
+    let section: ValidatedAssemblySection;
+    switch (profile) {
+        case 'c-native':
+            section = {
+                schemaVersion: 1,
+                profile,
+                section: withBindings(cSection(declaration, diagnostics)),
+            };
+            break;
+        case 'go-native':
+            section = {
+                schemaVersion: 1,
+                profile,
+                section: withBindings(goSection(declaration, diagnostics)),
+            };
+            break;
+        case 'ts-node':
+        case 'ts-browser':
+            section = {
+                schemaVersion: 1,
+                profile,
+                section: withBindings(
+                    tsSection(declaration, diagnostics, profile) as AssemblyTSSection,
+                ),
+            };
+            break;
+        case 'wasm-direct-node':
+        case 'wasm-direct-browser':
+            section = {
+                schemaVersion: 1,
+                profile,
+                section: withBindings(
+                    tsSection(declaration, diagnostics, profile) as AssemblyWasmDirectSection,
+                ),
+            };
+            break;
     }
-    return valid({
-        schemaVersion: 1,
-        profile,
-        section: bindings === undefined ? section : { ...section, bindings },
-    });
+    diagnostics.push(...bindingDiagnostics);
+    if (diagnostics.length) return invalid(...diagnostics);
+    return valid(section);
 }
 
 /**
@@ -476,47 +498,43 @@ export function defaultAssemblySection(
     profile: BoundaryProfile,
     assets: readonly AssemblyAsset[],
 ): ValidatedAssemblySection {
-    if (profile === 'c-native')
-        return {
-            schemaVersion: 1,
-            profile,
-            section: {
-                kind: 'c-native',
-                sources: [],
-                sourceRoots: [],
-                includeRoots: [],
-                assets: [...assets],
-            },
-        };
-    if (profile === 'ts-node' || profile === 'ts-browser')
-        return {
-            schemaVersion: 1,
-            profile,
-            section: {
-                kind: profile,
-                module: '.',
-                entry: 'main.ts',
-                assets: [...assets],
-            },
-        };
-    if (profile === 'wasm-direct-node' || profile === 'wasm-direct-browser')
-        return {
-            schemaVersion: 1,
-            profile,
-            section: {
-                kind: profile,
-                module: '.',
-                entry: 'main.mjs',
-                assets: [...assets],
-            },
-        };
-    return {
-        schemaVersion: 1,
-        profile,
-        section: {
-            kind: 'go-native',
-            module: '.',
-            assets: [...assets],
-        },
-    };
+    const list = [...assets];
+    switch (profile) {
+        case 'c-native':
+            return {
+                schemaVersion: 1,
+                profile,
+                section: { sources: [], sourceRoots: [], includeRoots: [], assets: list },
+            };
+        case 'go-native':
+            return {
+                schemaVersion: 1,
+                profile,
+                section: { module: '.', assets: list },
+            };
+        case 'ts-node':
+            return {
+                schemaVersion: 1,
+                profile,
+                section: { module: '.', entry: 'main.ts', assets: list },
+            };
+        case 'ts-browser':
+            return {
+                schemaVersion: 1,
+                profile,
+                section: { module: '.', entry: 'main.ts', assets: list },
+            };
+        case 'wasm-direct-node':
+            return {
+                schemaVersion: 1,
+                profile,
+                section: { module: '.', entry: 'main.mjs', assets: list },
+            };
+        case 'wasm-direct-browser':
+            return {
+                schemaVersion: 1,
+                profile,
+                section: { module: '.', entry: 'main.mjs', assets: list },
+            };
+    }
 }

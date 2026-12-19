@@ -201,7 +201,6 @@ describe('wasm-direct-browser: embedded stepper product', () => {
             '#!',
         );
         const recipe = JSON.parse(readFileSync(join(destination, 'build/recipe.json'), 'utf8'));
-        expect(recipe.kind).toBe('wasm-direct-browser');
         expect(recipe.profile).toBe('wasm-direct-browser');
         expect(recipe.output).toBe('module');
         expect(recipe.executable).toBe('laminar_generated/loader.mjs');

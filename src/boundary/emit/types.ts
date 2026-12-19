@@ -95,11 +95,10 @@ export type RecipeInputs = {
  * The declarative assembly recipe. Stage 2 keeps it as a typed object; stage 3 serializes it as
  * JSON at `build/recipe.json`, stages the declared host inputs and invokes tools. `sources` and
  * `sourceRoots` include the generated program source, so the recipe is useful even before the
- * caller supplies host sources.
+ * caller supplies host sources. `profile` is the discriminant; there is no duplicate kind.
  */
-export type AssemblyRecipe = {
+type SharedAssemblyRecipe = {
     readonly schemaVersion: 1;
-    readonly profile: BoundaryProfile;
     readonly targetKey: string;
     readonly abiVersion: number;
     readonly generatorVersion: number;
@@ -116,49 +115,47 @@ export type AssemblyRecipe = {
     readonly inputs?: RecipeInputs;
     readonly generated: readonly RecipeGeneratedInput[];
     readonly additionalFingerprints: readonly GeneratedInputFingerprint[];
-} & (
-    | {
-          readonly kind: 'c-native';
-          readonly sources: readonly string[];
-          readonly sourceRoots: readonly RecipeSourceRoot[];
-          readonly includeRoots: readonly string[];
-      }
-    | {
-          readonly kind: 'go-native';
-          readonly module: string;
-      }
-    | {
-          readonly kind: 'ts-browser';
-          readonly module: string;
-          readonly entry: string;
-          readonly operations?: string;
-      }
-    | {
-          readonly kind: 'ts-node';
-          /** Staged host module directory, e.g. `host/ts`. */
-          readonly module: string;
-          /** Staged host driver file, relative to the artifact root. */
-          readonly entry: string;
-          /** Staged module exporting foreign hosted-operation implementations. */
-          readonly operations?: string;
-      }
-    | {
-          /**
-           * Authored Node ESM host staged beside the generated direct Wasm module. No toolchain is
-           * resolved or invoked: `entry` is relative to `module`, and `executable` is
-           * `joinRelative(module, entry)`.
-           */
-          readonly kind: 'wasm-direct-node' | 'wasm-direct-browser';
-          /** Staged host module directory, e.g. `host/wasm`. */
-          readonly module: string;
-          /** Authored host driver inside `module`. */
-          readonly entry: string;
-          /** Authored module exporting foreign hosted-operation implementations, inside `module`. */
-          readonly operations?: string;
-          /** The private loader/guest bridge version, independent of the public boundary ABI. */
-          readonly bridgeVersion: 3;
-      }
-);
+};
+
+type CNativeRecipeFields = {
+    readonly sources: readonly string[];
+    readonly sourceRoots: readonly RecipeSourceRoot[];
+    readonly includeRoots: readonly string[];
+};
+
+type GoNativeRecipeFields = {
+    readonly module: string;
+};
+
+type TsRecipeFields = {
+    /** Staged host module directory, e.g. `host/ts`. */
+    readonly module: string;
+    /** Staged host driver file, relative to the artifact root. */
+    readonly entry: string;
+    /** Staged module exporting foreign hosted-operation implementations. */
+    readonly operations?: string;
+};
+
+type WasmDirectRecipeFields = {
+    /** Staged host module directory, e.g. `host/wasm`. */
+    readonly module: string;
+    /** Authored host driver inside `module`. */
+    readonly entry: string;
+    /** Authored module exporting foreign hosted-operation implementations, inside `module`. */
+    readonly operations?: string;
+    /** The private loader/guest bridge version, independent of the public boundary ABI. */
+    readonly bridgeVersion: 3;
+};
+
+export type AssemblyRecipe = SharedAssemblyRecipe &
+    (
+        | ({ readonly profile: 'c-native' } & CNativeRecipeFields)
+        | ({ readonly profile: 'go-native' } & GoNativeRecipeFields)
+        | ({ readonly profile: 'ts-node' } & TsRecipeFields)
+        | ({ readonly profile: 'ts-browser' } & TsRecipeFields)
+        | ({ readonly profile: 'wasm-direct-node' } & WasmDirectRecipeFields)
+        | ({ readonly profile: 'wasm-direct-browser' } & WasmDirectRecipeFields)
+    );
 
 /**
  * The complete emission product. It has no output directory, process handle or absolute path:

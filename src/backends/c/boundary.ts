@@ -31,7 +31,7 @@ export const cBoundaryTarget: BoundaryTarget = {
     profiles: ['c-native'],
     emit(boundary, ctx): TargetEmission {
         const { options, sharedRecipe: shared } = ctx;
-        const section = boundary.assemblySection?.section;
+        const assembly = boundary.assemblySection;
         const executable = executablePathForTriple(boundary.target.triple);
         const generated = emitCBoundarySource(boundary, options);
         const files = [
@@ -41,11 +41,10 @@ export const cBoundaryTarget: BoundaryTarget = {
             textFile('generated/program.c', 'source', generated.program),
             textFile('generated/bindings.json', 'binding', ctx.bindingsJson),
         ];
-        const c = section?.kind === 'c-native' ? section : undefined;
+        const c = assembly?.profile === 'c-native' ? assembly.section : undefined;
         const recipe: AssemblyRecipe = {
             schemaVersion: shared.schemaVersion,
-            kind: 'c-native',
-            profile: shared.profile,
+            profile: 'c-native',
             targetKey: shared.targetKey,
             abiVersion: shared.abiVersion,
             generatorVersion: shared.generatorVersion,

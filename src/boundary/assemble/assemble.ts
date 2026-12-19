@@ -207,7 +207,7 @@ const moduleRelative = (inputPath: string, moduleRoot: string): string =>
 const stagedGeneratedPath = (emitted: EmittedBoundary, path: string): string => {
     if (path === 'build/recipe.json') return path;
     const recipe = emitted.recipe;
-    if (emitted.profile === 'go-native' && recipe.kind === 'go-native' && recipe.module !== '.')
+    if (recipe.profile === 'go-native' && recipe.module !== '.')
         return joinRelative(recipe.module, path);
     return path;
 };
@@ -229,7 +229,7 @@ function materialize(
     }
 
     const recipe = emitted.recipe;
-    if (recipe.kind === 'c-native') {
+    if (recipe.profile === 'c-native') {
         const inputs = recipe.inputs;
         const collected = new Map<string, MaterializedTree>();
         for (const root of [...(inputs?.sourceRoots ?? []), ...(inputs?.includeRoots ?? [])]) {
@@ -286,7 +286,7 @@ function materialize(
                 generatedPaths,
             }),
         );
-    } else if (recipe.kind === 'go-native') {
+    } else if (recipe.profile === 'go-native') {
         const inputs = recipe.inputs;
         const moduleRoot = inputs?.module;
         const moduleStage = recipe.module;
@@ -350,7 +350,7 @@ function materialize(
                 }
             }
         }
-    } else if (recipe.kind === 'wasm-direct-node' || recipe.kind === 'wasm-direct-browser') {
+    } else if (recipe.profile === 'wasm-direct-node' || recipe.profile === 'wasm-direct-browser') {
         const inputs = recipe.inputs;
         const moduleRoot = inputs?.module;
         const moduleStage = recipe.module;
@@ -605,7 +605,7 @@ function invokeC(
     options: BuildOptions,
 ): AssemblyDiagnostic | undefined {
     const recipe = emitted.recipe;
-    if (recipe.kind !== 'c-native') throw Error('invokeC called for a non-C recipe');
+    if (recipe.profile !== 'c-native') throw Error('invokeC called for a non-C recipe');
     const output = join(stage, recipe.executable);
     mkdirSync(dirname(output), { recursive: true });
     const includeDirs = [...new Set([...recipe.includeRoots, ...recipe.sourceRoots])];
@@ -650,7 +650,7 @@ function invokeGo(
     vendored: boolean,
 ): AssemblyDiagnostic | undefined {
     const recipe = emitted.recipe;
-    if (recipe.kind !== 'go-native') throw Error('invokeGo called for a non-Go recipe');
+    if (recipe.profile !== 'go-native') throw Error('invokeGo called for a non-Go recipe');
     const moduleDir = join(stage, recipe.module);
     const output = join(stage, recipe.executable);
     mkdirSync(dirname(output), { recursive: true });
@@ -732,9 +732,9 @@ function invokeTs(
     stage: string,
 ): AssemblyDiagnostic | undefined {
     const recipe = emitted.recipe;
-    if (recipe.kind !== 'ts-node' && recipe.kind !== 'ts-browser')
+    if (recipe.profile !== 'ts-node' && recipe.profile !== 'ts-browser')
         throw Error('invokeTs called for a non-TypeScript recipe');
-    const browser = recipe.kind === 'ts-browser';
+    const browser = recipe.profile === 'ts-browser';
     // Node's module resolution reads the nearest package.json. Keep this file in the artifact
     // so `dist/` remains ESM after the build directory is published.
     writeFileSync(join(stage, 'package.json'), JSON.stringify({ type: 'module' }, null, 2));
@@ -792,7 +792,7 @@ function invokeTs(
  */
 function invokeWasmDirect(emitted: EmittedBoundary, stage: string): AssemblyDiagnostic | undefined {
     const recipe = emitted.recipe;
-    if (recipe.kind !== 'wasm-direct-node')
+    if (recipe.profile !== 'wasm-direct-node')
         throw Error('invokeWasmDirect called for a non-direct-Wasm recipe');
     const output = join(stage, recipe.executable);
     try {
@@ -955,8 +955,8 @@ function wasmDirectToolchainIdentity(emitted: EmittedBoundary): {
                 loweringFingerprint: emitted.loweringFingerprint,
                 generatorVersion: emitted.generatorVersion,
                 bridgeVersion:
-                    emitted.recipe.kind === 'wasm-direct-node' ||
-                    emitted.recipe.kind === 'wasm-direct-browser'
+                    emitted.recipe.profile === 'wasm-direct-node' ||
+                    emitted.recipe.profile === 'wasm-direct-browser'
                         ? emitted.recipe.bridgeVersion
                         : undefined,
                 files: emitted.inventory.map((entry) => ({
@@ -1102,8 +1102,8 @@ function assembleInternal(
         ownerId: emitted.ownerId,
         adapterId: emitted.adapterId,
         exports: emitted.exports,
-        ...(emitted.recipe.kind === 'wasm-direct-node' ||
-        emitted.recipe.kind === 'wasm-direct-browser'
+        ...(emitted.recipe.profile === 'wasm-direct-node' ||
+        emitted.recipe.profile === 'wasm-direct-browser'
             ? { bridgeVersion: emitted.recipe.bridgeVersion }
             : {}),
     });

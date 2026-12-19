@@ -24,7 +24,7 @@ export function generatedSourceFiles(emitted: EmittedBoundary): InPlaceGenerated
     // Go's generated package lives inside the authored module root so the module import path
     // (`<module>/laminar_generated/bindings`) matches the source-tree location.
     const goModule =
-        emitted.recipe.kind === 'go-native' ? (emitted.recipe.inputs?.module ?? '.') : undefined;
+        emitted.recipe.profile === 'go-native' ? (emitted.recipe.inputs?.module ?? '.') : undefined;
     const files: InPlaceGeneratedFile[] = [];
     for (const file of emitted.files) {
         if (!isGeneratedPath(file.path)) continue;

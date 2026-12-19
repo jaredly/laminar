@@ -11,7 +11,7 @@ const repoRoot = resolve(import.meta.dir, '../..');
 const boundaryRoot = join(repoRoot, 'src/boundary');
 
 /**
- * The explicit allowlist: `assemble/` still switches on recipe kind and resolves toolchains.
+ * The explicit allowlist: `assemble/` still switches on the profile and resolves toolchains.
  * docs/plans/boundary-assembly-drivers.md gives each backend an `AssemblyDriver`; this allowlist
  * shrinks to empty when that lands.
  */

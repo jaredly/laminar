@@ -173,7 +173,7 @@ describe('wasm-direct-node: real portable-cli package', () => {
             WebAssembly.validate(readFileSync(join(destination, 'laminar_generated/program.wasm'))),
         ).toBe(true);
         const recipe = JSON.parse(readFileSync(join(destination, 'build/recipe.json'), 'utf8'));
-        expect(recipe.kind).toBe('wasm-direct-node');
+        expect(recipe.profile).toBe('wasm-direct-node');
         expect(recipe.output).toBe('executable');
         expect(recipe.bridgeVersion).toBe(3);
         expect(recipe.executable).toBe('host/wasm/driver.mjs');
@@ -573,7 +573,7 @@ describe('wasm-direct-node: embedded stepper product', () => {
         );
         expect(artifact.files.some((file) => file.role === 'executable')).toBe(false);
         const recipe = JSON.parse(readFileSync(join(destination, 'build/recipe.json'), 'utf8'));
-        expect(recipe.kind).toBe('wasm-direct-node');
+        expect(recipe.profile).toBe('wasm-direct-node');
         expect(recipe.output).toBe('module');
         expect(recipe.executable).toBe('laminar_generated/loader.mjs');
         const declarations = readFileSync(

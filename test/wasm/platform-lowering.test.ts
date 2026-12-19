@@ -332,13 +332,13 @@ describe('wasm-direct-node: validation rejections', () => {
                 bindings: 'host/wasm-direct-node/bindings.json',
             },
         });
-        const section = withDeclaration.assemblySection?.section;
-        expect(section?.kind).toBe('wasm-direct-node');
-        if (section?.kind === 'wasm-direct-node') {
-            expect(section.module).toBe('host/wasm-direct-node');
-            expect(section.entry).toBe('index.mjs');
-            expect(section.operations).toBe('operations.mjs');
-            expect(section.bindings).toBe('host/wasm-direct-node/bindings.json');
+        const assembly = withDeclaration.assemblySection;
+        expect(assembly?.profile).toBe('wasm-direct-node');
+        if (assembly?.profile === 'wasm-direct-node') {
+            expect(assembly.section.module).toBe('host/wasm-direct-node');
+            expect(assembly.section.entry).toBe('index.mjs');
+            expect(assembly.section.operations).toBe('operations.mjs');
+            expect(assembly.section.bindings).toBe('host/wasm-direct-node/bindings.json');
         }
         // The accepted fixtures used above omit `spec.assembly` entirely; that is valid.
         expect(echoPlan().boundary.entries).toHaveLength(ECHO_EXPORTS.length);

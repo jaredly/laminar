@@ -124,7 +124,6 @@ describe('emitBoundary: generated file inventory and recipe', () => {
         expect(emitted.inventory.every((entry) => entry.bytes > 0)).toBe(true);
         expect(emitted.recipe).toMatchObject({
             schemaVersion: 1,
-            kind: 'c-native',
             profile: 'c-native',
             output: 'executable',
             bindings: 'generated/bindings.json',
@@ -132,7 +131,7 @@ describe('emitBoundary: generated file inventory and recipe', () => {
             includeRoots: ['generated'],
             additionalFingerprints: [{ id: 'fixture-input', fingerprint: 'sha256:abc' }],
         });
-        if (emitted.recipe.kind === 'c-native')
+        if (emitted.recipe.profile === 'c-native')
             expect(emitted.recipe.sources).toContain('generated/program.c');
 
         const header = file(emitted.files, 'generated/bindings.h')!;
@@ -162,7 +161,6 @@ describe('emitBoundary: generated file inventory and recipe', () => {
         expect(paths).toContain('build/recipe.json');
         expect(emitted.recipe).toMatchObject({
             schemaVersion: 1,
-            kind: 'go-native',
             profile: 'go-native',
             output: 'executable',
             bindings: 'laminar_generated/bindings/bindings.json',

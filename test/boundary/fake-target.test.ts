@@ -67,7 +67,7 @@ describe('emitBoundary with a fake target', () => {
                     files,
                     recipe: {
                         schemaVersion: ctx.sharedRecipe.schemaVersion,
-                        profile: ctx.sharedRecipe.profile,
+                        profile: 'c-native',
                         targetKey: ctx.sharedRecipe.targetKey,
                         abiVersion: ctx.sharedRecipe.abiVersion,
                         generatorVersion: ctx.sharedRecipe.generatorVersion,
@@ -76,7 +76,6 @@ describe('emitBoundary with a fake target', () => {
                         output: 'executable',
                         bindings: 'generated/bindings.json',
                         executable: 'bin/app',
-                        kind: 'c-native',
                         sources: ['generated/fake.c'],
                         sourceRoots: ['generated', 'host'],
                         includeRoots: ['generated', 'include'],
@@ -131,7 +130,6 @@ describe('emitBoundary with a fake target', () => {
         expect(recipeFile.text).toBe(JSON.stringify(emitted.recipe, null, 2) + '\n');
         expect(emitted.recipe).toMatchObject({
             schemaVersion: 1,
-            kind: 'c-native',
             profile: 'c-native',
             targetKey: boundary.targetKey,
             abiVersion: boundary.abiVersion,

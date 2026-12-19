@@ -69,7 +69,7 @@ exports[`version-1 host binding and artifact contract snapshots c-native 1`] = `
         "executable": false,
         "path": "build/recipe.json",
         "role": "recipe",
-        "sha256": "f44c85c07a12c6f1c4e6dd39d2f27afcc1fec72d401a6d376acf61e754941a8b",
+        "sha256": "638f5f3f40cfa955389320f1ec429679edf60c809a1e14d6bfc15d718ea0014a",
       },
       {
         "executable": false,
@@ -99,7 +99,7 @@ exports[`version-1 host binding and artifact contract snapshots c-native 1`] = `
         "executable": false,
         "path": "generated/program.c",
         "role": "source",
-        "sha256": "25ddeb4f9f8d9502bf3667b652f50a3d9395a0784c64849f3d0993bf79aadd4f",
+        "sha256": "2d3204243822e171757fa02aa790d24667e8bcdcc2cccc9b3b077683fe917fab",
       },
       {
         "executable": false,
@@ -173,7 +173,7 @@ exports[`version-1 host binding and artifact contract snapshots c-native 1`] = `
         "executable": false,
         "path": "build/recipe.json",
         "role": "recipe",
-        "sha256": "f44c85c07a12c6f1c4e6dd39d2f27afcc1fec72d401a6d376acf61e754941a8b",
+        "sha256": "638f5f3f40cfa955389320f1ec429679edf60c809a1e14d6bfc15d718ea0014a",
       },
       {
         "executable": false,
@@ -203,7 +203,7 @@ exports[`version-1 host binding and artifact contract snapshots c-native 1`] = `
         "executable": false,
         "path": "generated/program.c",
         "role": "source",
-        "sha256": "25ddeb4f9f8d9502bf3667b652f50a3d9395a0784c64849f3d0993bf79aadd4f",
+        "sha256": "2d3204243822e171757fa02aa790d24667e8bcdcc2cccc9b3b077683fe917fab",
       },
       {
         "executable": false,
@@ -457,7 +457,7 @@ lm_status app_4(lm_instance *instance, const lm_4_args *args, lm_4_outcome *out)
       {
         "path": "generated/program.c",
         "role": "source",
-        "sha256": "25ddeb4f9f8d9502bf3667b652f50a3d9395a0784c64849f3d0993bf79aadd4f",
+        "sha256": "2d3204243822e171757fa02aa790d24667e8bcdcc2cccc9b3b077683fe917fab",
       },
       {
         "path": "generated/bindings.json",
@@ -479,8 +479,7 @@ lm_status app_4(lm_instance *instance, const lm_4_args *args, lm_4_outcome *out)
         "host/main.c",
       ],
     },
-    "kind": "c-native",
-    "loweringFingerprint": "sha256:0547065a9a945a97f80ac7bf6ea8d4e14c54e3ef4489871cff40bd8da2cf305f",
+    "loweringFingerprint": "sha256:669c476cac94fbe2373c53be9c927ae9ef1e754648543f3e75283b5167bcf7b8",
     "output": "executable",
     "profile": "c-native",
     "schemaVersion": 1,
@@ -567,7 +566,7 @@ exports[`version-1 host binding and artifact contract snapshots go-native 1`] = 
         "executable": false,
         "path": "build/recipe.json",
         "role": "recipe",
-        "sha256": "fc29bc258cbb8a17a1491e9789ebf48a0a29096da3fe4ccebf218140535af2b5",
+        "sha256": "0fcc4bf82cfaf5fca79aee9a7adf1af10a0b6fff7ea5c05a4d35ff89d8d64f52",
       },
       {
         "executable": false,
@@ -603,7 +602,7 @@ exports[`version-1 host binding and artifact contract snapshots go-native 1`] = 
         "executable": false,
         "path": "host/host/laminar_generated/bindings/program.go",
         "role": "source",
-        "sha256": "2b5481acaa63fe983b472e7fef96b22ce5d5e984d7f369aa8cb17f66128409b1",
+        "sha256": "a1f38c64ba051edfd576ab6af4e7e037c405f6bf5f2657f00d878458fea873e6",
       },
       {
         "executable": false,
@@ -665,7 +664,7 @@ exports[`version-1 host binding and artifact contract snapshots go-native 1`] = 
         "executable": false,
         "path": "build/recipe.json",
         "role": "recipe",
-        "sha256": "fc29bc258cbb8a17a1491e9789ebf48a0a29096da3fe4ccebf218140535af2b5",
+        "sha256": "0fcc4bf82cfaf5fca79aee9a7adf1af10a0b6fff7ea5c05a4d35ff89d8d64f52",
       },
       {
         "executable": false,
@@ -701,7 +700,7 @@ exports[`version-1 host binding and artifact contract snapshots go-native 1`] = 
         "executable": false,
         "path": "host/host/laminar_generated/bindings/program.go",
         "role": "source",
-        "sha256": "2b5481acaa63fe983b472e7fef96b22ce5d5e984d7f369aa8cb17f66128409b1",
+        "sha256": "a1f38c64ba051edfd576ab6af4e7e037c405f6bf5f2657f00d878458fea873e6",
       },
       {
         "executable": false,
@@ -1038,7 +1037,7 @@ func (i *Instance) RevealSecret(args LmRevealSecretArgs) (out LmRevealSecretOutc
       {
         "path": "host/host/laminar_generated/bindings/program.go",
         "role": "source",
-        "sha256": "2b5481acaa63fe983b472e7fef96b22ce5d5e984d7f369aa8cb17f66128409b1",
+        "sha256": "a1f38c64ba051edfd576ab6af4e7e037c405f6bf5f2657f00d878458fea873e6",
       },
       {
         "path": "host/host/laminar_generated/bindings/bindings.json",
@@ -1051,8 +1050,7 @@ func (i *Instance) RevealSecret(args LmRevealSecretArgs) (out LmRevealSecretOutc
       "bindings": "bindings.json",
       "module": "host",
     },
-    "kind": "go-native",
-    "loweringFingerprint": "sha256:281eb01024f351030c48783b4ca976a6df93314d2509038526bb50a8c3f3ed2b",
+    "loweringFingerprint": "sha256:b1d1c660838336866a9c88755a6b74db4080c85c998d50d08da66a5834fabc9d",
     "module": "host/host",
     "output": "executable",
     "profile": "go-native",
