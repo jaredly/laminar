@@ -105,10 +105,52 @@ These must be byte-identical through phase 6.
 
 Run: `bun test ./test/boundary/emit-golden.test.ts ./test/boundary/emit.test.ts`.
 
-### 2. Inventory and split `plan.ts` — simple
+### 2. Inventory and split `plan.ts` — simple — complete
 No code moves. Write a table in this plan (or a comment atop `plan.ts`) listing each exported
 function of `emit/plan.ts` as neutral, TS-only, C/Go-only or Wasm-only, with who calls it.
 This decides what phase 4 moves. It is a reading task with a fixed output.
+
+Run: `bun run format:check` (no code changes).
+
+Inventory of `src/boundary/emit/plan.ts` (1,607 lines). "Lowered" = needs a lowered program
+(`prepareProgram` + `compileOptimizedConcreteProgram`); "wire" = needs only the wire graph
+(`ValidatedBoundary.wireTypes` and the validated entries). The split line for phase 5 is that
+column.
+
+#### Exports
+
+| Export | Kind | Target | Needs | Callers |
+| --- | --- | --- | --- | --- |
+| `planTsBoundary` | function | TS-only (ABI 1/2 copy ABI; rejects ABI 3) | wire | `emit/source.ts:68` (`emitTsBoundarySource`); tests `test/boundary/recursive-plan.test.ts`, `list-plan.test.ts`, `retained-values.test.ts`, `union-plan.test.ts`. Not re-exported from `src/boundary/index.ts`. |
+| `planReferenceBoundary` | function | TS-only (ABI 3 reference interface) | wire | `emit/source.ts:53`; re-exported from `src/boundary/index.ts:74`, used by `test/ts/retained-values-calls.test.ts` and `test/ts/retained-values.test.ts`; direct from `test/boundary/retained-values.test.ts`. |
+| `compileBoundary` | function | C/Go-only (one plan holds both the C and Go options) | lowered (then wire) | `emit/source.ts:23,32`; `cli/laminar.ts:687`; re-exported from `src/boundary/index.ts:74`; tests `test/boundary/list-plan.test.ts`, `union-plan.test.ts`, `recursive-plan.test.ts`, `emit.test.ts`. |
+| `planWasmBoundary` | function | Wasm-only (direct profiles, ABI 1) | lowered (then wire) | `emit/index.ts:236` (direct-Wasm branch); re-exported from `src/boundary/index.ts:74`; tests `test/wasm/{platform,platform-compound,platform-lowering,platform-repeatable}.test.ts`, `recursion-probe.ts`, `test/platforms/wasm-direct-browser.test.ts`. |
+| `CompiledBoundary` (type) | type | C/Go-only (plus `optimized`/`concrete` from the shared lowered program) | lowered | Not imported anywhere outside `plan.ts` (callers use `ReturnType<typeof compileBoundary>` in `test/boundary/list-plan.test.ts`). |
+| `goWireType`, `goErrorType`, `cErrorType`, `suffixOf`, `utf8Hex`, `goPascal` | re-export (`plan.ts:1176`) | C/Go-only helpers (used inside `compileBoundary`) | n/a (pure) | **No importers.** `emit/go.ts` and `backends/go/lower.ts` define their own local `goWireType`. Phase 5 can drop the re-export; the functions move with the lowered-program pieces. |
+| `DIRECT_WIRE_MAX_DEPTH` | const (`= LM_WIRE_MAX_DEPTH`) | Wasm-only | n/a | Not imported anywhere; mentioned only in `docs/wasm-backend.md`. Moves with the Wasm branch or stays as a re-export of `LM_WIRE_MAX_DEPTH`. |
+
+Neutral: nothing in `plan.ts` is target-neutral as written. Every exported function is
+profile-specific; `planTsBoundary`/`planReferenceBoundary` are wire-only, the other two need the
+lowered program.
+
+#### Private helpers (which side of the split they fall on)
+
+| Helper | Needs | Used by |
+| --- | --- | --- |
+| `concreteOrder`, `utf8Hex`, `wireFingerprint`, `positional`, `PlanSite`, `PendingDefinition`, `WirePlans` | wire | everything (the wire-graph plan builder) |
+| `errorFingerprint`, `errorPlan`, `signaturePlan` | wire | `planTsBoundary`, `compileBoundary`, `planWasmBoundary` |
+| `suffixOf`, `unique`, `goPascal`, `goWireType`, `goErrorType`, `cErrorType`, `AliasSite`, `aliasSites`, `claimAliases`, `cDerived`, `goDerived`, `tsDerived`, `reserveUnionNames`, `aliasSuffix` | wire (naming) | `planTsBoundary` (ts/Go-style aliases), `compileBoundary` (C/Go aliases) |
+| `ReferencePlans`, `planReferenceBoundary` | wire | TS ABI 3 |
+| `LoweredConcreteBoundary`, `wrapperParameters`, `lowerConcreteBoundary`, `findBytesLayout` | lowered | `compileBoundary`, `planWasmBoundary` |
+| `CompiledBoundary`, `compileBoundary` | lowered | C/Go |
+| `WASM_LAYOUT_KIND`, `concreteFieldLayout`, `vectorElementLayout`, `WasmWireBuild`, `wasmWireValue`, `wasmWireErrors`, `planWasmBoundary`, `DIRECT_WIRE_MAX_DEPTH` | lowered | Wasm direct |
+
+Shared between the lowered-program pieces: `lowerConcreteBoundary` and `WirePlans`/`signaturePlan`
+are the common core. `WirePlans`/`signaturePlan`/`wireFingerprint`/`concreteOrder`/`utf8Hex`
+(`boundary-plan.ts` types only) are the wire-graph-only half and can stay behind the neutral
+`boundary-plan.ts` or move to `src/backend/boundary-plan.ts`; `lowerConcreteBoundary`,
+`wrapperParameters`, `findBytesLayout` and the `optimized-ir`/`concrete-ir`/`backends/wasm/bridge`
+imports are what phase 5 moves into `src/backend/boundary-compile.ts`.
 
 ### 3. Introduce the interface and the neutral driver — complex
 Add `src/boundary/target.ts` with the types above. Rewrite `emitBoundary` as the neutral
