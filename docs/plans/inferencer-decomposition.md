@@ -443,3 +443,30 @@ Recorded on the clean tree at HEAD `e1cde3c1` (worktree
   set plus records/row-records/record-defaults/throws*/typed-ir-throws/lens-*/aslens*/
   linear-try/spread-using suites (1,219 + 829 tests): all pass. `linear-throws` alone: 62 pass.
   `laminar check` output on `basic.errors.fl` and `flow.errors.fl` matches the pre-change tree.
+
+### Phase 7b (case, lambda)
+
+- Two commits. `visit/case.ts`: `lensCase`, `caseBody` (exported) and the focus helpers
+  `focusOwner`, `matchFocus`, `viewType`, `bindView`, `rebuilt`, `rebuiltInner`, `openFocus`,
+  `focusLens`, moved verbatim apart from `this` -> `ctx`. `InferVisitContext` gained
+  `annotations`, `literals`, `types` and `matchingFocus` (the last two lost `private`).
+- `visit/lambda.ts`: `lambda` (exported), `acceptingParameters`, and what only they used:
+  `leaveByThrowing`, `found`, `isData`, `mayChange`, `hasBranch`, `writesFunction`,
+  `statesNeeds`. `nodeId` and `resultOf` moved to `infer/context.ts`, since `infer.ts` still
+  uses them too. The context gained the closure state `lambda` reads and sets (`ambient`,
+  `rootFunction`, `rootDeclaration`, `signature`, `limit`, `injected`, `selfThrows`,
+  `external`, `parameterTypes`, `ownErrors`, `rootAccepting`, `forwards`, `sharedPattern`,
+  `group.mutual`, writable `trapped`) and the methods `seed`, `sharedParameter`, `matching`,
+  `expectTails`, `later`, `externalVariables`, `locate`; they lost `private` rather than being
+  wrapped.
+- The verbatim move was checked against the targeted set before `lambda` was split. The
+  ~360-line body is now a short driver over named steps, in the original order of operations:
+  `captureLenses`, `captureValues`, `enterClosure` (sets aside the surrounding state in a
+  `Frame`), `checkParameters` (`seedParameter`, `lensParameter`, `plainParameter`,
+  `restateParameter`), `checkLensBody` / `checkValueBody`, `returnExits`, `endOwnedLenses`,
+  `returnCaptures`, `checkResultAnnotation`, `closureCapture`, `leaveClosure`.
+- `infer.ts` is now 4,059 lines. Verification: `typecheck`, `format:check`, the Phase 7 set
+  plus throws*/effects*/linear-try/mutual-recursion/captured-cleanup/record-defaults suites
+  (2,084 + 372 tests): all pass except the five known `throws-execution` failures.
+  `linear-throws` alone: 62 pass. `laminar check` output on `basic.errors.fl` and
+  `flow.errors.fl` matches the pre-change tree.
