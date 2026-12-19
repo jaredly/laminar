@@ -25,7 +25,7 @@ kinds into `BoundaryProfile`. After the deletion the two lists are 1:1, so a sec
 
 ## Phases
 
-### 1. Remove the Emscripten profiles at the core — complex
+### 1. Remove the Emscripten profiles at the core — complex (complete)
 Drop `emscripten-node` and `wasm-browser` from `BoundaryProfile`, predicates, target
 types/validation (`wasm32Emscripten`, `emscripten` compiler and runtimes), C target
 profiles, `validate.ts`/`bindings.ts` rules, `AssemblyWasmBrowserSection` and manifest
