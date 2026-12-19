@@ -31,9 +31,12 @@ const allowedImports: Record<string, readonly string[]> = {
         '../types',
     ],
     nominal: [
+        '../../lowering/pattern-coverage',
+        '../../pattern-coverage',
         '../ast',
         '../constraints',
         '../dependencies',
+        '../hints',
         '../identity',
         '../linear',
         '../literal-data',

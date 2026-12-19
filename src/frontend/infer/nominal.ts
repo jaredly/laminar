@@ -1,4 +1,7 @@
-import type { Spot } from '../mismatch.ts';
+import { explainMismatch, type Reason, type Spot } from '../mismatch.ts';
+import { coversPatterns, coveredConstructors } from '../../pattern-coverage.ts';
+import { sourceDomain, sourcePattern } from '../../lowering/pattern-coverage.ts';
+import { caseHints, known as knownHint, payloadMatcher, type Hint } from '../hints.ts';
 import { isBuiltinTypeName } from '../type-names.ts';
 import { comparableUnions } from '../constraints.ts';
 import { stronglyConnected, typeNames } from '../dependencies.ts';
@@ -6,16 +9,20 @@ import { constructorKey, typeOf, tagOf, decodeDeclarationIdentity } from '../ide
 import { isLinear } from '../linear.ts';
 import { nonLiteral, type LiteralValue } from '../literal-data.ts';
 import { vectorImports } from '../normalize-vectors.ts';
-import type { Linear, Term, Type, TypeDecl } from '../ast.ts';
+import type { Id, Linear, Pat, Term, Type, TypeDecl } from '../ast.ts';
 import type { NominalDefinition } from '../nominal.ts';
 import {
     TypeDiagnostic,
+    NOWHERE,
     con,
+    printType,
+    union,
     fn,
     plain,
     reads,
     mapType,
     tuple,
+    type Mismatch,
     type Scheme,
     type Solver,
     type Ty,
@@ -29,6 +36,13 @@ import type {
     TypeDefinitions,
     TypeHeader,
 } from './context.ts';
+import { listed } from './context.ts';
+
+/** The tags that mean a case of a builtin type where nothing says what they are. */
+const preludeDefaults: Record<string, string> = Object.assign(Object.create(null), {
+    Some: 'Option',
+    None: 'Option',
+});
 
 /**
  * A checker for one field default, which has a state of its own so that it adds nothing to the
@@ -47,6 +61,16 @@ export interface NominalHost {
     /** The fields that construction at `node` filled from their defaults. */
     recordDefaults(node: Term): readonly { name: string; value: LiteralValue }[];
     /** A fresh checker over `typeDefinitions` and `constructors`, for one field default. */
+    /** The type each node was checked at, which may be a lens or a read. */
+    nodeType(node: object): FlowTy | undefined;
+    /** Run `check` once every type is known. */
+    defer(check: () => void): void;
+    /** The type of the constructor `name` at `node`, with fresh variables. */
+    instantiate(name: string, scheme: Scheme, node: object, constructor: boolean): Ty;
+    /** `value` held to the kind that `expected` says, if it may be. */
+    fitKind(value: Ty, expected: Ty | undefined): Ty;
+    /** Do `work`, and if two types turn out to differ, say why they had to match. */
+    matching<T>(why: (mismatch: Mismatch) => Reason | undefined, work: () => T): T;
     defaultChecker(
         typeDefinitions: ReadonlyMap<string, TypeDefinition | TypeHeader>,
         constructors: Map<string, Scheme>,
@@ -723,5 +747,476 @@ export class NominalResolver implements TypeScope {
             ),
             this.declaredLinear,
         );
+    }
+    /**
+     * Rebuild a case a borrowed match took apart. The value goes back with the type it had,
+     * the other cases of an open union included, so what the case holds keeps its types.
+     */
+    restoreCase(name: string, args: Ty[], type: Ty, loc: number): Ty {
+        const matched = this.solver.prune(type);
+        const row = matched.tag === 'union' && this.solver.prune(matched.row);
+        const payload =
+            row && row.tag === 'record'
+                ? this.solver.prune(row.fields.find((f) => f.name === name)!.type)
+                : undefined;
+        if (payload?.tag !== 'tuple') throw new Error(`Rebuilt case ${name} was never matched`);
+        args.forEach((a, i) => {
+            try {
+                this.solver.unify(payload.items[i]!, a, loc);
+            } catch (e) {
+                explainMismatch(this.solver, e, () => ({
+                    subject: 'what the case holds',
+                    expected: 0,
+                    sentence: (held, put) => `it holds \`${held}\`, and would hold \`${put}\``,
+                }));
+                if (e instanceof TypeDiagnostic && e.code === 'type-mismatch')
+                    this.context.error(
+                        'union-borrow-retype',
+                        loc,
+                        `A borrowed match cannot change the types a case of a structural union holds, and this changes ${name}: ${e.message}`,
+                    );
+                throw e;
+            }
+        });
+        return type;
+    }
+    /**
+     * The declared constructor that `node`, which writes the tag `name`, builds or matches.
+     * Without one it is a case of a structural union.
+     */
+    constructorFor(
+        node: { of?: Id; loc?: number },
+        name: string,
+        /** What is already known of the type the node builds or matches. */
+        expected?: Hint,
+    ): string | undefined {
+        // The first to ask knows what is expected there, so what it decides stands.
+        if (this.resolved.has(node)) return this.resolved.get(node);
+        const key = node.of
+            ? this.qualified(node.of, name, !!(node as { wrapper?: true }).wrapper)
+            : this.bare(node, name, expected);
+        this.resolved.set(node, key);
+        return key;
+    }
+    /**
+     * A tag written without a type. It belongs to the `:=` type that is already expected, or
+     * that another arm of the same match names. Otherwise it is structural, apart from the
+     * prelude's `Some` and `None`.
+     */
+    private bare(node: { loc?: number }, name: string, expected: Hint): string | undefined {
+        this.requireRepresentation(knownHint(this.solver, expected), node.loc ?? NOWHERE);
+        this.requireRepresentation(this.patternHints.get(node)?.type, node.loc ?? NOWHERE);
+        // List syntax, which `[]`, `[x]` and `[x, ...rest]` are, always means `List`.
+        if (name === 'nil' || name === 'cons') return constructorKey('List', name);
+        const context = knownHint(this.solver, expected);
+        const hint = context
+            ? context.tag === 'con' && this.nominalUnion(context.name)
+                ? { type: context.name }
+                : undefined
+            : this.patternHints.get(node);
+        if (hint) {
+            const key = constructorKey(hint.type, name);
+            if (this.constructors.has(key)) return key;
+            return this.missingCase(hint.type, name, node.loc ?? NOWHERE, hint.tag);
+        }
+        if (context) return undefined;
+        // With nothing to say what they are, these are an `Option`'s.
+        const fallback = constructorKey(preludeDefaults[name] ?? '', name);
+        return this.constructors.has(fallback) ? fallback : undefined;
+    }
+    /**
+     * Imported opaque identities are abstract in the source view. Full definitions only
+     * enter inference in their declaring file; compiler layout metadata never grants access.
+     */
+    requireRepresentation(type: Ty | string | undefined, loc: number): void {
+        const t = typeof type === 'string' ? con(type) : type && this.solver.shape(type);
+        if (t?.tag !== 'con') return;
+        const definition = this.typeDefinitions.get(t.name);
+        if (definition?.kind !== 'abstract') return;
+        const error = new TypeDiagnostic(
+            'opaque-representation',
+            loc,
+            `The representation of opaque type ${t.name} is private to its declaring module`,
+        );
+        if (definition.declaration)
+            error.related.push({
+                ...definition.declaration,
+                label: 'opaque type declared here',
+                hideSource: true,
+            });
+        throw error;
+    }
+    nominalRecord(name: string): NominalDefinition | undefined {
+        const definition = this.typeDefinitions.get(name);
+        return definition?.kind === 'nominal' &&
+            definition.wraps &&
+            definition.backing.tag === 'record'
+            ? definition
+            : undefined;
+    }
+    /**
+     * The \`:=\` type over a record that a record written at \`node\` belongs to, if it is
+     * already expected there or another arm of the match names it.
+     */
+    recordType(node: { loc?: number }, expected: Hint): string | undefined {
+        const context = knownHint(this.solver, expected);
+        const name = context
+            ? context.tag === 'con'
+                ? context.name
+                : undefined
+            : this.patternHints.get(node)?.type;
+        this.requireRepresentation(name, node.loc ?? NOWHERE);
+        return name !== undefined && this.nominalRecord(name) ? name : undefined;
+    }
+    /**
+     * A record built with a spread cannot yet lean on defaults: the spread's field set has
+     * to be statically known for that. Refuse only a defaulted field the expression neither
+     * writes nor certainly receives from a closed spread.
+     */
+    refuseSpreadDefaults(n: Linear & { type: 'constructor' }): void {
+        if (!(n as { wrapper?: true }).wrapper) return;
+        const key = this.resolved.get(n);
+        const name = key ? typeOf(key) : undefined;
+        const definition = name ? this.typeDefinitions.get(name) : undefined;
+        if (definition?.kind !== 'nominal' || !definition.defaults) return;
+        const update = n.args.find((arg) => arg.type === 'update');
+        if (update?.type !== 'update') return;
+        const provided = new Set<string>();
+        for (const item of update.items)
+            if (item.kind === 'field' && item.name) provided.add(item.name);
+        const type = this.host.valueType(update);
+        const record = type && this.solver.prune(type);
+        if (record?.tag === 'record') for (const f of record.fields) provided.add(f.name);
+        const missing = Object.keys(definition.defaults).filter((field) => !provided.has(field));
+        if (!missing.length) return;
+        this.context.error(
+            'default-spread',
+            update.loc,
+            `A record built with \`...\` cannot rely on field defaults yet; give ${listed(
+                missing.map((field) => `\`${field}\``),
+                'and',
+            )} explicitly`,
+        );
+    }
+    nominalUnion(name: string): NominalDefinition | undefined {
+        const definition = this.typeDefinitions.get(name);
+        return definition?.kind === 'nominal' && !definition.wraps ? definition : undefined;
+    }
+    casesOf(type: string): string[] {
+        return [...this.constructors.keys()].filter((k) => typeOf(k) === type).map(tagOf);
+    }
+    /** `byDefault` is the tag whose prelude default is why `type` was expected. */
+    private missingCase(type: string, name: string, loc: number, byDefault?: string): never {
+        const tags = this.casesOf(type);
+        return this.context.error(
+            'unknown-constructor',
+            loc,
+            `${type} has no case ${name}; it has ${tags.join(', ')}${this.context.meant(name, tags)}${
+                byDefault
+                    ? `. The bare \`${byDefault}\` of another arm makes this a match on an \`${type}\`; a signature can say it is something else`
+                    : ''
+            }`,
+        );
+    }
+    /**
+     * Before any arm of a match is checked: where one pattern names the type matched there,
+     * the bare patterns at the same position mean its cases. Each position is judged apart
+     * from the others.
+     */
+    hintPatterns(patterns: (Pat | undefined)[]): void {
+        let at = patterns.map((p) => (p?.type === 'lens' || p?.type === 'others' ? p.inner : p));
+        const constructors = at.flatMap((p) => (p?.type === 'constructor' ? [p] : []));
+        let named: (Pat & { type: 'constructor' }) | undefined;
+        for (const p of constructors) {
+            if (!p.of) continue;
+            if (named && named.of!.text !== p.of.text)
+                this.context.error(
+                    'conflicting-qualified',
+                    p.of.loc,
+                    `This pattern names ${p.of.text}, but another arm of the match names ${
+                        named.of!.text
+                    } for the same value`,
+                    { at: named.of!, label: `${named.of!.text} is named here` },
+                );
+            named = p;
+        }
+        // A match whose only hint is a `None` arm is a match on an `Option`.
+        const byDefault = constructors.find((p) => preludeDefaults[p.name] !== undefined)?.name;
+        const hint = named
+            ? { type: named.of!.text }
+            : byDefault !== undefined && this.casesOf(preludeDefaults[byDefault]!).length
+              ? { type: preludeDefaults[byDefault]!, tag: byDefault }
+              : undefined;
+        if (hint)
+            for (const p of at)
+                if ((p?.type === 'constructor' && !p.of) || p?.type === 'record')
+                    this.patternHints.set(p, hint);
+        at = at.map((p) => this.wrappedPattern(p));
+        const cases = at.flatMap((p) => (p?.type === 'constructor' ? [p] : []));
+        for (const name of new Set(cases.map((p) => p.name))) {
+            const same = cases.filter((p) => p.name === name);
+            const arity = Math.max(...same.map((p) => p.args.length));
+            for (let i = 0; i < arity; i++) this.hintPatterns(same.map((p) => p.args[i]));
+        }
+        const tuples = at.flatMap((p) => (p?.type === 'tuple' ? [p] : []));
+        const width = Math.max(0, ...tuples.map((p) => p.items.length));
+        for (let i = 0; i < width; i++) this.hintPatterns(tuples.map((p) => p.items[i]));
+        const records = at.flatMap((p) => (p?.type === 'record' ? [p] : []));
+        for (const name of new Set(records.flatMap((p) => p.fields.map((f) => f.name))))
+            this.hintPatterns(records.map((p) => p.fields.find((f) => f.name === name)?.pat));
+    }
+    /** How a value of the nominal type `type` is built and matched. */
+    private writtenAs(type: string, wraps: boolean): string {
+        return wraps
+            ? `${type} wraps one value, so it is written \`${type}.(x)\`, or \`${type}.{...}\` for a record`
+            : `${type} is built from its cases, as in \`${type}.${this.casesOf(type)[0]}\``;
+    }
+    /** `Color.Red`: the case `Red` of the type `Color`. */
+    private qualified(of: Id, name: string, wrapper: boolean): string {
+        // `G.Id(x)` reads as a case of `G`, where it has none, but `G.Id` may be a type.
+        this.requireRepresentation(of.text, of.loc);
+        const full = `${of.text}.${name}`;
+        this.requireRepresentation(full, of.loc);
+        const nested = this.typeDefinitions.get(full);
+        if (
+            !wrapper &&
+            nested?.kind === 'nominal' &&
+            !this.constructors.has(constructorKey(of.text, name))
+        )
+            this.context.error('wrapper-form', of.loc, this.writtenAs(full, !!nested.wraps));
+        const definition = this.typeDefinitions.get(of.text);
+        const wraps = definition?.kind === 'nominal' && !!definition.wraps;
+        if (definition?.kind === 'nominal' && wrapper !== wraps)
+            this.context.error('wrapper-form', of.loc, this.writtenAs(of.text, wraps));
+        if (definition?.kind === 'alias')
+            this.context.error(
+                'not-nominal',
+                of.loc,
+                `${of.text} is an alias, so its cases are written without it; declare it with \`:=\` to make it a type of its own`,
+            );
+        const key = constructorKey(of.text, name);
+        if (this.constructors.has(key)) return key;
+        if (!this.casesOf(of.text).length)
+            this.context.error(
+                'unknown-type',
+                of.loc,
+                `Unknown type ${of.text}${this.context.meant(of.text, this.typeDefinitions.keys())}`,
+            );
+        return this.missingCase(of.text, name, of.loc);
+    }
+    /** What each argument of the constructor is expected to be. */
+    payloadHints(
+        node: { of?: Id },
+        name: string,
+        expected: Hint,
+    ): (index: number, earlier: readonly Ty[]) => Hint {
+        const key = this.constructorFor(node, name, expected);
+        if (key) return payloadMatcher(this.solver, this.constructors.get(key)!, expected).at;
+        const items = caseHints(this.solver, expected, name);
+        return (index) => items?.[index];
+    }
+    /**
+     * What an expected structural union says a case holds states the kind of any function in
+     * it, as a declared constructor does.
+     */
+    fitPayload(node: object, name: string, args: Ty[], expected: Hint): Ty[] {
+        if (this.resolved.get(node)) return args;
+        const items = caseHints(this.solver, expected, name);
+        return items ? args.map((a, i) => this.host.fitKind(a, items[i])) : args;
+    }
+    /** Returns whether `name` is declared; an undeclared one makes `result` a structural union. */
+    constructorType(
+        name: string,
+        args: Ty[],
+        result: Ty,
+        loc: number,
+        node: object,
+        /** The other cases of a structural union, if some other type must share them. */
+        rest: Ty = this.solver.fresh(),
+    ): boolean {
+        const key = this.constructorFor(node as { of?: Id }, name);
+        if (!key) {
+            // Only a capitalized name is taken as new, so a misspelled `cons` is not one.
+            if (!/^[A-Z]/.test(name))
+                this.context.error(
+                    'unknown-constructor',
+                    loc,
+                    `Unknown constructor ${name}${this.context.meant(
+                        name,
+                        this.solver.declaredConstructors,
+                    )}`,
+                );
+            this.solver.unify(result, this.solver.cases([{ name, args }], rest, loc), loc);
+            return false;
+        }
+        const instance = this.host.instantiate(key, this.constructors.get(key)!, node, true);
+        const made = this.solver.prune(instance);
+        const used = fn(
+            args.map((a, i) => {
+                const field = made.tag === 'fn' ? made.args[i] : undefined;
+                return plain(
+                    field?.tag === 'plain' ? this.host.fitKind(a, field.value) : a,
+                    this.solver.freshMode(),
+                );
+            }),
+            plain(result),
+        ) as Ty & { tag: 'fn' };
+        try {
+            this.host.matching(
+                ({ path }) => {
+                    const step = path[0],
+                        known = this.solver.prune(instance);
+                    if (known.tag !== 'fn' || !step) return undefined;
+                    const value = (t: FlowTy) => (t.tag === 'plain' ? t.value : t.read);
+                    if (step.kind === 'parameter')
+                        return {
+                            subject:
+                                name === 'cons'
+                                    ? ['this element of the list', 'the rest of the list'][
+                                          step.index
+                                      ]!
+                                    : `argument ${step.index + 1} of \`${name}\``,
+                            expected: 0,
+                            at: (node as { args?: Spot[] }).args?.[step.index],
+                            within: {
+                                whole: [value(known.args[step.index]!), args[step.index]!],
+                                steps: 1,
+                            },
+                        };
+                    return {
+                        subject: `\`${name}\``,
+                        expected: 1,
+                        sentence: (needed, made) =>
+                            `\`${name}\` makes \`${made}\`, but \`${needed}\` is needed here`,
+                        within: { whole: [value(known.result), result], steps: 1 },
+                    };
+                },
+                () => this.solver.unify(instance, used, loc),
+            );
+        } catch (e) {
+            if (e instanceof TypeDiagnostic && e.code === 'arity-mismatch' && made.tag === 'fn') {
+                const count = made.args.length;
+                e.message = `\`${name}\` takes ${count} argument${
+                    count === 1 ? '' : 's'
+                }, but is given ${args.length}`;
+            }
+            throw e;
+        }
+        return true;
+    }
+    /** Close inferred union shapes, then independently validate whole-pattern coverage. */
+    closeMatch(patterns: (Pat | undefined)[], loc: number, caught = false): void {
+        this.closeShape(patterns, loc, caught);
+        if (caught) return;
+        const first = patterns.find((p) => p !== undefined);
+        const root = first?.type === 'lens' ? first.inner : first;
+        const type = root && this.host.nodeType(root);
+        if (!type) return;
+        const value = type.tag === 'plain' ? type.value : type.read;
+        this.host.defer(() => {
+            if (
+                !coversPatterns(
+                    sourceDomain(value, (t) => this.solver.resolve(t), this.declared),
+                    patterns.map(sourcePattern),
+                )
+            )
+                this.context.error(
+                    'non-exhaustive-match',
+                    loc,
+                    'These patterns do not cover every value; add a catch-all or use an irrefutable binding',
+                );
+        });
+    }
+    coveredCases(type: Ty, patterns: Pat[]): Set<string> {
+        return coveredConstructors(
+            sourceDomain(type, (t) => this.solver.resolve(t), this.declared),
+            patterns.map(sourcePattern),
+        );
+    }
+    /** Infer each union position's accepted tags without treating that as a coverage proof. */
+    private closeShape(patterns: (Pat | undefined)[], loc: number, caught = false): void {
+        // What a wrapper holds is judged as the whole of its position: there is one shape.
+        const at = patterns.map((p) => this.wrappedPattern(p?.type === 'lens' ? p.inner : p));
+        const open =
+            caught ||
+            at.some((p) => !p || p.type === 'id' || p.type === 'drop' || p.type === 'others');
+        const constructors = at.flatMap((p) => (p?.type === 'constructor' ? [p] : []));
+        if (constructors.length) {
+            const type = this.host.nodeType(constructors[0]!);
+            const t = type?.tag === 'plain' && this.solver.prune(type.value);
+            const handled = new Set(constructors.map((p) => p.name));
+            if (!open && t && t.tag === 'union')
+                this.closeUnion(t, handled, constructors[0]!.loc ?? loc);
+            if (!open && t && t.tag === 'con')
+                this.closeNominal(t, handled, constructors[0]!.loc ?? loc);
+            for (const name of new Set(constructors.map((p) => p.name))) {
+                const named = constructors.filter((p) => p.name === name);
+                named[0]!.args.forEach((_, i) =>
+                    this.closeShape(
+                        named.map((p) => p.args[i]),
+                        loc,
+                        open,
+                    ),
+                );
+            }
+        }
+        const tuples = at.flatMap((p) => (p?.type === 'tuple' ? [p] : []));
+        tuples[0]?.items.forEach((_, i) =>
+            this.closeShape(
+                tuples.map((p) => p.items[i]),
+                loc,
+                open,
+            ),
+        );
+        const records = at.flatMap((p) => (p?.type === 'record' ? [p] : []));
+        for (const name of new Set(records.flatMap((p) => p.fields.map((f) => f.name))))
+            this.closeShape(
+                // A record pattern that does not name a field matches anything there.
+                records.map((p) => p.fields.find((f) => f.name === name)?.pat),
+                loc,
+                open,
+            );
+    }
+    /** `UserId.(p)` as `p`, and any other pattern as it is. */
+    private wrappedPattern(p: Pat | undefined): Pat | undefined {
+        return p?.type === 'constructor' && p.wrapper ? this.wrappedPattern(p.args[0]) : p;
+    }
+    /** A match on a `:=` type over a union handles every case it declares. */
+    private closeNominal(type: Ty & { tag: 'con' }, handled: Set<string>, loc: number): void {
+        const definition = this.typeDefinitions.get(type.name);
+        if (definition?.kind !== 'nominal') return;
+        const missing = definition.cases.filter((c) => !handled.has(c));
+        if (missing.length)
+            this.context.error(
+                'non-exhaustive-match',
+                loc,
+                `This match does not handle ${missing.join(', ')} of ${
+                    type.name
+                }; add an arm for it, or a catch-all`,
+            );
+    }
+    /** Nothing handles another case of `type`, so it has no cases but those in `handled`. */
+    private closeUnion(type: Ty & { tag: 'union' }, handled: Set<string>, loc: number): void {
+        const shown = () =>
+            printType(this.solver.resolve(type), undefined, this.options.linearTypes);
+        let row: Ty | undefined = this.solver.prune(type.row);
+        if (row.tag === 'record') {
+            const missing = row.fields.filter((f) => !handled.has(f.name)).map((f) => f.name);
+            if (missing.length)
+                this.context.error(
+                    'non-exhaustive-match',
+                    loc,
+                    `This match does not handle ${missing.join(
+                        ', ',
+                    )} of ${shown()}; add an arm for it, or a catch-all`,
+                );
+            row = row.rest && this.solver.prune(row.rest);
+        }
+        if (row && !this.solver.closeRow(row, loc))
+            this.context.error(
+                'non-exhaustive-match',
+                loc,
+                `${shown()} may have cases this match does not handle; add a catch-all`,
+            );
     }
 }

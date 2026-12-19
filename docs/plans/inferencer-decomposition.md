@@ -163,7 +163,7 @@ the explainer phase.
 - Complex because the effect tables are also read when ending lenses (phase 5); expose them
   through a read-only interface rather than moving them twice.
 
-### Phase 4: `NominalResolver` (complex)
+### Phase 4: `NominalResolver` (complex) (done)
 
 - Move `typeDeclarations`, `aliasBody`, `expandAlias`, `reserveType`,
   `refuseRecursiveAliases`, `requireClosed`, `checkedDefault`, `canonicalLiteral`,
@@ -332,3 +332,32 @@ Recorded on the clean tree at HEAD `e1cde3c1` (worktree
   nominal-data, borrowed-patterns, lens-branches, aslens*): all pass except the known
   pre-existing `diagnostics-coverage` failure. `laminar check` output on `basic.errors.fl` and
   `flow.errors.fl` matches the pre-change tree apart from the absolute file path.
+
+### Phase 4 verification
+
+- Three commits: `literals.ts` (`IntegerLiterals`: `numberLiteral`, `defaultLiterals`,
+  `checkLiterals` and the literal list), then the declaration/alias half of `nominal.ts`, then
+  the constructor/case-closure half.
+- `infer/nominal.ts` holds `NominalResolver` with the listed methods plus `coveredCases`,
+  `bare`, `missingCase`, `requireRepresentation`, `wrappedPattern`, `nominalIdentities`,
+  `abstractCapabilities`, `refuseLinearResults` and `declaredLinear`, and `preludeDefaults`. It
+  owns `typeDefinitions` (a public mutable field, since a group swaps it while it resolves and
+  readers must see it live), `declared`, `constructors`, `resolved`, `recordNominal` and
+  `patternHints`. `listed` moved to `context.ts` because `infer.ts` and `nominal.ts` both use it.
+- It implements `TypeScope` (declared in `annotations.ts`), which replaces the `AliasLookup`
+  callback and the `typeDefinitions` accessor of phase 3. The construction cycle (nominal needs
+  annotations, annotations need nominal's tables) is broken by a `() => AnnotationResolver`
+  callback. The rest of what it needs is a `NominalHost`: node types, `defer`, `instantiate`,
+  `fitKind`, `matching` and a `defaultChecker` factory (a field default is checked by a fresh
+  `Inferencer`, which the resolver cannot import). `typeDeclarations` and `aliasBody` are now
+  reached as `inferencer.nominal.*` from `check.ts`, `module-check.ts` and `lowering/type-aliases.ts`.
+- Stayed in `Inferencer`: `armPattern`, `unwrappedCases` and `otherCases` (they bind and
+  type `...rest` arms, so they need `pattern`/`env`), and `declarations` (public, read by
+  `check.ts`; the resolver gets the same map).
+- `bun run typecheck`, `bun run format:check`: pass. Targeted suites (verification set plus
+  aslens*, effect-provenance, basic.errors.fl, nominal-union, opaque-*, record*, union*, numeric-*,
+  checked-scalars, pattern-coverage, module-*): all pass except the known `diagnostics-coverage`
+  failure and two failures that are identical on the pre-change tree
+  (`deferred-type-errors-defaults` "runs with --target ts", `method-calls-integration` "supports
+  imported opaque and builtin receiver calls"). `laminar check` output on `basic.errors.fl` and
+  `flow.errors.fl` matches the pre-change tree.

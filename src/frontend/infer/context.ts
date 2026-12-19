@@ -208,3 +208,7 @@ export interface InferContext {
     /** "Did you mean ...?", when `name` looks like one of `known` written wrong. */
     meant(name: string, known: Iterable<string>): string;
 }
+
+/** `a`, `a and b` or `a, b and c`. */
+export const listed = (items: string[], joint: string): string =>
+    items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} ${joint} ${items.at(-1)}`;
