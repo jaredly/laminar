@@ -60,6 +60,7 @@ const allowedImports: Record<string, readonly string[]> = {
         'context',
         'explain',
     ],
+    places: ['../elaborated', '../mismatch', '../types', 'context'],
     literals: ['../../scalars', '../types', 'context'],
     explain: ['../../unwind', '../ast', '../identity', '../mismatch', '../types', 'context'],
 };
