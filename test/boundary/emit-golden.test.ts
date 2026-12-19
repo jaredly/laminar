@@ -1,7 +1,7 @@
 // Golden snapshots of `emitBoundary`'s current output, one case per profile family: the emitted
 // file inventory (path, role, sha256, bytes), `loweringFingerprint`, `abiFingerprint` and the
 // full recipe. These snapshots pin the output that the boundary target registry refactor
-// (docs/plans/boundary-target-registry.md) must keep byte-identical through phase 6. If a phase
+// (docs/done/boundary-target-registry.md) must keep byte-identical through phase 6. If a phase
 // changes a snapshot, the recipe or the emitted bytes changed; that is a deliberate-output
 // change and the snapshot must be reviewed, never blindly updated.
 //

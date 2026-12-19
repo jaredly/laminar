@@ -1,9 +1,11 @@
 # Boundary target registry: backends own their boundary emission
 
-Status: proposed; independent of steps 6–7. Implements step 8 of
-[tech-debt spike §10.4](../spikes/tech-debt.md) (§5.2). Coordinate with
-[shared-backend-core.md](shared-backend-core.md): it changes `backends/c` and `backends/go`
-lowerers, and this plan only moves boundary-specific files out of `src/boundary/emit/`.
+Status: implemented (2026-12-18); phases 1–6 shipped, and the optional phase 7 was split into
+[boundary-assembly-drivers.md](../plans/boundary-assembly-drivers.md). Independent of steps 6–7;
+implements step 8 of [tech-debt spike §10.4](../spikes/tech-debt.md) (§5.2). Coordinate with
+[shared-backend-core.md](../plans/shared-backend-core.md): it changes `backends/c` and
+`backends/go` lowerers, and this plan only moves boundary-specific files out of
+`src/boundary/emit/`.
 
 ## Problem
 
@@ -199,7 +201,7 @@ containing only a stub target, to prove the boundary compiles without backends.
 Run: `bun test ./test/boundary/no-backend-imports.test.ts ./test/boundary/emit-golden.test.ts`,
 `bun run typecheck`, `bun run format:check`.
 
-### 7. Assembly drivers — complex (optional slice; do after 1–6 ship)
+### 7. Assembly drivers — complex (optional slice; deferred to [boundary-assembly-drivers.md](../plans/boundary-assembly-drivers.md))
 Split `assemble/assemble.ts` and `assemble/toolchain.ts` by recipe kind into
 `AssemblyDriver`s owned by each backend (`stage`, `build`, `run`, `tool name`). The neutral
 assembler keeps path safety, caching, the manifest and the runner. This depends on how cleanly

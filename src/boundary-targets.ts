@@ -1,4 +1,4 @@
-// Node-side composition root for boundary emission (docs/plans/boundary-target-registry.md).
+// Node-side composition root for boundary emission (docs/done/boundary-target-registry.md).
 // It builds the default target registry from the backend-owned targets, supplies the host
 // interpreter source read from disk, and re-exports the shared compile step. This is the only
 // Node-side module that knows every backend; `src/boundary/` itself imports none of them.

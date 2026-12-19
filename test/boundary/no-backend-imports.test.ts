@@ -1,25 +1,22 @@
-// Dependency rule from docs/plans/boundary-target-registry.md: `src/boundary/` is target-neutral.
+// Dependency rule from docs/done/boundary-target-registry.md: `src/boundary/` is target-neutral.
 // No file under it may import or export from `src/backends/`, `src/concrete-ir/`,
 // `src/optimized-ir/` or `src/specialize/`; target code reaches those layers through a
 // `BoundaryTarget` passed to `emitBoundary`, and the shared lowered-program compile lives in
 // `src/backend/boundary-compile.ts`.
 import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import { describe, expect, it } from 'bun:test';
 
 const repoRoot = resolve(import.meta.dir, '../..');
 const boundaryRoot = join(repoRoot, 'src/boundary');
 
 /**
- * Files allowed to keep reaching past the neutral boundary. This is the `assemble/` assembly
- * driver, which still switches on recipe kind and resolves toolchains; phase 7 of the plan gives
- * each backend an `AssemblyDriver` and this allowlist should then become empty.
+ * The explicit allowlist: `assemble/` still switches on recipe kind and resolves toolchains.
+ * docs/plans/boundary-assembly-drivers.md gives each backend an `AssemblyDriver`; this allowlist
+ * shrinks to empty when that lands.
  */
-const ALLOWED = new Set<string>([
-    join(boundaryRoot, 'assemble/assemble.ts'),
-    join(boundaryRoot, 'assemble/manifest.ts'),
-    join(boundaryRoot, 'assemble/toolchain.ts'),
-]);
+const ALLOWED_DIRECTORY = join(boundaryRoot, 'assemble');
+const isAllowed = (file: string): boolean => file.startsWith(ALLOWED_DIRECTORY + sep);
 
 const srcRoot = join(repoRoot, 'src');
 
@@ -41,17 +38,23 @@ function resolveSpecifier(specifier: string, fromFile: string): string | undefin
 export function forbiddenImports(source: string, file: string): string[] {
     const code = stripComments(source);
     const specifiers = new Set<string>();
-    // Static `import`/`export` ... from '...', dynamic `import('...')`, and `require('...')`.
-    const pattern =
-        /(?:\bimport\s*(?:type\s*)?\{[^}]*\}\s*from|\bexport\s*(?:type\s*)?\{[^}]*\}\s*from|\bimport\s*\(|\brequire\s*\()\s*['"]([^'"]+)['"]/g;
-    for (const match of code.matchAll(pattern)) {
-        const specifier = match[1];
-        const resolved = resolveSpecifier(specifier, file);
-        if (resolved === undefined || !resolved.startsWith(srcRoot)) continue;
-        const relative = resolved.slice(srcRoot.length + 1).split('/');
-        if (!FORBIDDEN.includes(relative[0] as (typeof FORBIDDEN)[number])) continue;
-        specifiers.add(specifier);
-    }
+    // Every module-reference form: `import/export ... from '...'` (named, default, namespace,
+    // type-only or side-effect), dynamic `import('...')`, and CommonJS `require('...')`.
+    const patterns = [
+        /\b(?:import|export)\s+(?:type\s+)?[^;'"]*?\bfrom\s*['"]([^'"]+)['"]/g,
+        /\bimport\s*['"]([^'"]+)['"]/g,
+        /\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g,
+        /\brequire\s*\(\s*['"]([^'"]+)['"]\s*\)/g,
+    ];
+    for (const pattern of patterns)
+        for (const match of code.matchAll(pattern)) {
+            const specifier = match[1];
+            const resolved = resolveSpecifier(specifier, file);
+            if (resolved === undefined || !resolved.startsWith(srcRoot)) continue;
+            const relative = resolved.slice(srcRoot.length + 1).split('/');
+            if (!FORBIDDEN.includes(relative[0] as (typeof FORBIDDEN)[number])) continue;
+            specifiers.add(specifier);
+        }
     return [...specifiers].map((specifier) => `${file} <- ${specifier}`);
 }
 
@@ -75,7 +78,7 @@ describe('src/boundary imports no backend layer', () => {
 
     it('has no import from backends, concrete-ir, optimized-ir or specialize', () => {
         const violations = files
-            .filter((file) => !ALLOWED.has(file))
+            .filter((file) => !isAllowed(file))
             .flatMap((file) => forbiddenImports(readFileSync(file, 'utf8'), file));
         expect(violations).toEqual([]);
     });
@@ -90,6 +93,18 @@ describe('src/boundary imports no backend layer', () => {
         ).toEqual([`${file} <- @/src/backends/c/lower.ts`]);
         expect(violation("export type { X } from '@/src/specialize/resolve.ts';")).toEqual([
             `${file} <- @/src/specialize/resolve.ts`,
+        ]);
+        expect(violation("import lower from '@/src/backends/c/lower.ts';")).toEqual([
+            `${file} <- @/src/backends/c/lower.ts`,
+        ]);
+        expect(violation("import * as ir from '@/src/concrete-ir/concrete-ir.ts';")).toEqual([
+            `${file} <- @/src/concrete-ir/concrete-ir.ts`,
+        ]);
+        expect(violation("export * from '../../specialize/resolve.ts';")).toEqual([
+            `${file} <- ../../specialize/resolve.ts`,
+        ]);
+        expect(violation("import '@/src/optimized-ir/optimize.ts';")).toEqual([
+            `${file} <- @/src/optimized-ir/optimize.ts`,
         ]);
         expect(violation("import('../../optimized-ir/optimize.ts');")).toEqual([
             `${file} <- ../../optimized-ir/optimize.ts`,

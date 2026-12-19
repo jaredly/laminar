@@ -1135,7 +1135,8 @@ or localized; "complex" phases change contracts and need characterization tests.
 
 Implementation plans: step 6 [`graph-first-checking.md`](../done/graph-first-checking.md) (done),
 step 7 [`phase-owned-caches.md`](../done/phase-owned-caches.md) (done), step 8
-[`boundary-target-registry.md`](../plans/boundary-target-registry.md).
+[`boundary-target-registry.md`](../done/boundary-target-registry.md) (phases 1–6; assembly
+drivers split into [`boundary-assembly-drivers.md`](../plans/boundary-assembly-drivers.md)).
 
 Steps 3–5 are intentionally small and unblock the larger refactors. Step 6 should
 happen before step 7 so cache decorators wrap a single pipeline instead of two.
