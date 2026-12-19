@@ -1,0 +1,704 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`boundary assembly golden output c-native: writeEmittedArtifact 1`] = `
+{
+  "assemblyFingerprint": "sha256:78c63b7dae5467b0eb6bb8b46317517852f7a3865c9f3e0181feae932269f1e1",
+  "cacheStatus": "disabled",
+  "description": {
+    "abiFingerprint": "sha256:a60a2ef22fd2bbad6b581f8ca4c896a40acb65081e631638414b74ede9617e48",
+    "abiVersion": 1,
+    "adapterId": "c-native",
+    "exports": [
+      "app_0",
+    ],
+    "files": [
+      {
+        "executable": false,
+        "path": "assets/help.txt",
+        "role": "asset",
+        "sha256": "d64c75d938afc271de4414ff96e9640bd856482113fb16938ae7a81aac4e44e1",
+      },
+      {
+        "executable": false,
+        "path": "build/recipe.json",
+        "role": "recipe",
+        "sha256": "5ea7ea61b361b981c44070cb3951f6ef971e7058af836c85c1c7a6d97303c093",
+      },
+      {
+        "executable": false,
+        "path": "generated/bindings.c",
+        "role": "binding",
+        "sha256": "6ad4e15322382bcf5ee5e57dd62e4eceea6ad6e24807d8f40f0678ef582aec57",
+      },
+      {
+        "executable": false,
+        "path": "generated/bindings.h",
+        "role": "binding",
+        "sha256": "5958db02b0275c9ac3b1369b5d10d3e254567a1bd632e008258c5da0c735b1b6",
+      },
+      {
+        "executable": false,
+        "path": "generated/bindings.json",
+        "role": "binding",
+        "sha256": "49ef7798e38794657ff5be2b8db0db68ba207110003bdd86ef0b1bd60dfb0c09",
+      },
+      {
+        "executable": false,
+        "path": "generated/bindings_internal.h",
+        "role": "binding",
+        "sha256": "612fb04994d6e8070ba2fe33dbfee5798fadf10b2a9903537829512e20eb1328",
+      },
+      {
+        "executable": false,
+        "path": "generated/program.c",
+        "role": "source",
+        "sha256": "466b952e37b47dabacf622f07f6b99eb74dce6b20112d3817df442af0878cbb0",
+      },
+      {
+        "executable": false,
+        "path": "host/host/bindings.json",
+        "role": "binding",
+        "sha256": "49ef7798e38794657ff5be2b8db0db68ba207110003bdd86ef0b1bd60dfb0c09",
+      },
+      {
+        "executable": false,
+        "path": "host/host/c/include/helper.h",
+        "role": "source",
+        "sha256": "aae934a3875d06661f19ba21e4b5e951597356df4953dde49c58e9d38732be12",
+      },
+      {
+        "executable": false,
+        "path": "host/host/c/main.c",
+        "role": "source",
+        "sha256": "9cd58d43b7b55206b27c24fdc1c889de2f1dd0b714146643ebf730a95c9477be",
+      },
+    ],
+    "kind": "native-executable",
+    "ownerId": "unknown",
+    "profile": "c-native",
+    "requirements": {
+      "runtime": [
+        "native",
+      ],
+      "toolchain": {
+        "fingerprint": null,
+        "id": "clang",
+      },
+    },
+    "schemaVersion": 1,
+    "state": "emitted",
+    "targetKey": "[1,"x86_64-unknown-linux-gnu",64,"little","c11","clang","check-only","native",[]]",
+  },
+  "mode": "emit",
+  "profile": "c-native",
+}
+`;
+
+exports[`boundary assembly golden output go-native: writeEmittedArtifact 1`] = `
+{
+  "assemblyFingerprint": "sha256:5d242ac9b44fa118464a9d804ad645df4998507174fe2d2b43a9a4b5105d70ad",
+  "cacheStatus": "disabled",
+  "description": {
+    "abiFingerprint": "sha256:5778510cead50a7d80e8db9c012448966236e3f97c5839b128f161ca1b9bc281",
+    "abiVersion": 1,
+    "adapterId": "go-native",
+    "exports": [
+      "App0",
+    ],
+    "files": [
+      {
+        "executable": false,
+        "path": "assets/help.txt",
+        "role": "asset",
+        "sha256": "d64c75d938afc271de4414ff96e9640bd856482113fb16938ae7a81aac4e44e1",
+      },
+      {
+        "executable": false,
+        "path": "build/recipe.json",
+        "role": "recipe",
+        "sha256": "fd21d7ee8484b3e7e52d03da80a261609b7e30dd573e8d531337bad364c37d3a",
+      },
+      {
+        "executable": false,
+        "path": "host/host/bindings.json",
+        "role": "binding",
+        "sha256": "77a4d353d7ab3af2e462a25b96e5540eb42972c4c21ff551f5a4477a342fccd6",
+      },
+      {
+        "executable": false,
+        "path": "host/host/go/go.mod",
+        "role": "source",
+        "sha256": "150c61ae8eeeb82fcfb968924fb607aa1c8e68ba6f70826137bb44953d382555",
+      },
+      {
+        "executable": false,
+        "path": "host/host/go/go.sum",
+        "role": "source",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      },
+      {
+        "executable": false,
+        "path": "host/host/go/laminar_generated/bindings/bindings.go",
+        "role": "binding",
+        "sha256": "9913cb83aed9fd74fe6107f74ca66e96c97947d7bc6bae8759e849c9420ecf7e",
+      },
+      {
+        "executable": false,
+        "path": "host/host/go/laminar_generated/bindings/bindings.json",
+        "role": "binding",
+        "sha256": "77a4d353d7ab3af2e462a25b96e5540eb42972c4c21ff551f5a4477a342fccd6",
+      },
+      {
+        "executable": false,
+        "path": "host/host/go/laminar_generated/bindings/program.go",
+        "role": "source",
+        "sha256": "31a615f3460059eaa83db63a58ab6791a912ecc8b1aa155a0ea5ed5cde83bfb8",
+      },
+      {
+        "executable": false,
+        "path": "host/host/go/main.go",
+        "role": "source",
+        "sha256": "15dfc4f51b4ed90211b566886f456d23d6984e1bb298460786c9740b01ac183e",
+      },
+      {
+        "executable": false,
+        "path": "host/host/go/vendor/example.com/fixture/value.go",
+        "role": "source",
+        "sha256": "19cc22524e9e21347c9015f98b627e56a008872d93927d9386b698643769b488",
+      },
+      {
+        "executable": false,
+        "path": "host/host/go/vendor/modules.txt",
+        "role": "source",
+        "sha256": "4422263082c8e147d5866684ebf23bb9857dae4b0f5b869575a10c11c071995c",
+      },
+    ],
+    "kind": "native-executable",
+    "ownerId": "unknown",
+    "profile": "go-native",
+    "requirements": {
+      "runtime": [
+        "go",
+      ],
+      "toolchain": {
+        "fingerprint": null,
+        "id": "go",
+      },
+    },
+    "schemaVersion": 1,
+    "state": "emitted",
+    "targetKey": "[1,"native-go",64,"little","go","go","check-only","go",[]]",
+  },
+  "mode": "emit",
+  "profile": "go-native",
+}
+`;
+
+exports[`boundary assembly golden output ts-node: writeEmittedArtifact 1`] = `
+{
+  "assemblyFingerprint": "sha256:6d333cb7ec9369591bd8ef2bffc6d9b10cb4b780fb638725e3e5b035c0e4d16d",
+  "cacheStatus": "disabled",
+  "description": {
+    "abiFingerprint": "sha256:f1e19f646085c707288a94e0d6171c06ef132d3e7cdf221c312e51f1624ec479",
+    "abiVersion": 1,
+    "adapterId": "ts-node",
+    "exports": [
+      "app_0",
+    ],
+    "files": [
+      {
+        "executable": false,
+        "path": "assets/help.txt",
+        "role": "asset",
+        "sha256": "d64c75d938afc271de4414ff96e9640bd856482113fb16938ae7a81aac4e44e1",
+      },
+      {
+        "executable": false,
+        "path": "build/recipe.json",
+        "role": "recipe",
+        "sha256": "857d765dda72fcf0f078957b3c8e7b9e1f56764fd6799cad6ff7a4ba2727d490",
+      },
+      {
+        "executable": false,
+        "path": "host/host/bindings.json",
+        "role": "binding",
+        "sha256": "49ef7798e38794657ff5be2b8db0db68ba207110003bdd86ef0b1bd60dfb0c09",
+      },
+      {
+        "executable": false,
+        "path": "host/ts/driver.ts",
+        "role": "source",
+        "sha256": "8e609bb71c20b858c77f0e9f90bb1319db8477b13f9f965f1a1e18524bf50881",
+      },
+      {
+        "executable": false,
+        "path": "host/ts/host.ts",
+        "role": "source",
+        "sha256": "8e609bb71c20b858c77f0e9f90bb1319db8477b13f9f965f1a1e18524bf50881",
+      },
+      {
+        "executable": false,
+        "path": "laminar_generated/program-bindings.json",
+        "role": "binding",
+        "sha256": "49ef7798e38794657ff5be2b8db0db68ba207110003bdd86ef0b1bd60dfb0c09",
+      },
+      {
+        "executable": false,
+        "path": "laminar_generated/program.ts",
+        "role": "source",
+        "sha256": "c57338e8ffab99b3a9b8d55c1f9ea87d81a9b74ee04804f4b6dd00d6be51830d",
+      },
+    ],
+    "kind": "node-script",
+    "ownerId": "unknown",
+    "profile": "ts-node",
+    "requirements": {
+      "runtime": [
+        "js",
+      ],
+      "toolchain": {
+        "fingerprint": null,
+        "id": "tsc",
+      },
+    },
+    "schemaVersion": 1,
+    "state": "emitted",
+    "targetKey": "[1,"ts",64,"little","esnext","tsc","check-only","js",[]]",
+  },
+  "mode": "emit",
+  "profile": "ts-node",
+}
+`;
+
+exports[`boundary assembly golden output ts-browser: writeEmittedArtifact 1`] = `
+{
+  "assemblyFingerprint": "sha256:5f34670d967b94abc8d14502ecd55d41583f1dc511694a18dca35db0599b370f",
+  "cacheStatus": "disabled",
+  "description": {
+    "abiFingerprint": "sha256:d7585c21c0dcfcda7a0145e0b12c4724b30ca013de898f5d314de08604604b50",
+    "abiVersion": 1,
+    "adapterId": "ts-browser",
+    "exports": [
+      "app_0",
+    ],
+    "files": [
+      {
+        "executable": false,
+        "path": "assets/help.txt",
+        "role": "asset",
+        "sha256": "d64c75d938afc271de4414ff96e9640bd856482113fb16938ae7a81aac4e44e1",
+      },
+      {
+        "executable": false,
+        "path": "build/recipe.json",
+        "role": "recipe",
+        "sha256": "da92d54e8217a3152107a7f9dfde89067a7990e09477196fde0a7e30ddbdaae7",
+      },
+      {
+        "executable": false,
+        "path": "host/host/bindings.json",
+        "role": "binding",
+        "sha256": "49ef7798e38794657ff5be2b8db0db68ba207110003bdd86ef0b1bd60dfb0c09",
+      },
+      {
+        "executable": false,
+        "path": "host/ts/driver.ts",
+        "role": "source",
+        "sha256": "8e609bb71c20b858c77f0e9f90bb1319db8477b13f9f965f1a1e18524bf50881",
+      },
+      {
+        "executable": false,
+        "path": "host/ts/host.ts",
+        "role": "source",
+        "sha256": "8e609bb71c20b858c77f0e9f90bb1319db8477b13f9f965f1a1e18524bf50881",
+      },
+      {
+        "executable": false,
+        "path": "laminar_generated/program-bindings.json",
+        "role": "binding",
+        "sha256": "49ef7798e38794657ff5be2b8db0db68ba207110003bdd86ef0b1bd60dfb0c09",
+      },
+      {
+        "executable": false,
+        "path": "laminar_generated/program.ts",
+        "role": "source",
+        "sha256": "c57338e8ffab99b3a9b8d55c1f9ea87d81a9b74ee04804f4b6dd00d6be51830d",
+      },
+    ],
+    "kind": "browser-module",
+    "ownerId": "unknown",
+    "profile": "ts-browser",
+    "requirements": {
+      "runtime": [
+        "js",
+      ],
+      "toolchain": {
+        "fingerprint": null,
+        "id": "tsc",
+      },
+    },
+    "schemaVersion": 1,
+    "state": "emitted",
+    "targetKey": "[1,"ts",64,"little","esnext","tsc","check-only","js",["browser"]]",
+  },
+  "mode": "emit",
+  "profile": "ts-browser",
+}
+`;
+
+exports[`boundary assembly golden output wasm-direct-node: writeEmittedArtifact 1`] = `
+{
+  "assemblyFingerprint": "sha256:c1d31da1867e7247cb6523feaa86cd568b3bd1b677976fdaf7f9c556e02ff35b",
+  "cacheStatus": "disabled",
+  "description": {
+    "abiFingerprint": "sha256:e8075159af5503969a6e3816366f87a0708ace67f2135fdab03940e226d2f422",
+    "abiVersion": 1,
+    "adapterId": "wasm-direct-node",
+    "exports": [
+      "app_0",
+    ],
+    "files": [
+      {
+        "executable": false,
+        "path": "assets/help.txt",
+        "role": "asset",
+        "sha256": "d64c75d938afc271de4414ff96e9640bd856482113fb16938ae7a81aac4e44e1",
+      },
+      {
+        "executable": false,
+        "path": "build/recipe.json",
+        "role": "recipe",
+        "sha256": "36ff82d4e2922cdfc21f709eeaf616563933adefebdb463627cc23d1fae41506",
+      },
+      {
+        "executable": false,
+        "path": "host/host/bindings.json",
+        "role": "binding",
+        "sha256": "2e48242cd38962e708a3f44c323a7ac557fd6acd113de6a2a75983d40c95dc61",
+      },
+      {
+        "executable": false,
+        "path": "host/wasm/driver.mjs",
+        "role": "source",
+        "sha256": "8e609bb71c20b858c77f0e9f90bb1319db8477b13f9f965f1a1e18524bf50881",
+      },
+      {
+        "executable": false,
+        "path": "host/wasm/host.mjs",
+        "role": "source",
+        "sha256": "8e609bb71c20b858c77f0e9f90bb1319db8477b13f9f965f1a1e18524bf50881",
+      },
+      {
+        "executable": false,
+        "path": "laminar_generated/loader.d.ts",
+        "role": "binding",
+        "sha256": "b9d295bb544d2c2e79bccb789450a60592a46bd9b077f7a3553eb0af372c13a8",
+      },
+      {
+        "executable": false,
+        "path": "laminar_generated/loader.mjs",
+        "role": "source",
+        "sha256": "06cdcfaa58d5cf1560142832d6f0d320d43117327388089ccb96b39f454f26a9",
+      },
+      {
+        "executable": false,
+        "path": "laminar_generated/program-bindings.json",
+        "role": "binding",
+        "sha256": "2e48242cd38962e708a3f44c323a7ac557fd6acd113de6a2a75983d40c95dc61",
+      },
+      {
+        "executable": false,
+        "path": "laminar_generated/program.wasm",
+        "role": "source",
+        "sha256": "d2e7db1d368a213cb4953fba64d2af9d5267d79986460c10d25f0df35cdfafee",
+      },
+    ],
+    "kind": "node-script",
+    "ownerId": "unknown",
+    "profile": "wasm-direct-node",
+    "requirements": {
+      "runtime": [
+        "wasm-node",
+      ],
+      "toolchain": {
+        "fingerprint": null,
+        "id": "laminar-wasm",
+      },
+    },
+    "schemaVersion": 1,
+    "state": "emitted",
+    "targetKey": "[1,"wasm32-unknown-unknown",32,"little","wasm","laminar-wasm","1","wasm-node",["bulk-memory"]]",
+  },
+  "mode": "emit",
+  "profile": "wasm-direct-node",
+}
+`;
+
+exports[`boundary assembly golden output wasm-direct-browser: writeEmittedArtifact 1`] = `
+{
+  "assemblyFingerprint": "sha256:5095fbfbda2ae46c68ea20246b5a83d0ca9c02b51936ca046a73d31923209424",
+  "cacheStatus": "disabled",
+  "description": {
+    "abiFingerprint": "sha256:cd4b350495193498a9abb483e3a6eba5cb78f3d3c88cac7d367b2f83905c73ee",
+    "abiVersion": 1,
+    "adapterId": "wasm-direct-browser",
+    "exports": [
+      "app_0",
+    ],
+    "files": [
+      {
+        "executable": false,
+        "path": "assets/help.txt",
+        "role": "asset",
+        "sha256": "d64c75d938afc271de4414ff96e9640bd856482113fb16938ae7a81aac4e44e1",
+      },
+      {
+        "executable": false,
+        "path": "build/recipe.json",
+        "role": "recipe",
+        "sha256": "2afc7fb9ae8b12209d2e8d6de457e6ca1a769f059a693c715292a0dca018a1f7",
+      },
+      {
+        "executable": false,
+        "path": "host/host/bindings.json",
+        "role": "binding",
+        "sha256": "d0d1c9e43d6f8f2c471760655651275d49b873965f0185be34f2650bcd7b91e5",
+      },
+      {
+        "executable": false,
+        "path": "host/wasm/driver.mjs",
+        "role": "source",
+        "sha256": "8e609bb71c20b858c77f0e9f90bb1319db8477b13f9f965f1a1e18524bf50881",
+      },
+      {
+        "executable": false,
+        "path": "host/wasm/host.mjs",
+        "role": "source",
+        "sha256": "8e609bb71c20b858c77f0e9f90bb1319db8477b13f9f965f1a1e18524bf50881",
+      },
+      {
+        "executable": false,
+        "path": "laminar_generated/loader.d.ts",
+        "role": "binding",
+        "sha256": "af0639594401c655d08a9c4e53b59cace5a8eb073b36385d21b1ef6005f947f4",
+      },
+      {
+        "executable": false,
+        "path": "laminar_generated/loader.mjs",
+        "role": "source",
+        "sha256": "8e011f906fb6edb0e78d91768b71a6e084228a86c0700a919389dfa2b7f035fe",
+      },
+      {
+        "executable": false,
+        "path": "laminar_generated/program-bindings.json",
+        "role": "binding",
+        "sha256": "d0d1c9e43d6f8f2c471760655651275d49b873965f0185be34f2650bcd7b91e5",
+      },
+      {
+        "executable": false,
+        "path": "laminar_generated/program.wasm",
+        "role": "source",
+        "sha256": "d2e7db1d368a213cb4953fba64d2af9d5267d79986460c10d25f0df35cdfafee",
+      },
+    ],
+    "kind": "browser-module",
+    "ownerId": "unknown",
+    "profile": "wasm-direct-browser",
+    "requirements": {
+      "runtime": [
+        "wasm-direct-browser",
+      ],
+      "toolchain": {
+        "fingerprint": null,
+        "id": "laminar-wasm",
+      },
+    },
+    "schemaVersion": 1,
+    "state": "emitted",
+    "targetKey": "[1,"wasm32-unknown-unknown",32,"little","wasm","laminar-wasm","1","wasm-direct-browser",["bulk-memory"]]",
+  },
+  "mode": "emit",
+  "profile": "wasm-direct-browser",
+}
+`;
+
+exports[`boundary assembly golden output wasm-direct-node: assembleArtifact 1`] = `
+{
+  "assemblyFingerprint": "sha256:950a1f9c4bf94a457aacfb2431f0b6ac03a2528fdcc8684b91f100ffee903780",
+  "cacheStatus": "disabled",
+  "description": {
+    "abiFingerprint": "sha256:e8075159af5503969a6e3816366f87a0708ace67f2135fdab03940e226d2f422",
+    "abiVersion": 1,
+    "adapterId": "wasm-direct-node",
+    "execution": {
+      "args": [],
+      "command": "host/wasm/driver.mjs",
+      "cwd": ".",
+    },
+    "exports": [
+      "app_0",
+    ],
+    "files": [
+      {
+        "executable": false,
+        "path": "assets/help.txt",
+        "role": "asset",
+        "sha256": "d64c75d938afc271de4414ff96e9640bd856482113fb16938ae7a81aac4e44e1",
+      },
+      {
+        "executable": false,
+        "path": "build/recipe.json",
+        "role": "recipe",
+        "sha256": "36ff82d4e2922cdfc21f709eeaf616563933adefebdb463627cc23d1fae41506",
+      },
+      {
+        "executable": false,
+        "path": "host/host/bindings.json",
+        "role": "binding",
+        "sha256": "2e48242cd38962e708a3f44c323a7ac557fd6acd113de6a2a75983d40c95dc61",
+      },
+      {
+        "executable": true,
+        "path": "host/wasm/driver.mjs",
+        "role": "executable",
+        "sha256": "43e818adf60173644896298637f47b01d5819b17eda46eaa32d0c7d64724d012",
+      },
+      {
+        "executable": false,
+        "path": "host/wasm/host.mjs",
+        "role": "source",
+        "sha256": "8e609bb71c20b858c77f0e9f90bb1319db8477b13f9f965f1a1e18524bf50881",
+      },
+      {
+        "executable": false,
+        "path": "laminar_generated/loader.d.ts",
+        "role": "binding",
+        "sha256": "b9d295bb544d2c2e79bccb789450a60592a46bd9b077f7a3553eb0af372c13a8",
+      },
+      {
+        "executable": false,
+        "path": "laminar_generated/loader.mjs",
+        "role": "source",
+        "sha256": "06cdcfaa58d5cf1560142832d6f0d320d43117327388089ccb96b39f454f26a9",
+      },
+      {
+        "executable": false,
+        "path": "laminar_generated/program-bindings.json",
+        "role": "binding",
+        "sha256": "2e48242cd38962e708a3f44c323a7ac557fd6acd113de6a2a75983d40c95dc61",
+      },
+      {
+        "executable": false,
+        "path": "laminar_generated/program.wasm",
+        "role": "source",
+        "sha256": "d2e7db1d368a213cb4953fba64d2af9d5267d79986460c10d25f0df35cdfafee",
+      },
+    ],
+    "kind": "node-script",
+    "ownerId": "unknown",
+    "profile": "wasm-direct-node",
+    "requirements": {
+      "runtime": [
+        "wasm-node",
+      ],
+      "toolchain": {
+        "fingerprint": "sha256:2c29bc41ffd41f50bb6a546e3c7c02dae997a8616cb95e026193d858829c2634",
+        "id": "laminar-wasm",
+      },
+    },
+    "schemaVersion": 1,
+    "state": "built",
+    "targetKey": "[1,"wasm32-unknown-unknown",32,"little","wasm","laminar-wasm","1","wasm-node",["bulk-memory"]]",
+  },
+  "mode": "build",
+  "profile": "wasm-direct-node",
+}
+`;
+
+exports[`boundary assembly golden output wasm-direct-browser: assembleArtifact 1`] = `
+{
+  "assemblyFingerprint": "sha256:9e59f2c7a459421e02a1707fbeffecdbb14f295707449e767ccf5496490f1fba",
+  "cacheStatus": "disabled",
+  "description": {
+    "abiFingerprint": "sha256:cd4b350495193498a9abb483e3a6eba5cb78f3d3c88cac7d367b2f83905c73ee",
+    "abiVersion": 1,
+    "adapterId": "wasm-direct-browser",
+    "exports": [
+      "app_0",
+    ],
+    "files": [
+      {
+        "executable": false,
+        "path": "assets/help.txt",
+        "role": "asset",
+        "sha256": "d64c75d938afc271de4414ff96e9640bd856482113fb16938ae7a81aac4e44e1",
+      },
+      {
+        "executable": false,
+        "path": "build/recipe.json",
+        "role": "recipe",
+        "sha256": "2afc7fb9ae8b12209d2e8d6de457e6ca1a769f059a693c715292a0dca018a1f7",
+      },
+      {
+        "executable": false,
+        "path": "host/host/bindings.json",
+        "role": "binding",
+        "sha256": "d0d1c9e43d6f8f2c471760655651275d49b873965f0185be34f2650bcd7b91e5",
+      },
+      {
+        "executable": false,
+        "path": "host/wasm/driver.mjs",
+        "role": "source",
+        "sha256": "8e609bb71c20b858c77f0e9f90bb1319db8477b13f9f965f1a1e18524bf50881",
+      },
+      {
+        "executable": false,
+        "path": "host/wasm/host.mjs",
+        "role": "source",
+        "sha256": "8e609bb71c20b858c77f0e9f90bb1319db8477b13f9f965f1a1e18524bf50881",
+      },
+      {
+        "executable": false,
+        "path": "laminar_generated/loader.d.ts",
+        "role": "binding",
+        "sha256": "af0639594401c655d08a9c4e53b59cace5a8eb073b36385d21b1ef6005f947f4",
+      },
+      {
+        "executable": false,
+        "path": "laminar_generated/loader.mjs",
+        "role": "source",
+        "sha256": "8e011f906fb6edb0e78d91768b71a6e084228a86c0700a919389dfa2b7f035fe",
+      },
+      {
+        "executable": false,
+        "path": "laminar_generated/program-bindings.json",
+        "role": "binding",
+        "sha256": "d0d1c9e43d6f8f2c471760655651275d49b873965f0185be34f2650bcd7b91e5",
+      },
+      {
+        "executable": false,
+        "path": "laminar_generated/program.wasm",
+        "role": "source",
+        "sha256": "d2e7db1d368a213cb4953fba64d2af9d5267d79986460c10d25f0df35cdfafee",
+      },
+    ],
+    "kind": "browser-module",
+    "ownerId": "unknown",
+    "profile": "wasm-direct-browser",
+    "requirements": {
+      "runtime": [
+        "wasm-direct-browser",
+      ],
+      "toolchain": {
+        "fingerprint": "sha256:7caa8e61f62dff29ac65a2656169dc2909bc89ff074dcb77a2843f4ccc3f7687",
+        "id": "laminar-wasm",
+      },
+    },
+    "schemaVersion": 1,
+    "state": "built",
+    "targetKey": "[1,"wasm32-unknown-unknown",32,"little","wasm","laminar-wasm","1","wasm-direct-browser",["bulk-memory"]]",
+  },
+  "mode": "build",
+  "profile": "wasm-direct-browser",
+}
+`;

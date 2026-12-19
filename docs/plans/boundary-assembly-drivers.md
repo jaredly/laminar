@@ -85,7 +85,7 @@ interface AssemblyDriver {
 
 ## Phases
 
-### 1. Pin assembly output and inventory — simple
+### 1. Pin assembly output and inventory — simple — complete
 Add snapshots/characterization for `writeEmittedArtifact` and `assembleArtifact` across profile
 families (emission mode needs no toolchain), covering staged paths, artifact description JSON and
 cache fingerprints. Keep them byte-identical through the move.
