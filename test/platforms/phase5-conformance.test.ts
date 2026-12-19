@@ -1,7 +1,7 @@
-// Stage 6 of docs/done/platforms-plan-phase5.md: one corpus, every adapter. C, Go, ts-browser and
-// (when Emscripten is installed) wasm-browser consume `image-draw-corpus.ts` and must agree on
-// configuration validation, pixels and bounds behavior, ordinary and optimized, with strict and
-// deferred type errors, and with repeated draws where the product is repeatable.
+// Stage 6 of docs/done/platforms-plan-phase5.md: one corpus, every adapter. C, Go and ts-browser
+// consume `image-draw-corpus.ts` and must agree on configuration validation, pixels and bounds
+// behavior, ordinary and optimized, with strict and deferred type errors, and with repeated draws
+// where the product is repeatable.
 import { afterAll, describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, rmSync } from 'node:fs';

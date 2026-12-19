@@ -18,7 +18,7 @@ expressions as cells. The minimal test platform lives at
 | Direct Wasm or generic TS | `bun test ./test/wasm/` or choose a file under `test/ts/` |
 | A Laminar `test` declaration | `bun run laminar test examples/method-calls.lm --filter 'receiver chain'` |
 
-`test/backend/` holds shared corpus inputs and execution helpers; `test/corpus/` contains the batch tests. If changing shared language semantics, use the reference test first, then a relevant backend lane to check that the outputs agree. Native execution needs clang, Go needs `go` and `gofmt`, and Emscripten targets need `emcc` and Node. Some tests skip missing optional toolchains; a skip isn't execution coverage.
+`test/backend/` holds shared corpus inputs and execution helpers; `test/corpus/` contains the batch tests. If changing shared language semantics, use the reference test first, then a relevant backend lane to check that the outputs agree. Native execution needs clang and Go needs `go` and `gofmt`. Some tests skip missing optional toolchains; a skip isn't execution coverage.
 
 For diffs that span subsystems, use `bun run test:changed --dry-run` (add `--base <revision>` to include branch commits) to inspect the selected commands. The wrapper escalates config, grammar, new non-test source, and other unknown inputs to `test:full`; it can also select nearly the whole regression suite. In either case, choose explicit test files rather than running the plan. Leave full validation to CI or an explicitly requested broad run. The [test tier reference](docs/architecture.md#tests) covers compiled execution, seed filters, and build caching.
 

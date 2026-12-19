@@ -1,11 +1,10 @@
-// Platform unions 04 stage 9: one small corpus, one transcript, seven profiles, for recursive types
+// Platform unions 04 stage 9: one small corpus, one transcript, six profiles, for recursive types
 // and nominal sums. `wasm-direct-node` joined in wasm platform stage 3 phase 6: its recursive
 // nominals are named wire definitions with a depth argument (see the engine measurements below).
 //
-// A real host for each profile (a C program, a Go program, a TypeScript driver, and the C and
-// JavaScript hosts of the two Emscripten profiles) builds the same Laminar module through the
-// artifact assembler and runs the same script, mirroring `union-conformance.test.ts` and
-// `list-conformance.test.ts`:
+// A real host for each profile (a C program, a Go program and a TypeScript driver) builds the
+// same Laminar module through the artifact assembler and runs the same script, mirroring
+// `union-conformance.test.ts` and `list-conformance.test.ts`:
 //
 //   - `Tree := [Leaf(Int), Branch(List(Tree))]` (a recursive union through a list, the task's
 //     done-when) through a hosted operation that rebuilds it, with the host's own storage freed and
@@ -19,16 +18,16 @@
 //     that grows a value past the cap), and a host-built cyclic value refused instead of looped on;
 //   - a recursive value in a checked-error payload next to a real error, valid, at the cap and over it.
 //
-// Each host prints the same transcript, which is compared against one expected text, so the seven
+// Each host prints the same transcript, which is compared against one expected text, so the six
 // profiles are compared with one another and not merely each with itself. Browser profiles have no
-// executable: `ts-browser` imports the built ES module and `wasm-browser` instantiates the
-// Emscripten module and asks it for the transcript (the repository's existing browser harness).
+// executable: `ts-browser` imports the built ES module and asks it for the transcript (the
+// repository's existing browser harness).
 //
 // A profile whose toolchain is missing is skipped with a visible warning and a test title that
 // says UNAVAILABLE; a skip never counts as parity. Set LAMINAR_REQUIRE_RECURSIVE_CONFORMANCE=1
-// (the dedicated CI job) to turn a missing toolchain into a failure. The native profiles (C, Go and
-// the Emscripten pair) run with the Laminar optimizer off and on; C also runs under the address
-// and undefined-behavior sanitizers with the matching C optimization level.
+// (the dedicated CI job) to turn a missing toolchain into a failure. The native profiles (C and
+// Go) run with the Laminar optimizer off and on; C also runs under the address and
+// undefined-behavior sanitizers with the matching C optimization level.
 import { afterAll, describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -48,7 +47,7 @@ import { buildBoundaryFixture } from './fixture.ts';
 import { detectTarget, detectTsBrowserTarget, detectTsTarget } from '@/src/backend/host.ts';
 import { backendAvailable } from '../backend/backends.ts';
 import { spawnSync } from 'node:child_process';
-import { C_CORPUS, C_MAIN, C_WASM, WASM_JS, cTypes } from './recursive-conformance-c-host.ts';
+import { C_CORPUS, C_MAIN, cTypes } from './recursive-conformance-c-host.ts';
 import { GO_MAIN, goTypes } from './recursive-conformance-go-host.ts';
 import { TS_DRIVER, TS_HOST } from './recursive-conformance-ts-host.ts';
 import { DIRECT_DRIVER } from './recursive-conformance-direct-host.ts';

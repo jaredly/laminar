@@ -1,10 +1,10 @@
-// Platform unions 03 stage 6: one small corpus, one transcript, seven profiles, for lists and vectors.
+// Platform unions 03 stage 6: one small corpus, one transcript, six profiles, for lists and vectors.
 // `wasm-direct-node` joined in wasm platform stage 3 phase 5: a `List` is a nil/cons chain in the
 // guest and crosses its bridge as one wire list, converted by loops.
 //
-// A real host for each profile (a C program, a Go program, a TypeScript driver, and the C and
-// JavaScript hosts of the two Emscripten profiles) builds the same Laminar module through the
-// artifact assembler and runs the same script, mirroring `union-conformance.test.ts`:
+// A real host for each profile (a C program, a Go program and a TypeScript driver) builds the same
+// Laminar module through the artifact assembler and runs the same script, mirroring
+// `union-conformance.test.ts`:
 //
 //   - a hosted operation that takes a string and returns a list of records (the task's
 //     done-when), through an exported wrapper that also catches a declared error whose payload
@@ -16,16 +16,16 @@
 //   - `Vector(Float)` in and a union that carries a list (`Found(List(String))`) out;
 //   - a list of unions, a list of lists, and `Vector(U8)` (bytes) beside `List(U8)` (a list).
 //
-// Each host prints the same transcript, which is compared against one expected text, so the seven
+// Each host prints the same transcript, which is compared against one expected text, so the six
 // profiles are compared with one another and not merely each with itself. Browser profiles have no
-// executable: `ts-browser` imports the built ES module and `wasm-browser` instantiates the
-// Emscripten module and asks it for the transcript (the repository's existing browser harness).
+// executable: `ts-browser` imports the built ES module and asks it for the transcript (the
+// repository's existing browser harness).
 //
 // A profile whose toolchain is missing is skipped with a visible warning and a test title that
 // says UNAVAILABLE; a skip never counts as parity. Set LAMINAR_REQUIRE_LIST_CONFORMANCE=1 (the
-// dedicated CI job) to turn a missing toolchain into a failure. The native profiles (C, Go and the
-// Emscripten pair) run with the Laminar optimizer off and on; C also runs under the address and
-// undefined-behavior sanitizers with the matching C optimization level.
+// dedicated CI job) to turn a missing toolchain into a failure. The native profiles (C and Go) run
+// with the Laminar optimizer off and on; C also runs under the address and undefined-behavior
+// sanitizers with the matching C optimization level.
 import { afterAll, describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -259,7 +259,7 @@ const goTypes = (source: string) => {
 // ---------------------------------------------------------------------------------------------
 // Hosts. Each prints (or returns) EXPECTED.
 
-/** The C host, shared by c-native, emscripten-node and wasm-browser (the latter via wasm.c). */
+/** The C host of the c-native profile. */
 const C_CORPUS = (t: ReturnType<typeof cTypes>) => String.raw`
 #include "bindings.h"
 #include <stdarg.h>
@@ -655,26 +655,6 @@ int main(void) {
     int status = corpus();
     fputs(transcript, stdout);
     return status;
-}
-`;
-
-const C_WASM = `#include "corpus.h"
-#include <emscripten.h>
-EMSCRIPTEN_KEEPALIVE const char *corpus_transcript(void) { return corpus() == 0 ? transcript : "FAILED"; }
-`;
-
-const WASM_JS = `import createLaminarModule from './program.js';
-export async function createCorpus(options = {}) {
-    const module = await createLaminarModule(options);
-    return {
-        transcript: () => {
-            // The module's own bytes: the only exported runtime views are HEAPU8 and ccall.
-            const start = module._corpus_transcript();
-            let end = start;
-            while (module.HEAPU8[end] !== 0) end++;
-            return new TextDecoder().decode(module.HEAPU8.subarray(start, end));
-        },
-    };
 }
 `;
 

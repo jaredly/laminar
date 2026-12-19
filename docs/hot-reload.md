@@ -95,7 +95,7 @@ anything other than `y`/`yes` cancels and keeps the old definitions.
 | Reference interpreter | hot swap and live REPL | `--hot-reload` / `--repl` (in process) |
 | Compiled TypeScript | hot swap and live REPL | not hot-reloadable here; the CLI flags run reference only |
 | Direct Wasm | no hot reload: the edit shows the explicit note, Run restarts | not hot-reloadable |
-| Native C, Go, Emscripten Wasm | not in-browser | not hot-reloadable |
+| Native C, Go | not in-browser | not hot-reloadable |
 
 Native and Go are **out of scope**, not merely unimplemented: a compiled process has no in-process
 evaluator or definition table to indirect through. Hot reload there would need a separate control

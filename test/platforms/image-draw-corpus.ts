@@ -1,5 +1,5 @@
 // The single conformance corpus for the imageDraw platform (docs/done/platforms-plan-phase5.md,
-// stage 6). Every adapter (C, Go, ts-browser, wasm-browser) consumes this one table: valid
+// stage 6). Every adapter (C, Go and ts-browser) consumes this one table: valid
 // configurations with their expected pixels, invalid inputs with their expected codes and paths,
 // and the bounds case. Native hosts take a command line and write a PNG; browser hosts take a POJO
 // and draw into a 32x24 RGBA surface. The platform's canvas is that fixed size on every adapter.

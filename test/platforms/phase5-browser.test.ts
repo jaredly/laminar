@@ -1,8 +1,8 @@
 // Stage 5 of docs/done/platforms-plan-phase5.md: the browser profiles. One application and
-// `Config` produce a TS form/canvas module (`ts-browser`) and a Wasm/JS bundle (`wasm-browser`)
-// that agree with the native executables on validation, pixels and bounds behavior. Pixel
-// buffers are compared; no browser is involved. Each product is built once and then driven
-// through the whole corpus, including repeated draws on one module instance.
+// `Config` produce a TS form/canvas module (`ts-browser`) that agrees with the native executables
+// on validation, pixels and bounds behavior. Pixel buffers are compared; no browser is involved.
+// Each product is built once and then driven through the whole corpus, including repeated draws
+// on one module instance.
 import { afterAll, describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { createHash } from 'node:crypto';
 import {

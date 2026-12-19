@@ -122,7 +122,7 @@ Plan: [platform values by reference](plans/platform-retained-value-bindings.md);
 
 `abiVersion: 3` is accepted on `ts-node` and `ts-browser` only (`abiAvailableOnProfile`). Anywhere else the validator
 reports `boundary/unsupported-abi` and platform adapter selection reports `abi-version`, naming the profile. C, Go and
-Wasm (the `c-native`, `go-native`, `emscripten-node` and `wasm-browser` profiles) have no reference interface, and none is implied.
+Wasm (the `c-native`, `go-native` and direct Wasm profiles) have no reference interface, and none is implied.
 
 | Stage | API | What it does |
 | --- | --- | --- |
