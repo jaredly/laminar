@@ -117,7 +117,7 @@ the explainer phase.
 
 ## Phases
 
-### Phase 0: baseline and guards (simple)
+### Phase 0: baseline and guards (simple) (done)
 
 - Record in the plan's log: line count of `infer.ts`, `scripts/bench-playground-check.ts` and
   `scripts/count-elaborations.ts` output on `examples/` for later comparison.
@@ -253,3 +253,53 @@ the explainer phase.
   [language-server-plan.md](language-server-plan.md)); this plan only makes the checker easier
   to extend for it.
 - `check.ts`/`unit-check.ts` structure (already handled by steps 5–7).
+
+## Log
+
+### Phase 0 baseline
+
+Recorded on the clean tree at HEAD `e1cde3c1` (worktree
+`worktree-inferencer-decomposition`), before any phase 1 change.
+
+- `src/frontend/infer.ts`: 8,628 lines.
+- `bun scripts/bench-playground-check.ts` (exit 0, about 50 s):
+  - draw.lm playground check: median 188 ms over 5 measured runs (samples 189, 188, 197, 170,
+    164 ms). The script reports `elaborations per check: 0` for this path, which looks
+    suspicious (the playground check may reuse cached elaborations); treat the count as not
+    meaningful until checked.
+  - Per-stage table, reference/ts/wasm for examples/*.lm (cold / warm ms). Representative
+    totals (total cold / warm): flow.lm ts 416 / 386, wasm 545 / 487; tic-tac-toe.lm ts 212 /
+    181; unions.lm reference 61 / 28. Full output kept in the run, not checked in.
+  - Platform examples (server*.lm, errors.lm, flow.lm, guess-my-number.lm, mandelbrot*.lm,
+    snake.lm, tic-tac-toe*.lm) error for the reference target or for the ts/wasm platform
+    adapters; this is pre-existing and not a regression signal.
+- `scripts/count-elaborations.ts`: a helper module, not a CLI. Run ad hoc over examples/*.lm
+  with `checkSource(..., { platform: defaultPlatformSelection() })` wrapped in
+  `countElaborations`. Totals: 33 elaborations across the 21 files; 1-plain-fns.lm 12,
+  unions.lm 7, deep-update.lm 3, dual-share.lm 3, bump.lm 2, 2-little-lens.lm 2, generic.lm 2,
+  records.lm 2, and 2 for the rest of the standalone files. Eleven platform-dependent files
+  fail to check without a platform host ("Platform headers require package resolution",
+  method-calls.lm "no type `Console`") and are not counted.
+
+### Phase 0 verification (clean tree)
+
+- `bun run typecheck`: pass.
+- `bun run format:check`: pass.
+- `test/infer.test.ts` + `test/infer-representations.test.ts`: 99 pass, 0 fail.
+- `test/diagnostics.test.ts` + `test/diagnostics-coverage.test.ts` +
+  `test/diagnostics-mutations.test.ts`: 200 pass, 1 fail. Pre-existing failure in
+  `diagnostics-coverage.test.ts` "has a program for every code, or says why none reaches it":
+  `invalid-elaboration` and `invalid-signature` are not covered by a `diagnostics/codes`
+  fixture and are not listed as unreachable. Not caused by this plan; later phases should not
+  be blamed for it.
+- `test/effects.test.ts` + `test/linear-throws.test.ts` + `test/function-ownership.test.ts`:
+  262 pass, 0 fail.
+- `test/nominal-data.test.ts` + `test/borrowed-patterns.test.ts` + `test/lens-branches.test.ts`:
+  103 pass, 0 fail.
+
+### Phase 0 guard
+
+- `test/infer-layout.test.ts` added: import scan of `src/frontend/infer/**/*.ts` against an
+  empty allow-list map (`allowedImports`), plus a check that every allow-list key names an
+  existing module. Passes with the directory absent. Sanity-checked by a temporary probe file
+  importing `../infer.ts`, which the test rejects; probe removed.

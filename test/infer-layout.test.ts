@@ -1,0 +1,50 @@
+import { expect, it } from 'bun:test';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { dirname, join, posix, relative } from 'node:path';
+
+// Import-scan guard for src/frontend/infer/ (docs/plans/inferencer-decomposition.md, Target).
+// Keys are module paths relative to that directory without `.ts`; values are the sibling modules
+// (same form) each one may import through a relative specifier. Non-relative imports are not
+// checked. Phases add entries as modules land; `Inferencer` (`../infer`) is never allowed.
+const inferDirectory = join(import.meta.dir, '../src/frontend/infer');
+
+const allowedImports: Record<string, readonly string[]> = {};
+
+function sourceFiles(directory: string): string[] {
+    if (!existsSync(directory)) return [];
+    return readdirSync(directory).flatMap((entry) => {
+        const path = join(directory, entry);
+        if (statSync(path).isDirectory()) return sourceFiles(path);
+        return entry.endsWith('.ts') ? [path] : [];
+    });
+}
+
+/** Relative import specifiers in a module, as written. */
+function relativeImports(text: string): string[] {
+    const pattern = /(?:\bfrom|\bimport)\s*\(?\s*['"](\.{1,2}\/[^'"]+)['"]/g;
+    return [...text.matchAll(pattern)].map((match) => match[1]!);
+}
+
+it('infer/ modules import only the concerns the dependency direction allows', () => {
+    const violations: string[] = [];
+    for (const file of sourceFiles(inferDirectory)) {
+        const module = relative(inferDirectory, file).slice(0, -'.ts'.length).split('\\').join('/');
+        const allowed = allowedImports[module] ?? [];
+        const text = readFileSync(file, 'utf8');
+        for (const specifier of relativeImports(text)) {
+            const target = posix.normalize(join(dirname(module), specifier)).replace(/\.ts$/, '');
+            if (!allowed.includes(target)) violations.push(`${module} imports ${specifier}`);
+        }
+    }
+    expect(violations).toEqual([]);
+});
+
+it('every allow-list entry names a module that exists', () => {
+    const modules = new Set(
+        sourceFiles(inferDirectory).map((file) =>
+            relative(inferDirectory, file).slice(0, -'.ts'.length).split('\\').join('/'),
+        ),
+    );
+    const stale = Object.keys(allowedImports).filter((module) => !modules.has(module));
+    expect(stale).toEqual([]);
+});
