@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { CompileError } from '../frontend.ts';
 import type { Mode } from '../frontend/mode.ts';
 import type { ForeignOperation } from '../eval-typed.ts';
-import { defaultPlatformId } from '../platform.ts';
+import { defaultPlatformId } from '../platform/manifest.ts';
 import { checkPlaygroundSource, playgroundPromptChecker } from '@/web/platform.ts';
 import { playgroundRoot, registerPlaygroundFiles } from '@/web/bundled-platforms.ts';
 import {

@@ -14,7 +14,8 @@ import { checkProgram, MemoryModuleHost } from '@/src/modules.ts';
 import { splitOptions } from '@/src/check-options.ts';
 import { compileSource } from '@/src/compiler-core.ts';
 import { tsTarget } from '@/src/backend/target.ts';
-import { checkPlatformApplication, type LocalPlatform } from '@/src/platform.ts';
+import { checkPlatformApplication } from '@/src/platform/check.ts';
+import { type LocalPlatform } from '@/src/platform/manifest.ts';
 import { testPlatformSelection } from './platforms/test-platform.ts';
 
 /** The test platform does not grant `print`; a bare `print` is an ungranted host service. */

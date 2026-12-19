@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { goTarget } from '@/src/backend/target.ts';
 import { MemoryModuleHost } from '@/src/modules.ts';
-import { preparePlatformProject } from '@/src/platform.ts';
+import { preparePlatformProject } from '@/src/platform/prepare.ts';
 import type { TypedProgram } from '@/src/typed-ir/typed-ir.ts';
 
 const directory = new URL('.', import.meta.url).pathname;

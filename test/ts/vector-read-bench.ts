@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { checkedEntry } from '@/src/entry-boundary.ts';
 import { compileTs } from '@/src/compiler.ts';
-import { preparePlatformProject } from '@/src/platform.ts';
+import { preparePlatformProject } from '@/src/platform/prepare.ts';
 import { MemoryModuleHost } from '@/src/modules.ts';
 import { detectTsTarget } from '@/src/backend/host.ts';
 import type { TypedProgram } from '@/src/typed-ir/typed-ir.ts';

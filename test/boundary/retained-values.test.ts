@@ -12,8 +12,8 @@
 //   5. legacy ABIs    ABI 1/2 validation and planning are unchanged by the reference shapes
 import { describe, expect, it } from 'bun:test';
 import { MemoryModuleHost } from '@/src/modules.ts';
-import { preparePlatformProject, selectPlatformAdapter } from '@/src/platform.ts';
-import type { LocalPlatform } from '@/src/platform.ts';
+import { preparePlatformProject } from '@/src/platform/prepare.ts';
+import { selectPlatformAdapter, type LocalPlatform } from '@/src/platform/manifest.ts';
 import {
     abiFingerprint,
     conventionsFor,

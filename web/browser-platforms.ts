@@ -1,8 +1,8 @@
 // Worker-safe host registry. Platform packages select hosts by their manifest IDs, not their
 // installation paths; no host implementation or React view is loaded from user source. The hosts
 // and reducers are generated from the platform packages by `bun run web:platforms`.
-export { defaultPlatformId } from '../src/platform.ts';
-import { defaultPlatformId } from '../src/platform.ts';
+export { defaultPlatformId } from '../src/platform/manifest.ts';
+import { defaultPlatformId } from '../src/platform/manifest.ts';
 import {
     consolePlatformReducer,
     type BrowserPlatformContext,

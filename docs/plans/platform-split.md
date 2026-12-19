@@ -205,7 +205,7 @@ them, so its `hostedDeclarations` come from the final check. The two passes yiel
 declarations; only a program that fails both the runtime-authority and the second pass reports
 a different one first.
 
-### 6. Extract prepare orchestration: complex
+### 6. Extract prepare orchestration: complex (complete)
 
 Split the remainder of `preparePlatformProject` into `src/platform/prepare.ts` plus helpers:
 contract/config identity validation (to `manifest.ts`), module inventory and rootImports
@@ -216,6 +216,20 @@ construction. The result type keeps its fields. Delete `src/platform.ts`, update
 and the 8 test files. Run: `phase2`, `phase5-resources`, `retained-values`, `emit`, `resources`,
 `hosted-signatures`, `default-platform`, `web-platforms`; preview `bun run test:changed --dry-run`
 and pick a filtered backend tier if it selects the full suite.
+
+**As built.** `src/platform.ts` is deleted and every importer points at the owning module
+(`manifest.ts`, `link.ts`, `check.ts`, `module-options.ts`, `prepare.ts`). `prepare.ts` (168 lines)
+holds `PlatformProjectInput` and `preparePlatformProject`, which now only sequences the steps; its
+result keeps every field. Helpers: `contract.ts` (`resolvePlatformContract`: app header, package
+path, contract headers, config identity, inventories, derivations), `module-options.ts`
+(`platformModuleOptions`), `inventory.ts` (`platformGraph`: module authority, inventory sources,
+`rootImports`, contract aliases), `schemas.ts` (`resolveSchemaRequirements`), `bindings.ts`
+(`hostedOperations`, `runtimeAuthorityFor`, `deriveBindings`, `authorizedResources`) and
+`boundary-spec.ts` (`boundarySpec`, with the entry-policy check). Deviations: contract/config
+identity validation lives in `contract.ts`, not `manifest.ts`, because it needs `headerItems` from
+`link.ts`, which already imports `manifest.ts` (a cycle); `defaultPlatformId`, `defaultPlatformRoot`
+and `defaultPlatformAlias` moved into `manifest.ts`. `test:changed --dry-run` selected nothing, so
+only the targeted tests ran; the largest file in `src/platform/` is `manifest.ts` (397 lines).
 
 ### 7. Close out: simple
 

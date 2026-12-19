@@ -11,12 +11,12 @@ import { isHeader } from './frontend/ast.ts';
 import {
     defaultPlatformId,
     defaultPlatformRoot,
-    importInsertionPoint,
     loadPlatformConfig,
-    preparePlatformProject,
     selectPlatformAdapter,
     type PlatformAdapter,
-} from './platform.ts';
+} from './platform/manifest.ts';
+import { importInsertionPoint } from './platform/link.ts';
+import { preparePlatformProject } from './platform/prepare.ts';
 import type { SourceUnit } from './sources.ts';
 import type { CompileSession } from './cache-types.ts';
 import type { ResolvedPlatformSelection } from './runtime-services.ts';

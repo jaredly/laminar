@@ -17,7 +17,7 @@ import type { CheckedRun } from './checked-run.ts';
 import { type PlaygroundDocumentSummary } from './platform.ts';
 import type { PlatformSchema } from '../src/browser-platform.ts';
 import type { ReplCellEngine, ReplDocumentOutcome, ReplSuspensionToken } from './repl-protocol.ts';
-import { defaultPlatformId } from '../src/platform.ts';
+import { defaultPlatformId } from '../src/platform/manifest.ts';
 import {
     ReplDriver,
     type ReplDriverEnd,

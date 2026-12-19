@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'bun:test';
 import { CompileError } from '@/src/frontend.ts';
 import { MemoryModuleHost } from '@/src/modules.ts';
-import { preparePlatformProject } from '@/src/platform.ts';
+import { preparePlatformProject } from '@/src/platform/prepare.ts';
 import type { TargetConfig } from '@/src/backend/target.ts';
 import { tsTarget } from '@/src/backend/target.ts';
 import { cNativeTarget, goNativeTarget } from '../boundary/helpers.ts';

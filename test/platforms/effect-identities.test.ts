@@ -5,7 +5,8 @@ import {
     checkProgram as checkSplitProgram,
 } from '@/src/modules.ts';
 import type { CheckOptions, SplitOptions } from '@/src/check-options.ts';
-import { platformModuleOptions, type LocalPlatform } from '@/src/platform.ts';
+import { platformModuleOptions } from '@/src/platform/module-options.ts';
+import { type LocalPlatform } from '@/src/platform/manifest.ts';
 import { declarationIdentity } from '@/src/frontend/identity.ts';
 import { EFFECT_INTERFACE_VERSION, effectPrinter, writeEffects } from '@/src/effects.ts';
 import { verifyTypedProgram } from '@/src/typed-ir/verify-ir.ts';

@@ -6,12 +6,9 @@ import { moduleDirectory, normalizeModulePath } from '../src/module-path.ts';
 import type { BoundaryProfile } from '../src/boundary/types.ts';
 import { MemoryModuleHost } from '../src/modules.ts';
 import { parseSource } from '../src/parse.ts';
-import {
-    headerItems,
-    loadPlatformConfig,
-    preparePlatformProject,
-    selectPlatformAdapter,
-} from '../src/platform.ts';
+import { headerItems } from '../src/platform/link.ts';
+import { loadPlatformConfig, selectPlatformAdapter } from '../src/platform/manifest.ts';
+import { preparePlatformProject } from '../src/platform/prepare.ts';
 import { contractCheckTarget } from '../src/platform-target.ts';
 import type { CheckOptions } from '../src/check-options.ts';
 import type { SourceUnit } from '../src/sources.ts';

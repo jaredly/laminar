@@ -13,7 +13,7 @@ import { readFileSync } from 'node:fs';
 import { analyzeProgram, lowerCheckedProgram, MemoryModuleHost } from './module-check.ts';
 import { splitOptions, type SourceOptions } from '../src/check-options.ts';
 import type { EncodedItem } from '../src/cache/item-codec.ts';
-import { defaultPlatformId } from '../src/platform.ts';
+import { defaultPlatformId } from '../src/platform/manifest.ts';
 import { sessionOf, ItemCache, optionsFingerprint, unitSalt } from '../src/item-cache.ts';
 import { buildItemGraph, keyItemGraph } from '../src/frontend/item-graph.ts';
 import { prepareFile } from '../src/frontend/dependencies.ts';

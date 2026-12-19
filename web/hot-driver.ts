@@ -20,7 +20,7 @@ import type {
     HotRequest,
     HotStatus,
 } from '../src/hot/protocol.ts';
-import { defaultPlatformId } from '../src/platform.ts';
+import { defaultPlatformId } from '../src/platform/manifest.ts';
 import {
     type BrowserPlatformReducer,
     type BrowserPlatformSuspension,

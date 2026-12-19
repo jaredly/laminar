@@ -8,7 +8,7 @@
  */
 import { decodeDeclarationIdentity } from '@/src/frontend/identity.ts';
 import { MemoryModuleHost } from '@/src/modules.ts';
-import { preparePlatformProject } from '@/src/platform.ts';
+import { preparePlatformProject } from '@/src/platform/prepare.ts';
 import {
     executeTypedProgram,
     foreignError,

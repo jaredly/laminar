@@ -1,7 +1,7 @@
 // Main-thread registration of the component half of browser platforms. The worker and driver
 // import only the host and pure reducer modules, respectively.
 import type { ComponentType } from 'react';
-import { defaultPlatformId } from '../src/platform.ts';
+import { defaultPlatformId } from '../src/platform/manifest.ts';
 import { DefaultConsoleView } from './console-view.tsx';
 import { generatedBrowserViews } from './browser-platform-views.generated.tsx';
 import type { ReplDriverStatus } from './repl-driver.ts';

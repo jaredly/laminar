@@ -48,13 +48,12 @@ import { parseSource } from './parse.ts';
 import { generatedSourceFiles, writeGeneratedSources } from './platform-generated.ts';
 import { profileForTarget } from './platform-target.ts';
 import {
-    headerItems,
     loadPlatformConfig,
-    preparePlatformProject,
     selectPlatformAdapter,
     type LocalPlatform,
-} from './platform.ts';
-import { linkApplication } from './platform/link.ts';
+} from './platform/manifest.ts';
+import { preparePlatformProject } from './platform/prepare.ts';
+import { headerItems, linkApplication } from './platform/link.ts';
 import { freezePlatformSelection, type ResolvedPlatformSelection } from './runtime-services.ts';
 import { SourceRegistry, type SourceUnit } from './sources.ts';
 import { stableHash } from './stable-hash.ts';

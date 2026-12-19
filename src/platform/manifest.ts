@@ -15,6 +15,9 @@ import {
 } from '../runtime-service-table.ts';
 
 /** The platform contract and local package config: load, validate, and select an adapter. */
+export const defaultPlatformId = 'laminar:default';
+export const defaultPlatformRoot = '/@laminar/default';
+export const defaultPlatformAlias = 'pf';
 export type PlatformRequirement =
     | { kind: 'type'; name: string; derives?: readonly string[] }
     | { kind: 'value'; name: string; signature: string };

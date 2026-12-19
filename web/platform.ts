@@ -1,4 +1,4 @@
-import { defaultPlatformId } from '../src/platform.ts';
+import { defaultPlatformId } from '../src/platform/manifest.ts';
 import {
     assemblePromptRoot,
     defaultPlatformSelection,

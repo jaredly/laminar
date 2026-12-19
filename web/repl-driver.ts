@@ -9,7 +9,7 @@ import type {
     ReplOutcome,
     ReplReplayDrop,
 } from '../src/repl.ts';
-import { defaultPlatformId } from '../src/platform.ts';
+import { defaultPlatformId } from '../src/platform/manifest.ts';
 import {
     type BrowserPlatformReducer,
     type BrowserPlatformSuspension,

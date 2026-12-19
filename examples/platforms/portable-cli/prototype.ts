@@ -1,7 +1,7 @@
 // Local package example using production source contracts and hosted declarations.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { preparePlatformProject } from '@/src/platform.ts';
+import { preparePlatformProject } from '@/src/platform/prepare.ts';
 import { MemoryModuleHost } from '@/src/modules.ts';
 import { detectTarget } from '@/src/backend/host.ts';
 import type { TargetConfig } from '@/src/backend/target.ts';

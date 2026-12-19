@@ -6,12 +6,10 @@ import { describe, expect, it, spyOn } from 'bun:test';
 import { CompileError } from '@/src/frontend.ts';
 import { MemoryModuleHost } from '@/test/module-check.ts';
 import * as modules from '@/src/modules.ts';
-import {
-    checkPlatformApplication,
-    platformModuleOptions,
-    preparePlatformProject,
-    type LocalPlatform,
-} from '@/src/platform.ts';
+import { checkPlatformApplication } from '@/src/platform/check.ts';
+import { platformModuleOptions } from '@/src/platform/module-options.ts';
+import { preparePlatformProject } from '@/src/platform/prepare.ts';
+import { type LocalPlatform } from '@/src/platform/manifest.ts';
 import { ItemCache, sessionMemos, sessionOf } from '@/src/item-cache.ts';
 import { cNativeTarget } from '../boundary/helpers.ts';
 

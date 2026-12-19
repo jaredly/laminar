@@ -2,13 +2,13 @@ import { expect, test } from 'bun:test';
 import { analyzeProgram, MemoryModuleHost } from '@/test/module-check.ts';
 import { analyzeProgram as analyzeProgramSplit } from '@/src/modules.ts';
 import type { SplitOptions } from '@/src/check-options.ts';
+import { checkPlatformApplication } from '@/src/platform/check.ts';
 import {
-    checkPlatformApplication,
     loadPlatformConfig,
-    platformModuleOptions,
     selectPlatformAdapter,
     type LocalPlatform,
-} from '@/src/platform.ts';
+} from '@/src/platform/manifest.ts';
+import { platformModuleOptions } from '@/src/platform/module-options.ts';
 const platform: LocalPlatform = {
     schemaVersion: 1,
     id: 'local:cli',
@@ -128,7 +128,7 @@ test('rejects duplicate keys and unsupported schema versions', () => {
     ).toThrow('schemaVersion');
 });
 
-import { type PlatformProjectInput, preparePlatformProject } from '@/src/platform.ts';
+import { type PlatformProjectInput, preparePlatformProject } from '@/src/platform/prepare.ts';
 import { cNativeTarget, goNativeTarget } from '../boundary/helpers.ts';
 const contract = {
     id: '/pf/platform.lm',

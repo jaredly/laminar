@@ -3,7 +3,7 @@ import { builtinTypes } from '@/src/frontend/builtins.ts';
 import { importScheme } from '@/src/typed-ir/lower-typed.ts';
 import { validateBoundary } from '@/src/boundary/validate.ts';
 import { MemoryModuleHost } from '@/src/modules.ts';
-import { preparePlatformProject } from '@/src/platform.ts';
+import { preparePlatformProject } from '@/src/platform/prepare.ts';
 import { cNativeTarget, goNativeTarget } from '../boundary/helpers.ts';
 import { executeTypedProgram } from '@/src/eval-typed.ts';
 import { verifyTypedProgram } from '@/src/typed-ir/verify-ir.ts';

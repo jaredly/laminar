@@ -6,7 +6,7 @@ import { emitTsBoundarySource } from '@/src/backends/ts/boundary.ts';
 import { emitGoBoundarySource } from '@/src/backends/go/boundary.ts';
 import { runtimeSource } from '@/src/backends/ts/build.ts';
 import { MemoryModuleHost } from '@/src/modules.ts';
-import { preparePlatformProject } from '@/src/platform.ts';
+import { preparePlatformProject } from '@/src/platform/prepare.ts';
 import { contractCheckTarget, profileForTarget } from '@/src/platform-target.ts';
 import { goNativeTarget } from './helpers.ts';
 import { buildRich } from './rich.ts';
