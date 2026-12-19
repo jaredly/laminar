@@ -344,7 +344,7 @@ async function measured(page: Awaited<ReturnType<typeof tieredPage>>, request: C
     };
 }
 
-// A default-platform check reads every group twice (the platform's requirement probe, then the
+// A default-platform check reads every group twice (its two passes over the root and the
 // document), so an item that is checked is elaborated this many times.
 const passes = 2;
 

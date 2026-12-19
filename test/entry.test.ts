@@ -231,7 +231,7 @@ helper(2)
         });
     });
 
-    it('excludes appended link and probe text at or after linkStart', () => {
+    it('excludes appended link text at or after linkStart', () => {
         // The linked entry.lm ends in `()`, a top-level expression that is not user code.
         const text = `helper(1)
 ()

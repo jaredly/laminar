@@ -1131,7 +1131,7 @@ or localized; "complex" phases change contracts and need characterization tests.
 | 6 | Unify single-file and module checking onto a graph-first pipeline; split `CheckOptions` from graph/platform options. **Done**: [`graph-first-checking.md`](../done/graph-first-checking.md) | complex |
 | 7 | Extract cache decorators/memos and phase-owned codecs from `GraphOptions`/`check`/`lower`. **Done**: [`phase-owned-caches.md`](../done/phase-owned-caches.md) | complex |
 | 8 | Introduce `BackendEmitter`/`BoundaryTarget` registry; move target boundary source generation into backends | complex |
-| 9 | Split platform config/link/check/project; replace probe-based requirement checking with compatibility checks | complex |
+| 9 | Split platform config/link/check/project; replace probe-based requirement checking with compatibility checks. **Done**: [`platform-split.md`](../done/platform-split.md) | complex |
 | 10 | Decompose `Inferencer` behind concern interfaces (ownership, effects/throws, annotations, nominal resolution, diagnostics) | complex |
 | 11 | Complete shared-backend-core remaining slices; add runtime-semantics conformance tables | complex, planned |
 | 12 | Unify schema shape/codec specification; add a shared conformance set | complex |
@@ -1141,7 +1141,7 @@ Implementation plans: step 6 [`graph-first-checking.md`](../done/graph-first-che
 step 7 [`phase-owned-caches.md`](../done/phase-owned-caches.md) (done), step 8
 [`boundary-target-registry.md`](../done/boundary-target-registry.md) (done) with assembly
 drivers [`boundary-assembly-drivers.md`](../done/boundary-assembly-drivers.md) (done).
-Step 9 [`platform-split.md`](../plans/platform-split.md) (proposed).
+Step 9 [`platform-split.md`](../done/platform-split.md) (done).
 
 Steps 3–5 are intentionally small and unblock the larger refactors. Step 6 should
 happen before step 7 so cache decorators wrap a single pipeline instead of two.

@@ -288,8 +288,9 @@ fn wrapped() {
     expect(replaced.root.text.endsWith('wrapped()\n')).toBe(true);
 });
 
-it('checks a platform app without re-elaborating dependencies for the requirement probe', () => {
-    // The probe re-checks only the root against the real pass's interfaces. Before that, every
+it('checks a platform app without re-elaborating dependencies for the requirement check', () => {
+    // Requirements are compared on the checked root against the real pass's interfaces. Before
+    // that, every
     // value requirement re-elaborated all dependencies (292 elaborations for draw.lm, now ~153).
     const source = readFileSync(
         join(import.meta.dir, '../examples/platforms/hello-cli/draw.lm'),

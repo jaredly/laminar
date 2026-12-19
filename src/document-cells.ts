@@ -181,7 +181,7 @@ export type EntryContract = {
 export type SynthesizeEntryOptions = {
     contract: EntryContract;
     /**
-     * Source offset where appended link and probe text starts; items at or after it are not
+     * Source offset where appended link text starts; items at or after it are not
      * authored source and never join the entry.
      */
     linkStart: number;
@@ -288,7 +288,7 @@ export function synthesizeEntry(
             loc: value.loc,
         };
     }
-    // `ann` stays unset so the body is inferred and the platform probe reports mismatches.
+    // `ann` stays unset so the body is inferred and the platform's requirement check reports mismatches.
     const main: TopItem = { type: 'fn', name: 'main', args: [], body, loc: first.loc };
     // Place the function where the first expression stood; keep everything else, including any
     // appended text at or after `linkStart`, and never mutate the input items.

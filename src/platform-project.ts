@@ -1,6 +1,6 @@
 // Normal command integration for explicit platforms (`app { pf: platform "./dir" }`).
 //
-// This is the node-side driver around the toolchain-free coordinator in `platform.ts`: it reads
+// This is the node-side driver around the toolchain-free coordinator in `src/platform/`: it reads
 // the package as immutable snapshots, selects the adapter before any target or tool probing,
 // links the application to the platform's entry wrappers, and feeds the validated boundary into
 // the existing emit, assemble, cache and artifact-runner APIs. No foreign code is compiled by

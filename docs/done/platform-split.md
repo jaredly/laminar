@@ -1,10 +1,10 @@
 # Platform split: manifest, link, check, project; compatibility-based requirements
 
-Status: proposed. Implements step 9 of [tech-debt spike §10.4](../spikes/tech-debt.md)
-(findings in §6.1–§6.3). Builds on [graph-first-checking.md](../done/graph-first-checking.md) (the
-`SplitOptions` = graph/check/authority split), [phase-owned-caches.md](../done/phase-owned-caches.md),
-[boundary-target-registry.md](../done/boundary-target-registry.md) and
-[retire-implicit-main.md](../done/retire-implicit-main.md) (all done). The implicit-main prerequisite
+Status: complete. Implements step 9 of [tech-debt spike §10.4](../spikes/tech-debt.md)
+(findings in §6.1–§6.3). Builds on [graph-first-checking.md](graph-first-checking.md) (the
+`SplitOptions` = graph/check/authority split), [phase-owned-caches.md](phase-owned-caches.md),
+[boundary-target-registry.md](boundary-target-registry.md) and
+[retire-implicit-main.md](retire-implicit-main.md) (all done). The implicit-main prerequisite
 named in §6.4 is therefore already met: `src/implicit-main.ts` is gone.
 
 ## Problem
@@ -231,12 +231,21 @@ identity validation lives in `contract.ts`, not `manifest.ts`, because it needs 
 and `defaultPlatformAlias` moved into `manifest.ts`. `test:changed --dry-run` selected nothing, so
 only the targeted tests ran; the largest file in `src/platform/` is `manifest.ts` (397 lines).
 
-### 7. Close out: simple
+### 7. Close out (complete): simple
 
 Remove stale comments naming the probe, update `docs/architecture.md` and
 `docs/platform-author-guide.md` references to `platform.ts`, mark this plan complete, update the
 spike's step 9 row (done + link), and move this plan to `docs/done/`. Add a `dependency-cruiser`
 style assertion only if a dependency-boundary test already exists; otherwise defer to step 13.
+
+**As built.** Stale probe comments and test titles are reworded (`src/document-cells.ts`,
+`src/platform-project.ts`, `test/entry.test.ts`, `test/frontend-compatibility.test.ts`,
+`test/web-platforms.test.ts`, `test/item-tiers.test.ts`, `test/platforms/platform-requirements-matrix.test.ts`).
+Neither `docs/architecture.md` nor `docs/platform-author-guide.md` named `src/platform.ts`, so they
+needed no edit. A dependency-boundary test does exist (`test/platforms/phase6-distribution.test.ts`,
+"compiler core stays free of filesystem and network access"); its core entry list named
+`platform.ts`, which phase 6 had deleted, so the entry is now `platform/prepare.ts`. The step 9 row
+of the spike and its §10.4 link point here.
 
 ## Done when
 

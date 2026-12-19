@@ -87,7 +87,7 @@ describe('isCompatible: polymorphism', () => {
         expect(verdict('fn main(x, y) { x }', '(Int, String) => Int')).toBe('OK');
     });
 
-    it('accepts a signature variable standing for what the definition fixes, as the probe did', () => {
+    it('accepts a signature variable standing for what the definition fixes', () => {
         expect(verdict('fn main(x: Int) { x }', '(a) => a')).toBe('OK');
         expect(verdict('fn main(x: List(a)) { 1 }', '(List(Int)) => Int')).toBe('OK');
     });
@@ -120,7 +120,7 @@ describe('isCompatible: ownership modes', () => {
 describe('isCompatible: resource types', () => {
     const token = 'type linear Token := Int\n';
 
-    it('rejects an owned linear parameter against either spelling, as the probe did', () => {
+    it('rejects an owned linear parameter against either spelling', () => {
         expect(
             verdict(
                 `${token}fn main(mut t) { match t { mut Token.(n) -> () } }`,

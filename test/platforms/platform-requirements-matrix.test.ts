@@ -1,5 +1,5 @@
-// Characterization of requirement checking, pinned before the probe-based checker is replaced
-// (docs/plans/platform-split.md, phase 1). Each row records what the checker reports today: the
+// Characterization of requirement checking, pinned before it became a compatibility query
+// (docs/done/platform-split.md, phase 1). Each row records what the checker reports today: the
 // diagnostic code, the primary label and the primary source id. Phase 4 must keep these codes
 // and labels; the source id for application-side mismatches is the application root.
 import { describe, expect, it, spyOn } from 'bun:test';
@@ -102,9 +102,9 @@ describe('requirement shapes: value requirements against the root scope', () => 
         expect(outcome([value('(Int) => Int')], 'fn main(x) { x }')).toBe('OK');
     });
 
-    it('accepts an extra effect on the root, as the probe compares it today', () => {
-        // Pinned as today: an effectful root passes a pure requirement. Phase 3 must match this
-        // direction (actual may carry more effects than the probe required) or change it explicitly.
+    it('accepts an extra effect on the root', () => {
+        // Pinned as today: an effectful root passes a pure requirement. The compatibility check must
+        // match this direction (actual may carry more effects than the requirement lists) or change it explicitly.
         expect(outcome([value('() => ()')], 'import pf.Clock\nfn main() Clock.pause(1)')).toBe(
             'OK',
         );
@@ -131,11 +131,11 @@ describe('requirement shapes: value requirements against the root scope', () => 
         ).toBe('OK');
     });
 
-    it('accepts an inferred extra thrown error on the root, as the probe compares it today', () => {
+    it('accepts an inferred extra thrown error on the root', () => {
         expect(outcome([value('() => ()')], 'fn main() { throw Boom(1) }')).toBe('OK');
     });
 
-    it('accepts a narrower thrown-error requirement, as the probe compares it today', () => {
+    it('accepts a narrower thrown-error requirement', () => {
         expect(outcome([value('() ={[Boom(Int)]}> ()')], 'fn main() { () }')).toBe('OK');
     });
 
@@ -222,7 +222,7 @@ describe('analyzeProgram invocations per platform check', () => {
                 'fn main() { 42 }\nfn helper() { () }\nfn extra() { () }',
             );
             expect(result).toBe('OK');
-            // Requirements are a query on the checked program, not a probe per requirement.
+            // Requirements are a query on the checked program, not one check per requirement.
             expect(spy.mock.calls.length).toBe(1);
         } finally {
             spy.mockRestore();

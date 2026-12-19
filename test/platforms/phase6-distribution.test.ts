@@ -1240,7 +1240,7 @@ describe('compiler core stays free of filesystem and network access', () => {
         const names = [...reachable.keys()].map((f) => relative(src, f));
         for (const expected of [
             'modules.ts',
-            'platform.ts',
+            'platform/prepare.ts',
             'module-check.ts',
             'frontend/identity.ts',
             'boundary/validate.ts',
