@@ -1,26 +1,14 @@
 // Browser-safe source generation for validated platform boundaries. These functions only emit
 // compiler-owned text and IR; they do not read or stage authored host files or run toolchains.
-import { lowerC } from '@/src/backends/c/lower.ts';
-import { printC } from '@/src/backends/c/syntax.ts';
 import { lowerTs } from '@/src/backends/ts/lower.ts';
 import { referenceExportTypes, referenceValuesSource } from '@/src/backends/ts/reference.ts';
 import { joinRelative } from '../assemble/path.ts';
-import { isCProfile, isReferenceAbi, isTsProfile, type ValidatedBoundary } from '../types.ts';
-import { generateC } from './c.ts';
-import { compileBoundary, planReferenceBoundary, planTsBoundary } from './plan.ts';
+import { isReferenceAbi, isTsProfile, type ValidatedBoundary } from '../types.ts';
+import { planReferenceBoundary, planTsBoundary } from './plan.ts';
 import { generateTsBindings, generateTsReferenceBindings } from './ts.ts';
 import type { EmitOptions } from './types.ts';
 
 type SourceOptions = Pick<EmitOptions, 'optimization' | 'optimizationMemo'>;
-
-/** Emit C for either the native ABI or the selected Emscripten profile. */
-export function emitCBoundarySource(boundary: ValidatedBoundary, options: SourceOptions = {}) {
-    if (!isCProfile(boundary.profile))
-        throw Error(`Cannot emit C boundary source for profile ${boundary.profile}`);
-    const { optimized, concrete, c } = compileBoundary(boundary, options);
-    const unit = lowerC(concrete, { boundary: c });
-    return { ...generateC(boundary, c), program: printC(unit), optimized, concrete };
-}
 
 /**
  * Emit TypeScript using caller-supplied runtime source. For a copy ABI with hosted operations,

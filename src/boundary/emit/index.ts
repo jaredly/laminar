@@ -3,31 +3,21 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { binaryFile, textFile } from './files.ts';
+import { cBoundaryTarget } from '@/src/backends/c/boundary.ts';
 import { goBoundaryTarget } from '@/src/backends/go/boundary.ts';
 import { stableHash } from '@/src/stable-hash.ts';
 import { runtimeSource } from '@/src/backends/ts/build.ts';
-import { LM_WASM_RECURSIVE_STACK_BYTES } from '@/src/backend/boundary-wire.ts';
 import { canonicalCheckedProgram, canonicalJson } from '../fingerprint.ts';
 import { compareCodePoints } from '../../core/text.ts';
-import type {
-    AssemblyCNativeSection,
-    AssemblyWasmBrowserSection,
-    AssemblyAsset,
-    ValidatedBoundary,
-} from '../types.ts';
-import {
-    executablePathForTriple,
-    joinRelative,
-    stageHostPath,
-    stageModulePath,
-} from '../assemble/path.ts';
+import type { AssemblyAsset, ValidatedBoundary } from '../types.ts';
+import { joinRelative, stageHostPath } from '../assemble/path.ts';
 import { planWasmBoundary } from './plan.ts';
 import { generateWasmLoader } from '@/src/backends/wasm/loader.ts';
 import { BRIDGE_VERSION } from '@/src/backends/wasm/bridge.ts';
 import { emitWasm } from '@/src/backends/wasm/emit.ts';
 import { isReferenceAbi } from '../types.ts';
 import { generateHostAdapter, needsHostAdapter } from './host-adapter.ts';
-import { emitCBoundarySource, emitTsBoundarySource } from './source.ts';
+import { emitTsBoundarySource } from './source.ts';
 import {
     createBoundaryTargets,
     type BoundaryTarget,
@@ -41,9 +31,7 @@ import type {
     EmittedBoundary,
     EmittedFile,
     EmittedFileInventoryEntry,
-    EmittedFileRole,
     RecipeGeneratedInput,
-    RecipeInputs,
 } from './types.ts';
 
 export type {
@@ -72,82 +60,6 @@ const generatedInputs = (files: readonly EmittedFile[]): RecipeGeneratedInput[] 
     files
         .filter((file) => file.role !== 'recipe' && file.role !== 'asset')
         .map((file) => ({ path: file.path, role: file.role, sha256: file.sha256 }));
-
-const cInputs = (section: AssemblyCNativeSection | AssemblyWasmBrowserSection): RecipeInputs => ({
-    bindings: section.bindings,
-    sources: section.sources,
-    sourceRoots: section.sourceRoots,
-    includeRoots: section.includeRoots,
-});
-
-const stagedHostRoot = (root: string): string => (root === '.' ? 'host' : stageHostPath(root));
-
-const stagedHostSource = (source: string): string => stageHostPath(source);
-
-/**
- * Temporary in-module targets wrapping the four profile families. Phase 6 moves each branch to
- * its backend and replaces this registry with the composition root.
- */
-const cBoundaryTarget: BoundaryTarget = {
-    profiles: ['c-native', 'emscripten-node', 'wasm-browser'],
-    emit(boundary, ctx): TargetEmission {
-        const { options, sharedRecipe: shared } = ctx;
-        const section = boundary.assemblySection?.section;
-        const executable =
-            boundary.profile === 'emscripten-node'
-                ? 'bin/program.js'
-                : boundary.profile === 'wasm-browser'
-                  ? 'dist/index.js'
-                  : executablePathForTriple(boundary.target.triple);
-        const generated = emitCBoundarySource(boundary, options);
-        const files: EmittedFile[] = [
-            textFile('generated/bindings.h', 'binding', generated.header),
-            textFile('generated/bindings_internal.h', 'binding', generated.internalHeader),
-            textFile('generated/bindings.c', 'binding', generated.bindings),
-            textFile('generated/program.c', 'source', generated.program),
-            textFile('generated/bindings.json', 'binding', ctx.bindingsJson),
-        ];
-        const c =
-            section?.kind === 'c-native' || section?.kind === 'wasm-browser' ? section : undefined;
-        const wasm = section?.kind === 'wasm-browser' ? section : undefined;
-        const common = {
-            schemaVersion: shared.schemaVersion,
-            kind: wasm ? ('wasm-browser' as const) : ('c-native' as const),
-            profile: shared.profile,
-            targetKey: shared.targetKey,
-            abiVersion: shared.abiVersion,
-            generatorVersion: shared.generatorVersion,
-            abiFingerprint: shared.abiFingerprint,
-            loweringFingerprint: shared.loweringFingerprint,
-            output: wasm ? ('module' as const) : ('executable' as const),
-            bindings: 'generated/bindings.json',
-            executable,
-            sources: [
-                'generated/program.c',
-                'generated/bindings.c',
-                ...(c ? c.sources.map(stagedHostSource) : []),
-            ],
-            sourceRoots: ['generated', ...(c ? c.sourceRoots.map(stagedHostRoot) : [])],
-            includeRoots: ['generated', ...(c ? c.includeRoots.map(stagedHostRoot) : [])],
-            assets: shared.assets,
-            ...(boundary.wireTypes.cyclic.size && boundary.profile !== 'c-native'
-                ? { stackBytes: LM_WASM_RECURSIVE_STACK_BYTES }
-                : {}),
-            ...(c ? { inputs: wasm ? { ...cInputs(c), module: wasm.module } : cInputs(c) } : {}),
-            generated: ctx.generatedInputs(files),
-            additionalFingerprints: shared.additionalFingerprints,
-        };
-        const recipe: AssemblyRecipe = wasm
-            ? {
-                  ...common,
-                  kind: 'wasm-browser',
-                  module: stageHostPath(wasm.module),
-                  entry: stageHostPath(joinRelative(wasm.module, wasm.entry)),
-              }
-            : { ...common, kind: 'c-native' };
-        return { files, recipe };
-    },
-};
 
 const wasmBoundaryTarget: BoundaryTarget = {
     profiles: ['wasm-direct-node', 'wasm-direct-browser'],

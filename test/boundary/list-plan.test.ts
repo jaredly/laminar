@@ -10,7 +10,7 @@ import {
     type ValidatedBoundary,
 } from '@/src/boundary/index.ts';
 import { compileBoundary, planTsBoundary } from '@/src/boundary/emit/plan.ts';
-import { generateC } from '@/src/boundary/emit/c.ts';
+import { generateC } from '@/src/backends/c/boundary-bindings.ts';
 import { generateGo } from '@/src/backends/go/boundary-bindings.ts';
 import type {
     WireAggregatePlan,

@@ -15,7 +15,7 @@ import {
     cUnionNames,
     cUnionTypeName,
 } from '@/src/backend/boundary-wire.ts';
-import type { ValidatedBoundary } from '../types.ts';
+import type { ValidatedBoundary } from '@/src/boundary/types.ts';
 
 const wireCType = (plan: WireValuePlan): string => {
     switch (plan.kind) {

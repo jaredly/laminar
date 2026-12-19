@@ -20,7 +20,7 @@ import {
     type ValidatedBoundary,
 } from '@/src/boundary/index.ts';
 import { compileBoundary, planTsBoundary } from '@/src/boundary/emit/plan.ts';
-import { cAggregateDeclarations, generateC } from '@/src/boundary/emit/c.ts';
+import { cAggregateDeclarations, generateC } from '@/src/backends/c/boundary-bindings.ts';
 import { generateGo, goAggregateDeclarations } from '@/src/backends/go/boundary-bindings.ts';
 import { generateTsBindings } from '@/src/boundary/emit/ts.ts';
 import type {
