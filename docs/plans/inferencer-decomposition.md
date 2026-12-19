@@ -193,7 +193,7 @@ the explainer phase.
 - Verify with `effects.test.ts`, `effect-provenance.test.ts`, `linear-throws.test.ts`,
   `exception-provenance` and `checked-*` suites.
 
-### Phase 6: `PlaceEnvironment` / ownership (complex)
+### Phase 6: `PlaceEnvironment` / ownership (complex) (done)
 
 - Move `env`, `declare`, `lookup`, `unbound`, `state`, `states`, `transition`, `accessible`,
   `available`, `get`, `at`, `put`, `consume`, `vacate`, `restored`, `movable`, `forget`,
@@ -388,3 +388,33 @@ Recorded on the clean tree at HEAD `e1cde3c1` (worktree
   `diagnostics-coverage` failure and `throws-execution` "an uncaught top-level error in the
   TypeScript target" (5 tests), which fails identically on the pre-change tree. `laminar check`
   output on `basic.errors.fl` and `flow.errors.fl` matches the pre-change tree.
+
+### Phase 6 verification
+
+- Two commits: (a) the state tables (`places`, `temporaries`, `modes`, `resultModes`,
+  `bindings`, `consumingUses`, `callsOnce`) and the path algebra (`overlaps`, `revision`,
+  `joinRevisions`, `pathState`, `restorePaths`, `movedAt`, `isOwnedLens`, `freshBinding`,
+  `modeOf`); (b) the consuming methods and the call-site rewrite. No delegations remain:
+  `Inferencer` reaches it all as `this.ownership.*`.
+- `infer/places.ts` holds `PlaceEnvironment`, which implements `RootEnds` (the ad hoc object in
+  the constructor is gone; `effects` receives `this.ownership`). Besides the listed methods it
+  owns the wrapper-opening helpers that `at`, `replaceAt` and `closeWrappers` need
+  (`isWrappedRecord`, `unwrap`, `backingOf`, `hasOpened`), `partAt`, `erase`, `ending`,
+  `isOwnedLens` and `commonOnceParameters`. What it needs of the body is a `PlaceHost`:
+  `current`, `sharedPattern`, `nominalRecord`, `requireFlag`; plus the `DiagnosticExplainer`
+  for `joinStates`. `env` takes the globals as an argument; `seedOwnership` takes the open
+  row of the definition's type and its own throws row as arguments instead of reading
+  `limit` and `selfThrows`.
+- Stayed in `Inferencer`: `lookup`/`unbound` (name-resolution diagnostics: they read the
+  nominal tables, call `fieldTarget` and use `movedHostServiceNames`, which this file exports),
+  `joinArms` (it runs the arms and owns `diverged`/`trapped`/`divergent`, 32 uses in the
+  visitor; it calls `ownership.pathState`/`restorePaths`/`joinStates`), `operands`, `use`,
+  `bindingScope`, `declaredPart` and `lensParts` (they recurse through `lens`/`linear`).
+- `bun run typecheck`, `bun run format:check`: pass. `infer.ts` is now 5,785 lines. Targeted
+  suites (verification set, infer-layout, basic.errors.fl, aslens*, effect-provenance,
+  checked-*, linear-try, throw*, function-ownership*, lens-*, linear-owned-lens,
+  legacy-lens-cleanup): all pass except the known `diagnostics-coverage` failure and the five
+  `throws-execution` TypeScript-target tests. `linear-throws` "random programs that throw
+  through computed lenses" takes about 70 s alone and times out when batched with many files;
+  it passes on its own. `laminar check` output on `basic.errors.fl` and `flow.errors.fl`
+  matches the pre-change tree.

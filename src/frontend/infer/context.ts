@@ -215,8 +215,8 @@ export const listed = (items: string[], joint: string): string =>
 
 /**
  * What ending a lens or leaving by a throw needs to know of the places in scope: which roots
- * there are, and how to read, rebuild and empty the types they hold. The inferencer answers for
- * it until the place environment is a concern of its own.
+ * there are, and how to read, rebuild and empty the types they hold. `PlaceEnvironment` answers
+ * for it.
  */
 export interface RootEnds {
     /** The places in scope, with what a throw may not lose. */

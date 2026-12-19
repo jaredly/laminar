@@ -25,7 +25,7 @@ import { AnnotationResolver } from './infer/annotations.ts';
 import { IntegerLiterals } from './infer/literals.ts';
 import { EffectAndThrowChecker } from './infer/effects.ts';
 import { NominalResolver } from './infer/nominal.ts';
-import { PlaceEnvironment } from './infer/places.ts';
+import { PlaceEnvironment, commonOnceParameters } from './infer/places.ts';
 import { DiagnosticExplainer, constantUnder } from './infer/explain.ts';
 export type {
     DeclaredNames,
@@ -71,7 +71,6 @@ import {
     type BindingRecord,
     type RawState,
     type Step,
-    OPENED,
     UNWRAP,
 } from './elaborated.ts';
 import { captureUses } from './captures.ts';
@@ -180,8 +179,6 @@ const statesNeeds = (type: unknown): boolean =>
     !!type &&
     typeof type === 'object' &&
     ((type as { needs?: unknown }).needs !== undefined || Object.values(type).some(statesNeeds));
-const commonOnceParameters = (a: OnceParameters, b: OnceParameters): OnceParameters =>
-    a && b && a.filter((i) => b.includes(i));
 /** A use of a name that could not be defined, which is no new mistake. */
 export class PoisonedUse extends TypeDiagnostic {
     constructor(
@@ -357,18 +354,16 @@ export class Inferencer implements InferContext {
         });
         this.literals = new IntegerLiterals(this);
         this.builder = new ElaborationBuilder(context);
-        this.ownership = new PlaceEnvironment(this, this.builder);
+        this.ownership = new PlaceEnvironment(this, this.builder, this.explain, {
+            current: () => this.current,
+            sharedPattern: () => this.sharedPattern,
+            nominalRecord: (name) => this.nominal.nominalRecord(name),
+            requireFlag: (flag, loc, what) => this.requireFlag(flag, loc, what),
+        });
         this.effects = new EffectAndThrowChecker(
             this,
             this.explain,
-            {
-                places: this.ownership.places,
-                temporaries: this.ownership.temporaries,
-                at: (type, path, loc) => this.at(type, path, loc),
-                replaceAt: (type, path, value, loc) => this.replaceAt(type, path, value, loc),
-                closeWrappers: (type, empty, loc) => this.closeWrappers(type, empty, loc),
-                erase: (type, empty) => this.erase(type, empty),
-            },
+            this.ownership,
             {
                 declaredLinear: (name) => this.nominal.declaredLinear(name),
                 ast: () => this.ast,
@@ -551,149 +546,6 @@ export class Inferencer implements InferContext {
     private expect(a: Ty, b: Ty, loc: number, why: (mismatch: Mismatch) => Reason): void {
         this.matching(why, () => this.solver.unify(a, b, loc));
     }
-    private env(): Env {
-        return new Map(
-            [...this.globals].map(([name, scheme]) => {
-                const b = { ...this.ownership.freshBinding(scheme.body), scheme };
-                this.declare(
-                    b,
-                    name,
-                    undefined,
-                    'global',
-                    this.builder.context.definitions?.get(name) ?? `native/${name}`,
-                );
-                return [name, b];
-            }),
-        );
-    }
-    private declare(
-        b: Binding,
-        name: string,
-        node: object | undefined,
-        kind: BindingRecord['kind'],
-        definition?: string,
-    ): void {
-        // Naming a place does not use it: whoever uses it checks that it may.
-        const initialType = this.at(b.root.type, b.path, NOWHERE);
-        const loc = (node as { loc?: number } | undefined)?.loc;
-        if (kind === 'local' && loc !== undefined && this.options.plainBinders?.has(loc))
-            this.solver.require('Copyable', initialType, loc, [
-                'linear-plain',
-                `${name} holds a linear value, so it must be declared \`mut\``,
-            ]);
-        // A temporary lens's backing is its cleanup's, not a scope's.
-        if (kind !== 'global' && name !== '$temporary' && !this.ownership.places.has(b.root))
-            this.ownership.places.set(b.root, {
-                name: name.startsWith('$') ? 'a matched value' : `\`${name}\``,
-                kept:
-                    this.sharedPattern ||
-                    name.startsWith('$plain') ||
-                    (loc !== undefined && !!this.options.plainBinders?.has(loc)),
-            });
-        b.id = this.builder.binding({
-            name,
-            declaration: node ? this.builder.node(node) : undefined,
-            definition,
-            place: b.root.place!,
-            path: [...b.path],
-            kind,
-            borrow: b.permit?.id,
-            initialType,
-        });
-    }
-    private state(root: Root): RawState {
-        return {
-            place: root.place!,
-            type: root.type,
-            empty: root.empty.map((p) => [...p]),
-            borrows: [...new Set([...root.borrows].map((b) => b.id))],
-        };
-    }
-    private states(env: Env): RawState[] {
-        return [...new Set([...env.values()].filter((b) => !b.scheme).map((b) => b.root))]
-            .filter((r) => r.place)
-            .map((r) => this.state(r));
-    }
-    private transition(
-        kind: Elaboration['transitions'][number]['kind'],
-        b: Binding,
-        before: RawState,
-    ): void {
-        if (b.root.place && this.current)
-            this.builder.transitions.push({
-                node: this.builder.node(this.current),
-                kind,
-                path: [...b.path],
-                before,
-                after: this.state(b.root),
-            });
-    }
-    /** Whether `t` is a `:=` type over a record, whole or partly moved out of. */
-    private isWrappedRecord(t: Ty): t is Ty & { tag: 'con' } {
-        return t.tag === 'con' && (t.name === OPENED || !!this.nominal.nominalRecord(t.name));
-    }
-    /** The record that `t` holds, and the type it is when nothing is moved out of it. */
-    private unwrap(t: Ty, loc: number): { whole: Ty; held: Ty } {
-        if (!this.isWrappedRecord(t))
-            return this.error('alias-shape', loc, 'Aliased value no longer has its original shape');
-        return t.name === OPENED
-            ? { whole: this.solver.prune(t.args[0]!), held: t.args[1]! }
-            : { whole: t, held: this.backingOf(t) };
-    }
-    /** What the \`:=\` type \`t\` wraps, with its arguments filled in. */
-    private backingOf(t: Ty & { tag: 'con' }): Ty {
-        const definition = this.nominal.nominalRecord(t.name)!;
-        let backing = definition.backing;
-        if (definition.effects) {
-            const fresh = this.solver.effects.instantiate(
-                definition.effects,
-                new Set(),
-                this.solver.at?.loc ?? NOWHERE,
-                false,
-            );
-            backing = mapEffects(backing, (id) => fresh.get(id) ?? id);
-        }
-        return mapType(backing, (v) =>
-            v.tag === 'meta' && definition.quantified.includes(v.id)
-                ? t.args[definition.quantified.indexOf(v.id)]
-                : undefined,
-        );
-    }
-    /**
-     * `type` with every wrapper that has nothing `empty` under it closed again. What it holds
-     * must then be what its type says, so a field cannot change type for good.
-     */
-    private closeWrappers(type: Ty, empty: Step[][], loc: number, at: Step[] = []): Ty {
-        const p = this.solver.prune(type);
-        if (!this.hasOpened(p)) return type;
-        if (p.tag === 'con' && p.name === OPENED) {
-            const { whole, held } = this.unwrap(p, loc);
-            const under = [...at, UNWRAP];
-            const inner = this.closeWrappers(held, empty, loc, under);
-            if (empty.some((path) => under.every((step, i) => path[i] === step)))
-                return con(OPENED, whole, inner);
-            this.solver.unify(this.backingOf(whole as Ty & { tag: 'con' }), inner, loc);
-            return whole;
-        }
-        if (p.tag === 'tuple')
-            return tuple(...p.items.map((v, i) => this.closeWrappers(v, empty, loc, [...at, i])));
-        if (p.tag === 'record')
-            return record(
-                p.fields.map((f) => ({
-                    name: f.name,
-                    type: this.closeWrappers(f.type, empty, loc, [...at, f.name]),
-                })),
-                p.rest,
-            );
-        return type;
-    }
-    /** Whether some part of `t`, a value's own storage, is partly moved out of a wrapper. */
-    private hasOpened(t: Ty): boolean {
-        const p = this.solver.prune(t);
-        if (p.tag === 'tuple') return p.items.some((v) => this.hasOpened(v));
-        if (p.tag === 'record') return p.fields.some((f) => this.hasOpened(f.type));
-        return p.tag === 'con' && p.name === OPENED;
-    }
     /**
      * What a field of a wrapper must be filled with, which the place no longer says once the
      * field is moved out.
@@ -702,35 +554,11 @@ export class Inferencer implements InferContext {
         const [target] = targets;
         if (lens.type !== 'field' || !target?.path.includes(UNWRAP)) return undefined;
         const from = target.path.lastIndexOf(UNWRAP);
-        const wrapper = this.partAt(target.root.type, target.path.slice(0, from));
+        const wrapper = this.ownership.partAt(target.root.type, target.path.slice(0, from));
         const found = wrapper && this.solver.prune(wrapper);
-        if (!found || !this.isWrappedRecord(found)) return undefined;
-        const whole = this.unwrap(found, NOWHERE).whole as Ty & { tag: 'con' };
-        return this.partAt(this.backingOf(whole), target.path.slice(from + 1));
-    }
-    private replaceAt(type: Ty, path: Step[], value: Ty, loc: number): Ty {
-        const [step, ...rest] = path;
-        if (step === undefined) return value;
-        const p = this.solver.prune(type);
-        if (step === UNWRAP) {
-            const { whole, held } = this.unwrap(p, loc);
-            return con(OPENED, whole, this.replaceAt(held, rest, value, loc));
-        }
-        if (typeof step === 'string') {
-            if (p.tag !== 'record' || !p.fields.some((f) => f.name === step))
-                return this.error('alias-shape', loc, 'Aliased record shape changed');
-            return record(
-                p.fields.map((f) =>
-                    f.name === step ? { ...f, type: this.replaceAt(f.type, rest, value, loc) } : f,
-                ),
-                p.rest,
-            );
-        }
-        if (p.tag !== 'tuple' || step >= p.items.length)
-            return this.error('alias-shape', loc, 'Aliased tuple shape changed');
-        return tuple(
-            ...p.items.map((v, i) => (i === step ? this.replaceAt(v, rest, value, loc) : v)),
-        );
+        if (!found || !this.ownership.isWrappedRecord(found)) return undefined;
+        const whole = this.ownership.unwrap(found, NOWHERE).whole as Ty & { tag: 'con' };
+        return this.ownership.partAt(this.ownership.backingOf(whole), target.path.slice(from + 1));
     }
     private use(node: object, b: Binding, mode: 'value' | 'lens'): void {
         this.ownership.bindings.set(node, b);
@@ -1014,118 +842,6 @@ export class Inferencer implements InferContext {
                 : `Unbound name ${name}${this.meant(name, [...near, ...env.keys()])}`,
         );
     }
-    private accessible(b: Binding, loc: number): void {
-        if (b.root.moved)
-            this.error(
-                'use-after-move',
-                loc,
-                'This owned lens has moved to another holder, which now ends it',
-                this.labelled(b.root.movedAt, 'it moves here'),
-            );
-        const permits = new Set<Borrow>(b.through);
-        for (let p = b.permit; p; p = p.parent) permits.add(p);
-        for (const borrow of b.root.borrows) {
-            if (this.ownership.overlaps(b.path, borrow.path) && !permits.has(borrow))
-                this.error(
-                    'use-while-borrowed',
-                    loc,
-                    'Binding is exclusively borrowed until its aliases leave scope',
-                    this.labelled(borrow.at, 'it is borrowed here'),
-                );
-        }
-    }
-    private available(b: Binding): boolean {
-        return !b.root.empty.some((path) => this.ownership.overlaps(path, b.path));
-    }
-    private get(b: Binding, loc: number): Ty {
-        this.accessible(b, loc);
-        return this.at(b.root.type, b.path, loc);
-    }
-    private at(type: Ty, path: Step[], loc: number): Ty {
-        let t = type;
-        for (const step of path) {
-            const p = this.solver.prune(t);
-            if (step === UNWRAP) {
-                t = this.unwrap(p, loc).held;
-                continue;
-            }
-            if (typeof step === 'string' ? p.tag !== 'record' : p.tag !== 'tuple')
-                this.error('alias-shape', loc, 'Aliased value no longer has its original shape');
-            t =
-                (typeof step === 'string'
-                    ? (p as RecordTy).fields.find((f) => f.name === step)?.type
-                    : (p as Ty & { tag: 'tuple' }).items[step]) ??
-                this.error('alias-shape', loc, 'Aliased component is missing');
-        }
-        return t;
-    }
-    private put(b: Binding, value: Ty, loc: number, record = true, vacating = false): void {
-        const before = this.state(b.root);
-        this.accessible(b, loc);
-        if (b.scheme)
-            this.error('immutable-definition', loc, 'Reusable definitions cannot be lens targets');
-        b.root.callsOnce = undefined;
-        b.root.type = this.replaceAt(b.root.type, b.path, value, loc);
-        const revisionPath = JSON.stringify(b.path);
-        b.root.revisions.set(revisionPath, (b.root.revisions.get(revisionPath) ?? 0) + 1);
-        b.root.empty = b.root.empty.filter((path) => !this.ownership.overlaps(path, b.path));
-        // While moving out, `vacate` has yet to say what is empty.
-        if (!vacating && b.path.includes(UNWRAP))
-            b.root.type = this.closeWrappers(b.root.type, b.root.empty, loc);
-        if (record) this.transition('write', b, before);
-    }
-    private consume(b: Binding, loc: number): Ty {
-        if (!b.path.length && b.replaceable) this.requireFlag(b.replaceable, loc, 'move it out');
-        const type = this.get(b, loc);
-        if (!this.available(b))
-            this.error(
-                'use-after-move',
-                loc,
-                'Value has already been consumed',
-                this.ownership.movedAt(b.root, b.path),
-            );
-        this.vacate(b, type, loc);
-        return type;
-    }
-    private vacate(b: Binding, type: Ty, loc: number): void {
-        const before = this.state(b.root);
-        this.put(b, tuple(), loc, false, true);
-        b.root.empty.push(b.path);
-        (b.root.vacated ??= new Map()).set(JSON.stringify(b.path), type);
-        if (this.solver.at)
-            (b.root.vacatedAt ??= new Map()).set(JSON.stringify(b.path), this.solver.at);
-        this.transition('move', b, before);
-    }
-    private restored(b: Binding, loc: number): void {
-        this.accessible(b, loc);
-        if (!this.available(b))
-            this.error(
-                'unrestored-lens',
-                loc,
-                'Lens must contain a value at the end of its lifetime',
-                this.ownership.movedAt(b.root, b.path),
-            );
-    }
-    /** The final contents of a lens that is ending, or that already left for another holder. */
-    private ending(b: Binding, loc: number): Ty {
-        if (b.root.moved) return b.root.type;
-        this.restored(b, loc);
-        return this.get(b, loc);
-    }
-    /** An owned lens takes its restore with it, so it must have a value to restore from. */
-    private movable(b: Binding, loc: number): void {
-        this.accessible(b, loc);
-        if (!this.available(b))
-            this.error('unrestored-lens', loc, 'An owned lens must hold a value when it moves');
-    }
-    /** Close the scope of everything declared since `before`. */
-    private forget(before: ReadonlySet<Root>): void {
-        for (const root of this.ownership.places.keys())
-            if (!before.has(root)) this.ownership.places.delete(root);
-    }
-    private inScope(): Set<Root> {
-        return new Set(this.ownership.places.keys());
-    }
     /** Keep each operand while the ones after it are evaluated. */
     private operands(
         items: Linear[],
@@ -1134,15 +850,11 @@ export class Inferencer implements InferContext {
     ): Ty[] {
         const mark = this.ownership.temporaries.length;
         const types: Ty[] = [];
-        items.forEach((v, i) => types.push(this.hold(v, this.linear(v, env, hint?.(i, types)))));
+        items.forEach((v, i) =>
+            types.push(this.ownership.hold(v, this.linear(v, env, hint?.(i, types)))),
+        );
         this.ownership.temporaries.length = mark;
         return types;
-    }
-    private hold(node: Linear, type: Ty): Ty {
-        // A shared value is someone else's too, so nothing is lost with it.
-        if (this.solver.modeOf(this.ownership.modeOf(node)) !== 'shared')
-            this.ownership.temporaries.push({ type, loc: (node as { loc: number }).loc });
-        return type;
     }
     /**
      * The parts of a composite lens, each set up while those before it are pending: a throw
@@ -1162,19 +874,6 @@ export class Inferencer implements InferContext {
         });
         pending.forEach((end) => this.effects.endPending(end));
         return views;
-    }
-    private erase(type: Ty, empty: Step[][]): Ty {
-        const root: Root = {
-            type,
-            empty: [],
-            borrows: new Set(),
-            revisions: new Map(),
-        };
-        // An empty ancestor subsumes all of its descendants.
-        for (const path of [...empty].sort((a, b) => b.length - a.length))
-            if (!empty.some((p) => p.length < path.length && this.ownership.overlaps(p, path)))
-                this.put({ root, path }, tuple(), 0, false, true);
-        return root.type;
     }
     private record(node: object, t: FlowTy): void {
         this.types.set(node, t);
@@ -1365,7 +1064,7 @@ export class Inferencer implements InferContext {
         this.ast = ast = prepared.ast;
         this.declaration = declaration = prepared.declaration;
         if (declaration) this.annotations.signatureTerms = effectTerms(declaration.ann);
-        this.scope = this.env();
+        this.scope = this.ownership.env(this.globals);
         // Evaluating a top-level item can use no dependency but those it injects itself.
         this.rootNeeds = this.ambient = this.solver.fresh();
         this.limit = undefined;
@@ -1437,7 +1136,7 @@ export class Inferencer implements InferContext {
                 type = member.monotype;
             if (name === undefined || !type) continue;
             const binding = { ...this.ownership.freshBinding(type), scheme: mono(type) };
-            this.declare(
+            this.ownership.declare(
                 binding,
                 name,
                 member === this ? this.ast : undefined,
@@ -1447,7 +1146,12 @@ export class Inferencer implements InferContext {
             this.scope.set(name, binding);
         }
         if (this.ast.type === 'fn' && this.monotype && !this.group.mutual)
-            this.seedOwnership(this.ast, this.monotype);
+            this.ownership.seedOwnership(
+                this.ast,
+                this.monotype,
+                this.limit?.type,
+                this.selfThrows,
+            );
     }
     /**
      * Give a member's type everything the definition and its signature say before any body
@@ -1468,7 +1172,7 @@ export class Inferencer implements InferContext {
         );
         const result =
             n.body.type === 'lens'
-                ? lens(this.resultOwnership(n))
+                ? lens(this.ownership.resultOwnership(n))
                 : plain(this.solver.fresh(), this.solver.freshMode());
         this.expect(
             this.monotype,
@@ -1977,39 +1681,6 @@ export class Inferencer implements InferContext {
         );
     }
     /**
-     * A self-call sees only a type variable while the body is checked, and an unknown callee
-     * borrows. Where the signature says otherwise, give the recursion that shape up front.
-     */
-    private seedOwnership(n: Linear & { type: 'fn' }, self: Ty): void {
-        const owns = n.args.some((a) => a.ownedLens);
-        const produces = n.body.type === 'lens' && this.resultOwnership(n) === OWNED_LENS;
-        if (!owns && !produces) return;
-        const lens = (owned: Ty) =>
-            flow(this.solver.fresh(), this.solver.fresh(), this.solver.fresh(), owned);
-        const value = () => plain(this.solver.fresh(), this.solver.freshMode());
-        this.solver.unify(
-            self,
-            fn(
-                n.args.map((a) =>
-                    a.pat.type === 'lens'
-                        ? lens(a.ownedLens ? OWNED_LENS : BORROWED_LENS)
-                        : value(),
-                ),
-                n.body.type === 'lens' ? lens(this.resultOwnership(n)) : value(),
-                undefined,
-                this.limit?.type ?? this.solver.fresh(),
-                this.selfThrows,
-            ),
-            n.loc,
-        );
-    }
-    /** A lens a function returns is owned exactly when the function borrows no lens. */
-    private resultOwnership(n: Linear & { type: 'fn' }): Ty {
-        return n.args.some((a) => a.pat.type === 'lens' && !a.ownedLens)
-            ? BORROWED_LENS
-            : OWNED_LENS;
-    }
-    /**
      * A throws row that only the signature's own arrow mentions brings nothing: no argument
      * can say what is in it.
      */
@@ -2068,7 +1739,7 @@ export class Inferencer implements InferContext {
                     );
                 seen.set(p.text, p);
                 const b = source ? { ...source } : this.ownership.freshBinding(type);
-                this.declare(b, p.text, p, source ? 'alias' : 'local');
+                this.ownership.declare(b, p.text, p, source ? 'alias' : 'local');
                 env.set(p.text, b);
                 this.ownership.bindings.set(p, b);
                 return;
@@ -2483,7 +2154,7 @@ export class Inferencer implements InferContext {
                     n,
                     b.scheme?.callsOnce ?? (!b.path.length ? b.root.callsOnce : undefined),
                 );
-                if (!b.scheme) return this.consume(b, n.loc);
+                if (!b.scheme) return this.ownership.consume(b, n.loc);
                 const instance = this.instantiate(n.text, b.scheme, n);
                 return n === this.callee || this.memberAt(n) ? instance : this.widen(instance);
             }
@@ -2631,7 +2302,7 @@ export class Inferencer implements InferContext {
             case 'field': {
                 const b = this.fieldPlace(n, env);
                 this.use(n, b, 'value');
-                return this.consume(b, n.loc);
+                return this.ownership.consume(b, n.loc);
             }
             case 'index': {
                 const constant = constantUnder(n);
@@ -2694,7 +2365,7 @@ export class Inferencer implements InferContext {
                 );
                 if (target && !target.path.length)
                     target.root.callsOnce = this.ownership.callsOnce.get(n.value);
-                if (this.hasOpened(previous)) {
+                if (this.ownership.hasOpened(previous)) {
                     if (n.lens.type !== 'id' && n.lens.type !== 'field')
                         this.error(
                             'partial-assign',
@@ -2767,7 +2438,7 @@ export class Inferencer implements InferContext {
                 node: n.body,
                 run: () => {
                     this.sink = thrown;
-                    const handler = this.effects.newHandler(this.inScope());
+                    const handler = this.effects.newHandler(this.ownership.inScope());
                     const uses = this.recursiveUses.length;
                     try {
                         const found = this.linear(n.body, env, expected);
@@ -2825,7 +2496,7 @@ export class Inferencer implements InferContext {
         const after = roots.map((r) => this.ownership.pathState(r));
         const joined = this.builder.branches.at(-1)!;
         this.ownership.restorePaths(roots, found);
-        joined.caught = this.states(env);
+        joined.caught = this.ownership.states(env);
         this.effects.rethrow(n, thrown, surrounding);
         this.ownership.restorePaths(roots, after);
         return result;
@@ -2859,7 +2530,7 @@ export class Inferencer implements InferContext {
                 };
             });
         if (!reaching.length) return entry;
-        const joined = this.joinStates(
+        const joined = this.ownership.joinStates(
             reaching.map((r) => r.states),
             loc,
         );
@@ -2884,7 +2555,7 @@ export class Inferencer implements InferContext {
                 if (!place || place.kept) return;
                 for (const path of after.empty) {
                     if (states[i]!.empty.some((p) => overlapping(p, path))) continue;
-                    const part = this.partAt(states[i]!.type, path);
+                    const part = this.ownership.partAt(states[i]!.type, path);
                     if (part)
                         this.effects.hazards.push({
                             kind: 'lost',
@@ -3229,7 +2900,7 @@ export class Inferencer implements InferContext {
                     for (const path of after.empty) {
                         if (!state || state.empty.some((p) => p.every((v, i) => path[i] === v)))
                             continue;
-                        const part = this.partAt(state.type, path);
+                        const part = this.ownership.partAt(state.type, path);
                         if (part) this.solver.abandoned(part);
                     }
                 }
@@ -3238,26 +2909,6 @@ export class Inferencer implements InferContext {
             for (const state of f.exit)
                 if (own.has(state.place) && left(state)) this.solver.abandoned(state.type);
         }
-    }
-    private partAt(type: Ty, path: readonly Step[]): Ty | undefined {
-        let at: Ty | undefined = type;
-        for (const step of path) {
-            if (!at) return undefined;
-            const t: Ty = this.solver.prune(at);
-            if (step === UNWRAP) {
-                at = this.isWrappedRecord(t) ? this.unwrap(t, NOWHERE).held : undefined;
-                continue;
-            }
-            at =
-                typeof step === 'number'
-                    ? t.tag === 'tuple'
-                        ? t.items[step]
-                        : undefined
-                    : t.tag === 'record'
-                      ? t.fields.find((f) => f.name === step)?.type
-                      : undefined;
-        }
-        return at;
     }
     /** The item itself must need nothing: nothing supplies it. */
     private requireNoNeeds(root: Ty, loc: number): void {
@@ -3289,27 +2940,27 @@ export class Inferencer implements InferContext {
     private takeSpread(n: Linear, env: Env): SpreadValue {
         let b =
             n.type === 'field' ? this.fieldPlace(n, env) : this.lookup(env, (n as Id).text, n.loc);
-        this.accessible(b, n.loc);
-        this.nominal.requireRepresentation(this.get(b, n.loc), n.loc);
+        this.ownership.accessible(b, n.loc);
+        this.nominal.requireRepresentation(this.ownership.get(b, n.loc), n.loc);
         // A \`:=\` type spreads the record it wraps, which is all that moves: the place keeps the
         // wrapper, with nothing in it.
-        if (this.isWrappedRecord(this.solver.shape(this.get(b, n.loc)))) {
+        if (this.ownership.isWrappedRecord(this.solver.shape(this.ownership.get(b, n.loc)))) {
             if (!b.path.length && b.replaceable)
                 this.requireFlag(b.replaceable, n.loc, 'move it out');
             b = { ...b, id: undefined, path: [...b.path, UNWRAP] };
-            this.declare(b, '$spread', n, 'projection');
+            this.ownership.declare(b, '$spread', n, 'projection');
         }
         const within = (path: Step[]) =>
             path.length > b.path.length && b.path.every((step, i) => path[i] === step);
         if (b.root.empty.some((path) => !within(path) && this.ownership.overlaps(path, b.path)))
             this.error('use-after-move', n.loc, 'Value has already been consumed');
         if (!b.path.length && b.replaceable) this.requireFlag(b.replaceable, n.loc, 'move it out');
-        const current = this.get(b, n.loc);
+        const current = this.ownership.get(b, n.loc);
         const holes = b.root.empty.filter(within);
         // Restore the moved parts' types, outermost first, to see what the record held.
         let original = current;
         for (const path of [...holes].sort((x, y) => x.length - y.length))
-            original = this.replaceAt(
+            original = this.ownership.replaceAt(
                 original,
                 path.slice(b.path.length),
                 b.root.vacated?.get(JSON.stringify(path)) ?? tuple(),
@@ -3318,11 +2969,11 @@ export class Inferencer implements InferContext {
         this.use(n, b, 'value');
         this.record(n, plain(current, OWNED));
         this.ownership.modes.set(n, OWNED);
-        this.vacate(b, current, n.loc);
+        this.ownership.vacate(b, current, n.loc);
         return {
             current,
             // Nothing is missing from it, so no wrapper in it is open.
-            original: this.closeWrappers(original, [], n.loc),
+            original: this.ownership.closeWrappers(original, [], n.loc),
             holes: new Set(holes.map((path) => path[b.path.length] as string)),
         };
     }
@@ -3344,12 +2995,16 @@ export class Inferencer implements InferContext {
         for (const item of n.items) {
             if (item.kind === 'field') {
                 if (item.value)
-                    operands.set(item, this.hold(item.value, this.linear(item.value, env)));
+                    operands.set(
+                        item,
+                        this.ownership.hold(item.value, this.linear(item.value, env)),
+                    );
             } else if (!this.isPlace(item.value, env)) {
-                let type = this.hold(item.value, this.linear(item.value, env));
+                let type = this.ownership.hold(item.value, this.linear(item.value, env));
                 const made = this.solver.shape(type);
                 this.nominal.requireRepresentation(made, item.loc);
-                if (this.isWrappedRecord(made)) type = this.unwrap(made, item.loc).held;
+                if (this.ownership.isWrappedRecord(made))
+                    type = this.ownership.unwrap(made, item.loc).held;
                 values.set(item, { current: type, original: type, holes: new Set() });
             }
         }
@@ -3530,7 +3185,7 @@ export class Inferencer implements InferContext {
         }
     }
     private lambda(n: Linear & { type: 'fn' }, env: Env, expected?: Hint): Ty {
-        const outerPlaces = this.inScope();
+        const outerPlaces = this.ownership.inScope();
         const bound = new Set(n.args.flatMap((a) => names(a.pat)));
         const {
             values: captures,
@@ -3567,16 +3222,16 @@ export class Inferencer implements InferContext {
         // An owned lens is captured whole, by move: the closure now ends it.
         const lensEnds: { captured: Binding; final: Ty }[] = [];
         for (const [name, b] of lensCaptures) {
-            this.movable(b, n.loc);
-            const type = this.get(b, n.loc),
+            this.ownership.movable(b, n.loc);
+            const type = this.ownership.get(b, n.loc),
                 final = this.solver.fresh(),
                 captured = this.ownership.freshBinding(type);
             // Whatever ends the lens in the body is what the producer's cleanup receives.
-            this.put(b, final, n.loc);
+            this.ownership.put(b, final, n.loc);
             b.root.moved = true;
             b.root.movedAt = this.solver.at;
             captured.root.ownedLens = { effects: b.root.ownedLens!.effects };
-            this.declare(captured, name, n, 'capture');
+            this.ownership.declare(captured, name, n, 'capture');
             this.builder.captures.push({
                 node: this.builder.node(n),
                 from: b.id!,
@@ -3604,10 +3259,10 @@ export class Inferencer implements InferContext {
             const b = this.lookup(env, name, n.loc);
             if (!b.scheme) {
                 const once = !b.path.length ? b.root.callsOnce : undefined;
-                const type = this.consume(b, n.loc),
+                const type = this.ownership.consume(b, n.loc),
                     captured = this.ownership.freshBinding(type);
                 captured.root.callsOnce = once;
-                this.declare(captured, name, n, 'capture');
+                this.ownership.declare(captured, name, n, 'capture');
                 this.builder.captures.push({
                     node: this.builder.node(n),
                     from: b.id!,
@@ -3752,7 +3407,7 @@ export class Inferencer implements InferContext {
                 ...exits.map((e) => e.root.root),
             ]),
         ];
-        const functionEntry = functionRoots.map((r) => this.state(r));
+        const functionEntry = functionRoots.map((r) => this.ownership.state(r));
         const bodyStart = this.builder.transitions.length,
             branchStart = this.builder.branches.length;
         let result: FlowTy;
@@ -3790,7 +3445,13 @@ export class Inferencer implements InferContext {
                 // Where an arm may leave it behind, this body may end it too.
                 if (rests.has(root.root) && !hasBranch(n.body.lens)) passedOn.add(root.root);
             }
-            result = flow(read, write, view.replaceable, this.resultOwnership(n), returned);
+            result = flow(
+                read,
+                write,
+                view.replaceable,
+                this.ownership.resultOwnership(n),
+                returned,
+            );
         } else {
             const wanted = either(
                 this.solver,
@@ -3812,7 +3473,7 @@ export class Inferencer implements InferContext {
         // A body that traps never gives anything back.
         const trapped = this.trapped;
         exits.forEach((v) => {
-            if (!trapped) this.solver.unify(v.write, this.ending(v.root, n.loc), n.loc);
+            if (!trapped) this.solver.unify(v.write, this.ownership.ending(v.root, n.loc), n.loc);
             else if (this.solver.prune(v.write).tag === 'meta')
                 this.solver.unify(v.write, v.read, n.loc);
         });
@@ -3825,7 +3486,8 @@ export class Inferencer implements InferContext {
             if (mayEndHere) this.effects.performsEnd(lens.effects, n.loc);
         }
         lensEnds.forEach((v) => {
-            if (!trapped) this.solver.unify(v.final, this.ending(v.captured, n.loc), n.loc);
+            if (!trapped)
+                this.solver.unify(v.final, this.ownership.ending(v.captured, n.loc), n.loc);
             else if (this.solver.prune(v.final).tag === 'meta')
                 this.solver.unify(v.final, v.captured.root.type, n.loc);
         });
@@ -3849,7 +3511,7 @@ export class Inferencer implements InferContext {
             body: this.builder.node(n.body),
             transitions: [bodyStart, this.builder.transitions.length],
             entry: functionEntry,
-            exit: trapped ? [] : functionRoots.map((r) => this.state(r)),
+            exit: trapped ? [] : functionRoots.map((r) => this.ownership.state(r)),
         });
         if (this.options.linearTypes) {
             const accepting = () => this.acceptingParameters(n, args, parameters, sub, branchStart);
@@ -3889,7 +3551,7 @@ export class Inferencer implements InferContext {
         this.effects.closureSightings.set(n, thrown.sightings);
         this.diverged = surroundingDiverged;
         this.trapped = surroundingTrapped;
-        this.forget(outerPlaces);
+        this.ownership.forget(outerPlaces);
         this.effects.performs = surroundingPerforms;
         return fn(args, result, capture, limited?.type ?? needed, thrown.row, performs);
     }
@@ -3936,7 +3598,7 @@ export class Inferencer implements InferContext {
                 !this.effects.liveAtThrow.some(
                     (l) => l.root === root && !this.effects.neverThrows(l.row),
                 ) &&
-                consumed(this.state(root)) &&
+                consumed(this.ownership.state(root)) &&
                 !this.builder.captures.some((c) => c.from === id) &&
                 this.builder.uses
                     .filter((u) => u.binding === id)
@@ -4013,14 +3675,14 @@ export class Inferencer implements InferContext {
                 n.loc,
                 'Reusable definitions cannot be field-accessed',
             );
-        const type = this.at(base.root.type, base.path, n.loc);
+        const type = this.ownership.at(base.root.type, base.path, n.loc);
         const steps = this.fieldSteps(type, n.name, n.loc);
         const place: Binding = {
             ...base,
             id: undefined,
             path: [...base.path, ...steps],
         };
-        this.declare(place, n.name, n, 'projection');
+        this.ownership.declare(place, n.name, n, 'projection');
         return place;
     }
     /**
@@ -4030,11 +3692,11 @@ export class Inferencer implements InferContext {
     private fieldSteps(type: Ty, name: string, loc: number): Step[] {
         this.nominal.requireRepresentation(type, loc);
         const t = this.solver.shape(type);
-        if (!this.isWrappedRecord(t)) {
+        if (!this.ownership.isWrappedRecord(t)) {
             this.requireField(t, name, loc);
             return [name];
         }
-        const { whole, held } = this.unwrap(t, loc);
+        const { whole, held } = this.ownership.unwrap(t, loc);
         const row = this.solver.prune(held);
         if (row.tag === 'record' && !row.fields.some((f) => f.name === name)) {
             const listed = row.fields.map((f) => f.name);
@@ -4058,19 +3720,19 @@ export class Inferencer implements InferContext {
             const b = env.get(n.text);
             if (!b || b.scheme) return undefined;
             // What a consumed receiver names is not there to select a method on.
-            if (!this.available(b))
+            if (!this.ownership.available(b))
                 this.error(
                     'use-after-move',
                     n.loc,
                     'Value has already been consumed',
                     this.ownership.movedAt(b.root, b.path),
                 );
-            return this.at(b.root.type, b.path, n.loc);
+            return this.ownership.at(b.root.type, b.path, n.loc);
         }
         if (n.type !== 'field') return undefined;
         const target = this.placeReceiverType(n.target, env);
         if (target === undefined) return undefined;
-        return this.at(target, this.fieldSteps(target, n.name, n.loc), n.loc);
+        return this.ownership.at(target, this.fieldSteps(target, n.name, n.loc), n.loc);
     }
     /**
      * The canonical name of the type whose visible members a dot call may select. Type
@@ -4194,9 +3856,9 @@ export class Inferencer implements InferContext {
             return this.computedAlias(n, env, sub, p, isLens, expected);
         if (n.value.type === 'lens') {
             const b = this.alias(n.value.lens, env);
-            const type = this.get(b, n.loc);
+            const type = this.ownership.get(b, n.loc);
             this.use(n.value.lens, b, 'lens');
-            const before = this.state(b.root);
+            const before = this.ownership.state(b.root);
             const borrow: Borrow = {
                 path: b.path,
                 parent: b.permit,
@@ -4212,13 +3874,13 @@ export class Inferencer implements InferContext {
                 parent: b.permit?.id,
             });
             b.root.borrows.add(borrow);
-            this.transition('borrow-open', b, before);
+            this.ownership.transition('borrow-open', b, before);
             const alias = {
                 ...b,
                 permit: borrow,
                 replaceable: n.borrowedOwner ? undefined : b.replaceable,
             };
-            const scope = this.inScope();
+            const scope = this.ownership.inScope();
             this.pattern(p, type, sub, alias);
             this.nominal.closeMatch([p], n.loc);
             const end: Pending<Root> = {
@@ -4232,18 +3894,18 @@ export class Inferencer implements InferContext {
             this.effects.pending.push(end);
             const close = () => {
                 this.effects.endPending(end);
-                this.forget(scope);
+                this.ownership.forget(scope);
                 // End the borrow before checking the owner's restored state.
-                const before = this.state(b.root);
+                const before = this.ownership.state(b.root);
                 b.root.borrows.delete(borrow);
-                if (!this.trapped) this.restored(b, n.loc);
+                if (!this.trapped) this.ownership.restored(b, n.loc);
                 if (n.value.type === 'lens')
-                    this.record(n.value.lens, flow(type, this.get(b, n.loc)));
-                this.transition('borrow-close', b, before);
+                    this.record(n.value.lens, flow(type, this.ownership.get(b, n.loc)));
+                this.ownership.transition('borrow-close', b, before);
                 this.builder.scopes.push({
                     node: this.builder.node(n),
                     bindings: names(p).map((name) => sub.get(name)!.id!),
-                    exit: this.trapped ? [] : [this.state(b.root)],
+                    exit: this.trapped ? [] : [this.ownership.state(b.root)],
                 });
             };
             if (isLens) {
@@ -4272,18 +3934,20 @@ export class Inferencer implements InferContext {
                     ? 'A plain (shared) value cannot be assigned into `mut` storage; `dup(x)` it first'
                     : 'A plain (shared) value cannot initialize a `mut` binding; `dup(x)` it first',
             );
-        const scope = this.inScope();
+        const scope = this.ownership.inScope();
         this.pattern(p, type, sub);
         this.nominal.closeMatch([p], n.loc);
         if (p.type === 'id')
             sub.get(p.text)!.root.callsOnce = this.ownership.callsOnce.get(n.value);
         // First-class functions are affine monotypes; only top-level definitions are reusable schemes.
         const close = () => {
-            this.forget(scope);
+            this.ownership.forget(scope);
             this.builder.scopes.push({
                 node: this.builder.node(n),
                 bindings: names(p).map((name) => sub.get(name)!.id!),
-                exit: this.trapped ? [] : names(p).map((name) => this.state(sub.get(name)!.root)),
+                exit: this.trapped
+                    ? []
+                    : names(p).map((name) => this.ownership.state(sub.get(name)!.root)),
             });
         };
         if (isLens) {
@@ -4327,7 +3991,7 @@ export class Inferencer implements InferContext {
         if (view.owned && this.solver.lensOwnership(view.owned) === 'owned' && !n.borrowedOwner)
             focus.root.ownedLens = { permit: loan, effects };
         const protections = view.targets.map((target) => {
-            this.accessible(target, n.loc);
+            this.ownership.accessible(target, n.loc);
             const borrow: Borrow = {
                 path: target.path,
                 parent: target.permit,
@@ -4349,7 +4013,7 @@ export class Inferencer implements InferContext {
             })),
         });
         focus.root.borrows.add(loan);
-        const scope = this.inScope();
+        const scope = this.ownership.inScope();
         // The focus is the lens's, which its end deals with.
         const name = names(p)[0] ? `\`${names(p)[0]}\`` : 'a lens';
         this.ownership.places.set(focus.root, { name, kept: true });
@@ -4363,18 +4027,21 @@ export class Inferencer implements InferContext {
         this.effects.pending.push(end);
         const close = () => {
             focus.root.borrows.delete(loan);
-            const final = this.ending(focus, n.loc);
+            const final = this.ownership.ending(focus, n.loc);
             if (!focus.root.moved) end.final = final;
             protections.forEach(({ target, borrow }) => target.root.borrows.delete(borrow));
             // The producer's cleanup is checked here wherever the lens ends.
             this.effects.watch(end, () => this.effects.under(effects, () => view.put(final)));
             // One that moved is its new holder's to end.
             if (!focus.root.moved) this.effects.performsEnd(effects, n.loc);
-            this.forget(scope);
+            this.ownership.forget(scope);
             this.builder.scopes.push({
                 node: this.builder.node(n),
                 bindings: names(p).map((name) => sub.get(name)!.id!),
-                exit: [this.state(focus.root), ...view.targets.map((b) => this.state(b.root))],
+                exit: [
+                    this.ownership.state(focus.root),
+                    ...view.targets.map((b) => this.ownership.state(b.root)),
+                ],
             });
         };
         if (isLens) {
@@ -4436,7 +4103,13 @@ export class Inferencer implements InferContext {
             );
         switch (p.type) {
             case 'id':
-                this.pattern(p, this.at(view.root.type, view.path, p.loc), env, view, seen);
+                this.pattern(
+                    p,
+                    this.ownership.at(view.root.type, view.path, p.loc),
+                    env,
+                    view,
+                    seen,
+                );
                 return;
             case 'constructor':
                 if (p.args.length === 1) this.bindView(p.args[0]!, view, env, seen);
@@ -4535,7 +4208,7 @@ export class Inferencer implements InferContext {
         view.root.owners = [owner];
         view.root.protectedOwners = [owner];
         const loan: Borrow = { path: [], id: this.builder.borrow() };
-        this.accessible(owner, at.loc);
+        this.ownership.accessible(owner, at.loc);
         const protection: Borrow = {
             path: owner.path,
             parent: owner.permit,
@@ -4557,7 +4230,7 @@ export class Inferencer implements InferContext {
             ],
         });
         view.root.borrows.add(loan);
-        const scope = this.inScope();
+        const scope = this.ownership.inScope();
         // The view is the lens's, which its end deals with.
         const bound = names(arm.pat)[0];
         const name = bound ? `\`${bound}\`` : 'a lens';
@@ -4570,14 +4243,14 @@ export class Inferencer implements InferContext {
         this.effects.pending.push(end);
         return () => {
             view.root.borrows.delete(loan);
-            const final = this.ending(view, at.loc);
+            const final = this.ownership.ending(view, at.loc);
             if (!view.root.moved) end.final = final;
             owner.root.borrows.delete(protection);
             // What the end puts back is checked here wherever the lens ends.
             this.effects.watch(end, () =>
-                this.put(owner, this.rebuilt(arm.pat, written, final), at.loc),
+                this.ownership.put(owner, this.rebuilt(arm.pat, written, final), at.loc),
             );
-            this.forget(scope);
+            this.ownership.forget(scope);
         };
     }
     /** The lens an arm of a lens-valued match gives while its focus is open. */
@@ -4632,19 +4305,19 @@ export class Inferencer implements InferContext {
             case 'field':
             case 'id': {
                 const b = this.alias(n, env);
-                this.accessible(b, n.loc);
+                this.ownership.accessible(b, n.loc);
                 this.use(n, b, 'lens');
                 const self = this;
                 return {
                     get read() {
-                        return self.get(b, n.loc);
+                        return self.ownership.get(b, n.loc);
                     },
                     get empty() {
                         return b.root.empty
                             .filter((p) => self.ownership.overlaps(p, b.path))
                             .map((p) => p.slice(b.path.length));
                     },
-                    put: (t) => this.put(b, t, n.loc),
+                    put: (t) => this.ownership.put(b, t, n.loc),
                     targets: [b],
                     replaceable: b.path.length ? undefined : b.replaceable,
                     ...(this.ownership.isOwnedLens(b) ? { owned: OWNED_LENS, holder: b } : {}),
@@ -4934,7 +4607,7 @@ export class Inferencer implements InferContext {
                     if (env.get(qualified)?.scheme !== undefined) {
                         calleeNode = this.methodCallee(owner, n.method!.name, n.method!.loc, env);
                         argsNodes = [candidate.target, ...n.args];
-                    } else if (!this.isWrappedRecord(this.solver.shape(placeType)))
+                    } else if (!this.ownership.isWrappedRecord(this.solver.shape(placeType)))
                         // A nominal type that is not a record has no field to fall back to.
                         this.methodCallee(owner, n.method!.name, n.method!.loc, env);
                 }
@@ -4981,7 +4654,7 @@ export class Inferencer implements InferContext {
         const held = this.ownership.temporaries.length;
         const callee = this.linear(calleeNode, env);
         if (!(calleeNode.type === 'id' && this.ownership.bindings.get(calleeNode)?.scheme))
-            this.hold(calleeNode, callee);
+            this.ownership.hold(calleeNode, callee);
         const signature = this.solver.prune(callee);
         // Read before the arguments are unified with the parameters.
         const own = this.listedCases(signature.tag === 'fn' ? signature.throws : undefined);
@@ -5009,7 +4682,7 @@ export class Inferencer implements InferContext {
                 parameter?.tag === 'flow' &&
                 this.solver.lensOwnership(parameter.owned) === 'owned'
             )
-                this.movable(view.holder, n.loc);
+                this.ownership.movable(view.holder, n.loc);
         }
         if (calleeNode.type === 'id')
             this.ownership.consumingUses.add(this.builder.node(calleeNode));
@@ -5116,7 +4789,7 @@ export class Inferencer implements InferContext {
                         ? this.sent(value, carriedBy)
                         : this.argumentType(callee, i, supplied, accepts, a);
                 });
-            this.hold(a, value);
+            this.ownership.hold(a, value);
             return plain(passed, this.solver.freshMode());
         });
         // The callee has them all now.
@@ -5386,7 +5059,7 @@ export class Inferencer implements InferContext {
                 loc,
                 'This lens is borrowed, so it cannot move into a `mut ~` parameter. A lens is owned when it comes from a function that borrows no lens, or is itself a `mut ~` parameter',
             );
-        if (view.holder) this.movable(view.holder, loc);
+        if (view.holder) this.ownership.movable(view.holder, loc);
         // Its new holder ends it, so nothing here performs what that does.
         this.effects.under(effects, () => view.put(replacement));
         if (view.holder) {
@@ -5593,7 +5266,7 @@ export class Inferencer implements InferContext {
     private aslens(n: Lens & { type: 'aslens' }, env: Env): View {
         const read = this.linear(n.value, env);
         const temporary = this.ownership.freshBinding(read);
-        this.declare(temporary, '$temporary', n, 'local');
+        this.ownership.declare(temporary, '$temporary', n, 'local');
         const bound = new Set(names(n.pat));
         const dependencies = [...new Set(free(n.body))]
             .filter((name) => !bound.has(name))
@@ -5612,11 +5285,11 @@ export class Inferencer implements InferContext {
         };
         this.builder.temporaryLenses.push(record);
         const put = (type: Ty) => {
-            this.put(temporary, type, n.loc);
-            record.staged = [...this.states(env), this.state(temporary.root)];
+            this.ownership.put(temporary, type, n.loc);
+            record.staged = [...this.ownership.states(env), this.ownership.state(temporary.root)];
             // Transfer the owned final contents into cleanup-local storage. These
             // bindings do not borrow an enclosing owner and need not be refilled.
-            const final = this.consume(temporary, n.loc);
+            const final = this.ownership.consume(temporary, n.loc);
             const sub = new Map(env);
             this.pattern(n.pat, final, sub);
             this.nominal.closeMatch([n.pat], n.loc);
@@ -5625,7 +5298,7 @@ export class Inferencer implements InferContext {
             this.ambient = NO_NEEDS;
             const surroundingSink = this.sink,
                 cleanupThrows = (this.sink = this.effects.throws.sink());
-            const scope = this.inScope();
+            const scope = this.ownership.inScope();
             // Nothing leaves a cleanup by throwing.
             const handlers = this.effects.handlers.length;
             this.effects.newHandler(scope);
@@ -5650,10 +5323,10 @@ export class Inferencer implements InferContext {
             this.builder.scopes.push({
                 node: this.builder.node(n),
                 bindings: locals.map((b) => b.id!),
-                exit: locals.map((b) => this.state(b.root)),
+                exit: locals.map((b) => this.ownership.state(b.root)),
             });
-            this.forget(scope);
-            record.cleaned = [...this.states(env), this.state(temporary.root)];
+            this.ownership.forget(scope);
+            record.cleaned = [...this.ownership.states(env), this.ownership.state(temporary.root)];
         };
         return {
             read,
@@ -5716,7 +5389,7 @@ export class Inferencer implements InferContext {
                                 (q) => q.length < p.length && this.ownership.overlaps(p, q),
                             ),
                     ))
-                        this.put({ root, path }, tuple(), n.loc, false, true);
+                        this.ownership.put({ root, path }, tuple(), n.loc, false, true);
                     return root.type;
                 };
                 const type = erase(states[0][i].type);
@@ -5752,7 +5425,7 @@ export class Inferencer implements InferContext {
         const read = this.solver.fresh();
         const record: (typeof this.builder.branches)[number] = {
             node: this.builder.node(n),
-            input: this.states(env),
+            input: this.ownership.states(env),
             arms: [],
             output: [],
         };
@@ -5778,7 +5451,7 @@ export class Inferencer implements InferContext {
             const state = snapshot();
             record.arms.push({
                 node: this.builder.node(arm.body),
-                output: this.states(env),
+                output: this.ownership.states(env),
                 transitions: [start, this.builder.transitions.length],
             });
             return { view, state, empty: view.empty?.map((p) => [...p]) ?? [] };
@@ -5816,7 +5489,7 @@ export class Inferencer implements InferContext {
             borrows: new Set([...s.borrows, ...loans[j]!]),
         }));
         restore(setup);
-        record.output = this.states(env);
+        record.output = this.ownership.states(env);
         record.held = roots.flatMap((r, j) =>
             r.place ? held[j]!.map((path) => ({ place: r.place!, path })) : [],
         );
@@ -5900,10 +5573,10 @@ export class Inferencer implements InferContext {
                             let { type, empty } = s;
                             for (const path of locked) {
                                 const own = arm.state[j];
-                                type = this.replaceAt(
+                                type = this.ownership.replaceAt(
                                     type,
                                     path,
-                                    this.at(own.type, path, n.loc),
+                                    this.ownership.at(own.type, path, n.loc),
                                     n.loc,
                                 );
                                 empty = [
@@ -5921,10 +5594,10 @@ export class Inferencer implements InferContext {
                     );
                     arm.view.put(type);
                     outputs.push(snapshot());
-                    record.arms[i].restored = this.states(env);
+                    record.arms[i].restored = this.ownership.states(env);
                 });
                 restore(join(outputs).map((s, i) => ({ ...s, borrows: unlocked[i]!.borrows })));
-                record.restored = this.states(env);
+                record.restored = this.ownership.states(env);
             },
         };
     }
@@ -5935,62 +5608,8 @@ export class Inferencer implements InferContext {
             this.builder.scopes.push({
                 node: this.builder.node(arm.body),
                 bindings: bound.map((b) => b.id!),
-                exit: bound.map((b) => this.state(b.root)),
+                exit: bound.map((b) => this.ownership.state(b.root)),
             });
-    }
-    /**
-     * One state for the places `roots` after any of several paths, each given as how they
-     * leave them. A place a path emptied is empty, and what the others kept there is dropped.
-     */
-    private joinStates(states: PathState[][], loc: number): PathState[] {
-        return states.slice(1).reduce((joined, next) => {
-            return joined.map((before, i) => {
-                const after = next[i]!;
-                try {
-                    const empty = [...before.empty, ...after.empty];
-                    const erase = (type: Ty): Ty => {
-                        const root: Root = {
-                            type,
-                            empty: [],
-                            borrows: new Set(),
-                            revisions: new Map(),
-                        };
-                        for (const path of empty.sort((a, b) => b.length - a.length)) {
-                            // An empty ancestor subsumes all of its descendants.
-                            if (
-                                !empty.some(
-                                    (p) =>
-                                        p.length < path.length && this.ownership.overlaps(p, path),
-                                )
-                            )
-                                this.put({ root, path }, tuple(), loc, true, true);
-                        }
-                        return root.type;
-                    };
-                    const type = erase(before.type);
-                    this.solver.unify(type, erase(after.type), loc);
-                    return {
-                        callsOnce: commonOnceParameters(before.callsOnce, after.callsOnce),
-                        type,
-                        empty,
-                        revisions: this.ownership.joinRevisions([
-                            before.revisions,
-                            after.revisions,
-                        ]),
-                        moved: before.moved || after.moved,
-                    };
-                } catch (e) {
-                    this.explain.explainBranchStates(e);
-                    if (e instanceof TypeDiagnostic)
-                        this.error(
-                            'branch-state',
-                            loc,
-                            `Branches leave incompatible binding types: ${e.message}`,
-                        );
-                    throw e;
-                }
-            });
-        }, states[0]!);
     }
     /**
      * Check the paths of a branch one after another, each from the state it starts in, and
@@ -5999,7 +5618,7 @@ export class Inferencer implements InferContext {
     private joinArms(n: Linear, env: Env, roots: Root[], arms: BranchArm[]): void {
         const branchRecord: (typeof this.builder.branches)[number] = {
             node: this.builder.node(n),
-            input: this.states(env),
+            input: this.ownership.states(env),
             arms: [],
             output: [],
         };
@@ -6018,11 +5637,11 @@ export class Inferencer implements InferContext {
             this.trapped = false;
             // A `match` binds its pattern before what the arm itself does is recorded.
             const firstTransition = this.builder.transitions.length;
-            const scope = this.inScope();
+            const scope = this.ownership.inScope();
             const body = arm.run();
             const start = body ? this.builder.transitions.length : firstTransition;
             body?.();
-            this.forget(scope);
+            this.ownership.forget(scope);
             const diverges = this.diverged,
                 trapped = this.trapped;
             anyTrapped ||= trapped;
@@ -6037,14 +5656,14 @@ export class Inferencer implements InferContext {
             all.push(roots.map((r) => this.ownership.pathState(r)));
             branchRecord.arms.push({
                 node: this.builder.node(arm.node),
-                output: this.states(env),
+                output: this.ownership.states(env),
                 transitions: [start, this.builder.transitions.length],
                 ...(diverges ? { diverges: true as const } : {}),
                 ...(trapped ? { trapped: true as const } : {}),
             });
         }
         // Where every path throws, nothing follows, and any state will do.
-        const joined = this.joinStates(finished.length ? finished : [all[0]!], n.loc);
+        const joined = this.ownership.joinStates(finished.length ? finished : [all[0]!], n.loc);
         this.diverged = before || !finished.length;
         this.trapped = beforeTrapped || (!finished.length && anyTrapped);
         this.ownership.restorePaths(roots, joined);
@@ -6066,7 +5685,7 @@ export class Inferencer implements InferContext {
             )
                 this.effects.performsEnd(r.ownedLens.effects, n.loc);
         });
-        branchRecord.output = this.states(env);
+        branchRecord.output = this.ownership.states(env);
         this.builder.branches.push(branchRecord);
     }
     private caseBody(n: Linear & { type: 'case' }, env: Env, expected?: Hint): Ty {

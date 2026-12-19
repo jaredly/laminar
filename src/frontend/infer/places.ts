@@ -1,14 +1,67 @@
-import { OWNED, type Ty } from '../types.ts';
+import {
+    BORROWED_LENS,
+    NOWHERE,
+    OWNED,
+    OWNED_LENS,
+    TypeDiagnostic,
+    con,
+    flow,
+    fn,
+    mapEffects,
+    mapType,
+    plain,
+    record,
+    tuple,
+    type RecordTy,
+    type Scheme,
+    type Solver,
+    type Ty,
+} from '../types.ts';
+import type { Linear } from '../ast.ts';
+import type { NominalDefinition } from '../nominal.ts';
+import {
+    OPENED,
+    UNWRAP,
+    type BindingRecord,
+    type Elaboration,
+    type ElaborationBuilder,
+    type RawState,
+    type Step,
+} from '../elaborated.ts';
 import type { Spot } from '../mismatch.ts';
-import type { ElaborationBuilder, Step } from '../elaborated.ts';
-import type { Binding, InferContext, OnceParameters, PathState, Root } from './context.ts';
+import type { DiagnosticExplainer } from './explain.ts';
+import type {
+    Binding,
+    Borrow,
+    Env,
+    InferContext,
+    OnceParameters,
+    PathState,
+    Root,
+    RootEnds,
+} from './context.ts';
+
+/** What the places need of the body that is being checked. */
+export interface PlaceHost {
+    /** The expression being checked, which a move or a write is recorded against. */
+    current(): object | undefined;
+    /** Whether the pattern being bound is a shared one, whose names nothing may take from. */
+    sharedPattern(): boolean;
+    nominalRecord(name: string): NominalDefinition | undefined;
+    /** The whole value of a lens may be replaced: say so, or why not. */
+    requireFlag(flag: Ty | undefined, loc: number, what: string): void;
+}
+
+/** The part of the common once-called parameters of two states. */
+export const commonOnceParameters = (a: OnceParameters, b: OnceParameters): OnceParameters =>
+    a && b && a.filter((i) => b.includes(i));
 
 /**
  * The places a body reads, writes and moves out of: its bindings, the roots they stand on, and
  * the paths through them. This is the ownership half of the checker; what it says about the
  * body's effects and throws is `EffectAndThrowChecker`'s.
  */
-export class PlaceEnvironment {
+export class PlaceEnvironment implements RootEnds {
     /** The places in scope, with what a throw may not lose. */
     readonly places = new Map<Root, { name: string; kept?: boolean }>();
     /** Values built for an expression that is not finished. */
@@ -20,10 +73,15 @@ export class PlaceEnvironment {
     /** Variable reads that consume a closure exactly once: calls, and accepting arguments. */
     readonly consumingUses = new Set<string>();
     readonly callsOnce = new WeakMap<object, OnceParameters>();
+    private readonly solver: Solver;
     constructor(
         private readonly context: InferContext,
         private readonly builder: ElaborationBuilder,
-    ) {}
+        private readonly explain: DiagnosticExplainer,
+        private readonly host: PlaceHost,
+    ) {
+        this.solver = context.solver;
+    }
     modeOf(n: object): Ty {
         return this.modes.get(n) ?? OWNED;
     }
@@ -87,5 +145,427 @@ export class PlaceEnvironment {
             r.moved = state.moved;
             r.callsOnce = state.callsOnce;
         });
+    }
+    env(globals: ReadonlyMap<string, Scheme>): Env {
+        return new Map(
+            [...globals].map(([name, scheme]) => {
+                const b = { ...this.freshBinding(scheme.body), scheme };
+                this.declare(
+                    b,
+                    name,
+                    undefined,
+                    'global',
+                    this.builder.context.definitions?.get(name) ?? `native/${name}`,
+                );
+                return [name, b];
+            }),
+        );
+    }
+    declare(
+        b: Binding,
+        name: string,
+        node: object | undefined,
+        kind: BindingRecord['kind'],
+        definition?: string,
+    ): void {
+        // Naming a place does not use it: whoever uses it checks that it may.
+        const initialType = this.at(b.root.type, b.path, NOWHERE);
+        const loc = (node as { loc?: number } | undefined)?.loc;
+        if (kind === 'local' && loc !== undefined && this.context.options.plainBinders?.has(loc))
+            this.solver.require('Copyable', initialType, loc, [
+                'linear-plain',
+                `${name} holds a linear value, so it must be declared \`mut\``,
+            ]);
+        // A temporary lens's backing is its cleanup's, not a scope's.
+        if (kind !== 'global' && name !== '$temporary' && !this.places.has(b.root))
+            this.places.set(b.root, {
+                name: name.startsWith('$') ? 'a matched value' : `\`${name}\``,
+                kept:
+                    this.host.sharedPattern() ||
+                    name.startsWith('$plain') ||
+                    (loc !== undefined && !!this.context.options.plainBinders?.has(loc)),
+            });
+        b.id = this.builder.binding({
+            name,
+            declaration: node ? this.builder.node(node) : undefined,
+            definition,
+            place: b.root.place!,
+            path: [...b.path],
+            kind,
+            borrow: b.permit?.id,
+            initialType,
+        });
+    }
+    state(root: Root): RawState {
+        return {
+            place: root.place!,
+            type: root.type,
+            empty: root.empty.map((p) => [...p]),
+            borrows: [...new Set([...root.borrows].map((b) => b.id))],
+        };
+    }
+    states(env: Env): RawState[] {
+        return [...new Set([...env.values()].filter((b) => !b.scheme).map((b) => b.root))]
+            .filter((r) => r.place)
+            .map((r) => this.state(r));
+    }
+    transition(
+        kind: Elaboration['transitions'][number]['kind'],
+        b: Binding,
+        before: RawState,
+    ): void {
+        const current = this.host.current();
+        if (b.root.place && current)
+            this.builder.transitions.push({
+                node: this.builder.node(current),
+                kind,
+                path: [...b.path],
+                before,
+                after: this.state(b.root),
+            });
+    }
+    /** Whether `t` is a `:=` type over a record, whole or partly moved out of. */
+    isWrappedRecord(t: Ty): t is Ty & { tag: 'con' } {
+        return t.tag === 'con' && (t.name === OPENED || !!this.host.nominalRecord(t.name));
+    }
+    /** The record that `t` holds, and the type it is when nothing is moved out of it. */
+    unwrap(t: Ty, loc: number): { whole: Ty; held: Ty } {
+        if (!this.isWrappedRecord(t))
+            return this.context.error(
+                'alias-shape',
+                loc,
+                'Aliased value no longer has its original shape',
+            );
+        return t.name === OPENED
+            ? { whole: this.solver.prune(t.args[0]!), held: t.args[1]! }
+            : { whole: t, held: this.backingOf(t) };
+    }
+    /** What the \`:=\` type \`t\` wraps, with its arguments filled in. */
+    backingOf(t: Ty & { tag: 'con' }): Ty {
+        const definition = this.host.nominalRecord(t.name)!;
+        let backing = definition.backing;
+        if (definition.effects) {
+            const fresh = this.solver.effects.instantiate(
+                definition.effects,
+                new Set(),
+                this.solver.at?.loc ?? NOWHERE,
+                false,
+            );
+            backing = mapEffects(backing, (id) => fresh.get(id) ?? id);
+        }
+        return mapType(backing, (v) =>
+            v.tag === 'meta' && definition.quantified.includes(v.id)
+                ? t.args[definition.quantified.indexOf(v.id)]
+                : undefined,
+        );
+    }
+    /**
+     * `type` with every wrapper that has nothing `empty` under it closed again. What it holds
+     * must then be what its type says, so a field cannot change type for good.
+     */
+    closeWrappers(type: Ty, empty: Step[][], loc: number, at: Step[] = []): Ty {
+        const p = this.solver.prune(type);
+        if (!this.hasOpened(p)) return type;
+        if (p.tag === 'con' && p.name === OPENED) {
+            const { whole, held } = this.unwrap(p, loc);
+            const under = [...at, UNWRAP];
+            const inner = this.closeWrappers(held, empty, loc, under);
+            if (empty.some((path) => under.every((step, i) => path[i] === step)))
+                return con(OPENED, whole, inner);
+            this.solver.unify(this.backingOf(whole as Ty & { tag: 'con' }), inner, loc);
+            return whole;
+        }
+        if (p.tag === 'tuple')
+            return tuple(...p.items.map((v, i) => this.closeWrappers(v, empty, loc, [...at, i])));
+        if (p.tag === 'record')
+            return record(
+                p.fields.map((f) => ({
+                    name: f.name,
+                    type: this.closeWrappers(f.type, empty, loc, [...at, f.name]),
+                })),
+                p.rest,
+            );
+        return type;
+    }
+    /** Whether some part of `t`, a value's own storage, is partly moved out of a wrapper. */
+    hasOpened(t: Ty): boolean {
+        const p = this.solver.prune(t);
+        if (p.tag === 'tuple') return p.items.some((v) => this.hasOpened(v));
+        if (p.tag === 'record') return p.fields.some((f) => this.hasOpened(f.type));
+        return p.tag === 'con' && p.name === OPENED;
+    }
+    replaceAt(type: Ty, path: Step[], value: Ty, loc: number): Ty {
+        const [step, ...rest] = path;
+        if (step === undefined) return value;
+        const p = this.solver.prune(type);
+        if (step === UNWRAP) {
+            const { whole, held } = this.unwrap(p, loc);
+            return con(OPENED, whole, this.replaceAt(held, rest, value, loc));
+        }
+        if (typeof step === 'string') {
+            if (p.tag !== 'record' || !p.fields.some((f) => f.name === step))
+                return this.context.error('alias-shape', loc, 'Aliased record shape changed');
+            return record(
+                p.fields.map((f) =>
+                    f.name === step ? { ...f, type: this.replaceAt(f.type, rest, value, loc) } : f,
+                ),
+                p.rest,
+            );
+        }
+        if (p.tag !== 'tuple' || step >= p.items.length)
+            return this.context.error('alias-shape', loc, 'Aliased tuple shape changed');
+        return tuple(
+            ...p.items.map((v, i) => (i === step ? this.replaceAt(v, rest, value, loc) : v)),
+        );
+    }
+    accessible(b: Binding, loc: number): void {
+        if (b.root.moved)
+            this.context.error(
+                'use-after-move',
+                loc,
+                'This owned lens has moved to another holder, which now ends it',
+                this.context.labelled(b.root.movedAt, 'it moves here'),
+            );
+        const permits = new Set<Borrow>(b.through);
+        for (let p = b.permit; p; p = p.parent) permits.add(p);
+        for (const borrow of b.root.borrows) {
+            if (this.overlaps(b.path, borrow.path) && !permits.has(borrow))
+                this.context.error(
+                    'use-while-borrowed',
+                    loc,
+                    'Binding is exclusively borrowed until its aliases leave scope',
+                    this.context.labelled(borrow.at, 'it is borrowed here'),
+                );
+        }
+    }
+    available(b: Binding): boolean {
+        return !b.root.empty.some((path) => this.overlaps(path, b.path));
+    }
+    get(b: Binding, loc: number): Ty {
+        this.accessible(b, loc);
+        return this.at(b.root.type, b.path, loc);
+    }
+    at(type: Ty, path: Step[], loc: number): Ty {
+        let t = type;
+        for (const step of path) {
+            const p = this.solver.prune(t);
+            if (step === UNWRAP) {
+                t = this.unwrap(p, loc).held;
+                continue;
+            }
+            if (typeof step === 'string' ? p.tag !== 'record' : p.tag !== 'tuple')
+                this.context.error(
+                    'alias-shape',
+                    loc,
+                    'Aliased value no longer has its original shape',
+                );
+            t =
+                (typeof step === 'string'
+                    ? (p as RecordTy).fields.find((f) => f.name === step)?.type
+                    : (p as Ty & { tag: 'tuple' }).items[step]) ??
+                this.context.error('alias-shape', loc, 'Aliased component is missing');
+        }
+        return t;
+    }
+    put(b: Binding, value: Ty, loc: number, record = true, vacating = false): void {
+        const before = this.state(b.root);
+        this.accessible(b, loc);
+        if (b.scheme)
+            this.context.error(
+                'immutable-definition',
+                loc,
+                'Reusable definitions cannot be lens targets',
+            );
+        b.root.callsOnce = undefined;
+        b.root.type = this.replaceAt(b.root.type, b.path, value, loc);
+        const revisionPath = JSON.stringify(b.path);
+        b.root.revisions.set(revisionPath, (b.root.revisions.get(revisionPath) ?? 0) + 1);
+        b.root.empty = b.root.empty.filter((path) => !this.overlaps(path, b.path));
+        // While moving out, `vacate` has yet to say what is empty.
+        if (!vacating && b.path.includes(UNWRAP))
+            b.root.type = this.closeWrappers(b.root.type, b.root.empty, loc);
+        if (record) this.transition('write', b, before);
+    }
+    consume(b: Binding, loc: number): Ty {
+        if (!b.path.length && b.replaceable)
+            this.host.requireFlag(b.replaceable, loc, 'move it out');
+        const type = this.get(b, loc);
+        if (!this.available(b))
+            this.context.error(
+                'use-after-move',
+                loc,
+                'Value has already been consumed',
+                this.movedAt(b.root, b.path),
+            );
+        this.vacate(b, type, loc);
+        return type;
+    }
+    vacate(b: Binding, type: Ty, loc: number): void {
+        const before = this.state(b.root);
+        this.put(b, tuple(), loc, false, true);
+        b.root.empty.push(b.path);
+        (b.root.vacated ??= new Map()).set(JSON.stringify(b.path), type);
+        if (this.solver.at)
+            (b.root.vacatedAt ??= new Map()).set(JSON.stringify(b.path), this.solver.at);
+        this.transition('move', b, before);
+    }
+    restored(b: Binding, loc: number): void {
+        this.accessible(b, loc);
+        if (!this.available(b))
+            this.context.error(
+                'unrestored-lens',
+                loc,
+                'Lens must contain a value at the end of its lifetime',
+                this.movedAt(b.root, b.path),
+            );
+    }
+    /** The final contents of a lens that is ending, or that already left for another holder. */
+    ending(b: Binding, loc: number): Ty {
+        if (b.root.moved) return b.root.type;
+        this.restored(b, loc);
+        return this.get(b, loc);
+    }
+    /** An owned lens takes its restore with it, so it must have a value to restore from. */
+    movable(b: Binding, loc: number): void {
+        this.accessible(b, loc);
+        if (!this.available(b))
+            this.context.error(
+                'unrestored-lens',
+                loc,
+                'An owned lens must hold a value when it moves',
+            );
+    }
+    /** Close the scope of everything declared since `before`. */
+    forget(before: ReadonlySet<Root>): void {
+        for (const root of this.places.keys()) if (!before.has(root)) this.places.delete(root);
+    }
+    inScope(): Set<Root> {
+        return new Set(this.places.keys());
+    }
+    hold(node: Linear, type: Ty): Ty {
+        // A shared value is someone else's too, so nothing is lost with it.
+        if (this.solver.modeOf(this.modeOf(node)) !== 'shared')
+            this.temporaries.push({ type, loc: (node as { loc: number }).loc });
+        return type;
+    }
+    erase(type: Ty, empty: Step[][]): Ty {
+        const root: Root = {
+            type,
+            empty: [],
+            borrows: new Set(),
+            revisions: new Map(),
+        };
+        // An empty ancestor subsumes all of its descendants.
+        for (const path of [...empty].sort((a, b) => b.length - a.length))
+            if (!empty.some((p) => p.length < path.length && this.overlaps(p, path)))
+                this.put({ root, path }, tuple(), 0, false, true);
+        return root.type;
+    }
+    partAt(type: Ty, path: readonly Step[]): Ty | undefined {
+        let at: Ty | undefined = type;
+        for (const step of path) {
+            if (!at) return undefined;
+            const t: Ty = this.solver.prune(at);
+            if (step === UNWRAP) {
+                at = this.isWrappedRecord(t) ? this.unwrap(t, NOWHERE).held : undefined;
+                continue;
+            }
+            at =
+                typeof step === 'number'
+                    ? t.tag === 'tuple'
+                        ? t.items[step]
+                        : undefined
+                    : t.tag === 'record'
+                      ? t.fields.find((f) => f.name === step)?.type
+                      : undefined;
+        }
+        return at;
+    }
+    /**
+     * One state for the places `roots` after any of several paths, each given as how they
+     * leave them. A place a path emptied is empty, and what the others kept there is dropped.
+     */
+    joinStates(states: PathState[][], loc: number): PathState[] {
+        return states.slice(1).reduce((joined, next) => {
+            return joined.map((before, i) => {
+                const after = next[i]!;
+                try {
+                    const empty = [...before.empty, ...after.empty];
+                    const erase = (type: Ty): Ty => {
+                        const root: Root = {
+                            type,
+                            empty: [],
+                            borrows: new Set(),
+                            revisions: new Map(),
+                        };
+                        for (const path of empty.sort((a, b) => b.length - a.length)) {
+                            // An empty ancestor subsumes all of its descendants.
+                            if (
+                                !empty.some((p) => p.length < path.length && this.overlaps(p, path))
+                            )
+                                this.put({ root, path }, tuple(), loc, true, true);
+                        }
+                        return root.type;
+                    };
+                    const type = erase(before.type);
+                    this.solver.unify(type, erase(after.type), loc);
+                    return {
+                        callsOnce: commonOnceParameters(before.callsOnce, after.callsOnce),
+                        type,
+                        empty,
+                        revisions: this.joinRevisions([before.revisions, after.revisions]),
+                        moved: before.moved || after.moved,
+                    };
+                } catch (e) {
+                    this.explain.explainBranchStates(e);
+                    if (e instanceof TypeDiagnostic)
+                        this.context.error(
+                            'branch-state',
+                            loc,
+                            `Branches leave incompatible binding types: ${e.message}`,
+                        );
+                    throw e;
+                }
+            });
+        }, states[0]!);
+    }
+    /**
+     * A self-call sees only a type variable while the body is checked, and an unknown callee
+     * borrows. Where the signature says otherwise, give the recursion that shape up front.
+     */
+    seedOwnership(
+        n: Linear & { type: 'fn' },
+        self: Ty,
+        /** The open row of the definition's type, if it declares one. */
+        limit: Ty | undefined,
+        selfThrows: Ty,
+    ): void {
+        const owns = n.args.some((a) => a.ownedLens);
+        const produces = n.body.type === 'lens' && this.resultOwnership(n) === OWNED_LENS;
+        if (!owns && !produces) return;
+        const lens = (owned: Ty) =>
+            flow(this.solver.fresh(), this.solver.fresh(), this.solver.fresh(), owned);
+        const value = () => plain(this.solver.fresh(), this.solver.freshMode());
+        this.solver.unify(
+            self,
+            fn(
+                n.args.map((a) =>
+                    a.pat.type === 'lens'
+                        ? lens(a.ownedLens ? OWNED_LENS : BORROWED_LENS)
+                        : value(),
+                ),
+                n.body.type === 'lens' ? lens(this.resultOwnership(n)) : value(),
+                undefined,
+                limit ?? this.solver.fresh(),
+                selfThrows,
+            ),
+            n.loc,
+        );
+    }
+    /** A lens a function returns is owned exactly when the function borrows no lens. */
+    resultOwnership(n: Linear & { type: 'fn' }): Ty {
+        return n.args.some((a) => a.pat.type === 'lens' && !a.ownedLens)
+            ? BORROWED_LENS
+            : OWNED_LENS;
     }
 }
