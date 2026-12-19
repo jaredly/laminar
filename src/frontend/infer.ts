@@ -17,7 +17,7 @@ import type {
     TypeDefinitions,
     View,
 } from './infer/context.ts';
-import { listed } from './infer/context.ts';
+import { listed, nodeId, resultOf } from './infer/context.ts';
 import { AnnotationResolver } from './infer/annotations.ts';
 import { IntegerLiterals } from './infer/literals.ts';
 import { EffectAndThrowChecker } from './infer/effects.ts';
@@ -26,6 +26,7 @@ import { PlaceEnvironment } from './infer/places.ts';
 import { DiagnosticExplainer, constantUnder } from './infer/explain.ts';
 import type { InferVisitContext } from './infer/visit/context.ts';
 import { caseBody, lensCase } from './infer/visit/case.ts';
+import { lambda } from './infer/visit/lambda.ts';
 import { alias, letBody } from './infer/visit/let.ts';
 import { throwValue, tryBody } from './infer/visit/try.ts';
 import { update } from './infer/visit/update.ts';
@@ -64,7 +65,6 @@ export const movedHostServiceNames = new Map<string, { operation: string; platfo
 ]);
 import { constructorKey, tagOf, typeOf, decodeDeclarationIdentity } from './identity.ts';
 export { constructorKey, tagOf, typeOf } from './identity.ts';
-import { isScalarType } from '../scalars.ts';
 import { comparableUnions, type Capture } from './constraints.ts';
 import {
     ElaborationBuilder,
@@ -75,10 +75,8 @@ import {
     type Step,
     UNWRAP,
 } from './elaborated.ts';
-import { captureUses } from './captures.ts';
 import type { LiteralValue } from './literal-data.ts';
 import { explainMismatch, type Reason, type Spot } from './mismatch.ts';
-import { isLinear } from './linear.ts';
 import {
     free,
     names,
@@ -146,14 +144,11 @@ import {
     either,
     fieldHint,
     itemHint,
-    known as knownHint,
-    parameterHint,
     payloadMatcher,
-    resultHint,
     valueOf,
     type Hint,
 } from './hints.ts';
-import type { Handler, Pending } from '../unwind.ts';
+import type { Pending } from '../unwind.ts';
 
 /** Whether a pattern takes every value of its type. */
 const irrefutable = (p: Pat): boolean =>
@@ -173,10 +168,6 @@ const effectTerms = (type: unknown, found = new Set<object>()): Set<object> => {
     for (const [key, part] of Object.entries(type)) if (key !== 'effects') effectTerms(part, found);
     return found;
 };
-const statesNeeds = (type: unknown): boolean =>
-    !!type &&
-    typeof type === 'object' &&
-    ((type as { needs?: unknown }).needs !== undefined || Object.values(type).some(statesNeeds));
 /** A use of a name that could not be defined, which is no new mistake. */
 export class PoisonedUse extends TypeDiagnostic {
     constructor(
@@ -187,7 +178,6 @@ export class PoisonedUse extends TypeDiagnostic {
         super('poisoned-name', loc, `${name} could not be defined`);
     }
 }
-const nodeId = (node: object): string | undefined => (node as { nodeId?: string }).nodeId;
 /** The full name of a member, such as `Point.add`. */
 const memberName = (name: string) => {
     const declaration = decodeDeclarationIdentity(name);
@@ -214,19 +204,7 @@ export type Inference = {
     effectSightings?: () => EffectSightings;
 };
 
-/** Whether a written type has a function type anywhere in it. */
-const writesFunction = (type: unknown): boolean =>
-    !!type &&
-    typeof type === 'object' &&
-    ((type as { type?: unknown }).type === 'fn' || Object.values(type).some(writesFunction));
 /** The expressions that yield a function themselves, rather than passing one along. */
-/** What a body gives, which is what its last expression does. */
-const resultOf = (body: Term): Spot => {
-    if (body.type === 'lens') return body.lens;
-    let result: Linear = body;
-    while (result.type === 'let' || result.type === 'inject') result = result.body;
-    return result;
-};
 
 /** A call with the wrong number of arguments, said in terms of the call. */
 const miscounted = (
@@ -328,8 +306,8 @@ export class Inferencer implements InferVisitContext {
     readonly types = new Map<object, FlowTy>();
     readonly builder: ElaborationBuilder;
     private current?: object;
-    private rootFunction?: object;
-    private rootDeclaration?: Decl;
+    rootFunction?: object;
+    rootDeclaration?: Decl;
     private valueTypes = new WeakMap<object, Ty>();
     /**
      * Checks that need every type known. A function can turn out to be one-use after a call
@@ -533,7 +511,7 @@ export class Inferencer implements InferVisitContext {
     /** Where each type was declared, by `type X`. */
     readonly declarations: Map<string, Spot>;
     /** Do `work`, and if two types turn out to differ, say why they had to match. */
-    private matching<T>(why: (mismatch: Mismatch) => Reason | undefined, work: () => T): T {
+    matching<T>(why: (mismatch: Mismatch) => Reason | undefined, work: () => T): T {
         try {
             return work();
         } catch (e) {
@@ -600,13 +578,13 @@ export class Inferencer implements InferVisitContext {
     selfName?: string;
     /** How many uses of the definition itself have been checked. */
     /** The type the signature of the definition being checked states, if it has one. */
-    private signature?: Ty & { tag: 'fn' };
+    signature?: Ty & { tag: 'fn' };
     /**
      * Give a parameter the type something states for it before the body is checked, so that
      * what the body does with it is checked knowing that type. A disagreement is left for the
      * later comparison of the whole, which says more about it.
      */
-    private seed(type: Ty, stated: Hint, written?: Type): void {
+    seed(type: Ty, stated: Hint, written?: Type): void {
         if (!stated) return;
         // Where a later error should say the type came from.
         const around = this.solver.at,
@@ -618,15 +596,6 @@ export class Inferencer implements InferVisitContext {
             this.solver.at = around;
         }
     }
-    /** Whether nothing in `type` is a function, whose kind and ownership only a use settles. */
-    private isData(type: Ty): boolean {
-        let data = true;
-        mapType(this.solver.resolve(type), (t) => {
-            if (t.tag === 'fn' || t.tag === 'needs') data = false;
-            return undefined;
-        });
-        return data;
-    }
     /** The uses of members of the group that have been checked, in order. */
     recursiveUses: Inferencer[] = [];
     /** The member of the group that `node`, a name already looked up, refers to. */
@@ -637,18 +606,18 @@ export class Inferencer implements InferVisitContext {
             : undefined;
     }
     /** For each use of a name passed to a parameter of a member, which one it is. */
-    private forwards = new Map<string, { target: Inferencer; index: number }>();
+    forwards = new Map<string, { target: Inferencer; index: number }>();
     /** The parameters shown so far to be called exactly once, in a group of several. */
-    private proven = new Set<number>();
-    private rootAccepting?: () => number[];
+    proven = new Set<number>();
+    rootAccepting?: () => number[];
     /** The types of the definition's own parameters, which a caller has a say in. */
-    private parameterTypes: Ty[] = [];
+    parameterTypes: Ty[] = [];
     /** What the definition's own body throws, as against what only its row lists. */
-    private ownErrors: ReadonlyMap<string, number> = new Map();
+    ownErrors: ReadonlyMap<string, number> = new Map();
     /** The stable identity of a member a dot call selected, keyed by the node it built. */
     private calleeDefinitions = new WeakMap<object, string>();
     /** The functions each `inject` around the code being checked supplies, by name. */
-    private injected: ReadonlyMap<string, readonly PassedValue[]> = new Map();
+    injected: ReadonlyMap<string, readonly PassedValue[]> = new Map();
     /** The group's, so that a member's scheme says why, whichever body required it. */
     private readonly silenced: Set<string>;
     /** The `silenced` of what the item uses. */
@@ -658,12 +627,12 @@ export class Inferencer implements InferVisitContext {
     /** Where what is thrown by the code being checked goes. */
     sink!: Sink;
     /** What the item itself throws: what a call of itself does. */
-    private selfThrows!: Ty;
+    selfThrows!: Ty;
     /**
      * Types that something outside the code being checked has a say in: parameters, and what
      * the definition itself throws. See `Throws.settle`.
      */
-    private external: Ty[] = [];
+    external: Ty[] = [];
     /** The path being checked has thrown, so what follows on it never runs. */
     diverged = false;
     /** The path being checked has met a recovery trap, so nothing on it need be left in order. */
@@ -672,15 +641,15 @@ export class Inferencer implements InferVisitContext {
     private tails = new Map<object, Ty>();
     /** The branches that always throw, which say nothing about what follows. */
     private divergent = new WeakSet<object>();
-    private sharedPattern = false;
+    sharedPattern = false;
     /** Set while matching the pattern of a focus arm, whose names are bound to its view. */
     matchingFocus = false;
     /** The expression being called, which is not used as a value of its own. */
     private callee?: object;
     /** The row of dependencies the code being checked may use. */
-    private ambient: Ty = NO_NEEDS;
+    ambient: Ty = NO_NEEDS;
     /** A closed list the definition declares for its body, and the open row of its type. */
-    private limit?: { body: Ty; type: Ty };
+    limit?: { body: Ty; type: Ty };
     private conversions: {
         mode: Ty;
         from: 'owned' | 'shared';
@@ -688,23 +657,6 @@ export class Inferencer implements InferVisitContext {
         value: Ty;
         loc: number;
     }[] = [];
-    /** A name a closure captures is unbound where the body first uses it. */
-    private found(
-        env: Env,
-        name: string,
-        uses: ReadonlyMap<string, object>,
-        /** What the closure itself binds, one of which the name may have meant. */
-        own: readonly string[],
-    ): void {
-        const use = uses.get(name) as { loc: number } | undefined;
-        if (!use || env.has(name)) return;
-        try {
-            this.lookup(env, name, use.loc, own);
-        } catch (e) {
-            this.locate(e, use);
-            throw endingAt(e, use);
-        }
-    }
     /** A body that disagrees with its signature is wrong where the body is. */
     private againstSignature(
         error: unknown,
@@ -1199,7 +1151,7 @@ export class Inferencer implements InferVisitContext {
             this.seed(value(result), valueOf(this.annotations.annotation(n.ann, vars)), n.ann);
     }
     /** What the member's one type says of parameter `index`, as far as it says anything. */
-    private sharedParameter(index: number): Ty | undefined {
+    sharedParameter(index: number): Ty | undefined {
         const type = this.monotype && this.solver.prune(this.monotype);
         return type?.tag === 'fn' ? valueOf(type.args[index]) : undefined;
     }
@@ -1668,7 +1620,7 @@ export class Inferencer implements InferVisitContext {
         return stated.tag === 'plain' && stated.value.tag === 'fn' ? stated.value : undefined;
     }
     /** The variables that something outside the code being checked has a say in. */
-    private externalVariables(): Set<number> {
+    externalVariables(): Set<number> {
         // What any member throws stays open while another body can still add to it.
         return new Set(
             [
@@ -2033,7 +1985,7 @@ export class Inferencer implements InferVisitContext {
         }
     }
     /** Where recovery may start looking for what to replace: the innermost node wins. */
-    private locate(error: unknown, node: object): void {
+    locate(error: unknown, node: object): void {
         if (!(error instanceof TypeDiagnostic) || error.site) return;
         error.site = node;
         if (this.trapped) error.dead = true;
@@ -2064,7 +2016,7 @@ export class Inferencer implements InferVisitContext {
      * In a retry, hold each expression a function returns to a result type that is already
      * fully known, so that a disagreement is found at the arm that has it.
      */
-    private expectTails(body: Linear, wanted: Ty): void {
+    expectTails(body: Linear, wanted: Ty): void {
         let known = true;
         mapType(this.solver.resolve(wanted), (t) => {
             if (t.tag === 'meta' || t.tag === 'rigid' || t.tag === 'fn') known = false;
@@ -2377,7 +2329,7 @@ export class Inferencer implements InferVisitContext {
             case 'let':
                 return letBody(this, n, env, false, expected) as Ty;
             case 'fn':
-                return this.lambda(n, env, expected);
+                return lambda(this, n, env, expected);
             case 'case':
                 return caseBody(this, n, env, expected);
             case 'throw':
@@ -2390,7 +2342,7 @@ export class Inferencer implements InferVisitContext {
      * In a group of several, the way to leave a row to be included once every body is
      * checked. A definition alone settles each of its own sinks as it ends.
      */
-    private later(): Later | undefined {
+    later(): Later | undefined {
         const group = this.group;
         if (!group.mutual) return undefined;
         // What is in scope as a parameter here, before any result is added.
@@ -2742,515 +2694,6 @@ export class Inferencer implements InferVisitContext {
         }
         if (row.tag === 'needs' && row.rest) row = this.solver.prune(row.rest);
         if (row.tag === 'meta') this.solver.unify(row, NO_NEEDS, loc);
-    }
-    /**
-     * A function that throws leaves the lenses it borrowed as if it had returned: full, and
-     * holding what its caller expects of them.
-     */
-    private leaveByThrowing(
-        handler: Handler<Root>,
-        exits: { root: Binding; read: Ty; write: Ty }[],
-        returnsLens: boolean,
-        /** The owned lenses the closure captured, which it ends as it leaves. */
-        captured: { captured: Binding; final: Ty }[],
-    ): void {
-        for (const point of handler.points) {
-            if (this.effects.neverThrows(point.row)) continue;
-            const { states } = this.effects.unwound(point, handler);
-            for (const { captured: lens, final } of captured) {
-                const state = states.get(lens.root);
-                // An empty one is a hole, which the unwinding has found already.
-                if (state && !state.moved && !state.empty.length)
-                    this.effects.hazards.push({
-                        row: point.row,
-                        loc: point.loc,
-                        what: point.what,
-                        kind: 'retyped',
-                        name: this.ownership.places.get(lens.root)?.name ?? 'a captured lens',
-                        found: state.type,
-                        expected: final,
-                    });
-            }
-            for (const exit of exits) {
-                const state = states.get(exit.root.root);
-                if (!state || state.moved) continue;
-                const base = { row: point.row, loc: point.loc, what: point.what };
-                const name = this.ownership.places.get(exit.root.root)!.name;
-                if (state.empty.length) {
-                    this.effects.hazards.push({ ...base, kind: 'hole', name });
-                    continue;
-                }
-                this.effects.hazards.push({
-                    ...base,
-                    kind: 'retyped',
-                    name,
-                    found: state.type,
-                    expected: exit.write,
-                });
-                // A returned lens decides what is written back, and a throw returns none.
-                if (returnsLens)
-                    this.effects.hazards.push({
-                        ...base,
-                        kind: 'retyped',
-                        name,
-                        found: exit.read,
-                        expected: exit.write,
-                    });
-            }
-        }
-    }
-    private lambda(n: Linear & { type: 'fn' }, env: Env, expected?: Hint): Ty {
-        const outerPlaces = this.ownership.inScope();
-        const bound = new Set(n.args.flatMap((a) => names(a.pat)));
-        const {
-            values: captures,
-            lenses: borrowed,
-            firstUses,
-        } = captureUses(n.body, bound, (node) =>
-            Boolean(this.options.recovery?.regions.has(nodeId(node)!)),
-        );
-        const sub = new Map(env),
-            vars = new Map<string, Ty>();
-        const captureRoots: Root[] = [];
-        const lensCaptures = new Map<string, Binding>();
-        for (const name of borrowed) {
-            this.found(
-                env,
-                name,
-                firstUses,
-                n.args.flatMap((a) => names(a.pat)),
-            );
-            const b = this.lookup(env, name, n.loc);
-            if (b.scheme) continue;
-            if (!this.options.linearTypes || !this.ownership.isOwnedLens(b))
-                this.error(
-                    'borrowed-capture',
-                    (firstUses.get(name) as Spot | undefined)?.loc ?? n.loc,
-                    `Closure cannot borrow outer binding ${name}`,
-                    this.labelled(n as Spot, 'in this closure'),
-                );
-            lensCaptures.set(name, b);
-        }
-        const captureTypes: Ty[] = [];
-        // Captured `mut` values, which the closure holds on to and may change.
-        const stateTypes: Ty[] = [];
-        // An owned lens is captured whole, by move: the closure now ends it.
-        const lensEnds: { captured: Binding; final: Ty }[] = [];
-        for (const [name, b] of lensCaptures) {
-            this.ownership.movable(b, n.loc);
-            const type = this.ownership.get(b, n.loc),
-                final = this.solver.fresh(),
-                captured = this.ownership.freshBinding(type);
-            // Whatever ends the lens in the body is what the producer's cleanup receives.
-            this.ownership.put(b, final, n.loc);
-            b.root.moved = true;
-            b.root.movedAt = this.solver.at;
-            captured.root.ownedLens = { effects: b.root.ownedLens!.effects };
-            this.ownership.declare(captured, name, n, 'capture');
-            this.builder.captures.push({
-                node: this.builder.node(n),
-                from: b.id!,
-                to: captured.id!,
-                type,
-            });
-            this.builder.lensMoves.push({
-                node: this.builder.node(n),
-                binding: b.id!,
-                write: final,
-                effects: captured.root.ownedLens.effects,
-            });
-            sub.set(name, captured);
-            captureRoots.push(captured.root);
-            lensEnds.push({ captured, final });
-        }
-        for (const name of captures) {
-            if (lensCaptures.has(name)) continue;
-            this.found(
-                env,
-                name,
-                firstUses,
-                n.args.flatMap((a) => names(a.pat)),
-            );
-            const b = this.lookup(env, name, n.loc);
-            if (!b.scheme) {
-                const once = !b.path.length ? b.root.callsOnce : undefined;
-                const type = this.ownership.consume(b, n.loc),
-                    captured = this.ownership.freshBinding(type);
-                captured.root.callsOnce = once;
-                this.ownership.declare(captured, name, n, 'capture');
-                this.builder.captures.push({
-                    node: this.builder.node(n),
-                    from: b.id!,
-                    to: captured.id!,
-                    type,
-                });
-                sub.set(name, captured);
-                captureRoots.push(captured.root);
-                captureTypes.push(type);
-                // The dual rewrite's own copy of a plain capture is plain again in the body.
-                if (!name.startsWith('$plain')) stateTypes.push(type);
-            }
-        }
-        const surroundingPerforms = this.effects.performs,
-            performs = (this.effects.performs = freshEffect());
-        this.effects.trace.closure(performs);
-        this.effects.closurePerforms.set(n, performs);
-        const surrounding = this.ambient;
-        const limited = n === this.rootFunction ? this.limit : undefined;
-        // Creating a closure needs nothing: its caller supplies what its body uses.
-        const needed = (this.ambient = limited?.body ?? this.solver.fresh());
-        // Nor does it throw anything: its caller catches what its body throws.
-        const surroundingDiverged = this.diverged,
-            surroundingTrapped = this.trapped;
-        this.diverged = false;
-        // What its body uses is what its caller injects, not what is injected around it.
-        const surroundingInjected = this.injected;
-        this.injected = new Map();
-        const surroundingEffects = this.effects.injectedEffects;
-        this.effects.injectedEffects = new Map();
-        this.trapped = false;
-        const surroundingSink = this.sink,
-            own = n === this.rootFunction,
-            thrown = (this.sink = this.effects.throws.sink(own ? this.selfThrows : undefined)),
-            outside = this.external.length;
-        const exits: { root: Binding; read: Ty; write: Ty }[] = [];
-        const seen = new Map<string, Spot>();
-        const parameters: string[][] = [],
-            parameterPlaces: string[][] = [];
-        // What a definition's signature says, which its body is checked knowing.
-        const root = n === this.rootFunction ? this.signature : undefined;
-        const args = n.args.map((a, i): FlowTy => {
-            const read = this.solver.fresh();
-            const annotated = a.typ && this.annotations.parameterAnnotation(a.typ, vars);
-            const stated =
-                root && this.rootDeclaration?.ann.type === 'fn'
-                    ? this.rootDeclaration.ann.args[i]
-                    : undefined;
-            this.seed(read, root ? valueOf(root.args[i]) : undefined, stated);
-            this.seed(read, valueOf(annotated), a.typ);
-            // What a callee that is already checked passes here. A function's kind and
-            // ownership are left for the call to settle.
-            const passed = root
-                ? undefined
-                : knownHint(this.solver, parameterHint(this.solver, expected, i));
-            if (passed && this.isData(passed)) this.seed(read, passed);
-            // What other members have already said their calls pass here, likewise.
-            const shared =
-                n === this.rootFunction && this.group.mutual ? this.sharedParameter(i) : undefined;
-            if (shared && this.solver.prune(shared).tag !== 'meta' && this.isData(shared))
-                this.seed(read, shared);
-            let type: FlowTy;
-            if (a.pat.type === 'lens') {
-                const root = this.ownership.freshBinding(read),
-                    write = this.solver.fresh(),
-                    permission = this.solver.fresh();
-                root.replaceable = permission;
-                const effects = freshEffect();
-                if (a.ownedLens) root.root.ownedLens = { effects };
-                this.effects.trace.lens(effects, {
-                    kind: 'parameter',
-                    name: names(a.pat)[0] ?? 'a lens',
-                });
-                // The caller's storage, which a throw has rules of its own for.
-                this.ownership.places.set(root.root, {
-                    name: names(a.pat)[0] ? `\`${names(a.pat)[0]}\`` : 'a lens parameter',
-                    kept: true,
-                });
-                this.pattern(a.pat.inner, read, sub, root, seen);
-                this.nominal.closeMatch([a.pat], n.loc);
-                exits.push({ root, read, write });
-                type = flow(
-                    read,
-                    write,
-                    permission,
-                    a.ownedLens ? OWNED_LENS : BORROWED_LENS,
-                    effects,
-                );
-            } else {
-                // A plain parameter's value is not the function's to drop.
-                this.sharedPattern = !!a.shared;
-                this.pattern(a.pat, read, sub, undefined, seen);
-                this.nominal.closeMatch([a.pat], n.loc);
-                this.sharedPattern = false;
-                type = plain(
-                    read,
-                    a.shared === undefined ? this.solver.freshMode() : a.shared ? SHARED : OWNED,
-                );
-            }
-            this.external.push(...(type.tag === 'plain' ? [type.value] : [type.read, type.write]));
-            parameters.push(names(a.pat).map((name) => sub.get(name)!.id!));
-            parameterPlaces.push(
-                a.pat.type === 'lens'
-                    ? [exits[exits.length - 1].root.root.place!]
-                    : [...new Set(names(a.pat).map((name) => sub.get(name)!.root.place!))],
-            );
-            if (annotated) {
-                this.matching(
-                    () => ({ subject: 'this parameter, as annotated,', expected: 1 }),
-                    () => this.solver.unifyFlow(type, annotated, a.pat.loc, false),
-                );
-            }
-            // A call of a parameter takes its modes from the call unless its type is known, and
-            // a declaration is otherwise only compared after the body. So it speaks first.
-            const written =
-                n === this.rootFunction && this.rootDeclaration?.ann.type === 'fn'
-                    ? this.rootDeclaration.ann.args[i]
-                    : undefined;
-            const declared = written?.type === 'mut' ? written.value : written;
-            if (
-                declared &&
-                ((this.options.linearTypes && writesFunction(declared)) ||
-                    (declared.type === 'fn' &&
-                        (declared.args.some(
-                            (t) => t.type === 'mut' || (t.type === 'lens' && t.owned),
-                        ) ||
-                            statesNeeds(declared))))
-            )
-                this.solver.unifyFlow(
-                    type,
-                    this.annotations.annotation(declared, vars),
-                    a.pat.loc,
-                    false,
-                );
-            return type;
-        });
-        const parameterIds = new Set(parameters.flat());
-        const functionRoots = [
-            ...new Set([
-                ...captureRoots,
-                ...[...sub.values()].filter((b) => parameterIds.has(b.id!)).map((b) => b.root),
-                ...exits.map((e) => e.root.root),
-            ]),
-        ];
-        const functionEntry = functionRoots.map((r) => this.ownership.state(r));
-        const bodyStart = this.builder.transitions.length,
-            branchStart = this.builder.branches.length;
-        let result: FlowTy;
-        /** The owned parameters the returned lens still rests on, which its end ends. */
-        const passedOn = new Set<Root>();
-        /** The effects of ending the returned lens, if the function returns one. */
-        let ofResult: number | undefined;
-        /** Whether an arm of the returned lens may itself end what another keeps. */
-        let mayEndHere = true;
-        const handler = this.effects.newHandler(outerPlaces);
-        if (n.body.type === 'lens') {
-            const view = this.lens(n.body.lens, sub),
-                write = this.solver.fresh();
-            const owners = (b: Binding): Binding[] =>
-                b.root.owners ? b.root.owners.flatMap(owners) : [b];
-            if (
-                (view.provenance ?? view.targets)
-                    .flatMap(owners)
-                    .some((t) => !exits.some((e) => e.root.root === t.root))
-            )
-                this.error('escaping-lens', n.loc, 'Returned lens must refer to a lens parameter');
-            const read = view.read;
-            // What ending the returned lens does is the caller's, not this body's.
-            const returned = (ofResult = freshEffect());
-            mayEndHere = hasBranch(n.body.lens);
-            this.effects.under(returned, () => view.put(write));
-            const rests = new Set(
-                (view.provenance ?? view.targets).flatMap(owners).map((t) => t.root),
-            );
-            const used = new Set(view.targets.flatMap(owners).map((t) => t.root));
-            for (const { root } of exits) {
-                const lens = root.root.ownedLens;
-                if (!lens || !(rests.has(root.root) || used.has(root.root))) continue;
-                this.effects.includeEnd(lens.effects, returned, n.loc);
-                // Where an arm may leave it behind, this body may end it too.
-                if (rests.has(root.root) && !hasBranch(n.body.lens)) passedOn.add(root.root);
-            }
-            result = flow(
-                read,
-                write,
-                view.replaceable,
-                this.ownership.resultOwnership(n),
-                returned,
-            );
-        } else {
-            const wanted = either(
-                this.solver,
-                root && valueOf(root.result),
-                n.ann ? valueOf(this.annotations.annotation(n.ann, vars)) : undefined,
-                resultHint(this.solver, expected),
-            );
-            const stated = root
-                ? valueOf(root.result)
-                : n.ann
-                  ? valueOf(this.annotations.annotation(n.ann, vars))
-                  : undefined;
-            if (this.options.recovery && stated) this.expectTails(n.body, stated);
-            const value = this.linear(n.body, sub, wanted);
-            result = plain(value, this.ownership.modeOf(n.body));
-        }
-        this.effects.handlers.pop();
-        this.leaveByThrowing(handler, exits, n.body.type === 'lens', lensEnds);
-        // A body that traps never gives anything back.
-        const trapped = this.trapped;
-        exits.forEach((v) => {
-            if (!trapped) this.solver.unify(v.write, this.ownership.ending(v.root, n.loc), n.loc);
-            else if (this.solver.prune(v.write).tag === 'meta')
-                this.solver.unify(v.write, v.read, n.loc);
-        });
-        // An owned lens this body still holds ends as it returns. Where what it returns is
-        // a lens, that waits for the end of the result.
-        for (const { root } of [...exits, ...lensEnds.map((v) => ({ root: v.captured }))]) {
-            const lens = root.root.ownedLens;
-            if (!lens || root.root.moved || passedOn.has(root.root)) continue;
-            if (ofResult !== undefined) this.effects.includeEnd(lens.effects, ofResult, n.loc);
-            if (mayEndHere) this.effects.performsEnd(lens.effects, n.loc);
-        }
-        lensEnds.forEach((v) => {
-            if (!trapped)
-                this.solver.unify(v.final, this.ownership.ending(v.captured, n.loc), n.loc);
-            else if (this.solver.prune(v.final).tag === 'meta')
-                this.solver.unify(v.final, v.captured.root.type, n.loc);
-        });
-        if (n.ann) {
-            const stated = this.annotations.annotation(n.ann, vars);
-            this.matching(
-                () => ({
-                    subject: 'the result of this function',
-                    expected: 1,
-                    at: resultOf(n.body),
-                    related: [{ at: n.ann as Spot, label: 'it is annotated here' }],
-                }),
-                () => this.solver.unifyFlow(result, stated, n.loc, false),
-            );
-        }
-        this.builder.functions.push({
-            node: this.builder.node(n),
-            parameters,
-            parameterPlaces,
-            ownedParameters: n.args.map((a) => a.pat.type !== 'lens' && a.shared !== true),
-            body: this.builder.node(n.body),
-            transitions: [bodyStart, this.builder.transitions.length],
-            entry: functionEntry,
-            exit: trapped ? [] : functionRoots.map((r) => this.ownership.state(r)),
-        });
-        if (this.options.linearTypes) {
-            const accepting = () => this.acceptingParameters(n, args, parameters, sub, branchStart);
-            // What a member hands another counts once that one is shown to take it.
-            if (n === this.rootFunction && this.group.mutual) this.rootAccepting = accepting;
-            else this.ownership.callsOnce.set(n, accepting());
-        }
-        const capture: Capture | undefined = !this.options.linearTypes
-            ? undefined
-            : lensEnds.length > 0 ||
-                captureTypes.some((t) =>
-                    isLinear(this.solver.resolve(t), this.nominal.declaredLinear),
-                )
-              ? 'linear'
-              : stateTypes.some((t) => this.mayChange(this.solver.resolve(t)))
-                ? 'state'
-                : undefined;
-        this.ambient = surrounding;
-        if (own) this.parameterTypes = this.external.slice(outside);
-        const later = this.later();
-        this.external.push(
-            ...(result.tag === 'plain' ? [result.value] : [result.read, result.write]),
-        );
-        const variables = this.externalVariables();
-        // What the definition itself throws is settled by its own body.
-        if (own) variables.delete(this.effects.throws.tail(this.selfThrows)?.id ?? -1);
-        this.effects.throws.settle(thrown, variables, later);
-        if (own) {
-            this.ownErrors = thrown.origins;
-            this.effects.ownSightings = thrown.sightings;
-        }
-        this.external.length = outside;
-        this.sink = surroundingSink;
-        this.injected = surroundingInjected;
-        this.effects.injectedEffects = surroundingEffects;
-        if (own) this.effects.ownPerforms = { body: performs, cleanup: ofResult };
-        this.effects.closureSightings.set(n, thrown.sightings);
-        this.diverged = surroundingDiverged;
-        this.trapped = surroundingTrapped;
-        this.ownership.forget(outerPlaces);
-        this.effects.performs = surroundingPerforms;
-        return fn(args, result, capture, limited?.type ?? needed, thrown.row, performs);
-    }
-    /**
-     * Whether a value of this type might be changed by whoever holds it, so that two holders
-     * must not reach the same one. Anything not yet known might be.
-     */
-    private mayChange(t: Ty): boolean {
-        switch (t.tag) {
-            case 'con':
-                // A channel is a handle, shared between tasks, whatever it carries.
-                return !isScalarType(t.name) && t.name !== 'Chan';
-            case 'tuple':
-                return t.items.some((v) => this.mayChange(v));
-            case 'record':
-                return !!t.rest || t.fields.some((f) => this.mayChange(f.type));
-            case 'fn':
-                return !!t.capture;
-            default:
-                // A number is never changed where it is, whichever kind it turns out to be.
-                return !this.solver.isNumberVariable(t);
-        }
-    }
-    /**
-     * A function parameter takes a restricted closure when the body can be seen to consume it:
-     * every use calls it or passes it to a parameter that does, and every path has a use.
-     */
-    private acceptingParameters(
-        n: Linear & { type: 'fn' },
-        args: FlowTy[],
-        parameters: string[][],
-        sub: Env,
-        branchStart: number,
-    ): number[] {
-        const accepted: number[] = [];
-        n.args.forEach((a, i) => {
-            const type = args[i];
-            if (a.pat.type !== 'id' || a.shared !== false || type.tag !== 'plain') return;
-            if (this.solver.prune(type.value).tag !== 'fn') return;
-            const id = parameters[i][0],
-                root = sub.get(a.pat.text)!.root;
-            const consumed = (s: RawState) => s.empty.some((path) => !path.length);
-            if (
-                !this.effects.liveAtThrow.some(
-                    (l) => l.root === root && !this.effects.neverThrows(l.row),
-                ) &&
-                consumed(this.ownership.state(root)) &&
-                !this.builder.captures.some((c) => c.from === id) &&
-                this.builder.uses
-                    .filter((u) => u.binding === id)
-                    .every((u) => {
-                        const forwarded = this.forwards.get(u.node);
-                        return (
-                            u.mode === 'value' &&
-                            (this.ownership.consumingUses.has(u.node) ||
-                                !!forwarded?.target.proven.has(forwarded.index))
-                        );
-                    }) &&
-                this.builder.branches.slice(branchStart).every((branch) => {
-                    const agrees = (joined: RawState[], arms: RawState[][]) => {
-                        const after = joined.find((s) => s.place === root.place);
-                        return (
-                            !after ||
-                            !consumed(after) ||
-                            arms.every((arm) => consumed(arm.find((s) => s.place === root.place)!))
-                        );
-                    };
-                    // A lens branch also runs a cleanup per arm, after its setup.
-                    return (
-                        agrees(
-                            branch.output,
-                            branch.arms.map((arm) => arm.output),
-                        ) &&
-                        (!branch.restored ||
-                            agrees(
-                                branch.restored,
-                                branch.arms.map((arm) => arm.restored!),
-                            ))
-                    );
-                })
-            )
-                accepted.push(i);
-        });
-        return accepted;
     }
     private fieldTarget(loc: number, target?: Linear | Lens): never {
         const constant = target && constantUnder(target);
@@ -4593,12 +4036,6 @@ export class Inferencer implements InferVisitContext {
 }
 
 /** `#log` or `#r.log`: what a dependency is, or holds. */
-/** Whether a lens expression chooses between lenses anywhere. */
-function hasBranch(tree: unknown): boolean {
-    if (!tree || typeof tree !== 'object') return false;
-    if ((tree as { type?: unknown }).type === 'case') return true;
-    return Object.values(tree).some(hasBranch);
-}
 
 function dependencyRoot(n: Linear): { name: string; written: string } | undefined {
     if (n.type === 'need') return { name: n.name, written: `#${n.name}` };

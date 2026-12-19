@@ -2,7 +2,7 @@ import type { PlatformAuthority } from '../../check-options.ts';
 import type { Diagnostic } from '../../diagnostics.ts';
 import type { Step } from '../elaborated.ts';
 import type { Spot } from '../mismatch.ts';
-import type { Lens, Linear, Type } from '../ast.ts';
+import type { Lens, Linear, Term, Type } from '../ast.ts';
 import type { Scheme, Solver, Ty } from '../types.ts';
 import type { Pending } from '../../unwind.ts';
 import type { MethodTarget } from '../methods.ts';
@@ -232,3 +232,14 @@ export interface RootEnds {
     /** `type` with each of the `empty` paths made empty. */
     erase(type: Ty, empty: Step[][]): Ty;
 }
+
+/** The identity of the node a parse gave `node`, if it has one. */
+export const nodeId = (node: object): string | undefined => (node as { nodeId?: string }).nodeId;
+
+/** What a body gives, which is what its last expression does. */
+export const resultOf = (body: Term): Spot => {
+    if (body.type === 'lens') return body.lens;
+    let result: Linear = body;
+    while (result.type === 'let' || result.type === 'inject') result = result.body;
+    return result;
+};

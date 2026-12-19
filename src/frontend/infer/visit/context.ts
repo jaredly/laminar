@@ -1,5 +1,5 @@
-import type { Lens, Linear, Pat } from '../../ast.ts';
-import type { Sink } from '../../../throws.ts';
+import type { Decl, Lens, Linear, Pat, Type } from '../../ast.ts';
+import type { Later, PassedValue, Sink } from '../../../throws.ts';
 import type { ElaborationBuilder } from '../../elaborated.ts';
 import type { Reason, Spot } from '../../mismatch.ts';
 import type { FlowTy, Mismatch, Ty } from '../../types.ts';
@@ -31,7 +31,7 @@ export interface InferVisitContext extends InferContext {
     /** Set while matching the pattern of a focus arm, whose names are bound to its view. */
     matchingFocus: boolean;
     /** The path being checked has met a recovery trap, so nothing on it need be left in order. */
-    readonly trapped: boolean;
+    trapped: boolean;
     /** The path being checked has thrown, so what follows on it never runs. */
     diverged: boolean;
     /** Where what is thrown by the code being checked goes. */
@@ -40,7 +40,40 @@ export interface InferVisitContext extends InferContext {
     readonly selfName?: string;
     /** The definitions of the group that the code being checked has used. */
     readonly recursiveUses: readonly { readonly selfName?: string }[];
-    readonly group: { readonly caught: Map<string, { caller: string; callee: string }> };
+    readonly group: {
+        readonly caught: Map<string, { caller: string; callee: string }>;
+        /** Whether the definition is checked together with others that use each other. */
+        readonly mutual: boolean;
+    };
+    /** The function whose body is being checked as a whole, as against the closures in it. */
+    readonly rootFunction?: object;
+    /** The declaration of the definition being checked, if it has one. */
+    readonly rootDeclaration?: Decl;
+    /** The type the signature of the definition being checked states, if it has one. */
+    readonly signature?: Ty & { tag: 'fn' };
+    /** A closed list the definition declares for its body, and the open row of its type. */
+    readonly limit?: { body: Ty; type: Ty };
+    /** The row of dependencies the code being checked may use. */
+    ambient: Ty;
+    /** The functions each `inject` around the code being checked supplies, by name. */
+    injected: ReadonlyMap<string, readonly PassedValue[]>;
+    /** What the item itself throws: what a call of itself does. */
+    readonly selfThrows: Ty;
+    /** Types that something outside the code being checked has a say in. */
+    readonly external: Ty[];
+    /** The types of the definition's own parameters, which a caller has a say in. */
+    parameterTypes: Ty[];
+    /** What the definition's own body throws, as against what only its row lists. */
+    ownErrors: ReadonlyMap<string, number>;
+    /** What the definition's parameters are shown to accept, once the rest of its group agrees. */
+    rootAccepting?: () => number[];
+    /** For each use of a name passed to a parameter of a member, which one it is. */
+    readonly forwards: ReadonlyMap<
+        string,
+        { readonly target: { readonly proven: ReadonlySet<number> }; readonly index: number }
+    >;
+    /** Set while a plain parameter's pattern is checked, whose value is not the function's to drop. */
+    sharedPattern: boolean;
 
     /** Check `n` as a value; `expected` is what is already known of the type wanted, if any. */
     linear(n: Linear, env: Env, expected?: Hint): Ty;
@@ -49,6 +82,20 @@ export interface InferVisitContext extends InferContext {
     /** Check `p` against `type`, binding its names into `env`. */
     pattern(p: Pat, type: Ty, env: Env, source?: Binding, seen?: Map<string, Spot>): void;
 
+    /** Give `type` what something states for it before the body is checked. */
+    seed(type: Ty, stated: Hint, written?: Type): void;
+    /** What other members of the group have said their calls pass to parameter `index`. */
+    sharedParameter(index: number): Ty | undefined;
+    /** Do `work`, and if two types turn out to differ, say why they had to match. */
+    matching<T>(why: (mismatch: Mismatch) => Reason | undefined, work: () => T): T;
+    /** Hold the expressions `body` returns to `wanted`, in a retry. */
+    expectTails(body: Linear, wanted: Ty): void;
+    /** Where what is thrown by a body, not yet settled, will go. */
+    later(): Later | undefined;
+    /** The types that something outside the code being checked has a say in. */
+    externalVariables(): Set<number>;
+    /** Say where `error` is, if it does not yet say. */
+    locate(error: unknown, node: object): void;
     /** Do `work`, whose mistakes are in `node` rather than in what is around it. */
     within<T>(node: object, work: () => T): T;
     /** Make two types the same, for the reason `why` gives if they cannot be. */
