@@ -164,7 +164,7 @@ estimates; each phase records the measured sizes when it lands.
    `owned-lenses`, `control-flow`, `dead-values`; C `lens-staging`, `constructor-lens`,
    `lens-valued-match`, `control-flow`, `locals`. All pass.
 
-4. **Storage joins, Go** (complex). `src/backend/lens-joins.ts`, second half:
+4. ✅ **Storage joins, Go** (complex, complete). `src/backend/lens-joins.ts`, second half:
    `joinData(storage, paths, before, options)`, the recursive `merge` that Go writes twice
    (`joinStorage`, and `join` inside `case-focus`'s `lensJoin`). `options` carries the keep
    predicate for the site (`'versions'`: equal or more than one path; `'scoped'`: equal;
@@ -176,6 +176,28 @@ estimates; each phase records the measured sizes when it lands.
    `phi` is deferred and records into `pendingJoins`, so the hook must not evaluate it
    early. Lanes: `control-flow`, `dead-values`, `lens-staging`, `owned-lenses`, `writeback`
    (Go).
+
+   **Done.** One commit. Go's two `merge` copies (`joinStorage`, and `join` in
+   `case-focus`) are now calls to `joinData(storage, paths, before, { keep, adapter,
+   unsupported, phi })` in `src/backend/lens-joins.ts`. Deviations, recorded rather than
+   worked around: (1) the option is `keep: 'versions' | 'scoped' | 'owner'` (the predicate as
+   data), with `adapter` the message, and `phi(layout, inputs)` the one spelling hook; Go
+   binds `declarations`/`group` (or `into`) in a closure, and `phi` is called exactly where
+   the inline copy called it, so its deferral is untouched. (2) `unsupported` is also
+   passed, as `lens-storage.ts` already does for its shared code: the diagnostic code differs
+   per target (`unsupported-go`, `unsupported-c`) and it is the target's existing closure,
+   not a spelling hook. (3) `joinStorage` keeps its signature and maps `scoped` to
+   `'scoped'` or `'versions'`; `try` and plain `case` are unchanged. No unit needed a second
+   hook or a cast, so nothing was kept per target. Output is identical: snapshot C 117,911
+   lines with 5,982 `(void)`, Go 80,831 with 0, `diff -r` empty; the 130 platform examples
+   emitted to native and go from this checkout before and after (260 runs, 85 succeed, 175
+   report the same error) are identical in status, stdout, stderr and every file. Measured
+   sizes: `go/lower/matches.ts` 737 lines (was 799), `lens-joins.ts` 140 (was 65). Shared
+   unit tests are in `test/backend-lens-storage.test.ts` (16 tests now, 4 for `joinData`).
+   Lanes: Go `lens-staging`, `writeback`, `owned-lenses`, `control-flow`, `dead-values`,
+   `locals`, `tail-calls`; C `lens-staging`, `constructor-lens`, `lens-valued-match`. All
+   pass. Phase 5 can reuse `joinData` with `keep` `scoped` (`joinPaths`), `versions` (plain
+   `case`) and `owner` (`lensJoin`).
 
 5. **Storage joins, C** (complex). Replace C's three `merge` copies (`joinPaths`,
    `lensJoin`'s `join`, the plain `case`'s `merge`) with `joinData`. The C `phi` hook is

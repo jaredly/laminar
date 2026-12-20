@@ -12,8 +12,8 @@ import {
     type LensDialect,
 } from '../src/backend/lens-storage.ts';
 import { focusWriter, homeTracker, homogeneous, sameStorage } from '../src/backend/lens-focus.ts';
-import { Storage, type Data } from '../src/backend/storage.ts';
-import { forgetGone, irrefutable, lensMapPair } from '../src/backend/lens-joins.ts';
+import { Storage, type Cell, type Data } from '../src/backend/storage.ts';
+import { forgetGone, irrefutable, joinData, lensMapPair } from '../src/backend/lens-joins.ts';
 import type { IRPattern } from '../src/typed-ir/typed-ir.ts';
 
 const layoutOf = (id: string, fields: ConcreteField[], kind: ConcreteLayout['kind'] = 'record') =>
@@ -256,5 +256,79 @@ describe('shared lens storage', () => {
         expect(
             irrefutable({ kind: 'tuple', items: [bind, { kind: 'literal' }] } as IRPattern),
         ).toBe(false);
+    });
+
+    describe('joinData', () => {
+        type Leaf = { layout: string; heap?: boolean; name?: string };
+        const split = (leaf: Leaf): Data<Leaf>[] => (leaf.layout === 'Pair' ? [pair0, pair1] : []);
+        const pair0: Leaf = { layout: 'Int', name: 'a' },
+            pair1: Leaf = { layout: 'Int', name: 'b' };
+        const run = (
+            keep: 'versions' | 'scoped' | 'owner',
+            before: Data<Leaf>,
+            arms: Data<Leaf>[],
+        ) => {
+            const storage = new Storage<Leaf>(split);
+            const cell: Cell<Leaf> = { data: before };
+            const calls: { layout: string; inputs: Data<Leaf>[] }[] = [];
+            const paths = arms.map((data) => ({
+                nested: [],
+                state: new Map([[cell, data]]),
+            }));
+            joinData(storage, paths, new Map([[cell, before]]), {
+                keep,
+                adapter: 'needs an adapter',
+                unsupported: fail,
+                phi: (layout, inputs) => {
+                    calls.push({ layout, inputs: inputs.map((input) => input.data) });
+                    return { layout, name: 'phi' };
+                },
+            });
+            return { cell, calls };
+        };
+        const x: Leaf = { layout: 'Int', name: 'x' },
+            y: Leaf = { layout: 'Int', name: 'y' };
+
+        test('differing leaves of one layout join through the hook, in path order', () => {
+            const { cell, calls } = run('versions', x, [x, y]);
+            expect(calls).toEqual([{ layout: 'Int', inputs: [x, y] }]);
+            expect(cell.data).toEqual({ layout: 'Int', name: 'phi' });
+        });
+
+        test('the keep rule decides whether paths that agree are joined', () => {
+            // Two paths agree on something that is not what was there before.
+            expect(run('versions', x, [y, y]).cell.data).toBe(y);
+            expect(run('owner', x, [y, y]).cell.data).toBe(y);
+            expect(run('scoped', x, [y, y]).calls).toHaveLength(1);
+            // Agreeing on what was there before is kept by every rule.
+            expect(run('scoped', x, [x, x]).cell.data).toBe(x);
+            // One path joins unless it equals what was there before, or `owner` and live.
+            expect(run('versions', x, [y]).calls).toHaveLength(1);
+            expect(run('owner', x, [y]).calls).toHaveLength(1);
+            const live: Leaf = { layout: 'Int', heap: true };
+            expect(run('owner', x, [live]).cell.data).toBe(live);
+            expect(run('versions', x, [live]).calls).toHaveLength(1);
+        });
+
+        test('tuples join part by part, each part judged on its own', () => {
+            const same: Leaf = { layout: 'Pair' },
+                other: Leaf = { layout: 'Pair', name: 'other' };
+            const { cell, calls } = run('versions', same, [same, other]);
+            // Same layout, different data: one leaf joins, without looking at the parts.
+            expect(calls).toEqual([{ layout: 'Pair', inputs: [same, other] }]);
+            expect(cell.data).toEqual({ layout: 'Pair', name: 'phi' });
+            // Tuples: the first part agrees and is kept, the second differs and joins.
+            const parts: Data<Leaf> = [x, y];
+            const joined = run('versions', parts, [parts, [x, { layout: 'Int', name: 'z' }]]);
+            expect(joined.calls).toEqual([
+                { layout: 'Int', inputs: [y, { layout: 'Int', name: 'z' }] },
+            ]);
+            expect((joined.cell.data as Data<Leaf>[])[0]).toBe(x);
+        });
+
+        test('paths that differ in shape fail with the site message', () => {
+            expect(() => run('versions', x, [[x, y], x])).toThrow('needs an adapter');
+            expect(() => run('versions', x, [[x], [x, y]])).toThrow('needs an adapter');
+        });
     });
 });
