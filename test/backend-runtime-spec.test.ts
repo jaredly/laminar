@@ -27,10 +27,6 @@ function runVector(vector: HelperVector): void {
 }
 
 describe('runtime helper table', () => {
-    // The runtime imports whose registry entry says they may raise, but whose
-    // `native-semantics.ts` entry says they cannot. Pinned here until that data is corrected.
-    const mayThrowDisagreement = new Set(['write']);
-
     for (const spec of runtimeHelpers) {
         describe(spec.name, () => {
             const contract = helperContract(spec);
@@ -50,7 +46,7 @@ describe('runtime helper table', () => {
             });
 
             test('may raise exactly when its errors say so', () => {
-                if (!contract || mayThrowDisagreement.has(spec.native!)) return;
+                if (!contract) return;
                 expect(contract.mayThrow).toBe(contract.errors.length > 0);
             });
 
