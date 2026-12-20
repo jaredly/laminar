@@ -29,12 +29,10 @@ import { goTypes } from './types.ts';
 import {
     borrowLoan,
     blockCleanup,
-    countStatements,
     finishedLens,
     giveLens,
     indexOutputs,
     markReturned,
-    movesArgument,
 } from '@/src/backend/lowering-frame.ts';
 import { loopSelfTailCalls } from './tail-calls.ts';
 import { importNode, reachableGo } from './reachable.ts';
