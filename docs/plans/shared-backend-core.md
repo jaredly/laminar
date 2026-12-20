@@ -763,7 +763,12 @@ complete here when it lands.
    result layouts, error behavior, display rules, test vectors. It builds on
    `reporting.ts`, `native-semantics.ts` and `runtime-imports.ts`, which already hold part
    of the data.
-   - 2a (simple): the table and vectors, checked against `eval-typed.ts`.
+   - ✅ 2a (simple, complete): the table and vectors, checked against `eval-typed.ts`. The table is
+     `src/backend/runtime-spec.ts` (26 helpers, 92 vectors, each a Laminar program with its printed
+     output and returned value or checked error); `test/backend-runtime-spec.test.ts` runs them through
+     the reference and checks each helper against `runtime-imports.ts` and `native-semantics.ts`.
+     Pinned, not fixed: `native-semantics.ts` marks `write` as non-throwing while `runtime-imports.ts`
+     gives it `IoError`; the test lists that disagreement explicitly.
    - 2b (simple): a test that runs each vector through native C and through Go.
    - 2c (simple): the same through generic TS and direct Wasm. Failing vectors become
      fixes or documented, pinned differences.

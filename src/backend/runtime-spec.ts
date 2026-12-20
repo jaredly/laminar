@@ -1,0 +1,543 @@
+/**
+ * Declarative semantics of the shared runtime helpers, as conformance data. Each helper names
+ * the runtime import it implements, its argument and result layouts, and test vectors. A vector
+ * is a small Laminar program with the text it prints and what it returns or the checked error
+ * it raises. Targets run the same vectors; the reference evaluator is the oracle for them.
+ *
+ * What the helper does, which conventions it takes and which errors it may raise is not
+ * repeated here. It comes from `runtime-imports.ts` (conventions, errors, semantics) and
+ * `native-semantics.ts` (`mayThrow`), through `helperContract`.
+ */
+import type { RuntimeErrorName } from '../runtime-errors.ts';
+import {
+    importName,
+    runtimeImportErrors,
+    runtimeImports,
+    type ImportConvention,
+} from '../runtime-imports.ts';
+import { nativeSemantics } from '../native-semantics.ts';
+
+export type ScalarLayout = 'Int' | 'Float' | 'Bool' | 'Char' | 'String' | 'Unit' | 'U8';
+
+/**
+ * The shape of a value a helper takes or gives, in the order the result protocol reports it.
+ * `element` is the helper's own type variable: every `element` in one helper is one type, and
+ * the vectors cover the types it is used at.
+ */
+export type Layout =
+    | { kind: 'scalar'; type: ScalarLayout }
+    | { kind: 'word' }
+    | { kind: 'vector'; element: Layout }
+    | { kind: 'list'; element: Layout }
+    | { kind: 'element' };
+
+export const scalar = (type: ScalarLayout): Layout => ({ kind: 'scalar', type });
+export const vector = (element: Layout): Layout => ({ kind: 'vector', element });
+export const list = (element: Layout): Layout => ({ kind: 'list', element });
+export const word: Layout = { kind: 'word' };
+export const element: Layout = { kind: 'element' };
+
+/**
+ * One test vector. `source` is a Laminar program whose last expression is the entry, run through
+ * the checked-entry wrapper. The output is what the program prints, empty by default. The
+ * outcome is what the entry returns, reported as the result protocol reports values (vectors
+ * and tuples as arrays, records as arrays in field-name order, characters as strings, words and
+ * safe integers as numbers, larger Ints as bigints), or the checked error it raises, with the
+ * fields of its payload as the protocol reports them.
+ */
+export type HelperVector = {
+    readonly name: string;
+    readonly source: string;
+    readonly output?: string;
+} & (
+    | { readonly returns: unknown }
+    | { readonly error: RuntimeErrorName; readonly payload?: readonly unknown[] }
+);
+
+export type HelperSpec = {
+    /** A stable id for the helper, used in test names and by the target conformance lanes. */
+    readonly name: string;
+    /** The runtime import it implements. Absent for a display rule with no import. */
+    readonly native?: string;
+    /** Argument layouts, in source order. Conventions come from the import. */
+    readonly arguments: readonly Layout[];
+    readonly result: Layout;
+    /** How the helper's text reads, where its output is text rather than a value. */
+    readonly display?: string;
+    readonly vectors: readonly HelperVector[];
+};
+
+/** What the runtime import of a helper contracts, read from the registry rather than copied. */
+export type HelperContract = {
+    readonly arguments: readonly ImportConvention[];
+    readonly result: ImportConvention;
+    readonly errors: readonly RuntimeErrorName[];
+    readonly semantics: string;
+    readonly mayThrow: boolean | undefined;
+};
+
+export function helperContract(spec: HelperSpec): HelperContract | undefined {
+    if (!spec.native) return undefined;
+    const name = importName(spec.native);
+    const entry = runtimeImports.find((i) => i.name === name);
+    if (!entry) throw Error(`No runtime import registered for ${name}`);
+    return {
+        arguments: entry.arguments,
+        result: entry.result,
+        errors: runtimeImportErrors(name),
+        semantics: entry.semantics,
+        mayThrow: nativeSemantics(`native/${name}`)?.mayThrow,
+    };
+}
+
+// Shorthand for vectors. Errors with no payload pass none.
+const ok = (name: string, source: string, returns: unknown, output?: string): HelperVector =>
+    output === undefined ? { name, source, returns } : { name, source, returns, output };
+const fails = (
+    name: string,
+    source: string,
+    error: RuntimeErrorName,
+    payload?: readonly unknown[],
+): HelperVector =>
+    payload === undefined ? { name, source, error } : { name, source, error, payload };
+
+export const runtimeHelpers: readonly HelperSpec[] = [
+    {
+        name: 'string-equality',
+        native: '==',
+        arguments: [scalar('String'), scalar('String')],
+        result: scalar('Bool'),
+        vectors: [
+            ok('equal strings', '"x" == "x"', true),
+            ok('different strings', '"x" == "y"', false),
+            ok('a prefix is not equal', '"ab" == "abc"', false),
+            ok('empty strings are equal', '"" == ""', true),
+            ok('non-ASCII text', '"é 😀" == "é 😀"', true),
+            ok('escapes compare by value', '"a\\nb" == "a\\nb"', true),
+        ],
+    },
+    {
+        name: 'structural-equality',
+        native: '==',
+        arguments: [element, element],
+        result: scalar('Bool'),
+        vectors: [
+            ok('variants and tuples', '(Some((1, "a")) == Some((1, "a")), Some(1) == None)', [
+                true,
+                false,
+            ]),
+            ok('vectors compare their elements', '([:1, 2:] == [:1, 2:], [:1:] == [:1, 2:])', [
+                true,
+                false,
+            ]),
+            ok('NaN is unequal to itself', '(0.0 / 0.0) == (0.0 / 0.0)', false),
+            ok('zero of either sign is zero', '0.0 == (0.0 * (0.0 - 1.0))', true),
+            ok('unit is equal to unit', '() == ()', true),
+        ],
+    },
+    {
+        name: 'vector-index',
+        native: '[]',
+        arguments: [scalar('Int'), vector(element)],
+        result: element,
+        vectors: [
+            ok('reads an element', '{let v = [:1, 2:]\n dup(~v[1])}', 2),
+            ok('writes an element', '{let v = [:1, 2, 3:]\n v[1] := 9\n v}', [1, 9, 3]),
+            ok('reads a string element', '{let v = [:"a", "b":]\n dup(~v[0])}', 'a'),
+            fails('index past the end', '{let v = [:1:]\n dup(~v[1])}', 'IndexOutOfBounds', [
+                [1, 1],
+            ]),
+            fails('negative index', '{let v = [:1:]\n dup(~v[0 - 1])}', 'IndexOutOfBounds', [
+                [-1, 1],
+            ]),
+            fails('write past the end', '{let v = [:1, 2:]\n v[2] := 9\n v}', 'IndexOutOfBounds', [
+                [2, 2],
+            ]),
+        ],
+    },
+    {
+        name: 'vector-size',
+        native: 'size',
+        arguments: [vector(element)],
+        result: scalar('Int'),
+        vectors: [
+            ok('size of a literal', '{let v = [:1, 2:]\n Vector.size(~v)}', 2),
+            ok('size of an empty vector', '{let v = Vector.array(0, 0)\n Vector.size(~v)}', 0),
+        ],
+    },
+    {
+        name: 'vector-array',
+        native: 'array',
+        arguments: [scalar('Int'), element],
+        result: vector(element),
+        vectors: [
+            ok('repeats the element', 'Vector.array(3, "a")', ['a', 'a', 'a']),
+            ok(
+                'each element is a copy',
+                '{let v = Vector.array(2, [:"x", "y":])\n v[1][0] := "q"\n v}',
+                [
+                    ['x', 'y'],
+                    ['q', 'y'],
+                ],
+            ),
+            ok('zero length is empty', 'Vector.array(0, 7)', []),
+            fails('negative length', 'Vector.array(0 - 1, 0)', 'InvalidArrayLength', [-1]),
+        ],
+    },
+    {
+        name: 'vector-swap',
+        native: 'swapElements',
+        arguments: [scalar('Int'), scalar('Int'), vector(element)],
+        result: scalar('Unit'),
+        vectors: [
+            ok(
+                'exchanges two elements',
+                '{let v = [:1, 2, 3:]\n Vector.swapElements(0, 2, ~v)\n v}',
+                [3, 2, 1],
+            ),
+            ok(
+                'equal indexes leave the vector as it was',
+                '{let v = [:1, 2, 3:]\n Vector.swapElements(1, 1, ~v)\n v}',
+                [1, 2, 3],
+            ),
+            fails(
+                'index past the end',
+                '{let v = [:1, 2, 3:]\n Vector.swapElements(0, 3, ~v)}',
+                'IndexOutOfBounds',
+                [[3, 3]],
+            ),
+            fails(
+                'negative index',
+                '{let v = [:1, 2, 3:]\n Vector.swapElements(0 - 1, 1, ~v)}',
+                'IndexOutOfBounds',
+                [[-1, 3]],
+            ),
+        ],
+    },
+    {
+        name: 'vector-slice',
+        native: 'slice',
+        arguments: [scalar('Int'), scalar('Int'), vector(element)],
+        result: vector(element),
+        vectors: [
+            ok(
+                'size of a slice',
+                '{let v = [:1, 2, 3:]\n Vector.size(~Vector.slice(1, 3, ~v))}',
+                2,
+            ),
+            ok(
+                'an empty slice at the end',
+                '{let v = [:1, 2, 3:]\n dup(~Vector.slice(3, 3, ~v))}',
+                [],
+            ),
+            ok(
+                'writes through the view',
+                'fn bump(~w) {w[0] := 9\n ()}\n{let v = [:1, 2, 3:]\n bump(~Vector.slice(1, 3, ~v))\n v}',
+                [1, 9, 3],
+            ),
+            fails(
+                'end past the size',
+                '{let v = [:1, 2, 3:]\n Vector.size(~Vector.slice(1, 4, ~v))}',
+                'InvalidSlice',
+                [[4, 3, 1]],
+            ),
+            fails(
+                'start after end',
+                '{let v = [:1, 2, 3:]\n Vector.size(~Vector.slice(2, 1, ~v))}',
+                'InvalidSlice',
+                [[1, 3, 2]],
+            ),
+            fails(
+                'negative start',
+                '{let v = [:1, 2, 3:]\n Vector.size(~Vector.slice(0 - 1, 1, ~v))}',
+                'InvalidSlice',
+                [[1, 3, -1]],
+            ),
+        ],
+    },
+    {
+        name: 'string-char-list',
+        native: 'charList',
+        arguments: [scalar('String')],
+        result: list(scalar('Char')),
+        vectors: [
+            ok('code points in order', 'String.charList("aé😀")', ['a', 'é', '😀']),
+            ok('empty string', 'String.charList("")', []),
+        ],
+    },
+    {
+        name: 'add',
+        native: '+',
+        arguments: [element, element],
+        result: element,
+        vectors: [
+            ok('an Int wraps at 64 bits', '9223372036854775807 + 1', -9223372036854775808n),
+            ok('a Float is IEEE-754 addition', '0.1 + 0.2', 0.30000000000000004),
+        ],
+    },
+    {
+        name: 'division',
+        native: '/',
+        arguments: [element, element],
+        result: element,
+        vectors: [
+            ok('an Int truncates toward zero', '(0 - 7) / 2', -3),
+            ok(
+                'the least Int over -1 wraps',
+                '(0 - 9223372036854775807 - 1) / (0 - 1)',
+                -9223372036854775808n,
+            ),
+            ok('a Float divided by zero is infinite', '1.0 / 0.0', Infinity),
+            fails('an Int divided by zero', '{1 / 0}', 'DivisionByZero'),
+        ],
+    },
+    {
+        name: 'remainder',
+        native: '%',
+        arguments: [element, element],
+        result: element,
+        vectors: [
+            ok('the result has the dividend sign', '(0 - 7) % 2', -1),
+            fails('an Int remainder by zero', '{7 % 0}', 'DivisionByZero'),
+        ],
+    },
+    {
+        name: 'float-round',
+        native: 'round',
+        arguments: [scalar('Float')],
+        result: scalar('Int'),
+        vectors: [
+            ok('halves go toward +Infinity', '(Float.round(2.5), Float.round(0.0 - 2.5))', [3, -2]),
+            ok('the largest value below one half is zero', 'Float.round(0.49999999999999994)', 0),
+            fails(
+                'no Int for the value',
+                '{Float.round(1000000000000000000000000000000.0)}',
+                'IntConversion',
+                [1e30],
+            ),
+        ],
+    },
+    {
+        name: 'float-floor',
+        native: 'floor',
+        arguments: [scalar('Float')],
+        result: scalar('Int'),
+        vectors: [
+            ok('the greatest Int not above', 'Float.floor(0.0 - 2.5)', -3),
+            fails(
+                'no Int at 2 to the 63',
+                '{Float.floor(9223372036854775808.0)}',
+                'IntConversion',
+                [9223372036854775808],
+            ),
+        ],
+    },
+    {
+        name: 'char-from-code',
+        native: 'charFromCode',
+        arguments: [scalar('Int')],
+        result: scalar('Char'),
+        vectors: [
+            ok('a scalar value', 'Char.fromCode(65)', 'A'),
+            fails('a surrogate', '{Char.fromCode(55296)}', 'InvalidCharCode', [55296]),
+            fails(
+                'past the last code point',
+                '{Char.fromCode(1114112)}',
+                'InvalidCharCode',
+                [1114112],
+            ),
+        ],
+    },
+    {
+        name: 'char-code',
+        native: 'charCode',
+        arguments: [scalar('Char')],
+        result: scalar('Int'),
+        vectors: [
+            ok('code of a character', 'Char.code(Char.fromCode(128512))', 128512),
+            ok('code of an accented character', "Char.code('é')", 233),
+        ],
+    },
+    {
+        name: 'word-from-int',
+        native: 'toU8',
+        arguments: [scalar('Int')],
+        result: word,
+        vectors: [
+            ok('keeps the low bits', 'U8.fromInteger(257)', 1),
+            ok('a negative Int keeps its low bits', 'U8.fromInteger(0 - 1)', 255),
+        ],
+    },
+    {
+        name: 'bit-and',
+        native: 'bitAnd',
+        arguments: [word, word],
+        result: word,
+        vectors: [ok('bitwise and', 'bitAnd(U8.fromInteger(12), U8.fromInteger(10))', 8)],
+    },
+    {
+        name: 'bit-shift-left',
+        native: 'bitShiftLeft',
+        arguments: [word, scalar('Int')],
+        result: word,
+        vectors: [
+            ok('discards the high bits', 'bitShiftLeft(U8.fromInteger(255), 1)', 254),
+            ok('a count of the width gives zero', 'bitShiftLeft(U8.fromInteger(1), 8)', 0),
+            fails(
+                'a negative count',
+                'bitShiftLeft(U8.fromInteger(1), 0 - 1)',
+                'NegativeShift',
+                [-1],
+            ),
+        ],
+    },
+    {
+        name: 'bit-shift-right',
+        native: 'bitShiftRight',
+        arguments: [word, scalar('Int')],
+        result: word,
+        vectors: [
+            ok('fills with zeros', 'bitShiftRight(U8.fromInteger(128), 7)', 1),
+            ok('a count of the width gives zero', 'bitShiftRight(U8.fromInteger(128), 8)', 0),
+            fails(
+                'a negative count',
+                'bitShiftRight(U8.fromInteger(1), 0 - 1)',
+                'NegativeShift',
+                [-1],
+            ),
+        ],
+    },
+    {
+        name: 'bit-rotate-left',
+        native: 'bitRotateLeft',
+        arguments: [word, scalar('Int')],
+        result: word,
+        vectors: [
+            ok('rotates by the count', 'bitRotateLeft(U8.fromInteger(129), 1)', 3),
+            ok('the count is taken modulo the width', 'bitRotateLeft(U8.fromInteger(1), 9)', 2),
+            ok('a negative count rotates right', 'bitRotateLeft(U8.fromInteger(1), 0 - 1)', 128),
+        ],
+    },
+    {
+        name: 'print',
+        native: 'print',
+        arguments: [scalar('String')],
+        result: scalar('Unit'),
+        display: 'The string as its value, then a newline. No quoting or escaping.',
+        vectors: [
+            ok('writes text and a newline', 'print("hi")', null, 'hi\n'),
+            ok('an empty string is a bare newline', 'print("")', null, '\n'),
+            ok('escapes are the string value', 'print("x\\ty\\"\\\\")', null, 'x\ty"\\\n'),
+            ok('non-ASCII text', 'print("é😀")', null, 'é😀\n'),
+            ok('a sequence keeps its order', '{print("a")\n print("b${1}")\n 3}', 3, 'a\nb1\n'),
+        ],
+    },
+    {
+        name: 'write',
+        native: 'write',
+        arguments: [scalar('String')],
+        result: scalar('Unit'),
+        display: 'The string as its value, with no newline.',
+        vectors: [ok('writes without a newline', '{write("a")\n write("b")}', null, 'ab')],
+    },
+    {
+        name: 'assert',
+        native: 'assert',
+        arguments: [scalar('Bool')],
+        result: scalar('Unit'),
+        vectors: [
+            ok('a true condition passes', 'assert(true)', null),
+            fails('a false condition', '{assert(1 == 2)}', 'AssertionFailed', [
+                'The condition is false',
+            ]),
+        ],
+    },
+    {
+        name: 'assert-equal',
+        native: 'assertEqual',
+        arguments: [element, element],
+        result: scalar('Unit'),
+        display:
+            'The failure message gives each operand as source writes it: a Float keeps its point (`1.0`), a string is quoted, a Char is in single quotes, and NaN, Infinity and -0.0 are spelled out.',
+        vectors: [
+            ok('equal values pass', '{assertEqual(1, 1)}', null),
+            fails('strings are quoted', '{assertEqual("a", "b")}', 'AssertionFailed', [
+                'assertEqual failed\n  actual:   "a"\n  expected: "b"',
+            ]),
+            fails(
+                'an integral Float keeps its point',
+                '{assertEqual(0.0 - 3.0, 1.0)}',
+                'AssertionFailed',
+                ['assertEqual failed\n  actual:   -3.0\n  expected: 1.0'],
+            ),
+            fails(
+                'a fractional Float and a Float from an Int literal',
+                '{assertEqual(1.5, 2)}',
+                'AssertionFailed',
+                ['assertEqual failed\n  actual:   1.5\n  expected: 2.0'],
+            ),
+            fails('negative zero', '{assertEqual(0.0 * (0.0 - 1.0), 1.0)}', 'AssertionFailed', [
+                'assertEqual failed\n  actual:   -0.0\n  expected: 1.0',
+            ]),
+            fails('NaN', '{assertEqual(0.0 / 0.0, 1.0)}', 'AssertionFailed', [
+                'assertEqual failed\n  actual:   NaN\n  expected: 1.0',
+            ]),
+            fails('characters', "{assertEqual('a', 'b')}", 'AssertionFailed', [
+                "assertEqual failed\n  actual:   'a'\n  expected: 'b'",
+            ]),
+            fails('tuples', '{assertEqual((1, "x"), (2, "y"))}', 'AssertionFailed', [
+                'assertEqual failed\n  actual:   (1, "x")\n  expected: (2, "y")',
+            ]),
+            fails('variants', '{assertEqual(Some(1), None)}', 'AssertionFailed', [
+                'assertEqual failed\n  actual:   Some(1)\n  expected: None',
+            ]),
+            fails('vectors', '{assertEqual([:1:], [:2:])}', 'AssertionFailed', [
+                'assertEqual failed\n  actual:   [:1:]\n  expected: [:2:]',
+            ]),
+        ],
+    },
+    {
+        name: 'panic',
+        native: 'panic',
+        arguments: [scalar('String')],
+        result: element,
+        vectors: [fails('the message is the payload', '{panic("boom")}', 'Panic', ['boom'])],
+    },
+    {
+        name: 'number-display',
+        display:
+            'Interpolation: an Int is its decimal digits; a Float is ECMAScript Number::toString (shortest round-trip digits, positional from 1e-7 up to 1e21, exponent outside that, no point for integral values, -0 as 0); Infinity, -Infinity and NaN by name; a Bool as true or false.',
+        arguments: [],
+        result: scalar('String'),
+        vectors: [
+            ok('integers', '"${1} ${0 - 2}"', '1 -2'),
+            ok(
+                'Int extremes',
+                '"${9223372036854775807} ${0 - 9223372036854775807 - 1}"',
+                '9223372036854775807 -9223372036854775808',
+            ),
+            ok('integral Floats drop the point', '"${1.0} ${0.0 - 2.0}"', '1 -2'),
+            ok(
+                'fractions use the shortest digits',
+                '"${2.5} ${0.1 + 0.2} ${1.0 / 3.0}"',
+                '2.5 0.30000000000000004 0.3333333333333333',
+            ),
+            ok(
+                'positional up to 1e21',
+                '"${1000000.0 * 1000000.0 * 1000000.0 * 100.0} ${1.0 / 1000000.0}"',
+                '100000000000000000000 0.000001',
+            ),
+            ok(
+                'exponent outside the positional range',
+                '"${1000000.0 * 1000000.0 * 1000000.0 * 1000.0} ${1.0 / 10000000.0} ${3.0 / 20000000.0}"',
+                '1e+21 1e-7 1.5e-7',
+            ),
+            ok(
+                'special values',
+                '"${1.0 / 0.0} ${0.0 - 1.0 / 0.0} ${0.0 / 0.0} ${0.0 * (0.0 - 1.0)}"',
+                'Infinity -Infinity NaN 0',
+            ),
+            ok('booleans', '"${true} ${false}"', 'true false'),
+        ],
+    },
+];
