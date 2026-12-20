@@ -965,6 +965,38 @@ complete here when it lands.
    spells the target operations. Port Go first (identical text), then C (text may change
    only where C lacked a simplification Go had). Each family is its own commit and its own
    gate.
+   - **Vector accessors and slicing: kept per target** (stop rule; no code change). Measured
+     on `go/lower/vectors.ts` (107 lines) and `c/lower/vectors.ts` (186 lines); sharing would
+     not shrink them.
+     - What each helper is: a 5 to 15 line body of fixed target text (`{ head, body }` blocks of
+       strings), not an imperative-tree expression. Nothing in `Locals`, `Expr` or the shared
+       passes touches it, so "share the tree builder" would mean first inventing a tree for
+       these bodies, then a dialect to print it.
+     - What actually overlaps is one idea per helper (a range check that traps, then an
+       access), and every other part differs in representation, not spelling. Go vectors are
+       native slices (`value[start:end:end]`, `len`, `cap`, `&value[i]`, `append`-free
+       `make`), C vectors are `{ elements, length, capacity }` structs with a `SIZE_MAX`
+       capacity marking a slice view. The helper registries differ too: Go's `vectorHelper`
+       takes a `GoFunction` thunk; C's takes result and parameter thunks, pushes a prototype
+       `Declaration` and attributes the types to the helper.
+     - Semantics differ in ways a dialect would have to encode as options: Go `swapElements`
+       does no explicit bounds check (the Go runtime panics) and returns nothing, C checks both
+       indexes and returns the zero of the result type; Go `vectorSlice` shares the array with
+       a capped capacity while C builds a view with `capacity = SIZE_MAX`; Go `vectorArray`
+       checks `math.MaxInt32` and imports `math`, C checks `SIZE_MAX / sizeof init`, drops
+       `init` on the empty path and allocates from the arena; `vectorUnsliced`, `writeBytes`
+       (Go only; C's file write is a runtime helper) and `vectorPush` (C only; Go appends
+       natively) have no counterpart.
+     - Hook count: a shared `vectorAt` alone needs length, element address and trap; `slice`
+       adds view construction and capacity; `swap` adds element exchange and result; `array`
+       adds allocation, deep copy and drop. That is about a dozen dialect operations to share
+       roughly 60 lines of straight-line text, so the dialect would be larger than what it
+       replaces. The spec the two copies must agree on already lives in
+       `src/backend/runtime-spec.ts` (vectors, bounds, `swapElements`), and both targets run
+       its 92 vectors, which is the cheaper guard against drift.
+     - Left as is: `go/lower/vectors.ts` 107 lines, `c/lower/vectors.ts` 186 lines
+       (unchanged before and after). The remaining phase 6 families (`equalValues`,
+       `charList`, `print`, `converted`) are judged separately.
 7. **Share storage, lens and write-back plumbing** (complex). `storage`, `endpoint`,
    `incoming`, `flush`, `read`, `sumWriteBack`, `sumValue`, `rewrap`, `splitWrapper`,
    `onlyCase`, `element`. These already share `Storage`, `Locals` and `writeback`; what
