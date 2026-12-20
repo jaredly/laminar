@@ -901,7 +901,23 @@ complete here when it lands.
        `functions` loop, the storage family, `copyValue`, `display`, `callableEntries`,
        host and native operations, and `simpleNative`/`table`. `copyValue` and `reachesHeap`
        stay because they are the per-target ownership side (phase 6 decides).
-   - 5c (simple): move `wireHelper` and its callers to `boundary-*.ts` in both.
+   - 5c (done): the boundary marshalling section moves out of both lowerers by verbatim
+     move into `src/backends/c/boundary-marshal.ts` (1,348 lines) and
+     `src/backends/go/boundary-marshal.ts` (864). The name avoids the neutral
+     `src/backend/boundary-wire.ts`. The C family holds `cWireType`, the arena, string and
+     bytes helpers, `refHelper`, `wireHelper`, `errorPayload`, `emitHostWrapper` and
+     `emitBoundaryExport`. It returns `nativeCodes` (shared with the native wrappers), so
+     `lowerC` reads it back. The Go family holds `goWireType` through `wireErrorField`, and
+     returns `emitGoHostWrapper`, `emitGoRun`, `boundaryHelpers` and `nativeCodes`. Each
+     family receives its inputs through `LowerContext`. C adds `boundary`, `codes` and
+     `returns`. Go adds `refs`, `declarations` (moved above the context literal, since it is
+     a plain empty array), `codeById`, `callCode`, `layouts`, `returns` and `boundary`.
+     `c/lower.ts`: 5,852 to 4,540 lines. `go/lower.ts`: 5,643 to 4,822 lines. Gate: the
+     snapshot is identical (818 programs, same `(void)` counts). The 130 `.lm` files that
+     name a platform, emitted through the CLI to C and Go from the same checkout path, are
+     byte-identical before and after (85 emit, 175 fail; exit status, stderr and every
+     emitted file match). Targeted native and Go boundary tests fail the same set on this
+     branch's HEAD (20 native, 15 Go, all in platform and image-draw conformance). No sharing between C and Go.
    - 5d (complex): split the `functions` loop into per-instruction-kind modules.
 6. **Share the value helpers** (complex; one family per commit). Vector accessors and
    slicing (`vectorAt`, `vectorSlice`, `vectorArray`, `swapElements`), `equalValues`,

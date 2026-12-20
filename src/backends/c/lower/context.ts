@@ -1,4 +1,5 @@
 import type { Expr } from '@/src/backend/imperative/code.ts';
+import type { CBoundaryOptions } from '@/src/backend/boundary-plan.ts';
 import type { Declaration, References } from '@/src/backend/reachable.ts';
 import type { ConcreteLayout, ConcreteProgram } from '@/src/concrete-ir/concrete-ir.ts';
 import type { CNames } from '../names.ts';
@@ -38,6 +39,12 @@ export type LowerContext = {
     program: ConcreteProgram;
     packageNames: CNames;
     tagText: (name: string) => Expr;
+    /** The C name of each function, by concrete code id. */
+    codes: Map<string, string>;
+    /** The return type of a function with an ABI, which an error union names. */
+    returns: (abi: { result: string; error?: string }) => string;
+    /** The boundary options of a library or host program, when it has one. */
+    boundary: CBoundaryOptions | undefined;
     unionHelper: (
         kind: UnionHelperKind,
         id: string,

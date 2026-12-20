@@ -1,5 +1,7 @@
 import type { ConcreteLayout, ConcreteProgram } from '@/src/concrete-ir/concrete-ir.ts';
 import type { Expr } from '@/src/backend/imperative/code.ts';
+import type { GoBoundaryOptions } from '@/src/backend/boundary-plan.ts';
+import type { Declaration, References } from '@/src/backend/reachable.ts';
 import type { GoNames } from '../names.ts';
 import type { GoFunction } from '../syntax.ts';
 
@@ -33,4 +35,13 @@ export type LowerContext = {
     hostImports: Set<string>;
     packageNames: GoNames;
     unsupported: (message: string) => never;
+    refs: References;
+    /** The package-level declarations, in the order they were added. */
+    declarations: Declaration[];
+    codeById: ReadonlyMap<string, ConcreteProgram['code'][number]>;
+    callCode: (id: string, environment: () => Expr, args: Expr[]) => Expr;
+    layouts: Map<string, ConcreteLayout>;
+    returns: (abi: { result: string; error?: string }) => string;
+    /** The boundary options of a host program, when it has one. */
+    boundary: GoBoundaryOptions | undefined;
 };
