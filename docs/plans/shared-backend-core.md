@@ -1112,11 +1112,75 @@ complete here when it lands.
        `errorRowMapping`, and both targets execute the same handler programs, so a wrong
        mapping fails on the corpus. Left as is: 55 lines in `go/lower/conversions.ts`, 53 in
        `c/lower/unions.ts` (unchanged).
-7. **Share storage, lens and write-back plumbing** (complex). `storage`, `endpoint`,
-   `incoming`, `flush`, `read`, `sumWriteBack`, `sumValue`, `rewrap`, `splitWrapper`,
-   `onlyCase`, `element`. These already share `Storage`, `Locals` and `writeback`; what
-   remains is the Go/C-parallel glue. The dialect carries the parallel-assignment hook and
-   the liveness-address leaf. Gate: lens staging, writeback and captured-cleanup lanes.
+7. **Share storage, lens and write-back plumbing** (complex; audited, and the passing helpers
+   are planned in [shared-storage-plumbing](shared-storage-plumbing.md)). `storage`,
+   `endpoint`, `incoming`, `flush`, `read`, `sumWriteBack`, `sumValue`, `rewrap`,
+   `splitWrapper`, `onlyCase`, `element`. These already share `Storage`, `Locals` and
+   `writeback`; what remains is the Go/C-parallel glue. The dialect carries the
+   parallel-assignment hook and the liveness-address leaf. Gate: lens staging, writeback and
+   captured-cleanup lanes.
+   - **Audit result (2026-12-20).** Measured on `c/lower/storage.ts` (293 lines),
+     `go/lower/storage.ts` (204) and `go/lower/unions.ts` (110, where Go keeps `sumParts`,
+     `sumValue` and `sumWriteBack`; C has them in `storage.ts`). Three of the eleven helpers
+     are byte-for-byte the same in both targets except for names they already receive, and a
+     fourth and fifth differ by one spelled statement. The rest differ in the leaf shape
+     (Go's deferred `expression` thunk and `key`, C's `lvalue`) or in the emitted construct.
+     Hooks below count operations that spell target text or build a target leaf. `layout`,
+     `program` and `unsupported` are data and diagnostics, not hooks. `dot` and `star` are
+     the existing per-target member and dereference spellers, counted where used.
+   - **`sumParts`: share** (0 hooks; about 28 lines per target, C 138-165, Go
+     `unions.ts` 9-37). Pure layout inspection (a tag plus `v<k>[_<n>]` pointer fields),
+     identical text. The same file also repeats "the pointers of variant k, sorted by
+     index, and whether it has several" in `sumValue`, `sumWriteBack` and `splitWrapper` in
+     both targets (about 4 lines each, 6 sites); a shared `variantPointers` returns it.
+   - **`endpoint`: share** (0 hooks; 22 lines per target). Reads only `layout`,
+     `program.abis`, `program.layouts`, `unsupported` and `sumParts`; the two bodies are
+     identical.
+   - **`flush`: share** (3 hooks, all one line: `dot`, `store`, and the target's `read`;
+     saves about 20 of 24 lines per target). The two bodies differ only in the pushed
+     statement, ``cc`*p = v;` `` against ``go`*p = v` `` (C statements carry the semicolon),
+     and in `read`, which stays per target.
+   - **`incoming`: share, narrowly** (3 hooks: `dot`, `star`, and a `scatteredLeaf` builder
+     for Go's thunk plus `key` against C's eager expression; saves about 14 to 18 lines per
+     target). The plain pointer-read leaf has the same shape in both and needs no hook.
+     Weakest of the four: if the implementation finds the leaf typing needs more than the
+     builder, drop it and record it here as kept.
+   - **`read`: kept per target** (4 hooks: aggregate construction, which is positional
+     `(T){a, b}` with a `{0}` fallback in C and keyed `T{f: a}` plus `activeLocals.aggregate`
+     in Go; the deferred-leaf expression resolver (`code(...)` in Go); `zero`; and the
+     per-target `rewrap`). The skeleton is about 8 lines per target.
+   - **`rewrap`: kept per target** (5 hooks; about 25 lines per target). The call site is
+     the same idea but the helper registry is not: C keys `unionHelpers`, wraps in
+     `refs.within`, pushes a prototype `Declaration` and a helper with the `;`-terminated
+     body, in compound-literal syntax with `.as.v0`; Go keeps its own `rewraps` map with
+     `packageNames.unique` and `addHelper` over a `GoFunction` thunk, in keyed struct
+     syntax. Saves about 10 lines for those hooks.
+   - **`splitWrapper`: kept per target** (4 or more hooks; 41 lines C, 43 Go). Each of its
+     four leaves differs: Go's carry `key` and thunks, C's carry `lvalue`; the slot is
+     `.as.v0` against `.v0`; the address is ``cc`&${place}` `` against ``go`&(*a).v0` ``. Only
+     the scattered branch (about 12 lines) is common and it still needs the leaf hook.
+   - **`storage` (the split function): kept per target** (2 hooks, about 7 lines saved).
+     The shell is "wrapper, else map the item fields" and the only shared lines are the
+     guard and the map; the item leaf is target text. The shared version is longer than
+     what it replaces.
+   - **`sumValue`: kept per target** (4 hooks; 25 lines C, 38 Go). C builds a nested
+     ternary of compound literals. Go cannot (no conditional expression), so it emits an
+     immediately invoked `func() T { switch ... }()`, with a different single-arm case. The
+     construct is not the same, not just spelled differently.
+   - **`sumWriteBack`: kept per target** (4 hooks beyond `store`: the `if` statement form,
+     the trap (`abort();` against `panic(...)`), the `!=` and `==` condition spelling, and
+     the statement terminator; 22 lines C, 32 Go). The saving is about 12 lines per target
+     for four hooks. The repeated pointer selection moves out through `variantPointers`.
+   - **`onlyCase` and `element`: kept per target** (2 and 6 lines per target; one hook,
+     `unsupported`). `onlyCase` also depends on `variant`, which differs (C returns the
+     constructor `name`). A shared factory would be as long as the eight lines it removes
+     from each target, so it saves nothing. They are free to move into the shared module
+     if a later phase needs them there.
+   - **Result.** `sumParts`, `endpoint`, `flush` and `incoming` go to a shared module:
+     about 80 lines come out of each target (including the type entries in each
+     `context.ts`) for roughly 90 shared lines, plus about 8 lines of wiring per target.
+     Seven helpers stay (`read`, `rewrap`, `splitWrapper`, `storage`, `sumValue`,
+     `sumWriteBack`, `onlyCase`/`element`). Phase 7 is complete when the plan linked above lands.
 8. **Share the instruction loop** (complex; split by instruction kind). Calls and
    adapters, constructs and projections, matches and branches, closures and restoration,
    natives. One kind per commit, Go first. Ownership, string switches and closure lifting
