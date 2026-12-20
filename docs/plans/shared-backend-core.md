@@ -1050,6 +1050,38 @@ complete here when it lands.
      - The semantics are already pinned by `runtime-spec.ts` (`charList`: code points in order,
        the empty string), which both targets execute. Left as is: 29 lines in
        `go/lower/conversions.ts`, 45 in `c/lower/natives.ts` (unchanged).
+   - **`print`: kept per target** (stop rule; no code change). Measured on
+     `go/lower/print.ts` (138 lines) and `c/lower/print.ts` (135). This is the closest call of
+     the three: the skeleton is real and about 45 lines of each file (descriptor, then
+     scalar, vector, tuple and union, the cons-cell list as one array, and one `{"kind":
+     "variant", ...}` arm per constructor), and the order of those cases is the output shape.
+     Unlike `equalValues` the skeleton is not the smaller part, but it is spelled through the
+     leaves, so the hooks sit on nearly every line of it.
+     - Hooks a shared version would need: write literal text (`fputs`/`putchar` against
+       `fmt.Print`, used for the opaque descriptor, `null`, every `,[]` and the variant
+       prefix and suffix); print a scalar by kind (C `print_int`, `print_uint`, `print_char`,
+       `print_number`, `print_string` and a `fputs` ternary for bool; Go `fmt.Print` for words,
+       `printString(string(c))` for char, an inline `if/else` for bool); the vector loop
+       header and the element accessor (`for (size_t i = 0; i < v.length; i++)` and
+       `.elements[i]` against `for i := range v` and `(v)[i]`); the tuple item accessor
+       (`field(expr, i)` against `dot(expr, name)`); the helper registry (C `unionHelper`
+       with a `void` result and a `value` parameter; Go `printers` and `printerNames`,
+       `packageNames.unique`, `addHelper`, and a `pkg('fmt')` import that must also run in
+       the helper); the cons-cell walk (`int first = 1;` against `first := true`, the flag
+       test and reset, the head and tail projections `field(payload('value', id, 1), n)`
+       against `(*value.v1).itemN`, and the `value = tail` step); and the variant branch head
+       (`if (value.tag == ..)` against `if value.tag == ..`). That is 10 hooks, against a
+       budget of about three.
+     - What does not line up: C alone checks that the list tail keeps the layout and returns
+       `unsupported` otherwise; Go alone calls `pkg('fmt')` on every entry and returns
+       `descriptors` for `lowerGo` to read back; the unsupported messages differ. Hoisting
+       those into options adds more hooks.
+     - Drift is already guarded. The structured output shapes are what the reference
+       evaluator prints, and every corpus program's output is compared with it on both
+       targets. `runtime-spec.ts` pins the string `print` display rule and `number-display`
+       that the scalar leaves implement, and `test/c/print.test.ts` and
+       `test/c/branch-print.test.ts` pin the complete C text of the printer helpers. Left as
+       is: `go/lower/print.ts` 138 lines, `c/lower/print.ts` 135 (unchanged).
 7. **Share storage, lens and write-back plumbing** (complex). `storage`, `endpoint`,
    `incoming`, `flush`, `read`, `sumWriteBack`, `sumValue`, `rewrap`, `splitWrapper`,
    `onlyCase`, `element`. These already share `Storage`, `Locals` and `writeback`; what
