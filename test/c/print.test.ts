@@ -64,12 +64,9 @@ it('prints complete thin-update C', () => {
 #include <stdbool.h>
 #include <errno.h>
 typedef struct Unit Unit;
-typedef struct Callable_Value_475c0aaa32 Callable_Value_475c0aaa32;
 typedef struct Lens_int64_t Lens_int64_t;
 typedef Unit (*Func_int64_t_to_Unit_2fccd960d6)(void *, int64_t);
-typedef Unit (*Func_to_Unit_7c760fc1f2)(void *);
 struct Unit { unsigned char inhabitant; };
-struct Callable_Value_475c0aaa32 { void *environment; Func_to_Unit_7c760fc1f2 dispose; };
 struct Lens_int64_t { int64_t *read; Func_int64_t_to_Unit_2fccd960d6 restore; void *context; };
 typedef struct { int64_t read0; } Backing_int64_t;
 static size_t live_contexts = 0;
@@ -123,15 +120,12 @@ typedef struct Tuple_Int_Int Tuple_Int_Int;
 typedef struct Lens_int64_t Lens_int64_t;
 typedef struct Scattered_Lens_int64_t_Lens_int64_t Scattered_Lens_int64_t_Lens_int64_t;
 typedef struct Unit Unit;
-typedef struct Callable_Value_475c0aaa32 Callable_Value_475c0aaa32;
 typedef Unit (*Func_int64_t_to_Unit_2fccd960d6)(void *, int64_t);
-typedef Unit (*Func_to_Unit_7c760fc1f2)(void *);
 typedef Unit (*Func_Tuple_Int_Int_to_Unit_ced04cc5f1)(void *, Tuple_Int_Int);
 struct Tuple_Int_Int { int64_t item0; int64_t item1; };
 struct Lens_int64_t { int64_t *read; Func_int64_t_to_Unit_2fccd960d6 restore; void *context; };
 struct Scattered_Lens_int64_t_Lens_int64_t { Lens_int64_t item0; Lens_int64_t item1; Func_Tuple_Int_Int_to_Unit_ced04cc5f1 restore; void *context; };
 struct Unit { unsigned char inhabitant; };
-struct Callable_Value_475c0aaa32 { void *environment; Func_to_Unit_7c760fc1f2 dispose; };
 typedef struct { int64_t read0; int64_t read1; } Backing_int64_t_int64_t;
 static size_t live_contexts = 0;
 Unit inc(void *environment, Scattered_Lens_int64_t_Lens_int64_t x_y);
@@ -192,18 +186,15 @@ it('prints complete returned-scattered C', () => {
 #include <errno.h>
 typedef struct Tuple_Int_Int Tuple_Int_Int;
 typedef struct Unit Unit;
-typedef struct Callable_Value_475c0aaa32 Callable_Value_475c0aaa32;
 typedef struct Lens_int64_t_to_bool Lens_int64_t_to_bool;
 typedef struct Tuple_Bool_Tuple_Int_Int Tuple_Bool_Tuple_Int_Int;
 typedef struct Lens_int64_t_to_Tuple_Int_Int Lens_int64_t_to_Tuple_Int_Int;
 typedef struct Scattered_Lens_int64_t_to_bool_Lens_int64_t_to_Tuple_Int_Int Scattered_Lens_int64_t_to_bool_Lens_int64_t_to_Tuple_Int_Int;
 typedef Unit (*Func_Tuple_Bool_Tuple_Int_Int_to_Unit_20e108cc17)(void *, Tuple_Bool_Tuple_Int_Int);
 typedef Unit (*Func_bool_to_Unit_253997dc03)(void *, bool);
-typedef Unit (*Func_to_Unit_7c760fc1f2)(void *);
 typedef Unit (*Func_Tuple_Int_Int_to_Unit_ced04cc5f1)(void *, Tuple_Int_Int);
 struct Tuple_Int_Int { int64_t item0; int64_t item1; };
 struct Unit { unsigned char inhabitant; };
-struct Callable_Value_475c0aaa32 { void *environment; Func_to_Unit_7c760fc1f2 dispose; };
 struct Lens_int64_t_to_bool { int64_t *read; bool *replacement; Func_bool_to_Unit_253997dc03 restore; void *context; };
 struct Tuple_Bool_Tuple_Int_Int { bool item0; Tuple_Int_Int item1; };
 struct Lens_int64_t_to_Tuple_Int_Int { int64_t *read; Tuple_Int_Int *replacement; Func_Tuple_Int_Int_to_Unit_ced04cc5f1 restore; void *context; };
@@ -324,16 +315,13 @@ it('prints complete user-focus-thin C', () => {
 #include <errno.h>
 typedef struct Tuple_Int_Int Tuple_Int_Int;
 typedef struct Unit Unit;
-typedef struct Callable_Value_475c0aaa32 Callable_Value_475c0aaa32;
 typedef struct Lens_int64_t_to_bool Lens_int64_t_to_bool;
 typedef struct Tuple_Bool_Int Tuple_Bool_Int;
 typedef struct Lens_Tuple_Int_Int_to_Tuple_Bool_Int Lens_Tuple_Int_Int_to_Tuple_Bool_Int;
 typedef Unit (*Func_bool_to_Unit_253997dc03)(void *, bool);
-typedef Unit (*Func_to_Unit_7c760fc1f2)(void *);
 typedef Unit (*Func_Tuple_Bool_Int_to_Unit_cd8118c269)(void *, Tuple_Bool_Int);
 struct Tuple_Int_Int { int64_t item0; int64_t item1; };
 struct Unit { unsigned char inhabitant; };
-struct Callable_Value_475c0aaa32 { void *environment; Func_to_Unit_7c760fc1f2 dispose; };
 struct Lens_int64_t_to_bool { int64_t *read; bool *replacement; Func_bool_to_Unit_253997dc03 restore; void *context; };
 struct Tuple_Bool_Int { bool item0; int64_t item1; };
 struct Lens_Tuple_Int_Int_to_Tuple_Bool_Int { Tuple_Int_Int *read; Tuple_Bool_Int *replacement; Func_Tuple_Bool_Int_to_Unit_cd8118c269 restore; void *context; };

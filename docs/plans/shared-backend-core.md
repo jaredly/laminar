@@ -696,8 +696,8 @@ Still open from the slices above:
 
 - (Done in phase 3: Go's function, import and type mentions are recorded as lowering
   mentions them, and `go/reachable.ts` no longer reads printed text.)
-- C type roots are every `type()` mention, including expressions later deleted, and the
-  capture-free `Callable_Value_…` typedef is still emitted.
+- (Done in phase 4: C type roots come from the mentions of kept code, and the capture-free
+  `Callable_Value_…` typedef is no longer emitted unless a value is read.)
 - Runtime helper *specifications* (string equality, vector bounds, number formatting,
   equality, printing) exist only as per-target code; tests catch drift late
   (audit §5.3, §8.3).
@@ -834,10 +834,33 @@ complete here when it lands.
      shared its name (`first`, `handle`); the structural walk does not. Neither changes the
      corpus output. `test/function-conversion-execution.test.ts` ("do not race, by the Go race
      detector") fails on `main` too, with a type error unrelated to Go.
-4. **C type roots follow kept code** (complex). Attribute the types a shared helper's
+4. ✅ **C type roots follow kept code** (complex, complete). Attribute the types a shared helper's
    signature mentions to the helper rather than to its first caller, and make type roots
    come from kept functions only. This also drops the unused `Callable_Value_…` typedef.
    C text shrinks; Go is unaffected.
+   - Done. `type()` records a mention through `References.use` once executable code starts
+     (declaration text lists its own dependencies), and `retained()` walks one graph, the
+     recorded mentions plus `declarationTypes`, from the roots; `typeRoots` is gone. A type
+     is kept only if a kept function, helper or declaration mentions it (so does a tag
+     constant, which is declared with its union).
+   - Attribution: the result and parameter types of `unionHelper` and `vectorHelper` are
+     thunks evaluated inside `within(helper)`, and a helper's name spells its type with
+     `spelling` (a non-mention), so a later caller keeps what the helper needs even if the
+     first caller is dropped. The same holds for function prototypes, result-adapter
+     signatures and context types, restoration prototypes, and `Backing_…` types (which
+     re-mention their field layouts under their own name). The always-printed (unnamed)
+     host wrappers are roots. Only `main`'s entry printing and dropping mention types as roots.
+   - Mentions follow what survives: a zero callable is a thunk in `values` (spelled when
+     read), and `declare` spells a local's type and zero under `ignoring`; after the shared
+     passes, `mentionDeclared` mentions the types of the declarations still in the body (and
+     of the locals a restoration context captures).
+   - Validation: Go output is byte-identical for all 818 programs. C shrinks from 118,766 to
+     117,911 lines over the same programs (341 of 818 files change). Every difference is a removal:
+     682 lines of `Callable_Value_…` forward typedefs and struct definitions, and 173 lines of
+     the `Func_to_Unit_…` dispose typedefs only they used. Nothing else is added or changed;
+     `(void)` stays at 5,982. 373 files had an unused `Callable_Value_…` and 32 still do (the
+     value is read, then dropped by a pass: the type is mentioned where it is spelled).
+     All 817 emitted programs compile with `cc -fsyntax-only`.
 5. **Split `c/lower.ts` and `go/lower.ts` into modules** (complex; two commits per
    target, so four sub-phases, each a verbatim move). Introduce an explicit `LowerContext`
    (names, storage, locals, references, layout tables) and move closures out by family:
@@ -884,7 +907,7 @@ and sample programs (817) plus `examples/guess-my-number.lm`, the file this plan
 
 | Target | Lines | `(void)` |
 | --- | ---: | ---: |
-| C | 118,766 | 5,982 |
+| C | 118,766 (117,911 after phase 4) | 5,982 |
 | Go | 80,831 | 0 |
 
 The earlier figure of 769 programs predates later corpus additions. The script output is

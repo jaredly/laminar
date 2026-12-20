@@ -29,3 +29,17 @@ execute(
     () => expectRun('native', 'fn maker(n) {fn (x) {n + x}}\nmaker(2)(3)', { expected: 5 }),
     60000,
 );
+
+it('keeps a type only for the code that is kept', () => {
+    // The thin-update program builds a capture-free callable value that nothing reads.
+    const code = compile('fn inc(~x) {x := x + 1}\n{let x = 1\n inc(~x)\n x}');
+    expect(code).not.toContain('Callable_Value');
+    expect(code).toContain('struct Lens_int64_t');
+});
+
+it('attributes a shared helper signature to the helper, not its first caller', () => {
+    // `print` and `drop` of the entry result share one helper per union; both stay declared.
+    const code = compile('[1, 2, 3]');
+    expect(code).toMatch(/void print_List_Int\(List_Int value\)/);
+    expect(code).toMatch(/Unit drop_List_Int\(List_Int value\)/);
+});

@@ -80,7 +80,7 @@ type Lens = {
     finish: Completion;
     forwarded?: { expression: string; rest: Completion };
 };
-type Variable = { name: string; type: string };
+type Variable = { name: string; type: string; layout?: string };
 const unsupported = (message: string): never => {
     throw new BackendDiagnostic('unsupported-c', message);
 };
@@ -146,25 +146,31 @@ export function lowerC(
     const codes = functionNames(program, packageNames);
     const { names, abis: abiNames } = layoutNames(program, packageNames, cScalars);
     const tags = unionTagNames(program, names, packageNames);
-    const tagValue = (id: string, n: number) => tags.get(id)![n]!;
+    // The constants are declared with their union's type, which a mention keeps.
+    const tagValue = (id: string, n: number) => {
+        if (trackTypeUses) use(names.get(id)!);
+        return tags.get(id)![n]!;
+    };
     // Each body's parameter and local names avoid every package name it can call.
     const naming = new Map(
         program.code.map((c) => [c.id, localNames(program, c, new CNames(packageNames.taken))]),
     );
     const declarationTypes = typeDependencies(program, names, abiNames);
-    const typeRoots = new Set<string>();
+    // Which functions and types each generated function mentions, recorded as lowering
+    // mentions them (see References). Type declarations list their own dependencies, so they
+    // are not recorded: `trackTypeUses` is off until the executable code starts.
     let trackTypeUses = false;
-    // Which functions each generated function calls or points to, recorded as lowering
-    // mentions them (see References). Types stay conservative roots, as before.
     const refs = new References();
     const use = <T extends string>(name: T): T => refs.use(name);
     const type = (id: string): string => {
         const union = boxedUnion(id);
         if (union !== undefined) return `${type(variant(union, 0).layout)} *`;
         const name = names.get(id)!;
-        if (trackTypeUses) typeRoots.add(name);
+        if (trackTypeUses) use(name);
         return name;
     };
+    /** A type's name as part of another name, which is not a mention of the type. */
+    const spelling = (id: string): string => refs.ignoring(() => type(id));
     const layout = (id: string): ConcreteLayout =>
         boxedUnion(id) !== undefined
             ? // A pointer, which nothing looks inside of: see `boxLayout`.
@@ -281,7 +287,7 @@ export function lowerC(
         const key = cText`rewrap:${id}`;
         let name = unionHelpers.get(key);
         if (!name) {
-            const helper = (name = cText`rewrap_${type(id)}`);
+            const helper = (name = cText`rewrap_${spelling(id)}`);
             unionHelpers.set(key, helper);
             use(helper);
             refs.within(helper, () => {
@@ -517,10 +523,8 @@ export function lowerC(
         u64: 'uint64_t',
         bool: '_Bool',
     } as const;
-    const retained = () => ({
-        types: reachableNames(declarationTypes, typeRoots),
-        functions: reachableNames(refs.graph(), refs.roots),
-    });
+    /** Everything reachable from the roots: functions and types alike, by recorded mention. */
+    const retained = () => reachableNames(refs.graph(declarationTypes), refs.roots);
     /** Struct types generated while lowering bodies (lens backing, restoration contexts). They
      * are printed with the other types, not among the prototypes. */
     const auxTypes: Declaration[] = [];
@@ -532,17 +536,12 @@ export function lowerC(
             ...auxTypes,
             ...declarations.slice(executableStart),
         ]
-            .filter(
-                (d) =>
-                    !(d instanceof Declaration) ||
-                    live.types.has(d.name) ||
-                    live.functions.has(d.name),
-            )
+            .filter((d) => !(d instanceof Declaration) || live.has(d.name))
             .map(String);
     };
     /** Functions that nothing reachable from `main` or a host export mentions are dropped. */
     const retainedFunctions = (all: TranslationUnit['functions']) => {
-        const live = retained().functions;
+        const live = retained();
         // The library's exported functions are unnamed: they are the roots themselves.
         return all.filter((f) => f.name === undefined || live.has(f.name));
     };
@@ -574,7 +573,7 @@ export function lowerC(
     const returns = (abi: { result: string; error?: string }): string => {
         if (!abi.error) return type(abi.result);
         const { name } = outcomes.get(outcomeKey(abi))!;
-        if (trackTypeUses) typeRoots.add(name);
+        if (trackTypeUses) use(name);
         return name;
     };
     /** What a function with this ABI returns when it does not throw. */
@@ -644,8 +643,11 @@ export function lowerC(
         ),
         ...(runtime?.functions.map((f) => new Declaration(f.name, f.signature + ';')) ?? []),
     );
+    // A prototype's types belong to its function: nothing keeps them if the function goes.
     program.code.forEach((c) =>
-        declarations.push(new Declaration(codes.get(c.id)!, signature(c) + ';')),
+        refs.within(codes.get(c.id)!, () =>
+            declarations.push(new Declaration(codes.get(c.id)!, signature(c) + ';')),
+        ),
     );
     const helpers: TranslationUnit['functions'] = [];
     let helperCounter = 0;
@@ -671,18 +673,20 @@ export function lowerC(
             | 'host_random'
             | 'host_input',
         id: string,
-        result: string,
+        result: () => string,
         generate: (body: Statement[]) => void,
-        parameter = type(id),
+        parameter: () => string = () => type(id),
     ): string => {
         const key = cText`${kind}:${id}`;
         const existing = unionHelpers.get(key);
         if (existing) return use(existing);
-        const name = cText`${kind}_${type(id)}`;
+        const name = cText`${kind}_${spelling(id)}`;
         unionHelpers.set(key, name);
         use(name);
+        // The signature's types are the helper's, not its first caller's.
         refs.within(name, () => {
-            const signature = cText`${result}${result.endsWith('*') ? '' : ' '}${name}(${parameter} value)`;
+            const returned = result();
+            const signature = cText`${returned}${returned.endsWith('*') ? '' : ' '}${name}(${parameter()} value)`;
             declarations.push(new Declaration(name, signature + ';'));
             const body: Statement[] = ['(void)value;'];
             generate(body);
@@ -748,18 +752,20 @@ export function lowerC(
     const vectorHelper = (
         kind: string,
         id: string,
-        result: string,
-        parameters: string,
+        result: () => string,
+        parameters: () => string,
         generate: (body: Statement[]) => void,
     ): string => {
         const key = cText`${kind}:${id}`;
         const existing = vectorHelpers.get(key);
         if (existing) return use(existing);
-        const name = cText`vector_${kind}_${type(id)}`;
+        const name = cText`vector_${kind}_${spelling(id)}`;
         vectorHelpers.set(key, name);
         use(name);
+        // The signature's types are the helper's, not its first caller's.
         refs.within(name, () => {
-            const signature = cText`${result}${result.endsWith('*') ? '' : ' '}${name}(${parameters})`;
+            const returned = result();
+            const signature = cText`${returned}${returned.endsWith('*') ? '' : ' '}${name}(${parameters()})`;
             declarations.push(new Declaration(name, signature + ';'));
             const body: Statement[] = [];
             generate(body);
@@ -778,8 +784,8 @@ export function lowerC(
         vectorHelper(
             'slice',
             id,
-            type(id),
-            cText`${type(id)} value, int64_t start, int64_t end`,
+            () => type(id),
+            () => cText`${type(id)} value, int64_t start, int64_t end`,
             (body) =>
                 body.push(
                     {
@@ -801,8 +807,8 @@ export function lowerC(
         vectorHelper(
             'swap',
             id,
-            type(result),
-            cText`${type(id)} value, int64_t i, int64_t j`,
+            () => type(result),
+            () => cText`${type(id)} value, int64_t i, int64_t j`,
             (body) =>
                 body.push(
                     {
@@ -820,8 +826,8 @@ export function lowerC(
         vectorHelper(
             'push',
             id,
-            type(id),
-            cText`${type(id)} value, ${type(element(id))} item`,
+            () => type(id),
+            () => cText`${type(id)} value, ${type(element(id))} item`,
             (body) =>
                 body.push(
                     {
@@ -855,8 +861,8 @@ export function lowerC(
         vectorHelper(
             'array',
             id,
-            type(id),
-            cText`int64_t length, ${type(element(id))} init`,
+            () => type(id),
+            () => cText`int64_t length, ${type(element(id))} init`,
             (body) => {
                 const none: Statement[] = [];
                 drop({ expression: 'init', layout: element(id) }, none);
@@ -883,8 +889,8 @@ export function lowerC(
         vectorHelper(
             'at',
             id,
-            cText`${type(element(id))} *`,
-            cText`${type(id)} value, int64_t index`,
+            () => cText`${type(element(id))} *`,
+            () => cText`${type(id)} value, int64_t index`,
             (body) =>
                 body.push(
                     {
@@ -923,54 +929,69 @@ export function lowerC(
      * gives up exactly one reference. A closure with no captures has no environment to count.
      */
     const shareCallable = (expr: Expr, id: string): Expr =>
-        cc`${unionHelper('share', id, type(id), (body) => {
-            body.pop();
-            body.push(
-                {
-                    head: 'if (value.environment)',
-                    body: [cc`${use('retain_context')}(value.environment);`],
-                },
-                'return value;',
-            );
-        })}(${expr})`;
+        cc`${unionHelper(
+            'share',
+            id,
+            () => type(id),
+            (body) => {
+                body.pop();
+                body.push(
+                    {
+                        head: 'if (value.environment)',
+                        body: [cc`${use('retain_context')}(value.environment);`],
+                    },
+                    'return value;',
+                );
+            },
+        )}(${expr})`;
     /** Deep copy for affine `dup`: each boxed payload gets its own allocation. */
     const duplicate = (expr: Expr, id: string): Expr => {
         const l = layout(id);
         if (isCallable(id)) return shareCallable(expr, id);
         if (l.kind === 'union')
-            return cc`${unionHelper('dup', id, type(id), (body) => {
-                body.push(cc`${type(id)} copy = value;`);
-                l.fields.forEach((_, n) => {
-                    const v = variant(id, n);
-                    const copied = duplicate(payload('value', id, n), v.layout);
-                    body.push({
-                        head: cc`${n ? 'else if' : 'if'} (value.tag == ${tagValue(id, n)})`,
-                        body: v.boxed
-                            ? [
-                                  cc`copy.as.v${n} = ${use('allocate_context')}(sizeof *copy.as.v${n});`,
-                                  cc`*copy.as.v${n} = ${copied};`,
-                              ]
-                            : [cc`copy.as.v${n} = ${copied};`],
+            return cc`${unionHelper(
+                'dup',
+                id,
+                () => type(id),
+                (body) => {
+                    body.push(cc`${type(id)} copy = value;`);
+                    l.fields.forEach((_, n) => {
+                        const v = variant(id, n);
+                        const copied = duplicate(payload('value', id, n), v.layout);
+                        body.push({
+                            head: cc`${n ? 'else if' : 'if'} (value.tag == ${tagValue(id, n)})`,
+                            body: v.boxed
+                                ? [
+                                      cc`copy.as.v${n} = ${use('allocate_context')}(sizeof *copy.as.v${n});`,
+                                      cc`*copy.as.v${n} = ${copied};`,
+                                  ]
+                                : [cc`copy.as.v${n} = ${copied};`],
+                        });
                     });
-                });
-                body.push('return copy;');
-            })}(${expr})`;
+                    body.push('return copy;');
+                },
+            )}(${expr})`;
         if (l.kind === 'string') return cc`${use('string_dup')}(${expr})`;
         if (l.kind === 'vector')
-            return cc`${vectorHelper('dup', id, type(id), cText`${type(id)} value`, (body) =>
-                body.push(
-                    cc`${type(id)} copy = {0};`,
-                    { head: 'if (!value.length)', body: ['return copy;'] },
-                    'copy.length = copy.capacity = value.length;',
-                    cc`copy.elements = ${use('allocate_context')}(copy.length * sizeof *copy.elements);`,
-                    {
-                        head: 'for (size_t i = 0; i < value.length; i++)',
-                        body: [
-                            cc`copy.elements[i] = ${duplicate('value.elements[i]', element(id))};`,
-                        ],
-                    },
-                    'return copy;',
-                ),
+            return cc`${vectorHelper(
+                'dup',
+                id,
+                () => type(id),
+                () => cText`${type(id)} value`,
+                (body) =>
+                    body.push(
+                        cc`${type(id)} copy = {0};`,
+                        { head: 'if (!value.length)', body: ['return copy;'] },
+                        'copy.length = copy.capacity = value.length;',
+                        cc`copy.elements = ${use('allocate_context')}(copy.length * sizeof *copy.elements);`,
+                        {
+                            head: 'for (size_t i = 0; i < value.length; i++)',
+                            body: [
+                                cc`copy.elements[i] = ${duplicate('value.elements[i]', element(id))};`,
+                            ],
+                        },
+                        'return copy;',
+                    ),
             )}(${expr})`;
         if (l.kind === 'record' && l.fields.every((f) => f.kind === 'value'))
             return cc`(${type(id)}){${joinCode(
@@ -994,32 +1015,44 @@ export function lowerC(
         if (!reaches(id)) return expr;
         if (isCallable(id)) return shareCallable(expr, id);
         if (l.kind === 'union')
-            return cc`${unionHelper('share', id, type(id), (body) => {
-                l.fields.forEach((_, n) => {
-                    const v = variant(id, n);
-                    const arm: Statement[] = v.boxed
-                        ? [cc`${use('retain_context')}(value.as.v${n});`]
-                        : reaches(v.layout)
-                          ? [cc`value.as.v${n} = ${shareValue(payload('value', id, n), v.layout)};`]
-                          : [];
-                    if (arm.length)
-                        body.push({
-                            head: cc`${body.length > 1 ? 'else if' : 'if'} (value.tag == ${tagValue(id, n)})`,
-                            body: arm,
-                        });
-                });
-                body.push('return value;');
-            })}(${expr})`;
+            return cc`${unionHelper(
+                'share',
+                id,
+                () => type(id),
+                (body) => {
+                    l.fields.forEach((_, n) => {
+                        const v = variant(id, n);
+                        const arm: Statement[] = v.boxed
+                            ? [cc`${use('retain_context')}(value.as.v${n});`]
+                            : reaches(v.layout)
+                              ? [
+                                    cc`value.as.v${n} = ${shareValue(payload('value', id, n), v.layout)};`,
+                                ]
+                              : [];
+                        if (arm.length)
+                            body.push({
+                                head: cc`${body.length > 1 ? 'else if' : 'if'} (value.tag == ${tagValue(id, n)})`,
+                                body: arm,
+                            });
+                    });
+                    body.push('return value;');
+                },
+            )}(${expr})`;
         if (l.kind === 'string') return cc`${use('string_share')}(${expr})`;
         if (l.kind === 'vector')
-            return cc`${vectorHelper('share', id, type(id), cText`${type(id)} value`, (body) =>
-                body.push(
-                    {
-                        head: 'if (value.elements)',
-                        body: [cc`${use('retain_context')}(value.elements);`],
-                    },
-                    'return value;',
-                ),
+            return cc`${vectorHelper(
+                'share',
+                id,
+                () => type(id),
+                () => cText`${type(id)} value`,
+                (body) =>
+                    body.push(
+                        {
+                            head: 'if (value.elements)',
+                            body: [cc`${use('retain_context')}(value.elements);`],
+                        },
+                        'return value;',
+                    ),
             )}(${expr})`;
         return cc`(${type(id)}){${joinCode(
             l.fields.map((f, n) => shareValue(field(expr, n), (f as { layout: string }).layout)),
@@ -1036,7 +1069,7 @@ export function lowerC(
         const key = cText`${kind}:${id}`;
         const existing = pairHelpers.get(key);
         if (existing) return use(existing);
-        const name = cText`${kind}_${type(id)}`;
+        const name = cText`${kind}_${spelling(id)}`;
         pairHelpers.set(key, name);
         use(name);
         refs.within(name, () => {
@@ -1131,48 +1164,61 @@ export function lowerC(
         const l = layout(data.layout);
         if (l.kind === 'union') {
             const id = data.layout;
-            const name = unionHelper('drop', id, type(unit.id), (body) => {
-                l.fields.forEach((_, n) => {
-                    const v = variant(id, n);
-                    const arm: Statement[] = [];
-                    const inner: Statement[] = [];
-                    drop({ expression: payload('value', id, n), layout: v.layout }, inner);
-                    // A box that other holders still reference is only released, not emptied.
-                    if (v.boxed && inner.length)
-                        arm.push({
-                            head: cc`if (${use('unique_context')}(value.as.v${n}))`,
-                            body: inner,
-                        });
-                    else arm.push(...inner);
-                    if (v.boxed) arm.push(cc`${use('release_context')}(value.as.v${n});`);
-                    if (arm.length)
-                        body.push({
-                            head: cc`${body.length > 1 ? 'else if' : 'if'} (value.tag == ${tagValue(id, n)})`,
-                            body: arm,
-                        });
-                });
-                body.push(cc`return ${zero(unit.id)};`);
-            });
+            const name = unionHelper(
+                'drop',
+                id,
+                () => type(unit.id),
+                (body) => {
+                    l.fields.forEach((_, n) => {
+                        const v = variant(id, n);
+                        const arm: Statement[] = [];
+                        const inner: Statement[] = [];
+                        drop({ expression: payload('value', id, n), layout: v.layout }, inner);
+                        // A box that other holders still reference is only released, not emptied.
+                        if (v.boxed && inner.length)
+                            arm.push({
+                                head: cc`if (${use('unique_context')}(value.as.v${n}))`,
+                                body: inner,
+                            });
+                        else arm.push(...inner);
+                        if (v.boxed) arm.push(cc`${use('release_context')}(value.as.v${n});`);
+                        if (arm.length)
+                            body.push({
+                                head: cc`${body.length > 1 ? 'else if' : 'if'} (value.tag == ${tagValue(id, n)})`,
+                                body: arm,
+                            });
+                    });
+                    body.push(cc`return ${zero(unit.id)};`);
+                },
+            );
             body.push(cc`${name}(${data.expression});`);
         } else if (l.kind === 'string') {
             body.push(cc`${use('string_drop')}(${data.expression});`);
         } else if (l.kind === 'vector') {
             const id = data.layout;
-            const name = vectorHelper('drop', id, 'void', cText`${type(id)} value`, (body) => {
-                if (slices)
-                    body.push({ head: 'if (value.capacity == SIZE_MAX)', body: ['abort();'] });
-                const each: Statement[] = [];
-                drop({ expression: 'value.elements[i]', layout: element(id) }, each);
-                if (each.length)
+            const name = vectorHelper(
+                'drop',
+                id,
+                () => 'void',
+                () => cText`${type(id)} value`,
+                (body) => {
+                    if (slices)
+                        body.push({ head: 'if (value.capacity == SIZE_MAX)', body: ['abort();'] });
+                    const each: Statement[] = [];
+                    drop({ expression: 'value.elements[i]', layout: element(id) }, each);
+                    if (each.length)
+                        body.push({
+                            head: cc`if (value.elements && ${use('unique_context')}(value.elements))`,
+                            body: [
+                                { head: 'for (size_t i = 0; i < value.length; i++)', body: each },
+                            ],
+                        });
                     body.push({
-                        head: cc`if (value.elements && ${use('unique_context')}(value.elements))`,
-                        body: [{ head: 'for (size_t i = 0; i < value.length; i++)', body: each }],
+                        head: 'if (value.elements)',
+                        body: [cc`${use('release_context')}(value.elements);`],
                     });
-                body.push({
-                    head: 'if (value.elements)',
-                    body: [cc`${use('release_context')}(value.elements);`],
-                });
-            });
+                },
+            );
             body.push(cc`${name}(${data.expression});`);
         } else if (l.fields.some((f) => f.name === 'dispose')) {
             body.push({
@@ -1197,7 +1243,7 @@ export function lowerC(
         return unionHelper(
             'char_list',
             result,
-            type(result),
+            () => type(result),
             (body) => {
                 body.pop();
                 body.push(
@@ -1229,7 +1275,7 @@ export function lowerC(
                     'return out;',
                 );
             },
-            type(program.layouts.find((l) => l.kind === 'string')!.id),
+            () => type(program.layouts.find((l) => l.kind === 'string')!.id),
         );
     };
     /** Natives that take and return plain data, by registered name. Lens natives are separate. */
@@ -1298,7 +1344,7 @@ export function lowerC(
             return cc`${unionHelper(
                 'host_random',
                 result,
-                type(result),
+                () => type(result),
                 (body) =>
                     body.push(
                         'static uint32_t state = 0;',
@@ -1319,7 +1365,7 @@ export function lowerC(
                         'state ^= state << 5;',
                         'return (int64_t)(state % (uint32_t)value);',
                     ),
-                type(parameters[0]!),
+                () => type(parameters[0]!),
             )}(${args[0]})`;
         return undefined;
     };
@@ -2271,6 +2317,8 @@ export function lowerC(
         const abi = program.abis.find((entry) => entry.id === w.abi)!;
         const name = cText`native${nativeCodes.size}`;
         nativeCodes.set(w.id, name);
+        // Unnamed, so always printed: whatever it mentions is kept.
+        refs.roots.add(name);
         refs.within(name, () => {
             const signature = cText`${returns(abi)} ${name}(void *environment${abi.arguments.map((id, i) => cText`, ${type(id)} arg${i}`).join('')})`;
             declarations.push(signature + ';');
@@ -3056,7 +3104,11 @@ export function lowerC(
                 const vector = endpoint(abi.arguments[2]!, 'read');
                 const source = read(storage.get(incoming('arg2', abi.arguments[2]!)), vector);
                 const restore = cText`restore_${name}`;
-                const restoreSignature = cText`${type(unit.id)} ${restore}(void *opaque, ${type(vector)} replacement)`;
+                const restoreSignature = refs.within(
+                    restore,
+                    () =>
+                        cText`${type(unit.id)} ${restore}(void *opaque, ${type(vector)} replacement)`,
+                );
                 declarations.push(new Declaration(restore, restoreSignature + ';'));
                 refs.within(restore, () =>
                     helpers.push({
@@ -3130,7 +3182,11 @@ export function lowerC(
             return unsupported('Result adapter requires a concrete body or native import');
         const raw = program.abis.find((a) => a.id === source.abi)!;
         const adapter = resultAdapters.get(w.id)!;
-        const signature = cText`${returns(abi)} ${adapter}(void *environment${abi.arguments.map((id, n) => cText`, ${type(id)} arg${n}`).join('')})`;
+        const signature = refs.within(
+            adapter,
+            () =>
+                cText`${returns(abi)} ${adapter}(void *environment${abi.arguments.map((id, n) => cText`, ${type(id)} arg${n}`).join('')})`,
+        );
         declarations.push(new Declaration(adapter, signature + ';'));
         if (w.kind === 'adapt-lens-result') {
             const context = `LensResult${adapter}`,
@@ -3141,7 +3197,11 @@ export function lowerC(
             auxTypes.push(
                 new Declaration(
                     context,
-                    cText`typedef struct { ${type(raw.result)} source; ${type(input)} read; ${separate ? cc`${type(replacement)} write;` : ''} } ${context};`,
+                    refs.within(
+                        context,
+                        () =>
+                            cText`typedef struct { ${type(raw.result)} source; ${type(input)} read; ${separate ? cc`${type(replacement)} write;` : ''} } ${context};`,
+                    ),
                 ),
             );
             // The restoration function runs when the lens ends; it and its context
@@ -3267,60 +3327,71 @@ export function lowerC(
         } else if (l.kind === 'union') {
             const names = l.fields.map((f) => f.name);
             const list = names.length === 2 && names[0] === 'nil' && names[1] === 'cons';
-            const name = unionHelper('print', id, 'void', (body) => {
-                if (list) {
-                    // The reference protocol prints cons cells as one JSON array.
-                    const cell = variant(id, 1);
-                    const tail = layout(cell.layout).fields[1] as { layout: string };
-                    if (tail.layout !== id) return unsupported('List tail changed its layout');
-                    body.push('int first = 1;', "putchar('[');");
-                    const loop: Statement[] = [
-                        { head: 'if (!first)', body: ["putchar(',');"] },
-                        'first = 0;',
-                    ];
-                    print(
-                        field(payload('value', id, 1), 0),
-                        (layout(cell.layout).fields[0] as { layout: string }).layout,
-                        loop,
-                    );
-                    loop.push(`value = ${field(payload('value', id, 1), 1)};`);
-                    body.push(
-                        { head: cText`while (value.tag == ${tagValue(id, 1)})`, body: loop },
-                        "putchar(']');",
-                    );
-                    return;
-                }
-                l.fields.forEach((f, n) => {
-                    const v = variant(id, n);
-                    const arm: Statement[] = [
-                        `fputs("{\\"kind\\":\\"variant\\",\\"name\\":\\"${tagText(f.name)}\\",\\"items\\":[", stdout);`,
-                    ];
-                    const contents = payload('value', id, n);
-                    const arity = constructorArity(program.semantic.generic.imports, l.key, f.name);
-                    if (arity === undefined) return unsupported(`Unknown constructor ${f.name}`);
-                    if (arity === 1) print(contents, v.layout, arm);
-                    else
-                        for (let k = 0; k < arity; k++) {
-                            if (k) arm.push("putchar(',');");
-                            print(
-                                field(contents, k),
-                                (layout(v.layout).fields[k] as { layout: string }).layout,
-                                arm,
-                            );
-                        }
-                    arm.push('fputs("]}", stdout);');
-                    body.push({
-                        head: `${n ? 'else if' : 'if'} (value.tag == ${tagValue(id, n)})`,
-                        body: arm,
+            const name = unionHelper(
+                'print',
+                id,
+                () => 'void',
+                (body) => {
+                    if (list) {
+                        // The reference protocol prints cons cells as one JSON array.
+                        const cell = variant(id, 1);
+                        const tail = layout(cell.layout).fields[1] as { layout: string };
+                        if (tail.layout !== id) return unsupported('List tail changed its layout');
+                        body.push('int first = 1;', "putchar('[');");
+                        const loop: Statement[] = [
+                            { head: 'if (!first)', body: ["putchar(',');"] },
+                            'first = 0;',
+                        ];
+                        print(
+                            field(payload('value', id, 1), 0),
+                            (layout(cell.layout).fields[0] as { layout: string }).layout,
+                            loop,
+                        );
+                        loop.push(`value = ${field(payload('value', id, 1), 1)};`);
+                        body.push(
+                            { head: cText`while (value.tag == ${tagValue(id, 1)})`, body: loop },
+                            "putchar(']');",
+                        );
+                        return;
+                    }
+                    l.fields.forEach((f, n) => {
+                        const v = variant(id, n);
+                        const arm: Statement[] = [
+                            `fputs("{\\"kind\\":\\"variant\\",\\"name\\":\\"${tagText(f.name)}\\",\\"items\\":[", stdout);`,
+                        ];
+                        const contents = payload('value', id, n);
+                        const arity = constructorArity(
+                            program.semantic.generic.imports,
+                            l.key,
+                            f.name,
+                        );
+                        if (arity === undefined)
+                            return unsupported(`Unknown constructor ${f.name}`);
+                        if (arity === 1) print(contents, v.layout, arm);
+                        else
+                            for (let k = 0; k < arity; k++) {
+                                if (k) arm.push("putchar(',');");
+                                print(
+                                    field(contents, k),
+                                    (layout(v.layout).fields[k] as { layout: string }).layout,
+                                    arm,
+                                );
+                            }
+                        arm.push('fputs("]}", stdout);');
+                        body.push({
+                            head: `${n ? 'else if' : 'if'} (value.tag == ${tagValue(id, n)})`,
+                            body: arm,
+                        });
                     });
-                });
-            });
+                },
+            );
             body.push(`${name}(${expr});`);
         } else unsupported('Entry result requires a host contract');
     };
     const functions: TranslationUnit['functions'] = program.code.map((c) =>
         refs.within(codes.get(c.id)!, () => {
-            const values = new Map<string, Expr>(),
+            // A value nothing reads is never spelled, so it mentions no types.
+            const values = new Map<string, Expr | (() => Expr)>(),
                 lenses = new Map<string, Lens>(),
                 places = new Map<string, View>();
             const locals = new Locals(cSyntax);
@@ -3360,6 +3431,17 @@ export function lowerC(
                 const argument = source?.type.args[n];
                 return argument?.tag === 'flow' && !!argument.owned;
             };
+            /** The layout of each local `declare` made, by name. */
+            const declaredLayouts = new Map<string, string>();
+            /** Mention the types of the declarations that survive in `body`. */
+            const mentionDeclared = <T extends Statement[]>(body: T): T => {
+                visit(body, (s) => {
+                    const id =
+                        isLocal(s) && s.kind === 'local' ? declaredLayouts.get(s.name) : undefined;
+                    if (id !== undefined) type(id);
+                });
+                return body;
+            };
             const declare = (
                 id: string,
                 expression: Expr,
@@ -3367,10 +3449,14 @@ export function lowerC(
                 name = fresh(),
                 options: { pure?: boolean; inline?: boolean; effect?: boolean } = {},
             ): string => {
-                variables.push({ name, type: type(id) });
-                const zeroInitial = same(expression, zero(id));
+                // A declaration the passes prune mentions nothing: `mentionDeclared` records the
+                // types of those that survive.
+                declaredLayouts.set(name, id);
+                const [declaredType, zeroed] = refs.ignoring(() => [type(id), zero(id)] as const);
+                variables.push({ name, type: declaredType, layout: id });
+                const zeroInitial = same(expression, zeroed);
                 body.push(
-                    locals.declaration(name, type(id), expression, {
+                    locals.declaration(name, declaredType, expression, {
                         ...options,
                         // A zero value nothing reads or writes has no purpose.
                         pure: options.pure || zeroInitial,
@@ -3772,8 +3858,10 @@ export function lowerC(
                     places.get(s.place) ?? unsupported('Unavailable C place'),
                     positions(s.path),
                 );
-            const value = (id: string) =>
-                values.get(id) ?? unsupported('Indirect/function value requires phase 6');
+            const spelled = (v: Expr | (() => Expr) | undefined): Expr | undefined =>
+                typeof v === 'function' ? v() : v;
+            const value = (id: string): Expr =>
+                spelled(values.get(id)) ?? unsupported('Indirect/function value requires phase 6');
             // A lens needs no restoration when every endpoint is a plain read pointer.
             const homogeneous = (id: string): boolean => {
                 const l = layout(id);
@@ -3878,7 +3966,12 @@ export function lowerC(
                     if (isLocal(s) && s.kind === 'set') references.add(s.name);
                 });
                 const captured = candidates.filter((v) => references.has(v.name));
-                contextFields.unshift(...captured.map((v) => `${v.type} ${v.name};`));
+                contextFields.unshift(
+                    ...captured.map((v) => {
+                        if (v.layout !== undefined) type(v.layout);
+                        return `${v.type} ${v.name};`;
+                    }),
+                );
                 const replacements = new Map(
                     captured.map((v) => [
                         v.name,
@@ -3922,7 +4015,7 @@ export function lowerC(
                         body: [
                             cc`${context} *ctx = opaque;`,
                             '(void)replacement;',
-                            ...rewriteBody(suppressUnused(locals, cleanup, [])),
+                            ...mentionDeclared(rewriteBody(suppressUnused(locals, cleanup, []))),
                             cc`${use('release_context')}(ctx);`,
                             cc`return ${zero(unit.id)};`,
                         ],
@@ -4081,6 +4174,7 @@ export function lowerC(
                     name = locals.reference(`back${index}`),
                     fields: string[] = [],
                     fieldTypes: string[] = [],
+                    fieldLayouts: string[] = [],
                     init: Statement[] = [];
                 /** What each endpoint denotes after the call: its own live storage or the backing. */
                 const live = new Map<string, Data>();
@@ -4118,6 +4212,7 @@ export function lowerC(
                         });
                         fields.push(cText`${type(input.layout)} ${r};`);
                         fieldTypes.push(type(input.layout));
+                        fieldLayouts.push(input.layout);
                         // Heap backing is not zeroed; stack backing is, so only a nonzero
                         // value needs writing there.
                         const initial = read(d, input.layout);
@@ -4126,6 +4221,7 @@ export function lowerC(
                         if (output?.kind === 'pointer' && output.layout) {
                             fields.push(cText`${type(output.layout)} ${w};`);
                             fieldTypes.push(type(output.layout));
+                            fieldLayouts.push(output.layout);
                             if (escapes) init.push(cc`${name}->${w} = ${zero(output.layout)};`);
                         }
                         return cc`(${type(id)}){.read=&${name}${escapes ? '->' : '.'}${r}${output ? cc`, .replacement=&${name}${escapes ? '->' : '.'}${w}` : ''}}`;
@@ -4163,10 +4259,13 @@ export function lowerC(
                             .slice(0, 60)}`,
                     );
                     backingTypes.set(backingKey, backingType);
+                    // Other bodies share this definition, so its types are its own, not this one's.
+                    const defined = backingType;
+                    refs.within(defined, () => fieldLayouts.forEach(type));
                     auxTypes.push(
                         new Declaration(
-                            backingType,
-                            cText`typedef struct { ${backingKey || 'unsigned char inhabitant;'} } ${backingType};`,
+                            defined,
+                            cText`typedef struct { ${backingKey || 'unsigned char inhabitant;'} } ${defined};`,
                         ),
                     );
                 }
@@ -4450,7 +4549,7 @@ export function lowerC(
                         storage.put(ref(step.slot), { expression: zero(unit.id), layout: unit.id });
                     } else if (step.kind === 'discard') {
                         const lens = lenses.get(step.value),
-                            expression = values.get(step.value);
+                            expression = spelled(values.get(step.value));
                         if (lens) lens.finish(way);
                         else if (expression !== undefined)
                             drop({ expression, layout: outputLayouts.get(step.value)! }, way);
@@ -4705,7 +4804,7 @@ export function lowerC(
                                 })
                                 .join('');
                             if (!i.captures.length && !entries) {
-                                values.set(i.out.id, zero(id));
+                                values.set(i.out.id, () => zero(id));
                                 continue;
                             }
                             if (
@@ -4988,7 +5087,7 @@ export function lowerC(
                                 cell(thrown, type(from), value(i.value), body);
                                 leave(thrown, from, i.unwind, body, undefined, !!i.uncaught);
                             }
-                            values.set(i.out.id, zero(id));
+                            values.set(i.out.id, () => zero(id));
                             continue;
                         }
                         case 'try': {
@@ -5769,7 +5868,7 @@ export function lowerC(
                         // Spelled here, since asking `zero` for it would keep the type.
                         unit: `(${names.get(unit.id)}){0}`,
                     },
-                    suppressUnused(locals, placed, parameterNames),
+                    mentionDeclared(suppressUnused(locals, placed, parameterNames)),
                 ),
             };
         }),
