@@ -997,6 +997,38 @@ complete here when it lands.
      - Left as is: `go/lower/vectors.ts` 107 lines, `c/lower/vectors.ts` 186 lines
        (unchanged before and after). The remaining phase 6 families (`equalValues`,
        `charList`, `print`, `converted`) are judged separately.
+   - **`equalValues`: kept per target** (stop rule; no code change). Measured on
+     `go/lower/equality.ts` (74 lines) and `c/lower/equality.ts` (123 lines, of which about 35
+     are the `pairHelper` registry and `isDirect`). Unlike vectors this one does have a shared
+     skeleton (scalar, unit, union, vector, record, each a short helper body) and the bodies
+     already use the shared `Statement` and `Expr` types. The skeleton is still the smaller
+     part of each file; every leaf is target text.
+     - Hooks a shared version would need: the by-value test (Go `isScalarStorage`, which
+       includes strings and `==`; C `isDirect`, which excludes strings and then needs a
+       separate `string_same` case and a `unit` that is the literal `1`, where Go folds unit
+       into `==`), the helper registry (Go `vectorHelper` with a `GoFunction` thunk and a
+       `func name(left T, right T) bool` signature; C `pairHelper`, which keeps its own map,
+       pushes a prototype `Declaration`, wraps in `refs.within`, and seeds `(void)left;
+       (void)right;`), the tag mismatch statement, the per-variant tag test, the payload
+       accessor (`payload` helper in both, but different projections), the boolean literals
+       (`true`/`false` against `1`/`0`, and `return ...;` with or without `;`), the length
+       mismatch test (`len(left) != len(right)` against `left.length != right.length`), the
+       loop header (`for i := range left` against `for (size_t i = 0; i < left.length; i++)`),
+       the element accessor (`left[i]` against `left.elements[i]`), the record field accessor
+       (`dot('left', name)` against `field('left', n)`, by name against by position), the
+       `&&` join of the field comparisons, and the unsupported-code message. That is 13 or 14
+       dialect operations to share about 45 lines of straight-line text, and the dialect
+       would be larger than the code it replaces.
+     - `pairHelper` and `isDirect` do not correspond to anything shared. Both are used only
+       inside C's `equality.ts`; Go has no pair registry (it reuses `vectorHelper`, also
+       used by `dup`, `drop` and others) and decides by-value from `isScalarStorage`. C's
+       `isDirect` has a second meaning (passed to a host by value), which Go does not need.
+       Merging the registries would mean unifying `vectorHelper` across targets, which the
+       vectors note above already rules out.
+     - The agreement between the two copies is already pinned by `runtime-spec.ts` equality
+       cases that both targets run, which is the cheaper guard against drift. Left as is:
+       `go/lower/equality.ts` 74 lines, `c/lower/equality.ts` 123 lines (unchanged). The
+       remaining phase 6 families (`charList`, `print`, `converted`) are judged separately.
 7. **Share storage, lens and write-back plumbing** (complex). `storage`, `endpoint`,
    `incoming`, `flush`, `read`, `sumWriteBack`, `sumValue`, `rewrap`, `splitWrapper`,
    `onlyCase`, `element`. These already share `Storage`, `Locals` and `writeback`; what
