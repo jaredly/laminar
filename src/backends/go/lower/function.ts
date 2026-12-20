@@ -165,7 +165,6 @@ export type FunctionContext = {
     literal: (v: unknown, id: string) => Expr;
     outputLayouts: Map<string, string>;
     outputTypes: Map<string, SemanticFlow>;
-    movesArgument: (value: string, n: number) => boolean;
     lensSlots: Map<string, SlotRef>;
     own: ConcreteABI;
     handlers: Handler[];
@@ -175,7 +174,6 @@ export type FunctionContext = {
     enclosingFinishes: Completion[];
     /** Enclosing cleanup a forwarding join already ran inside each arm's restoration. */
     consumed: Set<Completion>;
-    count: (s: Statement[]) => number;
     closureLens: (
         lens: Lens,
         layoutId: string,

@@ -26,6 +26,16 @@ import { localNames, takesName } from '@/src/backend/local-names.ts';
 import { GoLocals } from './locals.ts';
 import { derefText, memberText, same, isExpr, type Expr } from '@/src/backend/imperative/code.ts';
 import { goTypes } from './types.ts';
+import {
+    borrowLoan,
+    blockCleanup,
+    countStatements,
+    finishedLens,
+    giveLens,
+    indexOutputs,
+    markReturned,
+    movesArgument,
+} from '@/src/backend/lowering-frame.ts';
 import { loopSelfTailCalls } from './tail-calls.ts';
 import { importNode, reachableGo } from './reachable.ts';
 import type { GoBoundaryOptions } from '@/src/backend/boundary-plan.ts';
@@ -554,30 +564,7 @@ export function lowerGo(
 
             const outputLayouts = new Map<string, string>();
             const outputTypes = new Map<string, SemanticFlow>();
-            /** Whether the callee in `value` takes argument `n` as an owned lens. */
-            const movesArgument = (value: string, n: number): boolean => {
-                const t = outputTypes.get(value);
-                if (t?.tag !== 'plain' || t.value.tag !== 'fn') return false;
-                const argument = t.value.args[n];
-                return argument?.tag === 'flow' && !!argument.owned;
-            };
-            const index = (b: ConcreteBlock) =>
-                b.instructions.forEach((i) => {
-                    if ('out' in i && i.op !== 'trap') {
-                        outputLayouts.set(i.out.id, i.out.layout);
-                        outputTypes.set(i.out.id, i.out.type);
-                    }
-                    if (i.op === 'scope') index(i.body);
-                    if (i.op === 'aslens') index(i.cleanup);
-                    if (i.op === 'case' || i.op === 'case-focus')
-                        i.cases.forEach((a) => index(a.body));
-                    if (i.op === 'try') {
-                        outputLayouts.set(i.caught.id, i.caught.layout);
-                        index(i.body);
-                        index(i.handler);
-                    }
-                });
-            index(c.body);
+            indexOutputs(c.body, outputLayouts, outputTypes);
             const lensSlots = new Map<string, SlotRef>();
             const own = abiOf(c.abi);
 
@@ -585,20 +572,11 @@ export function lowerGo(
 
             /** Lens-valued instructions whose result is the function's returned lens. */
             const returned = new Set<string>();
-            const markReturned = (b: ConcreteBlock, id: string): void => {
-                returned.add(id);
-                const found = b.instructions.find((s) => 'out' in s && s.out.id === id);
-                if (found?.op === 'scope') markReturned(found.body, found.body.result);
-                else if (found?.op === 'case' || found?.op === 'case-focus')
-                    found.cases.forEach((a) => markReturned(a.body, a.body.result));
-            };
-            markReturned(c.body, c.body.result);
+            markReturned(returned, c.body, c.body.result);
             /** Cleanup of the blocks being lowered whose result is the function's returned lens. */
             const enclosingFinishes: Completion[] = [];
             /** Enclosing cleanup a forwarding join already ran inside each arm's restoration. */
             const consumed = new Set<Completion>();
-            const count = (s: Statement[]): number =>
-                s.reduce<number>((n, x) => n + (Array.isArray(x) ? count(x) : 1), 0);
             const fn: FunctionContext = {
                 c,
                 locals,
@@ -629,14 +607,12 @@ export function lowerGo(
                 ref,
                 outputLayouts,
                 outputTypes,
-                movesArgument,
                 lensSlots,
                 own,
                 handlers,
                 returned,
                 enclosingFinishes,
                 consumed,
-                count,
                 enterFocus: (...args) => enterFocus(...args),
                 defer: (...args) => defer(...args),
                 phi: (...args) => phi(...args),
@@ -707,22 +683,12 @@ export function lowerGo(
             });
 
             const block = (b: ConcreteBlock, output: Statement[]): Expression => {
-                const finish = (body: Statement[]) =>
-                    b.cleanup.forEach((cl) => {
-                        if (cl.kind === 'release') {
-                            const lens = loans.get(cl.loan);
-                            if (lens) lens.finish(body);
-                        } else if (cl.kind === 'end') {
-                            (held.get(cl.slot.place) ?? unsupported('Missing owned lens')).finish(
-                                body,
-                            );
-                        } else if (cl.kind === 'drop-place') {
-                            storage.put(ref(cl.slot), {
-                                ...unitLeaf,
-                                layout: unit.id,
-                            });
-                        }
-                    });
+                const finish = blockCleanup(
+                    b,
+                    { loans, held },
+                    (slot) => storage.put(ref(slot), { ...unitLeaf, layout: unit.id }),
+                    unsupported,
+                );
                 const tracked = returned.has(b.result);
                 if (tracked) enclosingFinishes.push(finish);
                 for (const i of b.instructions) {
@@ -769,13 +735,14 @@ export function lowerGo(
                         continue;
                     }
                     if (i.op === 'borrow') {
-                        const loan = program.semantic.program.units
-                            .find((u) => u.id === c.unit)
-                            ?.loans.find((l) => l.id === i.loan);
-                        if (!loan) unsupported('Missing loan');
-                        const lens = lenses.get(i.lens)!;
-                        if (loan!.owners) places.set(loan!.place, lens.view);
-                        loans.set(i.loan, lens);
+                        borrowLoan(
+                            { loans, places },
+                            program.semantic.program.units.find((u) => u.id === c.unit)?.loans ??
+                                [],
+                            i.loan,
+                            lenses.get(i.lens)!,
+                            unsupported,
+                        );
                         continue;
                     }
                     if (i.op === 'trap') {
@@ -786,11 +753,7 @@ export function lowerGo(
                         continue;
                     }
                     if (i.op === 'give') {
-                        // The lens leaves with its pending restoration; nothing runs here.
-                        const [holder, key] =
-                            'loan' in i.from ? [loans, i.from.loan] : [held, i.from.place];
-                        lenses.set(i.out.id, holder.get(key) ?? unsupported('Missing owned lens'));
-                        holder.delete(key);
+                        giveLens({ lenses, loans, held }, i.out.id, i.from, unsupported);
                         continue;
                     }
 
@@ -870,29 +833,7 @@ export function lowerGo(
                 if (b.diverges) return zero(b.layout);
 
                 if (lenses.has(b.result)) {
-                    const lens = lenses.get(b.result)!;
-                    // A forwarding join inside already ran this block's cleanup in its arms.
-                    const cleanup = (body: Statement[]) => {
-                        if (!consumed.has(finish)) finish(body);
-                    };
-                    lenses.set(b.result, {
-                        view: lens.view,
-                        finish: (body) => {
-                            lens.finish(body);
-                            cleanup(body);
-                        },
-                        ...(lens.forwarded
-                            ? {
-                                  forwarded: {
-                                      expression: lens.forwarded.expression,
-                                      rest: (body: Statement[]) => {
-                                          lens.forwarded!.rest(body);
-                                          cleanup(body);
-                                      },
-                                  },
-                              }
-                            : {}),
-                    });
+                    lenses.set(b.result, finishedLens(lenses.get(b.result)!, finish, consumed));
                     return '';
                 }
 

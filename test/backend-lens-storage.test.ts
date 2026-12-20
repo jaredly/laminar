@@ -21,9 +21,21 @@ import {
     type ForwardDialect,
     type Lens,
 } from '../src/backend/lens-forward.ts';
+import {
+    blockCleanup,
+    borrowLoan,
+    countStatements,
+    finishedLens,
+    giveLens,
+    indexOutputs,
+    markReturned,
+    movesArgument,
+} from '../src/backend/lowering-frame.ts';
 import { BackendDiagnostic } from '../src/backend/target.ts';
 import type { Statement } from '../src/backend/imperative/statements.ts';
-import type { IRPattern } from '../src/typed-ir/typed-ir.ts';
+import type { ConcreteBlock } from '../src/concrete-ir/concrete-ir.ts';
+import type { SemanticFlow } from '../src/frontend/elaborated.ts';
+import type { IRPattern, SlotRef } from '../src/typed-ir/typed-ir.ts';
 
 const layoutOf = (id: string, fields: ConcreteField[], kind: ConcreteLayout['kind'] = 'record') =>
     ({ id, key: id, kind, fields }) as ConcreteLayout;
@@ -447,6 +459,168 @@ describe('shared lens storage', () => {
             });
             expect(out).toBe(false);
             expect(storage.get(view)).toBe(live);
+        });
+    });
+
+    describe('lowering frame helpers (shared by both block walks)', () => {
+        const block = (
+            instructions: unknown[],
+            result: string,
+            cleanup: unknown[] = [],
+        ): ConcreteBlock =>
+            ({
+                origin: 'b',
+                instructions,
+                result,
+                layout: 'L',
+                cleanup,
+            }) as unknown as ConcreteBlock;
+        const flow = (owned: boolean): SemanticFlow =>
+            ({
+                tag: 'plain',
+                value: { tag: 'fn', args: [{ tag: 'flow', owned }] },
+            }) as unknown as SemanticFlow;
+
+        test('markReturned follows a returned scope and the arms of a returned case', () => {
+            const arm = block([], 'u');
+            const inner = block([{ op: 'case', out: { id: 'c' }, cases: [{ body: arm }] }], 'c');
+            const outer = block([{ op: 'scope', out: { id: 's' }, body: inner }], 's');
+            const returned = new Set<string>();
+            markReturned(returned, outer, 's');
+            expect([...returned].sort()).toEqual(['c', 's', 'u']);
+        });
+
+        test('movesArgument reads the owned flag of the callee type at that position', () => {
+            const types = new Map<string, SemanticFlow>([['f', flow(true)]]);
+            expect(movesArgument(types, 'f', 0)).toBe(true);
+            expect(movesArgument(types, 'f', 1)).toBe(false);
+            expect(movesArgument(types, 'missing', 0)).toBe(false);
+        });
+
+        test('countStatements counts leaves through nested lists', () => {
+            expect(countStatements(['a', ['b', ['c']], 'd'] as never)).toBe(4);
+        });
+
+        test('indexOutputs records layouts, reports every defined value, and keeps trap out of the maps', () => {
+            const ty = flow(false);
+            const inner = block(
+                [{ op: 'constant', out: { id: 'b', layout: 'LB', type: ty } }],
+                'b',
+            );
+            const outer = block(
+                [
+                    { op: 'constant', out: { id: 'a', layout: 'LA', type: ty } },
+                    { op: 'scope', origin: 'x', body: inner },
+                    { op: 'trap', out: { id: 't', type: ty } },
+                ],
+                'a',
+            );
+            const layouts = new Map<string, string>();
+            const types = new Map<string, SemanticFlow>();
+            const seen: string[] = [];
+            indexOutputs(outer, layouts, types, (out) => seen.push(out.id));
+            expect([...layouts]).toEqual([
+                ['a', 'LA'],
+                ['b', 'LB'],
+            ]);
+            expect([...types.keys()]).toEqual(['a', 'b']);
+            expect(seen).toEqual(['a', 'b', 't']);
+        });
+
+        test('borrowLoan places a loan with owners at its lens view and always records the loan', () => {
+            const fail = (message: string): never => {
+                throw new Error(message);
+            };
+            const loans = new Map<string, { view: string }>();
+            const places = new Map<string, string>();
+            const unitLoans = [
+                { id: 'owned', place: 'p', owners: [] },
+                { id: 'sub', place: 'q' },
+            ];
+            borrowLoan({ loans, places }, unitLoans, 'owned', { view: 'v1' }, fail);
+            borrowLoan({ loans, places }, unitLoans, 'sub', { view: 'v2' }, fail);
+            expect([...places]).toEqual([['p', 'v1']]);
+            expect([...loans.keys()]).toEqual(['owned', 'sub']);
+            expect(() =>
+                borrowLoan({ loans, places }, unitLoans, 'nope', { view: 'v' }, fail),
+            ).toThrow('Missing loan');
+        });
+
+        test('giveLens moves a lens out of its loan or owned place', () => {
+            const fail = (message: string): never => {
+                throw new Error(message);
+            };
+            const lenses = new Map<string, string>();
+            const loans = new Map([['l', 'L']]);
+            const held = new Map([['h', 'H']]);
+            giveLens({ lenses, loans, held }, 'o1', { loan: 'l' }, fail);
+            giveLens({ lenses, loans, held }, 'o2', { place: 'h' }, fail);
+            expect([...lenses]).toEqual([
+                ['o1', 'L'],
+                ['o2', 'H'],
+            ]);
+            expect(loans.size + held.size).toBe(0);
+            expect(() => giveLens({ lenses, loans, held }, 'o3', { place: 'h' }, fail)).toThrow(
+                'Missing owned lens',
+            );
+        });
+
+        test('finishedLens runs the lens restoration then the block cleanup, unless a join ran it', () => {
+            const ran: string[] = [];
+            const lens = {
+                view: 'v' as never,
+                finish: (body: Statement[]) => {
+                    ran.push('lens');
+                    body.push('x' as never);
+                },
+                forwarded: {
+                    expression: 'e',
+                    rest: (body: Statement[]) => {
+                        ran.push('forwarded');
+                        body.push('y' as never);
+                    },
+                },
+            };
+            const finish = (body: Statement[]) => {
+                ran.push('block');
+                body.push('z' as never);
+            };
+            const consumed = new Set<(body: Statement[]) => void>();
+            const wrapped = finishedLens(lens, finish, consumed);
+            const body: Statement[] = [];
+            wrapped.finish(body);
+            wrapped.forwarded!.rest(body);
+            expect(ran).toEqual(['lens', 'block', 'forwarded', 'block']);
+            expect(body).toEqual(['x', 'z', 'y', 'z']);
+            ran.length = 0;
+            consumed.add(finish);
+            finishedLens(lens, finish, consumed).finish([]);
+            expect(ran).toEqual(['lens']);
+        });
+
+        test('blockCleanup ends releases and owned lenses, and hands each dropped place to dropPlace', () => {
+            const ended: string[] = [];
+            const loans = new Map([['loan', { finish: () => ended.push('loan') }]]);
+            const held = new Map([['place', { finish: () => ended.push('held') }]]);
+            const dropped: string[] = [];
+            const b = block([], 'r', [
+                { kind: 'release', loan: 'loan' },
+                { kind: 'end', slot: { place: 'place', path: [] } },
+                { kind: 'drop-place', slot: { place: 'gone', path: [] } },
+                { kind: 'restored', slot: { place: 'x', path: [] }, type: {} },
+            ]);
+            const fail = (message: string): never => {
+                throw new Error(message);
+            };
+            const finish = blockCleanup(
+                b,
+                { loans, held },
+                (slot: SlotRef) => dropped.push(slot.place),
+                fail,
+            );
+            finish([]);
+            expect(ended).toEqual(['loan', 'held']);
+            expect(dropped).toEqual(['gone']);
         });
     });
 });
