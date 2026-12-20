@@ -654,7 +654,6 @@ export function lowerGo(
                 writeBack: (...args) => writeBack(...args),
                 bind: (...args) => bind(...args),
                 matches: (...args) => matches(...args),
-                irrefutable: (...args) => irrefutable(...args),
                 emitMatch: (...args) => emitMatch(...args),
                 homogeneous: (...args) => homogeneous(...args),
                 sameStorage: (...args) => sameStorage(...args),
@@ -666,7 +665,6 @@ export function lowerGo(
                 forwardable: (...args) => forwardable(...args),
                 leave: (...args) => leave(...args),
                 joinStorage: (...args) => joinStorage(...args),
-                forgetGone: (...args) => forgetGone(...args),
                 block: (...args) => block(...args),
             };
             const {
@@ -687,16 +685,10 @@ export function lowerGo(
             const { homogeneous, sameStorage, sumUnion, runtimeLens, closureLens, lowerClosure } =
                 closureFamily(ctx, fn);
             const { adapt, forwardable, lowerCall } = callFamily(ctx, fn);
-            const {
-                matches,
-                irrefutable,
-                emitMatch,
-                literal,
-                leave,
-                joinStorage,
-                forgetGone,
-                lowerBranch,
-            } = matchFamily(ctx, fn);
+            const { matches, emitMatch, literal, leave, joinStorage, lowerBranch } = matchFamily(
+                ctx,
+                fn,
+            );
             c.parameters.forEach((p, i) => {
                 // An owned lens is not written back for the caller: it ends here, or moves on.
                 if (p.lensPlace && ownsParameter(i)) return;

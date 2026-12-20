@@ -12,7 +12,9 @@ import {
     type LensDialect,
 } from '../src/backend/lens-storage.ts';
 import { focusWriter, homeTracker, homogeneous, sameStorage } from '../src/backend/lens-focus.ts';
-import type { Data } from '../src/backend/storage.ts';
+import { Storage, type Data } from '../src/backend/storage.ts';
+import { forgetGone, irrefutable, lensMapPair } from '../src/backend/lens-joins.ts';
+import type { IRPattern } from '../src/typed-ir/typed-ir.ts';
 
 const layoutOf = (id: string, fields: ConcreteField[], kind: ConcreteLayout['kind'] = 'record') =>
     ({ id, key: id, kind, fields }) as ConcreteLayout;
@@ -197,5 +199,62 @@ describe('shared lens storage', () => {
         rememberHome(view);
         expect(home(view)).toEqual({ layout: 'Int', address: '&x' });
         expect(home({ cell: { data: { layout: 'Int' } }, path: [] })).toBeUndefined();
+    });
+
+    test('forgetGone empties a lens that some path lost on every path, and keeps one all hold', () => {
+        type Leaf = { layout: string };
+        const storage = new Storage<Leaf>(() => []);
+        const kept = storage.own({ layout: 'Int' }),
+            lost = storage.own({ layout: 'Int' });
+        const nothing = (): Data<Leaf> => ({ layout: 'Unit' });
+        const keptLens = { view: kept },
+            lostLens = { view: lost };
+        const start = storage.snapshot();
+        // Entering: both lenses. The second path lost `lost` on the way; the first holds both.
+        const entering = [
+            new Map([
+                ['k', keptLens],
+                ['l', lostLens],
+            ]),
+        ];
+        const first = { state: start, lenses: [new Map(entering[0]!)] };
+        const second = { state: start, lenses: [new Map([['k', keptLens]])] };
+        forgetGone(storage, nothing, [first, second], entering);
+        expect([...first.lenses[0]!.keys()]).toEqual(['k']);
+        expect([...second.lenses[0]!.keys()]).toEqual(['k']);
+        storage.reset(first.state);
+        expect(storage.get(lost)).toEqual({ layout: 'Unit' });
+        expect(storage.get(kept)).toEqual({ layout: 'Int' });
+        storage.reset(second.state);
+        expect(storage.get(lost)).toEqual({ layout: 'Unit' });
+        expect(storage.get(kept)).toEqual({ layout: 'Int' });
+    });
+
+    test('lensMapPair snapshots both maps and restores them in order', () => {
+        const loans = new Map([['a', 1]]),
+            held = new Map([['b', 2]]);
+        const pair = lensMapPair(loans, held);
+        const saved = pair.snapshot();
+        loans.set('c', 3);
+        held.clear();
+        pair.restore(saved);
+        expect([...loans]).toEqual([['a', 1]]);
+        expect([...held]).toEqual([['b', 2]]);
+        saved[0]!.set('z', 9);
+        expect(loans.has('z')).toBe(false);
+    });
+
+    test('irrefutable: binds, drops and tuples of them match every value; constructors do not', () => {
+        const bind = { kind: 'bind' } as IRPattern,
+            drop = { kind: 'drop' } as IRPattern;
+        expect(irrefutable(bind)).toBe(true);
+        expect(irrefutable(drop)).toBe(true);
+        expect(irrefutable({ kind: 'tuple', items: [bind, drop] } as IRPattern)).toBe(true);
+        expect(
+            irrefutable({ kind: 'constructor', name: 'Some', items: [] } as unknown as IRPattern),
+        ).toBe(false);
+        expect(
+            irrefutable({ kind: 'tuple', items: [bind, { kind: 'literal' }] } as IRPattern),
+        ).toBe(false);
     });
 });

@@ -161,7 +161,6 @@ export type FunctionContext = {
     bind: (p: IRPattern, data: Data, body?: Statement[]) => undefined;
     flushParameters: (body: Statement[]) => void;
     matches: (p: IRPattern, data: Data, id: string) => Expr;
-    irrefutable: (p: IRPattern) => boolean;
     emitMatch: (
         patterns: IRPattern[],
         data: Data,
@@ -216,10 +215,6 @@ export type FunctionContext = {
         declarations: Statement[],
         group?: JoinGroup,
         scoped?: boolean,
-    ) => void;
-    forgetGone: (
-        paths: { state: Map<Cell, Data>; lenses: Map<string, Lens>[] }[],
-        entering: Map<string, Lens>[],
     ) => void;
     block: (b: ConcreteBlock, output: Statement[]) => Expression;
 };
