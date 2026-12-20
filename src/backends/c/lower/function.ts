@@ -136,7 +136,6 @@ export type FunctionContext = {
     enclosingFinishes: ((body: Statement[]) => void)[];
     /** Enclosing cleanup a forwarding join already ran inside each arm's restoration. */
     consumed: Set<(body: Statement[]) => void>;
-    count: (s: Statement[]) => number;
     forwardable: (lens: Lens, arm: { restored?: unknown[] }, id: string) => ForwardPlan | undefined;
     adapt: (
         lens: Lens,
@@ -171,7 +170,6 @@ export type FunctionContext = {
     block: (b: ConcreteBlock, body: Statement[]) => Expr;
     outputLayouts: Map<string, string>;
     outputTypes: Map<string, SemanticFlow>;
-    movesArgument: (value: string, n: number) => boolean;
     sharedValues: Set<string>;
     returned: Set<string>;
 };

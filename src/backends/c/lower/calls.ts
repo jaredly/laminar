@@ -1,4 +1,5 @@
 import { same, type Expr } from '@/src/backend/imperative/code.ts';
+import { countStatements, movesArgument } from '@/src/backend/lowering-frame.ts';
 import { runtimeDefinition } from '@/src/runtime-services.ts';
 import { requireImport, infixImports } from '@/src/runtime-imports.ts';
 import { nativeCallOperation } from '@/src/backend/native-call.ts';
@@ -48,7 +49,6 @@ export function callFamily(ctx: LowerContext, fn: FunctionContext) {
     const {
         cell,
         closureLens,
-        count,
         declare,
         enclosingFinishes,
         flushParameters,
@@ -56,8 +56,8 @@ export function callFamily(ctx: LowerContext, fn: FunctionContext) {
         leave,
         lenses,
         locals,
-        movesArgument,
         outputLayouts,
+        outputTypes,
         parameters,
         physicalLenses,
         runtimeLens,
@@ -67,7 +67,14 @@ export function callFamily(ctx: LowerContext, fn: FunctionContext) {
         variables,
     } = fn;
     const forwarding = {
-        deps: { storage, layout, parameters, enclosingFinishes, incoming, count },
+        deps: {
+            storage,
+            layout,
+            parameters,
+            enclosingFinishes,
+            incoming,
+            count: countStatements,
+        },
         dialect: {
             directLens: (id: string, address: Expr) => cc`(${type(id)}){.read=${address}}`,
             flushTrial: flushParameters,
@@ -343,7 +350,7 @@ export function callFamily(ctx: LowerContext, fn: FunctionContext) {
                                 ? i.instance.type.tag === 'fn' &&
                                   i.instance.type.args[n]?.tag === 'flow' &&
                                   !!i.instance.type.args[n]?.owned
-                                : movesArgument(calleeId(), n)
+                                : movesArgument(outputTypes, calleeId(), n)
                         )
                             // The callee ends it: hand over its whole restoration
                             // and run nothing here after the call.
