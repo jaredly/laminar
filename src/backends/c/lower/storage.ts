@@ -1,5 +1,6 @@
 import { same, type Expr } from '@/src/backend/imperative/code.ts';
 import { boxPart, boxLayout } from '@/src/backend/storage.ts';
+import { variantPointers } from '@/src/backend/lens-storage.ts';
 import { type View, type Leaf, type Data, Storage } from '../storage.ts';
 import type { Statement } from '../syntax.ts';
 import { Declaration } from '@/src/backend/reachable.ts';
@@ -18,10 +19,10 @@ export function storageFamily(ctx: LowerContext) {
         layout,
         onlyCase,
         payload,
-        program,
         refs,
         spelling,
         star,
+        sumParts,
         tagValue,
         type,
         unionHelpers,
@@ -55,7 +56,8 @@ export function storageFamily(ctx: LowerContext) {
         if (s.scattered) {
             // Its parts are what the lens points at, read and written where they are.
             const { lens, layout: lensLayout } = s.scattered;
-            const pointers = sumParts(lensLayout)!.pointers.sort((a, b) => a.index - b.index);
+            // A wrapper's lens union has one case, so its pointers are all variant 0's.
+            const pointers = variantPointers(sumParts(lensLayout)!, 0);
             const leaf = (q: (typeof pointers)[number]): Data => ({
                 expression: star(dot(lens, q.name)),
                 layout: q.layout,
@@ -134,66 +136,13 @@ export function storageFamily(ctx: LowerContext) {
             ) || '0'
         }}`;
     };
-    /** A scattered constructor lens: a tag plus a pointer to each payload field. */
-    const sumParts = (
-        id: string,
-    ):
-        | {
-              union: string;
-              pointers: { name: string; variant: number; index: number; layout: string }[];
-          }
-        | undefined => {
-        const l = layout(id);
-        const tag = l.fields.find((f) => f.kind === 'tag');
-        if (tag?.kind !== 'tag') return undefined;
-        return {
-            union: tag.layout,
-            pointers: l.fields.flatMap((f) => {
-                const m = /^v(\d+)(?:_(\d+))?$/.exec(f.name);
-                return f.kind === 'pointer' && f.layout && m
-                    ? [
-                          {
-                              name: f.name,
-                              variant: Number(m[1]),
-                              index: m[2] === undefined ? 0 : Number(m[2]),
-                              layout: f.layout,
-                          },
-                      ]
-                    : [];
-            }),
-        };
-    };
-    const endpoint = (id: string, which: 'read' | 'replacement'): string => {
-        const scattered = sumParts(id);
-        if (scattered) return scattered.union;
-        const l = layout(id),
-            f = l.fields.find((f) => f.name === which) ?? l.fields.find((f) => f.name === 'read');
-        if (f?.kind === 'pointer' && f.layout) return f.layout;
-        const abi = l.fields.find((f) => f.name === 'restore');
-        if (abi?.kind !== 'code') return unsupported('Missing restoration ABI');
-        if (which === 'replacement')
-            return program.abis.find((a) => a.id === abi.abi)!.arguments[0]!;
-        const children = l.fields
-            .filter((f) => f.name.startsWith('item'))
-            .map((f) => endpoint((f as { layout: string }).layout, which));
-        return (
-            program.layouts.find(
-                (l) =>
-                    l.kind === 'record' &&
-                    l.fields.length === children.length &&
-                    l.fields.every((f, i) => f.kind === 'value' && f.layout === children[i]),
-            )?.id ?? unsupported('Missing lens read aggregate')
-        );
-    };
     const noFinish = (_body: Statement[]) => {};
     /** The union value a scattered lens currently denotes, read through its field pointers. */
     const sumValue = (expression: Expr, id: string): Expr => {
         const parts = sumParts(id)!;
         const arms = layout(parts.union).fields.map((_, k) => {
             const v = variant(parts.union, k);
-            const pointers = parts.pointers
-                .filter((p) => p.variant === k)
-                .sort((a, b) => a.index - b.index);
+            const pointers = variantPointers(parts, k);
             const contents: Expr =
                 pointers.length === 0
                     ? zero(v.layout)
@@ -219,9 +168,7 @@ export function storageFamily(ctx: LowerContext) {
             body: ['abort();'],
         });
         layout(parts.union).fields.forEach((_, k) => {
-            const pointers = parts.pointers
-                .filter((p) => p.variant === k)
-                .sort((a, b) => a.index - b.index);
+            const pointers = variantPointers(parts, k);
             if (!pointers.length) return;
             const payloadOf = payload(replacement, parts.union, k);
             body.push({
@@ -282,8 +229,6 @@ export function storageFamily(ctx: LowerContext) {
         storage,
         rewrap,
         read,
-        sumParts,
-        endpoint,
         noFinish,
         sumValue,
         sumWriteBack,

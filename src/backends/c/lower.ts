@@ -27,6 +27,10 @@ import { LM_WIRE_MAX_DEPTH } from '@/src/backend/boundary-wire.ts';
 import { equalityFamily } from './lower/equality.ts';
 import { storageFamily } from './lower/storage.ts';
 import {
+    endpoint as sharedEndpoint,
+    sumParts as sharedSumParts,
+} from '@/src/backend/lens-storage.ts';
+import {
     suppressUnused,
     type FunctionContext,
     type Handler,
@@ -138,6 +142,9 @@ export function lowerC(
     /** The one case of a union with a single case, which a wrapper is. */
     const onlyCase = (id: string) =>
         layout(id).kind === 'union' && layout(id).fields.length === 1 ? variant(id, 0) : undefined;
+    const sumParts = (id: string) => sharedSumParts(layout, id);
+    const endpoint = (id: string, which: 'read' | 'replacement') =>
+        sharedEndpoint(layout, program, unsupported, id, which);
     // Unit captures carry no information or ownership. Keep the concrete ABI and
     // verifier contract intact; reconstruct these values at the C boundary.
     const erasedEnvironment = (captures: readonly { layout: string }[]) =>
@@ -472,8 +479,7 @@ export function lowerC(
     const variantField = (expr: Expr, n: number): Expr => dot(dot(expr, 'as'), `v${n}`);
     const payload = (expr: Expr, id: string, n: number): Expr =>
         variant(id, n).boxed ? star(variantField(expr, n)) : variantField(expr, n);
-    const { storage, read, endpoint, noFinish, sumParts, sumValue, sumWriteBack, incoming, flush } =
-        storageFamily(ctx);
+    const { storage, read, noFinish, sumValue, sumWriteBack, incoming, flush } = storageFamily(ctx);
     const { duplicate, reaches, shareValue, drop } = ownershipFamily(ctx);
     const { vectorHelper, vectorSlice, swapElements, vectorPush, vectorArray, vectorAt } =
         vectorFamily(ctx);

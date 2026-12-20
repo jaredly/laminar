@@ -1,6 +1,6 @@
 # Shared storage and lens plumbing (phase 7 of the shared backend core)
 
-Status: planned, not started. Follows the audit recorded under phase 7 of
+Status: in progress; phase 1 complete. Follows the audit recorded under phase 7 of
 [shared-backend-core](shared-backend-core.md); read its "Audit result" bullets first, they hold
 the per-helper hook counts. Only the helpers that passed the stop rule are in scope:
 `sumParts`, `endpoint`, `flush`, `incoming`. `read`, `rewrap`, `splitWrapper`, `storage`
@@ -71,6 +71,14 @@ in `src/backend/storage.ts` and on `same` in `src/backend/imperative/code.ts`.
    lines per target and adds about 55 shared. Simple because nothing here spells target text.
    Add a unit test, `test/backend-lens-storage.test.ts`, that builds a layout with a tag and
    `v0`, `v1_0`, `v1_1` pointer fields and checks `sumParts` and `variantPointers`.
+
+   **Complete.** `src/backend/lens-storage.ts` holds `sumParts`, `variantPointers` and
+   `endpoint`; both targets bind them in `lower.ts` through a one-line wrapper over their own
+   `layout` and `program`. Both per-target copies are deleted, and `sumValue`, `sumWriteBack`
+   and `splitWrapper` use `variantPointers`. Snapshot before and after is identical (C 117,911
+   lines, Go 80,831). `splitWrapper` now takes `variantPointers(parts, 0)` where it used to
+   take every pointer; that is equivalent because a wrapper's lens union has one case, so
+   every pointer is variant 0.
 2. **`flush`** (simple). Add `flush` to the shared module, parameterized by the `LensDialect`
    `dot` and `store` plus the caller's `read` and `storage`. Delete both per-target copies;
    the C `store` spells ``cc`${star(p)} = ${v};` ``, the Go one ``go`${star(p)} = ${v}` ``.

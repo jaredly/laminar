@@ -1,6 +1,7 @@
 import { Storage, expression as code, type View, type Leaf, type Data } from '../storage.ts';
 import { same, type Expr } from '@/src/backend/imperative/code.ts';
 import { boxPart, boxLayout } from '@/src/backend/storage.ts';
+import { variantPointers } from '@/src/backend/lens-storage.ts';
 import type { Statement } from '../syntax.ts';
 import type { LowerContext } from './context.ts';
 
@@ -16,7 +17,6 @@ export function storageFamily(ctx: LowerContext) {
         layout,
         onlyCase,
         packageNames,
-        program,
         star,
         sumParts,
         sumValue,
@@ -52,7 +52,8 @@ export function storageFamily(ctx: LowerContext) {
         if (s.scattered) {
             // Its parts are what the lens points at, read and written where they are.
             const { lens, layout: lensLayout } = s.scattered;
-            const pointers = sumParts(lensLayout)!.pointers.sort((a, b) => a.index - b.index);
+            // A wrapper's lens union has one case, so its pointers are all variant 0's.
+            const pointers = variantPointers(sumParts(lensLayout)!, 0);
             const leaf = (q: (typeof pointers)[number]): Data => ({
                 expression: () => star(dot(lens, q.name)),
                 key: goText`${lens}.${q.name}`,
@@ -129,29 +130,6 @@ export function storageFamily(ctx: LowerContext) {
         )}}`;
         return ctx.activeLocals ? ctx.activeLocals.aggregate(value, items) : value;
     };
-    const endpoint = (id: string, which: 'read' | 'replacement'): string => {
-        const scattered = sumParts(id);
-        if (scattered) return scattered.union;
-        const l = layout(id);
-        const f = l.fields.find((f) => f.name === which) ?? l.fields.find((f) => f.name === 'read');
-        if (f?.kind === 'pointer' && f.layout) return f.layout;
-        const abi = l.fields.find((f) => f.name === 'restore');
-        if (abi?.kind !== 'code') return unsupported('Missing restoration ABI');
-        if (which === 'replacement')
-            return program.abis.find((a) => a.id === abi.abi)!.arguments[0]!;
-        const children = l.fields
-            .filter((f) => f.name.startsWith('item'))
-            .map((f) => endpoint((f as { layout: string }).layout, which));
-        return (
-            program.layouts.find(
-                (l) =>
-                    l.kind === 'record' &&
-                    l.fields.length === children.length &&
-                    l.fields.every((f, i) => f.kind === 'value' && f.layout === children[i]),
-            )?.id ?? unsupported('Missing lens read aggregate')
-        );
-    };
-
     const incoming = (expression: Expr, id: string): View => {
         if (sumParts(id))
             return storage.own({
@@ -200,5 +178,5 @@ export function storageFamily(ctx: LowerContext) {
                 flush(dot(expression, f.name), (f as { layout: string }).layout, parts[i]!, body),
             );
     };
-    return { storage, read, endpoint, incoming, flush };
+    return { storage, read, incoming, flush };
 }

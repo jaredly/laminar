@@ -43,6 +43,10 @@ import { vectorFamily } from './lower/vectors.ts';
 import { equalityFamily } from './lower/equality.ts';
 import { storageFamily } from './lower/storage.ts';
 import {
+    endpoint as sharedEndpoint,
+    sumParts as sharedSumParts,
+} from '@/src/backend/lens-storage.ts';
+import {
     noFinish,
     type Completion,
     type FunctionContext,
@@ -168,6 +172,9 @@ export function lowerGo(
     /** The one case of a union with a single case, which a wrapper is. */
     const onlyCase = (id: string) =>
         layout(id).kind === 'union' && layout(id).fields.length === 1 ? variant(id, 0) : undefined;
+    const sumParts = (id: string) => sharedSumParts(layout, id);
+    const endpoint = (id: string, which: 'read' | 'replacement') =>
+        sharedEndpoint(layout, program, unsupported, id, which);
     const unit = program.layouts.find((l) => l.kind === 'unit')!;
     /** The unit value as a deferred leaf: spelled (and its type mentioned) only if something reads it. */
     const unitLeaf = { expression: () => zero(unit.id), key: goText`${names.get(unit.id)}{}` };
@@ -281,8 +288,8 @@ export function lowerGo(
         print: (expr, id, body) => print(expr, id, body),
     };
 
-    const { sumParts, sumValue, sumWriteBack } = unionFamily(ctx);
-    const { storage, read, endpoint, incoming, flush } = storageFamily(ctx);
+    const { sumValue, sumWriteBack } = unionFamily(ctx);
+    const { storage, read, incoming, flush } = storageFamily(ctx);
 
     const declarationTypes = typeDependencies(program, names, abiNames);
     const declarePackage = (
