@@ -1,6 +1,6 @@
 import { sourceEscapes } from '@/src/frontend/display.ts';
 import { BackendDiagnostic } from '@/src/backend/target.ts';
-import { utf8 } from '@/src/backend/text.ts';
+import { printableAscii, spellBytes, utf8 } from '@/src/backend/text.ts';
 import type { Statement, TranslationUnit } from './syntax.ts';
 
 /**
@@ -13,14 +13,13 @@ export const stringType = 'laminar_string';
 /** A C string literal for arbitrary bytes, with its exact byte length (NUL bytes included). */
 export function cBytes(text: string): { literal: string; length: number } {
     const bytes = utf8(text);
-    let literal = '"';
-    for (const b of bytes)
-        literal +=
-            b >= 0x20 && b < 0x7f && b !== 0x22 && b !== 0x5c && b !== 0x3f
-                ? String.fromCharCode(b)
-                : // Three octal digits never absorb a following digit.
-                  '\\' + b.toString(8).padStart(3, '0');
-    return { literal: literal + '"', length: bytes.length };
+    const body = spellBytes(
+        bytes,
+        (b) => printableAscii(b) && b !== 0x22 && b !== 0x5c && b !== 0x3f,
+        // Three octal digits never absorb a following digit.
+        (b) => '\\' + b.toString(8).padStart(3, '0'),
+    );
+    return { literal: `"${body}"`, length: bytes.length };
 }
 
 /** A runtime function and the package symbols its body calls. */

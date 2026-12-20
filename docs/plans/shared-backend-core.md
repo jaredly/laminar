@@ -752,7 +752,7 @@ complete here when it lands.
    emits C and Go for the accepted corpus into a directory and prints size counts. Run it
    on `main` and record the numbers here. Run the targeted C and Go lanes once to confirm
    a green start. Nothing else changes.
-1. **Neutral text helpers** (simple). Move byte escaping, string-literal and character
+1. ✅ **Neutral text helpers** (simple, complete; `spellBytes` and `printableAscii` in `text.ts`, `numberDigits`/`formatNumber` reference in `number-format.ts`; C/Go runtime layout stays as emitted code). Move byte escaping, string-literal and character
    literal spelling, and the `Number::toString` digit/exponent layout (as a pure function
    that returns digits, exponent and sign) into `src/backend/text.ts` and
    `src/backend/number-format.ts`. Each target supplies only its quote style and how it

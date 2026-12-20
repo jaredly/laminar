@@ -1,17 +1,16 @@
 import { sourceEscapes } from '@/src/frontend/display.ts';
 import { BackendDiagnostic } from '@/src/backend/target.ts';
-import { utf8 } from '@/src/backend/text.ts';
+import { printableAscii, spellBytes, utf8 } from '@/src/backend/text.ts';
 import type { GoFunction } from './syntax.ts';
 
 /** A Go interpreted string literal for the UTF-8 bytes of source text. */
 export function goBytes(text: string): string {
-    let literal = '"';
-    for (const b of utf8(text))
-        literal +=
-            b >= 0x20 && b < 0x7f && b !== 0x22 && b !== 0x5c
-                ? String.fromCharCode(b)
-                : '\\x' + b.toString(16).padStart(2, '0');
-    return literal + '"';
+    const body = spellBytes(
+        utf8(text),
+        (b) => printableAscii(b) && b !== 0x22 && b !== 0x5c,
+        (b) => '\\x' + b.toString(16).padStart(2, '0'),
+    );
+    return `"${body}"`;
 }
 
 /** Go strings are immutable UTF-8 bytes under GC, so drop and `dup` need no code. */
