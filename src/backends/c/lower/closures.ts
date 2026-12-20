@@ -7,6 +7,10 @@ import {
 } from './function.ts';
 import { visit, mapScope, isLocal } from '@/src/backend/imperative/statements.ts';
 import { same, isExpr, type Expr } from '@/src/backend/imperative/code.ts';
+import {
+    homogeneous as sharedHomogeneous,
+    sameStorage as sharedSameStorage,
+} from '@/src/backend/lens-focus.ts';
 import type { View, Data } from '../storage.ts';
 import type { Statement } from '../syntax.ts';
 import { Declaration } from '@/src/backend/reachable.ts';
@@ -58,29 +62,9 @@ export function closureFamily(ctx: LowerContext, fn: FunctionContext) {
         variables,
     } = fn;
     // A lens needs no restoration when every endpoint is a plain read pointer.
-    const homogeneous = (id: string): boolean => {
-        const l = layout(id);
-        if (l.fields.some((f) => f.name === 'replacement')) return false;
-        if (l.fields.some((f) => f.name === 'read')) return true;
-        return l.fields
-            .filter((f) => f.name.startsWith('item'))
-            .every((f) => f.kind === 'value' && homogeneous(f.layout));
-    };
+    const homogeneous = (id: string): boolean => sharedHomogeneous(layout, id);
     /** Both denote the same live storage at every endpoint. Equal values are not enough. */
-    const sameStorage = (a: Data, b: Data): boolean => {
-        if (
-            !Array.isArray(a) &&
-            !Array.isArray(b) &&
-            a.layout === b.layout &&
-            a.address &&
-            same(a.address, b.address)
-        )
-            return true;
-        if (!Array.isArray(a) && !Array.isArray(b)) return false;
-        const left = storage.parts(a),
-            right = storage.parts(b);
-        return left.length === right.length && left.every((d, n) => sameStorage(d, right[n]!));
-    };
+    const sameStorage = (a: Data, b: Data): boolean => sharedSameStorage(storage, a, b);
     /**
      * A lens as a heap-allocated runtime lens struct: a context holding the frame locals
      * its restoration reads, and a function that runs `lens.finish` (and, for the
