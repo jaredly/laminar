@@ -1,9 +1,13 @@
 # Shared imperative backend core for Go and C
 
-Status: steps 1–4 implemented, with follow-up slices in progress before step 5. Related:
-[readable compiler output](compiler-output-readability.md),
-[C backend](../c-backend.md), [Go plan](../done/go-codegen-plan.md),
-[Zig plan](zig-codegen-plan.md).
+Status: steps 1–4 and their follow-up slices are implemented. Step 5 (unifying the
+per-instruction lowering) is re-planned below as phases 0–9, refreshed 2026-12-19; none
+of them is started. This is step 11 of the [tech-debt audit](../spikes/tech-debt.md).
+Related: [readable compiler output](compiler-output-readability.md),
+[C backend](../c-backend.md), [Go plan](../done/go-codegen-plan.md).
+
+The Zig backend was shelved on 2026-11-30 (tag `archive/zig-backend`). Mentions of Zig
+in the sections below are historical.
 
 ## Problem
 
@@ -30,9 +34,9 @@ per-instruction cases and the same `Storage`, `read`, `endpoint`, `incoming` and
 | Package reachability | `backend/reachable.ts`, `go/reachable.ts` | Shared layout/ABI graph; Go still lexes functions and imports |
 | Demand-driven materialization, partial aggregates, backing reuse, match simplification, direct-call signatures | interleaved in `go/lower.ts` | Mostly neutral decisions, mixed into Go string building |
 
-Separately, `src/backends/zig/ast.ts` already uses the intended architecture: a small
-`Expr`/`Stmt` tree plus a `tidy` pass. It is a third, independent version of the
-same simplification idea.
+Separately, `src/backends/zig/ast.ts` used the intended architecture (a small
+`Expr`/`Stmt` tree plus a `tidy` pass) as a third, independent version of the same
+simplification idea. It is gone; the shared tree in `src/backend/imperative/` replaced it.
 
 ## Target architecture
 
@@ -46,7 +50,7 @@ ConcreteProgram
        demand and dead values, copy/constant simplification,
        declaration placement, terminal write-back, match → if/switch,
        structural reachability, naming
-  → thin printers: Go, C (and Zig)
+  → thin printers: Go, C
 ```
 
 Each target provides a small capability description:
@@ -641,12 +645,173 @@ restoration context). Exact-text C expectations were regenerated, and the stagin
 assertions now match `Backing_…` names. Native and Go corpora pass under
 ASan/UBSan.
 
-### Step 5: unify the per-instruction lowering
+## Step 5: unify the per-instruction lowering (refreshed 2026-12-19)
 
-Merge the two per-op lowerers behind the capability interface. Decide after
-step 4 how far to go: the restoration-closure and ownership paths may differ
-enough to justify keeping some per-target code. Folding Zig's `tidy` into the
-shared passes should be cheap at this point.
+### What changed since the plan was written
+
+Done after the last slice above, and not yet recorded in it:
+
+- `src/backend/imperative/tail-calls.ts` (self tail calls to loops) is shared. C and Go
+  keep a ~160-line `tail-calls.ts` each, which is now only a `TailDialect` (C adds the
+  rule that a call may not be passed a pointer into the reused frame).
+- `src/backend/imperative/fusion.ts`, `src/backend/words.ts` (unsigned word helper names)
+  and `src/backend/native-call.ts` are shared.
+- `src/backend/text.ts` holds `utf8`. The Go → C import of `utf8` is gone, which was the
+  audit's first request. Escape tables, string literals and the ECMAScript
+  `Number::toString` layout are still written twice (`c/strings.ts` 344 lines,
+  `go/strings.ts` 120, plus `c/numbers.ts`).
+- Boundary emission left the lowerers' callers: `backends/{c,go}/boundary.ts`,
+  `boundary-bindings.ts` and the drivers now own it
+  ([boundary-target-registry](../done/boundary-target-registry.md),
+  [boundary-assembly-drivers](../done/boundary-assembly-drivers.md)). The wire graph and
+  marshalling plan are neutral (`src/backend/boundary-*.ts`). The Emscripten C build is
+  gone. The *per-type marshalling helpers* are still `wireHelper` closures inside both
+  `lower.ts` files.
+- Fatal traps and checked runtime errors
+  ([checked-runtime-errors](checked-runtime-errors-plan.md), phases 1–6) changed what a
+  lowerer must emit for errors. The shared passes needed no change.
+- A direct Wasm backend exists. It lowers `ConcreteProgram` to bytes and does not use the
+  imperative tree. It is **out of scope** here, except as a consumer of the conformance
+  tables in phase 2.
+- Zig is gone, so "fold Zig's `tidy` into the shared passes" is dropped.
+- Go output is no longer byte-identical across slices (precedence-aware spelling, by
+  design). Every "byte-identical" gate must be re-baselined against the current `main`.
+
+Size today: `c/lower.ts` 6,142 lines, `go/lower.ts` 5,742 (the audit measured 6,139 and
+5,742: nothing has shrunk). Measured by nested declarations in `lowerC`/`lowerGo`:
+
+- 62 helpers have the same name in both, and hold about 3,750 (C) and 3,900 (Go) lines.
+- The instruction loop `functions` is 2,456 (C) and 2,833 (Go) lines of that.
+- `wireHelper` (boundary marshalling) is 557 and 399 lines.
+- Then `print` (88/99), `equalValues` (57/50), `converted` (47/44), `splitWrapper`
+  (40/42), `charList`, `sumValue`, `sumWriteBack`, `vectorArray`, `flush`, `rewrap`,
+  `endpoint`, `incoming`, `storage`.
+- What stays per target: C's ownership (`drop`, `duplicate`, `shareValue`,
+  `shareCallable`, arena/bytes/string helpers, `unionHelper`, library exports) and Go's
+  package declaration machinery (`declarePackage`, `declareOnce`, `copyValue`).
+
+These figures come from an indentation heuristic, so treat them as ±5%.
+
+Still open from the slices above:
+
+- Go's function, import and type mentions are lexed from printed text
+  (`go/reachable.ts` tokenizes bodies; Go's `lower.ts` never calls `within`/`use`).
+- C type roots are every `type()` mention, including expressions later deleted, and the
+  capture-free `Callable_Value_…` typedef is still emitted.
+- Runtime helper *specifications* (string equality, vector bounds, number formatting,
+  equality, printing) exist only as per-target code; tests catch drift late
+  (audit §5.3, §8.3).
+- Helpers still start with a blanket `(void)value;` in C.
+
+Dropped from the plan: "explicit ownership nodes before demand-driven materialization in
+C". Lens staging (item 9) was ported without them, because drops and releases already read
+what they free. Revisit only if a later phase has to move a load past a release.
+
+### Design decisions
+
+- **Capability interface, not a merged lowerer.** The shared lowering is parameterized by
+  a `Dialect` that owns ownership (`drop`/`dup`/`free` are no-ops in Go), parallel
+  assignment, closure printing, string switches and spelling. Anything that needs more
+  than about three dialect hooks to share stays per target. Each phase's gate asks this.
+- **Unify by helper family, in the order of the table above, smallest first.** No big-bang
+  merge of the two `functions` loops. The common-name list is the work list.
+- **Extract before sharing.** The two lowerers are single closures with shared mutable
+  state. First split each into modules over an explicit context object by verbatim move
+  (the pattern used in [inferencer-decomposition](../done/inferencer-decomposition.md)),
+  then share per family. Do not combine both in one commit.
+- **Marshalling helpers belong to the boundary target.** `wireHelper` moves out of
+  `lower.ts` into `backends/{c,go}/boundary-*.ts`; it is not instruction lowering.
+- **Clean design over output stability.** A phase may change emitted text when that
+  removes a per-target difference, but must say what changes, and execution results must
+  match the reference evaluator on the whole native and Go corpora. Pure moves must
+  produce identical text.
+- **Wasm, TS and the value-passing JS backend stay out.** Different IR consumers; they
+  join only through the conformance tables.
+- **Stop rule.** If a family needs more hooks than it saves lines, record it under "Kept
+  per target" in this plan and stop. Phase 9 reports the result either way.
+
+### Validation, for every phase
+
+- Before the first phase, record the baseline: emit C and Go for all accepted corpus and
+  sample programs plus `ok.lm` from `main` into a scratch directory, with the line and
+  `(void)` counts (phase 0 builds the script). Pure moves must produce an empty diff.
+- Run only targeted files: `bun run test:native ./test/c/<file>.test.ts` and
+  `bun run test:go ./test/go/<file>.test.ts` for the touched area (`names`, `locals`,
+  `control-flow`, `lens-staging`, `output-shape`, `functions`, `tail-calls`,
+  `writeback`), plus `bun run typecheck` and `bun run format:check`.
+- The full native corpus under ASan/UBSan at `-O0` and `-O2` and the Go corpus run only
+  at the phases marked **corpus**, and only when asked; do not run bare `bun test` or
+  `test:full` (see CLAUDE.md).
+
+### Phases
+
+Each phase is implemented and committed by its own clean subagent, in order. Mark a phase
+complete here when it lands.
+
+0. **Baseline and plan hygiene** (simple). Add `scripts/emit-backend-snapshot.ts`, which
+   emits C and Go for the accepted corpus into a directory and prints size counts. Run it
+   on `main` and record the numbers here. Run the targeted C and Go lanes once to confirm
+   a green start. Nothing else changes.
+1. **Neutral text helpers** (simple). Move byte escaping, string-literal and character
+   literal spelling, and the `Number::toString` digit/exponent layout (as a pure function
+   that returns digits, exponent and sign) into `src/backend/text.ts` and
+   `src/backend/number-format.ts`. Each target supplies only its quote style and how it
+   prints the result. Add unit tests that run the same vectors through the shared
+   function. Text output is identical. This finishes audit request 1.
+2. **Runtime-semantics conformance tables** (complex; splits below). Define a declarative
+   table in `src/backend/runtime-spec.ts` for the shared helpers: name, argument and
+   result layouts, error behavior, display rules, test vectors. It builds on
+   `reporting.ts`, `native-semantics.ts` and `runtime-imports.ts`, which already hold part
+   of the data.
+   - 2a (simple): the table and vectors, checked against `eval-typed.ts`.
+   - 2b (simple): a test that runs each vector through native C and through Go.
+   - 2c (simple): the same through generic TS and direct Wasm. Failing vectors become
+     fixes or documented, pinned differences.
+   Generating helper stubs from the table is optional and decided after 2b.
+3. **Go structural references** (complex). Route Go's function, helper, host-helper, type
+   and import mentions through the `References`/`within`/`use` mechanism C uses, and drop
+   the token lexer in `go/reachable.ts` (keep the declaration walk). Imports come from
+   recorded mentions of the package. Gate: identical Go output, and the Go lanes
+   that cover declarations and imports (`bun run test:go ./test/go/types.test.ts`) pass.
+4. **C type roots follow kept code** (complex). Attribute the types a shared helper's
+   signature mentions to the helper rather than to its first caller, and make type roots
+   come from kept functions only. This also drops the unused `Callable_Value_…` typedef.
+   C text shrinks; Go is unaffected.
+5. **Split `c/lower.ts` and `go/lower.ts` into modules** (complex; two commits per
+   target, so four sub-phases, each a verbatim move). Introduce an explicit `LowerContext`
+   (names, storage, locals, references, layout tables) and move closures out by family:
+   vector helpers, equality and print, union and sum helpers, storage and endpoints,
+   `wireHelper`, native operations, the `functions` loop last. Output is identical. No
+   sharing happens here. `wireHelper` goes to the target's boundary module.
+   - 5a, 5b (simple each): C and Go move of everything except the `functions` loop and
+     `wireHelper`.
+   - 5c (simple): move `wireHelper` and its callers to `boundary-*.ts` in both.
+   - 5d (complex): split the `functions` loop into per-instruction-kind modules.
+6. **Share the value helpers** (complex; one family per commit). Vector accessors and
+   slicing (`vectorAt`, `vectorSlice`, `vectorArray`, `swapElements`), `equalValues`,
+   `charList`, `print`, `converted`. The shared code builds the imperative tree; a dialect
+   spells the target operations. Port Go first (identical text), then C (text may change
+   only where C lacked a simplification Go had). Each family is its own commit and its own
+   gate.
+7. **Share storage, lens and write-back plumbing** (complex). `storage`, `endpoint`,
+   `incoming`, `flush`, `read`, `sumWriteBack`, `sumValue`, `rewrap`, `splitWrapper`,
+   `onlyCase`, `element`. These already share `Storage`, `Locals` and `writeback`; what
+   remains is the Go/C-parallel glue. The dialect carries the parallel-assignment hook and
+   the liveness-address leaf. Gate: lens staging, writeback and captured-cleanup lanes.
+8. **Share the instruction loop** (complex; split by instruction kind). Calls and
+   adapters, constructs and projections, matches and branches, closures and restoration,
+   natives. One kind per commit, Go first. Ownership, string switches and closure lifting
+   come from the dialect. If this phase breaks the stop rule for a kind, that kind is
+   listed under "Kept per target".
+9. **Close out** (simple). Record final sizes and the "Kept per target" list. Set the
+   status line, mark tech-debt step 11 done with a link, remove the blanket `(void)value;`
+   if still present, and move this plan to `docs/done/`. **corpus**: run the full native
+   and Go corpora once, when asked.
+
+Phases 3 and 4 are independent of 5–8 and can land first; phase 2 is independent of all
+of them. Phases 5 onward need the baseline from phase 0 and must not run alongside other
+changes to `lower.ts`: the other plans that touch it (`c-green-threads-plan`, `owned-box-reuse`,
+the rest of `checked-runtime-errors`) should either land first or rebase onto the split.
 
 ## Risks
 

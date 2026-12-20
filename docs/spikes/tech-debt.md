@@ -545,7 +545,8 @@ Measurements:
 - The two lowerers share 62 of the C lowerer's 117 nested helper names and 62 of
   Go's 98. Examples with same structure but different spelling: `vectorAt`,
   `vectorHelper`, `equalValues`, `sumWriteBack`, `wireHelper`, `rewrap`, `onlyCase`.
-- `src/backends/go/strings.ts:3` imports `utf8` from `../c/strings.ts`.
+- `src/backends/go/strings.ts:3` imported `utf8` from `../c/strings.ts`; since step 4 it
+  comes from `backend/text.ts`.
 
 This is partially addressed by
 [`docs/plans/shared-backend-core.md`](../plans/shared-backend-core.md) ("steps 1–4
@@ -1153,7 +1154,7 @@ or localized; "complex" phases change contracts and need characterization tests.
 | 8 | Introduce `BackendEmitter`/`BoundaryTarget` registry; move target boundary source generation into backends | complex |
 | 9 | Split platform config/link/check/project; replace probe-based requirement checking with compatibility checks. **Done**: [`platform-split.md`](../done/platform-split.md) | complex |
 | 10 | Decompose `Inferencer` behind concern interfaces (ownership, effects/throws, annotations, nominal resolution, diagnostics). **Done**: [`inferencer-decomposition.md`](../done/inferencer-decomposition.md) | complex |
-| 11 | Complete shared-backend-core remaining slices; add runtime-semantics conformance tables | complex, planned |
+| 11 | Complete shared-backend-core remaining slices; add runtime-semantics conformance tables. Planned, phases 0–9: [`shared-backend-core.md`](../plans/shared-backend-core.md) | complex, planned |
 | 12 | Unify schema shape/codec specification; add a shared conformance set | complex |
 | 13 | Consolidate web/CLI worker sessions and drivers; enforce dependency boundaries with a test | complex |
 
