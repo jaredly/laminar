@@ -101,7 +101,7 @@ estimates; each phase records the measured sizes when it lands.
    output change: the snapshot is identical (C 117,911 lines with 5,982 `(void)`; Go 80,831
    with 0). Go commit first, then C.
 
-2. **Lens identity and focus write-back** (simple, two steps). New
+2. ✅ **Lens identity and focus write-back** (simple, two steps, complete). New
    `src/backend/lens-focus.ts`.
    - 2a. `homogeneous(layout, id)` and `sameStorage(storage, a, b)`, moved from both
      `closures.ts` (identical bodies, 0 hooks, 22 lines each). Go commit, then C. Keep each
@@ -115,6 +115,21 @@ estimates; each phase records the measured sizes when it lands.
      `homeTracker` factory so the state stays in `fn`. Go commit, then C. Lanes:
      `lens-staging`, `writeback` (Go), `owned-lenses`, `constructor-lens` (C),
      `lens-valued-match` (C). Simple: the bodies are identical once `through` agrees.
+
+   **Done.** Four commits, Go then C for each step: 2a `084d68c7` (Go) and `d03bd41c` (C)
+   share `homogeneous` and `sameStorage`; 2b `91c85b3e` (Go) and `c089a722` (C) share
+   `fieldLayout`, `settle` and `writeBack` through `focusWriter`, and `rememberHome` and
+   `home` through `homeTracker`. Two deviations from the text above, both recorded here
+   rather than worked around: (1) the write-back's hooks are `through(leaf)`, which now takes
+   the leaf in both targets, and `assign(lvalue, value)`, not `LensDialect.store`. `store` writes `star(pointer)`, and the write-back needs the lvalue
+   itself (C's `lvalue` preference, Go's `&x` to `x` stripping), so reusing it would change
+   text; `dot` is not needed here. (2) The C commit also removed two imports the Go step
+   left unused. No unit needed more hooks or casts, so nothing was kept per target. Output
+   is identical: snapshot C 117,911 lines with 5,982 `(void)`, Go 80,831 with 0, `diff -r`
+   empty after every commit. Measured sizes after the phase: `go/lower/projections.ts` 359
+   lines (was 387), `c/lower/projections.ts` 357 (was 385), `go/lower/closures.ts` 271 (was
+   289), `c/lower/closures.ts` 325 (was 341), new `src/backend/lens-focus.ts` 123. Shared
+   unit tests are in `test/backend-lens-storage.test.ts` (9 tests now).
 
 3. **Lens-map bookkeeping, `forgetGone`, `irrefutable`** (simple, two steps). New
    `src/backend/lens-joins.ts`, first half. `LensMaps` wraps the pair `[loans, held]`: a
