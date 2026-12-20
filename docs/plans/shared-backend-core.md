@@ -1029,6 +1029,27 @@ complete here when it lands.
        cases that both targets run, which is the cheaper guard against drift. Left as is:
        `go/lower/equality.ts` 74 lines, `c/lower/equality.ts` 123 lines (unchanged). The
        remaining phase 6 families (`charList`, `print`, `converted`) are judged separately.
+   - **`charList`: kept per target** (stop rule; no code change). Measured on
+     `go/lower/conversions.ts` (the `charList` half, 29 lines) and `c/lower/natives.ts` (45
+     lines). The one thing both do is the same, "walk the code points last to first and cons
+     each onto `nil`", and that loop is three statements. The rest of each body is fixed target
+     text with a different algorithm, not a different spelling.
+     - Go is `points := []rune(value)` (the language does the UTF-8 decoding and the U+FFFD
+       substitution), then a descending `for`, `new(cell)` and a keyed struct literal. C
+       decodes by hand: reads `value->length`, checks the `SIZE_MAX / sizeof` overflow,
+       `malloc`s a `uint32_t` buffer, traps on out-of-memory, loops `utf8_decode`, allocates
+       each cell from the context allocator with a positional literal, `free`s the buffer and
+       drops the string, because C consumes it. Go has no ownership step.
+     - What a shared version would be: the `nil`/`cons`/boxed-cell lookup and the "cells must
+       be boxed" guard (5 lines) and the cons loop. Hooks it would need: decode the string to a
+       sequence of points, allocate a cell, build the cell, build the union value, build the
+       empty list, the descending loop header, the end-of-helper release, and the helper
+       registry (Go `charLists` map with `packageNames.unique` and `addHelper`; C
+       `unionHelper('char_list', ...)`, which seeds `(void)value;` and pushes a prototype).
+       That is 8 hooks to save about 8 lines per target.
+     - The semantics are already pinned by `runtime-spec.ts` (`charList`: code points in order,
+       the empty string), which both targets execute. Left as is: 29 lines in
+       `go/lower/conversions.ts`, 45 in `c/lower/natives.ts` (unchanged).
 7. **Share storage, lens and write-back plumbing** (complex). `storage`, `endpoint`,
    `incoming`, `flush`, `read`, `sumWriteBack`, `sumValue`, `rewrap`, `splitWrapper`,
    `onlyCase`, `element`. These already share `Storage`, `Locals` and `writeback`; what
