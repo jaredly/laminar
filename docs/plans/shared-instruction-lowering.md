@@ -278,7 +278,7 @@ estimates; each phase records the measured sizes when it lands.
    `captured-cleanup`, `owned-lens-execution`, `callable-focus`, `callable-joins`,
    `callable-storage`, `tail-calls`. All pass.
 
-7. **Block frame helpers** (simple, two steps). New `src/backend/lowering-frame.ts`.
+7. ✅ **Block frame helpers** (simple, two steps, complete). New `src/backend/lowering-frame.ts`.
    - 7a. `markReturned`, `movesArgument`, `count`, `indexOutputs` (the `index` closure with
      an optional `onValue` callback so C can record `sharedValues`), and the `borrow` and
      `give` instruction bodies. 0 hooks. Go commit, then C.
@@ -290,6 +290,37 @@ estimates; each phase records the measured sizes when it lands.
      `control-flow`, `locals`, `lens-staging` (C); `control-flow`, `owned-lenses`,
      `dead-values` (Go). Gate: snapshot and boundary diffs empty.
    Simple: identical text and one one-line hook.
+
+   **Done.** Three code commits: Go `956e073e` (the shared module, the Go wiring and 8 unit
+   tests in `test/backend-lens-storage.test.ts`), Go `2f10d1f4` (drops the two imports Go's
+   `lower.ts` no longer reads) and C `81b1e5f0` (the C wiring; C needed no import cleanup).
+   Deviations, recorded rather than worked around: (1) `movesArgument` and `count` left
+   `FunctionContext`. `calls.ts` in each target imports `movesArgument(outputTypes, value, n)`
+   and `countStatements` directly, so no wrapper is left. (2) `markReturned` and
+   `indexOutputs` take their state as arguments. C's `sharedValues` record is the
+   `onOutput` callback, which sees every defined value as C's inline check did, `trap`
+   included; Go's layouts and types still skip `trap`. (3) `borrowLoan` takes the unit's
+   loans and the target's `unsupported`, not a hook, so each target's borrow case is one
+   call. (4) `leave` is kept per target. Its step loop deletes entries from the loan and
+   held maps, guards `drop-place` on `places.has`, and has a fifth step kind, `discard`;
+   sharing it would need the guard flag and a third hook, so the rule in the parent plan
+   drops it. The dispatch switch and operand capture stay per target, as planned. The one
+   hook is `dropPlace(slot, body)`. Output is identical: snapshot C 117,911 lines with
+   5,982 `(void)`, Go 80,831 with 0, `diff -r` empty after each commit. The 130 platform
+   examples emitted to native and go from this checkout before and after (260 runs) are
+   identical in status, stdout, stderr and every file once the output directory name is
+   normalized. Measured sizes: `go/lower.ts` 1093 lines (was 1154), `c/lower.ts` 1258 (was
+   1318), `go/lower/calls.ts` 655 (was 648, the `deps` literal is now multi-line),
+   `c/lower/calls.ts` 461 (was 454), `go/lower/function.ts` 200 (was 202), `c/lower/function.ts`
+   195 (was 197). New `src/backend/lowering-frame.ts` is 154 lines, 31 of them doc comments.
+   The saving is below the estimate: about 56 lines per target, 111 over both, against 154
+   new shared lines, so the net over both targets is about 43 lines more, not fewer. Unit
+   tests: 30 in `test/backend-lens-storage.test.ts` (8 for this phase). Lanes: Go
+   `lens-staging`, `writeback`, `control-flow`, `owned-lenses`, `dead-values`, `tail-calls`;
+   C (`test:native`) `lens-staging`, `constructor-lens` (3 Go-execution cases skip in the
+   native lane by design), `lens-valued-match`, `control-flow`, `locals`, `functions`;
+   `bun test` `constructor-lens`, `tail-calls`, `captured-cleanup`, `owned-lens-execution`,
+   `backend-lens-storage`. All pass. Typecheck and `format:check` exit 0.
 
 8. **Close out** (simple). Record the measured sizes of the touched files and the new
    shared modules, update phase 8 of the parent plan with a one-paragraph summary and mark it
