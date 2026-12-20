@@ -18,7 +18,7 @@ export function vectorFamily(ctx: LowerContext) {
         refs,
         declarations,
         helpers,
-        usesImport,
+        slices,
         drop,
         duplicate,
     } = ctx;
@@ -53,7 +53,6 @@ export function vectorFamily(ctx: LowerContext) {
      * freeing one traps: that happens only when the view is replaced. The checker refuses
      * every way to move a view out. Programs without `slice` have no such vector.
      */
-    const slices = usesImport('slice');
     /** `slice(start, end)`: a view of part of a vector's buffer. */
     const vectorSlice = (id: string): string =>
         vectorHelper(

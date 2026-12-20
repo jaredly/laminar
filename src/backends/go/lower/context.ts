@@ -3,7 +3,9 @@ import type { Expr } from '@/src/backend/imperative/code.ts';
 import type { GoBoundaryOptions } from '@/src/backend/boundary-plan.ts';
 import type { Declaration, References } from '@/src/backend/reachable.ts';
 import type { GoNames } from '../names.ts';
-import type { GoFunction } from '../syntax.ts';
+import type { Statement, GoFunction } from '../syntax.ts';
+import type { Data, Storage, View } from '../storage.ts';
+import type { GoLocals } from '../locals.ts';
 
 /**
  * The closures and shared state that `lowerGo`'s families read. `lowerGo` builds one of these
@@ -36,6 +38,43 @@ export type LowerContext = {
     packageNames: GoNames;
     unsupported: (message: string) => never;
     refs: References;
+    /** The locals of the function being lowered, if one is. */
+    readonly activeLocals: GoLocals | undefined;
+    onlyCase: (id: string) => { boxed: boolean; layout: string } | undefined;
+    sumParts: (id: string) =>
+        | {
+              union: string;
+              pointers: { name: string; variant: number; index: number; layout: string }[];
+          }
+        | undefined;
+    sumValue: (expression: Expr, id: string) => Expr;
+    charList: (result: string) => string;
+    declarePackage: (name: string, text: string, dependencies?: readonly string[]) => number;
+    equalValues: (left: Expr, right: Expr, id: string) => Expr;
+    vectorSlice: (id: string) => string;
+    swapElements: (id: string) => string;
+    writeBytes: (id: string) => string;
+    vectorArray: (id: string) => string;
+    stringPart: (kind: string, value: Expr) => Expr;
+    /** The Go name of each function, by concrete code id. */
+    codes: Map<string, string>;
+    helpers: GoFunction[];
+    returning: (abi: { error?: string }, value: Expr) => Expr;
+    unit: ConcreteLayout;
+    readonly storage: Storage;
+    read: (data: Data, id: string) => Expr;
+    endpoint: (id: string, which: 'read' | 'replacement') => string;
+    incoming: (expression: Expr, id: string) => View;
+    flush: (expression: Expr, id: string, data: Data, body: Statement[]) => void;
+    declareOnce: (name: string, text: string, uses?: readonly string[]) => string;
+    hostFunction: (name: string, make: () => GoFunction) => string;
+    table: () => void;
+    simpleNative: (
+        op: string,
+        args: Expr[],
+        result: string,
+        parameters?: readonly string[],
+    ) => Expr | undefined;
     /** The package-level declarations, in the order they were added. */
     declarations: Declaration[];
     codeById: ReadonlyMap<string, ConcreteProgram['code'][number]>;

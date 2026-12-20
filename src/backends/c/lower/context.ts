@@ -3,8 +3,9 @@ import type { CBoundaryOptions } from '@/src/backend/boundary-plan.ts';
 import type { Declaration, References } from '@/src/backend/reachable.ts';
 import type { ConcreteLayout, ConcreteProgram } from '@/src/concrete-ir/concrete-ir.ts';
 import type { CNames } from '../names.ts';
-import type { Data } from '../storage.ts';
+import type { Data, Storage, View } from '../storage.ts';
 import type { Statement, TranslationUnit } from '../syntax.ts';
+import type { Locals } from '@/src/backend/imperative/locals.ts';
 
 /**
  * The closures and shared state that `lowerC`'s families read. `lowerC` builds one of these
@@ -32,6 +33,12 @@ export type LowerContext = {
     payload: (expr: Expr, id: string, n: number) => Expr;
     tagValue: (id: string, n: number) => string;
     unit: ConcreteLayout;
+    star: (operand: Expr) => Expr;
+    onlyCase: (id: string) => { boxed: boolean; layout: string; name: string } | undefined;
+    variantField: (expr: Expr, n: number) => Expr;
+    tagOf: (id: string, name: string) => number;
+    /** The union helper names already generated, by kind and layout. */
+    unionHelpers: Map<string, string>;
     variant: (id: string, n: number) => { boxed: boolean; layout: string; name: string };
     unsupported: (message: string) => never;
     imports: string[];
@@ -45,6 +52,42 @@ export type LowerContext = {
     returns: (abi: { result: string; error?: string }) => string;
     /** The boundary options of a library or host program, when it has one. */
     boundary: CBoundaryOptions | undefined;
+    /** The locals of the function being lowered, if one is. */
+    readonly activeLocals: Locals | undefined;
+    member: (name: string) => Expr;
+    returning: (abi: { result: string; error?: string }, value: Expr) => Expr;
+    /** The types and typedefs a lens context or restoration needs, emitted after the rest. */
+    auxTypes: Declaration[];
+    /** The name of each dispose wrapper's function, by wrapper id. */
+    disposers: Map<string, string>;
+    readonly storage: Storage;
+    read: (data: Data, id: string) => Expr;
+    endpoint: (id: string, which: 'read' | 'replacement') => string;
+    incoming: (expression: Expr, id: string) => View;
+    flush: (expression: Expr, id: string, data: Data, body: Statement[]) => void;
+    /** Whether the program imports `slice`. */
+    slices: boolean;
+    vectorHelper: (
+        kind: string,
+        id: string,
+        result: () => string,
+        parameters: () => string,
+        generate: (body: Statement[]) => void,
+    ) => string;
+    vectorSlice: (id: string) => string;
+    swapElements: (id: string, result: string) => string;
+    vectorPush: (id: string) => string;
+    vectorArray: (id: string) => string;
+    vectorAt: (id: string) => string;
+    pairHelper: (kind: string, id: string, generate: (body: Statement[]) => void) => string;
+    isDirect: (kind: string) => boolean;
+    equalValues: (left: Expr, right: Expr, id: string) => Expr;
+    simpleNative: (
+        op: string,
+        args: Expr[],
+        result: string,
+        parameters: readonly string[],
+    ) => Expr | undefined;
     unionHelper: (
         kind: UnionHelperKind,
         id: string,

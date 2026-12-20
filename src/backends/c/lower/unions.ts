@@ -19,11 +19,12 @@ export function unionFamily(ctx: LowerContext) {
         spelling,
         tagValue,
         type,
+        unionHelpers,
         unsupported,
         use,
     } = ctx;
-    // Union operations are recursive C functions, generated once per layout on first use.
-    const unionHelpers = new Map<string, string>();
+    // Union operations are recursive C functions, generated once per layout on first use;
+    // `ctx.unionHelpers` names the ones already made.
     const unionHelper = (
         kind: UnionHelperKind,
         id: string,
@@ -102,7 +103,6 @@ export function unionFamily(ctx: LowerContext) {
     };
     return {
         unionHelper,
-        unionHelpers,
         converted,
     };
 }
