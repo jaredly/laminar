@@ -769,7 +769,12 @@ complete here when it lands.
      the reference and checks each helper against `runtime-imports.ts` and `native-semantics.ts`.
      Pinned, not fixed: `native-semantics.ts` marks `write` as non-throwing while `runtime-imports.ts`
      gives it `IoError`; the test lists that disagreement explicitly.
-   - 2b (simple): a test that runs each vector through native C and through Go.
+   - ✅ 2b (simple, complete): `test/c/runtime-spec.test.ts` and `test/go/runtime-spec.test.ts` run every
+     vector through native C (at -O0 under sanitizers and at -O2) and through Go, through the shared
+     runner in `test/backend/runtime-spec-vectors.ts`. Both lanes pass 92 of 92. Pinned, not fixed: native
+     and Go raise `assertEqual failed` alone for the nine `assert-equal` vectors that show operands, so
+     those vectors pin the target outcome (`pinnedVectorDifferences`). Compiled results also reach the
+     test as JSON numbers, so a larger Int is compared at double precision.
    - 2c (simple): the same through generic TS and direct Wasm. Failing vectors become
      fixes or documented, pinned differences.
    Generating helper stubs from the table is optional and decided after 2b.
