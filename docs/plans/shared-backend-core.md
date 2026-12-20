@@ -1145,6 +1145,10 @@ complete here when it lands.
      target). The plain pointer-read leaf has the same shape in both and needs no hook.
      Weakest of the four: if the implementation finds the leaf typing needs more than the
      builder, drop it and record it here as kept.
+     **Update: kept per target.** Building the plain pointer leaf inside generic code needs a
+     cast (an object literal is not assignable to the type parameter `L`) or a fourth hook
+     that builds it, so the hooks outweigh the roughly 5 lines saved per target. See phase 3
+     of [shared-storage-plumbing](shared-storage-plumbing.md).
    - **`read`: kept per target** (4 hooks: aggregate construction, which is positional
      `(T){a, b}` with a `{0}` fallback in C and keyed `T{f: a}` plus `activeLocals.aggregate`
      in Go; the deferred-leaf expression resolver (`code(...)` in Go); `zero`; and the
@@ -1176,7 +1180,7 @@ complete here when it lands.
      constructor `name`). A shared factory would be as long as the eight lines it removes
      from each target, so it saves nothing. They are free to move into the shared module
      if a later phase needs them there.
-   - **Result.** `sumParts`, `endpoint`, `flush` and `incoming` go to a shared module:
+   - **Result.** `sumParts`, `endpoint` and `flush` go to a shared module (`incoming` was later kept per target):
      about 80 lines come out of each target (including the type entries in each
      `context.ts`) for roughly 90 shared lines, plus about 8 lines of wiring per target.
      Seven helpers stay (`read`, `rewrap`, `splitWrapper`, `storage`, `sumValue`,

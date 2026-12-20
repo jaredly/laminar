@@ -1,9 +1,9 @@
 # Shared storage and lens plumbing (phase 7 of the shared backend core)
 
-Status: in progress; phase 1 complete. Follows the audit recorded under phase 7 of
+Status: in progress; phases 1 and 2 complete, phase 3 resolved as kept per target. Follows the audit recorded under phase 7 of
 [shared-backend-core](shared-backend-core.md); read its "Audit result" bullets first, they hold
 the per-helper hook counts. Only the helpers that passed the stop rule are in scope:
-`sumParts`, `endpoint`, `flush`, `incoming`. `read`, `rewrap`, `splitWrapper`, `storage`
+`sumParts`, `endpoint`, `flush`, `incoming` (the last was later kept per target, see phase 3). `read`, `rewrap`, `splitWrapper`, `storage`
 (the split function), `sumValue`, `sumWriteBack`, `onlyCase` and `element` stay per target
 and must not be touched here.
 
@@ -99,6 +99,21 @@ in `src/backend/storage.ts` and on `same` in `src/backend/imperative/code.ts`.
    target. If the generic `L` typing forces a cast in the shared module or any change to the
    per-target `Leaf`, stop, revert, and record `incoming` as kept per target in the parent
    plan; phases 1 and 2 stand alone.
+
+   **Resolved: kept per target; no code changed.** The generic `L` typing does force the
+   issue. `Storage<L>.own` takes `Data<L>`, and the plain pointer leaf
+   `{ expression: star(dot(e, 'read')), layout, address, heap: true }` is an object literal,
+   which TypeScript does not accept as a bare type parameter `L`. Sharing it needs either a
+   cast in the shared module (ruled out above) or a fourth dialect hook that builds the
+   pointer leaf, next to `dot`, `star` and `scatteredLeaf`. That last hook is the whole
+   "shared" leaf, so the hooks leave nothing common but the control flow. Counting lines:
+   the per-target `incoming` is 19 lines in C and 25 in Go; a shared version is about 25
+   lines plus a per-target wrapper of about 14 (four hook lambdas, the `sumParts` and `layout`
+   bindings), so each target saves about 5 lines or fewer and the module grows by 25, a net
+   increase. The shared body is also only an `if sumParts / if read pointer / else map items`
+   skeleton with three one-line arms, and every arm's text is a hook. `incoming` stays in
+   `c/lower/storage.ts` and `go/lower/storage.ts`, unchanged. Snapshot comparison was not
+   needed because nothing was edited.
 4. **Close out** (simple). Record the final line counts for the three files and
    `lens-storage.ts` in the parent plan's phase 7 entry, mark phase 7 complete there, and
    move this plan to `docs/done/` (updating the link in the parent plan).
