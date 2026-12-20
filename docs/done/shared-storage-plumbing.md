@@ -1,7 +1,7 @@
 # Shared storage and lens plumbing (phase 7 of the shared backend core)
 
-Status: in progress; phases 1 and 2 complete, phase 3 resolved as kept per target. Follows the audit recorded under phase 7 of
-[shared-backend-core](shared-backend-core.md); read its "Audit result" bullets first, they hold
+Status: complete. Phases 1 and 2 shipped, phase 3 resolved as kept per target, phase 4 closed out. Follows the audit recorded under phase 7 of
+[shared-backend-core](../plans/shared-backend-core.md); read its "Audit result" bullets first, they hold
 the per-helper hook counts. Only the helpers that passed the stop rule are in scope:
 `sumParts`, `endpoint`, `flush`, `incoming` (the last was later kept per target, see phase 3). `read`, `rewrap`, `splitWrapper`, `storage`
 (the split function), `sumValue`, `sumWriteBack`, `onlyCase` and `element` stay per target
@@ -117,3 +117,10 @@ in `src/backend/storage.ts` and on `same` in `src/backend/imperative/code.ts`.
 4. **Close out** (simple). Record the final line counts for the three files and
    `lens-storage.ts` in the parent plan's phase 7 entry, mark phase 7 complete there, and
    move this plan to `docs/done/` (updating the link in the parent plan).
+
+   **Complete.** Final state after the snapshot taken at this commit: C
+   `c/lower/storage.ts` 226 lines (293 before), Go `go/lower/storage.ts` 170 (204),
+   Go `go/lower/unions.ts` 91 (110), and `src/backend/lens-storage.ts` 132 (new). The
+   snapshot is unchanged from phase 2 (C 117,911 lines with 5,982 `(void)` occurrences, Go
+   80,831 lines with 0), so the phases were pure moves. The parent plan's phase 7 entry
+   carries the same numbers and this plan now lives in `docs/done/`.

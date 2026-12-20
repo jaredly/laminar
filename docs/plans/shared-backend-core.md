@@ -900,7 +900,7 @@ complete here when it lands.
        There is no `test/go/functions.test.ts`. Left in `lower.ts`: `wireHelper`, the
        `functions` loop, the storage family, `copyValue`, `display`, `callableEntries`,
        host and native operations, and `simpleNative`/`table`. `copyValue` and `reachesHeap`
-       stay because they are the per-target ownership side (phase 6 decides).
+       stay because they are the per-target ownership side (phase 6 kept that side per target).
    - 5c (done): the boundary marshalling section moves out of both lowerers by verbatim
      move into `src/backends/c/boundary-marshal.ts` (1,348 lines) and
      `src/backends/go/boundary-marshal.ts` (864). The name avoids the neutral
@@ -1112,8 +1112,8 @@ complete here when it lands.
        `errorRowMapping`, and both targets execute the same handler programs, so a wrong
        mapping fails on the corpus. Left as is: 55 lines in `go/lower/conversions.ts`, 53 in
        `c/lower/unions.ts` (unchanged).
-7. **Share storage, lens and write-back plumbing** (complex; audited, and the passing helpers
-   are planned in [shared-storage-plumbing](shared-storage-plumbing.md)). `storage`,
+7. ✅ **Share storage, lens and write-back plumbing** (complex, complete; audited, and the
+   passing helpers are in [shared-storage-plumbing](../done/shared-storage-plumbing.md)). `storage`,
    `endpoint`, `incoming`, `flush`, `read`, `sumWriteBack`, `sumValue`, `rewrap`,
    `splitWrapper`, `onlyCase`, `element`. These already share `Storage`, `Locals` and
    `writeback`; what remains is the Go/C-parallel glue. The dialect carries the
@@ -1148,7 +1148,7 @@ complete here when it lands.
      **Update: kept per target.** Building the plain pointer leaf inside generic code needs a
      cast (an object literal is not assignable to the type parameter `L`) or a fourth hook
      that builds it, so the hooks outweigh the roughly 5 lines saved per target. See phase 3
-     of [shared-storage-plumbing](shared-storage-plumbing.md).
+     of [shared-storage-plumbing](../done/shared-storage-plumbing.md).
    - **`read`: kept per target** (4 hooks: aggregate construction, which is positional
      `(T){a, b}` with a `{0}` fallback in C and keyed `T{f: a}` plus `activeLocals.aggregate`
      in Go; the deferred-leaf expression resolver (`code(...)` in Go); `zero`; and the
@@ -1184,7 +1184,17 @@ complete here when it lands.
      about 80 lines come out of each target (including the type entries in each
      `context.ts`) for roughly 90 shared lines, plus about 8 lines of wiring per target.
      Seven helpers stay (`read`, `rewrap`, `splitWrapper`, `storage`, `sumValue`,
-     `sumWriteBack`, `onlyCase`/`element`). Phase 7 is complete when the plan linked above lands.
+     `sumWriteBack`, `onlyCase`/`element`).
+   - **Complete (summary).** Shared in `src/backend/lens-storage.ts` (132 lines): `sumParts`,
+     `variantPointers` (the sorted-variant selection that `sumValue`, `sumWriteBack` and
+     `splitWrapper` now call, in both targets), `endpoint` and `flush`, which takes a
+     `LensDialect` of `dot` and `store` only. `incoming` was kept per target: sharing its
+     plain pointer leaf needs a cast or a fourth hook, and the net saving was negative. Kept per
+     target: `read`, `rewrap`, `splitWrapper`, `storage`, `sumValue`, `sumWriteBack`,
+     `onlyCase`/`element` and `incoming`. Final sizes: C `storage.ts` 226 lines (from 293), Go
+     `storage.ts` 170 (from 204), Go `unions.ts` 91 (from 110). Snapshot unchanged throughout
+     (C 117,911 lines with 5,982 `(void)` occurrences; Go 80,831 with 0). Record in
+     [shared-storage-plumbing](../done/shared-storage-plumbing.md).
 8. **Share the instruction loop** (complex; split by instruction kind). Calls and
    adapters, constructs and projections, matches and branches, closures and restoration,
    natives. One kind per commit, Go first. Ownership, string switches and closure lifting
