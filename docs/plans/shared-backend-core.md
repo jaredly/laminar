@@ -918,7 +918,47 @@ complete here when it lands.
      byte-identical before and after (85 emit, 175 fail; exit status, stderr and every
      emitted file match). Targeted native and Go boundary tests fail the same set on this
      branch's HEAD (20 native, 15 Go, all in platform and image-draw conformance). No sharing between C and Go.
-   - 5d (complex): split the `functions` loop into per-instruction-kind modules.
+   - 5d (done): the `functions` loop is split into per-instruction-kind modules, in two
+     commits, both verbatim moves with the same names in C and Go.
+     - Leftovers first: `storage.ts` (storage, rewrap, read, endpoint, incoming, flush and
+       `sumParts`/`sumValue`/`sumWriteBack` in C), `ownership.ts` (C `drop`, `duplicate`,
+       `shareValue`, `shareCallable`, `reaches`; Go `reachesHeap`, `copyValue`, `display`),
+       `natives.ts` (`simpleNative`, plus C `charList` and Go's host helpers `declareOnce`,
+       `hostFunction`, `table`) and `wrappers.ts` (the dispose, host, native and lens-result
+       wrapper emission, which also calls the boundary family). C's `unionHelpers` map moved
+       into the context so `storage.ts` can read it. `c/lower.ts` 4,540 to 3,375 lines,
+       `go/lower.ts` 4,822 to 3,542.
+     - The loop: `lower/function.ts` (new, in both targets) holds the explicit
+       `FunctionContext` type, the per-function state and the closures the families share
+       (`values`, `lenses`, `places`, `declare`, `block`, ...), plus the lens, handler,
+       focus and forward-plan types that were local to the loop. `lowerC`/`lowerGo` build one
+       `fn` per function; the members a family defines are forwarding arrows in it, so a family
+       reads them as they are when it calls them. Families take `(ctx, fn)` and return their
+       closures: `projections.ts` (bind, open, enter focus, settle, write back), `constructs.ts`
+       (Go also keeps `defer`, `phi`, `snapshot`, `copyRead` here), `closures.ts` (closure
+       lenses, runtime lenses, `homogeneous`, `sameStorage`; Go also `sumUnion`),
+       `calls.ts` (`adapt`, `forwardable`), `matches.ts` (patterns, `leave`, join and forget
+       helpers; Go's join is `joinStorage`). The `block` switch is dispatched by kind to one
+       handler per module: `lowerConstruct` (constant, string, construct, tuple, copy-read,
+       scalar-read, move, acquire, lens-tuple, lens-construct, swap, aslens), `lowerClosure`
+       (make-callable), `lowerBranch` (scope, throw, try, case, case-focus) and `lowerCall`
+       (native, invoke). A handler is the original `switch` over its own cases; case-level
+       `continue` became `return undefined`, and `break` still falls to the declare in `block`.
+       C returns `{ expr, pure, removable, effect }` and Go `{ expr, constructed }`. Not
+       verbatim, by necessity: `activeLocals` is read as `ctx.activeLocals`, `helperCounter++`
+       and `raisedCounter++` are `ctx.nextHelper()` and `ctx.nextRaised()`, `contexts++` is
+       `fn.contexts++`, and C's `suppressUnused` moved to `function.ts`.
+     - Left in `lower.ts`: the per-function frame (state, parameters, the `block` walk and the
+       function epilogue) and the file assembly. `c/lower.ts` 3,375 to 1,337 lines,
+       `go/lower.ts` 3,542 to 1,172; `go/lower.ts` still holds `callableEntries` and the
+       boundary driver code. The block walk and frame could move to `function.ts` later.
+     - Gate: the snapshot is identical before and after each commit (818 programs, C 117,911
+       lines with 5,982 `(void)`, Go 80,831). The 178 `.lm` examples that mention a platform,
+       emitted through the CLI to native and Go from the same checkout path, are byte-identical
+       (exit status, stdout and stderr, and every emitted file). Targeted native and Go tests
+       for names, locals, control flow, lens staging, output shape, types, print, tail calls,
+       writeback, owned lenses, captured cleanup, callable focus, joins and storage, and
+       owned-lens execution pass. `typecheck` and `format:check` pass.
 6. **Share the value helpers** (complex; one family per commit). Vector accessors and
    slicing (`vectorAt`, `vectorSlice`, `vectorArray`, `swapElements`), `equalValues`,
    `charList`, `print`, `converted`. The shared code builds the imperative tree; a dialect

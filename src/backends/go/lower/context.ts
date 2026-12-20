@@ -75,6 +75,25 @@ export type LowerContext = {
         result: string,
         parameters?: readonly string[],
     ) => Expr | undefined;
+    /** The unit value as a deferred leaf: spelled (and its type mentioned) only if something reads it. */
+    unitLeaf: { expression: () => Expr; key: string };
+    display: (id: string, expr: Expr, nested?: boolean) => Expr;
+    reachesHeap: (id: string) => boolean;
+    readonly callableEntries: Map<string, string>;
+    readonly nativeCodes: Map<string, string>;
+    readonly resultAdapters: Map<string, Expr>;
+    sumWriteBack: (expression: Expr, id: string, replacement: Expr, body: Statement[]) => void;
+    backingTypes: Map<string, string>;
+    /** The next number for a helper function made for a lens context or restoration. */
+    nextHelper: () => number;
+    /** The next number for the name of a raised error value. */
+    nextRaised: () => number;
+    nativeParameters: (w: { abi: string }) => readonly string[];
+    wrapperUsesEnvironment: (id: string) => boolean;
+    vectorAt: (id: string) => string;
+    vectorUnsliced: (id: string) => string;
+    converted: (error: Expr, from: string, to: string) => Expr;
+    print: (expr: Expr, id: string, body: Statement[]) => void;
     /** The package-level declarations, in the order they were added. */
     declarations: Declaration[];
     codeById: ReadonlyMap<string, ConcreteProgram['code'][number]>;

@@ -1,14 +1,10 @@
 import { runtimeDefinition } from '@/src/runtime-services.ts';
 import { verifyIR } from '@/src/verification.ts';
 import { isLocal, mapScope } from '@/src/backend/imperative/statements.ts';
-import { forwardedErrorCleanup } from '@/src/optimized-ir/errors.ts';
-import { nativeCallOperation } from '@/src/backend/native-call.ts';
-import { borrowedCompletionOrder } from '@/src/typed-ir/place-semantics.ts';
 import { layoutReportingDescriptor, reportingName } from '@/src/reporting.ts';
 import { definitionOrigin } from '@/src/typed-ir/typed-ir.ts';
-import { goChar, goSyntax } from './syntax.ts';
 import { goScalars } from './types.ts';
-import { isIntegerStorage, isWordStorage, scalarTypes } from '@/src/scalars.ts';
+import { isWordStorage } from '@/src/scalars.ts';
 import type { SemanticFlow } from '@/src/frontend/elaborated.ts';
 import { Declaration, References, typeDependencies } from '@/src/backend/reachable.ts';
 import { unionTagNames } from '@/src/backend/type-names.ts';
@@ -17,34 +13,24 @@ import type {
     ConcreteBlock,
     ConcreteLayout,
 } from '@/src/concrete-ir/concrete-ir.ts';
-import { boxLayout, boxedUnion } from '@/src/backend/storage.ts';
-import { expression as code, type Expression, type Data, type Leaf, type View } from './storage.ts';
-import {
-    decodeLiteral,
-    isEncodedChar,
-    isEncodedInt,
-    isEncodedWord,
-    type IRPattern,
-    type SlotRef,
-    type UnwindStep,
-    positions,
-} from '@/src/typed-ir/typed-ir.ts';
+import { boxedUnion } from '@/src/backend/storage.ts';
+import { expression as code, type Cell, type Expression, type Data, type View } from './storage.ts';
+import { type SlotRef, positions } from '@/src/typed-ir/typed-ir.ts';
 import { verifyConcreteProgram } from '@/src/concrete-ir/verify-concrete.ts';
 import { BackendDiagnostic } from '@/src/backend/target.ts';
 import { identifier, type Statement, type GoFile, type GoFunction } from './syntax.ts';
-import { goBytes, goPart, goPartUses, goStringRuntime } from './strings.ts';
-import { infixImports, requireImport, usesHost } from '@/src/runtime-imports.ts';
+import { goPart, goPartUses, goStringRuntime } from './strings.ts';
+import { requireImport, usesHost } from '@/src/runtime-imports.ts';
 import { GoNames, functionNames } from './names.ts';
 import { localNames, takesName } from '@/src/backend/local-names.ts';
 import { GoLocals } from './locals.ts';
 import { derefText, memberText, same, isExpr, type Expr } from '@/src/backend/imperative/code.ts';
-import { goTypes, fingerprint } from './types.ts';
+import { goTypes } from './types.ts';
 import { loopSelfTailCalls } from './tail-calls.ts';
 import { importNode, reachableGo } from './reachable.ts';
 import type { GoBoundaryOptions } from '@/src/backend/boundary-plan.ts';
 import {
     lowerWritebacks,
-    type JoinGroup,
     type PendingJoin,
     type Writeback,
     type WriteDestination,
@@ -56,23 +42,23 @@ import { conversionFamily } from './lower/conversions.ts';
 import { vectorFamily } from './lower/vectors.ts';
 import { equalityFamily } from './lower/equality.ts';
 import { storageFamily } from './lower/storage.ts';
+import {
+    noFinish,
+    type Completion,
+    type FunctionContext,
+    type Handler,
+    type Lens,
+    type Lowered,
+} from './lower/function.ts';
+import { projectionFamily } from './lower/projections.ts';
+import { constructFamily } from './lower/constructs.ts';
+import { closureFamily } from './lower/closures.ts';
+import { callFamily } from './lower/calls.ts';
+import { matchFamily } from './lower/matches.ts';
 import { ownershipFamily } from './lower/ownership.ts';
 import { nativeFamily } from './lower/natives.ts';
 import { wrapperFamily } from './lower/wrappers.ts';
 import { printFamily } from './lower/print.ts';
-
-type Completion = (body: Statement[]) => void;
-/**
- * `forwarded`: the lens is an existing runtime lens whose restoration is entirely its own
- * callback or direct write. `rest` is what must still run after it (argument backing, block
- * cleanup); a function may return it as is when `rest` emits nothing.
- */
-type Lens = {
-    view: View;
-    finish: Completion;
-    forwarded?: { expression: Expr; rest: Completion };
-};
-const noFinish = (_body: Statement[]) => {};
 
 const unsupported = (message: string): never => {
     throw new BackendDiagnostic('unsupported-go', message);
@@ -206,6 +192,9 @@ export function lowerGo(
     };
     const declarations: Declaration[] = [];
     const helpers: GoFunction[] = [];
+    const backingTypes = new Map<string, string>();
+    let helperCounter = 0;
+    let raisedCounter = 0;
     const ctx: LowerContext = {
         program,
         use,
@@ -267,6 +256,29 @@ export function lowerGo(
         hostFunction: (name, make) => hostFunction(name, make),
         table: () => table(),
         simpleNative: (op, args, result, parameters) => simpleNative(op, args, result, parameters),
+        unitLeaf,
+        display: (id, expr, nested) => display(id, expr, nested),
+        reachesHeap: (id) => reachesHeap(id),
+        get callableEntries() {
+            return callableEntries;
+        },
+        get nativeCodes() {
+            return nativeCodes;
+        },
+        get resultAdapters() {
+            return resultAdapters;
+        },
+        sumWriteBack: (expression, id, replacement, body) =>
+            sumWriteBack(expression, id, replacement, body),
+        backingTypes,
+        nextHelper: () => helperCounter++,
+        nextRaised: () => raisedCounter++,
+        nativeParameters: (w) => nativeParameters(w),
+        wrapperUsesEnvironment,
+        vectorAt: (id) => vectorAt(id),
+        vectorUnsliced: (id) => vectorUnsliced(id),
+        converted: (error, from, to) => converted(error, from, to),
+        print: (expr, id, body) => print(expr, id, body),
     };
 
     const { sumParts, sumValue, sumWriteBack } = unionFamily(ctx);
@@ -278,8 +290,6 @@ export function lowerGo(
         text: string,
         dependencies: readonly string[] = declarationTypes.get(name) ?? [],
     ) => declarations.push(new Declaration(name, text, dependencies));
-    const backingTypes = new Map<string, string>();
-    let helperCounter = 0;
 
     // Layout type definitions. Their field types are already the declarations' dependencies.
     refs.ignoring(() => {
@@ -332,7 +342,6 @@ export function lowerGo(
         abi.error ? go`${value}, ${zero(abi.error)}, false` : value;
     const abiOf = (id: string) => program.abis.find((a) => a.id === id)!;
     const { converted, charList } = conversionFamily(ctx);
-    let raisedCounter = 0;
 
     // ABI function types
     refs.ignoring(() => {
@@ -450,54 +459,6 @@ export function lowerGo(
             const lenses = new Map<string, Lens>();
             const places = new Map<string, View>();
             const loans = new Map<string, Lens>();
-            /**
-             * Lend a focus arm its view. Ending the arm's loan on it puts the owner back and ends
-             * the owner's lens.
-             */
-            const enterFocus = (
-                value: string,
-                arm: {
-                    pattern: IRPattern;
-                    place: string;
-                    loan: string;
-                    form: 'in-place' | 'rebuild';
-                },
-                subject: Data,
-                body: Statement[],
-            ): void => {
-                const owner = lenses.get(value)!,
-                    lensLayout = outputLayouts.get(value)!;
-                const from = endpoint(lensLayout, 'read'),
-                    to = endpoint(lensLayout, 'replacement');
-                const held = storage.get(owner.view),
-                    inPlace = arm.form === 'in-place';
-                // The match already has the owner's header; a rebuild opens all of that copy.
-                const matched =
-                    !Array.isArray(held) && !held.scattered && !Array.isArray(subject)
-                        ? subject
-                        : undefined;
-                const opened = open(
-                    arm.pattern,
-                    !inPlace && matched ? matched : held,
-                    from,
-                    body,
-                    inPlace,
-                    matched,
-                );
-                const view = storage.own(opened.view);
-                // A write into an in-place view reaches the owner's storage where it happens.
-                if (inPlace && !Array.isArray(view)) inPlaceCells.add(view.cell);
-                places.set(arm.place, view);
-                loans.set(arm.loan, {
-                    view,
-                    finish: (output) => {
-                        storage.put(owner.view, opened.close(storage.get(view), to, output));
-                        // The view is gone with the focus, so no join has to carry it.
-                        storage.put(view, nothing());
-                        owner.finish(output);
-                    },
-                });
-            };
             /** Owned lenses this function was handed, by place, until it ends or moves them. */
             const held = new Map<string, Lens>();
             const source = program.semantic.program.units
@@ -524,484 +485,13 @@ export function lowerGo(
                 return name;
             };
 
-            // Reserve the original sequencing point before a value is demanded. A
-            // delayed load still precedes the calls/restoration that followed it in IR.
-            const defer = (
-                id: string,
-                compute: (into: Statement[]) => Expr,
-                body: Statement[],
-                name = fresh(),
-                pure = false,
-                inline = false,
-                load = false,
-            ): Exclude<Data, Data[]> => {
-                locals.reference(name);
-                const at: Statement[] = [];
-                body.push(at);
-                let materialized = false;
-                return {
-                    layout: id,
-                    key: name,
-                    expression: () => {
-                        if (!materialized) {
-                            materialized = true;
-                            const expr = compute(at);
-                            at.push(
-                                locals.declaration(name, type(id), expr, {
-                                    pure,
-                                    inline,
-                                    load,
-                                    zeroInitial: same(expr, zero(id)),
-                                }),
-                            );
-                        }
-                        return name;
-                    },
-                };
-            };
-            const phi = (
-                id: string,
-                inputs:
-                    | { data: Data; body: Statement[] }[]
-                    | (() => { data: Data; body: Statement[] }[]),
-                body: Statement[],
-                group?: JoinGroup,
-            ): Data => {
-                const items = () => (typeof inputs === 'function' ? inputs() : inputs);
-                const l = layout(id);
-                if (
-                    l.kind === 'record' &&
-                    l.fields.length &&
-                    l.fields.every((f) => f.kind === 'value' && f.name.startsWith('item'))
-                )
-                    return l.fields.map((f, n) =>
-                        phi(
-                            (f as { layout: string }).layout,
-                            () =>
-                                items().map((input) => ({
-                                    data: storage.parts(input.data)[n]!,
-                                    body: input.body,
-                                })),
-                            body,
-                            group,
-                        ),
-                    );
-                const name = fresh();
-                const pending = { group, inputs: items, materialized: false };
-                const result = defer(
-                    id,
-                    () => {
-                        pending.materialized = true;
-                        items().forEach((input) =>
-                            input.body.push(locals.assign(name, read(input.data, id))),
-                        );
-                        return zero(id);
-                    },
-                    body,
-                    name,
-                );
-                if (group) pendingJoins.set(result, pending as PendingJoin);
-                return result;
-            };
-
-            const snapshot = (data: Data, id: string, body: Statement[], name = fresh()): Data => {
-                if (layout(id).kind === 'unit') return { expression: zero(id), layout: id };
-                if (Array.isArray(data)) {
-                    const wrapped = onlyCase(id);
-                    return data.map((d, n) =>
-                        snapshot(
-                            d,
-                            wrapped
-                                ? n
-                                    ? boxLayout(id)
-                                    : wrapped.layout
-                                : (layout(id).fields[n] as { layout: string }).layout,
-                            body,
-                        ),
-                    );
-                }
-                const result = defer(
-                    id,
-                    () => read(data, id),
-                    body,
-                    name,
-                    false,
-                    false,
-                    !!data.address,
-                );
-                if (data.constructed) {
-                    const variantLayout = variant(id, tagOf(id, data.constructed.name)).layout;
-                    return {
-                        ...result,
-                        constructed: {
-                            name: data.constructed.name,
-                            payload: snapshot(data.constructed.payload, variantLayout, body),
-                        },
-                    };
-                }
-                return result;
-            };
-
-            /** Language copy at this sequencing point, shared by canonical reads and
-             * opaque native dup. Heap leaves must copy before a later write can run. */
-            const copyRead = (
-                data: Data,
-                id: string,
-                body: Statement[],
-                name: string,
-                shared: boolean,
-            ): Data => {
-                const source = snapshot(data, id, body, name);
-                const copy = (data: Data, layoutId: string): Data =>
-                    Array.isArray(data)
-                        ? data.map((d, n) =>
-                              copy(d, (layout(layoutId).fields[n] as { layout: string }).layout),
-                          )
-                        : reachesHeap(layoutId)
-                          ? defer(
-                                layoutId,
-                                () => copyValue(read(data, layoutId), layoutId),
-                                body,
-                                fresh(),
-                                true,
-                            )
-                          : data;
-                return !shared && reachesHeap(id) ? copy(source, id) : source;
-            };
-
-            /** A copy of what `data` holds now, which later writes to its storage leave alone. */
-            const copied = (data: Data, body: Statement[]): Data =>
-                Array.isArray(data)
-                    ? data.map((d) => copied(d, body))
-                    : data.address
-                      ? snapshot(data, data.layout, body)
-                      : data;
-            /** What a focus arm borrows at one position, and what ending the focus leaves there. */
-            type Opened = {
-                view: Data;
-                /** The position's new value, in the layout `to`, from the view's final contents. */
-                close: (view: Data, to: string, body: Statement[]) => Data;
-            };
-            const nothing = (): Data => ({ ...unitLeaf, layout: unit.id });
-            const fieldLayout = (id: string, n: number): string =>
-                (layout(id).fields[n] as { layout: string }).layout;
-            /**
-             * Leave `after` where `before` was opened in place. What has an address is written
-             * through it, and the answer is `before` itself unless some part has none.
-             */
-            const settle = (before: Data, after: Data, body: Statement[]): Data => {
-                if (before === after) return before;
-                if (Array.isArray(before)) {
-                    const parts = storage.parts(after);
-                    const settled = before.map((d, n) => settle(d, parts[n]!, body));
-                    return settled.every((d, n) => d === before[n]) ? before : settled;
-                }
-                if (!before.address) return after;
-                writeBack(before, after, before.layout, body);
-                return before;
-            };
-            /**
-             * Open the value `data`, of layout `from`, along a focus pattern. In place, the view
-             * is `data`'s own storage, and closing answers `data` itself unless some changed part
-             * has no address, so an untouched owner is never written. Otherwise the view is a
-             * copy, and closing builds the new value. `matched` is a copy of `data` the match
-             * already made, good for finding its box.
-             */
-            const open = (
-                p: IRPattern,
-                data: Data,
-                from: string,
-                body: Statement[],
-                inPlace: boolean,
-                matched?: Leaf,
-            ): Opened => {
-                const held = (): Data => (inPlace ? data : copied(data, body));
-                if (p.kind === 'drop') {
-                    return {
-                        view: held(),
-                        close: (view, _, output) => (inPlace ? settle(data, view, output) : view),
-                    };
-                }
-                // What matched a literal is not part of the view, and goes back as it was.
-                if (p.kind === 'literal' || (p.kind === 'tuple' && !p.items.length)) {
-                    const kept = held();
-                    return { view: nothing(), close: () => kept };
-                }
-                if (p.kind === 'tuple') {
-                    const parts = storage.parts(data);
-                    const items = p.items.map((q, n) =>
-                        open(q, parts[n]!, fieldLayout(from, n), body, inPlace),
-                    );
-                    return {
-                        view: items.map((o) => o.view),
-                        close: (view, to, output) => {
-                            const views = storage.parts(view);
-                            const closed = items.map((o, n) =>
-                                o.close(views[n]!, fieldLayout(to, n), output),
-                            );
-                            return inPlace && closed.every((c, n) => c === parts[n])
-                                ? data
-                                : closed;
-                        },
-                    };
-                }
-                if (p.kind !== 'constructor') return unsupported('Unknown focus pattern');
-                const n = tagOf(from, p.name),
-                    v = variant(from, n);
-                if (!Array.isArray(data) && data.scattered)
-                    return openScattered(p, data, from, n, body);
-                const whole: Leaf =
-                    matched ??
-                    (!Array.isArray(data) && data.layout === from
-                        ? data
-                        : (snapshot(data, from, body) as Leaf));
-                let contents: Data;
-                if (whole.constructed) {
-                    contents =
-                        whole.constructed.name === p.name
-                            ? whole.constructed.payload
-                            : { expression: zero(v.layout), layout: v.layout };
-                } else if (v.boxed && inPlace && p.items.length) {
-                    // The fields stay in the box and are read and written through it.
-                    const box = fresh();
-                    body.push(
-                        locals.declaration(
-                            box,
-                            goText`*${type(v.layout)}`,
-                            dot(read(whole, from), `v${n}`),
-                            { pure: true },
-                        ),
-                    );
-                    contents = {
-                        expression: go`(*${box})`,
-                        layout: v.layout,
-                        address: box,
-                        heap: true,
-                    };
-                } else if (!v.boxed && inPlace && !Array.isArray(data) && data.address) {
-                    const place = dot(star(data.address), `v${n}`);
-                    contents = {
-                        expression: place,
-                        layout: v.layout,
-                        address: go`&${place}`,
-                        ...(data.heap ? { heap: true } : {}),
-                    };
-                } else {
-                    const value = () => payload(read(whole, from), from, n);
-                    contents = !p.items.length
-                        ? { expression: zero(v.layout), layout: v.layout }
-                        : inPlace
-                          ? { expression: value(), layout: v.layout }
-                          : defer(v.layout, value, body);
-                }
-                const parts: Data[] =
-                    p.items.length === 1
-                        ? [contents]
-                        : p.items.length
-                          ? storage.parts(contents)
-                          : [];
-                const items = p.items.map((q, k) =>
-                    open(
-                        q,
-                        parts[k]!,
-                        p.items.length === 1 ? v.layout : fieldLayout(v.layout, k),
-                        body,
-                        inPlace,
-                    ),
-                );
-                return {
-                    view:
-                        items.length === 1
-                            ? items[0]!.view
-                            : items.length
-                              ? items.map((o) => o.view)
-                              : nothing(),
-                    close: (view, to, output) => {
-                        const m = tagOf(to, p.name),
-                            w = variant(to, m);
-                        const views = items.length > 1 ? storage.parts(view) : [view];
-                        const closed = items.map((o, k) =>
-                            o.close(
-                                views[k]!,
-                                items.length === 1 ? w.layout : fieldLayout(w.layout, k),
-                                output,
-                            ),
-                        );
-                        if (inPlace && closed.every((c, k) => c === parts[k])) return data;
-                        const made = snapshot(
-                            !closed.length
-                                ? { expression: zero(w.layout), layout: w.layout }
-                                : closed.length === 1
-                                  ? closed[0]!
-                                  : closed,
-                            w.layout,
-                            output,
-                        );
-                        return defer(
-                            to,
-                            (at) => {
-                                let contents = read(made, w.layout);
-                                if (w.boxed) {
-                                    const box = fresh();
-                                    at.push(
-                                        locals.declaration(
-                                            box,
-                                            goText`*${type(w.layout)}`,
-                                            go`new(${type(w.layout)})`,
-                                        ),
-                                        go`*${box} = ${contents}`,
-                                    );
-                                    contents = box;
-                                }
-                                return go`${type(to)}{tag: ${tagValue(to, m)}, v${m}: ${contents}}`;
-                            },
-                            output,
-                        );
-                    },
-                };
-            };
-            /**
-             * A scattered lens already is a pointer to each field, so its view is those pointers,
-             * and the lens itself is what the owner goes on holding.
-             */
-            const openScattered = (
-                p: IRPattern & { kind: 'constructor' },
-                data: Leaf,
-                from: string,
-                n: number,
-                body: Statement[],
-            ): Opened => {
-                const { lens, layout: lensLayout } = data.scattered!;
-                const pointers = sumParts(lensLayout)!
-                    .pointers.filter((q) => q.variant === n)
-                    .sort((a, b) => a.index - b.index);
-                const leaf = (q: (typeof pointers)[number]): Leaf => ({
-                    expression: star(dot(lens, q.name)),
-                    layout: q.layout,
-                    address: dot(lens, q.name),
-                    heap: true,
-                });
-                const contents: Data = !pointers.length
-                    ? { expression: zero(variant(from, n).layout), layout: variant(from, n).layout }
-                    : pointers[0]!.name.includes('_')
-                      ? pointers.map(leaf)
-                      : leaf(pointers[0]!);
-                const parts: Data[] =
-                    p.items.length === 1
-                        ? [contents]
-                        : p.items.length
-                          ? storage.parts(contents)
-                          : [];
-                const held = variant(from, n).layout;
-                const layoutOf = (k: number) =>
-                    p.items.length === 1 ? held : fieldLayout(held, k);
-                // Each field is storage the lens points at, whatever the pattern does inside it.
-                const items = p.items.map((q, k) => open(q, parts[k]!, layoutOf(k), body, true));
-                return {
-                    view:
-                        items.length === 1
-                            ? items[0]!.view
-                            : items.length
-                              ? items.map((o) => o.view)
-                              : nothing(),
-                    close: (view, _, output) => {
-                        const views = items.length > 1 ? storage.parts(view) : [view];
-                        items.forEach((o, k) => {
-                            const closed = o.close(views[k]!, layoutOf(k), output);
-                            // A part with no address of its own is made of parts that have one.
-                            if (closed !== parts[k]) settle(parts[k]!, closed, output);
-                        });
-                        return data;
-                    },
-                };
-            };
-
             const parameters: { expression: Expr; layout: string; view: View }[] = [];
             const physicalLenses: { expression: Expr; layout: string; data: Data }[] = [];
             const setup: Statement[] = [];
             /** Storage cells that are a focus view over its owner's own storage. */
-            const inPlaceCells = new Set<import('./storage.ts').Cell>();
+            const inPlaceCells = new Set<Cell>();
             /** The live leaf an in-place field had before a move emptied it, by cell and path. */
-            const homes = new Map<import('./storage.ts').Cell, Map<string, Data>>();
-            const rememberHome = (view: View) => {
-                if (Array.isArray(view) || !inPlaceCells.has(view.cell)) return;
-                const leaf = storage.get(view);
-                if (Array.isArray(leaf) || !leaf.address) return;
-                const at = homes.get(view.cell) ?? new Map<string, Data>();
-                at.set(JSON.stringify(view.path), leaf);
-                homes.set(view.cell, at);
-            };
-            const home = (view: View): Data | undefined =>
-                Array.isArray(view)
-                    ? undefined
-                    : homes.get(view.cell)?.get(JSON.stringify(view.path));
-            /** An lvalue for the storage behind an address. */
-            const through = (address: Expr): Expr => {
-                const text = String(address);
-                return text.startsWith('&') ? text.slice(1) : go`*${address}`;
-            };
-            /** Store each payload field that no longer reads its own live storage. */
-            const writeBack = (before: Data, after: Data, id: string, body: Statement[]) => {
-                if (Array.isArray(before) || !before.address) return;
-                if (!Array.isArray(after) && same(after.address, before.address)) return;
-                const items = layout(id).fields.filter((f) => f.name.startsWith('item'));
-                if (layout(id).kind !== 'record' || !items.length) {
-                    body.push(go`${through(before.address)} = ${read(after, id)}`);
-                    return;
-                }
-                const from = storage.parts(before),
-                    to = storage.parts(after);
-                items.forEach((f, n) =>
-                    writeBack(from[n]!, to[n]!, (f as { layout: string }).layout, body),
-                );
-            };
-            const bind = (p: IRPattern, data: Data, body: Statement[] = setup) => {
-                if (p.kind === 'bind') {
-                    places.set(p.slot.place, storage.own(data));
-                } else if (p.kind === 'tuple') {
-                    p.items.forEach((item, i) => bind(item, storage.parts(data)[i]!, body));
-                } else if (p.kind === 'constructor') {
-                    // A wrapper moved while split is already apart: its payload, then any box.
-                    if (Array.isArray(data) && p.items.length === 1) {
-                        bind(p.items[0]!, data[0]!, body);
-                        return;
-                    }
-                    if (Array.isArray(data)) return unsupported('Constructor pattern over a tuple');
-                    const n = tagOf(data.layout, p.name),
-                        v = variant(data.layout, n);
-                    const contents: Data = data.constructed
-                        ? data.constructed.name === p.name
-                            ? data.constructed.payload
-                            : { expression: zero(v.layout), layout: v.layout }
-                        : defer(
-                              v.layout,
-                              () => payload(code(data.expression), data.layout, n),
-                              body,
-                          );
-                    if (p.items.length === 1) bind(p.items[0]!, contents, body);
-                    else
-                        p.items.forEach((item, k) => bind(item, storage.parts(contents)[k]!, body));
-                } else if (p.kind === 'drop') {
-                    // Drop in Go is automatic via GC for plain data
-                }
-            };
-
-            c.parameters.forEach((p, i) => {
-                // An owned lens is not written back for the caller: it ends here, or moves on.
-                if (p.lensPlace && ownsParameter(i)) return;
-                if (p.lensPlace) {
-                    const view = incoming(parameterNames[i]!, p.layout);
-                    places.set(p.lensPlace, view);
-                    parameters.push({ expression: parameterNames[i]!, layout: p.layout, view });
-                    physicalLenses.push({
-                        expression: parameterNames[i]!,
-                        layout: p.layout,
-                        data: storage.get(view),
-                    });
-                } else {
-                    bind(p.pattern, { expression: parameterNames[i]!, layout: p.layout });
-                }
-            });
+            const homes = new Map<Cell, Map<string, Data>>();
 
             const flushParameters = (body: Statement[]) => {
                 const requests = parameters.map((p) => ({ ...p, data: storage.get(p.view) }));
@@ -1049,481 +539,11 @@ export function lowerGo(
                 });
             };
 
-            const matches = (p: IRPattern, data: Data, id: string): Expr => {
-                if (p.kind === 'literal')
-                    return go`${read(data, id)} == ${layout(id).kind === 'string' && typeof p.value === 'string' ? goBytes(p.value) : literal(p.value, unit.id)}`;
-                const fields = layout(id).fields as { layout: string }[];
-                if (p.kind === 'tuple')
-                    return (
-                        joinCode(
-                            p.items.map((p, i) =>
-                                matches(p, storage.parts(data)[i]!, fields[i]!.layout),
-                            ),
-                            ' && ',
-                        ) || 'true'
-                    );
-                if (p.kind !== 'constructor') return 'true';
-                const n = tagOf(id, p.name),
-                    v = variant(id, n);
-                if (!Array.isArray(data) && data.constructed) {
-                    if (data.constructed.name !== p.name) return 'false';
-                    const contents = data.constructed.payload;
-                    const checks =
-                        p.items.length === 1
-                            ? [matches(p.items[0]!, contents, v.layout)]
-                            : p.items.map((item, k) =>
-                                  matches(
-                                      item,
-                                      storage.parts(contents)[k]!,
-                                      (layout(v.layout).fields[k] as { layout: string }).layout,
-                                  ),
-                              );
-                    return (
-                        joinCode(
-                            checks.filter((c) => !same(c, 'true')),
-                            ' && ',
-                        ) || 'true'
-                    );
-                }
-                const contents = payload(read(data, id), id, n);
-                const items =
-                    p.items.length === 1
-                        ? [
-                              matches(
-                                  p.items[0]!,
-                                  { expression: contents, layout: v.layout },
-                                  v.layout,
-                              ),
-                          ]
-                        : p.items.map((item, k) =>
-                              matches(
-                                  item,
-                                  {
-                                      expression: dot(contents, `item${k}`),
-                                      layout: (layout(v.layout).fields[k] as { layout: string })
-                                          .layout,
-                                  },
-                                  (layout(v.layout).fields[k] as { layout: string }).layout,
-                              ),
-                          );
-                return joinCode(
-                    [
-                        go`${dot(read(data, id), 'tag')} == ${tagValue(id, n)}`,
-                        ...items.filter((m) => !same(m, 'true')),
-                    ],
-                    ' && ',
-                );
-            };
-
-            const irrefutable = (p: IRPattern): boolean =>
-                p.kind === 'bind' ||
-                p.kind === 'drop' ||
-                (p.kind === 'tuple' && p.items.every(irrefutable));
-            const emitMatch = (
-                patterns: IRPattern[],
-                data: Data,
-                id: string,
-                arms: { nested: Statement[] }[],
-                body: Statement[],
-            ) => {
-                // A catch-all ends ordered matching. Later arms cannot run.
-                const wildcard = patterns.findIndex(irrefutable);
-                const count = wildcard < 0 ? patterns.length : wildcard + 1;
-                patterns = patterns.slice(0, count);
-                const tests = patterns.slice(0, wildcard < 0 ? count : count - 1);
-                if (
-                    layout(id).kind === 'bool' &&
-                    tests.length === 2 &&
-                    tests.every((p) => p.kind === 'literal' && typeof p.value === 'boolean') &&
-                    (tests[0] as { value: boolean }).value !==
-                        (tests[1] as { value: boolean }).value
-                ) {
-                    const condition = read(data, id);
-                    body.push({
-                        kind: 'if',
-                        arms: [
-                            {
-                                condition: (tests[0] as { value: boolean }).value
-                                    ? condition
-                                    : go`!(${condition})`,
-                                body: arms[0]!.nested,
-                            },
-                            { body: arms[1]!.nested },
-                        ],
-                    });
-                    return;
-                }
-                const strings =
-                    layout(id).kind === 'string' &&
-                    tests.every((p) => p.kind === 'literal' && typeof p.value === 'string');
-                const tags =
-                    layout(id).kind === 'union' &&
-                    (Array.isArray(data) || !data.constructed) &&
-                    tests.every((p) => p.kind === 'constructor' && p.items.every(irrefutable));
-                const labels = tests.map((p) =>
-                    strings && p.kind === 'literal'
-                        ? goBytes(p.value as string)
-                        : tags && p.kind === 'constructor'
-                          ? tagValue(id, tagOf(id, p.name))
-                          : '',
-                );
-                // Duplicate labels need ordered matching, which Go switches reject.
-                if (tests.length && (strings || tags) && new Set(labels).size === labels.length) {
-                    // A scattered lens carries the same tag, so match on it without rebuilding the union.
-                    const selector =
-                        tags && !Array.isArray(data) && data.scattered
-                            ? code(data.scattered.lens)
-                            : read(data, id);
-                    const cases: { label?: Expr; body: Statement[] }[] = labels.map((label, n) => ({
-                        label,
-                        body: arms[n]!.nested,
-                    }));
-                    if (wildcard >= 0) cases.push({ body: arms[count - 1]!.nested });
-                    else if (!tags || labels.length !== layout(id).fields.length)
-                        cases.push({ body: ['panic("unmatched case")'] });
-                    body.push({
-                        kind: 'switch',
-                        subject: tags ? dot(selector, 'tag') : selector,
-                        cases,
-                    });
-                    return;
-                }
-                // A leading catch-all needs no test at all.
-                if (irrefutable(patterns[0]!)) {
-                    body.push(arms[0]!.nested);
-                    return;
-                }
-                const chain: { condition?: Expr; body: Statement[] }[] = patterns.map((p, n) => {
-                    if (irrefutable(p)) return { body: arms[n]!.nested };
-                    if (
-                        layout(id).kind === 'bool' &&
-                        p.kind === 'literal' &&
-                        typeof p.value === 'boolean'
-                    ) {
-                        const condition = read(data, id);
-                        return {
-                            condition: p.value ? condition : go`!(${condition})`,
-                            body: arms[n]!.nested,
-                        };
-                    }
-                    return { condition: matches(p, data, id), body: arms[n]!.nested };
-                });
-                if (wildcard < 0) chain.push({ body: ['panic("unmatched case")'] });
-                body.push({ kind: 'if', arms: chain });
-            };
-
             const ref = (s: SlotRef) =>
                 storage.project(
                     places.get(s.place) ?? unsupported('Unavailable Go place'),
                     positions(s.path),
                 );
-
-            // Adapt input/output backing at calls.
-            const homogeneous = (id: string): boolean => {
-                const l = layout(id);
-                // restore/context are ABI capacity; finish establishes whether
-                // this logical lens actually has an active restoration frontend.
-                if (l.fields.some((f) => f.name === 'replacement')) return false;
-                if (l.fields.some((f) => f.name === 'read')) return true;
-                return l.fields
-                    .filter((f) => f.name.startsWith('item'))
-                    .every(
-                        (f) =>
-                            f.kind === 'value' &&
-                            f.name.startsWith('item') &&
-                            homogeneous(f.layout),
-                    );
-            };
-            const sameStorage = (a: Data, b: Data): boolean => {
-                if (
-                    !Array.isArray(a) &&
-                    !Array.isArray(b) &&
-                    a.layout === b.layout &&
-                    a.address &&
-                    same(a.address, b.address)
-                )
-                    return true;
-                if (!Array.isArray(a) && !Array.isArray(b)) return false;
-                const left = storage.parts(a),
-                    right = storage.parts(b);
-                return (
-                    left.length === right.length && left.every((d, n) => sameStorage(d, right[n]!))
-                );
-            };
-            const adapt = (
-                lens: Lens,
-                id: string,
-                escapes: boolean,
-                body: Statement[],
-            ): { expression: Expr; finish: (body: Statement[]) => void } => {
-                const reusable = !escapes && lens.finish === noFinish && homogeneous(id);
-                if (reusable) {
-                    const data = storage.get(lens.view);
-                    const existing = physicalLenses.find(
-                        (p) => p.layout === id && sameStorage(data, p.data),
-                    );
-                    if (existing) return { expression: existing.expression, finish: noFinish };
-                }
-                const index = helperCounter++;
-                const name = locals.reference(goText`back${index}`);
-                locals.mutable(name);
-                const fields: string[] = [];
-                const fieldTypes: string[] = [];
-                const init: Statement[] = [];
-                const live = new Map<string, Data>();
-
-                const build = (id: string, path: string): Expr => {
-                    const l = layout(id);
-                    const input = l.fields.find((f) => f.name === 'read');
-                    if (input?.kind === 'pointer' && input.layout) {
-                        const output = l.fields.find((f) => f.name === 'replacement');
-                        const d = storage.get(
-                            storage.project(lens.view, path ? path.split('.').map(Number) : []),
-                        );
-                        if (
-                            lens.finish === noFinish &&
-                            !output &&
-                            !Array.isArray(d) &&
-                            d.layout === input.layout &&
-                            d.address &&
-                            // An escaping call may keep the pointer, so only a heap box's storage qualifies.
-                            (!escapes || d.heap)
-                        ) {
-                            live.set(path, d);
-                            return go`${type(id)}{read: ${d.address}}`;
-                        }
-                        const n = fields.length;
-                        const r = `read${n}`;
-                        const w = output ? `write${n}` : r;
-                        live.set(path, {
-                            expression: go`${name}.${field(w)}`,
-                            address: go`&${name}.${field(w)}`,
-                            layout:
-                                output?.kind === 'pointer' && output.layout
-                                    ? output.layout
-                                    : input.layout,
-                        });
-                        fieldTypes.push(type(input.layout));
-                        fields.push(goText`${field(r)} ${type(input.layout)}`);
-                        const initial = read(d, input.layout);
-                        if (!same(initial, zero(input.layout)))
-                            init.push(go`${name}.${field(r)} = ${initial}`);
-                        if (output?.kind === 'pointer' && output.layout) {
-                            fieldTypes.push(type(output.layout));
-                            fields.push(goText`${field(w)} ${type(output.layout)}`);
-                            // Every adapter creates (or resets) its backing before
-                            // filling the read fields. Replacement fields start zero.
-                        }
-                        return go`${type(id)}{read: &${name}.${field(r)}${output ? go`, replacement: &${name}.${field(w)}` : ''}}`;
-                    }
-                    return go`${type(id)}{${joinCode(
-                        l.fields
-                            .filter((f) => f.name.startsWith('item'))
-                            .map(
-                                (f, i) =>
-                                    go`${field(f.name)}: ${build((f as { layout: string }).layout, path ? path + '.' + i : String(i))}`,
-                            ),
-                        ', ',
-                    )}}`;
-                };
-
-                const expression = build(id, '');
-                if (!fields.length) return { expression, finish: lens.finish };
-                const backingKey = fields.join(';');
-                let backingType = backingTypes.get(backingKey);
-                if (!backingType) {
-                    const label = fields
-                        .map((f) => f.split(' ').at(-1))
-                        .join('_')
-                        .replace(/[^A-Za-z_0-9]/g, '_')
-                        .slice(0, 50);
-                    backingType = packageNames.unique(
-                        `Backing_${label}_${fingerprint(backingKey)}`,
-                    );
-                    backingTypes.set(backingKey, backingType);
-                    declarePackage(
-                        backingType,
-                        goText`type ${backingType} struct {\n${joinCode(
-                            fields.map((f) => go`\t${f}`),
-                            '\n',
-                        )}\n}`,
-                        fieldTypes,
-                    );
-                }
-                body.push(
-                    locals.declaration(
-                        name,
-                        (escapes ? '*' : '') + backingType,
-                        escapes ? go`new(${use(backingType)})` : go`${use(backingType)}{}`,
-                        { zeroInitial: !escapes },
-                    ),
-                );
-                body.push(...init);
-
-                if (reusable) {
-                    const output = (id: string, path = ''): Data => {
-                        const data = live.get(path);
-                        if (data) return data;
-                        return layout(id)
-                            .fields.filter((f) => f.name.startsWith('item'))
-                            .map((f, n) =>
-                                output(
-                                    (f as { layout: string }).layout,
-                                    path ? path + '.' + n : String(n),
-                                ),
-                            );
-                    };
-                    const data = output(id);
-                    return {
-                        expression,
-                        finish: () => storage.put(lens.view, data),
-                    };
-                }
-
-                const arg = declare(id, expression, body);
-                const outputs = (expr: Expr, id: string): Data => {
-                    const l = layout(id);
-                    const f =
-                        l.fields.find((f) => f.name === 'replacement') ??
-                        l.fields.find((f) => f.name === 'read');
-                    if (f?.kind === 'pointer' && f.layout)
-                        return { expression: star(dot(expr, f.name)), layout: f.layout };
-                    return l.fields
-                        .filter((f) => f.name.startsWith('item'))
-                        .map((f) => outputs(dot(expr, f.name), (f as { layout: string }).layout));
-                };
-
-                return {
-                    expression: arg,
-                    finish: (body) => {
-                        const result = defer(
-                            endpoint(id, 'replacement'),
-                            () => read(outputs(arg, id), endpoint(id, 'replacement')),
-                            body,
-                        );
-                        storage.put(lens.view, result);
-                        lens.finish(body);
-                    },
-                };
-            };
-
-            /** The union a scattered lens denotes, built by statements into `into`; returns its name. */
-            const sumUnion = (expression: Expr, id: string, into: Statement[]): string => {
-                const parts = sumParts(id)!;
-                const name = fresh();
-                into.push(locals.declaration(name, type(parts.union)));
-                const cases = layout(parts.union).fields.map((_, k) => {
-                    const v = variant(parts.union, k);
-                    const pointers = parts.pointers
-                        .filter((p) => p.variant === k)
-                        .sort((a, b) => a.index - b.index);
-                    const contents: Expr =
-                        pointers.length === 0
-                            ? zero(v.layout)
-                            : pointers[0]!.name.includes('_')
-                              ? go`${type(v.layout)}{${joinCode(
-                                    pointers.map(
-                                        (p) =>
-                                            go`${field(`item${p.index}`)}: ${star(dot(expression, p.name))}`,
-                                    ),
-                                    ', ',
-                                )}}`
-                              : star(dot(expression, pointers[0]!.name));
-                    return {
-                        label: tagValue(parts.union, k),
-                        body: [
-                            locals.assign(
-                                name,
-                                go`${type(parts.union)}{tag: ${tagValue(parts.union, k)}, v${k}: ${contents}}`,
-                            ),
-                        ] as Statement[],
-                    };
-                });
-                locals.mutable(name);
-                into.push({ kind: 'switch', subject: dot(expression, 'tag'), cases });
-                return name;
-            };
-            const runtimeLens = (
-                name: string,
-                id: string,
-                after: (body: Statement[]) => void,
-            ): Lens => {
-                const view = incoming(name, id);
-                return {
-                    view,
-                    finish: (body) => {
-                        const current = storage.get(view);
-                        if (
-                            sumParts(id) &&
-                            !Array.isArray(current) &&
-                            current.scattered &&
-                            same(current.scattered.lens, name)
-                        ) {
-                            // Every write already went through the pointers; only the callback of a
-                            // lens that carries one still has to run, with the final value.
-                            const final: Statement[] = [];
-                            const value = sumUnion(name, id, final);
-                            body.push({
-                                kind: 'if',
-                                arms: [
-                                    {
-                                        condition: go`${dot(name, 'restore')} != nil`,
-                                        body: [
-                                            ...final,
-                                            go`${dot(name, 'restore')}(${dot(name, 'context')}, ${value})`,
-                                        ],
-                                    },
-                                ],
-                            });
-                            after(body);
-                            return;
-                        }
-                        const replacement = declare(
-                            endpoint(id, 'replacement'),
-                            read(storage.get(view), endpoint(id, 'replacement')),
-                            body,
-                        );
-                        const fallback: Statement[] = [];
-                        if (sumParts(id)) sumWriteBack(name, id, replacement, fallback);
-                        else flush(name, id, storage.get(view), fallback);
-                        body.push({
-                            kind: 'if',
-                            arms: [
-                                {
-                                    condition: go`${dot(name, 'restore')} != nil`,
-                                    body: [
-                                        go`${dot(name, 'restore')}(${dot(name, 'context')}, ${replacement})`,
-                                    ],
-                                },
-                                { body: fallback },
-                            ],
-                        });
-                        after(body);
-                    },
-                };
-            };
-
-            const literal = (v: unknown, id: string): Expr => {
-                if (v === null) return zero(id);
-                if (typeof v === 'boolean') return v ? 'true' : 'false';
-                if (isEncodedInt(v)) return goSyntax.scalar(BigInt(v.int));
-                if (isEncodedWord(v)) return `${goScalars[scalarTypes[v.type].storage]}(${v.word})`;
-                if (isEncodedChar(v)) return goChar(v.char);
-                if (typeof v === 'number') {
-                    const s = String(v);
-                    return s.includes('.') || s.includes('e') || s.includes('E') ? s : go`${s}.0`;
-                }
-                if (v && typeof v === 'object' && 'number' in v) {
-                    pkg('math');
-                    return {
-                        NaN: 'math.NaN()',
-                        Infinity: 'math.Inf(1)',
-                        '-Infinity': 'math.Inf(-1)',
-                        '-0': 'math.Copysign(0, -1)',
-                    }[String((v as { number: string }).number)]!;
-                }
-                return unsupported('Literal');
-            };
 
             const outputLayouts = new Map<string, string>();
             const outputTypes = new Map<string, SemanticFlow>();
@@ -1554,20 +574,6 @@ export function lowerGo(
             const lensSlots = new Map<string, SlotRef>();
             const own = abiOf(c.abi);
 
-            /** Where an error goes: the nearest `try` being lowered, or out of the function. */
-            type Handler = {
-                label: string;
-                error: string;
-                failed: string;
-                layout: string;
-                forwarding: readonly import('@/src/optimized-ir/errors.ts').ErrorRoute[];
-                /** Each way into the handler, with the storage it arrives with. */
-                edges: {
-                    nested: Statement[];
-                    state: Map<import('./storage.ts').Cell, Data>;
-                    lenses: Map<string, Lens>[];
-                }[];
-            };
             const handlers: Handler[] = [];
 
             /** Lens-valued instructions whose result is the function's returned lens. */
@@ -1586,331 +592,121 @@ export function lowerGo(
             const consumed = new Set<Completion>();
             const count = (s: Statement[]): number =>
                 s.reduce<number>((n, x) => n + (Array.isArray(x) ? count(x) : 1), 0);
-            /**
-             * A lens as a runtime lens: its restoration becomes the `restore` function of a
-             * struct built here (for the function's own result, with the incoming lenses'
-             * write-back).
-             */
-            const closureLens = (
-                lens: Lens,
-                layoutId: string,
-                body: Statement[],
-                flushIncoming: boolean,
-            ): string => {
-                const build = (view: View, id: string): Expr => {
-                    const scattered = sumParts(id);
-                    if (scattered) {
-                        // The focus is a union copy; each field pointer addresses the matching member.
-                        const focus = declare(
-                            scattered.union,
-                            read(storage.get(view), scattered.union),
-                            body,
-                        );
-                        locals.mutable(focus);
-                        return go`${type(id)}{tag: ${dot(focus, 'tag')}, ${joinCode(
-                            scattered.pointers.map((p) => {
-                                const member = dot(focus, `v${p.variant}`);
-                                return go`${field(p.name)}: &${p.name.includes('_') ? dot(member, `item${p.index}`) : member}`;
-                            }),
-                            ', ',
-                        )}}`;
-                    }
-                    const l = layout(id),
-                        input = l.fields.find((f) => f.name === 'read');
-                    if (input?.kind === 'pointer' && input.layout) {
-                        const name = declare(
-                            input.layout,
-                            read(storage.get(view), input.layout),
-                            body,
-                        );
-                        const output = l.fields.find((f) => f.name === 'replacement');
-                        const write =
-                            output?.kind === 'pointer' && output.layout
-                                ? declare(output.layout, zero(output.layout), body)
-                                : undefined;
-                        return go`${type(id)}{read: ${locals.address(name)}${write ? go`, replacement: ${locals.address(write)}` : ''}}`;
-                    }
-                    return go`${type(id)}{${joinCode(
-                        l.fields
-                            .filter((f) => f.name.startsWith('item'))
-                            .map(
-                                (f, n) =>
-                                    go`${field(f.name)}: ${build(storage.project(view, [n]), (f as { layout: string }).layout)}`,
-                            ),
-                        ', ',
-                    )}}`;
-                };
-                const out = declare(layoutId, build(lens.view, layoutId), body);
-                locals.mutable(out);
-                const replacement = endpoint(layoutId, 'replacement');
-                const saved = storage.snapshot();
-                storage.put(lens.view, { expression: 'replacement', layout: replacement });
-                const cleanup: Statement[] = [];
-                lens.finish(cleanup);
-                if (flushIncoming) flushParameters(cleanup);
-                storage.reset(saved);
-                body.push({
-                    head: go`${out}.restore = func(_ any, replacement ${type(replacement)}) ${type(unit.id)}`,
-                    body: [...cleanup, go`return ${zero(unit.id)}`],
-                });
-                return out;
+            const fn: FunctionContext = {
+                c,
+                locals,
+                checkedResults,
+                parameterNames,
+                bindingName,
+                versionName,
+                hint,
+                values,
+                pendingJoins,
+                writebacks,
+                dataValues,
+                constants,
+                lenses,
+                places,
+                loans,
+                held,
+                source,
+                ownsParameter,
+                fresh,
+                declare,
+                parameters,
+                physicalLenses,
+                setup,
+                inPlaceCells,
+                homes,
+                flushParameters,
+                ref,
+                outputLayouts,
+                outputTypes,
+                movesArgument,
+                lensSlots,
+                own,
+                handlers,
+                returned,
+                enclosingFinishes,
+                consumed,
+                count,
+                enterFocus: (...args) => enterFocus(...args),
+                defer: (...args) => defer(...args),
+                phi: (...args) => phi(...args),
+                snapshot: (...args) => snapshot(...args),
+                copyRead: (...args) => copyRead(...args),
+                copied: (...args) => copied(...args),
+                nothing: (...args) => nothing(...args),
+                fieldLayout: (...args) => fieldLayout(...args),
+                settle: (...args) => settle(...args),
+                open: (...args) => open(...args),
+                openScattered: (...args) => openScattered(...args),
+                rememberHome: (...args) => rememberHome(...args),
+                home: (...args) => home(...args),
+                through: (...args) => through(...args),
+                writeBack: (...args) => writeBack(...args),
+                bind: (...args) => bind(...args),
+                matches: (...args) => matches(...args),
+                irrefutable: (...args) => irrefutable(...args),
+                emitMatch: (...args) => emitMatch(...args),
+                homogeneous: (...args) => homogeneous(...args),
+                sameStorage: (...args) => sameStorage(...args),
+                adapt: (...args) => adapt(...args),
+                sumUnion: (...args) => sumUnion(...args),
+                runtimeLens: (...args) => runtimeLens(...args),
+                literal: (...args) => literal(...args),
+                closureLens: (...args) => closureLens(...args),
+                forwardable: (...args) => forwardable(...args),
+                leave: (...args) => leave(...args),
+                joinStorage: (...args) => joinStorage(...args),
+                forgetGone: (...args) => forgetGone(...args),
+                block: (...args) => block(...args),
             };
-            /**
-             * How a lens-valued case can return its arm's lens as a runtime lens, so the function
-             * returns whichever arm ran with no selector and no copied contents: `struct` when the
-             * arm already is one (a call result, or a pointer into storage that outlives the frame)
-             * and nothing else has to run, or `closure` when the arm's own restoration, the
-             * enclosing cleanup and the incoming lenses' write-back become its callback. `after` is
-             * the storage state once the arm's restoration has run.
-             */
-            type ForwardPlan = {
-                kind: 'struct' | 'closure';
-                expression?: Expr;
-                after: Map<import('./storage.ts').Cell, Data>;
-            };
-            const forwardable = (
-                lens: Lens,
-                arm: { restored?: unknown[] },
-                id: string,
-            ): ForwardPlan | undefined => {
-                if (arm.restored?.length) return undefined;
-                // An incoming lens that changes type has no live form to restore it to.
-                if (
-                    parameters.some((p) =>
-                        layout(p.layout).fields.some((f) => f.name === 'replacement'),
-                    )
-                )
-                    return undefined;
-                const saved = storage.snapshot();
-                const l = layout(id),
-                    input = l.fields.find((f) => f.name === 'read');
-                let quiet: boolean,
-                    afterEnclosing: Map<import('./storage.ts').Cell, Data>,
-                    afterFlush: Map<import('./storage.ts').Cell, Data>;
-                try {
-                    const trial: Statement[] = [];
-                    (lens.forwarded ? lens.forwarded.rest : lens.finish)(trial);
-                    const enclosing: Statement[] = [];
-                    for (let k = enclosingFinishes.length - 1; k >= 0; k--)
-                        enclosingFinishes[k]!(enclosing);
-                    afterEnclosing = storage.snapshot();
-                    const flushed: Statement[] = [];
-                    parameters.forEach((p) =>
-                        flush(p.expression, p.layout, storage.get(p.view), flushed),
-                    );
-                    quiet = count(trial) === 0 && count(enclosing) === 0 && count(flushed) === 0;
-                    // The write-back is part of the arm's own restoration when it runs from a
-                    // callback; the model then sees the incoming lenses as live again.
-                    parameters.forEach((p) =>
-                        storage.put(p.view, storage.get(incoming(p.expression, p.layout))),
-                    );
-                    afterFlush = storage.snapshot();
-                } catch (error) {
-                    // Storage this early in the function may not be restorable yet.
-                    if (error instanceof BackendDiagnostic) return undefined;
-                    throw error;
-                } finally {
-                    storage.reset(saved);
-                }
-                const d = lens.forwarded ? undefined : storage.get(lens.view);
-                if (quiet) {
-                    if (lens.forwarded)
-                        return {
-                            kind: 'struct',
-                            expression: lens.forwarded.expression,
-                            after: afterEnclosing,
-                        };
-                    if (
-                        !l.fields.some((f) => f.name === 'replacement') &&
-                        input?.kind === 'pointer' &&
-                        input.layout &&
-                        d &&
-                        !Array.isArray(d) &&
-                        d.address &&
-                        d.heap &&
-                        d.layout === input.layout
-                    )
-                        return {
-                            kind: 'struct',
-                            expression: go`${type(id)}{read: ${d.address}}`,
-                            after: afterEnclosing,
-                        };
-                }
-                return { kind: 'closure', after: afterFlush };
-            };
-
-            /**
-             * Leave for the handler with `error`, of the union `from`, after what `before` and the
-             * unwind list do. This is a path of its own: nothing it does to storage or to the
-             * pending lenses is seen by the code that follows.
-             */
-            const leave = (
-                error: Expr,
-                from: string,
-                steps: readonly UnwindStep[],
-                output: Statement[],
-                before?: (body: Statement[]) => void,
-                uncaught = false,
-            ): void => {
-                const saved = storage.snapshot(),
-                    pendingLenses = [loans, held].map((map) => [map, [...map]] as const);
-                const way: Statement[] = [],
-                    exit: Statement[] = [];
-                output.push(way, exit);
-                before?.(way);
-                for (const step of steps) {
-                    if (step.kind === 'release') {
-                        loans.get(step.loan)?.finish(way);
-                        loans.delete(step.loan);
-                    } else if (step.kind === 'end') {
-                        (held.get(step.slot.place) ?? unsupported('Missing owned lens')).finish(
-                            way,
-                        );
-                        held.delete(step.slot.place);
-                    } else if (step.kind === 'drop-place') {
-                        if (places.has(step.slot.place))
-                            storage.put(ref(step.slot), {
-                                ...unitLeaf,
-                                layout: unit.id,
-                            });
-                    } else if (step.kind === 'discard') lenses.get(step.value)?.finish(way);
-                }
-                if (uncaught) {
-                    // Nothing in the program can catch this: report the value after the
-                    // unwind above and stop the process. `os.Exit` works from a dispatch
-                    // wrapper too, where a plain `return` would only end the wrapper.
-                    hostImports.add('os');
-                    pkg('os');
-                    pkg('fmt');
-                    exit.push('fmt.Print("laminar uncaught error: ")');
-                    print(error, from, exit);
-                    exit.push('fmt.Println()', 'os.Exit(1)');
-                    storage.reset(saved);
-                    for (const [map, entries] of pendingLenses) {
-                        map.clear();
-                        entries.forEach(([key, lens]) => map.set(key, lens));
-                    }
-                    return;
-                }
-                const handler = handlers[handlers.length - 1];
-                const forwarded =
-                    handler &&
-                    forwardedErrorCleanup(
-                        handler.forwarding,
-                        layout(from).fields.map((f) => f.name),
-                    );
-                if (handler && forwarded) {
-                    // Compose source -> caught -> residual -> outer before allocating a
-                    // caught value. The original payload and ownership move directly.
-                    handlers.pop();
-                    leave(error, from, forwarded, way);
-                    handlers.push(handler);
-                    storage.reset(saved);
-                    for (const [map, entries] of pendingLenses) {
-                        map.clear();
-                        entries.forEach(([key, lens]) => map.set(key, lens));
-                    }
-                    return;
-                }
-                if (handler) {
-                    way.push(locals.assign(handler.error, converted(error, from, handler.layout)));
-                    way.push(locals.assign(handler.failed, 'true'));
-                    handler.edges.push({
-                        nested: way,
-                        state: storage.snapshot(),
-                        lenses: [loans, held].map((map) => new Map(map)),
+            const {
+                enterFocus,
+                copied,
+                nothing,
+                fieldLayout,
+                settle,
+                open,
+                openScattered,
+                rememberHome,
+                home,
+                through,
+                writeBack,
+                bind,
+            } = projectionFamily(ctx, fn);
+            const { defer, phi, snapshot, copyRead, lowerConstruct } = constructFamily(ctx, fn);
+            const { homogeneous, sameStorage, sumUnion, runtimeLens, closureLens, lowerClosure } =
+                closureFamily(ctx, fn);
+            const { adapt, forwardable, lowerCall } = callFamily(ctx, fn);
+            const {
+                matches,
+                irrefutable,
+                emitMatch,
+                literal,
+                leave,
+                joinStorage,
+                forgetGone,
+                lowerBranch,
+            } = matchFamily(ctx, fn);
+            c.parameters.forEach((p, i) => {
+                // An owned lens is not written back for the caller: it ends here, or moves on.
+                if (p.lensPlace && ownsParameter(i)) return;
+                if (p.lensPlace) {
+                    const view = incoming(parameterNames[i]!, p.layout);
+                    places.set(p.lensPlace, view);
+                    parameters.push({ expression: parameterNames[i]!, layout: p.layout, view });
+                    physicalLenses.push({
+                        expression: parameterNames[i]!,
+                        layout: p.layout,
+                        data: storage.get(view),
                     });
-                    exit.push(goText`break ${handler.label}`);
                 } else {
-                    flushParameters(way);
-                    const thrown =
-                        own.error ??
-                        unsupported('A function that cannot throw has an error to pass on');
-                    exit.push(
-                        go`return ${zero(own.result)}, ${converted(error, from, thrown)}, true`,
-                    );
+                    bind(p.pattern, { expression: parameterNames[i]!, layout: p.layout });
                 }
-                storage.reset(saved);
-                for (const [map, entries] of pendingLenses) {
-                    map.clear();
-                    entries.forEach(([key, lens]) => map.set(key, lens));
-                }
-            };
+            });
 
-            /**
-             * One storage state for the cells in `before` after any of several paths, each of which
-             * gets the assignments that make it agree. `declarations` is where new variables go.
-             * Within a `try` (`scoped`), what the paths agree on may still be local to its body, so
-             * only what was there before is kept as it is.
-             */
-            const joinStorage = (
-                paths: { nested: Statement[]; state: Map<import('./storage.ts').Cell, Data> }[],
-                before: Map<import('./storage.ts').Cell, Data>,
-                declarations: Statement[],
-                group?: JoinGroup,
-                scoped = false,
-            ): void => {
-                const merge = (data: Data[], previous?: Data): Data => {
-                    if (
-                        data.every((d) => JSON.stringify(d) === JSON.stringify(data[0])) &&
-                        ((paths.length > 1 && !scoped) ||
-                            JSON.stringify(data[0]) === JSON.stringify(previous))
-                    )
-                        return data[0]!;
-                    const first = data[0]!;
-                    if (
-                        !Array.isArray(first) &&
-                        data.every((d) => !Array.isArray(d) && d.layout === first.layout)
-                    ) {
-                        return phi(
-                            first.layout,
-                            paths.map((path, n) => ({ data: data[n]!, body: path.nested })),
-                            declarations,
-                            group,
-                        );
-                    }
-                    const parts = data.map((d) => storage.parts(d));
-                    if (!parts[0]?.length || parts.some((p) => p.length !== parts[0]!.length))
-                        return unsupported('Storage version join requires an adapter');
-                    return parts[0].map((_, n) =>
-                        merge(
-                            parts.map((p) => p[n]!),
-                            previous && storage.parts(previous)[n],
-                        ),
-                    );
-                };
-                before.forEach(
-                    (previous, cell) =>
-                        (cell.data = merge(
-                            paths.map((path) => path.state.get(cell)!),
-                            previous,
-                        )),
-                );
-            };
-
-            /**
-             * A lens that some way through a `try` moved or ended has nothing left to join, and
-             * no path may be left reading its storage.
-             */
-            const forgetGone = (
-                paths: {
-                    state: Map<import('./storage.ts').Cell, Data>;
-                    lenses: Map<string, Lens>[];
-                }[],
-                entering: Map<string, Lens>[],
-            ): void => {
-                entering.forEach((lensesThen, k) => {
-                    for (const [key, lens] of lensesThen) {
-                        if (paths.every((path) => path.lenses[k]!.has(key))) continue;
-                        for (const path of paths) {
-                            path.lenses[k]!.delete(key);
-                            storage.reset(path.state);
-                            storage.put(lens.view, { ...unitLeaf, layout: unit.id });
-                            path.state = storage.snapshot();
-                        }
-                    }
-                });
-            };
             const block = (b: ConcreteBlock, output: Statement[]): Expression => {
                 const finish = (body: Statement[]) =>
                     b.cleanup.forEach((cl) => {
@@ -2002,1209 +798,43 @@ export function lowerGo(
                     const id = i.out.layout;
                     const hinted = hint(i, (id) => lensSlots.get(id));
                     const name = hinted && takesName(i) ? versionName(hinted) : fresh();
-                    let expr!: Expression;
-                    let constructed: { name: string; payload: Data } | undefined;
-
+                    let lowered: Lowered | undefined;
                     switch (i.op) {
                         case 'constant':
-                            expr = literal(i.value, id);
-                            constants.add(String(expr));
-                            // The shared passes fold Ints, Floats and Bools; others are text.
-                            if (
-                                i.value !== null &&
-                                !isEncodedChar(i.value) &&
-                                !isEncodedWord(i.value)
-                            )
-                                expr = locals.scalar(
-                                    String(expr),
-                                    typeof i.value === 'boolean'
-                                        ? i.value
-                                        : (decodeLiteral(i.value) as number | bigint),
-                                );
-                            break;
                         case 'string':
-                            // Parts were evaluated in source order; concatenation consumes them.
-                            expr = () =>
-                                joinCode(
-                                    [
-                                        goBytes(i.head),
-                                        ...i.parts.flatMap((part) => [
-                                            display(
-                                                outputLayouts.get(part.value)!,
-                                                value(part.value),
-                                            ),
-                                            goBytes(part.tail),
-                                        ]),
-                                    ].filter((piece) => !same(piece, '""')),
-                                    ' + ',
-                                ) || '""';
-                            break;
-                        case 'construct': {
-                            const variantLayout = variant(id, tagOf(id, i.name)).layout;
-                            constructed = {
-                                name: i.name,
-                                payload:
-                                    i.items.length === 0
-                                        ? { expression: zero(variantLayout), layout: variantLayout }
-                                        : i.items.length === 1
-                                          ? datum(i.items[0]!)
-                                          : i.items.map(datum),
-                            };
-                            const construction: Statement[] = [];
-                            body.push(construction);
-                            expr = () => {
-                                const n = tagOf(id, i.name),
-                                    v = variant(id, n),
-                                    l = layout(v.layout);
-                                let contents =
-                                    i.items.length === 0
-                                        ? zero(v.layout)
-                                        : i.items.length === 1
-                                          ? value(i.items[0]!)
-                                          : go`${type(v.layout)}{${joinCode(
-                                                i.items.map(
-                                                    (it, k) =>
-                                                        go`${field(l.fields[k]!.name)}: ${value(it)}`,
-                                                ),
-                                                ', ',
-                                            )}}`;
-                                if (v.boxed) {
-                                    const box = fresh();
-                                    construction.push(
-                                        locals.declaration(
-                                            box,
-                                            goText`*${type(v.layout)}`,
-                                            go`new(${type(v.layout)})`,
-                                        ),
-                                    );
-                                    construction.push(go`*${box} = ${contents}`);
-                                    contents = box;
-                                }
-                                return go`${type(id)}{tag: ${tagValue(id, n)}, v${n}: ${contents}}`;
-                            };
-                            break;
-                        }
-                        case 'tuple': {
-                            dataValues.set(i.out.id, i.items.map(datum));
-                            expr = () => {
-                                const l = layout(id);
-                                if (!l.fields.length) {
-                                    return go`${type(id)}{}`;
-                                } else {
-                                    const items = i.items.map(value);
-                                    const fieldInits = items.map(
-                                        (item, idx) => go`${field(l.fields[idx]!.name)}: ${item}`,
-                                    );
-                                    return locals.aggregate(
-                                        go`${type(id)}{${joinCode(fieldInits, ', ')}}`,
-                                        items,
-                                    );
-                                }
-                            };
-                            break;
-                        }
+                        case 'construct':
+                        case 'tuple':
                         case 'copy-read':
-                        case 'scalar-read': {
-                            const copied = copyRead(
-                                storage.get(ref(i.slot)),
-                                id,
-                                body,
-                                name,
-                                i.out.type.tag === 'plain' && i.out.type.mode === 'shared',
-                            );
-                            dataValues.set(i.out.id, copied);
-                            values.set(i.out.id, () => read(copied, id));
-                            continue;
-                        }
-                        case 'move': {
-                            const contents = storage.get(ref(i.slot));
-                            rememberHome(ref(i.slot));
-                            // A scattered lens is read through its pointers when matched, so there is
-                            // no union to copy out now.
-                            const moved =
-                                !Array.isArray(contents) && contents.scattered
-                                    ? contents
-                                    : snapshot(contents, id, body, name);
-                            storage.put(ref(i.slot), {
-                                ...unitLeaf,
-                                layout: unit.id,
-                            });
-                            dataValues.set(i.out.id, moved);
-                            values.set(i.out.id, () => read(moved, id));
-                            continue;
-                        }
+                        case 'scalar-read':
+                        case 'move':
                         case 'acquire':
-                            lensSlots.set(i.out.id, i.slot);
-                            lenses.set(i.out.id, { view: ref(i.slot), finish: noFinish });
-                            continue;
                         case 'lens-tuple':
-                            if (i.items.every((v) => lenses.get(v)!.finish === noFinish)) {
-                                lenses.set(i.out.id, {
-                                    view: i.items.map((v) => lenses.get(v)!.view),
-                                    finish: noFinish,
-                                });
-                                continue;
-                            }
-                            lenses.set(i.out.id, {
-                                view: i.items.map((v) => lenses.get(v)!.view),
-                                finish: (body) =>
-                                    i.items.forEach((v) => lenses.get(v)!.finish(body)),
-                            });
-                            continue;
-                        case 'lens-construct': {
-                            // The temporary holds the value built from the field lenses' current
-                            // contents (a read: ownership stays explicit in the IR); restoration
-                            // checks the tag and writes each payload field back.
-                            const union = endpoint(id, 'read');
-                            const n = tagOf(union, i.name),
-                                v = variant(union, n);
-                            if (v.boxed)
-                                return unsupported('Constructor lens over a boxed variant');
-                            const fields = i.items.map((item) => lenses.get(item)!);
-                            const l = layout(v.layout);
-                            const items = fields.map((f) => storage.get(f.view));
-                            const contents: Expr =
-                                items.length === 0
-                                    ? zero(v.layout)
-                                    : items.length === 1
-                                      ? read(items[0]!, v.layout)
-                                      : go`${type(v.layout)}{${joinCode(
-                                            items.map(
-                                                (d, k) =>
-                                                    go`${field(l.fields[k]!.name)}: ${read(d, (l.fields[k] as { layout: string }).layout)}`,
-                                            ),
-                                            ', ',
-                                        )}}`;
-                            const view = storage.own({
-                                expression: go`${type(union)}{tag: ${tagValue(union, n)}, v${n}: ${contents}}`,
-                                layout: union,
-                            });
-                            // Over a scattered layout, field lenses that are addresses into storage that
-                            // outlives the frame need no temporary: the lens is the tag and those
-                            // addresses, and whoever restores it writes through them.
-                            const scattered = sumParts(id);
-                            let direct: string | undefined;
-                            if (scattered) {
-                                const pointers = scattered.pointers
-                                    .filter((p) => p.variant === n)
-                                    .sort((a, b) => a.index - b.index);
-                                let leaves: Data[] = fields.map((f) => storage.get(f.view));
-                                if (pointers.length > 1 && leaves.length === 1)
-                                    leaves = storage.parts(leaves[0]!);
-                                const live = leaves.map((d) =>
-                                    !Array.isArray(d) && d.address && d.heap
-                                        ? d.address
-                                        : undefined,
-                                );
-                                if (
-                                    leaves.length === pointers.length &&
-                                    live.every((a) => a !== undefined)
-                                ) {
-                                    // Unused when the arm needs a callback instead, so prunable.
-                                    direct = fresh();
-                                    body.push(
-                                        locals.declaration(
-                                            direct,
-                                            type(id),
-                                            go`${type(id)}{tag: ${tagValue(union, n)}${joinCode(
-                                                pointers.map(
-                                                    (p, k) => go`, ${field(p.name)}: ${live[k]!}`,
-                                                ),
-                                                '',
-                                            )}}`,
-                                            { pure: true },
-                                        ),
-                                    );
-                                }
-                            }
-                            lenses.set(i.out.id, {
-                                ...(direct
-                                    ? { forwarded: { expression: direct, rest: noFinish } }
-                                    : {}),
-                                view,
-                                finish: (output) => {
-                                    const replacement = storage.get(view);
-                                    if (Array.isArray(replacement))
-                                        return unsupported('Constructor lens replacement shape');
-                                    const target = code(replacement.expression);
-                                    output.push({
-                                        kind: 'if',
-                                        arms: [
-                                            {
-                                                condition: go`${dot(target, 'tag')} != ${tagValue(union, n)}`,
-                                                body: ['panic("constructor lens tag mismatch")'],
-                                            },
-                                        ],
-                                    });
-                                    const inner: Data = {
-                                        expression: payload(target, union, n),
-                                        layout: v.layout,
-                                    };
-                                    const parts =
-                                        fields.length === 1 ? [inner] : storage.parts(inner);
-                                    fields.forEach((f, k) => storage.put(f.view, parts[k]!));
-                                    fields.forEach((f) => f.finish(output));
-                                },
-                            });
-                            continue;
-                        }
-                        case 'swap': {
-                            const lens = lenses.get(i.lens)!;
-                            const contents = storage.get(lens.view);
-                            const old = snapshot(contents, id, body, name);
-                            const live =
-                                Array.isArray(lens.view) || !inPlaceCells.has(lens.view.cell)
-                                    ? undefined
-                                    : !Array.isArray(contents) && contents.address
-                                      ? contents
-                                      : home(lens.view);
-                            if (
-                                live &&
-                                !Array.isArray(live) &&
-                                live.address &&
-                                live.layout === outputLayouts.get(i.value)
-                            ) {
-                                // The box is the storage and nothing else can observe it, so the
-                                // store happens here (after the old value's reserved read) and the
-                                // field goes back to reading the box.
-                                body.push(go`${through(live.address)} = ${value(i.value)}`);
-                                storage.put(lens.view, live);
-                            } else storage.put(lens.view, datum(i.value));
-                            lens.finish(body);
-                            dataValues.set(i.out.id, old);
-                            values.set(i.out.id, () => read(old, id));
-                            continue;
-                        }
-                        case 'scope': {
-                            const result = block(i.body, body);
-                            if (lenses.has(i.body.result)) {
-                                lenses.set(i.out.id, lenses.get(i.body.result)!);
-                                continue;
-                            }
-                            values.set(i.out.id, result);
-                            const data = dataValues.get(i.body.result);
-                            if (data) dataValues.set(i.out.id, data);
-                            continue;
-                        }
-                        case 'make-callable': {
-                            const callable = program.callables.find((cb) => cb.id === i.callable)!;
-                            // A captured lens rides in the environment as a self-contained struct.
-                            const packed = new Map(
-                                i.captures.flatMap((capture, n) => {
-                                    const lens = lenses.get(capture.value);
-                                    if (!lens) return [];
-                                    const slot = layout(callable.environment).fields[n] as {
-                                        layout: string;
-                                    };
-                                    return [
-                                        [
-                                            capture.value,
-                                            closureLens(lens, slot.layout, body, false),
-                                        ],
-                                    ];
-                                }),
-                            );
-                            const entriesOf = () =>
-                                joinCode(
-                                    callable.entries.map((e) => {
-                                        const w = program.wrappers.find((w) => w.id === e.wrapper)!;
-                                        if (w.kind === 'invoke') {
-                                            return go`, ${field(e.field)}: ${use(callableEntries.get(w.id) ?? codes.get(w.code)!)}`;
-                                        }
-                                        if (w.kind === 'adapt-lens-result') {
-                                            return go`, ${field(e.field)}: ${use(String(resultAdapters.get(w.id)))}`;
-                                        }
-                                        if (
-                                            (w.kind === 'native' || w.kind === 'host') &&
-                                            nativeCodes.has(w.id)
-                                        ) {
-                                            return go`, ${field(e.field)}: ${use(nativeCodes.get(w.id)!)}`;
-                                        }
-                                        return '';
-                                    }),
-                                    '',
-                                );
-                            // Built when something reads the value, so that what it mentions
-                            // follows what survives.
-                            const hasEntries = callable.entries.some((e) => {
-                                const w = program.wrappers.find((w) => w.id === e.wrapper)!;
-                                return (
-                                    w.kind === 'invoke' ||
-                                    w.kind === 'adapt-lens-result' ||
-                                    ((w.kind === 'native' || w.kind === 'host') &&
-                                        nativeCodes.has(w.id))
-                                );
-                            });
-                            if (!i.captures.length && !hasEntries) {
-                                values.set(i.out.id, () => zero(id));
-                                continue;
-                            }
-                            if (!i.captures.length) {
-                                expr = () => go`${type(id)}{environment: nil${entriesOf()}}`;
-                                break;
-                            }
-                            expr = () =>
-                                go`${type(id)}{environment: &${type(callable.environment)}{${joinCode(
-                                    i.captures.map(
-                                        (c, n) =>
-                                            go`capture${n}: ${packed.get(c.value) ?? value(c.value)}`,
-                                    ),
-                                    ', ',
-                                )} }${entriesOf()}}`;
+                        case 'lens-construct':
+                        case 'swap':
+                        case 'aslens':
+                            lowered = lowerConstruct(i, body, id, name, value, datum);
                             break;
-                        }
-                        case 'native':
-                        case 'invoke': {
-                            const calleeId = () =>
-                                i.op === 'invoke'
-                                    ? i.callee
-                                    : unsupported('Native has no callable value');
-                            const w = program.wrappers.find((w) => w.id === i.wrapper)!;
-                            const native = nativeCallOperation(i, w);
-                            const abi = program.abis.find((a) => a.id === i.abi)!;
-                            const isLens = layout(id).fields.some((f) => f.name === 'restore');
-                            const adapters: { finish: (body: Statement[]) => void }[] = [];
-                            // Lenses end like nested scopes, the last argument first.
-                            const finishAdapters = (body: Statement[]) =>
-                                borrowedCompletionOrder(adapters).forEach((a) => a.finish(body));
-                            if (i.detached) {
-                                if (layout(id).kind !== 'unit')
-                                    return unsupported('A spawned task must return ()');
-                                // The task value is read here, on the spawning task; only the call
-                                // happens on the new one. A direct call of code with no captures
-                                // reads nothing, and Go allows no unused local.
-                                const task = fresh(),
-                                    callee = operands.get(calleeId())!,
-                                    at: Statement[] = [];
-                                body.push(at);
-                                let materialized = false;
-                                operands.set(calleeId(), () => {
-                                    if (!materialized) {
-                                        materialized = true;
-                                        declare(
-                                            outputLayouts.get(calleeId())!,
-                                            code(callee),
-                                            at,
-                                            task,
-                                        );
-                                    }
-                                    return task;
-                                });
-                            }
-                            // These registered natives have no observable effect in Go.
-                            // User functions and indirect calls remain effectful, including
-                            // traps, even when their returned value has no consumer.
-                            if (
-                                w?.kind === 'native' &&
-                                [
-                                    ...infixImports,
-                                    '%',
-                                    '~-',
-                                    'toFloat',
-                                    'charCode',
-                                    'not',
-                                    'heapsize',
-                                    'charList',
-                                    '[::]',
-                                    '[:push:]',
-                                ].includes(
-                                    requireImport(
-                                        runtimeDefinition(program.semantic.program, w.definition),
-                                        'go',
-                                    ).name,
-                                ) &&
-                                // Dividing an Int can panic.
-                                !(
-                                    ['/', '%'].includes(
-                                        requireImport(
-                                            runtimeDefinition(
-                                                program.semantic.program,
-                                                w.definition,
-                                            ),
-                                            'go',
-                                        ).name,
-                                    ) && isIntegerStorage(layout(nativeParameters(w)[0]!).kind)
-                                )
-                            ) {
-                                values.set(
-                                    i.out.id,
-                                    defer(
-                                        id,
-                                        (at) => {
-                                            const args = i.args.map((v) => {
-                                                const expr = value(v);
-                                                return constants.has(String(expr))
-                                                    ? declare(outputLayouts.get(v)!, expr, at)
-                                                    : expr;
-                                            });
-                                            return (
-                                                simpleNative(
-                                                    requireImport(
-                                                        runtimeDefinition(
-                                                            program.semantic.program,
-                                                            w.definition,
-                                                        ),
-                                                        'go',
-                                                    ).name,
-                                                    args,
-                                                    id,
-                                                    nativeParameters(w),
-                                                ) ??
-                                                unsupported(goText`Native import ${w.definition}`)
-                                            );
-                                        },
-                                        body,
-                                        name,
-                                        true,
-                                        !hinted,
-                                    ).expression,
-                                );
-                                continue;
-                            }
-                            let args: Expr[] = [];
-                            let duplicate: Data | undefined;
-                            if (native?.name === 'dup') {
-                                const lens = lenses.get(i.args[0]!)!;
-                                duplicate = copyRead(
-                                    storage.get(lens.view),
-                                    id,
-                                    body,
-                                    name,
-                                    !!i.share,
-                                );
-                                expr = () => read(duplicate!, id);
-                                adapters.push({ finish: lens.finish });
-                            } else if (native?.name === 'size') {
-                                const lens = lenses.get(i.args[0]!)!,
-                                    vector = endpoint(outputLayouts.get(i.args[0]!)!, 'read');
-                                // The local exists only if something reads it: Go rejects unused
-                                // locals, and an unused length has no effect to preserve.
-                                // The read happens here, where the view has its current contents.
-                                const length = go`int64(len(${read(storage.get(lens.view), vector)}))`;
-                                const at: Statement[] = [];
-                                body.push(at);
-                                let materialized = false;
-                                values.set(i.out.id, () => {
-                                    if (!materialized) {
-                                        materialized = true;
-                                        at.push(
-                                            locals.declaration(name, type(id), length, {
-                                                pure: true,
-                                            }),
-                                        );
-                                    }
-                                    return name;
-                                });
-                                lens.finish(body);
-                                continue;
-                            } else if (native?.name === 'swapElements' && !abi.error) {
-                                const lens = lenses.get(i.args[2]!)!,
-                                    vector = endpoint(outputLayouts.get(i.args[2]!)!, 'read');
-                                body.push(
-                                    go`${swapElements(vector)}(${read(storage.get(lens.view), vector)}, ${value(i.args[0]!)}, ${value(i.args[1]!)})`,
-                                );
-                                values.set(i.out.id, () => zero(id));
-                                lens.finish(body);
-                                continue;
-                            } else if (native?.name === 'writeBytes' && !abi.error) {
-                                const lens = lenses.get(i.args[1]!)!,
-                                    vector = endpoint(outputLayouts.get(i.args[1]!)!, 'read');
-                                body.push(
-                                    go`${writeBytes(vector)}(${value(i.args[0]!)}, ${read(storage.get(lens.view), vector)})`,
-                                );
-                                values.set(i.out.id, () => zero(id));
-                                lens.finish(body);
-                                continue;
-                            } else if (native?.name === 'slice' && !abi.error) {
-                                // The view is a slice of its own over the parent's array, so
-                                // writes through it need no write-back.
-                                const parent = lenses.get(i.args[2]!)!,
-                                    vector = endpoint(outputLayouts.get(i.args[2]!)!, 'read');
-                                const original = fresh(),
-                                    header = fresh(),
-                                    at = fresh();
-                                body.push(
-                                    locals.declaration(
-                                        original,
-                                        type(vector),
-                                        go`${vectorSlice(vector)}(${read(storage.get(parent.view), vector)}, ${value(i.args[0]!)}, ${value(i.args[1]!)})`,
-                                    ),
-                                    locals.declaration(header, type(vector), original),
-                                    locals.declaration(
-                                        at,
-                                        goText`*${type(vector)}`,
-                                        locals.address(header),
-                                    ),
-                                );
-                                const view = storage.own({
-                                    expression: go`*${at}`,
-                                    layout: vector,
-                                    address: at,
-                                });
-                                lenses.set(i.out.id, {
-                                    view,
-                                    finish: (body) => {
-                                        const d = storage.get(view);
-                                        if (Array.isArray(d) || !same(d.address, at))
-                                            body.push(go`*${at} = ${read(d, vector)}`);
-                                        body.push(
-                                            go`${vectorUnsliced(vector)}(*${at}, ${original})`,
-                                        );
-                                        parent.finish(body);
-                                    },
-                                });
-                                continue;
-                            } else if (native?.name === '[]' && !abi.error) {
-                                // The element lives in the slice's backing array, so writing
-                                // through its address updates the vector in place.
-                                const parent = lenses.get(i.args[1]!)!,
-                                    vector = endpoint(outputLayouts.get(i.args[1]!)!, 'read'),
-                                    item = element(vector);
-                                const at = fresh();
-                                body.push(
-                                    locals.declaration(
-                                        at,
-                                        goText`*${type(item)}`,
-                                        go`${vectorAt(vector)}(${read(storage.get(parent.view), vector)}, ${value(i.args[0]!)})`,
-                                    ),
-                                );
-                                const view = storage.own({
-                                    expression: go`*${at}`,
-                                    layout: item,
-                                    address: at,
-                                });
-                                lenses.set(i.out.id, {
-                                    view,
-                                    finish: (body) => {
-                                        const d = storage.get(view);
-                                        // Restoring the element's own live contents changes nothing.
-                                        if (Array.isArray(d) || !same(d.address, at))
-                                            body.push(go`*${at} = ${read(d, item)}`);
-                                        parent.finish(body);
-                                    },
-                                });
-                                continue;
-                            } else if (native?.name === 'fst') {
-                                const parent = lenses.get(i.args[0]!)!;
-                                lenses.set(i.out.id, {
-                                    view: storage.project(parent.view, [0]),
-                                    finish: parent.finish,
-                                });
-                                continue;
-                            } else {
-                                args = i.args.map((v, n) => {
-                                    if (!lenses.has(v)) return value(v);
-                                    if (
-                                        i.op === 'native'
-                                            ? i.instance.type.tag === 'fn' &&
-                                              i.instance.type.args[n]?.tag === 'flow' &&
-                                              !!i.instance.type.args[n]?.owned
-                                            : movesArgument(calleeId(), n)
-                                    )
-                                        // The callee ends it: hand over its whole restoration and
-                                        // run nothing here after the call.
-                                        return closureLens(
-                                            lenses.get(v)!,
-                                            abi.arguments[n]!,
-                                            body,
-                                            false,
-                                        );
-                                    const a = adapt(
-                                        lenses.get(v)!,
-                                        abi.arguments[n]!,
-                                        isLens,
-                                        body,
-                                    );
-                                    adapters.push(a);
-                                    return a.expression;
-                                });
-                                if (
-                                    i.field !== undefined ||
-                                    w?.kind === 'invoke' ||
-                                    w?.kind === 'adapt-lens-result'
-                                ) {
-                                    // A direct call invokes its known member's wrapper itself.
-                                    const direct =
-                                        i.field !== undefined
-                                            ? undefined
-                                            : w.kind === 'invoke'
-                                              ? codes.get(w.code)
-                                              : (use(String(resultAdapters.get(w.id))) ??
-                                                unsupported(goText`Direct ${w.kind} call`));
-                                    expr =
-                                        direct && w.kind === 'invoke'
-                                            ? callCode(
-                                                  w.code,
-                                                  () => dot(value(calleeId()), 'environment'),
-                                                  args,
-                                              )
-                                            : direct
-                                              ? go`${direct}(${wrapperUsesEnvironment(w.id) ? dot(value(calleeId()), 'environment') : 'nil'}${joinCode(
-                                                    args.map((a) => go`, ${a}`),
-                                                    '',
-                                                )})`
-                                              : go`${dot(value(calleeId()), i.field!)}(${dot(value(calleeId()), 'environment')}${joinCode(
-                                                    args.map((a) => go`, ${a}`),
-                                                    '',
-                                                )})`;
-                                } else if (w?.kind === 'host') {
-                                    expr = go`${use(nativeCodes.get(w.id)!)}(nil${joinCode(
-                                        args.map((a) => go`, ${a}`),
-                                        '',
-                                    )})`;
-                                } else if (w?.kind === 'native') {
-                                    expr = abi.error
-                                        ? go`${use(nativeCodes.get(w.id)!)}(nil${joinCode(
-                                              args.map((a) => go`, ${a}`),
-                                              '',
-                                          )})`
-                                        : (simpleNative(
-                                              requireImport(
-                                                  runtimeDefinition(
-                                                      program.semantic.program,
-                                                      w.definition,
-                                                  ),
-                                                  'go',
-                                              ).name,
-                                              args,
-                                              id,
-                                              nativeParameters(w),
-                                          ) ?? unsupported(goText`Native import ${w.definition}`));
-                                } else {
-                                    return unsupported(goText`Wrapper kind ${w?.kind}`);
-                                }
-                            }
-                            if (abi.error && !i.detached) {
-                                // Names of their own: the local passes see only the call's operands.
-                                const raised = goText`raised${raisedCounter++}`;
-                                const call = code(expr);
-                                // Select the result binding when its IR consumer requests it.
-                                // The call itself always runs here, before cleanup and routing.
-                                const invocation: Statement[] = [];
-                                const resultName = locals.reference(goText`${raised}_value`);
-                                let selected = isLens;
-                                const bindResult = (needed: boolean) => {
-                                    selected = needed;
-                                    invocation[0] = locals.format(
-                                        (call) =>
-                                            `${selected ? resultName : '_'}, ${raised}_error, ${raised}_failed := ${call}`,
-                                        call,
-                                    );
-                                };
-                                checkedResults.push({ name: resultName, bind: bindResult });
-                                bindResult(isLens);
-                                body.push(invocation);
-                                const failure: Statement[] = [];
-                                body.push({ head: goText`if ${raised}_failed`, body: failure });
-                                // The callee left its lenses as a return would, so what follows a
-                                // return follows here too.
-                                leave(
-                                    goText`${raised}_error`,
-                                    abi.error,
-                                    i.unwind ?? [],
-                                    failure,
-                                    finishAdapters,
-                                    !!i.uncaught,
-                                );
-                                if (isLens) {
-                                    declare(id, goText`${raised}_value`, body, name);
-                                    values.set(i.out.id, name);
-                                } else if (layout(id).kind !== 'unit') {
-                                    // A local only if something reads it: Go allows none unused.
-                                    const at: Statement[] = [];
-                                    body.push(at);
-                                    let materialized = false;
-                                    values.set(i.out.id, () => {
-                                        if (!materialized) {
-                                            bindResult(true);
-                                            at.push(
-                                                locals.declaration(
-                                                    name,
-                                                    type(id),
-                                                    goText`${raised}_value`,
-                                                    { pure: true },
-                                                ),
-                                            );
-                                            materialized = true;
-                                        }
-                                        return name;
-                                    });
-                                } else values.set(i.out.id, () => zero(id));
-                            } else if (duplicate) {
-                                dataValues.set(i.out.id, duplicate);
-                                values.set(i.out.id, () => read(duplicate!, id));
-                            } else if (isLens) {
-                                declare(id, code(expr), body, name);
-                                values.set(i.out.id, name);
-                            } else {
-                                // Calls execute even when their result is discarded. Only
-                                // introduce a result local if a later IR consumer asks for it.
-                                const call = code(expr);
-                                if (i.detached) {
-                                    body.push(go`go func() { ${call} }()`);
-                                    values.set(i.out.id, () => zero(id));
-                                    finishAdapters(body);
-                                    continue;
-                                }
-                                const at: Statement[] = [call];
-                                body.push(at);
-                                let materialized = false;
-                                values.set(
-                                    i.out.id,
-                                    layout(id).kind === 'unit'
-                                        ? zero(id)
-                                        : () => {
-                                              if (!materialized) {
-                                                  at[0] = locals.declaration(name, type(id), call);
-                                                  materialized = true;
-                                              }
-                                              return name;
-                                          },
-                                );
-                            }
-                            if (isLens) {
-                                const rest = (body: Statement[]) => finishAdapters(body);
-                                lenses.set(i.out.id, {
-                                    ...runtimeLens(name, id, rest),
-                                    forwarded: { expression: name, rest },
-                                });
-                            } else {
-                                finishAdapters(body);
-                            }
-                            continue;
-                        }
-                        case 'throw': {
-                            // Taken before anything on the way out can write where it came from.
-                            const from = outputLayouts.get(i.value)!,
-                                thrown = fresh();
-                            if (layout(from).kind === 'unit') {
-                                // There are no values of an empty union, so this never runs.
-                                body.push('panic("unreachable")');
-                            } else {
-                                body.push(locals.declaration(thrown, type(from), value(i.value)));
-                                locals.mutable(thrown);
-                                leave(thrown, from, i.unwind, body, undefined, !!i.uncaught);
-                            }
-                            values.set(i.out.id, () => zero(id));
-                            continue;
-                        }
-                        case 'try': {
-                            const caught = i.caught.layout;
-                            const handler: Handler = {
-                                label: goText`caught${raisedCounter++}`,
-                                error: fresh(),
-                                failed: fresh(),
-                                layout: caught,
-                                forwarding: i.forwarding,
-                                edges: [],
-                            };
-                            /** Declared here, so both sides of the join can assign them. */
-                            const declarations: Statement[] = [
-                                locals.declaration(handler.error, type(caught), zero(caught)),
-                                locals.declaration(handler.failed, 'bool', 'false'),
-                                // Nothing may read the error, as under `catch { _ -> ... }`.
-                                go`_ = ${handler.error}`,
-                            ];
-                            locals.mutable(handler.error);
-                            locals.mutable(handler.failed);
-                            body.push(declarations);
-                            const before = storage.snapshot(),
-                                entering = [loans, held].map((map) => new Map(map));
-                            const restoreLenses = (to: Map<string, Lens>[]) =>
-                                [loans, held].forEach((map, n) => {
-                                    map.clear();
-                                    to[n]!.forEach((lens, key) => map.set(key, lens));
-                                });
-                            /** A side of the `try`: what it does, then how it leaves. */
-                            const side = (lowered: ConcreteBlock) => {
-                                const nested: Statement[] = [];
-                                const result = block(lowered, nested);
-                                const data = lowered.diverges
-                                    ? undefined
-                                    : (dataValues.get(lowered.result) ?? {
-                                          expression: result,
-                                          layout: id,
-                                          key: fresh(),
-                                      });
-                                return {
-                                    nested,
-                                    data,
-                                    state: storage.snapshot(),
-                                    lenses: [loans, held].map((map) => new Map(map)),
-                                    reaches: !lowered.diverges,
-                                };
-                            };
-                            handlers.push(handler);
-                            const succeeded = side(i.body);
-                            handlers.pop();
-                            if (!handler.edges.length) {
-                                // No checked edge reaches this handler. Keep the successful
-                                // body's storage state and skip the unreachable handler before
-                                // it can request declarations or callable/conversion helpers.
-                                declarations.length = 0;
-                                body.push(succeeded.nested);
-                                if (succeeded.data) {
-                                    dataValues.set(i.out.id, succeeded.data);
-                                    values.set(i.out.id, () => read(succeeded.data!, id));
-                                } else values.set(i.out.id, () => zero(id));
-                                continue;
-                            }
-                            // The handler starts from whatever its ways in leave.
-                            storage.reset(before);
-                            const arrivals = handler.edges;
-                            if (arrivals.length) {
-                                forgetGone(arrivals, entering);
-                                storage.reset(before);
-                                joinStorage(arrivals, before, declarations, undefined, true);
-                            }
-                            restoreLenses(arrivals[0]?.lenses ?? entering);
-                            for (const map of [loans, held])
-                                for (const key of [...map.keys()])
-                                    if (!entering.some((was) => was.has(key))) map.delete(key);
-                            values.set(i.caught.id, handler.error);
-                            const handled = side(i.handler);
-                            const reaching = [succeeded, handled].filter((v) => v.reaches);
-                            forgetGone(reaching, entering);
-                            const result = reaching.length
-                                ? phi(
-                                      id,
-                                      reaching.map((v) => ({ data: v.data!, body: v.nested })),
-                                      declarations,
-                                  )
-                                : undefined;
-                            storage.reset(before);
-                            if (reaching.length) {
-                                joinStorage(reaching, before, declarations, undefined, true);
-                                restoreLenses(reaching[0]!.lenses);
-                            }
-                            // A label nothing breaks to is an error in Go.
-                            body.push(
-                                {
-                                    head: arrivals.length ? goText`${handler.label}: for` : 'for',
-                                    body: [
-                                        succeeded.nested,
-                                        ...(succeeded.reaches
-                                            ? [
-                                                  arrivals.length
-                                                      ? goText`break ${handler.label}`
-                                                      : 'break',
-                                              ]
-                                            : []),
-                                    ],
-                                },
-                                {
-                                    kind: 'if',
-                                    arms: [{ condition: handler.failed, body: handled.nested }],
-                                },
-                            );
-                            if (result) {
-                                dataValues.set(i.out.id, result);
-                                values.set(i.out.id, () => read(result, id));
-                            } else values.set(i.out.id, () => zero(id));
-                            continue;
-                        }
-                        case 'aslens': {
-                            const view = storage.own(datum(i.initial));
-                            places.set(i.backing, view);
-                            lenses.set(i.out.id, {
-                                view,
-                                finish: (output) => {
-                                    block(i.cleanup, output);
-                                },
-                            });
-                            continue;
-                        }
+                        case 'make-callable':
+                            lowered = lowerClosure(i, body, id, value);
+                            break;
+                        case 'scope':
+                        case 'throw':
+                        case 'try':
                         case 'case':
-                        case 'case-focus': {
-                            /** What the arms are chosen by, and its layout. */
-                            let subject: () => Data, subjectLayout: string;
-                            if (i.op === 'case') {
-                                subject = () => datum(i.value);
-                                subjectLayout = outputLayouts.get(i.value)!;
-                            } else {
-                                const owner = storage.get(lenses.get(i.value)!.view);
-                                subjectLayout = endpoint(outputLayouts.get(i.value)!, 'read');
-                                const held =
-                                    !Array.isArray(owner) && owner.scattered
-                                        ? owner
-                                        : snapshot(owner, subjectLayout, body);
-                                subject = () => held;
-                            }
-                            /** Bind what the arm's pattern names, as the arm starts. */
-                            const select = (arm: (typeof i.cases)[number], nested: Statement[]) => {
-                                if ('place' in arm)
-                                    return enterFocus(i.value, arm, subject(), nested);
-                                bind(arm.pattern, datum(i.value), nested);
-                            };
-                            if (i.lensJoin) {
-                                const before = storage.snapshot();
-                                const selected = fresh();
-                                const input = endpoint(id, 'read');
-                                const focusInputs: { data: Data; body: Statement[] }[] = [];
-                                const joined = storage.own(phi(input, focusInputs, body));
-                                const normalize = (
-                                    actions: (typeof i.cases)[number]['setup'],
-                                    output: Statement[],
-                                ) =>
-                                    actions?.forEach((a) => {
-                                        if (a.kind !== 'drop-place')
-                                            return unsupported('Invalid branch normalization');
-
-                                        storage.put(ref(a.slot), {
-                                            ...unitLeaf,
-                                            layout: unit.id,
-                                        });
-                                    });
-                                const merge = (
-                                    arms: {
-                                        nested: Statement[];
-                                        state: Map<import('./storage.ts').Cell, Data>;
-                                    }[],
-                                    into: Statement[],
-                                ) => {
-                                    // Even one selected arm is a C scope: changed versions must
-                                    // be materialized outside it before later restoration uses them.
-                                    const join = (data: Data[], previous?: Data): Data => {
-                                        if (
-                                            data.every(
-                                                (d) =>
-                                                    JSON.stringify(d) === JSON.stringify(data[0]),
-                                            ) &&
-                                            (arms.length > 1 ||
-                                                JSON.stringify(data[0]) ===
-                                                    JSON.stringify(previous) ||
-                                                // Live storage that outlives the frame needs no copy out of the arm.
-                                                (!Array.isArray(data[0]) && data[0]!.heap))
-                                        )
-                                            return data[0]!;
-                                        const first = data[0]!;
-                                        if (
-                                            !Array.isArray(first) &&
-                                            data.every(
-                                                (d) =>
-                                                    !Array.isArray(d) && d.layout === first.layout,
-                                            )
-                                        ) {
-                                            return phi(
-                                                first.layout,
-                                                arms.map((arm, n) => ({
-                                                    data: data[n]!,
-                                                    body: arm.nested,
-                                                })),
-                                                into,
-                                            );
-                                        }
-                                        const parts = data.map((d) => storage.parts(d));
-                                        if (
-                                            !parts[0]?.length ||
-                                            parts.some((p) => p.length !== parts[0]!.length)
-                                        )
-                                            return unsupported(
-                                                'Branch owner storage requires an adapter',
-                                            );
-                                        return parts[0].map((_, n) =>
-                                            join(
-                                                parts.map((p) => p[n]!),
-                                                previous && storage.parts(previous)[n],
-                                            ),
-                                        );
-                                    };
-                                    before.forEach(
-                                        (previous, cell) =>
-                                            (cell.data = join(
-                                                arms.map((a) => a.state.get(cell)!),
-                                                previous,
-                                            )),
-                                    );
-                                };
-                                const arms = i.cases.map((arm, n) => {
-                                    storage.reset(before);
-                                    const nested: Statement[] = [];
-                                    select(arm, nested);
-                                    block(arm.body, nested);
-                                    normalize(arm.setup, nested);
-                                    const lens = lenses.get(arm.body.result)!;
-                                    const forward = returned.has(i.out.id)
-                                        ? forwardable(
-                                              lens,
-                                              arm,
-                                              outputLayouts.get(arm.body.result)!,
-                                          )
-                                        : undefined;
-                                    return {
-                                        nested,
-                                        state: storage.snapshot(),
-                                        lens,
-                                        arm,
-                                        index: n,
-                                        forward,
-                                    };
-                                });
-                                let forwardedJoin: string | undefined;
-                                if (arms.every((a) => a.forward !== undefined)) {
-                                    // Every arm is a runtime lens that restores itself: the result is
-                                    // whichever one ran, with no selector and no copied contents.
-                                    forwardedJoin = fresh();
-                                    body.push(
-                                        locals.declaration(forwardedJoin, type(id), zero(id)),
-                                    );
-                                    locals.mutable(forwardedJoin);
-                                    const enclosing = [...enclosingFinishes];
-                                    arms.forEach((a) => {
-                                        const plan = a.forward!;
-                                        let struct: Expr;
-                                        if (plan.kind === 'struct') struct = plan.expression!;
-                                        else {
-                                            storage.reset(a.state);
-                                            const whole: Lens = {
-                                                view: a.lens.view,
-                                                finish: (output) => {
-                                                    a.lens.finish(output);
-                                                    for (let k = enclosing.length - 1; k >= 0; k--)
-                                                        enclosing[k]!(output);
-                                                },
-                                            };
-                                            struct = closureLens(whole, id, a.nested, true);
-                                        }
-                                        a.state = plan.after;
-                                        a.nested.push(locals.assign(forwardedJoin!, struct));
-                                    });
-                                    enclosing.forEach((f) => consumed.add(f));
-                                } else {
-                                    body.push(locals.declaration(selected, 'int', '0'));
-                                    arms.forEach((a) => {
-                                        a.nested.push(locals.assign(selected, String(a.index)));
-                                        storage.reset(a.state);
-                                        focusInputs.push({
-                                            data: storage.get(a.lens.view),
-                                            body: a.nested,
-                                        });
-                                    });
-                                }
-                                storage.reset(before);
-                                merge(arms, body);
-                                emitMatch(
-                                    i.cases.map((arm) => arm.pattern),
-                                    subject(),
-                                    subjectLayout,
-                                    arms,
-                                    body,
-                                );
-                                if (forwardedJoin) {
-                                    lenses.set(i.out.id, {
-                                        ...runtimeLens(forwardedJoin, id, noFinish),
-                                        forwarded: { expression: forwardedJoin, rest: noFinish },
-                                    });
-                                    continue;
-                                }
-                                lenses.set(i.out.id, {
-                                    view: joined,
-                                    finish: (output) => {
-                                        const current = storage.snapshot();
-                                        const replacement = storage.get(joined);
-                                        const restored = arms.map((arm) => {
-                                            storage.reset(arm.state);
-                                            before.forEach(
-                                                (_, cell) => (cell.data = current.get(cell)!),
-                                            );
-                                            storage.put(arm.lens.view, replacement);
-                                            const nested: Statement[] = [];
-                                            arm.lens.finish(nested);
-                                            normalize(arm.arm.restored, nested);
-                                            return { nested, state: storage.snapshot() };
-                                        });
-                                        storage.reset(current);
-                                        merge(restored, output);
-                                        output.push({
-                                            kind: 'if',
-                                            arms: [
-                                                ...restored.map((arm, n) => ({
-                                                    condition: go`(${selected} == ${n})`,
-                                                    body: arm.nested,
-                                                })),
-                                                { body: ['panic("unmatched case")'] },
-                                            ],
-                                        });
-                                    },
-                                });
-                                continue;
-                            }
-                            const resultInputs: { data: Data; body: Statement[] }[] = [];
-                            const group: JoinGroup = { boundary: [] };
-                            const joinedData = phi(id, resultInputs, body);
-                            const before = storage.snapshot();
-                            // Each arm starts with the same lenses, and ends or moves on its own.
-                            const pending = [loans, held].map((map) => ({
-                                map,
-                                entries: [...map],
-                                gone: new Set<string>(),
-                            }));
-                            const arms = i.cases.map((arm, armIndex) => {
-                                storage.reset(before);
-                                for (const p of pending) {
-                                    p.map.clear();
-                                    p.entries.forEach(([key, lens]) => p.map.set(key, lens));
-                                }
-                                const nested: Statement[] = [];
-                                select(arm, nested);
-                                const result = block(arm.body, nested);
-                                // An arm that always throws says nothing about what follows.
-                                if (!arm.body.diverges) {
-                                    resultInputs.push({
-                                        data: dataValues.get(arm.body.result) ?? {
-                                            expression: result,
-                                            layout: id,
-                                            key: fresh(),
-                                        },
-                                        body: nested,
-                                    });
-                                    for (const p of pending)
-                                        for (const [key] of p.entries)
-                                            if (!p.map.has(key)) p.gone.add(key);
-                                }
-                                return {
-                                    nested,
-                                    state: storage.snapshot(),
-                                    diverges: !!arm.body.diverges,
-                                };
-                            });
-                            const joining = arms.filter((arm) => !arm.diverges);
-                            // A lens that ended or moved leaves nothing to join. Its new holder may
-                            // be writing its storage, so no arm may be left reading it.
-                            for (const p of pending)
-                                for (const [key, lens] of p.entries) {
-                                    if (!p.gone.has(key)) continue;
-                                    p.map.delete(key);
-                                    for (const arm of joining) {
-                                        storage.reset(arm.state);
-                                        storage.put(lens.view, {
-                                            ...unitLeaf,
-                                            layout: unit.id,
-                                        });
-                                        arm.state = storage.snapshot();
-                                    }
-                                }
-                            storage.reset(before);
-                            if (joining.length) joinStorage(joining, before, body, group);
-                            body.push(group.boundary);
-                            emitMatch(
-                                i.cases.map((arm) => arm.pattern),
-                                subject(),
-                                subjectLayout,
-                                arms,
-                                group.boundary,
-                            );
-                            if (joining.length) {
-                                dataValues.set(i.out.id, joinedData);
-                                values.set(i.out.id, () => read(joinedData, id));
-                            } else values.set(i.out.id, () => zero(id));
-                            continue;
-                        }
+                        case 'case-focus':
+                            lowered = lowerBranch(i, body, id, value, datum);
+                            break;
+                        case 'native':
+                        case 'invoke':
+                            lowered = lowerCall(i, body, id, name, hinted, value, operands);
+                            break;
                         default:
                             return unsupported(
                                 goText`Unknown operation ${(i as { op: string }).op}`,
                             );
                     }
+                    if (!lowered) continue;
+                    const { expr, constructed } = lowered;
 
                     values.set(
                         i.out.id,

@@ -88,6 +88,30 @@ export type LowerContext = {
         result: string,
         parameters: readonly string[],
     ) => Expr | undefined;
+    reaches: (id: string) => boolean;
+    print: (expr: Expr, id: string, body: Statement[]) => void;
+    shareValue: (expr: Expr, id: string) => Expr;
+    sumParts: (id: string) =>
+        | {
+              union: string;
+              pointers: { name: string; variant: number; index: number; layout: string }[];
+          }
+        | undefined;
+    sumValue: (expression: Expr, id: string) => Expr;
+    sumWriteBack: (expression: Expr, id: string, replacement: Expr, body: Statement[]) => void;
+    /** The next number for a helper function made for a lens context or restoration. */
+    nextHelper: () => number;
+    /** The next number for the name of a raised error value. */
+    nextRaised: () => number;
+    backingTypes: Map<string, string>;
+    noFinish: (_body: Statement[]) => void;
+    takesEnvironment: (id: string) => boolean;
+    wrapperFunction: (id: string) => string;
+    resultAdapters: Map<string, string>;
+    nativeCodes: Map<string, string>;
+    converted: (error: Expr, from: string, to: string) => Expr;
+    /** Whether the program is built with optimization. */
+    optimize: boolean | undefined;
     unionHelper: (
         kind: UnionHelperKind,
         id: string,
