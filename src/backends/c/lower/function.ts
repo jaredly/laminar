@@ -173,7 +173,6 @@ export type FunctionContext = {
     loans: Map<string, Lens>;
     literal: (v: unknown, id: string) => Expr;
     matches: (p: IRPattern, expr: Expr, id: string) => Expr;
-    irrefutable: (p: IRPattern) => boolean;
     emitMatch: (
         patterns: IRPattern[],
         arms: Statement[][],
@@ -193,10 +192,6 @@ export type FunctionContext = {
         paths: { nested: Statement[]; state: Map<Cell, Data> }[],
         before: Map<Cell, Data>,
         declarations: Statement[],
-    ) => void;
-    forgetGone: (
-        paths: { state: Map<Cell, Data>; lenses: Map<string, Lens>[] }[],
-        entering: Map<string, Lens>[],
     ) => void;
     block: (b: ConcreteBlock, body: Statement[]) => Expr;
     outputLayouts: Map<string, string>;

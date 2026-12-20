@@ -670,11 +670,9 @@ export function lowerC(
                 adapt: (...args) => adapt(...args),
                 literal: (...args) => literal(...args),
                 matches: (...args) => matches(...args),
-                irrefutable: (...args) => irrefutable(...args),
                 emitMatch: (...args) => emitMatch(...args),
                 leave: (...args) => leave(...args),
                 joinPaths: (...args) => joinPaths(...args),
-                forgetGone: (...args) => forgetGone(...args),
                 block: (...args) => block(...args),
             };
             const {
@@ -694,16 +692,10 @@ export function lowerC(
             const { homogeneous, sameStorage, closureLens, runtimeLens, lowerClosure } =
                 closureFamily(ctx, fn);
             const { forwardable, adapt, lowerCall } = callFamily(ctx, fn);
-            const {
-                literal,
-                matches,
-                irrefutable,
-                emitMatch,
-                leave,
-                joinPaths,
-                forgetGone,
-                lowerBranch,
-            } = matchFamily(ctx, fn);
+            const { literal, matches, emitMatch, leave, joinPaths, lowerBranch } = matchFamily(
+                ctx,
+                fn,
+            );
             const { lowerConstruct } = constructFamily(ctx, fn);
             c.parameters.forEach((p, i) => {
                 // An owned lens is not written back for the caller: it ends here, or moves on.

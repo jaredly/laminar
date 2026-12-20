@@ -1,4 +1,5 @@
 import { same, type Expr } from '@/src/backend/imperative/code.ts';
+import { forgetEnded, forgetGone, irrefutable, lensMapPair } from '@/src/backend/lens-joins.ts';
 import {
     isEncodedWord,
     isEncodedInt,
@@ -59,6 +60,7 @@ export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
         lenses,
         loans,
         locals,
+        nothing,
         outputLayouts,
         own,
         places,
@@ -71,6 +73,7 @@ export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
         values,
         variables,
     } = fn;
+    const lensMaps = lensMapPair(loans, held);
     const literal = (v: unknown, id: string): Expr =>
         v === null
             ? zero(id)
@@ -129,10 +132,6 @@ export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
             ' && ',
         );
     };
-    const irrefutable = (p: IRPattern): boolean =>
-        p.kind === 'bind' ||
-        p.kind === 'drop' ||
-        (p.kind === 'tuple' && p.items.every(irrefutable));
     /**
      * Arms in order, as the simplest structure that keeps the semantics. A catch-all
      * ends ordered matching (later arms cannot run) and becomes the `else`; a match
@@ -217,7 +216,7 @@ export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
         uncaught = false,
     ): void => {
         const saved = storage.snapshot(),
-            pendingLenses = [loans, held].map((map) => [map, [...map]] as const);
+            pendingLenses = lensMaps.snapshot();
         const way: Statement[] = [],
             exit: Statement[] = [];
         output.push(way, exit);
@@ -249,10 +248,7 @@ export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
             print(error, from, exit);
             exit.push("putchar('\\n');", 'fflush(stdout);', 'exit(1);');
             storage.reset(saved);
-            for (const [map, entries] of pendingLenses) {
-                map.clear();
-                entries.forEach(([key, lens]) => map.set(key, lens));
-            }
+            lensMaps.restore(pendingLenses);
             return;
         }
         const handler = handlers[handlers.length - 1];
@@ -269,10 +265,7 @@ export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
             leave(error, from, forwarded, way);
             handlers.push(handler);
             storage.reset(saved);
-            for (const [map, entries] of pendingLenses) {
-                map.clear();
-                entries.forEach(([key, lens]) => map.set(key, lens));
-            }
+            lensMaps.restore(pendingLenses);
             return;
         }
         if (handler) {
@@ -280,7 +273,7 @@ export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
             handler.edges.push({
                 nested: way,
                 state: storage.snapshot(),
-                lenses: [loans, held].map((map) => new Map(map)),
+                lenses: lensMaps.snapshot(),
             });
             exit.push(cText`goto ${handler.label};`);
         } else {
@@ -292,10 +285,7 @@ export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
             );
         }
         storage.reset(saved);
-        for (const [map, entries] of pendingLenses) {
-            map.clear();
-            entries.forEach(([key, lens]) => map.set(key, lens));
-        }
+        lensMaps.restore(pendingLenses);
     };
     /**
      * One storage state for the cells in `before` after either side of a `try`, or after
@@ -343,29 +333,6 @@ export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
                 )),
         );
     };
-    /**
-     * A lens that some way through a `try` moved or ended has nothing left to join, and
-     * no path may be left reading its storage.
-     */
-    const forgetGone = (
-        paths: {
-            state: Map<Cell, Data>;
-            lenses: Map<string, Lens>[];
-        }[],
-        entering: Map<string, Lens>[],
-    ): void => {
-        entering.forEach((lensesThen, k) => {
-            for (const [key, lens] of lensesThen) {
-                if (paths.every((path) => path.lenses[k]!.has(key))) continue;
-                for (const path of paths) {
-                    path.lenses[k]!.delete(key);
-                    storage.reset(path.state);
-                    storage.put(lens.view, { expression: zero(unit.id), layout: unit.id });
-                    path.state = storage.snapshot();
-                }
-            }
-        });
-    };
     const lowerBranch = (
         i: Lowerable,
         body: Statement[],
@@ -411,12 +378,7 @@ export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
                 cell(handler.error, type(caught), zero(caught), declarations);
                 declare(id, zero(id), declarations, name);
                 const before = storage.snapshot(),
-                    entering = [loans, held].map((map) => new Map(map));
-                const restoreLenses = (to: Map<string, Lens>[]) =>
-                    [loans, held].forEach((map, k) => {
-                        map.clear();
-                        to[k]!.forEach((lens, key) => map.set(key, lens));
-                    });
+                    entering = lensMaps.snapshot();
                 /** A side of the `try`: what it does, then how it leaves. */
                 const side = (lowered: ConcreteBlock) => {
                     const nested: Statement[] = [];
@@ -425,7 +387,7 @@ export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
                     return {
                         nested,
                         state: storage.snapshot(),
-                        lenses: [loans, held].map((map) => new Map(map)),
+                        lenses: lensMaps.snapshot(),
                         reaches: !lowered.diverges,
                     };
                 };
@@ -438,10 +400,10 @@ export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
                 const arrivals = handler.edges;
                 let handled: ReturnType<typeof side> | undefined;
                 if (arrivals.length) {
-                    forgetGone(arrivals, entering);
+                    forgetGone(storage, nothing, arrivals, entering);
                     storage.reset(before);
                     joinPaths(arrivals, before, declarations);
-                    restoreLenses(arrivals[0]!.lenses);
+                    lensMaps.restore(arrivals[0]!.lenses);
                     for (const map of [loans, held])
                         for (const key of [...map.keys()])
                             if (!entering.some((was) => was.has(key))) map.delete(key);
@@ -451,12 +413,12 @@ export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
                 const reaching = [succeeded, handled].filter(
                     (v): v is ReturnType<typeof side> => !!v?.reaches,
                 );
-                forgetGone(reaching, entering);
+                forgetGone(storage, nothing, reaching, entering);
                 storage.reset(before);
-                restoreLenses(entering);
+                lensMaps.restore(entering);
                 if (reaching.length) {
                     joinPaths(reaching, before, declarations);
-                    restoreLenses(reaching[0]!.lenses);
+                    lensMaps.restore(reaching[0]!.lenses);
                 }
                 // The braces keep a jump from landing where a local of the other
                 // side is in scope.
@@ -705,17 +667,11 @@ export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
                 const before = storage.snapshot(),
                     outerVariables = variables.length;
                 // Each arm starts with the same lenses, and ends or moves on its own.
-                const pending = [loans, held].map((map) => ({
-                    map,
-                    entries: [...map],
-                    gone: new Set<string>(),
-                }));
+                const lensesBefore = lensMaps.snapshot(),
+                    gone = lensesBefore.map(() => new Set<string>());
                 const arms = i.cases.map((arm, armIndex) => {
                     storage.reset(before);
-                    for (const p of pending) {
-                        p.map.clear();
-                        p.entries.forEach(([key, lens]) => p.map.set(key, lens));
-                    }
+                    lensMaps.restore(lensesBefore);
                     const nested: Statement[] = [];
                     select(arm, nested);
                     const result = block(arm.body, nested);
@@ -724,26 +680,24 @@ export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
                     const state = storage.snapshot();
                     variables.length = outerVariables;
                     if (!arm.body.diverges)
-                        for (const p of pending)
-                            for (const [key] of p.entries) if (!p.map.has(key)) p.gone.add(key);
+                        lensMaps.maps.forEach((map, n) => {
+                            for (const [key] of lensesBefore[n]!)
+                                if (!map.has(key)) gone[n]!.add(key);
+                        });
                     return { nested, state, diverges: !!arm.body.diverges };
                 });
                 const joining = arms.filter((arm) => !arm.diverges);
                 // A lens that ended or moved leaves nothing to join. Its storage
                 // may be freed, so no arm may be left reading it.
-                for (const p of pending)
-                    for (const [key, lens] of p.entries) {
-                        if (!p.gone.has(key)) continue;
-                        p.map.delete(key);
-                        for (const arm of joining) {
-                            storage.reset(arm.state);
-                            storage.put(lens.view, {
-                                expression: zero(unit.id),
-                                layout: unit.id,
-                            });
-                            arm.state = storage.snapshot();
-                        }
+                const ended: Lens[] = [];
+                lensesBefore.forEach((map, n) => {
+                    for (const [key, lens] of map) {
+                        if (!gone[n]!.has(key)) continue;
+                        lensMaps.maps[n]!.delete(key);
+                        ended.push(lens);
                     }
+                });
+                forgetEnded(storage, nothing, joining, ended);
                 storage.reset(before);
                 // A single arm can also produce branch-local storage versions.
                 const merge = (data: Data[], previous?: Data): Data => {
@@ -794,5 +748,5 @@ export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
         }
         return { expr, pure, removable, effect };
     };
-    return { literal, matches, irrefutable, emitMatch, leave, joinPaths, forgetGone, lowerBranch };
+    return { literal, matches, emitMatch, leave, joinPaths, lowerBranch };
 }
