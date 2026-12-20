@@ -1,23 +1,21 @@
 import { runtimeDefinition } from '@/src/runtime-services.ts';
 import { verifyIR } from '@/src/verification.ts';
 import { isLocal, mapScope } from '@/src/backend/imperative/statements.ts';
-import { errorRowMapping, forwardedErrorCleanup } from '@/src/optimized-ir/errors.ts';
+import { forwardedErrorCleanup } from '@/src/optimized-ir/errors.ts';
 import { nativeCallOperation } from '@/src/backend/native-call.ts';
 import { borrowedCompletionOrder } from '@/src/typed-ir/place-semantics.ts';
-import { reportingDescriptors, layoutReportingDescriptor, reportingName } from '@/src/reporting.ts';
+import { layoutReportingDescriptor, reportingName } from '@/src/reporting.ts';
 import { definitionOrigin } from '@/src/typed-ir/typed-ir.ts';
 import {
     maxCollectionLength,
     maxCollectionBytes,
     arrayResourceMessage,
 } from '@/src/resource-limits.ts';
-import { isScalarStorage } from '@/src/scalars.ts';
 import { goChar, goSyntax } from './syntax.ts';
 import { goWordHelper } from './words.ts';
 import { goScalars } from './types.ts';
 import { wordConversions, wordOperations } from '@/src/backend/words.ts';
 import { isIntegerStorage, isWordStorage, scalarTypes, type WordStorage } from '@/src/scalars.ts';
-import { constructorArity } from '@/src/concrete-ir/layout-definitions.ts';
 import type { SemanticFlow } from '@/src/frontend/elaborated.ts';
 import { Declaration, References, typeDependencies } from '@/src/backend/reachable.ts';
 import { unionTagNames } from '@/src/backend/type-names.ts';
@@ -82,6 +80,13 @@ import {
     type Writeback,
     type WriteDestination,
 } from './writeback.ts';
+
+import type { LowerContext } from './lower/context.ts';
+import { unionFamily } from './lower/unions.ts';
+import { conversionFamily } from './lower/conversions.ts';
+import { vectorFamily } from './lower/vectors.ts';
+import { equalityFamily } from './lower/equality.ts';
+import { printFamily } from './lower/print.ts';
 
 type Completion = (body: Statement[]) => void;
 /**
@@ -226,6 +231,32 @@ export function lowerGo(
         if (l.kind === 'string') return '""';
         return go`${type(id)}{}`;
     };
+    const ctx: LowerContext = {
+        program,
+        use,
+        pkg,
+        addHelper,
+        go,
+        goText,
+        joinCode,
+        field,
+        tagText,
+        dot,
+        star,
+        layout,
+        variant: (id, n) => variant(id, n),
+        tagOf: (id, name) => tagOf(id, name),
+        payload: (expr, id, n) => payload(expr, id, n),
+        tagValue,
+        type,
+        element,
+        zero,
+        copyValue: (expr, id) => copyValue(expr, id),
+        vectorHelper: (kind, id, make) => vectorHelper(kind, id, make),
+        hostImports,
+        packageNames,
+        unsupported,
+    };
 
     const storage = new Storage((s) => {
         const wrapped = onlyCase(s.layout);
@@ -330,35 +361,7 @@ export function lowerGo(
         return activeLocals ? activeLocals.aggregate(value, items) : value;
     };
 
-    /** A scattered constructor lens: a tag plus a pointer to each payload field. */
-    const sumParts = (
-        id: string,
-    ):
-        | {
-              union: string;
-              pointers: { name: string; variant: number; index: number; layout: string }[];
-          }
-        | undefined => {
-        const l = layout(id);
-        const tag = l.fields.find((f) => f.kind === 'tag');
-        if (tag?.kind !== 'tag') return undefined;
-        return {
-            union: tag.layout,
-            pointers: l.fields.flatMap((f) => {
-                const m = /^v(\d+)(?:_(\d+))?$/.exec(f.name);
-                return f.kind === 'pointer' && f.layout && m
-                    ? [
-                          {
-                              name: f.name,
-                              variant: Number(m[1]),
-                              index: m[2] === undefined ? 0 : Number(m[2]),
-                              layout: f.layout,
-                          },
-                      ]
-                    : [];
-            }),
-        };
-    };
+    const { sumParts, sumValue, sumWriteBack } = unionFamily(ctx);
     const endpoint = (id: string, which: 'read' | 'replacement'): string => {
         const scattered = sumParts(id);
         if (scattered) return scattered.union;
@@ -382,76 +385,6 @@ export function lowerGo(
         );
     };
 
-    /** The union value a scattered lens currently denotes, read through its field pointers. */
-    const sumValue = (expression: Expr, id: string): Expr => {
-        const parts = sumParts(id)!;
-        const arms = layout(parts.union).fields.map((_, k) => {
-            const v = variant(parts.union, k);
-            const pointers = parts.pointers
-                .filter((p) => p.variant === k)
-                .sort((a, b) => a.index - b.index);
-            const contents: Expr =
-                pointers.length === 0
-                    ? zero(v.layout)
-                    : pointers[0]!.name.includes('_')
-                      ? go`${type(v.layout)}{${joinCode(
-                            pointers.map(
-                                (p) =>
-                                    go`${field(`item${p.index}`)}: ${star(dot(expression, p.name))}`,
-                            ),
-                            ', ',
-                        )}}`
-                      : star(dot(expression, pointers[0]!.name));
-            return {
-                k,
-                value: go`${type(parts.union)}{tag: ${tagValue(parts.union, k)}, v${k}: ${contents}}`,
-            };
-        });
-        if (arms.length === 1) return arms[0]!.value;
-        return go`func() ${type(parts.union)} {
-\tswitch ${dot(expression, 'tag')} {
-${joinCode(
-    arms
-        .slice(0, -1)
-        .map((a) => go`\tcase ${tagValue(parts.union, a.k)}:\n\t\treturn ${a.value}\n`),
-    '',
-)}\t}
-\treturn ${arms[arms.length - 1]!.value}
-}()`;
-    };
-    /** Write a replacement union back through a scattered lens's field pointers. */
-    const sumWriteBack = (expression: Expr, id: string, replacement: Expr, body: Statement[]) => {
-        const parts = sumParts(id)!;
-        body.push({
-            kind: 'if',
-            arms: [
-                {
-                    condition: go`${dot(replacement, 'tag')} != ${dot(expression, 'tag')}`,
-                    body: ['panic("constructor lens tag mismatch")'],
-                },
-            ],
-        });
-        layout(parts.union).fields.forEach((_, k) => {
-            const pointers = parts.pointers
-                .filter((p) => p.variant === k)
-                .sort((a, b) => a.index - b.index);
-            if (!pointers.length) return;
-            const payloadOf = payload(replacement, parts.union, k);
-            body.push({
-                kind: 'if',
-                arms: [
-                    {
-                        condition: go`${dot(replacement, 'tag')} == ${tagValue(parts.union, k)}`,
-                        body: pointers.map((p) =>
-                            pointers[0]!.name.includes('_')
-                                ? go`${star(dot(expression, p.name))} = ${dot(payloadOf, `item${p.index}`)}`
-                                : go`${star(dot(expression, p.name))} = ${payloadOf}`,
-                        ),
-                    },
-                ],
-            });
-        });
-    };
     const incoming = (expression: Expr, id: string): View => {
         if (sumParts(id))
             return storage.own({
@@ -561,53 +494,7 @@ ${joinCode(
     const returning = (abi: { error?: string }, value: Expr): Expr =>
         abi.error ? go`${value}, ${zero(abi.error)}, false` : value;
     const abiOf = (id: string) => program.abis.find((a) => a.id === id)!;
-    const conversions = new Map<string, string>();
-    /** An error as one of a larger union, whose cases are numbered differently. */
-    const converted = (error: Expr, from: string, to: string): Expr => {
-        if (from === to) return error;
-        // A closed singleton has exactly one possible tag. Preserve its payload
-        // ownership and evaluate it once; no routing function or test is needed.
-        if (layout(from).fields.length === 1) {
-            const mapping = errorRowMapping(
-                layout(from).fields.map((f) => f.name),
-                layout(to).fields.map((f) => f.name),
-            );
-            const at = mapping.cases[0]!.to;
-            if (at < 0) return unsupported('An error its handler does not expect');
-            return go`${type(to)}{tag: ${tagValue(to, at)}, v${at}: ${dot(error, 'v0')}}`;
-        }
-        const key = goText`${from}>${to}`;
-        let name = conversions.get(key);
-        if (!name) {
-            conversions.set(
-                key,
-                (name = packageNames.unique(goText`convertError${conversions.size}`)),
-            );
-            const target = layout(to).fields;
-            const mapping = errorRowMapping(
-                layout(from).fields.map((f) => f.name),
-                target.map((f) => f.name),
-            );
-            const helper = name;
-            addHelper(helper, () => ({
-                signature: goText`func ${helper}(from ${type(from)}) ${type(to)}`,
-                body: [
-                    ...layout(from).fields.map((f, n): Statement => {
-                        const at = mapping.cases[n]!.to;
-                        if (at < 0) return unsupported('An error its handler does not expect');
-                        return {
-                            head: goText`if from.tag == ${tagValue(from, n)}`,
-                            body: [
-                                goText`return ${type(to)}{tag: ${tagValue(to, at)}, v${at}: from.v${n}}`,
-                            ],
-                        };
-                    }),
-                    'panic("unmatched case")',
-                ],
-            }));
-        }
-        return go`${use(name)}(${error})`;
-    };
+    const { converted, charList } = conversionFamily(ctx);
     let raisedCounter = 0;
 
     // ABI function types
@@ -1514,91 +1401,16 @@ ${joinCode(
     const wireErrorField = (discriminator: number, item: number): string =>
         `C${discriminator}V${item}`;
     const nativeCodes = new Map<string, string>();
-    /** `charList` splits a string at code point boundaries into a list, built last first. */
-    const charLists = new Map<string, string>();
-    const charList = (result: string): string => {
-        const existing = charLists.get(result);
-        if (existing) return use(existing);
-        const name = packageNames.unique(`char_list_${type(result)}`);
-        charLists.set(result, name);
-        const nil = tagOf(result, 'nil'),
-            cons = tagOf(result, 'cons'),
-            cell = variant(result, cons);
-        if (!cell.boxed) return unsupported('List cells must be boxed');
-        addHelper(name, () => ({
-            signature: goText`func ${name}(value string) ${type(result)}`,
-            body: [
-                // The conversion reads each byte that begins no character as U+FFFD.
-                'points := []rune(value)',
-                go`out := ${type(result)}{tag: ${tagValue(result, nil)}}`,
-                {
-                    head: 'for n := len(points) - 1; n >= 0; n--',
-                    body: [
-                        go`cell := new(${type(cell.layout)})`,
-                        go`*cell = ${type(cell.layout)}{item0: points[n], item1: out}`,
-                        go`out = ${type(result)}{tag: ${tagValue(result, cons)}, v${cons}: cell}`,
-                    ],
-                },
-                'return out',
-            ],
-        }));
-        return use(name);
-    };
 
-    /** Vector operations are Go functions generated once per vector layout on first use. */
-    const vectorHelpers = new Map<string, string>();
-    const vectorHelper = (kind: string, id: string, make: (name: string) => GoFunction): string => {
-        const key = `${kind}:${id}`;
-        const existing = vectorHelpers.get(key);
-        if (existing) return use(existing);
-        const name = packageNames.unique(`vector_${kind}_${type(id)}`);
-        vectorHelpers.set(key, name);
-        addHelper(name, () => make(name));
-        return use(name);
-    };
-    /** `slice(start, end)`: part of a vector, capped so that growing it moves it. */
-    const vectorSlice = (id: string): string =>
-        vectorHelper('slice', id, (name) => ({
-            signature: goText`func ${name}(value ${type(id)}, start int64, end int64) ${type(id)}`,
-            body: [
-                {
-                    head: 'if start < 0 || end < start || end > int64(len(value))',
-                    body: ['panic("slice bounds out of range")'],
-                },
-                'return value[start:end:end]',
-            ],
-        }));
-    /** Traps unless a slice focus ends holding the view it began with. */
-    const vectorUnsliced = (id: string): string =>
-        vectorHelper('unsliced', id, (name) => ({
-            signature: goText`func ${name}(view ${type(id)}, original ${type(id)})`,
-            body: [
-                {
-                    head: 'if len(view) != len(original) || cap(view) != len(view) || (len(view) > 0 && &view[0] != &original[0])',
-                    body: ['panic("a slice view was replaced or resized")'],
-                },
-            ],
-        }));
-    /** `swapElements(i, j, ~v)`: moves two elements, writing through the shared array. */
-    const swapElements = (id: string): string =>
-        vectorHelper('swap', id, (name) => ({
-            signature: goText`func ${name}(value ${type(id)}, i int64, j int64)`,
-            body: ['value[i], value[j] = value[j], value[i]'],
-        }));
-    /** `writeBytes(path, ~bytes)` only reads the vector. */
-    const writeBytes = (id: string): string => {
-        hostImports.add('os');
-        return vectorHelper('write_bytes', id, (name) => ({
-            signature: goText`func ${name}(path string, value ${type(id)})`,
-            uses: [importNode('os')],
-            body: [
-                {
-                    head: 'if err := os.WriteFile(path, value, 0o644); err != nil',
-                    body: ['panic(err)'],
-                },
-            ],
-        }));
-    };
+    const {
+        vectorHelper,
+        vectorSlice,
+        vectorUnsliced,
+        swapElements,
+        writeBytes,
+        vectorArray,
+        vectorAt,
+    } = vectorFamily(ctx);
     /**
      * Whether values of a layout can reach heap data that is written in place: a
      * vector buffer or a boxed union payload. Every live value owns its allocations.
@@ -1691,92 +1503,7 @@ ${joinCode(
     /** The ABI argument layouts of a wrapper's native call. */
     const nativeParameters = (w: { abi: string }): readonly string[] =>
         program.abis.find((a) => a.id === w.abi)!.arguments;
-    /** Structural equality of two values of one layout, as a Go boolean. */
-    const equalValues = (left: Expr, right: Expr, id: string): Expr => {
-        const l = layout(id);
-        if (isScalarStorage(l.kind) || l.kind === 'unit') return go`(${left} == ${right})`;
-        const helper = (body: (name: string) => Statement[]) =>
-            go`${vectorHelper('equal', id, (name) => ({
-                signature: goText`func ${name}(left ${type(id)}, right ${type(id)}) bool`,
-                body: body(name),
-            }))}(${left}, ${right})`;
-        if (l.kind === 'union')
-            return helper(() => [
-                { head: 'if left.tag != right.tag', body: ['return false'] },
-                ...l.fields.map((_, n): Statement => ({
-                    head: go`if left.tag == ${tagValue(id, n)}`,
-                    body: [
-                        go`return ${equalValues(payload('left', id, n), payload('right', id, n), variant(id, n).layout)}`,
-                    ],
-                })),
-                'return true',
-            ]);
-        if (l.kind === 'vector')
-            return helper(() => [
-                { head: 'if len(left) != len(right)', body: ['return false'] },
-                {
-                    head: 'for i := range left',
-                    body: [
-                        {
-                            head: go`if !${equalValues('left[i]', 'right[i]', element(id))}`,
-                            body: ['return false'],
-                        },
-                    ],
-                },
-                'return true',
-            ]);
-        if (l.fields.some((f) => f.kind !== 'value'))
-            return unsupported('Equality of a value holding code');
-        return helper(() => [
-            go`return ${joinCode(
-                l.fields.length
-                    ? l.fields.map((f) =>
-                          equalValues(
-                              dot('left', f.name),
-                              dot('right', f.name),
-                              (f as { layout: string }).layout,
-                          ),
-                      )
-                    : ['true'],
-                ' && ',
-            )}`,
-        ]);
-    };
-    const vectorArray = (id: string): string =>
-        vectorHelper('array', id, (name) => ({
-            signature: goText`func ${name}(length int64, init ${type(element(id))}) ${type(id)}`,
-            uses: [importNode('math')],
-            body: [
-                {
-                    head: 'if length < 0 || length > math.MaxInt32',
-                    body: ['panic("array length must be a non-negative integer")'],
-                },
-                go`out := make(${type(id)}, int(length))`,
-                {
-                    head: 'for i := range out',
-                    body: [
-                        {
-                            head: 'if i+1 == len(out)',
-                            body: ['out[i] = init'],
-                        },
-                        { head: 'else', body: [go`out[i] = ${copyValue('init', element(id))}`] },
-                    ],
-                },
-                'return out',
-            ],
-        }));
-    /** Address of element `index`, trapping unless it is an integer in range. */
-    const vectorAt = (id: string): string =>
-        vectorHelper('at', id, (name) => ({
-            signature: goText`func ${name}(value ${type(id)}, index int64) *${type(element(id))}`,
-            body: [
-                {
-                    head: 'if index < 0 || index >= int64(len(value))',
-                    body: ['panic("vector index out of bounds")'],
-                },
-                'return &value[int(index)]',
-            ],
-        }));
+    const { equalValues } = equalityFamily(ctx);
     const hostHelpers = new Map<string, string>();
     // Go forbids generic function values, and a boundary program binds its functions as local
     // variables. One helper per received type keeps both the ordinary and boundary programs
@@ -2791,115 +2518,7 @@ ${joinCode(
         });
     }
 
-    // Test-only structured result adapter. Declared here because an uncaught throw is
-    // printed while the code below is lowered.
-    const printers = new Set<string>();
-    const printerNames = new Map<string, string>();
-    let printLoops = 0;
-    const descriptors = reportingDescriptors(program.semantic.generic.nominalTypes);
-    const print = (expr: Expr, id: string, body: Statement[]) => {
-        const l = layout(id);
-        pkg('fmt');
-        const descriptor = layoutReportingDescriptor(l.key, descriptors);
-        if (descriptor) {
-            body.push(`fmt.Print(${JSON.stringify(JSON.stringify(descriptor.opaque))})`);
-            return;
-        }
-        if (isWordStorage(l.kind)) {
-            body.push(go`fmt.Print(${expr})`);
-        } else if (l.kind === 'i64') {
-            body.push(go`${use('printInt')}(${expr})`);
-        } else if (l.kind === 'char') {
-            body.push(go`${use('printString')}(string(${expr}))`);
-        } else if (l.kind === 'f64') {
-            body.push(go`${use('printNumber')}(${expr})`);
-        } else if (l.kind === 'bool') {
-            body.push(go`if ${expr} { fmt.Print("true") } else { fmt.Print("false") }`);
-        } else if (l.kind === 'unit') {
-            body.push('fmt.Print("null")');
-        } else if (l.kind === 'string') {
-            body.push(go`${use('printString')}(${expr})`);
-        } else if (l.kind === 'vector') {
-            // Nested vectors nest loops; each needs its own index.
-            const i = `i${printLoops++}`;
-            const each: Statement[] = [{ head: go`if ${i} > 0`, body: ['fmt.Print(",")'] }];
-            print(go`(${expr})[${i}]`, element(id), each);
-            body.push(
-                'fmt.Print("[")',
-                { head: go`for ${i} := range ${expr}`, body: each },
-                'fmt.Print("]")',
-            );
-        } else if (l.fields.every((f) => f.kind === 'value' && f.name.startsWith('item'))) {
-            body.push('fmt.Print("[")');
-            l.fields.forEach((f, i) => {
-                if (i) body.push('fmt.Print(",")');
-                print(dot(expr, f.name), (f as { layout: string }).layout, body);
-            });
-            body.push('fmt.Print("]")');
-        } else if (l.kind === 'union') {
-            if (!printerNames.has(id))
-                printerNames.set(id, packageNames.unique(`print_${type(id)}`));
-            const name = printerNames.get(id)!;
-            if (!printers.has(id)) {
-                printers.add(id);
-                addHelper(name, () => {
-                    pkg('fmt');
-                    const body: Statement[] = [];
-                    const names = l.fields.map((f) => f.name);
-                    if (names.length === 2 && names[0] === 'nil' && names[1] === 'cons') {
-                        // The reference protocol prints cons cells as one JSON array.
-                        const cell = variant(id, 1);
-                        const head = (layout(cell.layout).fields[0] as { layout: string }).layout;
-                        const loop: Statement[] = [
-                            { head: 'if !first', body: ['fmt.Print(",")'] },
-                            'first = false',
-                        ];
-                        print(go`(*value.v1).item0`, head, loop);
-                        loop.push('value = (*value.v1).item1');
-                        body.push(
-                            'first := true',
-                            'fmt.Print("[")',
-                            { head: go`for value.tag == ${tagValue(id, 1)}`, body: loop },
-                            'fmt.Print("]")',
-                        );
-                    } else
-                        l.fields.forEach((f, n) => {
-                            const v = variant(id, n);
-                            const arm: Statement[] = [
-                                go`fmt.Print("{\\"kind\\":\\"variant\\",\\"name\\":\\"${tagText(f.name)}\\",\\"items\\":[")`,
-                            ];
-                            const arity = constructorArity(
-                                program.semantic.generic.imports,
-                                l.key,
-                                f.name,
-                            );
-                            if (arity === undefined)
-                                return unsupported(goText`Unknown constructor ${f.name}`);
-                            const contents = payload('value', id, n);
-                            if (arity === 1) print(contents, v.layout, arm);
-                            else
-                                for (let k = 0; k < arity; k++) {
-                                    if (k) arm.push('fmt.Print(",")');
-                                    print(
-                                        dot(contents, `item${k}`),
-                                        (layout(v.layout).fields[k] as { layout: string }).layout,
-                                        arm,
-                                    );
-                                }
-                            arm.push('fmt.Print("]}")');
-                            body.push({
-                                head: go`${n ? 'else if' : 'if'} value.tag == ${tagValue(id, n)}`,
-                                body: arm,
-                            });
-                        });
-                    return { signature: goText`func ${name}(value ${type(id)})`, body };
-                });
-            }
-            body.push(go`${use(name)}(${expr})`);
-        } else {
-            unsupported('Entry result requires a supported test layout');
-        }
-    };
+    const { print, descriptors } = printFamily(ctx);
     const functions: GoFunction[] = program.code.map((c) =>
         refs.within(codes.get(c.id)!, () => {
             const locals = new GoLocals(pkg);

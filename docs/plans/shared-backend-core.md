@@ -883,6 +883,24 @@ complete here when it lands.
        `drop`/`duplicate`/`shareValue`, `charList`, `simpleNative` and the native operations,
        `libraryExports`, and every `let` counter the body reads (`helperCounter`,
        `raisedCounter`, `printLoops` moved with `print`).
+     - 5b (done): `go/lower.ts` keeps `lowerGo`, the `functions` loop, `wireHelper`, the
+       storage/endpoint/flush/read/rewrap family, `copyValue`/`display`, the host and native
+       operations, and the boundary code. Moved verbatim into `src/backends/go/lower/`:
+       `context.ts` (the `LowerContext` type; late-bound entries are forwarding arrows),
+       `unions.ts` (`sumParts`, `sumValue`, `sumWriteBack`, 110 lines), `conversions.ts`
+       (`converted` with its `conversions` map, and `charList`, 101), `vectors.ts` (vector
+       helpers, `vectorArray`, `vectorAt`, 107), `equality.ts` (`equalValues`, 74) and
+       `print.ts` (`print` with `printers`, `printLoops` and `descriptors`, which
+       `lowerGo` reads back, 138). `go/lower.ts`: 6,024 to 5,643 lines. Go has no
+       `unionHelper`, so `unions.ts` holds the scattered-sum helpers, not C's file of the same
+       name. Gate: `scripts/emit-backend-snapshot.ts` output is identical before and after
+       (C and Go, 818 programs). Go tests for types, names, locals, control-flow,
+       lens-staging, tail-calls, writeback, execute, runtime-spec, direct-calls,
+       owned-lenses, redundant-writes, phase0, dead-values, demand, spawn and simplify pass.
+       There is no `test/go/functions.test.ts`. Left in `lower.ts`: `wireHelper`, the
+       `functions` loop, the storage family, `copyValue`, `display`, `callableEntries`,
+       host and native operations, and `simpleNative`/`table`. `copyValue` and `reachesHeap`
+       stay because they are the per-target ownership side (phase 6 decides).
    - 5c (simple): move `wireHelper` and its callers to `boundary-*.ts` in both.
    - 5d (complex): split the `functions` loop into per-instruction-kind modules.
 6. **Share the value helpers** (complex; one family per commit). Vector accessors and
