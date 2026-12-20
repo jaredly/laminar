@@ -1,5 +1,10 @@
 import type { Expr } from '@/src/backend/imperative/code.ts';
 import type {
+    Completion,
+    ForwardPlan as SharedPlan,
+    Lens as SharedLens,
+} from '@/src/backend/lens-forward.ts';
+import type {
     ConcreteABI,
     ConcreteBlock,
     ConcreteInstruction,
@@ -13,17 +18,9 @@ import type { Cell, Data, Expression, Leaf, View } from '../storage.ts';
 import type { Statement } from '../syntax.ts';
 import type { JoinGroup, PendingJoin, Writeback } from '../writeback.ts';
 
-export type Completion = (body: Statement[]) => void;
-/**
- * `forwarded`: the lens is an existing runtime lens whose restoration is entirely its own
- * callback or direct write. `rest` is what must still run after it (argument backing, block
- * cleanup); a function may return it as is when `rest` emits nothing.
- */
-export type Lens = {
-    view: View;
-    finish: Completion;
-    forwarded?: { expression: Expr; rest: Completion };
-};
+export type { Completion, Lowerable } from '@/src/backend/lens-forward.ts';
+export type Lens = SharedLens<Leaf>;
+export type ForwardPlan = SharedPlan<Leaf>;
 export const noFinish = (_body: Statement[]) => {};
 /** Where an error goes: the nearest `try` being lowered, or out of the function. */
 export type Handler = {
@@ -45,21 +42,6 @@ export type Opened = {
     /** The position's new value, in the layout `to`, from the view's final contents. */
     close: (view: Data, to: string, body: Statement[]) => Data;
 };
-/**
- * How a lens-valued case can return its arm's lens as a runtime lens, so the function
- * returns whichever arm ran with no selector and no copied contents: `struct` when the
- * arm already is one (a call result, or a pointer into storage that outlives the frame)
- * and nothing else has to run, or `closure` when the arm's own restoration, the
- * enclosing cleanup and the incoming lenses' write-back become its callback. `after` is
- * the storage state once the arm's restoration has run.
- */
-export type ForwardPlan = {
-    kind: 'struct' | 'closure';
-    expression?: Expr;
-    after: Map<Cell, Data>;
-};
-/** An instruction that defines a value: the rest are handled where the block is walked. */
-export type Lowerable = Exclude<ConcreteInstruction, { op: 'bind' | 'borrow' | 'trap' | 'give' }>;
 /** The value an instruction defined, and the constructor payload it was built from, if any. */
 export type Lowered = {
     expr: Expression;

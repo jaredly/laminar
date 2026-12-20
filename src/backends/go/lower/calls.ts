@@ -1,4 +1,4 @@
-import { type Cell, expression as code, type Expression, type Data } from '../storage.ts';
+import { expression as code, type Expression, type Data } from '../storage.ts';
 import {
     noFinish,
     type Lens,
@@ -15,7 +15,7 @@ import { isIntegerStorage } from '@/src/scalars.ts';
 import { fingerprint } from '../types.ts';
 import { borrowedCompletionOrder } from '@/src/typed-ir/place-semantics.ts';
 import type { Statement } from '../syntax.ts';
-import { BackendDiagnostic } from '@/src/backend/target.ts';
+import { forwardable as forwardLens, quiet } from '@/src/backend/lens-forward.ts';
 import type { LowerContext } from './context.ts';
 
 /** Calls and adapters: forwarding a lens through a call and adapting input and output backing. Moved verbatim out of `lowerGo`; `ctx` and `fn` carry what these bodies read. */
@@ -230,68 +230,23 @@ export function callFamily(ctx: LowerContext, fn: FunctionContext) {
             },
         };
     };
+    const forwarding = {
+        deps: { storage, layout, parameters, enclosingFinishes, incoming, count },
+        dialect: {
+            directLens: (id: string, address: Expr) => go`${type(id)}{read: ${address}}`,
+            // Go's own flushParameters queues a deferred write-back, which a trial must not.
+            flushTrial: (body: Statement[]) =>
+                parameters.forEach((p) => flush(p.expression, p.layout, storage.get(p.view), body)),
+            mark: () => () => {},
+        },
+    };
     const forwardable = (
         lens: Lens,
         arm: { restored?: unknown[] },
         id: string,
-    ): ForwardPlan | undefined => {
-        if (arm.restored?.length) return undefined;
-        // An incoming lens that changes type has no live form to restore it to.
-        if (parameters.some((p) => layout(p.layout).fields.some((f) => f.name === 'replacement')))
-            return undefined;
-        const saved = storage.snapshot();
-        const l = layout(id),
-            input = l.fields.find((f) => f.name === 'read');
-        let quiet: boolean, afterEnclosing: Map<Cell, Data>, afterFlush: Map<Cell, Data>;
-        try {
-            const trial: Statement[] = [];
-            (lens.forwarded ? lens.forwarded.rest : lens.finish)(trial);
-            const enclosing: Statement[] = [];
-            for (let k = enclosingFinishes.length - 1; k >= 0; k--)
-                enclosingFinishes[k]!(enclosing);
-            afterEnclosing = storage.snapshot();
-            const flushed: Statement[] = [];
-            parameters.forEach((p) => flush(p.expression, p.layout, storage.get(p.view), flushed));
-            quiet = count(trial) === 0 && count(enclosing) === 0 && count(flushed) === 0;
-            // The write-back is part of the arm's own restoration when it runs from a
-            // callback; the model then sees the incoming lenses as live again.
-            parameters.forEach((p) =>
-                storage.put(p.view, storage.get(incoming(p.expression, p.layout))),
-            );
-            afterFlush = storage.snapshot();
-        } catch (error) {
-            // Storage this early in the function may not be restorable yet.
-            if (error instanceof BackendDiagnostic) return undefined;
-            throw error;
-        } finally {
-            storage.reset(saved);
-        }
-        const d = lens.forwarded ? undefined : storage.get(lens.view);
-        if (quiet) {
-            if (lens.forwarded)
-                return {
-                    kind: 'struct',
-                    expression: lens.forwarded.expression,
-                    after: afterEnclosing,
-                };
-            if (
-                !l.fields.some((f) => f.name === 'replacement') &&
-                input?.kind === 'pointer' &&
-                input.layout &&
-                d &&
-                !Array.isArray(d) &&
-                d.address &&
-                d.heap &&
-                d.layout === input.layout
-            )
-                return {
-                    kind: 'struct',
-                    expression: go`${type(id)}{read: ${d.address}}`,
-                    after: afterEnclosing,
-                };
-        }
-        return { kind: 'closure', after: afterFlush };
-    };
+    ): ForwardPlan | undefined => forwardLens(forwarding.deps, forwarding.dialect, lens, arm, id);
+    const forwardsQuietly = (rest: (body: Statement[]) => void): boolean =>
+        quiet(forwarding.deps, forwarding.dialect, rest);
     const lowerCall = (
         i: Lowerable,
         body: Statement[],
@@ -689,5 +644,5 @@ export function callFamily(ctx: LowerContext, fn: FunctionContext) {
         }
         return { expr, constructed };
     };
-    return { adapt, forwardable, lowerCall };
+    return { adapt, forwardable, forwardsQuietly, lowerCall };
 }

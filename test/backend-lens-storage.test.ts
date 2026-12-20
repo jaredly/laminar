@@ -14,6 +14,15 @@ import {
 import { focusWriter, homeTracker, homogeneous, sameStorage } from '../src/backend/lens-focus.ts';
 import { Storage, type Cell, type Data } from '../src/backend/storage.ts';
 import { forgetGone, irrefutable, joinData, lensMapPair } from '../src/backend/lens-joins.ts';
+import {
+    forwardable,
+    quiet,
+    type ForwardDeps,
+    type ForwardDialect,
+    type Lens,
+} from '../src/backend/lens-forward.ts';
+import { BackendDiagnostic } from '../src/backend/target.ts';
+import type { Statement } from '../src/backend/imperative/statements.ts';
 import type { IRPattern } from '../src/typed-ir/typed-ir.ts';
 
 const layoutOf = (id: string, fields: ConcreteField[], kind: ConcreteLayout['kind'] = 'record') =>
@@ -329,6 +338,115 @@ describe('shared lens storage', () => {
         test('paths that differ in shape fail with the site message', () => {
             expect(() => run('versions', x, [[x, y], x])).toThrow('needs an adapter');
             expect(() => run('versions', x, [[x], [x, y]])).toThrow('needs an adapter');
+        });
+    });
+
+    describe('forwardable and quiet', () => {
+        type Leaf = { layout: string; address?: string; heap?: boolean; name?: string };
+        const live: Leaf = { layout: 'Target', address: 'p', heap: true };
+        const setup = () => {
+            const storage = new Storage<Leaf>(() => []);
+            const view = storage.own(live);
+            const calls: string[] = [];
+            const deps: ForwardDeps<Leaf> = {
+                storage,
+                layout: (id) => layouts.get(id)!,
+                parameters: [],
+                enclosingFinishes: [],
+                incoming: () => view,
+                count: (s) => s.length,
+            };
+            const dialect: ForwardDialect = {
+                directLens: (id, address) => `${id}{read: ${address as string}}`,
+                flushTrial: () => calls.push('flush'),
+                mark: () => {
+                    calls.push('mark');
+                    return () => calls.push('unmark');
+                },
+            };
+            const lens: Lens<Leaf> = { view, finish: () => {} };
+            return { storage, view, calls, deps, dialect, lens };
+        };
+
+        test('a lens over live storage that restores nothing becomes a direct struct', () => {
+            const { deps, dialect, lens, calls } = setup();
+            const plan = forwardable(deps, dialect, lens, {}, 'Ref');
+            expect(plan?.kind).toBe('struct');
+            expect(plan?.expression).toBe('Ref{read: p}');
+            expect(calls).toEqual(['mark', 'flush', 'unmark']);
+        });
+
+        test('a forwarded lens is returned as it is when nothing is left to run', () => {
+            const { deps, dialect, lens } = setup();
+            const forwarded = { ...lens, forwarded: { expression: 'existing', rest: () => {} } };
+            expect(forwardable(deps, dialect, forwarded, {}, 'Ref')?.expression).toBe('existing');
+        });
+
+        test('anything to restore makes a closure, and storage is put back', () => {
+            const { deps, dialect, lens, storage, view } = setup();
+            const other: Leaf = { layout: 'Target', name: 'other' };
+            const busy: Lens<Leaf> = {
+                view,
+                finish: (body: Statement[]) => {
+                    storage.put(view, other);
+                    body.push('restore();');
+                },
+            };
+            const plan = forwardable(deps, dialect, busy, {}, 'Ref');
+            expect(plan?.kind).toBe('closure');
+            expect(plan?.after.get((view as { cell: Cell<Leaf> }).cell)).toBe(other);
+            expect(storage.get(view)).toBe(live);
+            expect(forwardable(deps, dialect, lens, { restored: [1] }, 'Ref')).toBeUndefined();
+        });
+
+        test('a replacement endpoint, or a layout with a replacement, is not a struct', () => {
+            const { deps, dialect, lens } = setup();
+            layouts.set(
+                'Swap',
+                layoutOf('Swap', [
+                    { name: 'read', kind: 'pointer', layout: 'Target' },
+                    { name: 'replacement', kind: 'pointer', layout: 'Target' },
+                ]),
+            );
+            expect(forwardable(deps, dialect, lens, {}, 'Swap')?.kind).toBe('closure');
+            const params = [{ expression: 'a', layout: 'Swap', view: lens.view }];
+            expect(
+                forwardable({ ...deps, parameters: params }, dialect, lens, {}, 'Ref'),
+            ).toBeUndefined();
+        });
+
+        test('a diagnostic during the trial means no plan; the mark is still put back', () => {
+            const { deps, dialect, lens, calls, storage, view } = setup();
+            const failing: Lens<Leaf> = {
+                view,
+                finish: () => {
+                    storage.put(view, { layout: 'Target' });
+                    throw new BackendDiagnostic('unsupported-test', 'too early');
+                },
+            };
+            expect(forwardable(deps, dialect, failing, {}, 'Ref')).toBeUndefined();
+            expect(calls).toEqual(['mark', 'unmark']);
+            expect(storage.get(view)).toBe(live);
+            const boom = {
+                ...lens,
+                finish: () => {
+                    throw new Error('bug');
+                },
+            };
+            expect(() => forwardable(deps, dialect, boom, {}, 'Ref')).toThrow('bug');
+        });
+
+        test('quiet is true only when the rest and the flush emit nothing', () => {
+            const { deps, dialect, calls, storage, view } = setup();
+            expect(quiet(deps, dialect, () => {})).toBe(true);
+            expect(calls).toEqual(['mark', 'flush', 'unmark']);
+            expect(quiet(deps, dialect, (body) => body.push('x;'))).toBe(false);
+            const out = quiet(deps, dialect, () => {
+                storage.put(view, { layout: 'Target' });
+                throw new BackendDiagnostic('unsupported-test', 'too early');
+            });
+            expect(out).toBe(false);
+            expect(storage.get(view)).toBe(live);
         });
     });
 });

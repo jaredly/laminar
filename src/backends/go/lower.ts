@@ -684,7 +684,7 @@ export function lowerGo(
             const { defer, phi, snapshot, copyRead, lowerConstruct } = constructFamily(ctx, fn);
             const { homogeneous, sameStorage, sumUnion, runtimeLens, closureLens, lowerClosure } =
                 closureFamily(ctx, fn);
-            const { adapt, forwardable, lowerCall } = callFamily(ctx, fn);
+            const { adapt, forwardable, forwardsQuietly, lowerCall } = callFamily(ctx, fn);
             const { matches, emitMatch, literal, leave, joinStorage, lowerBranch } = matchFamily(
                 ctx,
                 fn,
@@ -939,25 +939,8 @@ export function lowerGo(
             });
             const result = block(c.body, body);
             const forwardedResult = lenses.get(c.body.result)?.forwarded;
-            const returnsForwarded =
-                forwardedResult &&
-                (() => {
-                    // Nothing is left to restore: the lens already restores itself.
-                    const saved = storage.snapshot();
-                    const trial: Statement[] = [];
-                    try {
-                        forwardedResult.rest(trial);
-                        parameters.forEach((p) =>
-                            flush(p.expression, p.layout, storage.get(p.view), trial),
-                        );
-                    } catch (error) {
-                        if (error instanceof BackendDiagnostic) return false;
-                        throw error;
-                    } finally {
-                        storage.reset(saved);
-                    }
-                    return count(trial) === 0;
-                })();
+            // Nothing is left to restore: the lens already restores itself.
+            const returnsForwarded = forwardedResult && forwardsQuietly(forwardedResult.rest);
             if (c.body.diverges) {
                 // Every path has returned already, which Go cannot always see.
                 body.push('panic("unreachable")');
