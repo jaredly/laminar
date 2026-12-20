@@ -1,7 +1,7 @@
 # Shared instruction-lowering bookkeeping (phase 8 of the shared backend core)
 
-Status: not started. Follows the audit recorded under phase 8 of
-[shared-backend-core](shared-backend-core.md); read its "Audit result" bullets first, they hold
+Status: complete. Phases 1 to 8 landed; the parent plan's phase 8 is marked done. Follows the
+audit recorded under phase 8 of [shared-backend-core](../plans/shared-backend-core.md); read its "Audit result" bullets first, they hold
 the per-unit hook counts and the "Kept per target" list. Only the units that passed the stop
 rule are in scope. The instruction handlers (`lowerCall`, `lowerConstruct`, `lowerClosure`,
 `lowerBranch`, `adapt`, `closureLens`, `leave`, `open`, `bind`, `emitMatch`, `matches`,
@@ -322,11 +322,42 @@ estimates; each phase records the measured sizes when it lands.
    `bun test` `constructor-lens`, `tail-calls`, `captured-cleanup`, `owned-lens-execution`,
    `backend-lens-storage`. All pass. Typecheck and `format:check` exit 0.
 
-8. **Close out** (simple). Record the measured sizes of the touched files and the new
+8. ✅ **Close out** (simple, complete). Record the measured sizes of the touched files and the new
    shared modules, update phase 8 of the parent plan with a one-paragraph summary and mark it
    complete, record any unit that dropped out under the stop rule, and move this plan to
    `docs/done/` (updating the link in the parent plan). Re-take the snapshot once and record
    the line counts.
+
+   **Done.** This phase changed no code. Snapshot (`scripts/emit-backend-snapshot.ts`, 818
+   programs, 0 skipped): C 117,911 lines with 5,982 `(void)`, Go 80,831 with 0, the same as the
+   phase 0 baseline and the phase 7 measurements.
+
+   Sizes at the start of the plan (`9b1b0e2a^`, `2860090a`) and now (`062c5a6d`, unchanged by
+   this phase, so phase 8's own net is 0):
+
+   | File(s) | Start | Now | Net |
+   | --- | ---: | ---: | ---: |
+   | `c/lower.ts` | 1,343 | 1,258 | -85 |
+   | `c/lower/*.ts` (15 files) | 4,581 | 4,341 | -240 |
+   | C total | 5,924 | 5,599 | **-325** |
+   | `go/lower.ts` | 1,179 | 1,093 | -86 |
+   | `go/lower/*.ts` (15 files) | 4,929 | 4,707 | -222 |
+   | Go total | 6,108 | 5,800 | **-308** |
+   | `lens-storage.ts` (pre-existing, `variantPointers`) | 132 | 132 | 0 |
+   | `lens-focus.ts` / `lens-joins.ts` / `lens-forward.ts` / `lowering-frame.ts` (new) | 0 | 123 / 140 / 160 / 154 = 577 | +577 |
+
+   Net over both targets and the shared modules: -633 + 577 = **-56 lines**. Phase 7 alone was a
+   net +43 (its shared frame module cost more lines than it saved), and phase 8 changed no
+   code, so the plan's total stands. The estimate at the top of this plan was about -350; the measured
+   saving is far smaller because the shared modules carry their doc comments and the per-target
+   wiring. The gain is in one implementation of the storage, forwarding and frame rules, not
+   in line count.
+
+   **Units dropped under the stop rule.** `leave` (the drop-place step loop and its `discard`
+   step, phase 7b), `incoming` (phase 7, kept per target), and the instruction handlers and
+   the block dispatch named in the parent plan's phase 8 "Kept per target" list. No unit needed
+   a fourth hook or a cast in phases 1 to 7. Phase 8 is docs only: no code, no emitted text
+   and no test changed.
 
 ## Out of scope
 

@@ -1,8 +1,8 @@
 # Shared imperative backend core for Go and C
 
 Status: steps 1–4 and their follow-up slices are implemented. Step 5 (unifying the
-per-instruction lowering) is re-planned below as phases 0–9, refreshed 2026-12-19; none
-of them is started. This is step 11 of the [tech-debt audit](../spikes/tech-debt.md).
+per-instruction lowering) is re-planned below as phases 0–9, refreshed 2026-12-19. Phases
+0–8 are complete; phase 9 (close out, with the "Kept per target" list) remains. This is step 11 of the [tech-debt audit](../spikes/tech-debt.md).
 Related: [readable compiler output](compiler-output-readability.md),
 [C backend](../c-backend.md), [Go plan](../done/go-codegen-plan.md).
 
@@ -758,7 +758,7 @@ complete here when it lands.
    `src/backend/number-format.ts`. Each target supplies only its quote style and how it
    prints the result. Add unit tests that run the same vectors through the shared
    function. Text output is identical. This finishes audit request 1.
-2. **Runtime-semantics conformance tables** (complex; splits below). Define a declarative
+2. ✅ **Runtime-semantics conformance tables** (complex, complete; 2a to 2c done, and the optional helper-stub generation was not taken). Define a declarative
    table in `src/backend/runtime-spec.ts` for the shared helpers: name, argument and
    result layouts, error behavior, display rules, test vectors. It builds on
    `reporting.ts`, `native-semantics.ts` and `runtime-imports.ts`, which already hold part
@@ -861,7 +861,7 @@ complete here when it lands.
      `(void)` stays at 5,982. 373 files had an unused `Callable_Value_…` and 32 still do (the
      value is read, then dropped by a pass: the type is mentioned where it is spelled).
      All 817 emitted programs compile with `cc -fsyntax-only`.
-5. **Split `c/lower.ts` and `go/lower.ts` into modules** (complex; two commits per
+5. ✅ **Split `c/lower.ts` and `go/lower.ts` into modules** (complex, complete; 5a to 5d done). Two commits per
    target, so four sub-phases, each a verbatim move). Introduce an explicit `LowerContext`
    (names, storage, locals, references, layout tables) and move closures out by family:
    vector helpers, equality and print, union and sum helpers, storage and endpoints,
@@ -1195,7 +1195,9 @@ complete here when it lands.
      `storage.ts` 170 (from 204), Go `unions.ts` 91 (from 110). Snapshot unchanged throughout
      (C 117,911 lines with 5,982 `(void)` occurrences; Go 80,831 with 0). Record in
      [shared-storage-plumbing](../done/shared-storage-plumbing.md).
-8. **Share the instruction loop** (complex; split by instruction kind). Calls and
+8. ✅ **Share the instruction loop** (complex, complete; the shared bookkeeping landed as
+   [shared-instruction-lowering](../done/shared-instruction-lowering.md), the handlers stay per
+   target). Calls and
    adapters, constructs and projections, matches and branches, closures and restoration,
    natives. One kind per commit, Go first. Ownership, string switches and closure lifting
    come from the dialect. If this phase breaks the stop rule for a kind, that kind is
@@ -1371,10 +1373,21 @@ complete here when it lands.
      - Operand capture (`operandIds`, `datum`), the `trap` call and the function epilogue:
        **kept per target** (Go-only or target text).
    - **Result.** Six units pass; the handlers stay. They are in
-     [shared-instruction-lowering](shared-instruction-lowering.md): `variantPointers`
+     [shared-instruction-lowering](../done/shared-instruction-lowering.md): `variantPointers`
      adoption, lens-identity and focus write-back, storage joins and lens-map bookkeeping,
      the forwarding trial, and the block frame. Estimated net saving is about 350 lines over
-     both targets. Phase 8 completes when that plan does.
+     both targets.
+   - **Done (phase 8, 2026-12-20).** The shared bookkeeping is in `src/backend/lens-storage.ts`
+     (`variantPointers`), `lens-focus.ts` (identity and focus write-back), `lens-joins.ts`
+     (lens-map bookkeeping and `joinData`), `lens-forward.ts` (the forwarding trial) and
+     `lowering-frame.ts` (block frame helpers), each called from both targets through a small
+     per-target dialect of one-line spelling hooks. The instruction handlers, the block
+     dispatch and operand capture, and the other families in the list below stay per target.
+     Output is unchanged: the snapshot is C 117,911 lines with 5,982 `(void)` and Go 80,831
+     with 0, as at baseline. Measured net is about -56 lines across both targets and the
+     shared modules (C -325, Go -308, shared +577), not the estimated 350, because the shared
+     modules carry doc comments and wiring. The gain is one implementation of each rule. The
+     closing sizes are in the shared-instruction-lowering plan's phase 8 record.
    - **Kept per target (list for phase 9).** `adapt`, `lowerCall` and the native `dup`,
      `size`, `slice`, `[]`, `swapElements`, `writeBytes` cases, `constant`, `string`,
      `construct`, `tuple`, `copy-read`/`scalar-read`, `move`, `swap`, `aslens`,
