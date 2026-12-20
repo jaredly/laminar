@@ -131,7 +131,7 @@ estimates; each phase records the measured sizes when it lands.
    289), `c/lower/closures.ts` 325 (was 341), new `src/backend/lens-focus.ts` 123. Shared
    unit tests are in `test/backend-lens-storage.test.ts` (9 tests now).
 
-3. **Lens-map bookkeeping, `forgetGone`, `irrefutable`** (simple, two steps). New
+3. ✅ **Lens-map bookkeeping, `forgetGone`, `irrefutable`** (simple, two steps, complete). New
    `src/backend/lens-joins.ts`, first half. `LensMaps` wraps the pair `[loans, held]`: a
    `snapshot()`, a `restore(snapshot)`, and `forgetEnded(joining, nothing)` for the
    "an ended or moved lens leaves nothing to join" loop. It replaces the three
@@ -142,6 +142,27 @@ estimates; each phase records the measured sizes when it lands.
    `irrefutable` moves as a plain function. Go commit, then C. Lanes: `control-flow`,
    `lens-valued-match` (C), `owned-lenses` (Go), `dead-values` (Go). Simple because the
    data being copied and reset is the same in both and only `nothing` varies.
+
+   **Done.** Two commits, Go `eb0ca8cf` then C `eb0caaeb`, plus a docs commit. Deviations,
+   recorded rather than worked around: (1) `LensMaps` is a factory, `lensMapPair(loans,
+   held)`, returning `{ maps, snapshot, restore }`; `maps` is the live pair, which the case
+   needs to delete and count gone keys. (2) `forgetEnded(storage, nothing, paths, ended)`
+   takes the ended lenses as a list, not `(joining, nothing)`: the case computes which keys
+   are gone from its per-arm sets, and the try's `forgetGone(storage, nothing, paths,
+   entering)` computes its own list and calls `forgetEnded`. Each path still sees the same
+   reset, put, snapshot sequence, so output is unchanged. (3) The case's per-arm gone sets
+   stay in `matches.ts`. (4) `irrefutable` and `forgetGone` left `FunctionContext` and the
+   `lower.ts` wiring, since only `matches.ts` used them. (5) `leave`'s `drop-place` keeps its
+   inline `{ ...unitLeaf }` (out of scope). Nothing was kept per target: no unit needed a
+   fourth hook or a cast. Output is identical: snapshot C 117,911 lines with 5,982 `(void)`,
+   Go 80,831 with 0, `diff -r` empty after each commit. Measured sizes after the phase:
+   `go/lower/matches.ts` 799 lines (was 847), `c/lower/matches.ts` 752 (was 798),
+   `go/lower.ts` 1171 (was 1179), `c/lower.ts` 1335 (was 1343), and both
+   `function.ts` files lose 5 lines. New `src/backend/lens-joins.ts` is 65 lines. Shared
+   unit tests are in `test/backend-lens-storage.test.ts` (12 tests now: `forgetGone`,
+   `lensMapPair` and `irrefutable` added). Lanes: Go `lens-staging`, `writeback`,
+   `owned-lenses`, `control-flow`, `dead-values`; C `lens-staging`, `constructor-lens`,
+   `lens-valued-match`, `control-flow`, `locals`. All pass.
 
 4. **Storage joins, Go** (complex). `src/backend/lens-joins.ts`, second half:
    `joinData(storage, paths, before, options)`, the recursive `merge` that Go writes twice
