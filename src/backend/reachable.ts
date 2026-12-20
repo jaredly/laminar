@@ -66,7 +66,8 @@ export function typeDependencies(
 export class References {
     readonly edges = new Map<string, Set<string>>();
     readonly roots = new Set<string>();
-    private owner: string | undefined;
+    /** `undefined` outside any declaration (a root); `null` while mentions are ignored. */
+    private owner: string | null | undefined;
 
     /** Attribute every mention made while `build` runs to `owner`. */
     within<T>(owner: string, build: () => T): T {
@@ -79,10 +80,23 @@ export class References {
             this.owner = outer;
         }
     }
+    /**
+     * Run `build` without recording its mentions. For text whose dependencies the
+     * declaration already lists explicitly (a type declaration's field types).
+     */
+    ignoring<T>(build: () => T): T {
+        const outer = this.owner;
+        this.owner = null;
+        try {
+            return build();
+        } finally {
+            this.owner = outer;
+        }
+    }
     /** Record a mention of `name` by the current owner and return it unchanged. */
     use<T extends string>(name: T): T {
         if (this.owner === undefined) this.roots.add(name);
-        else this.edges.get(this.owner)!.add(name);
+        else if (this.owner !== null) this.edges.get(this.owner)!.add(name);
         return name;
     }
     /**

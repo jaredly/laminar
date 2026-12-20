@@ -694,8 +694,8 @@ These figures come from an indentation heuristic, so treat them as ±5%.
 
 Still open from the slices above:
 
-- Go's function, import and type mentions are lexed from printed text
-  (`go/reachable.ts` tokenizes bodies; Go's `lower.ts` never calls `within`/`use`).
+- (Done in phase 3: Go's function, import and type mentions are recorded as lowering
+  mentions them, and `go/reachable.ts` no longer reads printed text.)
 - C type roots are every `type()` mention, including expressions later deleted, and the
   capture-free `Callable_Value_…` typedef is still emitted.
 - Runtime helper *specifications* (string equality, vector bounds, number formatting,
@@ -789,11 +789,51 @@ complete here when it lands.
      the shared `runtime/errors.ts` as a sibling `errors.ts` (commit "Make generated TS modules
      standalone again").
    Generating helper stubs from the table is optional and decided after 2b.
-3. **Go structural references** (complex). Route Go's function, helper, host-helper, type
+3. ✅ **Go structural references** (complex, complete). Route Go's function, helper, host-helper, type
    and import mentions through the `References`/`within`/`use` mechanism C uses, and drop
    the token lexer in `go/reachable.ts` (keep the declaration walk). Imports come from
    recorded mentions of the package. Gate: identical Go output, and the Go lanes
    that cover declarations and imports (`bun run test:go ./test/go/types.test.ts`) pass.
+   - Done. `go/lower.ts` owns a `References`. `type()`, `tagValue`, the ABI, function,
+     helper and host-helper names and the runtime names go through `use`, and every
+     generated function is built inside `within(name)`: source functions, native entries,
+     result adapters, `main` and the dispatch `test_N`, boundary run and host wrappers,
+     and each lazily created helper (`addHelper`, which also covers vector, wire, print,
+     char-list, rewrap and conversion helpers, so a helper's types are attributed to it and not
+     to its first caller). Declaration text (layouts, ABI types) is built under
+     `References.ignoring`, because its dependencies are already explicit.
+   - Package mentions: an import is the graph node `importNode(path)` (`import os/exec`),
+     recorded with `pkg(path)` where lowering emits text that needs it, or declared in a
+     function's new `uses` field when the body is fixed text (the string runtime,
+     `printNumber`, host helpers, word helpers). A `Declaration`'s dependencies may name
+     imports too. `GoLocals` takes a callback so a constant that spells as `math.NaN()` or
+     `math.Inf(..)` mentions `math` when it is spelled. `reachableGo(file, refs, roots)`
+     now walks `refs.graph(declarations + uses)`; it reads no printed text, and its import
+     filter keeps a path only if its node is live.
+   - Laziness, so mentions follow what survives. An eagerly built expression that a pass
+     later drops still records its symbols, which retained an unused `Callable_Value_...`
+     type in about half the corpus and a few unreachable closures. Those values are now
+     built on demand like the other lazily materialized ones: the zero results stored in
+     `values`, the capture-free callable and its entries (`entriesOf`), and the unit leaf
+     (`unitLeaf`, with an explicit `key` of its spelling so joins compare as before).
+   - Validation: Go output is byte-identical to `main` for all 818 corpus, sample and example
+     programs (`scripts/emit-backend-snapshot.ts`, before and after), and C is unchanged.
+     All 216 Go files emitted from the 264 programs under `examples/` (platform and boundary
+     programs, whose function order depends on the checkout path) are identical when both
+     versions are built at the same path. While writing it, a temporary comparison of every
+     lexed mention against the recorded ones found three real gaps (the uncaught-error
+     `os.Exit` path, the `print_` helpers' `fmt`, and graph nodes for imports); it was removed
+     afterwards. `test:go` for types (which gained tests for recorded mentions, function
+     `uses` and import pruning), names, locals, control-flow, writeback, lens-staging,
+     tail-calls, direct-calls, demand, dead-values, simplify, redundant-writes, phase0,
+     execute, spawn, runtime-spec, the Go boundary lanes and the Go platform lanes pass.
+   - Pinned, not fixed: mentions are still conservative where a symbol is spelled into text
+     that a later pass removes (about 1,500 owner-to-symbol edges over the corpus are
+     retained that the old lexer would not have found), but no emitted output depends on
+     them any more. The lexer also kept a source function whenever any local or parameter
+     shared its name (`first`, `handle`); the structural walk does not. Neither changes the
+     corpus output. `test/function-conversion-execution.test.ts` ("do not race, by the Go race
+     detector") fails on `main` too, with a type error unrelated to Go.
 4. **C type roots follow kept code** (complex). Attribute the types a shared helper's
    signature mentions to the helper rather than to its first caller, and make type roots
    come from kept functions only. This also drops the unused `Callable_Value_…` typedef.

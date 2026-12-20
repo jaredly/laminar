@@ -1,58 +1,48 @@
-import { Declaration, reachableNames } from '@/src/backend/reachable.ts';
-import { printGoStatements, type GoFile } from './syntax.ts';
+import { Declaration, References, reachableNames } from '@/src/backend/reachable.ts';
+import type { GoFile } from './syntax.ts';
 
-/** Lexical references in generated Go. Literals and comments cannot retain a
- * helper/type merely by spelling its name. This is a conservative package graph,
- * not local-variable usage analysis or printed identifier substitution. */
-const tokens = (code: string): string[] =>
-    [
-        ...code.matchAll(
-            /\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|`[^`]*`|[A-Za-z_]\w*|\./g,
-        ),
-    ]
-        .map((m) => m[0])
-        .filter((t) => /^[A-Za-z_]/.test(t) || t === '.');
+/** The graph node of an imported package. It cannot collide with a package-level name. */
+export const importNode = (path: string): string => `import ${path}`;
 
-export function reachableGo(file: GoFile, extraRoots: readonly string[] = []): GoFile {
+const declarationName = (d: string | Declaration): string | undefined =>
+    d instanceof Declaration ? d.name : /^(?:type|const|var|func)\s+([A-Za-z_]\w*)/.exec(d)?.[1];
+
+/**
+ * Prune a Go file to what `main`, `init`, `extraRoots` and the roots in `refs` reach.
+ * Edges are the declarations' explicit dependencies, each function's `uses` and the
+ * mentions lowering recorded in `refs`; no printed text is read. An import survives when
+ * a kept declaration or function mentions it (see `importNode`).
+ */
+export function reachableGo(
+    file: GoFile,
+    refs: References = new References(),
+    extraRoots: readonly string[] = [],
+): GoFile {
     const declarations = file.declarations ?? [];
     const functions = file.functions ?? [];
-    const name = (s: string | Declaration) =>
-        s instanceof Declaration
-            ? s.name
-            : /^(?:type|const|var|func)\s+([A-Za-z_]\w*)/.exec(s)?.[1];
-    const graph = new Map<string, string[]>();
+    const base = new Map<string, string[]>();
+    const declare = (name: string, dependencies: readonly string[]) =>
+        base.set(name, [...(base.get(name) ?? []), ...dependencies]);
     for (const d of declarations) {
-        const n = name(d);
-        if (!n) throw Error('Unnamed generated Go declaration');
-        graph.set(n, d instanceof Declaration ? [...d.dependencies] : tokens(d));
+        const name = declarationName(d);
+        if (!name) throw Error('Unnamed generated Go declaration');
+        declare(name, d instanceof Declaration ? d.dependencies : []);
     }
-    for (const f of functions) {
-        const n = name(f.signature)!;
-        graph.set(n, [
-            ...(graph.get(n) ?? []),
-            ...tokens(f.signature + '\n' + printGoStatements(f.body).join('\n')),
-        ]);
-    }
-    const roots = ['main', 'init', ...extraRoots];
+    for (const f of functions) declare(declarationName(f.signature)!, f.uses ?? []);
+    const roots = ['main', 'init', ...extraRoots, ...refs.roots];
     // Initializers are roots even when their result is unused.
     for (const d of declarations)
-        if (d instanceof Declaration ? d.root : /^var\b[\s\S]*=/.test(d)) roots.push(name(d)!);
+        if (d instanceof Declaration ? d.root : /^var\b[\s\S]*=/.test(d))
+            roots.push(declarationName(d)!);
+    const graph = refs.graph(base);
+    // A dependency nothing declares (an import) is still a node.
+    for (const targets of [...graph.values()])
+        for (const target of targets) if (!graph.has(target)) graph.set(target, new Set());
     const live = reachableNames(graph, roots);
-    const keptDeclarations = declarations.filter((d) => live.has(name(d)!));
-    const keptFunctions = functions.filter((f) => live.has(name(f.signature)!));
-    const used = tokens(
-        keptDeclarations.join('\n') +
-            '\n' +
-            keptFunctions
-                .map((f) => f.signature + '\n' + printGoStatements(f.body).join('\n'))
-                .join('\n'),
-    );
     return {
         ...file,
-        declarations: keptDeclarations,
-        functions: keptFunctions,
-        imports: file.imports?.filter((p) =>
-            used.some((t, n) => t === p.split('/').at(-1) && used[n + 1] === '.'),
-        ),
+        declarations: declarations.filter((d) => live.has(declarationName(d)!)),
+        functions: functions.filter((f) => live.has(declarationName(f.signature)!)),
+        imports: file.imports?.filter((path) => live.has(importNode(path))),
     };
 }

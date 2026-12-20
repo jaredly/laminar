@@ -18,6 +18,10 @@ export const goChar = (value: string): string => {
         : `rune(0x${code.toString(16).toUpperCase()})`;
 };
 
+/** Whether a constant spells as a call into `math` (NaN, an infinity or negative zero). */
+export const usesMath = (v: number | bigint | boolean): boolean =>
+    typeof v === 'number' && (!Number.isFinite(v) || Object.is(v, -0));
+
 /** An `Int` constant says its type: an untyped one would be Go's `int`. */
 const scalar = (v: number | bigint | boolean): string =>
     typeof v === 'boolean'
@@ -35,14 +39,21 @@ const scalar = (v: number | bigint | boolean): string =>
                   : /[.e]/i.test(String(v))
                     ? String(v)
                     : `${v}.0`;
-export const goSyntax: Syntax = {
-    scalar,
+/** The spelling of synthesized code. `mention` hears of each package a constant needs. */
+export const goSyntaxMentioning = (mention: (path: string) => void): Syntax => ({
+    scalar: (v) => {
+        if (usesMath(v)) mention('math');
+        return scalar(v);
+    },
     binary: (op, left, right) => `${left} ${op} ${right}`,
-};
+});
+export const goSyntax: Syntax = goSyntaxMentioning(() => {});
 
 export type GoFunction = {
     signature: string;
     body: Statement[];
+    /** Package symbols (see `importNode`) that fixed body text mentions and lowering did not record. */
+    uses?: readonly string[];
 };
 
 export type GoFile = {

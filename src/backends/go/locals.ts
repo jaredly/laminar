@@ -1,9 +1,10 @@
 import { Locals } from '@/src/backend/imperative/locals.ts';
-import { goSyntax } from './syntax.ts';
+import { goSyntaxMentioning } from './syntax.ts';
 
-/** The shared expression/declaration passes, spelling synthesized code as Go. */
+/** The shared expression/declaration passes, spelling synthesized code as Go. `mention` is told
+ * of each package a spelled constant needs. */
 export class GoLocals extends Locals {
-    constructor() {
-        super(goSyntax);
+    constructor(mention: (path: string) => void = () => {}) {
+        super(goSyntaxMentioning(mention));
     }
 }

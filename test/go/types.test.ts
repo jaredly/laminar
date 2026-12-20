@@ -1,10 +1,10 @@
 import { executionEnabled } from '../backend/backends.ts';
-import { Declaration } from '@/src/backend/reachable.ts';
+import { Declaration, References } from '@/src/backend/reachable.ts';
 import { expect, it } from 'bun:test';
 import { compileSource } from '../backend/checked-source.ts';
 import { goTarget } from '@/src/backend/target.ts';
 import { buildAndRunGo } from '@/src/backends/go/build.ts';
-import { reachableGo } from '@/src/backends/go/reachable.ts';
+import { importNode, reachableGo } from '@/src/backends/go/reachable.ts';
 import { goTypes } from '@/src/backends/go/types.ts';
 const compile = (source: string) => compileSource(source, { target: goTarget('test') });
 const execute = executionEnabled('go') ? it : it.skip;
@@ -57,36 +57,103 @@ it('keeps names stable when unrelated types and ABI declarations are added', () 
         if (other) expect(an.abis.get(abi.id)).toBe(bn.abis.get(other.id));
     }
 });
+/** A reference graph in which each named owner mentions the given symbols. */
+const mentions = (graph: Record<string, string[]>): References => {
+    const refs = new References();
+    for (const [owner, uses] of Object.entries(graph))
+        refs.within(owner, () => uses.forEach((name) => refs.use(name)));
+    return refs;
+};
 it('prunes unreachable declaration cycles while retaining reachable cycles', () => {
-    const result = reachableGo({
-        declarations: [
-            'type Node struct { next *Node; run Callback }',
-            'type Callback func(Node) Node',
-            'type Dead struct { next *Dead }',
-        ],
-        functions: [
-            {
-                signature: 'func main()',
-                body: ['var n Node', '_ = n', '// Dead', 'println(`Dead`)'],
-            },
-        ],
-    });
+    const result = reachableGo(
+        {
+            declarations: [
+                new Declaration('Node', 'type Node struct { next *Node; run Callback }', [
+                    'Node',
+                    'Callback',
+                ]),
+                new Declaration('Callback', 'type Callback func(Node) Node', ['Node']),
+                new Declaration('Dead', 'type Dead struct { next *Dead }', ['Dead']),
+            ],
+            functions: [
+                {
+                    signature: 'func main()',
+                    body: ['var n Node', '_ = n', '// Dead', 'println(`Dead`)'],
+                },
+            ],
+        },
+        mentions({ main: ['Node'] }),
+    );
     expect(result.declarations).toHaveLength(2);
     expect(result.declarations?.join('\n')).not.toContain('type Dead');
 });
-it('uses explicit declaration edges instead of field names in printed types', () => {
-    const result = reachableGo({
-        declarations: [
-            new Declaration('Node', 'type Node struct { Dead bool; run Callback }', ['Callback']),
-            new Declaration('Callback', 'type Callback func(Node) Node', ['Node']),
-            new Declaration('Dead', 'type Dead struct { next *Dead }', ['Dead']),
-        ],
-        functions: [{ signature: 'func main()', body: ['var n Node', '_ = n'] }],
-    });
+it('follows recorded mentions, not the spelling of names in printed text', () => {
+    const result = reachableGo(
+        {
+            declarations: [
+                new Declaration('Node', 'type Node struct { Dead bool; run Callback }', [
+                    'Callback',
+                ]),
+                new Declaration('Callback', 'type Callback func(Node) Node', ['Node']),
+                new Declaration('Dead', 'type Dead struct { next *Dead }', ['Dead']),
+            ],
+            functions: [
+                { signature: 'func main()', body: ['var n Node', '_ = n', 'var Dead int'] },
+            ],
+        },
+        mentions({ main: ['Node'] }),
+    );
     expect(result.declarations?.map(String)).toEqual([
         'type Node struct { Dead bool; run Callback }',
         'type Callback func(Node) Node',
     ]);
+});
+it('keeps functions that a kept function mentions or declares it uses', () => {
+    const result = reachableGo(
+        {
+            functions: [
+                { signature: 'func leaf() int', body: ['return 1'] },
+                { signature: 'func viaUses() int', uses: ['leaf'], body: ['return leaf()'] },
+                { signature: 'func viaMention() int', body: ['return viaUses()'] },
+                { signature: 'func dead() int', body: ['return leaf()'] },
+                { signature: 'func main()', body: ['_ = viaMention()'] },
+            ],
+        },
+        mentions({ main: ['viaMention'], viaMention: ['viaUses'] }),
+    );
+    expect(result.functions?.map((f) => f.signature)).toEqual([
+        'func leaf() int',
+        'func viaUses() int',
+        'func viaMention() int',
+        'func main()',
+    ]);
+});
+it('keeps an import only when a kept declaration or function mentions it', () => {
+    const result = reachableGo(
+        {
+            imports: ['fmt', 'os', 'os/exec', 'sync', 'strings'],
+            declarations: [
+                new Declaration('lock', 'var lock sync.Mutex', [importNode('sync')]),
+                new Declaration('unused', 'var unused strings.Builder', [importNode('strings')]),
+            ],
+            functions: [
+                {
+                    signature: 'func run()',
+                    uses: [importNode('os/exec')],
+                    body: ['exec.Command("ls")'],
+                },
+                { signature: 'func dead()', body: ['os.Exit(1)'] },
+                { signature: 'func main()', body: ['fmt.Println("hi")', 'run()', 'lock.Lock()'] },
+            ],
+        },
+        mentions({
+            main: ['run', 'lock', importNode('fmt')],
+            dead: [importNode('os')],
+        }),
+    );
+    // `os` appears in the printed text of a dead function only; `strings` in a dead declaration.
+    expect(result.imports).toEqual(['fmt', 'os/exec', 'sync']);
+    expect(result.functions?.map((f) => f.signature)).toEqual(['func run()', 'func main()']);
 });
 it('roots explicitly effectful declarations and follows their dependencies', () => {
     const result = reachableGo({
@@ -101,17 +168,21 @@ it('roots explicitly effectful declarations and follows their dependencies', () 
 });
 
 it('roots package initializer effects and all init functions', () => {
-    const result = reachableGo({
-        declarations: ['var initial = effect()'],
-        functions: [
-            { signature: 'func effect() int', body: ['return 1'] },
-            { signature: 'func first()', body: [] },
-            { signature: 'func second()', body: [] },
-            { signature: 'func init()', body: ['first()'] },
-            { signature: 'func init()', body: ['second()'] },
-            { signature: 'func main()', body: [] },
-        ],
-    });
+    const result = reachableGo(
+        {
+            declarations: ['var initial = effect()'],
+            functions: [
+                { signature: 'func effect() int', body: ['return 1'] },
+                { signature: 'func first()', body: [] },
+                { signature: 'func second()', body: [] },
+                { signature: 'func init()', body: ['first()'] },
+                { signature: 'func init()', body: ['second()'] },
+                { signature: 'func main()', body: [] },
+            ],
+        },
+        // Both `init` functions are one owner here, as for a name used twice.
+        mentions({ initial: ['effect'], init: ['first', 'second'] }),
+    );
     expect(result.functions).toHaveLength(6);
 });
 

@@ -1,6 +1,7 @@
 import { sourceEscapes } from '@/src/frontend/display.ts';
 import { BackendDiagnostic } from '@/src/backend/target.ts';
 import { printableAscii, spellBytes, utf8 } from '@/src/backend/text.ts';
+import { importNode } from './reachable.ts';
 import type { GoFunction } from './syntax.ts';
 
 /** A Go interpreted string literal for the UTF-8 bytes of source text. */
@@ -18,6 +19,7 @@ export function goStringRuntime(): GoFunction[] {
     return [
         {
             signature: 'func quoteDisplay(s string) string',
+            uses: [importNode('strings')],
             body: [
                 `return ${goBytes('"')} + strings.NewReplacer(${sourceEscapes.flatMap((pair) => pair.map(goBytes)).join(', ')}).Replace(s) + ${goBytes('"')}`,
             ],
@@ -25,6 +27,7 @@ export function goStringRuntime(): GoFunction[] {
         {
             // ECMAScript Number::toString over the shortest round-tripping digits.
             signature: 'func formatNumber(x float64) string',
+            uses: [importNode('math'), importNode('strconv')],
             body: [
                 { head: 'if math.IsNaN(x)', body: ['return "NaN"'] },
                 { head: 'if x == 0', body: ['return "0"'] },
@@ -69,6 +72,7 @@ export function goStringRuntime(): GoFunction[] {
         {
             // Test protocol: a JSON string. Bytes are valid UTF-8 and pass through unescaped.
             signature: 'func printString(s string)',
+            uses: [importNode('fmt')],
             body: [
                 "out := []byte{'\"'}",
                 {
@@ -91,6 +95,22 @@ export function goStringRuntime(): GoFunction[] {
             ],
         },
     ];
+}
+
+/** What `goPart` mentions: a package or a package-level function. */
+export function goPartUses(kind: string): string[] {
+    switch (kind) {
+        case 'u8':
+        case 'u32':
+        case 'u64':
+        case 'i64':
+        case 'bool':
+            return [importNode('strconv')];
+        case 'f64':
+            return ['formatNumber'];
+        default:
+            return [];
+    }
 }
 
 /** Go expression converting one interpolated part, by its physical storage kind. */
