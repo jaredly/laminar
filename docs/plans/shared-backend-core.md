@@ -1200,6 +1200,189 @@ complete here when it lands.
    natives. One kind per commit, Go first. Ownership, string switches and closure lifting
    come from the dialect. If this phase breaks the stop rule for a kind, that kind is
    listed under "Kept per target".
+   - **Audit result (2026-12-20).** Measured on `{c,go}/lower/{calls,constructs,closures,
+     matches,projections,natives,function}.ts` and the `block` walk and frame in `lower.ts`
+     (Go `block` 193 lines, C 139). Each instruction case and each sub-helper was compared
+     on its own. Hooks count operations that spell target text, build a target leaf or run
+     target ownership; the existing per-target closures a family already reads (`layout`,
+     `storage`, `read`, `zero`, `variant`) are context, not hooks. A unit passes at about
+     three hooks or fewer *and* when its net saving per target (lines removed, less hook
+     bodies and wiring) is about 15 lines or more. `incoming` (phase 7) is the precedent for
+     the leaf rule: shared code cannot build a target `Leaf` without a cast or a hook.
+   - **The shape of the result.** The instruction handlers (`lowerCall`, `lowerConstruct`,
+     `lowerClosure`, `lowerBranch`, `adapt`, `closureLens`, `leave`, `open`, `bind`,
+     `emitMatch`, `matches`, `literal`, `simpleNative`) all fail the stop rule. What passes
+     is the bookkeeping around them: joining storage states, forgetting ended lenses,
+     identifying equal storage, the focus write-back, the forwarding trial and the block
+     frame. These units cost 0 to 3 hooks and total roughly 350 lines net.
+   - **Does C ownership thread through every case? No.** The plan named four dialect hooks
+     (ownership, string switches, closure lifting, parallel assignment). Ownership shows up
+     in 23 lines of C across the six instruction files (`drop`, `duplicate`, `shareValue`,
+     `reaches`, `allocate_context`, `release_context`, `reuse_context`, `unique_context`).
+     Go has 5 (all `copyValue` and `reachesHeap` in `constructs.ts`). They sit in `construct`,
+     `copy-read`/`scalar-read`, `dup`, `bind`, `open`'s close, `closureLens`, `adapt`'s
+     release, `leave`'s `drop-place` and `discard`, `normalize` and the native `==`. All of
+     those are in handlers that stay per target. Only one passing unit touches ownership
+     (the `drop-place` step of the block cleanup walker, one hook, a no-op in Go). The other
+     three named hooks are not few: string switches exist in Go's `emitMatch` only, closure
+     lifting is the whole body of C's `closureLens` (a context struct, a lifted function and
+     a reference rewrite, 134 lines against Go's 60 for a func literal), and parallel
+     assignment is already `src/backend/imperative/writeback.ts`. They are not a handful of
+     hooks, they are most of the difference between the two files.
+   - **Calls and adapters.**
+     - `forwardable`: **share** (3 hooks, all one line: the lens struct literal
+       (`(T){.read=p}` against `T{read: p}`), the trial parameter flush (C's
+       `flushParameters`; Go cannot call its own because it queues a deferred write-back, so
+       it flushes directly), and the C-only `variables` mark and reset; saves about 45 lines
+       per target). The two 62 and 66 line bodies are the same try, snapshot, trial-restore,
+       reset skeleton. The same trial appears in each `lower.ts` as `returnsForwarded`
+       (16 and 17 lines) and joins this unit.
+     - `adapt`: **kept per target** (7 or more hooks, about 150 lines Go, 190 C). The shape
+       is the same, the substance is not: Go declares its backing through `declarePackage`
+       with `new` for an escape and a deferred `defer` for the output; C pushes an
+       `auxTypes` declaration, allocates with `allocate_context`, releases with
+       `release_context` after the copy-out, spells `->` against `.`, and has a second early
+       path (a same-layout lens over live storage is passed by address) that Go lacks. Its
+       `build` is a spelling per line (`T{read: &b.r0}` against `(T){.read=&b.r0}`), `outputs`
+       (11 lines) needs `dot` and `star`, and the `reusable` output tree (8 lines) is the
+       only hook-free part. Those two together would save about 12 lines in total, so they
+       are not worth a unit.
+     - `lowerCall` (native and invoke): **kept per target** (8 or more hooks; 397 lines Go,
+       172 C). Go defers the result local until it is read, handles `detached` spawns,
+       checked results (`bindResult`) and four lens natives (`size`, `swapElements`,
+       `writeBytes`, `slice`, `[]`) inline; C declares the result and lets runtime helpers do
+       those natives. The result path is a tuple return and `raised_failed` in Go against a
+       `.failed` struct in C. The two argument loops (14 lines) are identical but read six
+       closures; a shared copy would be longer than the two it replaces. The pure native
+       sets (Go's list in `calls.ts`, C's `pure`/`effect` formula) encode the same idea with
+       different members (Go includes `charList`, `[::]`, `[:push:]`; C does not) and belong
+       in `native-semantics.ts` as data, not in a shared lowerer.
+   - **Constructs and projections.**
+     - `constant`, `string`, `construct`, `tuple`, `copy-read`, `scalar-read`, `move`,
+       `swap`, `aslens`: **kept per target**. Go builds a deferred value over the `Data`
+       model (`defer`, `snapshot`, `copyRead`, `phi`; 135 lines with no C counterpart), C
+       declares and owns (`duplicate`, `shareValue`, `drop`, `allocate_context`). Positional
+       `(T){a, b}` against keyed `T{f: a}`, `string_builder` against `+` on Go strings. No
+       case is a spelling of the other.
+     - `lens-construct`: **kept per target** (5 hooks: the tagged-union literal, the
+       payload literal, the scattered literal, the tag-mismatch statement with its trap
+       (`abort();` against `panic`), and `declare`; about 55 lines each). It also differs in
+       when it reads (Go's thunk against C's eager `contents()`).
+     - `lens-tuple`, `acquire`: **kept per target** (0 hooks, 5 and 2 lines; the shared copy
+       would not be shorter). Go's `lens-tuple` is 12 lines to C's 7 for the same effect; the
+       C form is free to adopt inside Go.
+     - `variantPointers` adoption: **share** (0 hooks, a zero-hook leftover). The same
+       `pointers.filter(p => p.variant === n).sort((a, b) => a.index - b.index)` that phase 7
+       moved into `variantPointers` is still written out in five places: Go `constructs.ts`
+       (`lens-construct`), Go `projections.ts` (`openScattered`), Go `closures.ts`
+       (`sumUnion`), C `constructs.ts` and C `projections.ts`. About 2 lines each.
+     - `rememberHome`, `home`, `fieldLayout`: **share** (0 hooks; about 12 lines per target).
+       Identical bodies over `homes`, `inPlaceCells` and `storage`.
+     - `settle`: **share** (1 hook, the `writeBack` below; 11 lines, identical in both).
+     - `writeBack`: **share** (2 hooks: `through`, which takes a leaf in C and an address in
+       Go so the Go callers pass `live.address`, and the existing `LensDialect.store`;
+       about 14 lines). It is the same recursion over a record's items.
+     - `copied`, `nothing`: **kept per target** (1 hook each, 7 and 1 lines; `copied` is a
+       snapshot in Go and a `declare` in C).
+     - `open`: **kept per target** (8 or more hooks; about 145 lines Go, 130 C). The skeleton
+       (`drop`, `literal`, `tuple`, and the constructor's views and close) is about 45
+       lines, but the constructor body is all target text: Go reads a deferred payload or a
+       pointer into a box, C reuses the old box with `reuse_context`, `release_context` and a
+       `kept` flag (ownership), and `matched` is a `Leaf` in Go and an `Expr` in C.
+     - `openScattered`: **kept per target** (5 hooks: `dot`, `star`, `zero`, `nothing`, and
+       a leaf builder that the generic `L` forces, as for `incoming`; about 30 lines). It
+       would pass if the leaf literal were not an issue.
+     - `enterFocus`: **kept per target** (2 hooks plus a type parameter for `open`'s
+       `matched` argument; about 28 lines, so net about 10 per target). The callers in
+       `matches.ts` also differ (`Data` subject against `Expr`).
+     - `bind`: **kept per target** (ownership: C empties a box with `unique_context`,
+       `shareValue` and `release_context` and drops `drop` and `literal` patterns; Go does
+       nothing for a drop and defers the payload).
+   - **Matches and branches.**
+     - `joinStorage` and its three siblings: **share** (1 hook, `phi`, plus a keep predicate
+       passed per site; about 100 lines per target). The recursive storage-version `merge`
+       is written out twice in Go (`joinStorage`, `lensJoin`'s `join`) and three times in C
+       (`joinPaths`, `lensJoin`'s `join`, the plain `case`'s `merge`). The bodies differ in
+       only three things: the early-return test (three variants: equal, equal or more than
+       one path, and those or a heap leaf), the error message, and how a differing leaf
+       joins. That last one is the hook: Go's own `phi` (a deferred variable with a join
+       group) against C's `declare` plus an assignment at the end of each arm. Go's
+       `scoped` flag is the same as C's `joinPaths` predicate.
+     - `forgetGone`: **share** (1 hook, the existing `nothing`; 19 lines each). The same
+       "an ended or moved lens leaves nothing to join" loop appears again inline in both
+       `case` bodies (14 lines) and joins this unit, together with the three repeated
+       save and restore blocks of the pending lens maps in `leave`, `try` and `case`.
+     - `irrefutable`: **share** (0 hooks, 4 lines, the same in both).
+     - `leave`: **kept per target** (5 hooks: the `drop-place` and `discard` steps (C
+       ownership), the uncaught-exit sequence (`fputs`/`exit` against `fmt.Print`/`os.Exit`
+       with `pkg` mentions), the arrival at a handler (`goto` against a `failed` flag and a
+       labelled `break`), and the function-level return (a struct against a result,
+       `error, true` tuple). The shared skeleton is about 45 lines, the hook bodies about 25
+       per target, so the net is about 10 per target.
+     - `emitMatch`: **kept per target** (5 hooks: the subject read (Go reads `Data` lazily,
+       C takes an `Expr`), the unmatched trap, the string-label switch (Go only), the
+       scattered tag selector (Go only, because C resolves it earlier in `case-focus`), and
+       the match condition). Shared skeleton about 50 lines; net saving under 20 lines
+       across both targets, and C text could change.
+     - `matches`, `literal`: **kept per target** (8 and 7 hooks; each case spells its own
+       leaf: `string_equals` against `==` on bytes, `cWord` against `T(v)`, `NAN` against
+       `math.NaN()`).
+     - `lowerBranch` `scope`, `throw`, `try`: **kept per target**. `try` is a labelled `for`
+       with a `failed` flag in Go and a `goto` pair of braces in C, so the arrival and the
+       join differ in structure, not spelling. `scope` and `throw` are 3 and 12 lines.
+     - `case` and `case-focus` (the `lensJoin` arm loop and the `forwardedJoin` block):
+       **kept per target** apart from the join helpers above. The forwarded block is about
+       25 lines with 2 hooks (`variables.push`, declaration) but sits inside a 200 line case
+       body that reads six local closures; extracting it moves the same lines.
+   - **Closures and restoration.**
+     - `homogeneous`, `sameStorage`: **share** (0 hooks; 8 and 14 lines, identical).
+     - `runtimeLens`: **kept per target** (3 hooks: the restore call statement, the
+       presence test with its `if`/`else` form, and the final union value, which is
+       `sumValue` (an expression) in C and `sumUnion` (statements) in Go for the same
+       reason `sumValue` was kept in phase 7). About 20 lines saved per target for about 15
+       of hook bodies and wiring.
+     - `closureLens`: **kept per target** (this is the named "closure lifting" hook, and it
+       is the whole function). Go builds a func literal that captures the frame (60 lines);
+       C builds a heap context holding exactly the captured frame locals, a lifted
+       function, a rewrite of every reference to `ctx->…`, and the `Declaration`s and
+       pruning mentions for both (134 lines). Only `build` (about 25 lines) has the same
+       shape, and every line of it is spelling.
+     - `sumUnion`: Go only. `make-callable`: **kept per target** (7 hooks; C's `dispose`,
+       `NULL` environment shortcut and `optimize` test, Go's lazy `entriesOf`).
+   - **Natives.** `simpleNative`: **kept per target** (about 17 hooks; Go 480 lines, C 90).
+     The two share the dispatch on the op name and the `binary`/`constant` wrappers (3
+     lines each), and every leaf is different: C calls runtime library functions
+     (`int_div`, `float_floor`, `char_of_int`) or casts, Go emits a helper function per op
+     into the package on first use (`laminarDiv`, `laminarInt`, `laminarRound`, `hostChan*`,
+     `hostSleep`, ...) and owns the host-object table. `charList` was already judged in
+     phase 6. `nativeParameters`, `declareOnce`, `hostFunction`, `table` are Go-only. The
+     agreement is pinned by `runtime-spec.ts`.
+   - **The block walk and frame (`lower.ts`).**
+     - Per-function state that is identical text in both: `markReturned` (8 lines),
+       `movesArgument` (7), `count` (2), `index` (16; C also records `sharedValues`, one
+       callback), the `borrow` and `give` instructions (about 25 lines together), the
+       end-of-block lens wrapper (24 lines, identical down to the comments) and the
+       block-cleanup walker `finish` (14 lines with 1 hook, `drop-place`: C drops, Go
+       resets). **Share** (0 or 1 hook; about 90 lines per target).
+     - The per-instruction dispatch `switch`: **kept per target**. The four families take
+       different argument lists (`value`, `datum`, `hinted`, `operands` in Go; `name` alone
+       in C) and what runs after a case differs completely (Go defers the value, C
+       declares it).
+     - Operand capture (`operandIds`, `datum`), the `trap` call and the function epilogue:
+       **kept per target** (Go-only or target text).
+   - **Result.** Six units pass; the handlers stay. They are in
+     [shared-instruction-lowering](shared-instruction-lowering.md): `variantPointers`
+     adoption, lens-identity and focus write-back, storage joins and lens-map bookkeeping,
+     the forwarding trial, and the block frame. Estimated net saving is about 350 lines over
+     both targets. Phase 8 completes when that plan does.
+   - **Kept per target (list for phase 9).** `adapt`, `lowerCall` and the native `dup`,
+     `size`, `slice`, `[]`, `swapElements`, `writeBytes` cases, `constant`, `string`,
+     `construct`, `tuple`, `copy-read`/`scalar-read`, `move`, `swap`, `aslens`,
+     `lens-construct`, `lens-tuple`, `acquire`, `copied`, `nothing`, `open`, `openScattered`,
+     `enterFocus`, `bind`, `leave`, `emitMatch`, `matches`, `literal`, `runtimeLens`,
+     `closureLens`, `sumUnion`, `make-callable`, `scope`, `throw`, `try`, `case`/
+     `case-focus`, `simpleNative` and the Go host helpers, the block dispatch and operand
+     capture, `defer`/`phi`/`snapshot`/`copyRead` (Go only) and `suppressUnused` (C only).
 9. **Close out** (simple). Record final sizes and the "Kept per target" list. Set the
    status line, mark tech-debt step 11 done with a link, remove the blanket `(void)value;`
    if still present, and move this plan to `docs/done/`. **corpus**: run the full native

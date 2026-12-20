@@ -1,0 +1,197 @@
+# Shared instruction-lowering bookkeeping (phase 8 of the shared backend core)
+
+Status: not started. Follows the audit recorded under phase 8 of
+[shared-backend-core](shared-backend-core.md); read its "Audit result" bullets first, they hold
+the per-unit hook counts and the "Kept per target" list. Only the units that passed the stop
+rule are in scope. The instruction handlers (`lowerCall`, `lowerConstruct`, `lowerClosure`,
+`lowerBranch`, `adapt`, `closureLens`, `leave`, `open`, `bind`, `emitMatch`, `matches`,
+`literal`, `simpleNative`) stay per target and must not be touched here.
+
+Files: `src/backends/{c,go}/lower/{calls,constructs,closures,matches,projections,function}.ts`
+and the `block` walk and frame in `src/backends/{c,go}/lower.ts`. The new shared modules are
+`src/backend/lens-focus.ts`, `src/backend/lens-joins.ts`, `src/backend/lens-forward.ts` and
+`src/backend/lowering-frame.ts`. They build on `variantPointers` in
+`src/backend/lens-storage.ts`, on `Storage`, `Data`, `Cell` and `View` in
+`src/backend/storage.ts`, and on `Expr` and `Statement` in `src/backend/imperative/`.
+
+Estimated saving: about 320 lines come out of each target (about 100 for storage joins and
+lens-map bookkeeping, 60 for storage identity and focus write-back, 65 for the forwarding
+trial, 90 for the frame, 5 for the `variantPointers` sites), against about 270 shared lines
+and about 60 of per-target wiring: roughly 350 lines net over both targets. These are
+estimates; each phase records the measured sizes when it lands.
+
+## Design decisions
+
+- **The units are bookkeeping, not handlers.** What passes is code that decides what
+  storage a lens or a join denotes, with at most three one-line spelling hooks. Do not add a
+  dialect to a handler to make it fit; if a phase needs a fourth hook, or a cast to build a
+  target `Leaf`, drop that unit and record it as kept in the parent plan (`incoming` in phase 7
+  is the precedent).
+- **Generic over the leaf, never building one.** Shared code is generic over
+  `L extends { layout: string; address?: Expr; heap?: boolean }` and only reads, compares and
+  rearranges `Data<L>`. Any step that must create a leaf (`nothing`, a joined variable) is a
+  hook that returns a `Data<L>`, so no cast is needed. Do not widen either target's `Leaf`.
+- **Hooks are closures the target already has.** `phi`, `nothing`, `through`, `store`,
+  `dot`, the `lens` literal and the trial flush are existing one-line closures wrapped in a
+  small `*Dialect` object per module. A module takes its dialect as an argument; there is no
+  global registry. `LensDialect` in `lens-storage.ts` is reused where `dot` and `store` are
+  enough (focus write-back).
+- **Predicates are parameters, not hooks.** The three storage-join early-return rules
+  (agree and equal; agree and either more than one path or equal; those or a heap leaf) and
+  the error message are passed per call site as data. They are the same in both targets, so
+  they are not dialect.
+- **Go first, then C, where a unit changes structure.** Joins, lens-map bookkeeping and the
+  forwarding trial touch control flow with different per-target orderings, so each has a Go
+  phase and a C phase. Pure moves of identical text (identity predicates, frame helpers,
+  `variantPointers` sites) land as one phase with a Go commit and then a C commit.
+- **Clean design over output stability, but these are pure moves.** No emitted text changes
+  in either target. Any diff is a bug, not an improvement to explain. If a C diff is
+  unavoidable (the phase 4 join predicate in C is the one place it could happen), the commit
+  message says what changed and why.
+- **No new `Statement` or `Leaf` type.** Both targets already use the shared
+  `Statement` from `src/backend/imperative/statements.ts` through their `syntax.ts`; the
+  shared modules import that one.
+- **`context.ts` loses the entries.** Each target's `LowerContext` and `FunctionContext`
+  stop carrying the moved helpers where only these families used them; consumers call the
+  shared function through a one-line wrapper that binds the target's `layout`, `storage` and
+  dialect. Do not leave shims that nothing calls.
+
+## Validation gates (every phase)
+
+- Before the first edit, take a baseline from this branch's HEAD:
+  `bun scripts/emit-backend-snapshot.ts /tmp/sil-before`. After each phase take
+  `/tmp/sil-after` and `diff -r` the two. **Go output must be identical** (818 programs;
+  Go 80,831 lines, C 117,911 lines with 5,982 `(void)` at the start). The C diff must be empty
+  too; if it is not, explain it in the commit message.
+- Boundary and platform programs depend on the checkout path, so the snapshot does not cover
+  them. Emit the `.lm` examples that name a platform through the CLI
+  (`bun run laminar emit <file> --target native -o <dir>` and `--target go`) before and after
+  from the same checkout path (take the "before" at HEAD, edit in place, take the "after" in
+  the same directory), and compare the exit status, stdout, stderr and every emitted file.
+  Run this at phases 4, 5, 6 and 7, where `adapt`, `forwardable` and `block` can influence
+  them.
+- Targeted lanes only, never bare `bun test`, `bun run test`, `test:serial`, `test:changed`
+  without `--dry-run`, or `test:full` (see CLAUDE.md):
+  `bun run test:native ./test/c/lens-staging.test.ts`,
+  `bun run test:native ./test/c/constructor-lens.test.ts`,
+  `bun run test:native ./test/c/lens-valued-match.test.ts`,
+  `bun run test:native ./test/c/control-flow.test.ts`,
+  `bun run test:native ./test/c/locals.test.ts`,
+  `bun run test:go ./test/go/lens-staging.test.ts`,
+  `bun run test:go ./test/go/writeback.test.ts`,
+  `bun run test:go ./test/go/owned-lenses.test.ts`,
+  `bun run test:go ./test/go/control-flow.test.ts` and
+  `bun run test:go ./test/go/dead-values.test.ts`. A phase runs the lanes that cover what it
+  touched (each phase names them) plus the snapshot.
+- `bun run typecheck` and `bun run format:check` (`bun run format` fixes it).
+- One commit per step named below, each by its own clean subagent, in order; mark the phase
+  complete here when it lands.
+
+## Phases
+
+1. **`variantPointers` adoption** (simple). Replace the repeated
+   `pointers.filter((p) => p.variant === n).sort((a, b) => a.index - b.index)` with
+   `variantPointers(parts, n)` from `src/backend/lens-storage.ts`. Go: `lower/constructs.ts`
+   (`lens-construct`), `lower/projections.ts` (`openScattered`), `lower/closures.ts`
+   (`sumUnion`). C: `lower/constructs.ts` and `lower/projections.ts`. Zero hooks; about 2
+   lines per site. Go commit first, then C. Lanes: `lens-staging` and `constructor-lens`
+   (C), `lens-staging` and `owned-lenses` (Go). Simple because no logic moves.
+
+2. **Lens identity and focus write-back** (simple, two steps). New
+   `src/backend/lens-focus.ts`.
+   - 2a. `homogeneous(layout, id)` and `sameStorage(storage, a, b)`, moved from both
+     `closures.ts` (identical bodies, 0 hooks, 22 lines each). Go commit, then C. Keep each
+     target's `fn.homogeneous` and `fn.sameStorage` as one-line wrappers because `adapt` and
+     the case bodies read them through `FunctionContext`.
+   - 2b. `rememberHome`, `home`, `fieldLayout`, `settle` and `writeBack`, moved from both
+     `projections.ts`. Hooks: `through(leaf)` and the existing `LensDialect.store`. Go's
+     `through` takes an address, so change its callers in `constructs.ts` (`swap`) and
+     `projections.ts` to pass the leaf; C's already takes a leaf and keeps its `lvalue`
+     preference. The homes map and in-place cell set are arguments of a small
+     `homeTracker` factory so the state stays in `fn`. Go commit, then C. Lanes:
+     `lens-staging`, `writeback` (Go), `owned-lenses`, `constructor-lens` (C),
+     `lens-valued-match` (C). Simple: the bodies are identical once `through` agrees.
+
+3. **Lens-map bookkeeping, `forgetGone`, `irrefutable`** (simple, two steps). New
+   `src/backend/lens-joins.ts`, first half. `LensMaps` wraps the pair `[loans, held]`: a
+   `snapshot()`, a `restore(snapshot)`, and `forgetEnded(joining, nothing)` for the
+   "an ended or moved lens leaves nothing to join" loop. It replaces the three
+   save-and-restore blocks in `leave`, the `restoreLenses` and `entering` code in `try` and
+   the `pending` bookkeeping in `case` (about 12 + 8 + 22 lines per target). `forgetGone`
+   takes the `nothing` hook (the existing closure from `projections.ts`; in Go this replaces
+   the inline `{ ...unitLeaf, layout: unit.id }`, in C `{ expression: zero(unit.id), ... }`).
+   `irrefutable` moves as a plain function. Go commit, then C. Lanes: `control-flow`,
+   `lens-valued-match` (C), `owned-lenses` (Go), `dead-values` (Go). Simple because the
+   data being copied and reset is the same in both and only `nothing` varies.
+
+4. **Storage joins, Go** (complex). `src/backend/lens-joins.ts`, second half:
+   `joinData(storage, paths, before, options)`, the recursive `merge` that Go writes twice
+   (`joinStorage`, and `join` inside `case-focus`'s `lensJoin`). `options` carries the keep
+   predicate for the site (`'versions'`: equal or more than one path; `'scoped'`: equal;
+   `'owner'`: equal, more than one path, or a heap leaf), the adapter message, and one hook
+   `phi(layout, inputs)` that returns a `Data`. Go's hook is its existing `phi` with the
+   `JoinGroup` and `declarations` bound at the call site. `joinStorage` keeps its signature
+   (`group`, `scoped`) as a wrapper so `try` and plain `case` are unchanged. Gate: the
+   snapshot diff is empty; run the Go boundary example comparison. Complex because Go's
+   `phi` is deferred and records into `pendingJoins`, so the hook must not evaluate it
+   early. Lanes: `control-flow`, `dead-values`, `lens-staging`, `owned-lenses`, `writeback`
+   (Go).
+
+5. **Storage joins, C** (complex). Replace C's three `merge` copies (`joinPaths`,
+   `lensJoin`'s `join`, the plain `case`'s `merge`) with `joinData`. The C `phi` hook is
+   `declare` plus an assignment at the end of each arm (what each copy does inline). The
+   keep predicates are `scoped` for `joinPaths`, `versions` for the plain `case` (arms that
+   are not `diverges`), and `owner` for `lensJoin`. The C `joinPaths` also drops its own
+   `unsupported` message in favor of the shared one only if the text is unchanged; keep the
+   message a parameter so no diagnostics text changes. Gate as phase 4 plus the C
+   boundary examples. Complex because three differently-guarded copies become one and a
+   wrong predicate changes join placement (not necessarily output text, but ownership of
+   restored lenses). Lanes: `control-flow`, `lens-staging`, `lens-valued-match`,
+   `constructor-lens`, `locals` (C).
+
+6. **Forwarding trial** (complex, three steps). New `src/backend/lens-forward.ts` with
+   `forwardable(deps, dialect, lens, arm, id)` and `quiet(deps, dialect, rest)`, the
+   try, snapshot, trial-restore, reset skeleton shared by `forwardable` and the
+   `returnsForwarded` closure in each `lower.ts`. Dialect (3 hooks): `directLens(id, address)`
+   (the `read` struct literal: ``cc`(${type(id)}){.read=${d.address}}` `` against
+   ``go`${type(id)}{read: ${d.address}}` ``), `flushTrial(body)` (C: `flushParameters`; Go:
+   the direct `flush` loop, because Go's `flushParameters` queues a deferred write-back and
+   must not run in a trial), and `mark(): () => void` (C records `variables.length` and
+   returns the reset; Go returns a no-op). `Lens<L>`, `ForwardPlan<L>` and `Completion` move
+   into the shared module as generic types, with `FunctionContext` re-exporting them.
+   - 6a. Go: move `forwardable`, then `returnsForwarded` in `lower.ts`.
+   - 6b. C: the same.
+   - 6c. Move the `Lens`, `ForwardPlan`, `Completion` and `Lowerable` type declarations
+     (identical text in both `function.ts`) into the shared module and delete the copies.
+   Gate: snapshot and boundary diffs empty. Lanes: `lens-staging`, `lens-valued-match` (C),
+   `owned-lenses`, `dead-values` (Go). Complex because the trial depends on `storage`
+   snapshot and reset ordering with `enclosingFinishes`, and Go's early-failure path
+   (`BackendDiagnostic`) must still return `undefined`.
+
+7. **Block frame helpers** (simple, two steps). New `src/backend/lowering-frame.ts`.
+   - 7a. `markReturned`, `movesArgument`, `count`, `indexOutputs` (the `index` closure with
+     an optional `onValue` callback so C can record `sharedValues`), and the `borrow` and
+     `give` instruction bodies. 0 hooks. Go commit, then C.
+   - 7b. The end-of-block lens wrapper (24 lines, identical) and the block-cleanup
+     walker `finish` (1 hook, `dropPlace(slot, body)`: C drops the slot's data and resets
+     it, Go only resets). If the `leave` step loop turns out to share it cleanly with the
+     same two hooks (`dropPlace`, `discard`), fold that in; if it needs a `placed` guard
+     flag and a third hook, leave `leave` alone and record that. Go commit, then C. Lanes:
+     `control-flow`, `locals`, `lens-staging` (C); `control-flow`, `owned-lenses`,
+     `dead-values` (Go). Gate: snapshot and boundary diffs empty.
+   Simple: identical text and one one-line hook.
+
+8. **Close out** (simple). Record the measured sizes of the touched files and the new
+   shared modules, update phase 8 of the parent plan with a one-paragraph summary and mark it
+   complete, record any unit that dropped out under the stop rule, and move this plan to
+   `docs/done/` (updating the link in the parent plan). Re-take the snapshot once and record
+   the line counts.
+
+## Out of scope
+
+- The instruction handlers and the "Kept per target" list in the parent plan's phase 8.
+- Moving the Go `defer`/`phi`/`snapshot`/`copyRead` family, which has no C counterpart.
+- Replacing the inline `{ ...unitLeaf, layout: unit.id }` in Go with `nothing()`: a
+  within-target cleanup that does not share anything, so it is separate from this plan.
+- Native purity sets (Go's list in `calls.ts`, C's `pure`/`effect`): the same idea with
+  different members, which belongs in `native-semantics.ts` as data if anyone wants it.
