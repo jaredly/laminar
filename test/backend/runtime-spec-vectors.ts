@@ -1,12 +1,13 @@
 import { spawnSync } from 'node:child_process';
 import { checkedEntry, returned } from './checked-entry.ts';
 import { canonical, normalize } from './backends.ts';
-import { compileSource } from './checked-source.ts';
+import { checkSource, compileSource, compileTs } from './checked-source.ts';
 import { internalOutputBindings } from './internal-output.ts';
 import { detectTarget } from '@/src/backend/host.ts';
 import { goTarget, type TargetConfig } from '@/src/backend/target.ts';
 import { buildAndRun } from '@/src/backends/c/build.ts';
 import { buildAndRunGo } from '@/src/backends/go/build.ts';
+import { buildTs } from '@/src/backends/ts/build.ts';
 import { compileConcreteProgram } from '@/src/concrete-ir/lower-concrete.ts';
 import { emitWasm } from '@/src/backends/wasm/emit.ts';
 import { runWasm } from '@/src/backends/wasm/run.ts';
@@ -65,12 +66,12 @@ export const runtimeVectors = runtimeHelpers.flatMap((spec) =>
  * A value as the result protocol carries it: JSON numbers, so a larger Int arrives as the nearest
  * double, and the non-finite numbers and negative zero in their object spelling.
  */
-export function protocolValue(value: unknown): unknown {
-    if (typeof value === 'bigint') return Number(value);
-    if (Array.isArray(value)) return value.map(protocolValue);
+export function protocolValue(value: unknown, exactInts = false): unknown {
+    if (typeof value === 'bigint') return exactInts ? value : Number(value);
+    if (Array.isArray(value)) return value.map((item) => protocolValue(item, exactInts));
     if (value && typeof value === 'object')
         return Object.fromEntries(
-            Object.entries(value).map(([key, item]) => [key, protocolValue(item)]),
+            Object.entries(value).map(([key, item]) => [key, protocolValue(item, exactInts)]),
         );
     return normalize(value);
 }
@@ -80,8 +81,12 @@ export function protocolValue(value: unknown): unknown {
  * with the value, or `CorpusFailed` with the checked error and its payload fields. A pinned
  * difference replaces the reference's error with the target's.
  */
-export function expectedEntryResult(vector: HelperVector, pin?: PinnedDifference): unknown {
-    if ('returns' in vector && !pin) return returned(protocolValue(vector.returns));
+export function expectedEntryResult(
+    vector: HelperVector,
+    pin?: PinnedDifference,
+    exactInts = false,
+): unknown {
+    if ('returns' in vector && !pin) return returned(protocolValue(vector.returns, exactInts));
     const failure = pin ?? (vector as { error: RuntimeErrorName; payload?: readonly unknown[] });
     return {
         kind: 'variant',
@@ -90,7 +95,7 @@ export function expectedEntryResult(vector: HelperVector, pin?: PinnedDifference
             {
                 kind: 'variant',
                 name: failure.error,
-                items: protocolValue([...(failure.payload ?? [])]) as unknown[],
+                items: protocolValue([...(failure.payload ?? [])], exactInts) as unknown[],
             },
         ],
     };
@@ -111,10 +116,12 @@ const goTargetConfig = () => {
  * printed output. Mirrors `expectRun` for compiled targets, except that the checked error
  * outcome is the entry result itself rather than a value inside `CorpusReturned`.
  * Native builds twice, at -O0 under ASan/UBSan and at -O2. The direct Wasm target compares the
- * result protocol through `canonical`.
+ * result protocol through `canonical`; generic TS builds one standalone module and runs it under
+ * both Bun and Node. It compiles with exact integers, the TS mode with the language's 64-bit Int,
+ * and its protocol carries a larger Int exactly, so the expected values keep their bigints.
  */
 export async function runVectorOn(
-    backend: 'native' | 'go' | 'wasm',
+    backend: 'native' | 'go' | 'wasm' | 'ts',
     vector: HelperVector,
     pin?: PinnedDifference,
 ): Promise<void> {
@@ -136,6 +143,28 @@ export async function runVectorOn(
             throw Error(
                 `Wasm output ${JSON.stringify(run.output)}, expected ${JSON.stringify(vector.output ?? '')}`,
             );
+        return;
+    }
+    if (backend === 'ts') {
+        const compiled = compileTs(checkSource(source, { serviceBindings: bindings }), {
+            ints: 'exact',
+        });
+        const build = buildTs([{ name: 'vector', source: compiled.code }]);
+        try {
+            const wanted = JSON.stringify(canonical(expectedEntryResult(vector, pin, true)));
+            for (const run of build.runs) {
+                const outcome = run.result as { result?: unknown };
+                const actual = JSON.stringify(canonical(outcome.result ?? outcome));
+                if (actual !== wanted)
+                    throw Error(`TS ${run.runtime} result ${actual}, expected ${wanted}`);
+                if (run.stdout !== (vector.output ?? ''))
+                    throw Error(
+                        `TS ${run.runtime} output ${JSON.stringify(run.stdout)}, expected ${JSON.stringify(vector.output ?? '')}`,
+                    );
+            }
+        } finally {
+            build.cleanup();
+        }
         return;
     }
     const target = backend === 'native' ? detectTarget('native') : goTargetConfig();

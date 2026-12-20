@@ -775,15 +775,19 @@ complete here when it lands.
      and Go raise `assertEqual failed` alone for the nine `assert-equal` vectors that show operands, so
      those vectors pin the target outcome (`pinnedVectorDifferences`). Compiled results also reach the
      test as JSON numbers, so a larger Int is compared at double precision.
-   - 2c (simple, in progress): the same through generic TS and direct Wasm. Failing vectors become
-     fixes or documented, pinned differences. Direct Wasm is done: `test/wasm/runtime-spec.test.ts`
-     passes 92 of 92, with the same nine `assert-equal` pins as native and Go (Wasm also raises
-     `assertEqual failed` alone). Generic TS is blocked, not yet run: the standalone TS build fails
-     for every vector, including the existing `test/ts/phase0.test.ts`, because commit c30a5669 moved
-     `LaminarThrow`/`LaminarTrap` to `src/runtime/errors.ts` and `src/backends/ts/runtime.ts` still
-     re-exports them from `../../runtime/errors.ts`, which does not resolve in the temp build directory.
-     The fix is in the compiler (point that re-export at a path the generated module can reach, or inline
-     the two classes), so it is left for a separate change. The TS lane is open until then.
+   - 2c (simple, complete): the same through direct Wasm and generic TS. Direct Wasm:
+     `test/wasm/runtime-spec.test.ts` passes 92 of 92, with the same nine `assert-equal` pins as native
+     and Go (Wasm also raises `assertEqual failed` alone). Generic TS: `test/ts/runtime-spec.test.ts`
+     passes 92 of 92 with no pins, building each vector as a standalone module (`buildTs`) and running
+     it under Bun and Node. The TS lane compiles with exact integers (`ints: 'exact'`), the TS mode that
+     has the language's 64-bit Int, and compares Int results exactly rather than at double precision.
+     In the default integer mode five vectors do not apply: the 64-bit wrap and extreme-Int vectors
+     (`add`, `division`, `number-display`) are refused at compile time as `int-range`, and the two
+     `IntConversion` vectors (`float-round`, `float-floor`) trap `int-range` instead. Unlike the compiled
+     targets, the TS runtime builds the operands of a failed `assertEqual`, so its nine `assert-equal`
+     vectors keep the reference outcome. The standalone TS build needed the generated module to carry
+     the shared `runtime/errors.ts` as a sibling `errors.ts` (commit "Make generated TS modules
+     standalone again").
    Generating helper stubs from the table is optional and decided after 2b.
 3. **Go structural references** (complex). Route Go's function, helper, host-helper, type
    and import mentions through the `References`/`within`/`use` mechanism C uses, and drop
