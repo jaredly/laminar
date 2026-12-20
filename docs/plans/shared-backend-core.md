@@ -775,8 +775,15 @@ complete here when it lands.
      and Go raise `assertEqual failed` alone for the nine `assert-equal` vectors that show operands, so
      those vectors pin the target outcome (`pinnedVectorDifferences`). Compiled results also reach the
      test as JSON numbers, so a larger Int is compared at double precision.
-   - 2c (simple): the same through generic TS and direct Wasm. Failing vectors become
-     fixes or documented, pinned differences.
+   - 2c (simple, in progress): the same through generic TS and direct Wasm. Failing vectors become
+     fixes or documented, pinned differences. Direct Wasm is done: `test/wasm/runtime-spec.test.ts`
+     passes 92 of 92, with the same nine `assert-equal` pins as native and Go (Wasm also raises
+     `assertEqual failed` alone). Generic TS is blocked, not yet run: the standalone TS build fails
+     for every vector, including the existing `test/ts/phase0.test.ts`, because commit c30a5669 moved
+     `LaminarThrow`/`LaminarTrap` to `src/runtime/errors.ts` and `src/backends/ts/runtime.ts` still
+     re-exports them from `../../runtime/errors.ts`, which does not resolve in the temp build directory.
+     The fix is in the compiler (point that re-export at a path the generated module can reach, or inline
+     the two classes), so it is left for a separate change. The TS lane is open until then.
    Generating helper stubs from the table is optional and decided after 2b.
 3. **Go structural references** (complex). Route Go's function, helper, host-helper, type
    and import mentions through the `References`/`within`/`use` mechanism C uses, and drop

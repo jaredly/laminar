@@ -1,12 +1,17 @@
 import { spawnSync } from 'node:child_process';
 import { checkedEntry, returned } from './checked-entry.ts';
-import { normalize } from './backends.ts';
+import { canonical, normalize } from './backends.ts';
 import { compileSource } from './checked-source.ts';
 import { internalOutputBindings } from './internal-output.ts';
 import { detectTarget } from '@/src/backend/host.ts';
 import { goTarget, type TargetConfig } from '@/src/backend/target.ts';
 import { buildAndRun } from '@/src/backends/c/build.ts';
 import { buildAndRunGo } from '@/src/backends/go/build.ts';
+import { compileConcreteProgram } from '@/src/concrete-ir/lower-concrete.ts';
+import { emitWasm } from '@/src/backends/wasm/emit.ts';
+import { runWasm } from '@/src/backends/wasm/run.ts';
+import { wasmTarget } from '@/src/backend/target.ts';
+import { typedProgram } from './typed-program.ts';
 import { runtimeHelpers, type HelperVector } from '@/src/backend/runtime-spec.ts';
 import type { RuntimeErrorName } from '@/src/runtime-errors.ts';
 
@@ -21,11 +26,13 @@ export type PinnedDifference = {
 };
 
 const assertionMessageOnly =
-    'native and Go raise `assertEqual failed` alone; the reference also gives the actual and expected operands, which the compiled targets do not build.';
+    'native, Go and Wasm raise `assertEqual failed` alone; the reference also gives the actual and expected operands, which the compiled targets do not build.';
 
 /**
- * Vectors that the compiled targets pin to a different outcome, keyed `helper / vector name`.
- * Each is a genuine target difference, not a wrong vector, so the vector is kept as written.
+ * Vectors that the compiled targets (native C, Go and direct Wasm) pin to a different outcome,
+ * keyed `helper / vector name`. Each is a genuine target difference, not a wrong vector, so the
+ * vector is kept as written. Wasm matches the same nine, which `test/wasm/runtime-spec.test.ts`
+ * checks.
  */
 export const pinnedVectorDifferences: Readonly<Record<string, PinnedDifference>> =
     Object.fromEntries(
@@ -103,18 +110,38 @@ const goTargetConfig = () => {
  * Compile a vector's program for one target and run it, checking the entry result and the
  * printed output. Mirrors `expectRun` for compiled targets, except that the checked error
  * outcome is the entry result itself rather than a value inside `CorpusReturned`.
- * Native builds twice, at -O0 under ASan/UBSan and at -O2.
+ * Native builds twice, at -O0 under ASan/UBSan and at -O2. The direct Wasm target compares the
+ * result protocol through `canonical`.
  */
 export async function runVectorOn(
-    backend: 'native' | 'go',
+    backend: 'native' | 'go' | 'wasm',
     vector: HelperVector,
     pin?: PinnedDifference,
 ): Promise<void> {
     const source = checkedEntry(vector.source);
+    const bindings = internalOutputBindings(false);
+    if (backend === 'wasm') {
+        const program = typedProgram(source, { serviceBindings: bindings });
+        const bytes = emitWasm(
+            compileConcreteProgram(program, wasmTarget(), [
+                { unit: program.units.at(-1)!.id, arguments: [] },
+            ]),
+        );
+        const run = runWasm(bytes);
+        const wanted = JSON.stringify(canonical(expectedEntryResult(vector, pin)));
+        const actual = JSON.stringify(canonical(run.results[0]));
+        if (run.results.length !== 1 || actual !== wanted)
+            throw Error(`Wasm result ${actual}, expected ${wanted}`);
+        if (run.output !== (vector.output ?? ''))
+            throw Error(
+                `Wasm output ${JSON.stringify(run.output)}, expected ${JSON.stringify(vector.output ?? '')}`,
+            );
+        return;
+    }
     const target = backend === 'native' ? detectTarget('native') : goTargetConfig();
     const { code } = compileSource(source, {
         target,
-        serviceBindings: internalOutputBindings(false),
+        serviceBindings: bindings,
     });
     const options = {
         target,

@@ -90,7 +90,7 @@ export const normalize = (v: unknown): unknown =>
             : v;
 
 /** One shape for a reference result and the generated module's result protocol. */
-const canonical = (v: unknown): unknown =>
+export const canonical = (v: unknown): unknown =>
     typeof v === 'bigint'
         ? Number.isSafeInteger(Number(v))
             ? Number(v)
