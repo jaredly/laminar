@@ -199,7 +199,7 @@ estimates; each phase records the measured sizes when it lands.
    pass. Phase 5 can reuse `joinData` with `keep` `scoped` (`joinPaths`), `versions` (plain
    `case`) and `owner` (`lensJoin`).
 
-5. **Storage joins, C** (complex). Replace C's three `merge` copies (`joinPaths`,
+5. ✅ **Storage joins, C** (complex, complete). Replace C's three `merge` copies (`joinPaths`,
    `lensJoin`'s `join`, the plain `case`'s `merge`) with `joinData`. The C `phi` hook is
    `declare` plus an assignment at the end of each arm (what each copy does inline). The
    keep predicates are `scoped` for `joinPaths`, `versions` for the plain `case` (arms that
@@ -210,6 +210,25 @@ estimates; each phase records the measured sizes when it lands.
    wrong predicate changes join placement (not necessarily output text, but ownership of
    restored lenses). Lanes: `control-flow`, `lens-staging`, `lens-valued-match`,
    `constructor-lens`, `locals` (C).
+
+   **Done.** One commit. C's three `merge` copies (`joinPaths`, the `lensJoin` `join`, the
+   plain `case`'s `merge`) are now calls to `joinData` with `keep` `'scoped'`, `'owner'` and
+   `'versions'`, each passing its own adapter message (`Storage version join requires an
+   adapter`, `Branch owner storage requires an adapter`, `Storage version join requires an
+   adapter`) and C's `unsupported`, so no diagnostic text changed. The one `phi` hook is a
+   new closure in `matches.ts`, `phi(layout, inputs, into)`: `declare` in `into`, then
+   `locals.assign` at the end of each input's body, called where each inline copy called it.
+   The plain `case` keeps its `if (joining.length)` guard. No hook beyond the plan's and no
+   cast was needed, so nothing was kept per target. C needed no simplification Go had, so
+   the output is identical: snapshot C 117,911 lines with 5,982 `(void)`, Go 80,831 with 0,
+   `diff -r` empty (C diff empty, so no `cc` check was needed); the 130 platform examples
+   emitted to native and go from this checkout before and after (260 runs, 85 succeed, 175
+   report the same error) are identical in status, stdout, stderr and every file once the
+   output directory name in the log lines is normalized. Measured sizes: `c/lower/matches.ts`
+   674 lines (was 752). Lanes: C `lens-staging`, `constructor-lens`, `lens-valued-match`,
+   `control-flow`, `locals`, `captured-cleanup`, `owned-lens-execution`, `branch-print`,
+   `output-shape`; Go `lens-staging`, `writeback`, `control-flow`, `owned-lenses`,
+   `dead-values`; `backend-lens-storage` (16 tests). All pass.
 
 6. **Forwarding trial** (complex, three steps). New `src/backend/lens-forward.ts` with
    `forwardable(deps, dialect, lens, arm, id)` and `quiet(deps, dialect, rest)`, the

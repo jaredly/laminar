@@ -1,5 +1,11 @@
 import { same, type Expr } from '@/src/backend/imperative/code.ts';
-import { forgetEnded, forgetGone, irrefutable, lensMapPair } from '@/src/backend/lens-joins.ts';
+import {
+    forgetEnded,
+    forgetGone,
+    irrefutable,
+    joinData,
+    lensMapPair,
+} from '@/src/backend/lens-joins.ts';
 import {
     isEncodedWord,
     isEncodedInt,
@@ -287,6 +293,16 @@ export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
         storage.reset(saved);
         lensMaps.restore(pendingLenses);
     };
+    /** A variable declared in `into` that each path sets, at its end, to its own data. */
+    const phi = (
+        layout: string,
+        inputs: { data: Data; body: Statement[] }[],
+        into: Statement[],
+    ): Data => {
+        const variable = declare(layout, zero(layout), into);
+        for (const { data, body } of inputs) body.push(locals.assign(variable, read(data, layout)));
+        return { expression: variable, layout };
+    };
     /**
      * One storage state for the cells in `before` after either side of a `try`, or after
      * any of the throws into its handler. Each path gets the assignments that make it
@@ -297,42 +313,13 @@ export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
         paths: { nested: Statement[]; state: Map<Cell, Data> }[],
         before: Map<Cell, Data>,
         declarations: Statement[],
-    ): void => {
-        const merge = (data: Data[], previous?: Data): Data => {
-            if (
-                data.every((d) => JSON.stringify(d) === JSON.stringify(data[0])) &&
-                JSON.stringify(data[0]) === JSON.stringify(previous)
-            )
-                return data[0]!;
-            const first = data[0]!;
-            if (
-                !Array.isArray(first) &&
-                data.every((d) => !Array.isArray(d) && d.layout === first.layout)
-            ) {
-                const phi = declare(first.layout, zero(first.layout), declarations);
-                paths.forEach((path, n) =>
-                    path.nested.push(locals.assign(phi, read(data[n]!, first.layout))),
-                );
-                return { expression: phi, layout: first.layout };
-            }
-            const parts = data.map((d) => storage.parts(d));
-            if (!parts[0]?.length || parts.some((p) => p.length !== parts[0]!.length))
-                return unsupported('Storage version join requires an adapter');
-            return parts[0].map((_, n) =>
-                merge(
-                    parts.map((p) => p[n]!),
-                    previous && storage.parts(previous)[n],
-                ),
-            );
-        };
-        before.forEach(
-            (previous, cell) =>
-                (cell.data = merge(
-                    paths.map((path) => path.state.get(cell)!),
-                    previous,
-                )),
-        );
-    };
+    ): void =>
+        joinData(storage, paths, before, {
+            keep: 'scoped',
+            adapter: 'Storage version join requires an adapter',
+            unsupported,
+            phi: (layout, inputs) => phi(layout, inputs, declarations),
+        });
     const lowerBranch = (
         i: Lowerable,
         body: Statement[],
@@ -511,52 +498,15 @@ export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
                             state: Map<Cell, Data>;
                         }[],
                         into: Statement[],
-                    ) => {
+                    ) =>
                         // Even one selected arm is a C scope: changed versions must
                         // be materialized outside it before later restoration uses them.
-                        const join = (data: Data[], previous?: Data): Data => {
-                            if (
-                                data.every((d) => JSON.stringify(d) === JSON.stringify(data[0])) &&
-                                (arms.length > 1 ||
-                                    JSON.stringify(data[0]) === JSON.stringify(previous) ||
-                                    // Live storage that outlives the frame needs no copy out of the arm.
-                                    (!Array.isArray(data[0]) && data[0]!.heap))
-                            )
-                                return data[0]!;
-                            const first = data[0]!;
-                            if (
-                                !Array.isArray(first) &&
-                                data.every((d) => !Array.isArray(d) && d.layout === first.layout)
-                            ) {
-                                const phi = declare(first.layout, zero(first.layout), into);
-                                arms.forEach((arm, n) =>
-                                    arm.nested.push(
-                                        locals.assign(phi, read(data[n]!, first.layout)),
-                                    ),
-                                );
-                                return { expression: phi, layout: first.layout };
-                            }
-                            const parts = data.map((d) => storage.parts(d));
-                            if (
-                                !parts[0]?.length ||
-                                parts.some((p) => p.length !== parts[0]!.length)
-                            )
-                                return unsupported('Branch owner storage requires an adapter');
-                            return parts[0].map((_, n) =>
-                                join(
-                                    parts.map((p) => p[n]!),
-                                    previous && storage.parts(previous)[n],
-                                ),
-                            );
-                        };
-                        before.forEach(
-                            (previous, cell) =>
-                                (cell.data = join(
-                                    arms.map((a) => a.state.get(cell)!),
-                                    previous,
-                                )),
-                        );
-                    };
+                        joinData(storage, arms, before, {
+                            keep: 'owner',
+                            adapter: 'Branch owner storage requires an adapter',
+                            unsupported,
+                            phi: (layout, inputs) => phi(layout, inputs, into),
+                        });
                     const arms = i.cases.map((arm, n) => {
                         storage.reset(before);
                         const start = variables.length;
@@ -700,41 +650,13 @@ export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
                 forgetEnded(storage, nothing, joining, ended);
                 storage.reset(before);
                 // A single arm can also produce branch-local storage versions.
-                const merge = (data: Data[], previous?: Data): Data => {
-                    if (
-                        data.every((d) => JSON.stringify(d) === JSON.stringify(data[0])) &&
-                        (joining.length > 1 || JSON.stringify(data[0]) === JSON.stringify(previous))
-                    )
-                        return data[0]!;
-                    const first = data[0]!;
-                    if (
-                        !Array.isArray(first) &&
-                        data.every((d) => !Array.isArray(d) && d.layout === first.layout)
-                    ) {
-                        const phi = declare(first.layout, zero(first.layout), body);
-                        joining.forEach((arm, n) =>
-                            arm.nested.push(locals.assign(phi, read(data[n]!, first.layout))),
-                        );
-                        return { expression: phi, layout: first.layout };
-                    }
-                    const parts = data.map((d) => storage.parts(d));
-                    if (!parts[0]?.length || parts.some((p) => p.length !== parts[0]!.length))
-                        return unsupported('Storage version join requires an adapter');
-                    return parts[0].map((_, n) =>
-                        merge(
-                            parts.map((p) => p[n]!),
-                            previous && storage.parts(previous)[n],
-                        ),
-                    );
-                };
                 if (joining.length)
-                    before.forEach(
-                        (previous, cell) =>
-                            (cell.data = merge(
-                                joining.map((a) => a.state.get(cell)!),
-                                previous,
-                            )),
-                    );
+                    joinData(storage, joining, before, {
+                        keep: 'versions',
+                        adapter: 'Storage version join requires an adapter',
+                        unsupported,
+                        phi: (layout, inputs) => phi(layout, inputs, body),
+                    });
                 emitMatch(
                     i.cases.map((arm) => arm.pattern),
                     arms.map((arm) => arm.nested),
