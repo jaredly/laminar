@@ -3,6 +3,7 @@ import { same, type Expr } from '@/src/backend/imperative/code.ts';
 import { isEncodedWord, isEncodedChar, decodeLiteral } from '@/src/typed-ir/typed-ir.ts';
 import { goBytes } from '../strings.ts';
 import { expression as code, type Expression, type Data } from '../storage.ts';
+import { variantPointers } from '@/src/backend/lens-storage.ts';
 import { boxLayout } from '@/src/backend/storage.ts';
 import type { Statement } from '../syntax.ts';
 import type { PendingJoin, JoinGroup } from '../writeback.ts';
@@ -370,9 +371,7 @@ export function constructFamily(ctx: LowerContext, fn: FunctionContext) {
                 const scattered = sumParts(id);
                 let direct: string | undefined;
                 if (scattered) {
-                    const pointers = scattered.pointers
-                        .filter((p) => p.variant === n)
-                        .sort((a, b) => a.index - b.index);
+                    const pointers = variantPointers(scattered, n);
                     let leaves: Data[] = fields.map((f) => storage.get(f.view));
                     if (pointers.length > 1 && leaves.length === 1)
                         leaves = storage.parts(leaves[0]!);

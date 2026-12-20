@@ -1,4 +1,5 @@
 import { same, type Expr } from '@/src/backend/imperative/code.ts';
+import { variantPointers } from '@/src/backend/lens-storage.ts';
 import type { View, Expression, Data } from '../storage.ts';
 import type { Statement } from '../syntax.ts';
 import type { Lens, FunctionContext, Lowerable, Lowered } from './function.ts';
@@ -64,9 +65,7 @@ export function closureFamily(ctx: LowerContext, fn: FunctionContext) {
         into.push(locals.declaration(name, type(parts.union)));
         const cases = layout(parts.union).fields.map((_, k) => {
             const v = variant(parts.union, k);
-            const pointers = parts.pointers
-                .filter((p) => p.variant === k)
-                .sort((a, b) => a.index - b.index);
+            const pointers = variantPointers(parts, k);
             const contents: Expr =
                 pointers.length === 0
                     ? zero(v.layout)
