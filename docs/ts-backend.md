@@ -4,8 +4,11 @@ The TypeScript backend lowers verified generic typed IR (`TypedProgram`) directl
 standalone ES module. Unlike the C, Go, Zig and Wasm backends it does not use
 `ConcreteProgram`, specialization, or representation analysis: it compiles what the
 reference evaluator interprets. The output keeps definitions generic and readable, has
-**no imports**, and runs under Bun, Node, Deno, browsers, and edge runtimes after `tsc`
-emits JavaScript.
+one import (the runtime's throw vocabulary, a sibling `errors.ts` copied from
+`src/runtime/errors.ts` and written wherever the module is: `buildTs`, `buildTsPackage`,
+`compileTs().supportFiles`, the CLI's `emit -o`/`build`/`run`, and the boundary's
+`laminar_generated/errors.ts`), and runs under Bun, Node, Deno, browsers, and edge runtimes
+after `tsc` emits JavaScript.
 
 The backend contract forbids evaluating Laminar code instead of running generated code.
 The runtime in `src/backends/ts/runtime.ts` is hand-written and independent of

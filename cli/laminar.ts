@@ -49,6 +49,7 @@ import { typeIdentifier } from '../src/module-path.ts';
  * escapes, is reported, and aborts the run, and no `try` catches it. `strict` refuses such a
  * program, as `check` always does.
  * `--runtime` skips prepending the runtime to the output source, instead importing from the provided path. Should be a directory containing a runtime.ts and a numeric.ts
+ * (runtime.ts imports the shared `src/runtime/errors.ts` by its in-repo relative path, so a copied runtime needs that import repointed).
  */
 import {
     readFileSync,
@@ -90,6 +91,7 @@ import { runCompiledTests, runCompiledTestsSplit } from '../src/compiled-test-ru
 import { printLinearProgram } from '../src/linear-ir/print-linear.ts';
 import { emitJs, runJs } from '../src/backends/js/emit.ts';
 import { lowerTs } from '../src/backends/ts/lower.ts';
+import { writeSupportFiles } from '../src/backends/ts/build.ts';
 import {
     mainRuntimeExportNames,
     numericRuntimeExportNames,
@@ -441,6 +443,7 @@ function runTs(code: string, time = false): number {
     const directory = mkdtempSync(join(tmpdir(), 'laminar-ts-run-'));
     const host = new URL('../src/backends/ts/hosts/node.ts', import.meta.url).href;
     writeFileSync(join(directory, 'program.ts'), code);
+    writeSupportFiles(directory);
     writeFileSync(
         join(directory, 'runner.ts'),
         `import { main, resultProtocol, LaminarTrap, LaminarUncaught, scalarDescribe } from './program.ts';
@@ -887,8 +890,11 @@ async function main(argv: string[]): Promise<number> {
             });
             if (args.command === 'emit') {
                 const code = await refmtTS(compiled.code);
-                if (args.output) writeFileSync(args.output, code);
-                else process.stdout.write(code);
+                // The module imports `./errors.ts`; with `-o` it is written beside the output.
+                if (args.output) {
+                    writeFileSync(args.output, code);
+                    writeSupportFiles(dirname(args.output));
+                } else process.stdout.write(code);
                 return 0;
             }
             if (args.command === 'build') {
@@ -903,6 +909,7 @@ async function main(argv: string[]): Promise<number> {
                     args.output,
                     `${compiled.code}\n\n${tsRuntime('./' + relative(dirname(args.output), host))}`,
                 );
+                writeSupportFiles(dirname(args.output));
                 return 0;
             }
             return runTs(compiled.code, args.time);

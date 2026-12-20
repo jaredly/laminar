@@ -2,7 +2,7 @@
 export * from './compiler-core.ts';
 export { buildCompiled } from './build.ts';
 import { lowerTs } from './backends/ts/lower.ts';
-import { runtimeSource } from './backends/ts/build.ts';
+import { runtimeSource, runtimeSupportFiles } from './backends/ts/build.ts';
 import { runtimeExportNames } from './backends/ts/runtimeExportNames.ts';
 import type { TypedProgram } from './typed-ir/typed-ir.ts';
 export { CompileError, checkSource, resolvePolicy } from './frontend.ts';
@@ -21,6 +21,8 @@ export function compileTs(
         language: 'ts' as const,
         // Type-free embedding code expects the caller to supply the runtime module.
         code: options.javascript ? lowered.code : runtimeSource() + '\n' + lowered.code,
+        /** Files the emitted code imports; write them next to the module (empty for `javascript`). */
+        supportFiles: options.javascript ? {} : runtimeSupportFiles(),
         castCount: lowered.castCount,
     };
 }

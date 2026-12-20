@@ -9,6 +9,15 @@ export const exportNames = (text: string) => {
     )) {
         names.add(match[1]!);
     }
+    // `export { A, B };` lists, such as the throw vocabulary re-exported from `runtime/errors.ts`.
+    for (const match of text.matchAll(/^export\s*\{([^}]*)\}\s*;/gm))
+        for (const item of match[1]!.split(',')) {
+            const name = item
+                .trim()
+                .split(/\s+as\s+/)
+                .pop()!;
+            if (name) names.add(name);
+        }
     return names;
 };
 

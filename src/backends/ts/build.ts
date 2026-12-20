@@ -85,6 +85,7 @@ export function buildTs(
  else\n console.log(stdout + '\\u001e' + JSON.stringify({ trap: error.code, ...(error.source && { diagnostic: { code: error.code, message: error.message, source: error.source } }), files }));\n}\n`,
         );
     }
+    writeSupportFiles(directory);
     writeFileSync(join(directory, 'package.json'), JSON.stringify({ type: 'module' }));
     writeFileSync(
         join(directory, 'tsconfig.json'),
@@ -149,6 +150,7 @@ export function buildTsPackage(options: {
     mkdirSync(join(packageDirectory, 'src'), { recursive: true });
     mkdirSync(consumerDirectory, { recursive: true });
     writeFileSync(join(packageDirectory, 'src', 'lib.ts'), options.moduleSource);
+    writeSupportFiles(join(packageDirectory, 'src'));
     writeFileSync(
         join(packageDirectory, 'package.json'),
         JSON.stringify(
@@ -171,6 +173,8 @@ export function buildTsPackage(options: {
                 compilerOptions: {
                     ...tsCompilerOptions,
                     allowImportingTsExtensions: undefined,
+                    // The module imports its sibling `./errors.ts`; emit it as `./errors.js`.
+                    rewriteRelativeImportExtensions: true,
                     noEmit: false,
                     declaration: true,
                     outDir: 'dist',
@@ -237,9 +241,50 @@ export function numericRuntimeSource() {
     );
 }
 
-export function runtimeSource(): string {
+/**
+ * The in-repo runtime imports its throw vocabulary from the single definition in
+ * `src/runtime/errors.ts`. A generated module cannot reach that path, so the emitted runtime
+ * imports a sibling `errors.ts` instead, and every place that writes generated TypeScript also
+ * writes `runtimeSupportFiles()` next to it.
+ */
+const inRepoErrorsImport = `'../../runtime/errors.ts'`;
+
+let cachedErrorsSource: null | string = null;
+function errorsRuntimeSource(): string {
     return (
-        mainRuntimeSource() +
+        cachedErrorsSource ??
+        (cachedErrorsSource = readFileSync(
+            fileURLToPath(new URL('../../runtime/errors.ts', import.meta.url)),
+            'utf8',
+        ))
+    );
+}
+
+/** Files, by name relative to the generated module, that the emitted runtime imports. */
+export function runtimeSupportFiles(): Record<string, string> {
+    return { 'errors.ts': errorsRuntimeSource() };
+}
+
+/** Write the runtime's support files into the directory holding a generated module. */
+export function writeSupportFiles(directory: string): void {
+    for (const [name, text] of Object.entries(runtimeSupportFiles()))
+        writeFileSync(join(directory, name), text);
+}
+
+/**
+ * The runtime source a generated module carries. `extension` is how the module's relative imports
+ * are spelled: `.ts` for a standalone module that Bun, Node or `tsc --noEmit` consume directly,
+ * `.js` for a boundary program compiled by the assembly's `tsc` alongside its `./bindings.js`.
+ */
+export function runtimeSource(extension: '.ts' | '.js' = '.ts'): string {
+    const main = mainRuntimeSource();
+    if (!main.includes(inRepoErrorsImport))
+        throw new BackendDiagnostic(
+            'ts-build',
+            `TS runtime no longer imports ${inRepoErrorsImport}; update runtimeSource()`,
+        );
+    return (
+        main.replace(inRepoErrorsImport, `'./errors${extension}'`) +
         '\n' +
         numericRuntimeSource().replace(/^import \{[\s\S]*?\} from '\.\/runtime\.ts';\n/, '')
     );

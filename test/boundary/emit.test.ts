@@ -89,7 +89,7 @@ describe('boundary source preview with only virtual compiler inputs', () => {
                       ? emitGoBoundarySource(boundary, options)
                       : emitCBoundarySource(boundary, options);
             const generated =
-                concreteSource ?? emitTsBoundarySource(boundary, runtimeSource(), options);
+                concreteSource ?? emitTsBoundarySource(boundary, runtimeSource('.js'), options);
             expect(generated.program).toBe(
                 file(emitBoundary(boundary, defaultBoundaryTargets, options).files, path)!,
             );

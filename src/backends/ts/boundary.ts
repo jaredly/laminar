@@ -9,7 +9,7 @@ import type { BoundaryTarget, TargetEmission } from '@/src/boundary/target.ts';
 import { isReferenceAbi, isTsProfile, type ValidatedBoundary } from '@/src/boundary/types.ts';
 import { generateTsBindings, generateTsReferenceBindings } from './boundary-bindings.ts';
 import { generateHostAdapter, needsHostAdapter } from './boundary-host-adapter.ts';
-import { runtimeSource } from './build.ts';
+import { runtimeSource, runtimeSupportFiles } from './build.ts';
 import { lowerTs } from './lower.ts';
 import { referenceExportTypes, referenceValuesSource } from './reference.ts';
 
@@ -30,9 +30,13 @@ export const tsBoundaryTarget: BoundaryTarget = {
         const moduleStage = ts ? ts.module : 'host';
         const entry = ts?.entry ?? 'main.ts';
         const operations = ts?.operations;
-        const { program, bindings } = emitTsBoundarySource(boundary, runtimeSource(), options);
+        const { program, bindings } = emitTsBoundarySource(boundary, runtimeSource('.js'), options);
         const files: EmittedFile[] = [
             textFile('laminar_generated/program.ts', 'source', program),
+            // program.ts imports the runtime's throw vocabulary from a sibling file.
+            ...Object.entries(runtimeSupportFiles()).map(([name, text]) =>
+                textFile(`laminar_generated/${name}`, 'source', text),
+            ),
             ...(bindings ? [textFile('laminar_generated/bindings.ts', 'binding', bindings)] : []),
             textFile('laminar_generated/program-bindings.json', 'binding', ctx.bindingsJson),
             // ABI 3 hands operations to `createProgram`; the plain-value adapter spares a host

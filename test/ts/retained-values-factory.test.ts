@@ -414,7 +414,10 @@ describe('emission without an operations module', () => {
         const emitted = emit({ operations: 'host.ts' });
         expect((emitted.recipe as { operations?: string }).operations).toBe('host/ts/host.ts');
         const program = emitted.files.find((f) => f.path === 'laminar_generated/program.ts')!.text;
-        expect(program).not.toMatch(/^import (?!type)/m);
+        // The only value import is the runtime's sibling throw vocabulary.
+        expect(program.match(/^import (?!type).*$/gm)).toEqual([
+            "import { LaminarThrow, LaminarTrap } from './errors.js';",
+        ]);
     });
 
     it('is still required for ABI 1', () => {

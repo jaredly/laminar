@@ -90,6 +90,12 @@ describe('TypeScript readability baseline', () => {
         try {
             mkdirSync(join(directory, 'examples'), { recursive: true });
             mkdirSync(join(directory, 'src/backends/ts'), { recursive: true });
+            mkdirSync(join(directory, 'src/runtime'), { recursive: true });
+            // runtime.ts imports the shared throw vocabulary by its in-repo path.
+            writeFileSync(
+                join(directory, 'src/runtime/errors.ts'),
+                readFileSync(join(root, 'src/runtime/errors.ts'), 'utf8'),
+            );
             // Keep the exact CLI module and its relative imports. Compile with tsc
             // before Node execution so unused type imports are correctly erased.
             writeFileSync(join(directory, 'examples/generic.lm.ts'), artifact());
