@@ -1,5 +1,9 @@
 import { same, type Expr } from '@/src/backend/imperative/code.ts';
 import { variantPointers } from '@/src/backend/lens-storage.ts';
+import {
+    homogeneous as sharedHomogeneous,
+    sameStorage as sharedSameStorage,
+} from '@/src/backend/lens-focus.ts';
 import type { View, Expression, Data } from '../storage.ts';
 import type { Statement } from '../syntax.ts';
 import type { Lens, FunctionContext, Lowerable, Lowered } from './function.ts';
@@ -34,30 +38,8 @@ export function closureFamily(ctx: LowerContext, fn: FunctionContext) {
         zero,
     } = ctx;
     const { declare, flushParameters, fresh, lenses, locals, values } = fn;
-    const homogeneous = (id: string): boolean => {
-        const l = layout(id);
-        // restore/context are ABI capacity; finish establishes whether
-        // this logical lens actually has an active restoration frontend.
-        if (l.fields.some((f) => f.name === 'replacement')) return false;
-        if (l.fields.some((f) => f.name === 'read')) return true;
-        return l.fields
-            .filter((f) => f.name.startsWith('item'))
-            .every((f) => f.kind === 'value' && f.name.startsWith('item') && homogeneous(f.layout));
-    };
-    const sameStorage = (a: Data, b: Data): boolean => {
-        if (
-            !Array.isArray(a) &&
-            !Array.isArray(b) &&
-            a.layout === b.layout &&
-            a.address &&
-            same(a.address, b.address)
-        )
-            return true;
-        if (!Array.isArray(a) && !Array.isArray(b)) return false;
-        const left = storage.parts(a),
-            right = storage.parts(b);
-        return left.length === right.length && left.every((d, n) => sameStorage(d, right[n]!));
-    };
+    const homogeneous = (id: string): boolean => sharedHomogeneous(layout, id);
+    const sameStorage = (a: Data, b: Data): boolean => sharedSameStorage(storage, a, b);
     /** The union a scattered lens denotes, built by statements into `into`; returns its name. */
     const sumUnion = (expression: Expr, id: string, into: Statement[]): string => {
         const parts = sumParts(id)!;

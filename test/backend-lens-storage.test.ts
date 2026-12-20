@@ -11,6 +11,7 @@ import {
     variantPointers,
     type LensDialect,
 } from '../src/backend/lens-storage.ts';
+import { homogeneous, sameStorage } from '../src/backend/lens-focus.ts';
 import type { Data } from '../src/backend/storage.ts';
 
 const layoutOf = (id: string, fields: ConcreteField[], kind: ConcreteLayout['kind'] = 'record') =>
@@ -110,5 +111,34 @@ describe('shared lens storage', () => {
             own,
         );
         expect(own).toEqual([]);
+    });
+
+    test('homogeneous: read pointers qualify, a replacement endpoint never does', () => {
+        const withReplacement = new Map(layouts);
+        withReplacement.set(
+            'Writable',
+            layoutOf('Writable', [
+                { name: 'read', kind: 'pointer', layout: 'Target' },
+                { name: 'replacement', kind: 'pointer', layout: 'Target' },
+            ]),
+        );
+        const lookupWritable = (id: string) => withReplacement.get(id)!;
+        expect(homogeneous(lookup, 'Ref')).toBe(true);
+        expect(homogeneous(lookup, 'Pair')).toBe(true);
+        expect(homogeneous(lookupWritable, 'Writable')).toBe(false);
+    });
+
+    test('sameStorage: equal addresses of one layout, parts compared pairwise', () => {
+        type Leaf = { layout: string; address?: string };
+        const storage = {
+            parts: (d: Data<Leaf>): Data<Leaf>[] => (Array.isArray(d) ? d : [d, d]),
+        };
+        const at = (address?: string): Leaf => ({ layout: 'Target', address });
+        expect(sameStorage(storage, at('&x'), at('&x'))).toBe(true);
+        expect(sameStorage(storage, at('&x'), at('&y'))).toBe(false);
+        expect(sameStorage(storage, at(), at())).toBe(false);
+        expect(sameStorage(storage, at('&x'), { layout: 'Other', address: '&x' })).toBe(false);
+        expect(sameStorage(storage, [at('&x'), at('&y')], [at('&x'), at('&y')])).toBe(true);
+        expect(sameStorage(storage, [at('&x'), at('&y')], [at('&x'), at('&z')])).toBe(false);
     });
 });
