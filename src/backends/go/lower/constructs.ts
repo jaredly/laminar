@@ -441,7 +441,7 @@ export function constructFamily(ctx: LowerContext, fn: FunctionContext) {
                     // The box is the storage and nothing else can observe it, so the
                     // store happens here (after the old value's reserved read) and the
                     // field goes back to reading the box.
-                    body.push(go`${through(live.address)} = ${value(i.value)}`);
+                    body.push(go`${through(live)} = ${value(i.value)}`);
                     storage.put(lens.view, live);
                 } else storage.put(lens.view, datum(i.value));
                 lens.finish(body);

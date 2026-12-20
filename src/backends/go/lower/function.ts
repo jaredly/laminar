@@ -156,7 +156,7 @@ export type FunctionContext = {
     homes: Map<Cell, Map<string, Data>>;
     rememberHome: (view: View) => void;
     home: (view: View) => Data | undefined;
-    through: (address: Expr) => Expr;
+    through: (leaf: Leaf) => Expr;
     writeBack: (before: Data, after: Data, id: string, body: Statement[]) => void;
     bind: (p: IRPattern, data: Data, body?: Statement[]) => undefined;
     flushParameters: (body: Statement[]) => void;

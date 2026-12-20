@@ -1,5 +1,10 @@
 import { same, type Expr } from '@/src/backend/imperative/code.ts';
 import { variantPointers } from '@/src/backend/lens-storage.ts';
+import {
+    fieldLayout as sharedFieldLayout,
+    focusWriter,
+    homeTracker,
+} from '@/src/backend/lens-focus.ts';
 import { expression as code, type View, type Leaf, type Data } from '../storage.ts';
 import type { Statement } from '../syntax.ts';
 import type { Opened, FunctionContext } from './function.ts';
@@ -97,23 +102,20 @@ export function projectionFamily(ctx: LowerContext, fn: FunctionContext) {
               ? snapshot(data, data.layout, body)
               : data;
     const nothing = (): Data => ({ ...unitLeaf, layout: unit.id });
-    const fieldLayout = (id: string, n: number): string =>
-        (layout(id).fields[n] as { layout: string }).layout;
-    /**
-     * Leave `after` where `before` was opened in place. What has an address is written
-     * through it, and the answer is `before` itself unless some part has none.
-     */
-    const settle = (before: Data, after: Data, body: Statement[]): Data => {
-        if (before === after) return before;
-        if (Array.isArray(before)) {
-            const parts = storage.parts(after);
-            const settled = before.map((d, n) => settle(d, parts[n]!, body));
-            return settled.every((d, n) => d === before[n]) ? before : settled;
-        }
-        if (!before.address) return after;
-        writeBack(before, after, before.layout, body);
-        return before;
+    /** An lvalue for the storage behind a leaf's address. */
+    const through = (leaf: Leaf): Expr => {
+        const text = String(leaf.address);
+        return text.startsWith('&') ? text.slice(1) : go`*${leaf.address!}`;
     };
+    const fieldLayout = (id: string, n: number): string => sharedFieldLayout(layout, id, n);
+    const { settle, writeBack } = focusWriter<Leaf>({
+        layout,
+        storage,
+        read,
+        through,
+        assign: (lvalue, value) => go`${lvalue} = ${value}`,
+    });
+    const { rememberHome, home } = homeTracker<Leaf>({ storage, inPlaceCells, homes });
     /**
      * Open the value `data`, of layout `from`, along a focus pattern. In place, the view
      * is `data`'s own storage, and closing answers `data` itself unless some changed part
@@ -314,36 +316,6 @@ export function projectionFamily(ctx: LowerContext, fn: FunctionContext) {
                 return data;
             },
         };
-    };
-    const rememberHome = (view: View) => {
-        if (Array.isArray(view) || !inPlaceCells.has(view.cell)) return;
-        const leaf = storage.get(view);
-        if (Array.isArray(leaf) || !leaf.address) return;
-        const at = homes.get(view.cell) ?? new Map<string, Data>();
-        at.set(JSON.stringify(view.path), leaf);
-        homes.set(view.cell, at);
-    };
-    const home = (view: View): Data | undefined =>
-        Array.isArray(view) ? undefined : homes.get(view.cell)?.get(JSON.stringify(view.path));
-    /** An lvalue for the storage behind an address. */
-    const through = (address: Expr): Expr => {
-        const text = String(address);
-        return text.startsWith('&') ? text.slice(1) : go`*${address}`;
-    };
-    /** Store each payload field that no longer reads its own live storage. */
-    const writeBack = (before: Data, after: Data, id: string, body: Statement[]) => {
-        if (Array.isArray(before) || !before.address) return;
-        if (!Array.isArray(after) && same(after.address, before.address)) return;
-        const items = layout(id).fields.filter((f) => f.name.startsWith('item'));
-        if (layout(id).kind !== 'record' || !items.length) {
-            body.push(go`${through(before.address)} = ${read(after, id)}`);
-            return;
-        }
-        const from = storage.parts(before),
-            to = storage.parts(after);
-        items.forEach((f, n) =>
-            writeBack(from[n]!, to[n]!, (f as { layout: string }).layout, body),
-        );
     };
     const bind = (p: IRPattern, data: Data, body: Statement[] = setup) => {
         if (p.kind === 'bind') {

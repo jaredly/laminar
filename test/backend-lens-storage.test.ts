@@ -11,7 +11,7 @@ import {
     variantPointers,
     type LensDialect,
 } from '../src/backend/lens-storage.ts';
-import { homogeneous, sameStorage } from '../src/backend/lens-focus.ts';
+import { focusWriter, homeTracker, homogeneous, sameStorage } from '../src/backend/lens-focus.ts';
 import type { Data } from '../src/backend/storage.ts';
 
 const layoutOf = (id: string, fields: ConcreteField[], kind: ConcreteLayout['kind'] = 'record') =>
@@ -140,5 +140,62 @@ describe('shared lens storage', () => {
         expect(sameStorage(storage, at('&x'), { layout: 'Other', address: '&x' })).toBe(false);
         expect(sameStorage(storage, [at('&x'), at('&y')], [at('&x'), at('&y')])).toBe(true);
         expect(sameStorage(storage, [at('&x'), at('&y')], [at('&x'), at('&z')])).toBe(false);
+    });
+
+    test('writeBack stores each field whose after-value no longer reads its own storage', () => {
+        type Leaf = { expression: string; layout: string; address?: string };
+        const split = (d: Leaf): Data<Leaf>[] => [
+            { expression: `${d.expression}.item0`, layout: 'Ref', address: `${d.address}.item0` },
+            { expression: `${d.expression}.item1`, layout: 'Int', address: `${d.address}.item1` },
+        ];
+        const storage = {
+            parts: (d: Data<Leaf>): Data<Leaf>[] => (Array.isArray(d) ? d : split(d as Leaf)),
+        };
+        const { writeBack, settle } = focusWriter<Leaf>({
+            layout: lookup,
+            storage,
+            read: (d) => (d as Leaf).expression,
+            through: (leaf) => (leaf.address as string).replace(/^&/, ''),
+            assign: (lvalue, value) => `${lvalue} = ${value}`,
+        });
+        const before: Leaf = { expression: 'p', layout: 'Pair', address: '&p' };
+        const after: Data<Leaf>[] = [
+            { expression: 'x', layout: 'Ref' },
+            { expression: 'p.item1', layout: 'Int', address: '&p.item1' },
+        ];
+        const body: string[] = [];
+        writeBack(before, after, 'Pair', body);
+        expect(body).toEqual(['p.item0 = x']);
+
+        const settled: string[] = [];
+        expect(settle(before, before, settled)).toBe(before);
+        // Written through its address, the answer is still the address.
+        expect(settle(before, after, settled)).toBe(before);
+        expect(settled).toEqual(['p.item0 = x']);
+        // A value with no address of its own is simply the new value.
+        const plain = { expression: 'v', layout: 'Int' };
+        const next = { expression: 'w', layout: 'Int' };
+        expect(settle(plain, next, settled)).toBe(next);
+    });
+
+    test('homeTracker remembers the live leaf of an in-place cell by path', () => {
+        type Leaf = { layout: string; address?: string };
+        const cell = { data: { layout: 'Int', address: '&x' } as Leaf };
+        const inPlaceCells = new Set([cell]);
+        const homes = new Map<typeof cell, Map<string, Data<Leaf>>>();
+        const storage = {
+            get: (view: { cell: typeof cell; path: number[] } | unknown[]) =>
+                (view as { cell: typeof cell }).cell.data,
+        };
+        const { rememberHome, home } = homeTracker<Leaf>({
+            storage: storage as never,
+            inPlaceCells,
+            homes,
+        });
+        const view = { cell, path: [] as number[] };
+        expect(home(view)).toBeUndefined();
+        rememberHome(view);
+        expect(home(view)).toEqual({ layout: 'Int', address: '&x' });
+        expect(home({ cell: { data: { layout: 'Int' } }, path: [] })).toBeUndefined();
     });
 });
