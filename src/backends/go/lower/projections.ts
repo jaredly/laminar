@@ -1,11 +1,11 @@
-import { same, type Expr } from '@/src/backend/imperative/code.ts';
+import type { Expr } from '@/src/backend/imperative/code.ts';
 import { variantPointers } from '@/src/backend/lens-storage.ts';
 import {
     fieldLayout as sharedFieldLayout,
     focusWriter,
     homeTracker,
 } from '@/src/backend/lens-focus.ts';
-import { expression as code, type View, type Leaf, type Data } from '../storage.ts';
+import { expression as code, type Leaf, type Data } from '../storage.ts';
 import type { Statement } from '../syntax.ts';
 import type { Opened, FunctionContext } from './function.ts';
 import type { IRPattern } from '@/src/typed-ir/typed-ir.ts';

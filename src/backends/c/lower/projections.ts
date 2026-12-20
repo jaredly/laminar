@@ -1,6 +1,11 @@
-import { same, type Expr } from '@/src/backend/imperative/code.ts';
+import type { Expr } from '@/src/backend/imperative/code.ts';
 import { variantPointers } from '@/src/backend/lens-storage.ts';
-import type { View, Leaf, Data } from '../storage.ts';
+import {
+    fieldLayout as sharedFieldLayout,
+    focusWriter,
+    homeTracker,
+} from '@/src/backend/lens-focus.ts';
+import type { Leaf, Data } from '../storage.ts';
 import type { Statement } from '../syntax.ts';
 import type { Opened, FunctionContext } from './function.ts';
 import type { IRPattern } from '@/src/typed-ir/typed-ir.ts';
@@ -44,33 +49,16 @@ export function projectionFamily(ctx: LowerContext, fn: FunctionContext) {
         places,
         setup,
     } = fn;
-    const rememberHome = (view: View) => {
-        if (Array.isArray(view) || !inPlaceCells.has(view.cell)) return;
-        const leaf = storage.get(view);
-        if (Array.isArray(leaf) || !leaf.address) return;
-        const at = homes.get(view.cell) ?? new Map<string, Data>();
-        at.set(JSON.stringify(view.path), leaf);
-        homes.set(view.cell, at);
-    };
-    const home = (view: View): Data | undefined =>
-        Array.isArray(view) ? undefined : homes.get(view.cell)?.get(JSON.stringify(view.path));
-    /** An lvalue for the storage behind an address. */
+    /** An lvalue for the storage behind a leaf's address. */
     const through = (leaf: Leaf): Expr => leaf.lvalue ?? star(leaf.address!);
-    /** Store each payload field that no longer reads its own live storage. */
-    const writeBack = (before: Data, after: Data, id: string, body: Statement[]) => {
-        if (Array.isArray(before) || !before.address) return;
-        if (!Array.isArray(after) && same(after.address, before.address)) return;
-        const items = layout(id).fields.filter((f) => f.name.startsWith('item'));
-        if (layout(id).kind !== 'record' || !items.length) {
-            body.push(cc`${through(before)} = ${read(after, id)};`);
-            return;
-        }
-        const from = storage.parts(before),
-            to = storage.parts(after);
-        items.forEach((f, n) =>
-            writeBack(from[n]!, to[n]!, (f as { layout: string }).layout, body),
-        );
-    };
+    const { writeBack, settle } = focusWriter<Leaf>({
+        layout,
+        storage,
+        read,
+        through,
+        assign: (lvalue, value) => cc`${lvalue} = ${value};`,
+    });
+    const { rememberHome, home } = homeTracker<Leaf>({ storage, inPlaceCells, homes });
     const bind = (
         p: IRPattern,
         data: Data,
@@ -119,23 +107,7 @@ export function projectionFamily(ctx: LowerContext, fn: FunctionContext) {
                 }
               : data;
     const nothing = (): Data => ({ expression: zero(unit.id), layout: unit.id });
-    const fieldLayout = (id: string, n: number): string =>
-        (layout(id).fields[n] as { layout: string }).layout;
-    /**
-     * Leave `after` where `before` was opened in place. What has an address is written
-     * through it, and the answer is `before` itself unless some part has none.
-     */
-    const settle = (before: Data, after: Data, body: Statement[]): Data => {
-        if (before === after) return before;
-        if (Array.isArray(before)) {
-            const parts = storage.parts(after);
-            const settled = before.map((d, n) => settle(d, parts[n]!, body));
-            return settled.every((d, n) => d === before[n]) ? before : settled;
-        }
-        if (!before.address) return after;
-        writeBack(before, after, before.layout, body);
-        return before;
-    };
+    const fieldLayout = (id: string, n: number): string => sharedFieldLayout(layout, id, n);
     /**
      * Open the value `data`, of layout `from`, along a focus pattern. In place, the
      * view is `data`'s own storage, and closing answers `data` itself unless some
