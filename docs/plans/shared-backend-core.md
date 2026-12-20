@@ -748,7 +748,7 @@ what they free. Revisit only if a later phase has to move a load past a release.
 Each phase is implemented and committed by its own clean subagent, in order. Mark a phase
 complete here when it lands.
 
-0. **Baseline and plan hygiene** (simple). Add `scripts/emit-backend-snapshot.ts`, which
+0. ✅ **Baseline and plan hygiene** (simple, complete). Add `scripts/emit-backend-snapshot.ts`, which
    emits C and Go for the accepted corpus into a directory and prints size counts. Run it
    on `main` and record the numbers here. Run the targeted C and Go lanes once to confirm
    a green start. Nothing else changes.
@@ -812,6 +812,23 @@ Phases 3 and 4 are independent of 5–8 and can land first; phase 2 is independe
 of them. Phases 5 onward need the baseline from phase 0 and must not run alongside other
 changes to `lower.ts`: the other plans that touch it (`c-green-threads-plan`, `owned-box-reuse`,
 the rest of `checked-runtime-errors`) should either land first or rebase onto the split.
+
+### Baseline (phase 0)
+
+Measured with `bun scripts/emit-backend-snapshot.ts <output-dir>` on commit `25709066`
+(branch `worktree-shared-backend-core`, not `main`). The snapshot covers the accepted corpus
+and sample programs (817) plus `examples/guess-my-number.lm`, the file this plan calls
+`ok.lm`; it was renamed in `9aaa7546`. The example is emitted through the CLI, so only its
+`program.c` / `program.go` count. All 818 emit for both targets, with none skipped.
+
+| Target | Lines | `(void)` |
+| --- | ---: | ---: |
+| C | 118,766 | 5,982 |
+| Go | 80,831 | 0 |
+
+The earlier figure of 769 programs predates later corpus additions. The script output is
+deterministic: two runs produce identical trees. Targeted lanes were green at baseline:
+`test:native ./test/c/names.test.ts` (14 pass) and `test:go ./test/go/types.test.ts` (17 pass).
 
 ## Risks
 
