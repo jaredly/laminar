@@ -959,7 +959,16 @@ complete here when it lands.
        for names, locals, control flow, lens staging, output shape, types, print, tail calls,
        writeback, owned lenses, captured cleanup, callable focus, joins and storage, and
        owned-lens execution pass. `typecheck` and `format:check` pass.
-6. **Share the value helpers** (complex; one family per commit). Vector accessors and
+6. ✅ **Share the value helpers** (complex, complete; every family kept per target under the
+   stop rule, no code change). Vectors, `equalValues`, `charList`, `print` and `converted`
+   were each measured and each failed the hook test: 12, 13, 8, 10 and 7 dialect operations
+   respectively, against a budget of about three, and for each the shared skeleton was no
+   larger than the dialect that would replace it. The leaves are fixed target text with
+   different algorithms (Go native slices and `[]rune` against C structs, hand decoding and
+   ownership), and the agreement between the copies is already pinned by `runtime-spec.ts`
+   and the print and branch-print tests. Nothing was shared and no output changed, so the
+   snapshot gate did not apply. `copyValue` and `reachesHeap` (Go) and the C ownership
+   family are not in this phase's list and stay per target. The record follows. Vector accessors and
    slicing (`vectorAt`, `vectorSlice`, `vectorArray`, `swapElements`), `equalValues`,
    `charList`, `print`, `converted`. The shared code builds the imperative tree; a dialect
    spells the target operations. Port Go first (identical text), then C (text may change
@@ -1082,6 +1091,27 @@ complete here when it lands.
        that the scalar leaves implement, and `test/c/print.test.ts` and
        `test/c/branch-print.test.ts` pin the complete C text of the printer helpers. Left as
        is: `go/lower/print.ts` 138 lines, `c/lower/print.ts` 135 (unchanged).
+   - **`converted`: kept per target** (stop rule; no code change). Measured on
+     `go/lower/conversions.ts` (the `converted` half, 55 lines) and the copy in
+     `c/lower/unions.ts` (53 lines, next to `unionHelper`). The two have the same skeleton,
+     and it is already mostly shared: `errorRowMapping` (in `optimized-ir/errors.ts`) decides
+     which case maps to which, so what is left is "same layout returns the error; a
+     one-case source is an inline injection; otherwise a memoized helper that tests each source
+     tag and returns the target case". That remainder is about 20 lines.
+     - Hooks a shared version would need: the inline injection (`T{tag: t, vN: dot(e, 'v0')}`
+       against `(T){.tag = t, .as.vN = dot(dot(e, 'as'), 'v0')}`, which also differs in how the
+       payload is projected), the per-case branch head and payload read (`if from.tag == n`
+       with `from.vN` against `if (from.tag == n)` with `from.as.vN`), the `return` statement,
+       the helper name stem (`convertError` against `convert_error`, from each target's own
+       `packageNames`), the helper registry (Go `addHelper` with a `GoFunction` thunk; C
+       `refs.within`, a prototype `Declaration` and `helpers.push`), the unmatched-case tail
+       (`panic("unmatched case")` against `abort();`), and the call spelling (`go` against `cc`
+       templates). That is 7 hooks, and the shared skeleton would be about as long as what it
+       replaces in either target.
+     - Not a drift risk worth a dialect: the case numbering is already shared through
+       `errorRowMapping`, and both targets execute the same handler programs, so a wrong
+       mapping fails on the corpus. Left as is: 55 lines in `go/lower/conversions.ts`, 53 in
+       `c/lower/unions.ts` (unchanged).
 7. **Share storage, lens and write-back plumbing** (complex). `storage`, `endpoint`,
    `incoming`, `flush`, `read`, `sumWriteBack`, `sumValue`, `rewrap`, `splitWrapper`,
    `onlyCase`, `element`. These already share `Storage`, `Locals` and `writeback`; what
