@@ -691,7 +691,7 @@ export function lowerC(
             } = projectionFamily(ctx, fn);
             const { homogeneous, sameStorage, closureLens, runtimeLens, lowerClosure } =
                 closureFamily(ctx, fn);
-            const { forwardable, adapt, lowerCall } = callFamily(ctx, fn);
+            const { forwardable, forwardsQuietly, adapt, lowerCall } = callFamily(ctx, fn);
             const { literal, matches, emitMatch, leave, joinPaths, lowerBranch } = matchFamily(
                 ctx,
                 fn,
@@ -916,25 +916,8 @@ export function lowerC(
                 body.push(cc`${use('release_context')}(environment);`);
             const result = block(c.body, body);
             const forwardedResult = lenses.get(c.body.result)?.forwarded;
-            const returnsForwarded =
-                forwardedResult &&
-                (() => {
-                    // Nothing is left to restore: the struct already restores itself.
-                    const saved = storage.snapshot(),
-                        mark = variables.length;
-                    const trial: Statement[] = [];
-                    try {
-                        forwardedResult.rest(trial);
-                        flushParameters(trial);
-                    } catch (error) {
-                        if (error instanceof BackendDiagnostic) return false;
-                        throw error;
-                    } finally {
-                        storage.reset(saved);
-                        variables.length = mark;
-                    }
-                    return count(trial) === 0;
-                })();
+            // Nothing is left to restore: the struct already restores itself.
+            const returnsForwarded = forwardedResult && forwardsQuietly(forwardedResult.rest);
             if (c.body.diverges) {
                 // Every path has returned already, which the compiler cannot always see.
                 body.push('abort();');

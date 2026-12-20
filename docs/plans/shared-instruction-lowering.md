@@ -230,7 +230,7 @@ estimates; each phase records the measured sizes when it lands.
    `output-shape`; Go `lens-staging`, `writeback`, `control-flow`, `owned-lenses`,
    `dead-values`; `backend-lens-storage` (16 tests). All pass.
 
-6. **Forwarding trial** (complex, three steps). New `src/backend/lens-forward.ts` with
+6. ✅ **Forwarding trial** (complex, three steps, complete). New `src/backend/lens-forward.ts` with
    `forwardable(deps, dialect, lens, arm, id)` and `quiet(deps, dialect, rest)`, the
    try, snapshot, trial-restore, reset skeleton shared by `forwardable` and the
    `returnsForwarded` closure in each `lower.ts`. Dialect (3 hooks): `directLens(id, address)`
@@ -248,6 +248,35 @@ estimates; each phase records the measured sizes when it lands.
    `owned-lenses`, `dead-values` (Go). Complex because the trial depends on `storage`
    snapshot and reset ordering with `enclosingFinishes`, and Go's early-failure path
    (`BackendDiagnostic`) must still return `undefined`.
+
+   **Done.** Two commits, Go `b92920d5` then C (hash in the log), each covering 6a or 6b and its half of 6c.
+   `src/backend/lens-forward.ts` (160 lines) holds `forwardable(deps, dialect, lens, arm,
+   id)`, `quiet(deps, dialect, rest)` and the generic types `Lens<L, E>`, `ForwardPlan<L>`,
+   `Completion` and `Lowerable`; each `function.ts` re-exports them as `Lens = Lens<Leaf>`
+   (C: `Lens<Leaf, string>`, since its forwarded expression is a string), `ForwardPlan` and
+   the two re-exported types. Deviations, recorded rather than worked around: (1) `deps` is
+   `{ storage, layout, parameters, enclosingFinishes, incoming, count }`, all existing
+   closures, built once per function in `callFamily`, which now also returns
+   `forwardsQuietly` (the `quiet` trial bound to the target's deps) for `returnsForwarded` in
+   `lower.ts`. (2) The three hooks are as planned: `directLens`, `flushTrial` and `mark`.
+   C's `flushTrial` is `flushParameters` and Go's is its direct `flush` loop. (3) The
+   plan's C snapshot reset ordering is kept: storage is reset, then `mark`'s undo runs.
+   (4) The `Lens` types are not identical text (Go `expression: Expr`, C `string`), hence
+   the second type parameter. Nothing needed a fourth hook or a cast, so nothing was kept per
+   target. C lacked no simplification Go had, so output is identical: snapshot C 117,911
+   lines with 5,982 `(void)`, Go 80,831 with 0, `diff -r` empty after each commit; the 130
+   platform examples emitted to native and go from this checkout before and after (260 runs,
+   85 succeed, 175 report the same error) are identical in status, stdout, stderr and every
+   file once the output directory name is normalized. Measured sizes: `go/lower/calls.ts` 648
+   lines (was 693), `c/lower/calls.ts` 454 (was 499), `go/lower.ts` 1154 (was 1171),
+   `c/lower.ts` 1318 (was 1335), `go/lower/function.ts` 202 (was 220) and `c/lower/function.ts`
+   197 (was 222). Shared unit
+   tests are in `test/backend-lens-storage.test.ts` (22 tests now, 6 for `forwardable` and
+   `quiet`). Lanes: Go `lens-staging`, `writeback`, `control-flow`, `owned-lenses`,
+   `dead-values`, `tail-calls`; C `lens-staging`, `constructor-lens`, `lens-valued-match`,
+   `control-flow`, `locals`, `functions`, `branch-print`, `output-shape`; root
+   `captured-cleanup`, `owned-lens-execution`, `callable-focus`, `callable-joins`,
+   `callable-storage`, `tail-calls`. All pass.
 
 7. **Block frame helpers** (simple, two steps). New `src/backend/lowering-frame.ts`.
    - 7a. `markReturned`, `movesArgument`, `count`, `indexOutputs` (the `index` closure with

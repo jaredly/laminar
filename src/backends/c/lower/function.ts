@@ -1,4 +1,5 @@
 import type { Expr } from '@/src/backend/imperative/code.ts';
+import type { ForwardPlan as SharedPlan, Lens as SharedLens } from '@/src/backend/lens-forward.ts';
 import type { Locals } from '@/src/backend/imperative/locals.ts';
 import { isLocal, isScope, mapScope } from '@/src/backend/imperative/statements.ts';
 import type {
@@ -13,17 +14,9 @@ import type { IRFunction, IRPattern, SlotRef, UnwindStep } from '@/src/typed-ir/
 import type { Cell, Data, Leaf, View } from '../storage.ts';
 import type { Statement } from '../syntax.ts';
 
-export type Completion = (body: Statement[]) => void;
-/**
- * `forwarded`: the lens is an existing runtime lens struct whose restoration is entirely its
- * own callback or direct write. `rest` is what must still run after it (argument backing,
- * block cleanup); a function may return the struct as is when `rest` emits nothing.
- */
-export type Lens = {
-    view: View;
-    finish: Completion;
-    forwarded?: { expression: string; rest: Completion };
-};
+export type { Completion, Lowerable } from '@/src/backend/lens-forward.ts';
+export type Lens = SharedLens<Leaf, string>;
+export type ForwardPlan = SharedPlan<Leaf>;
 export type Variable = { name: string; type: string; layout?: string };
 /** Where an error goes: the nearest `try` being lowered, or out of the function. */
 export type Handler = {
@@ -44,24 +37,6 @@ export type Opened = {
     /** The position's new value, in the layout `to`, from the view's final contents. */
     close: (view: Data, to: string, body: Statement[]) => Data;
 };
-/**
- * How a lens-valued case can return its arm's lens as a runtime lens struct, so the
- * function returns whichever arm ran with no selector and no copied contents:
- * `struct` when the arm already is one (a call result, or a pointer into storage
- * that outlives the frame) and nothing else has to run, or `closure` when the arm's
- * own restoration becomes its struct's callback. Either needs the rest of the
- * function (enclosing cleanup and the incoming lenses' write-back) to emit nothing.
- * `after` is the storage state once the arm's restoration has run, which is the
- * state the join then continues from.
- */
-export type ForwardPlan = {
-    kind: 'struct' | 'closure';
-    expression?: Expr;
-    after: Map<Cell, Data>;
-};
-
-/** An instruction that defines a value: the rest are handled where the block is walked. */
-export type Lowerable = Exclude<ConcreteInstruction, { op: 'bind' | 'borrow' | 'trap' | 'give' }>;
 /** The value an instruction defined, and what the shared passes may do with it. */
 export type Lowered = { expr: Expr; pure: boolean; removable: boolean; effect: boolean };
 

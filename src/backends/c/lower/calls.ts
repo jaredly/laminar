@@ -7,8 +7,8 @@ import { borrowedCompletionOrder } from '@/src/typed-ir/place-semantics.ts';
 import type { Statement } from '../syntax.ts';
 import type { Lowered, Lowerable, Lens, ForwardPlan, FunctionContext } from './function.ts';
 import { Declaration } from '@/src/backend/reachable.ts';
-import type { Data, Cell } from '../storage.ts';
-import { BackendDiagnostic } from '@/src/backend/target.ts';
+import type { Data } from '../storage.ts';
+import { forwardable as forwardLens, quiet } from '@/src/backend/lens-forward.ts';
 import type { LowerContext } from './context.ts';
 
 /** Calls and adapters: forwarding a lens through a call and adapting input and output backing. Moved verbatim out of `lowerC`; `ctx` and `fn` carry what these bodies read. */
@@ -66,72 +66,27 @@ export function callFamily(ctx: LowerContext, fn: FunctionContext) {
         values,
         variables,
     } = fn;
+    const forwarding = {
+        deps: { storage, layout, parameters, enclosingFinishes, incoming, count },
+        dialect: {
+            directLens: (id: string, address: Expr) => cc`(${type(id)}){.read=${address}}`,
+            flushTrial: flushParameters,
+            // A trial's temporaries are not variables of the function.
+            mark: () => {
+                const mark = variables.length;
+                return () => {
+                    variables.length = mark;
+                };
+            },
+        },
+    };
     const forwardable = (
         lens: Lens,
         arm: { restored?: unknown[] },
         id: string,
-    ): ForwardPlan | undefined => {
-        if (arm.restored?.length) return undefined;
-        // An incoming lens that changes type has no live form to restore it to.
-        if (parameters.some((p) => layout(p.layout).fields.some((f) => f.name === 'replacement')))
-            return undefined;
-        const saved = storage.snapshot(),
-            mark = variables.length;
-        const l = layout(id),
-            input = l.fields.find((f) => f.name === 'read');
-        let quiet: boolean, afterEnclosing: Map<Cell, Data>, afterFlush: Map<Cell, Data>;
-        try {
-            const trial: Statement[] = [];
-            (lens.forwarded ? lens.forwarded.rest : lens.finish)(trial);
-            const enclosing: Statement[] = [];
-            for (let k = enclosingFinishes.length - 1; k >= 0; k--)
-                enclosingFinishes[k]!(enclosing);
-            afterEnclosing = storage.snapshot();
-            const flushed: Statement[] = [];
-            flushParameters(flushed);
-            quiet = count(trial) === 0 && count(enclosing) === 0 && count(flushed) === 0;
-            // Writing the incoming lenses back is part of the arm's own restoration when
-            // it runs from a callback; the model then sees them as live again.
-            parameters.forEach((p) =>
-                storage.put(p.view, storage.get(incoming(p.expression, p.layout))),
-            );
-            afterFlush = storage.snapshot();
-        } catch (error) {
-            // Storage this early in the function may not be restorable yet.
-            if (error instanceof BackendDiagnostic) return undefined;
-            throw error;
-        } finally {
-            storage.reset(saved);
-            variables.length = mark;
-        }
-        const d = lens.forwarded ? undefined : storage.get(lens.view);
-        if (quiet) {
-            if (lens.forwarded)
-                return {
-                    kind: 'struct',
-                    expression: lens.forwarded.expression,
-                    after: afterEnclosing,
-                };
-            if (
-                !l.fields.some((f) => f.name === 'replacement') &&
-                input?.kind === 'pointer' &&
-                input.layout &&
-                d &&
-                !Array.isArray(d) &&
-                d.address &&
-                d.heap &&
-                d.layout === input.layout
-            )
-                return {
-                    kind: 'struct',
-                    expression: cc`(${type(id)}){.read=${d.address}}`,
-                    after: afterEnclosing,
-                };
-        }
-        // Otherwise the arm's own restoration, the enclosing cleanup and the incoming
-        // lenses' write-back all run from the callback of a struct built here.
-        return { kind: 'closure', after: afterFlush };
-    };
+    ): ForwardPlan | undefined => forwardLens(forwarding.deps, forwarding.dialect, lens, arm, id);
+    const forwardsQuietly = (rest: (body: Statement[]) => void): boolean =>
+        quiet(forwarding.deps, forwarding.dialect, rest);
     // Adapt input/output backing at calls. Escaping calls use heap backing, so
     // a returned continuation never retains a pointer into the caller frame.
     const adapt = (
@@ -495,5 +450,5 @@ export function callFamily(ctx: LowerContext, fn: FunctionContext) {
         }
         return { expr, pure, removable, effect };
     };
-    return { forwardable, adapt, lowerCall };
+    return { forwardable, forwardsQuietly, adapt, lowerCall };
 }
