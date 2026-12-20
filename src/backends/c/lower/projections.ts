@@ -1,4 +1,5 @@
 import { same, type Expr } from '@/src/backend/imperative/code.ts';
+import { variantPointers } from '@/src/backend/lens-storage.ts';
 import type { View, Leaf, Data } from '../storage.ts';
 import type { Statement } from '../syntax.ts';
 import type { Opened, FunctionContext } from './function.ts';
@@ -286,9 +287,7 @@ export function projectionFamily(ctx: LowerContext, fn: FunctionContext) {
         body: Statement[],
     ): Opened => {
         const { lens, layout: lensLayout } = data.scattered!;
-        const pointers = sumParts(lensLayout)!
-            .pointers.filter((q) => q.variant === n)
-            .sort((a, b) => a.index - b.index);
+        const pointers = variantPointers(sumParts(lensLayout)!, n);
         const leaf = (q: (typeof pointers)[number]): Leaf => ({
             expression: star(dot(lens, q.name)),
             layout: q.layout,

@@ -89,13 +89,17 @@ estimates; each phase records the measured sizes when it lands.
 
 ## Phases
 
-1. **`variantPointers` adoption** (simple). Replace the repeated
+1. ✅ **`variantPointers` adoption** (simple, complete). Replace the repeated
    `pointers.filter((p) => p.variant === n).sort((a, b) => a.index - b.index)` with
    `variantPointers(parts, n)` from `src/backend/lens-storage.ts`. Go: `lower/constructs.ts`
    (`lens-construct`), `lower/projections.ts` (`openScattered`), `lower/closures.ts`
    (`sumUnion`). C: `lower/constructs.ts` and `lower/projections.ts`. Zero hooks; about 2
    lines per site. Go commit first, then C. Lanes: `lens-staging` and `constructor-lens`
    (C), `lens-staging` and `owned-lenses` (Go). Simple because no logic moves.
+   **Done.** Five sites adopted `variantPointers` (Go `constructs.ts`, `projections.ts`,
+   `closures.ts`; C `constructs.ts`, `projections.ts`), each a 2 to 3 line change, with no
+   output change: the snapshot is identical (C 117,911 lines with 5,982 `(void)`; Go 80,831
+   with 0). Go commit first, then C.
 
 2. **Lens identity and focus write-back** (simple, two steps). New
    `src/backend/lens-focus.ts`.
