@@ -869,6 +869,20 @@ complete here when it lands.
    sharing happens here. `wireHelper` goes to the target's boundary module.
    - 5a, 5b (simple each): C and Go move of everything except the `functions` loop and
      `wireHelper`.
+     - 5a (done): `c/lower.ts` keeps `lowerC`, the `functions` loop, `wireHelper` and the
+       ownership/storage/endpoint/native families. Moved verbatim into `src/backends/c/lower/`:
+       `context.ts` (the `LowerContext` type; late-bound entries are forwarding arrows),
+       `vectors.ts` (vector helpers, 187 lines), `equality.ts` (`pairHelper`, `isDirect`,
+       `equalValues`, 123), `unions.ts` (`unionHelper`, `converted`, 108) and `print.ts`
+       (`print` with its `printLoops` and `descriptors`, 135). `c/lower.ts`: 6,241 to 5,852
+       lines. Gate: `scripts/emit-backend-snapshot.ts` output is identical before and after
+       (C and Go, 818 programs). Native tests for names, locals, control-flow, lens-staging,
+       output-shape, functions, types, print, branch-print and tail-calls pass. Left in
+       `lower.ts`: `storage`/`read`/`rewrap`/`sumValue`/`flush` (the storage and endpoint
+       family, which shares the `storage` closure and reads `tagOf`/`variantField`),
+       `drop`/`duplicate`/`shareValue`, `charList`, `simpleNative` and the native operations,
+       `libraryExports`, and every `let` counter the body reads (`helperCounter`,
+       `raisedCounter`, `printLoops` moved with `print`).
    - 5c (simple): move `wireHelper` and its callers to `boundary-*.ts` in both.
    - 5d (complex): split the `functions` loop into per-instruction-kind modules.
 6. **Share the value helpers** (complex; one family per commit). Vector accessors and

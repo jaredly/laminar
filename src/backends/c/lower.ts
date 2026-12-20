@@ -40,6 +40,11 @@ import {
 } from '@/src/typed-ir/typed-ir.ts';
 import { verifyConcreteProgram } from '@/src/concrete-ir/verify-concrete.ts';
 import { BackendDiagnostic } from '@/src/backend/target.ts';
+import type { LowerContext } from './lower/context.ts';
+import { equalityFamily } from './lower/equality.ts';
+import { printFamily } from './lower/print.ts';
+import { unionFamily } from './lower/unions.ts';
+import { vectorFamily } from './lower/vectors.ts';
 import { cSyntax, identifier, type Statement, type TranslationUnit } from './syntax.ts';
 import { Locals } from '@/src/backend/imperative/locals.ts';
 import { derefText, isExpr, memberText, same, type Expr } from '@/src/backend/imperative/code.ts';
@@ -655,251 +660,41 @@ export function lowerC(
     const disposers = new Map(
         program.wrappers.filter((w) => w.kind === 'dispose').map((w, i) => [w.id, `dispose${i}`]),
     );
-    // Union operations are recursive C functions, generated once per layout on first use.
-    const unionHelpers = new Map<string, string>();
-    const unionHelper = (
-        kind:
-            | 'drop'
-            | 'dup'
-            | 'share'
-            | 'print'
-            | 'char_list'
-            | 'panic'
-            | 'assert'
-            | 'round'
-            | 'host_print'
-            | 'host_write'
-            | 'host_key'
-            | 'host_random'
-            | 'host_input',
-        id: string,
-        result: () => string,
-        generate: (body: Statement[]) => void,
-        parameter: () => string = () => type(id),
-    ): string => {
-        const key = cText`${kind}:${id}`;
-        const existing = unionHelpers.get(key);
-        if (existing) return use(existing);
-        const name = cText`${kind}_${spelling(id)}`;
-        unionHelpers.set(key, name);
-        use(name);
-        // The signature's types are the helper's, not its first caller's.
-        refs.within(name, () => {
-            const returned = result();
-            const signature = cText`${returned}${returned.endsWith('*') ? '' : ' '}${name}(${parameter()} value)`;
-            declarations.push(new Declaration(name, signature + ';'));
-            const body: Statement[] = ['(void)value;'];
-            generate(body);
-            helpers.push({ name, signature, body });
-        });
-        return name;
+    // The shared context for the families in `lower/`. Entries defined further down are
+    // forwarded lazily: a family only calls them once lowering reaches its use, after they exist.
+    const ctx: LowerContext = {
+        use,
+        spelling,
+        type,
+        element,
+        cc,
+        cText,
+        zero,
+        refs,
+        declarations,
+        helpers,
+        usesImport,
+        drop: (data, body) => drop(data, body),
+        duplicate: (expr, id) => duplicate(expr, id),
+        field,
+        joinCode,
+        layout,
+        layouts,
+        payload: (expr, id, n) => payload(expr, id, n),
+        tagValue,
+        unit,
+        variant: (id, n) => variant(id, n),
+        unsupported,
+        imports,
+        tagText,
+        unionHelper: (kind, id, result, generate, parameter) =>
+            unionHelper(kind, id, result, generate, parameter),
+        dot,
+        program,
+        packageNames,
     };
-    const conversions = new Map<string, string>();
-    /**
-     * An error as one of a larger union, whose cases are numbered differently. What a case
-     * holds is moved, boxes and all.
-     */
-    const converted = (error: Expr, from: string, to: string): Expr => {
-        if (from === to) return error;
-        // Singleton injections carry no tag choice. Transfer the original payload
-        // without copying or releasing it; the expression is evaluated once.
-        if (layout(from).fields.length === 1) {
-            const mapping = errorRowMapping(
-                layout(from).fields.map((f) => f.name),
-                layout(to).fields.map((f) => f.name),
-            );
-            const at = mapping.cases[0]!.to;
-            if (at < 0) return unsupported('An error its handler does not expect');
-            return cc`(${type(to)}){.tag = ${tagValue(to, at)}, .as.v${at} = ${dot(dot(error, 'as'), 'v0')}}`;
-        }
-        const key = cText`${from}>${to}`;
-        let name = conversions.get(key);
-        if (!name) {
-            const helper = packageNames.unique(cText`convert_error${conversions.size}`);
-            conversions.set(key, (name = helper));
-            refs.within(helper, () => {
-                const signature = cText`${type(to)} ${helper}(${type(from)} from)`;
-                declarations.push(new Declaration(helper, signature + ';'));
-                const target = layout(to).fields;
-                const mapping = errorRowMapping(
-                    layout(from).fields.map((f) => f.name),
-                    target.map((f) => f.name),
-                );
-                helpers.push({
-                    name: helper,
-                    signature,
-                    body: [
-                        ...layout(from).fields.map((f, n): Statement => {
-                            const at = mapping.cases[n]!.to;
-                            if (at < 0) return unsupported('An error its handler does not expect');
-                            return {
-                                head: cText`if (from.tag == ${tagValue(from, n)})`,
-                                body: [
-                                    cText`return (${type(to)}){.tag = ${tagValue(to, at)}, .as.v${at} = from.as.v${n}};`,
-                                ],
-                            };
-                        }),
-                        'abort();',
-                    ],
-                });
-            });
-        }
-        return cc`${use(name)}(${error})`;
-    };
+    const { unionHelper, unionHelpers, converted } = unionFamily(ctx);
     let raisedCounter = 0;
-    /** Vector operations are C functions generated once per vector layout on first use. */
-    const vectorHelpers = new Map<string, string>();
-    const vectorHelper = (
-        kind: string,
-        id: string,
-        result: () => string,
-        parameters: () => string,
-        generate: (body: Statement[]) => void,
-    ): string => {
-        const key = cText`${kind}:${id}`;
-        const existing = vectorHelpers.get(key);
-        if (existing) return use(existing);
-        const name = cText`vector_${kind}_${spelling(id)}`;
-        vectorHelpers.set(key, name);
-        use(name);
-        // The signature's types are the helper's, not its first caller's.
-        refs.within(name, () => {
-            const returned = result();
-            const signature = cText`${returned}${returned.endsWith('*') ? '' : ' '}${name}(${parameters()})`;
-            declarations.push(new Declaration(name, signature + ';'));
-            const body: Statement[] = [];
-            generate(body);
-            helpers.push({ name, signature, body });
-        });
-        return name;
-    };
-    /**
-     * A `slice` focus is a vector whose capacity says its elements belong to another, so
-     * freeing one traps: that happens only when the view is replaced. The checker refuses
-     * every way to move a view out. Programs without `slice` have no such vector.
-     */
-    const slices = usesImport('slice');
-    /** `slice(start, end)`: a view of part of a vector's buffer. */
-    const vectorSlice = (id: string): string =>
-        vectorHelper(
-            'slice',
-            id,
-            () => type(id),
-            () => cText`${type(id)} value, int64_t start, int64_t end`,
-            (body) =>
-                body.push(
-                    {
-                        head: 'if (start < 0 || end < start || (uint64_t)end > value.length)',
-                        body: ['abort();'],
-                    },
-                    cc`${type(id)} view = {0};`,
-                    {
-                        head: 'if (value.elements)',
-                        body: ['view.elements = value.elements + start;'],
-                    },
-                    'view.length = (size_t)(end - start);',
-                    'view.capacity = SIZE_MAX;',
-                    'return view;',
-                ),
-        );
-    /** `swapElements(i, j, ~v)`: moves two elements, writing through the shared buffer. */
-    const swapElements = (id: string, result: string): string =>
-        vectorHelper(
-            'swap',
-            id,
-            () => type(result),
-            () => cText`${type(id)} value, int64_t i, int64_t j`,
-            (body) =>
-                body.push(
-                    {
-                        head: 'if (i < 0 || (uint64_t)i >= value.length || j < 0 || (uint64_t)j >= value.length)',
-                        body: ['abort();'],
-                    },
-                    cc`${type(element(id))} held = value.elements[(size_t)i];`,
-                    'value.elements[(size_t)i] = value.elements[(size_t)j];',
-                    'value.elements[(size_t)j] = held;',
-                    cc`return ${zero(result)};`,
-                ),
-        );
-    /** `[:push:]` consumes the vector and appends, doubling the buffer when it is full. */
-    const vectorPush = (id: string): string =>
-        vectorHelper(
-            'push',
-            id,
-            () => type(id),
-            () => cText`${type(id)} value, ${type(element(id))} item`,
-            (body) =>
-                body.push(
-                    {
-                        head: 'if (value.length == value.capacity)',
-                        body: [
-                            // Doubling the byte count must not wrap around.
-                            {
-                                head: 'if (value.capacity > SIZE_MAX / 2 / sizeof item)',
-                                body: [cc`${use('laminar_out_of_memory')}("vector growth");`],
-                            },
-                            'size_t capacity = value.capacity ? value.capacity * 2 : 4;',
-                            cc`${type(element(id))} *elements = ${use('allocate_context')}(capacity * sizeof *elements);`,
-                            {
-                                head: 'for (size_t i = 0; i < value.length; i++)',
-                                body: ['elements[i] = value.elements[i];'],
-                            },
-                            {
-                                head: 'if (value.elements)',
-                                body: [cc`${use('release_context')}(value.elements);`],
-                            },
-                            'value.elements = elements;',
-                            'value.capacity = capacity;',
-                        ],
-                    },
-                    'value.elements[value.length++] = item;',
-                    'return value;',
-                ),
-        );
-    /** `array(n, init)`: n deep copies of init; the last element takes init itself. */
-    const vectorArray = (id: string): string =>
-        vectorHelper(
-            'array',
-            id,
-            () => type(id),
-            () => cText`int64_t length, ${type(element(id))} init`,
-            (body) => {
-                const none: Statement[] = [];
-                drop({ expression: 'init', layout: element(id) }, none);
-                body.push(
-                    {
-                        head: 'if (length < 0 || (uint64_t)length > SIZE_MAX / sizeof init)',
-                        body: ['abort();'],
-                    },
-                    cc`${type(id)} value = {0};`,
-                    { head: 'if (length == 0)', body: [...none, 'return value;'] },
-                    'value.length = value.capacity = (size_t)length;',
-                    cc`value.elements = ${use('allocate_context')}(value.length * sizeof *value.elements);`,
-                    {
-                        head: 'for (size_t i = 0; i + 1 < value.length; i++)',
-                        body: [cc`value.elements[i] = ${duplicate('init', element(id))};`],
-                    },
-                    'value.elements[value.length - 1] = init;',
-                    'return value;',
-                );
-            },
-        );
-    /** Address of element `index`, trapping unless it is an integer in range. */
-    const vectorAt = (id: string): string =>
-        vectorHelper(
-            'at',
-            id,
-            () => cText`${type(element(id))} *`,
-            () => cText`${type(id)} value, int64_t index`,
-            (body) =>
-                body.push(
-                    {
-                        head: 'if (index < 0 || (uint64_t)index >= value.length)',
-                        body: ['abort();'],
-                    },
-                    'return &value.elements[(size_t)index];',
-                ),
-        );
     const variant = (id: string, n: number) => {
         const f = layout(id).fields[n]!;
         if (f.kind === 'code' || !f.layout)
@@ -1060,92 +855,6 @@ export function lowerC(
         )}}`;
     };
     /** Two-argument helpers (structural equality), generated once per layout on first use. */
-    const pairHelpers = new Map<string, string>();
-    const pairHelper = (
-        kind: string,
-        id: string,
-        generate: (body: Statement[]) => void,
-    ): string => {
-        const key = cText`${kind}:${id}`;
-        const existing = pairHelpers.get(key);
-        if (existing) return use(existing);
-        const name = cText`${kind}_${spelling(id)}`;
-        pairHelpers.set(key, name);
-        use(name);
-        refs.within(name, () => {
-            const signature = cText`_Bool ${name}(${type(id)} left, ${type(id)} right)`;
-            declarations.push(new Declaration(name, signature + ';'));
-            const body: Statement[] = ['(void)left;', '(void)right;'];
-            generate(body);
-            helpers.push({ name, signature, body });
-        });
-        return name;
-    };
-    /** The layouts C compares with `==` and passes to a host by value. */
-    const isDirect = (kind: string) =>
-        kind === 'i64' ||
-        kind === 'f64' ||
-        kind === 'bool' ||
-        kind === 'char' ||
-        isWordStorage(kind);
-    /** Structural equality of two values of one layout, as a C boolean. */
-    const equalValues = (left: Expr, right: Expr, id: string): Expr => {
-        const l = layout(id);
-        if (isDirect(l.kind)) return cc`(${left} == ${right})`;
-        if (l.kind === 'unit') return '1';
-        if (l.kind === 'string') return cc`${use('string_same')}(${left}, ${right})`;
-        if (l.kind === 'union')
-            return cc`${pairHelper('equal', id, (body) => {
-                body.push({
-                    head: 'if (left.tag != right.tag)',
-                    body: ['return 0;'],
-                });
-                l.fields.forEach((_, n) => {
-                    const v = variant(id, n);
-                    body.push({
-                        head: cc`if (left.tag == ${tagValue(id, n)})`,
-                        body: [
-                            cc`return ${equalValues(payload('left', id, n), payload('right', id, n), v.layout)};`,
-                        ],
-                    });
-                });
-                body.push('return 1;');
-            })}(${left}, ${right})`;
-        if (l.kind === 'vector')
-            return cc`${pairHelper('equal', id, (body) => {
-                body.push(
-                    { head: 'if (left.length != right.length)', body: ['return 0;'] },
-                    {
-                        head: 'for (size_t i = 0; i < left.length; i++)',
-                        body: [
-                            {
-                                head: cc`if (!${equalValues('left.elements[i]', 'right.elements[i]', element(id))})`,
-                                body: ['return 0;'],
-                            },
-                        ],
-                    },
-                    'return 1;',
-                );
-            })}(${left}, ${right})`;
-        if (l.fields.some((f) => f.kind !== 'value'))
-            return unsupported('Equality of a value holding code');
-        return cc`${pairHelper('equal', id, (body) =>
-            body.push(
-                cc`return ${joinCode(
-                    l.fields.length
-                        ? l.fields.map((f, n) =>
-                              equalValues(
-                                  field('left', n),
-                                  field('right', n),
-                                  (f as { layout: string }).layout,
-                              ),
-                          )
-                        : ['1'],
-                    ' && ',
-                )};`,
-            ),
-        )}(${left}, ${right})`;
-    };
     const drop = (data: Data, body: Statement[]): void => {
         if (Array.isArray(data)) {
             const box = boxPart(data);
@@ -1234,6 +943,10 @@ export function lowerC(
             });
         }
     };
+    const { vectorHelper, slices, vectorSlice, swapElements, vectorPush, vectorArray, vectorAt } =
+        vectorFamily(ctx);
+    const { pairHelper, isDirect, equalValues } = equalityFamily(ctx);
+    const { print } = printFamily(ctx);
     /** `charList` consumes a string and builds its code points as a list, last first. */
     const charList = (result: string): string => {
         const nil = tagOf(result, 'nil'),
@@ -3285,108 +2998,6 @@ export function lowerC(
                 nativeCodes.get(id) ??
                 unsupported('Wrapper has no callable function'),
         );
-    };
-    // Test-only structured result adapter; never exports borrowed storage. Declared here
-    // because an uncaught throw is printed while the code below is lowered.
-    let printLoops = 0;
-    const descriptors = reportingDescriptors(program.semantic.generic.nominalTypes);
-    const print = (expr: Expr, id: string, body: Statement[]) => {
-        const l = layout(id);
-        const descriptor = layoutReportingDescriptor(l.key, descriptors);
-        if (descriptor) {
-            body.push(`fputs(${JSON.stringify(JSON.stringify(descriptor.opaque))}, stdout);`);
-            return;
-        }
-        if (l.kind === 'i64') body.push(`${use('print_int')}(${expr});`);
-        else if (isWordStorage(l.kind)) body.push(`${use('print_uint')}(${expr});`);
-        else if (l.kind === 'char') body.push(`${use('print_char')}(${expr});`);
-        else if (l.kind === 'f64') body.push(`${use('print_number')}(${expr});`);
-        else if (l.kind === 'bool') body.push(`fputs(${expr} ? "true" : "false", stdout);`);
-        else if (l.kind === 'unit') body.push('fputs("null", stdout);');
-        else if (l.kind === 'string') body.push(`${use('print_string')}(${expr});`);
-        else if (l.kind === 'vector') {
-            // Nested vectors nest loops; each needs its own index.
-            const i = `i${printLoops++}`;
-            const each: Statement[] = [{ head: `if (${i})`, body: ["putchar(',');"] }];
-            print(`${dot(expr, 'elements')}[${i}]`, element(id), each);
-            body.push(
-                "putchar('[');",
-                {
-                    head: `for (size_t ${i} = 0; ${i} < ${dot(expr, 'length')}; ${i}++)`,
-                    body: each,
-                },
-                "putchar(']');",
-            );
-        } else if (l.fields.every((f) => f.kind === 'value' && f.name.startsWith('item'))) {
-            body.push("putchar('[');");
-            l.fields.forEach((f, i) => {
-                if (i) body.push("putchar(',');");
-                print(field(expr, i), (f as { layout: string }).layout, body);
-            });
-            body.push("putchar(']');");
-        } else if (l.kind === 'union') {
-            const names = l.fields.map((f) => f.name);
-            const list = names.length === 2 && names[0] === 'nil' && names[1] === 'cons';
-            const name = unionHelper(
-                'print',
-                id,
-                () => 'void',
-                (body) => {
-                    if (list) {
-                        // The reference protocol prints cons cells as one JSON array.
-                        const cell = variant(id, 1);
-                        const tail = layout(cell.layout).fields[1] as { layout: string };
-                        if (tail.layout !== id) return unsupported('List tail changed its layout');
-                        body.push('int first = 1;', "putchar('[');");
-                        const loop: Statement[] = [
-                            { head: 'if (!first)', body: ["putchar(',');"] },
-                            'first = 0;',
-                        ];
-                        print(
-                            field(payload('value', id, 1), 0),
-                            (layout(cell.layout).fields[0] as { layout: string }).layout,
-                            loop,
-                        );
-                        loop.push(`value = ${field(payload('value', id, 1), 1)};`);
-                        body.push(
-                            { head: cText`while (value.tag == ${tagValue(id, 1)})`, body: loop },
-                            "putchar(']');",
-                        );
-                        return;
-                    }
-                    l.fields.forEach((f, n) => {
-                        const v = variant(id, n);
-                        const arm: Statement[] = [
-                            `fputs("{\\"kind\\":\\"variant\\",\\"name\\":\\"${tagText(f.name)}\\",\\"items\\":[", stdout);`,
-                        ];
-                        const contents = payload('value', id, n);
-                        const arity = constructorArity(
-                            program.semantic.generic.imports,
-                            l.key,
-                            f.name,
-                        );
-                        if (arity === undefined)
-                            return unsupported(`Unknown constructor ${f.name}`);
-                        if (arity === 1) print(contents, v.layout, arm);
-                        else
-                            for (let k = 0; k < arity; k++) {
-                                if (k) arm.push("putchar(',');");
-                                print(
-                                    field(contents, k),
-                                    (layout(v.layout).fields[k] as { layout: string }).layout,
-                                    arm,
-                                );
-                            }
-                        arm.push('fputs("]}", stdout);');
-                        body.push({
-                            head: `${n ? 'else if' : 'if'} (value.tag == ${tagValue(id, n)})`,
-                            body: arm,
-                        });
-                    });
-                },
-            );
-            body.push(`${name}(${expr});`);
-        } else unsupported('Entry result requires a host contract');
     };
     const functions: TranslationUnit['functions'] = program.code.map((c) =>
         refs.within(codes.get(c.id)!, () => {
