@@ -84,6 +84,14 @@ in `src/backend/storage.ts` and on `same` in `src/backend/imperative/code.ts`.
    the C `store` spells ``cc`${star(p)} = ${v};` ``, the Go one ``go`${star(p)} = ${v}` ``.
    Saves about 20 lines per target. Simple: the control flow is unchanged and the gate (lens
    and writeback lanes plus the snapshot diff) covers it directly.
+
+   **Complete.** `flush` lives in `src/backend/lens-storage.ts`, with the dialect narrowed to
+   `dot` and `store`: `star` only ever appeared inside `store`, so it is not a member. The
+   `store` hooks spell the star: C ``cc`${star(p)} = ${v};` ``, Go ``go`${star(p)} = ${v}` ``.
+   Both targets keep a one-line `flush` wrapper that binds their `dot`, `layout`, `storage` and
+   `read`. Snapshot before and after is identical (C 117,911 lines, Go 80,831, `diff -r` empty).
+   New unit tests in `test/backend-lens-storage.test.ts` cover a store through a read pointer
+   and the skip for a pointer that is its own address.
 3. **`incoming`** (complex, because of the leaf typing, not the amount of code). Add
    `incoming` with the `scatteredLeaf` hook: C builds `{ expression: sumValue(...), layout,
    scattered }`, Go builds the thunk with ``key: goText`scattered ${expression}` ``. The

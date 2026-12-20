@@ -1,6 +1,7 @@
 import { Storage, expression as code, type View, type Leaf, type Data } from '../storage.ts';
-import { same, type Expr } from '@/src/backend/imperative/code.ts';
+import type { Expr } from '@/src/backend/imperative/code.ts';
 import { boxPart, boxLayout } from '@/src/backend/storage.ts';
+import * as lensStorage from '@/src/backend/lens-storage.ts';
 import { variantPointers } from '@/src/backend/lens-storage.ts';
 import type { Statement } from '../syntax.ts';
 import type { LowerContext } from './context.ts';
@@ -154,29 +155,16 @@ export function storageFamily(ctx: LowerContext) {
             .map((f) => incoming(dot(expression, f.name), (f as { layout: string }).layout));
     };
 
-    const flush = (expression: Expr, id: string, data: Data, body: Statement[]) => {
-        const l = layout(id);
-        const f =
-            l.fields.find((f) => f.name === 'replacement') ??
-            l.fields.find((f) => f.name === 'read');
-        if (f?.kind === 'pointer' && f.layout) {
-            // An address denotes a live read of that exact storage, not a
-            // snapshot. Restoring it to itself cannot change the owner.
-            if (
-                !Array.isArray(data) &&
-                data.layout === f.layout &&
-                same(data.address, dot(expression, f.name))
-            )
-                return;
-            body.push(go`${star(dot(expression, f.name))} = ${read(data, f.layout)}`);
-            return;
-        }
-        const parts = storage.parts(data);
-        l.fields
-            .filter((f) => f.name.startsWith('item'))
-            .forEach((f, i) =>
-                flush(dot(expression, f.name), (f as { layout: string }).layout, parts[i]!, body),
-            );
-    };
+    const flush = (expression: Expr, id: string, data: Data, body: Statement[]) =>
+        lensStorage.flush(
+            { dot, store: (pointer, value) => go`${star(pointer)} = ${value}` },
+            layout,
+            storage,
+            read,
+            expression,
+            id,
+            data,
+            body,
+        );
     return { storage, read, incoming, flush };
 }

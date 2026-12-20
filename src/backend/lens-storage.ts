@@ -1,4 +1,7 @@
 import type { ConcreteLayout, ConcreteProgram } from '@/src/concrete-ir/concrete-ir.ts';
+import { same, type Expr } from '@/src/backend/imperative/code.ts';
+import type { Statement } from '@/src/backend/imperative/statements.ts';
+import type { Data } from '@/src/backend/storage.ts';
 
 /** Each target's own layout lookup, which already hides boxed unions. */
 export type LayoutLookup = (id: string) => ConcreteLayout;
@@ -71,4 +74,59 @@ export const endpoint = (
                 l.fields.every((f, i) => f.kind === 'value' && f.layout === children[i]),
         )?.id ?? unsupported('Missing lens read aggregate')
     );
+};
+
+/** The two spellings a target supplies to `flush`: a member access and an assignment through a pointer. */
+export type LensDialect = {
+    dot: (base: Expr, name: string) => Expr;
+    /** Assign `value` through `pointer`, as a statement. */
+    store: (pointer: Expr, value: Expr) => Statement;
+};
+
+/**
+ * Write the owner's contents back through the lens `expression` of layout `id`: one store per
+ * pointer field that a replacement (or a read pointer) reaches. `read` spells a leaf as a value
+ * of the layout it is given.
+ */
+export const flush = <L extends { layout: string; address?: Expr }>(
+    dialect: LensDialect,
+    layout: LayoutLookup,
+    storage: { parts(data: Data<L>): Data<L>[] },
+    read: (data: Data<L>, id: string) => Expr,
+    expression: Expr,
+    id: string,
+    data: Data<L>,
+    body: Statement[],
+): void => {
+    const l = layout(id),
+        f =
+            l.fields.find((f) => f.name === 'replacement') ??
+            l.fields.find((f) => f.name === 'read');
+    if (f?.kind === 'pointer' && f.layout) {
+        // An address denotes a live read of that exact storage, not a
+        // snapshot. Restoring it to itself cannot change the owner.
+        if (
+            !Array.isArray(data) &&
+            data.layout === f.layout &&
+            same(data.address, dialect.dot(expression, f.name))
+        )
+            return;
+        body.push(dialect.store(dialect.dot(expression, f.name), read(data, f.layout)));
+        return;
+    }
+    const parts = storage.parts(data);
+    l.fields
+        .filter((f) => f.name.startsWith('item'))
+        .forEach((f, i) =>
+            flush(
+                dialect,
+                layout,
+                storage,
+                read,
+                dialect.dot(expression, f.name),
+                (f as { layout: string }).layout,
+                parts[i]!,
+                body,
+            ),
+        );
 };

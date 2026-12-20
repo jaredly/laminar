@@ -4,7 +4,14 @@ import type {
     ConcreteLayout,
     ConcreteProgram,
 } from '../src/concrete-ir/concrete-ir.ts';
-import { endpoint, sumParts, variantPointers } from '../src/backend/lens-storage.ts';
+import {
+    endpoint,
+    flush,
+    sumParts,
+    variantPointers,
+    type LensDialect,
+} from '../src/backend/lens-storage.ts';
+import type { Data } from '../src/backend/storage.ts';
 
 const layoutOf = (id: string, fields: ConcreteField[], kind: ConcreteLayout['kind'] = 'record') =>
     ({ id, key: id, kind, fields }) as ConcreteLayout;
@@ -21,6 +28,14 @@ const layouts = new Map<string, ConcreteLayout>([
     ['Lens', scattered],
     ['Plain', layoutOf('Plain', [{ name: 'item0', kind: 'value', layout: 'Int' }])],
     ['Ref', layoutOf('Ref', [{ name: 'read', kind: 'pointer', layout: 'Target' }])],
+    ['Int', layoutOf('Int', [])],
+    [
+        'Pair',
+        layoutOf('Pair', [
+            { name: 'item0', kind: 'value', layout: 'Ref' },
+            { name: 'item1', kind: 'value', layout: 'Int' },
+        ]),
+    ],
 ]);
 const lookup = (id: string): ConcreteLayout => {
     const l = layouts.get(id);
@@ -58,5 +73,42 @@ describe('shared lens storage', () => {
     test('endpoint of a scattered lens is its union, and of a read pointer its target', () => {
         expect(endpoint(lookup, program, fail, 'Lens', 'read')).toBe('Tag');
         expect(endpoint(lookup, program, fail, 'Ref', 'read')).toBe('Target');
+    });
+
+    test('flush stores each pointer a lens reaches, and skips one that is its own address', () => {
+        type Leaf = { expression: string; layout: string; address?: string };
+        const dialect: LensDialect = {
+            dot: (base, name) => `${base}.${name}`,
+            store: (pointer, value) => `${pointer} = ${value};`,
+        };
+        const storage = { parts: (d: Data<Leaf>) => d as Data<Leaf>[] };
+        const read = (d: Data<Leaf>) => `read(${(d as Leaf).expression})`;
+        const pair = (ref: Leaf): Data<Leaf>[] => [ref, { expression: 'n', layout: 'Int' }];
+
+        const body: string[] = [];
+        flush(
+            dialect,
+            lookup,
+            storage,
+            read,
+            'lens',
+            'Pair',
+            pair({ expression: 'x', layout: 'Target' }),
+            body,
+        );
+        expect(body).toEqual(['lens.item0.read = read(x);']);
+
+        const own: string[] = [];
+        flush(
+            dialect,
+            lookup,
+            storage,
+            read,
+            'lens',
+            'Pair',
+            pair({ expression: 'x', layout: 'Target', address: 'lens.item0.read' }),
+            own,
+        );
+        expect(own).toEqual([]);
     });
 });
