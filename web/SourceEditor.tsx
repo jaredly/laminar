@@ -12,7 +12,13 @@ export const SourceEditor = React.forwardRef<
     { value: string; onChange: (source: string) => void }
 >(function SourceEditor({ value, onChange }, ref) {
     const element = React.useRef<HTMLDivElement>(null);
+    const gutter = React.useRef<HTMLDivElement>(null);
     const jar = React.useRef<CodeJar | null>(null);
+    const lineCount = value.split('\n').length;
+    const lineNumbers = React.useMemo(
+        () => Array.from({ length: lineCount }, (_, index) => index + 1).join('\n'),
+        [lineCount],
+    );
     const change = React.useRef(onChange);
     change.current = onChange;
     const currentValue = React.useRef(value);
@@ -80,17 +86,34 @@ export const SourceEditor = React.forwardRef<
         };
     }, []);
     React.useEffect(() => {
+        const editor = element.current!;
+        const syncScroll = () => {
+            if (gutter.current)
+                gutter.current.style.transform = `translateY(${-editor.scrollTop}px)`;
+        };
+        syncScroll();
+        editor.addEventListener('scroll', syncScroll, { passive: true });
+        return () => editor.removeEventListener('scroll', syncScroll);
+    }, []);
+    React.useEffect(() => {
         if (jar.current?.toString() !== value) jar.current?.updateCode(value);
     }, [value]);
     return (
-        <div
-            ref={element}
-            className="source-editor"
-            role="textbox"
-            aria-label="Laminar source code"
-            aria-multiline="true"
-            spellCheck={false}
-        />
+        <div className="source-editor-frame">
+            <div className="source-editor-gutter" aria-hidden="true">
+                <div ref={gutter} className="source-editor-gutter-lines">
+                    {lineNumbers}
+                </div>
+            </div>
+            <div
+                ref={element}
+                className="source-editor"
+                role="textbox"
+                aria-label="Laminar source code"
+                aria-multiline="true"
+                spellCheck={false}
+            />
+        </div>
     );
 });
 
