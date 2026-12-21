@@ -49,6 +49,8 @@ type RunOptions = {
     args?: Uint8Array;
     /** Compares `output` after this normalization, for lines whose content is not fixed. */
     normalize?: (output: string) => string;
+    /** Compares `events` after this normalization, for frames whose content is not fixed. */
+    normalizeEvents?: (events: unknown[]) => unknown[];
 };
 
 /** A thrown value in a stable, engine-independent form. */
@@ -127,11 +129,17 @@ function parity(
     expect(checked.diagnostics).toEqual([]);
     expect(checked.hosted?.platform).toBeDefined();
     const normalize = options.normalize ?? ((output: string) => output);
+    const normalizeEvents = options.normalizeEvents ?? ((events: unknown[]) => events);
     const reference = execute(checked, 'reference', host, options);
     const compiled = execute(checked, 'ts', host, options);
-    expect({ ...compiled, output: normalize(compiled.output) }).toEqual({
+    expect({
+        ...compiled,
+        output: normalize(compiled.output),
+        events: normalizeEvents(compiled.events),
+    }).toEqual({
         ...reference,
         output: normalize(reference.output),
+        events: normalizeEvents(reference.events),
     });
     return reference;
 }
@@ -264,8 +272,20 @@ describe('text-game', () => {
     });
 
     it('runs the snake game to its q exit identically', () => {
+        // Food placement is clock-seeded in the browser host, so the two runs may place it
+        // differently; every other glyph, and the exit status, must match.
+        const withoutFood = (events: unknown[]) =>
+            events.map((event) =>
+                event && typeof event === 'object' && (event as { kind?: unknown }).kind === 'frame'
+                    ? {
+                          ...(event as { kind: 'frame'; text: string }),
+                          text: (event as { text: string }).text.replaceAll('*', '.'),
+                      }
+                    : event,
+            );
         const outcome = parity(snake, playground('text-game/apps/snake-game.lm'), textGame, {
             replies: [['w'], ['q']],
+            normalizeEvents: withoutFood,
         });
         expect(outcome.exit).toBe(0);
         expect(outcome.events.at(-1)).toEqual({ kind: 'exit', status: 0 });

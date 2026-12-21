@@ -37,10 +37,21 @@ fn play(state: State): Int {
     }
 }
 
-fn platformRun(): Int {
+fn game(): Int {
     let state = init()
     Screen.show(display(state))
     play(state)
+}
+
+// The contract allows the application's functions to draw random numbers, whose only checked
+// failure is an out-of-range bound. Map it to exit status 64, as the demo-io driver does. The
+// wildcard arm avoids naming the platform module here, since not every application imports it.
+fn platformRun(): Int {
+    try {
+        game()
+    } catch {
+        _ -> 64
+    }
 }
 
 // Foreign startup explicitly roots platformRun; final-expression execution is unused.

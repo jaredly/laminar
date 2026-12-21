@@ -32,6 +32,18 @@ export function frameMilliseconds(fps: number): number {
 const isKeyList = (reply: unknown): reply is string[] =>
     Array.isArray(reply) && reply.every((key) => typeof key === 'string');
 
+/** xorshift32 (13, 17, 5), shared by every draw in a run, as in each backend's runtime. */
+function randomSource(seed?: number) {
+    let state = 0;
+    return (bound: number) => {
+        if (state === 0) state = (seed ?? Date.now()) >>> 0 || 2463534242;
+        state = (state ^ (state << 13)) >>> 0;
+        state = (state ^ (state >>> 17)) >>> 0;
+        state = (state ^ (state << 5)) >>> 0;
+        return state % bound;
+    };
+}
+
 /** The canonical browser key names, as `KeyboardEvent.key` spells them. */
 const namedKeys = new Set([
     'ArrowUp',
@@ -74,8 +86,15 @@ export function textGameKey(event: TextGameKeyEvent): string | undefined {
  * The text-game operations, keyed by Laminar qualified name. `Input.wait` suspends for one frame
  * and answers with the keys received in it. The view answers `null` when input has ended, which
  * is the declared `Closed`. Any other reply is a failure of the view, not of the program.
+ * `Random.below` draws through one xorshift32 stream per operations record; `options.seed` pins
+ * it (the CLI reads `LAMINAR_SEED`), and it defaults to the clock.
  */
-export function textGameOperations(show: (text: string) => void, suspend: Suspend) {
+export function textGameOperations(
+    show: (text: string) => void,
+    suspend: Suspend,
+    options: { seed?: number } = {},
+) {
+    const below = randomSource(options.seed);
     return {
         'Screen.show'(text: string): null {
             show(text);
@@ -87,6 +106,11 @@ export function textGameOperations(show: (text: string) => void, suspend: Suspen
             if (!isKeyList(reply))
                 throw new Error('Input.wait: the frame reply is not a list of key names');
             return reply;
+        },
+        'Random.below'(bound: number): number {
+            if (!Number.isInteger(bound) || bound < 1 || bound >= 2 ** 32)
+                throw new LaminarThrow({ tag: 'InvalidRandomBound', items: [bound] });
+            return below(bound);
         },
     };
 }

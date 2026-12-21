@@ -2,7 +2,7 @@
     "schemaVersion": 1,
     "id": "local:text-game",
     "root": ".",
-    "modules": ["Screen", "Input"],
+    "modules": ["Screen", "Input", "Random"],
     "entries": ["platformRun"],
     "link": {
         "imports": ["Input", "Screen"],
@@ -15,7 +15,8 @@
             "abiVersion": 1,
             "operations": {
                 "Screen.show": "show",
-                "Input.wait": "wait"
+                "Input.wait": "wait",
+                "Random.below": "below"
             },
             "exports": {
                 "platformRun": "platformRun"

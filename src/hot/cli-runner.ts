@@ -165,11 +165,11 @@ export function runHotCommand(request: HotCommandRequest): number {
             platform === demoIoPlatformId
                 ? demoIoOperations((text) => void process.stdout.write(text), files, { seed })
                 : platform === textGamePlatformId
-                  ? textGameOperations(showFrame, (kind, payload) => ({
-                        op: 'platform',
-                        kind,
-                        payload,
-                    }))
+                  ? textGameOperations(
+                        showFrame,
+                        (kind, payload) => ({ op: 'platform', kind, payload }),
+                        { seed },
+                    )
                   : undefined;
         if (!platformOperations) return;
         const adapter = createBrowserHostAdapter(platformOperations, {

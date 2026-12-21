@@ -1230,17 +1230,25 @@ platform "local:text-game"
 requires {
     type State
     fps :: U32
-    init :: () ={![]}> State
-    step :: (State) ={![]}> State
-    onKey :: (State, String) ={![]}> State
-    display :: (State) ={![]}> String
-    done :: (State) ={![]}> Bool
+    init :: () ={Random.Error, !Random.Draw}> State
+    step :: (State) ={Random.Error, !Random.Draw}> State
+    onKey :: (State, String) ={Random.Error, !Random.Draw}> State
+    display :: (State) ={Random.Error, !Random.Draw}> String
+    done :: (State) ={Random.Error, !Random.Draw}> Bool
 }
-exposes []
+exposes [Random]
 ```
 
 `Screen.show` and `Input.wait` are private hosted modules (the manifest's `link.imports` supplies
-them to the linked entry; the application never imports them). Two design points are worth stealing:
+them to the linked entry; the application never imports them). `Random.lm` is public: an
+application writes `import pf.Random` and calls `Random.below(n)`, the same hosted operation as in
+`demo-io`, with its own xorshift32 stream seeded from `LAMINAR_SEED` or the clock. The contract
+allows every application function to draw from it (`!Random.Draw`) and carry its checked
+`InvalidRandomBound` error; an app whose function uses fewer effects or throws fewer errors than
+`requires` lists (including one that never draws) stays compatible. `entry.lm` catches the
+remaining error with a wildcard arm — not every app imports `Random` — and returns exit status
+`64`, so an out-of-range bound ends the run instead of escaping the entry. Two design points are
+worth stealing:
 
 - **`done` exists because every contract function returns `State`.** Without it a game has no way to
   end: the loop checks `done` after each rendered frame, so the final frame is the done state, then
