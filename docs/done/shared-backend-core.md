@@ -1,9 +1,8 @@
 # Shared imperative backend core for Go and C
 
-Status: steps 1–4 and their follow-up slices are implemented. Step 5 (unifying the
-per-instruction lowering) is re-planned below as phases 0–9, refreshed 2026-12-19. Phases
-0–8 are complete; phase 9 (close out, with the "Kept per target" list) remains. This is step 11 of the [tech-debt audit](../spikes/tech-debt.md).
-Related: [readable compiler output](compiler-output-readability.md),
+Status: complete (2026-12-20). Steps 1–4, their follow-up slices and step 5 (phases 0–9
+below) are implemented. This was step 11 of the [tech-debt audit](../spikes/tech-debt.md).
+Related: [readable compiler output](../plans/compiler-output-readability.md),
 [C backend](../c-backend.md), [Go plan](../done/go-codegen-plan.md).
 
 The Zig backend was shelved on 2026-11-30 (tag `archive/zig-backend`). Mentions of Zig
@@ -12,7 +11,7 @@ in the sections below are historical.
 ## Problem
 
 The readability work recorded in
-[compiler-output-readability.md](compiler-output-readability.md) improved only
+[compiler-output-readability.md](../plans/compiler-output-readability.md) improved only
 the Go output. The C output still has the problems that work fixed for Go:
 traversal-numbered functions (`fn0`), numbered layouts (`L4`), numbered
 temporaries (`v13`), and a `(void)v13;` after every local. Most of the issues
@@ -668,7 +667,7 @@ Done after the last slice above, and not yet recorded in it:
   gone. The *per-type marshalling helpers* are still `wireHelper` closures inside both
   `lower.ts` files.
 - Fatal traps and checked runtime errors
-  ([checked-runtime-errors](checked-runtime-errors-plan.md), phases 1–6) changed what a
+  ([checked-runtime-errors](../plans/checked-runtime-errors-plan.md), phases 1–6) changed what a
   lowerer must emit for errors. The shared passes needed no change.
 - A direct Wasm backend exists. It lowers `ConcreteProgram` to bytes and does not use the
   imperative tree. It is **out of scope** here, except as a consumer of the conformance
@@ -1396,10 +1395,29 @@ complete here when it lands.
      `closureLens`, `sumUnion`, `make-callable`, `scope`, `throw`, `try`, `case`/
      `case-focus`, `simpleNative` and the Go host helpers, the block dispatch and operand
      capture, `defer`/`phi`/`snapshot`/`copyRead` (Go only) and `suppressUnused` (C only).
-9. **Close out** (simple). Record final sizes and the "Kept per target" list. Set the
-   status line, mark tech-debt step 11 done with a link, remove the blanket `(void)value;`
-   if still present, and move this plan to `docs/done/`. **corpus**: run the full native
-   and Go corpora once, when asked.
+9. ✅ **Close out** (simple, complete 2026-12-20). Final sizes and the "Kept per target"
+   list are above (phase 8) and in the table below. The blanket `(void)value;` is gone from
+   the generated union and equality helpers: `markUnusedParameters` in
+   `src/backends/c/lower/function.ts` now marks only a parameter the generated body never
+   reads. Emitted C changes only by those lines (and a few `else if` chains that lost their
+   leading marker and now start with `if`); Go is unchanged. The marshalling helpers in
+   `boundary-marshal.ts` keep their scalar-case markers: they are boundary code, not
+   instruction lowering. Tech-debt step 11 is marked done. The **corpus** run (full native
+   under ASan/UBSan at `-O0`/`-O2`, and Go) was not run here; do it when asked. Targeted
+   `test:native` for `print`, `types`, `output-shape` and `runtime-spec` (117 tests) pass
+   with `-Wall -Werror`.
+
+   | Measure | Baseline | Final |
+   | --- | ---: | ---: |
+   | C emitted lines (818 programs) | 118,766 | 116,721 |
+   | C `(void)` | 5,982 | 4,792 |
+   | Go emitted lines | 80,831 | 80,831 |
+   | C lowerer (`lower.ts` + `lower/`) | 6,139 (audit) | 5,620 |
+   | Go lowerer (`lower.ts` + `lower/`) | 5,742 (audit) | 5,800 |
+   | Shared `src/backend/` (+ `imperative/`) | n/a | 5,325 |
+
+   The Go lowerer did not shrink: its sharing moved into `src/backend/`, and it gained
+   dialect wiring. The gain is one implementation of each shared rule, not fewer lines.
 
 Phases 3 and 4 are independent of 5–8 and can land first; phase 2 is independent of all
 of them. Phases 5 onward need the baseline from phase 0 and must not run alongside other

@@ -3,7 +3,7 @@
 Status: implemented (2026-12-18); phases 1–6 shipped, and the optional phase 7 was split into
 [boundary-assembly-drivers.md](boundary-assembly-drivers.md). Independent of steps 6–7;
 implements step 8 of [tech-debt spike §10.4](../spikes/tech-debt.md) (§5.2). Coordinate with
-[shared-backend-core.md](../plans/shared-backend-core.md): it changes `backends/c` and
+[shared-backend-core.md](../done/shared-backend-core.md): it changes `backends/c` and
 `backends/go` lowerers, and this plan only moves boundary-specific files out of
 `src/boundary/emit/`.
 

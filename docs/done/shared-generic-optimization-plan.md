@@ -8,7 +8,7 @@ C/Go preserve both canonical forms through specialization and concrete lowering.
 Supersedes [TypeScript readability: native operations and simple lenses](ts-output-readability-followup-plan.md).
 Builds on [Readable TypeScript output](ts-output-readability-plan.md),
 [compiler output readability](../plans/compiler-output-readability.md), and
-[shared imperative backend core](../plans/shared-backend-core.md).
+[shared imperative backend core](../done/shared-backend-core.md).
 
 ## Objective
 

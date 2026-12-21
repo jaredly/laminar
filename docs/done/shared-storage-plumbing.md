@@ -1,7 +1,7 @@
 # Shared storage and lens plumbing (phase 7 of the shared backend core)
 
 Status: complete. Phases 1 and 2 shipped, phase 3 resolved as kept per target, phase 4 closed out. Follows the audit recorded under phase 7 of
-[shared-backend-core](../plans/shared-backend-core.md); read its "Audit result" bullets first, they hold
+[shared-backend-core](../done/shared-backend-core.md); read its "Audit result" bullets first, they hold
 the per-helper hook counts. Only the helpers that passed the stop rule are in scope:
 `sumParts`, `endpoint`, `flush`, `incoming` (the last was later kept per target, see phase 3). `read`, `rewrap`, `splitWrapper`, `storage`
 (the split function), `sumValue`, `sumWriteBack`, `onlyCase` and `element` stay per target

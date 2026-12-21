@@ -1,7 +1,7 @@
 # Define `Number::toString` in Laminar
 
 Status: proposed (2026-12-19). Found while doing phase 1 of
-[shared-backend-core](../plans/shared-backend-core.md).
+[shared-backend-core](../done/shared-backend-core.md).
 
 ## Goal
 
@@ -78,6 +78,6 @@ speed and size, and number-heavy output loops are common in examples and benchma
 
 ## Depends on
 
-- [Runtime-spec conformance tables](../plans/shared-backend-core.md) (phase 2 of shared-backend-core), which
+- [Runtime-spec conformance tables](../done/shared-backend-core.md) (phase 2 of shared-backend-core), which
   provide the vector harness for every target.
 - Whatever primitives the algorithm turns out to need (see Scope).

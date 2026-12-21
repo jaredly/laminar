@@ -2,6 +2,7 @@ import type { Expr } from '@/src/backend/imperative/code.ts';
 import { Declaration } from '@/src/backend/reachable.ts';
 import { isWordStorage } from '@/src/scalars.ts';
 import type { Statement } from '../syntax.ts';
+import { markUnusedParameters } from './function.ts';
 import type { LowerContext } from './context.ts';
 
 /**
@@ -44,8 +45,9 @@ export function equalityFamily(ctx: LowerContext) {
         refs.within(name, () => {
             const signature = cText`_Bool ${name}(${type(id)} left, ${type(id)} right)`;
             declarations.push(new Declaration(name, signature + ';'));
-            const body: Statement[] = ['(void)left;', '(void)right;'];
+            const body: Statement[] = [];
             generate(body);
+            markUnusedParameters(body, ['left', 'right']);
             helpers.push({ name, signature, body });
         });
         return name;

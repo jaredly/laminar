@@ -549,7 +549,7 @@ Measurements:
   comes from `backend/text.ts`.
 
 This is partially addressed by
-[`docs/plans/shared-backend-core.md`](../plans/shared-backend-core.md) ("steps 1–4
+[`docs/done/shared-backend-core.md`](../done/shared-backend-core.md) ("steps 1–4
 implemented, follow-up slices in progress"). That plan already extracted the
 imperative expression/statement tree, locals, writeback, naming, tag names and
 structural reachability. The audit confirms the remaining debt and adds two
@@ -1154,7 +1154,7 @@ or localized; "complex" phases change contracts and need characterization tests.
 | 8 | Introduce `BackendEmitter`/`BoundaryTarget` registry; move target boundary source generation into backends | complex |
 | 9 | Split platform config/link/check/project; replace probe-based requirement checking with compatibility checks. **Done**: [`platform-split.md`](../done/platform-split.md) | complex |
 | 10 | Decompose `Inferencer` behind concern interfaces (ownership, effects/throws, annotations, nominal resolution, diagnostics). **Done**: [`inferencer-decomposition.md`](../done/inferencer-decomposition.md) | complex |
-| 11 | Complete shared-backend-core remaining slices; add runtime-semantics conformance tables. Planned, phases 0–9: [`shared-backend-core.md`](../plans/shared-backend-core.md) | complex, planned |
+| 11 | Complete shared-backend-core remaining slices; add runtime-semantics conformance tables. **Done**: [`shared-backend-core.md`](../done/shared-backend-core.md) | complex |
 | 12 | Unify schema shape/codec specification; add a shared conformance set | complex |
 | 13 | Consolidate web/CLI worker sessions and drivers; enforce dependency boundaries with a test | complex |
 
@@ -1169,7 +1169,7 @@ happen before step 7 so cache decorators wrap a single pipeline instead of two.
 
 ### 10.5 Existing plans to build on
 
-- [`shared-backend-core.md`](../plans/shared-backend-core.md): shared imperative
+- [`shared-backend-core.md`](../done/shared-backend-core.md): shared imperative
   backend core for Go and C. Continue it; do not start a second backend-unification
   effort.
 - [`retire-implicit-main.md`](../plans/retire-implicit-main.md): remove implicit

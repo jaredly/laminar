@@ -7,7 +7,7 @@ Builds on [Readable TypeScript output](ts-output-readability-plan.md) and
 [Shared generic optimization](shared-generic-optimization-plan.md). Retain their
 completed behavior and verified `OptimizedProgram` boundary. Related:
 [compiler output readability](../plans/compiler-output-readability.md) and
-[shared backend core](../plans/shared-backend-core.md).
+[shared backend core](../done/shared-backend-core.md).
 
 ## Goal
 

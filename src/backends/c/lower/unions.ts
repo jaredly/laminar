@@ -2,6 +2,7 @@ import type { Expr } from '@/src/backend/imperative/code.ts';
 import { Declaration } from '@/src/backend/reachable.ts';
 import type { Statement } from '../syntax.ts';
 import { errorRowMapping } from '@/src/optimized-ir/errors.ts';
+import { markUnusedParameters } from './function.ts';
 import type { LowerContext, UnionHelperKind } from './context.ts';
 
 /** Union and conversion helpers: recursive C functions per union layout, and error conversions. Moved verbatim out of `lowerC`; `ctx` carries what these bodies read. */
@@ -43,8 +44,9 @@ export function unionFamily(ctx: LowerContext) {
             const returned = result();
             const signature = cText`${returned}${returned.endsWith('*') ? '' : ' '}${name}(${parameter()} value)`;
             declarations.push(new Declaration(name, signature + ';'));
-            const body: Statement[] = ['(void)value;'];
+            const body: Statement[] = [];
             generate(body);
+            markUnusedParameters(body, ['value']);
             helpers.push({ name, signature, body });
         });
         return name;

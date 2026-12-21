@@ -1,7 +1,7 @@
 # Shared instruction-lowering bookkeeping (phase 8 of the shared backend core)
 
 Status: complete. Phases 1 to 8 landed; the parent plan's phase 8 is marked done. Follows the
-audit recorded under phase 8 of [shared-backend-core](../plans/shared-backend-core.md); read its "Audit result" bullets first, they hold
+audit recorded under phase 8 of [shared-backend-core](../done/shared-backend-core.md); read its "Audit result" bullets first, they hold
 the per-unit hook counts and the "Kept per target" list. Only the units that passed the stop
 rule are in scope. The instruction handlers (`lowerCall`, `lowerConstruct`, `lowerClosure`,
 `lowerBranch`, `adapt`, `closureLens`, `leave`, `open`, `bind`, `emitMatch`, `matches`,

@@ -1,7 +1,8 @@
 import type { Expr } from '@/src/backend/imperative/code.ts';
 import type { ForwardPlan as SharedPlan, Lens as SharedLens } from '@/src/backend/lens-forward.ts';
 import type { Locals } from '@/src/backend/imperative/locals.ts';
-import { isLocal, isScope, mapScope } from '@/src/backend/imperative/statements.ts';
+import { isExpr } from '@/src/backend/imperative/code.ts';
+import { isLocal, isScope, mapScope, visit } from '@/src/backend/imperative/statements.ts';
 import type {
     ConcreteABI,
     ConcreteBlock,
@@ -192,4 +193,20 @@ export function suppressUnused(
         ...parameters.filter((n) => !used.has(n)).map((n) => locals.template`(void)${n};`),
         ...walk(body),
     ];
+}
+
+/**
+ * `(void)name;` for each parameter of a helper whose body never reads it, ahead of the body.
+ * Helper bodies are text, so a read is a whole-word mention outside a string literal and not
+ * after `.` or `->`.
+ */
+export function markUnusedParameters(body: Statement[], parameters: readonly string[]): void {
+    const texts: string[] = [];
+    visit(body, (s) => {
+        if (isLocal(s)) texts.push(String(s.value ?? ''));
+        else if (isExpr(s)) texts.push(String(s));
+    });
+    const code = texts.join('\n').replace(/"(?:[^"\\]|\\.)*"/g, '""');
+    const unused = parameters.filter((n) => !new RegExp(`(?<![.>\\w])${n}\\b`).test(code));
+    body.unshift(...unused.map((n) => `(void)${n};`));
 }
