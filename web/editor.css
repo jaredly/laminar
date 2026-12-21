@@ -184,7 +184,9 @@ select {
     padding: 22px;
     outline: none;
     tab-size: 4;
-    white-space: pre;
+    /* CodeJar sets pre-wrap inline; keep lines unwrapped so the gutter stays aligned. */
+    white-space: pre !important;
+    overflow-wrap: normal !important;
     font:
         13px/1.75 ui-monospace,
         SFMono-Regular,
