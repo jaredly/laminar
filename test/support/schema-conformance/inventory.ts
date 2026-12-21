@@ -316,7 +316,7 @@ export const deliberateGaps: readonly { rule: string; note: string }[] = [
     },
     {
         rule: 'expected text for every shared error code',
-        note: 'Phase 2 compares the Laminar and JS expected text for every shared reject case. They agree except where a nominal field is missing: Laminar names the type, JS the structural kind (documented blocker nominal-field-expected-text in ./blockers.ts, resolved by the planner in plan phase 4). Fixtures pin code and path; validatorOnly cases and rejects pin JS expected text where an existing test does.',
+        note: 'Phase 2 compares the Laminar and JS expected text for every shared reject case. They agree except where a nominal field is missing: Laminar names the type, JS the structural kind (documented blocker nominal-field-expected-text in ./blockers.ts). The phase 4 planner decides slot expected text uses the canonical nominal name (node.expected) while structural errors use node.kindExpected; the phase 5/6 emitters render those, then drop the blocker. Fixtures pin code and path; validatorOnly cases and rejects pin JS expected text where an existing test does.',
     },
     {
         rule: 'userland capability use: JSON, CLI, Form and application schema resolution',

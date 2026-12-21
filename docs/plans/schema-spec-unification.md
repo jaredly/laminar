@@ -173,7 +173,7 @@ existing recursive and cross-module fixtures; existing schema tests pass unchang
 - Fingerprints, descriptors and versions are unchanged; existing schema tests pass without
   import changes (they resolve through the `schema-shapes.ts` re-export).
 
-### Phase 4 — Target-neutral planner (complex)
+### Phase 4 — Target-neutral planner (complex) [complete]
 
 Add `src/schema/plan.ts` (pure TypeScript, no Laminar/JS text generation):
 
@@ -190,6 +190,33 @@ Add `src/schema/plan.ts` (pure TypeScript, no Laminar/JS text generation):
 Acceptance: unit tests in `test/schema-plan.test.ts` assert plans/constants for representative
 shapes (every kind, defaults, recursion, cross-module nominal, wire conversion); the planner has
 no dependency on emit syntax.
+
+**Completed:**
+- Added `src/schema/plan.ts`: `planSchema(identity, shapes, options)` produces a `SchemaPlan`
+  (root name/description, integer policy, transport version, expanded `PlanNode` tree with `rec`
+  labels and nominal metadata, nominal closure, recursion flag). Each node carries its validation
+  and encoding operations, precomputed error code/expected text, missing/duplicate field policies
+  and normalized portable defaults (signed zero as `-0`). Exported shared data: `schemaInputTags`
+  (constructors and tags 1–10), `schemaLimits`, `schemaErrorCodes`, `schemaExpectedText`,
+  `schemaKindExpected`, `schemaScalarExpected`, `schemaIntegerRules`/`integerBounds`/
+  `integerInRange`, `schemaFloatRules`, `schemaScalarRules`, `schemaConventions`,
+  `schemaTransportEncodings`/`schemaTransportLayout`, and `portableDefault`.
+- Moved `schemaTransportVersion` into `src/schema/spec.ts` (still re-exported by
+  `schema-library.ts`/`schema-shapes.ts`); exported `PortableSchemaDefault`/`portableDefault` and
+  extracted the shared `expandSchemaSpecWith` expansion (used by both `expandSchemaSpec` and the
+  planner), so recursion labels cannot drift.
+- `schema-library.ts` imports limits, scalar bounds/rules, error codes and expected text from the
+  planner instead of restating them; `schema-derive.ts` uses planner expected text, integer range
+  and float signed-zero rules; `schema-js.ts` renders planner bounds, tags, limits, error codes
+  and expected text. Fingerprints, encoding/transport versions (4/3) and behavior are unchanged.
+- Expected text decision for `nominal-field-expected-text`: a plan node's slot `expected` uses the
+  canonical nominal name (`Mode`, `Inner`, `UserId`), while its own structural failures use
+  `kindExpected` (`enum`, `record`, `Int`). Phases 5/6 render these fields and then drop the
+  blocker; it still reproduces in the current emitters.
+- Added `test/schema-plan.test.ts` (20 tests) covering constants, every node kind, defaults and
+  signed zero, exact/default Int bounds, recursion labels, mutual recursion, cross-module
+  nominals, wire conversion, and a check that the planner imports only `./spec.ts` and produces
+  plain data without code-generation dependencies.
 
 ### Phase 5 — Laminar emitter and `Schema.lm` runtime (complex)
 

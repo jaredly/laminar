@@ -11,6 +11,13 @@ import { descriptionAt, type DocIndex } from './doc-comments.ts';
 import { TypeDiagnostic } from './types.ts';
 import { compareCodePoints } from '../core/text.ts';
 import { schemaScalars, type Scalar, type SchemaDefault } from '../schema/spec.ts';
+import {
+    integerInRange as schemaIntegerInRange,
+    schemaErrorCodes,
+    schemaExpectedText,
+    schemaFloatRules,
+    schemaKindExpected,
+} from '../schema/plan.ts';
 
 export type { Scalar, SchemaDefault };
 
@@ -599,24 +606,14 @@ const isShape = (value: Shape | TypeDiagnostic): value is Shape =>
 const constructorOf = (value: Linear): { name: string; args: readonly Linear[] } | undefined =>
     value.type === 'constructor' ? { name: value.name, args: value.args } : undefined;
 
+const integerScalars = new Set(['U8', 'U32', 'Int', 'U64']);
 /** Whether exact integer text fits the scalar's inherent range. */
-const integerInRange = (text: string, scalar: string): boolean => {
-    if (!/^-?(?:0|[1-9][0-9]*)$/u.test(text)) return false;
-    const value = BigInt(text);
-    switch (scalar) {
-        case 'U8':
-            return value >= 0n && value <= 255n;
-        case 'U32':
-            return value >= 0n && value <= 4294967295n;
-        case 'U64':
-            return value >= 0n && value <= 18446744073709551615n;
-        default:
-            return value >= -9223372036854775808n && value <= 9223372036854775807n;
-    }
-};
+const integerInRange = (text: string, scalar: string): boolean =>
+    integerScalars.has(scalar) &&
+    schemaIntegerInRange(text, scalar as 'U8' | 'U32' | 'Int' | 'U64', 'exact');
 /** A finite binary64 as Laminar source text, which has no exponent form. */
 const floatSource = (value: number): string => {
-    if (Object.is(value, -0)) return '-0.0';
+    if (Object.is(value, -0)) return `${schemaFloatRules.signedZeroMarker}.0`;
     let text = String(value);
     const exponent = /^(-?)(\d+)(?:\.(\d+))?e([+-]?\d+)$/iu.exec(text);
     if (exponent) {
@@ -1040,15 +1037,7 @@ const decodeCall = (name: Scalar): string =>
 const expectedOf = (shape: Shape): string =>
     shape.kind === 'scalar' || shape.kind === 'nominal'
         ? shape.name
-        : shape.kind === 'record'
-          ? 'record'
-          : shape.kind === 'option'
-            ? 'option'
-            : shape.kind === 'list'
-              ? 'list'
-              : shape.kind === 'union'
-                ? 'union'
-                : 'enum';
+        : schemaKindExpected[shape.kind];
 
 /** An expression of type `Result(T, List(ValidationError))` decoding `value` as `shape`. */
 function decodeValue(out: Out, shape: Shape, value: string, path: Path): string {
@@ -1078,7 +1067,7 @@ function decodeValue(out: Out, shape: Shape, value: string, path: Path): string 
             Schema.Result.Ok(${item}) -> Schema.Result.Ok(Option.Some(${item}))
             Schema.Result.Err(${errors}) -> Schema.Result.Err(${errors})
         }
-        _ -> Schema.Result.Err([Schema.error(${p}, "option-tag", "None or Some")])
+        _ -> Schema.Result.Err([Schema.error(${p}, ${q(schemaErrorCodes.optionTag)}, ${q(schemaExpectedText.optionTag)})])
     }
 }`;
         }
@@ -1094,7 +1083,7 @@ function decodeValue(out: Out, shape: Shape, value: string, path: Path): string 
         Schema.Input.IList(${items}) -> Schema.decodeList(${items}, fn (${item}: Schema.Input, ${at}: List(String)) {
             ${indent(decodeValue(out, shape.item, item, { keys: [], root: at }), 12)}
         }, ${p})
-        _ -> Schema.Result.Err([Schema.error(${p}, "shape", "list")])
+        _ -> Schema.Result.Err([Schema.error(${p}, ${q(schemaErrorCodes.shape)}, ${q(schemaKindExpected.list)})])
     }
 }`;
         }
@@ -1127,11 +1116,11 @@ function decodeField(
         fallback ??
         (shape.kind === 'option'
             ? `Schema.Result.Ok(Option.None)`
-            : `Schema.Result.Err([Schema.error(${p}, "missing", ${q(expectedOf(shape))})])`);
+            : `Schema.Result.Err([Schema.error(${p}, ${q(schemaErrorCodes.missing)}, ${q(expectedOf(shape))})])`);
     return `match Schema.lookup(${q(key)}, ${entries}) {
     Schema.Lookup.Found(${found}) -> ${decodeValue(out, shape, found, path)}
     Schema.Lookup.Missing -> ${missing}
-    Schema.Lookup.Duplicated -> Schema.Result.Err([Schema.error(${p}, "duplicate", ${q(expectedOf(shape))})])
+    Schema.Lookup.Duplicated -> Schema.Result.Err([Schema.error(${p}, ${q(schemaErrorCodes.duplicate)}, ${q(expectedOf(shape))})])
 }`;
 }
 
@@ -1214,7 +1203,7 @@ function decodeRecordValue(
             let ${errorName} = ${errors}
             ${indent(success, 12)}
         }
-        _ -> Schema.Result.Err([Schema.error(${p}, "shape", "record")])
+        _ -> Schema.Result.Err([Schema.error(${p}, ${q(schemaErrorCodes.shape)}, ${q(schemaKindExpected.record)})])
     }
 }`;
 }
@@ -1234,12 +1223,12 @@ function decodeEnum(
               )
               .join(
                   ' else ',
-              )} else { Schema.Result.Err([Schema.error([], "enum-case", ${expected})]) }`
-        : `Schema.Result.Err([Schema.error([], "enum-case", ${expected})])`;
+              )} else { Schema.Result.Err([Schema.error([], ${q(schemaErrorCodes.enumCase)}, ${expected})]) }`
+        : `Schema.Result.Err([Schema.error([], ${q(schemaErrorCodes.enumCase)}, ${expected})])`;
     return `{
     match ${value} {
         Schema.Input.IEnum(${name}) -> ${chain}
-        _ -> Schema.Result.Err([Schema.error([], "shape", "enum")])
+        _ -> Schema.Result.Err([Schema.error([], ${q(schemaErrorCodes.shape)}, ${q(schemaKindExpected.enum)})])
     }
 }`;
 }
@@ -1298,7 +1287,7 @@ function decodeUnion(
     _ -> Schema.Result.Err([Schema.arityError([], ${bound.length})])
 }`;
     };
-    const unknown = `Schema.Result.Err([Schema.error([], "union-tag", ${expected})])`;
+    const unknown = `Schema.Result.Err([Schema.error([], ${q(schemaErrorCodes.unionTag)}, ${expected})])`;
     const chain = shape.cases.length
         ? `${shape.cases
               .map((one) => `if ${tag} == ${q(one.name)} then {\n${indent(decodeCase(one), 4)}\n}`)
@@ -1307,7 +1296,7 @@ function decodeUnion(
     return `{
     match ${value} {
         Schema.Input.ICase(${tag}, ${items}) -> ${chain}
-        _ -> Schema.Result.Err([Schema.error([], "shape", "union")])
+        _ -> Schema.Result.Err([Schema.error([], ${q(schemaErrorCodes.shape)}, ${q(schemaKindExpected.union)})])
     }
 }`;
 }

@@ -14,16 +14,18 @@
 export const schemaModulePath = '/laminar/Schema.lm';
 export const schemaModuleId = 'laminar:schema';
 
-/**
- * Version of the canonical binary `Input` transport (docs/done/platforms-plan-phase5.md,
- * stage 2). It is not carried in the byte stream; it participates in `schemaFingerprint`, so a
- * format change invalidates every generated parser, form and bundle artifact. Version 2 adds
- * the list and case tags (9 and 10); every version-1 byte string is still valid version 2. Version
- * 3 adds the nesting limit to the writers (`Snapshot.encodeInput` and the generated `encodeInput`
- * refuse a value nested deeper than the reader accepts, which recursive types can reach); the bytes
- * are unchanged, so every version-2 byte string is still valid version 3.
- */
-export const schemaTransportVersion = 3;
+import {
+    integerBounds,
+    schemaErrorCodes,
+    schemaExpectedText,
+    schemaInputTags,
+    schemaIntegerRules,
+    schemaLimits,
+    schemaScalarExpected,
+    schemaTransportVersion,
+} from '../schema/plan.ts';
+
+export { schemaTransportVersion };
 
 /**
  * The library source for a program's integer representation. With default integers a
@@ -32,17 +34,18 @@ export const schemaTransportVersion = 3;
  * the same program admits the same values on every backend.
  */
 export function schemaLibrarySource(ints: 'default' | 'exact' = 'default'): string {
-    const maxInt = ints === 'exact' ? '9223372036854775807' : '9007199254740991';
-    const maxNegativeMagnitude = ints === 'exact' ? '9223372036854775808' : '9007199254740991';
+    const intBounds = integerBounds('Int', ints);
+    const maxInt = intBounds.max;
+    const maxNegativeMagnitude = intBounds.min.slice(1);
     const decodeInt =
         ints === 'exact'
             ? `    fn decodeInt(found: Lookup(Input), path: List(String)): Result(Int, List(ValidationError)) {
-        match integerText(found, path, false, "Int") {
+        match integerText(found, path, false, "${schemaScalarExpected.Int}") {
             Result.Ok(text) -> {
                 if intTextFits(text) then {
                     match String.charList(text) {
                         ['-', ...digits] -> {
-                            if digitsAtMost(digits, "9223372036854775807") then {
+                            if digitsAtMost(digits, "${integerBounds('Int', 'exact').max}") then {
                                 Result.Ok(0 - accumulateInt(0, digits))
                             } else {
                                 // The magnitude is 2^63, whose negation is Int's minimum.
@@ -59,7 +62,7 @@ export function schemaLibrarySource(ints: 'default' | 'exact' = 'default'): stri
         }
     }`
             : `    fn decodeInt(found: Lookup(Input), path: List(String)): Result(Int, List(ValidationError)) {
-        match integerText(found, path, false, "Int") {
+        match integerText(found, path, false, "${schemaScalarExpected.Int}") {
             Result.Ok(text) -> {
                 if intTextFits(text) then {
                     match String.charList(text) {
@@ -332,7 +335,7 @@ impl Schema {
             [] -> []
             [key, ...rest] -> {
                 [
-                    error(child(path, key), "unknown", "no such field"),
+                    error(child(path, key), "${schemaErrorCodes.unknown}", "${schemaExpectedText.unknownField}"),
                     ...unknownErrorsFor(rest, path),
                 ]
             }
@@ -391,7 +394,7 @@ impl Schema {
 
     // The failure for a case whose payload has the wrong number of values.
     fn arityError(path: List(String), expected: Int): ValidationError {
-        error(path, "case-arity", "\${showInt(expected)} values")
+        error(path, "${schemaErrorCodes.caseArity}", "\${showInt(expected)} values")
     }
 
     // The path of the element at a zero-based index below \`path\`.
@@ -515,9 +518,9 @@ impl Schema {
 
     type Parse := [ParseOk(Input, Int), ParseErr(List(ValidationError))]
 
-    fn transportLimit(): Int { 1048576 }
+    fn transportLimit(): Int { ${schemaLimits.maxTransportBytes} }
 
-    fn transportDepthLimit(): Int { 64 }
+    fn transportDepthLimit(): Int { ${schemaLimits.maxTransportDepth} }
 
     fn transportError(code: String, expected: String): List(ValidationError) {
         [error([], code, expected)]
@@ -528,10 +531,10 @@ impl Schema {
             if at >= 0 && at < Vector.size(~bytes) then {
                 Result.Ok(dup(~bytes[at]))
             } else {
-                Result.Err(transportError("transport-truncated", "more bytes"))
+                Result.Err(transportError("${schemaErrorCodes.transportTruncated}", "${schemaExpectedText.transport.moreBytes}"))
             }
         } catch {
-            _ -> Result.Err(transportError("transport-truncated", "more bytes"))
+            _ -> Result.Err(transportError("${schemaErrorCodes.transportTruncated}", "${schemaExpectedText.transport.moreBytes}"))
         }
     }
 
@@ -547,10 +550,10 @@ impl Schema {
                     bitOr(bitShiftLeft(b2, 16), bitShiftLeft(b3, 24)),
                 ))
             } else {
-                Result.Err(transportError("transport-truncated", "a 4-byte length"))
+                Result.Err(transportError("${schemaErrorCodes.transportTruncated}", "${schemaExpectedText.transport.u32Length}"))
             }
         } catch {
-            _ -> Result.Err(transportError("transport-truncated", "a 4-byte length"))
+            _ -> Result.Err(transportError("${schemaErrorCodes.transportTruncated}", "${schemaExpectedText.transport.u32Length}"))
         }
     }
 
@@ -566,22 +569,22 @@ impl Schema {
             if at >= 0 && at + 8 <= Vector.size(~bytes) then {
                 Result.Ok(readU64At(at, 0, U64.fromInteger(0), ~bytes))
             } else {
-                Result.Err(transportError("transport-truncated", "8 float bytes"))
+                Result.Err(transportError("${schemaErrorCodes.transportTruncated}", "${schemaExpectedText.transport.floatBytes}"))
             }
         } catch {
-            _ -> Result.Err(transportError("transport-truncated", "8 float bytes"))
+            _ -> Result.Err(transportError("${schemaErrorCodes.transportTruncated}", "${schemaExpectedText.transport.floatBytes}"))
         }
     }
 
     fn utf8Continue(at: Int, end: Int, ~bytes: ~Vector(U8)): Result(Int, List(ValidationError)) {
         if at >= end then {
-            Result.Err(transportError("transport-malformed", "valid UTF-8"))
+            Result.Err(transportError("${schemaErrorCodes.transportMalformed}", "${schemaExpectedText.transport.validUtf8}"))
         } else {
             match byteAt(at, ~bytes) {
                 Result.Ok(byte) -> {
                     let value = Int.fromInteger(byte)
                     if value >= 128 && value <= 191 then { Result.Ok(value) } else {
-                        Result.Err(transportError("transport-malformed", "valid UTF-8"))
+                        Result.Err(transportError("${schemaErrorCodes.transportMalformed}", "${schemaExpectedText.transport.validUtf8}"))
                     }
                 }
                 Result.Err(errors) -> Result.Err(errors)
@@ -610,7 +613,7 @@ impl Schema {
                         Result.Err(errors) -> Result.Err(errors)
                         Result.Ok(b1) -> {
                             if (b0 == 224 && b1 < 160) || (b0 == 237 && b1 > 159) then {
-                                Result.Err(transportError("transport-malformed", "valid UTF-8"))
+                                Result.Err(transportError("${schemaErrorCodes.transportMalformed}", "${schemaExpectedText.transport.validUtf8}"))
                             } else {
                                 match utf8Continue(at + 2, end, ~bytes) {
                                     Result.Err(errors) -> Result.Err(errors)
@@ -627,7 +630,7 @@ impl Schema {
                         Result.Err(errors) -> Result.Err(errors)
                         Result.Ok(b1) -> {
                             if (b0 == 240 && b1 < 144) || (b0 == 244 && b1 > 143) then {
-                                Result.Err(transportError("transport-malformed", "valid UTF-8"))
+                                Result.Err(transportError("${schemaErrorCodes.transportMalformed}", "${schemaExpectedText.transport.validUtf8}"))
                             } else {
                                 match utf8Continue(at + 2, end, ~bytes) {
                                     Result.Err(errors) -> Result.Err(errors)
@@ -644,7 +647,7 @@ impl Schema {
                         }
                     }
                 } else {
-                    Result.Err(transportError("transport-malformed", "valid UTF-8"))
+                    Result.Err(transportError("${schemaErrorCodes.transportMalformed}", "${schemaExpectedText.transport.validUtf8}"))
                 }
             }
         }
@@ -678,7 +681,7 @@ impl Schema {
                 let end = start + Int.fromInteger(length)
                 try {
                     if end > Vector.size(~bytes) then {
-                        Result.Err(transportError("transport-truncated", "a complete string"))
+                        Result.Err(transportError("${schemaErrorCodes.transportTruncated}", "${schemaExpectedText.transport.completeString}"))
                     } else {
                         match decodeUtf8At(start, end, ~bytes) {
                             Result.Ok(text) -> Result.Ok((text, end))
@@ -686,7 +689,7 @@ impl Schema {
                         }
                     }
                 } catch {
-                    _ -> Result.Err(transportError("transport-malformed", "valid UTF-8"))
+                    _ -> Result.Err(transportError("${schemaErrorCodes.transportMalformed}", "${schemaExpectedText.transport.validUtf8}"))
                 }
             }
         }
@@ -729,7 +732,7 @@ impl Schema {
                 if value == 0 then { Parse.ParseOk(Input.IBool(false), at + 1) } else if value == 1 then {
                     Parse.ParseOk(Input.IBool(true), at + 1)
                 } else {
-                    Parse.ParseErr(transportError("transport-malformed", "0 or 1"))
+                    Parse.ParseErr(transportError("${schemaErrorCodes.transportMalformed}", "${schemaExpectedText.transport.boolByte}"))
                 }
             }
         }
@@ -773,7 +776,7 @@ impl Schema {
                     bitAnd(bitShiftRight(bits, 52), U64.fromInteger(2047)),
                 )
                 if exponent == 2047 then {
-                    Parse.ParseErr(transportError("transport-malformed", "a finite binary64 value"))
+                    Parse.ParseErr(transportError("${schemaErrorCodes.transportMalformed}", "${schemaExpectedText.transport.finiteFloat}"))
                 } else {
                     Parse.ParseOk(Input.IFloat(floatFromBits(bits)), at + 8)
                 }
@@ -822,7 +825,7 @@ impl Schema {
             Result.Ok(count) -> {
                 let entries = Int.fromInteger(count)
                 if entries > transportLimit() then {
-                    Parse.ParseErr(transportError("transport-too-large", "a bounded record"))
+                    Parse.ParseErr(transportError("${schemaErrorCodes.transportTooLarge}", "${schemaExpectedText.transport.boundedRecord}"))
                 } else {
                     parseEntries(entries, at + 4, [], depth, ~bytes)
                 }
@@ -857,7 +860,7 @@ impl Schema {
     }
 
     fn parseList(at: Int, depth: Int, ~bytes: ~Vector(U8)): Parse {
-        match parseCounted(at, depth, "a bounded list", ~bytes) {
+        match parseCounted(at, depth, "${schemaExpectedText.transport.boundedList}", ~bytes) {
             Items.ItemsErr(errors) -> Parse.ParseErr(errors)
             Items.ItemsOk(items, next) -> Parse.ParseOk(Input.IList(items), next)
         }
@@ -868,7 +871,7 @@ impl Schema {
             Result.Err(errors) -> Parse.ParseErr(errors)
             Result.Ok(pair) -> {
                 let (name, next) = pair
-                match parseCounted(next, depth, "a bounded payload", ~bytes) {
+                match parseCounted(next, depth, "${schemaExpectedText.transport.boundedPayload}", ~bytes) {
                     Items.ItemsErr(errors) -> Parse.ParseErr(errors)
                     Items.ItemsOk(items, after) -> Parse.ParseOk(Input.ICase(name, items), after)
                 }
@@ -878,32 +881,32 @@ impl Schema {
 
     fn parseValue(at: Int, depth: Int, ~bytes: ~Vector(U8)): Parse {
         if depth > transportDepthLimit() then {
-            Parse.ParseErr(transportError("transport-depth", "nested at most 64 deep"))
+            Parse.ParseErr(transportError("${schemaErrorCodes.transportDepth}", "${schemaExpectedText.transport.depth}"))
         } else {
             match byteAt(at, ~bytes) {
                 Result.Err(errors) -> Parse.ParseErr(errors)
                 Result.Ok(byte) -> {
                     let tag = Int.fromInteger(byte)
-                    if tag == 1 then { parseBool(at + 1, depth, ~bytes) } else if tag == 2 then {
+                    if tag == ${schemaInputTags.bool.tag} then { parseBool(at + 1, depth, ~bytes) } else if tag == ${schemaInputTags.string.tag} then {
                         parseStringInput(at + 1, depth, ~bytes)
-                    } else if tag == 3 then {
+                    } else if tag == ${schemaInputTags.integer.tag} then {
                         parseIntegerInput(at + 1, depth, ~bytes)
-                    } else if tag == 4 then {
+                    } else if tag == ${schemaInputTags.float.tag} then {
                         parseFloatInput(at + 1, depth, ~bytes)
-                    } else if tag == 5 then {
+                    } else if tag == ${schemaInputTags.record.tag} then {
                         parseRecord(at + 1, depth, ~bytes)
-                    } else if tag == 6 then {
+                    } else if tag == ${schemaInputTags.enum.tag} then {
                         parseEnumInput(at + 1, depth, ~bytes)
-                    } else if tag == 7 then {
+                    } else if tag == ${schemaInputTags.none.tag} then {
                         Parse.ParseOk(Input.INone, at + 1)
-                    } else if tag == 8 then {
+                    } else if tag == ${schemaInputTags.some.tag} then {
                         parseSome(at + 1, depth, ~bytes)
-                    } else if tag == 9 then {
+                    } else if tag == ${schemaInputTags.list.tag} then {
                         parseList(at + 1, depth, ~bytes)
-                    } else if tag == 10 then {
+                    } else if tag == ${schemaInputTags.case.tag} then {
                         parseCase(at + 1, depth, ~bytes)
                     } else {
-                        Parse.ParseErr(transportError("transport-tag", "an Input tag 1 through 10"))
+                        Parse.ParseErr(transportError("${schemaErrorCodes.transportTag}", "${schemaExpectedText.transport.tag}"))
                     }
                 }
             }
@@ -916,37 +919,37 @@ impl Schema {
         try {
             let size = Vector.size(~bytes)
             if size > transportLimit() then {
-                Result.Err(transportError("transport-too-large", "at most 1048576 bytes"))
+                Result.Err(transportError("${schemaErrorCodes.transportTooLarge}", "${schemaExpectedText.transport.bytes}"))
             } else {
                 match parseValue(0, 0, ~bytes) {
                     Parse.ParseErr(errors) -> Result.Err(errors)
                     Parse.ParseOk(input, at) -> {
                         if at == size then { decode(schema, input) } else {
-                            Result.Err(transportError("transport-trailing", "no trailing bytes"))
+                            Result.Err(transportError("${schemaErrorCodes.transportTrailing}", "${schemaExpectedText.transport.noTrailing}"))
                         }
                     }
                 }
             }
         } catch {
-            _ -> Result.Err(transportError("transport-malformed", "well-formed transport bytes"))
+            _ -> Result.Err(transportError("${schemaErrorCodes.transportMalformed}", "${schemaExpectedText.transport.wellFormedBytes}"))
         }
     }
 
     fn decodeString(found: Lookup(Input), path: List(String)): Result(String, List(ValidationError)) {
         match found {
             Lookup.Found(Input.IString(text)) -> Result.Ok(text)
-            Lookup.Found(_) -> Result.Err([error(path, "type", "String")])
-            Lookup.Missing -> Result.Err([error(path, "missing", "String")])
-            Lookup.Duplicated -> Result.Err([error(path, "duplicate", "String")])
+            Lookup.Found(_) -> Result.Err([error(path, "${schemaErrorCodes.type}", "${schemaScalarExpected.String}")])
+            Lookup.Missing -> Result.Err([error(path, "${schemaErrorCodes.missing}", "${schemaScalarExpected.String}")])
+            Lookup.Duplicated -> Result.Err([error(path, "${schemaErrorCodes.duplicate}", "${schemaScalarExpected.String}")])
         }
     }
 
     fn decodeBool(found: Lookup(Input), path: List(String)): Result(Bool, List(ValidationError)) {
         match found {
             Lookup.Found(Input.IBool(value)) -> Result.Ok(value)
-            Lookup.Found(_) -> Result.Err([error(path, "type", "Bool")])
-            Lookup.Missing -> Result.Err([error(path, "missing", "Bool")])
-            Lookup.Duplicated -> Result.Err([error(path, "duplicate", "Bool")])
+            Lookup.Found(_) -> Result.Err([error(path, "${schemaErrorCodes.type}", "${schemaScalarExpected.Bool}")])
+            Lookup.Missing -> Result.Err([error(path, "${schemaErrorCodes.missing}", "${schemaScalarExpected.Bool}")])
+            Lookup.Duplicated -> Result.Err([error(path, "${schemaErrorCodes.duplicate}", "${schemaScalarExpected.Bool}")])
         }
     }
 
@@ -954,12 +957,12 @@ impl Schema {
         match found {
             Lookup.Found(Input.IFloat(value)) -> {
                 if value * 0 == 0 then { Result.Ok(value) } else {
-                    Result.Err([error(path, "non-finite", "a finite value")])
+                    Result.Err([error(path, "${schemaErrorCodes.nonFinite}", "${schemaExpectedText.nonFinite}")])
                 }
             }
-            Lookup.Found(_) -> Result.Err([error(path, "type", "Float")])
-            Lookup.Missing -> Result.Err([error(path, "missing", "Float")])
-            Lookup.Duplicated -> Result.Err([error(path, "duplicate", "Float")])
+            Lookup.Found(_) -> Result.Err([error(path, "${schemaErrorCodes.type}", "${schemaScalarExpected.Float}")])
+            Lookup.Missing -> Result.Err([error(path, "${schemaErrorCodes.missing}", "${schemaScalarExpected.Float}")])
+            Lookup.Duplicated -> Result.Err([error(path, "${schemaErrorCodes.duplicate}", "${schemaScalarExpected.Float}")])
         }
     }
 
@@ -1022,12 +1025,12 @@ impl Schema {
         match found {
             Lookup.Found(Input.IInteger(text)) -> {
                 if admittedInteger(text, unsigned) then { Result.Ok(text) } else {
-                    Result.Err([error(path, "canonical-integer", "canonical base-10 text")])
+                    Result.Err([error(path, "${schemaErrorCodes.canonicalInteger}", "${schemaExpectedText.canonicalInteger}")])
                 }
             }
-            Lookup.Found(_) -> Result.Err([error(path, "type", name)])
-            Lookup.Missing -> Result.Err([error(path, "missing", name)])
-            Lookup.Duplicated -> Result.Err([error(path, "duplicate", name)])
+            Lookup.Found(_) -> Result.Err([error(path, "${schemaErrorCodes.type}", name)])
+            Lookup.Missing -> Result.Err([error(path, "${schemaErrorCodes.missing}", name)])
+            Lookup.Duplicated -> Result.Err([error(path, "${schemaErrorCodes.duplicate}", name)])
         }
     }
 
@@ -1049,7 +1052,7 @@ impl Schema {
     }
 
     fn outOfRange(path: List(String)): Result(Int, List(ValidationError)) {
-        Result.Err([error(path, "integer-range", "value out of range")])
+        Result.Err([error(path, "${schemaErrorCodes.integerRange}", "${schemaExpectedText.integerRange}")])
     }
 
 ${decodeInt}
@@ -1096,12 +1099,12 @@ ${decodeInt}
     }
 
     fn decodeU8(found: Lookup(Input), path: List(String)): Result(U8, List(ValidationError)) {
-        match integerText(found, path, true, "U8") {
+        match integerText(found, path, true, "${schemaIntegerRules.U8.scalar}") {
             Result.Ok(text) -> {
-                if integerFits(text, "255") then {
+                if integerFits(text, "${schemaIntegerRules.U8.bounds.max}") then {
                     Result.Ok(U8.fromInteger(accumulateInt(0, String.charList(text))))
                 } else {
-                    Result.Err([error(path, "integer-range", "value out of range")])
+                    Result.Err([error(path, "${schemaErrorCodes.integerRange}", "${schemaExpectedText.integerRange}")])
                 }
             }
             Result.Err(errors) -> Result.Err(errors)
@@ -1109,12 +1112,12 @@ ${decodeInt}
     }
 
     fn decodeU32(found: Lookup(Input), path: List(String)): Result(U32, List(ValidationError)) {
-        match integerText(found, path, true, "U32") {
+        match integerText(found, path, true, "${schemaIntegerRules.U32.scalar}") {
             Result.Ok(text) -> {
-                if integerFits(text, "4294967295") then {
+                if integerFits(text, "${schemaIntegerRules.U32.bounds.max}") then {
                     Result.Ok(U32.fromInteger(accumulateInt(0, String.charList(text))))
                 } else {
-                    Result.Err([error(path, "integer-range", "value out of range")])
+                    Result.Err([error(path, "${schemaErrorCodes.integerRange}", "${schemaExpectedText.integerRange}")])
                 }
             }
             Result.Err(errors) -> Result.Err(errors)
@@ -1122,12 +1125,12 @@ ${decodeInt}
     }
 
     fn decodeU64(found: Lookup(Input), path: List(String)): Result(U64, List(ValidationError)) {
-        match integerText(found, path, true, "U64") {
+        match integerText(found, path, true, "${schemaIntegerRules.U64.scalar}") {
             Result.Ok(text) -> {
-                if integerFits(text, "18446744073709551615") then {
+                if integerFits(text, "${schemaIntegerRules.U64.bounds.max}") then {
                     Result.Ok(accumulateU64(U64.fromInteger(0), String.charList(text)))
                 } else {
-                    Result.Err([error(path, "integer-range", "value out of range")])
+                    Result.Err([error(path, "${schemaErrorCodes.integerRange}", "${schemaExpectedText.integerRange}")])
                 }
             }
             Result.Err(errors) -> Result.Err(errors)

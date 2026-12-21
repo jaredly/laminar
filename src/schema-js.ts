@@ -16,11 +16,22 @@ import type { ModuleInterface } from './module-check.ts';
 import {
     collectSchemaShapes,
     expandSchemaSpec,
-    schemaTransportVersion,
     visitSchemaSpec,
     type CheckedSchema,
     type ExpandedSchemaSpec,
 } from './schema/spec.ts';
+import {
+    integerBounds,
+    schemaErrorCodes,
+    schemaExpectedText,
+    schemaFloatRules,
+    schemaInputTags,
+    schemaIntegerRules,
+    schemaKindExpected,
+    schemaLimits,
+    schemaScalarExpected,
+    schemaTransportVersion,
+} from './schema/plan.ts';
 
 /** A generated external artifact. `runtime` is plain JavaScript with no module syntax. */
 export type SchemaArtifact = {
@@ -414,11 +425,14 @@ function runtimeSource(
 ): string {
     // The admitted Int domain follows the program's integer representation, so the external
     // validator and the checked Laminar decoder accept exactly the same text.
-    const intLow = ints === 'exact' ? '-9223372036854775808n' : '-9007199254740991n';
-    const intHigh = ints === 'exact' ? '9223372036854775807n' : '9007199254740991n';
+    const intBounds = integerBounds('Int', ints);
+    const intLow = `${intBounds.min}n`;
+    const intHigh = `${intBounds.max}n`;
     // Signed zero survives JSON only as a marker, and a default keeps the sign it was written with.
     const shapeJson = JSON.stringify(shape, (_key, value) =>
-        typeof value === 'number' && Object.is(value, -0) ? '-0' : value,
+        typeof value === 'number' && Object.is(value, -0)
+            ? schemaFloatRules.signedZeroMarker
+            : value,
     );
     return `// Generated from the checked schema of ${typeName.slice(0, -'Input'.length) || typeName}.
 const __shape = ${shapeJson};
@@ -471,9 +485,9 @@ const __collectRefs = (shape) => {
 __collectRefs(__shape);
 
 const __canonicalInteger = (text, unsigned) => {
-    if (typeof text !== "string") return "type";
-    if (unsigned ? !/^(?:0|[1-9][0-9]*)$/.test(text) : !/^(?:0|-?[1-9][0-9]*)$/.test(text))
-        return "canonical-integer";
+    if (typeof text !== "string") return ${JSON.stringify(schemaErrorCodes.type)};
+    if (unsigned ? !/${schemaIntegerRules.U64.canonical.pattern}/.test(text) : !/${schemaIntegerRules.Int.canonical.pattern}/.test(text))
+        return ${JSON.stringify(schemaErrorCodes.canonicalInteger)};
     return "ok";
 };
 
@@ -485,11 +499,11 @@ const __integerRange = (text, low, high) => {
 const __expected = (shape) => {
     switch (shape.kind) {
         case "scalar": return shape.name;
-        case "record": return "record";
-        case "enum": return "enum";
-        case "option": return "option";
-        case "list": return "list";
-        case "union": return "union";
+        case "record": return ${JSON.stringify(schemaKindExpected.record)};
+        case "enum": return ${JSON.stringify(schemaKindExpected.enum)};
+        case "option": return ${JSON.stringify(schemaKindExpected.option)};
+        case "list": return ${JSON.stringify(schemaKindExpected.list)};
+        case "union": return ${JSON.stringify(schemaKindExpected.union)};
         case "nominal": return shape.name;
     }
 };
@@ -501,7 +515,7 @@ const __defaultValue = (value) => {
         case "string":
             return value.value;
         case "float":
-            return value.value === "-0" ? -0 : value.value;
+            return value.value === ${JSON.stringify(schemaFloatRules.signedZeroMarker)} ? -0 : value.value;
         case "int":
             return value.scalar === "U8" || value.scalar === "U32"
                 ? Number(value.text)
@@ -527,46 +541,46 @@ const __decode = (value, shape, path, stack) => {
                 case "Bool":
                     return typeof value === "boolean"
                         ? { ok: true, value: value }
-                        : { ok: false, errors: [__error(path, "type", "Bool")] };
+                        : { ok: false, errors: [__error(path, ${JSON.stringify(schemaErrorCodes.type)}, ${JSON.stringify(schemaScalarExpected.Bool)})] };
                 case "String":
                     return typeof value === "string"
                         ? { ok: true, value: value }
-                        : { ok: false, errors: [__error(path, "type", "String")] };
+                        : { ok: false, errors: [__error(path, ${JSON.stringify(schemaErrorCodes.type)}, ${JSON.stringify(schemaScalarExpected.String)})] };
                 case "Float":
                     if (typeof value !== "number")
-                        return { ok: false, errors: [__error(path, "type", "Float")] };
+                        return { ok: false, errors: [__error(path, ${JSON.stringify(schemaErrorCodes.type)}, ${JSON.stringify(schemaScalarExpected.Float)})] };
                     if (!Number.isFinite(value))
-                        return { ok: false, errors: [__error(path, "non-finite", "a finite value")] };
+                        return { ok: false, errors: [__error(path, ${JSON.stringify(schemaErrorCodes.nonFinite)}, ${JSON.stringify(schemaExpectedText.nonFinite)})] };
                     return { ok: true, value: value };
                 case "U8":
                 case "U32": {
                     if (typeof value !== "number" || !Number.isInteger(value))
-                        return { ok: false, errors: [__error(path, "type", shape.name)] };
+                        return { ok: false, errors: [__error(path, ${JSON.stringify(schemaErrorCodes.type)}, shape.name)] };
                     if (!Number.isFinite(value))
-                        return { ok: false, errors: [__error(path, "non-finite", "a finite value")] };
+                        return { ok: false, errors: [__error(path, ${JSON.stringify(schemaErrorCodes.nonFinite)}, ${JSON.stringify(schemaExpectedText.nonFinite)})] };
                     const high = shape.name === "U8" ? 255 : 4294967295;
                     if (value < 0 || value > high)
-                        return { ok: false, errors: [__error(path, "integer-range", "value out of range")] };
+                        return { ok: false, errors: [__error(path, ${JSON.stringify(schemaErrorCodes.integerRange)}, ${JSON.stringify(schemaExpectedText.integerRange)})] };
                     return { ok: true, value: value === 0 ? 0 : value };
                 }
                 case "Int": {
                     const kind = __canonicalInteger(value, false);
                     if (kind === "type")
-                        return { ok: false, errors: [__error(path, "type", "Int")] };
+                        return { ok: false, errors: [__error(path, ${JSON.stringify(schemaErrorCodes.type)}, ${JSON.stringify(schemaScalarExpected.Int)})] };
                     if (kind === "canonical-integer")
-                        return { ok: false, errors: [__error(path, "canonical-integer", "canonical base-10 text")] };
+                        return { ok: false, errors: [__error(path, ${JSON.stringify(schemaErrorCodes.canonicalInteger)}, ${JSON.stringify(schemaExpectedText.canonicalInteger)})] };
                     if (!__integerRange(value, ${intLow}, ${intHigh}))
-                        return { ok: false, errors: [__error(path, "integer-range", "value out of range")] };
+                        return { ok: false, errors: [__error(path, ${JSON.stringify(schemaErrorCodes.integerRange)}, ${JSON.stringify(schemaExpectedText.integerRange)})] };
                     return { ok: true, value: value };
                 }
                 case "U64": {
                     const kind = __canonicalInteger(value, true);
                     if (kind === "type")
-                        return { ok: false, errors: [__error(path, "type", "U64")] };
+                        return { ok: false, errors: [__error(path, ${JSON.stringify(schemaErrorCodes.type)}, ${JSON.stringify(schemaScalarExpected.U64)})] };
                     if (kind === "canonical-integer")
-                        return { ok: false, errors: [__error(path, "canonical-integer", "canonical base-10 text")] };
+                        return { ok: false, errors: [__error(path, ${JSON.stringify(schemaErrorCodes.canonicalInteger)}, ${JSON.stringify(schemaExpectedText.canonicalInteger)})] };
                     if (!__integerRange(value, 0n, 18446744073709551615n))
-                        return { ok: false, errors: [__error(path, "integer-range", "value out of range")] };
+                        return { ok: false, errors: [__error(path, ${JSON.stringify(schemaErrorCodes.integerRange)}, ${JSON.stringify(schemaExpectedText.integerRange)})] };
                     return { ok: true, value: value };
                 }
             }
@@ -574,12 +588,12 @@ const __decode = (value, shape, path, stack) => {
         }
         case "enum": {
             if (typeof value !== "string")
-                return { ok: false, errors: [__error(path, "type", "enum")] };
+                return { ok: false, errors: [__error(path, ${JSON.stringify(schemaErrorCodes.type)}, ${JSON.stringify(schemaKindExpected.enum)})] };
             if (!shape.cases.some((one) => one.name === value))
                 return {
                     ok: false,
                     errors: [
-                        __error(path, "enum-case", shape.cases.map((one) => one.name).join("|")),
+                        __error(path, ${JSON.stringify(schemaErrorCodes.enumCase)}, shape.cases.map((one) => one.name).join("|")),
                     ],
                 };
             return { ok: true, value: value };
@@ -595,14 +609,14 @@ const __decode = (value, shape, path, stack) => {
         case "nominal":
             return __decode(value, __refs.get(shape.identity), path, stack);
     }
-    return { ok: false, errors: [__error(path, "shape", __expected(shape))] };
+    return { ok: false, errors: [__error(path, ${JSON.stringify(schemaErrorCodes.shape)}, __expected(shape))] };
 };
 
 const __enter = (value, path, stack, expected) => {
     if (!__isRecord(value))
-        return { failure: { ok: false, errors: [__error(path, "shape", expected)] } };
+        return { failure: { ok: false, errors: [__error(path, ${JSON.stringify(schemaErrorCodes.shape)}, expected)] } };
     if (stack.indexOf(value) >= 0)
-        return { failure: { ok: false, errors: [__error(path, "shape", "a non-cyclic value")] } };
+        return { failure: { ok: false, errors: [__error(path, ${JSON.stringify(schemaErrorCodes.shape)}, ${JSON.stringify(schemaExpectedText.nonCyclic)})] } };
     return { stack: stack.concat([value]) };
 };
 
@@ -612,12 +626,12 @@ const __decodeOption = (value, shape, path, stack) => {
     const inner = entered.stack;
     const tag = __data(value, "tag");
     if (tag.missing || tag.accessor || (tag.value !== "None" && tag.value !== "Some"))
-        return { ok: false, errors: [__error(path, "option-tag", "None or Some")] };
+        return { ok: false, errors: [__error(path, ${JSON.stringify(schemaErrorCodes.optionTag)}, ${JSON.stringify(schemaExpectedText.optionTag)})] };
     const names = Object.getOwnPropertyNames(value).filter((name) => name !== "tag");
     if (tag.value === "None") {
         const errors = names
             .sort()
-            .map((name) => __error(path.concat([name]), "unknown", "no such field"));
+            .map((name) => __error(path.concat([name]), ${JSON.stringify(schemaErrorCodes.unknown)}, ${JSON.stringify(schemaExpectedText.unknownField)}));
         return errors.length
             ? { ok: false, errors: errors }
             : { ok: true, value: { tag: "None" } };
@@ -625,17 +639,17 @@ const __decodeOption = (value, shape, path, stack) => {
     const unknown = names
         .filter((name) => name !== "value")
         .sort()
-        .map((name) => __error(path.concat([name]), "unknown", "no such field"));
+        .map((name) => __error(path.concat([name]), ${JSON.stringify(schemaErrorCodes.unknown)}, ${JSON.stringify(schemaExpectedText.unknownField)}));
     const field = __data(value, "value");
     if (field.missing)
         return {
             ok: false,
-            errors: unknown.concat([__error(path, "missing", __expected(shape.inner))]),
+            errors: unknown.concat([__error(path, ${JSON.stringify(schemaErrorCodes.missing)}, __expected(shape.inner))]),
         };
     if (field.accessor)
         return {
             ok: false,
-            errors: unknown.concat([__error(path, "shape", "a data property")]),
+            errors: unknown.concat([__error(path, ${JSON.stringify(schemaErrorCodes.shape)}, ${JSON.stringify(schemaExpectedText.dataProperty)})]),
         };
     const decoded = __decode(field.value, shape.inner, path, inner);
     if (!decoded.ok) return { ok: false, errors: unknown.concat(decoded.errors) };
@@ -660,11 +674,11 @@ const __decodeRecord = (value, shape, path, stack) => {
                 if (decoded.ok) __put(output, field.key, decoded.value);
                 else __append(fieldErrors, decoded.errors);
             } else if (field.shape.kind === "option") __put(output, field.key, { tag: "None" });
-            else fieldErrors.push(__error(at, "missing", __expected(field.shape)));
+            else fieldErrors.push(__error(at, ${JSON.stringify(schemaErrorCodes.missing)}, __expected(field.shape)));
             continue;
         }
         if (found.accessor) {
-            fieldErrors.push(__error(at, "shape", "a data property"));
+            fieldErrors.push(__error(at, ${JSON.stringify(schemaErrorCodes.shape)}, ${JSON.stringify(schemaExpectedText.dataProperty)}));
             continue;
         }
         const decoded = __decode(found.value, field.shape, at, inner);
@@ -674,19 +688,19 @@ const __decodeRecord = (value, shape, path, stack) => {
     const unknown = Object.getOwnPropertyNames(value)
         .filter((name) => !known.includes(name))
         .sort()
-        .map((name) => __error(path.concat([name]), "unknown", "no such field"));
+        .map((name) => __error(path.concat([name]), ${JSON.stringify(schemaErrorCodes.unknown)}, ${JSON.stringify(schemaExpectedText.unknownField)}));
     const errors = fieldErrors.concat(unknown);
     return errors.length ? { ok: false, errors: errors } : { ok: true, value: output };
 };
 
 // A list is an array whose entries are all own data properties: no holes, no accessors, no
 // extra own keys. Entries come back in index order; \`at\` is where the array itself is reported.
-const __LIST_LIMIT = 1048576;
+const __LIST_LIMIT = ${schemaLimits.maxListLength};
 const __entries = (value, at) => {
     const length = value.length;
     const names = Object.getOwnPropertyNames(value);
     if (Object.getOwnPropertySymbols(value).length > 0)
-        return { failure: [__error(at, "shape", "list")] };
+        return { failure: [__error(at, ${JSON.stringify(schemaErrorCodes.shape)}, ${JSON.stringify(schemaKindExpected.list)})] };
     const unknown = [];
     let indexes = 0;
     for (const name of names) {
@@ -695,22 +709,22 @@ const __entries = (value, at) => {
         else unknown.push(name);
     }
     if (indexes < length && length > __LIST_LIMIT)
-        return { failure: [__error(at, "shape", "a list without holes")] };
+        return { failure: [__error(at, ${JSON.stringify(schemaErrorCodes.shape)}, ${JSON.stringify(schemaExpectedText.listWithoutHoles)})] };
     const entries = new Array(length);
     for (let index = 0; index < length; index++) entries[index] = __data(value, String(index));
     return {
         entries: entries,
         unknown: unknown
             .sort()
-            .map((name) => __error(at.concat([name]), "unknown", "no such field")),
+            .map((name) => __error(at.concat([name]), ${JSON.stringify(schemaErrorCodes.unknown)}, ${JSON.stringify(schemaExpectedText.unknownField)})),
     };
 };
 
 const __decodeList = (value, shape, path, stack) => {
     if (!Array.isArray(value))
-        return { ok: false, errors: [__error(path, "shape", "list")] };
+        return { ok: false, errors: [__error(path, ${JSON.stringify(schemaErrorCodes.shape)}, ${JSON.stringify(schemaKindExpected.list)})] };
     if (stack.indexOf(value) >= 0)
-        return { ok: false, errors: [__error(path, "shape", "a non-cyclic value")] };
+        return { ok: false, errors: [__error(path, ${JSON.stringify(schemaErrorCodes.shape)}, ${JSON.stringify(schemaExpectedText.nonCyclic)})] };
     const inner = stack.concat([value]);
     const found = __entries(value, path);
     if (found.failure) return { ok: false, errors: found.failure };
@@ -720,11 +734,11 @@ const __decodeList = (value, shape, path, stack) => {
         const at = path.concat([String(index)]);
         const entry = found.entries[index];
         if (entry.missing) {
-            errors.push(__error(at, "missing", __expected(shape.item)));
+            errors.push(__error(at, ${JSON.stringify(schemaErrorCodes.missing)}, __expected(shape.item)));
             continue;
         }
         if (entry.accessor) {
-            errors.push(__error(at, "shape", "a data property"));
+            errors.push(__error(at, ${JSON.stringify(schemaErrorCodes.shape)}, ${JSON.stringify(schemaExpectedText.dataProperty)}));
             continue;
         }
         const decoded = __decode(entry.value, shape.item, at, inner);
@@ -749,30 +763,30 @@ const __decodeUnion = (value, shape, path, stack) => {
     if (chosen === undefined)
         return {
             ok: false,
-            errors: [__error(path, "union-tag", shape.cases.map((one) => one.name).join("|"))],
+            errors: [__error(path, ${JSON.stringify(schemaErrorCodes.unionTag)}, shape.cases.map((one) => one.name).join("|"))],
         };
     const unknown = Object.getOwnPropertyNames(value)
         .filter((name) => name !== "tag" && name !== "items")
         .sort()
-        .map((name) => __error(path.concat([name]), "unknown", "no such field"));
+        .map((name) => __error(path.concat([name]), ${JSON.stringify(schemaErrorCodes.unknown)}, ${JSON.stringify(schemaExpectedText.unknownField)}));
     const arity = chosen.payload.length;
     const arityFailure = () => ({
         ok: false,
-        errors: [__error(path, "case-arity", arity + " values")].concat(unknown),
+        errors: [__error(path, ${JSON.stringify(schemaErrorCodes.caseArity)}, arity + " values")].concat(unknown),
     });
     const items = __data(value, "items");
     const at = path.concat(["items"]);
     let entries = [];
     let extra = [];
     if (items.accessor)
-        return { ok: false, errors: [__error(at, "shape", "a data property")].concat(unknown) };
+        return { ok: false, errors: [__error(at, ${JSON.stringify(schemaErrorCodes.shape)}, ${JSON.stringify(schemaExpectedText.dataProperty)})].concat(unknown) };
     if (!items.missing) {
         if (!Array.isArray(items.value))
-            return { ok: false, errors: [__error(at, "shape", "list")].concat(unknown) };
+            return { ok: false, errors: [__error(at, ${JSON.stringify(schemaErrorCodes.shape)}, ${JSON.stringify(schemaKindExpected.list)})].concat(unknown) };
         if (inner.indexOf(items.value) >= 0)
             return {
                 ok: false,
-                errors: [__error(at, "shape", "a non-cyclic value")].concat(unknown),
+                errors: [__error(at, ${JSON.stringify(schemaErrorCodes.shape)}, ${JSON.stringify(schemaExpectedText.nonCyclic)})].concat(unknown),
             };
         if (items.value.length !== arity) return arityFailure();
         const found = __entries(items.value, at);
@@ -787,11 +801,11 @@ const __decodeUnion = (value, shape, path, stack) => {
         const itemPath = path.concat([String(index)]);
         const entry = entries[index];
         if (entry.missing) {
-            errors.push(__error(itemPath, "missing", __expected(chosen.payload[index])));
+            errors.push(__error(itemPath, ${JSON.stringify(schemaErrorCodes.missing)}, __expected(chosen.payload[index])));
             continue;
         }
         if (entry.accessor) {
-            errors.push(__error(itemPath, "shape", "a data property"));
+            errors.push(__error(itemPath, ${JSON.stringify(schemaErrorCodes.shape)}, ${JSON.stringify(schemaExpectedText.dataProperty)}));
             continue;
         }
         const decoded = __decode(entry.value, chosen.payload[index], itemPath, deeper);
@@ -811,7 +825,7 @@ const __run = (value) => {
         return __decode(value, __shape, [], []);
     } catch (_) {
         // Reflective failures and hostile prototypes surface as one shape failure.
-        return { ok: false, errors: [__error([], "shape", __expected(__shape))] };
+        return { ok: false, errors: [__error([], ${JSON.stringify(schemaErrorCodes.shape)}, __expected(__shape))] };
     }
 };
 
@@ -831,8 +845,8 @@ function ${encode}(value) {
 // stable codes and paths as the validator. It then writes the canonical Input bytes read by
 // the Laminar \`Schema.decodeBytes\`: little-endian u32 lengths/counts, UTF-8 text, IEEE-754
 // binary64 floats. Record keys follow declaration order, and options carry explicit tags.
-const __TRANSPORT_LIMIT = 1048576;
-const __TRANSPORT_DEPTH = 64;
+const __TRANSPORT_LIMIT = ${schemaLimits.maxTransportBytes};
+const __TRANSPORT_DEPTH = ${schemaLimits.maxTransportDepth};
 
 const __pushU32 = (out, value) => {
     out.push(value & 255, (value >>> 8) & 255, (value >>> 16) & 255, (value >>> 24) & 255);
@@ -852,47 +866,47 @@ const __pushFloat = (out, value) => {
 
 const __encodeValue = (out, value, shape, depth) => {
     if (depth > __TRANSPORT_DEPTH)
-        throw { transport: "transport-depth", expected: "nested at most 64 deep" };
+        throw { transport: ${JSON.stringify(schemaErrorCodes.transportDepth)}, expected: ${JSON.stringify(schemaExpectedText.transport.depth)} };
     switch (shape.kind) {
         case "scalar":
             switch (shape.name) {
                 case "Bool":
-                    out.push(1, value ? 1 : 0);
+                    out.push(${schemaInputTags.bool.tag}, value ? 1 : 0);
                     return;
                 case "String":
-                    out.push(2);
+                    out.push(${schemaInputTags.string.tag});
                     __pushText(out, value);
                     return;
                 case "U8":
                 case "U32":
-                    out.push(3);
+                    out.push(${schemaInputTags.integer.tag});
                     __pushText(out, String(value));
                     return;
                 case "Int":
                 case "U64":
-                    out.push(3);
+                    out.push(${schemaInputTags.integer.tag});
                     __pushText(out, value);
                     return;
                 case "Float":
-                    out.push(4);
+                    out.push(${schemaInputTags.float.tag});
                     __pushFloat(out, value);
                     return;
             }
             return;
         case "enum":
-            out.push(6);
+            out.push(${schemaInputTags.enum.tag});
             __pushText(out, value);
             return;
         case "option":
             if (value.tag === "None") {
-                out.push(7);
+                out.push(${schemaInputTags.none.tag});
                 return;
             }
-            out.push(8);
+            out.push(${schemaInputTags.some.tag});
             __encodeValue(out, value.value, shape.inner, depth + 1);
             return;
         case "record":
-            out.push(5);
+            out.push(${schemaInputTags.record.tag});
             __pushU32(out, shape.fields.length);
             for (const field of shape.fields) {
                 __pushText(out, field.key);
@@ -900,7 +914,7 @@ const __encodeValue = (out, value, shape, depth) => {
             }
             return;
         case "list":
-            out.push(9);
+            out.push(${schemaInputTags.list.tag});
             __pushU32(out, value.length);
             for (let index = 0; index < value.length; index++)
                 __encodeValue(out, value[index], shape.item, depth + 1);
@@ -908,7 +922,7 @@ const __encodeValue = (out, value, shape, depth) => {
         case "union": {
             // Case identity on the wire is the name, never a position.
             const chosen = shape.cases.find((one) => one.name === value.tag);
-            out.push(10);
+            out.push(${schemaInputTags.case.tag});
             __pushText(out, value.tag);
             const items = value.items === undefined ? [] : value.items;
             __pushU32(out, items.length);
@@ -931,13 +945,13 @@ function ${encodeInput}(value) {
         if (out.length > __TRANSPORT_LIMIT)
             return {
                 ok: false,
-                errors: [__error([], "transport-too-large", "at most 1048576 bytes")],
+                errors: [__error([], ${JSON.stringify(schemaErrorCodes.transportTooLarge)}, ${JSON.stringify(schemaExpectedText.transport.bytes)})],
             };
         return { ok: true, bytes: Uint8Array.from(out) };
     } catch (error) {
         if (error && typeof error === "object" && "transport" in error)
             return { ok: false, errors: [__error([], error.transport, error.expected)] };
-        return { ok: false, errors: [__error([], "transport-malformed", "a canonical value")] };
+        return { ok: false, errors: [__error([], ${JSON.stringify(schemaErrorCodes.transportMalformed)}, ${JSON.stringify(schemaExpectedText.transport.canonicalValue)})] };
     }
 }
 `;

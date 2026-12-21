@@ -46,8 +46,9 @@ export const blockers: readonly Blocker[] = [
             'The documented contract says `expected` is a shape description for presentation layers and does not ' +
             'choose between the two, so neither spelling is a bug on its own.',
         resolution:
-            'The planner owns expected text (plan phase 4): decide whether the descriptor keeps nominal names, ' +
-            'then both emitters render the same string. Phase 5/6 conformance then drops this entry.',
+            "The planner owns expected text (plan phase 4): decided in src/schema/plan.ts — a node's slot " +
+            '`expected` uses the canonical nominal name (plan node `expected`), while its own structural failures ' +
+            'use `kindExpected`. Phase 5/6 emitters render those strings, then drop this entry.',
     },
 ];
 

@@ -9,9 +9,6 @@
 // (fingerprinting, declarations and recursion expansion) walk the result with `visitSchemaSpec`.
 import { stableHash } from '../stable-hash.ts';
 import type { SchemaShape } from '../frontend/schema-derive.ts';
-import { schemaTransportVersion } from '../frontend/schema-library.ts';
-
-export { schemaTransportVersion };
 
 /** The scalar types a schema can name. */
 export type Scalar = 'Bool' | 'String' | 'U8' | 'U32' | 'Int' | 'U64' | 'Float';
@@ -131,8 +128,32 @@ export function visitSchemaSpec<R>(spec: SchemaSpec, visitor: SchemaSpecVisitor<
  */
 export const schemaEncodingVersion = 4;
 
+/**
+ * Version of the canonical binary `Input` transport (docs/done/platforms-plan-phase5.md,
+ * stage 2). It is not carried in the byte stream; it participates in `schemaFingerprint`, so a
+ * format change invalidates every generated parser, form and bundle artifact. Version 2 adds
+ * the list and case tags (9 and 10); every version-1 byte string is still valid version 2. Version
+ * 3 adds the nesting limit to the writers (`Snapshot.encodeInput` and the generated `encodeInput`
+ * refuse a value nested deeper than the reader accepts, which recursive types can reach); the bytes
+ * are unchanged, so every version-2 byte string is still valid version 3.
+ */
+export const schemaTransportVersion = 3;
+
+/**
+ * A default as stable JSON, keeping signed zero distinct from zero. `null` stands for no default.
+ * The float marker `"-0"` is the one representation JSON can carry for signed zero.
+ */
+export type PortableSchemaDefault =
+    | { kind: 'bool'; value: boolean }
+    | { kind: 'string'; value: string }
+    | { kind: 'int'; text: string; scalar: string }
+    | { kind: 'float'; value: number | '-0' }
+    | { kind: 'option'; value: PortableSchemaDefault | null }
+    | { kind: 'record'; fields: { key: string; value: PortableSchemaDefault }[] }
+    | { kind: 'enum'; name: string };
+
 /** A default as stable JSON, keeping signed zero distinct from zero. */
-const portableDefault = (value: SchemaDefault | undefined): unknown => {
+export function portableDefault(value: SchemaDefault | undefined): PortableSchemaDefault | null {
     if (value === undefined) return null;
     switch (value.kind) {
         case 'float':
@@ -147,13 +168,13 @@ const portableDefault = (value: SchemaDefault | undefined): unknown => {
                 kind: 'record',
                 fields: value.fields.map((field) => ({
                     key: field.key,
-                    value: portableDefault(field.value),
+                    value: portableDefault(field.value)!,
                 })),
             };
         default:
             return value;
     }
-};
+}
 
 /** Every published shape, keyed by canonical identity. */
 export function collectSchemaShapes(
@@ -163,6 +184,109 @@ export function collectSchemaShapes(
     for (const iface of interfaces)
         for (const [identity, schema] of iface.schemaShapes) shapes.set(identity, schema);
     return shapes;
+}
+
+/** One expanded record field passed to a schema expansion builder. */
+export type ExpandedFieldInput<R> = {
+    key: string;
+    description?: string;
+    default?: SchemaDefault;
+    shape: R;
+};
+
+/** One expanded union case passed to a schema expansion builder. */
+export type ExpandedCaseInput<R> = {
+    name: string;
+    description?: string;
+    payload: R[];
+};
+
+/**
+ * A consumer's output nodes for the shared nominal-closure/back-edge expansion. The expander
+ * owns the recursion rule; the builder decides what each node looks like and how labels attach.
+ */
+export type SchemaExpansionBuilder<R> = {
+    scalar: (node: SchemaScalarSpec) => R;
+    enum: (node: SchemaEnumSpec) => R;
+    option: (node: SchemaOptionSpec, inner: R) => R;
+    record: (node: SchemaRecordSpec, fields: ExpandedFieldInput<R>[]) => R;
+    list: (node: SchemaListSpec, item: R) => R;
+    union: (node: SchemaUnionSpec, cases: ExpandedCaseInput<R>[]) => R;
+    /** A nominal met again below an earlier expansion: a reference to the labelled expansion. */
+    backEdge: (node: SchemaNominalSpec) => R;
+    /** The first expansion of a nominal on this path: the consumer may wrap `inner` in metadata. */
+    nominal: (node: SchemaNominalSpec, inner: R) => R;
+    /** Attach back-edge identities to the expansion they target, in encounter order. */
+    label: (inner: R, identities: readonly string[]) => R;
+};
+
+/**
+ * Expand a published schema into a finite view using the shared recursion rule: the first
+ * expansion of a nominal on the path is inlined, a nominal met again below it stays a reference,
+ * and the expansion a reference points at is labelled with the identities it stands for.
+ */
+export function expandSchemaSpecWith<R>(
+    identity: string,
+    shapes: ReadonlyMap<string, CheckedSchema>,
+    builder: SchemaExpansionBuilder<R>,
+): R {
+    const root = shapes.get(identity);
+    if (!root) throw Error(`No checked schema is published for ${identity}`);
+    // A back-edge to a type being walked is counted so the expansion it targets can be labelled.
+    const backEdges = new Map<string, number>();
+    const expand = (shape: SchemaSpec, seen: readonly string[]): R => {
+        switch (shape.kind) {
+            case 'scalar':
+                return builder.scalar(shape);
+            case 'enum':
+                return builder.enum(shape);
+            case 'option':
+                return builder.option(shape, expand(shape.inner, seen));
+            case 'list':
+                return builder.list(shape, expand(shape.item, seen));
+            case 'union':
+                return builder.union(
+                    shape,
+                    shape.cases.map((one) => ({
+                        name: one.name,
+                        ...(one.description !== undefined ? { description: one.description } : {}),
+                        payload: one.payload.map((item) => expand(item, seen)),
+                    })),
+                );
+            case 'record':
+                return builder.record(
+                    shape,
+                    shape.fields.map((field) => ({
+                        key: field.key,
+                        ...(field.description !== undefined
+                            ? { description: field.description }
+                            : {}),
+                        ...(field.default !== undefined ? { default: field.default } : {}),
+                        shape: expand(field.shape, seen),
+                    })),
+                );
+            case 'nominal': {
+                if (seen.includes(shape.identity)) {
+                    backEdges.set(shape.identity, (backEdges.get(shape.identity) ?? 0) + 1);
+                    return builder.backEdge(shape);
+                }
+                const target = shapes.get(shape.identity);
+                if (!target) throw Error(`No checked schema is published for ${shape.identity}`);
+                const before = backEdges.get(shape.identity) ?? 0;
+                const inner = builder.nominal(
+                    shape,
+                    expand(target.shape, [...seen, shape.identity]),
+                );
+                if ((backEdges.get(shape.identity) ?? 0) === before) return inner;
+                // This expansion is the target of a back-edge. Another nominal that wraps it may
+                // share the node, so a label is a list.
+                return builder.label(inner, [shape.identity]);
+            }
+        }
+    };
+    const expanded = expand(root.shape, [identity]);
+    // The root is an expansion like any other: a back-edge to it labels it.
+    return (backEdges.get(identity) ?? 0) > 0 ? builder.label(expanded, [identity]) : expanded;
 }
 
 /**
@@ -175,53 +299,20 @@ export function expandSchemaSpec(
     identity: string,
     shapes: ReadonlyMap<string, CheckedSchema>,
 ): ExpandedSchemaSpec {
-    const root = shapes.get(identity);
-    if (!root) throw Error(`No checked schema is published for ${identity}`);
-    // A back-edge to a type being walked is counted so the expansion it targets can be labelled.
-    const backEdges = new Map<string, number>();
-    const expand = (shape: SchemaSpec, seen: readonly string[]): ExpandedSchemaSpec =>
-        visitSchemaSpec<ExpandedSchemaSpec>(shape, {
-            scalar: (node) => node,
-            enum: (node) => node,
-            option: (node, walk) => ({ kind: 'option', inner: walk(node.inner) }),
-            list: (node, walk) => ({ kind: 'list', item: walk(node.item) }),
-            union: (node, walk) => ({
-                kind: 'union',
-                cases: node.cases.map((one) => ({
-                    name: one.name,
-                    ...(one.description !== undefined ? { description: one.description } : {}),
-                    payload: one.payload.map((item) => walk(item)),
-                })),
-            }),
-            record: (node, walk) => ({
-                kind: 'record',
-                fields: node.fields.map((field) => ({
-                    key: field.key,
-                    ...(field.description !== undefined ? { description: field.description } : {}),
-                    ...(field.default !== undefined ? { default: field.default } : {}),
-                    shape: walk(field.shape),
-                })),
-            }),
-            nominal: (node) => {
-                if (seen.includes(node.identity)) {
-                    backEdges.set(node.identity, (backEdges.get(node.identity) ?? 0) + 1);
-                    return node;
-                }
-                const target = shapes.get(node.identity);
-                if (!target) throw Error(`No checked schema is published for ${node.identity}`);
-                const before = backEdges.get(node.identity) ?? 0;
-                const expanded = expand(target.shape, [...seen, node.identity]);
-                if ((backEdges.get(node.identity) ?? 0) === before) return expanded;
-                // This expansion is the target of a back-edge. Another nominal that wraps it may
-                // share the node, so a label is a list.
-                return { ...expanded, rec: [...(expanded.rec ?? []), node.identity] };
-            },
-        });
-    const expanded = expand(root.shape, [identity]);
-    // The root is an expansion like any other: a back-edge to it labels it.
-    return (backEdges.get(identity) ?? 0) > 0
-        ? { ...expanded, rec: [...(expanded.rec ?? []), identity] }
-        : expanded;
+    return expandSchemaSpecWith<ExpandedSchemaSpec>(identity, shapes, {
+        scalar: (node) => node,
+        enum: (node) => node,
+        option: (node, inner) => ({ kind: 'option', inner }),
+        list: (node, item) => ({ kind: 'list', item }),
+        union: (node, cases) => ({ kind: 'union', cases }),
+        record: (node, fields) => ({ kind: 'record', fields }),
+        backEdge: (node) => node,
+        nominal: (node, inner) => inner,
+        label: (inner, identities) => ({
+            ...inner,
+            rec: [...(inner.rec ?? []), ...identities],
+        }),
+    });
 }
 
 /**
