@@ -11,6 +11,22 @@ import { stableHash } from '@/src/stable-hash.ts';
 import { canonicalJson } from '../fingerprint.ts';
 import type { BoundaryProfile } from '../types.ts';
 
+export type ResolvedLibrary = {
+    /** pkg-config module name as declared in the assembly manifest. */
+    readonly module: string;
+    /** Version reported by `pkg-config --modversion`. */
+    readonly version: string;
+};
+
+/** Resolved pkg-config flags and versions, probed once when the toolchain is resolved. */
+export type ResolvedPkgConfig = {
+    readonly libraries: readonly ResolvedLibrary[];
+    /** Compiler flags, with `-I` include directories converted to `-isystem` pairs. */
+    readonly cflags: readonly string[];
+    /** Linker flags in declared module order. */
+    readonly libs: readonly string[];
+};
+
 export type ResolvedToolchain = {
     /** Stable selected-toolchain identity, e.g. `clang` or `go`. */
     /** True only when compiler/linker, SDK or Go distribution and implicit inputs are tracked. */
@@ -22,6 +38,8 @@ export type ResolvedToolchain = {
     readonly fingerprint: string | null;
     readonly runtime: readonly string[];
     readonly sdk?: { readonly id: string; readonly fingerprint: string | null } | null;
+    /** pkg-config modules resolved for this build; absent when none were declared. */
+    readonly pkgConfig?: ResolvedPkgConfig;
 };
 
 export type ToolchainRequest = {
@@ -30,14 +48,20 @@ export type ToolchainRequest = {
     readonly environment: NodeJS.ProcessEnv;
     /** Driver whose `toolchain` hook supplies the local probe. */
     readonly driver: AssemblyDriver;
+    /** pkg-config modules declared by the recipe, when the profile uses them. */
+    readonly pkgConfig?: readonly string[];
 };
 
 export type ToolchainResolver = (request: ToolchainRequest) => ResolvedToolchain;
 
 export class ToolchainError extends Error {
-    constructor(message: string) {
+    /** Diagnostic code reported by assembly for this failure. */
+    readonly code?: string;
+
+    constructor(message: string, code?: string) {
         super(message);
         this.name = 'ToolchainError';
+        this.code = code;
     }
 }
 
@@ -73,6 +97,8 @@ export function probeToolchain(options: {
     readonly target: TargetConfig;
     readonly environment: NodeJS.ProcessEnv;
     readonly probeSdk?: () => ResolvedToolchain['sdk'];
+    /** Additional fingerprint-visible facts, e.g. resolved pkg-config libraries. */
+    readonly fingerprintFields?: Readonly<Record<string, unknown>>;
 }): ResolvedToolchain {
     const version = probe(options.command, options.versionArgs, options.environment);
     if (version.status !== 0)
@@ -86,6 +112,7 @@ export function probeToolchain(options: {
         version: version.text,
         targetKey: targetKey(options.target),
         sdk,
+        ...(options.fingerprintFields ?? {}),
     });
     return {
         id: options.id,
@@ -107,6 +134,7 @@ export const localToolchainResolver: ToolchainResolver = (request) => {
         profile: request.profile,
         target: request.target,
         environment: request.environment,
+        ...(request.pkgConfig !== undefined ? { pkgConfig: request.pkgConfig } : {}),
     };
     const resolve = request.driver.toolchain?.(ctx).resolve;
     if (!resolve)
@@ -174,7 +202,7 @@ const SAFE_INJECTION_VALUES: Readonly<Record<string, string>> = {
 };
 
 const ENVIRONMENT_KEYS =
-    /^(PATH|HOME|GO[A-Z0-9_]*|CGO[A-Z0-9_]*|CC$|CXX$|CFLAGS$|CPPFLAGS$|CXXFLAGS$|LDFLAGS$|LIBRARY_PATH$|COMPILER_PATH$|GCC_EXEC_PREFIX$|SDKROOT$|DEVELOPER_DIR$|MACOSX_DEPLOYMENT_TARGET$|IPHONEOS_DEPLOYMENT_TARGET$|TMPDIR$|TMP$|TEMP$|LANG$|LC_[A-Z]*$|SOURCE_DATE_EPOCH$|SystemRoot$|SYSTEMROOT$|WINDIR$|PATHEXT$|USERPROFILE$)/;
+    /^(PATH|HOME|GO[A-Z0-9_]*|CGO[A-Z0-9_]*|CC$|CXX$|CFLAGS$|CPPFLAGS$|CXXFLAGS$|LDFLAGS$|LIBRARY_PATH$|COMPILER_PATH$|GCC_EXEC_PREFIX$|PKG_CONFIG_PATH$|SDKROOT$|DEVELOPER_DIR$|MACOSX_DEPLOYMENT_TARGET$|IPHONEOS_DEPLOYMENT_TARGET$|TMPDIR$|TMP$|TEMP$|LANG$|LC_[A-Z]*$|SOURCE_DATE_EPOCH$|SystemRoot$|SYSTEMROOT$|WINDIR$|PATHEXT$|USERPROFILE$)/;
 
 /**
  * Sanitize the environment and hash the build-affecting subset. When the caller explicitly

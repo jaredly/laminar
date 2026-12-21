@@ -102,6 +102,8 @@ export type AssemblyCNativeSection = {
     readonly sources: readonly string[];
     readonly sourceRoots: readonly string[];
     readonly includeRoots: readonly string[];
+    /** pkg-config modules linked at build; absent when none are declared. */
+    readonly pkgConfig?: readonly string[];
     /** Coordinator-assigned generated binding file, relative to the assembly root. */
     readonly bindings?: string;
     readonly assets: readonly AssemblyAsset[];

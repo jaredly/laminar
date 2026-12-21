@@ -120,7 +120,7 @@ not read. Unknown fields, wrong types and fields belonging to the other profile 
 
 | Profile | Required         | Optional                                                                                                                          |
 | ------- | ---------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| C       | `sources` (non-empty) | `sourceRoots` (default: unique parent dirs of `sources`), `includeRoots` (default `[]`), `assets` (default `[]`)              |
+| C       | `sources` (non-empty) | `sourceRoots` (default: unique parent dirs of `sources`), `includeRoots` (default `[]`), `pkgConfig` (default absent), `assets` (default `[]`) |
 | Go      | `module`         | `assets` (default `[]`)                                                                                                           |
 
 The platform coordinator derives the set of host bytes from the declaration: the listed C

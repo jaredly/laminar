@@ -148,6 +148,8 @@ owned mutable local, `step(~state, input)`, then `draw(state)`, `done(state)` an
 
 ### Phase 1 — pkg-config libraries in the `c-native` assembler (complex)
 
+Status: complete.
+
 - `src/boundary/assemble/manifest.ts`: accept optional `pkgConfig` (non-empty list of unique
   module names matching `[A-Za-z0-9._+-]+`) on a `c-native` assembly table; reject it on other
   profiles like `sources`; update the unknown-field diagnostic.

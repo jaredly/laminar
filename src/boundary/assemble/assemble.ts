@@ -333,10 +333,13 @@ function assembleInternal(
 
     // The driver hook may supply target-specific environment defaults; obtain them before
     // sanitizing and fingerprinting the build environment.
+    const declaredPkgConfig =
+        emitted.recipe.profile === 'c-native' ? emitted.recipe.pkgConfig : undefined;
     const toolchainContribution = driver.toolchain?.({
         profile: emitted.profile,
         target: emitted.target,
         environment: options.environment ?? process.env,
+        ...(declaredPkgConfig !== undefined ? { pkgConfig: declaredPkgConfig } : {}),
     });
     const environment = sanitizeEnvironment(
         options.environment,
@@ -374,6 +377,7 @@ function assembleInternal(
                 target: emitted.target,
                 environment: environment.env,
                 driver,
+                ...(declaredPkgConfig !== undefined ? { pkgConfig: declaredPkgConfig } : {}),
             });
             if (!resolved.fingerprint)
                 return failure([
@@ -390,7 +394,9 @@ function assembleInternal(
         } catch (error) {
             if (!(error instanceof ToolchainError)) throw error;
             return failure([
-                diag('assembly/toolchain-unavailable', error.message, 'tool', { stage: 'build' }),
+                diag(error.code ?? 'assembly/toolchain-unavailable', error.message, 'tool', {
+                    stage: 'build',
+                }),
             ]);
         }
     } else {

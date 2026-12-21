@@ -169,6 +169,19 @@ Rules every adapter must follow:
 - **Trust model.** Hosts are trusted foreign code. Handle checks catch mistakes and are not a
   sandbox.
 
+#### Native libraries on C
+
+A `c-native` adapter declares system libraries as pkg-config module names in its `assembly` table:
+`"pkgConfig": ["sdl2"]`. The list must be non-empty with unique names matching `[A-Za-z0-9._+-]+`;
+the field is rejected on other profiles (`assembly/profile-fields`). Emission never invokes
+pkg-config. At build, the assembler requires `pkg-config` on `PATH` (`assembly/tool-missing`),
+resolves each module's version, cflags and libs (`assembly/library-missing` when a module is
+absent), and adds `-isystem` include flags before the sources and linker flags after them. Our
+`-Werror -pedantic` flags are unchanged, so third-party headers included from pkg-config include
+directories do not fail the build. Module names and resolved versions join the toolchain
+fingerprint, so upgrading a library invalidates cached builds. `PKG_CONFIG_PATH` is passed through
+to pkg-config and included in the environment fingerprint.
+
 The direct Wasm profile (`wasm-direct-node`, selected by `--target wasm` on an explicit
 platform) uses authored ESM instead of a compiled language. An operation is an
 `export function f(...)` returning `{ status: 'ok', value }` or

@@ -235,13 +235,76 @@ const parseAssets = (
     return assets;
 };
 
+const PKG_CONFIG_MODULE = /^[A-Za-z0-9._+-]+$/;
+
+const parsePkgConfig = (
+    value: JsonValue | undefined,
+    where: string,
+    diagnostics: BoundaryDiagnostic[],
+): string[] | undefined => {
+    if (value === undefined) return undefined;
+    if (!Array.isArray(value)) {
+        diagnostics.push(
+            diag(
+                'assembly/wrong-type',
+                `Field "pkgConfig" in ${where} must be an array of module names, got ${describe(value)}`,
+            ),
+        );
+        return undefined;
+    }
+    if (value.length === 0) {
+        diagnostics.push(
+            diag('assembly/wrong-type', `Field "pkgConfig" in ${where} must be non-empty`),
+        );
+        return [];
+    }
+    const modules: string[] = [];
+    const seen = new Set<string>();
+    value.forEach((entry, index) => {
+        if (typeof entry !== 'string' || entry.length === 0) {
+            diagnostics.push(
+                diag(
+                    'assembly/wrong-type',
+                    `Field "pkgConfig"[${index}] in ${where} must be a non-empty string`,
+                ),
+            );
+            return;
+        }
+        if (!PKG_CONFIG_MODULE.test(entry)) {
+            diagnostics.push(
+                diag(
+                    'assembly/wrong-type',
+                    `Field "pkgConfig"[${index}] in ${where} must be a pkg-config module name matching [A-Za-z0-9._+-]+, got ${JSON.stringify(entry)}`,
+                ),
+            );
+            return;
+        }
+        if (seen.has(entry)) {
+            diagnostics.push(
+                diag(
+                    'assembly/wrong-type',
+                    `Field "pkgConfig" in ${where} lists module ${JSON.stringify(entry)} more than once`,
+                ),
+            );
+            return;
+        }
+        seen.add(entry);
+        modules.push(entry);
+    });
+    return modules;
+};
+
 const cSection = (
     table: { readonly [k: string]: JsonValue },
     diagnostics: BoundaryDiagnostic[],
 ): AssemblyCNativeSection => {
     const where = 'the c-native assembly';
     diagnostics.push(
-        ...unknownFields(table, ['sources', 'sourceRoots', 'includeRoots', 'assets'], where),
+        ...unknownFields(
+            table,
+            ['sources', 'sourceRoots', 'includeRoots', 'pkgConfig', 'assets'],
+            where,
+        ),
     );
     // A field belonging to the other profile is called out specifically.
     if (Object.prototype.hasOwnProperty.call(table, 'module'))
@@ -280,6 +343,7 @@ const cSection = (
                   allowRoot: true,
               });
 
+    const pkgConfig = parsePkgConfig(table.pkgConfig, where, diagnostics);
     const assets = parseAssets(table.assets, where, diagnostics);
 
     for (const source of sources) {
@@ -298,6 +362,7 @@ const cSection = (
         sources,
         sourceRoots,
         includeRoots,
+        ...(pkgConfig !== undefined ? { pkgConfig } : {}),
         assets,
     };
 };
@@ -308,7 +373,7 @@ const goSection = (
 ): AssemblyGoNativeSection => {
     const where = 'the go-native assembly';
     diagnostics.push(...unknownFields(table, ['module', 'assets'], where));
-    for (const field of ['sources', 'sourceRoots', 'includeRoots']) {
+    for (const field of ['sources', 'sourceRoots', 'includeRoots', 'pkgConfig']) {
         if (Object.prototype.hasOwnProperty.call(table, field))
             diagnostics.push(
                 diag(
@@ -359,7 +424,7 @@ const tsSection = (
             where,
         ),
     );
-    for (const field of ['sources', 'sourceRoots', 'includeRoots']) {
+    for (const field of ['sources', 'sourceRoots', 'includeRoots', 'pkgConfig']) {
         if (Object.prototype.hasOwnProperty.call(table, field))
             diagnostics.push(
                 diag(
