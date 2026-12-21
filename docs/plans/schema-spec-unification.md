@@ -71,7 +71,7 @@ The drift is currently caught only by differential tests written case by case
 
 ## Phases
 
-### Phase 1 — Fixture corpus (simple)
+### Phase 1 — Fixture corpus (simple) [complete]
 
 Create a shared fixture table under `test/support/schema-conformance/` (or an equivalent single
 module) describing shapes as small Laminar source snippets plus cases: accepted values, rejected
@@ -83,6 +83,22 @@ conversions. Consolidate existing schema test cases into this list; no behavior 
 
 Acceptance: fixtures compile/parse as data and are referenced by existing or new tests; rule
 coverage is listed in a comment or companion inventory so gaps are visible.
+
+**Completed:** Created `test/support/schema-conformance/fixed-table.ts` with:
+- Fixed table entries for scalars (Bool, String, U8, U32, Int, U64, Float)
+- Integers with exact token literals and range boundaries
+- Non-canonical integer text cases (01, etc.)
+- Float values including signed zero ranges
+- Option cases (Some/Some(Some/None), etc.)
+- Record defaults including signed zero defaults
+- Missing and unknown field errors (with sorted keys)
+- Enum cases (basic and case descriptions)
+- Basic list and union cases
+- Cross-module and alias references
+- Wire conversion cases (zero-token, positive-token)
+- Code coverage inventory listing all node kinds and their coverage
+
+All fixtures reference existing modules from tests/ and compile without errors.
 
 ### Phase 2 — Differential conformance harness (complex)
 
