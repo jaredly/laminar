@@ -4,11 +4,22 @@
 // graph is not analyzed again.
 import { isCompatible } from '../frontend/compatibility.ts';
 import { typeDiagnostic } from '../frontend/unit-check.ts';
-import { TypeDiagnostic } from '../frontend/types.ts';
+import { TypeDiagnostic, type Scheme } from '../frontend/types.ts';
 import type { Diagnostic } from '../diagnostics.ts';
 import type { CheckedProgram } from '../modules.ts';
 import type { SourceUnit } from '../sources.ts';
 import type { LocalPlatform } from './manifest.ts';
+
+/**
+ * A top-level constant is published as a zero-argument function whose result is the value: in
+ * dual mode that result is owned, as each use makes a fresh value. A platform requirement names
+ * the value's type, so compare a constant by its result rather than by the function around it.
+ */
+function valueScheme(scheme: Scheme): Scheme {
+    const { body } = scheme;
+    if (body.tag !== 'fn' || body.args.length !== 0 || body.result.tag !== 'plain') return scheme;
+    return { ...scheme, body: body.result.value };
+}
 
 export interface PlatformRequirementChecker {
     /** The diagnostics of every value requirement that the application root does not satisfy. */
@@ -55,7 +66,10 @@ export function platformRequirementChecker(
                         requirement.signature,
                         options.contractAliases,
                     );
-                    const result = isCompatible(actual.scheme, required, {
+                    const published = checked.rootBindings.constants.has(requirement.name)
+                        ? valueScheme(actual.scheme)
+                        : actual.scheme;
+                    const result = isCompatible(published, required, {
                         linearTypes: checked.graph.policy.linearTypes,
                         allowEntryThrows: options.allowEntryThrows,
                         types: checked.root.interface.types,
