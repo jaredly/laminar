@@ -98,7 +98,7 @@ coverage is listed in a comment or companion inventory so gaps are visible.
   current JS artifact and Laminar codec agree with the recorded accepted bytes/round trips and
   rejected error codes/paths. No behavior changes.
 
-### Phase 2 — Differential conformance harness (complex)
+### Phase 2 — Differential conformance harness (complex) [complete]
 
 Add a runner that executes each fixture through (a) the generated Laminar codec, using the
 existing checked-program/reference test helpers, and (b) `generateSchemaArtifactFromShapes` and
@@ -110,6 +110,32 @@ here and record larger ones as explicit blockers for phases 5–6. Keep tests ta
 
 Acceptance: conformance suite runs and every fixture either matches the expected contract or is
 an explicitly documented failing case to be resolved by the emitter phases.
+
+**Completed:**
+- `test/support/schema-conformance/differential.ts` runs each fixture through the generated
+  Laminar codec (checked program on the reference evaluator) and the artifact from
+  `generateSchemaArtifactFromShapes` (also compared with `generateSchemaArtifact`), and returns
+  every disagreement with the fixture contract or between the codecs: accept/reject decision,
+  error codes, paths and expected text, canonical decoded value, transport bytes (JS
+  `encodeInput` against the golden bytes; Laminar `Schema.decodeBytes` of them), encode/decode
+  round trips, and the published descriptor (`Schema.describe` against the JS descriptor,
+  including descriptions, defaults and signed zero). Named shapes are covered by checking that a
+  type published by another fixture's shape map generates the same artifact and behaves the same.
+- `test/schema-conformance.test.ts` has one test per fixture (`-t '<fixture>'`), per named-shape
+  pair, and a check that the blocker list is consistent. `test/changed.ts` selects the suite
+  when a `test/support/schema-conformance/` file changes (other `test/support` files still force
+  the full suite); `src` edits select it through the Bun import graph.
+- Fixed here (small): the Laminar library spelled every integer scalar's `type`/`missing`/`duplicate`
+  expected text `Integer` (now `Int`/`U8`/`U32`/`U64`, as for the other scalars and the JS
+  artifact); the Phase 1 float printer hid signed zero, so `showInput` now prints `-0`. With the
+  sign visible, the Laminar codec's default `-0.0`, decoded `-0`, and bytes agree with JS.
+- Recorded as a blocker (`test/support/schema-conformance/blockers.ts`, `nominal-field-expected-text`,
+  resolved by planner expected text in phase 4 and verified in phases 5/6): a missing nominal
+  field reports the nominal's type name in Laminar (`Mode`) but the structural kind in the JS
+  artifact (`enum`), because the JS descriptor inlines nominals. The suite fails if the blocker
+  stops reproducing, so a fix must delete the entry.
+- No disagreement was found in decisions, error codes/paths, canonical values, bytes or
+  descriptors across the 22 fixtures.
 
 ### Phase 3 — Canonical spec and shared shape traversal (complex)
 

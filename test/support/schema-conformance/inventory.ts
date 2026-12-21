@@ -295,8 +295,8 @@ export const ruleCoverage: readonly RuleCoverage[] = [
 /** Cases that remain in the dedicated test files or later phases rather than this corpus. */
 export const deliberateGaps: readonly { rule: string; note: string }[] = [
     {
-        rule: 'descriptor structure, sorted cases, descriptions and published defaults',
-        note: 'Pinned by test/schema-stage1..5, test/schema-lists-js.test.ts and test/schema-shapes-lists.test.ts. Phase 1 fixtures target value admission, error codes/paths and canonical bytes; descriptors are inputs to the Phase 2 harness.',
+        rule: 'descriptor structure, sorted cases, descriptions and published defaults (dedicated tests)',
+        note: 'Pinned in detail by test/schema-stage1..5, test/schema-lists-js.test.ts and test/schema-shapes-lists.test.ts. Phase 2 additionally compares the Laminar Schema.describe descriptor with the JS artifact descriptor for every fixture (scalar names, keys and order, descriptions, defaults including signed zero, enum/union cases, recursive back-edge names).',
     },
     {
         rule: 'schemaFingerprint, schemaEncodingVersion and schemaTransportVersion goldens',
@@ -316,7 +316,7 @@ export const deliberateGaps: readonly { rule: string; note: string }[] = [
     },
     {
         rule: 'expected text for every shared error code',
-        note: 'Laminar spells scalar expected text ("Integer") differently from the JS artifact ("Int"/"U8"/...). Shared fixtures pin code and path; validatorOnly cases pin JS expected text where an existing test does.',
+        note: 'Phase 2 compares the Laminar and JS expected text for every shared reject case. They agree except where a nominal field is missing: Laminar names the type, JS the structural kind (documented blocker nominal-field-expected-text in ./blockers.ts, resolved by the planner in plan phase 4). Fixtures pin code and path; validatorOnly cases and rejects pin JS expected text where an existing test does.',
     },
     {
         rule: 'userland capability use: JSON, CLI, Form and application schema resolution',

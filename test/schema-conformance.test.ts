@@ -1,195 +1,48 @@
-// Phase 1 fixture corpus check (docs/plans/schema-spec-unification.md).
+// Schema conformance suite (docs/plans/schema-spec-unification.md, Phases 1 and 2).
 //
-// This verifies the shared fixture module compiles/parses as data and that the current codecs
-// agree with its recorded goldens:
-// - every fixture's Laminar modules derive and analyze, and the published scheme generates an
-//   artifact with an explicit descriptor;
-// - JS artifact accept cases decode and encodeInput to the exact golden bytes, rejects report
-//   the recorded codes/paths, and validator-only cases report their recorded expected text;
-// - the Laminar codec decodes the same external values (as Schema.Input) and the golden bytes
-//   (through Schema.decodeBytes), re-encodes to the canonical Input, and reports the same
-//   rejection codes/paths;
-// - derivation-time compilation cases report their recorded diagnostic codes.
+// Phase 1 corpus: every fixture's Laminar modules analyze, derive and publish an artifact with an
+// explicit descriptor; derivation-time compilation cases report their recorded diagnostics.
 //
-// The full differential harness (descriptors, fingerprints, parity across backends and changed
-// test selection) is Phase 2 of the plan.
+// Phase 2 differential: each fixture is executed through the generated Laminar codec (checked
+// program on the reference evaluator) and the JS artifact from `generateSchemaArtifactFromShapes`,
+// and every observation is compared with the fixture contract and with the other codec:
+// accept/reject decisions, error codes, paths and expected text, canonical decoded values,
+// canonical transport bytes (JS `encodeInput` against the golden bytes, and Laminar
+// `Schema.decodeBytes` of them), encode/decode round trips and the published descriptor. Named
+// shapes (a type published by a larger program's shape map) must generate the same artifact as
+// their own fixture. Disagreements are fixed in the implementation or listed with a reason and
+// resolving phase in ./support/schema-conformance/blockers.ts; none is frozen into a fixture.
+//
+// Run one fixture with `bun test ./test/schema-conformance.test.ts -t '<fixture name>'`.
 import { describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { checkProgram, MemoryModuleHost } from './module-check.ts';
-import { executeTypedProgram } from '../src/eval-typed.ts';
 import { CompileError } from './backend/checked-source.ts';
-import { collectSchemaShapes, schemaTransportVersion } from '../src/schema-shapes.ts';
+import { generateSchemaArtifactFromShapes } from '../src/schema-js.ts';
+import { schemaTransportVersion } from '../src/schema-shapes.ts';
+import { blockers, stale, unexplained } from './support/schema-conformance/blockers.ts';
+import {
+    findNamedShapePairs,
+    prepareFixture,
+    runDifferential,
+    runNamedShape,
+    runtimeOf,
+} from './support/schema-conformance/differential.ts';
 import {
     compilationCases,
     fixtures,
     type RejectCase,
-    type SchemaFixture,
 } from './support/schema-conformance/fixtures.ts';
 import { deliberateGaps, ruleCoverage } from './support/schema-conformance/inventory.ts';
-import {
-    analyzeFixture,
-    artifactOf,
-    collectRecursiveRefs,
-    expectedErrorsText,
-    externalToLaminarInput,
-    identityOf,
-    jsErrorsText,
-    LAMINAR_PRELUDE,
-    rootAccessor,
-    rootImport,
-    type FixtureShape,
-} from './support/schema-conformance/harness.ts';
+import { identityOf } from './support/schema-conformance/harness.ts';
 
 setDefaultTimeout(120_000);
-
-type JsError = { path: string[]; code: string; expected: string };
-type JsResult = { ok: boolean; value?: unknown; bytes?: Uint8Array; errors?: JsError[] };
-type JsRuntime = {
-    decode: (value: unknown) => JsResult;
-    encodeInput: (value: unknown) => JsResult;
-};
-type Prepared = {
-    fixture: SchemaFixture;
-    analysis: ReturnType<typeof analyzeFixture>;
-    shapes: ReturnType<typeof collectSchemaShapes>;
-    artifact: ReturnType<typeof artifactOf>;
-    runtime: JsRuntime;
-    shape: FixtureShape;
-    refs: Map<string, FixtureShape>;
-};
-
-const prepared = new Map<string, Prepared>();
-const runtimeOf = (artifact: ReturnType<typeof artifactOf>): JsRuntime =>
-    (
-        new Function(
-            `${artifact.runtime}\nreturn { decode: ${artifact.decode}, encodeInput: ${artifact.encodeInput} };`,
-        ) as () => JsRuntime
-    )();
-const prepare = (fixture: SchemaFixture): Prepared => {
-    const cached = prepared.get(fixture.name);
-    if (cached) return cached;
-    const analysis = analyzeFixture(fixture);
-    const artifact = artifactOf(fixture, analysis);
-    const shape = artifact.descriptor as FixtureShape;
-    const entry: Prepared = {
-        fixture,
-        analysis,
-        shapes: collectSchemaShapes(analysis.interfaces.values()),
-        artifact,
-        runtime: runtimeOf(artifact),
-        shape,
-        refs: collectRecursiveRefs(shape),
-    };
-    prepared.set(fixture.name, entry);
-    return entry;
-};
-
-const sameValue = (a: unknown, b: unknown): boolean => {
-    if (Object.is(a, b)) return true;
-    if (Array.isArray(a) && Array.isArray(b))
-        return a.length === b.length && a.every((one, index) => sameValue(one, b[index]));
-    if (a && b && typeof a === 'object' && typeof b === 'object') {
-        const ak = Object.keys(a);
-        const bk = Object.keys(b);
-        return (
-            ak.length === bk.length &&
-            ak.every(
-                (key, index) =>
-                    key === bk[index] &&
-                    sameValue(
-                        (a as Record<string, unknown>)[key],
-                        (b as Record<string, unknown>)[key],
-                    ),
-            )
-        );
-    }
-    return false;
-};
-const expectSame = (actual: unknown, expected: unknown): void => {
-    if (!sameValue(actual, expected)) expect(actual).toEqual(expected);
-    expect(sameValue(actual, expected)).toBe(true);
-};
 
 const codecsOf = (rejected: RejectCase): readonly ('js' | 'laminar')[] =>
     rejected.codecs ?? (rejected.input.kind === 'value' ? ['js', 'laminar'] : ['laminar']);
 
-const errorLines = (errors: readonly { code: string; path: readonly string[] }[]): string =>
-    errors.map((one) => `${one.code}:${one.path.join('.')}`).join('~');
-
-const bytesLiteral = (bytes: readonly number[]): string =>
-    `[:${bytes.map((byte) => `U8.fromInteger(${byte})`).join(', ')}:]`;
-
-/**
- * One Laminar program per fixture: checks every accept through decode(Input) -> encode and
- * decodeBytes(golden bytes) -> encode, and every Laminar-expressible reject through decode.
- * Returns a flat list: [viaInput, viaBytes, expectedInputText, ...] per accept, then one
- * detail string per reject.
- */
-function laminarProgram(fixture: SchemaFixture, prepared: Prepared): string {
-    const accessor = rootAccessor(fixture);
-    const statements: string[] = [];
-    const results: string[] = [];
-    let bytesIndex = 0;
-    fixture.accept.forEach((accepted, index) => {
-        const raw =
-            accepted.laminarInput ??
-            externalToLaminarInput(accepted.value, prepared.shape, prepared.refs);
-        const canonicalValue = accepted.decoded !== undefined ? accepted.decoded : accepted.value;
-        const canonical =
-            accepted.laminarCanonical ??
-            accepted.laminarInput ??
-            externalToLaminarInput(canonicalValue, prepared.shape, prepared.refs);
-        statements.push(`    let mut b${bytesIndex} = ${bytesLiteral(accepted.bytes)}`);
-        statements.push(`    let a${index}In = encodeAfterDecode(schema, ${raw})`);
-        statements.push(`    let a${index}Bytes = encodeAfterBytes(schema, ~b${bytesIndex})`);
-        statements.push(`    let a${index}Expected = "ok:\${showInput(${canonical})}"`);
-        results.push(`a${index}In`, `a${index}Bytes`, `a${index}Expected`);
-        bytesIndex++;
-    });
-    let rejectIndex = 0;
-    for (const rejected of fixture.reject) {
-        if (!codecsOf(rejected).includes('laminar') || rejected.operation === 'encodeInput')
-            continue;
-        const input =
-            rejected.input.kind === 'input'
-                ? rejected.input.source
-                : externalToLaminarInput(rejected.input.value, prepared.shape, prepared.refs);
-        statements.push(`    let r${rejectIndex} = decodeDetail(schema, ${input})`);
-        results.push(`r${rejectIndex}`);
-        rejectIndex++;
-    }
-    return `import ${rootImport(fixture)}
-${LAMINAR_PRELUDE}${fixture.laminarHelpers ? `\n${fixture.laminarHelpers}\n` : ''}
-fn encodeAfterDecode(schema: Schema(t), raw: Schema.Input): String {
-    match Schema.decode(schema, raw) {
-        Schema.Result.Ok(value) -> match Schema.encode(schema, value) {
-            Schema.Result.Ok(encoded) -> "ok:\${showInput(encoded)}"
-            Schema.Result.Err(errors) -> "encode:\${detail(errors)}"
-        }
-        Schema.Result.Err(errors) -> "decode:\${detail(errors)}"
-    }
-}
-fn encodeAfterBytes(schema: Schema(t), ~bytes: ~Vector(U8)): String {
-    match Schema.decodeBytes(schema, ~bytes) {
-        Schema.Result.Ok(value) -> match Schema.encode(schema, value) {
-            Schema.Result.Ok(encoded) -> "ok:\${showInput(encoded)}"
-            Schema.Result.Err(errors) -> "encode:\${detail(errors)}"
-        }
-        Schema.Result.Err(errors) -> "decode-bytes:\${detail(errors)}"
-    }
-}
-fn decodeDetail(schema: Schema(t), raw: Schema.Input): String {
-    match Schema.decode(schema, raw) {
-        Schema.Result.Ok(_) -> "ok"
-        Schema.Result.Err(errors) -> detail(errors)
-    }
-}
-{
-    let schema = ${accessor}.schema()
-${statements.join('\n')}
-    [${results.join(', ')}]
-}
-`;
-}
+const describeMismatches = (
+    found: readonly { fixture: string; case: string; aspect: string; detail: string }[],
+) => found.map((one) => `${one.fixture}/${one.case} [${one.aspect}] ${one.detail}`);
 
 describe('schema conformance fixtures: corpus and inventory', () => {
     it('is well-typed data whose modules analyze and whose root schemas derive', () => {
@@ -203,7 +56,7 @@ describe('schema conformance fixtures: corpus and inventory', () => {
             expect(fixture.modules[fixture.root.path]).toContain('derive schema');
             expect(fixture.accept.length).toBeGreaterThan(0);
             expect(Array.isArray(fixture.reject)).toBe(true);
-            const state = prepare(fixture);
+            const state = prepareFixture(fixture);
             expect(state.shapes.has(identityOf(fixture))).toBe(true);
             expect(state.artifact.transportVersion).toBe(schemaTransportVersion);
             expect(state.artifact.runtime.length).toBeGreaterThan(0);
@@ -266,139 +119,73 @@ describe('schema conformance fixtures: corpus and inventory', () => {
     });
 });
 
-describe('schema conformance fixtures: JS artifact codec', () => {
-    it('decodes accepted values, matches canonical bytes and reports rejected errors', () => {
-        for (const fixture of fixtures) {
-            const { artifact, runtime } = prepare(fixture);
-            for (const accepted of fixture.accept) {
-                const decoded = runtime.decode(accepted.value);
-                expect([fixture.name, accepted.name, decoded.ok]).toEqual([
-                    fixture.name,
-                    accepted.name,
-                    true,
-                ]);
-                expectSame(
-                    decoded.value,
-                    accepted.decoded !== undefined ? accepted.decoded : accepted.value,
-                );
-                const encoded = runtime.encodeInput(accepted.value);
-                expect([fixture.name, accepted.name, encoded.ok]).toEqual([
-                    fixture.name,
-                    accepted.name,
-                    true,
-                ]);
-                expect([fixture.name, accepted.name, [...encoded.bytes!]]).toEqual([
-                    fixture.name,
-                    accepted.name,
-                    [...accepted.bytes],
-                ]);
-                // The canonical decoded value encodes to the same bytes.
-                const again = runtime.encodeInput(decoded.value);
-                expect([fixture.name, accepted.name, again.ok]).toEqual([
-                    fixture.name,
-                    accepted.name,
-                    true,
-                ]);
-                expect([...again.bytes!]).toEqual([...accepted.bytes]);
-            }
-            for (const rejected of fixture.reject) {
-                if (!codecsOf(rejected).includes('js')) continue;
-                if (rejected.input.kind !== 'value')
-                    throw Error(
-                        `${fixture.name}/${rejected.name}: JS fixture needs an external value`,
-                    );
-                const result =
-                    rejected.operation === 'encodeInput'
-                        ? runtime.encodeInput(rejected.input.value)
-                        : runtime.decode(rejected.input.value);
-                expect([fixture.name, rejected.name, result.ok]).toEqual([
-                    fixture.name,
-                    rejected.name,
-                    false,
-                ]);
-                expect([fixture.name, rejected.name, errorLines(result.errors ?? [])]).toEqual([
-                    fixture.name,
-                    rejected.name,
-                    errorLines(rejected.errors),
-                ]);
-                for (const [index, expected] of rejected.errors.entries()) {
-                    if (expected.expected !== undefined)
-                        expect(result.errors?.[index]?.expected).toBe(expected.expected);
-                }
-            }
-            for (const one of fixture.validatorOnly ?? []) {
-                const result = runtime.decode(one.build());
-                if (one.accept) {
-                    expect([fixture.name, one.name, result.ok]).toEqual([
-                        fixture.name,
-                        one.name,
-                        true,
-                    ]);
-                } else {
-                    expect([fixture.name, one.name, result.ok]).toEqual([
-                        fixture.name,
-                        one.name,
-                        false,
-                    ]);
-                    expect([fixture.name, one.name, errorLines(result.errors ?? [])]).toEqual([
-                        fixture.name,
-                        one.name,
-                        errorLines(one.errors ?? []),
-                    ]);
-                    expect([fixture.name, one.name, jsErrorsText(result.errors ?? [])]).toEqual([
-                        fixture.name,
-                        one.name,
-                        jsErrorsText(
-                            (one.errors ?? []).map((error) => ({
-                                code: error.code,
-                                path: error.path,
-                                expected: error.expected ?? '',
-                            })),
-                        ),
-                    ]);
-                }
-            }
-            expect(artifact.transportVersion).toBe(schemaTransportVersion);
-        }
-    });
+describe('schema conformance differential: Laminar codec against the JS artifact', () => {
+    // One test per fixture, so a single fixture runs with `-t '<name>'`.
+    for (const fixture of fixtures)
+        it(fixture.name, () => {
+            const found = runDifferential(fixture);
+            // Every disagreement is either explained by a documented blocker or fails the test.
+            expect(describeMismatches(unexplained(found))).toEqual([]);
+            // A blocker that no longer reproduces was fixed: delete it from blockers.ts.
+            expect(stale(fixture.name, found)).toEqual([]);
+        });
 });
 
-describe('schema conformance fixtures: Laminar codec', () => {
-    it('round trips accepted Input and golden bytes and reports rejected error paths', () => {
-        for (const fixture of fixtures) {
-            const state = prepare(fixture);
-            const program = checkProgram(
-                { id: '/app/main.lm', path: '/app/main.lm', text: laminarProgram(fixture, state) },
-                {
-                    host: new MemoryModuleHost(fixture.modules as Record<string, string>),
-                    mode: 'dual',
+describe('schema conformance differential: named shapes', () => {
+    const pairs = findNamedShapePairs(fixtures);
+    it('finds fixtures whose root type is published by another fixture', () => {
+        expect(pairs.length).toBeGreaterThan(0);
+    });
+    for (const { host, named } of pairs)
+        it(`${named.name} published by ${host.name}`, () => {
+            expect(describeMismatches(runNamedShape(host, named))).toEqual([]);
+        });
+    for (const fixture of fixtures)
+        it(`every shape published for ${fixture.name} generates a runtime`, () => {
+            const state = prepareFixture(fixture);
+            expect(state.shapes.has(identityOf(fixture))).toBe(true);
+            for (const [identity, schema] of state.shapes) {
+                const artifact = generateSchemaArtifactFromShapes(state.shapes, identity, {
                     ...(fixture.ints ? { ints: fixture.ints } : {}),
-                },
-            );
-            const results = executeTypedProgram(program, { maxSteps: 200_000_000 }) as string[];
-            let at = 0;
-            for (const accepted of fixture.accept) {
-                const viaInput = results[at++]!;
-                const viaBytes = results[at++]!;
-                const expected = results[at++]!;
-                expect([fixture.name, accepted.name, viaInput, viaBytes]).toEqual([
-                    fixture.name,
-                    accepted.name,
-                    expected,
-                    expected,
+                });
+                expect([identity, artifact.transportVersion]).toEqual([
+                    identity,
+                    schemaTransportVersion,
+                ]);
+                expect([identity, artifact.typeName.length > 0]).toEqual([identity, true]);
+                // The runtime evaluates and exposes the generated entry points.
+                const runtime = runtimeOf(artifact);
+                expect([schema.name, typeof runtime.decode]).toEqual([schema.name, 'function']);
+                expect([schema.name, typeof runtime.encodeInput]).toEqual([
+                    schema.name,
+                    'function',
                 ]);
             }
-            for (const rejected of fixture.reject) {
-                if (!codecsOf(rejected).includes('laminar') || rejected.operation === 'encodeInput')
-                    continue;
-                const actual = results[at++]!;
-                expect([fixture.name, rejected.name, actual]).toEqual([
-                    fixture.name,
-                    rejected.name,
-                    expectedErrorsText(rejected.errors),
-                ]);
+        });
+});
+
+describe('schema conformance differential: documented blockers', () => {
+    it('lists only real fixtures and cases, each with a reason and a resolving phase', () => {
+        const byName = new Map(fixtures.map((one) => [one.name, one]));
+        const ids = new Set<string>();
+        for (const blocker of blockers) {
+            expect(ids.has(blocker.id)).toBe(false);
+            ids.add(blocker.id);
+            const fixture = byName.get(blocker.fixture);
+            expect([blocker.id, fixture !== undefined]).toEqual([blocker.id, true]);
+            expect(blocker.reason.length).toBeGreaterThan(0);
+            expect(blocker.resolution.length).toBeGreaterThan(0);
+            expect([4, 5, 6]).toContain(blocker.phase);
+            for (const name of blocker.cases) {
+                if (name === '*') continue;
+                const known =
+                    fixture!.accept.some((one) => one.name === name) ||
+                    fixture!.reject.some(
+                        (one) => one.name === name && codecsOf(one).length === 2,
+                    ) ||
+                    (fixture!.validatorOnly ?? []).some((one) => one.name === name);
+                expect([blocker.id, name, known]).toEqual([blocker.id, name, true]);
             }
-            expect([fixture.name, at]).toEqual([fixture.name, results.length]);
         }
     });
 });

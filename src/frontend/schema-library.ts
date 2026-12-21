@@ -37,7 +37,7 @@ export function schemaLibrarySource(ints: 'default' | 'exact' = 'default'): stri
     const decodeInt =
         ints === 'exact'
             ? `    fn decodeInt(found: Lookup(Input), path: List(String)): Result(Int, List(ValidationError)) {
-        match integerText(found, path, false) {
+        match integerText(found, path, false, "Int") {
             Result.Ok(text) -> {
                 if intTextFits(text) then {
                     match String.charList(text) {
@@ -59,7 +59,7 @@ export function schemaLibrarySource(ints: 'default' | 'exact' = 'default'): stri
         }
     }`
             : `    fn decodeInt(found: Lookup(Input), path: List(String)): Result(Int, List(ValidationError)) {
-        match integerText(found, path, false) {
+        match integerText(found, path, false, "Int") {
             Result.Ok(text) -> {
                 if intTextFits(text) then {
                     match String.charList(text) {
@@ -1011,10 +1011,13 @@ impl Schema {
         if unsigned then canonicalInteger(text) && notNegative(text) else canonicalInteger(text)
     }
 
+    // \`name\` is the scalar being decoded (Int, U8, U32 or U64): the expected text of a mistyped,
+    // missing or duplicated value, matching the other scalars and the external JavaScript artifact.
     fn integerText(
         found: Lookup(Input),
         path: List(String),
         unsigned: Bool,
+        name: String,
     ): Result(String, List(ValidationError)) {
         match found {
             Lookup.Found(Input.IInteger(text)) -> {
@@ -1022,9 +1025,9 @@ impl Schema {
                     Result.Err([error(path, "canonical-integer", "canonical base-10 text")])
                 }
             }
-            Lookup.Found(_) -> Result.Err([error(path, "type", "Integer")])
-            Lookup.Missing -> Result.Err([error(path, "missing", "Integer")])
-            Lookup.Duplicated -> Result.Err([error(path, "duplicate", "Integer")])
+            Lookup.Found(_) -> Result.Err([error(path, "type", name)])
+            Lookup.Missing -> Result.Err([error(path, "missing", name)])
+            Lookup.Duplicated -> Result.Err([error(path, "duplicate", name)])
         }
     }
 
@@ -1093,7 +1096,7 @@ ${decodeInt}
     }
 
     fn decodeU8(found: Lookup(Input), path: List(String)): Result(U8, List(ValidationError)) {
-        match integerText(found, path, true) {
+        match integerText(found, path, true, "U8") {
             Result.Ok(text) -> {
                 if integerFits(text, "255") then {
                     Result.Ok(U8.fromInteger(accumulateInt(0, String.charList(text))))
@@ -1106,7 +1109,7 @@ ${decodeInt}
     }
 
     fn decodeU32(found: Lookup(Input), path: List(String)): Result(U32, List(ValidationError)) {
-        match integerText(found, path, true) {
+        match integerText(found, path, true, "U32") {
             Result.Ok(text) -> {
                 if integerFits(text, "4294967295") then {
                     Result.Ok(U32.fromInteger(accumulateInt(0, String.charList(text))))
@@ -1119,7 +1122,7 @@ ${decodeInt}
     }
 
     fn decodeU64(found: Lookup(Input), path: List(String)): Result(U64, List(ValidationError)) {
-        match integerText(found, path, true) {
+        match integerText(found, path, true, "U64") {
             Result.Ok(text) -> {
                 if integerFits(text, "18446744073709551615") then {
                     Result.Ok(accumulateU64(U64.fromInteger(0), String.charList(text)))
