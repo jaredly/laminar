@@ -84,21 +84,19 @@ conversions. Consolidate existing schema test cases into this list; no behavior 
 Acceptance: fixtures compile/parse as data and are referenced by existing or new tests; rule
 coverage is listed in a comment or companion inventory so gaps are visible.
 
-**Completed:** Created `test/support/schema-conformance/fixed-table.ts` with:
-- Fixed table entries for scalars (Bool, String, U8, U32, Int, U64, Float)
-- Integers with exact token literals and range boundaries
-- Non-canonical integer text cases (01, etc.)
-- Float values including signed zero ranges
-- Option cases (Some/Some(Some/None), etc.)
-- Record defaults including signed zero defaults
-- Missing and unknown field errors (with sorted keys)
-- Enum cases (basic and case descriptions)
-- Basic list and union cases
-- Cross-module and alias references
-- Wire conversion cases (zero-token, positive-token)
-- Code coverage inventory listing all node kinds and their coverage
-
-All fixtures reference existing modules from tests/ and compile without errors.
+**Completed:** Created the shared corpus under `test/support/schema-conformance/`:
+- `modules.ts` holds ordinary Laminar source snippets (including cross-module and wire cases);
+  `fixtures.ts` defines 22 runtime fixtures with 44 accept cases (external value, canonical
+  `Input` bytes, normalization), 73 reject cases (expected error code and path, explicit
+  Laminar `Input` sources where needed), 18 validator-only cases (holes, accessors,
+  proxies, cycles, malformed option/union objects, non-finite floats), and 27 derivation-time
+  compilation cases.
+- `harness.ts` derives the checked program/artifact and renders external values as Laminar
+  `Schema.Input` expressions; `inventory.ts` lists rule coverage for every node kind and rule in
+  the plan plus the deliberate gaps left to dedicated tests later phases.
+- `test/schema-conformance.test.ts` checks the corpus analyzes and derives, and that both the
+  current JS artifact and Laminar codec agree with the recorded accepted bytes/round trips and
+  rejected error codes/paths. No behavior changes.
 
 ### Phase 2 — Differential conformance harness (complex)
 
