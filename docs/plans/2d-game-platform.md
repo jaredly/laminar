@@ -196,6 +196,8 @@ Status: complete.
 
 ### Phase 3 — SDL2 C host (complex)
 
+Status: complete.
+
 - Implement `host/c/main.c` against `generated/bindings.h`: define `SDL_MAIN_HANDLED` so our own
   `main` is used; `SDL_Init(SDL_INIT_VIDEO)`, non-resizable centered window from `platformConfig`,
   a blend-enabled accelerated renderer, vsync or `SDL_Delay` pacing to `fps` with dt/time from
