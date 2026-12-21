@@ -1,0 +1,185 @@
+# Language feature × backend matrix
+
+Status as of **2026-12-21**, based on main at `4a74e4ca`. This is a hand-maintained overview
+for comparing the backends at a glance. The detailed and authoritative sources remain:
+
+- [`docs/architecture.md`](architecture.md) — pipeline stages and which IR each backend consumes
+- [`docs/linear-ir.md`](linear-ir.md) — the value-passing backend's supported subset
+- [`docs/ts-backend.md`](ts-backend.md) — generic TypeScript backend, integer modes, limits
+- [`docs/done/c-backend.md`](done/c-backend.md), [`docs/done/go-codegen-plan.md`](done/go-codegen-plan.md) — concrete-IR native backends
+- [`docs/wasm-backend.md`](wasm-backend.md) — direct Wasm lowering, arena, profiles, limits
+- [`docs/platform-author-guide.md`](platform-author-guide.md) — host boundary per profile
+- [`docs/hot-reload.md`](hot-reload.md#backend-support) — hot-reload and REPL support
+- [`src/runtime-imports.ts`](../src/runtime-imports.ts) — per-native backend list and runtime capabilities
+
+## Backends
+
+| Column | CLI target(s) | Pipeline | Profiles |
+| --- | --- | --- | --- |
+| **Reference** | `reference` (`run`, `test`) | Typed IR, interpreted by `src/eval-typed.ts`; behavioral oracle | Playground reference interpreter; `foreign` hooks for platform operations |
+| **Linear / JS** | `linear` (`emit`), `js` (`emit`, `run`) | Typed IR → verified linear IR → printed IR or JavaScript runtime; no concrete layouts or target config | Value-passing only |
+| **TypeScript** | `ts` (`check`, `emit`, `build`, `run`), `ts-browser` (`emit`, `build` for platforms) | Optimized typed IR → standalone TypeScript module; keeps definitions generic | `ts-node`, `ts-browser` |
+| **C** | `native` (alias `c`) | Concrete IR → C11, compiled by `clang` | `c-native` |
+| **Go** | `go` | Concrete IR → Go | `go-native` |
+| **Direct Wasm** | `wasm` (`check`, `emit`, `build`, `run`), `wasm-direct-browser` (`emit`, `build` for platforms) | Concrete IR → Wasm binary emitted in TypeScript; no external assembler | `wasm-node` (standalone/runner), `wasm-direct-node`, `wasm-direct-browser` |
+
+## Language features
+
+Legend: **Yes** = implemented and exercised by backend tests or the shared corpus;
+**No** = rejected or unimplemented; **Partial** = works with a stated restriction. Footnotes
+explain the non-obvious cells.
+
+### Core language
+
+| Feature | Reference | Linear / JS | TypeScript | C | Go | Direct Wasm |
+| --- | --- | --- | --- | --- | --- | --- |
+| Scalars & operators (`Int`, `Float`, `U8`, `U32`, `U64`, `Bool`, `Char`, `String`; arithmetic, bit ops, conversions) | Yes | Yes | Yes¹ | Yes | Yes | Yes² |
+| String interpolation & builtin members (`String.*`, `Vector.*`, scalar type members) | Yes | Yes | Yes | Yes | Yes | Yes |
+| Tuples, records, structural unions | Yes | Yes | Yes | Yes | Yes | Yes |
+| Nominal records & sums (`type T := ...`) | Yes | Yes | Yes | Yes | Yes | Yes |
+| Opaque types (`type opaque T := ...`) | Yes | Yes | Yes | Yes | Yes | Yes³ |
+| Generics & specialization | Yes | Yes | Yes | Yes | Yes | Yes |
+| Lists & vectors | Yes | Yes | Yes | Yes | Yes | Yes |
+| Pattern matching & destructuring | Yes | Yes | Yes | Yes | Yes | Yes |
+| Recursion & mutual recursion | Yes | Yes | Yes | Yes | Yes | Yes |
+| `impl` blocks, constants, receiver calls | Yes | Yes | Yes | Yes | Yes | Yes |
+| Source modules & imports | Yes | Yes³ | Yes | Yes | Yes | Yes³ |
+| Schema derivation (`derive schema`) | Yes | No⁴ | Yes | Yes | Yes | Yes³ |
+
+### Ownership, lenses, and control
+
+| Feature | Reference | Linear / JS | TypeScript | C | Go | Direct Wasm |
+| --- | --- | --- | --- | --- | --- | --- |
+| Pure mode | Yes | Yes | Yes | Yes | Yes | Yes |
+| Dual mode (`// laminar: dual`) | Yes | No⁵ | Yes | Yes | Yes | Yes |
+| Linear resources (`type linear T`) | Yes | No⁵ | Yes | Yes | Yes | Yes⁶ |
+| Function ownership kinds (`once` / `linear` function types) | Yes | No⁵ | Yes | Yes | Yes | No⁷ |
+| Dependency injection (`inject`, `#name`, needs rows) | Yes | No⁸ | Yes | Yes | Yes | Yes⁹ |
+| Borrowed lens parameters & projections (`~x`, field/index/computed lenses) | Yes | Yes | Yes | Yes | Yes | Yes |
+| Type-changing slots and lens shapes | Yes | Yes | Yes | Yes | Yes | Yes |
+| Owned lens parameters (`mut ~x`) | Yes | No¹⁰ | Yes | Yes | Yes | Yes |
+| Returned lenses, lens-valued matches/scopes, manual restoration (`lens`, `aslens`) | Yes | Yes | Yes | Yes | Yes | Yes |
+| Checked errors (`throw`, `try`/`catch`, throws rows) | Yes | Yes | Yes | Yes | Yes | Yes |
+| Fatal traps (`panic`, `assert`, arithmetic/conversion/bounds checks) | Yes | Yes | Yes | Yes | Yes | Yes |
+| Tasks, channels, sleep (`spawn`, `chanNew`, `chanSend`, `chanRecv`, `sleep`) | Yes | No¹¹ | Yes¹² | No¹³ | Yes¹⁴ | No¹⁵ |
+
+### Platforms, tooling, and interfaces
+
+| Feature | Reference | Linear / JS | TypeScript | C | Go | Direct Wasm |
+| --- | --- | --- | --- | --- | --- | --- |
+| Explicit platforms & hosted operations (`app { pf: platform ... }`) | Partial¹⁶ | No¹⁷ | Yes | Yes | Yes | Yes¹⁸ |
+| Hot reload & live REPL | Yes | No | Partial¹⁹ | No | No | No |
+| Compiled test execution (`laminar test --target ...`) | Yes | No | No²⁰ | Yes | Yes | No²⁰ |
+| Public library/host exports | No | No | Yes²¹ | Yes²¹ | No²² | No²³ |
+
+### Footnotes
+
+1. Default TypeScript `Int` is a checked `number` that traps outside ±(2⁵³ − 1); use
+   `--ints exact` or `// laminar: ints default|exact` for wrapping `bigint`. `U64` is always
+   `bigint`. The two modes apply to the whole program.
+2. Direct Wasm uses a bounded arena (`maxMemoryPages`, default 16 MiB) reclaimed at entry end;
+   a deep or allocation-heavy run can exhaust it. There is no GC and no tail-call arena reclaim
+   (see [Wasm limits](wasm-backend.md#allocation-and-limits)).
+3. The opaque/module conformance suites run on reference, linear/JS (pure-mode samples), C, Go
+   and TypeScript. Direct Wasm compiles module and opaque fixtures but is not in that
+   multi-module suite. `derive schema` requires dual mode; schema conformance tests cover
+   reference, TypeScript, C and Go, and Wasm compiles a simple `derive schema` program, but
+   broader codec coverage on Wasm is not asserted by those suites.
+4. `derive schema` needs dual mode; the linear backend rejects dual mode before checking.
+5. The value-passing/linear backend rejects dual mode at source: no linear-resource,
+   owned-lens, owned-lens-parameter, or `once`/`linear` function-kind source program reaches
+   it. The shared linear corpus runs 810 of 817 samples; the 7 rejections are six dual-mode
+   samples and `heapsize`.
+6. Internal `type linear` resources work on direct Wasm. Resources at a host-boundary signature
+   are not supported on the direct Wasm profiles (need ABI 2; `boundary/wasm-wire-resource`);
+   see the boundary table below.
+7. Dual-mode language feature. Reference, TypeScript, C and Go compile and execute `once` /
+   `linear` callables. As of the date above, direct Wasm fails lowering for every probed shape
+   (`once` closure, top-level function passed to `once`, `linear` callback, `linear` union
+   field) with an internal error (`callable.entries.find(...).wrapper` is undefined), so treat
+   this as unsupported there.
+8. The linear backend reports `unsupported-linear` for dependencies.
+9. Dependency-injection samples are tested on reference, TypeScript, C and Go; a direct Wasm
+   compile-and-run probe of `inject`/`#name` succeeded.
+10. Owned lenses require dual mode, so the linear backend rejects their source programs; its
+    IR lowering is exercised directly by owned-lens tests that strip shared reads.
+11. Not part of the value-passing subset: the linear backend rejects tasks and channels
+    (and all dual-mode sources).
+12. TypeScript supports tasks and channels in suspending scheduler mode; forcing direct style
+    (`{ suspending: false }`) rejects them. Available on both `ts-node` and `ts-browser`.
+13. C has no task or channel runtime: `spawn` reports `unsupported('spawn has no C
+    implementation')`; channel natives have no C implementation (`unsupported-import`).
+14. Go runs tasks with goroutines and supports `spawn`, channels and `sleep`; spawned tasks must
+    return `()`. `demo-net`'s Go adapter opts into the boundary scheduler capability.
+15. Direct Wasm has no scheduler/task implementation: `spawn` raises `unsupported-wasm`
+    (`Detached tasks`), and channel natives are unsupported imports.
+16. The reference evaluator runs platform operations through `foreign` hooks in the playground
+    (and compiler tests); it is not a CLI platform adapter. The CLI compiles explicit platform
+    applications through a real adapter.
+17. `linear`/`js` can emit the bundled default platform's console program, but explicit
+    platform packages/adapters are rejected for `--target js`/`linear`; tasks, dependencies and
+    host-file/network operations are outside the linear subset.
+18. Through the direct profiles `wasm-direct-node` (authored Node host) and
+    `wasm-direct-browser` (embedded page product). Standalone `wasm` has no platform adapter
+    unless the application's manifest selects one.
+19. In the playground only (`Compiled TypeScript` swaps definitions and runs REPL cells); the
+    CLI `--hot-reload`/`--repl` flags run the reference evaluator only. Direct Wasm, C and Go
+    are not hot-reloadable.
+20. CLI `laminar test --target` accepts `reference`, `native` and `go` only. TypeScript and
+    Wasm have Bun test suites (`test/ts/`, `test/wasm/`) and compiled-test helpers, but the CLI
+    test command is not routed to them.
+21. C exposes `--export ... --header ...` (`compileLibrary` with the C ABI; errors, needs,
+    lenses and closures have restrictions). TypeScript exposes a library module through the
+    programmatic `compileTs({ exports })` option; the CLI does not route `--export` there.
+22. Go rejects host exports with `unsupported-export` (the host-export ABI is C-only). Platform
+    adapter entries are a separate mechanism and do work on Go.
+23. Standalone Wasm has no public library exports. Explicit platforms expose entry wrappers
+    through the generated loader (`wasm-direct-node`/`wasm-direct-browser`).
+
+## Host boundary and platform profiles
+
+Platform declarations and adapters are orthogonal to the language features above. The host
+boundary accepts a typed wire subset; the full per-profile table is in
+[`docs/platform-author-guide.md`](platform-author-guide.md#the-first-boundary-what-declarations-and-adapters-can-do).
+
+| Boundary capability | C (`c-native`) | Go (`go-native`) | TS (`ts-node`, `ts-browser`) | Wasm direct (`wasm-direct-node`, `wasm-direct-browser`) | Reference |
+| --- | --- | --- | --- | --- | --- |
+| Scalars, `String`, `Vector(U8)`, records, closed unions, nominal sums/records, recursive types, checked-error payloads | Yes | Yes | Yes | Yes | Playground hooks |
+| `List(t)` / `Vector(t)` crossing as sequences | Yes | Yes | Yes | Yes (list length uses arena, not stack) | Playground hooks |
+| `Option(t)` at a hosted signature | No (`boundary/unsupported-nominal`) | No | Yes (nominal-sum stop-gap) | No | — |
+| Host-boundary resources | Yes (ABI 2) | Yes (ABI 2) | Yes (ABI 2; handles under ABI 3) | No (ABI 2; `boundary/wasm-wire-resource`) | — |
+| ABI 3 pass-by-reference (`values`/`LmHostOperations`) | No | No | Yes (`ts-node`, `ts-browser`) | No | — |
+| Boundary callbacks/closures/tuples | No (`boundary/unsupported-tuple`, unresolved parameter) | No | No | No | — |
+| Scheduler / runtime services at the boundary | No task runtime (an adapter may declare `scheduler`, but no tasks run) | Yes (adapter `"scheduler": true`, e.g. `demo-net`) | Yes (driver owns scheduler; suspending mode) | Rejected (`boundary/wasm-scheduler`) | — |
+| Shipped platform adapters (examples) | `portable-cli`, `demo-io`, `restricted`, `sqlite`/`sqlite-repl` | `portable-cli`, `demo-io`, `demo-net`, `go-http`, `worker-queue`, `restricted` | `ts-node` for `portable-cli`, `demo-io`, `tea-ui`, `worker-queue`, `sqlite`/`sqlite-repl`; `ts-browser` for `tea-ui`, `retained-values` | `wasm-direct-node` for `portable-cli`, `demo-io`, `stepper`; `wasm-direct-browser` for `stepper` | Playground hooks for `demo-io`/bundled platform |
+
+### Runtime host notes
+
+These describe the host services each backend/runtime provides directly, beside any hosted
+operations a platform manifest declares. A platform can implement arbitrary operations (files,
+random, network) in its own host language on any profile that language supports; the shipped
+example adapters are the reference, not the limit of the compiler.
+
+- **Reference evaluator** — host options supply `stdout`, `stdin`, `key`, `seed`,
+  `readFileSync` and `writeFileSync`; tasks, channels and `sleep` run on its deterministic
+  scheduler. Explicit platform operations work through `foreign` hooks (used by the playground
+  and compiler tests), not through a CLI adapter.
+- **Linear / JS** — the JavaScript runtime host supplies `stdout`, and the bundled default
+  platform's `print`/`write` are in the linear native subset. Host-input/file hooks exist in
+  the JS runtime but are outside the linear IR's native set; there are no explicit platform
+  adapters, tasks, or network operations.
+- **TypeScript** — `TsHost` supplies `stdout`, `stdin`, `key`, `seed`, `readFileSync` and
+  `writeFileSync`; the Node host implements all of them. In the browser, the host answers
+  `input`/`key` requests through `startProgram` and uses in-memory files. Tasks and channels
+  use the cooperative scheduler in suspending mode. No shipped TypeScript platform adapter
+  implements sockets (`Network.*` is rejected with `unsupported-import`).
+- **C (`c-native`)** — runtime capabilities are stdout, stdin/key and files. There is no task,
+  channel, or socket runtime; `demo-net` therefore ships only a Go adapter.
+- **Go (`go-native`)** — runtime capabilities are stdout, stdin/key, files, task/channel
+  services and network operations (used by `demo-net`'s Go host).
+- **Direct Wasm (standalone `wasm-node`)** — imports provide stdout, `read_line` (stdin is
+  enabled only when the target includes the `stdin` feature), and an internal seeded xorshift32
+  generator. There are no file, task, channel, or socket imports. The explicit-platform
+  products (`wasm-direct-node`, `wasm-direct-browser`) get I/O only through authored hosted
+  operations; `wasm-direct-browser` provides no native stdout/stdin/file capability, and neither
+  has a scheduler.
