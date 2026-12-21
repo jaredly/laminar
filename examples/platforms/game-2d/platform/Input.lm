@@ -28,23 +28,19 @@ fn contains(items: List(String), wanted: String): Bool {
     }
 }
 
-// List predicates live in a nested namespace because `mousePressed` and
-// `mouseReleased` would collide with same-named `Input` fields if they were
-// methods of `Input`. Call them as `Input.Predicates.held(input, "ArrowUp")`.
 impl Input {
-    type Predicates := []
-    impl Predicates {
-        // held: the key is currently down; pressed/released: the key changed
-        // state this frame (a single-frame event).
-        fn held(input: Input, key: String): Bool { contains(input.keysDown, key) }
-        fn pressed(input: Input, key: String): Bool { contains(input.keysPressed, key) }
-        fn released(input: Input, key: String): Bool { contains(input.keysReleased, key) }
-        // Mouse buttons use the same held vs event split with
-        // "left"/"right"/"middle".
-        fn mouseHeld(input: Input, button: String): Bool { contains(input.mouseDown, button) }
-        fn mousePressed(input: Input, button: String): Bool { contains(input.mousePressed, button) }
-        fn mouseReleased(input: Input, button: String): Bool {
-            contains(input.mouseReleased, button)
-        }
+    // Input list predicates. `held` is current state; `pressed`/`released` are
+    // this frame's events. Mouse buttons use "left"/"right"/"middle". The mouse
+    // event predicates are named `button*` rather than `mousePressed`/
+    // `mouseReleased` because those names are already fields of `Input`.
+    fn held(input: Input, key: String): Bool { contains(input.keysDown, key) }
+    fn pressed(input: Input, key: String): Bool { contains(input.keysPressed, key) }
+    fn released(input: Input, key: String): Bool { contains(input.keysReleased, key) }
+    fn mouseHeld(input: Input, button: String): Bool { contains(input.mouseDown, button) }
+    fn buttonPressed(input: Input, button: String): Bool {
+        contains(input.mousePressed, button)
+    }
+    fn buttonReleased(input: Input, button: String): Bool {
+        contains(input.mouseReleased, button)
     }
 }
