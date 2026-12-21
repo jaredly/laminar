@@ -2,10 +2,10 @@ platform "local:text-game"
 requires {
     type State
     fps :: U32
-    init :: () ={![]}> State
-    step :: (State) ={![]}> State
-    onKey :: (State, String) ={![]}> State
-    display :: (State) ={![]}> String
-    done :: (State) ={![]}> Bool
+    init :: () ={Random.Error, !Random.Draw}> State
+    step :: (State) ={Random.Error, !Random.Draw}> State
+    onKey :: (State, String) ={Random.Error, !Random.Draw}> State
+    display :: (State) ={Random.Error, !Random.Draw}> String
+    done :: (State) ={Random.Error, !Random.Draw}> Bool
 }
-exposes []
+exposes [Random]

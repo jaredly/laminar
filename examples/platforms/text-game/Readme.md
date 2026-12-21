@@ -3,10 +3,13 @@
 The `local:text-game` platform runs a state machine on a host-owned clock: the application supplies
 `State`, `fps`, `init`, `step`, `onKey`, `display` and `done`; the platform calls `step` once per
 frame, delivers every key event received in that window in arrival order, and shows one complete
-text frame per repaint. The loop lives in `entry.lm` (appended to the application root by the
-manifest's `link`), so every frame re-reads `fps`, `step`, `onKey`, `display` and `done` from the
-live definition table — a same-type hot edit reaches the running game on its next frame, and a
-`State` type change asks for a full restart. See the
+text frame per repaint. Applications can also import `pf.Random` and call `Random.below(n)` for a
+pseudo-random integer in `[0, n)` (xorshift32, seeded from `LAMINAR_SEED` when set, else the
+clock). The contract's functions may draw random numbers; an out-of-range bound ends the run with
+status `64`. The loop lives in `entry.lm` (appended to the application root by the manifest's
+`link`), so every frame re-reads `fps`, `step`, `onKey`, `display` and `done` from the live
+definition table — a same-type hot edit reaches the running game on its next frame, and a `State`
+type change asks for a full restart. See the
 [platform author guide](../../../docs/platform-author-guide.md#a-text-game-platform-frames-keys-and-a-host-clock)
 for the contract, the `frame` suspension and the timed terminal reader.
 
@@ -27,7 +30,9 @@ bun run laminar run examples/platforms/text-game/apps/snake-game.lm --target ts
 bun run laminar run examples/platforms/text-game/apps/snake-game.lm --hot-reload
 ```
 
-`apps/smoke.lm` is the minimal counter app used by the tests (event-driven, `fps = 0`).
+`apps/smoke.lm` is the minimal counter app used by the tests (event-driven, `fps = 0`). Snake
+places food on a random free cell through `Random.below`; set `LAMINAR_SEED=1` to replay the same
+food sequence (for example `LAMINAR_SEED=1 bun run laminar run ...`).
 
 ## Controls
 
@@ -78,16 +83,17 @@ same-type edit.
 
 | File | Role |
 | --- | --- |
-| `platform.lm` | The contract: `State`, `fps`, `init`, `step`, `onKey`, `display`, `done`; exposes nothing. |
-| `platform.json` | Inventory (`Screen`, `Input`), entry `platformRun`, `link.imports` from `entry.lm`, one `ts-node` adapter, ABI 1, executable product. |
+| `platform.lm` | The contract: `State`, `fps`, `init`, `step`, `onKey`, `display`, `done`; exposes `Random`. |
+| `platform.json` | Inventory (`Screen`, `Input`, `Random`), entry `platformRun`, `link.imports` from `entry.lm`, one `ts-node` adapter, ABI 1, executable product. |
 | `Screen.lm` | `Screen.show :: (String)`: one complete frame; the host replaces the previous one. |
 | `Input.lm` | `Input.wait :: (U32)`: one frame's keys at `fps`; `fps == 0` waits for a key; end of input is `Closed`. |
+| `Random.lm` | `Random.below :: (Int)`: a pseudo-random integer in `[0, n)`, seeded from `LAMINAR_SEED` or the clock. |
 | `entry.lm` | The loop, linked into the application root (no separate driver module — see decision 13 in the plan). |
-| `host/ts/` | The `ts-node` adapter: `driver.ts` (startup and exit status), `host.ts` (`show` clears the screen and writes the frame; `wait` is the timed key reader), `timed-input.ts` (a byte-identical copy of `src/hot/timed-input.ts`, pinned by a test). |
+| `host/ts/` | The `ts-node` adapter: `driver.ts` (startup and exit status), `host.ts` (`show` clears the screen and writes the frame; `wait` is the timed key reader; `below` is xorshift32 seeded from `LAMINAR_SEED`), `timed-input.ts` (a byte-identical copy of `src/hot/timed-input.ts`, pinned by a test). |
 | `host/browser/` | The playground glue: `host.ts`, `state.ts`, `view.tsx` (see above). |
-| `apps/snake-game.lm` | The acceptance app. |
+| `apps/snake-game.lm` | The acceptance app; food is placed randomly. |
 
 Tests: `test/platforms/text-game.test.ts` (contract checks, contract-error reports, the key
-decoder, piped runs and the frame copies), `test/platforms/text-game-browser.test.ts` (the
+decoder, piped runs, seeded random draws and the frame copies), `test/platforms/text-game-browser.test.ts` (the
 browser host, view mapping and scripted play) and `test/hot-cli.test.ts` (the CLI hot-reload
 session).

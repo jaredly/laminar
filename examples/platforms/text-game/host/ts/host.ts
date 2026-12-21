@@ -10,6 +10,7 @@ import { openTimedInput, type TimedInput } from './timed-input.js';
 
 // The adapter build has no Node type declarations, so describe just what is used.
 declare const process: {
+    env: Record<string, string | undefined>;
     getBuiltinModule(name: 'node:fs'): {
         writeSync(fd: number, buffer: Uint8Array, offset: number, length: number): number;
     };
@@ -74,4 +75,22 @@ export function wait(fps: number): string[] {
     }
     if (events === undefined) throw new LaminarThrow({ tag: 'Closed', items: [] });
     return events;
+}
+
+let randomState = 0;
+
+/** `Random.below :: (Int) ={Error, !Draw}> Int`: xorshift32 (13, 17, 5). */
+export function below(bound: number): number {
+    if (!Number.isInteger(bound) || bound < 1 || bound >= 2 ** 32)
+        throw new LaminarThrow({ tag: 'InvalidRandomBound', items: [bound] });
+    if (randomState === 0) {
+        const seed = process.env.LAMINAR_SEED;
+        randomState = (seed === undefined ? Date.now() : Number(seed)) >>> 0 || 2463534242;
+    }
+    let x = randomState;
+    x ^= x << 13;
+    x ^= x >>> 17;
+    x ^= x << 5;
+    randomState = x >>> 0;
+    return randomState % bound;
 }

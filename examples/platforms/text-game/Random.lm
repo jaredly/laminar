@@ -1,0 +1,11 @@
+type Random := {}
+impl Random {
+    effect Draw
+
+    type Error = [InvalidRandomBound(Int)]
+
+    // A pseudo-random integer in [0, n) for n in [1, 2^32). xorshift32 (13, 17, 5) seeded from
+    // LAMINAR_SEED when set (read as an unsigned integer; 0 becomes 2463534242), else from the
+    // clock, so a fixed seed gives the same sequence on every adapter.
+    hosted below :: (Int) ={Error, !Draw}> Int
+}

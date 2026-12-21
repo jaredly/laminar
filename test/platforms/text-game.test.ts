@@ -69,12 +69,12 @@ function build(file: string) {
     });
 }
 
-function run(file: string, stdin: string) {
+function run(file: string, stdin: string, environment: Record<string, string> = {}) {
     const artifact = build(file);
     const result = runArtifact(artifact, {
         args: [],
         stdin,
-        environment: { ...process.env },
+        environment: { ...process.env, ...environment },
     });
     if (!result.ok) throw Error(JSON.stringify(result.diagnostics, null, 2));
     return { status: result.status, stdout: result.stdout ?? '', stderr: result.stderr ?? '' };
@@ -193,23 +193,26 @@ describe('text-game platform', () => {
     // as one batch, so this exercises arrival order, the reversal rule and a single step per frame
     // rather than the per-key frames of the phase 1 host. A terminal (phase 3) paces one batch per
     // `fps` window; that path is verified by hand.
+    // `LAMINAR_SEED=1` makes the xorshift32 draws deterministic: the snake's `randomFreeCell`
+    // samples x from 270369 % 20 = 9 and y from 67634689 % 10 = 9, both free, so food is at (9, 9).
+    const seeded = { LAMINAR_SEED: '1' };
+
     it('a piped snake run applies its keys in order, then steps once and ends at EOF', () => {
         // w (up), s (reversal, ignored), a a a a a (left), w w w (up again), then EOF. One batch,
         // one step: the head moves from (5, 5) to (5, 4). EOF raises Closed and the driver exits 0.
-        const result = run(snake, 'wsaaaaawww');
+        const result = run(snake, 'wsaaaaawww', seeded);
         expect(result.status).toBe(0);
         expect(result.stderr).toBe('');
         const clear = '\x1b[H\x1b[2J';
         expect(result.stdout.startsWith(clear)).toBe(true);
         const frames = result.stdout.slice(clear.length).split(clear);
         expect(frames).toHaveLength(2);
-        const lines = (frame: string) => frame.split('\n');
 
-        // The initial frame: food at (0, 0), the body [(5, 5), (4, 5), (3, 5)] heading right.
+        // The initial frame: seeded food at (9, 9), the body [(5, 5), (4, 5), (3, 5)] heading right.
         expect(frames[0]).toBe(
             [
                 'score: 0   (w/a/s/d to steer, q to quit)',
-                '*...................',
+                '....................',
                 '....................',
                 '....................',
                 '....................',
@@ -218,7 +221,7 @@ describe('text-game platform', () => {
                 '....................',
                 '....................',
                 '....................',
-                '....................',
+                '.........*..........',
                 '',
             ].join('\n'),
         );
@@ -228,7 +231,7 @@ describe('text-game platform', () => {
         expect(frames[1]).toBe(
             [
                 'score: 0   (w/a/s/d to steer, q to quit)',
-                '*...................',
+                '....................',
                 '....................',
                 '....................',
                 '....................',
@@ -237,7 +240,7 @@ describe('text-game platform', () => {
                 '....................',
                 '....................',
                 '....................',
-                '....................',
+                '.........*..........',
                 '',
             ].join('\n'),
         );
@@ -245,7 +248,7 @@ describe('text-game platform', () => {
 
     it('decodes an arrow sequence into the browser key name the snake understands', () => {
         // ESC [ A is ArrowUp; one batch, one step moves the head from (5, 5) up to (5, 4).
-        const result = run(snake, '\x1b[A');
+        const result = run(snake, '\x1b[A', seeded);
         expect(result.status).toBe(0);
         const clear = '\x1b[H\x1b[2J';
         const frames = result.stdout.slice(clear.length).split(clear);
@@ -256,7 +259,7 @@ describe('text-game platform', () => {
     });
 
     it('a piped q ends the run without stepping', () => {
-        const result = run(snake, 'wsaaaaawwwq');
+        const result = run(snake, 'wsaaaaawwwq', seeded);
         expect(result.status).toBe(0);
         const clear = '\x1b[H\x1b[2J';
         const frames = result.stdout.slice(clear.length).split(clear);
@@ -264,6 +267,53 @@ describe('text-game platform', () => {
         // frame's step, so the body is unchanged and the game ends through `done`.
         expect(frames).toHaveLength(2);
         expect(frames[1]).toBe(frames[0]);
+    });
+
+    it('Random.below is exposed to apps and seeded by LAMINAR_SEED', () => {
+        const file = tempApp(
+            [
+                '// laminar: dual',
+                'app { pf: platform "../" }',
+                'import pf.Random',
+                'type State = {value: Int}',
+                'fps :: U32',
+                'const fps = 0',
+                'fn init(): State { {value: Random.below(1000)} }',
+                'fn step(state: State): State { state }',
+                'fn onKey(state: State, _key: String): State { state }',
+                'fn display(state: State): String { "${state.value}" }',
+                'fn done(_state: State): Bool { true }',
+            ].join('\n'),
+            'random.lm',
+        );
+        const result = run(file, 'x', { LAMINAR_SEED: '7' });
+        expect(result.status).toBe(0);
+        expect(result.stderr).toBe('');
+        // xorshift32(7) first draw is 583 (mod 1000); the initial frame and the done frame match.
+        expect(result.stdout).toBe('\x1b[H\x1b[2J583\x1b[H\x1b[2J583');
+    });
+
+    it('an out-of-range random bound ends the run with the driver status 64', () => {
+        const file = tempApp(
+            [
+                '// laminar: dual',
+                'app { pf: platform "../" }',
+                'import pf.Random',
+                'type State = {value: Int}',
+                'fps :: U32',
+                'const fps = 0',
+                'fn init(): State { {value: Random.below(0)} }',
+                'fn step(state: State): State { state }',
+                'fn onKey(state: State, _key: String): State { state }',
+                'fn display(state: State): String { "${state.value}" }',
+                'fn done(_state: State): Bool { true }',
+            ].join('\n'),
+            'bad-random.lm',
+        );
+        const result = run(file, 'x');
+        expect(result.status).toBe(64);
+        expect(result.stdout).toBe('');
+        expect(result.stderr).toBe('');
     });
 
     it('paces frames: two frames at 20 fps take at least 80 ms', async () => {

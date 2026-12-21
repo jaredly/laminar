@@ -154,6 +154,8 @@ const pendingFrame = (session: ReplSession) => {
     return suspension?.kind === 'frame' ? suspension : undefined;
 };
 const lines = (frame: string) => frame.split('\n');
+/** Food is randomly placed, so rows are compared with its glyph normalized to a dot. */
+const withoutFood = (row: string) => row.replaceAll('*', '.');
 
 const runSnake = async (engine: 'reference' | 'ts') => {
     const session = await sessionFor();
@@ -233,16 +235,17 @@ describe('the text-game host operations', () => {
     const idOf = (name: string) => hostedDefinitions(snake.hosted!.operations).get(name)!;
     const showId = idOf('Screen.show');
     const waitId = idOf('Input.wait');
+    const belowId = idOf('Random.below');
     const suspend = (kind: string, payload?: unknown) => ({
         op: 'platform' as const,
         kind,
         payload,
     });
-    const adapterFor = (show: (text: string) => void) =>
-        createBrowserHostAdapter(textGameOperations(show, suspend), {
-            hosted: snake.hosted,
-            program: snake.program,
-        });
+    const adapterFor = (show: (text: string) => void, seed?: number) =>
+        createBrowserHostAdapter(
+            textGameOperations(show, suspend, seed === undefined ? undefined : { seed }),
+            { hosted: snake.hosted, program: snake.program },
+        );
     const fps = (value: bigint) => ({ kind: 'word', type: 'U32', value }) satisfies WordValue;
 
     it('frameMilliseconds follows decision 4', () => {
@@ -340,21 +343,75 @@ describe('the text-game host operations', () => {
         });
         expect(suspended).toEqual([{ kind: 'frame', payload: { milliseconds: 125 } }]);
     });
+
+    it('Random.below draws the seeded xorshift32 sequence on both engines', () => {
+        const expected = [583, 255, 507];
+        const reference = adapterFor(() => {}, 7).foreign.get(belowId)!;
+        const drawn = expected.map((_, index) => reference([1000n], { stdout: () => {} }));
+        expect(drawn).toEqual(expected.map((value) => BigInt(value)));
+
+        const compiled = createBrowserHostAdapter(
+            textGameOperations(
+                () => {},
+                (kind, payload) => ({ op: 'platform', kind, payload }),
+                { seed: 7 },
+            ),
+            { hosted: snake.hosted, program: snake.program },
+        );
+        const below = compiled.hostOperations[snake.hosted!.hostOperations!.get(belowId)!] as (
+            bound: number,
+        ) => number;
+        expect(expected.map(() => below(1000))).toEqual(expected);
+    });
+
+    it('Random.below raises InvalidRandomBound out of range on both engines', () => {
+        const reference = adapterFor(() => {}).foreign.get(belowId)!;
+        let failure: unknown;
+        try {
+            reference([0n], { stdout: () => {} });
+        } catch (thrown) {
+            failure = thrown;
+        }
+        expect(failure).toBeInstanceOf(LaminarThrow);
+        expect((failure as LaminarThrow).value).toEqual({ tag: 'InvalidRandomBound', items: [0n] });
+
+        const compiled = createBrowserHostAdapter(
+            textGameOperations(
+                () => {},
+                (kind, payload) => ({ op: 'platform', kind, payload }),
+            ),
+            { hosted: snake.hosted, program: snake.program },
+        );
+        const below = compiled.hostOperations[snake.hosted!.hostOperations!.get(belowId)!] as (
+            bound: number,
+        ) => number;
+        expect(() => below(0)).toThrow(LaminarThrow);
+        try {
+            below(0);
+        } catch (thrown) {
+            expect((thrown as LaminarThrow).value).toEqual({
+                tag: 'InvalidRandomBound',
+                items: [0],
+            });
+        }
+    });
 });
 
 describe('the snake app in the browser host', () => {
     for (const engine of ['reference', 'ts'] as const) {
         it(`plays scripted frames and exits on q (${engine})`, async () => {
             const session = await runSnake(engine);
-            // The initial frame is published before the first clock request.
+            // The initial frame is published before the first clock request. Food is random, so
+            // its single glyph is normalized out of the row; the body is deterministic.
             expect(frameOf(session)).toContain('score: 0');
-            expect(lines(frameOf(session))[6]).toBe('...ooO..............');
+            expect(frameOf(session).split('*')).toHaveLength(2);
+            expect(withoutFood(lines(frameOf(session))[6]!)).toBe('...ooO..............');
 
             // w turns up; the reply ends the frame, so one step moves the head from (5, 5) up.
             session.send(pendingFrame(session)!, ['w']);
             await waitFor(
                 () =>
-                    lines(frameOf(session))[5] === '.....O..............' &&
+                    withoutFood(lines(frameOf(session))[5]!) === '.....O..............' &&
                     pendingFrame(session) !== undefined,
                 `the stepped ${engine} frame`,
             );
