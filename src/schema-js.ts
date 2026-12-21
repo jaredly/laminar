@@ -15,10 +15,12 @@ import {
 import type { ModuleInterface } from './module-check.ts';
 import {
     collectSchemaShapes,
+    expandSchemaSpec,
     schemaTransportVersion,
+    visitSchemaSpec,
     type CheckedSchema,
-    type CheckedSchemaShape,
-} from './schema-shapes.ts';
+    type ExpandedSchemaSpec,
+} from './schema/spec.ts';
 
 /** A generated external artifact. `runtime` is plain JavaScript with no module syntax. */
 export type SchemaArtifact = {
@@ -255,67 +257,10 @@ export function generateSchemaArtifactFromShapes(
     const root = shapes.get(identity);
     if (!root) throw Error(`No checked schema is published for ${identity}`);
 
-    // A recursive type is a finite tree with back-edges: the first expansion of a nominal on the
-    // path is inlined, a nominal met again below it stays a reference (`kind: 'nominal'`), and the
-    // expansion that a reference points at is labelled with `rec`, the identities it stands for.
-    // A type with no cycle has no reference and no label, so its artifact is unchanged.
-    const backEdges = new Map<string, number>();
-    const inline = (shape: CheckedSchemaShape, seen: readonly string[]): JsShape => {
-        switch (shape.kind) {
-            case 'scalar':
-            case 'enum':
-                return shape;
-            case 'option':
-                return { kind: 'option', inner: inline(shape.inner, seen) };
-            case 'list':
-                return { kind: 'list', item: inline(shape.item, seen) };
-            case 'union':
-                return {
-                    kind: 'union',
-                    cases: shape.cases.map((one) => ({
-                        name: one.name,
-                        ...(one.description !== undefined ? { description: one.description } : {}),
-                        payload: one.payload.map((item) => inline(item, seen)),
-                    })),
-                };
-            case 'record':
-                return {
-                    kind: 'record',
-                    fields: shape.fields.map((field) => ({
-                        key: field.key,
-                        ...(field.description !== undefined
-                            ? { description: field.description }
-                            : {}),
-                        ...(field.default !== undefined ? { default: field.default } : {}),
-                        shape: inline(field.shape, seen),
-                    })),
-                };
-            case 'nominal': {
-                if (seen.includes(shape.identity)) {
-                    backEdges.set(shape.identity, (backEdges.get(shape.identity) ?? 0) + 1);
-                    return { kind: 'nominal', identity: shape.identity, name: shape.name };
-                }
-                const target = shapes.get(shape.identity);
-                if (!target) throw Error(`No checked schema is published for ${shape.identity}`);
-                const before = backEdges.get(shape.identity) ?? 0;
-                const expanded = inline(target.shape, [...seen, shape.identity]);
-                if ((backEdges.get(shape.identity) ?? 0) === before) return expanded;
-                // This expansion is the target of a back-edge. Another nominal that wraps it may
-                // share the node, so a label is a list.
-                const labels = 'rec' in expanded && expanded.rec ? expanded.rec : [];
-                return { ...expanded, rec: [...labels, shape.identity] } as JsShape;
-            }
-        }
-    };
-    const expanded = inline(root.shape, [identity]);
-    // The root is an expansion like any other: a back-edge to it labels it.
-    const shape: JsShape =
-        (backEdges.get(identity) ?? 0) > 0
-            ? ({
-                  ...expanded,
-                  rec: [...('rec' in expanded && expanded.rec ? expanded.rec : []), identity],
-              } as JsShape)
-            : expanded;
+    // A recursive type is a finite tree with back-edges: the shared expansion inlines the first
+    // nominal on a path, keeps a repeated one as a reference and labels the expansion a
+    // back-edge points at with the identities it stands for.
+    const shape = expandSchemaSpec(identity, shapes);
     const typeName = options.typeName ?? `${identifier(root.name)}Input`;
     const decode = `decode${typeName}`;
     const encode = `encode${typeName}`;
@@ -353,40 +298,19 @@ export function generateSchemaArtifactFromShapes(
 }
 
 /**
- * An inlined shape: a checked shape whose nominal nodes are either gone (expanded in place) or
- * a back-edge to a labelled ancestor. `rec` lists the identities a back-edge may name.
- */
-type JsShape =
-    | { kind: 'scalar'; name: string }
-    | { kind: 'enum'; cases: { name: string; description?: string }[] }
-    | { kind: 'option'; inner: JsShape; rec?: string[] }
-    | { kind: 'list'; item: JsShape; rec?: string[] }
-    | {
-          kind: 'union';
-          cases: { name: string; description?: string; payload: JsShape[] }[];
-          rec?: string[];
-      }
-    | {
-          kind: 'record';
-          fields: { key: string; description?: string; default?: unknown; shape: JsShape }[];
-          rec?: string[];
-      }
-    | { kind: 'nominal'; identity: string; name: string };
-
-/**
  * The exported declaration of the artifact. A type with a cycle needs a named alias for each
  * node a back-edge names (the root's is `typeName`), so the text can say it again.
  */
 function declarationText(
     typeName: string,
-    root: JsShape,
+    root: ExpandedSchemaSpec,
     shapes: ReadonlyMap<string, CheckedSchema>,
 ): string {
     const aliases = new Map<string, string>();
-    const definitions: { name: string; node: JsShape }[] = [];
+    const definitions: { name: string; node: ExpandedSchemaSpec }[] = [];
     const used = new Set<string>([typeName]);
-    const collect = (shape: JsShape): void => {
-        if ('rec' in shape && shape.rec?.length) {
+    const collect = (shape: ExpandedSchemaSpec): void => {
+        if (shape.rec?.length) {
             const known = shape.rec.find((one) => aliases.has(one));
             if (known !== undefined) {
                 // Another copy of a type already named: it is spelled by that name.
@@ -402,16 +326,15 @@ function declarationText(
                 definitions.push({ name, node: shape });
             }
         }
-        switch (shape.kind) {
-            case 'option':
-                return collect(shape.inner);
-            case 'list':
-                return collect(shape.item);
-            case 'union':
-                return shape.cases.forEach((one) => one.payload.forEach(collect));
-            case 'record':
-                return shape.fields.forEach((field) => collect(field.shape));
-        }
+        visitSchemaSpec<void>(shape, {
+            scalar: () => undefined,
+            enum: () => undefined,
+            option: (node) => collect(node.inner),
+            list: (node) => collect(node.item),
+            union: (node) => node.cases.forEach((one) => one.payload.forEach(collect)),
+            record: (node) => node.fields.forEach((field) => collect(field.shape)),
+            nominal: () => undefined,
+        });
     };
     collect(root);
     const lines: string[] = [];
@@ -424,64 +347,61 @@ function declarationText(
 
 /** The public external shape of one checked schema node, as TypeScript. */
 function typeText(
-    shape: JsShape,
+    shape: ExpandedSchemaSpec,
     aliases: ReadonlyMap<string, string>,
     definition = false,
 ): string {
     // A node that a back-edge names is spelled by its alias everywhere but its own definition.
-    if (!definition && 'rec' in shape && shape.rec?.length) return aliases.get(shape.rec[0]!)!;
-    const text = (one: JsShape) => typeText(one, aliases);
-    switch (shape.kind) {
-        case 'scalar':
-            return shape.name === 'Bool'
+    if (!definition && shape.rec?.length) return aliases.get(shape.rec[0]!)!;
+    const text = (one: ExpandedSchemaSpec) => typeText(one, aliases);
+    return visitSchemaSpec<string>(shape, {
+        scalar: (node) =>
+            node.name === 'Bool'
                 ? 'boolean'
-                : shape.name === 'String'
+                : node.name === 'String'
                   ? 'string'
                   : // U8/U32 are numbers; Int/U64 keep canonical decimal text.
-                    shape.name === 'U8' || shape.name === 'U32' || shape.name === 'Float'
+                    node.name === 'U8' || node.name === 'U32' || node.name === 'Float'
                     ? 'number'
-                    : 'string';
-        case 'enum':
-            return shape.cases.map((one) => JSON.stringify(one.name)).join(' | ') || 'never';
-        case 'option':
-            return `{ readonly tag: "None" } | { readonly tag: "Some"; readonly value: ${text(
-                shape.inner,
-            )} }`;
-        case 'record':
-            return shape.fields.length
-                ? `{ ${shape.fields
+                    : 'string',
+        enum: (node) => node.cases.map((one) => JSON.stringify(one.name)).join(' | ') || 'never',
+        option: (node) =>
+            `{ readonly tag: "None" } | { readonly tag: "Some"; readonly value: ${text(
+                node.inner,
+            )} }`,
+        record: (node) =>
+            node.fields.length
+                ? `{ ${node.fields
                       .map((field) => `${JSON.stringify(field.key)}: ${text(field.shape)}`)
                       .join('; ')} }`
-                : '{}';
-        case 'list': {
+                : '{}',
+        list: (node) => {
             // A union type (and a nested array type) needs parentheses as an array element.
             const wrap =
-                shape.item.kind === 'option' ||
-                shape.item.kind === 'union' ||
-                shape.item.kind === 'list' ||
-                (shape.item.kind === 'enum' && shape.item.cases.length > 1);
-            const item = text(shape.item);
+                node.item.kind === 'option' ||
+                node.item.kind === 'union' ||
+                node.item.kind === 'list' ||
+                (node.item.kind === 'enum' && node.item.cases.length > 1);
+            const item = text(node.item);
             return `readonly ${wrap ? `(${item})` : item}[]`;
-        }
-        case 'union':
-            // `items` is absent for a nullary case, and positional otherwise.
-            return (
-                shape.cases
-                    .map((one) =>
-                        one.payload.length
-                            ? `{ readonly tag: ${JSON.stringify(one.name)}; readonly items: readonly [${one.payload
-                                  .map(text)
-                                  .join(', ')}] }`
-                            : `{ readonly tag: ${JSON.stringify(one.name)} }`,
-                    )
-                    .join(' | ') || 'never'
-            );
-        case 'nominal': {
-            const alias = aliases.get(shape.identity);
-            if (alias === undefined) throw Error(`The schema of ${shape.name} is not defined here`);
+        },
+        // `items` is absent for a nullary case, and positional otherwise.
+        union: (node) =>
+            node.cases
+                .map((one) =>
+                    one.payload.length
+                        ? `{ readonly tag: ${JSON.stringify(one.name)}; readonly items: readonly [${one.payload
+                              .map(text)
+                              .join(', ')}] }`
+                        : `{ readonly tag: ${JSON.stringify(one.name)} }`,
+                )
+                .join(' | ') || 'never',
+        nominal: (node) => {
+            const alias = aliases.get(node.identity);
+            if (alias === undefined) throw Error(`The schema of ${node.name} is not defined here`);
             return alias;
-        }
-    }
+        },
+    });
 }
 
 function runtimeSource(
@@ -489,7 +409,7 @@ function runtimeSource(
     decode: string,
     encode: string,
     encodeInput: string,
-    shape: unknown,
+    shape: ExpandedSchemaSpec,
     ints: 'default' | 'exact',
 ): string {
     // The admitted Int domain follows the program's integer representation, so the external

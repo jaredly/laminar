@@ -10,6 +10,9 @@ import type { Linear, Type, TypeDecl } from './ast.ts';
 import { descriptionAt, type DocIndex } from './doc-comments.ts';
 import { TypeDiagnostic } from './types.ts';
 import { compareCodePoints } from '../core/text.ts';
+import { schemaScalars, type Scalar, type SchemaDefault } from '../schema/spec.ts';
+
+export type { Scalar, SchemaDefault };
 
 /** What `derive schema` may look at while a file is being expanded. */
 export type SchemaDeriveContext = {
@@ -61,24 +64,9 @@ export type SchemaDerivation =
       }
     | { error: TypeDiagnostic };
 
-export type Scalar = 'Bool' | 'String' | 'U8' | 'U32' | 'Int' | 'U64' | 'Float';
-const scalars = new Set<Scalar>(['Bool', 'String', 'U8', 'U32', 'Int', 'U64', 'Float']);
-const scalar = (name: string): name is Scalar => scalars.has(name as Scalar);
+const scalar = (name: string): name is Scalar => schemaScalars.has(name as Scalar);
 
 type NominalRef = { kind: 'local'; name: string } | { kind: 'imported'; placeholder: string };
-/**
- * A checked field default in the subset a schema can describe: its shape is resolved, so it
- * names no local spellings and can be published, fingerprinted and encoded without the
- * declaring module. Integers keep their exact digit text and floats keep signed zero.
- */
-export type SchemaDefault =
-    | { kind: 'bool'; value: boolean }
-    | { kind: 'string'; value: string }
-    | { kind: 'int'; text: string; scalar: string }
-    | { kind: 'float'; value: number }
-    | { kind: 'option'; value: SchemaDefault | null }
-    | { kind: 'record'; fields: { key: string; value: SchemaDefault }[] }
-    | { kind: 'enum'; name: string };
 /** One record field's shape, documentation comment and declared default, if any. */
 export type ShapeField = {
     key: string;

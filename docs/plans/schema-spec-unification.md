@@ -137,7 +137,7 @@ an explicitly documented failing case to be resolved by the emitter phases.
 - No disagreement was found in decisions, error codes/paths, canonical values, bytes or
   descriptors across the 22 fixtures.
 
-### Phase 3 — Canonical spec and shared shape traversal (complex)
+### Phase 3 — Canonical spec and shared shape traversal (complex) [complete]
 
 Consolidate into one spec module (for example `src/schema/spec.ts`, re-exporting from
 `src/schema-shapes.ts` during the transition):
@@ -153,6 +153,25 @@ Consolidate into one spec module (for example `src/schema/spec.ts`, re-exporting
 
 Acceptance: a golden test pins `schemaFingerprint` values and `schemaEncodingVersion` for
 existing recursive and cross-module fixtures; existing schema tests pass unchanged.
+
+**Completed:**
+- Added `src/schema/spec.ts` as the canonical spec module: `SchemaSpec` (one node union for
+  every kind), `CheckedSchema`, `Scalar`, `SchemaDefault`, `schemaScalars`,
+  `schemaEncodingVersion`, `schemaTransportVersion`, `collectSchemaShapes`,
+  `schemaFingerprint`, and the single `resolveSchemaShape` bridge from the frontend's
+  placeholder `SchemaShape`. `src/schema-shapes.ts` re-exports them during the transition;
+  `schema-derive.ts` re-exports `Scalar`/`SchemaDefault` and uses the shared scalar set.
+- Added `visitSchemaSpec`, the one exhaustive traversal (`SchemaSpecVisitor` with `walk`), used
+  by fingerprinting, recursion expansion, and both JS declaration collection and rendering.
+  Moved the nominal-closure/back-edge `inline`/`rec` expansion out of `schema-js.ts` into
+  `expandSchemaSpec`, and made `schemaFingerprint` walk the same visitor. Deleted `JsShape` and
+  the duplicate conversion pass from `schema-js.ts`; the JS emitter now walks the canonical
+  spec plus the shared expansion view.
+- Added `test/schema-spec-golden.test.ts` pinning `schemaEncodingVersion` (4),
+  `schemaTransportVersion` (3), and exact fingerprints for the recursive and cross-module
+  conformance fixtures; updated the conformance inventory note and `test/changed.ts` selection.
+- Fingerprints, descriptors and versions are unchanged; existing schema tests pass without
+  import changes (they resolve through the `schema-shapes.ts` re-export).
 
 ### Phase 4 — Target-neutral planner (complex)
 

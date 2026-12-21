@@ -300,7 +300,7 @@ export const deliberateGaps: readonly { rule: string; note: string }[] = [
     },
     {
         rule: 'schemaFingerprint, schemaEncodingVersion and schemaTransportVersion goldens',
-        note: 'Existing tests assert version 4/3 and fingerprint sensitivity; stable golden fingerprints belong to Phase 3 of the plan.',
+        note: 'Existing tests assert version 4/3 and fingerprint sensitivity; test/schema-spec-golden.test.ts (phase 3) pins the exact fingerprint values for recursive and cross-module fixtures and both version constants.',
     },
     {
         rule: 'generated TypeScript declarations, jsModule text and tsc --strict type checking',

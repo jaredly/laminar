@@ -99,9 +99,11 @@ export function selectChanges(root: string, base: string, changes: Change[]): Se
         if (!['M', 'A', '?'].includes(status)) {
             reasons.push(`${path}: removed or unsupported Git status ${status}`);
         } else if (/^test\/support\/schema-conformance\/[^/]+\.ts$/.test(path)) {
-            // Fixtures, blockers and runners are imported only by the conformance suite; the
-            // suite also reads the compiled schema library and JS artifact through src imports.
+            // Fixtures, blockers and runners are imported only by the conformance suite and the
+            // golden fingerprint test; the suite also reads the compiled schema library and JS
+            // artifact through src imports.
             paths.add('./test/schema-conformance.test.ts');
+            paths.add('./test/schema-spec-golden.test.ts');
         } else if (
             shared.has(path) ||
             (path.startsWith('test/') && !path.endsWith('.test.ts') && path.endsWith('.ts'))
