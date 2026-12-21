@@ -13,6 +13,7 @@ import type {
 } from '@/src/browser-platform.ts';
 import type { HostRequest } from '@/src/eval-tasks.ts';
 import type { TextGamePlatformEvent } from './state.ts';
+import { parseSeedText } from '@/src/hot/timed-input.ts';
 
 type Suspend = BrowserPlatformContext['suspend'];
 
@@ -34,9 +35,10 @@ const isKeyList = (reply: unknown): reply is string[] =>
 
 /** xorshift32 (13, 17, 5), shared by every draw in a run, as in each backend's runtime. */
 function randomSource(seed?: number) {
-    let state = 0;
+    const parsedSeed = parseSeedText(process.env.LAMINAR_SEED);
     return (bound: number) => {
-        if (state === 0) state = (seed ?? Date.now()) >>> 0 || 2463534242;
+        let state = 0;
+        if (state === 0) state = (parsedSeed === 0 ? Date.now() : parsedSeed) >>> 0 || 2463534242;
         state = (state ^ (state << 13)) >>> 0;
         state = (state ^ (state >>> 17)) >>> 0;
         state = (state ^ (state << 5)) >>> 0;

@@ -4,9 +4,14 @@ The `local:text-game` platform runs a state machine on a host-owned clock: the a
 `State`, `fps`, `init`, `step`, `onKey`, `display` and `done`; the platform calls `step` once per
 frame, delivers every key event received in that window in arrival order, and shows one complete
 text frame per repaint. Applications can also import `pf.Random` and call `Random.below(n)` for a
-pseudo-random integer in `[0, n)` (xorshift32, seeded from `LAMINAR_SEED` when set, else the
-clock). The contract's functions may draw random numbers; an out-of-range bound ends the run with
-status `64`. The loop lives in `entry.lm` (appended to the application root by the manifest's
+pseudo-random integer in `[0, n)` (xorshift32, seeded from `LAMINAR_SEED` when set; the seed
+accepts only a decimal-digit number modulo 2^32; absent/invalid/zero uses 2463534242; otherwise
+clock milliseconds truncated to uint32). The contract's functions may draw random numbers; an
+out-of-range bound ends the run with status `64`.
+
+Hosted `Screen.show` and `Input.wait` failures are fatal host errors (exit 70). Only declared
+`Closed` (tag 1 on `wait`) and `InvalidRandomBound` (tag 1 on `below`, bound check
+`1 <= n < 2^32`) are checked errors. The loop lives in `entry.lm` (appended to the application root by the manifest's
 `link`), so every frame re-reads `fps`, `step`, `onKey`, `display` and `done` from the live
 definition table — a same-type hot edit reaches the running game on its next frame, and a `State`
 type change asks for a full restart. See the

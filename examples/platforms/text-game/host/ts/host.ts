@@ -6,7 +6,7 @@
 // non-blocking `/dev/tty` or `/dev/stdin`, paced with `Atomics.wait`, with the terminal restored on
 // exit and signals. That reader is POSIX-only; Windows is out of scope.
 import { LaminarThrow } from '../../laminar_generated/program.js';
-import { openTimedInput, type TimedInput } from './timed-input.js';
+import { openTimedInput, parseSeedText, type TimedInput } from './timed-input.js';
 
 // The adapter build has no Node type declarations, so describe just what is used.
 declare const process: {
@@ -18,32 +18,25 @@ declare const process: {
 const fs = process.getBuiltinModule('node:fs');
 const encoder = new TextEncoder();
 
-/** Clears the screen, then writes the complete frame. */
-function writeOut(text: string): void {
-    const bytes = encoder.encode(text);
+const clearScreen = encoder.encode('\x1b[H\x1b[2J');
+
+/** `Screen.show :: (String) ={!Output}> ()` */
+export function show(frame: string): null {
+    const frameBytes = encoder.encode(frame);
+    const output = new Uint8Array(clearScreen.length + frameBytes.length);
+    output.set(clearScreen, 0);
+    output.set(frameBytes, clearScreen.length);
     try {
-        for (let offset = 0; offset < bytes.length;) {
-            const written = fs.writeSync(1, bytes, offset, bytes.length - offset);
+        for (let offset = 0; offset < output.length;) {
+            const written = fs.writeSync(1, output, offset, output.length - offset);
             if (written === 0) throw Error('stdout write made no progress');
             offset += written;
         }
     } catch (error) {
-        throw new LaminarThrow({
-            tag: 'IoError',
-            items: [
-                {
-                    message: error instanceof Error ? error.message : String(error),
-                    operation: 'write',
-                    resource: 'stdout',
-                },
-            ],
-        });
+        throw Error(
+            `Screen.show failed - ${error instanceof Error ? error.message : String(error)}`,
+        );
     }
-}
-
-/** `Screen.show :: (String) ={!Output}> ()` */
-export function show(frame: string): null {
-    writeOut(`\x1b[H\x1b[2J${frame}`);
     return null;
 }
 
@@ -54,7 +47,8 @@ const reader = (): TimedInput => (input ??= openTimedInput());
 /**
  * `Input.wait :: (U32) ={Error, !Read}> List(String)`. `fps == 0` waits until at least one key;
  * otherwise it waits one frame of `max(1, round(1000 / fps))` ms and returns every key received in
- * that window, in arrival order. End of input raises `Closed`.
+ * that window, in arrival order. End of input raises `Closed`. Read/open failures are fatal
+ * host errors (exit 70).
  */
 export function wait(fps: number): string[] {
     const period = fps === 0 ? 0 : Math.max(1, Math.round(1000 / fps));
@@ -62,16 +56,9 @@ export function wait(fps: number): string[] {
     try {
         events = reader().readEvents(period);
     } catch (error) {
-        throw new LaminarThrow({
-            tag: 'IoError',
-            items: [
-                {
-                    message: error instanceof Error ? error.message : String(error),
-                    operation: 'read',
-                    resource: 'stdin',
-                },
-            ],
-        });
+        throw Error(
+            `Input.wait failed - ${error instanceof Error ? error.message : String(error)}`,
+        );
     }
     if (events === undefined) throw new LaminarThrow({ tag: 'Closed', items: [] });
     return events;
@@ -84,8 +71,8 @@ export function below(bound: number): number {
     if (!Number.isInteger(bound) || bound < 1 || bound >= 2 ** 32)
         throw new LaminarThrow({ tag: 'InvalidRandomBound', items: [bound] });
     if (randomState === 0) {
-        const seed = process.env.LAMINAR_SEED;
-        randomState = (seed === undefined ? Date.now() : Number(seed)) >>> 0 || 2463534242;
+        const seed = parseSeedText(process.env.LAMINAR_SEED);
+        randomState = seed === 0 ? 2463534242 : seed;
     }
     let x = randomState;
     x ^= x << 13;

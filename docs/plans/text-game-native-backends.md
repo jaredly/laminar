@@ -122,16 +122,17 @@ reader is POSIX-only, as it already is for `ts-node`), and new platform features
   duplication test style (assembly cannot import from `src/`). Update
   `examples/platforms/text-game/host/ts/host.ts` to use it, `src/hot/cli-runner.ts` and
   `examples/platforms/text-game/host/browser/host.ts` where they parse/pass seeds, and the comment
-  in `Random.lm`/`Readme.md` to state the decimal-digit rule.
+  in `Random.lm`/`Readme.md` to state the decimal-digit rule. — complete (2026-12-21)
 - In `host/ts/host.ts`, change `show` write failures and `wait` read/open failures from
   `LaminarThrow({tag:'IoError', ...})` to plain host errors (fatal `70`); keep `Closed` and
   `InvalidRandomBound` as declared throws. Update comments in the driver/host and the guide to state
-  the fatal I/O policy.
+  the fatal I/O policy. — complete (2026-12-21)
 - Regenerate checked-in playground platform data with `bun run web:platforms` if `Random.lm` or the
-  manifest changes. Extend `test/platforms/text-game.test.ts` with seed-rule end-to-end cases
+  manifest changes. — complete (2026-12-21)
+- Extend `test/platforms/text-game.test.ts` with seed-rule end-to-end cases
   (`"7"`, `" 7 "`, `"0"`, `"0x10"`, `"abc"`, `""`, `"4294967297"` ≡ `"1"`), and any needed
-  `test/hot-cli.test.ts` seed update.
-- Checkpoint: `bun test ./test/platforms/text-game.test.ts` passes.
+  `test/hot-cli.test.ts` seed update. — complete (2026-12-21)
+- Checkpoint: `bun test ./test/platforms/text-game.test.ts` passes. — complete (2026-12-21)
 
 ### Phase 2 — Go adapter (complex)
 
