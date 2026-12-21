@@ -1981,20 +1981,17 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
                     const callable = program.callables.find((c) => c.id === i.callable)!;
                     const env = b.words(i.captures.map((c) => value(ctx, c.value)));
                     result = b.words(
-                        layout(callable.layout).fields.map((f) =>
-                            f.name === 'environment'
-                                ? env
-                                : f.name === 'dispose'
-                                  ? i32(table(wrappers.get(callable.dispose)!))
-                                  : i32(
-                                        table(
-                                            wrappers.get(
-                                                callable.entries.find((e) => e.field === f.name)!
-                                                    .wrapper!,
-                                            )!,
-                                        ),
-                                    ),
-                        ),
+                        layout(callable.layout).fields.map((f) => {
+                            if (f.name === 'environment') return env;
+                            if (f.name === 'dispose')
+                                return i32(table(wrappers.get(callable.dispose)!));
+                            // A member that never escapes is only called directly; its
+                            // indirect-call slots are empty, as in C and Go (0 is null).
+                            const entry = callable.entries.find((e) => e.field === f.name);
+                            return entry?.wrapper
+                                ? i32(table(wrappers.get(entry.wrapper)!))
+                                : i32(0);
+                        }),
                     );
                     break;
                 }

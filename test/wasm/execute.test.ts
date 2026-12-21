@@ -16,3 +16,33 @@ for (const s of backendCorpus)
         expect(WebAssembly.validate(bytes)).toBe(true);
         expect(runWasm(bytes).results).toEqual([s.expected]);
     });
+
+// Direct-only callables (never escaping) have no indirect-call entries. Their callable
+// values still carry the type's layout, whose entry slots are null.
+for (const [name, source, expected] of [
+    [
+        'a named argument to a higher-order function',
+        'o :: (() => Int) => Int\nfn o(f) { f() }\nfn two() { 2 }\no(two)',
+        2,
+    ],
+    [
+        'a closure argument to a higher-order function',
+        'o :: (() => Int) => Int\nfn o(f) { f() }\no(fn () { 2 })',
+        2,
+    ],
+    [
+        'a once callable parameter',
+        '// laminar: dual\no :: (once () => mut Int) => mut Int\nfn o(mut f) { f() }\nfn two() { 2 }\no(two)',
+        2,
+    ],
+    [
+        'a linear callable union field',
+        '// laminar: dual\ntype linear J := linear () ={![]}> mut Int\nfn two() { 2 }\nmatch J.(two) { mut J.(f) -> f() }',
+        2,
+    ],
+] as const)
+    it(`lowers ${name} on direct-only callable slots`, () => {
+        const bytes = emitWasm(compile(source));
+        expect(WebAssembly.validate(bytes)).toBe(true);
+        expect(runWasm(bytes).results).toEqual([expected]);
+    });
