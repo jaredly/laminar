@@ -1,12 +1,13 @@
 # Roadmap
 
-Unfinished work recorded in `docs/plans/`. Completed and superseded plans live in `docs/done/`
-and are not listed here. Later implementation notes and companion logs take precedence over older
-proposal text. Counts show completed numbered stages, phases or items; partially completed stages
-do not count as complete. Phase 0 counts as a stage. A full count can still have open validation
-gates or unnumbered follow-ups, as noted below. Dependencies describe specific prerequisites,
-rather than requiring every part of the prerequisite plan to finish. Completed and superseded
-plans, research notes, and duplicate logs/handoffs are not separate tasks.
+Unfinished work recorded in `docs/plans/`, `docs/tasks/`, and `docs/spikes/`. Completed and
+superseded plans, tasks, and investigations live in `docs/done/` and are not listed here. Later
+implementation notes and companion logs take precedence over older proposal text. Counts show
+completed numbered stages, phases or items; partially completed stages do not count as complete.
+Phase 0 counts as a stage. A full count can still have open validation gates or unnumbered
+follow-ups, as noted below. Dependencies describe specific prerequisites, rather than requiring
+every part of the prerequisite plan to finish. Completed and superseded plans, research notes, and
+duplicate logs/handoffs are not separate tasks.
 
 ## General direction
 
@@ -32,9 +33,6 @@ plans, research notes, and duplicate logs/handoffs are not separate tasks.
 
 - [ ] [Direct layout matching](plans/direct-layout-matching-plan.md) (6/6) — Stages 1–6 are implemented: `Node` includes source sequences, matching runs directly over them, and the projection machinery is deleted. One benchmark gate remains open: highlighting a very large file whose step budget runs out (`many-small-items/color`, 2.48x against a 1.25x budget) and a few worst-single-input readings. The [inventory](plans/direct-layout-matching-inventory.md) records baselines, intended node-shape changes and stage records.
 
-- [ ] [Mutable heap boxes](plans/mutable-boxes.md) (1/4) — Step 1 is complete. Original steps 2–3 were superseded by `case-focus` and should not be reimplemented; step 4's measurement/decision work and the optional [owned box reuse](plans/owned-box-reuse.md) extension remain. The count uses the original four-step sequence.
-
-
 - [ ] [TypeScript benchmark improvements](plans/ts-benchmark-improvements-plan.md) (4/6) — Phases 1–4 are implemented and verified: scalar vector reads without tuple rebuild/write-back, eligibility checks, redundant argument preparation and empty reborrows. Phase 5 (owned tuple copies) and phase 6 (standalone runtime size) remain. Evidence is in the [benchmark spike](spikes/ts-wasm-bench-results.md).
 
 - [ ] [TypeScript code generation](plans/ts-codegen-plan.md) (9/10) — Active phases 0–6, 8 and 9 are complete; phase 10's profile-guided performance work remains. The count excludes phase 7, extracted into the separate deferred integer plan below. Later readability, shared optimization and shared-read plans have delivered individual candidates, but do not close the whole phase-10 comparison gate.
@@ -43,34 +41,52 @@ plans, research notes, and duplicate logs/handoffs are not separate tasks.
 
 - [ ] [Function values across the platform boundary](plans/boundary-function-values-plan.md) — Draft stages 0–4: validate and describe callback contracts, ship scoped reusable/affine and must-call callbacks, then add explicitly retained callbacks once lifetimes are settled. Callbacks are currently rejected by the boundary.
 
-- [ ] [Borrowed iterators and mergesort](plans/borrowed-iterators-plan.md) — Proposed phases 0–4: restore a reliable benchmark baseline, loop throwing self calls, lower direct element access, remeasure, then decide whether borrowed cursors justify implementation. Existing hand-edited ablations are evidence, not implementation of these phases. **Dependency within the plan:** cursor work follows the earlier lowering/measurement phases; speed alone requires the stated measured-gain gate.
+- [ ] [Owned box reuse](plans/owned-box-reuse.md) — Proposed follow-up to [mutable heap boxes](done/mutable-boxes.md): a consuming match that rebuilds the same boxed variant writes into the consumed box instead of allocating another. Benchmark follow-ups are tracked separately in the [task](tasks/mutable-boxes-benchmark-followups.md).
 
-- [ ] [C green threads](plans/c-green-threads-plan.md) — Proposed cooperative stackful runtime, typed channels/timers, fairness and host integration, followed by optional parallel execution. Effects-based runtime-mode inference is a follow-up in [effects tracking](done/effects-tracking-plan.md); the green-thread runtime can start without waiting for it.
+- [ ] [Module-local generated files for platform hosts](plans/platform-module-local-generated.md) — Proposed phases 1–5: move generated files to `<module>/laminar_generated/` for TS, direct-Wasm, C and Go hosts, then add an example generation script and tests. Follow-up to the in-source generated files landed in [platform build in place](done/platform-build-in-place.md); C hosts and the module-local layout remain.
 
-- [ ] [Dependent predicates and disjoint vector borrows](plans/dependent-types.md) — Proposed predicate syntax/model, flow facts, primitive safety proofs, disjoint index loans and independent IR verification. Its wider no-traps guarantee must also account for the unfinished [checked-runtime-error migration](plans/checked-runtime-errors-plan.md); that does not block starting predicate implementation.
-
-- [ ] [Per-function async coloring in TypeScript](plans/effects-ts-coloring-plan.md) — Deferred. First measure a hand-edited mixed direct/generator program, then settle generic callback conventions. **Dependency:** effects inference from [effects tracking](done/effects-tracking-plan.md), whose numbered stages are complete; that plan's other follow-ups need not finish first.
-
-- [ ] [GLSL backend and shader dependency injection](plans/glsl-backend-proposal.md) — Proposed procedural fragment shader, wider shader-compatible subset and graphics integration. No unfinished-plan prerequisite is stated.
-
-- [ ] [Graph-first checking](plans/graph-first-checking.md) — Proposed phases 1–6 (tech-debt step 6): one checking pipeline for single files and modules, with a characterization harness, unified test checking and deletion of dead branches. Prerequisite for [phase-owned caches](done/phase-owned-caches.md) and the checker/lowering split in the [language server plan](plans/language-server-plan.md).
-
-- [ ] [Language server for Zed and the web editor](plans/language-server-plan.md) — Proposed source-analysis contracts, stdio server, tolerant indexing/queries, browser client, polish and distribution. The prerequisite [parser recovery release](done/parser-recovery-plan.md) is implemented; tolerant source analysis still belongs to this plan. **Depends on:** [graph-first checking](plans/graph-first-checking.md) for the checker/lowering split. Tree-sitter grammar upkeep is separate work, tracked by the generation plan below; it does not block the initial server.
-
-- [ ] [Optimization reports and cost measurements](plans/optimization-reports-and-costs-plan.md) — Proposed decision records/provenance, API/CLI reporting, shared resource measurements and controlled benchmarks. Supplies measurement helpers to the benchmark and regression plans.
-
-- [ ] [Optimization resource regressions and guard checks](plans/optimization-resource-regressions-plan.md) — Proposed adversarial fixtures, independent proof rejection, runtime resource assertions, bounded guard mutations and test integration. **Depends on:** [optimization reports and costs](plans/optimization-reports-and-costs-plan.md), phase 3, for exact runtime resource assertions. Fixture/verifier work can start independently; the report UI and benchmark suite are not prerequisites.
-
-- [ ] [Owned box reuse](plans/owned-box-reuse.md) — Proposed follow-up to [mutable heap boxes](plans/mutable-boxes.md): a consuming match that rebuilds the same boxed variant writes into the consumed box instead of allocating another. Benchmark follow-ups are tracked separately in the [task](tasks/mutable-boxes-benchmark-followups.md).
-
-- [ ] [Phase-owned caches](done/phase-owned-caches.md) — Proposed phases 1–7 (tech-debt step 7): replace the shared `ItemCache` with phase-owned cache stores, a memo and a compile session without changing keys or invalidation rules. **Depends on:** [graph-first checking](plans/graph-first-checking.md).
+- [ ] [Platform unions 07: `Option(t)` across the boundary](plans/platform-unions-07-boundary-option.md) — Open follow-up to [03](done/platform-unions-03-boundary-lists.md) and [04](done/platform-unions-04-boundary-recursive-types.md): remove the TypeScript `Option` stop-gap and let `Option(t)` cross on all six profiles through the ordinary nominal-sum machinery, with conformance tests and guide updates. Task: [07](tasks/07-boundary-option.md).
 
 - [ ] [Return borrow annotations](plans/return-borrow-annotations-plan.md) — Draft stages 0–3: syntax and inference for lens returns that state which inputs stay borrowed, checking reduced contracts and enforcing completion, then migrating SQLite. The syntax is not implemented.
 
-- [ ] [Tree-sitter generation from `.cst` grammars](plans/tree-sitter-generation-plan.md) — Proposed scanner feasibility spike, grammar lowering/emission, node/query metadata, editor integration and parity/recovery testing. Later phases depend on the phase-0 scanner experiment succeeding.
-
-- [ ] [Per-definition TypeScript integers](plans/ts-per-definition-integers-plan.md) — Deferred until a real program demonstrates a need for mixed default/exact integer representations. This is optional and does not block the remaining TypeScript backend work.
+- [ ] [Unify schema specification and codec generation](plans/schema-spec-unification.md) — Step 12 of the [tech-debt audit](spikes/tech-debt.md) (complex): one canonical schema spec and target-neutral rule planner driving both the generated Laminar and JavaScript codecs, with a shared conformance suite. Characterization tests are needed before the emitters move.
 
 - [ ] [Direct Wasm boxing and allocation](plans/wasm-boxing-and-allocation-plan.md) — Proposed phases 1–7: keep scalars in Wasm locals, avoid short-lived place/lens/tuple allocations, reduce generated code size and bound arena growth. Follow-up to the [benchmark spike](spikes/ts-wasm-bench-results.md); [reborrow flattening](done/wasm-reborrow-flattening-plan.md) has landed.
 
-- [ ] [Explicit `where` clauses](plans/where-clauses-plan.md) — Proposed syntax, constrained checking, IR evidence/specialization, modules/recovery and execution gates. **Dependency satisfied:** the [method-calls plan](done/method-calls-plan.md) is now complete, including its execution/documentation gate; the `where` proposal's prerequisite status is stale.
+## Plans that are old enough they probably need updating before they get implemented
+
+These predate the December refactors (graph-first checking, platform split, inferencer
+decomposition, shared backend core) or link to design documents now in `docs/done/`. Check their
+assumptions and references against the current code before starting.
+
+- [ ] [Borrowed iterators and mergesort](plans/borrowed-iterators-plan.md) — Written 2026-11-30; proposed phases 0–4. Its evidence uses an older benchmark revision and its links point at moved design docs (`compiler.md`, `concurrency.md` now live in `docs/done/`); refresh the measurements and references before implementing. **Dependency within the plan:** cursor work follows the earlier lowering/measurement phases; speed alone requires the stated measured-gain gate.
+
+- [ ] [C green threads](plans/c-green-threads-plan.md) — Written 2026-11-29; proposed cooperative stackful runtime, typed channels/timers, fairness and host integration, followed by optional parallel execution. References the moved concurrency doc and predates the shared backend core and platform split; review before implementation. Effects-based runtime-mode inference is a follow-up in [effects tracking](done/effects-tracking-plan.md); the green-thread runtime can start without waiting for it.
+
+- [ ] [Dependent predicates and disjoint vector borrows](plans/dependent-types.md) — Written 2026-11-29 against the pre-decomposition inferencer; proposed predicate syntax/model, flow facts, primitive safety proofs, disjoint index loans and independent IR verification. Links to moved design docs (numeric types, exhaustiveness) need updating, and the wider no-traps guarantee must also account for the unfinished [checked-runtime-error migration](plans/checked-runtime-errors-plan.md); that does not block starting predicate implementation.
+
+- [ ] [Per-function async coloring in TypeScript](plans/effects-ts-coloring-plan.md) — Deferred; written 2026-12-03. Update the moved effects-tracking link and revisit the hand-edited mixed direct/generator measurement and generic callback question before implementing. **Dependency:** effects inference from [effects tracking](done/effects-tracking-plan.md), whose numbered stages are complete; that plan's other follow-ups need not finish first.
+
+- [ ] [GLSL backend and shader dependency injection](plans/glsl-backend-proposal.md) — Written 2026-11-29 before the backend refactors; proposed procedural fragment shader, wider shader-compatible subset and graphics integration. References old TypeScript paths and the numeric-types proposal (now in `docs/done/`); revisit the target/backend architecture before implementation.
+
+- [ ] [Language server for Zed and the web editor](plans/language-server-plan.md) — Written 2026-12-01. Its [graph-first checking](done/graph-first-checking.md) prerequisite (plus platform split and inferencer decomposition) has since landed, while its foundations section references old modules and moved docs (parser recovery, module-system investigation); update it to the current frontend before implementing. Tolerant source analysis still belongs to this plan; tree-sitter grammar upkeep is separate work.
+
+- [ ] [Optimization reports and cost measurements](plans/optimization-reports-and-costs-plan.md) — Written 2026-11-29; describes the removed `retains`/`reuses` concrete-IR contract and links moved design docs (`compiler.md`, `owned-lenses.md`). Rewrite the decision family around the current box-reuse/in-place lowering and shared backend core before implementing. Supplies measurement helpers to the benchmark and regression plans.
+
+- [ ] [Optimization resource regressions and guard checks](plans/optimization-resource-regressions-plan.md) — Written 2026-11-29; shares the stale box-reuse/verifier assumptions and moved references (backend contract, owned lenses). Update alongside the reports plan. **Depends on:** [optimization reports and costs](plans/optimization-reports-and-costs-plan.md), phase 3, for exact runtime resource assertions; fixture/verifier work can start independently.
+
+- [ ] [Tree-sitter generation from `.cst` grammars](plans/tree-sitter-generation-plan.md) — Written 2026-12-01; proposed scanner feasibility spike, grammar lowering/emission, node/query metadata, editor integration and parity/recovery testing. Predates the grammar-owned layout work, direct layout matching and lexer changes; recheck the phase-0 scanner assumption against the current `parser-generator` before implementing.
+
+- [ ] [Per-definition TypeScript integers](plans/ts-per-definition-integers-plan.md) — Written 2026-12-01, deferred until a real program demonstrates a need for mixed default/exact integer representations. Its phase numbering, module-system reference and whole-program integer state predate later TypeScript work; refresh if a motivating program appears. This is optional and does not block the remaining TypeScript backend work.
+
+- [ ] [Explicit `where` clauses](plans/where-clauses-plan.md) — Written 2026-12-03; proposed syntax, constrained checking, IR evidence/specialization, modules/recovery and execution gates. Its [method-calls plan](done/method-calls-plan.md) prerequisite is complete, so update the plan's stale prerequisite wording (which still points at `plans/method-calls-plan.md`) and links before implementing.
+
+## Open tasks
+
+- [ ] [Hot reload: natural next steps](tasks/hot-reload-next-steps.md) — TypeScript hot reload in the CLI first, then a compiled-backend control channel and a native C (or Wasm instead of Go) target. Step 1 is not implemented; [docs/hot-reload.md](hot-reload.md) still lists compiled TypeScript as not hot-reloadable from the CLI.
+
+- [ ] [A value-returning default platform](tasks/default-platform-value-main.md) — Investigate dropping the default platform's `Console` and printing `main`'s returned value. `src/default-platform.ts` still defines `Console.print`/`write` and the `IoError` driver.
+
+- [ ] [Mutable box benchmark follow-ups](tasks/mutable-boxes-benchmark-followups.md) — Isolated compiler on/off comparisons, allocation/GC evidence and broader workloads following the [mutable box measurements](../bench/mutable-boxes/results.md); the compiler change itself is [owned box reuse](plans/owned-box-reuse.md).
+
+- [ ] [Define `Number::toString` in Laminar](tasks/number-to-string-in-laminar.md) — Write ECMAScript number formatting once in Laminar so C, Go, direct Wasm and generic TS stop keeping per-target copies, within a measured size/speed budget. The shared backend core added only a TypeScript oracle.

@@ -3,7 +3,7 @@
 ## Implementation follow-up
 
 Grammar-owned layout and shared strict/tolerant structural traversal are now
-implemented. See the [completed layout plan](../done/grammar-layouts-plan.md) and
+implemented. See the [completed layout plan](grammar-layouts-plan.md) and
 [implementation summary](grammar-owned-layout.md). The historical findings and
 initial validation below describe earlier revisions; they are not current failures.
 
@@ -176,7 +176,7 @@ should add recovery, not change the accepted language.
 
 ## 3. Colon precedence embeds language context in the reader
 
-**Status: implemented.** The [completed layout plan](../done/grammar-layouts-plan.md)
+**Status: implemented.** The [completed layout plan](grammar-layouts-plan.md)
 replaces contextual precedence, brace inference and per-wrapper metadata with
 compiled grammar defaults/overrides and original source fragments. Production
 parsing, recovery, highlighting and formatting use those fragments. Newline records

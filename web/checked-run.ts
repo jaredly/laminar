@@ -1,7 +1,7 @@
 // A checked document in the form a runner can adopt. The checker worker checks a document once;
 // the page passes this to the run worker instead of making it check the same source again.
 //
-// `postMessage` clones what it carries (see docs/plans/playground-perf.md, Phase 6). Everything
+// `postMessage` clones what it carries (see docs/done/playground-perf.md, Phase 6). Everything
 // `checkPlaygroundSource` returns clones except that the `SourceRegistry` loses its methods, so it
 // travels as its units and is rebuilt on arrival.
 import { SourceRegistry, type SourceUnit } from '../src/sources.ts';

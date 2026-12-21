@@ -1,6 +1,6 @@
 # Grammar-owned layout investigation
 
-Status: implemented in production. The completed [grammar layouts plan](../done/grammar-layouts-plan.md)
+Status: implemented in production. The completed [grammar layouts plan](grammar-layouts-plan.md)
 records the DSL, source contracts, migration evidence and measured limitations.
 This investigation originally addressed [lexer improvements §3](lexer-improvements.md#3-colon-precedence-embeds-language-context-in-the-reader).
 

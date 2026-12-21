@@ -1,9 +1,9 @@
 # Plan: grammar-defined layouts
 
 Status: complete (2026-12-12). All five stages are implemented and validated. The
-[original investigation](../spikes/grammar-owned-layout.md) now points to this final
+[original investigation](grammar-owned-layout.md) now points to this final
 implementation; its context-selected facade and experimental record policy are removed.
-The motivating issue is [lexer improvements §3](../spikes/lexer-improvements.md#3-colon-precedence-embeds-language-context-in-the-reader).
+The motivating issue is [lexer improvements §3](lexer-improvements.md#3-colon-precedence-embeds-language-context-in-the-reader).
 The follow-up [direct layout matching plan](../plans/direct-layout-matching-plan.md)
 addresses projection overhead by making sequences part of `Node`, matching them
 directly and adapting consumers. It also intentionally drops redundant separator
