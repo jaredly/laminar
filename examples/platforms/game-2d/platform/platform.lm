@@ -1,0 +1,15 @@
+// The local:game-2d platform contract: a single window, hosted shape drawing,
+// per-frame mouse/keyboard input, and lens-based state updates.
+platform "local:game-2d"
+requires {
+    type State
+    width :: U32
+    height :: U32
+    title :: String
+    fps :: U32
+    init :: () ={![]}> State
+    step :: (~State, Input) ={![]}> ()
+    draw :: (State) ={!Draw.Draw}> ()
+    done :: (State) ={![]}> Bool
+}
+exposes [Draw, Input, Driver]

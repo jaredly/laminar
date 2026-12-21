@@ -172,6 +172,8 @@ Status: complete.
 
 ### Phase 2 — `local:game-2d` contract, modules and manifest (simple)
 
+Status: complete.
+
 - Add `examples/platforms/game-2d/`: `platform.lm` (contract above), `Draw.lm` (Color, effect,
   hosted operations, helpers), `Input.lm`, `Driver.lm` (lens-based `start`/`step`), `entry.lm`,
   `platform.json` (`modules`, `entries`, `link.imports` for `Driver`, `Draw`, `Input`; one

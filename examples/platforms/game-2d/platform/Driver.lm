@@ -1,0 +1,38 @@
+import Draw
+import Input
+
+// Driver is exposed to the platform entry wrappers; keep privileged helpers off
+// it.
+type Driver := []
+impl Driver {
+    type Config := {width: U32, height: U32, title: String, fps: U32}
+    type Frame(s) := {state: s, done: Bool}
+
+    fn start(
+        init: () ={![]}> model,
+        draw: (model) ={!Draw.Draw}> (),
+        done: (model) ={![]}> Bool,
+        input: Input,
+    ): Frame(model) {
+        let mut state = dup(init())
+        // The draw/done calls read the state as a value after init produced it.
+        draw(dup(~state))
+        let finished = done(dup(~state))
+        Frame.{state: state, done: finished}
+    }
+
+    fn step(
+        step: (~model, Input) ={![]}> (),
+        draw: (model) ={!Draw.Draw}> (),
+        done: (model) ={![]}> Bool,
+        model: model,
+        input: Input,
+    ): Frame(model) {
+        let mut state = dup(model)
+        // The step lens borrow ends before draw and done read the value.
+        step(~state, input)
+        draw(dup(~state))
+        let finished = done(dup(~state))
+        Frame.{state: state, done: finished}
+    }
+}
