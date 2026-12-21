@@ -1,7 +1,7 @@
 # Reuse boxes in owned rebuilds
 
 Status: proposed (2026-12-10). Follow-up to step four of
-[mutable boxes](mutable-boxes.md) and its [measurements](../../bench/mutable-boxes/results.md).
+[mutable boxes](../done/mutable-boxes.md) and its [measurements](../../bench/mutable-boxes/results.md).
 The remaining measurement work is tracked separately in the
 [benchmark follow-up task](../tasks/mutable-boxes-benchmark-followups.md).
 

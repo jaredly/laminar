@@ -123,7 +123,7 @@ runner's own check still shows up in profiles, then 5.
 ## Worker consolidation
 
 Do we need three workers? The split follows the history in
-[the hot-reload plan](../done/hot-reload.md), not a requirement that three be separate. The
+[the hot-reload plan](hot-reload.md), not a requirement that three be separate. The
 hot-reload phases added a persistent worker next to the existing REPL worker without retiring it.
 
 | worker            | lifetime                                 | does                                                                                                                                                                                                                               |

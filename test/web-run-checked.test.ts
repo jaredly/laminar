@@ -1,4 +1,4 @@
-// Phase 6 of docs/plans/playground-perf.md: a Run checks its document once, in the checker, and
+// Phase 6 of docs/done/playground-perf.md: a Run checks its document once, in the checker, and
 // the run worker adopts that check instead of making its own.
 import { expect, it } from 'bun:test';
 import type { HotEvent, HotRequest } from '../src/hot/protocol.ts';

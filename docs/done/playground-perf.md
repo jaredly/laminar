@@ -1,6 +1,6 @@
 # Playground performance plan
 
-Implements the recommendations in [the playground perf spike](../spikes/playground-perf.md).
+Implements the recommendations in [the playground perf spike](playground-perf-spike.md).
 Goal: selecting `platforms/hello-cli/draw.lm` and pressing Run checks the document **once**, and a
 check costs about 300ms instead of about 1250ms. Numbers are the spike's (Apple Silicon, Bun 1.4.2,
 headless Chrome); treat them as relative.

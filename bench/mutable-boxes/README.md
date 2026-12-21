@@ -1,6 +1,6 @@
 # Mutable box measurements
 
-Step four of [mutable-boxes](../../docs/plans/mutable-boxes.md): measure the
+Step four of [mutable-boxes](../../docs/done/mutable-boxes.md): measure the
 remaining rebuild cost and decide whether owned reuse merits implementation.
 Direct field lenses already exist in this compiler; these experiments compare
 current source styles, rather than attributing a speedup to a historical commit.

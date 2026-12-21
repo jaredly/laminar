@@ -18,9 +18,9 @@ directory is not a Git repository). Current branch: `ts-backend-plan`.
 
 Read these first:
 
-- [Implementation plan](checked-runtime-errors-plan.md)
-- [Implementation log](checked-runtime-errors-log.md)
-- [Failure ledger](checked-runtime-errors-ledger.md)
+- [Implementation plan](../plans/checked-runtime-errors-plan.md)
+- [Implementation log](../plans/checked-runtime-errors-log.md)
+- [Failure ledger](../plans/checked-runtime-errors-ledger.md)
 - [Pattern exhaustiveness proposal](pattern-matching-exhaustiveness.md)
 
 The supplied AGENTS instructions require Semble for implementation discovery:

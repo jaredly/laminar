@@ -64,7 +64,7 @@ fn bump(~xs) {
 
 Borrowed-pattern normalization moves the owner into private storage, binds its
 fields, and rebuilds the constructor at restoration (see
-[owned temporary lenses](../aslens-core-ir.md)). The emitted C for the `cons` arm
+[owned temporary lenses](aslens-core-ir.md)). The emitted C for the `cons` arm
 frees the old cell and allocates an identical one at every level (trimmed):
 
 ```c
@@ -226,7 +226,7 @@ standing in for reference counts. This is out of scope for the first pass.
    Reproduce with `bun bench/mutable-boxes/run.ts`; correctness and sanitizer
    profiles are documented in the [benchmark README](../../bench/mutable-boxes/README.md).
 
-The next compiler change is specified in [owned box reuse](owned-box-reuse.md).
+The next compiler change is specified in [owned box reuse](../plans/owned-box-reuse.md).
 Other measurement work is tracked in the
 [benchmark follow-up task](../tasks/mutable-boxes-benchmark-followups.md).
 

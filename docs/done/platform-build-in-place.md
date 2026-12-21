@@ -1,6 +1,6 @@
 # Platform build in place: generated files in the source tree
 
-Status: implemented (2026-12-18). Task: [docs/tasks/platform-build-in-place.md](../tasks/platform-build-in-place.md).
+Status: implemented (2026-12-18). Task: [docs/done/tasks/platform-build-in-place.md](tasks/platform-build-in-place.md).
 
 ## Problem
 
