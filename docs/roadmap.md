@@ -39,6 +39,8 @@ duplicate logs/handoffs are not separate tasks.
 
 ## Not started
 
+- [ ] [A 2D game platform (C first)](plans/2d-game-platform.md) — Proposed phases 1–6: pkg-config libraries in the `c-native` assembler, a library-neutral hosted draw-call/input contract over a host-owned repeatable-entry frame loop, an SDL2 C adapter, a pong example, headless scripted tests, and documentation. Go, `ts-browser` and `wasm-direct-browser` adapters are follow-ups.
+
 - [ ] [Function values across the platform boundary](plans/boundary-function-values-plan.md) — Draft stages 0–4: validate and describe callback contracts, ship scoped reusable/affine and must-call callbacks, then add explicitly retained callbacks once lifetimes are settled. Callbacks are currently rejected by the boundary.
 
 - [ ] [Owned box reuse](plans/owned-box-reuse.md) — Proposed follow-up to [mutable heap boxes](done/mutable-boxes.md): a consuming match that rebuilds the same boxed variant writes into the consumed box instead of allocating another. Benchmark follow-ups are tracked separately in the [task](tasks/mutable-boxes-benchmark-followups.md).
