@@ -41,6 +41,8 @@ plans, research notes, and duplicate logs/handoffs are not separate tasks.
 
 ## Not started
 
+- [ ] [A 2D game platform (C first)](plans/2d-game-platform.md) — Proposed phases 1–6: pkg-config libraries in the `c-native` assembler, a library-neutral scene/input contract over a host-owned repeatable-entry frame loop, an SDL2 C adapter, a pong example, headless scripted tests, and documentation. Go, `ts-browser` and `wasm-direct-browser` adapters are follow-ups.
+
 - [ ] [Function values across the platform boundary](plans/boundary-function-values-plan.md) — Draft stages 0–4: validate and describe callback contracts, ship scoped reusable/affine and must-call callbacks, then add explicitly retained callbacks once lifetimes are settled. Callbacks are currently rejected by the boundary.
 
 - [ ] [Borrowed iterators and mergesort](plans/borrowed-iterators-plan.md) — Proposed phases 0–4: restore a reliable benchmark baseline, loop throwing self calls, lower direct element access, remeasure, then decide whether borrowed cursors justify implementation. Existing hand-edited ablations are evidence, not implementation of these phases. **Dependency within the plan:** cursor work follows the earlier lowering/measurement phases; speed alone requires the stated measured-gain gate.
