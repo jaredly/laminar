@@ -252,6 +252,8 @@ Status: complete.
 
 ### Phase 6 — documentation and closeout (simple)
 
+Status: complete.
+
 - Platform `Readme.md` (contract template, run/build commands, controls, limits and deferrals),
   a "A 2D game platform" section in `docs/platform-author-guide.md` covering lens-based `step`,
   hosted draw calls, repeatable entries and the `pkgConfig` field, roadmap status update, and
