@@ -1073,8 +1073,8 @@ int main(int argc, char **argv) {
         lm_status status = app_start(instance, &start_args, &start_out);
         host.frame_active = 0;
         if (status != LM_STATUS_OK) {
-            release_owner(start_out.owner);
             print_failure(&start_out.as.failure);
+            release_owner(start_out.owner);
             exit_code = 70;
             goto cleanup;
         }
@@ -1124,8 +1124,8 @@ int main(int argc, char **argv) {
             release_owner(prev_owner);
             prev_owner = (lm_owner){0};
             if (status != LM_STATUS_OK) {
-                release_owner(step_out.owner);
                 print_failure(&step_out.as.failure);
+                release_owner(step_out.owner);
                 exit_code = 70;
                 goto cleanup;
             }

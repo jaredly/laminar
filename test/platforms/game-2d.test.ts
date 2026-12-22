@@ -63,6 +63,9 @@ if (!available)
         `[game-2d] UNAVAILABLE tools: missing ${missing.join(', ')}. The build/run cases did not run.`,
     );
 const suite = available ? describe : describe.skip;
+const suiteName = available
+    ? 'game-2d headless host execution'
+    : `game-2d headless host execution [UNAVAILABLE: missing ${missing.join(', ')}]`;
 
 // ---------------------------------------------------------------------------------------------
 // Workspaces and builds: a private copy of the platform plus applications.
@@ -369,7 +372,7 @@ fn draw(_state: State) {
 fn done(state: State): Bool { state.ticks >= 3 }
 `;
 
-suite('game-2d headless host execution', () => {
+suite(suiteName, () => {
     it('drives held, pressed, released, mouse, wheel, dt/time and quit input', () => {
         const artifact = buildApp('trace', TRACE_APP);
         const result = runHeadless(
