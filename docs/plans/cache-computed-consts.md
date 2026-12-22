@@ -34,24 +34,24 @@ and diagnostics must agree with a cold compile.
 
 ### 2. Compute sound keys from unfinished typed IR (complex)
 
-- [ ] Index units by canonical definition and collect direct edges once per unit. Audit
+- [x] Index units by canonical definition and collect direct edges once per unit. Audit
   `src/typed-ir/typed-ir.ts` against definition lookups in `src/eval-typed.ts`. Walk the entry,
   every local function and every nested block, including cleanup and handlers. Cover globals
   passed as values, closures, `call.constant`, native and constructor instances, copy instances,
   both lens instances and recursive constructor patterns. Distinguish local value IDs from
   external definitions. Make instruction handling exhaustive so new forms demand review.
-- [ ] For each constant, collect the root and its full reachable set, continuing through other
+- [x] For each constant, collect the root and its full reachable set, continuing through other
   constants. Use a visited set per root so recursive helpers terminate without caching partial
   closures. Sort pairs of definition and content key and encode them structurally. A missing
   unit key or unresolved dependency disables reuse for every root that reaches it. Account
   for built-ins through their schemes and compiler identity. Leave cycle diagnostics to the
   evaluator since a statically reachable branch may never execute.
-- [ ] Include the result scheme, quantified variables and bounds. Follow nested type arguments
+- [x] Include the result scheme, quantified variables and bounds. Follow nested type arguments
   and constructor payloads with a recursion guard. Mirror `encodeEntry` in `src/eval-constants.ts`,
   including nominal resource and linear flags and the fallback to constructors in
   `program.imports`. Include relevant type information for reachable constants too. Avoid
   hashing unrelated declarations, source locations or the whole module graph.
-- [ ] Include effective integer settings and resolved `maxSteps` and `maxValues` defaults.
+- [x] Include effective integer settings and resolved `maxSteps` and `maxValues` defaults.
   Test sensitivity to each input, recursive helpers, higher-order calls, a missing transitive
   key and stability under unrelated edits.
 

@@ -49,7 +49,7 @@ type Read = readonly [kind: 'scheme' | 'constructors', name: string, answer: str
 const CONSTRUCTOR = 'constructor/';
 
 /** The imports of a program, indexed, so that a lookup does not scan them. */
-class ImportIndex {
+export class ImportIndex {
     readonly #schemes = new Map<string, IRScheme>();
     /** Constructor tags by type name; a name may contain `/`, so a definition is entered at each. */
     readonly #tags = new Map<string, string[]>();
