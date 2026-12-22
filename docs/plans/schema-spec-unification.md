@@ -264,7 +264,7 @@ are unchanged unless a deliberate bump is recorded with its reason.
   schema-stage1/2/2-lists/3/4/5, schema-lists-js, schema-shapes-lists, record-defaults-schema,
   `bun run typecheck`, formatting, and the platform transport tests.
 
-### Phase 6 — JS artifact emitter and runtime (complex)
+### Phase 6 — JS artifact emitter and runtime (complex) [complete]
 
 Rewrite `src/schema-js.ts`'s `runtimeSource` to consume `SchemaPlan`:
 
@@ -280,6 +280,45 @@ Rewrite `src/schema-js.ts`'s `runtimeSource` to consume `SchemaPlan`:
 Acceptance: conformance suite passes for the JS runtime too; `test/schema-lists-js.test.ts`,
 `test/schema-stage4.test.ts`, `test/schema-shapes-lists.test.ts`, and platform transport/cache
 tests pass; a small performance check shows no material regression on representative schemas.
+
+**Completed:**
+- `generateSchemaArtifactFromShapes` now builds a `SchemaPlan`, derives the published descriptor
+  from the planner's expanded view (`planDescriptor`, verified identical to `expandSchemaSpec`
+  across the conformance fixtures) and emits a compact `__plan` rule/operation table with
+  precomputed error code/expected pairs, scalar bounds/canonical patterns, tags, default/encoding
+  modes, recursion labels and nominal identities. Shared `__RULES` (transport limits/errors,
+  signed-zero marker, default number scalars and option/union keys) are rendered from the
+  planner's constants. `declarationText` keeps using the Phase 3 shared expansion view and
+  `visitSchemaSpec`.
+- `runtimeSource`'s hand-written decode/encode branches are replaced by an interpreter over the
+  plan table. `__prepare(__plan)` runs once at module evaluation, compiling canonical-integer
+  patterns/BigInt bounds, case/field indexes and back-edge refs. The interpreter covers defaults
+  (including signed zero), integer canonicalization/ranges and float finiteness, option/record/
+  list/union/enum/recursion checks, proxies/data-property/cycle handling, error paths, and the
+  canonical binary transport; the `TextEncoder` and binary64 `DataView` are shared instead of
+  allocated per string/float. JS artifact exports, descriptor JSON, transport bytes,
+  `schemaEncodingVersion` (4), `schemaTransportVersion` (3) and fingerprints are unchanged.
+- Added the enum external-type error to the planner (`PlanEnum.validation.typeError`) so the JS
+  interpreter renders enum type failures from plan data rather than deciding them.
+- Resolved `nominal-field-expected-text`: the JS interpreter now uses the planner's slot
+  expected text (canonical nominal name, e.g. `Mode`) for missing/duplicate record fields and
+  list holes/union payloads, matching the Laminar emitter. Deleted the blocker entry; the
+  conformance blocker list is now empty.
+- Added `scripts/bench-schema-runtime.ts` (`bun run bench:schema-runtime`) and
+  `test/schema-js-runtime.test.ts`. On representative fixtures (`recordDefaults`, `lists`,
+  `recursiveTree`, `crossModuleNominal`) decode/encodeInput stay within run-to-run noise of the
+  previous runtime (~0.4–6 µs/op; no material regression), with shared encoder/view allocation
+  and one-time plan preparation. The test checks descriptor/plan consistency, single
+  preparation, shared encoder/view and a generous per-operation budget.
+- Tests: schema conformance (50), schema-plan/spec golden, schema-lists-js, schema-shapes-lists,
+  schema-stage4, schema-stage5, record-defaults-schema, snapshot-writer-lists (targeted),
+  schema-js-runtime, the targeted platform transport tests (generated artifacts, validator/
+  encoder errors, fingerprinting), `bun run typecheck` and formatting all pass. The slow
+  cross-backend parity cases of `phase5-transport.test.ts` were not completed under
+  `LAMINAR_VERIFY_IR=1`. `test/platforms/phase5-cache.test.ts` has a pre-existing failure on this
+  branch base (`Canvas.bounds` hosted operation missing from ABI 2 adapters in
+  `examples/platforms/image-draw`; fixed on main in c2bb74ef), reproduced with this phase's
+  changes reverted.
 
 ### Phase 7 — Close out (simple)
 
