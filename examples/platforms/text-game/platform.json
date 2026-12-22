@@ -27,6 +27,23 @@
                 "entry": "driver.ts",
                 "operations": "host.ts"
             }
+        },
+        {
+            "id": "local:text-game/go-native",
+            "profile": "go-native",
+            "abiVersion": 1,
+            "operations": {
+                "Screen.show": "Show",
+                "Input.wait": "Wait",
+                "Random.below": "Below"
+            },
+            "exports": {
+                "platformRun": "Run"
+            },
+            "product": "executable",
+            "assembly": {
+                "module": "host/go"
+            }
         }
     ]
 }

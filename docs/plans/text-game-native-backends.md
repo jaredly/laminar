@@ -135,7 +135,7 @@ reader is POSIX-only, as it already is for `ts-node`), and new platform features
   `test/hot-cli.test.ts` seed update.
 - Checkpoint: `bun test ./test/platforms/text-game.test.ts` passes.
 
-### Phase 2 — Go adapter (complex)
+### Phase 2 — Go adapter (complex) — complete (2026-12-21)
 
 - `examples/platforms/text-game/platform.json`: add `local:text-game/go-native` (`profile:
   "go-native"`, `abiVersion: 1`, operations `Screen.show`→`Show`, `Input.wait`→`Wait`,
