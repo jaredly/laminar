@@ -1,0 +1,27 @@
+// laminar: dual
+// Smoke app for the game-2d platform: ticks until done after three steps.
+app { pf: platform "../platform" }
+
+type State := {ticks: Int}
+
+width :: U32
+const width = 640
+height :: U32
+const height = 480
+title :: String
+const title = "empty"
+fps :: U32
+const fps = 60
+
+fn init(): State { State.{ticks: 0} }
+
+fn step(~state: ~State, _input: Input) {
+    state.ticks := state.ticks + 1
+    ()
+}
+
+fn draw(state: State) {
+    Draw.clear(Draw.rgb(0, 0, 0))
+}
+
+fn done(state: State): Bool { state.ticks >= 3 }
