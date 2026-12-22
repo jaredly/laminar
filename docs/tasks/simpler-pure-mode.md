@@ -10,3 +10,5 @@ I'd also want to get rid of the `//lamniar:dual` or `//laminar:pure` file-level 
 Pure mode would be a single-file affair, triggered via a cli arg (maybe --target pure).
 I'd probably also want to be able to use pure mode in the web UI, but it would be triggered via a checkbox or button group, not something in-source.
 
+
+Plan: [docs/plans/simpler-pure-mode-plan.md](../plans/simpler-pure-mode-plan.md)
