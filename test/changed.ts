@@ -104,6 +104,34 @@ export function selectChanges(root: string, base: string, changes: Change[]): Se
             // artifact through src imports.
             paths.add('./test/schema-conformance.test.ts');
             paths.add('./test/schema-spec-golden.test.ts');
+        } else if (path === 'scripts/bench-schema-runtime.ts') {
+            // Benchmark script - runs standalone, not via test harness.
+            algorithms = true;
+        } else if (
+            [
+                'test/schema-conformance.test.ts',
+                'test/schema-spec-golden.test.ts',
+                'test/schema-plan.test.ts',
+                'test/schema-js-runtime.test.ts',
+                'test/schema-lists-js.test.ts',
+                'test/schema-shapes-lists.test.ts',
+                'test/record-defaults-schema.test.ts',
+            ].includes(path)
+        ) {
+            // Schema-specific tests. Placed under the conformance suite for change awareness.
+            paths.add(`./${path}`);
+        } else if (path === 'scripts/bench-schema-runtime.ts') {
+            // Benchmark script - runs standalone, not via test harness.
+            algorithms = true;
+        } else if (
+            /^test\/schema-(conformance|spec-golden|plan|js-runtime|lists-js|shapes-lists)$/.test(
+                path,
+            ) ||
+            path === 'test/record-defaults-schema.test.ts'
+        ) {
+            // Schema-specific tests. Placed under the conformance suite for change awareness.
+            paths.add(`./${path}`);
+        } else if (path === 'test/record-defaults-schema.test.ts') {
         } else if (
             shared.has(path) ||
             (path.startsWith('test/') && !path.endsWith('.test.ts') && path.endsWith('.ts'))

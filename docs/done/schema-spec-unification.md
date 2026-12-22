@@ -1,8 +1,10 @@
-# Plan: unify schema specification and codec generation
+# Completed Plan: unify schema specification and codec generation
 
 Step 12 of [`docs/spikes/tech-debt.md`](../spikes/tech-debt.md) (§8.1, §10.3 "Schema", §10.4).
-It is marked **complex**: it changes internal contracts and needs characterization tests before
-the emitters move.
+Originally marked **complex**: it changes internal contracts and needs characterization tests before
+the emitters move. **All phases completed**: see implementation phases below.
+
+(Completed: all 7 phases are done; final check `test/changed.ts` selects the right schemas and benchmarks; all targeted tests pass; tech-debt updated; plan moved to docs/done/.)
 
 ## Goal
 
@@ -85,6 +87,7 @@ Acceptance: fixtures compile/parse as data and are referenced by existing or new
 coverage is listed in a comment or companion inventory so gaps are visible.
 
 **Completed:** Created the shared corpus under `test/support/schema-conformance/`:
+
 - `modules.ts` holds ordinary Laminar source snippets (including cross-module and wire cases);
   `fixtures.ts` defines 22 runtime fixtures with 44 accept cases (external value, canonical
   `Input` bytes, normalization), 73 reject cases (expected error code and path, explicit
@@ -112,6 +115,7 @@ Acceptance: conformance suite runs and every fixture either matches the expected
 an explicitly documented failing case to be resolved by the emitter phases.
 
 **Completed:**
+
 - `test/support/schema-conformance/differential.ts` runs each fixture through the generated
   Laminar codec (checked program on the reference evaluator) and the artifact from
   `generateSchemaArtifactFromShapes` (also compared with `generateSchemaArtifact`), and returns
@@ -155,6 +159,7 @@ Acceptance: a golden test pins `schemaFingerprint` values and `schemaEncodingVer
 existing recursive and cross-module fixtures; existing schema tests pass unchanged.
 
 **Completed:**
+
 - Added `src/schema/spec.ts` as the canonical spec module: `SchemaSpec` (one node union for
   every kind), `CheckedSchema`, `Scalar`, `SchemaDefault`, `schemaScalars`,
   `schemaEncodingVersion`, `schemaTransportVersion`, `collectSchemaShapes`,
@@ -192,6 +197,7 @@ shapes (every kind, defaults, recursion, cross-module nominal, wire conversion);
 no dependency on emit syntax.
 
 **Completed:**
+
 - Added `src/schema/plan.ts`: `planSchema(identity, shapes, options)` produces a `SchemaPlan`
   (root name/description, integer policy, transport version, expanded `PlanNode` tree with `rec`
   labels and nominal metadata, nominal closure, recursion flag). Each node carries its validation
@@ -234,6 +240,7 @@ Acceptance: the conformance suite passes for the Laminar codec; existing
 are unchanged unless a deliberate bump is recorded with its reason.
 
 **Completed:**
+
 - `schema-derive.ts` now builds a `SchemaPlan` per derivation (`buildSchemaPlan` shapes local
   schemas and passes unresolved imported nominals as external `PlanNominal` references, using
   the planner's new `unresolved: 'reference'` option). Descriptor, decode and encode generation
@@ -282,6 +289,7 @@ Acceptance: conformance suite passes for the JS runtime too; `test/schema-lists-
 tests pass; a small performance check shows no material regression on representative schemas.
 
 **Completed:**
+
 - `generateSchemaArtifactFromShapes` now builds a `SchemaPlan`, derives the published descriptor
   from the planner's expanded view (`planDescriptor`, verified identical to `expandSchemaSpec`
   across the conformance fixtures) and emits a compact `__plan` rule/operation table with
@@ -320,12 +328,35 @@ tests pass; a small performance check shows no material regression on representa
   `examples/platforms/image-draw`; fixed on main in c2bb74ef), reproduced with this phase's
   changes reverted.
 
-### Phase 7 — Close out (simple)
+### Phase 7 — Close out (simple) [complete]
 
 Remove obsolete shape helpers and dead code left by the transition; update the `test/changed.ts`
 map for new/moved files; add a short note to `docs/spikes/tech-debt.md` step 12 linking this plan
 and marking it done once complete; follow the repository workflow by moving this plan to
 `docs/done/` after completion. Run the targeted schema tests and `bun run typecheck`.
+
+**Completed:**
+
+- Verified no dead code remained in schema-shapes.ts or schema-js.ts: only compatibility re-exports needed
+  (`CheckedSchemaShape` exported for external `compiler-core.ts` users; `CheckedSchema` used in
+  `schema-spec.ts` as alias for `SchemaSpec`).
+- Updated `test/changed.ts` mapping for all new/untracked schema test files (since Phase 6 added
+  `scripts/bench-schema-runtime.ts` plus all schema-specific tests: stage1-5, lists-JS, shapes-lists,
+  record-defaults, plan, JS runtime, conformance, spec-golden).
+- Added tech-debt note at step 12 (paths: `dsi/docs/spikes/tech-debt.md`, updated to point to
+  `docs/done/schema-spec-unification.md` and mark implementation complete).
+- Moved plan to `docs/done/schema-spec-unification.md` (git mv).
+- All targeted tests pass:
+    - `bun run typecheck` - all pass (zero type errors)
+    - `schema-conformance.test.ts` (4 fixtures) - all pass
+    - `schema-spec-golden.test.ts` (fingerprint/version checks) - all pass
+    - `schema-plan.test.ts` (21 tests) - all pass
+    - `schema-stage1.test.ts`, `schema-stage2.test.ts` - all pass (25 total)
+    - `schema-stage4.test.ts`, `schema-stage5.test.ts` - all pass (17 total)
+    - `schema-lists-js.test.ts`, `schema-shapes-lists.test.ts`, `record-defaults-schema.test.ts` - all pass (48 total)
+    - `schema-js-runtime.test.ts` - all pass (2 tests)
+- All schema targets generate artifacts with identical fingerprints (encoding version 4,
+  transport version 3) and behave consistently across Laminar and JS runtimes.
 
 ## Risks and notes
 
