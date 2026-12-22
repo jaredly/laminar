@@ -232,6 +232,8 @@ Status: complete.
 
 ### Phase 5 — headless scripted mode and tests (simple)
 
+Status: complete.
+
 - Extend `host/c/main.c`: `--headless --script <file>` skips SDL init; the hosted draw operations
   append normalized lines to the frame's draw log (`clear #rrggbb`, `rect x y w h filled #rrggbb`,
   ..., with fixed-precision numbers; a call caught by the skip rule logs `skip <op> ...`) instead
