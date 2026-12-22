@@ -455,6 +455,7 @@ describe('schema planner plans', () => {
             cases: [{ name: 'Compact' }, { name: 'Full' }],
             validation: {
                 op: 'enum',
+                typeError: { code: 'type', expected: 'enum' },
                 shapeError: { code: 'shape', expected: 'enum' },
                 caseError: { code: 'enum-case', expected: 'Compact|Full' },
             },

@@ -624,6 +624,8 @@ export type PlanEnum = PlanBase & {
     readonly kindExpected: string;
     readonly validation: {
         readonly op: 'enum';
+        /** External value type failure: an enum's external form is a case-name string. */
+        readonly typeError: SchemaErrorSpec;
         readonly shapeError: SchemaErrorSpec;
         readonly caseError: SchemaErrorSpec;
     };
@@ -918,6 +920,7 @@ function enumPlan(node: SchemaEnumSpec): PlanEnum {
         kindExpected: schemaKindExpected.enum,
         validation: {
             op: 'enum',
+            typeError: typeError(schemaKindExpected.enum),
             shapeError: shapeError(schemaKindExpected.enum),
             caseError: errorSpec(schemaErrorCodes.enumCase, cases.map((one) => one.name).join('|')),
         },

@@ -13,6 +13,9 @@
 //   `U64`). `Schema.integerText` now takes the scalar name.
 // - The Phase 1 float printer collapsed `-0` and `0`, so signed zero was not observable through
 //   the Laminar codec; the shared `showInput` now prints `-0`.
+// - The missing nominal field expected text differed (`Mode` in Laminar, `enum` in the JS
+//   artifact) because the JS descriptor inlined nominals. The planner's slot expected text now
+//   drives both emitters (Phase 5 and Phase 6), so both report the canonical nominal name.
 
 import type { Aspect, Mismatch } from './differential.ts';
 
@@ -31,28 +34,7 @@ export type Blocker = {
     resolution: string;
 };
 
-export const blockers: readonly Blocker[] = [
-    {
-        id: 'nominal-field-expected-text',
-        fixture: 'recordPolicy',
-        cases: ['missing-width-and-mode', 'unknown-keys-sorted-with-missing'],
-        aspect: 'error-expected-text',
-        detail: 'missing:mode Laminar "Mode" but JS "enum"',
-        phase: 6,
-        reason:
-            'A missing record field (and a duplicate key or list hole) reports the field shape as `expected`. ' +
-            'The Laminar codec names a nominal field by its type (`Mode`, `Inner`), while the JS artifact inlines ' +
-            'nominals and so only knows the structural kind (`enum`, `record`, `list`, `union`, `option`). ' +
-            'The documented contract says `expected` is a shape description for presentation layers and does not ' +
-            'choose between the two, so neither spelling is a bug on its own.',
-        resolution:
-            "The planner owns expected text (plan phase 4): decided in src/schema/plan.ts — a node's slot " +
-            '`expected` uses the canonical nominal name (plan node `expected`), while its own structural failures ' +
-            'use `kindExpected`. Phase 5 renders those strings in the Laminar emitter (Laminar still reports ' +
-            '`Mode` for missing/duplicate slots); Phase 6 renders them in the JS artifact so both agree, then ' +
-            'this entry is dropped.',
-    },
-];
+export const blockers: readonly Blocker[] = [];
 
 const reproduces = (blocker: Blocker, one: string, found: Mismatch): boolean =>
     found.fixture === blocker.fixture &&
