@@ -7,3 +7,5 @@ Note that:
 - a computed constant cannot call any functions that have !Effects (the constants are evaluated in a platform-less context).
 - if a computed constant throws, it aborts at compile-time
 - in --strict mode, it's a type error for a constant to call a function that can throw an error
+
+Plan: [Compile-time computed constants](../plans/computed-consts.md).
