@@ -206,6 +206,26 @@ describe('game-2d platform contract diagnostics', () => {
             .replace('const title = "empty"\n', '');
         expect(diagnostic('no-title', text)).toContain('title');
     });
+
+    it('exposes Draw.text and Draw.textWidth to apps', () => {
+        const w = workspace();
+        const text = emptyText.replace(
+            'Draw.clear(Draw.rgb(0, 0, 0))',
+            'Draw.clear(Draw.rgb(0, 0, 0))\n    Draw.text(0.0, 0.0, 2.0, "score", Draw.white())\n    Draw.rect(Draw.textWidth("score", 2.0), 0.0, 1.0, 1.0, true, Draw.white())',
+        );
+        const file = w.app('text-contract', text);
+        expect(() =>
+            prepareProject({
+                file,
+                text,
+                sourceId: file,
+                target: 'native',
+                typeErrors: 'strict',
+                mode: 'dual',
+                resolveTarget: () => detectTarget('native'),
+            }),
+        ).not.toThrow();
+    });
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -346,6 +366,57 @@ fn draw(_state: State) {
     Draw.triangle(1.0, 2.0, 3.0, 4.0, 5.0, 6.0, false, Draw.yellow())
     Draw.rect(pow2(1100), 0.0, 10.0, 10.0, true, Draw.white())
     Draw.circle(0.0, 0.0, pow2(1100), true, Draw.white())
+    Draw.text(10.0, 20.0, 2.0, "Hi", Draw.white())
+    Draw.text(10.0, 20.0, 1.5, "A", Draw.white())
+    Draw.text(10.0, 20.0, 0.5, "A", Draw.white())
+    Draw.text(10.0, 20.0, 0.0, "Hi", Draw.white())
+    Draw.text(10.0, 20.0, -1.0, "Hi", Draw.white())
+    Draw.text(10.0, 20.0, 2.0, "", Draw.white())
+    Draw.text(pow2(1100), 0.0, 2.0, "Hi", Draw.white())
+    Draw.text(10.0, 20.0, pow2(1100), "Hi", Draw.white())
+    Draw.text(1.0, 2.0, 1.0, "a\\n\\"b\\"\\\\\\t\\x01", Draw.rgb(1, 2, 3))
+    Draw.text(3.0, 4.0, 1.0, "hé", Draw.white())
+}
+
+fn done(state: State): Bool { state.ticks >= 1 }
+`;
+
+const TEXT_METRICS_APP = `// laminar: dual
+app { pf: platform "../platform" }
+
+type State := {ticks: Int}
+
+width :: U32
+const width = 320
+height :: U32
+const height = 240
+title :: String
+const title = "text-metrics"
+fps :: U32
+const fps = 60
+
+fn init(): State { State.{ticks: 0} }
+
+fn pow2(n: Int): Float { if n == 0 then 1.0 else pow2(n - 1) * 2.0 }
+
+fn step(~state: ~State, _input: Input) {
+    state.ticks := dup(~state.ticks) + 1
+    ()
+}
+
+fn draw(_state: State) {
+    Draw.clear(Draw.black())
+    Draw.rect(0.0, 0.0, Draw.textWidth("abc", 2.0), 1.0, true, Draw.white())
+    Draw.rect(0.0, 0.0, Draw.textWidth("abc", 1.5), 1.0, true, Draw.white())
+    Draw.rect(0.0, 0.0, Draw.textWidth("abc", 0.5), 1.0, true, Draw.white())
+    Draw.rect(0.0, 0.0, Draw.textWidth("abc", 3.9), 1.0, true, Draw.white())
+    Draw.rect(0.0, 0.0, Draw.textWidth("", 2.0), 1.0, true, Draw.white())
+    Draw.rect(0.0, 0.0, Draw.textWidth("abc", 0.0), 1.0, true, Draw.white())
+    Draw.rect(0.0, 0.0, Draw.textWidth("abc", -2.0), 1.0, true, Draw.white())
+    Draw.rect(0.0, 0.0, Draw.textWidth("héllo", 2.0), 1.0, true, Draw.white())
+    Draw.rect(0.0, 0.0, Draw.textWidth("a😀b", 2.0), 1.0, true, Draw.white())
+    Draw.rect(0.0, 0.0, Draw.textWidth("abc", pow2(1100)), 1.0, true, Draw.white())
+    Draw.rect(0.0, 0.0, Draw.textWidth("abc", 5000.0), 1.0, true, Draw.white())
 }
 
 fn done(state: State): Bool { state.ticks >= 1 }
@@ -513,6 +584,8 @@ ${step}`);
             expect(line).toContain('circle ');
             expect(line).toContain(`rect 24.000 ${paddles[index]!.left} 12.000 84.000 1 #ffffff`);
             expect(line).toContain(`rect 764.000 ${paddles[index]!.right} 12.000 84.000 1 #0000ff`);
+            expect(line).toContain('text 288.000 32.000 4.000 #ffffff "0"');
+            expect(line).toContain('text 480.000 32.000 4.000 #0000ff "0"');
         });
     });
 
@@ -532,7 +605,41 @@ ${step}`);
             'triangle 1.000 2.000 3.000 4.000 5.000 6.000 1 #ffff00; ' +
             'triangle 1.000 2.000 3.000 4.000 5.000 6.000 0 #ffff00; ' +
             'skip rect inf 0.000 10.000 10.000 1 #ffffff; ' +
-            'skip circle 0.000 0.000 inf 1 #ffffff';
+            'skip circle 0.000 0.000 inf 1 #ffffff; ' +
+            'text 10.000 20.000 2.000 #ffffff "Hi"; ' +
+            'text 10.000 20.000 1.500 #ffffff "A"; ' +
+            'text 10.000 20.000 0.500 #ffffff "A"; ' +
+            'skip text 10.000 20.000 0.000 #ffffff "Hi"; ' +
+            'skip text 10.000 20.000 -1.000 #ffffff "Hi"; ' +
+            'skip text 10.000 20.000 2.000 #ffffff ""; ' +
+            'skip text inf 0.000 2.000 #ffffff "Hi"; ' +
+            'skip text 10.000 20.000 inf #ffffff "Hi"; ' +
+            'text 1.000 2.000 1.000 #010203 "a\\n\\"b\\"\\\\\\t\\x01"; ' +
+            'text 3.000 4.000 1.000 #ffffff "hé"';
+        expect(result.lines).toEqual([
+            `frame 0 done=0 | ${entries}`,
+            `frame 1 done=1 | ${entries}`,
+        ]);
+    });
+
+    it('computes textWidth with the host text metrics', () => {
+        const artifact = buildApp('text-metrics', TEXT_METRICS_APP);
+        const result = runHeadless(artifact, '\n');
+        expect(result.status).toBe(0);
+        expect(result.stderr).toBe('');
+        const entries =
+            'clear #000000; ' +
+            'rect 0.000 0.000 48.000 1.000 1 #ffffff; ' +
+            'rect 0.000 0.000 24.000 1.000 1 #ffffff; ' +
+            'rect 0.000 0.000 24.000 1.000 1 #ffffff; ' +
+            'rect 0.000 0.000 72.000 1.000 1 #ffffff; ' +
+            'skip rect 0.000 0.000 0.000 1.000 1 #ffffff; ' +
+            'skip rect 0.000 0.000 0.000 1.000 1 #ffffff; ' +
+            'skip rect 0.000 0.000 0.000 1.000 1 #ffffff; ' +
+            'rect 0.000 0.000 80.000 1.000 1 #ffffff; ' +
+            'rect 0.000 0.000 48.000 1.000 1 #ffffff; ' +
+            'skip rect 0.000 0.000 0.000 1.000 1 #ffffff; ' +
+            'rect 0.000 0.000 98304.000 1.000 1 #ffffff';
         expect(result.lines).toEqual([
             `frame 0 done=0 | ${entries}`,
             `frame 1 done=1 | ${entries}`,

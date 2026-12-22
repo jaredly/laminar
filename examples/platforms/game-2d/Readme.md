@@ -1,7 +1,7 @@
 # game-2d
 
-The `local:game-2d` platform gives an application one fixed window, shape drawing through hosted
-`Draw` calls, per-frame mouse and keyboard `Input`, and a host-owned frame loop. State lives in the
+The `local:game-2d` platform gives an application one fixed window, shape and text drawing through
+hosted `Draw` calls, per-frame mouse and keyboard `Input`, and a host-owned frame loop. State lives in the
 host between frames and is updated in place through a lens in `step`; `draw` and `done` read it as
 an ordinary value. The first adapter is `c-native`, backed by SDL2 through a pkg-config module. The
 contract is library-neutral, so Go and browser adapters can follow without changing applications.
@@ -100,7 +100,8 @@ an installed SDL2; a missing tool or module is a build diagnostic (`assembly/too
 
 - `apps/pong.lm`: two paddles, a ball scoring points, and `done` when a player reaches 5. The left
   paddle moves with **ArrowUp/ArrowDown**, **a/d**, or **w/s**; the right paddle follows the mouse
-  Y position. Closing the window or setting `quit` renders that frame and exits 0.
+  Y position. The two scores are drawn with `Draw.text` and measured with `Draw.textWidth`.
+  Closing the window or setting `quit` renders that frame and exits 0.
 - `apps/empty.lm`: minimal smoke app that ticks until `done` after three steps.
 
 ## Input
@@ -122,14 +123,31 @@ Coordinates are logical pixels with the origin at the top-left, +x right and +y 
 `height` is the logical size. The host clears the target to opaque black before invoking the entry
 and presents it after the entry returns. Hosted calls execute immediately into the current target,
 so call order is draw order. Every operation applies the same skip rule: a call with a non-finite
-coordinate or a non-positive width, height, radius or thickness draws nothing. Alpha blends over
-what is already on the target; `clear` ignores alpha. Other limits and deferrals:
+coordinate or size, or a non-positive width, height, radius, thickness or text size, draws
+nothing; `text` also draws nothing when the string is empty. Alpha blends over what is already on
+the target; `clear` ignores alpha.
+
+`Draw.text(x, y, size, text, color)` draws one line of text from the top-left of the first glyph
+cell at `(x, y)`, with no wrapping or kerning. The host embeds a public-domain 8x8 bitmap font
+covering printable ASCII (`U+0020`..`U+007E`) and Latin-1 (`U+00A0`..`U+00FF`); any other code
+point renders as a fallback outline box, and malformed UTF-8 bytes each render as one replacement
+box. Every Unicode scalar, including spaces, control characters, fallback boxes and non-ASCII
+characters, advances the same fixed cell width. `size` is the requested pixel scale and the
+effective integer scale is `floor(size)` for `1 <= size < 4096`, `1` for `0 < size < 1`, and
+`4096` at or above `4096`; a non-finite or non-positive size draws nothing. Each glyph pixel is a
+`scale` × `scale` square alpha-blended in `color`, so the glyph cell is `8 * scale` logical pixels
+wide and tall. `Draw.textWidth(text, size)` is a pure helper that returns the exact rendered
+advance: the number of Unicode scalars times `8 * scale`, or `0` when `text` is empty or `size`
+draws nothing.
+
+Other limits and deferrals:
 
 - Fixed window, no resize; HiDPI scaling is deferred.
 - Outline strokes are 1 logical pixel; circle segment counts derive from the radius and are clamped
   to 12..256.
-- Text (fonts), polygons beyond triangles, images/sprites, audio, retained values for C/Go, and the
-  Go, `ts-browser` and `wasm-direct-browser` adapters are follow-ups.
+- Text is a single embedded 8x8 bitmap font; polygons beyond triangles, images/sprites, audio,
+  retained values for C/Go, and the Go, `ts-browser` and `wasm-direct-browser` adapters are
+  follow-ups.
 - ABI 2 copies `State` at each crossing; the lens lives entirely inside the program and the
   exported wrappers stay value-to-value.
 
@@ -158,10 +176,15 @@ rect x y w h filled #rrggbb
 circle x y radius filled #rrggbb
 line x1 y1 x2 y2 thickness #rrggbb
 triangle x1 y1 x2 y2 x3 y3 filled #rrggbb
+text x y size #rrggbb "str"
 ```
 
-A call caught by the skip rule is logged as `skip <op> ` followed by the same arguments, for example
-`skip rect 10.000 20.000 0.000 40.000 1 #ffffff` or `skip circle 0.000 0.000 inf 1 #ffffff`.
+The `text` string is quoted and deterministic: `"` and `\` are escaped with a backslash, newline,
+carriage return and tab are written `\n`, `\r` and `\t`, other C0 control bytes and DEL are written
+`\xHH` (lowercase hex), and printable ASCII and UTF-8 bytes pass through unchanged. A call caught
+by the skip rule is logged as `skip <op> ` followed by the same arguments, for example
+`skip rect 10.000 20.000 0.000 40.000 1 #ffffff`, `skip circle 0.000 0.000 inf 1 #ffffff` or
+`skip text 0.000 0.000 2.000 #ffffff ""`.
 
 Exit codes: 0 when the `done` or `quit` frame has been printed/presented; 70 for a fatal program
 status (a trap or undeclared failure, printed to stderr as `fatal: <code>: <message>`); 1 for a
@@ -172,7 +195,7 @@ host init, usage or script error.
 | File | Role |
 | --- | --- |
 | `platform/platform.lm` | The contract: `State`, value requirements, `init`, `step`, `draw`, `done`. |
-| `platform/Draw.lm` | `Draw` effect, `Color`, five hosted operations and pure color helpers. |
+| `platform/Draw.lm` | `Draw` effect, `Color`, six hosted operations, `textWidth` and pure color helpers. |
 | `platform/Input.lm` | The `Input` record and list predicates. |
 | `platform/Driver.lm` | `Config`, `Frame(s)`, lens-based `start` and `step`. |
 | `platform/entry.lm` | `platformConfig`, `platformStart`, `platformStep` wrappers. |
