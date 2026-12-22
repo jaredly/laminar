@@ -25,6 +25,8 @@ import {
     type WordValue,
 } from './typed-ir/typed-ir.ts';
 import { BackendDiagnostic } from './backend/target.ts';
+import { ConstantDiagnostic, constantName } from './constants.ts';
+import { nativeSemantics } from './native-semantics.ts';
 import type {
     TypedProgram,
     IRUnit,
@@ -244,7 +246,24 @@ export type RuntimeLink = {
      */
     unitFingerprints?: WeakMap<IRUnit, ReadonlyMap<string, string>>;
 };
+/**
+ * Evaluate the program's constants (`IRUnit.constant`) instead of running it, each once, in
+ * program order, with a read of one (a `call` that names it) taking the value already found.
+ * Nothing else runs: no expression units, and no host service, effect or task, so a native
+ * that needs one stops the evaluation. A failure is a `ConstantDiagnostic` at the initializer.
+ */
+export type ConstantRun = {
+    /** Instructions one constant may run, not counting those of the constants it reads. */
+    maxSteps: number;
+    /**
+     * Receives a constant's value when it has one, readers' constants after their own, with the
+     * origin of its initializer. Throwing a `ConstantDiagnostic` stops the evaluation.
+     */
+    settle(unit: IRUnit, value: Data, initializer: string): void;
+};
 export type ReferenceOptions = {
+    /** Evaluate constants only: see `ConstantRun`. */
+    constants?: ConstantRun;
     /** Resolve and register definitions through a hot-reload table. */
     link?: RuntimeLink;
     /** In hot mode, yield a `poll` host request every this many instructions. */
@@ -428,10 +447,19 @@ function* runTypedProgram(
         : undefined;
     if (unitFingerprints && definitionFingerprints)
         for (const unit of program.units) unitFingerprints.set(unit, definitionFingerprints);
+    const constants = options.constants;
     let sincePoll = 0;
     let steps = 0;
     const error = (message: string, origin?: string): never => {
         throw new BackendDiagnostic('reference-runtime', message, origin);
+    };
+    /** A constant reached a platform operation, which has nothing to run on at compile time. */
+    const failHost = (definition: string, origin: string): never => {
+        throw new BackendDiagnostic(
+            'constant-host',
+            `the initializer uses \`${constantName(definition)}\`, which is not available at compile time`,
+            origin,
+        );
     };
     const host = <K extends 'stdout' | 'writeFileSync' | 'readFileSync'>(
         service: K,
@@ -893,6 +921,11 @@ function* runTypedProgram(
         }
     };
     const waits = new Set(['chanSend', 'chanRecv', 'sleep', 'getInput', 'waitKey']);
+    /** Whether a native needs nothing of the host and has the same result every time. */
+    const hostless = (name: string): boolean => {
+        const found = nativeSemantics(`native/${name}`);
+        return !!found && !found.hostIo && !found.suspends && name !== 'heapsize';
+    };
     const wait = function* (name: string, args: Argument[]): Run<Argument | Raised> {
         const number = (n: number) => data(args[n]) as number;
         const milliseconds = () => Number(data(args[0]) as bigint);
@@ -972,6 +1005,11 @@ function* runTypedProgram(
             // and a throw from it, at any step, is caught where the call was made.
             return isForeignRun(result) ? { run: catchingForeign(result) } : { value: result };
         }
+        if (constants && !hostless(callee.name))
+            throw new BackendDiagnostic(
+                'constant-host',
+                `the initializer uses \`${callee.name}\`, which needs the host`,
+            );
         if (waits.has(callee.name)) return { run: wait(callee.name, args) };
         const raised = (label: string, payload: Data[] = []): { value: Raised } => ({
             value: { kind: 'raised', error: construct(label, payload) },
@@ -1333,6 +1371,12 @@ function* runTypedProgram(
                 }
             });
             if (detached) {
+                if (constants)
+                    throw new BackendDiagnostic(
+                        'constant-host',
+                        'the initializer spawns a task',
+                        origin,
+                    );
                 // A task that never returns leaves its type open, as a loop does.
                 const returns = signature.result;
                 if (
@@ -1395,7 +1439,13 @@ function* runTypedProgram(
             return result;
         };
         for (const i of b.instructions) {
-            if (++steps > (options.maxSteps ?? 1_000_000))
+            if (constants && ++steps > constants.maxSteps)
+                throw new BackendDiagnostic(
+                    'constant-budget',
+                    `the initializer runs more than ${constants.maxSteps} steps without finishing`,
+                    i.origin,
+                );
+            if (!constants && ++steps > (options.maxSteps ?? 1_000_000))
                 throw new BackendDiagnostic(
                     'reference-step-limit',
                     'Reference execution step limit exceeded',
@@ -1520,7 +1570,9 @@ function* runTypedProgram(
                         } else
                             result =
                                 definitions.get(i.instance.definition) ??
-                                error('Unavailable definition', i.origin);
+                                (constants
+                                    ? failHost(i.instance.definition, i.origin)
+                                    : error('Unavailable definition', i.origin));
                     }
                     break;
                 }
@@ -1591,6 +1643,11 @@ function* runTypedProgram(
                 case 'call': {
                     const fn = data(take(f, i.callee)),
                         args = i.args.map((id) => take(f, id));
+                    if (constants && i.constant !== undefined) {
+                        // Whoever the callee is, the value is the constant's, found once.
+                        result = copy(yield* readConstant(i.constant, i.origin));
+                        break;
+                    }
                     const sourceCallType = typesFor(u).get(i.callee)!;
                     if (sourceCallType.tag !== 'plain' || sourceCallType.value.tag !== 'fn')
                         return error('Missing concrete call contract');
@@ -1666,8 +1723,10 @@ function* runTypedProgram(
                 }
                 case 'trap':
                     throw new BackendDiagnostic(
-                        i.diagnostic.code,
-                        i.diagnostic.message,
+                        constants ? 'constant-trap' : i.diagnostic.code,
+                        constants
+                            ? `the initializer reaches a type error (${i.diagnostic.code}): ${i.diagnostic.message}`
+                            : i.diagnostic.message,
                         i.origin,
                         i.diagnostic.source,
                     );
@@ -1797,6 +1856,77 @@ function* runTypedProgram(
         retire();
         return result;
     };
+    /** The constants being evaluated, each with where it was read from. */
+    const forcing: { definition: string; initializer: string; readAt?: string }[] = [];
+    const evaluated = new Map<string, Data>();
+    /** A failure while evaluating a constant, as a diagnostic at that constant's initializer. */
+    const failedConstant = (failure: unknown): unknown => {
+        const current = forcing.at(-1);
+        if (!current) return failure;
+        const constant = (code: string, message: string, node?: string) =>
+            new ConstantDiagnostic(
+                code,
+                `The constant \`${constantName(current.definition)}\` cannot be evaluated: ${message}`,
+                current.initializer,
+                current.definition,
+                node && node !== current.initializer ? [{ node, label: 'it stops here' }] : [],
+            );
+        // The host's own stack ran out, in the evaluator or in keeping the value.
+        if (failure instanceof RangeError)
+            return constant('constant-budget', 'its value is nested too deeply');
+        if (!(failure instanceof BackendDiagnostic) || failure instanceof ConstantDiagnostic)
+            return failure;
+        // Evaluation stopped where it was, so the constant it was in is the one at fault.
+        const code =
+            failure.code === 'uncaught-error'
+                ? 'constant-uncaught'
+                : failure.code.startsWith('constant-')
+                  ? failure.code
+                  : 'constant-failed';
+        return constant(code, failure.message, failure.node);
+    };
+    /**
+     * The value of a constant, evaluating it first if that has not been done. A failure stops
+     * the compilation, whichever constant read it, and is reported at the initializer of the
+     * constant that failed (`failedConstant`).
+     */
+    const readConstant = function* (definition: string, readAt?: string): Run<Data> {
+        if (evaluated.has(definition)) return evaluated.get(definition)!;
+        const fn = definitions.get(definition) ?? error('Unavailable constant', readAt);
+        const initializer = fn.fn.body.origin;
+        const at = forcing.findIndex((c) => c.definition === definition);
+        if (at >= 0) {
+            const chain = [...forcing.slice(at).map((c) => c.definition), definition];
+            const reads = [...forcing.slice(at + 1).map((c) => c.readAt), readAt];
+            throw new ConstantDiagnostic(
+                'constant-cycle',
+                `The constant \`${constantName(definition)}\` is read while it is being evaluated: ${chain.map(constantName).join(' -> ')}`,
+                initializer,
+                definition,
+                reads.flatMap((node, n) =>
+                    node
+                        ? [{ node, label: `\`${constantName(chain[n + 1]!)}\` is read here` }]
+                        : [],
+                ),
+            );
+        }
+        forcing.push({ definition, initializer, readAt });
+        const outer = steps;
+        steps = 0;
+        const returned = yield* enter(call(fn, [], new Map()));
+        if (isRaised(returned))
+            throw new BackendDiagnostic(
+                'constant-uncaught',
+                `an error escapes the initializer: ${describe(returned.error)}`,
+                returned.origin,
+            );
+        const value = owned(data(returned));
+        constants!.settle(fn.unit, value, initializer);
+        evaluated.set(definition, value);
+        steps = outer;
+        forcing.pop();
+        return value;
+    };
     /**
      * The program's units run on the main task: first every definition, which only makes its
      * function, so that any code may name any of them, and then the expressions in order.
@@ -1824,6 +1954,12 @@ function* runTypedProgram(
             // The table is keyed by what this definition *is*, not by its source text.
             if (link) link.table.register(u.definition, unitSchemeFingerprint(u), value);
         }
+        if (constants) {
+            // Every constant, used or not, in program order. Nothing else runs.
+            for (const u of program.units)
+                if (u.constant && u.definition) yield* readConstant(u.definition);
+            return null;
+        }
         // The result is the last expression's, which is the entry a compiled program runs,
         // or in a file with none, the last definition.
         const expressions = link?.definitionsOnly ? [] : program.units.filter((u) => !u.definition);
@@ -1840,11 +1976,16 @@ function* runTypedProgram(
         }
         return result;
     };
-    const result = yield* schedule(main(), () => {
-        throw new BackendDiagnostic(
-            'reference-deadlock',
-            'Every task is blocked, so none can ever continue',
-        );
-    });
+    let result: Argument;
+    try {
+        result = yield* schedule(main(), () => {
+            throw new BackendDiagnostic(
+                'reference-deadlock',
+                'Every task is blocked, so none can ever continue',
+            );
+        });
+    } catch (failure) {
+        throw failedConstant(failure);
+    }
     return report(owned(data(result))) as ReferenceValue;
 }

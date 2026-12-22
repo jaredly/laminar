@@ -235,6 +235,12 @@ export type Instruction =
           detached?: true;
           /** Checked spawn operation retained when its wrapper is inlined. */
           taskOperation?: string;
+          /**
+           * This call reads the constant defined by this unit (`IRUnit.constant`): the callee
+           * takes no arguments, and `out` is the value read, at the type it is used at. Until
+           * constants are finalized the read still runs the initializer, as any call.
+           */
+          constant?: DefinitionId;
           unwind?: UnwindStep[];
           /** This call cannot be caught: no enclosing `try` names its cases. It reports and aborts. */
           uncaught?: true;
@@ -381,6 +387,11 @@ export type IRFunction = {
 export type IRUnit = {
     id: string;
     definition?: string;
+    /**
+     * The definition is a constant: its function takes no arguments and gives the value, which
+     * is evaluated once per compilation (`src/eval-constants.ts`), not each time it is read.
+     */
+    constant?: true;
     signature: Pick<IRScheme, 'quantified' | 'bounds' | 'rows' | 'callsOnce' | 'type'>;
     origins: { id: string; loc?: number; sourceId?: string }[];
     bindings: BindingRecord[];

@@ -1220,6 +1220,23 @@ export function backendError(
               : source.get(origin.sourceId).text;
     const span =
         origin?.loc === undefined || text === undefined ? undefined : spanAt(text, origin.loc);
+    const origins = error.related?.length
+        ? new Map(program?.units.flatMap((u) => u.origins).map((o) => [o.id, o]))
+        : undefined;
+    const related = (error.related ?? []).flatMap(({ node, label }) => {
+        const at = origins?.get(node);
+        const text =
+            typeof source === 'string'
+                ? source
+                : at?.sourceId === undefined
+                  ? undefined
+                  : source.get(at.sourceId).text;
+        const where =
+            at?.loc === undefined || text === undefined ? undefined : spanAt(text, at.loc);
+        return where
+            ? [{ span: where, label, ...(at?.sourceId ? { sourceId: at.sourceId } : {}) }]
+            : [];
+    });
     const diagnostics: Diagnostic[] = [
         {
             stage: 'backend',
@@ -1233,7 +1250,7 @@ export function backendError(
                       },
                   }
                 : {}),
-            related: [],
+            related,
             help: [],
         },
     ];

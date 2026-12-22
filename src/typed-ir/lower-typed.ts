@@ -200,6 +200,7 @@ function lowerRecoveredUnit(recovered: RecoveredDefinition): IRUnit {
     return freezeTree({
         id,
         definition: id,
+        ...(source.type === 'fn' && source.constant ? { constant: true as const } : {}),
         signature,
         origins: [
             {
@@ -730,10 +731,19 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
             return value.id;
         });
         if (receiver !== undefined) args.unshift(receiver);
+        // The read of a constant names its definition, which is the callee's. A callee that
+        // deferred checking replaced with a trap names nothing, and is never called.
+        const read = (n as { constant?: string }).constant === undefined ? undefined : id(n.fn);
+        const constant =
+            read === undefined
+                ? undefined
+                : e.bindings.find((v) => v.id === e.uses.find((u) => u.node === read)?.binding)
+                      ?.definition;
         return emit(b, n, {
             op: 'call',
             callee: callee.id,
             args,
+            ...(constant === undefined ? {} : { constant }),
             ...((n as { share?: boolean }).share ? { share: true as const } : {}),
             ...((n as { detached?: boolean }).detached ? { detached: true as const } : {}),
         });
@@ -1691,6 +1701,7 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
     return freezeTree({
         id: e.id,
         definition: e.source.type === 'fn' && e.source.name ? e.id : undefined,
+        ...(e.source.type === 'fn' && e.source.constant ? { constant: true as const } : {}),
         signature: {
             ...(e.signature.bounds && { bounds: e.signature.bounds }),
             ...(e.signature.rows && { rows: e.signature.rows }),

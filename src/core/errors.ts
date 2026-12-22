@@ -123,6 +123,8 @@ export class CompileError extends Error {
 }
 
 export class BackendDiagnostic extends Error {
+    /** Other places that explain it, as origins of the program's units. */
+    related?: { node: string; label: string }[];
     constructor(
         public code: string,
         message: string,
