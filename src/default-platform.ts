@@ -3,6 +3,7 @@
 import type { TargetConfig } from './backend/target.ts';
 import { tsTarget } from './backend/target.ts';
 import type { BoundaryProfile } from './boundary/types.ts';
+import { resolvePolicy } from './frontend/policy.ts';
 import type { Mode } from './frontend/mode.ts';
 import type { CheckOptions, GraphOptions } from './check-options.ts';
 import { MemoryModuleHost } from './modules.ts';
@@ -105,12 +106,12 @@ impl Console {
 }
 `;
 
-const driverModule = `import Console
+const driverSource = (owned: string) => `import Console
 
 type Driver := {}
 impl Driver {
-    run :: (() ={Console.Error, !Console.Stdout}> ()) ={!Console.Stdout}> Int
-    fn run(entry) {
+    run :: (${owned}() ={Console.Error, !Console.Stdout}> ()) ={!Console.Stdout}> Int
+    fn run(${owned}entry) {
         try {
             entry()
             0
@@ -180,6 +181,10 @@ export function prepareDefaultPlatform(
 ${entry}()
 `;
     const root = { ...application, text: `${assembled.text}\n${link}` };
+    // The driver consumes the entry exactly once. Keep its read linear too.
+    const driverModule = driverSource(
+        options.pure || resolvePolicy(application.text, options.mode).mode === 'dual' ? 'mut ' : '',
+    );
     const platformConfig = {
         schemaVersion: 1,
         id: defaultPlatformId,

@@ -1738,7 +1738,7 @@ class Lowering {
     }
 
     private call(i: Instruction & { op: 'call' }): Value {
-        if (i.share) return unsupported('dual mode', i.origin);
+        if (i.share) return unsupported('shared reads', i.origin);
         if (i.detached) return unsupported('tasks', i.origin);
         // The type alone says how to call: a global and any other function value are alike.
         const signature = this.types.get(i.callee);
@@ -2914,6 +2914,8 @@ function endsInTrap(block: IRBlock): boolean {
 }
 
 export function lowerLinearProgram(program: TypedProgram): LinearProgram {
+    const constant = program.units.find((unit) => unit.constant);
+    if (constant) return unsupported('constants', constant.entry.origin);
     const descriptors = reportingDescriptors(program.nominalTypes);
     const rows = throwsParameters(program);
     const outcomes = new WeakSet<Expr>();

@@ -94,11 +94,21 @@ The `// laminar: pure|dual` pragma is removed.
 - Add focused tests: pure restrictions, the single-file error, and diagnostics that point at the
   original pure source.
 
-### Phase 3: linear lowering accepts rewritten programs (complex)
+### Phase 3: linear lowering accepts rewritten programs (complex, complete)
 - Run `compileLinear` with `pure: true`, and make linear lowering handle whatever the dual checker
   now emits for all-`mut` programs (`once` closures, Copyable/Droppable evidence).
 - Replace `requireLinearMode` with structural rejection inside lowering.
 - Keep the existing linear/js tests passing through the pure path.
+
+The dedicated lowering fixtures now use `pure: true`. Four higher-order examples needed
+explicit signatures so the checker could infer single-use callbacks. Their printed IR stayed
+the same. The bundled driver takes its entry by ownership under the dual checker. Inline
+`mut` in that driver's signature and parameter when phase 7 removes policy resolution.
+
+The shared multi-backend corpus still uses its original source options until phases 5–6.
+Forcing the teaching syntax on every unmarked shared case rejected 17 cases with explicit
+`mut` in `test/flow.test.lm` and 66 cases involving callback kinds. Keep those as dual
+fixtures when migrating the corpus.
 
 ### Phase 4: migration script (simple)
 - Write a one-off `scripts/migrate-pure.ts` that inserts `mut ` at the binder offsets from

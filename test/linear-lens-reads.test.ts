@@ -97,7 +97,7 @@ describe('what may happen before a lens is used', () => {
 
     for (const [name, source] of Object.entries(allowed))
         it(`allows ${name}`, () => {
-            expect(normalize(runJs(compileLinear(source)))).toEqual(
+            expect(normalize(runJs(compileLinear(source, { pure: true })))).toEqual(
                 normalize(executeTypedProgram(checkSource(source))),
             );
         });
@@ -174,7 +174,7 @@ describe('storage held only by a loan that an arm of a joined lens leaves open',
         'a direct loan': program('a', '5'),
     }))
         it(`runs when nothing uses it early: ${name}`, () => {
-            expect(normalize(runJs(compileLinear(source)))).toEqual(
+            expect(normalize(runJs(compileLinear(source, { pure: true })))).toEqual(
                 normalize(executeTypedProgram(checkSource(source))),
             );
         });
@@ -196,7 +196,7 @@ describe('a temporary lens whose cleanup prints', () => {
             const bindings = internalOutputBindings();
             const reference = referenceRun(checkSource(source, { serviceBindings: bindings }));
             let output = '';
-            const result = runJs(compileLinear(source, { serviceBindings: bindings }), {
+            const result = runJs(compileLinear(source, { pure: true, serviceBindings: bindings }), {
                 stdout: (text) => (output += text),
             });
             expect(reference.output).toContain('done');

@@ -861,21 +861,20 @@ const grid = [:[:1, 2:], [:3:]:]
     });
 
     describe('the value-passing backend', () => {
-        // Constants are dual-mode, and the value-passing backend takes no dual-mode program, so
-        // it has nothing to keep: it refuses one, and a pure program has no constant to give it.
-        it('has no constant to keep', () => {
-            const code = (text: string) => {
+        it('rejects constants during lowering and in pure syntax', () => {
+            const code = (pure: boolean) => {
                 try {
-                    compileLinear(checkedEntry(text));
+                    compileLinear(checkedEntry('const table = [:1, 2:]\ntable'), {
+                        mode: 'dual',
+                        pure,
+                    });
                 } catch (error) {
                     return (error as { code?: string }).code;
                 }
                 return undefined;
             };
-            expect(code('// laminar: dual\nconst table = [:1, 2:]\ntable')).toBe(
-                'unsupported-linear',
-            );
-            expect(code('const table = [:1, 2:]\ntable')).toBe('pure-constant');
+            expect(code(false)).toBe('unsupported-linear');
+            expect(code(true)).toBe('pure-syntax');
         });
     });
 

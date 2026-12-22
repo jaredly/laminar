@@ -1,11 +1,6 @@
 /**
- * Owned lenses for the linear backend. Only dual mode can write one: `mut ~x` needs it, and a
- * closure captures no lens in pure mode. `compileLinear` rejects dual mode, since a read of a
- * plain binding there makes shared storage. So these give the lowering dual-mode typed IR
- * that has no such read, and skip that one check.
- *
- * To have none, every parameter of the shared fixtures is made `mut` and copied where it is
- * read twice.
+ * Owned lenses require dual syntax. Linear lowering accepts them when there are no
+ * shared reads, so the fixtures use owned parameters and copy repeated reads explicitly.
  */
 import { checkSource } from '@/src/compiler.ts';
 import { lowerLinearProgram } from '@/src/linear-ir/lower-linear.ts';

@@ -150,12 +150,12 @@ describe('printed linear IR of owned lenses', () => {
         });
 });
 
-it('is still rejected from source, as all of dual mode is', () => {
+it('compiles owned lenses directly from source', () => {
     expect(() =>
         compileLinear(`${header}end(~connection(1))`, {
             serviceBindings: internalOutputBindings(true),
         }),
-    ).toThrow('does not support dual mode');
+    ).not.toThrow();
 });
 
 it('cannot be written in pure mode', () => {

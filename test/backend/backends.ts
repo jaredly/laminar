@@ -41,7 +41,7 @@ export function selectedBackends(env = process.env): BackendName[] {
 
 /**
  * What corpus.test.ts runs: `linear` too, unless backends are chosen explicitly. Other
- * tests have programs it cannot take, such as dual-mode ones, so they do not default to it.
+ * tests have programs it cannot take, such as those with shared reads, so they do not default to it.
  */
 export function corpusBackends(env = process.env): BackendName[] {
     const selected = selectedBackends(env);

@@ -18,14 +18,8 @@ export { collectSchemaShapes, schemaEncodingVersion, schemaFingerprint } from '.
 export type { CheckedSchema, CheckedSchemaShape } from './schema-shapes.ts';
 export type { SourceOptions } from './frontend.ts';
 import { SourceRegistry, type SourceUnit } from './sources.ts';
-import {
-    CompileError,
-    checkSource,
-    resolvePolicy,
-    programSource,
-    type SourceOptions,
-} from './frontend.ts';
-import { splitOptions, type CheckOptions, type SplitOptions } from './check-options.ts';
+import { CompileError, checkSource, programSource, type SourceOptions } from './frontend.ts';
+import { splitOptions, type SplitOptions } from './check-options.ts';
 import { backendError } from './frontend/unit-check.ts';
 import { lowerLinearProgram } from './linear-ir/lower-linear.ts';
 import { verifyLinearProgram } from './linear-ir/verify-linear.ts';
@@ -40,7 +34,6 @@ import { lowerC } from './backends/c/lower.ts';
 import { printC } from './backends/c/syntax.ts';
 import type { SemanticType } from './frontend/elaborated.ts';
 import { emitGo } from './backends/go/emit.ts';
-import type { Mode } from './frontend/mode.ts';
 import { emitTs } from './backends/ts/emit.ts';
 import { textKind, type EmitCache, type EmitKind } from './emit-cache.ts';
 import type { CompileSession, OptimizationMemo } from './cache-types.ts';
@@ -331,8 +324,6 @@ export function compileLinearWithDiagnostics(
         onInvalid?: (program: LinearProgram) => void;
     } = {},
 ): { program: LinearProgram; diagnostics: readonly import('./diagnostics.ts').Diagnostic[] } {
-    const mode = resolvePolicy(source, options.mode).mode;
-    requireLinearMode(mode);
     const checked = checkedInput(
         programSource(source, options),
         splitOptions(options, 'compiling'),
@@ -340,34 +331,22 @@ export function compileLinearWithDiagnostics(
     return {
         program: compileLinearProgram(checked.program, checked.sources, {
             ...options,
-            mode,
             optimizationMemo: optimizationMemoOf(options),
         }),
         diagnostics: checked.diagnostics,
     };
 }
 
-function requireLinearMode(mode?: Mode): void {
-    // Shared values would break the single-use rule.
-    if (mode === 'dual')
-        throw new CompileError(
-            'backend',
-            'unsupported-linear',
-            'The linear backend does not support dual mode',
-        );
-}
-
 /** Linear lowering for an already checked program, including linked applications. */
 export function compileLinearProgram(
     program: TypedProgram,
     source: string | SourceRegistry,
-    options: Pick<CheckOptions, 'mode'> & {
+    options: {
         optimization?: OptimizationOptions;
         optimizationMemo?: OptimizationMemo;
         onInvalid?: (program: LinearProgram) => void;
     } = {},
 ): LinearProgram {
-    requireLinearMode(options.mode);
     try {
         const optimized = prepareProgram(program, options.optimization, options.optimizationMemo);
         // Linear lowering still speaks the original vocabulary.

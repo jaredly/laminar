@@ -40,7 +40,10 @@ describe('printed linear IR of programs that throw', () => {
     for (const [name, body] of Object.entries(throwingPrograms))
         it(name, () => {
             const source = throwingHeader + body;
-            const program = compileLinear(source, { serviceBindings: internalOutputBindings() });
+            const program = compileLinear(source, {
+                pure: true,
+                serviceBindings: internalOutputBindings(),
+            });
             const used = {
                 ...program,
                 functions: program.functions.filter(
@@ -61,7 +64,7 @@ describe('printed linear IR of programs that throw', () => {
     let t = ~logged("t", 1)
     check(2)} catch {_ -> say("caught")}
 }`,
-            { serviceBindings: internalOutputBindings() },
+            { pure: true, serviceBindings: internalOutputBindings() },
         );
         expect(printLinearProgram({ ...program, units: [] })).toMatchSnapshot();
     });
@@ -130,7 +133,10 @@ describe('random programs that throw through computed lenses', () => {
             const source = linearThrowsProgram(seed);
             try {
                 const output = differential(
-                    compileLinear(source, { serviceBindings: internalOutputBindings() }),
+                    compileLinear(source, {
+                        pure: true,
+                        serviceBindings: internalOutputBindings(),
+                    }),
                     source,
                 );
                 caught += output.match(/^caught|caught$/gm)?.length ?? 0;

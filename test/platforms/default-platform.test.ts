@@ -98,13 +98,13 @@ for (const [target, entry, available] of [
 
 it('emits linear IR and produces executable JS and direct Wasm modules', async () => {
     const file = app('value-passing', smoke);
-    const linear = cli('emit', file, '--target', 'linear', ...strict);
+    const linear = cli('emit', file, '--pure', '--target', 'linear', ...strict);
     expect(linear.stderr).toBe('');
     expect(linear.status).toBe(0);
     expect(linear.stdout).toContain(' print(');
 
     const js = join(root, 'app.mjs');
-    const jsBuild = cli('build', file, '--target', 'js', '-o', js, ...strict);
+    const jsBuild = cli('build', file, '--pure', '--target', 'js', '-o', js, ...strict);
     expect(jsBuild.stderr).toBe('');
     expect(jsBuild.status).toBe(0);
     let output = '';

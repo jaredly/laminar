@@ -2676,6 +2676,7 @@ entry =
 
 exports[`printed linear IR function parameters that borrow a lens 1`] = `
 "
+twice :: ((~Int) => (), (~Int) => (), ~Int) => ()
 fn twice(f, g, ~x) {
     f(~x)
     g(~x)
@@ -2752,6 +2753,7 @@ entry =
 
 exports[`printed linear IR closures made by a recursion 1`] = `
 "
+build :: (Int) => (Int) => Int
 fn build(n) {
     match (dup(~n) == 0) {
         true -> fn (x) { x }
@@ -2937,6 +2939,7 @@ entry =
 
 exports[`printed linear IR a closure called by one arm of a lens-valued match 1`] = `
 "
+at :: (Bool, ~(Int, Int), (Int) => Int) => ~Int
 fn at(flag, ~(a, b), k) ~{match flag {
     true -> {lens v <- dup(~a)
         a := k(v)}
@@ -3007,6 +3010,7 @@ entry =
 
 exports[`printed linear IR wrapping a function in the one it replaces 1`] = `
 "
+wrap :: (~((Int) => Int)) => ()
 fn wrap(~f) {
     let old = f
     f := fn (x) { old(x) + 1 }

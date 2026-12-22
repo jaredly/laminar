@@ -705,7 +705,6 @@ async function main(argv: string[]): Promise<number> {
                     project.program,
                     project.checked.graph.sources,
                     {
-                        mode: project.checked.graph.policy.mode,
                         optimizationMemo: project.moduleOptions.optimization,
                         onInvalid: (invalid) => console.error(printLinearProgram(invalid)),
                     },
