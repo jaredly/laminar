@@ -1,6 +1,6 @@
 # Plan: a 2D game platform (C first)
 
-Status: proposed.
+Status: complete.
 
 ## What this changes
 

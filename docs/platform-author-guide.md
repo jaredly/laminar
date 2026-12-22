@@ -1325,6 +1325,31 @@ snake apps, the three contract-error reports, the decoding table, piped runs tha
 covers the browser host factories and scripted play; `test/hot-cli.test.ts` covers the CLI hot
 session, including that a `display` or `fps` edit keeps the game's `State`.
 
+## A 2D game platform (C first)
+
+`examples/platforms/game-2d` (`local:game-2d`) gives one window, shape drawing through hosted Draw calls, per-frame mouse and keyboard Input, and a lens-based step that mutates host-held state in place. The driver keeps each frame's `State` and calls `platformStart` (frame 0) and `platformStep` (subsequent frames) repeatedly; the host owns the loop and draws inside `Draw.*` calls. This is an `embedded` product with SDL2 via `pkgConfig: ["sdl2"]` and one `c-native` adapter.
+
+The platform contract is a library-neutral template with three exported entries:
+- `platformConfig()`: returns driver configuration (`Config := {width, height, title, fps}`)
+- `platformStart(input)`: frame 0 entry, returns `Frame(State) = {state, done}`
+- `platformStep(state, input)`: per-frame step, returns `Frame(State)`, borrows `~state` into `step(:: State, Input) -> {}` and passes `draw :: (State) -> {}` (read-only value) and `done :: (State) -> Bool` (no draw effect)
+
+A `step` lens borrows the host-held state for the current frame, so mutation updates fields in place (`state.field := ...`). The driver uses `dup(init())`/`dup(model)` before each call and `dup(~state)` for value arguments after the lens borrow ends. This lens lifecyle keeps exported wrappers still value-to-value across the ABIs (ABI 2 copies `State` at each crossing; ABI 3 would use references). Headless scripted mode (`--headless --script <file>`) skips SDL entirely, drives Input from a per-frame script and logs normalized Draw operations for deterministic testing.
+
+Hosted draw calls are via the `Draw` module and effect (`!Draw.Draw`). The `Color` type combines r/g/b/a (alpha blending). Five host-ops execute immediately during the entry (`clear(Color)`, `rect(x, y, w, h, filled, Color)`, `circle(x, y, r, filled, Color)`, `line(x1, y1, x2, y2, thickness, Color)`, `triangle(x1, y1, x2, y2, x3, y3, filled, Color)`). Hosted ops skip draws with non-finite coordinates or non-positive dimensions/radius/thickness; coordinate system is logical pixels with top-left origin, fixed window, and no HiDPI in this first cut. The host clears black before each frame and presents after the entry. Later adapters (Go, `ts-browser`, `wasm-direct-browser`) will map `Draw.*` to their respective libraries.
+
+Input is a nominal `Input` record with fields `dt`, `time`, `width`, `height`, `mouseX`, `mouseY`, `mouseDown` (held), `mousePressed`/`mouseReleased` (events), `keysDown`/`keysPressed`/`keysReleased`, `wheel`, `quit`. Predicates include `held(input, key)`, `pressed(input, key)`, `mouseHeld(input, button)` (`buttonPressed`, `buttonReleased` avoid collision with Input fields). Keys follow browser `KeyboardEvent.key` spelling (named keys like `ArrowUp`, printable characters like `" "`). Applications read Input destructuring (`let {dt, mouseY} = input`) rather than projecting or using `input.field` directly (the typed-IR verifier rejects direct nominal-record field projections).
+
+The host loop is repeatable: frame 0 calls `platformStart(zero Input)`, then for each frame calls `platformStep(prev state, prev Input)` unless previous `done` is true. Frame rendering runs during `draw` calls (host enters `Draw.*` sides) then presents. The host clears per-frame similarly to the `text-game` model, so skippers and alpha blending are consistent. After `done` is true or `quit` is set, the host renders the final frame and exits 0; a fatal trap exits 70; init failure exits 1.
+
+The `pkgConfig` field in the `c-native` adapter declares native libraries. For `local:game-2d` it uses `"pkgConfig": ["sdl2"]` and links SDL2 via pkg-config. The assembler probes for pkg-config and SDL2 versions at build time; builds skip with a warning when the toolchain is missing. Later adapters will declare their own `pkgConfig` for system libraries.
+
+Headless scripted mode is a single file with one line per frame (after frame 0 — blank line = no events). Tokens match those in input (e.g., `mouse:100,200`). Hosted operations log operations rather than drawing (`clear #rrggbb`, `rect x y w h filled #rrggbb`, etc.), and output lines follow `frame <n> done=<0|1> | <normalized log>` to enable deterministic corpus testing.
+
+**Tests:** run with `bun test ./test/platforms/game-2d.test.ts`. If clang, pkg-config or SDL2 are missing, the entire suite is skipped and reported as UNAVAILABLE. The suite checks contract diagnostics, Input predicates, lens-based state mutation, draw-call log order and normalize, skip rule, `done` and `quit` exit behavior, fatal program exit, and the smoke window-mode app (when a display exists).
+
+**Follow-ups:** Go adapter, `ts-browser` adapter, and resumed draw (alpha, text, polygons beyond triangles, images/sprites, audio, resizable windows, HiDPI, resolved retention of `draw` read-only lenses).
+
 ## Browser playground support
 
 A platform package can also run inside the web playground. Its glue lives in the package at
