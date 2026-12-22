@@ -39,7 +39,7 @@ const height = 600
 title :: String
 const title = "Pong"
 fps :: U32
-const fps = 60
+const fps = 120
 
 fn widthF(): Float { Float.fromInt(Int.fromInteger(width)) }
 fn heightF(): Float { Float.fromInt(Int.fromInteger(height)) }
