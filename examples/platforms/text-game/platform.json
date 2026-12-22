@@ -44,6 +44,25 @@
             "assembly": {
                 "module": "host/go"
             }
+        },
+        {
+            "id": "local:text-game/c-native",
+            "profile": "c-native",
+            "abiVersion": 1,
+            "operations": {
+                "Screen.show": "host_show",
+                "Input.wait": "host_wait",
+                "Random.below": "host_below"
+            },
+            "exports": {
+                "platformRun": "app_run"
+            },
+            "product": "executable",
+            "assembly": {
+                "sources": [
+                    "host/c/main.c"
+                ]
+            }
         }
     ]
 }

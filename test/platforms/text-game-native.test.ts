@@ -1,9 +1,11 @@
 // Native adapters for the `local:text-game` platform (docs/plans/text-game-native-backends.md).
-// Phase 2 adds the Go (`go-native`) adapter: piped smoke/snake runs, seed rule, invalid bound,
-// frame pacing, key decoding (including lone-ESC grace, split escape writes and Ctrl-C) and the
-// shared decode vectors. Toolchain-gated with `backendAvailable`; Phase 3 adds C here and Phase 4
-// extends cross-adapter parity.
+// Phases 2 and 3 add the Go (`go-native`) and C (`c-native`) adapters: piped smoke/snake runs,
+// seed rule, invalid bound, frame pacing, key decoding (including lone-ESC grace, split escape
+// writes and Ctrl-C) and the shared decode vectors. Toolchain-gated with `backendAvailable`; the
+// C adapter is skipped on Windows (POSIX-only terminal reader). Phase 4 extends cross-adapter
+// parity.
 import { afterAll, describe, expect, it, setDefaultTimeout } from 'bun:test';
+import { spawnSync } from 'node:child_process';
 import {
     cpSync,
     mkdirSync,
@@ -38,9 +40,14 @@ afterAll(() => {
 type Target = 'go' | 'native' | 'ts';
 type Adapter = { readonly name: string; readonly target: Target; readonly available: boolean };
 
-// Phase 3 adds `{ name: 'c-native', target: 'native', available: backendAvailable('native') }`.
+const hasC = backendAvailable('native');
 const adapters: readonly Adapter[] = [
     { name: 'go-native', target: 'go', available: backendAvailable('go') },
+    {
+        name: 'c-native',
+        target: 'native',
+        available: hasC && process.platform !== 'win32',
+    },
 ];
 
 const resolveTarget = (target: Target) =>
@@ -511,3 +518,74 @@ for (const adapter of adapters) {
         });
     });
 }
+
+describe.skipIf(!hasC || process.platform === 'win32')('c-native sanitized cleanup', () => {
+    /** Compile the already-built C artifact with ASan/UBSan, following phase5-native. */
+    function sanitized(file: string): string {
+        const built = build(file, 'native');
+        const executable = join(built.root, 'sanitized');
+        const compile = spawnSync(
+            'clang',
+            [
+                '-std=c11',
+                '-O1',
+                '-Wall',
+                '-Wextra',
+                '-Werror',
+                '-pedantic',
+                ...(process.platform === 'darwin'
+                    ? ['-Wno-nullability-extension', '-Wno-nullability-completeness']
+                    : []),
+                '-fsanitize=address,undefined',
+                '-fno-sanitize-recover=all',
+                '-fno-omit-frame-pointer',
+                `-I${join(built.root, 'generated')}`,
+                join(built.root, 'generated/program.c'),
+                join(built.root, 'generated/bindings.c'),
+                join(built.root, 'host/host/c/main.c'),
+                '-o',
+                executable,
+                '-lm',
+            ],
+            { encoding: 'utf8' },
+        );
+        expect(compile.status).toBe(0);
+        return executable;
+    }
+
+    function runSanitized(
+        executable: string,
+        stdin: string,
+        environment: Environment = {},
+    ): RunResult {
+        const result = spawnSync(executable, [], {
+            encoding: 'utf8',
+            input: stdin,
+            env: environmentWith(environment),
+        });
+        return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+    }
+
+    it('runs smoke and seeded snake under sanitizers with no leaks', () => {
+        const smokeExecutable = sanitized(smoke);
+        expect(runSanitized(smokeExecutable, 'xyz')).toEqual({
+            status: 0,
+            stdout: `${CLEAR}count: 0${CLEAR}count: 3`,
+            stderr: '',
+        });
+
+        const snakeExecutable = sanitized(snake);
+        const seeded = runSanitized(snakeExecutable, 'wsaaaaawww', snakeSeeded);
+        expect(seeded.status).toBe(0);
+        expect(seeded.stderr).toBe('');
+        const frames = framesOf(seeded.stdout);
+        expect(frames).toHaveLength(2);
+        expect(frames[0]).toBe(snakeInitialFrame);
+        expect(frames[1]).toBe(snakeStepFrame);
+
+        const quit = runSanitized(snakeExecutable, 'wsaaaaawwwq', snakeSeeded);
+        expect(quit.status).toBe(0);
+        expect(quit.stderr).toBe('');
+        expect(framesOf(quit.stdout)).toHaveLength(2);
+    });
+});

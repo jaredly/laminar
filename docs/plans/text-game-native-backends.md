@@ -160,7 +160,7 @@ reader is POSIX-only, as it already is for `ts-node`), and new platform features
   pacing, Ctrl-C).
 - Guard with `backendAvailable('go')`; skip cleanly when Go is absent.
 
-### Phase 3 — C adapter (complex)
+### Phase 3 — C adapter (complex) — complete (2026-12-21)
 
 - `platform.json`: add `local:text-game/c-native` (`profile: "c-native"`, `abiVersion: 1`,
   operations `Screen.show`→`host_show`, `Input.wait`→`host_wait`, `Random.below`→`host_below`,
