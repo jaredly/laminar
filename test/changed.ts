@@ -81,6 +81,9 @@ const relocated = new Set([
     'src/runtime/definition-table.ts',
     'src/runtime/errors.ts',
     'src/runtime/fingerprint.ts',
+    // Unified schema spec and planner (schema-spec-unification).
+    'src/schema/spec.ts',
+    'src/schema/plan.ts',
 ]);
 
 export function selectChanges(root: string, base: string, changes: Change[]): Selection {
@@ -98,6 +101,26 @@ export function selectChanges(root: string, base: string, changes: Change[]): Se
         // The old import graph is unavailable after removals/renames. Never infer ownership.
         if (!['M', 'A', '?'].includes(status)) {
             reasons.push(`${path}: removed or unsupported Git status ${status}`);
+        } else if (/^test\/support\/schema-conformance\/[^/]+\.ts$/.test(path)) {
+            // Fixtures, blockers and runners are imported only by the conformance suite and the
+            // golden fingerprint test; the suite also reads the compiled schema library and JS
+            // artifact through src imports.
+            paths.add('./test/schema-conformance.test.ts');
+            paths.add('./test/schema-spec-golden.test.ts');
+        } else if (path === 'scripts/bench-schema-runtime.ts') {
+            paths.add('./test/schema-js-runtime.test.ts');
+        } else if (
+            [
+                'test/schema-conformance.test.ts',
+                'test/schema-spec-golden.test.ts',
+                'test/schema-plan.test.ts',
+                'test/schema-js-runtime.test.ts',
+                'test/schema-lists-js.test.ts',
+                'test/schema-shapes-lists.test.ts',
+                'test/record-defaults-schema.test.ts',
+            ].includes(path)
+        ) {
+            paths.add(`./${path}`);
         } else if (
             shared.has(path) ||
             (path.startsWith('test/') && !path.endsWith('.test.ts') && path.endsWith('.ts'))

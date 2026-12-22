@@ -22,18 +22,18 @@ The highest-value debt is not the size of any one file; it is the number of
 bidirectional dependencies and the number of places where a phase knows about the
 internals of another phase.
 
-| # | Finding | Evidence | Impact |
-| --- | --- | --- | --- |
-| 1 | The phase dependency graph is not a DAG | A 21-module static cycle spans frontend, typed IR, boundary, specialization and caching; a 10-module value-import cycle spans erasure, typed IR, runtime services and the cache layer | Any phase change can fan out into unrelated phases; initialization order and tests become accidental |
-| 2 | Two checker pipelines are maintained side by side | `frontend.ts` (`analyze`, `analyzeUnit`) and `module-check.ts` (`analyzeProgram`, `checkProgramTests`) duplicate orchestration, options forwarding and test handling | Fixes land in one path and not the other; single-file behavior drifts from module behavior |
-| 3 | `infer.ts` is an 8,600-line god class (now 3,257 lines; see §3.1) | `Inferencer` alone spans roughly lines 575–8588 and mixes inference, ownership, ideas of effects/throws, annotations, nominal resolution and diagnostic explanation | High merge/change cost; impossible to test or reason about pieces independently |
-| 4 | Caching is woven into checking and lowering rather than wrapping them | `ModuleGraphOptions.itemCache`, `UnitItems` in `frontend.ts`, cache keys/codecs in `module-check.ts`, `lowerTypedProgram(..., cache)` | Cache bugs can corrupt semantics; non-caching callers carry cache-shaped options through every layer |
-| 5 | The boundary subsystem knows every backend | `boundary/emit/source.ts` imports C, Go and TS lowerers; `boundary/emit/index.ts` imports TS build and Wasm loader/bridge/emit | Adding or changing a target requires editing a supposedly target-neutral layer |
-| 6 | C and Go lowering are still largely parallel implementations | 6,139- and 5,742-line lowerers; 62 shared nested helper names; `go/strings.ts` imports `utf8` from `c/strings.ts` | Duplicated fixes and behavior drift; already tracked by the shared-backend-core plan, but not finished |
-| 7 | Platform checking works by appending synthetic source and re-checking | `platform.ts:checkPlatformApplication` synthesizes probe declarations, calls `analyzeProgram` again per requirement, filters diagnostics by source offset | Slow, fragile around offsets and implicit-main plumbing, and depends on textual error recovery |
-| 8 | Runtime, hot reload, and playground boundaries leak | `eval-typed.ts` imports `LaminarThrow` from the TS backend and `DefinitionTable`/fingerprints from `hot/`; `hot/cli-runner.ts` imports `web/` and `examples/` | Core evaluator and CLI depend on presentation/examples; moving the playground breaks the evaluator or CLI |
-| 9 | Dead experiments and test-only code remain in `src/` | About 6,400 lines of legacy evaluator/decomposition/IR/value-passing/flow code; `boundary/fixture.ts`, `item-interfaces.ts` shipped from `src/` | Larger surface, misleading architecture docs, and tests that pin obsolete implementations |
-| 10 | Schema and runtime semantics are reimplemented per target | Four schema modules (~3,900 lines) and encode/decode logic in both Laminar and JS; Number/string/vector helpers duplicated across targets | Semantic drift that only differential tests catch late |
+| #   | Finding                                                               | Evidence                                                                                                                                                                              | Impact                                                                                                    |
+| --- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| 1   | The phase dependency graph is not a DAG                               | A 21-module static cycle spans frontend, typed IR, boundary, specialization and caching; a 10-module value-import cycle spans erasure, typed IR, runtime services and the cache layer | Any phase change can fan out into unrelated phases; initialization order and tests become accidental      |
+| 2   | Two checker pipelines are maintained side by side                     | `frontend.ts` (`analyze`, `analyzeUnit`) and `module-check.ts` (`analyzeProgram`, `checkProgramTests`) duplicate orchestration, options forwarding and test handling                  | Fixes land in one path and not the other; single-file behavior drifts from module behavior                |
+| 3   | `infer.ts` is an 8,600-line god class (now 3,257 lines; see §3.1)     | `Inferencer` alone spans roughly lines 575–8588 and mixes inference, ownership, ideas of effects/throws, annotations, nominal resolution and diagnostic explanation                   | High merge/change cost; impossible to test or reason about pieces independently                           |
+| 4   | Caching is woven into checking and lowering rather than wrapping them | `ModuleGraphOptions.itemCache`, `UnitItems` in `frontend.ts`, cache keys/codecs in `module-check.ts`, `lowerTypedProgram(..., cache)`                                                 | Cache bugs can corrupt semantics; non-caching callers carry cache-shaped options through every layer      |
+| 5   | The boundary subsystem knows every backend                            | `boundary/emit/source.ts` imports C, Go and TS lowerers; `boundary/emit/index.ts` imports TS build and Wasm loader/bridge/emit                                                        | Adding or changing a target requires editing a supposedly target-neutral layer                            |
+| 6   | C and Go lowering are still largely parallel implementations          | 6,139- and 5,742-line lowerers; 62 shared nested helper names; `go/strings.ts` imports `utf8` from `c/strings.ts`                                                                     | Duplicated fixes and behavior drift; already tracked by the shared-backend-core plan, but not finished    |
+| 7   | Platform checking works by appending synthetic source and re-checking | `platform.ts:checkPlatformApplication` synthesizes probe declarations, calls `analyzeProgram` again per requirement, filters diagnostics by source offset                             | Slow, fragile around offsets and implicit-main plumbing, and depends on textual error recovery            |
+| 8   | Runtime, hot reload, and playground boundaries leak                   | `eval-typed.ts` imports `LaminarThrow` from the TS backend and `DefinitionTable`/fingerprints from `hot/`; `hot/cli-runner.ts` imports `web/` and `examples/`                         | Core evaluator and CLI depend on presentation/examples; moving the playground breaks the evaluator or CLI |
+| 9   | Dead experiments and test-only code remain in `src/`                  | About 6,400 lines of legacy evaluator/decomposition/IR/value-passing/flow code; `boundary/fixture.ts`, `item-interfaces.ts` shipped from `src/`                                       | Larger surface, misleading architecture docs, and tests that pin obsolete implementations                 |
+| 10  | Schema and runtime semantics are reimplemented per target             | Four schema modules (~3,900 lines) and encode/decode logic in both Laminar and JS; Number/string/vector helpers duplicated across targets                                             | Semantic drift that only differential tests catch late                                                    |
 
 What is healthy and worth preserving:
 
@@ -103,16 +103,16 @@ matter less than the dependency rule in section 10.
 
 Approximate inventory (source only, excluding tests):
 
-| Code | Lines | Current status |
-| --- | ---: | --- |
-| `src/eval.ts`, `src/expr.ts`, `src/decompose.ts` | 1,943 | Old pointer evaluator and old decomposition. `decompose.ts` is still imported by `frontend/check.ts` for the legacy `Checker.lower` / `checkFile` path; otherwise only tests |
-| `src/ir-parser.ts` + `src/ir.cst` | 706 | Generated parser for the legacy `ir->` format; only the parser-generator migration probe and tests import it |
-| `src/floweval.ts`, `flowparse.ts`, `flowtots.ts`, `flowvmc.ts` | 1,339 | Old flow-DSL experiment; only `test/example.ts` and `test/lens.ts` use it |
-| `src/value-passing/` (excluding its own test file) | 2,283 | Prior value-passing prototype superseded by `src/linear-ir/`; only the parser-generator layout probe and tests use it |
-| `src/dsl.ts`, `src/pointereval.ts`, `src/generate.ts` | 122 | Empty, orphaned, or entirely commented out |
-| `src/boundary/fixture.ts` | 333 | Test fixture builder published from `boundary/index.ts`; production exports it though only tests call it |
-| `src/item-interfaces.ts` | 34 | Only `test/item-graph.test.ts` imports it |
-| `test/backend/legacy-reference.ts` | 60 | Keeps the old evaluator alive for ~15 test files |
+| Code                                                           | Lines | Current status                                                                                                                                                               |
+| -------------------------------------------------------------- | ----: | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/eval.ts`, `src/expr.ts`, `src/decompose.ts`               | 1,943 | Old pointer evaluator and old decomposition. `decompose.ts` is still imported by `frontend/check.ts` for the legacy `Checker.lower` / `checkFile` path; otherwise only tests |
+| `src/ir-parser.ts` + `src/ir.cst`                              |   706 | Generated parser for the legacy `ir->` format; only the parser-generator migration probe and tests import it                                                                 |
+| `src/floweval.ts`, `flowparse.ts`, `flowtots.ts`, `flowvmc.ts` | 1,339 | Old flow-DSL experiment; only `test/example.ts` and `test/lens.ts` use it                                                                                                    |
+| `src/value-passing/` (excluding its own test file)             | 2,283 | Prior value-passing prototype superseded by `src/linear-ir/`; only the parser-generator layout probe and tests use it                                                        |
+| `src/dsl.ts`, `src/pointereval.ts`, `src/generate.ts`          |   122 | Empty, orphaned, or entirely commented out                                                                                                                                   |
+| `src/boundary/fixture.ts`                                      |   333 | Test fixture builder published from `boundary/index.ts`; production exports it though only tests call it                                                                     |
+| `src/item-interfaces.ts`                                       |    34 | Only `test/item-graph.test.ts` imports it                                                                                                                                    |
+| `test/backend/legacy-reference.ts`                             |    60 | Keeps the old evaluator alive for ~15 test files                                                                                                                             |
 
 That is roughly 6,400 lines of old compiler machinery, plus test helpers inside
 production paths. More important than the line count is that the legacy path is
@@ -209,19 +209,19 @@ graph.
 
 ### 2.2 Concrete cross-layer edges that cause the cycles
 
-| From | To | Why it matters |
-| --- | --- | --- |
-| `frontend/check.ts` | `typed-ir/lower-typed.ts`, `typed-ir/verify-ir.ts`, `backend/verify-elaboration.ts` | The checker both checks and lowers/verifies; `Checker` must know every later phase |
-| `frontend/erase-unions.ts`, `erase-records.ts`, `type-aliases.ts`, `error-types.ts` | `typed-ir`, `specialize`, `backend/target`, `concrete-ir` | These are post-checking/lowering adapters living under `frontend/` |
-| `frontend/schema-derive.ts:12` | `boundary/fingerprint.ts` | Imports `compareCodePoints`, a tiny text utility, pulling the boundary layer into the frontend |
-| `typed-ir/lower-typed.ts`, `verify-ir.ts` | `frontend/elaborated.ts`, `frontend/types.ts`, `frontend/constraints.ts`, `frontend/erase-unions.ts` | Semantic types and erasure are owned by "frontend" even though all later phases need them |
-| `runtime-services.ts:5` | `typed-ir/lower-typed.ts` | A runtime service contract imports a lowering function only for `importScheme` |
-| `boundary/emit/source.ts:3-8` | `backends/c/lower.ts`, `backends/go/lower.ts`, `backends/ts/lower.ts` | Boundary emission hardcodes every target |
-| `boundary/emit/index.ts:5-20` | `backends/ts/build.ts`, `backends/wasm/{loader,bridge,emit}.ts` | Boundary orchestration reaches target internals |
-| `backends/go/strings.ts:3` | `backends/c/strings.ts` | One target imports another target's helper |
-| `eval-typed.ts:50-57` | `backends/ts/runtime.ts`, `hot/table.ts`, `hot/fingerprint.ts` | The reference evaluator depends on the TS backend and hot-reload internals |
-| `hot/cli-runner.ts:16-26` | `web/platform.ts`, `web/bundled-platforms.ts`, `examples/platforms/.../host/browser/host.ts` | Core CLI/hot code depends on the playground and example packages |
-| `cli/run.ts:2`, `cli/measure-callables.ts:2` | `test/backend/...` | Production CLI scripts depend on test helpers |
+| From                                                                                | To                                                                                                   | Why it matters                                                                                 |
+| ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `frontend/check.ts`                                                                 | `typed-ir/lower-typed.ts`, `typed-ir/verify-ir.ts`, `backend/verify-elaboration.ts`                  | The checker both checks and lowers/verifies; `Checker` must know every later phase             |
+| `frontend/erase-unions.ts`, `erase-records.ts`, `type-aliases.ts`, `error-types.ts` | `typed-ir`, `specialize`, `backend/target`, `concrete-ir`                                            | These are post-checking/lowering adapters living under `frontend/`                             |
+| `frontend/schema-derive.ts:12`                                                      | `boundary/fingerprint.ts`                                                                            | Imports `compareCodePoints`, a tiny text utility, pulling the boundary layer into the frontend |
+| `typed-ir/lower-typed.ts`, `verify-ir.ts`                                           | `frontend/elaborated.ts`, `frontend/types.ts`, `frontend/constraints.ts`, `frontend/erase-unions.ts` | Semantic types and erasure are owned by "frontend" even though all later phases need them      |
+| `runtime-services.ts:5`                                                             | `typed-ir/lower-typed.ts`                                                                            | A runtime service contract imports a lowering function only for `importScheme`                 |
+| `boundary/emit/source.ts:3-8`                                                       | `backends/c/lower.ts`, `backends/go/lower.ts`, `backends/ts/lower.ts`                                | Boundary emission hardcodes every target                                                       |
+| `boundary/emit/index.ts:5-20`                                                       | `backends/ts/build.ts`, `backends/wasm/{loader,bridge,emit}.ts`                                      | Boundary orchestration reaches target internals                                                |
+| `backends/go/strings.ts:3`                                                          | `backends/c/strings.ts`                                                                              | One target imports another target's helper                                                     |
+| `eval-typed.ts:50-57`                                                               | `backends/ts/runtime.ts`, `hot/table.ts`, `hot/fingerprint.ts`                                       | The reference evaluator depends on the TS backend and hot-reload internals                     |
+| `hot/cli-runner.ts:16-26`                                                           | `web/platform.ts`, `web/bundled-platforms.ts`, `examples/platforms/.../host/browser/host.ts`         | Core CLI/hot code depends on the playground and example packages                               |
+| `cli/run.ts:2`, `cli/measure-callables.ts:2`                                        | `test/backend/...`                                                                                   | Production CLI scripts depend on test helpers                                                  |
 
 There are also good signs of direction: the boundary validator and wire planner are
 typed and target-neutral; `ModuleHost` isolates filesystem access; `HotSession` is a
@@ -248,15 +248,15 @@ forbid core/runtime → UI/hosts, and forbid production → test.
 the `Inferencer` coordinator, `Group`, the public API, and the expression visitor core
 (`linearInner`, `lensInner`, `patternInner`, ~500 lines). The concerns moved to `src/frontend/infer/`:
 
-| module | lines |
-| --- | ---: |
-| `context.ts` (`InferContext`, shared state types) | 267 |
-| `explain.ts` (`DiagnosticExplainer`) | 202 |
-| `annotations.ts` (`AnnotationResolver`) | 589 |
-| `nominal.ts` (`NominalResolver`) | 1,217 |
-| `effects.ts` (`EffectAndThrowChecker`) | 534 |
-| `places.ts` (`PlaceEnvironment`) | 571 |
-| `literals.ts` (`IntegerLiterals`) | 94 |
+| module                                                                                                                     |                               lines |
+| -------------------------------------------------------------------------------------------------------------------------- | ----------------------------------: |
+| `context.ts` (`InferContext`, shared state types)                                                                          |                                 267 |
+| `explain.ts` (`DiagnosticExplainer`)                                                                                       |                                 202 |
+| `annotations.ts` (`AnnotationResolver`)                                                                                    |                                 589 |
+| `nominal.ts` (`NominalResolver`)                                                                                           |                               1,217 |
+| `effects.ts` (`EffectAndThrowChecker`)                                                                                     |                                 534 |
+| `places.ts` (`PlaceEnvironment`)                                                                                           |                                 571 |
+| `literals.ts` (`IntegerLiterals`)                                                                                          |                                  94 |
 | `visit/context.ts`, `visit/let.ts`, `visit/try.ts`, `visit/update.ts`, `visit/case.ts`, `visit/lambda.ts`, `visit/call.ts` | 173, 241, 189, 202, 560, 842, 1,072 |
 
 The dependency rules these modules follow are enforced by `test/infer-layout.test.ts`.
@@ -287,14 +287,14 @@ state as type inference.
 
 - Keep `Inferencer` as a coordinator but move independent concerns behind small
   context interfaces and modules:
-  - `PlaceEnvironment` / `OwnershipState`: binding/place state, read/write/consume,
-    borrow and restoration checks. It owns the `Binding`, `RawState` and `WeakMap`
-    state currently spread across `Inferencer`.
-  - `EffectAndThrowChecker`: effect-row and throw-row operations and `Throws`.
-  - `AnnotationResolver`: converting declared `Type`/`Decl` syntax to solver types.
-  - `NominalResolver`: nominal definitions, record defaults, constructor lookup.
-  - `DiagnosticExplainer`: turning solver/type failures into user-facing messages;
-    it should consume a plain failure object, not reach into inference internals.
+    - `PlaceEnvironment` / `OwnershipState`: binding/place state, read/write/consume,
+      borrow and restoration checks. It owns the `Binding`, `RawState` and `WeakMap`
+      state currently spread across `Inferencer`.
+    - `EffectAndThrowChecker`: effect-row and throw-row operations and `Throws`.
+    - `AnnotationResolver`: converting declared `Type`/`Decl` syntax to solver types.
+    - `NominalResolver`: nominal definitions, record defaults, constructor lookup.
+    - `DiagnosticExplainer`: turning solver/type failures into user-facing messages;
+      it should consume a plain failure object, not reach into inference internals.
 - Split the expression visitor into methods grouped by AST kind, with the
   `Inferencer` retaining only orchestration and shared solver state. The existing
   `ElaborationBuilder` and `Elaborated` types can remain the contract between these
@@ -437,20 +437,20 @@ be required to know about the `Inferencer`.
 
 ### 4.1 The cache landscape
 
-| Module | Lines | Responsibility |
-| --- | ---: | --- |
-| `src/item-cache.ts` | 545 | Checked groups, options fingerprint, `UnitItems` driver; owns `UnitIRCache` and `EmitCache` |
-| `src/unit-cache.ts` | 283 | Lowered and optimized units; import-read tracking; imports `lower-typed` |
-| `src/emit-cache.ts` | 234 | Emitted text/binary per optimized program |
-| `src/build-cache.ts` | 631 | External compiler/toolchain outputs |
-| `src/item-codec.ts` | 296 | Versioned JSON-like codec for checked items |
-| `src/item-layout.ts` | 149 | Rebases source offsets when restoring cached items |
-| `src/item-store.ts` | 227 | Directory backing store |
-| `src/persistent-items.ts` | 422 | IndexedDB and tiered backing stores |
-| `src/prebuilt-items.ts` | 169 | Read-only prebuilt chunks |
-| `src/hot/fingerprint.ts` | 387 | Interface/function fingerprints reused by caches and hot reload |
-| `src/boundary/assemble/cache.ts` + `boundary/fingerprint.ts` | 483 | Assembly/artifact cache keys and policy |
-| `src/boundary/assemble/artifact.ts` + `manifest.ts` | 1,117 | Content-addressed artifact manifest/materialization |
+| Module                                                       | Lines | Responsibility                                                                              |
+| ------------------------------------------------------------ | ----: | ------------------------------------------------------------------------------------------- |
+| `src/item-cache.ts`                                          |   545 | Checked groups, options fingerprint, `UnitItems` driver; owns `UnitIRCache` and `EmitCache` |
+| `src/unit-cache.ts`                                          |   283 | Lowered and optimized units; import-read tracking; imports `lower-typed`                    |
+| `src/emit-cache.ts`                                          |   234 | Emitted text/binary per optimized program                                                   |
+| `src/build-cache.ts`                                         |   631 | External compiler/toolchain outputs                                                         |
+| `src/item-codec.ts`                                          |   296 | Versioned JSON-like codec for checked items                                                 |
+| `src/item-layout.ts`                                         |   149 | Rebases source offsets when restoring cached items                                          |
+| `src/item-store.ts`                                          |   227 | Directory backing store                                                                     |
+| `src/persistent-items.ts`                                    |   422 | IndexedDB and tiered backing stores                                                         |
+| `src/prebuilt-items.ts`                                      |   169 | Read-only prebuilt chunks                                                                   |
+| `src/hot/fingerprint.ts`                                     |   387 | Interface/function fingerprints reused by caches and hot reload                             |
+| `src/boundary/assemble/cache.ts` + `boundary/fingerprint.ts` |   483 | Assembly/artifact cache keys and policy                                                     |
+| `src/boundary/assemble/artifact.ts` + `manifest.ts`          | 1,117 | Content-addressed artifact manifest/materialization                                         |
 
 Some separation is intentional and good: item checks, IR lowering, target emission,
 external builds, and artifact staging have different invalidation domains. The debt
@@ -1142,27 +1142,28 @@ Laminar library call and the standalone JS artifact consume it.
 These are roughly ordered by dependency and risk. "Simple" phases are mechanical
 or localized; "complex" phases change contracts and need characterization tests.
 
-| Step | Work | Difficulty |
-| --- | --- | --- |
-| 1 | Delete empty/orphaned files, tracked logs, stale comments; fix lockfile/package metadata | simple |
-| 2 | Remove dead flow/pointer/value-passing/legacy IR code and test helpers; port any unique tests to current APIs | simple, after test review |
-| 3 | Move shared primitives to `core`: `CompileError`, `BackendDiagnostic`, `compareCodePoints`, pure semantic type/effects definitions, `importScheme`; break the four runtime cycles | simple |
-| 4 | Move `hot/fingerprint` and `hot/table` shared pieces, `verify-elaboration`, erasure/post-check adapters out of their current folders; fix `go/strings.ts` → `c/strings.ts` | simple |
-| 5 | Remove legacy `Checker.lower`/`checkFile`; make `cli/run.ts` use the public compiler API or delete it | simple |
-| 6 | Unify single-file and module checking onto a graph-first pipeline; split `CheckOptions` from graph/platform options. **Done**: [`graph-first-checking.md`](../done/graph-first-checking.md) | complex |
-| 7 | Extract cache decorators/memos and phase-owned codecs from `GraphOptions`/`check`/`lower`. **Done**: [`phase-owned-caches.md`](../done/phase-owned-caches.md) | complex |
-| 8 | Introduce `BackendEmitter`/`BoundaryTarget` registry; move target boundary source generation into backends | complex |
-| 9 | Split platform config/link/check/project; replace probe-based requirement checking with compatibility checks. **Done**: [`platform-split.md`](../done/platform-split.md) | complex |
-| 10 | Decompose `Inferencer` behind concern interfaces (ownership, effects/throws, annotations, nominal resolution, diagnostics). **Done**: [`inferencer-decomposition.md`](../done/inferencer-decomposition.md) | complex |
-| 11 | Complete shared-backend-core remaining slices; add runtime-semantics conformance tables. **Done**: [`shared-backend-core.md`](../done/shared-backend-core.md) | complex |
-| 12 | Unify schema shape/codec specification; add a shared conformance set | complex |
-| 13 | Consolidate web/CLI worker sessions and drivers; enforce dependency boundaries with a test | complex |
+| Step | Work                                                                                                                                                                                                       | Difficulty                |
+| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- |
+| 1    | Delete empty/orphaned files, tracked logs, stale comments; fix lockfile/package metadata                                                                                                                   | simple                    |
+| 2    | Remove dead flow/pointer/value-passing/legacy IR code and test helpers; port any unique tests to current APIs                                                                                              | simple, after test review |
+| 3    | Move shared primitives to `core`: `CompileError`, `BackendDiagnostic`, `compareCodePoints`, pure semantic type/effects definitions, `importScheme`; break the four runtime cycles                          | simple                    |
+| 4    | Move `hot/fingerprint` and `hot/table` shared pieces, `verify-elaboration`, erasure/post-check adapters out of their current folders; fix `go/strings.ts` → `c/strings.ts`                                 | simple                    |
+| 5    | Remove legacy `Checker.lower`/`checkFile`; make `cli/run.ts` use the public compiler API or delete it                                                                                                      | simple                    |
+| 6    | Unify single-file and module checking onto a graph-first pipeline; split `CheckOptions` from graph/platform options. **Done**: [`graph-first-checking.md`](../done/graph-first-checking.md)                | complex                   |
+| 7    | Extract cache decorators/memos and phase-owned codecs from `GraphOptions`/`check`/`lower`. **Done**: [`phase-owned-caches.md`](../done/phase-owned-caches.md)                                              | complex                   |
+| 8    | Introduce `BackendEmitter`/`BoundaryTarget` registry; move target boundary source generation into backends                                                                                                 | complex                   |
+| 9    | Split platform config/link/check/project; replace probe-based requirement checking with compatibility checks. **Done**: [`platform-split.md`](../done/platform-split.md)                                   | complex                   |
+| 10   | Decompose `Inferencer` behind concern interfaces (ownership, effects/throws, annotations, nominal resolution, diagnostics). **Done**: [`inferencer-decomposition.md`](../done/inferencer-decomposition.md) | complex                   |
+| 11   | Complete shared-backend-core remaining slices; add runtime-semantics conformance tables. **Done**: [`shared-backend-core.md`](../done/shared-backend-core.md)                                              | complex                   |
+| 12   | Unify schema shape/codec specification; add a shared conformance set. **Done**: [`schema-spec-unification.md`](../done/schema-spec-unification.md)                                                           | complex                   |
+| 13   | Consolidate web/CLI worker sessions and drivers; enforce dependency boundaries with a test                                             | complex                   |
 
 Implementation plans: step 6 [`graph-first-checking.md`](../done/graph-first-checking.md) (done),
 step 7 [`phase-owned-caches.md`](../done/phase-owned-caches.md) (done), step 8
 [`boundary-target-registry.md`](../done/boundary-target-registry.md) (done) with assembly
 drivers [`boundary-assembly-drivers.md`](../done/boundary-assembly-drivers.md) (done).
-Step 9 [`platform-split.md`](../done/platform-split.md) (done).
+Step 9 [`platform-split.md`](../done/platform-split.md) (done), step 12
+[`schema-spec-unification.md`](../done/schema-spec-unification.md) (done).
 
 Steps 3–5 are intentionally small and unblock the larger refactors. Step 6 should
 happen before step 7 so cache decorators wrap a single pipeline instead of two.
@@ -1233,24 +1234,24 @@ every type-level cycle at once.
 
 ## Appendix B: legacy/test-only inventory (source lines)
 
-| Path | Lines | Notes |
-| --- | ---: | --- |
-| `src/eval.ts` | 860 | Old pointer evaluator; only tests/legacy reference |
-| `src/expr.ts` | 65 | Old expression AST |
-| `src/decompose.ts` | 1,018 | Legacy decomposition; imported by `check.ts:14` and tests |
-| `src/ir-parser.ts` + `src/ir.cst` | 706 | Generated legacy IR parser/grammar; migration probe/tests |
-| `src/flowparse.ts` | 654 | Old flow parser |
-| `src/flowtots.ts` | 442 | Old flow-to-TS experiment |
-| `src/floweval.ts` | 232 | Old flow evaluator |
-| `src/flowvmc.ts` | 11 | Empty experiment |
-| `src/value-passing/` (non-test) | 2,283 | Superseded value-passing prototype |
-| `src/generate.ts` | 107 | Commented-out generator |
-| `src/pointereval.ts` | 15 | Orphan |
-| `src/dsl.ts` | 0 | Empty |
-| `src/boundary/fixture.ts` | 333 | Test fixture builder exported from production boundary API |
-| `src/item-interfaces.ts` | 34 | Test-only `publishChecked` helper |
-| `test/backend/legacy-reference.ts` | 60 | Test adapter keeping legacy evaluator alive |
-| `cli/run.ts` | 117 | Dev script; imports `test/backend/typed-program.ts` and legacy `checkFile` |
+| Path                               | Lines | Notes                                                                      |
+| ---------------------------------- | ----: | -------------------------------------------------------------------------- |
+| `src/eval.ts`                      |   860 | Old pointer evaluator; only tests/legacy reference                         |
+| `src/expr.ts`                      |    65 | Old expression AST                                                         |
+| `src/decompose.ts`                 | 1,018 | Legacy decomposition; imported by `check.ts:14` and tests                  |
+| `src/ir-parser.ts` + `src/ir.cst`  |   706 | Generated legacy IR parser/grammar; migration probe/tests                  |
+| `src/flowparse.ts`                 |   654 | Old flow parser                                                            |
+| `src/flowtots.ts`                  |   442 | Old flow-to-TS experiment                                                  |
+| `src/floweval.ts`                  |   232 | Old flow evaluator                                                         |
+| `src/flowvmc.ts`                   |    11 | Empty experiment                                                           |
+| `src/value-passing/` (non-test)    | 2,283 | Superseded value-passing prototype                                         |
+| `src/generate.ts`                  |   107 | Commented-out generator                                                    |
+| `src/pointereval.ts`               |    15 | Orphan                                                                     |
+| `src/dsl.ts`                       |     0 | Empty                                                                      |
+| `src/boundary/fixture.ts`          |   333 | Test fixture builder exported from production boundary API                 |
+| `src/item-interfaces.ts`           |    34 | Test-only `publishChecked` helper                                          |
+| `test/backend/legacy-reference.ts` |    60 | Test adapter keeping legacy evaluator alive                                |
+| `cli/run.ts`                       |   117 | Dev script; imports `test/backend/typed-program.ts` and legacy `checkFile` |
 
 Also `cli/measure-callables.ts` imports `test/backend/execution-samples.ts`, and
 `coverage-server.ts` at the repository root is an unimported dev server.
