@@ -1276,6 +1276,20 @@ worth stealing:
   integer division is a checked failure in Laminar and keeping the formula in host code keeps the
   driver pure.
 
+### Native backends
+
+The package also ships two compiled executable adapters beside `ts-node`: **Go** (`go-native`,
+`host/go`, `--target go`) and **C** (`c-native`, `host/c`, `--target native`). Both are ABI 1
+executables implementing the same three synchronous hosted operations — `Show`/`Wait`/`Below` on
+Go and `host_show`/`host_wait`/`host_below` on C — with `platformRun` exported as `Run`/`app_run`.
+The frame loop remains in the linked `entry.lm`; the hosts own only stdout writes, the timed key
+reader, and xorshift32. The seed rule is shared across adapters: an absent `LAMINAR_SEED` uses the
+clock in milliseconds truncated to `uint32` (zero becomes `2463534242`); a present value accepts
+only trimmed ASCII decimal digits modulo 2^32 (empty, invalid, or zero becomes `2463534242`).
+Host stdout/read failures are fatal host errors (exit `70`) on every adapter; the only checked
+errors are `Closed` and `InvalidRandomBound`. Hot reload stays reference/`ts-node` only, since a
+compiled executable cannot swap the linked loop.
+
 ### The `frame` suspension
 
 The application never sees the clock. `Input.wait(fps)` becomes a platform suspension
@@ -1314,6 +1328,14 @@ the saved `stty` state after an external SIGTERM or `kill -INT`. End of input (a
 a pipe) raises the contract's `Closed`; the driver catches it and returns `0`. The reader is
 POSIX-only; Windows is out of scope.
 
+The Go and C hosts carry independent implementations of that same timed reader and decoder
+against its behavioral specification (`src/hot/timed-input.ts`): nonblocking `/dev/tty` or
+`/dev/stdin`, clearing only `ICANON|ECHO|ISIG` in the saved termios state and restoring it on
+every exit path, the same CSI tables/control-byte drops/pending buffer/25 ms ESC grace, EOF as
+`Closed`, Ctrl-C byte exit `130`, and external SIGINT/SIGTERM/SIGHUP restoring the terminal
+before default termination. The C host returns its `List(String)` result in one outcome-owned
+allocation; Go returns a plain `[]string`.
+
 One runtime nuance: Node, which runs the compiled `ts-node` artifact, honours `O_NONBLOCK` on a
 reopened pipe, so a piped `--target ts` run still advances frames on the clock. Bun's in-process
 hot CLI does not always, so a piped `--hot-reload` run is event-driven, one frame per key. The
@@ -1326,10 +1348,14 @@ Assembly compiles only the adapter directory, so the reader cannot be imported f
 canonical module lives at `src/hot/timed-input.ts` and the adapter carries a byte-identical copy at
 `examples/platforms/text-game/host/ts/timed-input.ts`. A test pins the two files identical, the way
 the tea-ui hosts already do for shared host code — change one, change both, or the test fails.
+The Go and C readers live in their own adapter directories and are not byte-compared; their parity
+is pinned by the shared decode vectors and cross-adapter conformance tests.
 
 Tests: `test/platforms/text-game.test.ts` is the conformance test (the contract checks the smoke and
 snake apps, the three contract-error reports, the decoding table, piped runs that end through
-`Closed`, a frame-pacing bound, and the two reader copies); `test/platforms/text-game-browser.test.ts`
+`Closed`, a frame-pacing bound, and the two reader copies); `test/platforms/text-game-native.test.ts`
+runs the same corpus on Go and C (toolchain-gated) plus cross-adapter byte equality, seed-rule
+vectors, terminal cases and the C sanitized check; `test/platforms/text-game-browser.test.ts`
 covers the browser host factories and scripted play; `test/hot-cli.test.ts` covers the CLI hot
 session, including that a `display` or `fps` edit keeps the game's `State`.
 

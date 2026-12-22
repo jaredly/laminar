@@ -305,3 +305,23 @@ export function openTimedInput(): TimedInput {
 
     return { readEvents, close };
 }
+
+/**
+ * Parse a `LAMINAR_SEED` value for the text-game platform.
+ *
+ * Absent (`undefined`/`null`) returns `undefined`, meaning "use the clock". A present value is
+ * trimmed of ASCII whitespace and accepted only when it is a nonempty run of ASCII decimal digits,
+ * accumulated modulo 2^32; an empty, invalid, or zero value becomes `2463534242`.
+ */
+export function parseSeedText(text: string | undefined | null): number | undefined {
+    if (text === undefined || text === null) return undefined;
+    const trimmed = text.trim();
+    if (trimmed.length === 0) return 2463534242;
+    let seed = 0;
+    for (let index = 0; index < trimmed.length; index += 1) {
+        const digit = trimmed.charCodeAt(index) - 0x30;
+        if (digit < 0 || digit > 9) return 2463534242;
+        seed = (seed * 10 + digit) >>> 0;
+    }
+    return seed === 0 ? 2463534242 : seed;
+}

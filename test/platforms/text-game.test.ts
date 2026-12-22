@@ -22,6 +22,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { parseSeedText } from '../../src/hot/timed-input.ts';
 import { buildArtifact, prepareProject } from '@/src/platform-project.ts';
 import { runArtifact } from '@/src/boundary/index.ts';
 import { tsTarget } from '@/src/backend/target.ts';
@@ -353,5 +354,45 @@ describe('text-game platform', () => {
         expect(readFileSync(join(repoRoot, 'src/hot/timed-input.ts'), 'utf8')).toBe(
             readFileSync(join(packageRoot, 'host/ts/timed-input.ts'), 'utf8'),
         );
+    });
+
+    // Phase 1 seed rule tests: parseSeedText cases from the plan (docs/plans/text-game-native-backends.md)
+    it('seed rule parses "7" as 7', () => {
+        const seed = parseSeedText('7');
+        expect(seed).toBe(7);
+    });
+
+    it('seed rule trims surrounding whitespace (" 7 ") => 7', () => {
+        const seed = parseSeedText(' 7 ');
+        expect(seed).toBe(7);
+    });
+
+    it('seed rule maps zero to the default seed', () => {
+        const seed = parseSeedText('0');
+        expect(seed).toBe(2463534242);
+    });
+
+    it('seed rule rejects hexadecimal strings ("0x10")', () => {
+        const seed = parseSeedText('0x10');
+        expect(seed).toBe(2463534242);
+    });
+
+    it('seed rule rejects non-digit strings ("abc")', () => {
+        const seed = parseSeedText('abc');
+        expect(seed).toBe(2463534242);
+    });
+
+    it('seed rule rejects empty string', () => {
+        const seed = parseSeedText('');
+        expect(seed).toBe(2463534242);
+    });
+
+    it('seed rule handles 2^32 modulo ("4294967297" is "1")', () => {
+        const seed = parseSeedText('4294967297');
+        expect(seed).toBe(1);
+    });
+
+    it('an absent seed reports undefined so the host uses the clock', () => {
+        expect(parseSeedText(undefined)).toBeUndefined();
     });
 });

@@ -28,7 +28,7 @@ import { createBrowserHostAdapter } from '../browser-host-adapter.ts';
 import { runHotCli, type HotCliHost } from './cli.ts';
 import type { HotDocumentLoader, HotProgramInfo } from './session.ts';
 import { readKeyOrUndefined, readLineOrUndefined } from './node-terminal.ts';
-import { openTimedInput, type TimedInput } from './timed-input.ts';
+import { openTimedInput, parseSeedText, type TimedInput } from './timed-input.ts';
 
 export type HotCommandRequest = {
     /** The document path as the user gave it; re-read at every safe point. */
@@ -133,8 +133,7 @@ export function runHotCommand(request: HotCommandRequest): number {
             : `${playgroundRoot}/${basename(file)}`;
 
     const files = new MemoryFiles();
-    const seedText = process.env.LAMINAR_SEED;
-    const seed = seedText === undefined ? undefined : Number(seedText);
+    const seed = parseSeedText(process.env.LAMINAR_SEED);
 
     /** One map for the session's lifetime; its entries change only when the platform does. */
     const foreign = new Map<string, ForeignOperation>();
@@ -145,6 +144,7 @@ export function runHotCommand(request: HotCommandRequest): number {
      * screen directly; no console pane or line output is involved (design decision 6).
      */
     const showFrame = (text: string): void => {
+        // This is a synchronous write -- if it fails, it's a fatal error (exit 70).
         process.stdout.write(`\x1b[H\x1b[2J${text}`);
     };
 
