@@ -1,6 +1,6 @@
 # Simpler pure mode
 
-Status: proposed. Task: [docs/tasks/simpler-pure-mode.md](../tasks/simpler-pure-mode.md).
+Status: in progress. Task: [docs/tasks/simpler-pure-mode.md](../tasks/simpler-pure-mode.md).
 
 ## Goal
 
@@ -69,7 +69,7 @@ The `// laminar: pure|dual` pragma is removed.
 
 ## Phases
 
-### Phase 1: pure→dual rewrite and divergence inventory (complex)
+### Phase 1: pure→dual rewrite and divergence inventory (complex, complete)
 - Add `src/frontend/pure.ts` with `rewritePure(ast)`. It marks the binders described above and
   reports the restricted forms. It should also return the binder offsets, which phase 4 reuses.
 - Add the `once` flag to `fn` nodes, honor it where `infer/visit/lambda.ts` computes a closure's
@@ -147,3 +147,128 @@ The `// laminar: pure|dual` pragma is removed.
 - Fix the stale claim that owned scalar reads copy, in `docs/language-guide.md` (ownership and
   assignment sections) and `docs/language-cheatsheet.md`. That behavior was built and removed; see
   Phase 1 of [mut-and-linear-plan.md](../done/mut-and-linear-plan.md).
+
+## Phase 1 results
+
+The rewrite leaves the outer arrow of a named signature and a directly declared dependency
+function reusable. A named definition must agree with its signature, and dependency entries
+must be copyable. Nested callbacks are `once`. Written arrows take and return owned values,
+except for lenses. The rewrite copies value reads with `dup` and marks dependency reads with
+the calling convention for inferred parameters. This also works when a binding or a field
+separates the read from the call. Keep this convention when removing `plainEntries` in phase 8.
+
+Compared all 466 tracked `.lm` files without a dual pragma at `3dded27f` as standalone roots
+through `analyzeProgram`, once with default policy and once with the rewrite. Used the Bun
+test helper's platform selection (legacy bindings where needed). Compared acceptance and
+ordered diagnostic codes, start offsets and messages. This checks each file independently.
+Package headers, hosted declarations and imports can fail before body checking, so these
+results do not establish that a platform application runs or even links.
+
+All 20 previously accepted roots still passed. Of 193 differences, six were outside the
+surface restrictions. Paths below are relative to `test/diagnostics/`.
+
+- `codes/function-copy.lm` now passes. Its array copies a reusable top-level function.
+- `codes/local-function-dependency.lm` reports `shared-closure` in place of
+  `local-function-dependency`. The injected closure is single-use.
+- `codes/throws-mismatch.lm` reports `shared-closure` before the throw mismatch. The callback
+  escapes into a spawned closure.
+- `codes/mode-mismatch.lm`, `type-mismatch-callback.lm` and `type-mismatch-not-function.lm`
+  retain their codes and offsets. Their messages now show `mut` on owned types.
+
+The remaining 187 differences add `pure-syntax`. Each file is listed under the first
+restriction reported, grouped by directory. Many of these fixtures already contain dual
+source despite having no pragma. Preserve that code during migration.
+
+### `mut` (27)
+
+- `bench/algorithms/laminar/` — `adler32-packed.lm`, `adler32-view.lm`, `adler32.lm`, `avl-tree.lm`, `crc32.lm`, `fnv1a32.lm`, `hash-map.lm`, `heap-indexed.lm`, `heap-swap.lm`, `heap.lm`, `mergesort.lm`, `ring-queue.lm`, `zlib-stored-packed.lm`, `zlib-stored.lm`
+- `examples/platforms/demo-net/` — `Channel.lm`, `Clock.lm`, `Task.lm`
+- `examples/platforms/go-http/platform/` — `Http.lm`, `entry.lm`, `platform.lm`
+- `examples/platforms/image-draw/` — `entry.lm`
+- `examples/platforms/tea-ui/platform/` — `Snapshot.lm`, `entry.lm`
+- `test/diagnostics/codes/` — `dual-only.lm`, `invalid-mut.lm`, `lens-ownership-mismatch.lm`
+- `test/` — `flow.test.lm`
+
+### Imports (146)
+
+- `examples/` — `flow.lm`, `mandelbrot-pure.lm`, `tic-tac-toe-pure.lm`
+- `examples/platforms/async-cli/` — `Driver.lm`
+- `examples/platforms/author-walkthrough/apps/` — `draws.lm`, `env-escape.lm`, `env-invalid.lm`, `env.lm`, `hello.lm`, `lookup.lm`, `union-attempt.lm`
+- `examples/platforms/author-walkthrough/step0/` — `Driver.lm`
+- `examples/platforms/author-walkthrough/step1/` — `Driver.lm`
+- `examples/platforms/author-walkthrough/step2/` — `Driver.lm`
+- `examples/platforms/author-walkthrough/step3/` — `Driver.lm`
+- `examples/platforms/demo-io/` — `Driver.lm`, `File.lm`
+- `examples/platforms/demo-io/apps/` — `bad-bound.lm`, `bad-byte.lm`, `missing-file.lm`, `probe.lm`
+- `examples/platforms/demo-net/` — `Driver.lm`, `Network.lm`
+- `examples/platforms/game-2d/platform/` — `Driver.lm`
+- `examples/platforms/go-http/platform/` — `Driver.lm`
+- `examples/platforms/hello-cli/` — `main.lm`
+- `examples/platforms/image-draw-panel/` — `Settings.lm`
+- `examples/platforms/image-draw/` — `Canvas.lm`, `Cli.lm`, `Driver.lm`
+- `examples/platforms/portable-cli/` — `Driver.lm`, `main.lm`
+- `examples/platforms/portable-cli/apps/` — `hello.lm`
+- `examples/platforms/restricted/apps/` — `read.lm`
+- `examples/platforms/restricted/cross/` — `FsReport.lm`, `fs-portable.lm`, `fs-restricted.lm`, `fs-walkthrough.lm`, `portable.lm`, `restricted.lm`, `walkthrough.lm`
+- `examples/platforms/restricted/hostile/control-first-class/` — `main.lm`
+- `examples/platforms/restricted/hostile/control-inject/` — `main.lm`
+- `examples/platforms/restricted/hostile/control-read/` — `main.lm`
+- `examples/platforms/restricted/hostile/control-reexport/` — `Lib.lm`, `main.lm`
+- `examples/platforms/restricted/hostile/first-class-let/` — `main.lm`
+- `examples/platforms/restricted/hostile/first-class-param/` — `Lib.lm`, `main.lm`
+- `examples/platforms/restricted/hostile/inject-launder/` — `main.lm`
+- `examples/platforms/restricted/hostile/legacy-builtin/` — `main.lm`
+- `examples/platforms/restricted/hostile/lib-effect-decl/` — `main.lm`
+- `examples/platforms/restricted/hostile/lib-hosted-decl/` — `main.lm`
+- `examples/platforms/restricted/hostile/lib-own-platform/` — `Lib.lm`, `main.lm`
+- `examples/platforms/restricted/hostile/lib-private-import/` — `Lib.lm`, `main.lm`
+- `examples/platforms/restricted/hostile/lib-pure-annotated/` — `Lib.lm`, `main.lm`
+- `examples/platforms/restricted/hostile/lib-resource-decl/` — `main.lm`
+- `examples/platforms/restricted/hostile/lib-shadow-fs/` — `main.lm`
+- `examples/platforms/restricted/hostile/lib-transitive/` — `Inner.lm`, `Outer.lm`, `main.lm`
+- `examples/platforms/restricted/hostile/lib-unknown-package/` — `Lib.lm`, `main.lm`
+- `examples/platforms/restricted/hostile/needs-ambient-unannotated/` — `main.lm`
+- `examples/platforms/restricted/hostile/needs-ambient/` — `main.lm`
+- `examples/platforms/restricted/hostile/no-write-operation/` — `main.lm`
+- `examples/platforms/restricted/hostile/private-alias/` — `main.lm`
+- `examples/platforms/restricted/hostile/private-import/` — `main.lm`
+- `examples/platforms/restricted/hostile/private-via-driver/` — `main.lm`
+- `examples/platforms/restricted/hostile/reexport-launder/` — `Lib.lm`, `main.lm`
+- `examples/platforms/restricted/hostile/slash-escape/` — `main.lm`
+- `examples/platforms/restricted/platform/` — `Driver.lm`
+- `examples/platforms/retained-values/platform/` — `Driver.lm`
+- `examples/platforms/sqlite-repl/apps/` — `repl.lm`, `trap.lm`
+- `examples/platforms/sqlite-repl/platform/` — `Db.lm`, `Driver.lm`, `Query.lm`, `Stmt.lm`
+- `examples/platforms/sqlite/apps/` — `bank-abort.lm`, `bank-verify.lm`, `bank.lm`, `busy.lm`, `errors.lm`, `escape.lm`, `hello.lm`, `int-range.lm`, `notes.lm`, `params.lm`, `query.lm`, `report.lm`, `statements.lm`, `types.lm`
+- `examples/platforms/sqlite/leaky/` — `capture-db.lm`, `capture-statement.lm`, `close-borrowed-db.lm`, `control-manual-statement.lm`, `control-scoped.lm`, `double-finalize.lm`, `dup-db.lm`, `finalize-borrowed-statement.lm`, `leaked-connection.lm`, `leaked-statement.lm`, `owned-db-across-throw.lm`, `return-borrowed-db.lm`, `return-statement.lm`, `statement-across-throw.lm`, `statement-in-record.lm`
+- `examples/platforms/sqlite/platform/` — `Db.lm`, `Driver.lm`, `Query.lm`, `Stmt.lm`
+- `examples/platforms/stepper/apps/counter/` — `main.lm`
+- `examples/platforms/tea-ui/apps/form/` — `Model.lm`
+- `examples/platforms/tea-ui/apps/todo/` — `Model.lm`
+- `examples/platforms/tea-ui/platform/` — `Driver.lm`
+- `examples/platforms/test-platform/apps/` — `print.lm`
+- `examples/platforms/worker-queue/platform/` — `Driver.lm`, `Queue.lm`, `Timer.lm`
+- `test/diagnostics/codes/` — `import-loader-required.lm`
+- `test/platforms/phase6-distribution/apps/` — `both.lm`, `diamond.lm`, `hello.lm`
+- `test/platforms/phase6-distribution/libs/a/` — `A.lm`
+- `test/platforms/phase6-distribution/libs/b-split/` — `B.lm`
+- `test/platforms/phase6-distribution/libs/b/` — `B.lm`
+- `test/platforms/phase6-stage0/apps/` — `close-failure.lm`, `deferred-trap.lm`, `host-fatal.lm`, `int-extremes.lm`, `statements.lm`, `transaction.lm`, `transport.lm`
+- `test/platforms/phase6-stage0/pf/` — `Db.lm`, `Driver.lm`, `Stmt.lm`
+- `test/schema-stage1/` — `Cli.lm`, `Form.lm`, `Json.lm`, `Settings.lm`
+- `test/schema-stage5/` — `Cli.lm`
+
+### `derive schema` (13)
+
+- `examples/platforms/image-draw-panel/` — `Mode.lm`
+- `examples/platforms/image-draw/` — `Rgb.lm`
+- `examples/platforms/tea-ui/apps/counter/` — `Model.lm`, `Msg.lm`
+- `examples/platforms/tea-ui/apps/fatal/` — `Model.lm`, `Msg.lm`
+- `examples/platforms/tea-ui/apps/form/` — `Mode.lm`, `Msg.lm`, `Point.lm`
+- `examples/platforms/tea-ui/apps/todo/` — `Item.lm`, `Msg.lm`
+- `test/platforms/phase5-transport/` — `Settings.lm`
+- `test/schema-stage5/` — `Settings.lm`
+
+### `const` (1)
+
+- `test/diagnostics/codes/` — `pure-constant.lm`

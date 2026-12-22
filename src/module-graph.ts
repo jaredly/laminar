@@ -17,7 +17,8 @@ import {
     type ImportItem,
     type TopItem,
 } from './frontend/ast.ts';
-import { declaredInts, declaredMode } from './frontend/mode.ts';
+import { rewritePure } from './frontend/pure.ts';
+import { dualMode, declaredInts, declaredMode } from './frontend/mode.ts';
 import {
     schemaLibrarySource,
     schemaModuleId,
@@ -125,7 +126,7 @@ export class MemoryModuleHost implements ModuleHost {
 /** Parse each canonical file once and return a deterministic dependency-first graph. No checking or execution. */
 export function loadModuleGraph(
     rootSource: SourceUnit,
-    options: GraphOptions & Pick<CheckOptions, 'mode' | 'ints'> = {},
+    options: GraphOptions & Pick<CheckOptions, 'mode' | 'ints'> & { pure?: boolean } = {},
 ) {
     const sources = new SourceRegistry([rootSource]);
     const diagnostics: Diagnostic[] = [];
@@ -152,7 +153,7 @@ export function loadModuleGraph(
     };
     let policy;
     try {
-        policy = resolvePolicy(rootSource.text, options.mode);
+        policy = options.pure ? dualMode : resolvePolicy(rootSource.text, options.mode);
     } catch (e) {
         if (!(e instanceof CompileError)) throw e;
         throw CompileError.inSources(
@@ -312,8 +313,12 @@ export function loadModuleGraph(
                     },
                 ];
             });
+        const valid = parsed.items.flatMap((p) => (p.kind === 'valid' ? [p.value] : []));
+        const rewritten =
+            options.pure && source.id === rootSource.id ? rewritePure(valid) : undefined;
+        for (const d of rewritten?.diagnostics ?? []) fail(d.code, d.message, source, d.loc);
         const items = expandHosted(
-            parsed.items.flatMap((p) => (p.kind === 'valid' ? [p.value] : [])),
+            rewritten ? rewritten.ast.filter((i) => i.type !== 'import') : valid,
         );
         if (!schemaDerive) {
             const found = findSchemaDerive(items);

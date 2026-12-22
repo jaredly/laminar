@@ -203,7 +203,8 @@ export function lambda(
         if (n === ctx.rootFunction && ctx.group.mutual) ctx.rootAccepting = accepting;
         else ctx.ownership.callsOnce.set(n, accepting());
     }
-    const capture = closureCapture(ctx, lensEnds, captureTypes, stateTypes);
+    const capture =
+        closureCapture(ctx, lensEnds, captureTypes, stateTypes) ?? (n.once ? 'state' : undefined);
     leaveClosure(ctx, n, frame, result, ofResult);
     return fn(
         args,

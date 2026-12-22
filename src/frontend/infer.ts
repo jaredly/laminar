@@ -2132,6 +2132,7 @@ export class Inferencer implements InferVisitContext {
                 return update(this, n, env);
             case 'need': {
                 const type = this.solver.requireEntry(this.ambient, n.name, n.loc);
+                if (n.ownedArgs) this.solver.selfContained(type, n.loc, true);
                 this.copyableDependency(type, n.loc);
                 return type;
             }

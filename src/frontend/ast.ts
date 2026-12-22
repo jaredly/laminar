@@ -343,6 +343,8 @@ export type Linear =
           loc: Loc;
           /** A constant, checked as a function of no arguments that gives its value. */
           constant?: true;
+          /** Force at least a once closure, even without captures. */
+          once?: true;
           /** Compiler-authorized bodyless platform operation. */
           hosted?: true;
       }
@@ -367,7 +369,7 @@ export type Linear =
     | { type: 'vector'; items: Linear[]; loc: Loc }
     | { type: 'record'; fields: { name: string; value: Linear; loc: Loc }[]; loc: Loc }
     /** `#name`: the entry `name` of what the enclosing function needs. */
-    | { type: 'need'; name: string; loc: Loc }
+    | { type: 'need'; name: string; ownedArgs?: true; loc: Loc }
     /** `inject name = value`: `body` runs with that entry added or replaced. */
     | { type: 'inject'; name: string; value: Linear; body: Linear; loc: Loc }
     /** A record built from spreads and field operations, applied left to right. */

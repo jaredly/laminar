@@ -602,8 +602,8 @@ export class Solver {
     private isRigid(t: Ty): boolean {
         return t.tag === 'rigid' || (t.tag === 'meta' && this.frozen.has(t.id));
     }
-    /** Variables standing for part of a dependency's type: see `selfContained`. */
-    private entryMetas = new Set<number>();
+    /** Dependency variables and whether their undecided parameters take ownership. */
+    private entryMetas = new Map<number, boolean>();
     /** The declared constructors, which a misspelled one may have meant: see `misspelled`. */
     declaredConstructors: readonly string[] = [];
     /** Each `:=` type, whose cases a structural tag may have been meant as. */
@@ -652,43 +652,43 @@ export class Solver {
     }
     /**
      * `t` is part of a dependency. A function there cannot itself need dependencies, or the
-     * type of what it needs could contain itself; and in dual mode a parameter nothing says is
-     * `mut` only reads. This applies to whatever its variables turn out to be.
+     * type of what it needs could contain itself. A read can also specify ownership for
+     * parameters inferred later, even through an alias or a field selection.
      */
-    selfContained(t: Ty, loc: number): void {
+    selfContained(t: Ty, loc: number, ownedArgs = false): void {
         const p = this.prune(t);
         switch (p.tag) {
             case 'meta':
-                this.entryMetas.add(p.id);
+                this.entryMetas.set(p.id, ownedArgs || !!this.entryMetas.get(p.id));
                 return;
             case 'rigid':
                 return;
             case 'fn':
                 if (p.needs) this.requireNothing(p.needs, loc);
-                if (p.throws) this.selfContained(p.throws, loc);
+                if (p.throws) this.selfContained(p.throws, loc, ownedArgs);
                 for (const a of [...p.args, p.result])
-                    if (a.tag === 'plain') this.selfContained(a.value, loc);
+                    if (a.tag === 'plain') this.selfContained(a.value, loc, ownedArgs);
                     else {
-                        this.selfContained(a.read, loc);
-                        this.selfContained(a.write, loc);
+                        this.selfContained(a.read, loc, ownedArgs);
+                        this.selfContained(a.write, loc, ownedArgs);
                     }
                 if (this.plainEntries)
                     for (const a of p.args)
                         if (a.tag === 'plain' && this.isUndecided(a.mode))
-                            this.unifyMode(a.mode, SHARED, loc);
+                            this.unifyMode(a.mode, ownedArgs ? OWNED : SHARED, loc);
                 return;
             case 'tuple':
-                p.items.forEach((v) => this.selfContained(v, loc));
+                p.items.forEach((v) => this.selfContained(v, loc, ownedArgs));
                 return;
             case 'record':
-                p.fields.forEach((f) => this.selfContained(f.type, loc));
-                if (p.rest) this.selfContained(p.rest, loc);
+                p.fields.forEach((f) => this.selfContained(f.type, loc, ownedArgs));
+                if (p.rest) this.selfContained(p.rest, loc, ownedArgs);
                 return;
             case 'union':
-                this.selfContained(p.row, loc);
+                this.selfContained(p.row, loc, ownedArgs);
                 return;
             case 'con':
-                p.args.forEach((v) => this.selfContained(v, loc));
+                p.args.forEach((v) => this.selfContained(v, loc, ownedArgs));
                 return;
             case 'needs':
                 return;
@@ -1502,7 +1502,8 @@ export class Solver {
             const fallback = this.modeDefaults.get(variable.id);
             if (fallback && value.tag === 'meta' && !this.modeDefaults.has(value.id))
                 this.modeDefaults.set(value.id, fallback);
-            if (this.entryMetas.has(variable.id)) this.selfContained(value, loc);
+            if (this.entryMetas.has(variable.id))
+                this.selfContained(value, loc, this.entryMetas.get(variable.id));
             if (this.carriedMetas.has(variable.id)) this.carried(value);
             if (value.tag === 'con' && value.name === CHANNEL) this.channels(value);
             return;

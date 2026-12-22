@@ -105,7 +105,7 @@ export type SourceOptions = GraphOptions &
 
 /** The three groups a `SourceOptions` bag is divided into, and the cache views that stay apart. */
 export type SplitOptions = {
-    graph: GraphOptions;
+    graph: GraphOptions & { pure?: boolean };
     check: CheckOptions;
     authority: PlatformAuthority;
     /** What the check layer may use of the host's cache; absent when there is none. */
