@@ -1,4 +1,11 @@
 
+Thoughts about 'what trips up people / models'
+
+the `type X :=` vs `type X =` is too cute.
+Let's just do `alias X =` means structural, and `type X =` means nominal.
+
+---
+
 - retire c emscripten backend
 - docs/done/boundary-assembly-drivers.md
 - tech-dept step 9 (needs a plan)
