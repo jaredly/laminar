@@ -190,10 +190,39 @@ describe('editing one item of a large file', () => {
         const optimizedPlaces = (run: typeof first) =>
             run.run.optimized.body.units.map((u) => u.origins);
         expect(same(optimizedPlaces(moved), optimizedPlaces(first))).toBe(false);
+        const memo = cache.units.constants;
+        const keys = first.run.program.units.map(memo.contentKey);
+        expect(keys).not.toContain(undefined);
+        expect(moved.run.program.units.map(memo.contentKey)).toEqual(keys);
+        expect(memo.contentKey(reference('1').program.units[0]!)).toBeUndefined();
+        expect(
+            new ItemCache().units.constants.contentKey(first.run.program.units[0]!),
+        ).toBeUndefined();
         // The text as it was first: the same units, back where they were.
         const back = change(cache, largeFile());
         expect(back.lowered).toBe(0);
         expect(same(places(back), places(first))).toBe(true);
+    });
+
+    it('keeps frozen constant results per session and evicts the least recently used', () => {
+        const small = new ItemCache({ maxUnits: 2 });
+        const memo = sessionOf(small).lowering.constants!;
+        const checked = analyzeProgram(root('const x = 42'), { mode: 'dual' });
+        const entry = lowerCheckedProgram(checked).constants![0]!;
+        const result = { entry, reads: [] };
+        memo.put('a', result);
+        memo.put('b', result);
+        expect(sessionOf(new ItemCache()).lowering.constants!.get('a')).toBeUndefined();
+        expect(memo.get('a')).toBe(result);
+        expect(Object.isFrozen(result.reads)).toBe(true);
+        expect(Object.isFrozen(entry.value)).toBe(true);
+        memo.put('c', result);
+        expect(memo.get('b')).toBeUndefined();
+        expect(memo.get('a')).toBe(result);
+        expect(memo.get('c')).toBe(result);
+        expect(small.units.stats.evictions).toBe(1);
+        small.units.clear();
+        expect(memo.get('a')).toBeUndefined();
     });
 
     it('holds no more units than it is allowed', () => {

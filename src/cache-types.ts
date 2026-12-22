@@ -14,6 +14,7 @@
 // cache` command reports and clears; it is a different thing and keeps its name.
 import type { ItemBacking } from './item-cache.ts';
 import type { CheckedItem, EncodedItem } from './cache/item-codec.ts';
+import type { ConstantEntry } from './constants.ts';
 import type { EmitCache } from './emit-cache.ts';
 import type { AnalysisDefinition } from './frontend/elaborated.ts';
 import type { IRUnit, IRScheme } from './typed-ir/typed-ir.ts';
@@ -100,11 +101,23 @@ export type GroupMemoStats = {
     rebased: number;
 };
 
+export type CachedConstant = {
+    readonly entry: ConstantEntry;
+    /** Direct constant reads in the order the initializer first needed them. */
+    readonly reads: readonly string[];
+};
+
+export interface ConstantMemo extends Memo<string, CachedConstant> {
+    /** Content before constant folding, independent of source positions. */
+    contentKey(unit: IRUnit): string | undefined;
+}
+
 /**
  * `typed-ir`'s memo: the lowering side of `UnitIRCache`, with the `ImportIndex` read-tracking
  * that keeps its logic.
  */
 export interface LoweringMemo {
+    readonly constants?: ConstantMemo;
     /** A function lowering definitions against `imports`, as `UnitIRCache.lowerer` gives. */
     lowerer(imports: readonly IRScheme[]): (definition: AnalysisDefinition) => IRUnit;
     /**

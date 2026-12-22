@@ -25,10 +25,10 @@ and diagnostics must agree with a cold compile.
 
 ### 1. Give the session bounded storage (simple)
 
-- [ ] Add a narrow optional constant memo to `LoweringMemo` in `src/cache-types.ts`. Have
+- [x] Add a narrow optional constant memo to `LoweringMemo` in `src/cache-types.ts`. Have
   `UnitIRCache` expose the original unit's content key and a string-keyed memo backed by its
   existing capacity and eviction policy. Keep key construction with constant evaluation.
-- [ ] Test isolation between sessions, eviction and missing content keys in
+- [x] Test isolation between sessions, eviction and missing content keys in
   `test/unit-cache.test.ts`. Exercise a unit whose source positions moved but content stayed
   the same. Preserve the uncached path for callers without a memo.
 
