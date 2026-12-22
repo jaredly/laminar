@@ -166,6 +166,12 @@ fn draw(state: State) {
     Draw.rect(leftX(), state.leftY, paddleW(), paddleH(), true, Draw.white())
     Draw.rect(rightX(), state.rightY, paddleW(), paddleH(), true, Draw.blue())
     Draw.circle(state.ballX, state.ballY, ballR(), true, Draw.yellow())
+    let scoreSize = 4.0
+    let leftScore = "${state.leftScore}"
+    let rightScore = "${state.rightScore}"
+    let leftTextX = widthF() * 0.5 - 80.0 - Draw.textWidth(leftScore, scoreSize)
+    Draw.text(leftTextX, 32.0, scoreSize, leftScore, Draw.white())
+    Draw.text(widthF() * 0.5 + 80.0, 32.0, scoreSize, rightScore, Draw.blue())
 }
 
 done :: (State) ={![]}> Bool

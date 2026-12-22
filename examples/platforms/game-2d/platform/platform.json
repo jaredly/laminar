@@ -18,7 +18,8 @@
                 "Draw.rect": "host_draw_rect",
                 "Draw.circle": "host_draw_circle",
                 "Draw.line": "host_draw_line",
-                "Draw.triangle": "host_draw_triangle"
+                "Draw.triangle": "host_draw_triangle",
+                "Draw.text": "host_draw_text"
             },
             "exports": {
                 "platformConfig": "app_config",

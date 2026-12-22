@@ -6,14 +6,64 @@ impl Draw {
     // Hosted drawing operations. Coordinates are logical pixels with the origin
     // at the top-left, +x right and +y down; width x height defines the logical
     // size. Calls execute immediately into the current frame's target, so call
-    // order is draw order. A call with a non-finite coordinate or a non-positive
-    // width, height, radius or thickness draws nothing; alpha blends over what
-    // is already on the target.
+    // order is draw order. A call with a non-finite coordinate or size, or a
+    // non-positive width, height, radius, thickness or text size, draws
+    // nothing; text with an empty string also draws nothing. Alpha blends over
+    // what is already on the target.
     hosted clear :: (Color) ={!Draw}> ()
     hosted rect :: (Float, Float, Float, Float, Bool, Color) ={!Draw}> ()
     hosted circle :: (Float, Float, Float, Bool, Color) ={!Draw}> ()
     hosted line :: (Float, Float, Float, Float, Float, Color) ={!Draw}> ()
     hosted triangle :: (Float, Float, Float, Float, Float, Float, Bool, Color) ={!Draw}> ()
+    // Draw one line of text with the top-left of the first glyph cell at (x, y).
+    // The embedded 8x8 bitmap font covers printable ASCII (U+0020..U+007E) and
+    // Latin-1 (U+00A0..U+00FF); any other code point renders as a fallback box.
+    // Every Unicode scalar advances 8 * scale logical pixels, including spaces,
+    // control characters and unsupported characters. `size` is the requested
+    // pixel scale: the effective integer scale is floor(size) for 1 <= size <
+    // 4096, 1 for 0 < size < 1, and 4096 at or above 4096; a non-finite or
+    // non-positive size draws nothing. Each set glyph pixel is a scale x scale
+    // square alpha-blended in `color`. There is no wrapping or kerning.
+    hosted text :: (Float, Float, Float, String, Color) ={!Draw}> ()
+
+    // Width of `text` in logical pixels, matching the host renderer exactly:
+    // the number of Unicode scalars times 8 times the effective integer pixel
+    // scale defined by `text`. It is 0 when `text` is empty or `size` draws
+    // nothing.
+    fn textWidth(text: String, size: Float): Float {
+        let scale = textScale(size)
+        if scale <= 0.0 then {
+            0.0
+        } else {
+            Float.fromInt(textChars(String.charList(text), 0)) * (8.0 * scale)
+        }
+    }
+
+    fn textScale(size: Float): Float {
+        // Non-finite sizes (NaN or infinity) satisfy `size - size != 0.0`.
+        if size - size != 0.0 then {
+            0.0
+        } else if size <= 0.0 then {
+            0.0
+        } else if size >= 4096.0 then {
+            4096.0
+        } else if size < 1.0 then {
+            1.0
+        } else {
+            try {
+                Float.fromInt(Float.floor(size))
+            } catch {
+                _ -> 0.0
+            }
+        }
+    }
+
+    fn textChars(chars: List(Char), total: Int): Int {
+        match chars {
+            [] -> total
+            [_, ...rest] -> textChars(rest, total + 1)
+        }
+    }
 
     // Pure helpers: rgb, rgba, named colors (black, white, red, green, blue, yellow)
     fn rgb(r: U8, g: U8, b: U8): Color {
