@@ -292,6 +292,11 @@ packages never receive writes.
 - If the contract requires a `main` function and the application defines it explicitly, top-level
   expressions in the root have nowhere to run. Move them into `main` or remove them:
   `platform/unreachable-top-level-expression` is a hard error even with `--type-errors defer`.
+- A value requirement (a bare `name :: Type` in `requires`, as `fps :: U32` is below) is supplied by
+  an application's top-level `const`, and only dual mode has constants. Applications of a platform
+  with value requirements therefore start with `// laminar: dual`; in pure mode (the default) the
+  `const` is the error `pure-constant`. The application's mode is the program's, so the platform's
+  own modules are checked in it too.
 
 ## The second boundary: unions, and where compiler work begins
 
@@ -1270,7 +1275,8 @@ worth stealing:
   need it.
 - **`fps` is a value requirement, re-read every frame.** The loop reads the application's `fps` on
   every iteration, which is what makes a same-type hot edit take effect on the next frame. The
-  application must annotate it (`fps :: U32` above `const fps = 8`): unannotated, the literal
+  application (dual mode, like any with a constant) must annotate it (`fps :: U32` above
+  `const fps = 8`): unannotated, the literal
   infers `Int`, and the check fails at the entry's `Input.wait(fps)` call with a `must be U32, but
   it is Int` diagnostic. The host takes the frame *rate*, not a duration, and computes the period
   itself (`fps == 0` means "until a key"; otherwise `max(1, round(1000 / fps))` ms), because

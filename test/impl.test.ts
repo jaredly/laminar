@@ -10,7 +10,7 @@ import { ItemCache, sessionOf } from '../src/item-cache.ts';
 import { runTests, checkSource, CompileError } from './backend/checked-source.ts';
 import { captureUses } from '../src/frontend/captures.ts';
 import { prepareFile } from '../src/frontend/dependencies.ts';
-import { modes, type Mode } from '../src/frontend/mode.ts';
+import { modes, policyFor, type Mode } from '../src/frontend/mode.ts';
 import { TypeDiagnostic } from '../src/frontend/types.ts';
 import type { Linear, TopItem } from '../src/frontend/ast.ts';
 
@@ -24,8 +24,10 @@ const items = (source: string): TopItem[] => {
 };
 const prepare = (source: string) => prepareFile(items(source));
 
+// Pure mode has no top-level constants, so these programs are checked as dual unless a test says
+// otherwise.
 /** Each test's name, with the code and message of its failure if it failed. */
-const outcomes = (source: string, mode: Mode = 'pure') =>
+const outcomes = (source: string, mode: Mode = 'dual') =>
     runTests(source, { mode }).map(({ name, failure }) =>
         failure ? `${name}: ${failure.code}: ${failure.message}` : `${name}: ok`,
     );
@@ -35,7 +37,7 @@ const passes = (source: string, mode: Mode) => {
     expect(found.length).toBeGreaterThan(0);
     expect(found).toEqual(found.map((line) => line.replace(/: (?!ok$).*$/s, ': ok')));
 };
-const errors = (source: string, mode?: Mode) => {
+const errors = (source: string, mode: Mode = 'dual') => {
     try {
         checkSource(source, { mode });
     } catch (error) {
@@ -44,7 +46,7 @@ const errors = (source: string, mode?: Mode) => {
     }
     return [];
 };
-const codes = (source: string, mode?: Mode) => errors(source, mode).map((d) => d.code);
+const codes = (source: string, mode: Mode = 'dual') => errors(source, mode).map((d) => d.code);
 /** The only thing wrong with `source`. */
 const only = (source: string) => {
     const found = errors(source);
@@ -54,7 +56,7 @@ const only = (source: string) => {
 /** What `checkTypedFile` throws, which is the first thing it finds. */
 const fileCode = (source: string) => {
     try {
-        checkTypedFile(items(source));
+        checkTypedFile(items(source), undefined, undefined, policyFor('dual'));
     } catch (error) {
         if (error instanceof TypeDiagnostic) return error.code;
         throw error;
@@ -1737,13 +1739,20 @@ describe('the dotted grammar', () => {
     const first = (source: string) => strip(items(source)[0]);
     const annotation = (type: string) => first(`x :: ${type}`).ann;
     const id = (text: string) => ({ type: 'id', text });
-    const applied = (name: string, ...args: object[]) => ({ type: 'constr', name: id(name), args });
+    const applied = (name: string, ...args: object[]) => ({
+        type: 'constr',
+        name: id(name),
+        args,
+    });
 
     it.each(['G.R', 'G.R.S'])('reads each form of the type %s', (name) => {
         expect(annotation(name)).toEqual(id(name));
         expect(annotation(`${name}(a)`)).toEqual(applied(name, id('a')));
         expect(annotation(`~${name}`)).toEqual({ type: 'lens', left: id(name) });
-        expect(annotation(`~${name}(a)`)).toEqual({ type: 'lens', left: applied(name, id('a')) });
+        expect(annotation(`~${name}(a)`)).toEqual({
+            type: 'lens',
+            left: applied(name, id('a')),
+        });
         expect(annotation(`=${name}`)).toEqual({
             type: 'lens',
             left: id(name),
@@ -1767,7 +1776,11 @@ describe('the dotted grammar', () => {
                 ['B(b)', applied('B', id('b'))],
                 ['(Int, Int)', { type: 'tuple', items: [id('Int'), id('Int')] }],
             ] as const) {
-                expect(annotation(`${left}/${right}`)).toEqual({ type: 'lens', left: l, right: r });
+                expect(annotation(`${left}/${right}`)).toEqual({
+                    type: 'lens',
+                    left: l,
+                    right: r,
+                });
                 expect(annotation(`${left}/=${right}`)).toEqual({
                     type: 'lens',
                     left: l,
@@ -1827,7 +1840,10 @@ describe('the dotted grammar', () => {
         expect(arm(`${type}.()`)).toEqual(wraps(type, { type: 'tuple', items: [] }));
         expect(arm(`${type}.{x}`)).toMatchObject(wraps(type, { type: 'record' }));
         expect(arm(`${type}.{x, y}`)).toMatchObject(wraps(type, { type: 'record' }));
-        expect(arm(`~${type}.A(x)`)).toEqual({ type: 'lens', inner: tag(type, 'A', id('x')) });
+        expect(arm(`~${type}.A(x)`)).toEqual({
+            type: 'lens',
+            inner: tag(type, 'A', id('x')),
+        });
 
         expect(body(`${type}.A`)).toEqual(tag(type, 'A'));
         expect(body(`${type}.A(1, 2)`)).toEqual(tag(type, 'A', number(1), number(2)));
@@ -1847,7 +1863,11 @@ describe('the dotted grammar', () => {
             name,
         });
         expect(body(`${type}.m`)).toEqual(member('m'));
-        expect(body(`${type}.m(1)`)).toEqual({ type: 'apply', fn: member('m'), args: [number(1)] });
+        expect(body(`${type}.m(1)`)).toEqual({
+            type: 'apply',
+            fn: member('m'),
+            args: [number(1)],
+        });
 
         expect(lensBody(`${type}.A`)).toEqual(tag(type, 'A'));
         expect(lensBody(`${type}.A(a, b)`)).toEqual(tag(type, 'A', id('a'), id('b')));
@@ -1857,7 +1877,10 @@ describe('the dotted grammar', () => {
         );
         expect(lensBody(`${type}.()`)).toEqual(wraps(type, { type: 'tuple', items: [] }));
         expect(lensBody(`${type}.x`)).toEqual(member('x'));
-        expect(lensBody(`${type}.x[0]`)).toMatchObject({ type: 'index', target: member('x') });
+        expect(lensBody(`${type}.x[0]`)).toMatchObject({
+            type: 'index',
+            target: member('x'),
+        });
         expect(lensBody(`${type}.m(~c)`)).toEqual({
             type: 'apply',
             fn: member('m'),
@@ -1876,7 +1899,11 @@ describe('the dotted grammar', () => {
     /** What these meant before there were nested types. */
     it('keeps the meaning of what already parsed', () => {
         const red = tag('Color', 'Red');
-        const field = (target: object, name: string) => ({ type: 'field', target, name });
+        const field = (target: object, name: string) => ({
+            type: 'field',
+            target,
+            name,
+        });
         expect(body('Color.Red')).toEqual(red);
         expect(body('Color.Red(1)')).toEqual(tag('Color', 'Red', number(1)));
         expect(body('Color.Red.x')).toEqual(field(red, 'x'));
@@ -1887,7 +1914,11 @@ describe('the dotted grammar', () => {
             args: [number(1)],
         });
         expect(body('Color.Red(1).X')).toEqual(field(tag('Color', 'Red', number(1)), 'X'));
-        expect(body('Color.Red[0]')).toEqual({ type: 'index', target: red, index: number(0) });
+        expect(body('Color.Red[0]')).toEqual({
+            type: 'index',
+            target: red,
+            index: number(0),
+        });
         expect(body('r.Color.Red')).toEqual(field(field(id('r'), 'Color'), 'Red'));
         const bare = { type: 'constructor', name: 'Color', args: [] };
         expect(body('Color.x')).toEqual(field(bare, 'x'));
@@ -1929,8 +1960,56 @@ describe('the dotted grammar', () => {
     });
 });
 
-describe.each([...modes])('constants in %s mode', (mode) => {
-    const mut = mode === 'dual' ? 'mut ' : '';
+describe('constants in pure mode', () => {
+    // Pure mode has no shared values, so it has no top-level constants either.
+    it.each([
+        ['at the top of a file', 'const limit = 10\nfn f() { limit }', 'limit'],
+        ['with a signature', 'limit :: Int\nconst limit = 10', 'limit'],
+        ['in an impl', 'type P := Int\nimpl P { const limit = 10 }', 'P.limit'],
+        [
+            'in a nested impl',
+            'type P := Int\nimpl P { type R := Int\n impl R { const limit = 10 } }',
+            'P.R.limit',
+        ],
+        ['that is computed', 'fn two() 2\nconst four = two() + two()', 'four'],
+    ])('refuses a constant %s', (_, source, name) => {
+        const found = errors(source, 'pure');
+        expect(found.map((d) => d.code)).toEqual(['pure-constant']);
+        expect(found[0]!.message).toContain(`\`${name}\``);
+        expect(found[0]!.help.join(' ')).toContain('fn name()');
+        expect(found[0]!.help.join(' ')).toContain('laminar: dual');
+    });
+
+    it('marks the declaration', () => {
+        const source = 'fn f() 1\nconst limit = 10\n';
+        const [found] = errors(source, 'pure');
+        expect(source.slice(found!.primary!.span.start, found!.primary!.span.end)).toBe(
+            'const limit = 10',
+        );
+    });
+
+    it('says nothing more of what reads the constant', () => {
+        expect(
+            codes('const limit = 10\nfn over(n) { n > limit }\ntest "t" { over(1) }', 'pure'),
+        ).toEqual(['pure-constant']);
+    });
+
+    it('is no different in a rejects block', () => {
+        const found = outcomes('rejects "pure-constant" { const a = 1 }', 'pure');
+        expect(found[0]!.split(': ')[1]).toBe('ok');
+    });
+
+    it('leaves a function of no arguments, which is how pure mode names a value', () => {
+        passes('fn limit() { 10 }\ntest "t" { assertEqual(limit() + 1, 11) }', 'pure');
+    });
+
+    it('is accepted by dual mode', () => {
+        expect(codes('const limit = 10', 'dual')).toEqual([]);
+    });
+});
+
+describe('constants in dual mode', () => {
+    const mode = 'dual';
 
     it('takes each form of literal data', () => {
         passes(
@@ -2042,15 +2121,13 @@ test "twice" {
     });
 
     it('stays as it was when a copy of it is changed', () => {
-        // Pure mode has no shared values: what each use gives is a value of its own.
-        const copy = (name: string) => (mode === 'dual' ? `dup(${name})` : name);
         passes(
             `const vector = [:1, 2:]
 const record = {a: [:1:]}
 test "copies" {
-    let ${mut}v = ${copy('vector')}
+    let mut v = dup(vector)
     v[0] := 10
-    let ${mut}r = ${copy('record')}
+    let mut r = dup(record)
     r.a[0] := 20
     assertEqual(v, [:10, 2:])
     assertEqual(vector, [:1, 2:])
@@ -2099,9 +2176,9 @@ impl P {
 fn parameter(zero) zero
 test "locals" {
     assertEqual((P.local(4), P.bound(), P.matched(), parameter(9)), ((4, 0), (5, 1), 6, 9))
-    let ${mut}zero = 3
+    let mut zero = 3
     zero := 4
-    let ${mut}n = zero
+    let mut n = zero
     P.lensed(~n)
     assertEqual(n, 2)
 }`,
@@ -2140,7 +2217,8 @@ const speaksOfAConstant = (found: ReturnType<typeof only>) => {
     }
 };
 
-describe.each([...modes])('computed constants in %s mode', (mode) => {
+describe('computed constants in dual mode', () => {
+    const mode = 'dual';
     const file = `fn double(n) { n * 2 }
 type P := Int
 impl P { fn zero() 0 }
@@ -2234,7 +2312,8 @@ test "t" { assertEqual(uses(), 0) }`);
     });
 });
 
-describe.each([...modes])('what a computed constant may do in %s mode', (mode) => {
+describe('what a computed constant may do', () => {
+    const mode = 'dual';
     /** The codes of what checking finds, under the policy `typeErrors` for type errors. */
     const found = (source: string, typeErrors: 'strict' | 'defer') => {
         try {
@@ -2460,14 +2539,11 @@ describe('the signature of a constant', () => {
         (source) => speaksOfAConstant(only(source)),
     );
 
-    it.each([...modes])(
-        'is not shown as a function when it is a lens by an alias, in %s mode',
-        (mode) => {
-            const found = errors('type L = ~Int\nx :: L\nconst x = 1', mode);
-            expect(found.map((d) => d.code)).toEqual(['annotation-mismatch']);
-            expect(found[0]!.message).toContain('the constant `x`');
-        },
-    );
+    it('is not shown as a function when it is a lens by an alias', () => {
+        const found = errors('type L = ~Int\nx :: L\nconst x = 1');
+        expect(found.map((d) => d.code)).toEqual(['annotation-mismatch']);
+        expect(found[0]!.message).toContain('the constant `x`');
+    });
 
     it('may be the type of a function, which no constant has', () => {
         const found = only('x :: () => Int\nconst x = true');
@@ -2480,10 +2556,8 @@ describe('the signature of a constant', () => {
         ['annotation-mismatch', 'x :: ~Int\nconst x = 1'],
         ['annotation-mismatch', 'x :: Int/Bool\nconst x = 1'],
     ])('is the type of a value: %s', (code, source) => {
-        for (const mode of modes) {
-            const found = errors(`${source}\nfn f() x`, mode);
-            expect(found.map((d) => d.code)).toEqual([code]);
-        }
+        const found = errors(`${source}\nfn f() x`);
+        expect(found.map((d) => d.code)).toEqual([code]);
     });
 
     it('has to name the constant after it, and have one', () => {
@@ -2506,34 +2580,6 @@ describe('the signature of a constant', () => {
             'type P := Int\nfn x() 1\nimpl P {\n x :: Int\n const x = 1\n fn y() 2\n }',
         ])
             expect(codes(source)).toHaveLength(1);
-    });
-
-    it('reads a value that is owned in pure mode, which has no shared values', () => {
-        passes(
-            `type P := {items: Vector(Int)}
-v :: Vector(Int)
-const v = [:1:]
-p :: P
-const p = P.{items: v}
-generic :: (List(a), Int)
-const generic = ([], 1)
-const unsigned = [:1:]
-fn change(x) { x[0] := 5\n x }
-fn change_it(~x) { x[0] := 6 }
-test "owned" {
-    let a = v
-    a[0] := 2
-    let b = p
-    b.items[0] := 3
-    let c = v
-    change_it(~c)
-    let pair = (v, p)
-    let (x, y) = generic
-    assertEqual((a, b.items, c, change(v), change(unsigned)), ([:2:], [:3:], [:6:], [:5:], [:5:]))
-    assertEqual((v, pair, y), ([:1:], ([:1:], P.{items: [:1:]}), 1))
-}`,
-            'pure',
-        );
     });
 
     it('reads a shared value in dual mode, which a copy of it can leave', () => {
@@ -2616,10 +2662,6 @@ describe('linear constants', () => {
             ),
         ).toEqual([]);
     });
-
-    it('are not needed in pure mode, which has no linear types', () => {
-        expect(codes(`${file}const h = Ticket.(1)`, 'pure')).toEqual(['dual-only']);
-    });
 });
 
 describe('a constant is not a place', () => {
@@ -2645,9 +2687,9 @@ fn take(~x) ()
         'P.R.one.a[0]',
     ] as const;
 
-    describe.each([...modes])('in %s mode', (mode) => {
+    describe('in dual mode', () => {
         const refused = (body: string) => {
-            const found = errors(`${file}fn f() { ${body} }\nfn g() { f() }`, mode);
+            const found = errors(`${file}fn f() { ${body} }\nfn g() { f() }`);
             expect(found.map((d) => `${d.code}: ${d.message}`)).toHaveLength(1);
             expect(found[0]!.code).toBe('constant-place');
             speaksOfAConstant(found[0]!);
@@ -2688,7 +2730,9 @@ fn take(~x) ()
     });
 
     it('does not take a local for the constant', () => {
-        expect(codes(`${file}fn f(~c) { c := 1 }\nfn g() { let v = [:1:]\n !v[0] }`)).toEqual([]);
+        expect(codes(`${file}fn f(~c) { c := 1 }\nfn g() { let mut v = [:1:]\n !v[0] }`)).toEqual(
+            [],
+        );
     });
 
     it('still reads `!` of a place that is not a member', () => {
@@ -2736,18 +2780,6 @@ const w = {v: [:1:]}
         speaksOfAConstant(found);
     });
 
-    it('reads it after a `let` in pure mode', () => {
-        passes(
-            `${file}test "t" {
-    let c = G.R.c
-    let elements = v
-    let n = !elements[0]
-    assertEqual((c.x.y, n), (1, 1))
-}`,
-            'pure',
-        );
-    });
-
     it('reads it after a `let`, or a copy of it, in dual mode', () => {
         passes(
             `${file}test "t" {
@@ -2760,11 +2792,9 @@ const w = {v: [:1:]}
         );
     });
 
-    it('suggests a copy to index in dual mode, and a binding in pure mode', () => {
-        const read = `${file}fn f() v[0]`;
-        expect(only(read).help.join(' ')).toContain('`let` first');
-        const [found] = errors(`// laminar: dual\n${read}`, 'dual');
-        expect(found!.help.join(' ')).toContain('`let mut v = dup(v)`');
+    it('suggests a copy to index', () => {
+        const found = only(`${file}fn f() v[0]`);
+        expect(found.help.join(' ')).toContain('`let mut v = dup(v)`');
     });
 });
 
@@ -2799,7 +2829,7 @@ describe('constants and the rules of an impl', () => {
     });
 
     it('takes a name that starts with `_`', () => {
-        passes('const _hidden = 1\ntest "t" { assertEqual(_hidden, 1) }', 'pure');
+        passes('const _hidden = 1\ntest "t" { assertEqual(_hidden, 1) }', 'dual');
     });
 
     it.each([
@@ -2830,14 +2860,14 @@ describe('constants and the rules of an impl', () => {
 impl S {
     const size = 3
     const dup = 4
-    fn both(n) { size + dup + !n }
+    fn both(n) { size + dup + n }
 }
 test "t" {
-    let v = [:1:]
-    let x = 1
+    let mut v = [:1:]
+    let mut x = 1
     assertEqual((S.size, S.both(1), !x, x), (3, 8, 1, 1))
 }`,
-            'pure',
+            'dual',
         );
     });
 
@@ -3111,24 +3141,28 @@ describe('the examples in the documentation', () => {
         expect(found.length).toBeGreaterThan(0);
         return found;
     };
+    // They have constants, which only dual mode has.
     for (const [file, heading] of [
         ['done/impl-blocks-plan.md', '## Goal'],
         ['nominal-types-and-type-modules.md', '## `impl` blocks and associated items'],
         ['done/type-inference.md', '## `impl` blocks'],
         ['done/type-inference.md', '## Constants'],
     ] as const)
-        it.each([...modes])(`run: ${file}, ${heading} (%s)`, (mode) => {
+        it(`run: ${file}, ${heading}`, () => {
             for (const source of examples(file, heading)) {
                 // A block of tests alone has nothing to give, but each of them has to pass.
-                if (/^(test|rejects) /m.test(source)) passes(source, mode);
-                else expect(() => executeTypedProgram(checkSource(source, { mode }))).not.toThrow();
+                if (/^(test|rejects) /m.test(source)) passes(source, 'dual');
+                else
+                    expect(() =>
+                        executeTypedProgram(checkSource(source, { mode: 'dual' })),
+                    ).not.toThrow();
             }
         });
 
-    it.each([...modes])('give what the plan says they do (%s)', (mode) => {
+    it('give what the plan says they do', () => {
         const [source] = examples('done/impl-blocks-plan.md', '## Goal');
         // The point at `(1, 1)` and the origin.
-        expect(executeTypedProgram(checkSource(source!, { mode })) as unknown).toEqual({
+        expect(executeTypedProgram(checkSource(source!, { mode: 'dual' })) as unknown).toEqual({
             kind: 'variant',
             name: 'Point.Bounds',
             items: [

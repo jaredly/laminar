@@ -26,7 +26,8 @@ Implemented:
 - Members go in a separate `impl Name { ... }` item, in the same scope as the type, before or
   after it. There is one per type, and none for an alias, a builtin, a prelude type or a type from
   another scope. Members see each other by plain name, and an `impl` may declare types with their
-  own `impl` blocks. Constants may be members or sit at the top of a file.
+  own `impl` blocks. In dual mode, constants may be members or sit at the top of a file; pure mode
+  has no constants.
 
 Also implemented:
 
@@ -343,6 +344,7 @@ discussion below gives the reasons. Method calls are built. Opaque types are bui
 ### The shape
 
 ```laminar
+// laminar: dual
 type Point := {x: Float, y: Float}
 
 impl Point {
@@ -425,25 +427,23 @@ Roc warns when a member shadows an outer name. Laminar has no warnings, so it mu
 ### Constants
 
 Laminar had no top-level value bindings: `let x = 1` alone is a syntax error. Associated values
-needed a new feature, `const`, which works at module top level too.
+needed a new feature, `const`, which works at module top level too, **in dual mode only**: a
+constant is a value that every read shares, and pure mode has no shared values. In pure mode a
+`const` is the error `pure-constant`, at the declaration, in the root file or in an imported one.
 
 A constant is an expression with no effects or dependencies, such as literal data, a call of
 a function, or other constants (see [computed constants](plans/computed-consts.md)); strict
 checking also refuses one that lets an error escape.
 
-- It has no effects or needs, so there is **no initialization order**.
-- In dual mode a use is a shared value, so it can be read any number of times and a copy is made
-  with `dup`. In pure mode, which has no shared values, each use makes a fresh value, so using a
-  constant twice is not a use after move.
+- It has no effects or needs, so there is **no initialization order**. It is computed once, while
+  compiling.
+- A use is a shared value, so it can be read any number of times and a copy is made with `dup`.
 - It cannot be linear.
 - A constant cannot depend on itself.
 - A constant such as an empty list can be generic, since it is a plain value. Roc generalizes only
   functions, so this is a departure.
 
-Each constant is a hidden function with no parameters, with a call at each use, which needs nothing
-new in the backends. Evaluating at compile time can come later.
-
-A computed value is written as a function: `fn table() { ... }`.
+In pure mode a computed value is written as a function: `fn table() { ... }`, read as `table()`.
 
 ### Visibility
 
@@ -568,7 +568,8 @@ top-level nominal type `Stack`. That type and the members in its `impl` are the 
 interface. Every other top-level item is private.
 
 ```
-// Stack.lm
+// laminar: dual
+// Stack.lm (dual mode, since `empty` is a constant)
 type opaque Stack(a) := List(a)
 
 impl Stack {
@@ -896,7 +897,7 @@ a complete module system without any method syntax.
 | 3 | When is a bare tag or record nominal? | **Built:** when the expected type is already known, or another arm is qualified. |
 | 4 | Equality on nominal types? | **Built:** derived if transparent; `derive eq` opt-in if opaque. |
 | 5 | Where is the opaque boundary? | **Built:** the defining module file. |
-| 6 | Associated constants? | **Built:** literal data, copied at each use, also at top level. |
+| 6 | Associated constants? | **Built:** dual mode only. Computed once at compile time and shared by every read, also at top level. |
 | 7 | A member shadowing a module definition? | **Built:** an error. Shadowing a builtin is allowed. |
 | 8 | Method calls at all, at first? | **Built:** known nominal receivers select visible members. |
 | 9 | When they come: unknown receiver? | A field, as now. |

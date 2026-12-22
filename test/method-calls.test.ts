@@ -17,6 +17,7 @@ import { runTests, checkSource, CompileError } from './backend/checked-source.ts
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { plain, con, type Scheme } from '../src/frontend/types.ts';
 import type { Linear, TopItem } from '../src/frontend/ast.ts';
+import { dualMode } from '../src/frontend/mode.ts';
 import { rootDefinition, rootId } from './root-identity.ts';
 
 const items = (source: string): TopItem[] => {
@@ -60,7 +61,8 @@ const candidates = (tree: unknown): { name: string; loc: number; resolved?: stri
 };
 /** A checker with its local types and functions published, for method lookup. */
 const loaded = (source: string) => {
-    const checker = new Checker();
+    // Dual, for the constant of one of the sources.
+    const checker = new Checker(undefined, 'unit', dualMode);
     const file = prepared(source);
     expect(file.errors).toEqual([]);
     checker.noteNames(file.names);

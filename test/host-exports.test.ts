@@ -194,6 +194,7 @@ it('emits a library and header from the command line', () => {
     rmSync(directory, { recursive: true });
 });
 
+// Constants are for dual mode.
 const members = `type Point := {x: Int, y: Int}
 const greeting = "hello"
 impl Point {
@@ -225,7 +226,7 @@ const memberExports = [
     'Point.Names.count',
 ].map((name) => ({ name }));
 const memberLibrary = () =>
-    compileLibrary(members, { target: cTestTarget('test'), exports: memberExports });
+    compileLibrary(members, { target: cTestTarget('test'), exports: memberExports, mode: 'dual' });
 
 it('exports members and constants under symbols without dots', () => {
     const { header, code } = memberLibrary();

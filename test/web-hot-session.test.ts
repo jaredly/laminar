@@ -331,7 +331,7 @@ it('an explicit Run while the program runs restarts it and keeps the ledger', as
     session.setDocumentPath(tickPath);
     await session.runDocument(tickSource('tick'));
     await waitFor(() => liveTick(session), 'the live program');
-    expect(await session.submit('const base = 40')).toBe('accepted');
+    expect(await session.submit('fn base() { 40 }')).toBe('accepted');
     expect(session.ledger.map((fragment) => fragment.id)).toEqual(['1']);
     const before = hotWorkers.length;
 
@@ -345,7 +345,7 @@ it('an explicit Run while the program runs restarts it and keeps the ledger', as
     expect(session.getState().hot).toBe(true);
     // The surviving prompt declaration was replayed into the fresh runtime.
     expect(session.ledger.map((fragment) => fragment.id)).toEqual(['1']);
-    expect(await session.submit('base + 2')).toBe('accepted');
+    expect(await session.submit('base() + 2')).toBe('accepted');
     expect(lastOutcome(session)).toMatchObject({ kind: 'value', value: '42' });
     expect(hotWorkers.length).toBeGreaterThan(before);
     session.dispose();

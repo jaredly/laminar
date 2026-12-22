@@ -34,9 +34,9 @@ const FILES: Record<string, string> = {
 const MODULES = 'import Mid\nimport Side\nMid.three() + Side.four()';
 
 // A test file: the `test` and `rejects` blocks and the Stack module of
-// `test/compiled-single-build.test.ts`.
+// `test/compiled-single-build.test.ts`. Its Stack module has a constant, so the program is dual.
 const TESTS =
-    'import Stack as S\nfn size(n) { S.of([n]) }\ntest "same" { assertEqual(size(1), S.push(S.empty, 1)) }\ntest "again" { assertEqual(S.of([2]), size(2)) }';
+    '// laminar: dual\nimport Stack as S\nfn size(n) { S.of([n]) }\ntest "same" { assertEqual(size(1), S.push(S.empty, 1)) }\ntest "again" { assertEqual(S.of([2]), size(2)) }';
 const TEST_FILES = {
     '/app/Stack.lm': `type Stack(a) := List(a)
 impl Stack {

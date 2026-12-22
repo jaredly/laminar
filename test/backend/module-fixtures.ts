@@ -1,14 +1,14 @@
 import { MemoryModuleHost } from '@/src/modules.ts';
 export const stackModule = `type Stack(a) := List(a)
 impl Stack {
- const empty = Stack.([])
+ fn empty() { Stack.([]) }
  fn push(stack, item) { let Stack.(items) = stack
  Stack.([item, ...items]) }
- fn of(items) { fill(empty, items) }
+ fn of(items) { fill(empty(), items) }
 }
 fn fill(stack, items) { match items { [] -> stack
  [item, ...rest] -> fill(Stack.push(stack, item), rest) } }
-test "same" { assertEqual(fill(Stack.empty, []), Stack.empty) }
+test "same" { assertEqual(fill(Stack.empty(), []), Stack.empty()) }
 rejects "type-mismatch" { 1 + true }`;
 export const moduleOptions = (files: Record<string, string> = {}) => ({
     source: { id: '/app/main.lm', path: '/app/main.lm' },
@@ -26,7 +26,7 @@ export const moduleSamples: {
     compiledExpected?: unknown;
 }[] = [
     {
-        name: 'generic recursion, constants, nested records/unions and equal basenames',
+        name: 'generic recursion, nested records/unions and equal basenames',
         mode: 'pure' as const,
         files: {
             '/app/left/Cell.lm': `type Cell := []

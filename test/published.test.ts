@@ -56,8 +56,6 @@ describe('published libraries', () => {
         const found = roundTrip(
             [
                 'fn one() 1',
-                'const limit = 10',
-                'const pair = (1, "two")',
                 'fn nap(n) { sleep(n)\n 2 }',
                 'fn apply(f, x) f(x)',
                 'fn both(f, g) { f()\n g() }',
@@ -78,9 +76,13 @@ describe('published libraries', () => {
             ],
             'pure',
         );
-        expect(found.get('limit')).toBe('limit :: Int');
         expect(found.get('nap')).toBe('nap :: (Int) ={!Sleep}> Int');
         expect(found.get('nested')).toContain('!');
+    });
+
+    it('offers signatures that check for constants, which only dual mode has', () => {
+        const found = roundTrip(['const limit = 10', 'const pair = (1, "two")'], 'dual');
+        expect(found.get('limit')).toBe('limit :: Int');
     });
 
     it.each(['dual', 'pure'] as const)('offers signatures that check in %s mode', (mode) => {

@@ -117,8 +117,8 @@ fn length(items) {
             'members as closure values',
             `type Math := Int
 impl Math {
-    const unit = "!"
-    fn shout(s) { "\${s}\${unit}" }
+    fn unit() { "!" }
+    fn shout(s) { "\${s}\${unit()}" }
     fn both(f, g, v) { g(f(v)) }
     fn table() { [shout, fn (s) { shout(shout(s)) }, Math.shout] }
     fn each(fs, v) {
@@ -214,7 +214,8 @@ impl Ast {
         ],
         [
             'constants of each kind that allocates',
-            `type Entry := {key: String, tags: List(String)}
+            `// laminar: dual
+type Entry := {key: String, tags: List(String)}
 type Shape := [Dot, Pair(Shape, Shape), Label(String)]
 type Id := String
 const word = "word"
@@ -225,7 +226,7 @@ const list = ["x", "y"]
 const none = []
 const bare = [::]
 const record = {name: word, parts: vector}
-const pair = (word, [:word:])
+const pair = (word, [:dup(word):])
 const entry = Entry.{key: "k", tags: list}
 const shape = Shape.Pair(Shape.Label(word), Shape.Pair(Dot, Shape.Label("deep")))
 const id = Id.("an id")
@@ -269,16 +270,17 @@ const everything = (entry, shape, [shape, shape], id, maybe)
         [
             // Nothing keeps these, so each has to be released where it is dropped.
             'constants that are used and dropped',
-            `type N := Int
+            `// laminar: dual
+type N := Int
 impl N {
     const names = [:"one", "two", "three":]
     const chain = ["a", "b"]
     const label = "label"
     fn ignore(_) { 1 }
     fn spin(n, total) {
-        if dup(~n) == 0 then total else {
+        if n == 0 then total else {
             let _ = names
-            let counted = names
+            let mut counted = dup(names)
             let kept = chain
             let more = [label, ...chain]
             spin(n - 1, total + ignore(kept) + ignore(more) + Vector.size(~counted))
@@ -290,11 +292,12 @@ N.spin(50, 0)`,
         ],
         [
             'constants held by closures, and passed to a throw',
-            `const message = "boom \\"quoted\\""
+            `// laminar: dual
+const message = "boom \\"quoted\\""
 const items = [:"held":]
 fn fail(n) {
     let kept = items
-    if dup(~n) == 0 then throw Failed(message) else {
+    if n == 0 then throw Failed(message) else {
         let r = fail(n - 1)
         let _ = kept
         r
@@ -303,7 +306,7 @@ fn fail(n) {
 fn holder() {
     let held = items
     fn () {
-        let copy = items
+        let mut copy = dup(items)
         let _ = held
         Vector.size(~copy)
     }
@@ -317,34 +320,6 @@ fn attempt() {
     (attempt(), f(), holder()())
 }`,
             ['boom "quoted"', 1, 1],
-        ],
-        [
-            'a constant changed through a copy leaves the next use as it was',
-            `const items = [:1, 2:]
-const config = {names: [:"a":], count: 1}
-fn bump(~v) {
-    try {
-        v[0] := 100
-        ()
-    } catch { _ -> () }
-}
-{
-    let mine = items
-    bump(~mine)
-    let other = config
-    other.count := 5
-    try {
-        other.names[0] := "z"
-        ()
-    } catch { _ -> () }
-    (mine, items, other, config)
-}`,
-            [
-                [100, 2],
-                [1, 2],
-                [5, ['z']],
-                [1, ['a']],
-            ],
         ],
         [
             'constants in dual mode, shared by each use and copied to change',

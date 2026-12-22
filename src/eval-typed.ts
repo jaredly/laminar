@@ -1650,7 +1650,7 @@ function* runTypedProgram(
                         args = i.args.map((id) => take(f, id));
                     if (constants && i.constant !== undefined) {
                         // Whoever the callee is, the value is the constant's, found once.
-                        result = copy(yield* readConstant(i.constant, i.origin));
+                        result = yield* readConstant(i.constant, i.origin);
                         break;
                     }
                     const sourceCallType = typesFor(u).get(i.callee)!;

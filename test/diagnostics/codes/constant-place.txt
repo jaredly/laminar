@@ -1,6 +1,6 @@
 type error [constant-place]: `scores` is a constant, not a place, so it cannot be borrowed or assigned
-  --> codes/constant-place.lm:4:5
+  --> codes/constant-place.lm:5:5
     |
-  4 |     scores[0] := 10
+  5 |     scores[0] := 10
     |     ^^^^^^
-  = help: bind it with `let` first (`let mut x = dup(scores)` in dual mode), and use that
+  = help: bind it with `let` first (`let mut x = dup(scores)`), and use that

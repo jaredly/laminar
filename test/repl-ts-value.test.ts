@@ -80,18 +80,18 @@ test.each(['9223372036854775807', '-9223372036854775808', '42'])(
     (text) => expect(compare(text, 'exact')).toBe(text),
 );
 
-const huge = `const huge = ${'9'.repeat(200)}.0`;
+const huge = `fn huge() { ${'9'.repeat(200)}.0 }`;
 test.each([
-    ['huge * huge', 'Infinity'],
-    ['-(huge * huge)', '-Infinity'],
-    ['(huge * huge) - (huge * huge)', 'NaN'],
+    ['huge() * huge()', 'Infinity'],
+    ['-(huge() * huge())', '-Infinity'],
+    ['(huge() * huge()) - (huge() * huge())', 'NaN'],
     ['-0.0', '-0.0'],
 ])('TS and reference display %s as %s', (expression, expected) => {
     expect(compare(`${huge}\n${expression}`)).toBe(expected);
 });
 
 test('reports an unsupported value as a cell refusal, not a runtime fault or placeholder', () => {
-    const prepared = prepareReplCell([], { id: 'cell', text: 'const keep = 1\nkeep' });
+    const prepared = prepareReplCell([], { id: 'cell', text: 'fn keep() { 1 }\nkeep()' });
     if (prepared.kind !== 'expression') throw new Error('expected a prepared expression');
     const root = prepared.program.units.find((unit) => !unit.definition)!;
     try {

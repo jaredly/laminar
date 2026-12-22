@@ -125,6 +125,23 @@ export type GroupDelta =
     | { kind: 'test' };
 
 /**
+ * Why a constant is refused in pure mode. A constant is a value that every read shares, and
+ * pure mode has none: each value there has one owner.
+ */
+function pureConstant(ast: Linear & { type: 'fn' }): TypeDiagnostic {
+    const error = new TypeDiagnostic(
+        'pure-constant',
+        ast.loc,
+        `The constant \`${ast.name}\` is not available in pure mode, which has no shared values and so no top-level constants`,
+    );
+    error.end = (ast as { end?: number }).end;
+    error.help.push(
+        'write a function of no arguments and call it (`fn name() { ... }`), or start the file with `// laminar: dual`',
+    );
+    return error;
+}
+
+/**
  * A copy of what another file declared, where its effect bounds were written no longer
  * meaning anything: offsets belong to their own file.
  */
@@ -954,6 +971,7 @@ export class Checker {
                     throw new Error('Only named definitions can be checked as a group');
                 continue;
             }
+            if (ast.constant && this.policy.mode === 'pure') throw pureConstant(ast);
             const first = names.get(ast.name) ?? this.definedAt.get(ast.name);
             if (names.has(ast.name) || this.environment.has(ast.name)) {
                 const error = this.duplicate(ast.name, ast.loc);
@@ -1087,7 +1105,7 @@ export class Checker {
      * used exactly once. Only the finished type of its function says whether it is.
      */
     private refuseLinearConstant(ast: Linear, { body }: Scheme): void {
-        if (!this.policy.linearTypes || ast.type !== 'fn' || !ast.constant) return;
+        if (ast.type !== 'fn' || !ast.constant) return;
         if (body.tag !== 'fn' || body.result.tag !== 'plain') return;
         const value = body.result.value;
         if (!isLinear(value, this.declaredLinear)) return;
@@ -1310,8 +1328,9 @@ export function checkTypedFile(
     file: File,
     environment: TypeEnvironment | undefined = undefined,
     unitId = 'unit',
+    policy: Policy = pureMode,
 ): { program: TypedProgram; definitions: TypeEnvironment } {
-    const { checker, expressions } = checkItems(file, environment, unitId);
+    const { checker, expressions } = checkItems(file, environment, unitId, policy);
     return {
         program: finalizeConstants(
             lowerTypedProgram(
@@ -1329,11 +1348,12 @@ function checkItems(
     file: File,
     environment: TypeEnvironment | undefined,
     unitId: string,
+    policy: Policy,
 ): {
     checker: Checker;
     expressions: CheckedExpression[];
 } {
-    const checker = new Checker(environment, unitId);
+    const checker = new Checker(environment, unitId, policy);
     const orphaned = (declaration: Decl) =>
         new TypeDiagnostic(
             'orphan-declaration',

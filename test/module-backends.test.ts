@@ -97,7 +97,7 @@ for (const name of ['native', 'go'] as const)
         `compiled module tests and rejects: ${name}`,
         () => {
             const reports = runCompiledTests(
-                'import Stack as S\ntest "same" { assertEqual(S.of([1]), S.empty.push(1)) }',
+                'import Stack as S\ntest "same" { assertEqual(S.of([1]), S.empty().push(1)) }',
                 {
                     ...moduleOptions(),
                     dependencies: true,
@@ -124,7 +124,7 @@ import { tmpdir } from 'node:os';
     () => {
         const library = compileLibrary(
             `import Stack as S
-fn maker(n) { S.push(S.empty, n + 0) }
+fn maker(n) { S.push(S.empty(), n + 0) }
 fn first(s) { let S.(items) = s
 match items { [] -> 0
  [item, ...rest] -> item } }`,

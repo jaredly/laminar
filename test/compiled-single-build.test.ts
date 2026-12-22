@@ -23,7 +23,7 @@ const dependencies = () => ({
 });
 const importing = `import Stack as S
 fn size(n) { S.of([n]) }
-test "same" { assertEqual(size(1), S.push(S.empty, 1)) }
+test "same" { assertEqual(size(1), S.push(S.empty(), 1)) }
 test "again" { assertEqual(S.of([2]), size(2)) }`;
 
 describe('merging test programs', () => {

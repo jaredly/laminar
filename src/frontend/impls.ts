@@ -1339,9 +1339,7 @@ function notAPlace(name: string, at: { loc: Loc; end?: Loc }): TypeDiagnostic {
         `\`${name}\` is a constant, not a place, so it cannot be borrowed or assigned`,
     );
     error.end = at.end;
-    error.help.push(
-        `bind it with \`let\` first (\`let mut x = dup(${name})\` in dual mode), and use that`,
-    );
+    error.help.push(`bind it with \`let\` first (\`let mut x = dup(${name})\`), and use that`);
     return error;
 }
 

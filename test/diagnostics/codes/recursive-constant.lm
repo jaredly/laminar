@@ -1,3 +1,4 @@
+// laminar: dual
 const first = Some(second)
 const second = [first]
 

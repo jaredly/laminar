@@ -36,7 +36,7 @@ it('retains absent-loader behavior for browser and legacy source APIs', () => {
     expect(checkSource('1').units[0]!.id).toContain('module/source/');
 });
 it('selects root tests by default and dependency tests once in dependency order', () => {
-    const text = 'import Stack as S\ntest "same" { assertEqual(S.push(S.empty, 1), S.of([1])) }';
+    const text = 'import Stack as S\ntest "same" { assertEqual(S.push(S.empty(), 1), S.of([1])) }';
     expect(runTests(text, options).map((t) => t.name)).toEqual(['same']);
     const reports = runTests(text, { ...options, dependencies: true });
     expect(reports.map((t) => t.name)).toEqual(['same', 'rejects type-mismatch (line 11)', 'same']);
@@ -47,18 +47,18 @@ it('selects root tests by default and dependency tests once in dependency order'
         '/app/main.lm',
     ]);
 });
-it('rejects blocks inherit imports, local private definitions and constants', () => {
+it('rejects blocks inherit imports and local private definitions', () => {
     const text = `import Stack as S exposing [empty]
- fn privateHelper(x) { S.push(empty, x) }
+ fn privateHelper(x) { S.push(empty(), x) }
  rejects "type-mismatch" { privateHelper(1) == S.of([true]) }
- rejects "unknown-member" { S.fill(empty, []) }
- rejects "type-mismatch" { S.push(empty, 1) == S.of([true]) }`;
+ rejects "unknown-member" { S.fill(empty(), []) }
+ rejects "type-mismatch" { S.push(empty(), 1) == S.of([true]) }`;
     const reports = runTests(text, options);
     expect(reports.map((t) => t.failure)).toEqual([undefined, undefined, undefined]);
 });
 it('keeps rejects last-item grouping and later-definition hiding with imports', () => {
     const text = `import Stack as S
- rejects "type-mismatch" { fn helper(x) { S.push(S.empty, x) }
+ rejects "type-mismatch" { fn helper(x) { S.push(S.empty(), x) }
  helper(1) == S.of([true]) }
  fn helper(x) { x + 1 }
  test "later helper" { assertEqual(helper(1), 2) }
@@ -86,7 +86,7 @@ it('attributes failures raised in dependency helpers to their own file and sourc
 });
 it('host exports select root private functions and members using root bindings', () => {
     const text =
-        'import Stack as S\nfn privateHelper(x) { S.push(S.empty, x) }\nfn take(x) { let S.(xs) = x\n xs }';
+        'import Stack as S\nfn privateHelper(x) { S.push(S.empty(), x) }\nfn take(x) { let S.(xs) = x\n xs }';
     const target = cTestTarget('test');
     const lib = compileLibrary(text, {
         ...options,
@@ -121,7 +121,7 @@ it('CLI supplies canonical filesystem identity, source root, tests and diagnosti
         const main = join(dir, 'app', 'main.lm');
         writeFileSync(
             main,
-            'import collections/Stack as S\n{ let S.(xs) = S.push(S.empty, 4)\n match xs { [n] -> Console.print("${n}")\n _ -> () } }',
+            'import collections/Stack as S\n{ let S.(xs) = S.push(S.empty(), 4)\n match xs { [n] -> Console.print("${n}")\n _ -> () } }',
         );
         for (const target of ['reference', 'js']) {
             const result = cli(['run', main, '--source-root', dir, '--target', target]);
@@ -134,7 +134,7 @@ it('CLI supplies canonical filesystem identity, source root, tests and diagnosti
         );
         writeFileSync(
             main,
-            'import ../collections/Stack as S\n{ let S.(xs) = S.push(S.empty, 4)\n match xs { [n] -> Console.print("${n}")\n _ -> () } }',
+            'import ../collections/Stack as S\n{ let S.(xs) = S.push(S.empty(), 4)\n match xs { [n] -> Console.print("${n}")\n _ -> () } }',
         );
         expect(cli(['run', main, '--target', 'reference']).stdout).toBe('4\n');
         writeFileSync(main, 'import collections/STACK\n1');
@@ -236,7 +236,7 @@ it('settles builtin declaration failures inside imported rejection contexts', ()
     const reports = runTests(
         `import Stack
 rejects "duplicate-type" { type Int := Bool }
-rejects "type-mismatch" { fn value() { Stack.empty }
+rejects "type-mismatch" { fn value() { Stack.empty() }
  value() == true }`,
         options,
     );

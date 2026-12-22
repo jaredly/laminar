@@ -361,8 +361,8 @@ impl T {
 T.two()`,
         diagnostics: ['constant-name'],
     },
-    'refused constant that is used': {
-        source: `fn f() { 1 }\nconst c = f() + true\nc`,
+    'refused zero-argument function that is used': {
+        source: `fn f() { 1 }\nfn c() { f() + true }\nc()`,
         diagnostics: mismatch,
         trap: 'type-mismatch',
         absent: ['c'],

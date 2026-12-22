@@ -575,7 +575,7 @@ function checkValueBody(
     if (ctx.options.recovery && stated) ctx.expectTails(body, stated);
     const value = ctx.linear(body, sub, wanted);
     // The value of a constant is shared by every read, whatever its initializer built.
-    const frozen = ctx.options.linearTypes && n === ctx.rootFunction && n.constant === true;
+    const frozen = n === ctx.rootFunction && n.constant === true;
     return {
         result: plain(value, frozen ? SHARED : ctx.ownership.modeOf(body)),
         passedOn: new Set(),

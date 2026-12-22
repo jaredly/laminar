@@ -1,0 +1,6 @@
+type error [pure-constant]: The constant `limit` is not available in pure mode, which has no shared values and so no top-level constants
+  --> codes/pure-constant.lm:1:1
+    |
+  1 | const limit = 10
+    | ^^^^^^^^^^^^^^^^
+  = help: write a function of no arguments and call it (`fn name() { ... }`), or start the file with `// laminar: dual`

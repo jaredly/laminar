@@ -28,11 +28,12 @@ import { backendError } from '../src/frontend/unit-check.ts';
 import type { IRBlock, IRUnit, Instruction, TypedProgram } from '../src/typed-ir/typed-ir.ts';
 import { nestedBlocks } from '../src/typed-ir/typed-ir.ts';
 
-type Options = { mode?: 'pure' | 'dual'; typeErrors?: 'strict' | 'defer' };
+type Options = { typeErrors?: 'strict' | 'defer' };
 
 /** The units as lowered, each constant's initializer in its unit: what is evaluated. */
 const program = (source: string, options: Options = {}) => {
-    const given = { mode: 'pure' as const, ...options };
+    // Only dual mode has constants.
+    const given = { mode: 'dual' as const, ...options };
     return lowerCheckedUnits(analyzeProgram(programSource(source, given), given));
 };
 /** The value of each constant, by the name it has in the source. */
@@ -211,25 +212,14 @@ const safe = try { divide(1, 0) } catch { _ -> -1 }`);
         expect(named(v, 'safe')).toEqual(int(-1));
     });
 
-    it('evaluates dual mode, and shares nothing a later read can change', () => {
+    it('shares nothing a later read can change', () => {
         const v = values(
-            `// laminar: dual
-const v = [: 1, 2 :]
+            `const v = [: 1, 2 :]
 const w = try { let mut x = dup(v)
  x[0] := 9
- x } catch { _ -> [: :] }`,
-            { mode: 'dual' },
-        );
-        expect(named(v, 'v')).toEqual({ tag: 'vector', items: [int(1), int(2)] });
-        expect(named(v, 'w')).toEqual({ tag: 'vector', items: [int(9), int(2)] });
-    });
-
-    it('does not let a pure-mode read change the constant it read', () => {
-        const v = values(`const v = [: 1, 2 :]
-const w = try { let x = v
- x[0] := 9
  x } catch { _ -> [: :] }
-const again = v`);
+const again = v`,
+        );
         expect(named(v, 'v')).toEqual({ tag: 'vector', items: [int(1), int(2)] });
         expect(named(v, 'w')).toEqual({ tag: 'vector', items: [int(9), int(2)] });
         expect(named(v, 'again')).toEqual(named(v, 'v'));
@@ -292,12 +282,12 @@ const forever = spin(0)`;
     });
 
     it('charges steps to the constant that takes them', () => {
-        // Each `count` takes about 1600 steps, so reading both would not fit in 1700.
+        // Each `count` takes about 1800 steps, so reading both would not fit in 1850.
         const source = `const both = heavy + other
-fn count(n: Int) { if dup(~n) == 0 then 0 else count(n - 1) + 1 }
+fn count(n: Int) { if n == 0 then 0 else count(n - 1) + 1 }
 const heavy = count(100)
 const other = count(100) + 1`;
-        expect(named(values(source, {}, { maxSteps: 1700 }), 'both')).toEqual(int(201));
+        expect(named(values(source, {}, { maxSteps: 1850 }), 'both')).toEqual(int(201));
         const error = failure(source, {}, { maxSteps: 1000 });
         expect(error.code).toBe('constant-budget');
         expect(error.message).toContain('`heavy`');
@@ -366,7 +356,7 @@ const a = 1`;
     it('stops at a value nested too deeply to keep', () => {
         const source = `type Chain := [End, Link(Chain)]
 fn chain(n: Int) {
-    if dup(~n) == 0 then Chain.End else Chain.Link(chain(n - 1))
+    if n == 0 then Chain.End else Chain.Link(chain(n - 1))
 }
 const deep = chain(15000)`;
         const error = failure(source, {}, { maxSteps: 100_000_000 });
@@ -457,17 +447,15 @@ f() + g()`);
         expect(typed.units.some((u) => u.definition && !u.constant)).toBe(true);
     });
 
-    it('still runs a program that has them, in either mode', () => {
-        for (const mode of ['pure', 'dual'] as const) {
-            const typed = checkSource(
-                `const a = 20
+    it('still runs a program that has them', () => {
+        const typed = checkSource(
+            `const a = 20
 const b = a + 1
 fn f() { b * 2 }
 f()`,
-                { mode },
-            );
-            expect(executeTypedProgram(typed)).toBe(42);
-        }
+            { mode: 'dual' },
+        );
+        expect(executeTypedProgram(typed)).toBe(42);
     });
 
     it('marks a constant that deferred checking recovered', () => {
@@ -517,9 +505,7 @@ use()`;
 
     it('gives the program the value of every constant, as the evaluator found it', () => {
         const typed = finalized(source);
-        expect(typed.constants).toEqual(
-            evaluateConstants(program(source, { mode: 'dual' })).entries,
-        );
+        expect(typed.constants).toEqual(evaluateConstants(program(source)).entries);
         expect(typed.constants!.map((e) => e.value)).toEqual([
             int(55),
             str('w55'),
@@ -529,7 +515,7 @@ use()`;
     });
 
     it('leaves a program without constants as it is', () => {
-        const typed = program('fn f() 1\nf()', { mode: 'dual' });
+        const typed = program('fn f() 1\nf()');
         expect(finalizeConstants(typed)).toBe(typed);
         expect(finalized('fn f() 1\nf()').constants).toBeUndefined();
     });
@@ -568,7 +554,7 @@ use()`;
     });
 
     it('takes a value already found for a constant, and what reads it sees that', () => {
-        const raw = program(source, { mode: 'dual' });
+        const raw = program(source);
         const found = evaluateConstants(raw);
         const size = found.entries.find((e) => e.definition.endsWith('%40size'))!;
         const known = constantPool([{ ...size, value: int(99) }]);

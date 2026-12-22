@@ -55,15 +55,15 @@ const codes = (outcome: ReplOutcome) =>
 describe('incremental definitions', () => {
     it('runs the plan example across three cells', () => {
         const s = new Session();
-        const first = s.submit('fn inc(n) { n + 1 }\nconst base = 40');
+        const first = s.submit('fn inc(n) { n + 1 }\nfn base() { 40 }');
         expect(first.kind).toBe('declared');
         if (first.kind === 'declared')
             expect(first.declared).toEqual([
                 { name: 'inc', kind: 'function', type: '(Int) ={![]}> Int' },
-                { name: 'base', kind: 'constant', type: 'Int' },
+                { name: 'base', kind: 'function', type: '() ={![]}> Int' },
             ]);
-        expect(value(s.submit('inc(base)'))).toBe('41 : Int');
-        const third = s.submit('fn twiceMore(n) { inc(inc(n)) }\ntwiceMore(base)');
+        expect(value(s.submit('inc(base())'))).toBe('41 : Int');
+        const third = s.submit('fn twiceMore(n) { inc(inc(n)) }\ntwiceMore(base())');
         expect(value(third)).toBe('42 : Int');
         expect(s.ledger.map((f) => f.id)).toEqual(['cell-1', 'cell-3']);
         expect(value(s.submit('twiceMore(1)'))).toBe('3 : Int');
@@ -87,11 +87,11 @@ describe('incremental definitions', () => {
                 [
                     'fn isEven(n: Int): Bool { if !n == 0 { true } else { isOdd(n - 1) } }',
                     'fn isOdd(n: Int): Bool { if !n == 0 { false } else { isEven(n - 1) } }',
-                    'const limit = 10',
+                    'fn limit() { 10 }',
                 ].join('\n'),
             ).kind,
         ).toBe('declared');
-        expect(value(s.submit('isEven(limit)'))).toBe('true : Bool');
+        expect(value(s.submit('isEven(limit())'))).toBe('true : Bool');
     });
 
     it('keeps explicit signatures with their definitions and supports recursion', () => {
@@ -157,10 +157,10 @@ describe('expressions', () => {
 
     it('does not remember a value: evaluating again needs another submission', () => {
         const s = new Session();
-        s.submit('const base = 40');
-        s.submit('base + 1');
-        expect(s.ledger.map((f) => f.text)).toEqual(['const base = 40']);
-        expect(s.submit('base + 1').kind).toBe('value');
+        s.submit('fn base() { 40 }');
+        s.submit('base() + 1');
+        expect(s.ledger.map((f) => f.text)).toEqual(['fn base() { 40 }']);
+        expect(s.submit('base() + 1').kind).toBe('value');
     });
 
     it('stays strict: a type error is refused before anything runs', () => {
@@ -182,17 +182,17 @@ describe('mixed cells', () => {
 
     it('commits nothing when the expression fails to check', () => {
         const s = new Session();
-        s.submit('const keep = 1');
+        s.submit('fn keep() { 1 }');
         const out = s.submit('fn extra(n) { n }\nextra(1) + "a"');
         expect(out.kind).toBe('error');
         expect(s.ledger.map((f) => f.id)).toEqual(['cell-1']);
         expect(s.submit('extra(1)').kind).toBe('error');
-        expect(value(s.submit('keep'))).toBe('1 : Int');
+        expect(value(s.submit('keep()'))).toBe('1 : Int');
     });
 
     it('rolls a mixed cell back when fuel runs out, keeping earlier declarations', () => {
         const s = new Session({ limits: { maxSteps: 5_000 } });
-        s.submit('const keep = 1');
+        s.submit('fn keep() { 1 }');
         const out = s.submit(
             'fn spin(n: Int): Int { if !n == 0 { 0 } else { 1 + spin(n - 1) } }\nspin(1000000)',
         );
@@ -202,7 +202,7 @@ describe('mixed cells', () => {
         // The cell's own declaration was not committed; the session is unchanged and still works.
         expect(s.ledger.map((f) => f.id)).toEqual(['cell-1']);
         expect(s.submit('spin(1)').kind).toBe('error');
-        expect(value(s.submit('keep + 1'))).toBe('2 : Int');
+        expect(value(s.submit('keep() + 1'))).toBe('2 : Int');
         // The same function is accepted when the expression stays within budget.
         const ok = s.submit(
             'fn spin(n: Int): Int { if !n == 0 { 0 } else { 1 + spin(n - 1) } }\nspin(10)',
@@ -247,7 +247,7 @@ describe('diagnostics', () => {
     it('maps type errors to local positions in the new cell', () => {
         const s = new Session();
         s.submit('fn id(x) { x }');
-        const out = s.submit('const k = 1\nid(1) + "a"');
+        const out = s.submit('fn k() { 1 }\nid(1) + "a"');
         expect(out.kind).toBe('error');
         if (out.kind !== 'error') return;
         const primary = out.diagnostics[0]!.primary!;
@@ -257,8 +257,8 @@ describe('diagnostics', () => {
 
     it('does not let a separate cell see another cell as a continuation of its line', () => {
         const s = new Session();
-        s.submit('const a = 1 // no trailing newline');
-        expect(value(s.submit('a + 1'))).toBe('2 : Int');
+        s.submit('fn a() { 1 } // no trailing newline');
+        expect(value(s.submit('a() + 1'))).toBe('2 : Int');
     });
 });
 
@@ -283,7 +283,7 @@ describe('malformed and unsupported input', () => {
     for (const [name, text, phase] of rejected)
         it(`rejects ${name}`, () => {
             const s = new Session();
-            s.submit('const keep = 1');
+            s.submit('fn keep() { 1 }');
             const out = s.submit(text);
             expect(out.kind).toBe('error');
             if (out.kind !== 'error') return;
@@ -296,28 +296,36 @@ describe('malformed and unsupported input', () => {
 
     it('explains an unsupported item at its position', () => {
         const s = new Session();
-        const out = s.submit('const a = 1\ntest "x" { 1 }');
+        const out = s.submit('fn a() { 1 }\ntest "x" { 1 }');
         expect(out.kind === 'error' && out.diagnostics[0]).toMatchObject({
             code: 'repl-unsupported',
             primary: { cell: 'cell-1', line: 2, column: 1 },
         });
     });
 
+    it('rejects a constant, which pure mode does not have', () => {
+        const s = new Session();
+        const out = s.submit('const base = 40');
+        expect(out.kind === 'error' && out.phase).toBe('check');
+        expect(codes(out)).toEqual(['pure-constant']);
+        expect(s.ledger).toEqual([]);
+    });
+
     it('rejects redefinition and shadowing across cells', () => {
         const s = new Session();
-        s.submit('const x = 1');
-        expect(codes(s.submit('const x = 2'))).toContain('duplicate-definition');
-        expect(value(s.submit('x'))).toBe('1 : Int');
+        s.submit('fn x() { 1 }');
+        expect(codes(s.submit('fn x() { 2 }'))).toContain('duplicate-definition');
+        expect(value(s.submit('x()'))).toBe('1 : Int');
     });
 
     it('reports the cell, session and parse limits', () => {
         const s = new Session({ limits: { maxCellChars: 30, maxSessionChars: 50 } });
-        expect(codes(s.submit('const aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa = 1'))).toEqual([
+        expect(codes(s.submit('fn aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa() { 1 }'))).toEqual([
             'repl-cell-too-large',
         ]);
-        expect(s.submit('const a = 11111111111').kind).toBe('declared');
-        expect(s.submit('const b = 22222222222').kind).toBe('declared');
-        const over = s.submit('const c = 33333333333');
+        expect(s.submit('fn a() { 11111111111 }').kind).toBe('declared');
+        expect(s.submit('fn b() { 22222222222 }').kind).toBe('declared');
+        const over = s.submit('fn c() { 33333333333 }');
         expect(over.kind === 'error' && over.phase).toBe('limit');
         expect(codes(over)).toEqual(['repl-session-too-large']);
         expect(s.ledger).toHaveLength(2);
@@ -352,17 +360,17 @@ describe('boundaries between cells', () => {
 
     it('keeps a trailing comment out of a declaration-only fragment', () => {
         const s = new Session();
-        s.submit('const a = 1\n/// orphan doc');
-        expect(s.ledger[0]!.text).toBe('const a = 1');
-        expect(s.submit('const b = 2').kind).toBe('declared');
+        s.submit('fn a() { 1 }\n/// orphan doc');
+        expect(s.ledger[0]!.text).toBe('fn a() { 1 }');
+        expect(s.submit('fn b() { 2 }').kind).toBe('declared');
     });
 
     it('treats a mixed cell whose expression follows a comment line like any other', () => {
         const s = new Session();
-        const out = s.submit('const a = 1 // one\nconst b = 2\n/* then */ a + b');
+        const out = s.submit('fn a() { 1 } // one\nfn b() { 2 }\n/* then */ a() + b()');
         expect(value(out)).toBe('3 : Int');
-        expect(s.ledger[0]!.text).toBe('const a = 1 // one\nconst b = 2');
-        expect(value(s.submit('b'))).toBe('2 : Int');
+        expect(s.ledger[0]!.text).toBe('fn a() { 1 } // one\nfn b() { 2 }');
+        expect(value(s.submit('b()'))).toBe('2 : Int');
     });
 });
 
@@ -371,14 +379,14 @@ describe('what a program contains', () => {
         const s = new Session();
         s.submit('fn inc(n) { n + 1 }');
         s.submit('inc(1)');
-        s.submit('const k = 2\ninc(k)');
+        s.submit('fn k() { 2 }\ninc(k())');
         s.submit('inc(inc(1))');
         expect(s.programs).toHaveLength(3);
         for (const { program } of s.programs)
             expect(program.units.filter((u) => !u.definition)).toHaveLength(1);
         // Earlier expressions are never part of the joined source.
         for (const { source } of s.programs.slice(1)) expect(source).not.toContain('inc(1)\n');
-        expect(s.programs.at(-1)!.source).toBe('fn inc(n) { n + 1 }\nconst k = 2\ninc(inc(1))\n');
+        expect(s.programs.at(-1)!.source).toBe('fn inc(n) { n + 1 }\nfn k() { 2 }\ninc(inc(1))\n');
     });
 
     it('does not re-evaluate an earlier expression whose evaluation would fail', () => {
@@ -457,7 +465,7 @@ describe('formatting', () => {
 });
 
 describe('playground help example', () => {
-    it('works as a REPL cell, and its const is kept while its let is not', () => {
+    it('works as a REPL cell, and its fn is kept while its let is not', () => {
         // The starter is a default-platform document, so its cell prints under that platform.
         const checker = playgroundPromptChecker('fn main() { Console.print("x") }');
         let output = '';
@@ -470,9 +478,9 @@ describe('playground help example', () => {
         // The starter prints under the platform whether it runs as a document or a cell.
         expect(output).toBe('81\n');
         expect(s.ledger).toHaveLength(1);
-        expect(value(s.submit('inc(base)'))).toBe('41 : Int');
+        expect(value(s.submit('inc(base())'))).toBe('41 : Int');
         expect(codes(s.submit('doubled'))).not.toEqual([]);
-        expect(codes(s.submit('const base = 1'))).not.toEqual([]);
+        expect(codes(s.submit('fn base() { 1 }'))).not.toEqual([]);
     });
 });
 
@@ -676,7 +684,7 @@ describe('reload replay', () => {
         { id: '1', text: 'fn bigtwo(n: Int) { bigger(n + 5) }' },
         { id: '2', text: 'fn mouseName(m: Mouse) { m.name }' },
         { id: '3', text: 'fn veryBig(n: Int) { bigger(bigger(n)) }' },
-        { id: '4', text: 'const june = Mouse.{name: "June"}' },
+        { id: '4', text: 'fn june() { Mouse.{name: "June"} }' },
     ];
     const checker = (document: string) =>
         playgroundPromptChecker(document, { typeErrors: 'defer' });
@@ -712,7 +720,7 @@ describe('reload replay', () => {
     it('keeps an independent later cell and drops a dependent one', () => {
         const ledger: ReplFragment[] = [
             ...cells,
-            { id: '5', text: 'fn juneName() { june.name }' },
+            { id: '5', text: 'fn juneName() { june().name }' },
             { id: '6', text: 'fn independent(n: Int) { n * 2 }' },
             { id: '7', text: 'fn usesIndependent(n: Int) { independent(n) + 1 }' },
         ];
@@ -731,8 +739,8 @@ describe('reload replay', () => {
 
     it('removes a whole multi-declaration cell, including its compatible names', () => {
         const ledger: ReplFragment[] = [
-            { id: '1', text: 'const june = Mouse.{name: "June"}\nconst answer = 42' },
-            { id: '2', text: 'const doubled = answer * 2' },
+            { id: '1', text: 'fn june() { Mouse.{name: "June"} }\nfn answer() { 42 }' },
+            { id: '2', text: 'fn doubled() { answer() * 2 }' },
             { id: '3', text: 'fn fine(n: Int) { n + 1 }' },
         ];
         const result = replayed(ledger, after);
@@ -928,15 +936,15 @@ describe('Direct Wasm prompt execution', () => {
                 false,
             ),
         });
-        expect(s.submit('fn inc(n: Int): Int { n + 1 }\nconst base = 40', 'wasm').kind).toBe(
+        expect(s.submit('fn inc(n: Int): Int { n + 1 }\nfn base() { 40 }', 'wasm').kind).toBe(
             'declared',
         );
         // A mixed cell: its declaration is retained with its value, from either engine.
-        const mixed = s.submit('fn twice(n: Int): Int { inc(inc(n)) }\ntwice(base)', 'wasm');
+        const mixed = s.submit('fn twice(n: Int): Int { inc(inc(n)) }\ntwice(base())', 'wasm');
         expect(value(mixed)).toBe('42 : Int');
         expect(s.ledger.map((f) => f.id)).toEqual(['cell-1', 'cell-2']);
         expect(value(s.submit('twice(1)', 'reference'))).toBe('3 : Int');
-        expect(value(s.submit('inc(twice(base))', 'wasm'))).toBe('43 : Int');
+        expect(value(s.submit('inc(twice(base()))', 'wasm'))).toBe('43 : Int');
 
         // A mixed cell whose expression traps on Wasm retains nothing, like a reference fault.
         const trapped = s.submit('fn zero(n: Int): Int { 10 / n }\nzero(0)', 'wasm');
@@ -949,7 +957,7 @@ describe('Direct Wasm prompt execution', () => {
         expect(unsupported.kind === 'error' && unsupported.phase).toBe('unsupported');
         expect(codes(unsupported)).toEqual(['unsupported-representation']);
         expect(s.ledger.map((f) => f.id)).toEqual(['cell-1', 'cell-2']);
-        expect(value(s.submit('base', 'wasm'))).toBe('40 : Int');
+        expect(value(s.submit('base()', 'wasm'))).toBe('40 : Int');
     });
 
     it('streams program output apart from the value and never calls the evaluator', () => {

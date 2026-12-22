@@ -8,8 +8,8 @@
  *   generic definition that specialization instantiates as it does any other.
  * - A read of a scalar, boolean or string constant is a literal of the value read.
  * - A read of an aggregate stays a call of its definition, marked with it (`call.constant`).
- *   Every read is a shared, immutable value, in both modes, and nothing here copies it on a
- *   read or treats a mode differently. Until permanent shared storage exists (phase 4 of
+ *   Every read is a shared, immutable value (only dual mode has constants), and nothing here
+ *   copies it on a read. Until permanent shared storage exists (phase 4 of
  *   docs/plans/computed-consts.md) the builder is what gives a read its storage: it makes a new
  *   value each time, which no one changes, and phase 4 replaces it with one object per program.
  * - The program carries the values (`TypedProgram.constants`), and the units rewritten here are

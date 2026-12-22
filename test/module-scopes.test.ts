@@ -13,7 +13,8 @@ impl Stack {
 }
 fn fill(stack, items) { match items { [] -> stack
  [item, ...rest] -> fill(Stack.push(stack, item), rest) } }`;
-function check(text: string, files: Record<string, string> = {}, mode: 'pure' | 'dual' = 'pure') {
+// The Stack module has a constant, which only dual mode has.
+function check(text: string, files: Record<string, string> = {}, mode: 'pure' | 'dual' = 'dual') {
     return checkProgram(
         { id: '/app/main.lm', path: '/app/main.lm', text },
         {
@@ -37,13 +38,24 @@ it('links qualified and aliased generic members and private recursive helpers', 
     expect(p.units.some((u) => u.definition?.includes('fill'))).toBe(true);
     expect(p.imports.some((i) => i.definition.includes('native/S.'))).toBe(false);
 });
-it('imports constants as fresh calls including references in other constants in both modes', () => {
-    for (const mode of ['pure', 'dual'] as const)
-        check(
-            'import Stack as S exposing [empty, push]\nconst another = S.empty\npush(another, 1)',
-            {},
-            mode,
-        );
+it('imports constants, including references in other constants', () => {
+    check('import Stack as S exposing [empty, push]\nconst another = S.empty\npush(another, 1)');
+});
+it('refuses a constant of an imported module in pure mode, at its declaration', () => {
+    try {
+        check('import Stack as S\nS.of([1])', {}, 'pure');
+        throw Error('accepted');
+    } catch (e) {
+        expect(e).toBeInstanceOf(CompileError);
+        const [found, ...more] = (e as CompileError).diagnostics;
+        expect(more).toEqual([]);
+        expect(found!.code).toBe('pure-constant');
+        expect(found!.message).toContain('`Stack.empty`');
+        // The span is in the module that declares the constant, not in the program that imports it.
+        expect(found!.primary!.sourceId).toBe('/app/Stack.lm');
+        const { start, end } = found!.primary!.span;
+        expect(stack.slice(start, end)).toBe('const empty = Stack.([])');
+    }
 });
 it('resolves exposed nested types, aliases, constructors, annotations and patterns', () => {
     check(
@@ -51,7 +63,7 @@ it('resolves exposed nested types, aliases, constructors, annotations and patter
     );
 });
 it('allows lexical shadowing of imported values and protects invented builtin calls', () => {
-    check('import Stack exposing [push]\nfn f(push) { push(1) }\nf(fn (x) !x)');
+    check('import Stack exposing [push]\nfn f(push) { push(1) }\nf(fn (mut x) !x)');
 });
 it('keeps private members and transitive names inaccessible', () => {
     refusal('import Stack\nStack.fill(1, [])', 'unknown-member');
@@ -113,7 +125,9 @@ it('resolves qualified and exposed lens callees in both modes', () => {
  first(~pair) := 7
  let (a, _) = pair
  a }`,
-            { '/app/Cell.lm': 'type Cell := Int\nimpl Cell { fn first(~(a, b)) ~a }' },
+            {
+                '/app/Cell.lm': 'type Cell := Int\nimpl Cell { fn first(~(a, b)) ~a }',
+            },
             mode,
         );
         expect(executeTypedProgram(p)).toBe(7);
@@ -154,32 +168,29 @@ it('keeps diagnostics readable and suggestions public', () => {
     expect(e.render()).not.toContain('Did you mean S.fill');
 });
 
-it('preserves imported constant freshness at runtime in both modes', () => {
-    for (const mode of ['pure', 'dual'] as const) {
-        const p = check(
-            'import Stack as S exposing [empty]\nconst a = empty\n(S.push(a, 1), S.push(a, 2))',
-            {},
-            mode,
-        );
-        expect(() => executeTypedProgram(p)).not.toThrow();
-    }
+it('shares an imported constant between its reads at runtime', () => {
+    const p = check(
+        'import Stack as S exposing [empty]\nconst a = empty\n(S.push(a, 1), S.push(a, 2))',
+    );
+    // Neither push changes the constant the other reads.
+    expect(executeTypedProgram(p)).toEqual([
+        { kind: 'variant', name: 'Stack', items: [[1]] },
+        { kind: 'variant', name: 'Stack', items: [[2]] },
+    ]);
 });
-it('computes a constant from an imported one, or a function of the module, in both modes', () => {
-    for (const mode of ['pure', 'dual'] as const) {
-        const p = check(
-            `import Stack as S exposing [empty]
+it('computes a constant from an imported one, or a function of the module', () => {
+    const p = check(
+        `import Stack as S exposing [empty]
 import Sizes
 const pushed = S.push(S.push(empty, 1), 2)
 const doubled = Sizes.double(Sizes.base) + Sizes.limit
 match pushed { S.(items) -> match items { [x, ..._] -> (x, doubled); [] -> (0, doubled) } }`,
-            {
-                '/app/Sizes.lm':
-                    'type Sizes := Int\nimpl Sizes { const base = 20 + 1\n const limit = double(base) - 40\n fn double(n) { n * 2 } }',
-            },
-            mode,
-        );
-        expect(executeTypedProgram(p)).toEqual([2, 44]);
-    }
+        {
+            '/app/Sizes.lm':
+                'type Sizes := Int\nimpl Sizes { const base = 20 + 1\n const limit = double(base) - 40\n fn double(n) { n * 2 } }',
+        },
+    );
+    expect(executeTypedProgram(p)).toEqual([2, 44]);
 });
 it('deduplicates implementation units across canonical alias routes', () => {
     const host = new MemoryModuleHost(
@@ -192,7 +203,7 @@ it('deduplicates implementation units across canonical alias routes', () => {
             path: '/app/main.lm',
             text: 'import Stack as A\nimport alternate/Stack as B\nB.push(A.empty, 1)',
         },
-        { host },
+        { host, mode: 'dual' },
     );
     expect(checked.graph.order).toHaveLength(2);
     expect(new Set(checked.elaborations.map((e) => e.id)).size).toBe(checked.elaborations.length);
@@ -204,7 +215,7 @@ it('retains root host export lookup and dependency import-chain marks', () => {
             path: '/app/main.lm',
             text: 'import Stack\nfn privateRoot() { Stack.of([1]) }',
         },
-        { host: new MemoryModuleHost({ '/app/Stack.lm': stack }) },
+        { host: new MemoryModuleHost({ '/app/Stack.lm': stack }), mode: 'dual' },
     );
     expect(checked.rootBindings.values.has('privateRoot')).toBe(true);
     const e = refusal('import Bad', 'unbound-name', {

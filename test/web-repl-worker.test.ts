@@ -343,7 +343,7 @@ it('commits declarations from a matching success and reuses them in later cells'
 
 it('terminates the worker on Stop, and the next cell sees the old declarations only', async () => {
     const { session, workers } = sessionWith(true);
-    await session.submit('const base = 40');
+    await session.submit('fn base() { 40 }');
     const { session: held, workers: heldWorkers } = sessionWith(false);
     const pending = held.submit('fn loop(n) { loop(n) }\nloop(1)');
     expect(held.getState().running).toBe(true);
@@ -363,14 +363,14 @@ it('terminates the worker on Stop, and the next cell sees the old declarations o
     expect(held.ledger).toHaveLength(0);
     // A fresh worker serves the next submission with the same ledger.
     expect(workers).toHaveLength(1);
-    expect(await session.submit('base + 2')).toBe('accepted');
+    expect(await session.submit('base() + 2')).toBe('accepted');
     expect(workers).toHaveLength(2);
     expect(workers[1]!.requests[0]!.accepted).toHaveLength(1);
 });
 
 it('drops stale replies after Reset and mismatched operation IDs', async () => {
     const { session, workers } = sessionWith(false);
-    const first = session.submit('const a = 1');
+    const first = session.submit('fn a() { 1 }');
     const request = workers[0]!.requests[0]!;
     // A reply with the wrong operation ID does not settle or commit anything.
     workers[0]!.reply(request, { operation: request.operation + 1 });
@@ -384,7 +384,7 @@ it('drops stale replies after Reset and mismatched operation IDs', async () => {
     expect(session.getState().cells).toHaveLength(0);
     expect(session.generation).toBe(1);
     // The new session accepts a cell under the new generation.
-    const second = session.submit('const a = 1');
+    const second = session.submit('fn a() { 1 }');
     workers[1]!.reply(workers[1]!.requests[0]!);
     expect(await second).toBe('accepted');
     expect(session.ledger).toHaveLength(1);
@@ -392,7 +392,7 @@ it('drops stale replies after Reset and mismatched operation IDs', async () => {
 
 it('does not commit when the worker crashes or the wall-clock limit passes', async () => {
     const crash = sessionWith(false);
-    const crashed = crash.session.submit('const a = 1');
+    const crashed = crash.session.submit('fn a() { 1 }');
     crash.workers[0]!.onerror?.({ message: 'boom' });
     expect(await crashed).toBe('rejected');
     expect(crash.workers[0]!.terminated).toBe(true);
@@ -402,7 +402,7 @@ it('does not commit when the worker crashes or the wall-clock limit passes', asy
     });
 
     const slow = sessionWith(false, 10);
-    expect(await slow.session.submit('const a = 1')).toBe('rejected');
+    expect(await slow.session.submit('fn a() { 1 }')).toBe('rejected');
     expect(slow.workers[0]!.terminated).toBe(true);
     expect(slow.session.getState().cells[0]!.result).toEqual({
         kind: 'stopped',
@@ -880,7 +880,7 @@ it('replaces document errors on each attempt without replaying or trimming promp
     const { session, workers } = await sessionFor(5_000, 0);
     await session.runDocument(defaultDocument, { engine: 'ts' });
     await until(() => session.getState().document.status === 'finished');
-    expect(await session.submit('const retained = 21', 'ts')).toBe('accepted');
+    expect(await session.submit('fn retained() { 21 }', 'ts')).toBe('accepted');
     const cells = session.getState().cells;
 
     const hosted = demoDocument('    Console.print("not run on Wasm")');
@@ -923,7 +923,7 @@ it('replaces document errors on each attempt without replaying or trimming promp
     expect(session.getState().cells).toBe(cells);
     expect(session.getState().omitted).toBe(0);
     expect(cellRequests(workers)).toHaveLength(1);
-    expect(await session.submit('retained * 2', 'ts')).toBe('accepted');
+    expect(await session.submit('retained() * 2', 'ts')).toBe('accepted');
     expect(lastOutcome(session)).toMatchObject({
         kind: 'value',
         value: '42',
@@ -1025,7 +1025,7 @@ it('a Run drops only the prompt cells the new document breaks', async () => {
     const { session } = await sessionFor();
     const before = 'type Mouse := {name: String}\n';
     expect(await session.runDocument(before)).toEqual({ kind: 'activated', entry: false });
-    expect(await session.submit('const june = Mouse.{name: "June"}')).toBe('accepted');
+    expect(await session.submit('fn june() { Mouse.{name: "June"} }')).toBe('accepted');
     expect(await session.submit('fn mouseName(m: Mouse) { m.name }')).toBe('accepted');
     expect(session.ledger).toHaveLength(2);
 
@@ -1044,7 +1044,7 @@ it('a Run drops only the prompt cells the new document breaks', async () => {
     expect(session.getState().scope.prompt.map((item) => item.name)).toEqual(['mouseName']);
     expect(session.getState().cells.map((cell) => cell.cell)).toEqual(['1', '2']);
     // The removed name is gone, while the compatible cell still works.
-    expect(await session.submit('june')).toBe('rejected');
+    expect(await session.submit('june()')).toBe('rejected');
     expect(await session.submit('mouseName(Mouse.{name: "Ada", age: 36})')).toBe('accepted');
     expect(session.getState().cells.at(-1)?.result).toMatchObject({
         kind: 'outcome',
@@ -1173,7 +1173,7 @@ const reloadCells = [
     'fn bigtwo(n: Int) { bigger(n + 5) }',
     'fn mouseName(m: Mouse) { m.name }',
     'fn veryBig(n: Int) { bigger(bigger(n)) }',
-    'const june = Mouse.{name: "June"}',
+    'fn june() { Mouse.{name: "June"} }',
     'fn marker() { () }\ntry { Console.print("PROMPT-ONCE") } catch { IoError(_) -> () }',
 ];
 
@@ -1561,7 +1561,7 @@ it('does not reopen a cancelled revision until another edit or an explicit Run',
         const before = 'type Mouse := {name: String}\n';
         expect(await session.runDocument(before)).toEqual({ kind: 'activated', entry: false });
         await flushMicrotasks();
-        expect(await session.submit('const june = Mouse.{name: "June"}')).toBe('accepted');
+        expect(await session.submit('fn june() { Mouse.{name: "June"} }')).toBe('accepted');
 
         const after = 'type Mouse := {name: String, age: Int}\n';
         session.setEditorSource(after);
@@ -2044,8 +2044,10 @@ it('runs a TS prompt cell against the document and ledger without repeating its 
     await until(() => session.getState().status === 'idle', 'the TS document run');
     expect(session.getState().output).toBe('Hello, world!\n');
     expect(session.getState().document.result).toEqual({ kind: 'platform' });
-    expect(await session.submit('const subject = "REPL"')).toBe('accepted');
-    expect(await session.submit("{greeting: greet(subject), letter: 'x'}", 'ts')).toBe('accepted');
+    expect(await session.submit('fn subject() { "REPL" }')).toBe('accepted');
+    expect(await session.submit("{greeting: greet(subject()), letter: 'x'}", 'ts')).toBe(
+        'accepted',
+    );
     expect(lastOutcome(session)).toMatchObject({
         kind: 'value',
         value: '{greeting: "Hello, REPL!", letter: \'x\'}',
@@ -2073,7 +2075,7 @@ it('answers getInput from a TS cell and stops a second suspended cell without co
     expect(await input).toBe('accepted');
     expect(lastOutcome(session)).toMatchObject({ kind: 'value', value: '"Ada"' });
 
-    const stopped = session.submit(`const notRetained = 1\n${read}`, 'ts');
+    const stopped = session.submit(`fn notRetained() { 1 }\n${read}`, 'ts');
     await until(() => session.getState().status === 'input', 'the second TS cell input request');
     session.stop();
     expect(await stopped).toBe('rejected');
@@ -2254,8 +2256,8 @@ it('shares declarations between engines and matches the reference outcomes', asy
         return found;
     };
     const cells = [
-        'fn inc(n: Int): Int { n + 1 }\nconst base = 40',
-        'inc(base)',
+        'fn inc(n: Int): Int { n + 1 }\nfn base() { 40 }',
+        'inc(base())',
         '(inc(1), "two", 3.5, \'c\')',
         '{name: "June", age: inc(2)}',
         '[Some(inc(1)), None]',
@@ -2272,7 +2274,7 @@ it('shares declarations between engines and matches the reference outcomes', asy
     expect(await wasm.session.submit('fn twice(n: Int): Int { inc(inc(n)) }', 'reference')).toBe(
         'accepted',
     );
-    expect(await wasm.session.submit('twice(base)', 'wasm')).toBe('accepted');
+    expect(await wasm.session.submit('twice(base())', 'wasm')).toBe('accepted');
     expect(lastOutcome(wasm.session)).toMatchObject({ kind: 'value', value: '42' });
     expect(await wasm.session.submit('fn thrice(n: Int): Int { twice(inc(n)) }', 'wasm')).toBe(
         'accepted',
@@ -2303,7 +2305,7 @@ it('leaves the ledger alone when a Wasm cell traps, is refused, or cannot run', 
     const { session, workers } = await sessionFor();
     await session.runDocument(helloDocument, { engine: 'wasm' });
     await until(() => session.getState().status === 'idle', 'the Wasm document run');
-    expect(await session.submit('const keep = 1', 'wasm')).toBe('accepted');
+    expect(await session.submit('fn keep() { 1 }', 'wasm')).toBe('accepted');
 
     // A mixed cell: its declaration is retained only if its expression succeeds.
     expect(await session.submit('fn dz(z: Int): Int { 10 / z }\ndz(0)', 'wasm')).toBe('rejected');
@@ -2326,13 +2328,13 @@ it('leaves the ledger alone when a Wasm cell traps, is refused, or cannot run', 
 
     // Check errors are the same on both engines and never reach WebAssembly.
     const { count } = await countingInstances(async () => {
-        expect(await session.submit('keep + true', 'wasm')).toBe('rejected');
+        expect(await session.submit('keep() + true', 'wasm')).toBe('rejected');
     });
     expect(count).toBe(0);
     expect(lastOutcome(session)).toMatchObject({ kind: 'error', phase: 'check' });
 
     // The session is still usable: each failure was one terminal outcome.
-    expect(await session.submit('keep + 1', 'wasm')).toBe('accepted');
+    expect(await session.submit('keep() + 1', 'wasm')).toBe('accepted');
     expect(lastOutcome(session)).toMatchObject({ kind: 'value', value: '2' });
     expect(
         workers.flatMap((worker) =>

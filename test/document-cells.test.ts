@@ -23,8 +23,8 @@ fn f(x) { x + 1 }
 // the cells
 f(1)
 Console.print("hi")  // trailing note
-const two = 2
-f(two)
+fn two() { 2 }
+f(two())
 `;
 
 // Phase 3 of docs/done/retire-implicit-main.md (decision 4): `laminar test` ignores
@@ -36,8 +36,8 @@ fn f(x) { x + 1 }
     const expressions = `f(1)
 
 Console.print("hi")
-const two = 2
-f(two)
+fn two() { 2 }
+f(two())
 `;
     const appHeader = 'app { pf: platform "../" }\n';
     const link = 'fn platformRun() { driver() }\n()\n';
@@ -46,7 +46,7 @@ f(two)
         const authored = helpers + expressions;
         const blanked = blankExpressions(authored, authored.length);
         // Only the expression region differs, character for character in place.
-        expect(blanked).toBe(helpers + '    \n\n                   \nconst two = 2\n      \n');
+        expect(blanked).toBe(helpers + '    \n\n                   \nfn two() { 2 }\n        \n');
         expect(blanked.length).toBe(authored.length);
         const withPlatform = blankExpressions(
             appHeader + authored + link,
@@ -71,12 +71,12 @@ describe('splitDocumentCells', () => {
         // Line breaks and every declaration survive at their authored offsets.
         expect(split.declarations.split('\n').length).toBe(document.split('\n').length);
         expect(split.declarations).toContain('fn f(x) { x + 1 }');
-        expect(split.declarations).toContain('const two = 2');
+        expect(split.declarations).toContain('fn two() { 2 }');
         expect(split.declarations).not.toContain('Console.print');
         expect(split.cells.map((cell) => cell.text)).toEqual([
             'f(1)',
             'Console.print("hi")',
-            'f(two)',
+            'f(two())',
         ]);
         for (const cell of split.cells)
             expect(document.slice(cell.span.start, cell.span.end)).toBe(cell.text);
@@ -499,7 +499,7 @@ describe('the web worker', () => {
         expect(cells.map((end) => [end.cell.id, end.cell.line, end.cell.text])).toEqual([
             ['doc-0', 5, 'f(1)'],
             ['doc-1', 6, 'Console.print("hi")'],
-            ['doc-2', 8, 'f(two)'],
+            ['doc-2', 8, 'f(two())'],
         ]);
         expect(cells[0]!.outcome).toMatchObject({ kind: 'value', value: '2', type: 'Int' });
         expect(ends.at(-1)).toMatchObject({ kind: 'document' });

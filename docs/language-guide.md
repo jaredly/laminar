@@ -222,7 +222,8 @@ every value to be used. To keep a value available, borrow it or explicitly copy 
 `dup(~n)` copies the contents while preserving `n`. `!n` is shorthand for `dup(~n)`;
 `!record.field` and `!vector[index]` also copy places. After the later `n` read, that storage
 is empty until assigned again. Plain pure-mode values can change type when replenished.
-`mut` and `type linear` belong to dual mode and are rejected in pure mode.
+`mut`, `type linear` and top-level `const` belong to dual mode and are rejected in pure mode: a
+constant is a shared value, and pure mode has none (see [Constants and tests](#constants-and-tests)).
 
 A branch join preserves availability conservatively: if any possible branch consumes a value,
 it cannot be read after the branch unless replenished. This applies to short-circuit operators
@@ -667,11 +668,11 @@ regardless of declaration order. Outside the block, use `Type.member`.
 ```laminar
 type Counter := Int
 impl Counter {
-    const zero = Counter.(0)
+    fn zero() { Counter.(0) }
     fn add(Counter.(n), amount) { Counter.(n + amount) }
     fn value(Counter.(n)) { n }
 }
-Counter.zero.add(3).value()
+Counter.zero().add(3).value()
 ```
 
 When a receiver already has a known nominal type, `receiver.member(args)` calls
@@ -699,7 +700,7 @@ For example, these two blocks belong in separate files.
 // file: collections/Stack.lm
 type Stack(a) := List(a)
 impl Stack {
-    const empty = Stack.([])
+    fn empty() { Stack.([]) }
     fn push(Stack.(items), item) { Stack.([item, ...items]) }
 }
 ```
@@ -709,7 +710,7 @@ impl Stack {
 ```laminar
 // file: main.lm
 import collections/Stack as S exposing [empty, push]
-push(S.push(empty, 1), 2)
+push(S.push(empty(), 1), 2)
 ```
 
 Imports must precede other items. Paths are unquoted, slash-separated, and omit `.lm`. Bare
@@ -856,12 +857,21 @@ operations an application may use.
 
 ## Constants and tests
 
-`const name = expression` works at file scope or in an `impl`. The initializer can call
-functions, use operators, and read other constants. It cannot perform effects, read a
-dependency that it does not `inject` itself, or, in strict checking, let an error escape:
-catch whatever it throws. References may point forward, but cycles are rejected.
+`const name = expression` works at file scope or in an `impl`, **in dual mode only**. A constant
+is a value that every read shares, and pure mode has no shared values: each value there has one
+owner. A `const` in pure mode, in the root file or in any imported file, is the error
+`pure-constant`, reported at the declaration. Write a function of no arguments (`fn limit() { 10 }`,
+read as `limit()`) or select dual mode instead.
+
+The initializer can call functions, use operators, and read other constants. It cannot perform
+effects, read a dependency that it does not `inject` itself, or, in strict checking, let an error
+escape: catch whatever it throws. References may point forward, but cycles are rejected. Every
+constant of the program is computed once, while compiling, by the reference evaluator, whether or
+not anything reads it; an error that escapes, a computation that does not finish, or a value that
+cannot be kept (a function, for example) stops the compilation at the initializer.
 
 ```laminar
+// laminar: dual
 const greeting = "hello"
 const pair = (greeting, [1, 2])
 
@@ -870,11 +880,11 @@ fn answer() { 6 * 7 }
 (greeting, greeting, pair, answer())
 ```
 
-A generic empty collection can be used at different types. A constant is not a place: it cannot be borrowed, assigned, indexed, or directly projected as
-storage. Bind it locally first when access requires a place. In dual mode a constant is a shared
-value, like any shared binding: `let mut editable = Type.initial` is rejected, and
+A generic empty collection can be used at different types. A constant is a shared value, like any
+shared binding: it is not a place, so it cannot be borrowed, assigned, indexed, or directly
+projected as storage. `let mut editable = Type.initial` is rejected, and
 `let mut editable = dup(Type.initial)` makes a copy that can be changed. Linear constants are
-rejected. Pure mode has no shared values, so each use of a constant is a value of its own there.
+rejected.
 
 Tests are file-level items:
 

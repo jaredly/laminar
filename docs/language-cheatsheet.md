@@ -36,7 +36,7 @@ reported, and aborts the run (not a trap), and no `try` catches it.
 **Pure (default, or `// laminar: pure`):**
 
 - Every local value read consumes it, including scalars. Unused values may be dropped.
-- `let x = value` creates assignable/borrowable storage. No `mut` or `type linear`.
+- `let x = value` creates assignable/borrowable storage. No `mut`, `type linear` or top-level `const`.
 - Preserve with `dup(~x)` or shorthand `!x`; works for `!r.field`, `!v[i]`.
 - `fn square(x) { dup(~x) * x }` preserves one copy then consumes the original.
 - Reassigning replenishes consumed storage; its type may change.
@@ -45,7 +45,7 @@ reported, and aborts the run (not a trap), and no `try` catches it.
 
 - `let x = ...`, `fn f(x)` = shared immutable, reusable. Cannot borrow/assign `x`.
 - `let mut x = ...`, `fn f(mut x)` = owned. Aggregates move on use; scalar reads can copy.
-- Fresh values are owned. Ordinary `let` freezes them as shared.
+- Fresh values are owned. Ordinary `let` freezes them as shared. Top-level `const` (shared) is dual-only.
 - Shared → owned copy: `dup(sharedValue)`. Owned → copy: `dup(~ownedPlace)` / `!ownedPlace`.
 - NEVER `dup(ownedValue)` or `dup(~sharedValue)`.
 - `let mut ys = dup(xs)` to edit shared `xs`.
@@ -135,7 +135,7 @@ qualify to avoid order dependence. Existing structural variables never auto-wrap
 
 ## Members, modules, constants
 
-- `impl T { fn ...; const ...; type ... }` (prefer newline items). One impl per local nominal
+- `impl T { fn ...; const ...; type ... }` (prefer newline items; `const` is dual-only). One impl per local nominal
   type; none for aliases, imports, builtins, or prelude types. Members call each other by plain name.
 - Known nominal `r.m(a)` = `T.m(r, a)`; NO auto-borrow. Use `Vector.size(~v)`, NOT `v.size()`.
 - `r.m` alone is a field, not a bound method. `T.m` obtains member value; `(r.m)(args)` calls field.
@@ -144,8 +144,10 @@ qualify to avoid order dependence. Existing structural variables never auto-wrap
 - Imports BEFORE other items: `import collections/Stack as S exposing [push, empty]`.
   Unquoted path, no `.lm`; bare from source root, `./` / `../` relative. Exact case; no cycles.
 - Lowercase entry files aren't importable. No wildcards, per-member aliases, or constructor imports.
-- `const name = literalData`: file/impl only; fresh owned value each use; no calls/operators,
-  interpolation/spreads/functions/linear values. Not a place; bind locally before field/index access.
+- `const name = expression`: DUAL MODE ONLY (pure mode: error `pure-constant`, also for imported files;
+  use `fn name() { ... }` and call it). File/impl only. Computed once at compile time by the reference
+  evaluator: may call functions, no effects/dependencies, errors must be caught in strict checking;
+  functions/linear values are refused. A shared read, not a place: `dup(name)` to get a `let mut` copy.
 - Namespace: `type Math := []` plus `impl Math { ... }`.
 - Nominal record defaults: `type Settings := {width: Int = 800, title: String}`;
   `Settings.{title: "Hi"}` fills width. Only nongeneric, nonlinear nominal records; closed

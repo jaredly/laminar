@@ -245,7 +245,7 @@ const limit = 10
 add :: (Int, Int) => Int
 fn add(a, b) { a + b }
 fn scaled(x: Int) { add(x, limit) }
-fn build(x: Int) { Pt.make(!x, x) }
+fn build(x: Int) { Pt.make(x, x) }
 fn viaBuild(x: Int) { build(x).sum() }
 test "build" {
     assertEqual(viaBuild(2), 4)
@@ -256,27 +256,30 @@ test "scaled" {
 viaBuild(3)
 `;
 
+// The file has a constant, so it is dual.
+const dual = { mode: 'dual' } as const;
+
 describe('items of every kind', () => {
     it('are restored where they moved to', () => {
-        both(richFile, {}, cache);
+        both(richFile, {}, cache, dual);
         const moved = richFile
             .replace(/\n/g, '\n\n// between the items\n')
             .replace('fn add(a, b) { a + b }', 'fn add(a,   b) {\n    a + b\n}')
             .replace('type Pt := { x: Int, y: Int }', 'type Pt := {\n    x: Int,\n    y: Int,\n}');
-        const after = both(moved, {}, cache);
+        const after = both(moved, {}, cache, dual);
         expect(after.cached).toBe(0);
         expect(cache.stats.rebased).toBeGreaterThan(5);
-        expect(both(richFile, {}, cache).cached).toBe(0);
+        expect(both(richFile, {}, cache, dual).cached).toBe(0);
     });
 
     it('re-check what an edit reaches, tests and expressions among it', () => {
-        both(richFile, {}, cache);
+        both(richFile, {}, cache, dual);
         // `add` is the same to its users, so its tests and expression are restored.
         const body = richFile.replace('fn add(a, b) { a + b }', 'fn add(a, b) { b + a }');
-        expect(both(body, {}, cache).cached).toBe(1);
+        expect(both(body, {}, cache, dual).cached).toBe(1);
         // A new field changes `Pt`, and what is built from it, and the tests that run them.
         const field = richFile.replace('{ x: Int, y: Int }', '{ x: Int, y: Int, z: Int = 0 }');
-        const after = both(field, {}, cache, { typeErrors: 'defer' });
+        const after = both(field, {}, cache, { typeErrors: 'defer', mode: 'dual' });
         expect(after.cached).toBeGreaterThan(3);
     });
 

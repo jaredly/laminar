@@ -117,12 +117,14 @@ it('summarizes each top-level item with its inferred type and source position', 
             loc: source.indexOf('(identity'),
         },
     ]);
-    const constant = inspectSource('const answer = 42\n{answer}', 'c');
+    // A constant is for dual mode.
+    const dual = '// laminar: dual\nconst answer = 42\n{answer}';
+    const constant = inspectSource(dual, 'c');
     expect(constant.items[0]).toEqual({
         name: 'answer',
         kind: 'constant',
         type: 'Int',
-        loc: 0,
+        loc: dual.indexOf('const'),
         id: rootDefinition('answer'),
     });
     const invalid = inspectSource('1 + true', 'c');

@@ -141,22 +141,20 @@ impl Api {
     });
 
     it('carries opaque constants through imported and exposed constant aliases', () => {
-        for (const mode of ['pure', 'dual'] as const) {
-            const p = checkProgram(
-                root('import Token as T exposing [value]\nconst alias = value\nT.read(alias)'),
-                options(
-                    {
-                        '/app/Token.lm': `type opaque Token := String
+        const p = checkProgram(
+            root('import Token as T exposing [value]\nconst alias = value\nT.read(alias)'),
+            options(
+                {
+                    '/app/Token.lm': `type opaque Token := String
 impl Token {
  const value = Token.("secret")
  fn read(Token.(text)) { text }
 }`,
-                    },
-                    mode,
-                ),
-            );
-            expect(executeTypedProgram(p)).toBe('secret');
-        }
+                },
+                'dual',
+            ),
+        );
+        expect(executeTypedProgram(p)).toBe('secret');
     });
 
     it('resolves exported aliases in their defining file while hiding backing dependencies', () => {

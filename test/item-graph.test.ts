@@ -85,7 +85,8 @@ function checkedKeys(text: string): Map<string, string> {
     const unit = { id: '/a.lm', path: '/a.lm', text };
     const result = analyzeText(unit, {
         sources: new SourceRegistry(),
-        policy: resolvePolicy(text),
+        // The program has a constant, so it is dual.
+        policy: resolvePolicy(text, 'dual'),
         unitId: UNIT,
     });
     const definitions = new Map<string, AnalysisDefinition>(
