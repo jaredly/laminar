@@ -2165,12 +2165,11 @@ const block = { let a = 1
 const text = "a \${sum} b"
 const lazy = true && false
 const nested = (1, Some({a: [:double(1):]}))
-const function = double
 test "computed" {
     assertEqual((sum, negated, flipped, doubled, member), (3, -3, false, 42, 0))
     assertEqual((spread, updated, list), ({a: 1, b: 2}, {a: 2}, [0, 1]))
     assertEqual((chosen, matched, block, text, lazy), (1, 2, 2, "a 3 b", false))
-    assertEqual((nested, function(2)), ((1, Some({a: [:2:]})), 4))
+    assertEqual(nested, (1, Some({a: [:2:]})))
 }`,
             mode,
         );
@@ -2285,7 +2284,6 @@ describe.each([...modes])('what a computed constant may do in %s mode', (mode) =
                     `fn apply(g) g()
 const a = apply(fn () 1)
 const b = apply(fn () 2)
-const c = fn () sleep(1)
 const d = { inject clock = 1\n #clock }
 test "t" { assertEqual((a, b, d), (1, 2, 1)) }`,
                     policy,
@@ -2337,24 +2335,26 @@ test "t" { assertEqual((a, b, d), (1, 2, 1)) }`,
                 throw error;
             }
         };
+        // Deferring accepts it as checked, and evaluating it then stops the compilation.
         expect([check('defer'), check('strict'), check('defer'), check('strict')]).toEqual([
-            'accepted',
+            ['constant-uncaught'],
             ['uncaught-error'],
-            'accepted',
+            ['constant-uncaught'],
             ['uncaught-error'],
         ]);
     });
 
-    it('lets an error that may escape pass while deferring, and reports it where it does', () => {
+    it('lets an error that may escape pass while deferring, and stops where it does', () => {
         const source = `${fail}const ok = if true then 1 else f()
-const bad = f()
-test "completes" { assertEqual(ok, 1) }
-test "escapes" { assertEqual(bad, 1) }`;
+test "completes" { assertEqual(ok, 1) }`;
+        expect(found(source, 'strict')).toEqual(['uncaught-error']);
         expect(found(source, 'defer')).toEqual([]);
         const reports = runTests(source, { mode, typeErrors: 'defer' }).map(
             ({ name, failure }) => `${name}: ${failure?.code ?? 'ok'}`,
         );
-        expect(reports).toEqual(['completes: ok', 'escapes: uncaught-error']);
+        expect(reports).toEqual(['completes: ok']);
+        // One that does escape is evaluated when the program is compiled, used or not.
+        expect(found(`${fail}const bad = f()`, 'defer')).toEqual(['constant-uncaught']);
     });
 
     it('is no escape for a rejects block, which is strict whatever the run is', () => {
@@ -2367,7 +2367,7 @@ test "escapes" { assertEqual(bad, 1) }`;
 
     it('is no escape for a constant that has a signature either', () => {
         expect(found(`${fail}c :: Int\nconst c = f()`, 'strict')).toEqual(['uncaught-error']);
-        expect(found(`${fail}c :: Int\nconst c = f()`, 'defer')).toEqual([]);
+        expect(found(`${fail}c :: Int\nconst c = f()`, 'defer')).toEqual(['constant-uncaught']);
         expect(found(`${fail}c :: Int\nconst c = try f() catch { Boom -> 1 }`, 'strict')).toEqual(
             [],
         );

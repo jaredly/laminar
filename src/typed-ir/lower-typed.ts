@@ -62,6 +62,7 @@ import {
     nestedBlocks,
     constructorsOfType,
     findScheme,
+    specializeScheme,
     nominalCase,
     type Schemes,
     mapSemantic,
@@ -790,19 +791,11 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
     };
     /** The specialization of a constructor or native named by `definition`. */
     const specialize = (definition: string, args: SemanticType[]): Instance => {
-        const scheme =
-            findScheme(imports, definition) ?? fail(`Missing definition ${definition}`, e.source);
-        if (scheme.quantified.length !== args.length)
-            fail(`Wrong specialization arity for ${definition}`, e.source);
-        const filled = new Map(scheme.quantified.map((parameter, i) => [parameter, args[i]!]));
-        return {
-            definition,
-            arguments: scheme.quantified.map((parameter, i) => ({
-                parameter,
-                type: args[i]!,
-            })),
-            type: mapSemantic(scheme.type, (id) => filled.get(id)),
-        };
+        if (!findScheme(imports, definition)) fail(`Missing definition ${definition}`, e.source);
+        return (
+            specializeScheme(imports, definition, args) ??
+            fail(`Wrong specialization arity for ${definition}`, e.source)
+        );
     };
     const constructorInstance = (typeName: string, tag: string, args: SemanticType[]): Instance =>
         specialize(`constructor/${typeName}/${tag}`, args);

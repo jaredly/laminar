@@ -4,18 +4,37 @@
  * target cases.
  */
 import { describe, expect, it } from 'bun:test';
-import { checkSource } from './backend/checked-source.ts';
+import {
+    analyzeProgram,
+    checkProgramTests,
+    checkSource,
+    CompileError,
+} from './backend/checked-source.ts';
+import { programSource } from '../src/frontend.ts';
+import { lowerCheckedUnits } from '../src/module-check.ts';
 import { evaluateConstants } from '../src/eval-constants.ts';
-import { ConstantDiagnostic, type ConstantValue } from '../src/constants.ts';
+import { finalizeConstants } from '../src/finalize-constants.ts';
+import { ConstantDiagnostic, constantPool, type ConstantValue } from '../src/constants.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
+import { ItemCache, sessionOf } from '../src/item-cache.ts';
+import { prepareProgram } from '../src/optimized-ir/optimize.ts';
+import { implSamples } from './backend/impl-samples.ts';
+import { typedProgram } from './backend/typed-program.ts';
+import { compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
+import { wasmTarget } from '../src/backend/target.ts';
+import { emitWasm } from '../src/backends/wasm/emit.ts';
+import { runWasm } from '../src/backends/wasm/run.ts';
 import { backendError } from '../src/frontend/unit-check.ts';
-import type { IRBlock, TypedProgram } from '../src/typed-ir/typed-ir.ts';
+import type { IRBlock, IRUnit, Instruction, TypedProgram } from '../src/typed-ir/typed-ir.ts';
 import { nestedBlocks } from '../src/typed-ir/typed-ir.ts';
 
 type Options = { mode?: 'pure' | 'dual'; typeErrors?: 'strict' | 'defer' };
 
-const program = (source: string, options: Options = {}) =>
-    checkSource(source, { mode: 'pure', ...options });
+/** The units as lowered, each constant's initializer in its unit: what is evaluated. */
+const program = (source: string, options: Options = {}) => {
+    const given = { mode: 'pure' as const, ...options };
+    return lowerCheckedUnits(analyzeProgram(programSource(source, given), given));
+};
 /** The value of each constant, by the name it has in the source. */
 const values = (source: string, options: Options = {}, budget = {}) => {
     const pool = evaluateConstants(program(source, options), budget);
@@ -470,4 +489,162 @@ describe('a program lowered without its nominal types', () => {
         delete (typed as { nominalTypes?: unknown }).nominalTypes;
         expect(evaluateConstants(typed).entries).toHaveLength(2);
     });
+});
+
+describe('finalizing constants', () => {
+    const finalized = (source: string, options: Options = {}) =>
+        checkSource(source, { mode: 'dual', ...options });
+    /** The instructions of a unit, those of its functions and nested blocks included. */
+    const code = (unit: IRUnit): Instruction[] => {
+        const found: Instruction[] = [];
+        const visit = (block: IRBlock) => {
+            for (const i of block.instructions) {
+                found.push(i);
+                nestedBlocks(i).forEach(visit);
+            }
+        };
+        [unit.entry, ...unit.functions.map((f) => f.body)].forEach(visit);
+        return found;
+    };
+    const unitOf = (typed: TypedProgram, name: string) =>
+        typed.units.find((u) => u.definition?.endsWith(`%40source%40${name}`))!;
+    const source = `fn fib(n: Int) { if n < 2 then n else fib(n - 1) + fib(n - 2) }
+const size = fib(10)
+const word = "w\${size}"
+const table = [fib(3), fib(4)]
+fn use() { (size, word, table) }
+use()`;
+
+    it('gives the program the value of every constant, as the evaluator found it', () => {
+        const typed = finalized(source);
+        expect(typed.constants).toEqual(
+            evaluateConstants(program(source, { mode: 'dual' })).entries,
+        );
+        expect(typed.constants!.map((e) => e.value)).toEqual([
+            int(55),
+            str('w55'),
+            list(int(2), int(3)),
+        ]);
+        expect(executeTypedProgram(typed)).toEqual([55, 'w55', [2, 3]]);
+    });
+
+    it('leaves a program without constants as it is', () => {
+        const typed = program('fn f() 1\nf()', { mode: 'dual' });
+        expect(finalizeConstants(typed)).toBe(typed);
+        expect(finalized('fn f() 1\nf()').constants).toBeUndefined();
+    });
+
+    it('makes each constant a builder of its value, with none of the initializer in it', () => {
+        const typed = finalized(source);
+        for (const unit of typed.units.filter((u) => u.constant))
+            expect(code(unit).filter((i) => i.op === 'call' || i.op === 'native')).toEqual([]);
+        expect(code(unitOf(typed, 'table')).map((i) => i.op)).toEqual([
+            'closure',
+            'construct',
+            'constant',
+            'construct',
+            'constant',
+            'construct',
+        ]);
+        expect(typed.units.filter((u) => u.constant).map((u) => u.functions.length)).toEqual([
+            1, 1, 1,
+        ]);
+    });
+
+    it('reads a scalar or string constant as a literal, and keeps the other reads', () => {
+        const typed = finalized(source);
+        const reader = code(unitOf(typed, 'use'));
+        const calls = reader.filter((i) => i.op === 'call');
+        expect(calls.map((i) => i.op === 'call' && i.constant)).toEqual([
+            unitOf(typed, 'table').definition,
+        ]);
+        expect(reader.flatMap((i) => (i.op === 'constant' ? [i.value] : []))).toEqual([
+            { int: '55' },
+        ]);
+        expect(reader.flatMap((i) => (i.op === 'string' ? [i.head] : []))).toEqual(['w55']);
+        // Nothing names the constants that are now literals.
+        const named = reader.flatMap((i) => (i.op === 'global' ? [i.instance.definition] : []));
+        expect(named).toEqual([unitOf(typed, 'table').definition!]);
+    });
+
+    it('takes a value already found for a constant, and what reads it sees that', () => {
+        const raw = program(source, { mode: 'dual' });
+        const found = evaluateConstants(raw);
+        const size = found.entries.find((e) => e.definition.endsWith('%40size'))!;
+        const known = constantPool([{ ...size, value: int(99) }]);
+        const typed = finalizeConstants(raw, { known });
+        expect(typed.constants!.map((e) => e.value)).toEqual([
+            int(99),
+            str('w99'),
+            list(int(2), int(3)),
+        ]);
+        expect(executeTypedProgram(typed)).toEqual([99, 'w99', [2, 3]]);
+    });
+
+    it('shares the values of a program between its tests', () => {
+        const tests = checkProgramTests(
+            programSource(
+                `// laminar: dual\nconst size = 21 * 2\ntest "a" { assertEqual(size, 42) }\ntest "b" { assertEqual(size, 42) }`,
+                {},
+            ),
+            { mode: 'dual' },
+        );
+        expect(tests).toHaveLength(2);
+        const [a, b] = tests.map((t) => ('program' in t ? t.program?.constants?.[0] : undefined));
+        expect(a!.value).toEqual(int(42));
+        expect(b).toBe(a);
+    });
+
+    it('stops a compilation at a constant that cannot be evaluated, where its source is', () => {
+        const text = 'fn f() { throw Boom }\nconst c = f()\n';
+        try {
+            checkSource(text, { mode: 'dual', typeErrors: 'defer' });
+        } catch (error) {
+            expect(error).toBeInstanceOf(CompileError);
+            const [found] = (error as CompileError).diagnostics;
+            expect(found!.code).toBe('constant-uncaught');
+            // The span is where the initializer, `f()`, is.
+            expect(text.slice(found!.primary!.span.start).startsWith('f()')).toBe(true);
+            return;
+        }
+        throw Error('The program was compiled');
+    });
+
+    it('keys what it makes by the values, so a cache holds each only for its own', () => {
+        const cache = new ItemCache();
+        const optimized = (value: number) => {
+            const typed = checkSource(`const a = ${value}\nfn use() { a + 1 }\nuse()`, {
+                mode: 'dual',
+                session: sessionOf(cache),
+            });
+            const unit = prepareProgram(typed, undefined, cache.units).body.units.find((u) =>
+                u.definition?.endsWith('%40use'),
+            )!;
+            return code(unit).flatMap((i) => (i.op === 'constant' ? [i.value] : []));
+        };
+        expect(optimized(1)).toEqual([{ int: '1' }, { int: '1' }]);
+        const hits = cache.units.stats.optimizedHits;
+        expect(optimized(1)).toEqual([{ int: '1' }, { int: '1' }]);
+        expect(cache.units.stats.optimizedHits - hits).toBeGreaterThanOrEqual(2);
+        expect(optimized(5)).toEqual([{ int: '5' }, { int: '1' }]);
+    });
+});
+
+describe('constants on the direct Wasm target', () => {
+    const samples = implSamples.filter((s) => s.name.includes('computed constants'));
+    it('has a sample to run', () => {
+        expect(samples.length).toBeGreaterThan(0);
+    });
+    for (const sample of samples)
+        it(sample.name, () => {
+            const typed = typedProgram(sample.source);
+            expect(typed.constants).toBeDefined();
+            const bytes = emitWasm(
+                compileConcreteProgram(typed, wasmTarget(), [
+                    { unit: typed.units.at(-1)!.id, arguments: [] },
+                ]),
+            );
+            expect(WebAssembly.validate(bytes)).toBe(true);
+            expect(runWasm(bytes).results).toEqual([sample.expected]);
+        });
 });

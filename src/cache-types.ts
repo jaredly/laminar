@@ -107,6 +107,11 @@ export type GroupMemoStats = {
 export interface LoweringMemo {
     /** A function lowering definitions against `imports`, as `UnitIRCache.lowerer` gives. */
     lowerer(imports: readonly IRScheme[]): (definition: AnalysisDefinition) => IRUnit;
+    /**
+     * `to` is `from` with something the lowered unit did not have: the values of the constants
+     * it reads, or its own (`finalizeConstants`). `to` is held under what `from` is and `extra`.
+     */
+    refine(from: IRUnit, to: IRUnit, extra: string): void;
 }
 
 /**

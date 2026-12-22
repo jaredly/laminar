@@ -4,6 +4,7 @@ import { grammar } from '@/src/frontend/laminar-parser.ts';
 import type { Linear, TopItem } from '@/src/frontend/ast.ts';
 import { Checker } from '@/src/frontend/check.ts';
 import { lowerTypedProgram } from '@/src/typed-ir/lower-typed.ts';
+import { finalizeConstants } from '@/src/finalize-constants.ts';
 import type { Elaboration } from '@/src/frontend/elaborated.ts';
 import type { TypeEnvironment } from '@/src/frontend/infer.ts';
 import { declaredMode, policyFor } from '@/src/frontend/mode.ts';
@@ -62,10 +63,13 @@ export function typedProgram(
         needsLegacyBindings(source) ? legacySelection(linearTypes) : undefined,
     );
     const elaborations = elaborateSource(source, checker);
-    return lowerTypedProgram(
-        elaborations,
-        checker.imports,
-        undefined,
-        checker.platformSelection?.authority,
+    // As every compilation path gives it: the constants of the program evaluated.
+    return finalizeConstants(
+        lowerTypedProgram(
+            elaborations,
+            checker.imports,
+            undefined,
+            checker.platformSelection?.authority,
+        ),
     );
 }

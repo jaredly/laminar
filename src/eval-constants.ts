@@ -4,11 +4,13 @@
  * may hold, so every target is given the same values.
  */
 import { startTypedProgram, type Data } from './eval-typed.ts';
+import { list, named } from './runtime-values.ts';
 import { freezeTree, type SemanticType } from './frontend/elaborated.ts';
 import { fieldNames } from './runtime-values.ts';
 import {
     ConstantDiagnostic,
     constantName,
+    constantPool,
     defaultConstantSteps,
     defaultConstantValues,
     type ConstantEntry,
@@ -18,6 +20,7 @@ import {
 } from './constants.ts';
 import {
     constructorsOfType,
+    decodeLiteral,
     encodeInt,
     encodeNumber,
     nominalCase,
@@ -38,6 +41,8 @@ export function evaluateConstants(
     options: ConstantPoolOptions = {},
 ): ConstantPool {
     const entries: ConstantEntry[] = [];
+    /** The entries taken from `options.known`, which depend on nothing evaluated here. */
+    const reused: ConstantEntry[] = [];
     const nominal = new Map((program.nominalTypes ?? []).map((t) => [t.name, t]));
     const maxValues = options.maxValues ?? defaultConstantValues;
     const run = startTypedProgram(program, {
@@ -45,6 +50,12 @@ export function evaluateConstants(
             maxSteps: options.maxSteps ?? defaultConstantSteps,
             settle(unit, value, initializer) {
                 entries.push(encodeEntry(program, nominal, maxValues, unit, value, initializer));
+            },
+            known(definition) {
+                const entry = options.known?.get(definition);
+                if (!entry) return undefined;
+                reused.push(entry);
+                return decodeConstant(entry.value);
             },
         },
     });
@@ -56,8 +67,36 @@ export function evaluateConstants(
             undefined,
             '',
         );
-    const byDefinition = new Map(entries.map((e) => [e.definition, e]));
-    return { entries, get: (definition) => byDefinition.get(definition) };
+    return constantPool([...reused, ...entries]);
+}
+
+/**
+ * The evaluator's value for a constant's data: what `encodeEntry` read it from, and a value of
+ * its own that no one else holds.
+ */
+export function decodeConstant(value: ConstantValue): Data {
+    const all = (items: readonly ConstantValue[]) => items.map(decodeConstant);
+    switch (value.tag) {
+        case 'scalar':
+            return decodeLiteral(value.value) as Data;
+        case 'bool':
+        case 'string':
+            return value.value;
+        case 'tuple':
+            return value.items.length ? all(value.items) : null;
+        case 'record':
+            return named(
+                value.fields.map((f) => decodeConstant(f.value)),
+                value.fields.map((f) => f.name),
+            );
+        case 'construct':
+        case 'variant':
+            return { kind: 'variant', name: value.name, items: all(value.items) };
+        case 'list':
+            return list(all(value.items));
+        case 'vector':
+            return { kind: 'vector', items: all(value.items) };
+    }
 }
 
 function encodeEntry(
@@ -77,7 +116,12 @@ function encodeEntry(
     const result = type.tag === 'fn' ? type.result : undefined;
     if (result?.tag !== 'plain')
         return refuse('constant-unsupported', `The constant \`${name}\` is not a plain value`);
-    if (unit.signature.bounds?.length)
+    // Ownership bounds say what a use may do with the type, not what the value is. Any other
+    // makes the value depend on the type, which is only known where the constant is used.
+    const bounded = unit.signature.bounds?.some(
+        (b) => b.predicate !== 'Copyable' && b.predicate !== 'Droppable',
+    );
+    if (bounded)
         return refuse(
             'constant-unsupported',
             `The constant \`${name}\` needs a type known only at its uses, which a value cannot hold`,

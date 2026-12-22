@@ -168,6 +168,12 @@ export class UnitIRCache implements LoweringMemo, OptimizationMemo {
         this.#keys.set(definition, key);
     }
 
+    refine(from: IRUnit, to: IRUnit, extra: string): void {
+        const content = this.#content.get(from);
+        if (content !== undefined)
+            this.#content.set(to, stableHash(JSON.stringify([content, extra])));
+    }
+
     /** `to` is `from` with only what the key already says changed (names, the file it is in). */
     derive(from: AnalysisDefinition, to: AnalysisDefinition): void {
         const key = this.#keys.get(from);

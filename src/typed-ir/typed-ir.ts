@@ -19,6 +19,7 @@ import {
 import type { RecordOp } from '../frontend/ast.ts';
 import type { RowConstraint } from '../frontend/types.ts';
 import type { Span } from '../diagnostics.ts';
+import type { ConstantEntry } from '../constants.ts';
 
 export type ValueId = string;
 export type EncodedNumber = number | { number: 'NaN' | 'Infinity' | '-Infinity' | '-0' };
@@ -420,6 +421,24 @@ export const findScheme = (imports: Schemes, definition: string): IRScheme | und
     isSource(imports)
         ? imports.scheme(definition)
         : (imports as readonly IRScheme[]).find((i) => i.definition === definition);
+/**
+ * `definition` used at `args`, one type for each of its quantified variables, or `undefined` if
+ * the imports have no such definition or it quantifies a different number.
+ */
+export function specializeScheme(
+    imports: Schemes,
+    definition: string,
+    args: readonly SemanticType[],
+): Instance | undefined {
+    const scheme = findScheme(imports, definition);
+    if (!scheme || scheme.quantified.length !== args.length) return undefined;
+    const filled = new Map(scheme.quantified.map((parameter, i) => [parameter, args[i]!]));
+    return {
+        definition,
+        arguments: scheme.quantified.map((parameter, i) => ({ parameter, type: args[i]! })),
+        type: mapSemantic(scheme.type, (id) => filled.get(id)),
+    };
+}
 /** The tags of the constructors that make the nominal type `name`, in declared order. */
 export const constructorsOfType = (imports: Schemes, name: string): string[] => {
     if (isSource(imports)) return imports.constructors(name);
@@ -503,6 +522,12 @@ export type TypedProgram = {
     nominalTypes?: IRNominalType[];
     imports: IRScheme[];
     units: IRUnit[];
+    /**
+     * The value of every constant of the program, evaluated once at compile time
+     * (`src/finalize-constants.ts`), present once constants are finalized. A unit marked
+     * `constant` then only builds its entry's value, and a read of a scalar one is a literal.
+     */
+    constants?: readonly ConstantEntry[];
 };
 
 export const irPlain = (value: SemanticType): SemanticFlow => ({ tag: 'plain', value });

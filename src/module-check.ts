@@ -25,6 +25,8 @@ import { builtinSourceNames } from './frontend/builtin-modules.ts';
 import { isBuiltinTypeName, isPreludeTypeName } from './frontend/type-names.ts';
 import { importScheme } from './core/ir-scheme.ts';
 import { lowerTypedProgram } from './typed-ir/lower-typed.ts';
+import { finalizeConstants } from './finalize-constants.ts';
+import { constantPool, type ConstantPool } from './constants.ts';
 import { isElaboration, type AnalysisDefinition } from './frontend/elaborated.ts';
 import { TypeDiagnostic, mapFlow, mapType, type Ty } from './frontend/types.ts';
 import { Inferencer, type TypeDefinition } from './frontend/infer.ts';
@@ -977,8 +979,25 @@ export function checkProgram(root: SourceUnit, split: SplitOptions) {
     return lowerCheckedProgram(analyzeProgram(root, split));
 }
 
-/** Lower a previously analyzed graph once, preserving source and nominal metadata. */
+/**
+ * Lower a previously analyzed graph once, preserving source and nominal metadata, and evaluate
+ * its constants (`finalizeConstants`): this is what every compilation path and run is given.
+ */
 export function lowerCheckedProgram(checked: CheckedProgram) {
+    const lowered = lowerCheckedUnits(checked);
+    try {
+        return finalizeConstants(lowered, { lowering: checked.lowering });
+    } catch (e) {
+        throw backendError(e, checked.graph.sources, lowered);
+    }
+}
+
+/**
+ * The lowered units of a checked graph as they are, the initializer of each constant in its
+ * unit and nothing evaluated. It is `lowerCheckedProgram` before constants are finalized, for
+ * what inspects them (`evaluateConstants`); it is not a program to run or compile.
+ */
+export function lowerCheckedUnits(checked: CheckedProgram) {
     try {
         const nominalTypes = new Map(
             [...checked.analyses.values()].flatMap((a) =>
@@ -1024,6 +1043,9 @@ export function checkProgramTests(root: SourceUnit, split: SplitOptions, depende
             ),
         ).values(),
     ];
+    // The tests of a program share its constants: one that an earlier test's program evaluated
+    // is not evaluated again for the next.
+    let constants: ConstantPool | undefined;
     return units.flatMap((unit) =>
         checked.analyses.get(unit)!.tests.map((test) => {
             const source = unit.source;
@@ -1066,15 +1088,23 @@ export function checkProgramTests(root: SourceUnit, split: SplitOptions, depende
                     nominalTypes,
                     checked.runtimeAuthority,
                 );
+                const lowered = {
+                    ...program,
+                    ...(checked.graph.declaredInts ? { ints: checked.graph.declaredInts } : {}),
+                };
+                let finished: typeof lowered;
+                try {
+                    finished = finalizeConstants(lowered, { known: constants });
+                } catch (e) {
+                    throw backendError(e, checked.graph.sources, lowered);
+                }
+                if (finished.constants) constants = constantPool(finished.constants);
                 return {
                     name: test.name,
                     location: test.location,
                     source,
                     sources: checked.graph.sources,
-                    program: {
-                        ...program,
-                        ...(checked.graph.declaredInts ? { ints: checked.graph.declaredInts } : {}),
-                    },
+                    program: finished,
                 };
             } catch (e) {
                 throw backendError(e, checked.graph.sources);

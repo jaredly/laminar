@@ -115,12 +115,6 @@ bad((1, 2))`,
         diagnostics: mismatch,
         trap: 'type-mismatch',
     },
-    'unused constant': { source: `bad :: Int\nconst bad = "no"\n1`, diagnostics: mismatch },
-    'used constant': {
-        source: `bad :: Int\nconst bad = "no"\nbad + 1`,
-        diagnostics: mismatch,
-        trap: 'type-mismatch',
-    },
     'unused generic': {
         source: `bad :: (a, b) => a\nfn bad(x, y) { y }\n1`,
         diagnostics: mismatch,
@@ -979,6 +973,27 @@ rejects "type-mismatch" {
         expect('program' in test!).toBe(true);
         if ('program' in test!) executeTypedProgram(test.program);
         expect((rejection as { failure?: unknown }).failure).toBeUndefined();
+    });
+});
+
+describe('a constant that failed to check', () => {
+    // Constants are evaluated when the program is compiled, used or not, so a type error in one
+    // cannot be left for the run to trap on: reaching it stops the compilation.
+    it.each([
+        ['unused', `bad :: Int\nconst bad = "no"\n1`],
+        ['used', `bad :: Int\nconst bad = "no"\nbad + 1`],
+    ])('stops the compilation when it is %s', (_, source) => {
+        expect(() => checkSourceWithItems(source)).toThrow(CompileError);
+        try {
+            checkSourceWithItems(source, { typeErrors: 'defer' });
+        } catch (error) {
+            expect(error).toBeInstanceOf(CompileError);
+            expect((error as CompileError).diagnostics.map((d) => d.code)).toEqual([
+                'constant-trap',
+            ]);
+            return;
+        }
+        throw Error('The program was compiled');
     });
 });
 

@@ -260,6 +260,11 @@ export type ConstantRun = {
      * origin of its initializer. Throwing a `ConstantDiagnostic` stops the evaluation.
      */
     settle(unit: IRUnit, value: Data, initializer: string): void;
+    /**
+     * The value of a constant already evaluated elsewhere, which is taken as it is instead of
+     * running its initializer. `settle` is not called for it.
+     */
+    known?(definition: string): Data | undefined;
 };
 export type ReferenceOptions = {
     /** Evaluate constants only: see `ConstantRun`. */
@@ -1892,6 +1897,11 @@ function* runTypedProgram(
      */
     const readConstant = function* (definition: string, readAt?: string): Run<Data> {
         if (evaluated.has(definition)) return evaluated.get(definition)!;
+        const given = constants!.known?.(definition);
+        if (given !== undefined) {
+            evaluated.set(definition, given);
+            return given;
+        }
         const fn = definitions.get(definition) ?? error('Unavailable constant', readAt);
         const initializer = fn.fn.body.origin;
         const at = forcing.findIndex((c) => c.definition === definition);

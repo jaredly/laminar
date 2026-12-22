@@ -53,6 +53,7 @@ import type { Spot } from './mismatch.ts';
 import type { EffectEntry } from '../effects.ts';
 import { importScheme } from '../core/ir-scheme.ts';
 import { lowerTypedProgram, lowerTypedUnit } from '../typed-ir/lower-typed.ts';
+import { finalizeConstants } from '../finalize-constants.ts';
 import {
     nominalCase,
     type IRScheme,
@@ -1312,11 +1313,13 @@ export function checkTypedFile(
 ): { program: TypedProgram; definitions: TypeEnvironment } {
     const { checker, expressions } = checkItems(file, environment, unitId);
     return {
-        program: lowerTypedProgram(
-            expressions.map((e) => e.elaboration),
-            checker.imports,
-            checker.nominalTypes,
-            checker.platformSelection?.authority,
+        program: finalizeConstants(
+            lowerTypedProgram(
+                expressions.map((e) => e.elaboration),
+                checker.imports,
+                checker.nominalTypes,
+                checker.platformSelection?.authority,
+            ),
         ),
         definitions: checker.definitions,
     };

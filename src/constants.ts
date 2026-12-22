@@ -47,11 +47,23 @@ export type ConstantPool = {
     get(definition: string): ConstantEntry | undefined;
 };
 
+/** A pool of `entries`, which must be in dependency order. */
+export function constantPool(entries: readonly ConstantEntry[]): ConstantPool {
+    const byDefinition = new Map(entries.map((e) => [e.definition, e]));
+    return { entries, get: (definition) => byDefinition.get(definition) };
+}
+
 export type ConstantPoolOptions = {
     /** Instructions one constant may run, not counting those of the constants it reads. */
     maxSteps?: number;
     /** Values one constant may have, nested ones included. */
     maxValues?: number;
+    /**
+     * Constants already evaluated from the same check, by definition. A program that has one of
+     * them takes the value instead of evaluating it again: the tests of a file share the
+     * constants of the program they are run with.
+     */
+    known?: ConstantPool;
 };
 export const defaultConstantSteps = 5_000_000;
 export const defaultConstantValues = 1 << 20;

@@ -427,6 +427,57 @@ impl Store {
             [80, 2, ['x', 'y']],
         ],
         [
+            // Evaluated once when compiling: no target runs these initializers.
+            'computed constants are the values their initializers made, shared by each use',
+            `// laminar: dual
+fn fib(n: Int) { if n < 2 then n else fib(n - 1) + fib(n - 2) }
+fn build(n: Int, acc) { if n == 0 then acc else build(n - 1, [fib(n), ...acc]) }
+fn total(xs) { match xs { [] -> 0; [x, ...rest] -> x + total(rest) } }
+type Cell := {name: String, score: Int}
+const size = fib(15)
+const half = try { size / 2 } catch { _ -> 0 }
+const big = size * 1000003
+const ratio = 1.5 * 3.0
+const letter = 'q'
+const flag = size > 100
+const label = "size is \${size}"
+const table = build(6, [])
+const cells = [:Cell.{name: "a", score: dup(size)}, Cell.{name: "b", score: dup(half)}:]
+const maybe = Some((dup(table), dup(flag)))
+const nothing = []
+const summed = total(table)
+fn rename(~v) {
+    v[0] := Cell.{name: "changed", score: 0}
+    ()
+}
+{
+    let mut copy = dup(cells)
+    try { rename(~copy) } catch { _ -> () }
+    (size, half, big, ratio, letter, flag, label, table, summed, maybe, copy, cells, nothing)
+}`,
+            ((
+                cell = (name: string, score: number) => ({
+                    kind: 'variant',
+                    name: 'Cell',
+                    items: [[name, score]],
+                }),
+            ) => [
+                610,
+                305,
+                610001830,
+                4.5,
+                'q',
+                true,
+                'size is 610',
+                [1, 1, 2, 3, 5, 8],
+                20,
+                { kind: 'variant', name: 'Some', items: [[[1, 1, 2, 3, 5, 8], true]] },
+                [cell('changed', 0), cell('b', 305)],
+                [cell('a', 610), cell('b', 305)],
+                [],
+            ])(),
+        ],
+        [
             'cases and fields spliced from nested types',
             `type G := Int
 impl G {
