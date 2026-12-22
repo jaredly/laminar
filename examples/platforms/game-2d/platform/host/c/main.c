@@ -699,6 +699,39 @@ static void log_append_text(host_state *host, lm_view text) {
     log_appendf(host, "\"");
 }
 
+/* Render UTF-8 `data` at (x, y) with an integer pixel `scale` (from text_scale). Shared by the
+ * hosted Draw.text op and the host-side debug overlay, which must not enter the draw log. */
+static void render_text(
+    SDL_Renderer *renderer,
+    double x,
+    double y,
+    double scale,
+    const uint8_t *data,
+    size_t length,
+    SDL_Color c
+) {
+    (void)SDL_SetRenderDrawColor(renderer, c.r, c.g, c.b, c.a);
+    size_t index = 0;
+    double pen_x = x;
+    while (index < length) {
+        const uint8_t *glyph = text_glyph(text_decode_utf8(data, length, &index));
+        for (int row = 0; row < 8; row++) {
+            uint8_t bits = glyph[row];
+            if (bits == 0) continue;
+            for (int col = 0; col < 8; col++) {
+                if ((bits & (1 << col)) == 0) continue;
+                SDL_FRect pixel;
+                pixel.x = (float)(pen_x + (double)col * scale);
+                pixel.y = (float)(y + (double)row * scale);
+                pixel.w = (float)scale;
+                pixel.h = (float)scale;
+                (void)SDL_RenderFillRectF(renderer, &pixel);
+            }
+        }
+        pen_x += 8.0 * scale;
+    }
+}
+
 static lm_status host_draw_text(
     void *context,
     double a0,
@@ -726,29 +759,15 @@ static lm_status host_draw_text(
         DRAW_OK(out);
     }
     if (skip) DRAW_OK(out);
-    double scale = text_scale(a2);
-    SDL_Color c = to_sdl_color(a4, 0);
-    (void)SDL_SetRenderDrawColor(host->renderer, c.r, c.g, c.b, c.a);
-    size_t length = (size_t)a3.length;
-    size_t index = 0;
-    double pen_x = a0;
-    while (index < length) {
-        const uint8_t *glyph = text_glyph(text_decode_utf8(a3.data, length, &index));
-        for (int row = 0; row < 8; row++) {
-            uint8_t bits = glyph[row];
-            if (bits == 0) continue;
-            for (int col = 0; col < 8; col++) {
-                if ((bits & (1 << col)) == 0) continue;
-                SDL_FRect pixel;
-                pixel.x = (float)(pen_x + (double)col * scale);
-                pixel.y = (float)(a1 + (double)row * scale);
-                pixel.w = (float)scale;
-                pixel.h = (float)scale;
-                (void)SDL_RenderFillRectF(host->renderer, &pixel);
-            }
-        }
-        pen_x += 8.0 * scale;
-    }
+    render_text(
+        host->renderer,
+        a0,
+        a1,
+        text_scale(a2),
+        a3.data,
+        (size_t)a3.length,
+        to_sdl_color(a4, 0)
+    );
     DRAW_OK(out);
 }
 
@@ -1321,6 +1340,129 @@ static void pump_events(
     }
 }
 
+/* ---- FPS debug overlay ------------------------------------------------------------------- */
+
+/* Enabled by LAMINAR_GAME2D_DEBUG (any non-empty value other than "0") in window mode only. It
+ * records each presented frame's SDL performance-counter timestamp and the app_start/app_step
+ * duration, summarizes the frames presented in the last second, and draws the summary top-left
+ * after app_step and before present. Overlay drawing bypasses the hosted Draw path, so it never
+ * reaches the headless draw log. */
+#define FPS_WINDOW_MS 1000.0
+#define FPS_SAMPLES 1024
+#define FPS_OVERLAY_SCALE 2.0
+#define FPS_OVERLAY_LINES 4
+#define FPS_OVERLAY_COLUMNS 24
+
+typedef struct {
+    Uint64 presented[FPS_SAMPLES];
+    double step_ms[FPS_SAMPLES];
+    double scratch[FPS_SAMPLES];
+    size_t head;
+    size_t count;
+} fps_history;
+
+static double counter_ms(Uint64 from, Uint64 to, Uint64 frequency) {
+    return (double)(to - from) * 1000.0 / (double)frequency;
+}
+
+static void fps_record(fps_history *h, Uint64 presented_at, double step_ms) {
+    h->presented[h->head] = presented_at;
+    h->step_ms[h->head] = step_ms;
+    h->head = (h->head + 1) % FPS_SAMPLES;
+    if (h->count < FPS_SAMPLES) h->count += 1;
+}
+
+static int compare_doubles(const void *a, const void *b) {
+    double x = *(const double *)a;
+    double y = *(const double *)b;
+    return (x > y) - (x < y);
+}
+
+static int fps_env_enabled(void) {
+    const char *value = getenv("LAMINAR_GAME2D_DEBUG");
+    return value != NULL && value[0] != '\0' && strcmp(value, "0") != 0;
+}
+
+/* Draw the overlay onto the current target. Presented fps and frame-time statistics use the
+ * presents inside the rolling window ending at `now`; the step time is the newest app_step. */
+static void draw_fps_overlay(
+    SDL_Renderer *renderer,
+    fps_history *h,
+    Uint64 now,
+    Uint64 frequency,
+    uint32_t target_fps
+) {
+    size_t in_window = 0;
+    while (in_window < h->count) {
+        size_t i = (h->head + FPS_SAMPLES - 1 - in_window) % FPS_SAMPLES;
+        if (counter_ms(h->presented[i], now, frequency) > FPS_WINDOW_MS) break;
+        in_window += 1;
+    }
+    if (in_window == 0) return;
+    size_t oldest = (h->head + FPS_SAMPLES - in_window) % FPS_SAMPLES;
+    size_t newest = (h->head + FPS_SAMPLES - 1) % FPS_SAMPLES;
+
+    double fps = 0.0;
+    double max_ms = 0.0;
+    double p90_ms = 0.0;
+    if (in_window >= 2) {
+        double span_s = (double)(h->presented[newest] - h->presented[oldest]) / (double)frequency;
+        if (span_s > 0.0) fps = (double)(in_window - 1) / span_s;
+        size_t deltas = 0;
+        for (size_t k = 1; k < in_window; k++) {
+            size_t prev = (oldest + FPS_SAMPLES + k - 1) % FPS_SAMPLES;
+            size_t cur = (oldest + k) % FPS_SAMPLES;
+            h->scratch[deltas++] = counter_ms(h->presented[prev], h->presented[cur], frequency);
+        }
+        qsort(h->scratch, deltas, sizeof h->scratch[0], compare_doubles);
+        max_ms = h->scratch[deltas - 1];
+        size_t rank = (size_t)ceil(0.9 * (double)deltas);
+        if (rank < 1) rank = 1;
+        p90_ms = h->scratch[rank - 1];
+    }
+    double step_ms = h->step_ms[newest];
+
+    char lines[FPS_OVERLAY_LINES][FPS_OVERLAY_COLUMNS];
+    if (target_fps > 0) {
+        snprintf(lines[0], sizeof lines[0], "FPS %.1f / %u", fps, (unsigned)target_fps);
+        snprintf(lines[1], sizeof lines[1], "PERIOD %.2f MS", 1000.0 / (double)target_fps);
+    } else {
+        snprintf(lines[0], sizeof lines[0], "FPS %.1f / UNCAPPED", fps);
+        snprintf(lines[1], sizeof lines[1], "PERIOD OFF");
+    }
+    snprintf(lines[2], sizeof lines[2], "P90 %.2f MAX %.2f MS", p90_ms, max_ms);
+    snprintf(lines[3], sizeof lines[3], "STEP %.2f MS", step_ms);
+
+    double pad = FPS_OVERLAY_SCALE * 2.0;
+    double line_step = FPS_OVERLAY_SCALE * 10.0;
+    size_t widest = 0;
+    for (int i = 0; i < FPS_OVERLAY_LINES; i++) {
+        size_t len = strlen(lines[i]);
+        if (len > widest) widest = len;
+    }
+    SDL_FRect backing;
+    backing.x = 4.0f;
+    backing.y = 4.0f;
+    backing.w = (float)(widest * 8.0 * FPS_OVERLAY_SCALE + pad * 2.0);
+    backing.h = (float)(FPS_OVERLAY_LINES * line_step + pad * 2.0 - FPS_OVERLAY_SCALE * 2.0);
+    (void)SDL_SetRenderDrawColor(renderer, 0, 0, 0, 160);
+    (void)SDL_RenderFillRectF(renderer, &backing);
+
+    SDL_Color yellow = {255, 255, 0, 255};
+    for (int i = 0; i < FPS_OVERLAY_LINES; i++) {
+        size_t len = strlen(lines[i]);
+        render_text(
+            renderer,
+            4.0 + pad,
+            4.0 + pad + (double)i * line_step,
+            FPS_OVERLAY_SCALE,
+            (const uint8_t *)lines[i],
+            len,
+            yellow
+        );
+    }
+}
+
 /* ---- main loop --------------------------------------------------------------------------- */
 
 int main(int argc, char **argv) {
@@ -1346,6 +1488,8 @@ int main(int argc, char **argv) {
     Uint64 frequency = 1;
     Uint64 start_counter = 0;
     Uint64 prev_frame_start = 0;
+    fps_history fps_hist = {0};
+    int overlay = 0;
     int sdl_started = 0;
     int exit_code = 0;
 
@@ -1493,6 +1637,8 @@ int main(int argc, char **argv) {
         goto cleanup;
     }
 
+    overlay = fps_env_enabled();
+
     SDL_SetMainReady();
     if (SDL_Init(SDL_INIT_VIDEO) != 0) {
         fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
@@ -1544,7 +1690,9 @@ int main(int argc, char **argv) {
         lm_start_args start_args = {0};
         lm_start_outcome start_out = {0};
         host.frame_active = 1;
+        Uint64 step_begin = SDL_GetPerformanceCounter();
         lm_status status = app_start(instance, &start_args, &start_out);
+        Uint64 step_end = SDL_GetPerformanceCounter();
         host.frame_active = 0;
         if (status != LM_STATUS_OK) {
             print_failure(&start_out.as.failure);
@@ -1554,6 +1702,12 @@ int main(int argc, char **argv) {
         }
         prev_owner = start_out.owner;
         SDL_RenderPresent(host.renderer);
+        if (overlay)
+            fps_record(
+                &fps_hist,
+                SDL_GetPerformanceCounter(),
+                counter_ms(step_begin, step_end, frequency)
+            );
         lm_frame frame = start_out.as.ok.value;
         state = frame.FIELD_state;
         if (frame.FIELD_done != 0) {
@@ -1601,7 +1755,9 @@ int main(int argc, char **argv) {
         step_args.a1 = record;
         memset(&step_out, 0, sizeof step_out);
         host.frame_active = 1;
+        Uint64 step_begin = SDL_GetPerformanceCounter();
         lm_status status = app_step(instance, &step_args, &step_out);
+        Uint64 step_end = SDL_GetPerformanceCounter();
         host.frame_active = 0;
         input_views_free(&active_views);
 
@@ -1616,7 +1772,15 @@ int main(int argc, char **argv) {
             goto cleanup;
         }
         prev_owner = step_out.owner;
+        if (overlay)
+            draw_fps_overlay(host.renderer, &fps_hist, step_end, frequency, fps);
         SDL_RenderPresent(host.renderer);
+        if (overlay)
+            fps_record(
+                &fps_hist,
+                SDL_GetPerformanceCounter(),
+                counter_ms(step_begin, step_end, frequency)
+            );
         lm_frame frame = step_out.as.ok.value;
         state = frame.FIELD_state;
         if (frame.FIELD_done != 0 || record.FIELD_quit != 0) {

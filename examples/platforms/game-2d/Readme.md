@@ -96,6 +96,28 @@ The `c-native` adapter declares `"pkgConfig": ["sdl2"]`. Building needs `clang`,
 an installed SDL2; a missing tool or module is a build diagnostic (`assembly/tool-missing` or
 `assembly/library-missing`). See [Native libraries on C](../../../docs/platform-author-guide.md#native-libraries-on-c).
 
+## FPS debug overlay
+
+Set `LAMINAR_GAME2D_DEBUG=1` (any non-empty value except `0`) to draw a small host-side overlay in
+the top-left corner of the window. It is off by default and only applies to window mode. The
+overlay reports:
+
+- `FPS`: presented frames per second over the last second, and the target `fps` from the app.
+- `PERIOD`: the target frame period in milliseconds (`OFF` when `fps` is 0).
+- `P90` and `MAX`: the 90th-percentile and worst presented frame-to-frame interval in milliseconds.
+- `STEP`: the duration of the newest `app_step` (or `app_start` on frame 0) in milliseconds.
+
+The overlay is drawn after `app_step` and before present, on top of the app's own draw calls. It
+uses the host glyph renderer directly, so it never appears in the `--headless` draw log, and
+headless runs are unaffected by the variable.
+
+```sh
+LAMINAR_GAME2D_DEBUG=1 bun run laminar run examples/platforms/game-2d/apps/pong.lm
+```
+
+`laminar run` starts the built executable with the caller's environment, so the variable reaches
+the host without extra flags.
+
 ## Apps and controls
 
 - `apps/pong.lm`: two paddles, a ball scoring points, and `done` when a player reaches 5. The left

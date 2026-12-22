@@ -125,13 +125,25 @@ function buildApp(
 const scriptRoot = tmp('laminar-game-2d-scripts-');
 let scriptCounter = 0;
 
-function runHeadless(artifact: ReturnType<typeof buildArtifact>, script: string) {
+/** The test environment with the FPS overlay variable removed, or set to "1" when `debug` is true. */
+function gameEnvironment(debug: boolean): NodeJS.ProcessEnv {
+    const environment: NodeJS.ProcessEnv = { ...process.env };
+    delete environment.LAMINAR_GAME2D_DEBUG;
+    if (debug) environment.LAMINAR_GAME2D_DEBUG = '1';
+    return environment;
+}
+
+function runHeadless(
+    artifact: ReturnType<typeof buildArtifact>,
+    script: string,
+    options: { debug?: boolean } = {},
+) {
     const scriptPath = join(scriptRoot, `script-${scriptCounter++}.txt`);
     writeFileSync(scriptPath, script);
     const result = runArtifact(artifact, {
         args: ['--headless', '--script', scriptPath],
         stdin: '',
-        environment: { ...process.env },
+        environment: gameEnvironment(options.debug ?? false),
     });
     if (!result.ok) throw Error(JSON.stringify(result.diagnostics, null, 2));
     const stdout = result.stdout ?? '';
@@ -622,6 +634,16 @@ ${step}`);
         ]);
     });
 
+    it('headless draw log is identical with LAMINAR_GAME2D_DEBUG set', () => {
+        const artifact = buildApp('drawlog-debug', DRAWLOG_APP);
+        const plain = runHeadless(artifact, '\n');
+        const debug = runHeadless(artifact, '\n', { debug: true });
+        expect(plain.status).toBe(0);
+        expect(debug.status).toBe(0);
+        expect(debug.stderr).toBe('');
+        expect(debug.stdout).toBe(plain.stdout);
+    });
+
     it('computes textWidth with the host text metrics', () => {
         const artifact = buildApp('text-metrics', TEXT_METRICS_APP);
         const result = runHeadless(artifact, '\n');
@@ -686,6 +708,17 @@ ${step}`);
             args: [],
             stdin: '',
             environment: { ...process.env },
+        });
+        if (!result.ok) throw Error(JSON.stringify(result.diagnostics, null, 2));
+        expect(result.status).toBe(0);
+    });
+
+    windowIt('window mode runs the empty app to done with LAMINAR_GAME2D_DEBUG=1', () => {
+        const artifact = buildApp('empty-debug-window', emptyText);
+        const result = runArtifact(artifact, {
+            args: [],
+            stdin: '',
+            environment: gameEnvironment(true),
         });
         if (!result.ok) throw Error(JSON.stringify(result.diagnostics, null, 2));
         expect(result.status).toBe(0);
