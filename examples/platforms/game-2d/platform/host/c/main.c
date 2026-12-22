@@ -1424,7 +1424,7 @@ static void draw_fps_overlay(
 
     char lines[FPS_OVERLAY_LINES][FPS_OVERLAY_COLUMNS];
     if (target_fps > 0) {
-        snprintf(lines[0], sizeof lines[0], "FPS %.1f / %u (deadline)", fps, (unsigned)target_fps);
+        snprintf(lines[0], sizeof lines[0], "FPS %.1f / %u", fps, (unsigned)target_fps);
         snprintf(lines[1], sizeof lines[1], "PERIOD %.2f MS", 1000.0 / (double)target_fps);
     } else {
         snprintf(lines[0], sizeof lines[0], "FPS %.1f / UNCAPPED", fps);
@@ -1463,9 +1463,9 @@ static void draw_fps_overlay(
     }
 }
 
-/* Pacing constants. */
-#define FPS_PERIOD_MS 1000.0   /* target frame period in ms (1/fps) */
-#define FPS_CLAMP_MS   100.0   /* catch-up cap; resets when behind more than this */
+/* Catch-up cap: if the frame deadline is more than this far behind the clock, drop the missed
+ * deadlines instead of trying to catch up. */
+#define FPS_CLAMP_MS 100.0
 
 /* ---- main loop --------------------------------------------------------------------------- */
 
@@ -1492,7 +1492,7 @@ int main(int argc, char **argv) {
     Uint64 frequency = 1;
     Uint64 start_counter = 0;
     Uint64 prev_frame_start = 0;
-    Uint64 next_deadline = 0;
+    double next_deadline = 0.0;
     fps_history fps_hist = {0};
     int overlay = 0;
     int sdl_started = 0;
@@ -1644,9 +1644,6 @@ int main(int argc, char **argv) {
 
     overlay = fps_env_enabled();
 
-    /* Initialize frame deadline tracking for pacing. */
-    next_deadline = SDL_GetPerformanceCounter() + (Uint64)(FPS_PERIOD_MS / 1000.0 * (double)frequency);
-
     SDL_SetMainReady();
     if (SDL_Init(SDL_INIT_VIDEO) != 0) {
         fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
@@ -1690,6 +1687,7 @@ int main(int argc, char **argv) {
     if (frequency == 0) frequency = 1;
     start_counter = SDL_GetPerformanceCounter();
     prev_frame_start = start_counter;
+    next_deadline = (double)start_counter;
 
     /* Frame 0: zeroed Input and a clean black target. */
     {
@@ -1725,26 +1723,23 @@ int main(int argc, char **argv) {
     }
 
     for (;;) {
-        Uint64 now = SDL_GetPerformanceCounter();
-        double dt = (double)(now - prev_frame_start) / (double)frequency;
-        double time = (double)(now - start_counter) / (double)frequency;
-
+        /* Pace to fps by accumulating deadlines, so late sleeps are corrected on later frames
+         * instead of shifting every period. A long stall drops missed deadlines rather than
+         * running a burst of unthrottled frames to catch up. */
         if (fps > 0) {
-            /* Deadline accumulation with clamping to avoid a spiral of death. */
-            double period = FPS_PERIOD_MS / 1000.0;
-            double deadline_ms = (double)(now - next_deadline) * 1000.0 / (double)frequency;
-            if (deadline_ms < -FPS_CLAMP_MS) {
-                /* Deadline has fallen more than a small threshold behind; reset instead of catching up. */
-                next_deadline = now + (Uint64)(period * (double)frequency);
+            Uint64 check = SDL_GetPerformanceCounter();
+            double wait_ms = (next_deadline - (double)check) * 1000.0 / (double)frequency;
+            if (wait_ms < -FPS_CLAMP_MS) {
+                next_deadline = (double)check;
             } else {
-                double sleep_ms = -deadline_ms;
-                if (sleep_ms >= 1.0) {
-                    SDL_Delay((Uint32)ceil(sleep_ms));
-                }
-                next_deadline += (Uint64)(period * (double)frequency);
+                if (wait_ms >= 1.0) SDL_Delay((Uint32)ceil(wait_ms));
+                next_deadline += (double)frequency / (double)fps;
             }
         }
 
+        Uint64 now = SDL_GetPerformanceCounter();
+        double dt = (double)(now - prev_frame_start) / (double)frequency;
+        double time = (double)(now - start_counter) / (double)frequency;
         prev_frame_start = now;
 
         input_begin_frame(&input);
