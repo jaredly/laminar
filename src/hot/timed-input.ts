@@ -307,53 +307,21 @@ export function openTimedInput(): TimedInput {
 }
 
 /**
- * Parse an LAMINAR_SEED value according to the text-game shared seed rule.
+ * Parse a `LAMINAR_SEED` value for the text-game platform.
  *
- * Rule: trim ASCII whitespace; accept only a nonempty run of ASCII decimal digits, accumulated
- * modulo 2^32; absent/invalid/zero -> 2463534242; otherwise the clock in milliseconds truncated
- * to uint32. This function is pure and independent of the node environment, making it usable by
- * all adapters.
+ * Absent (`undefined`/`null`) returns `undefined`, meaning "use the clock". A present value is
+ * trimmed of ASCII whitespace and accepted only when it is a nonempty run of ASCII decimal digits,
+ * accumulated modulo 2^32; an empty, invalid, or zero value becomes `2463534242`.
  */
-export function parseSeedText(text: string | undefined | null): number {
-    // absent/undefined/null -> 2463534242 (not 0!)
-    if (text === undefined || text === null) {
-        return 2463534242;
-    }
-
-    // Trim ASCII whitespace
-    let trimmed = text.trim();
-
-    // Empty string after trim is invalid (invalid, but we treat it like 0 -> 2463534242)
-    if (trimmed.length === 0) {
-        return 2463534242;
-    }
-
-    // Accept only a nonempty run of ASCII decimal digits
+export function parseSeedText(text: string | undefined | null): number | undefined {
+    if (text === undefined || text === null) return undefined;
+    const trimmed = text.trim();
+    if (trimmed.length === 0) return 2463534242;
     let seed = 0;
-    let nonDigitCount = 0;
-    for (let i = 0; i < trimmed.length; i++) {
-        const ch = trimmed[i];
-        if (ch >= '0' && ch <= '9') {
-            seed = (seed * 10 + (ch.codePointAt(0)! - '0'.codePointAt(0)!)) >>> 0;
-            seed = seed | 0; // Ensure unsigned 32-bit
-        } else {
-            nonDigitCount++;
-        }
+    for (let index = 0; index < trimmed.length; index += 1) {
+        const digit = trimmed.charCodeAt(index) - 0x30;
+        if (digit < 0 || digit > 9) return 2463534242;
+        seed = (seed * 10 + digit) >>> 0;
     }
-
-    // Invalid seed (non-digit characters present)
-    // Note: "0x10" would be treated as string "0x10" which has a 'x', so it's invalid.
-    // "abc" definitely has non-digits.
-    // A nonempty string of only digits is valid, but we need to reject zero seeds
-    // Check nonDigitCount before checking seed === 0
-    if (nonDigitCount === 0 && trimmed.length > 0) {
-        // Valid seed string - check if it's zero, otherwise use it
-        if (seed === 0) {
-            return 2463534242;
-        }
-        return seed;
-    }
-
-    // Invalid: empty after strip, non-digits, or just "0" becomes 2463534242
-    return 2463534242;
+    return seed === 0 ? 2463534242 : seed;
 }

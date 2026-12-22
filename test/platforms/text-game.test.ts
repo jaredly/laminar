@@ -367,7 +367,7 @@ describe('text-game platform', () => {
         expect(seed).toBe(7);
     });
 
-    it('seed rule handles zero as absent/invalid/zero sentinel', () => {
+    it('seed rule maps zero to the default seed', () => {
         const seed = parseSeedText('0');
         expect(seed).toBe(2463534242);
     });
@@ -390,5 +390,9 @@ describe('text-game platform', () => {
     it('seed rule handles 2^32 modulo ("4294967297" is "1")', () => {
         const seed = parseSeedText('4294967297');
         expect(seed).toBe(1);
+    });
+
+    it('an absent seed reports undefined so the host uses the clock', () => {
+        expect(parseSeedText(undefined)).toBeUndefined();
     });
 });

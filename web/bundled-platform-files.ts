@@ -329,7 +329,7 @@ export const bundledPlaygroundFiles: Readonly<Record<string, string>> = {
     '/playground/platforms/text-game/Input.lm':
         '// Input.lm\ntype Input := {}\nimpl Input {\n    effect Read\n    type Error = [Closed]\n    // One frame at `fps` frames per second; the keys received, in order.\n    // `fps == 0` waits until at least one key. End of input is `Closed`.\n    hosted wait :: (U32) ={Error, !Read}> List(String)\n}',
     '/playground/platforms/text-game/Random.lm':
-        'type Random := {}\nimpl Random {\n    effect Draw\n\n    type Error = [InvalidRandomBound(Int)]\n\n    // A pseudo-random integer in [0, n) for n in [1, 2^32). xorshift32 (13, 17, 5) seeded from\n    // LAMINAR_SEED when set (accepts a decimal-digit number only; absent/invalid/zero -> 2463534242,\n    // else clock milliseconds truncated to uint32), so a fixed seed gives the same sequence on every adapter.\n    hosted below :: (Int) ={Error, !Draw}> Int\n}\n',
+        'type Random := {}\nimpl Random {\n    effect Draw\n\n    type Error = [InvalidRandomBound(Int)]\n\n    // A pseudo-random integer in [0, n) for n in [1, 2^32). xorshift32 (13, 17, 5) seeded from\n    // LAMINAR_SEED when set (decimal digits only, modulo 2^32; invalid or zero becomes 2463534242),\n    // else from the clock in milliseconds (0 becomes 2463534242), so a fixed seed gives the same\n    // sequence on every adapter.\n    hosted below :: (Int) ={Error, !Draw}> Int\n}\n',
     '/playground/platforms/text-game/Screen.lm':
         '// Screen.lm\ntype Screen := {}\nimpl Screen {\n    effect Output\n    // One complete frame. The host replaces the previous frame.\n    hosted show :: (String) ={!Output}> ()\n}',
     '/playground/platforms/text-game/apps/smoke.lm':

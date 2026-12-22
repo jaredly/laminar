@@ -5,7 +5,8 @@ impl Random {
     type Error = [InvalidRandomBound(Int)]
 
     // A pseudo-random integer in [0, n) for n in [1, 2^32). xorshift32 (13, 17, 5) seeded from
-    // LAMINAR_SEED when set (accepts a decimal-digit number only; absent/invalid/zero -> 2463534242,
-    // else clock milliseconds truncated to uint32), so a fixed seed gives the same sequence on every adapter.
+    // LAMINAR_SEED when set (decimal digits only, modulo 2^32; invalid or zero becomes 2463534242),
+    // else from the clock in milliseconds (0 becomes 2463534242), so a fixed seed gives the same
+    // sequence on every adapter.
     hosted below :: (Int) ={Error, !Draw}> Int
 }

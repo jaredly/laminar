@@ -72,7 +72,7 @@ export function below(bound: number): number {
         throw new LaminarThrow({ tag: 'InvalidRandomBound', items: [bound] });
     if (randomState === 0) {
         const seed = parseSeedText(process.env.LAMINAR_SEED);
-        randomState = seed === 0 ? 2463534242 : seed;
+        randomState = (seed ?? Date.now() >>> 0) || 2463534242;
     }
     let x = randomState;
     x ^= x << 13;

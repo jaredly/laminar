@@ -72,12 +72,13 @@ reader is POSIX-only, as it already is for `ts-node`), and new platform features
    adding new contract error cases (which would also collide on the `duplicate-case` rule across
    `Screen`/`Input`). Declared errors remain exactly `Closed` (tag 1 on `wait`) and
    `InvalidRandomBound(Int)` (tag 1 on `below`, bound check `1 <= n < 2^32`).
-6. **One documented `LAMINAR_SEED` rule across adapters.** Trim ASCII whitespace; accept only a
-   nonempty run of ASCII decimal digits, accumulated modulo 2^32; absent, invalid, or zero uses
-   `2463534242`; otherwise the clock in milliseconds truncated to `uint32`. xorshift32 uses the
-   existing `(13, 17, 5)` shifts and returns `state % bound` as an exact `Int`. The current TS
-   adapters use `Number(seed) >>> 0`, so align them (including the hot CLI seed parse) with a
-   shared helper and test parity on valid and invalid forms.
+6. **One documented `LAMINAR_SEED` rule across adapters.** An absent `LAMINAR_SEED` uses the
+   clock in milliseconds truncated to `uint32` (zero becomes `2463534242`). A present value is
+   trimmed of ASCII whitespace and accepted only when it is a nonempty run of ASCII decimal
+   digits, accumulated modulo 2^32; an empty, invalid, or zero value uses `2463534242`. xorshift32
+   uses the existing `(13, 17, 5)` shifts and returns `state % bound` as an exact `Int`. The
+   current TS adapters use `Number(seed) >>> 0`, so align them (including the hot CLI seed parse)
+   with a shared helper and test parity on valid and invalid forms.
 7. **C owns its returned list in one allocation.** `Input.wait` returns a generated wire list of
    `lm_view` strings. The C host allocates the element array and key bytes as one owner block and
    releases it through the outcome owner; empty keys use a zero-length view with no owner. Every
@@ -115,24 +116,24 @@ reader is POSIX-only, as it already is for `ts-node`), and new platform features
 
 ## Phases
 
-### Phase 1 — Normalize the shared host semantics and seed rule (simple)
+### Phase 1 — Normalize the shared host semantics and seed rule (simple) — complete (2026-12-21)
 
 - Add a small pure seed helper (`parseSeedText` + initial-state rule) shared by TS hosts/CLI, and
   a byte-identical copy in `examples/platforms/text-game/host/ts/` pinned by the existing
   duplication test style (assembly cannot import from `src/`). Update
   `examples/platforms/text-game/host/ts/host.ts` to use it, `src/hot/cli-runner.ts` and
   `examples/platforms/text-game/host/browser/host.ts` where they parse/pass seeds, and the comment
-  in `Random.lm`/`Readme.md` to state the decimal-digit rule. — complete (2026-12-21)
+  in `Random.lm`/`Readme.md` to state the decimal-digit rule.
 - In `host/ts/host.ts`, change `show` write failures and `wait` read/open failures from
   `LaminarThrow({tag:'IoError', ...})` to plain host errors (fatal `70`); keep `Closed` and
   `InvalidRandomBound` as declared throws. Update comments in the driver/host and the guide to state
-  the fatal I/O policy. — complete (2026-12-21)
+  the fatal I/O policy.
 - Regenerate checked-in playground platform data with `bun run web:platforms` if `Random.lm` or the
-  manifest changes. — complete (2026-12-21)
+  manifest changes.
 - Extend `test/platforms/text-game.test.ts` with seed-rule end-to-end cases
   (`"7"`, `" 7 "`, `"0"`, `"0x10"`, `"abc"`, `""`, `"4294967297"` ≡ `"1"`), and any needed
-  `test/hot-cli.test.ts` seed update. — complete (2026-12-21)
-- Checkpoint: `bun test ./test/platforms/text-game.test.ts` passes. — complete (2026-12-21)
+  `test/hot-cli.test.ts` seed update.
+- Checkpoint: `bun test ./test/platforms/text-game.test.ts` passes.
 
 ### Phase 2 — Go adapter (complex)
 

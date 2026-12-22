@@ -5,9 +5,10 @@ The `local:text-game` platform runs a state machine on a host-owned clock: the a
 frame, delivers every key event received in that window in arrival order, and shows one complete
 text frame per repaint. Applications can also import `pf.Random` and call `Random.below(n)` for a
 pseudo-random integer in `[0, n)` (xorshift32, seeded from `LAMINAR_SEED` when set; the seed
-accepts only a decimal-digit number modulo 2^32; absent/invalid/zero uses 2463534242; otherwise
-clock milliseconds truncated to uint32). The contract's functions may draw random numbers; an
-out-of-range bound ends the run with status `64`.
+accepts only decimal digits, accumulated modulo 2^32, and an invalid or zero value becomes
+2463534242; when unset, the clock in milliseconds truncated to uint32, with zero also becoming
+2463534242). The contract's functions may draw random numbers; an out-of-range bound ends the run
+with status `64`.
 
 Hosted `Screen.show` and `Input.wait` failures are fatal host errors (exit 70). Only declared
 `Closed` (tag 1 on `wait`) and `InvalidRandomBound` (tag 1 on `below`, bound check
