@@ -667,7 +667,9 @@ function emitOptimizedTs(optimized: OptimizedProgram, options: TsOptions): TsLow
         // control flow, not a half-run generator. A host that needs to answer input requests
         // must call `setHost` first; that keeps the exported signature free of host plumbing.
         const result = flow(subFlow(fn.result));
-        const internal = suspending ? `rt.runProgram(${call}) as ${result}` : call;
+        // A host is given a value of its own: a constant's is the program's, shared and frozen.
+        const ran = suspending ? `rt.runProgram(${call}) as ${result}` : call;
+        const internal = unit.constant ? `rt.copy(${ran})` : ran;
         const run = referenceSignature
             ? cast(`(${internal})`, referenceSignature.result, true)
             : publicResult
@@ -2595,18 +2597,50 @@ function emitOptimizedTs(optimized: OptimizedProgram, options: TsOptions): TsLow
         // Only LaminarThrow drains raised continuations; traps bypass all cleanup.
         return `${signature}${prologue}${[...locals].map((p) => `let ${name(p)}${annotation(typedPlaces.has(p) ? `${type(typedPlaces.get(p)!)} | Empty` : 'unknown')};`).join('\n')}${plan.owned ? 'const ownedState=rt.ownedLenses();' : ''}${captures}${params}${body}${epilogue}}`;
     };
-    const definitions = [...units.values()]
-        .map((u) => {
-            const closure = u.entry.instructions.find((i) => i.op === 'closure');
-            if (!closure || closure.op !== 'closure')
-                return fail('Definition entry is not a closure');
-            return functionCode(
-                u,
-                u.functions.find((f) => f.id === closure.function)!,
-                u.definition,
-            );
-        })
-        .join('\n');
+    /**
+     * A constant's definition: its function is the builder of the value, which runs the first
+     * time the constant is read, once for the loaded program. The value is kept (deeply frozen,
+     * so nothing can change it through any alias) and every read is that same object.
+     */
+    const freezeName = moduleNames.get('constants/freeze', 'freezeConstant');
+    const permanent = (u: IRUnit, f: IRFunction, code: string): string => {
+        const id = name(u.definition!);
+        const build = moduleNames.get(`${u.definition}/build`, `${id}_build`);
+        const kept = moduleNames.get(`${u.definition}/kept`, `${id}_kept`);
+        const ready = moduleNames.get(`${u.definition}/ready`, `${id}_ready`);
+        const head = suspending ? 'function*' : 'function';
+        if (!code.startsWith(`${head} ${id}`)) return fail('A constant is not a plain function');
+        const generic = u.signature.quantified.length
+            ? typeArgs(u.signature.quantified.map(name))
+            : '';
+        const result = flow(f.type.result);
+        const made = suspending ? `yield* ${build}()` : `${build}()`;
+        return `${head} ${build}${code.slice(`${head} ${id}`.length)}
+let ${kept}${annotation('unknown')}; let ${ready}${annotation('boolean')} = false;
+${head} ${id}${generic}()${annotation(suspending ? `Run<${result}>` : result)} { if (!${ready}) { ${kept} = ${freezeName}(${made}); ${ready} = true; } return ${cast(kept, result, true)}; }`;
+    };
+    // The helper that freezes what a constant holds, made only where the program has one.
+    const freezing = [...units.values()].some((u) => u.constant)
+        ? `function ${freezeName}${js ? '(value)' : '<T>(value: T): T'} {
+    if (value && typeof value === 'object' && !Object.isFrozen(value)) {
+        Object.values(value${js ? '' : ' as object'}).forEach(${freezeName});
+        Object.freeze(value);
+    }
+    return value;
+}\n`
+        : '';
+    const definitions =
+        freezing +
+        [...units.values()]
+            .map((u) => {
+                const closure = u.entry.instructions.find((i) => i.op === 'closure');
+                if (!closure || closure.op !== 'closure')
+                    return fail('Definition entry is not a closure');
+                const f = u.functions.find((f) => f.id === closure.function)!;
+                const code = functionCode(u, f, u.definition);
+                return u.constant ? permanent(u, f, code) : code;
+            })
+            .join('\n');
     const expressions = library ? [] : program.units.filter((u) => !u.definition);
     // A hot document may be definitions-only: the session registers them and stays idle, and a
     // register-only module never runs an entry even when one exists.

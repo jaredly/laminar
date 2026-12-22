@@ -141,6 +141,10 @@ as `number`, exact `Int` as `bigint`.
   `disposalCount`, or a name the inlined runtime exports (`Char`, `Vector`, `LaminarTrap`,
   `createRuntime`, `resultProtocol`, the numeric dictionaries, and so on).
 
+A top-level `const` is built the first time it is read, once for the loaded module, and kept deeply
+frozen: every read in the program is that one object, which nothing can change through any alias. An
+exported constant gives its host a copy (`rt.copy`) of its own, never the program's object.
+
 `Char` and `Vector` are exported by the inlined runtime, so a consumer can construct
 them (a `Char` takes a code point). Nominal type aliases are exported as `N_<Name>`.
 Library modules cannot use tasks or type-free JavaScript emission.

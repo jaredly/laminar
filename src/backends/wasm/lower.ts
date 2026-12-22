@@ -2184,8 +2184,24 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
         };
         return walk(c.body);
     }
+    /**
+     * The functions of constants. Each runs once, when the module is instantiated, and its
+     * value lives in a global from then on: the arena is rewound to just past these values, so
+     * nothing a run does reaches them, and a read is that same pointer.
+     */
+    const constantUnits = new Set(
+        program.semantic.program.units.filter((u) => u.constant).map((u) => u.id),
+    );
+    const kept: { reader: string; build: string; pool: string }[] = [];
     for (const c of program.code) {
-        const fn = func(codes.get(c.id)!, c.parameters.length + 1),
+        const reader = codes.get(c.id)!;
+        const permanent = c.function !== undefined && constantUnits.has(c.unit);
+        if (permanent && c.parameters.length === 0)
+            kept.push({ reader, build: `${reader}_build`, pool: `${reader}_pool` });
+        const fn = func(
+                permanent && c.parameters.length === 0 ? `${reader}_build` : reader,
+                c.parameters.length + 1,
+            ),
             ctx = context(fn),
             b = ctx.b;
         module.functions.push(fn);
@@ -2259,6 +2275,12 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
             b.body.push(lowerHostWrapper(b, w, abi, args));
         } else unsupported('Hosted platform operations');
     }
+    for (const { reader, pool } of kept) {
+        const read = func(reader, 1);
+        read.body = [global(pool)];
+        module.functions.push(read);
+        module.globals.push({ name: pool, value: 0, mutable: true });
+    }
     const arenaStart = Math.ceil(dataEnd / 8) * 8;
     if (arenaStart >= max * 65536)
         throw new BackendDiagnostic(
@@ -2267,6 +2289,19 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
         );
     module.memory.min = Math.max(1, Math.ceil(arenaStart / 65536));
     module.globals.find((g) => g.name === 'heap')!.value = arenaStart;
+    // Where a run starts allocating: past the constants, which are made before any run.
+    let arenaBase: I = i32(arenaStart);
+    if (kept.length) {
+        module.globals.push({ name: 'base', value: arenaStart, mutable: true });
+        arenaBase = global('base');
+        const start = func('constants_start', 0, []);
+        start.body = [
+            ...kept.map(({ build, pool }) => globalSet(pool, call(build, i32(0)))),
+            globalSet('base', global('heap')),
+        ];
+        module.functions.push(start);
+        module.start = 'constants_start';
+    }
     if (boundary) {
         for (const [n, entry] of boundary.entries.entries()) {
             const thunk = func(`entry_${n}`, 2, ['i32']),
@@ -2365,14 +2400,14 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
             if (options.dispatch) saved.push(iff(op('i32.eq', get('p0'), i32(n)), body));
             else saved.push(...body);
         }
-        main.body.unshift(globalSet('heap', i32(arenaStart)), globalSet('error', i32(0)));
-        main.body.push(globalSet('heap', i32(arenaStart)));
+        main.body.unshift(globalSet('heap', arenaBase), globalSet('error', i32(0)));
+        main.body.push(globalSet('heap', arenaBase));
     }
     if (boundary) {
         // The loader calls reset before it allocates the argument frame, and again after copying
         // an outcome. It is the only place the arena is rewound in boundary mode.
         const reset = func('reset', 0, []);
-        reset.body = [globalSet('heap', i32(arenaStart)), globalSet('error', i32(0))];
+        reset.body = [globalSet('heap', arenaBase), globalSet('error', i32(0))];
         module.functions.push(reset);
     }
     // The canonicalizing helper is private and needs no import, export, table entry or

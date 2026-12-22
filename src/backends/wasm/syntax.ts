@@ -36,6 +36,8 @@ export type WasmModule = {
     globals: { name: string; value: number; mutable: boolean }[];
     memory: { min: number; max: number };
     exports: { name: string; kind: 'function' | 'global' | 'memory'; value: string }[];
+    /** A function of no arguments that runs when the module is instantiated. */
+    start?: string;
     /** Slot zero is deliberately left null. */
     table: string[];
     data: { offset: number; bytes: Uint8Array }[];

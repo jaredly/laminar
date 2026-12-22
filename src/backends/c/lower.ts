@@ -356,6 +356,7 @@ export function lowerC(
     // The allocation counter is a package symbol: only code that mentions it keeps it.
     declarations.push(
         new Declaration('live_contexts', 'static size_t live_contexts = 0;'),
+        new Declaration('lm_permanent', 'static int lm_permanent = 0;'),
         new Declaration(
             'laminar_out_of_memory',
             'void laminar_out_of_memory(const char *operation);',
@@ -502,7 +503,43 @@ export function lowerC(
         boundaryHelpers,
         nativeCodes,
     } = wrapperFamily(ctx);
-    const functions: TranslationUnit['functions'] = program.code.map((c) =>
+    /**
+     * The code of each constant (`IRUnit.constant`). Its function builds the value, which is
+     * built once, when the program is loaded, into storage that is never released: a read gives
+     * one more reference to it, as a shared read of any value does, and its holders' drops
+     * balance that and leave the loader's own reference. Everything the builder allocates is
+     * made apart from the heap's accounting (`lm_permanent`) and with a count no holder can
+     * bring to zero, so nothing ever frees it, nor reuses it in place, nor counts it as a leak,
+     * and no instance of a host owns it.
+     */
+    const constantUnits = new Set(
+        program.semantic.program.units.filter((u) => u.constant).map((u) => u.id),
+    );
+    const permanentCodes = program.code.filter(
+        (c) => c.function !== undefined && constantUnits.has(c.unit) && !c.parameters.length,
+    );
+    const permanent = new Map(
+        permanentCodes.map((c) => {
+            const name = codes.get(c.id)!;
+            return [
+                c.id,
+                {
+                    code: c,
+                    reader: name,
+                    build: packageNames.unique(`${name}_build`),
+                    pool: packageNames.unique(`${name}_pool`),
+                },
+            ] as const;
+        }),
+    );
+    // Each constant's storage is a variable of its own, set by the loader.
+    for (const kept of permanent.values())
+        refs.within(kept.pool, () => {
+            declarations.push(
+                new Declaration(kept.pool, `static ${type(kept.code.body.layout)} ${kept.pool};`),
+            );
+        });
+    const functions: TranslationUnit['functions'] = program.code.flatMap((c) =>
         refs.within(codes.get(c.id)!, () => {
             // A value nothing reads is never spelled, so it mentions no types.
             const values = new Map<string, Expr | (() => Expr)>(),
@@ -872,7 +909,7 @@ export function lowerC(
             }
             const placed = locals.place(body);
             activeLocals = undefined;
-            return {
+            const lowered = {
                 name: codes.get(c.id)!,
                 signature: signature(c),
                 body: loopSelfTailCalls(
@@ -888,6 +925,24 @@ export function lowerC(
                     mentionDeclared(suppressUnused(locals, placed, parameterNames)),
                 ),
             };
+            const kept = permanent.get(c.id);
+            if (!kept) return [lowered];
+            // The function that was lowered is the builder. The name that readers call is a
+            // function that gives the value the loader kept.
+            const reader = cc`return ${shareValue(kept.pool, c.body.layout)};`;
+            use(kept.pool);
+            use(kept.build);
+            return [
+                {
+                    name: kept.build,
+                    signature: String(lowered.signature).replace(
+                        `${kept.reader}(void *environment`,
+                        `${kept.build}(void *environment`,
+                    ),
+                    body: lowered.body,
+                },
+                { ...lowered, body: ['(void)environment;', reader] },
+            ];
         }),
     );
     // Helpers generated while emitting the entry adapter (result printing and drops) follow.
@@ -896,9 +951,13 @@ export function lowerC(
     runtime?.functions.forEach((f) => refs.within(f.name, () => f.uses.forEach(use)));
     refs.within('allocate_context', () => {
         if (!options.boundary) use('live_contexts');
+        if (permanent.size) use('lm_permanent');
         use('laminar_out_of_memory');
     });
-    if (!options.boundary) refs.within('release_context', () => use('live_contexts'));
+    refs.within('release_context', () => {
+        if (!options.boundary) use('live_contexts');
+        if (permanent.size) use('lm_permanent');
+    });
     refs.within('reuse_context', () => {
         use('allocate_context');
         use('release_context');
@@ -953,6 +1012,24 @@ export function lowerC(
                     head: 'if (size > SIZE_MAX - 2 * sizeof(size_t))',
                     body: ['laminar_out_of_memory("a heap allocation");'],
                 },
+                // What a constant holds is no one's to count or free: no instance owns it, and
+                // no holder's count can reach zero.
+                ...(permanent.size
+                    ? [
+                          {
+                              head: 'if (lm_permanent)',
+                              body: [
+                                  'size_t *kept = malloc(size + 2 * sizeof *kept);',
+                                  {
+                                      head: 'if (!kept)',
+                                      body: ['laminar_out_of_memory("a heap allocation");'],
+                                  },
+                                  '*kept = SIZE_MAX / 2;',
+                                  'return kept + 2;',
+                              ],
+                          },
+                      ]
+                    : []),
                 options.boundary
                     ? 'size_t *context = lm_runtime_alloc(size + 2 * sizeof *context);'
                     : 'size_t *context = malloc(size + 2 * sizeof *context);',
@@ -965,7 +1042,13 @@ export function lowerC(
         {
             name: 'retain_context',
             signature: 'void retain_context(void *context)',
-            body: ['++((size_t *)context)[-2];'],
+            // A constant's count is never written, so holders on any thread only read it.
+            body: permanent.size
+                ? [
+                      'size_t *refs = (size_t *)context - 2;',
+                      { head: 'if (*refs < SIZE_MAX / 4)', body: ['++*refs;'] },
+                  ]
+                : ['++((size_t *)context)[-2];'],
         },
         {
             name: 'unique_context',
@@ -986,13 +1069,38 @@ export function lowerC(
             name: 'release_context',
             signature: 'void release_context(void *context)',
             body: [
+                // While the constants are built, a release is the builder giving up a buffer
+                // that it outgrew, which nothing else holds.
+                ...(permanent.size
+                    ? [
+                          {
+                              head: 'if (lm_permanent)',
+                              body: [
+                                  'size_t *outgrown = (size_t *)context - 2;',
+                                  {
+                                      head: 'if (*outgrown == SIZE_MAX / 2)',
+                                      body: ['free(outgrown);'],
+                                  },
+                                  'return;',
+                              ],
+                          },
+                      ]
+                    : []),
                 {
-                    head: options.boundary
-                        ? 'if (!context)'
-                        : 'if (!context || live_contexts == 0)',
+                    head:
+                        options.boundary || permanent.size
+                            ? 'if (!context)'
+                            : 'if (!context || live_contexts == 0)',
                     body: ['abort();'],
                 },
                 'size_t *refs = (size_t *)context - 2;',
+                // A constant is never released: its count is far above any holder's.
+                ...(permanent.size
+                    ? [{ head: 'if (*refs >= SIZE_MAX / 4)', body: ['return;'] }]
+                    : []),
+                ...(permanent.size && !options.boundary
+                    ? [{ head: 'if (live_contexts == 0)', body: ['abort();'] }]
+                    : []),
                 { head: 'if (--*refs)', body: ['return;'] },
                 ...(options.boundary ? [] : ['--live_contexts;']),
                 options.boundary ? 'lm_runtime_free(refs);' : 'free(refs);',
@@ -1141,7 +1249,16 @@ export function lowerC(
             });
             const result = code.body.layout,
                 kind = hostKind(result);
-            const call = `${use(codes.get(code.id)!)}(NULL${args.map((a) => `, ${a}`).join('')})`;
+            const read = `${use(codes.get(code.id)!)}(NULL${args.map((a) => `, ${a}`).join('')})`;
+            // A host gets a value of its own. A constant's is the program's, shared by every
+            // read and kept for good, so the host takes a copy and the read is given back.
+            let call = read;
+            if (permanent.has(code.id) && reaches(result)) {
+                body.push(`${type(result)} shared = ${read};`);
+                body.push(cc`${type(result)} owned = ${duplicate('shared', result)};`);
+                drop({ expression: 'shared', layout: result }, body);
+                call = 'owned';
+            }
             let returns: string, hostReturns: string;
             if (kind === 'unit') {
                 returns = hostReturns = 'void';
@@ -1172,6 +1289,32 @@ export function lowerC(
             out.push({ signature: declare(returns, params), body });
         }
         return { header, functions: out };
+    }
+    /**
+     * The loader builds the constants that something reachable reads, before anything runs: at
+     * load, when no instance is current and no thread has started. It runs the builders once.
+     */
+    function loadConstants(): void {
+        const live = retained();
+        const loaded = [...permanent.values()].filter((p) => live.has(p.reader));
+        if (!loaded.length) return;
+        refs.within('lm_load_constants', () => {
+            use('lm_permanent');
+            for (const p of loaded) {
+                use(p.build);
+                use(p.pool);
+            }
+        });
+        use('lm_load_constants');
+        functions.push({
+            name: 'lm_load_constants',
+            signature: '__attribute__((constructor)) static void lm_load_constants(void)',
+            body: [
+                'lm_permanent = 1;',
+                ...loaded.map((p) => `${p.pool} = ${p.build}(NULL);`),
+                'lm_permanent = 0;',
+            ],
+        });
     }
     declarations.push(new Declaration('print_number', 'void print_number(double x);'));
     declarations.push(
@@ -1206,6 +1349,7 @@ export function lowerC(
     if (options.boundary) {
         for (const entry of options.boundary.exports) emitBoundaryExport(entry);
         functions.push(...helpers.slice(emittedHelpers), ...boundaryHelpers);
+        loadConstants();
         return {
             declarations: retainedDeclarations(),
             functions: retainedFunctions(functions),
@@ -1215,6 +1359,7 @@ export function lowerC(
         // Everything a host export mentions is a root: this code has no owner.
         const unit = libraryExports(options.exports);
         functions.push(...helpers.slice(emittedHelpers), ...unit.functions);
+        loadConstants();
         return {
             declarations: retainedDeclarations(),
             functions: retainedFunctions(functions),
@@ -1254,5 +1399,6 @@ export function lowerC(
     const parameters = options.dispatch ? 'int argc, char **argv' : 'void';
     functions.push({ name: 'main', signature: `int main(${parameters})`, body: main });
     functions.push(...helpers.slice(emittedHelpers));
+    loadConstants();
     return { declarations: retainedDeclarations(), functions: retainedFunctions(functions) };
 }

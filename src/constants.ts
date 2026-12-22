@@ -5,8 +5,10 @@
  */
 import { decodeDeclarationIdentity } from './frontend/identity.ts';
 import type { SemanticType } from './frontend/elaborated.ts';
-import type { EncodedLiteral } from './typed-ir/typed-ir.ts';
+import { decodeLiteral, type EncodedLiteral } from './typed-ir/typed-ir.ts';
 import { BackendDiagnostic } from './backend/target.ts';
+import type { Data } from './eval-typed.ts';
+import { list, named } from './runtime-values.ts';
 
 /**
  * What a constant holds. The shape follows the constant's semantic type, so a value says what
@@ -102,4 +104,33 @@ export function constantName(definition: string): string {
     if (encoded === undefined) return definition;
     const name = decodeURIComponent(encoded);
     return decodeDeclarationIdentity(name)?.path.join('.') ?? name;
+}
+
+/**
+ * The evaluator's value for a constant's data: what `encodeEntry` read it from, and a value of
+ * its own that no one else holds.
+ */
+export function decodeConstant(value: ConstantValue): Data {
+    const all = (items: readonly ConstantValue[]) => items.map(decodeConstant);
+    switch (value.tag) {
+        case 'scalar':
+            return decodeLiteral(value.value) as Data;
+        case 'bool':
+        case 'string':
+            return value.value;
+        case 'tuple':
+            return value.items.length ? all(value.items) : null;
+        case 'record':
+            return named(
+                value.fields.map((f) => decodeConstant(f.value)),
+                value.fields.map((f) => f.name),
+            );
+        case 'construct':
+        case 'variant':
+            return { kind: 'variant', name: value.name, items: all(value.items) };
+        case 'list':
+            return list(all(value.items));
+        case 'vector':
+            return { kind: 'vector', items: all(value.items) };
+    }
 }

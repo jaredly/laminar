@@ -453,6 +453,133 @@ fn rename(~v) {
             ])(),
         ],
         [
+            // One object for the whole program: a copy changes without it, however often and
+            // however deep, and what is read after is the value that was built.
+            'a copy of a constant is its own, however deep, and the constant stays as it was',
+            `// laminar: dual
+type Cell := {name: String, tags: Vector(String)}
+const grid = [:[:1, 2:], [:3:]:]
+const rec = {name: "n", cells: [:[:5, 6:]:]}
+const cells = [:Cell.{name: "a", tags: [:"x":]}, Cell.{name: "b", tags: [:"y", "z":]}:]
+const word = "word"
+fn size(v) {
+    let mut c = dup(v)
+    Vector.size(~c)
+}
+fn scribble(n) {
+    if n == 0 then 0 else {
+        let mut a = dup(grid)
+        a[0][1] := dup(n)
+        a[1] := [:dup(n), dup(n):]
+        let mut r = dup(rec)
+        r.cells[0][0] := dup(n)
+        let mut c = dup(cells)
+        c[1] := Cell.{name: "changed", tags: [:"q":]}
+        let mut w = dup(word)
+        size(a) + size(grid) + size(c) + scribble(n - 1)
+    }
+}
+{
+    let before = (grid, rec, cells, word)
+    let mut a = dup(grid)
+    a[0][1] := 9
+    let mut r = dup(rec)
+    r.cells[0][0] := 0
+    let mut c = dup(cells)
+    c[0] := Cell.{name: "gone", tags: [::]}
+    (scribble(25), a, r, c, before, grid, rec, cells, word)
+}`,
+            (() => {
+                // A record is in the order of its field names.
+                const cell = (name: string, tags: string[]) => ({
+                    kind: 'variant',
+                    name: 'Cell',
+                    items: [[name, tags]],
+                });
+                const grid = [[1, 2], [3]];
+                const rec = [[[5, 6]], 'n'];
+                const cells = [cell('a', ['x']), cell('b', ['y', 'z'])];
+                return [
+                    150,
+                    [[1, 9], [3]],
+                    [[[0, 6]], 'n'],
+                    [cell('gone', []), cell('b', ['y', 'z'])],
+                    [grid, rec, cells, 'word'],
+                    grid,
+                    rec,
+                    cells,
+                    'word',
+                ];
+            })(),
+        ],
+        [
+            // Each way a value is taken apart: by a pattern, through a closure, and by a throw
+            // that carries one, leaving the constant the same for the read after.
+            'a constant taken apart by patterns, closures and throws is whole for the next read',
+            `// laminar: dual
+type Shape := [Dot, Pair(Shape, Shape), Label(String)]
+const shape = Shape.Pair(Shape.Label("l"), Shape.Pair(Dot, Shape.Label("r")))
+const pairs = [(1, "one"), (2, "two")]
+const fields = {first: [:"a", "b":], second: 7}
+fn labels(s) {
+    match s {
+        Shape.Dot -> 0
+        Shape.Label(_) -> 1
+        Shape.Pair(a, b) -> labels(a) + labels(b)
+    }
+}
+fn pick(n) {
+    match pairs {
+        [(a, _), ..._] -> a + n
+        _ -> n
+    }
+}
+fn open() {
+    let {first, second} = fields
+    let mut copy = dup(first)
+    Vector.size(~copy) + second
+}
+fn raise(n) {
+    if n == 0 then throw Held(pairs) else raise(n - 1)
+}
+fn later() {
+    let kept = shape
+    fn () { labels(kept) }
+}
+fn spin(n, total) {
+    if n == 0 then total else spin(n - 1, total + labels(shape) + pick(n) + open())
+}
+{
+    let f = later()
+    let caught = try { raise(3) } catch { Held(items) -> items }
+    (spin(30, 0), f(), f(), caught, pairs, fields, shape)
+}`,
+            (() => {
+                const variant = (name: string, ...items: unknown[]) => ({
+                    kind: 'variant',
+                    name,
+                    items,
+                });
+                const pairs = [
+                    [1, 'one'],
+                    [2, 'two'],
+                ];
+                return [
+                    825,
+                    2,
+                    2,
+                    pairs,
+                    pairs,
+                    [['a', 'b'], 7],
+                    variant(
+                        'Pair',
+                        variant('Label', 'l'),
+                        variant('Pair', variant('Dot'), variant('Label', 'r')),
+                    ),
+                ];
+            })(),
+        ],
+        [
             'cases and fields spliced from nested types',
             `type G := Int
 impl G {

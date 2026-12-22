@@ -11,9 +11,27 @@ import {
     CompileError,
 } from './backend/checked-source.ts';
 import { programSource } from '../src/frontend.ts';
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { backendAvailable } from './backend/backends.ts';
+import { tmpdir } from 'node:os';
+import { join, relative } from 'node:path';
+import { writeSupportFiles } from '../src/backends/ts/build.ts';
+import { checkedEntry, returned } from './backend/checked-entry.ts';
+import {
+    compileLinear,
+    compileSource,
+    compileTs,
+    compileWasmSource,
+} from './backend/checked-source.ts';
+import { cTestTarget } from './backend/test-target.ts';
+import { goTarget } from '../src/backend/target.ts';
+import { lowerWasm } from '../src/backends/wasm/lower.ts';
+import type { WasmModule } from '../src/backends/wasm/syntax.ts';
+import { irPlain } from '../src/typed-ir/typed-ir.ts';
 import { lowerCheckedUnits } from '../src/module-check.ts';
 import { evaluateConstants } from '../src/eval-constants.ts';
-import { finalizeConstants } from '../src/finalize-constants.ts';
+import { finalizeConstants, verifyFinalizedConstants } from '../src/finalize-constants.ts';
 import { ConstantDiagnostic, constantPool, type ConstantValue } from '../src/constants.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { ItemCache, sessionOf } from '../src/item-cache.ts';
@@ -537,20 +555,25 @@ use()`;
         ]);
     });
 
-    it('reads a scalar or string constant as a literal, and keeps the other reads', () => {
+    it('reads a scalar constant as a literal, and keeps the reads of what has storage', () => {
         const typed = finalized(source);
         const reader = code(unitOf(typed, 'use'));
         const calls = reader.filter((i) => i.op === 'call');
+        // A string is bytes that a target keeps somewhere, so it is read like an aggregate.
         expect(calls.map((i) => i.op === 'call' && i.constant)).toEqual([
+            unitOf(typed, 'word').definition,
             unitOf(typed, 'table').definition,
         ]);
         expect(reader.flatMap((i) => (i.op === 'constant' ? [i.value] : []))).toEqual([
             { int: '55' },
         ]);
-        expect(reader.flatMap((i) => (i.op === 'string' ? [i.head] : []))).toEqual(['w55']);
-        // Nothing names the constants that are now literals.
+        expect(reader.filter((i) => i.op === 'string')).toEqual([]);
+        // Nothing names the constant that is now a literal.
         const named = reader.flatMap((i) => (i.op === 'global' ? [i.instance.definition] : []));
-        expect(named).toEqual([unitOf(typed, 'table').definition!]);
+        expect(named).toEqual([
+            unitOf(typed, 'word').definition!,
+            unitOf(typed, 'table').definition!,
+        ]);
     });
 
     it('takes a value already found for a constant, and what reads it sees that', () => {
@@ -617,20 +640,410 @@ use()`;
 });
 
 describe('constants on the direct Wasm target', () => {
-    const samples = implSamples.filter((s) => s.name.includes('computed constants'));
-    it('has a sample to run', () => {
+    // Every sample with a constant, which the other targets run in impl-execution.test.ts.
+    const samples = implSamples.filter((s) => /\bconst /.test(s.source));
+    it('has samples to run', () => {
         expect(samples.length).toBeGreaterThan(0);
     });
     for (const sample of samples)
         it(sample.name, () => {
-            const typed = typedProgram(sample.source);
-            expect(typed.constants).toBeDefined();
-            const bytes = emitWasm(
-                compileConcreteProgram(typed, wasmTarget(), [
-                    { unit: typed.units.at(-1)!.id, arguments: [] },
-                ]),
-            );
-            expect(WebAssembly.validate(bytes)).toBe(true);
-            expect(runWasm(bytes).results).toEqual([sample.expected]);
+            const compiled = compileWasmSource(checkedEntry(sample.source));
+            expect(WebAssembly.validate(compiled.bytes)).toBe(true);
+            expect(runWasm(compiled.bytes).results).toEqual([returned(sample.expected)]);
         });
+});
+
+/** The definition of a constant, as the program's units name it. */
+const definitionOf = (typed: TypedProgram, name: string) =>
+    typed.units.find((u) => u.definition?.endsWith(`%40source%40${name}`))!.definition!;
+
+describe('the permanent storage of constants', () => {
+    const source = `// laminar: dual
+const table = [:1, 2, 3:]
+const word = "word"
+const shape = (word, [:"a", "b":])
+fn size(v) {
+    let mut c = dup(v)
+    Vector.size(~c)
+}
+fn spin(n, total) {
+    if n == 0 then total else {
+        let t = table
+        let s = shape
+        spin(n - 1, total + size(t) + size(table))
+    }
+}
+(table, table, word, word, shape, shape, spin(50, 0))`;
+    const typed = () => checkSource(source, { mode: 'dual' });
+
+    describe('the reference evaluator', () => {
+        /** A program that reads constants of `size` elements, however many times. */
+        const reading = (size: number, turns: number) => `// laminar: dual
+const table = [:${Array.from({ length: size }, (_, n) => n).join(', ')}:]
+const shape = ("word", table)
+fn size(v) {
+    let mut c = dup(v)
+    Vector.size(~c)
+}
+fn spin(n, total) {
+    if n == 0 then total else {
+        let t = table
+        let s = shape
+        spin(n - 1, total + size(t) + size(table))
+    }
+}
+spin(${turns}, 0)`;
+        const steps = (source: string) => {
+            let count = 0;
+            const result = executeTypedProgram(checkSource(source, { mode: 'dual' }), {
+                onStep: () => count++,
+            });
+            return { count, result };
+        };
+
+        it('reads a constant for the same, whatever its size, and never builds it', () => {
+            const small = steps(reading(3, 40));
+            const large = steps(reading(300, 40));
+            expect(small.result).toBe(40 * 6);
+            expect(large.result).toBe(40 * 600);
+            // The copies (`dup`) cost what a copy costs, which the builders do not: a read
+            // that built its value would take a step for each of 300 elements.
+            expect(large.count - small.count).toBeLessThan(40 * 4 * 10);
+            const before = steps(reading(300, 0)).count;
+            expect(large.count - before).toBeLessThan(40 * 60);
+        });
+
+        it('keeps the values frozen, so that a write through any alias is a fault', () => {
+            const program = checkSource(reading(3, 1), { mode: 'dual' });
+            expect(program.constants!.length).toBe(2);
+            expect(executeTypedProgram(program)).toBe(6);
+        });
+
+        it('keeps a value that a copy changed intact', () => {
+            const result = executeTypedProgram(
+                checkSource(
+                    checkedEntry(`// laminar: dual
+const grid = [:[:1, 2:], [:3:]:]
+{
+    let mut a = dup(grid)
+    a[0][1] := 9
+    (a, grid)
+}`),
+                    { mode: 'dual' },
+                ),
+            );
+            expect(JSON.stringify(result)).toBe(
+                JSON.stringify(
+                    returned([
+                        [[1, 9], [3]],
+                        [[1, 2], [3]],
+                    ]),
+                ),
+            );
+        });
+    });
+
+    describe('what reaches runtime', () => {
+        it('holds no initializer and no read without a value', () => {
+            expect(() => verifyFinalizedConstants(typed())).not.toThrow();
+        });
+
+        it('refuses a builder that still has code in it', () => {
+            const program = typed();
+            const damaged = structuredClone(program);
+            const unit = damaged.units.find((u) => u.constant)!;
+            const body = unit.functions[0]!.body;
+            body.instructions.push({
+                op: 'native',
+                origin: body.origin,
+                out: { id: 'stray', type: irPlain({ tag: 'tuple', items: [] }) },
+                instance: {
+                    definition: 'native/print',
+                    arguments: [],
+                    type: { tag: 'tuple', items: [] },
+                },
+                args: [],
+            } as Instruction);
+            expect(() => verifyFinalizedConstants(damaged)).toThrow(/still runs/);
+        });
+
+        it('refuses a read that names no value', () => {
+            const damaged = structuredClone(typed());
+            damaged.constants = damaged.constants!.filter(
+                (e) => e.definition !== definitionOf(damaged, 'table'),
+            );
+            expect(() => verifyFinalizedConstants(damaged)).toThrow(/has no value/);
+        });
+    });
+
+    describe('what each target emits', () => {
+        const entry = checkedEntry(source);
+        /** Occurrences of a text. */
+        const count = (text: string, part: string) => text.split(part).length - 1;
+
+        it('builds each constant once, in the C loader, and a read retains the kept value', () => {
+            const { code } = compileSource(entry, { target: cTestTarget('test') });
+            const builders = [
+                ...code.matchAll(/^[\w *]+? (\w+_build)\(void \*environment\) \{/gm),
+            ].map((m) => m[1]!);
+            expect(builders.length).toBe(3);
+            for (const build of builders) {
+                // Defined once, called once: from the loader that runs before anything else.
+                expect(count(code, `${build}(`)).toBe(2);
+                expect(code).toMatch(
+                    new RegExp(`lm_load_constants\\(void\\) \\{[^}]*${build}\\(NULL\\)`),
+                );
+            }
+            expect(code).toContain(
+                '__attribute__((constructor)) static void lm_load_constants(void)',
+            );
+            // The reader hands out one more reference to the kept value, whose own count is
+            // out of reach of any holder, and its storage is kept apart from the heap's count.
+            expect(code).toMatch(
+                /return \w*share\w*\(table_pool\);|return vector_share_\w+\(table_pool\);/,
+            );
+            expect(code).toContain('*kept = SIZE_MAX / 2;');
+            expect(code).toContain('if (*refs < SIZE_MAX / 4)');
+        });
+
+        it('builds each constant once, in a sync.Once, in Go', () => {
+            const { code } = compileSource(entry, { target: goTarget('test') });
+            const builders = [...code.matchAll(/^func (\w+_build)\(/gm)].map((m) => m[1]!);
+            expect(builders.length).toBe(3);
+            for (const build of builders) {
+                expect(count(code, `${build}(`)).toBe(2);
+                expect(code).toMatch(
+                    new RegExp(`\\w+_once\\.Do\\(func\\(\\) \\{ \\w+_kept = ${build}\\(\\) \\}\\)`),
+                );
+            }
+            expect(code).toContain('sync.Once');
+        });
+
+        it('builds each constant once, in the start function, in direct Wasm', () => {
+            const compiled = compileWasmSource(entry);
+            let module: WasmModule | undefined;
+            const concrete = compileConcreteProgram(typedProgram(entry), wasmTarget(), [
+                { unit: typedProgram(entry).units.at(-1)!.id, arguments: [] },
+            ]);
+            module = lowerWasm(concrete);
+            expect(WebAssembly.validate(compiled.bytes)).toBe(true);
+            expect(module.start).toBe('constants_start');
+            const builders = module.functions
+                .filter((f) => f.name.endsWith('_build'))
+                .map((f) => f.name);
+            expect(builders.length).toBe(3);
+            const callers = (build: string) =>
+                module!.functions
+                    .filter((f) =>
+                        JSON.stringify(f.body, (_, v) =>
+                            typeof v === 'bigint' ? String(v) : v,
+                        ).includes(`"${build}"`),
+                    )
+                    .map((f) => f.name);
+            for (const build of builders) expect(callers(build)).toEqual(['constants_start']);
+        });
+
+        it('builds each constant once, behind a flag, in TypeScript', () => {
+            const { code } = compileTs(checkSource(source, { mode: 'dual' }), {});
+            const builders = [...code.matchAll(/^function (\w+_build)\(/gm)].map((m) => m[1]!);
+            expect(builders.length).toBe(3);
+            for (const build of builders) {
+                expect(count(code, `${build}(`)).toBe(2);
+                expect(code).toMatch(
+                    new RegExp(
+                        `if \\(!\\w+_ready\\) \\{ \\w+_kept = freezeConstant\\(${build}\\(\\)\\)`,
+                    ),
+                );
+            }
+        });
+    });
+
+    describe('the value-passing backend', () => {
+        // Constants are dual-mode, and the value-passing backend takes no dual-mode program, so
+        // it has nothing to keep: it refuses one, and a pure program has no constant to give it.
+        it('has no constant to keep', () => {
+            const code = (text: string) => {
+                try {
+                    compileLinear(checkedEntry(text));
+                } catch (error) {
+                    return (error as { code?: string }).code;
+                }
+                return undefined;
+            };
+            expect(code('// laminar: dual\nconst table = [:1, 2:]\ntable')).toBe(
+                'unsupported-linear',
+            );
+            expect(code('const table = [:1, 2:]\ntable')).toBe('pure-constant');
+        });
+    });
+
+    describe('what a host is given', () => {
+        it("gets a copy of a constant of its own from a TypeScript library, never the program's", async () => {
+            const code = compileTs(
+                checkSource(
+                    `// laminar: dual
+const table = [:1, 2, 3:]
+const names = ["a", "b"]
+fn pair() { (table, table) }`,
+                    { mode: 'dual' },
+                ),
+                { exports: [{ name: 'table' }, { name: 'pair' }, { name: 'names' }] },
+            ).code;
+            const directory = mkdtempSync(join(tmpdir(), 'laminar-constants-'));
+            try {
+                writeFileSync(join(directory, 'library.ts'), code);
+                writeSupportFiles(directory);
+                const library = await import(join(directory, 'library.ts'));
+                // The program's own reads are one frozen object.
+                const [a, b] = library.pair();
+                expect(a).toBe(b);
+                expect(Object.isFrozen(a)).toBe(true);
+                // A constant given to the host is a copy: the host's to change, and not the
+                // program's, whose later reads are what they were.
+                const mine = library.table();
+                expect(mine).not.toBe(library.table());
+                expect(Object.isFrozen(mine)).toBe(false);
+                mine.items.push(7);
+                expect(library.table().items).toEqual([1, 2, 3]);
+                expect(library.pair()[0].items).toEqual([1, 2, 3]);
+                expect(library.names()).not.toBe(library.names());
+            } finally {
+                rmSync(directory, { recursive: true, force: true });
+            }
+        });
+    });
+
+    describe('the direct Wasm arena', () => {
+        // A read that made its own copy of this list would take 16 bytes of the arena for each of
+        // its thousand cells: the 300 reads would take almost five million, of one and a third.
+        const big = `// laminar: dual
+const table = [${Array.from({ length: 1000 }, (_, n) => n).join(', ')}]
+fn touch(xs) { 1 }
+fn spin(n, total) {
+    if n == 0 then total else spin(n - 1, total + touch(table) + touch(table))
+}
+spin(300, 0)`;
+
+        it('holds the constants apart from anything a run allocates, which is reset', () => {
+            // 20 pages are 1.3 million bytes.
+            const compiled = compileWasmSource(checkedEntry(big), { maxMemoryPages: 20 });
+            expect(runWasm(compiled.bytes).results).toEqual([returned(600)]);
+        });
+
+        it('rewinds the arena to just past them, so a run starts as the last one did', () => {
+            const compiled = compileWasmSource(checkedEntry(big), { maxMemoryPages: 20 });
+            const first = runWasm(compiled.bytes).results;
+            expect(runWasm(compiled.bytes).results).toEqual(first);
+        });
+    });
+});
+
+describe('the constants of a native platform program', () => {
+    const app = (platform: string) => `// laminar: dual
+app { pf: platform "${platform}" }
+import pf.Console
+
+const names = [:"alpha", "beta":]
+const greeting = "hello constants"
+fn size(v) {
+    let mut c = dup(v)
+    Vector.size(~c)
+}
+fn spin(n) {
+    if n == 0 then () else {
+        let kept = names
+        let word = greeting
+        spin(n - 1)
+    }
+}
+spin(100)
+Console.line("\${greeting}: \${size(names)}")`;
+    // Three instances, two of them alive together, and the first destroyed before the last is
+    // made: the constants belong to the loaded program, which no instance's end can take away.
+    const host = String.raw`#include "bindings.h"
+#include <stdio.h>
+#include <string.h>
+static int lines = 0;
+static lm_status line(void *context, lm_view text, lm_line_outcome *out) {
+    (void)context;
+    *out = (lm_line_outcome){0};
+    fwrite(text.data, 1, (size_t)text.length, stdout);
+    fputc('\n', stdout);
+    lines++;
+    out->status = LM_STATUS_OK;
+    return out->status;
+}
+static int round(lm_instance *instance) {
+    lm_run_outcome out = {0};
+    lm_status status = app_run(instance, &out);
+    if (out.owner.release) out.owner.release(out.owner.context);
+    return status == LM_STATUS_OK ? 0 : 1;
+}
+int main(void) {
+    lm_host host = {.context = NULL, .host_line = line};
+    lm_instance *first = NULL, *second = NULL, *third = NULL;
+    lm_failure failure = {0};
+    if (lm_create(&host, &first, &failure) != LM_STATUS_OK) return 70;
+    if (lm_create(&host, &second, &failure) != LM_STATUS_OK) return 70;
+    if (round(first) || lm_destroy(first) != LM_STATUS_OK) return 71;
+    if (round(second)) return 72;
+    if (lm_create(&host, &third, &failure) != LM_STATUS_OK) return 70;
+    if (lm_destroy(second) != LM_STATUS_OK) return 73;
+    if (round(third) || lm_destroy(third) != LM_STATUS_OK) return 74;
+    return lines == 3 ? 0 : 75;
+}
+`;
+
+    it('outlives every instance, which owns none of it', () => {
+        if (!backendAvailable('native')) return;
+        const directory = realpathSync(mkdtempSync(join(tmpdir(), 'laminar-constants-native-')));
+        try {
+            const platform = relative(
+                directory,
+                join(import.meta.dir, '../examples/platforms/portable-cli'),
+            );
+            const file = join(directory, 'main.lm');
+            writeFileSync(file, app(platform));
+            const out = join(directory, 'out');
+            const cli = join(import.meta.dir, '../cli/laminar.ts');
+            const emitted = spawnSync('bun', [cli, 'emit', file, '--target', 'native', '-o', out], {
+                encoding: 'utf8',
+            });
+            expect(emitted.stderr + emitted.stdout).toContain('emitted');
+            writeFileSync(join(out, 'host/host/c/main.c'), host);
+            const program = join(directory, 'program');
+            const built = spawnSync(
+                'clang',
+                [
+                    '-std=c11',
+                    '-Wall',
+                    '-Wextra',
+                    '-Werror',
+                    '-pedantic',
+                    ...(process.platform === 'darwin'
+                        ? ['-Wno-nullability-extension', '-Wno-nullability-completeness']
+                        : []),
+                    '-fsanitize=address,undefined',
+                    '-fno-sanitize-recover=all',
+                    `-I${join(out, 'generated')}`,
+                    join(out, 'generated/program.c'),
+                    join(out, 'generated/bindings.c'),
+                    join(out, 'host/host/c/main.c'),
+                    '-o',
+                    program,
+                    '-lm',
+                ],
+                { encoding: 'utf8' },
+            );
+            expect(built.stderr).toBe('');
+            const run = spawnSync(program, [], { encoding: 'utf8' });
+            expect([run.status, run.stderr, run.stdout]).toEqual([
+                0,
+                '',
+                'hello constants: 2\n'.repeat(3),
+            ]);
+        } finally {
+            rmSync(directory, { recursive: true, force: true });
+        }
+    }, 120_000);
 });

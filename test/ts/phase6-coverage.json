@@ -1902,6 +1902,8 @@
             "impl: constants held by closures, and passed to a throw",
             "impl: constants in dual mode, shared by each use and copied to change",
             "impl: copies of constants dropped, matched and thrown in dual mode",
+            "impl: a copy of a constant is its own, however deep, and the constant stays as it was",
+            "impl: a constant taken apart by patterns, closures and throws is whole for the next read",
             "impl: computed constants are the values their initializers made, shared by each use",
             "impl: cases and fields spliced from nested types"
         ],

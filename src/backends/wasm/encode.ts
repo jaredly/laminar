@@ -291,6 +291,7 @@ export function encodeWasm(module: WasmModule): Uint8Array<ArrayBuffer> {
             ]),
         ),
     );
+    if (module.start !== undefined) section(8, unsigned(resolve(functions, module.start)));
     if (module.table.length)
         section(
             9,

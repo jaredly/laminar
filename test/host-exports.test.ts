@@ -231,7 +231,7 @@ const memberLibrary = () =>
 it('exports members and constants under symbols without dots', () => {
     const { header, code } = memberLibrary();
     for (const line of [
-        // A constant is a function of no arguments, whose every result is the host's own.
+        // A constant is a function of no arguments, whose every result is the host's own: a copy.
         'laminar_string *laminar_greeting(void);',
         'laminar_Point *laminar_Point_origin(void);',
         'laminar_Point *laminar_Point_make(int64_t arg0, int64_t arg1);',
@@ -292,9 +292,13 @@ static void show(laminar_string *s) {
     laminar_string_free(s);
 }
 int main(void) {
-    /* Each call of a constant builds a value of its own. */
-    show(laminar_greeting());
-    show(laminar_greeting());
+    /* Each call of a constant gives the host a value of its own: a copy of what the program
+       keeps, so two held at once are two heap cells, and the host may drop either. */
+    laminar_string *first = laminar_greeting();
+    laminar_string *second = laminar_greeting();
+    if (first == second || laminar_live_allocations() != 2) return 3;
+    show(first);
+    show(second);
     printf("%lld\n", (long long)laminar_Point_total(laminar_Point_origin()));
     printf("%lld\n", (long long)laminar_Point_total(laminar_Point_make(2, 3)));
     printf("%lld\n", (long long)laminar_Point_Names_count(laminar_Point_Names_usual()));

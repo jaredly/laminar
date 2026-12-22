@@ -15,6 +15,8 @@ export function mergeTestPrograms(programs: readonly TypedProgram[]): {
     const units = new Map<string, TypedProgram['units'][number]>();
     const imports = new Map<string, TypedProgram['imports'][number]>();
     const nominalTypes = new Map<string, NonNullable<TypedProgram['nominalTypes']>[number]>();
+    // Each test's program was finalized with the values of the file's constants, found once.
+    const constants = new Map<string, NonNullable<TypedProgram['constants']>[number]>();
     const entries = programs.map((program) => {
         for (const unit of program.units) if (!units.has(unit.id)) units.set(unit.id, unit);
         for (const entry of program.imports) {
@@ -24,6 +26,8 @@ export function mergeTestPrograms(programs: readonly TypedProgram[]): {
             imports.set(entry.definition, entry);
         }
         for (const type of program.nominalTypes ?? []) nominalTypes.set(type.name, type);
+        for (const value of program.constants ?? [])
+            if (!constants.has(value.definition)) constants.set(value.definition, value);
         const entry = program.units.findLast((u) => !u.definition);
         if (!entry) throw Error('A test program has no entry');
         return entry.id;
@@ -31,6 +35,7 @@ export function mergeTestPrograms(programs: readonly TypedProgram[]): {
     const program: TypedProgram = {
         ...programs[0]!,
         ...(nominalTypes.size ? { nominalTypes: [...nominalTypes.values()] } : {}),
+        ...(constants.size ? { constants: [...constants.values()] } : {}),
         imports: [...imports.values()],
         units: [...units.values()],
     };

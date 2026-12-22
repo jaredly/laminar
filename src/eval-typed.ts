@@ -25,7 +25,7 @@ import {
     type WordValue,
 } from './typed-ir/typed-ir.ts';
 import { BackendDiagnostic } from './backend/target.ts';
-import { ConstantDiagnostic, constantName } from './constants.ts';
+import { ConstantDiagnostic, constantName, decodeConstant } from './constants.ts';
 import { nativeSemantics } from './native-semantics.ts';
 import type {
     TypedProgram,
@@ -453,6 +453,29 @@ function* runTypedProgram(
     if (unitFingerprints && definitionFingerprints)
         for (const unit of program.units) unitFingerprints.set(unit, definitionFingerprints);
     const constants = options.constants;
+    /**
+     * The constants the program was finalized with (`finalize-constants.ts`), each decoded the
+     * first time it is read and then kept for the whole run: every read of one is that value
+     * itself, which nothing changes, and no initializer or builder runs for it.
+     */
+    // A hot session keeps each generation's code on that generation's definitions, so its reads
+    // run the builder that the closure was made with, as they run any definition.
+    const pool =
+        constants || link
+            ? undefined
+            : program.constants && new Map(program.constants.map((e) => [e.definition, e.value]));
+    const permanent = new Map<string, Data>();
+    const permanentValue = (definition: string): Data | undefined => {
+        let value = permanent.get(definition);
+        if (value === undefined) {
+            const kept = pool?.get(definition);
+            if (!kept) return undefined;
+            // Frozen, so a write through any alias is a fault here rather than a changed constant.
+            value = freezeTree(decodeConstant(kept));
+            permanent.set(definition, value);
+        }
+        return value;
+    };
     let sincePoll = 0;
     let steps = 0;
     const error = (message: string, origin?: string): never => {
@@ -1651,6 +1674,13 @@ function* runTypedProgram(
                     if (constants && i.constant !== undefined) {
                         // Whoever the callee is, the value is the constant's, found once.
                         result = yield* readConstant(i.constant, i.origin);
+                        break;
+                    }
+                    const kept = i.constant === undefined ? undefined : permanentValue(i.constant);
+                    if (kept !== undefined) {
+                        // A finalized program's constant: the value kept for the run, which
+                        // is shared, so nothing here copies it or lets a read change it.
+                        result = kept;
                         break;
                     }
                     const sourceCallType = typesFor(u).get(i.callee)!;

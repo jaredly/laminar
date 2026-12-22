@@ -442,7 +442,41 @@ export function lowerGo(
     const { nativeParameters, hostFunction, declareOnce, table, simpleNative } = nativeFamily(ctx);
     const { resultAdapters, emitGoRun, boundaryHelpers, nativeCodes } = wrapperFamily(ctx);
     const { print, descriptors } = printFamily(ctx);
-    const functions: GoFunction[] = program.code.map((c) =>
+    /** Whether `c` is the function of a constant (`IRUnit.constant`), which gives one value. */
+    const constantUnits = new Set(
+        program.semantic.program.units.filter((u) => u.constant).map((u) => u.id),
+    );
+    /**
+     * A constant's function builds its value, and runs once for the whole program: what it
+     * gives is kept in a package variable that nothing writes again, which holds the value for
+     * as long as the program is loaded, and each read is that same value. Go's collector keeps
+     * it for as long as the variable is reachable, and nothing here ever drops it.
+     */
+    const permanent = (c: ConcreteProgram['code'][number], built: GoFunction): GoFunction[] => {
+        const name = codes.get(c.id)!;
+        const build = packageNames.unique(`${name}_build`);
+        const kept = packageNames.unique(`${name}_kept`);
+        const once = packageNames.unique(`${name}_once`);
+        hostImports.add('sync');
+        const result = refs.within(name, () => {
+            pkg('sync');
+            use(build);
+            use(kept);
+            use(once);
+            return type(c.body.layout);
+        });
+        declarePackage(kept, `var ${kept} ${result}`, declarationTypes.get(kept) ?? [result]);
+        declarePackage(once, `var ${once} sync.Once`, [importNode('sync')]);
+        const signature = built.signature.replace(`func ${name}(`, `func ${build}(`);
+        return [
+            { ...built, signature },
+            {
+                signature: built.signature,
+                body: [`${once}.Do(func() { ${kept} = ${build}() })`, `return ${kept}`],
+            },
+        ];
+    };
+    const functions: GoFunction[] = program.code.flatMap((c) =>
         refs.within(codes.get(c.id)!, () => {
             const locals = new GoLocals(pkg);
             const checkedResults: { name: string; bind: (needed: boolean) => void }[] = [];
@@ -926,7 +960,10 @@ export function lowerGo(
                     return mapScope(s, expression, refresh);
                 });
             activeLocals = undefined;
-            return loopSelfTailCalls({ signature: String(sig), body: refresh(placed) });
+            const lowered = loopSelfTailCalls({ signature: String(sig), body: refresh(placed) });
+            return c.function !== undefined && constantUnits.has(c.unit)
+                ? permanent(c, lowered)
+                : [lowered];
         }),
     );
 

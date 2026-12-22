@@ -6,12 +6,12 @@
  *   computes anything: it builds the evaluated value out of literals, constructors and tuples.
  *   So no target runs an initializer, and a polymorphic constant, such as `[]`, is still one
  *   generic definition that specialization instantiates as it does any other.
- * - A read of a scalar, boolean or string constant is a literal of the value read.
- * - A read of an aggregate stays a call of its definition, marked with it (`call.constant`).
- *   Every read is a shared, immutable value (only dual mode has constants), and nothing here
- *   copies it on a read. Until permanent shared storage exists (phase 4 of
- *   docs/plans/computed-consts.md) the builder is what gives a read its storage: it makes a new
- *   value each time, which no one changes, and phase 4 replaces it with one object per program.
+ * - A read of a scalar, boolean or `()` constant is a literal of the value read.
+ * - A read of anything with backing storage (a string, an aggregate) stays a call of its
+ *   definition, marked with it (`call.constant`). Every read is a shared, immutable value (only
+ *   dual mode has constants), and nothing here copies it on a read. The builder is what gives
+ *   the value its storage, and each target runs it once per loaded program image, keeps the
+ *   result for as long as the program is loaded, and has a read give that storage itself.
  * - The program carries the values (`TypedProgram.constants`), and the units rewritten here are
  *   keyed by what they were made from and by the values, so a cache never holds a unit made for
  *   a different value.
@@ -65,22 +65,78 @@ export function finalizeConstants<P extends TypedProgram>(
         return made;
     });
     const finished = freezeTree({ ...program, units, constants: pool.entries });
-    if (verifyIR) verifyTypedProgram(finished);
+    if (verifyIR) {
+        verifyFinalizedConstants(finished);
+        verifyTypedProgram(finished);
+    }
     return finished;
 }
 
-type Literal =
-    | { op: 'constant'; value: EncodedLiteral | boolean }
-    | { op: 'string'; head: string; parts: [] };
+/** What a builder may hold: it only makes the value, from literals, and holds no code to run. */
+const builderOperations: ReadonlySet<string> = new Set([
+    'closure',
+    'constant',
+    'string',
+    'tuple',
+    'construct',
+    'variant',
+    'global',
+    'call',
+]);
 
-/** The instruction that gives `value`, if one does without building anything. */
+/**
+ * A finalized program holds no initializer and no read that nothing resolves: the function of
+ * each constant only builds its value, with the vector natives that make a vector, and every
+ * read left in the program names a constant that the program has the value of. A target is
+ * given nothing else of a constant, so it has nothing to run when a read happens.
+ */
+export function verifyFinalizedConstants(program: TypedProgram): void {
+    const values = new Set((program.constants ?? []).map((e) => e.definition));
+    const fail = (message: string, node?: string): never => {
+        throw new BackendDiagnostic('constant-failed', message, node);
+    };
+    for (const unit of program.units) {
+        const name = unit.definition ?? unit.id;
+        for (const root of roots(unit))
+            for (const [block, n] of instructions(root)) {
+                const i = block.instructions[n]!;
+                if (i.op === 'call' && i.constant !== undefined && !values.has(i.constant))
+                    fail(`A read of \`${i.constant}\` has no value in the program`, i.origin);
+            }
+        if (!unit.constant) continue;
+        if (!values.has(unit.definition ?? ''))
+            fail(`The constant \`${name}\` has no value in the program`);
+        if (unit.functions.length !== 1)
+            fail(`The constant \`${name}\` is not one function that builds its value`);
+        const natives = new Map<ValueId, string>();
+        for (const root of roots(unit))
+            for (const [block, n] of instructions(root)) {
+                const i = block.instructions[n]!;
+                if (!builderOperations.has(i.op))
+                    fail(`The constant \`${name}\` still runs \`${i.op}\``, i.origin);
+                if (i.op === 'global') natives.set(i.out.id, i.instance.definition);
+                else if (
+                    i.op === 'call' &&
+                    !/^native\/\[(::|:push:)\]$/.test(natives.get(i.callee) ?? '')
+                )
+                    fail(`The constant \`${name}\` still calls code`, i.origin);
+            }
+    }
+}
+
+type Literal = { op: 'constant'; value: EncodedLiteral | boolean | null };
+
+/**
+ * The instruction that gives `value`, if one does without any storage: a string is bytes that
+ * a target has to keep somewhere, so only a scalar, a boolean or `()` is one.
+ */
 function literal(value: ConstantValue): Literal | undefined {
     switch (value.tag) {
         case 'scalar':
         case 'bool':
             return { op: 'constant', value: value.value };
-        case 'string':
-            return { op: 'string', head: value.value, parts: [] };
+        case 'tuple':
+            return value.items.length ? undefined : { op: 'constant', value: null };
         default:
             return undefined;
     }

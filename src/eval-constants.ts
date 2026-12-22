@@ -4,13 +4,13 @@
  * may hold, so every target is given the same values.
  */
 import { startTypedProgram, type Data } from './eval-typed.ts';
-import { list, named } from './runtime-values.ts';
 import { freezeTree, type SemanticType } from './frontend/elaborated.ts';
 import { fieldNames } from './runtime-values.ts';
 import {
     ConstantDiagnostic,
     constantName,
     constantPool,
+    decodeConstant,
     defaultConstantSteps,
     defaultConstantValues,
     type ConstantEntry,
@@ -20,7 +20,6 @@ import {
 } from './constants.ts';
 import {
     constructorsOfType,
-    decodeLiteral,
     encodeInt,
     encodeNumber,
     nominalCase,
@@ -68,35 +67,6 @@ export function evaluateConstants(
             '',
         );
     return constantPool([...reused, ...entries]);
-}
-
-/**
- * The evaluator's value for a constant's data: what `encodeEntry` read it from, and a value of
- * its own that no one else holds.
- */
-export function decodeConstant(value: ConstantValue): Data {
-    const all = (items: readonly ConstantValue[]) => items.map(decodeConstant);
-    switch (value.tag) {
-        case 'scalar':
-            return decodeLiteral(value.value) as Data;
-        case 'bool':
-        case 'string':
-            return value.value;
-        case 'tuple':
-            return value.items.length ? all(value.items) : null;
-        case 'record':
-            return named(
-                value.fields.map((f) => decodeConstant(f.value)),
-                value.fields.map((f) => f.name),
-            );
-        case 'construct':
-        case 'variant':
-            return { kind: 'variant', name: value.name, items: all(value.items) };
-        case 'list':
-            return list(all(value.items));
-        case 'vector':
-            return { kind: 'vector', items: all(value.items) };
-    }
 }
 
 function encodeEntry(
