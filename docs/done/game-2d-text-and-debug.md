@@ -21,7 +21,7 @@ Original request: [`docs/tasks/gmae-2d-thoughts.md`](../tasks/gmae-2d-thoughts.m
 - Render top-left using the Phase 1 glyph renderer: avg fps, worst/tail frame time, target period, step time.
 - Verify `laminar run` forwards the environment to the executable; document in Readme and add a display-gated smoke test.
 
-## Phase 3: Pacing fix (simple, optional after measurement)
+## Phase 3: Pacing fix (simple, optional after measurement) — COMPLETE
 - Replace per-iteration `SDL_Delay(ceil(wait_ms))` with deadline accumulation (`next_deadline += period`, sleep the remaining integer ms) and a clamp to avoid a catch-up spiral.
 - Re-measure with the overlay before and after.
 
