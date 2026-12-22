@@ -19,7 +19,8 @@ import { printSemanticType } from '../src/typed-ir/print-typed.ts';
 import type { TypedProgram } from '../src/typed-ir/typed-ir.ts';
 import { registerPlaygroundFiles } from '../web/bundled-platforms.ts';
 import { bundledPlaygroundFiles } from '../web/bundled-platform-files.ts';
-import { checkPlaygroundSource } from '../web/platform.ts';
+import { hotConstants, mountNumbers, observeInitializers } from './hot-constants.ts';
+import { checkPlaygroundSource, playgroundPromptChecker } from '../web/platform.ts';
 import { textGameOperations } from '../examples/platforms/text-game/host/browser/host.ts';
 import { createBrowserHostAdapter } from '../src/browser-host-adapter.ts';
 import {
@@ -551,4 +552,53 @@ it('animates a text game, hot-swaps display and fps, and ends on q', () => {
     expect(frames.at(-1)).toContain('SCORE: 0');
     expect(text()).toContain('hot reload applied');
     expect(text()).not.toContain('runtime error');
+});
+
+it('reuses computed constants across CLI reloads and prompt checks', () => {
+    registerPlaygroundFiles(bundledPlaygroundFiles);
+    mountNumbers(5);
+    let source = hotConstants(0);
+    const options = { path: '/playground/hot-cli.lm', typeErrors: 'defer' as const, cells: true };
+    const { text, output } = capture();
+    observeInitializers((take) => {
+        const input = scriptedInput({
+            lines: [
+                'pair',
+                () => {
+                    expect(take()).toEqual(['pair', 'sibling']);
+                    source = hotConstants(10);
+                    return ':reload';
+                },
+                'pair',
+                () => {
+                    expect(text()).toContain('hot reload applied');
+                    expect(take()).toEqual([]);
+                    mountNumbers(9);
+                    source += '\n';
+                    return ':reload';
+                },
+                'pair',
+                ':quit',
+            ],
+        });
+        const status = run({
+            source,
+            input,
+            output,
+            repl: true,
+            host: {
+                loadDocument(document) {
+                    const checked = checkPlaygroundSource(document, options);
+                    return { ok: true, info: { program: checked.program, entry: false } };
+                },
+                makeCellChecker: (document) => playgroundPromptChecker(document, options),
+                readSource: () => source,
+                sourceVersion: () => source.length,
+            },
+        });
+        expect(status).toBe(0);
+        expect(text()).toContain('(5, 6)');
+        expect(text()).toContain('(9, 6)');
+        expect(take()).toEqual(['pair']);
+    });
 });

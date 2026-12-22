@@ -147,6 +147,8 @@ export function checkPlaygroundSource(
             ...checkSourceWithItems(source, {
                 ...options,
                 platform: defaultPlatformSelection(),
+                session,
+                source: { id: path, path },
             }),
             platform: false,
             sources: source,
@@ -407,7 +409,7 @@ function preparePromptProject(
     document: string,
     bundled: string | undefined,
     prompt: PromptSource,
-    options: Pick<CheckOptions, 'typeErrors' | 'onTypeErrors'>,
+    options: PlaygroundCheckOptions,
     defaultPlatform: boolean,
     path: string,
 ): PromptProject {
@@ -422,7 +424,6 @@ function preparePromptProject(
             const project = prepareBundledPlatform(application, bundled, {
                 ...options,
                 prompt,
-                session: playgroundSession,
             });
             return {
                 application,
@@ -439,7 +440,6 @@ function preparePromptProject(
                 ...options,
                 profile: 'ts-browser',
                 prompt,
-                session: playgroundSession,
             });
             return {
                 application,
@@ -453,7 +453,10 @@ function preparePromptProject(
         // No platform: the same single-file analysis the standalone checker uses, but with a
         // module host if one was supplied, and with the prompt before no link at all.
         const root: SourceUnit = { ...application, text: rootText };
-        const checked = analyzeProgram(root, splitOptions(options));
+        const checked = analyzeProgram(
+            root,
+            splitOptions({ ...options, platform: defaultPlatformSelection() }),
+        );
         const program = checked.diagnostics.length ? undefined : lowerCheckedProgram(checked);
         return {
             application,
@@ -630,7 +633,11 @@ function promptItems(project: PromptProject): ReplCheckedResult['items'] {
  */
 export function playgroundPromptChecker(
     document: string,
-    { path = playgroundMainPath, ...options }: PlaygroundCheckOptions = {},
+    {
+        path = playgroundMainPath,
+        session = playgroundSession,
+        ...options
+    }: PlaygroundCheckOptions = {},
     defaultPlatform = true,
 ): ReplChecker {
     const bundled = selectedBundledPlatform(document, path);
@@ -642,7 +649,7 @@ export function playgroundPromptChecker(
                 document,
                 bundled,
                 { imports: importsText, body },
-                options,
+                { ...options, session },
                 defaultPlatform,
                 path,
             );

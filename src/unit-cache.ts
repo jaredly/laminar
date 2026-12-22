@@ -34,7 +34,12 @@ import type { IRScheme, IRUnit, SchemeSource } from './typed-ir/typed-ir.ts';
 import { freezeTree, isElaboration } from './frontend/elaborated.ts';
 import { lowerTypedUnit, unitOrigins } from './typed-ir/lower-typed.ts';
 import { LOWERING_VERSION, OPTIMIZER_VERSION } from './stage-versions.ts';
-import type { LoweringMemo, OptimizationMemo } from './cache-types.ts';
+import type {
+    CachedConstant,
+    ConstantMemo,
+    LoweringMemo,
+    OptimizationMemo,
+} from './cache-types.ts';
 
 export { LOWERING_VERSION, OPTIMIZER_VERSION };
 
@@ -44,7 +49,7 @@ type Read = readonly [kind: 'scheme' | 'constructors', name: string, answer: str
 const CONSTRUCTOR = 'constructor/';
 
 /** The imports of a program, indexed, so that a lookup does not scan them. */
-class ImportIndex {
+export class ImportIndex {
     readonly #schemes = new Map<string, IRScheme>();
     /** Constructor tags by type name; a name may contain `/`, so a definition is entered at each. */
     readonly #tags = new Map<string, string[]>();
@@ -157,7 +162,18 @@ export class UnitIRCache implements LoweringMemo, OptimizationMemo {
     readonly #optimizedKeys = new WeakMap<object, string>();
     readonly #lowered = new Map<string, Lowered>();
     readonly #optimized = new Map<string, IRUnit>();
+    readonly #constants = new Map<string, CachedConstant>();
     readonly #maxUnits: number;
+
+    readonly constants: ConstantMemo = {
+        contentKey: (unit) => this.#content.get(unit),
+        get: (key) => {
+            const held = this.#constants.get(key);
+            if (held) this.#touch(this.#constants, key, held);
+            return held;
+        },
+        put: (key, value) => this.#touch(this.#constants, key, freezeTree(value)),
+    };
 
     constructor(maxUnits = DEFAULT_MAX_UNITS) {
         this.#maxUnits = maxUnits;
@@ -201,6 +217,7 @@ export class UnitIRCache implements LoweringMemo, OptimizationMemo {
     clear(): void {
         this.#lowered.clear();
         this.#optimized.clear();
+        this.#constants.clear();
     }
 
     /**

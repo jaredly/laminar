@@ -28,4 +28,4 @@ Goal: recompiling after an edit evaluates only the constants whose result could 
 Tests: an unrelated edit evaluates nothing; editing a transitive helper or an imported constant
 re-evaluates only the affected constants; a warm hot reload session sees the new values.
 
-[Implementation plan](../plans/cache-computed-consts.md)
+[Implementation plan](../done/cache-computed-consts.md)

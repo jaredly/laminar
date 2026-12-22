@@ -1,7 +1,7 @@
 /**
- * Computed constants as data. A constant is evaluated once per compilation by the reference
- * evaluator (`eval-constants.ts`) and kept as a `ConstantValue`: typed data with no evaluator
- * objects, closures or host resources in it.
+ * Computed constants as data. The reference evaluator (`eval-constants.ts`) produces a
+ * `ConstantValue` that a compile session can reuse across edits. It contains typed data
+ * without evaluator objects, closures or host resources.
  */
 import { decodeDeclarationIdentity } from './frontend/identity.ts';
 import type { SemanticType } from './frontend/elaborated.ts';

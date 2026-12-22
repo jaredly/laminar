@@ -29,6 +29,9 @@ import {
 } from './typed-ir/typed-ir.ts';
 import { isWordType } from './scalars.ts';
 
+/** Test instrumentation at the evaluator boundary. Decoding a known value never settles it. */
+export const constantEvaluationHooks: { settled?: (definition: string) => void } = {};
+
 /**
  * Evaluate every constant of `program`, used or not, and no other code in it. The evaluator
  * is given nothing of the host, no platform operation, and only the natives that need none, so
@@ -38,6 +41,7 @@ import { isWordType } from './scalars.ts';
 export function evaluateConstants(
     program: TypedProgram,
     options: ConstantPoolOptions = {},
+    reads?: Map<string, readonly string[]>,
 ): ConstantPool {
     const entries: ConstantEntry[] = [];
     /** The entries taken from `options.known`, which depend on nothing evaluated here. */
@@ -47,8 +51,11 @@ export function evaluateConstants(
     const run = startTypedProgram(program, {
         constants: {
             maxSteps: options.maxSteps ?? defaultConstantSteps,
-            settle(unit, value, initializer) {
-                entries.push(encodeEntry(program, nominal, maxValues, unit, value, initializer));
+            settle(unit, value, initializer, dependencies) {
+                const entry = encodeEntry(program, nominal, maxValues, unit, value, initializer);
+                entries.push(entry);
+                reads?.set(entry.definition, Object.freeze([...dependencies]));
+                constantEvaluationHooks.settled?.(entry.definition);
             },
             known(definition) {
                 const entry = options.known?.get(definition);

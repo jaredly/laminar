@@ -16,7 +16,13 @@
  *   keyed by what they were made from and by the values, so a cache never holds a unit made for
  *   a different value.
  */
-import type { ConstantEntry, ConstantPoolOptions } from './constants.ts';
+import {
+    constantPool,
+    type ConstantEntry,
+    type ConstantPool,
+    type ConstantPoolOptions,
+} from './constants.ts';
+import { constantKeys } from './constant-keys.ts';
 import type { LoweringMemo } from './cache-types.ts';
 import { evaluateConstants } from './eval-constants.ts';
 import { freezeTree, type SemanticType } from './frontend/elaborated.ts';
@@ -55,7 +61,7 @@ export function finalizeConstants<P extends TypedProgram>(
     options: FinalizeOptions = {},
 ): P {
     if (!program.units.some((unit) => unit.constant)) return program;
-    const pool = evaluateConstants(program, options);
+    const pool = evaluatedPool(program, options);
     const units = program.units.map((unit) => {
         const entry = unit.constant && unit.definition ? pool.get(unit.definition) : undefined;
         const [made, key] = entry
@@ -70,6 +76,50 @@ export function finalizeConstants<P extends TypedProgram>(
         verifyTypedProgram(finished);
     }
     return finished;
+}
+
+function evaluatedPool(program: TypedProgram, options: FinalizeOptions): ConstantPool {
+    const memo = options.lowering?.constants;
+    if (!memo || options.known) return evaluateConstants(program, options);
+
+    const keys = constantKeys(program, memo, options);
+    const hits: ConstantEntry[] = [];
+    const reads = new Map<string, readonly string[]>();
+    for (const [definition, key] of keys) {
+        const cached = memo.get(key);
+        if (!cached) continue;
+        hits.push(cached.entry);
+        reads.set(definition, cached.reads);
+    }
+
+    // No session writes until every initializer (including unused ones) succeeded.
+    const known = constantPool(hits);
+    const complete = program.units.every(
+        (unit) => !unit.constant || (unit.definition && known.get(unit.definition)),
+    );
+    let pool = known;
+    if (!complete) {
+        pool = evaluateConstants(program, { ...options, known }, reads);
+        for (const entry of pool.entries) {
+            const key = keys.get(entry.definition);
+            if (key !== undefined && !known.get(entry.definition))
+                memo.put(key, Object.freeze({ entry, reads: reads.get(entry.definition)! }));
+        }
+        if (!hits.length) return pool;
+    }
+
+    // A hit skips the reads that originally forced its dependencies, any of which may
+    // have been evicted. Replay actual first reads, ignoring untaken static edges.
+    const ordered: ConstantEntry[] = [];
+    const seen = new Set<string>();
+    function visit(definition: string): void {
+        if (seen.has(definition)) return;
+        seen.add(definition);
+        for (const dependency of reads.get(definition)!) visit(dependency);
+        ordered.push(pool.get(definition)!);
+    }
+    for (const unit of program.units) if (unit.constant && unit.definition) visit(unit.definition);
+    return constantPool(ordered);
 }
 
 /** What a builder may hold: it only makes the value, from literals, and holds no code to run. */

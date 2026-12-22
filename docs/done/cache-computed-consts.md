@@ -25,43 +25,43 @@ and diagnostics must agree with a cold compile.
 
 ### 1. Give the session bounded storage (simple)
 
-- [ ] Add a narrow optional constant memo to `LoweringMemo` in `src/cache-types.ts`. Have
+- [x] Add a narrow optional constant memo to `LoweringMemo` in `src/cache-types.ts`. Have
   `UnitIRCache` expose the original unit's content key and a string-keyed memo backed by its
   existing capacity and eviction policy. Keep key construction with constant evaluation.
-- [ ] Test isolation between sessions, eviction and missing content keys in
+- [x] Test isolation between sessions, eviction and missing content keys in
   `test/unit-cache.test.ts`. Exercise a unit whose source positions moved but content stayed
   the same. Preserve the uncached path for callers without a memo.
 
 ### 2. Compute sound keys from unfinished typed IR (complex)
 
-- [ ] Index units by canonical definition and collect direct edges once per unit. Audit
+- [x] Index units by canonical definition and collect direct edges once per unit. Audit
   `src/typed-ir/typed-ir.ts` against definition lookups in `src/eval-typed.ts`. Walk the entry,
   every local function and every nested block, including cleanup and handlers. Cover globals
   passed as values, closures, `call.constant`, native and constructor instances, copy instances,
   both lens instances and recursive constructor patterns. Distinguish local value IDs from
   external definitions. Make instruction handling exhaustive so new forms demand review.
-- [ ] For each constant, collect the root and its full reachable set, continuing through other
+- [x] For each constant, collect the root and its full reachable set, continuing through other
   constants. Use a visited set per root so recursive helpers terminate without caching partial
   closures. Sort pairs of definition and content key and encode them structurally. A missing
   unit key or unresolved dependency disables reuse for every root that reaches it. Account
   for built-ins through their schemes and compiler identity. Leave cycle diagnostics to the
   evaluator since a statically reachable branch may never execute.
-- [ ] Include the result scheme, quantified variables and bounds. Follow nested type arguments
+- [x] Include the result scheme, quantified variables and bounds. Follow nested type arguments
   and constructor payloads with a recursion guard. Mirror `encodeEntry` in `src/eval-constants.ts`,
   including nominal resource and linear flags and the fallback to constructors in
   `program.imports`. Include relevant type information for reachable constants too. Avoid
   hashing unrelated declarations, source locations or the whole module graph.
-- [ ] Include effective integer settings and resolved `maxSteps` and `maxValues` defaults.
+- [x] Include effective integer settings and resolved `maxSteps` and `maxValues` defaults.
   Test sensitivity to each input, recursive helpers, higher-order calls, a missing transitive
   key and stability under unrelated edits.
 
 ### 3. Reuse hits and preserve evaluation semantics (complex)
 
-- [ ] In `src/finalize-constants.ts`, look up eligible roots and pass hits through the existing
+- [x] In `src/finalize-constants.ts`, look up eligible roots and pass hits through the existing
   known-value path. Keep explicit `options.known` authoritative for same-check test programs.
   Bypass session lookup and publication for that path so supplied values cannot contaminate
   another compile. Keep evaluating all misses, including unused constants.
-- [ ] Preserve dependency order in `ConstantPool.entries`. Today `evaluateConstants` prepends
+- [x] Preserve dependency order in `ConstantPool.entries`. Today `evaluateConstants` prepends
   reused entries in lookup order. A cached parent read before its dependency can reverse
   them, and the dependency may have been evicted. Record direct constant reads in first-read
   order during evaluation, including reads already satisfied in `readConstant`. Store those
@@ -69,10 +69,10 @@ and diagnostics must agree with a cold compile.
   dependencies before parents and emitting each once. Use actual reads for ordering and
   static reachability for invalidation. Test a forward reference, partial eviction and a
   cycle behind an untaken branch against cold pool order.
-- [ ] Publish fresh entries only after successful evaluation. On failure retain no partial
+- [x] Publish fresh entries only after successful evaluation. On failure retain no partial
   writes or diagnostics. Run the existing builder, folding, refinement and verification
   steps on hits and misses alike. Keep the no-constants fast path.
-- [ ] In `test/computed-consts.test.ts`, observe settled definitions at the evaluator boundary
+- [x] In `test/computed-consts.test.ts`, observe settled definitions at the evaluator boundary
   with a test hook. Assert exact sets for cold, identical, unrelated, transitive-helper and
   imported-constant edits, with an independent sibling in each fixture. Compare warm results
   with fresh compilations. Repeat a failing edit, repair it, and lower each budget after a
@@ -80,11 +80,11 @@ and diagnostics must agree with a cold compile.
 
 ### 4. Verify document reload and prompt reuse (simple)
 
-- [ ] Trace document and prompt options through to `lowerCheckedProgram`. Forward the resolved
+- [x] Trace document and prompt options through to `lowerCheckedProgram`. Forward the resolved
   session wherever it is dropped, including standalone checks that support caching. Honor an
   explicitly supplied session in prompt preparation. Keep one session across loads and prompts
   and avoid creating a second CLI cache.
-- [ ] Exercise the CLI checker path in `test/hot-cli.test.ts` or `test/hot-cli-runner.test.ts`
+- [x] Exercise the CLI checker path in `test/hot-cli.test.ts` or `test/hot-cli-runner.test.ts`
   and the playground in `test/web-hot-session.test.ts`. Load a document, edit unrelated code,
   then change an imported helper and read the new value through the running program or prompt.
   Assert zero initializer runs on the unrelated edit and selective evaluation on the change.

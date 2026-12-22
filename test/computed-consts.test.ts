@@ -32,9 +32,14 @@ import { lowerWasm } from '../src/backends/wasm/lower.ts';
 import type { WasmModule } from '../src/backends/wasm/syntax.ts';
 import { irPlain } from '../src/typed-ir/typed-ir.ts';
 import { lowerCheckedUnits } from '../src/module-check.ts';
-import { evaluateConstants } from '../src/eval-constants.ts';
+import { constantEvaluationHooks, evaluateConstants } from '../src/eval-constants.ts';
 import { finalizeConstants, verifyFinalizedConstants } from '../src/finalize-constants.ts';
-import { ConstantDiagnostic, constantPool, type ConstantValue } from '../src/constants.ts';
+import {
+    ConstantDiagnostic,
+    constantName,
+    constantPool,
+    type ConstantValue,
+} from '../src/constants.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { ItemCache, sessionOf } from '../src/item-cache.ts';
 import { prepareProgram } from '../src/optimized-ir/optimize.ts';
@@ -81,6 +86,104 @@ const list = (...items: ConstantValue[]): ConstantValue => ({ tag: 'list', items
 const str = (value: string): ConstantValue => ({ tag: 'string', value });
 const at = (name: string) => `@source@${name}`;
 const named = (v: Record<string, ConstantValue>, name: string) => v[`${at(name)}`]!;
+
+describe('session reuse of computed constants', () => {
+    function settling<T>(expected: string[], run: () => T): T {
+        const actual: string[] = [];
+        constantEvaluationHooks.settled = (definition) => actual.push(constantName(definition));
+        try {
+            const result = run();
+            expect(actual).toEqual(expected);
+            return result;
+        } finally {
+            delete constantEvaluationHooks.settled;
+        }
+    }
+
+    it('invalidates only readers of changed helpers and imported constants', () => {
+        const session = sessionOf(new ItemCache());
+        function compile(helper: number, scale: number, unrelated: number, expected: string[]) {
+            const source = `// laminar: dual
+import Limits
+fn helper() { ${helper} }
+fn via() { helper() }
+const base = via()
+const joined = (base, Limits.scale)
+const sibling = [1, 2]
+fn other() { ${unrelated} }
+joined`;
+            const options = moduleOptions({
+                '/app/Limits.lm': `// laminar: dual
+type Limits := []
+impl Limits { const scale = ${scale} }`,
+            });
+            const warm = settling(expected, () => checkSource(source, { ...options, session }));
+            const cold = checkSource(source, options);
+            expect(warm.constants).toEqual(cold.constants);
+            expect(executeTypedProgram(warm)).toEqual(executeTypedProgram(cold));
+        }
+        compile(1, 5, 0, ['Limits.scale', 'base', 'joined', 'sibling']);
+        compile(1, 5, 0, []);
+        compile(1, 5, 2, []);
+        compile(3, 5, 2, ['base', 'joined']);
+        compile(3, 6, 2, ['Limits.scale', 'joined']);
+    });
+
+    it('replays forward reads after eviction without following an untaken cycle', () => {
+        const source = `fn viaFirst() { first }
+const first = second + 1
+const second = if true then 4 else viaFirst()`;
+        for (const maxUnits of [1, 10]) {
+            const session = sessionOf(new ItemCache({ maxUnits }));
+            const compile = () => checkSource(source, { mode: 'dual', session }).constants;
+            const cold = settling(['second', 'first'], compile);
+            expect(settling(maxUnits === 1 ? ['second'] : [], compile)).toEqual(cold);
+            expect(settling(maxUnits === 1 ? ['first'] : [], compile)).toEqual(cold);
+        }
+    });
+
+    it('remembers already satisfied reads when declarations move', () => {
+        const session = sessionOf(new ItemCache());
+        const compile = (source: string) =>
+            checkSource(source, { mode: 'dual', session }).constants;
+        const cold = settling(['a', 'b'], () => compile('const a = 2\nconst b = a + a'));
+        expect(settling([], () => compile('const b = a + a\nconst a = 2'))).toEqual(cold);
+    });
+
+    it('publishes no partial results and retries a failing unused initializer until repaired', () => {
+        const session = sessionOf(new ItemCache());
+        const compile = (n: number, divisor: number) =>
+            checkSource(
+                `const sibling = 1
+const changed = ${n}
+const unused = 4 / ${divisor}`,
+                { mode: 'dual', typeErrors: 'defer', session },
+            );
+        settling(['sibling', 'changed', 'unused'], () => compile(2, 2));
+        for (let i = 0; i < 2; i++)
+            settling(['changed'], () => expect(() => compile(3, 0)).toThrow('unused'));
+        settling(['changed', 'unused'], () => compile(3, 1));
+    });
+
+    it('respects both budgets and isolates values supplied by the same-check path', () => {
+        const cache = new ItemCache();
+        const options = { mode: 'dual' as const, session: sessionOf(cache) };
+        const source = 'const a = 1 + 1\nconst b = (a, a)';
+        const lowered = lowerCheckedUnits(analyzeProgram(programSource(source, options), options));
+        const lowering = cache.units;
+        const cold = finalizeConstants(lowered, { lowering });
+        for (const budget of [{ maxSteps: 4 }, { maxValues: 1 }])
+            expect(() => finalizeConstants(lowered, { lowering, ...budget })).toThrow(
+                ConstantDiagnostic,
+            );
+        const known = constantPool([{ ...cold.constants![0]!, value: int(9) }]);
+        const supplied = settling(['b'], () => finalizeConstants(lowered, { lowering, known }));
+        expect(supplied.constants![1]!.value).toEqual(tuple(int(9), int(9)));
+        expect(settling([], () => finalizeConstants(lowered, { lowering })).constants).toEqual(
+            cold.constants,
+        );
+    });
+});
 
 describe('evaluating constants', () => {
     it('keeps scalars exactly', () => {
