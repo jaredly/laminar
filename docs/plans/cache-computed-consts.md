@@ -57,11 +57,11 @@ and diagnostics must agree with a cold compile.
 
 ### 3. Reuse hits and preserve evaluation semantics (complex)
 
-- [ ] In `src/finalize-constants.ts`, look up eligible roots and pass hits through the existing
+- [x] In `src/finalize-constants.ts`, look up eligible roots and pass hits through the existing
   known-value path. Keep explicit `options.known` authoritative for same-check test programs.
   Bypass session lookup and publication for that path so supplied values cannot contaminate
   another compile. Keep evaluating all misses, including unused constants.
-- [ ] Preserve dependency order in `ConstantPool.entries`. Today `evaluateConstants` prepends
+- [x] Preserve dependency order in `ConstantPool.entries`. Today `evaluateConstants` prepends
   reused entries in lookup order. A cached parent read before its dependency can reverse
   them, and the dependency may have been evicted. Record direct constant reads in first-read
   order during evaluation, including reads already satisfied in `readConstant`. Store those
@@ -69,10 +69,10 @@ and diagnostics must agree with a cold compile.
   dependencies before parents and emitting each once. Use actual reads for ordering and
   static reachability for invalidation. Test a forward reference, partial eviction and a
   cycle behind an untaken branch against cold pool order.
-- [ ] Publish fresh entries only after successful evaluation. On failure retain no partial
+- [x] Publish fresh entries only after successful evaluation. On failure retain no partial
   writes or diagnostics. Run the existing builder, folding, refinement and verification
   steps on hits and misses alike. Keep the no-constants fast path.
-- [ ] In `test/computed-consts.test.ts`, observe settled definitions at the evaluator boundary
+- [x] In `test/computed-consts.test.ts`, observe settled definitions at the evaluator boundary
   with a test hook. Assert exact sets for cold, identical, unrelated, transitive-helper and
   imported-constant edits, with an independent sibling in each fixture. Compare warm results
   with fresh compilations. Repeat a failing edit, repair it, and lower each budget after a

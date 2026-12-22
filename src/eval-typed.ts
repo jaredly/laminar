@@ -259,7 +259,7 @@ export type ConstantRun = {
      * Receives a constant's value when it has one, readers' constants after their own, with the
      * origin of its initializer. Throwing a `ConstantDiagnostic` stops the evaluation.
      */
-    settle(unit: IRUnit, value: Data, initializer: string): void;
+    settle(unit: IRUnit, value: Data, initializer: string, reads: ReadonlySet<string>): void;
     /**
      * The value of a constant already evaluated elsewhere, which is taken as it is instead of
      * running its initializer. `settle` is not called for it.
@@ -1892,7 +1892,12 @@ function* runTypedProgram(
         return result;
     };
     /** The constants being evaluated, each with where it was read from. */
-    const forcing: { definition: string; initializer: string; readAt?: string }[] = [];
+    const forcing: {
+        definition: string;
+        initializer: string;
+        readAt?: string;
+        reads: Set<string>;
+    }[] = [];
     const evaluated = new Map<string, Data>();
     /** A failure while evaluating a constant, as a diagnostic at that constant's initializer. */
     const failedConstant = (failure: unknown): unknown => {
@@ -1926,6 +1931,7 @@ function* runTypedProgram(
      * constant that failed (`failedConstant`).
      */
     const readConstant = function* (definition: string, readAt?: string): Run<Data> {
+        forcing.at(-1)?.reads.add(definition);
         if (evaluated.has(definition)) return evaluated.get(definition)!;
         const given = constants!.known?.(definition);
         if (given !== undefined) {
@@ -1950,7 +1956,8 @@ function* runTypedProgram(
                 ),
             );
         }
-        forcing.push({ definition, initializer, readAt });
+        const reads = new Set<string>();
+        forcing.push({ definition, initializer, readAt, reads });
         const outer = steps;
         steps = 0;
         const returned = yield* enter(call(fn, [], new Map()));
@@ -1961,7 +1968,7 @@ function* runTypedProgram(
                 returned.origin,
             );
         const value = owned(data(returned));
-        constants!.settle(fn.unit, value, initializer);
+        constants!.settle(fn.unit, value, initializer, reads);
         evaluated.set(definition, value);
         steps = outer;
         forcing.pop();
