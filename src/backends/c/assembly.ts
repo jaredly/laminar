@@ -25,11 +25,13 @@ import {
 } from '@/src/boundary/assemble/inputs.ts';
 import { stageHostPath } from '@/src/boundary/assemble/path.ts';
 import {
+    describeToolFailure,
     fingerprintParts,
     probe,
     probeToolchain,
     runTool,
     ToolchainError,
+    type ResolvedPkgConfig,
     type ResolvedToolchain,
 } from '@/src/boundary/assemble/toolchain.ts';
 
@@ -67,8 +69,9 @@ function invokeC(
     const includeDirs = [...new Set([...recipe.includeRoots, ...recipe.sourceRoots])];
     const args = cCompilerFlags(options);
     for (const include of includeDirs) args.push(`-I${join(stage, include)}`);
+    if (toolchain.pkgConfig) args.push(...toolchain.pkgConfig.cflags);
     for (const source of recipe.sources) args.push(join(stage, source));
-    args.push('-o', output, '-lm');
+    args.push('-o', output, ...(toolchain.pkgConfig?.libs ?? []), '-lm');
     const result = runTool(toolchain.compiler, args, { cwd: stage, env: environment });
     if (result.status !== 0)
         return invocationDiagnostic(
@@ -103,6 +106,136 @@ const toolchainOf = (ctx: AssemblyBuildContext): ResolvedToolchain => {
     return ctx.toolchain;
 };
 
+/**
+ * Split pkg-config flag output into arguments using POSIX shell quoting rules (single quotes,
+ * double quotes and backslash escapes), without invoking a shell.
+ */
+export function parsePkgConfigFlags(text: string): string[] {
+    const tokens: string[] = [];
+    let current = '';
+    let inToken = false;
+    let quote: "'" | '"' | null = null;
+    for (let index = 0; index < text.length; index++) {
+        const ch = text[index]!;
+        if (quote === "'") {
+            if (ch === "'") quote = null;
+            else current += ch;
+            continue;
+        }
+        if (quote === '"') {
+            if (ch === '"') {
+                quote = null;
+                continue;
+            }
+            if (ch === '\\' && index + 1 < text.length) {
+                const next = text[index + 1]!;
+                if (next === '\n') {
+                    index++;
+                    continue;
+                }
+                if (next === '"' || next === '$' || next === '`' || next === '\\') {
+                    current += next;
+                    index++;
+                    continue;
+                }
+            }
+            current += ch;
+            continue;
+        }
+        if (ch === "'" || ch === '"') {
+            quote = ch;
+            inToken = true;
+            continue;
+        }
+        if (ch === '\\' && index + 1 < text.length) {
+            const next = text[index + 1]!;
+            index++;
+            if (next === '\n') continue;
+            current += next;
+            inToken = true;
+            continue;
+        }
+        if (/\s/.test(ch)) {
+            if (inToken) {
+                tokens.push(current);
+                current = '';
+                inToken = false;
+            }
+            continue;
+        }
+        current += ch;
+        inToken = true;
+    }
+    if (inToken) tokens.push(current);
+    return tokens;
+}
+
+/** Convert `-I<dir>` and `-I <dir>` flags into `-isystem <dir>` pairs. */
+export function pkgConfigSystemCFlags(tokens: readonly string[]): string[] {
+    const flags: string[] = [];
+    for (let index = 0; index < tokens.length; index++) {
+        const token = tokens[index]!;
+        if (token === '-I') {
+            const dir = tokens[index + 1];
+            if (dir !== undefined) {
+                flags.push('-isystem', dir);
+                index++;
+            }
+        } else if (token.startsWith('-I') && token.length > 2) {
+            flags.push('-isystem', token.slice(2));
+        } else {
+            flags.push(token);
+        }
+    }
+    return flags;
+}
+
+function resolvePkgConfig(
+    modules: readonly string[],
+    environment: NodeJS.ProcessEnv,
+): ResolvedPkgConfig {
+    const versionCheck = runTool('pkg-config', ['--version'], {
+        env: environment,
+        timeout: 20000,
+    });
+    if (versionCheck.error || versionCheck.status !== 0)
+        throw new ToolchainError(
+            `c-native assembly needs pkg-config to resolve ${modules
+                .map((module) => JSON.stringify(module))
+                .join(', ')}: ${describeToolFailure(versionCheck)}`,
+            'assembly/tool-missing',
+        );
+    const runModuleFlag = (flag: string, module: string): string => {
+        const result = runTool('pkg-config', [flag, '--', module], {
+            env: environment,
+            timeout: 20000,
+        });
+        if (result.error || result.status !== 0)
+            throw new ToolchainError(
+                `pkg-config module ${JSON.stringify(module)} is unavailable (${flag} failed): ${describeToolFailure(result)}`,
+                'assembly/library-missing',
+            );
+        return result.stdout;
+    };
+    const libraries: { readonly module: string; readonly version: string }[] = [];
+    const cflags: string[] = [];
+    const libs: string[] = [];
+    for (const module of modules) {
+        const version = runModuleFlag('--modversion', module).trim();
+        if (!version)
+            throw new ToolchainError(
+                `pkg-config module ${JSON.stringify(module)} reported no version`,
+                'assembly/library-missing',
+            );
+        libraries.push({ module, version });
+        cflags.push(
+            ...pkgConfigSystemCFlags(parsePkgConfigFlags(runModuleFlag('--cflags', module))),
+        );
+        libs.push(...parsePkgConfigFlags(runModuleFlag('--libs', module)));
+    }
+    return { libraries, cflags, libs };
+}
+
 function resolveCToolchain(ctx: ToolchainDriverContext): ResolvedToolchain {
     const { target, environment } = ctx;
     let command: string;
@@ -112,12 +245,16 @@ function resolveCToolchain(ctx: ToolchainDriverContext): ResolvedToolchain {
         throw new ToolchainError(
             `c-native assembly needs clang or gcc, not ${target.toolchain.compiler}`,
         );
-    return probeToolchain({
+    const pkgConfig = ctx.pkgConfig?.length
+        ? resolvePkgConfig(ctx.pkgConfig, environment)
+        : undefined;
+    const resolved = probeToolchain({
         id: command,
         command,
         versionArgs: ['--version'],
         target,
         environment,
+        ...(pkgConfig ? { fingerprintFields: { libraries: pkgConfig.libraries } } : {}),
         probeSdk: () => {
             if (platform() !== 'darwin') return null;
             const show = probe(
@@ -130,6 +267,7 @@ function resolveCToolchain(ctx: ToolchainDriverContext): ResolvedToolchain {
                 : null;
         },
     });
+    return pkgConfig ? { ...resolved, pkgConfig } : resolved;
 }
 
 export const cAssemblyDriver: AssemblyDriver = {

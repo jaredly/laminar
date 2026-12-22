@@ -121,6 +121,8 @@ type CNativeRecipeFields = {
     readonly sources: readonly string[];
     readonly sourceRoots: readonly RecipeSourceRoot[];
     readonly includeRoots: readonly string[];
+    /** pkg-config modules resolved at build; absent when none are declared. */
+    readonly pkgConfig?: readonly string[];
 };
 
 type GoNativeRecipeFields = {

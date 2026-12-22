@@ -90,6 +90,8 @@ export {
 } from './toolchain.ts';
 export type {
     EnvironmentProblem,
+    ResolvedLibrary,
+    ResolvedPkgConfig,
     ResolvedToolchain,
     SanitizedEnvironment,
     ToolRunResult,

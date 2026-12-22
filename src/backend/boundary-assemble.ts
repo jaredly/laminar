@@ -234,6 +234,8 @@ export type ToolchainDriverContext = {
     readonly profile: BoundaryProfile;
     readonly target: TargetConfig;
     readonly environment: NodeJS.ProcessEnv;
+    /** pkg-config modules declared by the recipe, when the profile uses them. */
+    readonly pkgConfig?: readonly string[];
 };
 
 export type ToolchainContribution = {

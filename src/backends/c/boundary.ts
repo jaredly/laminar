@@ -60,6 +60,7 @@ export const cBoundaryTarget: BoundaryTarget = {
             ],
             sourceRoots: ['generated', ...(c ? c.sourceRoots.map(stagedHostRoot) : [])],
             includeRoots: ['generated', ...(c ? c.includeRoots.map(stagedHostRoot) : [])],
+            ...(c?.pkgConfig?.length ? { pkgConfig: c.pkgConfig } : {}),
             assets: shared.assets,
             ...(c ? { inputs: cInputs(c) } : {}),
             generated: ctx.generatedInputs(files),

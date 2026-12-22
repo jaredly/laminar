@@ -1,6 +1,6 @@
 # Plan: a 2D game platform (C first)
 
-Status: proposed.
+Status: complete.
 
 ## What this changes
 
@@ -148,6 +148,8 @@ owned mutable local, `step(~state, input)`, then `draw(state)`, `done(state)` an
 
 ### Phase 1 — pkg-config libraries in the `c-native` assembler (complex)
 
+Status: complete.
+
 - `src/boundary/assemble/manifest.ts`: accept optional `pkgConfig` (non-empty list of unique
   module names matching `[A-Za-z0-9._+-]+`) on a `c-native` assembly table; reject it on other
   profiles like `sources`; update the unknown-field diagnostic.
@@ -170,6 +172,8 @@ owned mutable local, `step(~state, input)`, then `draw(state)`, `done(state)` an
 
 ### Phase 2 — `local:game-2d` contract, modules and manifest (simple)
 
+Status: complete.
+
 - Add `examples/platforms/game-2d/`: `platform.lm` (contract above), `Draw.lm` (Color, effect,
   hosted operations, helpers), `Input.lm`, `Driver.lm` (lens-based `start`/`step`), `entry.lm`,
   `platform.json` (`modules`, `entries`, `link.imports` for `Driver`, `Draw`, `Input`; one
@@ -191,6 +195,8 @@ owned mutable local, `step(~state, input)`, then `draw(state)`, `done(state)` an
   wrapper; keep privileged helpers off it.
 
 ### Phase 3 — SDL2 C host (complex)
+
+Status: complete.
 
 - Implement `host/c/main.c` against `generated/bindings.h`: define `SDL_MAIN_HANDLED` so our own
   `main` is used; `SDL_Init(SDL_INIT_VIDEO)`, non-resizable centered window from `platformConfig`,
@@ -216,6 +222,7 @@ owned mutable local, `step(~state, input)`, then `draw(state)`, `done(state)` an
 
 ### Phase 4 — example game (simple)
 
+Status: complete.
 - `apps/pong.lm`: two paddles, a ball scoring points, keyboard control for one paddle and mouse
   control for the other, `done` when someone reaches the target score. Its `step(~state, input)`
   mutates paddle, ball and score fields in place through the lens (no record rebuilds); `draw`
@@ -224,6 +231,8 @@ owned mutable local, `step(~state, input)`, then `draw(state)`, `done(state)` an
 - Manual acceptance: build and play per Acceptance item 1; closing the window mid-game exits 0.
 
 ### Phase 5 — headless scripted mode and tests (simple)
+
+Status: complete.
 
 - Extend `host/c/main.c`: `--headless --script <file>` skips SDL init; the hosted draw operations
   append normalized lines to the frame's draw log (`clear #rrggbb`, `rect x y w h filled #rrggbb`,
@@ -242,6 +251,8 @@ owned mutable local, `step(~state, input)`, then `draw(state)`, `done(state)` an
   `step`, and unannotated `width`/missing `title`.
 
 ### Phase 6 — documentation and closeout (simple)
+
+Status: complete.
 
 - Platform `Readme.md` (contract template, run/build commands, controls, limits and deferrals),
   a "A 2D game platform" section in `docs/platform-author-guide.md` covering lens-based `step`,

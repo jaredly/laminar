@@ -1,0 +1,36 @@
+type Draw := []
+impl Draw {
+    effect Draw
+    type Color := {r: U8, g: U8, b: U8, a: U8}
+
+    // Hosted drawing operations. Coordinates are logical pixels with the origin
+    // at the top-left, +x right and +y down; width x height defines the logical
+    // size. Calls execute immediately into the current frame's target, so call
+    // order is draw order. A call with a non-finite coordinate or a non-positive
+    // width, height, radius or thickness draws nothing; alpha blends over what
+    // is already on the target.
+    hosted clear :: (Color) ={!Draw}> ()
+    hosted rect :: (Float, Float, Float, Float, Bool, Color) ={!Draw}> ()
+    hosted circle :: (Float, Float, Float, Bool, Color) ={!Draw}> ()
+    hosted line :: (Float, Float, Float, Float, Float, Color) ={!Draw}> ()
+    hosted triangle :: (Float, Float, Float, Float, Float, Float, Bool, Color) ={!Draw}> ()
+
+    // Pure helpers: rgb, rgba, named colors (black, white, red, green, blue, yellow)
+    fn rgb(r: U8, g: U8, b: U8): Color {
+        // helper to construct a Color value: alpha defaults to 255
+        Color.{r: r, g: g, b: b, a: 255}
+    }
+
+    fn rgba(r: U8, g: U8, b: U8, a: U8): Color {
+        // named constructor includes explicit alpha
+        Color.{r: r, g: g, b: b, a: a}
+    }
+
+    // Named colors: convenience constructors with alpha=255
+    fn black(): Color { rgb(0, 0, 0) }
+    fn white(): Color { rgb(255, 255, 255) }
+    fn red(): Color { rgb(255, 0, 0) }
+    fn green(): Color { rgb(0, 255, 0) }
+    fn blue(): Color { rgb(0, 0, 255) }
+    fn yellow(): Color { rgb(255, 255, 0) }
+}

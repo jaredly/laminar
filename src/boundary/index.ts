@@ -189,6 +189,8 @@ export type {
     MaterializedTree,
     PathCollision,
     PathProblem,
+    ResolvedLibrary,
+    ResolvedPkgConfig,
     ResolvedToolchain,
     RunArtifactOptions,
     StagedEntry,

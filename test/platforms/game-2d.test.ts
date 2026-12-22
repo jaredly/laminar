@@ -1,0 +1,500 @@
+// Phase 5 of docs/done/2d-game-platform.md: the local:game-2d platform's headless scripted
+// mode and contract diagnostics. The C host (`--headless --script <file>`) skips SDL entirely,
+// logs normalized Draw entries per frame and drives Input from a one-line-per-frame script.
+// Execution is skipped per missing toolchain (clang, pkg-config, SDL2) as a visible UNAVAILABLE
+// warning; the toolchain-free contract diagnostics always run.
+import { afterAll, describe, expect, it, setDefaultTimeout } from 'bun:test';
+import { spawnSync } from 'node:child_process';
+import { accessSync, constants } from 'node:fs';
+import {
+    cpSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    realpathSync,
+    rmSync,
+    writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
+import { buildArtifact, prepareProject } from '@/src/platform-project.ts';
+import { runArtifact } from '@/src/boundary/index.ts';
+import { detectTarget } from '@/src/backend/host.ts';
+import { CompileError } from '@/src/frontend.ts';
+
+setDefaultTimeout(600_000);
+
+const repoRoot = realpathSync(join(import.meta.dir, '../..'));
+const gameRoot = join(repoRoot, 'examples/platforms/game-2d');
+const platformDir = join(gameRoot, 'platform');
+const appsDir = join(gameRoot, 'apps');
+
+const roots: string[] = [];
+afterAll(() => {
+    for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+function tmp(prefix: string): string {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
+    roots.push(root);
+    return root;
+}
+
+function which(command: string): string | undefined {
+    for (const dir of (process.env.PATH ?? '').split(delimiter)) {
+        if (!dir) continue;
+        const candidate = join(dir, command);
+        try {
+            accessSync(candidate, constants.X_OK);
+            return candidate;
+        } catch {
+            /* keep searching */
+        }
+    }
+    return undefined;
+}
+
+const missing: string[] = [];
+if (!which('clang')) missing.push('clang');
+if (!which('pkg-config')) missing.push('pkg-config');
+else if (spawnSync('pkg-config', ['--modversion', 'sdl2']).status !== 0) missing.push('sdl2');
+const available = missing.length === 0;
+if (!available)
+    console.warn(
+        `[game-2d] UNAVAILABLE tools: missing ${missing.join(', ')}. The build/run cases did not run.`,
+    );
+const suite = available ? describe : describe.skip;
+const suiteName = available
+    ? 'game-2d headless host execution'
+    : `game-2d headless host execution [UNAVAILABLE: missing ${missing.join(', ')}]`;
+
+// ---------------------------------------------------------------------------------------------
+// Workspaces and builds: a private copy of the platform plus applications.
+// ---------------------------------------------------------------------------------------------
+
+type Workspace = { root: string; platform: string; app: (name: string, text: string) => string };
+
+function workspace(): Workspace {
+    const root = tmp('laminar-game-2d-ws-');
+    const platform = join(root, 'platform');
+    cpSync(platformDir, platform, { recursive: true });
+    mkdirSync(join(root, 'apps'));
+    return {
+        root,
+        platform,
+        app: (name, text) => {
+            const file = join(root, 'apps', `${name}.lm`);
+            writeFileSync(file, text);
+            return file;
+        },
+    };
+}
+
+const buildRoot = tmp('laminar-game-2d-build-');
+let buildCounter = 0;
+
+function build(
+    file: string,
+    text: string,
+    options: { typeErrors?: 'strict' | 'defer' } = {},
+): ReturnType<typeof buildArtifact> {
+    const project = prepareProject({
+        file,
+        text,
+        sourceId: file,
+        target: 'native',
+        typeErrors: options.typeErrors ?? 'strict',
+        mode: 'dual',
+        resolveTarget: () => detectTarget('native'),
+    });
+    return buildArtifact(project, {
+        destination: join(buildRoot, String(buildCounter++)),
+        cache: { mode: 'disabled' },
+    });
+}
+
+function buildApp(
+    name: string,
+    text: string,
+    options: { typeErrors?: 'strict' | 'defer' } = {},
+): ReturnType<typeof buildArtifact> {
+    const w = workspace();
+    return build(w.app(name, text), text, options);
+}
+
+const scriptRoot = tmp('laminar-game-2d-scripts-');
+let scriptCounter = 0;
+
+function runHeadless(artifact: ReturnType<typeof buildArtifact>, script: string) {
+    const scriptPath = join(scriptRoot, `script-${scriptCounter++}.txt`);
+    writeFileSync(scriptPath, script);
+    const result = runArtifact(artifact, {
+        args: ['--headless', '--script', scriptPath],
+        stdin: '',
+        environment: { ...process.env },
+    });
+    if (!result.ok) throw Error(JSON.stringify(result.diagnostics, null, 2));
+    const stdout = result.stdout ?? '';
+    return {
+        status: result.status,
+        stdout,
+        lines: stdout === '' ? [] : stdout.replace(/\n$/, '').split('\n'),
+        stderr: result.stderr ?? '',
+    };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Contract diagnostics (toolchain-free).
+// ---------------------------------------------------------------------------------------------
+
+const emptyText = readFileSync(join(appsDir, 'empty.lm'), 'utf8');
+
+function diagnostic(name: string, text: string): string {
+    const w = workspace();
+    const file = w.app(name, text);
+    try {
+        prepareProject({
+            file,
+            text,
+            sourceId: file,
+            target: 'native',
+            typeErrors: 'strict',
+            mode: 'dual',
+            resolveTarget: () => detectTarget('native'),
+        });
+    } catch (error) {
+        if (error instanceof CompileError) return error.render(file);
+        throw error;
+    }
+    throw Error(`expected ${name} to fail the contract`);
+}
+
+describe('game-2d platform contract diagnostics', () => {
+    it('rejects an app without done', () => {
+        const text = emptyText.replace(/^fn done\(.*$/m, '');
+        expect(diagnostic('no-done', text)).toContain('done');
+    });
+
+    it('rejects a draw with the wrong arity or type', () => {
+        const text = emptyText.replace(
+            'fn draw(state: State) {',
+            'fn draw(state: State, extra: Int) {',
+        );
+        const rendered = diagnostic('bad-draw', text);
+        expect(rendered).toContain('draw');
+        expect(rendered).toMatch(/arity|argument|expected|type/i);
+    });
+
+    it('rejects a step without a state lens parameter', () => {
+        const text = emptyText.replace(
+            'fn step(~state: ~State, _input: Input) {\n    state.ticks := state.ticks + 1\n    ()\n}',
+            'fn step(state: State, _input: Input) { () }',
+        );
+        expect(diagnostic('no-lens-step', text)).toContain('step');
+    });
+
+    it('rejects an unannotated width requirement', () => {
+        const text = emptyText.replace('width :: U32\n', '');
+        const rendered = diagnostic('no-width-type', text);
+        expect(rendered).toContain('width');
+        expect(rendered).toContain('U32');
+    });
+
+    it('rejects a missing title requirement', () => {
+        const text = emptyText
+            .replace('title :: String\n', '')
+            .replace('const title = "empty"\n', '');
+        expect(diagnostic('no-title', text)).toContain('title');
+    });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Headless execution.
+// ---------------------------------------------------------------------------------------------
+
+const TRACE_APP = `// laminar: dual
+app { pf: platform "../platform" }
+
+type State := {
+    heldA: Bool,
+    pressedA: Bool,
+    releasedA: Bool,
+    presses: Int,
+    mouseDown: Bool,
+    mousePressed: Bool,
+    mouseReleased: Bool,
+    wheel: Float,
+    dt: Float,
+    time: Float,
+    width: U32,
+    height: U32,
+    mouseX: Float,
+    mouseY: Float,
+    quit: Bool,
+    ticks: Int,
+}
+
+width :: U32
+const width = 320
+height :: U32
+const height = 240
+title :: String
+const title = "trace"
+fps :: U32
+const fps = 20
+
+fn boolF(b: Bool): Float { if b then 1.0 else 0.0 }
+fn u32F(n: U32): Float { Float.fromInt(Int.fromInteger(n)) }
+
+fn init(): State {
+    State.{
+        heldA: false,
+        pressedA: false,
+        releasedA: false,
+        presses: 0,
+        mouseDown: false,
+        mousePressed: false,
+        mouseReleased: false,
+        wheel: 0.0,
+        dt: 0.0,
+        time: 0.0,
+        width: 0,
+        height: 0,
+        mouseX: 0.0,
+        mouseY: 0.0,
+        quit: false,
+        ticks: 0,
+    }
+}
+
+fn step(~state: ~State, input: Input) {
+    let {wheel, dt, time, width, height, mouseX, mouseY, quit} = input
+    state.heldA := Input.held(input, "a")
+    state.pressedA := Input.pressed(input, "a")
+    state.releasedA := Input.released(input, "a")
+    if Input.pressed(input, "a") then {
+        state.presses := dup(~state.presses) + 1
+        ()
+    } else {
+        ()
+    }
+    state.mouseDown := Input.mouseHeld(input, "left")
+    state.mousePressed := Input.buttonPressed(input, "left")
+    state.mouseReleased := Input.buttonReleased(input, "left")
+    state.wheel := dup(wheel)
+    state.dt := dup(dt)
+    state.time := dup(time)
+    state.width := dup(width)
+    state.height := dup(height)
+    state.mouseX := dup(mouseX)
+    state.mouseY := dup(mouseY)
+    state.quit := dup(quit)
+    state.ticks := dup(~state.ticks) + 1
+    ()
+}
+
+fn draw(state: State) {
+    Draw.clear(Draw.black())
+    Draw.rect(boolF(state.heldA), boolF(state.pressedA), boolF(state.releasedA), Float.fromInt(state.presses), true, Draw.white())
+    Draw.rect(boolF(state.mouseDown), boolF(state.mousePressed), boolF(state.mouseReleased), state.wheel, true, Draw.white())
+    Draw.rect(state.dt, state.time, u32F(state.width), u32F(state.height), true, Draw.white())
+    Draw.line(state.mouseX, state.mouseY, boolF(state.quit), 0.0, 1.0, Draw.white())
+}
+
+fn done(state: State): Bool { state.ticks >= 100 }
+`;
+
+const DRAWLOG_APP = `// laminar: dual
+app { pf: platform "../platform" }
+
+type State := {ticks: Int}
+
+width :: U32
+const width = 320
+height :: U32
+const height = 240
+title :: String
+const title = "drawlog"
+fps :: U32
+const fps = 60
+
+fn init(): State { State.{ticks: 0} }
+
+fn pow2(n: Int): Float { if n == 0 then 1.0 else pow2(n - 1) * 2.0 }
+
+fn step(~state: ~State, _input: Input) {
+    state.ticks := dup(~state.ticks) + 1
+    ()
+}
+
+fn draw(_state: State) {
+    Draw.clear(Draw.rgb(1, 2, 3))
+    Draw.rect(10.0, 20.0, 30.0, 40.0, true, Draw.rgba(255, 0, 0, 128))
+    Draw.rect(10.0, 20.0, 0.0, 40.0, true, Draw.white())
+    Draw.circle(5.0, 6.0, 7.0, false, Draw.green())
+    Draw.circle(5.0, 6.0, -1.0, true, Draw.green())
+    Draw.line(1.0, 2.0, 3.0, 4.0, 2.5, Draw.blue())
+    Draw.line(1.0, 2.0, 3.0, 4.0, 0.0, Draw.blue())
+    Draw.triangle(1.0, 2.0, 3.0, 4.0, 5.0, 6.0, true, Draw.yellow())
+    Draw.triangle(1.0, 2.0, 3.0, 4.0, 5.0, 6.0, false, Draw.yellow())
+    Draw.rect(pow2(1100), 0.0, 10.0, 10.0, true, Draw.white())
+    Draw.circle(0.0, 0.0, pow2(1100), true, Draw.white())
+}
+
+fn done(state: State): Bool { state.ticks >= 1 }
+`;
+
+const TRAP_APP = `// laminar: dual
+app { pf: platform "../platform" }
+
+type State := {ticks: Int}
+
+width :: U32
+const width = 320
+height :: U32
+const height = 240
+title :: String
+const title = "trap"
+fps :: U32
+const fps = 20
+
+fn init(): State { State.{ticks: 0} }
+
+fn step(~state: ~State, _input: Input) {
+    let bad = dup(~state.ticks) + "oops"
+    state.ticks := dup(~state.ticks) + 1
+    ()
+}
+
+fn draw(_state: State) {
+    Draw.clear(Draw.black())
+}
+
+fn done(state: State): Bool { state.ticks >= 3 }
+`;
+
+suite(suiteName, () => {
+    it('drives held, pressed, released, mouse, wheel, dt/time and quit input', () => {
+        const artifact = buildApp('trace', TRACE_APP);
+        const result = runHeadless(
+            artifact,
+            'mouse:120,80 keydown:a wheel:1.5\n' +
+                'keydown:a\n' +
+                'keyup:a mousedown:left mouse:70,30 wheel:-0.5\n' +
+                'mouseup:left\n' +
+                '\n' +
+                'quit\n',
+        );
+        expect(result.status).toBe(0);
+        expect(result.stderr).toBe('');
+        expect(result.lines).toEqual([
+            'frame 0 done=0 | clear #000000; skip rect 0.000 0.000 0.000 0.000 1 #ffffff; skip rect 0.000 0.000 0.000 0.000 1 #ffffff; skip rect 0.000 0.000 0.000 0.000 1 #ffffff; line 0.000 0.000 0.000 0.000 1.000 #ffffff',
+            'frame 1 done=0 | clear #000000; skip rect 1.000 1.000 0.000 1.000 1 #ffffff; skip rect 0.000 0.000 0.000 1.500 1 #ffffff; rect 0.050 0.050 320.000 240.000 1 #ffffff; line 120.000 80.000 0.000 0.000 1.000 #ffffff',
+            'frame 2 done=0 | clear #000000; skip rect 1.000 1.000 0.000 2.000 1 #ffffff; skip rect 0.000 0.000 0.000 0.000 1 #ffffff; rect 0.050 0.100 320.000 240.000 1 #ffffff; line 120.000 80.000 0.000 0.000 1.000 #ffffff',
+            'frame 3 done=0 | clear #000000; rect 0.000 0.000 1.000 2.000 1 #ffffff; skip rect 1.000 1.000 0.000 -0.500 1 #ffffff; rect 0.050 0.150 320.000 240.000 1 #ffffff; line 70.000 30.000 0.000 0.000 1.000 #ffffff',
+            'frame 4 done=0 | clear #000000; skip rect 0.000 0.000 0.000 2.000 1 #ffffff; skip rect 0.000 0.000 1.000 0.000 1 #ffffff; rect 0.050 0.200 320.000 240.000 1 #ffffff; line 70.000 30.000 0.000 0.000 1.000 #ffffff',
+            'frame 5 done=0 | clear #000000; skip rect 0.000 0.000 0.000 2.000 1 #ffffff; skip rect 0.000 0.000 0.000 0.000 1 #ffffff; rect 0.050 0.250 320.000 240.000 1 #ffffff; line 70.000 30.000 0.000 0.000 1.000 #ffffff',
+            'frame 6 done=0 | clear #000000; skip rect 0.000 0.000 0.000 2.000 1 #ffffff; skip rect 0.000 0.000 0.000 0.000 1 #ffffff; rect 0.050 0.300 320.000 240.000 1 #ffffff; line 70.000 30.000 1.000 0.000 1.000 #ffffff',
+        ]);
+    });
+
+    it('pong state mutations persist across frames for key and mouse input', () => {
+        const pongText = readFileSync(join(appsDir, 'pong.lm'), 'utf8');
+        const artifact = buildApp('pong', pongText);
+        const result = runHeadless(
+            artifact,
+            'mouse:300,100 keydown:d\n' +
+                '\n' +
+                'keyup:d mouse:300,400\n' +
+                'keydown:ArrowUp keydown:a\n' +
+                'quit\n',
+        );
+        expect(result.status).toBe(0);
+        expect(result.stderr).toBe('');
+        expect(result.lines.length).toBe(6);
+        const paddles = [
+            { left: '258.000', right: '258.000' },
+            { left: '264.000', right: '58.000' },
+            { left: '270.000', right: '58.000' },
+            { left: '270.000', right: '358.000' },
+            { left: '264.000', right: '358.000' },
+            { left: '258.000', right: '358.000' },
+        ];
+        result.lines.forEach((line, index) => {
+            expect(line).toStartWith(
+                `frame ${index} done=0 | clear #0c0c18; rect 399.000 0.000 2.000 600.000 1 #3c3c50;`,
+            );
+            expect(line).toContain('circle ');
+            expect(line).toContain(`rect 24.000 ${paddles[index]!.left} 12.000 84.000 1 #ffffff`);
+            expect(line).toContain(`rect 764.000 ${paddles[index]!.right} 12.000 84.000 1 #0000ff`);
+        });
+    });
+
+    it('logs draw calls in order and marks skipped calls', () => {
+        const artifact = buildApp('drawlog', DRAWLOG_APP);
+        const result = runHeadless(artifact, '\n');
+        expect(result.status).toBe(0);
+        expect(result.stderr).toBe('');
+        const entries =
+            'clear #010203; ' +
+            'rect 10.000 20.000 30.000 40.000 1 #ff0000; ' +
+            'skip rect 10.000 20.000 0.000 40.000 1 #ffffff; ' +
+            'circle 5.000 6.000 7.000 0 #00ff00; ' +
+            'skip circle 5.000 6.000 -1.000 1 #00ff00; ' +
+            'line 1.000 2.000 3.000 4.000 2.500 #0000ff; ' +
+            'skip line 1.000 2.000 3.000 4.000 0.000 #0000ff; ' +
+            'triangle 1.000 2.000 3.000 4.000 5.000 6.000 1 #ffff00; ' +
+            'triangle 1.000 2.000 3.000 4.000 5.000 6.000 0 #ffff00; ' +
+            'skip rect inf 0.000 10.000 10.000 1 #ffffff; ' +
+            'skip circle 0.000 0.000 inf 1 #ffffff';
+        expect(result.lines).toEqual([
+            `frame 0 done=0 | ${entries}`,
+            `frame 1 done=1 | ${entries}`,
+        ]);
+    });
+
+    it('stops on done after rendering the frame, and on scripted quit', () => {
+        const text = readFileSync(join(appsDir, 'empty.lm'), 'utf8');
+        const artifact = buildApp('empty-done', text);
+        const done = runHeadless(artifact, '\n\n\n');
+        expect(done.status).toBe(0);
+        expect(done.stderr).toBe('');
+        expect(done.lines.length).toBe(4);
+        expect(done.lines[0]).toBe('frame 0 done=0 | clear #000000');
+        expect(done.lines[3]).toBe('frame 3 done=1 | clear #000000');
+
+        const quit = runHeadless(artifact, 'quit\n');
+        expect(quit.status).toBe(0);
+        expect(quit.stderr).toBe('');
+        expect(quit.lines).toEqual([
+            'frame 0 done=0 | clear #000000',
+            'frame 1 done=0 | clear #000000',
+        ]);
+    });
+
+    it('exits 70 with a fatal status on a trap, after printing frame 0', () => {
+        const artifact = buildApp('trap', TRAP_APP, { typeErrors: 'defer' });
+        const result = runHeadless(artifact, '\n\n');
+        expect(result.status).toBe(70);
+        expect(result.lines[0]).toBe('frame 0 done=0 | clear #000000');
+        expect(result.stderr).toContain('fatal: deferred-type-error');
+        expect(result.stderr).toContain('String');
+    });
+
+    const hasDisplay =
+        process.platform === 'darwin' || !!process.env.DISPLAY || !!process.env.WAYLAND_DISPLAY;
+    if (!hasDisplay)
+        console.warn('[game-2d] UNAVAILABLE display: the window-mode smoke case did not run.');
+    const windowIt = hasDisplay ? it : it.skip;
+
+    windowIt('window mode opens and runs an app to done', () => {
+        const text = readFileSync(join(appsDir, 'empty.lm'), 'utf8');
+        const artifact = buildApp('empty-window', text);
+        const result = runArtifact(artifact, {
+            args: [],
+            stdin: '',
+            environment: { ...process.env },
+        });
+        if (!result.ok) throw Error(JSON.stringify(result.diagnostics, null, 2));
+        expect(result.status).toBe(0);
+    });
+});

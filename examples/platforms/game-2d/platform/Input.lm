@@ -1,0 +1,62 @@
+// One nominal input record per frame. *Down lists are held state;
+// *Pressed and *Released are the events received since the previous frame, in
+// arrival order (auto-repeat is a separate press). Key names follow browser
+// KeyboardEvent.key spellings: named keys like "ArrowUp", "Escape", "Enter",
+// "Tab", and the typed character otherwise, including " ". Mouse buttons are
+// "left", "right" and "middle".
+type Input := {
+    dt: Float,
+    time: Float,
+    width: U32,
+    height: U32,
+    mouseX: Float,
+    mouseY: Float,
+    mouseDown: List(String),
+    mousePressed: List(String),
+    mouseReleased: List(String),
+    keysDown: List(String),
+    keysPressed: List(String),
+    keysReleased: List(String),
+    wheel: Float,
+    quit: Bool
+}
+
+fn contains(items: List(String), wanted: String): Bool {
+    match items {
+        [] -> false
+        [one, ...rest] -> if one == wanted then true else contains(rest, wanted)
+    }
+}
+
+impl Input {
+    // Input list predicates. `held` is current state; `pressed`/`released` are
+    // this frame's events. Mouse buttons use "left"/"right"/"middle". The mouse
+    // event predicates are named `button*` rather than `mousePressed`/
+    // `mouseReleased` because those names are already fields of `Input`.
+    // Destructure the record instead of projecting `input.field` directly: the
+    // typed IR verifier rejects direct field projections on a nominal record.
+    fn held(input: Input, key: String): Bool {
+        let {keysDown} = input
+        contains(keysDown, key)
+    }
+    fn pressed(input: Input, key: String): Bool {
+        let {keysPressed} = input
+        contains(keysPressed, key)
+    }
+    fn released(input: Input, key: String): Bool {
+        let {keysReleased} = input
+        contains(keysReleased, key)
+    }
+    fn mouseHeld(input: Input, button: String): Bool {
+        let {mouseDown} = input
+        contains(mouseDown, button)
+    }
+    fn buttonPressed(input: Input, button: String): Bool {
+        let {mousePressed} = input
+        contains(mousePressed, button)
+    }
+    fn buttonReleased(input: Input, button: String): Bool {
+        let {mouseReleased} = input
+        contains(mouseReleased, button)
+    }
+}
