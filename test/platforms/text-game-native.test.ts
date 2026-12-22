@@ -1,4 +1,4 @@
-// Native adapters for the `local:text-game` platform (docs/plans/text-game-native-backends.md).
+// Native adapters for the `local:text-game` platform (docs/done/text-game-native-backends.md).
 // Phases 2 and 3 add the Go (`go-native`) and C (`c-native`) adapters: piped smoke/snake runs,
 // seed rule, invalid bound, frame pacing, key decoding (including lone-ESC grace, split escape
 // writes and Ctrl-C) and the shared decode vectors. Toolchain-gated with `backendAvailable`; the
@@ -288,46 +288,6 @@ function keyProbeApp(): string {
     );
 }
 
-function crossAdapterByteEquality(
-    filenameBase: string,
-    env: Environment,
-): void {
-    // For deterministic outputs, compare all three adapters produce the exact same bytes.
-    const targets: readonly Target[] = ['go', 'native'];
-    let firstResult!: RunResult;
-
-    for (const target of targets) {
-        const result = runFile(fileApp(filenameBase), target, { stdin: 'x', environment: env });
-        if (firstResult) {
-            expect(result.stdout).toBe(firstResult.stdout);
-            expect(result.stderr).toBe(firstResult.stderr);
-            expect(result.status).toBe(firstResult.status);
-        } else {
-            firstResult = result;
-        }
-    }
-}
-
-function fileApp(name: string): string {
-    const keyName = name.replace('.lm', '');
-    return createApp(
-        [
-            '// laminar: dual',
-            'app { pf: platform "../" }',
-            `import ${keyName}.Random`,
-            'type State = {value: Int}',
-            'fps :: U32',
-            'const fps = 0',
-            'fn init(): State { {value: ${keyName}.Random.below(1000)} }',
-            'fn step(state: State): State { state }',
-            'fn onKey(state: State, _key: String): State { state }',
-            'fn display(state: State): String { "${keyName}" }',
-            'fn done(_state: State): Bool { true }',
-        ].join('\n'),
-        name,
-    );
-}
-
 for (const adapter of adapters) {
     describe.skipIf(!adapter.available)(`${adapter.name} text-game adapter`, () => {
         const target = adapter.target;
@@ -559,31 +519,55 @@ for (const adapter of adapters) {
             expect(result.stderr).toBe('');
             expect(result.stdout).toBe(`${CLEAR}0:`);
         });
-
-        // Cross-adapter byte equality for deterministic piped cases
-        it('generates identical stdout for smoke (cross-adapter byte equality)', () => {
-            crossAdapterByteEquality('smoke', {});
-        });
-
-        it('generates identical frames for seeded snake (cross-adapter byte equality)', () => {
-            crossAdapterByteEquality('snake-game', snakeSeeded);
-        });
-
-        it('seeds the same way on edge vectors (cross-adapter byte equality)', () => {
-            const file = randomApp('1000', 'random-edges.lm');
-            crossAdapterByteEquality('random-edges.lm', { LAMINAR_SEED: '7' });
-        });
-
-        it('exits 64 on invalid random bound (cross-adapter byte equality)', () => {
-            const file = randomApp('0', 'bad-random-zero.lm');
-            crossAdapterByteEquality('bad-random-zero.lm', {});
-        });
-
-        it('compares key-probe decoding vectors against TS (cross-adapter byte equality)', () => {
-            crossAdapterByteEquality('key-probe.lm', {});
-        });
     });
 }
+
+const parityTargets: readonly Target[] = [
+    'ts',
+    ...adapters.filter((adapter) => adapter.available).map((adapter) => adapter.target),
+];
+
+describe.skipIf(parityTargets.length < 2)('cross-adapter parity', () => {
+    const cases: readonly {
+        name: string;
+        file: () => string;
+        stdin: string;
+        environment?: Environment;
+    }[] = [
+        { name: 'smoke piped keys', file: () => smoke, stdin: 'xyz' },
+        {
+            name: 'seeded snake keys',
+            file: () => snake,
+            stdin: 'wsaaaaawww',
+            environment: snakeSeeded,
+        },
+        {
+            name: 'seeded Random.below',
+            file: () => randomApp('1000', 'random-edges.lm'),
+            stdin: 'x',
+            environment: { LAMINAR_SEED: '7' },
+        },
+        {
+            name: 'invalid random bound',
+            file: () => randomApp('0', 'bad-random-zero.lm'),
+            stdin: 'x',
+        },
+        { name: 'key-probe decode vectors', file: keyProbeApp, stdin: 'a\x1b[A\x01z' },
+    ];
+
+    for (const testCase of cases) {
+        it(`matches output bytes for ${testCase.name}`, () => {
+            const file = testCase.file();
+            const results = parityTargets.map((target) =>
+                runFile(file, target, {
+                    stdin: testCase.stdin,
+                    environment: testCase.environment,
+                }),
+            );
+            for (const result of results.slice(1)) expect(result).toEqual(results[0]!);
+        });
+    }
+});
 
 describe.skipIf(!hasC || process.platform === 'win32')('c-native sanitized cleanup', () => {
     /** Compile the already-built C artifact with ASan/UBSan, following phase5-native. */

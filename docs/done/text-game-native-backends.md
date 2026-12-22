@@ -186,7 +186,7 @@ reader is POSIX-only, as it already is for `ts-node`), and new platform features
   `phase5-native.test.ts` sanitized pattern) on smoke/snake and a bounded multi-frame run to check
   list ownership/leaks. Guard with `backendAvailable('native')` and skip on Windows.
 
-### Phase 4 — Cross-adapter conformance tests, docs, and closeout (simple)
+### Phase 4 — Cross-adapter conformance tests, docs, and closeout (simple) — complete (2026-12-21)
 
 - Add `test/platforms/text-game-native.test.ts` (parameterized over `native` and `go`, toolchain-
   gated, building each adapter/app once per optimization mode where practical, using the existing
