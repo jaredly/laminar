@@ -110,7 +110,7 @@ Forcing the teaching syntax on every unmarked shared case rejected 17 cases with
 `mut` in `test/flow.test.lm` and 66 cases involving callback kinds. Keep those as dual
 fixtures when migrating the corpus.
 
-### Phase 4: migration script (simple)
+### Phase 4: migration script (simple, complete)
 - Write a one-off `scripts/migrate-pure.ts` that inserts `mut ` at the binder offsets from
   `rewritePure` and adds `// laminar: dual`. It edits text, so comments and formatting survive.
 - Delete it in phase 7.
