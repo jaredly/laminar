@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'bun:test';
-import { compileWasmSource } from '@/src/compiler-core.ts';
 import { runWasm } from '@/src/backends/wasm/run.ts';
 import { checkedEntry, returned, successfulValue } from '@/src/entry-boundary.ts';
 import { printWasm } from '@/src/backends/wasm/print.ts';
@@ -7,7 +6,7 @@ import { lowerWasm } from '@/src/backends/wasm/lower.ts';
 import { typedProgram } from '../backend/typed-program.ts';
 import { compileConcreteProgram } from '@/src/concrete-ir/lower-concrete.ts';
 import { wasmTarget } from '@/src/backend/target.ts';
-import { checkSource } from '@/src/compiler.ts';
+import { checkSource, compileWasmSource } from '../backend/checked-source.ts';
 import { referenceRun } from '../backend/reference-run.ts';
 
 /**

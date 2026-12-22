@@ -48,6 +48,10 @@ const unreachable: Record<string, string> = {
     'unsupported-owned-lens': 'a limit of lowering, with no known program that meets it',
     'method-not-callable':
         'only the phase-1 method lookup reports it; inference selects the member in phase 2',
+    'invalid-elaboration':
+        'guards the retained elaboration metadata; only a fault in the checker or a backend fails it',
+    'invalid-signature':
+        'only `elaborateSignature` reports it, for a platform contract signature whose parse already succeeded',
     // These say why a `rejects` block failed; `testing.test.ts` has them.
     'early-rejection': 'only a `rejects` block reports it',
     'wrong-code': 'only a `rejects` block reports it',

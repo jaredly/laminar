@@ -389,6 +389,7 @@ for (const workload of ['avl-tree', 'mergesort'] as const) {
 
     const ordinaryFile = join(output, `${workload}-ordinary.ts`);
     const countedFile = join(output, `${workload}-counted.ts`);
+    for (const [name, text] of Object.entries(compiled.supportFiles)) write(name, text);
     write(`${workload}-ordinary.ts`, compiled.code + launcher);
     write(`${workload}-counted.ts`, instrument(compiled.code) + launcher);
     const { counts, same } = compareCounted(ordinaryFile, countedFile, stdin);
@@ -452,6 +453,7 @@ const pureRead = (iterations: number) => {
     );
     const ordinaryFile = join(output, `pure-read-${iterations}-ordinary.ts`);
     const countedFile = join(output, `pure-read-${iterations}-counted.ts`);
+    for (const [name, text] of Object.entries(compiled.supportFiles)) write(name, text);
     write(`pure-read-${iterations}-ordinary.ts`, compiled.code + launcher);
     write(`pure-read-${iterations}-counted.ts`, instrument(compiled.code) + launcher);
     return {

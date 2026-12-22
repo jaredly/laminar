@@ -2,222 +2,222 @@
     "src/systematic.test.lm": {
         "claimed": [
             "src/systematic.test.lm:16",
-            "src/systematic.test.lm:35",
-            "src/systematic.test.lm:44",
-            "src/systematic.test.lm:54",
+            "src/systematic.test.lm:33",
+            "src/systematic.test.lm:40",
+            "src/systematic.test.lm:48",
+            "src/systematic.test.lm:56",
             "src/systematic.test.lm:67",
-            "src/systematic.test.lm:83",
-            "src/systematic.test.lm:99",
-            "src/systematic.test.lm:117",
-            "src/systematic.test.lm:138",
-            "src/systematic.test.lm:157",
+            "src/systematic.test.lm:78",
+            "src/systematic.test.lm:91",
+            "src/systematic.test.lm:103",
+            "src/systematic.test.lm:114",
+            "src/systematic.test.lm:126",
+            "src/systematic.test.lm:144",
+            "src/systematic.test.lm:158",
+            "src/systematic.test.lm:168",
             "src/systematic.test.lm:177",
-            "src/systematic.test.lm:201",
-            "src/systematic.test.lm:228",
-            "src/systematic.test.lm:245",
-            "src/systematic.test.lm:263",
-            "src/systematic.test.lm:273",
-            "src/systematic.test.lm:287",
+            "src/systematic.test.lm:185",
+            "src/systematic.test.lm:194",
+            "src/systematic.test.lm:204",
+            "src/systematic.test.lm:216",
+            "src/systematic.test.lm:225",
+            "src/systematic.test.lm:268",
+            "src/systematic.test.lm:276",
+            "src/systematic.test.lm:285",
+            "src/systematic.test.lm:294",
             "src/systematic.test.lm:303",
-            "src/systematic.test.lm:322",
-            "src/systematic.test.lm:337",
-            "src/systematic.test.lm:421",
-            "src/systematic.test.lm:435",
-            "src/systematic.test.lm:449",
-            "src/systematic.test.lm:464",
-            "src/systematic.test.lm:479",
-            "src/systematic.test.lm:489",
-            "src/systematic.test.lm:495",
-            "src/systematic.test.lm:501",
-            "src/systematic.test.lm:513",
-            "src/systematic.test.lm:545",
-            "src/systematic.test.lm:615",
-            "src/systematic.test.lm:644",
-            "src/systematic.test.lm:794",
-            "src/systematic.test.lm:807",
-            "src/systematic.test.lm:820",
-            "src/systematic.test.lm:839"
+            "src/systematic.test.lm:307",
+            "src/systematic.test.lm:311",
+            "src/systematic.test.lm:315",
+            "src/systematic.test.lm:325",
+            "src/systematic.test.lm:344",
+            "src/systematic.test.lm:377",
+            "src/systematic.test.lm:393",
+            "src/systematic.test.lm:468",
+            "src/systematic.test.lm:476",
+            "src/systematic.test.lm:484",
+            "src/systematic.test.lm:497"
         ],
         "rejected": [
             {
-                "name": "src/systematic.test.lm:375",
+                "name": "src/systematic.test.lm:243",
                 "code": "unbound-name"
             },
             {
-                "name": "src/systematic.test.lm:401",
+                "name": "src/systematic.test.lm:259",
                 "code": "unbound-name"
             },
             {
-                "name": "src/systematic.test.lm:529",
+                "name": "src/systematic.test.lm:333",
                 "code": "non-exhaustive-match"
             },
             {
-                "name": "src/systematic.test.lm:572",
+                "name": "src/systematic.test.lm:361",
                 "code": "use-while-borrowed"
             },
             {
-                "name": "src/systematic.test.lm:629",
+                "name": "src/systematic.test.lm:385",
                 "code": "non-exhaustive-match"
             },
             {
-                "name": "src/systematic.test.lm:660",
+                "name": "src/systematic.test.lm:404",
                 "code": "non-exhaustive-match"
             },
             {
-                "name": "src/systematic.test.lm:672",
+                "name": "src/systematic.test.lm:411",
                 "code": "unbound-name"
             },
             {
-                "name": "src/systematic.test.lm:687",
+                "name": "src/systematic.test.lm:421",
                 "code": "unbound-name"
             },
             {
-                "name": "src/systematic.test.lm:756",
+                "name": "src/systematic.test.lm:448",
                 "code": "unbound-name"
             }
         ],
         "rejectedDefinitions": [
             {
-                "name": "src/systematic.test.lm:353",
+                "name": "src/systematic.test.lm:227",
                 "code": "unbound-name"
             },
             {
-                "name": "src/systematic.test.lm:696",
+                "name": "src/systematic.test.lm:423",
                 "code": "use-while-borrowed"
             }
         ]
     },
     "test/flow.test.lm": {
         "claimed": [
-            "test/flow.test.lm:18",
+            "test/flow.test.lm:16",
+            "test/flow.test.lm:32",
             "test/flow.test.lm:43",
-            "test/flow.test.lm:64",
+            "test/flow.test.lm:54",
+            "test/flow.test.lm:68",
             "test/flow.test.lm:82",
-            "test/flow.test.lm:103",
-            "test/flow.test.lm:127",
-            "test/flow.test.lm:196",
-            "test/flow.test.lm:219",
-            "test/flow.test.lm:235",
+            "test/flow.test.lm:129",
+            "test/flow.test.lm:143",
+            "test/flow.test.lm:151",
+            "test/flow.test.lm:162",
+            "test/flow.test.lm:173",
+            "test/flow.test.lm:184",
+            "test/flow.test.lm:197",
+            "test/flow.test.lm:204",
+            "test/flow.test.lm:211",
+            "test/flow.test.lm:221",
+            "test/flow.test.lm:232",
+            "test/flow.test.lm:242",
             "test/flow.test.lm:253",
-            "test/flow.test.lm:271",
-            "test/flow.test.lm:290",
-            "test/flow.test.lm:312",
-            "test/flow.test.lm:324",
-            "test/flow.test.lm:333",
-            "test/flow.test.lm:347",
-            "test/flow.test.lm:360",
-            "test/flow.test.lm:380",
-            "test/flow.test.lm:402",
-            "test/flow.test.lm:424",
-            "test/flow.test.lm:458",
-            "test/flow.test.lm:537",
-            "test/flow.test.lm:554",
-            "test/flow.test.lm:687",
-            "test/flow.test.lm:736",
-            "test/flow.test.lm:873",
-            "test/flow.test.lm:992"
+            "test/flow.test.lm:266",
+            "test/flow.test.lm:284",
+            "test/flow.test.lm:345",
+            "test/flow.test.lm:357",
+            "test/flow.test.lm:436",
+            "test/flow.test.lm:467",
+            "test/flow.test.lm:553",
+            "test/flow.test.lm:639"
         ],
         "rejected": [
             {
-                "name": "test/flow.test.lm:157",
+                "name": "test/flow.test.lm:98",
                 "code": "unbound-name"
             },
             {
-                "name": "test/flow.test.lm:518",
+                "name": "test/flow.test.lm:333",
                 "code": "unbound-name"
             },
             {
-                "name": "test/flow.test.lm:646",
+                "name": "test/flow.test.lm:410",
                 "code": "unbound-name"
             },
             {
-                "name": "test/flow.test.lm:656",
+                "name": "test/flow.test.lm:418",
                 "code": "unbound-name"
             },
             {
-                "name": "test/flow.test.lm:712",
+                "name": "test/flow.test.lm:452",
                 "code": "unbound-name"
             },
             {
-                "name": "test/flow.test.lm:780",
+                "name": "test/flow.test.lm:494",
                 "code": "unbound-name"
             },
             {
-                "name": "test/flow.test.lm:786",
+                "name": "test/flow.test.lm:498",
                 "code": "unbound-name"
             },
             {
-                "name": "test/flow.test.lm:810",
+                "name": "test/flow.test.lm:513",
                 "code": "unbound-name"
             },
             {
-                "name": "test/flow.test.lm:859",
+                "name": "test/flow.test.lm:544",
                 "code": "unbound-name"
             },
             {
-                "name": "test/flow.test.lm:913",
+                "name": "test/flow.test.lm:575",
                 "code": "unbound-name"
             }
         ],
         "rejectedDefinitions": [
             {
-                "name": "test/flow.test.lm:26",
+                "name": "test/flow.test.lm:19",
                 "code": "duplicate-definition"
             },
             {
-                "name": "test/flow.test.lm:137",
+                "name": "test/flow.test.lm:84",
                 "code": "unbound-name"
             },
             {
-                "name": "test/flow.test.lm:497",
+                "name": "test/flow.test.lm:318",
                 "code": "non-exhaustive-match"
             },
             {
-                "name": "test/flow.test.lm:567",
+                "name": "test/flow.test.lm:360",
                 "code": "unbound-name"
             },
             {
-                "name": "test/flow.test.lm:631",
+                "name": "test/flow.test.lm:401",
                 "code": "unbound-name"
             },
             {
-                "name": "test/flow.test.lm:693",
+                "name": "test/flow.test.lm:440",
                 "code": "unbound-name"
             },
             {
-                "name": "test/flow.test.lm:741",
+                "name": "test/flow.test.lm:470",
                 "code": "unbound-name"
             },
             {
-                "name": "test/flow.test.lm:791",
+                "name": "test/flow.test.lm:501",
                 "code": "unbound-name"
             },
             {
-                "name": "test/flow.test.lm:815",
+                "name": "test/flow.test.lm:516",
                 "code": "unbound-name"
             },
             {
-                "name": "test/flow.test.lm:820",
+                "name": "test/flow.test.lm:519",
                 "code": "unbound-name"
             },
             {
-                "name": "test/flow.test.lm:825",
+                "name": "test/flow.test.lm:522",
                 "code": "unbound-name"
             },
             {
-                "name": "test/flow.test.lm:830",
+                "name": "test/flow.test.lm:525",
                 "code": "unbound-name"
             },
             {
-                "name": "test/flow.test.lm:835",
+                "name": "test/flow.test.lm:528",
                 "code": "unbound-name"
             },
             {
-                "name": "test/flow.test.lm:877",
+                "name": "test/flow.test.lm:555",
                 "code": "unrestored-lens"
             },
             {
-                "name": "test/flow.test.lm:888",
+                "name": "test/flow.test.lm:560",
                 "code": "unbound-name"
             }
         ]

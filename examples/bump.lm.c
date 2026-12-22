@@ -4,14 +4,11 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <errno.h>
-typedef struct Callable_Value_196fc0868a Callable_Value_196fc0868a;
 typedef struct Unit Unit;
 typedef struct List_Int List_Int;
 typedef struct Tuple_Int_List_Int Tuple_Int_List_Int;
 typedef struct Lens_List_Int Lens_List_Int;
 typedef Unit (*Func_List_Int_to_Unit_5eb670d8da)(void *, List_Int);
-typedef Unit (*Func_to_Unit_67b7c9ce73)(void *);
-struct Callable_Value_196fc0868a { void *environment; Func_to_Unit_67b7c9ce73 dispose; };
 struct Unit { unsigned char inhabitant; };
 enum { List_Int_nil = 0, List_Int_cons = 1 };
 struct List_Int { uint32_t tag; union { Unit v0; Tuple_Int_List_Int *v1; } as; };
@@ -121,7 +118,6 @@ int main(void) {
     return 0;
 }
 void print_List_Int(List_Int value) {
-    (void)value;
     int first = 1;
     putchar('[');
     while (value.tag == List_Int_cons) {
@@ -135,7 +131,6 @@ void print_List_Int(List_Int value) {
     putchar(']');
 }
 Unit drop_List_Int(List_Int value) {
-    (void)value;
     if (value.tag == List_Int_cons) {
         if (unique_context(value.as.v1)) {
             drop_List_Int((*value.as.v1).item1);

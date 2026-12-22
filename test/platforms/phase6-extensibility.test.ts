@@ -115,7 +115,10 @@ function workspace(
     options: { files?: Record<string, string>; manifest?: (json: any) => void } = {},
 ): Workspace {
     const root = tmp('laminar-phase6-ext-');
-    cpSync(join(walkthrough, step), join(root, 'pf'), { recursive: true });
+    cpSync(join(walkthrough, step), join(root, 'pf'), {
+        recursive: true,
+        filter: (path) => !/(^|[\\/])laminar_generated($|[\\/])/.test(path),
+    });
     mkdirSync(join(root, 'app'));
     for (const [name, text] of Object.entries(options.files ?? {}))
         writeFileSync(join(root, 'pf', name), text);
@@ -216,6 +219,8 @@ function xorshift32(count: number): number[] {
 
 function files(dir: string, prefix = ''): string[] {
     return readdirSync(join(dir, prefix)).flatMap((name) => {
+        // Derived in-source mirrors are not authored files and are ignored at any depth.
+        if (name === 'laminar_generated') return [];
         const path = join(prefix, name);
         return statSync(join(dir, path)).isDirectory() ? files(dir, path) : [path];
     });

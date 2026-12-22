@@ -67,7 +67,6 @@
       "profile": "ts-browser",
       "abiVersion": 3,
       "operations": {
-        "Canvas.bounds": "bounds",
         "Canvas.create": "create",
         "Canvas.putPixel": "putPixel",
         "Canvas.present": "present",

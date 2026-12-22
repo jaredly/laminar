@@ -424,8 +424,10 @@ function handleLoad(request: HotLoadRequest): void {
 
     // A checker's check folds the expressions into the platform entry; a document that runs them
     // as cells is checked here instead, in the shape the session runs.
-    if (request.checked !== undefined && !splitDocumentCells(request.source)) {
-        adoptChecked(request.source, request.path, request.args, request.checked as CheckedRun);
+    if (request.checked !== undefined) {
+        // A document checked here rather than adopted still reads and writes the same tiers.
+        if (!splitDocumentCells(request.source))
+            adoptChecked(request.source, request.path, request.args, request.checked as CheckedRun);
         // In the background: a swap that comes before it arrives just checks more.
         void tiers?.then((opened) =>
             prepareTiers(opened, scopeOf('inspect', request.path), undefined),

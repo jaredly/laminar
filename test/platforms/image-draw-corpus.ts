@@ -230,6 +230,7 @@ export function createWorkspace(options: WorkspaceOptions = {}) {
     const root = realpathSync(mkdtempSync(join(tmpdir(), 'laminar-image-draw-')));
     cpSync(join(import.meta.dir, '../../examples/platforms/image-draw'), join(root, 'pf'), {
         recursive: true,
+        filter: (path) => !/(^|[\\/])laminar_generated($|[\\/])/.test(path),
     });
     mkdirSync(join(root, 'app'));
     writeFileSync(join(root, 'app/Mode.lm'), options.mode ?? MODE);

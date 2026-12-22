@@ -39,7 +39,7 @@ const tempApp = (text: string, name = 'smoke.lm') => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), 'laminar-text-game-')));
     roots.push(root);
     for (const entry of readdirSync(packageRoot))
-        if (entry !== 'apps')
+        if (entry !== 'apps' && entry !== 'laminar_generated')
             cpSync(join(packageRoot, entry), join(root, entry), { recursive: true });
     mkdirSync(join(root, 'apps'), { recursive: true });
     const file = join(root, 'apps', name);

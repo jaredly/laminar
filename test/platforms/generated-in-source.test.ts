@@ -56,7 +56,10 @@ fn main() {
 
 function testPlatformWorkspace(app = TEST_APP) {
     const root = tempRoot();
-    cpSync(join(examples, 'test-platform'), join(root, 'pf'), { recursive: true });
+    cpSync(join(examples, 'test-platform'), join(root, 'pf'), {
+        recursive: true,
+        filter: (path) => !/(^|[\\/])laminar_generated($|[\\/])/.test(path),
+    });
     mkdirSync(join(root, 'app'));
     const file = join(root, 'app/main.lm');
     writeFileSync(file, app);

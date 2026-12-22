@@ -22,7 +22,7 @@ export function compileTs(
         // Type-free embedding code expects the caller to supply the runtime module.
         code: options.javascript ? lowered.code : runtimeSource() + '\n' + lowered.code,
         /** Files the emitted code imports; write them next to the module (empty for `javascript`). */
-        supportFiles: options.javascript ? {} : runtimeSupportFiles(),
+        supportFiles: (options.javascript ? {} : runtimeSupportFiles()) as Record<string, string>,
         castCount: lowered.castCount,
     };
 }

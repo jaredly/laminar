@@ -96,6 +96,10 @@ const stdin=()=>inputLines[cursor++] ?? '';
 `;
         if (ts) {
             const compiled = compileTs(program);
+            for (const [name, text] of Object.entries(
+                compiled.supportFiles as Record<string, string>,
+            ))
+                writeFileSync(join(directory, name), text);
             writeFileSync(
                 script,
                 compiled.code +

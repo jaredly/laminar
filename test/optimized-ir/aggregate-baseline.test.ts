@@ -173,6 +173,11 @@ test('all aggregate external-runtime artifacts assemble and execute on Bun and N
     try {
         mkdirSync(join(directory, 'examples'), { recursive: true });
         mkdirSync(join(directory, 'src/backends/ts'), { recursive: true });
+        mkdirSync(join(directory, 'src/runtime'), { recursive: true });
+        writeFileSync(
+            join(directory, 'src/runtime/errors.ts'),
+            readFileSync(join(root, 'src/runtime/errors.ts')),
+        );
         for (const file of ['runtime.ts', 'numeric.ts'])
             writeFileSync(
                 join(directory, 'src/backends/ts', file),

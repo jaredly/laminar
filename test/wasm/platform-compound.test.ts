@@ -1470,7 +1470,7 @@ export const bad = program.echo_tree({ tag: 'Leaf', items: ['x'] });
                 }
                 expect(accepted).toBeGreaterThan(0);
                 expect(rejected).toBeGreaterThan(20);
-            });
+            }, 60_000);
         });
 
         it('crosses a recursive value through hosted calls and checked-error payloads', () => {

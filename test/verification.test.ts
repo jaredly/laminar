@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { verifyIR } from '../src/verification.ts';
 
 const probe = `
-import { checkSource, compileSource, compileWasmSource, CompileError } from './src/compiler-core.ts';
+import { checkSource, compileSource, compileWasmSource, CompileError } from './test/backend/checked-source.ts';
 import { lowerC } from './src/backends/c/lower.ts';
 import { lowerWasm } from './src/backends/wasm/lower.ts';
 import { verifyConcreteProgram } from './src/concrete-ir/verify-concrete.ts';

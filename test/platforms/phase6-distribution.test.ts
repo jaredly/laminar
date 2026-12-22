@@ -1273,8 +1273,9 @@ describe('compiler core stays free of filesystem and network access', () => {
                     [relative(src, file), false],
                 );
         // No source module under src performs a network operation at all.
+        // A global `fetch(` call; private `#fetch(` methods and `x.fetch(` calls are not network use.
         const NETWORK =
-            /\bfetch\s*\(|node:(?:http|https|http2|net|tls|dgram|dns)\b|\bWebSocket\b|\bBun\.(?:serve|connect|listen)\b/;
+            /(?<![.#\w])fetch\s*\(|node:(?:http|https|http2|net|tls|dgram|dns)\b|\bWebSocket\b|\bBun\.(?:serve|connect|listen)\b/;
         const networking = files(src).filter((file) => NETWORK.test(readFileSync(file, 'utf8')));
         expect(networking.map((f) => relative(src, f))).toEqual([]);
         // In the tooling the network belongs to one file.
