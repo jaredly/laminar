@@ -159,7 +159,7 @@ const source = (name: string, text: string): SourceUnit => {
 
 export function prepareDefaultPlatform(
     application: SourceUnit,
-    options: Pick<GraphOptions, 'host' | 'sourceRoot'> &
+    options: Pick<GraphOptions, 'host' | 'sourceRoot' | 'pure'> &
         Pick<CheckOptions, 'ints' | 'mode' | 'typeErrors' | 'onTypeErrors'> & {
             profile?: BoundaryProfile;
             target?: TargetConfig;
@@ -221,6 +221,7 @@ ${entry}()
         sourceRoot: options.sourceRoot,
         ints: options.ints,
         mode: options.mode,
+        pure: options.pure,
         typeErrors: options.typeErrors,
         onTypeErrors: options.onTypeErrors,
         session: options.session,

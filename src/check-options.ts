@@ -19,6 +19,8 @@ import type { CompilerServiceBindings, ResolvedPlatformSelection } from './runti
  * changes how a unit is checked once loaded, so it is not part of the check's fingerprint.
  */
 export type GraphOptions = {
+    /** Rewrite the single-file teaching syntax in the application root before checking. */
+    pure?: boolean;
     host?: ModuleHost;
     /** Directory that slash-path imports resolve against. */
     sourceRoot?: string;
@@ -105,7 +107,7 @@ export type SourceOptions = GraphOptions &
 
 /** The three groups a `SourceOptions` bag is divided into, and the cache views that stay apart. */
 export type SplitOptions = {
-    graph: GraphOptions & { pure?: boolean };
+    graph: GraphOptions;
     check: CheckOptions;
     authority: PlatformAuthority;
     /** What the check layer may use of the host's cache; absent when there is none. */
@@ -132,6 +134,7 @@ export function splitOptions(options: SourceOptions, requiredFor?: string): Spli
         );
     return {
         graph: {
+            pure: options.pure,
             host: options.host,
             sourceRoot: options.sourceRoot,
             resolveImport: options.resolveImport,

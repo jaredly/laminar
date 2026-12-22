@@ -121,7 +121,7 @@ function failure(code: string, message: string, source?: SourceUnit): CompileErr
     ]);
 }
 
-export type PlatformProjectRequest = Pick<GraphOptions, 'sourceRoot'> &
+export type PlatformProjectRequest = Pick<GraphOptions, 'sourceRoot' | 'pure'> &
     Required<Pick<CheckOptions, 'typeErrors'>> &
     Pick<CheckOptions, 'ints' | 'mode' | 'onTypeErrors'> & {
         /** The application root as the user named it. */
@@ -349,6 +349,7 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
             sourceRoot,
             ints: request.ints,
             mode: request.mode,
+            pure: request.pure,
             typeErrors: request.typeErrors,
             onTypeErrors: request.onTypeErrors,
             session: request.session,
@@ -408,6 +409,7 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
         sourceRoot,
         ints: request.ints,
         mode: request.mode,
+        pure: request.pure,
         typeErrors: request.typeErrors,
         onTypeErrors: request.onTypeErrors,
         session: request.session,

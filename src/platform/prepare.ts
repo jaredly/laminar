@@ -28,7 +28,7 @@ import {
 } from './bindings.ts';
 import { boundarySpec } from './boundary-spec.ts';
 
-export type PlatformProjectInput = Pick<GraphOptions, 'sourceRoot'> &
+export type PlatformProjectInput = Pick<GraphOptions, 'sourceRoot' | 'pure'> &
     Required<Pick<GraphOptions, 'host'>> &
     Pick<CheckOptions, 'ints' | 'mode' | 'typeErrors' | 'onTypeErrors'> & {
         root: SourceUnit;
@@ -57,6 +57,7 @@ export type PlatformProjectInput = Pick<GraphOptions, 'sourceRoot'> &
     };
 
 export function preparePlatformProject(input: PlatformProjectInput) {
+    const mode = input.pure ? 'dual' : input.mode;
     const resolved = resolvePlatformContract(input);
     const { platform, modules, entryNames } = resolved;
     const { parts, graph, extras, contractAliases } = platformGraph(input, resolved);
@@ -64,14 +65,14 @@ export function preparePlatformProject(input: PlatformProjectInput) {
     const { resolvedServices, slots, compilerBindings } = resolveRuntimeServices(
         input.config,
         adapter.runtimeServices,
-        input.mode === 'dual',
+        mode === 'dual',
         modules,
         extras,
     );
     const initial: SplitOptions = {
-        graph,
+        graph: { ...graph, pure: input.pure },
         check: {
-            mode: input.mode,
+            mode,
             ints: input.ints,
             typeErrors: input.typeErrors ?? 'strict',
             onTypeErrors: input.onTypeErrors,
@@ -136,7 +137,7 @@ export function preparePlatformProject(input: PlatformProjectInput) {
         authorizedResources: resources,
         bindings,
         assembly: input.assembly,
-        mode: input.mode,
+        mode,
         typeErrors: input.typeErrors,
     });
     return {

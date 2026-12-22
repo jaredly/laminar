@@ -72,6 +72,7 @@ function platformSchemas(
  * asks the platform's browser host for its harmless default entry call.
  */
 export type PlaygroundCheckOptions = Pick<CheckOptions, 'typeErrors' | 'onTypeErrors'> & {
+    pure?: boolean;
     /** The session to check against instead of the worker's: tests and the precompile script. */
     session?: CompileSession;
     path?: string;
@@ -146,7 +147,7 @@ export function checkPlaygroundSource(
         return {
             ...checkSourceWithItems(source, {
                 ...options,
-                platform: defaultPlatformSelection(),
+                platform: defaultPlatformSelection(options.pure ? 'dual' : undefined),
             }),
             platform: false,
             sources: source,

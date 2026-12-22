@@ -86,7 +86,7 @@ The `// laminar: pure|dual` pragma is removed.
     because dual defaults a dependency's undecided parameters to shared. Decide between fixing
     this in the rewrite and rejecting function-valued dependencies in pure.
 
-### Phase 2: `pure` option end to end (complex)
+### Phase 2: `pure` option end to end (complex, complete)
 - Add `pure?: boolean` to the compiler-core source options. When set, parse, rewrite, then check
   with the dual policy. Reject imports (single-file rule).
 - Add `--pure` to the CLI next to `--mode` (`--mode` is removed in phase 7), and pass it through

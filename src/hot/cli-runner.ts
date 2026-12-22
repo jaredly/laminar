@@ -38,6 +38,7 @@ export type HotCommandRequest = {
     repl: boolean;
     /** Re-read the file at safe points and hot-swap changes; implied by `repl`. Default true. */
     watch?: boolean;
+    pure?: boolean;
     mode?: Mode | undefined;
 };
 
@@ -187,6 +188,7 @@ export function runHotCommand(request: HotCommandRequest): number {
         onTypeErrors: (errors: CompileError): void => {
             process.stderr.write(`${errors.render()}\n`);
         },
+        pure: request.pure,
         ...(request.mode ? { mode: request.mode } : {}),
     });
 

@@ -1,14 +1,13 @@
 import { expect, it } from 'bun:test';
-import { splitOptions } from '@/src/check-options.ts';
-import { analyzeProgram, lowerCheckedProgram } from '@/src/module-check.ts';
+import { checkSource } from '@/src/compiler-core.ts';
+import { CompileError } from '@/src/core/errors.ts';
+import { runTests } from '@/src/test-runner.ts';
 import { rewritePure } from '@/src/frontend/pure.ts';
 import { parseSource } from '@/src/parse.ts';
 import { legacySelection } from './platforms/legacy-host.ts';
 
 function check(text: string) {
-    const split = splitOptions({ platform: legacySelection(true) });
-    split.graph.pure = true;
-    return lowerCheckedProgram(analyzeProgram({ text, id: 'source', path: 'main.lm' }, split));
+    return checkSource(text, { platform: legacySelection(true), pure: true });
 }
 
 it('reports insertion points for written binders and owned types, excluding borrowed lenses and generated patterns', () => {
@@ -46,4 +45,48 @@ it('copies dependency values and infers owned parameters for injected functions'
         check(`fn id(x) { x }\nfn read() { ${body} }\n{ inject k = ${entry}\n read() }`);
     }
     check('read :: () ={k: (Int) => Int}> Int\nfn read() { #k(1) }');
+});
+
+function diagnostics(text: string) {
+    try {
+        check(text);
+    } catch (error) {
+        if (error instanceof CompileError) return error.diagnostics;
+        throw error;
+    }
+    throw new Error('Expected a pure source error');
+}
+
+it('rejects dual-only forms and imports before module resolution', () => {
+    for (const [source, form] of [
+        ['{ let mut n = 1\n n }', 'mut'],
+        ['const limit = 10', 'const'],
+        ['type linear T := [A]', 'type linear'],
+        ['fn f(g: once (Int) => Int) { g(1) }', 'once'],
+        ['fn f(g: linear (Int) => Int) { g(1) }', 'linear'],
+        ['type T := [A]\nimpl T { derive schema }', 'derive schema'],
+        ['import Stack', 'single-file'],
+    ] as const) {
+        expect(diagnostics(source)).toMatchObject([
+            { code: 'pure-syntax', message: expect.stringContaining(form) },
+        ]);
+    }
+});
+
+it('points at both reads in the original source after rewriting binders', () => {
+    const source = 'fn twice(x) {\n    let n = x\n    n + n\n}';
+    const read = source.indexOf('n + n');
+    expect(diagnostics(source)[0]).toMatchObject({
+        code: 'use-after-move',
+        primary: { span: { start: read + 4, end: read + 5 } },
+        related: [{ span: { start: read, end: read + 1 } }],
+    });
+});
+
+it('checks test bodies using the requested syntax', () => {
+    const options = { platform: legacySelection(true), pure: true };
+    expect(() => runTests('test "bad" { let mut n = 3\n () }', options)).toThrow(/pure syntax/);
+    expect(runTests('test "ok" { let n = 3\n let result = !n + n\n () }', options)).toMatchObject([
+        { name: 'ok', output: '' },
+    ]);
 });

@@ -126,7 +126,7 @@ export class MemoryModuleHost implements ModuleHost {
 /** Parse each canonical file once and return a deterministic dependency-first graph. No checking or execution. */
 export function loadModuleGraph(
     rootSource: SourceUnit,
-    options: GraphOptions & Pick<CheckOptions, 'mode' | 'ints'> & { pure?: boolean } = {},
+    options: GraphOptions & Pick<CheckOptions, 'mode' | 'ints'> = {},
 ) {
     const sources = new SourceRegistry([rootSource]);
     const diagnostics: Diagnostic[] = [];

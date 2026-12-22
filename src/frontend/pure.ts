@@ -56,7 +56,7 @@ export function rewritePure(source: File) {
                 }
                 break;
             case 'fn':
-                if (t.kind) reject(`${t.kind} function types`, loc);
+                if (t.kind) reject(`A ${t.kind} function type`, loc);
                 // The outer arrow describes a named definition, reusable by name.
                 if (!reusable) t.kind = 'once';
                 t.args = t.args.map((arg) => owned(arg, loc));
@@ -96,6 +96,9 @@ export function rewritePure(source: File) {
             case 'fn':
                 if (!top || !n.name) n.once = true;
                 for (const a of n.args) {
+                    // The parser adds mut implicitly for once and linear callbacks. Report the
+                    // forbidden function type only, not an unwritten keyword.
+                    if (a.typ?.type === 'fn' && a.typ.kind) delete a.mut;
                     if (a.typ) annotation(a.typ, a.pat.loc);
                     bind(a);
                 }
