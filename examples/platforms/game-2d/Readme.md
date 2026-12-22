@@ -77,11 +77,15 @@ also needs `dup(...)`). Destructure `Input` (`let {dt, mouseY} = input`) rather 
 
 ## Build and run
 
-This is an `embedded` product (the host owns `main`), so use `build`, not `run`:
+The SDL2 host supplies `main`, so `run` can build and launch it directly. It removes the
+temporary artifact directory when the program exits.
 
 ```sh
-# Build the artifact directory; the executable is /tmp/pong/bin/program.
-bun run laminar build examples/platforms/game-2d/apps/pong.lm --target c -o /tmp/pong
+# Run Pong without keeping the build artifact.
+bun run laminar run examples/platforms/game-2d/apps/pong.lm
+
+# To keep the artifact, build it explicitly and run the executable.
+bun run laminar build examples/platforms/game-2d/apps/pong.lm --target native -o /tmp/pong
 /tmp/pong/bin/program
 
 # Type-check an application.
@@ -136,7 +140,7 @@ instead of rendering, and prints one line per presented frame:
 
 ```sh
 printf '\nmouse:300,100 keydown:d\nquit\n' > /tmp/pong-script.txt
-/tmp/pong/bin/program --headless --script /tmp/pong-script.txt
+bun run laminar run examples/platforms/game-2d/apps/pong.lm -- --headless --script /tmp/pong-script.txt
 ```
 
 The script has one line per frame after frame 0 (a blank line means no events; EOF acts as a blank
@@ -172,7 +176,7 @@ host init, usage or script error.
 | `platform/Input.lm` | The `Input` record and list predicates. |
 | `platform/Driver.lm` | `Config`, `Frame(s)`, lens-based `start` and `step`. |
 | `platform/entry.lm` | `platformConfig`, `platformStart`, `platformStep` wrappers. |
-| `platform/platform.json` | Inventory, entries, `link` imports, one `c-native` adapter (ABI 2, embedded, repeatable, `pkgConfig: ["sdl2"]`). |
+| `platform/platform.json` | Inventory, entries, `link` imports, one `c-native` adapter (ABI 2, executable, repeatable, `pkgConfig: ["sdl2"]`). |
 | `platform/host/c/main.c` | SDL2 host (window, events, frame loop, draw ops) and headless scripted mode. |
 | `apps/pong.lm` | The example game. |
 | `apps/empty.lm` | Minimal smoke app. |
