@@ -16,10 +16,12 @@ export const schemaModuleId = 'laminar:schema';
 
 import {
     integerBounds,
+    schemaConventions,
     schemaErrorCodes,
     schemaExpectedText,
     schemaInputTags,
     schemaIntegerRules,
+    schemaKindExpected,
     schemaLimits,
     schemaScalarExpected,
     schemaTransportVersion,
@@ -49,7 +51,7 @@ export function schemaLibrarySource(ints: 'default' | 'exact' = 'default'): stri
                                 Result.Ok(0 - accumulateInt(0, digits))
                             } else {
                                 // The magnitude is 2^63, whose negation is Int's minimum.
-                                Result.Ok(0 - 9223372036854775807 - 1)
+                                Result.Ok(0 - ${integerBounds('Int', 'exact').max} - 1)
                             }
                         }
                         digits -> Result.Ok(accumulateInt(0, digits))
@@ -394,7 +396,7 @@ impl Schema {
 
     // The failure for a case whose payload has the wrong number of values.
     fn arityError(path: List(String), expected: Int): ValidationError {
-        error(path, "${schemaErrorCodes.caseArity}", "\${showInt(expected)} values")
+        error(path, "${schemaErrorCodes.caseArity}", "\${showInt(expected)}${schemaConventions.union.arityExpectedSuffix}")
     }
 
     // The path of the element at a zero-based index below \`path\`.
@@ -503,6 +505,267 @@ impl Schema {
             Result.Ok(_) -> []
             Result.Err(errors) -> errors
         }
+    }
+
+    // Flatten a list of independent error groups in order.
+    fn concatAll(groups: List(List(t))): List(t) {
+        match groups {
+            [] -> []
+            [first, ...rest] -> concat(first, concatAll(rest))
+        }
+    }
+
+    // ---- Descriptor-directed codec combinators for generated codecs ----
+    //
+    // The generated member supplies typed constructors and per-field/per-case closures; the
+    // descriptor supplies keys, defaults and payload arities, and the planner constants supply
+    // error codes and expected text. Shape checks, lookups, missing/duplicate policy, lists,
+    // options, enums, unions and error aggregation live here instead of being repeated in
+    // generated source.
+
+    fn fieldsOf(descriptor: Descriptor): List(Field) {
+        match descriptor {
+            Descriptor.NominalKind(_, _, inner) -> fieldsOf(inner)
+            Descriptor.RecordKind(fields) -> fields
+            _ -> []
+        }
+    }
+
+    fn unionCasesOf(descriptor: Descriptor): List(UnionCase) {
+        match descriptor {
+            Descriptor.NominalKind(_, _, inner) -> unionCasesOf(inner)
+            Descriptor.UnionKind(cases) -> cases
+            _ -> []
+        }
+    }
+
+    fn isOptionDescriptor(descriptor: Descriptor): Bool {
+        match descriptor {
+            Descriptor.OptionKind(_) -> true
+            _ -> false
+        }
+    }
+
+    // The input for one record field, or why it is missing or duplicated. An omitted field
+    // takes its declared default, becomes None when its schema is directly an option, or
+    // reports \`missing\`. \`expected\` is the field's planned slot text (a nominal field names
+    // its type rather than its inlined kind).
+    fn fieldInput(
+        key: String,
+        entries: List((String, Input)),
+        path: List(String),
+        descriptor: Descriptor,
+        expected: String,
+    ): Result(Input, List(ValidationError)) {
+        match findField(key, fieldsOf(descriptor)) {
+            Option.None -> Result.Err([error(path, "${schemaErrorCodes.missing}", expected)])
+            Option.Some(field) -> match lookup(key, entries) {
+                Lookup.Found(value) -> Result.Ok(value)
+                Lookup.Missing -> match field.default {
+                    Option.Some(input) -> Result.Ok(input)
+                    Option.None -> if isOptionDescriptor(field.schema) then {
+                        Result.Ok(Input.INone)
+                    } else {
+                        Result.Err([error(path, "${schemaErrorCodes.missing}", expected)])
+                    }
+                }
+                Lookup.Duplicated -> Result.Err([error(path, "${schemaErrorCodes.duplicate}", expected)])
+            }
+        }
+    }
+
+    // Decode one field: lookup/default/missing/duplicate handling, then the typed closure.
+    fn decodeField(
+        key: String,
+        entries: List((String, Input)),
+        path: List(String),
+        descriptor: Descriptor,
+        expected: String,
+        decodeOne: (Input) ={![]}> Result(t, List(ValidationError)),
+    ): Result(t, List(ValidationError)) {
+        match fieldInput(key, entries, path, descriptor, expected) {
+            Result.Ok(input) -> decodeOne(input)
+            Result.Err(errors) -> Result.Err(errors)
+        }
+    }
+
+    // Decode record entries with \`decodeFields\`, then append sorted unknown-key errors.
+    fn decodeRecordValue(
+        input: Input,
+        path: List(String),
+        descriptor: Descriptor,
+        decodeFields: (List((String, Input)), Descriptor, List(String)) ={![]}> Result(t, List(ValidationError)),
+    ): Result(t, List(ValidationError)) {
+        match input {
+            Input.IRecord(entries) -> {
+                let fields = fieldsOf(descriptor)
+                let decoded = decodeFields(entries, descriptor, path)
+                let unknown = unknownErrors(fields, path, entries)
+                match decoded {
+                    Result.Ok(value) -> match unknown {
+                        [] -> Result.Ok(value)
+                        _ -> Result.Err(unknown)
+                    }
+                    Result.Err(errors) -> Result.Err(concat(errors, unknown))
+                }
+            }
+            _ -> Result.Err([error(path, "${schemaErrorCodes.shape}", "${schemaKindExpected.record}")])
+        }
+    }
+
+    fn decodeOptionValue(
+        input: Input,
+        path: List(String),
+        decodeInner: (Input, List(String)) ={![]}> Result(t, List(ValidationError)),
+    ): Result(Option(t), List(ValidationError)) {
+        match input {
+            Input.INone -> Result.Ok(Option.None)
+            Input.ISome(inner) -> match decodeInner(inner, path) {
+                Result.Ok(value) -> Result.Ok(Option.Some(value))
+                Result.Err(errors) -> Result.Err(errors)
+            }
+            _ -> Result.Err([error(path, "${schemaErrorCodes.optionTag}", "${schemaExpectedText.optionTag}")])
+        }
+    }
+
+    fn decodeListValue(
+        input: Input,
+        path: List(String),
+        decodeOne: (Input, List(String)) ={![]}> Result(t, List(ValidationError)),
+    ): Result(List(t), List(ValidationError)) {
+        match input {
+            Input.IList(items) -> decodeList(items, decodeOne, path)
+            _ -> Result.Err([error(path, "${schemaErrorCodes.shape}", "${schemaKindExpected.list}")])
+        }
+    }
+
+    fn decodeEnumValue(
+        input: Input,
+        path: List(String),
+        expectedCases: String,
+        select: (String) ={![]}> Option(t),
+    ): Result(t, List(ValidationError)) {
+        match input {
+            Input.IEnum(name) -> match select(name) {
+                Option.Some(value) -> Result.Ok(value)
+                Option.None -> Result.Err([error(path, "${schemaErrorCodes.enumCase}", expectedCases)])
+            }
+            _ -> Result.Err([error(path, "${schemaErrorCodes.shape}", "${schemaKindExpected.enum}")])
+        }
+    }
+
+    fn unionCaseOf(tag: String, cases: List(UnionCase)): Option(UnionCase) {
+        match cases {
+            [] -> Option.None
+            [one, ...rest] -> if one.key == tag then Option.Some(one) else unionCaseOf(tag, rest)
+        }
+    }
+
+    // Validate the union tag and case arity from the descriptor, then run the typed dispatch.
+    fn decodeUnionValue(
+        input: Input,
+        path: List(String),
+        descriptor: Descriptor,
+        expectedCases: String,
+        decodeCase: (String, List(Input), List(String)) ={![]}> Result(t, List(ValidationError)),
+    ): Result(t, List(ValidationError)) {
+        match input {
+            Input.ICase(tag, items) -> match unionCaseOf(tag, unionCasesOf(descriptor)) {
+                Option.None -> Result.Err([error(path, "${schemaErrorCodes.unionTag}", expectedCases)])
+                Option.Some(chosen) -> {
+                    let arity = itemCount(chosen.payload)
+                    if hasArity(items, arity) then { decodeCase(tag, items, path) } else {
+                        Result.Err([arityError(path, arity)])
+                    }
+                }
+            }
+            _ -> Result.Err([error(path, "${schemaErrorCodes.shape}", "${schemaKindExpected.union}")])
+        }
+    }
+
+    // Compose a nested schema's capability, prefixing its failure paths with the slot path.
+    fn decodeNominal(
+        schema: Schema(t),
+        input: Input,
+        path: List(String),
+    ): Result(t, List(ValidationError)) {
+        match decode(schema, input) {
+            Result.Ok(value) -> Result.Ok(value)
+            Result.Err(errors) -> Result.Err(prepend(path, errors))
+        }
+    }
+
+    fn encodeNominal(
+        schema: Schema(t),
+        value: t,
+        path: List(String),
+    ): Result(Input, List(ValidationError)) {
+        match encode(schema, value) {
+            Result.Ok(input) -> Result.Ok(input)
+            Result.Err(errors) -> Result.Err(prepend(path, errors))
+        }
+    }
+
+    fn encodeOptionValue(
+        value: Option(t),
+        path: List(String),
+        encodeInner: (t, List(String)) ={![]}> Result(Input, List(ValidationError)),
+    ): Result(Input, List(ValidationError)) {
+        match value {
+            Option.None -> Result.Ok(Input.INone)
+            Option.Some(inner) -> match encodeInner(inner, path) {
+                Result.Ok(input) -> Result.Ok(Input.ISome(input))
+                Result.Err(errors) -> Result.Err(errors)
+            }
+        }
+    }
+
+    fn encodeRecordInto(
+        fields: List((String, Result(Input, List(ValidationError)))),
+        outputs: List((String, Input)),
+        failures: List(ValidationError),
+    ): Result(Input, List(ValidationError)) {
+        match fields {
+            [] -> match failures {
+                [] -> Result.Ok(Input.IRecord(reverse(outputs)))
+                _ -> Result.Err(reverse(failures))
+            }
+            [(key, result), ...rest] -> match result {
+                Result.Ok(input) -> encodeRecordInto(rest, [(key, input), ...outputs], failures)
+                Result.Err(errors) -> encodeRecordInto(rest, outputs, reverseInto(errors, failures))
+            }
+        }
+    }
+
+    fn encodeRecordFields(
+        fields: List((String, Result(Input, List(ValidationError)))),
+    ): Result(Input, List(ValidationError)) {
+        encodeRecordInto(fields, [], [])
+    }
+
+    fn encodeUnionParts(
+        name: String,
+        parts: List(Result(Input, List(ValidationError))),
+        outputs: List(Input),
+        failures: List(ValidationError),
+    ): Result(Input, List(ValidationError)) {
+        match parts {
+            [] -> match failures {
+                [] -> Result.Ok(Input.ICase(name, reverse(outputs)))
+                _ -> Result.Err(reverse(failures))
+            }
+            [part, ...rest] -> match part {
+                Result.Ok(input) -> encodeUnionParts(name, rest, [input, ...outputs], failures)
+                Result.Err(errors) -> encodeUnionParts(name, rest, outputs, reverseInto(errors, failures))
+            }
+        }
+    }
+
+    fn encodeUnionCase(
+        name: String,
+        parts: List(Result(Input, List(ValidationError))),
+    ): Result(Input, List(ValidationError)) {
+        encodeUnionParts(name, parts, [], [])
     }
 
     // ---- Canonical binary transport (schemaTransportVersion ${schemaTransportVersion}) ----
@@ -851,7 +1114,7 @@ impl Schema {
             Result.Ok(count) -> {
                 let items = Int.fromInteger(count)
                 if items > transportLimit() then {
-                    Items.ItemsErr(transportError("transport-too-large", what))
+                    Items.ItemsErr(transportError("${schemaErrorCodes.transportTooLarge}", what))
                 } else {
                     parseItems(items, at + 4, [], depth, ~bytes)
                 }

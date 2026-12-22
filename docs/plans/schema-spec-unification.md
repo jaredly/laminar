@@ -218,7 +218,7 @@ no dependency on emit syntax.
   nominals, wire conversion, and a check that the planner imports only `./spec.ts` and produces
   plain data without code-generation dependencies.
 
-### Phase 5 — Laminar emitter and `Schema.lm` runtime (complex)
+### Phase 5 — Laminar emitter and `Schema.lm` runtime (complex) [complete]
 
 Refactor `src/frontend/schema-derive.ts` into a plan-consuming emitter:
 
@@ -232,6 +232,37 @@ Refactor `src/frontend/schema-derive.ts` into a plan-consuming emitter:
 Acceptance: the conformance suite passes for the Laminar codec; existing
 `test/schema-stage*.test.ts` and platform schema tests pass; fingerprint and transport versions
 are unchanged unless a deliberate bump is recorded with its reason.
+
+**Completed:**
+- `schema-derive.ts` now builds a `SchemaPlan` per derivation (`buildSchemaPlan` shapes local
+  schemas and passes unresolved imported nominals as external `PlanNominal` references, using
+  the planner's new `unresolved: 'reference'` option). Descriptor, decode and encode generation
+  render plan nodes, defaults, expected strings, validation errors and encoding operations;
+  descriptor rendering still inlines only cyclic expansions with `RefKind` edges and composes
+  other nominals through their published schema, so runtime descriptor values and fingerprints
+  are unchanged. Generated decoders remain typed closures/constructors checked through the
+  existing parse-back path.
+- Added descriptor-driven `Schema.lm` combinators for the generic traversal and validation
+  loops: `decodeRecordValue`/`decodeField`/`fieldInput` (record shape, field lookup, defaults,
+  missing/duplicate/unknown policy), `decodeOptionValue`, `decodeListValue`,
+  `decodeEnumValue`, `decodeUnionValue` (tag and arity checks from the descriptor),
+  `decodeNominal`/`encodeNominal`, `encodeOptionValue`, `encodeRecordFields`,
+  `encodeUnionCase`, and `concatAll`. Generated source keeps per-field/per-case typed
+  closures and value plumbing; option, enum, union and record validation and error
+  construction are no longer repeated there.
+- `schema-library.ts` injects the planner's `schemaKindExpected`, `schemaConventions` (union
+  arity suffix), error codes, expected text, scalar bounds/rules, limits and Input tags rather
+  than restating them. `plan.ts` adds the external-nominal reference path and the shared arity
+  suffix; `schema-plan.test.ts` covers unresolved external references.
+- Blocker decision (`nominal-field-expected-text`): the Laminar emitter renders the plan's slot
+  `expected` (canonical nominal name, e.g. `Mode`) while its own structural failures use
+  `kindExpected`. The JS artifact still reports the structural kind until Phase 6, so the
+  blocker remains listed (and reproduces) with its resolution updated to Phase 6; the
+  conformance blocker-consistency check passes.
+- `schemaEncodingVersion` (4), `schemaTransportVersion` (3) and fingerprints are unchanged.
+  Targeted tests pass: schema conformance (50), schema-plan/spec golden,
+  schema-stage1/2/2-lists/3/4/5, schema-lists-js, schema-shapes-lists, record-defaults-schema,
+  `bun run typecheck`, formatting, and the platform transport tests.
 
 ### Phase 6 — JS artifact emitter and runtime (complex)
 

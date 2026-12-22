@@ -38,7 +38,7 @@ export const blockers: readonly Blocker[] = [
         cases: ['missing-width-and-mode', 'unknown-keys-sorted-with-missing'],
         aspect: 'error-expected-text',
         detail: 'missing:mode Laminar "Mode" but JS "enum"',
-        phase: 4,
+        phase: 6,
         reason:
             'A missing record field (and a duplicate key or list hole) reports the field shape as `expected`. ' +
             'The Laminar codec names a nominal field by its type (`Mode`, `Inner`), while the JS artifact inlines ' +
@@ -48,7 +48,9 @@ export const blockers: readonly Blocker[] = [
         resolution:
             "The planner owns expected text (plan phase 4): decided in src/schema/plan.ts — a node's slot " +
             '`expected` uses the canonical nominal name (plan node `expected`), while its own structural failures ' +
-            'use `kindExpected`. Phase 5/6 emitters render those strings, then drop this entry.',
+            'use `kindExpected`. Phase 5 renders those strings in the Laminar emitter (Laminar still reports ' +
+            '`Mode` for missing/duplicate slots); Phase 6 renders them in the JS artifact so both agree, then ' +
+            'this entry is dropped.',
     },
 ];
 

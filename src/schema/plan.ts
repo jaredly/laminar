@@ -101,7 +101,11 @@ export const schemaTransportEncodings = {
 /** One step of a tag's canonical binary payload. */
 export type TransportStep =
     | { readonly step: 'tag' }
-    | { readonly step: 'bool-byte'; readonly falseValue: 0; readonly trueValue: 1 }
+    | {
+          readonly step: 'bool-byte';
+          readonly falseValue: 0;
+          readonly trueValue: 1;
+      }
     | {
           readonly step: 'text';
           readonly encoding: 'utf-8';
@@ -518,6 +522,8 @@ export const schemaConventions = {
         payloadPath: 'string-index',
         arity: 'exact',
         errors: 'collect-all',
+        /** Suffix of a `case-arity` error's expected text after the payload count. */
+        arityExpectedSuffix: ' values',
     },
     enum: {
         external: 'case-name-string',
@@ -547,7 +553,10 @@ export const schemaConventions = {
 
 // ---- Plan node operations ------------------------------------------------------------------
 
-export type PlanNominalMeta = { readonly identity: string; readonly name: string };
+export type PlanNominalMeta = {
+    readonly identity: string;
+    readonly name: string;
+};
 
 type PlanBase = {
     /** Identities of back-edges whose expansion this node is, in encounter order. */
@@ -557,7 +566,11 @@ type PlanBase = {
 };
 
 export type ScalarValidation =
-    | { readonly op: 'bool'; readonly externalType: 'boolean'; readonly typeError: SchemaErrorSpec }
+    | {
+          readonly op: 'bool';
+          readonly externalType: 'boolean';
+          readonly typeError: SchemaErrorSpec;
+      }
     | {
           readonly op: 'string';
           readonly externalType: 'string';
@@ -743,15 +756,28 @@ export type PlanUnion = PlanBase & {
     };
 };
 
-/** A back-edge reference to an earlier labelled expansion of `identity`. */
+/**
+ * A nominal reference: a back-edge to an earlier labelled expansion of `identity`, or an
+ * unresolved external nominal (`external: true`) whose shape is described by its own schema.
+ */
 export type PlanNominal = PlanBase & {
     readonly kind: 'nominal';
     readonly identity: string;
     readonly name: string;
     readonly expected: string;
     readonly kindExpected: string;
-    readonly validation: { readonly op: 'ref'; readonly identity: string; readonly name: string };
-    readonly encoding: { readonly op: 'ref'; readonly identity: string; readonly name: string };
+    /** True when the nominal's shape is not published here and stays a schema reference. */
+    readonly external?: true;
+    readonly validation: {
+        readonly op: 'ref';
+        readonly identity: string;
+        readonly name: string;
+    };
+    readonly encoding: {
+        readonly op: 'ref';
+        readonly identity: string;
+        readonly name: string;
+    };
 };
 
 export type PlanNode =
@@ -786,6 +812,11 @@ export type SchemaPlan = {
 export type SchemaPlanOptions = {
     ints?: IntegerPolicy;
     transportVersion?: number;
+    /**
+     * What to do with a nominal whose shape is not in `shapes`: `error` (the default) requires
+     * every nominal to be published; `reference` keeps it as an external `PlanNominal`.
+     */
+    unresolved?: 'error' | 'reference';
 };
 
 const errorSpec = (code: SchemaErrorCode, expected: string): SchemaErrorSpec => ({
@@ -813,9 +844,17 @@ function scalarPlan(node: SchemaScalarSpec, ints: IntegerPolicy): PlanScalar {
     const expected = schemaScalarExpected[name];
     let validation: ScalarValidation;
     if (name === 'Bool') {
-        validation = { op: 'bool', externalType: 'boolean', typeError: typeError(expected) };
+        validation = {
+            op: 'bool',
+            externalType: 'boolean',
+            typeError: typeError(expected),
+        };
     } else if (name === 'String') {
-        validation = { op: 'string', externalType: 'string', typeError: typeError(expected) };
+        validation = {
+            op: 'string',
+            externalType: 'string',
+            typeError: typeError(expected),
+        };
     } else if (name === 'Float') {
         validation = {
             op: 'float',
@@ -998,7 +1037,10 @@ function unionPlan(node: SchemaUnionSpec, cases: ExpandedCaseInput<PlanNode>[]):
             ...(entry.description !== undefined ? { description: entry.description } : {}),
             payload: entry.payload,
             arity,
-            arityError: errorSpec(schemaErrorCodes.caseArity, `${arity} values`),
+            arityError: errorSpec(
+                schemaErrorCodes.caseArity,
+                `${arity}${schemaConventions.union.arityExpectedSuffix}`,
+            ),
             payloadMissingErrors: entry.payload.map((item) =>
                 errorSpec(schemaErrorCodes.missing, item.expected),
             ),
@@ -1033,13 +1075,14 @@ function unionPlan(node: SchemaUnionSpec, cases: ExpandedCaseInput<PlanNode>[]):
     };
 }
 
-function nominalRefPlan(node: SchemaNominalSpec): PlanNominal {
+function nominalRefPlan(node: SchemaNominalSpec, external = false): PlanNominal {
     return {
         kind: 'nominal',
         identity: node.identity,
         name: node.name,
         expected: node.name,
         kindExpected: node.name,
+        ...(external ? { external: true as const } : {}),
         validation: { op: 'ref', identity: node.identity, name: node.name },
         encoding: { op: 'ref', identity: node.identity, name: node.name },
     };
@@ -1062,11 +1105,25 @@ export function planSchema(
     const root = shapes.get(identity);
     if (!root) throw Error(`No checked schema is published for ${identity}`);
     const ints = options.ints ?? 'default';
+    const unresolved = options.unresolved ?? 'error';
     const nominals = new Map<string, PlanNominalEntry>();
-    const recordNominal = (id: string): void => {
+    const recordNominal = (
+        id: string,
+        fallback?: { readonly name: string; readonly description?: string },
+    ): void => {
         if (nominals.has(id)) return;
         const target = shapes.get(id);
-        if (!target) throw Error(`No checked schema is published for ${id}`);
+        if (!target) {
+            if (!fallback) throw Error(`No checked schema is published for ${id}`);
+            nominals.set(id, {
+                identity: id,
+                name: fallback.name,
+                ...(fallback.description !== undefined
+                    ? { description: fallback.description }
+                    : {}),
+            });
+            return;
+        }
         nominals.set(id, {
             identity: id,
             name: target.name,
@@ -1093,6 +1150,12 @@ export function planSchema(
                 nominal: { identity: node.identity, name: node.name },
                 expected: node.name,
             };
+        },
+        unresolvedNominal: (node) => {
+            if (unresolved !== 'reference')
+                throw Error(`No checked schema is published for ${node.identity}`);
+            recordNominal(node.identity, { name: node.name });
+            return nominalRefPlan(node, true);
         },
         label: (inner, identities) => {
             labelHappened.value = true;

@@ -50,9 +50,17 @@ export type SchemaEnumCase = { name: string; description?: string };
 export type SchemaEnumSpec = { kind: 'enum'; cases: SchemaEnumCase[] };
 export type SchemaListSpec = { kind: 'list'; item: SchemaSpec };
 /** A union with at least one payload case; cases are sorted by name, payloads are positional. */
-export type SchemaUnionCase = { name: string; description?: string; payload: SchemaSpec[] };
+export type SchemaUnionCase = {
+    name: string;
+    description?: string;
+    payload: SchemaSpec[];
+};
 export type SchemaUnionSpec = { kind: 'union'; cases: SchemaUnionCase[] };
-export type SchemaNominalSpec = { kind: 'nominal'; identity: string; name: string };
+export type SchemaNominalSpec = {
+    kind: 'nominal';
+    identity: string;
+    name: string;
+};
 
 /** The canonical structural schema node. */
 export type SchemaSpec =
@@ -157,7 +165,10 @@ export function portableDefault(value: SchemaDefault | undefined): PortableSchem
     if (value === undefined) return null;
     switch (value.kind) {
         case 'float':
-            return { kind: 'float', value: Object.is(value.value, -0) ? '-0' : value.value };
+            return {
+                kind: 'float',
+                value: Object.is(value.value, -0) ? '-0' : value.value,
+            };
         case 'option':
             return {
                 kind: 'option',
@@ -214,6 +225,11 @@ export type SchemaExpansionBuilder<R> = {
     union: (node: SchemaUnionSpec, cases: ExpandedCaseInput<R>[]) => R;
     /** A nominal met again below an earlier expansion: a reference to the labelled expansion. */
     backEdge: (node: SchemaNominalSpec) => R;
+    /**
+     * A nominal whose shape is not published in the map. Without this the expansion throws;
+     * an emitter that composes external schemas can keep it as a reference.
+     */
+    unresolvedNominal?: (node: SchemaNominalSpec) => R;
     /** The first expansion of a nominal on this path: the consumer may wrap `inner` in metadata. */
     nominal: (node: SchemaNominalSpec, inner: R) => R;
     /** Attach back-edge identities to the expansion they target, in encounter order. */
@@ -271,7 +287,10 @@ export function expandSchemaSpecWith<R>(
                     return builder.backEdge(shape);
                 }
                 const target = shapes.get(shape.identity);
-                if (!target) throw Error(`No checked schema is published for ${shape.identity}`);
+                if (!target) {
+                    if (builder.unresolvedNominal) return builder.unresolvedNominal(shape);
+                    throw Error(`No checked schema is published for ${shape.identity}`);
+                }
                 const before = backEdges.get(shape.identity) ?? 0;
                 const inner = builder.nominal(
                     shape,

@@ -802,6 +802,37 @@ describe('schema planner plans', () => {
         expect(field(local.shape, 'inner').shape.expected).toBe('Inner');
     });
 
+    it('keeps an unresolved nominal as an external reference when requested', () => {
+        const fixture = fixtureNamed('crossModuleNominal');
+        const shapes = new Map(shapesOf(fixture));
+        const innerId = declarationIdentity('/app/Inner.lm', ['Inner']);
+        shapes.delete(innerId);
+        const plan = planSchema(identityOf(fixture), shapes, { unresolved: 'reference' });
+        expect(plan.recursive).toBe(false);
+        expect(field(plan.root, 'inner').shape).toMatchObject({
+            kind: 'nominal',
+            identity: innerId,
+            expected: 'Inner',
+            external: true,
+            validation: { op: 'ref', identity: innerId },
+            encoding: { op: 'ref', identity: innerId },
+        });
+        expect(field(plan.root, 'alias').shape).toMatchObject({
+            kind: 'nominal',
+            identity: innerId,
+            expected: 'Alias',
+            external: true,
+        });
+        const local = field(plan.root, 'local').shape;
+        expect(field(local, 'inner').shape).toMatchObject({
+            kind: 'nominal',
+            identity: innerId,
+            expected: 'Inner',
+            external: true,
+        });
+        expect(() => planSchema(identityOf(fixture), shapes)).toThrow();
+    });
+
     it('plans a wire-conversion owner as the expanded public wire shape', () => {
         const fixture = fixtureNamed('wireConversion');
         const shapes = shapesOf(fixture);
