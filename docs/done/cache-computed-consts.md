@@ -80,11 +80,11 @@ and diagnostics must agree with a cold compile.
 
 ### 4. Verify document reload and prompt reuse (simple)
 
-- [ ] Trace document and prompt options through to `lowerCheckedProgram`. Forward the resolved
+- [x] Trace document and prompt options through to `lowerCheckedProgram`. Forward the resolved
   session wherever it is dropped, including standalone checks that support caching. Honor an
   explicitly supplied session in prompt preparation. Keep one session across loads and prompts
   and avoid creating a second CLI cache.
-- [ ] Exercise the CLI checker path in `test/hot-cli.test.ts` or `test/hot-cli-runner.test.ts`
+- [x] Exercise the CLI checker path in `test/hot-cli.test.ts` or `test/hot-cli-runner.test.ts`
   and the playground in `test/web-hot-session.test.ts`. Load a document, edit unrelated code,
   then change an imported helper and read the new value through the running program or prompt.
   Assert zero initializer runs on the unrelated edit and selective evaluation on the change.

@@ -390,7 +390,7 @@ export type IRUnit = {
     definition?: string;
     /**
      * The definition is a constant: its function takes no arguments and gives the value, which
-     * is evaluated once per compilation (`src/eval-constants.ts`), not each time it is read.
+     * is evaluated at compile time (`src/eval-constants.ts`) or reused from the session.
      */
     constant?: true;
     signature: Pick<IRScheme, 'quantified' | 'bounds' | 'rows' | 'callsOnce' | 'type'>;

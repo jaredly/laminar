@@ -1,3 +1,7 @@
+import { executeTypedProgram } from '../src/eval-typed.ts';
+import { ItemCache, sessionOf } from '../src/item-cache.ts';
+import { checkPlaygroundSource, playgroundPromptChecker } from '../web/platform.ts';
+import { hotConstants, mountNumbers, observeInitializers } from './hot-constants.ts';
 import { expect, it } from 'bun:test';
 import type { HotEvent, HotRequest } from '../src/hot/protocol.ts';
 import type { ReplWorkerMessage, ReplWorkerRequest } from '../web/repl-protocol.ts';
@@ -809,4 +813,38 @@ it('replaces the document cells instead of appending when the document restarts'
         ['f(2)', 4],
     ]);
     session.dispose();
+});
+
+it('shares the supplied session across playground document and prompt checks', () => {
+    const options = { session: sessionOf(new ItemCache()) };
+    observeInitializers((take) => {
+        function load(source: string, expected: string[], value: number, fallback = true) {
+            expect(checkPlaygroundSource(source, options, fallback).diagnostics).toEqual([]);
+            expect(take()).toEqual(expected);
+            const prompt = playgroundPromptChecker(source, options, fallback);
+            const cell = { id: '1', text: 'pair' };
+            const result = prompt({
+                source: cell.text,
+                segments: [{ ...cell, start: 0, end: cell.text.length }],
+                cell,
+                accepted: [],
+                retained: '',
+                declarations: [],
+                offset: 0,
+            });
+            expect(result.diagnostics).toEqual([]);
+            expect(executeTypedProgram(result.program)).toEqual([value, 6]);
+            expect(take()).toEqual([]);
+        }
+        mountNumbers(5);
+        load(hotConstants(0), ['pair', 'sibling'], 5);
+        load(hotConstants(1), [], 5);
+        mountNumbers(9);
+        load(hotConstants(1), ['pair'], 9);
+        for (const fallback of [true, false]) {
+            const source = '// laminar: dual\nconst pair = (4, 6)\n';
+            load(source, ['pair'], 4, fallback);
+            load(source + 'fn other() { 1 }', [], 4, fallback);
+        }
+    });
 });
