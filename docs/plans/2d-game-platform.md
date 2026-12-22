@@ -222,6 +222,7 @@ Status: complete.
 
 ### Phase 4 — example game (simple)
 
+Status: complete.
 - `apps/pong.lm`: two paddles, a ball scoring points, keyboard control for one paddle and mouse
   control for the other, `done` when someone reaches the target score. Its `step(~state, input)`
   mutates paddle, ball and score fields in place through the lens (no record rebuilds); `draw`

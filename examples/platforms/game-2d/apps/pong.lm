@@ -1,0 +1,172 @@
+// laminar: dual
+app { pf: platform "../platform" }
+
+// Pong on the game-2d platform. The left paddle is controlled by the keyboard
+// (arrow keys, a/d, or w/s) and the right paddle follows the mouse. The ball
+// scores when it passes a paddle; first to 5 wins.
+//
+// Contract template for an app on local:game-2d:
+//   type State := { ... }
+//   width :: U32     const width = 800
+//   height :: U32    const height = 600
+//   title :: String  const title = "Pong"
+//   fps :: U32       const fps = 60
+//   init :: () ={![]}> State
+//   step :: (~State, Input) ={![]}> ()
+//   draw :: (State) ={!Draw.Draw}> ()
+//   done :: (State) ={![]}> Bool
+// The value requirements need the `:: U32`/`:: String` annotations (an
+// unannotated integer literal infers Int), and the Draw effect is named
+// `Draw.Draw`. `step` borrows the host-held state as a lens and mutates its
+// fields in place; `draw` and `done` read the state as an ordinary value.
+// link.imports brings Draw, Input and Driver into this root automatically.
+
+type State := {
+    leftY: Float,
+    rightY: Float,
+    ballX: Float,
+    ballY: Float,
+    ballVX: Float,
+    ballVY: Float,
+    leftScore: Int,
+    rightScore: Int,
+}
+
+width :: U32
+const width = 800
+height :: U32
+const height = 600
+title :: String
+const title = "Pong"
+fps :: U32
+const fps = 60
+
+fn widthF(): Float { Float.fromInt(Int.fromInteger(width)) }
+fn heightF(): Float { Float.fromInt(Int.fromInteger(height)) }
+fn paddleW(): Float { 12.0 }
+fn paddleH(): Float { 84.0 }
+fn leftX(): Float { 24.0 }
+fn rightX(): Float { widthF() - 24.0 - paddleW() }
+fn ballR(): Float { 8.0 }
+fn centerY(): Float { (heightF() - paddleH()) * 0.5 }
+fn maxY(): Float { heightF() - paddleH() }
+
+fn clamp(value: Float, low: Float, high: Float): Float {
+    if value < low then low else if value > high then high else value
+}
+
+fn absF(value: Float): Float { if value < 0.0 then 0.0 - value else value }
+
+fn heldUp(input: Input): Bool {
+    Input.held(input, "ArrowUp") || Input.held(input, "a") || Input.held(input, "ArrowLeft") || Input.held(input, "w")
+}
+
+fn heldDown(input: Input): Bool {
+    Input.held(input, "ArrowDown") || Input.held(input, "d") || Input.held(input, "ArrowRight") || Input.held(input, "s")
+}
+
+fn hitsPaddle(bx: Float, by: Float, px: Float, py: Float): Bool {
+    bx + ballR() >= px && bx - ballR() <= px + paddleW() && by + ballR() >= py && by - ballR() <= py + paddleH()
+}
+
+init :: () ={![]}> State
+fn init(): State {
+    State.{
+        leftY: centerY(),
+        rightY: centerY(),
+        ballX: widthF() * 0.5,
+        ballY: heightF() * 0.5,
+        ballVX: 240.0,
+        ballVY: 150.0,
+        leftScore: 0,
+        rightScore: 0,
+    }
+}
+
+fn resetBall(~state: ~State, direction: Float) {
+    state.ballX := widthF() * 0.5
+    state.ballY := heightF() * 0.5
+    state.ballVX := direction * 240.0
+    if dup(~state.ballVY) < 0.0 then {
+        state.ballVY := 0.0 - 150.0
+        ()
+    } else {
+        state.ballVY := 150.0
+        ()
+    }
+    ()
+}
+
+step :: (~State, Input) ={![]}> ()
+fn step(~state: ~State, input: Input) {
+    let dt = input.dt
+    if heldUp(input) then {
+        state.leftY := dup(clamp(dup(~state.leftY) - 360.0 * dt, 0.0, maxY()))
+        ()
+    } else {
+        ()
+    }
+    if heldDown(input) then {
+        state.leftY := dup(clamp(dup(~state.leftY) + 360.0 * dt, 0.0, maxY()))
+        ()
+    } else {
+        ()
+    }
+    state.rightY := dup(clamp(input.mouseY - paddleH() * 0.5, 0.0, maxY()))
+
+    state.ballX := dup(~state.ballX) + dup(~state.ballVX) * dt
+    state.ballY := dup(~state.ballY) + dup(~state.ballVY) * dt
+
+    if dup(~state.ballY) - ballR() < 0.0 then {
+        state.ballY := dup(ballR())
+        state.ballVY := dup(absF(dup(~state.ballVY)))
+        ()
+    } else {
+        ()
+    }
+    if dup(~state.ballY) + ballR() > heightF() then {
+        state.ballY := heightF() - ballR()
+        state.ballVY := 0.0 - dup(absF(dup(~state.ballVY)))
+        ()
+    } else {
+        ()
+    }
+
+    if dup(~state.ballVX) < 0.0 && hitsPaddle(dup(~state.ballX), dup(~state.ballY), leftX(), dup(~state.leftY)) then {
+        state.ballX := leftX() + paddleW() + ballR()
+        state.ballVX := dup(absF(dup(~state.ballVX)))
+        ()
+    } else {
+        ()
+    }
+    if dup(~state.ballVX) > 0.0 && hitsPaddle(dup(~state.ballX), dup(~state.ballY), rightX(), dup(~state.rightY)) then {
+        state.ballX := rightX() - ballR()
+        state.ballVX := 0.0 - dup(absF(dup(~state.ballVX)))
+        ()
+    } else {
+        ()
+    }
+
+    if dup(~state.ballX) + ballR() < 0.0 then {
+        state.rightScore := dup(~state.rightScore) + 1
+        resetBall(~state, 1.0)
+    } else if dup(~state.ballX) - ballR() > widthF() then {
+        state.leftScore := dup(~state.leftScore) + 1
+        resetBall(~state, 0.0 - 1.0)
+    } else {
+        ()
+    }
+    ()
+}
+
+draw :: (State) ={!Draw.Draw}> ()
+fn draw(state: State) {
+    Draw.clear(Draw.rgb(12, 12, 24))
+    Draw.rect(widthF() * 0.5 - 1.0, 0.0, 2.0, heightF(), true, Draw.rgb(60, 60, 80))
+    Draw.rect(leftX(), state.leftY, paddleW(), paddleH(), true, Draw.white())
+    Draw.rect(rightX(), state.rightY, paddleW(), paddleH(), true, Draw.blue())
+    Draw.circle(state.ballX, state.ballY, ballR(), true, Draw.yellow())
+}
+
+done :: (State) ={![]}> Bool
+fn done(state: State): Bool { state.leftScore >= 5 || state.rightScore >= 5 }
