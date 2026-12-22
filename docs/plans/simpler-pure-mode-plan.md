@@ -40,9 +40,17 @@ The `// laminar: pure|dual` pragma is removed.
    type: `let mut n = 6; n + n` is `use-after-move`, and the first read must be `!n` / `dup(~n)`.
    The same goes for calling a `mut` function parameter or a local `fn` twice. So the rewrite keeps
    pure's central rule without any pure-specific check.
-   The one relaxation found so far is that a function value can be copied: `dup(~f)` is
-   `function-copy` in pure today and legal in dual. Accept it. It is still an explicit copy, and
-   it lets the checker drop `singleUseFunctions`. Phase 1 looks for any others.
+   **Local functions are `once`.** Dual lets `dup(~f)` copy a reusable function; pure forbids
+   copying any function (`function-copy`). To keep that, the rewrite marks every function literal
+   and local `fn` as `once`, and every written function type as `once (A) => B`. Top-level
+   functions stay reusable by name, as today. This also keeps the rule that only top-level
+   functions can be injected, because a dependency must be copyable.
+   - Dual infers `once` from captures and has no way to request it on a literal. Add an optional
+     `once` flag to the `fn` AST node, which raises the inferred kind to at least `once`. This is a
+     property of one function, not a mode. It needs no surface syntax.
+   - One relaxation remains: a body such as `fn ap(f) { (dup(~f)(1), f(2)) }` checks, and accepts
+     a top-level function. Passing it a `once` function is an error at the call. Accept this:
+     copying a top-level function is harmless.
 3. **Pure-only restrictions are syntactic.** The rewrite pass rejects `mut`, `const`,
    `type linear`, `once`/`linear` function types, `derive schema` and imports. Pure is
    single-file. These become pure-surface diagnostics, and `dual-only`, `mode-mismatch`,
@@ -64,6 +72,9 @@ The `// laminar: pure|dual` pragma is removed.
 ### Phase 1: pure→dual rewrite and divergence inventory (complex)
 - Add `src/frontend/pure.ts` with `rewritePure(ast)`. It marks the binders described above and
   reports the restricted forms. It should also return the binder offsets, which phase 4 reuses.
+- Add the `once` flag to `fn` nodes, honor it where `infer/visit/lambda.ts` computes a closure's
+  kind, and set it in the rewrite. Check that pure programs passing local functions to library
+  and user callbacks still work, since a `once` function only fits a parameter called at most once.
 - Add an internal path that checks a rewritten program under `dualMode`.
 - Run every currently-pure corpus program (`.lm` files with no dual pragma, `test/diagnostics`,
   `examples`) both ways, and record each program whose result changes. Group the changes by cause,
@@ -85,7 +96,7 @@ The `// laminar: pure|dual` pragma is removed.
 
 ### Phase 3: linear lowering accepts rewritten programs (complex)
 - Run `compileLinear` with `pure: true`, and make linear lowering handle whatever the dual checker
-  now emits for all-`mut` programs (copied function values, Copyable/Droppable evidence).
+  now emits for all-`mut` programs (`once` closures, Copyable/Droppable evidence).
 - Replace `requireLinearMode` with structural rejection inside lowering.
 - Keep the existing linear/js tests passing through the pure path.
 
@@ -105,7 +116,7 @@ The `// laminar: pure|dual` pragma is removed.
 - Tests that check downstream behavior (IR, backends, platforms): convert the source strings to
   dual, using the script on extracted snippets.
 - Tests that check pure ownership semantics: use `pure: true` where the behavior still holds, and
-  delete them where decision 2 removes the behavior (copying function values).
+  delete them where decision 2 removes the behavior (copying a function held by an unannotated parameter).
 
 ### Phase 7: remove mode plumbing (simple)
 - Delete `Mode`, `modes`, `declaredMode`, `resolvePolicy`, the `--mode` flag, the module-graph
