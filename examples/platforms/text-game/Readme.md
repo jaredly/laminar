@@ -19,10 +19,11 @@ type change asks for a full restart. See the
 [platform author guide](../../../docs/platform-author-guide.md#a-text-game-platform-frames-keys-and-a-host-clock)
 for the contract, the `frame` suspension and the timed terminal reader.
 
-Backends: the in-process **reference** engine (the playground and the CLI `--hot-reload` / `--repl`
-host) and **compiled TypeScript** through the `ts-node` adapter (the CLI `--target ts` / `build`,
-and the playground's TypeScript backend). The timed terminal reader is POSIX-only; **Windows is
-unsupported** for the CLI.
+Backends: the in-process **reference** engine (browser playground and CLI `--hot-reload` / `--repl`
+host), **compiled TypeScript** (CLI `--target ts` / `build`, playground TypeScript backend),
+**Go** (`go-native`), and **C** (`c-native`). The timed terminal reader is POSIX-only; **Windows is
+unsupported** for all native builds (Go and C require a POSIX terminal reader). Hot reload stays
+reference/TS only for native executables; the loop in `entry.lm` cannot be swapped.
 
 ## Run the snake
 

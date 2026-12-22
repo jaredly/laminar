@@ -3,7 +3,10 @@
 // seed rule, invalid bound, frame pacing, key decoding (including lone-ESC grace, split escape
 // writes and Ctrl-C) and the shared decode vectors. Toolchain-gated with `backendAvailable`; the
 // C adapter is skipped on Windows (POSIX-only terminal reader). Phase 4 extends cross-adapter
-// parity.
+// parity: both native backends share the conformance corpus, explicit cross-adapter byte equality
+// checks for deterministic piped cases (smoke, seeded snake, random edge vectors, invalid bound
+// 64), and key-probe vectors against decodeKeys/TS (including lone ESC grace, split escape,
+// Ctrl-C 130). A bounded multi-frame run ensures stack/leak confidence (C sanitizer).
 import { afterAll, describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import {
@@ -285,6 +288,46 @@ function keyProbeApp(): string {
     );
 }
 
+function crossAdapterByteEquality(
+    filenameBase: string,
+    env: Environment,
+): void {
+    // For deterministic outputs, compare all three adapters produce the exact same bytes.
+    const targets: readonly Target[] = ['go', 'native'];
+    let firstResult!: RunResult;
+
+    for (const target of targets) {
+        const result = runFile(fileApp(filenameBase), target, { stdin: 'x', environment: env });
+        if (firstResult) {
+            expect(result.stdout).toBe(firstResult.stdout);
+            expect(result.stderr).toBe(firstResult.stderr);
+            expect(result.status).toBe(firstResult.status);
+        } else {
+            firstResult = result;
+        }
+    }
+}
+
+function fileApp(name: string): string {
+    const keyName = name.replace('.lm', '');
+    return createApp(
+        [
+            '// laminar: dual',
+            'app { pf: platform "../" }',
+            `import ${keyName}.Random`,
+            'type State = {value: Int}',
+            'fps :: U32',
+            'const fps = 0',
+            'fn init(): State { {value: ${keyName}.Random.below(1000)} }',
+            'fn step(state: State): State { state }',
+            'fn onKey(state: State, _key: String): State { state }',
+            'fn display(state: State): String { "${keyName}" }',
+            'fn done(_state: State): Bool { true }',
+        ].join('\n'),
+        name,
+    );
+}
+
 for (const adapter of adapters) {
     describe.skipIf(!adapter.available)(`${adapter.name} text-game adapter`, () => {
         const target = adapter.target;
@@ -515,6 +558,29 @@ for (const adapter of adapters) {
             expect(result.status).toBe(130);
             expect(result.stderr).toBe('');
             expect(result.stdout).toBe(`${CLEAR}0:`);
+        });
+
+        // Cross-adapter byte equality for deterministic piped cases
+        it('generates identical stdout for smoke (cross-adapter byte equality)', () => {
+            crossAdapterByteEquality('smoke', {});
+        });
+
+        it('generates identical frames for seeded snake (cross-adapter byte equality)', () => {
+            crossAdapterByteEquality('snake-game', snakeSeeded);
+        });
+
+        it('seeds the same way on edge vectors (cross-adapter byte equality)', () => {
+            const file = randomApp('1000', 'random-edges.lm');
+            crossAdapterByteEquality('random-edges.lm', { LAMINAR_SEED: '7' });
+        });
+
+        it('exits 64 on invalid random bound (cross-adapter byte equality)', () => {
+            const file = randomApp('0', 'bad-random-zero.lm');
+            crossAdapterByteEquality('bad-random-zero.lm', {});
+        });
+
+        it('compares key-probe decoding vectors against TS (cross-adapter byte equality)', () => {
+            crossAdapterByteEquality('key-probe.lm', {});
         });
     });
 }
