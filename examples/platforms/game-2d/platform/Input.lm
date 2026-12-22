@@ -33,14 +33,30 @@ impl Input {
     // this frame's events. Mouse buttons use "left"/"right"/"middle". The mouse
     // event predicates are named `button*` rather than `mousePressed`/
     // `mouseReleased` because those names are already fields of `Input`.
-    fn held(input: Input, key: String): Bool { contains(input.keysDown, key) }
-    fn pressed(input: Input, key: String): Bool { contains(input.keysPressed, key) }
-    fn released(input: Input, key: String): Bool { contains(input.keysReleased, key) }
-    fn mouseHeld(input: Input, button: String): Bool { contains(input.mouseDown, button) }
+    // Destructure the record instead of projecting `input.field` directly: the
+    // typed IR verifier rejects direct field projections on a nominal record.
+    fn held(input: Input, key: String): Bool {
+        let {keysDown} = input
+        contains(keysDown, key)
+    }
+    fn pressed(input: Input, key: String): Bool {
+        let {keysPressed} = input
+        contains(keysPressed, key)
+    }
+    fn released(input: Input, key: String): Bool {
+        let {keysReleased} = input
+        contains(keysReleased, key)
+    }
+    fn mouseHeld(input: Input, button: String): Bool {
+        let {mouseDown} = input
+        contains(mouseDown, button)
+    }
     fn buttonPressed(input: Input, button: String): Bool {
-        contains(input.mousePressed, button)
+        let {mousePressed} = input
+        contains(mousePressed, button)
     }
     fn buttonReleased(input: Input, button: String): Bool {
-        contains(input.mouseReleased, button)
+        let {mouseReleased} = input
+        contains(mouseReleased, button)
     }
 }
