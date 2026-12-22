@@ -8,31 +8,40 @@ Yes, in a narrower form than the task sketch suggests.
 
 The real gap is in dual mode. Owned `let mut state` storage can be mutated through a lens, copied
 with `dup`, or moved. It has no non-copying way to be observed without granting mutation rights.
-Shared values do not solve this: they are copied to become owned and cannot be lensed. A mutable
-lens signature also cannot tell a caller that the callee only reads, so `step` and `draw` look the
-same even though one must mutate and the other must not.
+Shared values are already immutable and cheap to pass, but they cannot be used through lens-based
+APIs (indexing, projection, or a lens-taking helper), so a reader over mutable state and a reader
+over frozen state do not share one signature today. A mutable lens signature also cannot tell a
+caller that the callee only reads, so `step` and `draw` look the same even though one must mutate
+and the other must not.
 
-A read-only lens fills that gap: it borrows owned storage, lets the callee read or copy through it,
-cannot mutate or move out of the focus, and cannot escape into a closure. It is a capability
-restriction on the existing exclusive borrow, not a new sharing mechanism.
+A read-only lens fills that gap: it borrows mutable or shared immutable storage, lets the callee
+read or copy through it, cannot mutate or move out of the focus, and cannot escape into a closure.
+It can cover both sources with one type: a read-only lens over a shared value needs no exclusive
+loan because the source can never be written, while one over `mut` storage keeps the existing
+exclusive-borrow rule.
 
 What is **not** worth doing now:
 
-- **Shared read borrows.** Allowing two live read-only lenses into the same place, or reads during
-  a write, is a larger aliasing and backend change. The game-loop example does not need it. Keep
-  the existing exclusive-borrow rules, so a read-only lens is still one active borrow.
+- **Shared read borrows of mutable storage.** Allowing two live read-only lenses into the same
+  `mut` place, or reads during a write, is a larger aliasing and backend change. Multiple
+  read-only views of a genuinely shared immutable value are safe and in scope; multiple views of
+  mutable storage are not.
 - **Capturing or storing a read-only lens.** Borrowed lenses already cannot be captured, and this
   keeps the guarantee that a read-only lens never outlives its owner.
 - **Changing pure mode.** Pure mode has one lens kind and no shared values; its `~` stays mutable.
   Changing 94 pure examples and tests buys none of the dual-mode benefit. Dual mode is a separate
   language, so it can have the cleaner default without splitting pure programs.
+- **Capability-polymorphic lens functions.** Do not infer or quantify lens modes (`fst` returning
+  writable for writable input and read-only for read-only input). The cost and the reason to defer
+  are in design decision 4.
 - **Promising zero-copy reads everywhere.** `dup(~x)` and scalar reads stay the explicit way to
   obtain values; read-only lenses avoid copying the owner, not every element read.
 
 The alternatives are weaker: mutable lens discipline has no enforcement, `dup` copies and lets
 values escape, and getter records are indirect and do not compose with lens projection or pattern
-matching. The cost is one capability dimension in the type system and checker, not new runtime
-representation. Lowering can erase the capability because read-only code never writes through it.
+matching. The cost is one lens-mode dimension in the type system and checker, plus shared-source
+lowering; read-only code has no runtime capability test. Lowering can erase the capability because
+read-only code never writes through it.
 
 Terminology: call these **read-only lenses**, not immutable lenses. “Immutable” suggests a value
 that can be shared and aliased, which this is not.
@@ -41,8 +50,8 @@ that can be shared and aliased, which this is not.
 
 | Spelling | Meaning |
 | --- | --- |
-| `~A` | read-only borrowed lens; cannot write, replace, or move out |
-| `mut ~A` | writable borrowed lens (today's `~A`) |
+| `~A` | read-only borrowed lens from `mut` or shared storage; cannot write, replace, or move out |
+| `mut ~A` | writable borrowed lens (today's `~A`), from `mut` storage only |
 | `own ~A` | owned, writable lens (today's `mut ~A`) |
 | `mut A/B`, `mut =A` | writable borrowed lens with differing endpoints or fixed whole value |
 | `own A/B` | owned lens with differing endpoints |
@@ -88,52 +97,74 @@ A read-only lens has the read side of its source lens and no write side:
   read-only in the first version; the caller may need the `B` write side on return.
 - Borrowed-lens capture remains rejected (`borrowed-capture`). Read-only lenses cannot be put in a
   closure, task, record, list, or other stored data.
-- Building a read-only lens from a shared value remains rejected: shared bindings still cannot be
-  lensed. The source must be `let mut` storage or another writable lens parameter.
+- Source: a read-only lens may be made from `let mut` storage, another read-only or writable lens
+  parameter, or a shared immutable binding. Writable and owned lenses still require `mut`-backed
+  storage. A read-only lens from a shared value opens no exclusive loan and may coexist with other
+  read-only views of that value; one from `mut` storage still uses the existing exclusive borrow.
+- Reading a shared-backed read-only lens returns what reading shared storage already yields:
+  repeated reads and copies do not consume or empty the source.
 
 ## Design decisions
 
-1. **Capability, not a new lens representation.** `FlowTy` gains an access flag alongside
-   `replaceable` and `owned`: writable or read-only. It is a `Ty`, like the other modes, so it
-   unifies, generalizes, instantiates, prints, and round-trips with existing machinery.
-2. **Writable values weaken to read-only; not the reverse.** Add a directional compatibility check
-   at call arguments, returns, branch joins, and function values. Value position: writable is a
-   subtype of read-only. Function position: parameters are contravariant in lens access and
-   results are covariant, while ownership stays exact. Symmetric unification stays exact except
-   where a boundary explicitly permits weakening.
-3. **Read-only propagation is transitive.** The checker's `View` carries access. Projection,
-   borrowed destructuring, aliases, constructors, and calls preserve or weaken it. There is no
-   operation that creates a writable view from a read-only one.
-4. **Read-only builtins preserve capability.** `dup` only needs read access. `fst` and
-   `Vector.slice` return a view of their argument, so they must return writable when given a
-   writable lens and read-only when given a read-only lens. Give those signatures a shared access
-   variable (the same solver mechanism as a lens permission) rather than duplicating builtins.
-   `Vector.swapElements` and other mutating builtins require writable.
-5. **IR carries the capability; lowering erases it.** The capability belongs in
-   `SemanticFlow`/typed IR so the verifier can reject `swap` and `give` through a read-only lens,
-   but no backend needs a new runtime representation. A read-only lens lowers as the existing
-   borrowed lens pair with the same read/write value type and no write instructions.
-6. **Exclusive borrows.** Do not change overlap checks. `draw(~state, ~state)` and simultaneous
-   read/write borrows remain rejected in this work.
+1. **One ternary lens mode, not two independent flags.** Replace the current `owned` field
+   (`OWNED_LENS`/`BORROWED_LENS`) with a single `lensMode` field whose values are `READ`, `WRITE`,
+   and `OWN`. This makes `read-only + owned` unrepresentable instead of adding a separate access
+   flag that can disagree with ownership. In canonical `READ` mode the write type is the read type
+   and `replaceable` is fixed; `replaceable` remains meaningful only for `WRITE` and `OWN`. Like
+   the existing mode fields, `lensMode` is a `Ty` so it unifies, generalizes, instantiates,
+   prints, and round-trips with existing machinery.
+2. **Compatibility is compile-time only; writable weakens to read-only, not the reverse.** Add a
+   directional check during checking/elaboration at call arguments, returns, branch joins, and
+   function values. Value position: writable is a subtype of read-only. Function position:
+   parameters are contravariant in lens mode and results are covariant, while ownership stays
+   exact. This is a static type-checking rule; it emits no runtime tag or capability test.
+   Symmetric unification stays exact except where a boundary explicitly permits weakening.
+3. **Read-only propagation is transitive.** The checker's `View` carries lens mode and whether its
+   source is `mut` or shared. Projection, borrowed destructuring, aliases, constructors, and calls
+   preserve or weaken read-only mode. There is no operation that creates a writable view from a
+   read-only one. Shared-backed read-only views require no exclusive loan; mut-backed ones keep
+   the existing loan rules.
+4. **No capability polymorphism.** Every function type has one concrete lens mode per lens
+   position, as owned lenses already do. Do not quantify lens mode or infer it from the body.
+   `dup`, `Vector.size`, and other value-returning readers take a read-only lens, so writable
+   arguments weaken into them. Lens-returning builtins stay concrete: `fst` and `Vector.slice`
+   remain writable, and read-only code projects fields/indexes and destructures pairs directly
+   instead. A user helper that returns a sub-lens has a read-only version and, if needed, a
+   separate writable version. Quantifying lens mode would touch solver generalization, function
+   variance, and diagnostic defaults, and would recreate the ownership-polymorphism problem that
+   owned lenses deliberately avoided; the benefit is only avoiding duplicated helpers and two
+   builtin signatures. Revisit only if read-only lens-returning helpers prove common.
+5. **IR carries the mode; lowering erases it for mut-backed lenses.** The mode belongs in
+   `SemanticFlow`/typed IR so the verifier can reject `swap` and `give` through a read-only lens.
+   A mut-backed read-only lens lowers as the existing borrowed lens pair with the same
+   read/write type and no write instructions, needing no new runtime representation. Shared-backed
+   read-only lenses need a read-only lens shape over shared storage with no writeback or restore;
+   that is a separate lowering phase.
+6. **Exclusive borrows for mutable storage.** Do not change overlap checks for `mut` storage.
+   `draw(~state, ~state)` and simultaneous read/write borrows remain rejected. Read-only views of
+   a shared immutable value do not conflict because the value cannot be written.
 7. **Dual only.** Pure mode keeps today's syntax and behavior. Mode-specific annotation and
    printing already exist (`linearTypes` in `src/frontend/infer/annotations.ts` and
    `printType`), so use that switch rather than adding a new pragma.
 
 ## Implementation phases
 
-### Phase 1: Lens access in the core type model (simple)
+### Phase 1: One ternary lens mode in the core type model (simple)
 
-Add the access dimension without changing source behavior.
+Replace the two-valued ownership field with one coherent lens mode, without changing source
+behavior.
 
-- In `src/core/semantic.ts`, add `writable`/`access` as a `Ty` field on `flow` with constants
-  `WRITABLE_LENS` and `READONLY_LENS`. Keep the `flow()` default writable so existing generated
-  lenses are unchanged. Update `mapFlow`, `flow` construction, equality/keys, and printers.
+- In `src/core/semantic.ts`, replace the lens `owned` field
+  (`OWNED_LENS`/`BORROWED_LENS`) with a `lensMode` `Ty` field and three constants: `READ_LENS`,
+  `WRITE_LENS`, and `OWN_LENS`. Existing generated lenses use `WRITE_LENS`; owned lens sites use
+  `OWN_LENS`. Canonicalize `READ_LENS` to write===read and fixed replaceability so read-only and
+  owned states cannot be combined incoherently. Update `mapFlow`, `flow` construction,
+  equality/keys, `lensOwnership` callers, and printers.
 - Thread the field through `src/frontend/types.ts`, `elaborated.ts`, `verify-elaboration.ts`,
   `src/typed-ir/typed-ir.ts`, `print-typed.ts`, and `src/published.ts`. Grep every `flow(`
-  call and every `tag === 'flow'` site; do not give the new field a default at sites that copy a
-  type, or the capability will silently reset.
-- Add focused type tests that a writable and read-only lens with the same read/write types are
-  distinct but carry through map/generalize/instantiate and print predictably.
+  call and every `tag === 'flow'` site; do not let a copied type silently reset to write mode.
+- Add focused type tests that read, write, and owned modes are distinct, carry through
+  map/generalize/instantiate, and print predictably.
 
 Exit: existing tests and dual examples pass; no source syntax has changed.
 
@@ -158,19 +189,19 @@ Implement the final spellings and keep the two languages separate.
 Exit: all targeted lens, dual-mode, diagnostics, and example tests pass with the new syntax and
 no semantic behavior beyond spelling changed.
 
-### Phase 3: Read-only view checking (complex)
+### Phase 3: Read-only view checking for mutable storage (complex)
 
-Enforce the capability inside a body.
+Enforce read-only mode inside a body.
 
-- Carry access on `Binding`/`View` in `src/frontend/infer/places.ts`, `context.ts`, and
-  `src/frontend/infer.ts`. Propagate access through `lensInner`, aliases/computed aliases in
-  `visit/let.ts`, borrowed patterns, constructors, and tuple/index refinement.
+- Carry lens mode and source kind on `Binding`/`View` in `src/frontend/infer/places.ts`,
+  `context.ts`, and `src/frontend/infer.ts`. Propagate read-only mode through `lensInner`,
+  aliases/computed aliases in `visit/let.ts`, borrowed patterns, constructors, and tuple/index
+  refinement.
 - Reject assignment through a read-only view (`assign` in `infer.ts`), whole-value movement or
   replacement (`visit/update.ts`), moving an aggregate focus out, and passing a read-only focus as
   an owned or writable argument. Allow `dup(~x)`, scalar reads, and copies of copyable data.
 - Reject constructing a computed lens (`aslens`) over a read-only source and reject read-only
-  type-changing lens annotations. Reject read-only views of shared or constant values using the
-  existing shared-binding messages.
+  type-changing lens annotations.
 - Add `readonly-lens-write` and `lens-access-mismatch` diagnostics in the checker's error table
   and tests with exact codes. Keep `borrowed-capture` for closure capture.
 
@@ -179,33 +210,60 @@ and rejects writes, moves, computed lenses, and closure capture.
 
 ### Phase 4: Calls, returns, and function types (complex)
 
-Make read-only lenses compose across function boundaries.
+Make read-only lenses compose across function boundaries, with concrete modes only.
 
-- Implement the one-way compatibility check: writable actuals weaken to read-only expectations; a
-  read-only actual cannot satisfy a writable or owned expectation. Apply it at call arguments,
-  returns, branch joins, and assignment to annotated function types.
-- Implement function-value compatibility with contravariant lens-access parameters and covariant
-  lens-access results. Lens ownership remains exact. Update unknown-callee and recursive seeding
-  in `infer/places.ts` and call handling in `visit/call.ts`/`infer.ts` so an unresolved access does
-  not default to writable and admit a write.
+- Implement the compile-time one-way compatibility check: writable actuals weaken to read-only
+  expectations; a read-only actual cannot satisfy a writable or owned expectation. Apply it at
+  call arguments, returns, branch joins, and assignment to annotated function types. Do not add
+  runtime tags or capability checks.
+- Implement function-value compatibility with contravariant lens-mode parameters and covariant
+  lens-mode results. Lens ownership remains exact. Update unknown-callee and recursive seeding in
+  `infer/places.ts` and call handling in `visit/call.ts`/`infer.ts` so an unresolved mode does not
+  default to writable and admit a write.
 - Check returned lenses by provenance: a returned read-only lens may come from a writable or
   read-only parameter; a returned writable lens may not come from a read-only parameter. Keep the
   existing owned-lens producer rule.
-- Update `src/runtime-imports.ts` signatures for `dup`, `fst`, `Vector.slice`, `Vector.size`, and
-  mutating vector members so read-only arguments work and returned sub-lenses preserve access.
+- Keep every lens mode concrete; no mode variables and no mode inference. Update
+  `src/runtime-imports.ts` signatures so value-returning readers (`dup`, `Vector.size`) take
+  read-only lenses, while `fst`, `Vector.slice`, and `Vector.swapElements` stay writable.
+  Document that read-only code uses direct field/index projection and destructuring instead of
+  `fst`/`slice`.
 - Add call-boundary tests: `step`/`draw` game loop, read-only forwarding, writable weakening at a
   call, higher-order callback compatibility, branch joins, and rejection of read-only-to-writable
   calls and returns.
 
-Exit: the full dual-mode checker behavior in the semantics section is covered by tests.
+Exit: the dual-mode checker behavior in the semantics section is covered by tests.
 
-### Phase 5: IR verification and execution (simple)
+### Phase 5: Shared values as read-only lens sources (complex)
 
-Confirm the capability is erased safely after checking.
+Let a read-only lens view immutable shared storage, with no exclusive loan.
+
+- Allow creating `~` from a shared binding (`let view = ~shared`, passing `~shared` to a read-only
+  parameter). Keep rejecting writable/owned lens creation from shared storage. Read-only views of
+  a shared value do not open loans and may overlap; views of `mut` storage still follow the
+  exclusive rules. A read-only parameter type accepts both sources.
+- Carry the source kind through views, patterns, and calls so reads return shared semantics for a
+  shared-backed lens and normal copy/consume rules for a mut-backed one. A shared-backed
+  read-only lens cannot be written regardless of view.
+- Extend elaborated IR for a read-only lens over a shared root: no writeback, release, or restore
+  is required, and the shared owner stays live for the borrow. Update lowering for shared
+  references in the affected backends (start with reference/TS/Go, then C/direct Wasm) so
+  indexing/projection through the lens does not copy the whole shared value.
+- Add tests for shared record/vector views, multiple simultaneous read-only views of one shared
+  value, passing shared and `mut` state to the same `draw(~state)` function, and rejection of
+  writable/owned lenses over shared values.
+
+Exit: shared-backed read-only lenses check and execute on the backends that support shared values,
+with multiple views allowed and no mutation.
+
+### Phase 6: IR verification and execution (simple)
+
+Confirm the lens mode is erased safely after checking.
 
 - Add IR verification checks that no `swap`, whole-value replacement, `give`, or mutation of an
-  owned-lens place targets a read-only lens, and that read-only parameters never receive a write
-  type that differs from their read type.
+  owned-lens place targets a read-only lens, that read-only parameters never receive a write type
+  that differs from their read type, and that shared-backed lenses do not emit writeback or
+  restore.
 - Add a small read-only sample to the backend execution tests (reference, direct Wasm, C, Go,
   and TypeScript where the existing lens samples already run). Verify the owner is unchanged and
   the copied values match. No lowering change is expected; fix any backend that assumes every
@@ -215,7 +273,7 @@ Confirm the capability is erased safely after checking.
 Exit: focused IR and backend tests pass; read-only samples produce identical output on supported
 targets.
 
-### Phase 6: Documentation and examples (simple)
+### Phase 7: Documentation and examples (simple)
 
 - Update `docs/language-guide.md`, `docs/language-cheatsheet.md`, and platform/boundary notes that
   mention `mut ~` owned lenses. Document the three dual spellings, the exclusive-borrow limit,
@@ -231,10 +289,11 @@ Exit: docs describe the implemented syntax and all examples check with strict mo
 
 These are deliberate follow-ups, not missing pieces of the plan:
 
-- shared/multiple simultaneous read-only borrows;
+- multiple simultaneous read-only borrows of the same `mut` storage;
 - read-only computed lenses with cleanup;
-- read-only lenses over shared or frozen values;
-- owned read-only lenses or capturing a read-only lens in a closure;
-- user-written capability-polymorphic lens functions (builtins are the exception);
+- owned read-only lenses or capturing a read-only lens in a closure (including shared-backed
+  views, which could safely retain a shared reference, but are kept non-escaping for now);
+- capability-polymorphic lens functions, including mode-preserving `fst`/`Vector.slice` (see
+  design decision 4);
 - a pure-mode read-only syntax or default change;
-- runtime representations or optimizations unique to read-only lenses.
+- runtime capability tags or optimizations unique to read-only lenses.
