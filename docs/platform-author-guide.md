@@ -666,10 +666,11 @@ the guide's boundary line now reads: declarations and adapters can add operation
 entry* (what a host may pass in, how often it may enter) is the compiler's.
 
 - **Declare the entry in `platform.json`.** The wrapper (`entries`) is exported per adapter as usual. The
-  adapter says `"product": "embedded"` (the host brings its own `main`, so `laminar run` refuses the
-  product and you use `build`) and `"entryPolicy": "repeatable"`: after an entry that ends normally the
-  instance is ready for another. `single` stays the default; `repeatable` on an executable product, or
-  on `go-native`, is `platform/entry-policy`. A fatal outcome still poisons a native instance.
+  adapter declares `"product": "embedded"` (so `laminar run` refuses it; use `build`) and
+  `"entryPolicy": "repeatable"`: after an entry ends normally, the instance is ready for another.
+  `single` stays the default. A `c-native` executable can also be repeatable: its linked host owns
+  `main` and decides when to enter. Repeatable Go products and other repeatable executables are
+  rejected with `platform/entry-policy`. A fatal outcome still poisons a native instance.
 - **The wrapper takes a borrowed handle, not a resource.** `fn platformHandle(~db, request) { ... }`
   accepts a `~R` parameter at the top level and nothing else resource-shaped: `mut R` parameters, resources
   in records or error payloads and resource results stay `boundary/resource-placement`. The host passes
@@ -1387,12 +1388,13 @@ exposes [Draw, Input, Driver]
 - **Repeatable entries, host-owned loop.** The platform exports three wrappers:
   `platformConfig(): Driver.Config`, `platformStart(Input): Driver.Frame(State)` and
   `platformStep(State, Input): Driver.Frame(State)`, where `Frame(s) := {state, done}`. The
-  adapter is `"product": "embedded"`, `"entryPolicy": "repeatable"`, so `laminar run` refuses it
-  and the embedding host uses `build`. Frame 0 calls `platformStart` with a zeroed Input; each
-  later frame calls `platformStep` with the previous frame's state and the new Input, and stops
-  after rendering the frame in which `done` is true or `Input.quit` is set (exit 0; a fatal program
-  status exits 70; a host init failure exits 1). The host keeps the previous outcome's owner alive
-  until the next entry returns, then releases it. This shape also works for browsers, where the
+  adapter declares `"product": "executable"` with `"entryPolicy": "repeatable"`. The linked SDL2
+  host supplies `main`, so `laminar run` can launch it from a temporary build directory. Frame 0
+  calls `platformStart` with a zeroed Input; each later frame calls `platformStep` with the
+  previous frame's state and the new Input. The loop stops after rendering the frame in which
+  `done` is true or `Input.quit` is set (exit 0; a fatal program status exits 70; a host init
+  failure exits 1). The host keeps the previous outcome's owner alive until the next entry
+  returns, then releases it. This shape also works for browsers, where the
   page cannot block its main thread. ABI 2 copies `State` at each crossing; extending retained
   values to C is a separate follow-up.
 - **`step` mutates through a lens; `draw` and `done` read a value.** `step :: (~State, Input)` takes

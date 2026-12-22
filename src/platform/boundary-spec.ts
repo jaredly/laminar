@@ -7,13 +7,11 @@ import type { AssemblyInput, BindingFileInput, BoundarySpec } from '../boundary/
 import { fail, type LocalPlatform, type PlatformAdapter } from './manifest.ts';
 import type { HostedOperation } from './bindings.ts';
 
-/**
- * The entry policy is the adapter's declaration, checked against what the product is: an
- * executable's own startup makes one entry, so only an embedded product may repeat. The Go
- * lifecycle does not implement the policy yet.
- */
 function checkEntryPolicy(config: SourceUnit, adapter: PlatformAdapter): void {
     if (adapter.entryPolicy !== 'repeatable') return;
+    // A C executable links the adapter's own main, which can drive multiple entries just
+    // like an embedding host. Other executable profiles retain their single-entry policy.
+    if (adapter.profile === 'c-native') return;
     const embedded =
         adapter.product === 'embedded' ||
         (adapter.product === undefined && isBrowserProfile(adapter.profile));
@@ -21,7 +19,7 @@ function checkEntryPolicy(config: SourceUnit, adapter: PlatformAdapter): void {
         fail(
             config,
             'entry-policy',
-            `Adapter ${adapter.id} declares entryPolicy "repeatable" but is an executable product; only an "embedded" product is entered more than once`,
+            `Adapter ${adapter.id} declares entryPolicy "repeatable", which the ${adapter.profile} profile does not support for an executable product`,
         );
     if (adapter.profile === 'go-native')
         fail(

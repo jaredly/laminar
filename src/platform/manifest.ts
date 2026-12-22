@@ -38,9 +38,9 @@ export type PlatformAdapter = {
     product?: 'executable' | 'embedded';
     /**
      * `single` (the default for native and node products): an instance serves one entry.
-     * `repeatable`: a successful entry returns the instance to Ready so the host that embeds
-     * the product can enter again. Only an `embedded` product may declare it, because an
-     * executable's own startup code makes exactly one entry.
+     * `repeatable`: a successful entry returns the instance to Ready so the host can enter
+     * again. Supported on C executables (whose host supplies `main`) and embedded products,
+     * except on Go, which does not implement the repeatable lifecycle.
      */
     entryPolicy?: 'single' | 'repeatable';
     /**

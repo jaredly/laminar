@@ -11,6 +11,7 @@ import {
     mkdirSync,
     mkdtempSync,
     readFileSync,
+    readdirSync,
     realpathSync,
     rmSync,
     writeFileSync,
@@ -373,6 +374,41 @@ fn done(state: State): Bool { state.ticks >= 3 }
 `;
 
 suite(suiteName, () => {
+    it('CLI runs Pong without an output directory and cleans up after both exit statuses', () => {
+        const w = workspace();
+        const file = w.app('pong', readFileSync(join(appsDir, 'pong.lm'), 'utf8'));
+        const temp = join(w.root, 'tmp');
+        mkdirSync(temp);
+        const script = join(w.root, 'quit.txt');
+        writeFileSync(script, 'quit\n');
+        const run = (...args: string[]) =>
+            spawnSync(
+                process.execPath,
+                [join(repoRoot, 'cli/laminar.ts'), 'run', file, '--', ...args],
+                {
+                    encoding: 'utf8',
+                    env: {
+                        ...process.env,
+                        TMPDIR: temp,
+                        TMP: temp,
+                        TEMP: temp,
+                        LAMINAR_BUILD_CACHE: '0',
+                    },
+                },
+            );
+
+        const finished = run('--headless', '--script', script);
+        expect(finished.stderr).toBe('');
+        expect(finished.status).toBe(0);
+        expect(finished.stdout).toContain('frame 1 done=0 |');
+        expect(readdirSync(temp)).toEqual([]);
+
+        const failed = run('--invalid');
+        expect(failed.stderr).toContain(join(temp, 'laminar-run-'));
+        expect(failed.status).toBe(1);
+        expect(readdirSync(temp)).toEqual([]);
+    });
+
     it('drives held, pressed, released, mouse, wheel, dt/time and quit input', () => {
         const artifact = buildApp('trace', TRACE_APP);
         const result = runHeadless(
@@ -411,12 +447,13 @@ suite(suiteName, () => {
         expect(result.status).toBe(0);
         expect(result.stderr).toBe('');
         expect(result.lines.length).toBe(6);
+        // Pong moves the left paddle at 360 px/s, or 3 px per headless frame at 120 fps.
         const paddles = [
             { left: '258.000', right: '258.000' },
+            { left: '261.000', right: '58.000' },
             { left: '264.000', right: '58.000' },
-            { left: '270.000', right: '58.000' },
-            { left: '270.000', right: '358.000' },
             { left: '264.000', right: '358.000' },
+            { left: '261.000', right: '358.000' },
             { left: '258.000', right: '358.000' },
         ];
         result.lines.forEach((line, index) => {

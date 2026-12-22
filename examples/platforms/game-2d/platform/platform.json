@@ -25,7 +25,7 @@
                 "platformStart": "app_start",
                 "platformStep": "app_step"
             },
-            "product": "embedded",
+            "product": "executable",
             "entryPolicy": "repeatable",
             "assembly": {
                 "sources": ["host/c/main.c"],
