@@ -9,7 +9,9 @@ import {
     checkProgramTests,
     checkSource,
     CompileError,
+    runTests,
 } from './backend/checked-source.ts';
+import { moduleOptions } from './backend/module-fixtures.ts';
 import { programSource } from '../src/frontend.ts';
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
@@ -1046,4 +1048,218 @@ int main(void) {
             rmSync(directory, { recursive: true, force: true });
         }
     }, 120_000);
+});
+
+/** The codes a source is refused with, or none. */
+const refusals = (source: string, options: Record<string, unknown> = {}) => {
+    try {
+        checkSource(source, { mode: 'dual', ...options } as Parameters<typeof checkSource>[1]);
+    } catch (error) {
+        if (error instanceof CompileError) return error.diagnostics.map((d) => d.code);
+        throw error;
+    }
+    return [];
+};
+
+describe('reading constants from other places', () => {
+    it('reads a constant of an imported module, which may refer forward', () => {
+        // A module's constants are its type's, so the module declares that type.
+        const files = {
+            '/app/Limits.lm': `// laminar: dual
+type Limits := []
+impl Limits {
+    const top = scale * 2
+    const scale = 5
+    const table = [: dup(top), dup(scale) :]
+}`,
+        };
+        const main = `// laminar: dual
+import Limits
+test "imported" {
+    assertEqual((Limits.top, Limits.table), (10, [: 10, 5 :]))
+}`;
+        expect(runTests(main, moduleOptions(files)).map((t) => t.failure)).toEqual([undefined]);
+    });
+
+    it('stops a compilation at a failing constant of an imported module, unread', () => {
+        const files = {
+            '/app/Bad.lm': '// laminar: dual\ntype Bad := []\nimpl Bad { const broken = 1 / 0 }\n',
+        };
+        const found = refusals('// laminar: dual\nimport Bad\nfn f() 1', {
+            ...moduleOptions(files),
+            typeErrors: 'defer',
+        });
+        expect(found).toEqual(['constant-uncaught']);
+    });
+
+    it('is not stopped by a top-level expression that fails when it runs', () => {
+        // The expression is run, not evaluated, so its failure is a run-time one.
+        const typed = checkSource('// laminar: dual\nconst a = 1\nthrow Boom\n', {
+            mode: 'dual',
+            typeErrors: 'defer',
+        });
+        expect(typed.constants!.map((e) => e.value)).toEqual([int(1)]);
+        expect(() => executeTypedProgram(typed)).toThrow();
+    });
+});
+
+describe('mutating constants through aliases and projections', () => {
+    const r = `type R := {items: Vector(Int)}
+const r = R.{items: [: 1 :]}`;
+    const cases: [string, string, string[]][] = [
+        [
+            'a mutable binding',
+            'const v = [: 1, 2 :]\nfn f() { let mut a = v\n a }',
+            ['shared-into-mut'],
+        ],
+        [
+            'a plain binding, assigned',
+            'const v = [: 1, 2 :]\nfn f() { let a = v\n a[0] := 9\n a }',
+            ['plain-lens'],
+        ],
+        [
+            'a plain binding, lent mutably',
+            'const v = [: 1, 2 :]\nfn bump(~x) { x[0] := 9 }\nfn f() { let a = v\n bump(~a)\n a }',
+            ['plain-lens'],
+        ],
+        [
+            'a projection of a local',
+            `${r}\nfn f() { let x = r\n let mut y = x.items\n y }`,
+            ['shared-into-mut'],
+        ],
+        [
+            'a projection of a constant',
+            `${r}\nfn f() { let mut y = r.items\n y }`,
+            ['field-target'],
+        ],
+        [
+            'a projection assigned in place',
+            `${r}\nfn f() { r.items[0] := 9\n r }`,
+            ['constant-place'],
+        ],
+        [
+            'a copy of a vector',
+            'const v = [: 1, 2 :]\nfn f() { let mut a = dup(v)\n a[0] := 9\n a }',
+            [],
+        ],
+        [
+            'a copy of a projection',
+            `${r}\nfn f() { let x = r\n let mut y = dup(x.items)\n y[0] := 9\n y }`,
+            [],
+        ],
+    ];
+    for (const [name, source, expected] of cases)
+        it(`${expected.length ? 'refuses' : 'allows'} ${name}`, () => {
+            expect(refusals(source)).toEqual(expected);
+        });
+
+    it('keeps the value for later reads after a scope has copied and changed it', () => {
+        const source = `// laminar: dual
+type R := {items: Vector(Int)}
+const r = R.{items: [: 1, 2 :]}
+fn scoped() {
+    let total = {
+        let x = r
+        let mut y = dup(x.items)
+        y[0] := 7
+        y
+    }
+    total
+}
+test "a later read is the constant" {
+    let whole = r
+    assertEqual((scoped(), whole.items), ([: 7, 2 :], [: 1, 2 :]))
+    assertEqual(scoped(), [: 7, 2 :])
+    assertEqual(whole.items, [: 1, 2 :])
+}`;
+        expect(runTests(source, { mode: 'dual' }).map((t) => t.failure)).toEqual([undefined]);
+        // A later arena reset on the direct Wasm target cannot take the constant either.
+        const entry = `${source.replace(/test "[^]*$/, '')}{\n    let whole = r\n    (scoped(), whole.items, scoped(), whole.items)\n}`;
+        expect(runWasm(compileWasmSource(checkedEntry(entry)).bytes).results).toEqual([
+            returned([
+                [7, 2],
+                [1, 2],
+                [7, 2],
+                [1, 2],
+            ]),
+        ]);
+    });
+});
+
+describe('constants at the command line', () => {
+    const cli = join(import.meta.dir, '../cli/laminar.ts');
+    const withFile = (text: string) => {
+        const directory = realpathSync(mkdtempSync(join(tmpdir(), 'laminar-constants-cli-')));
+        const file = join(directory, 'main.lm');
+        writeFileSync(file, text);
+        return { directory, file };
+    };
+    const laminar = (command: string, file: string, ...rest: string[]) =>
+        spawnSync('bun', [cli, command, file, ...rest], { encoding: 'utf8' });
+
+    it('checks a file of constants only', () => {
+        const { directory, file } = withFile(`// laminar: dual
+const limits = [: 1, 2, 3 :]
+const record = {name: "n", items: limits}
+const twice = (record, limits)
+`);
+        try {
+            const checked = laminar('check', file);
+            expect([checked.status, checked.stdout.trim()]).toEqual([0, `${file}: ok`]);
+        } finally {
+            rmSync(directory, { recursive: true, force: true });
+        }
+    });
+
+    it('refuses a file of constants with a failing one, under the strict check', () => {
+        const { directory, file } = withFile('// laminar: dual\nconst bad = 1 / 0\n');
+        try {
+            const checked = laminar('check', file);
+            expect(checked.status).toBe(1);
+            expect(checked.stdout + checked.stderr).toContain('[uncaught-error]');
+            expect(checked.stdout + checked.stderr).not.toContain('constant-uncaught');
+        } finally {
+            rmSync(directory, { recursive: true, force: true });
+        }
+    });
+
+    it('run reports a failing constant before any cell runs', () => {
+        const { directory, file } = withFile('// laminar: dual\nconst bad = 1 / 0\n"cell ran"\n');
+        try {
+            const ran = laminar('run', file, '--target', 'reference');
+            expect(ran.status).toBe(1);
+            expect(ran.stderr).toContain('[constant-uncaught]');
+            expect(ran.stdout).not.toContain('cell ran');
+        } finally {
+            rmSync(directory, { recursive: true, force: true });
+        }
+    });
+
+    it('test reports a failing constant before any test runs', () => {
+        const { directory, file } = withFile(
+            '// laminar: dual\nconst bad = 1 / 0\ntest "never" { assertEqual(1, 1) }\n',
+        );
+        try {
+            const tested = laminar('test', file, '--target', 'reference');
+            expect(tested.status).toBe(1);
+            expect(tested.stderr).toContain('[constant-uncaught]');
+            expect(tested.stdout).not.toContain('never');
+        } finally {
+            rmSync(directory, { recursive: true, force: true });
+        }
+    });
+
+    it('run stops at a helper-mediated cycle before any cell runs', () => {
+        const cycle = withFile(
+            '// laminar: dual\nfn through() { first }\nconst first = through() + 1\n"cell ran"\n',
+        );
+        try {
+            const ran = laminar('run', cycle.file, '--target', 'reference');
+            expect(ran.status).toBe(1);
+            expect(ran.stderr).toContain('[constant-cycle]');
+            expect(ran.stdout).not.toContain('cell ran');
+        } finally {
+            rmSync(cycle.directory, { recursive: true, force: true });
+        }
+    });
 });

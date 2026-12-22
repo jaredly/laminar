@@ -432,7 +432,7 @@ constant is a value that every read shares, and pure mode has no shared values. 
 `const` is the error `pure-constant`, at the declaration, in the root file or in an imported one.
 
 A constant is an expression with no effects or dependencies, such as literal data, a call of
-a function, or other constants (see [computed constants](plans/computed-consts.md)); strict
+a function, or other constants (see [computed constants](done/computed-consts.md)); strict
 checking also refuses one that lets an error escape.
 
 - It has no effects or needs, so there is **no initialization order**. It is computed once, while

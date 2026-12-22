@@ -1,6 +1,6 @@
 # Compile-time computed constants
 
-Task: [computed constants](../tasks/computed-consts.md). Status: proposed.
+Task: [computed constants](../tasks/computed-consts.md). Status: done.
 
 ## Design decisions
 
@@ -87,7 +87,16 @@ What Phase 4 settled, for the later phase:
 - Tests: `test/computed-consts.test.ts` ("the permanent storage of constants", "the constants of a native platform program", and the Wasm run of every sample with a constant), two new shared samples in `impl-samples.ts` (a copy of a constant is its own however deep; a constant taken apart is whole for the next read) that run on the reference, C (ASan/UBSan, -O0 and -O2), Go, TypeScript and, through the Wasm test, direct Wasm, and `test/host-exports.test.ts` (an exported constant is a copy).
 - What was not done: encoding a static aggregate as data (a builder is still as many instructions as the value has parts, and runs once); a lazy or per-constant-on-demand build in C and Wasm (every constant that is reachable is built at load); string constants kept as literals on the targets where a string is immutable and free (TypeScript, Go); and sharing a kept value between constants that contain one another (each is built whole).
 
-## Phase 5 — Verify and document (simple)
+## Phase 5 — Verify and document (simple) — complete
 
 - Add `test/computed-consts.test.ts` with shared target cases for scalar folding visibility, nested aggregate fidelity, and repeated aggregate reads without per-read reconstruction or allocation. Check that vector mutation through a local alias or projection is rejected and that scope cleanup and later arena resets cannot invalidate a constant. Also cover forward and imported references, helper-mediated cycles, a nonterminating initializer, unreferenced failures, strict/defer behavior, and compile-time isolation from startup code and host services. Exercise a constants-only file in `laminar check` and make sure CLI `run`/`test` report failures before running program code.
 - Run the focused const and `impl` regressions, `bun run typecheck`, and the matching TS, direct Wasm, linear/JS, native C, and Go slices. Preview `bun run test:changed --dry-run`; do not run the full suite. Update the “Constants and tests” section of `docs/language-guide.md` with a computed example and the evaluation, ownership, and error rules.
+
+What Phase 5 settled:
+
+- Already covered before this phase, so no new cases were written for them: scalar folding (`reads a scalar constant as a literal`), nested aggregate fidelity (`keeps nested aggregates`, and the shared samples in `impl-samples.ts` that run on every target), repeated reads without rebuilding (`the permanent storage of constants`), helper-mediated cycles, nonterminating initializers, unread failures, and strict/defer behaviour (`computed-consts.test.ts` and `impl.test.ts`). The shared corpus runs on reference, C, Go and TypeScript; linear skips the dual-mode samples, as it always has.
+- Added to `test/computed-consts.test.ts`: imported constants, including a forward reference inside the module, and an imported failing constant under defer; mutation through a mutable or plain alias, a projection, and a projection assigned in place, each with its code; a copy that changes inside a scope, with the constant read after it on the reference evaluator and direct Wasm; a failing top-level expression that does not stop the constants; and the CLI. `check` passes a constants-only file and refuses a failing one with `uncaught-error`. `run` and `test` report `constant-uncaught` and `constant-cycle` before any cell or test output.
+- Fixtures added under `test/diagnostics/codes/`: `constant-cycle` (a helper-mediated cycle), `constant-unsupported` (a function value) and `constant-budget` (a nonterminating initializer, about a second at the default budget).
+- Not given a fixture, and why: `constant-uncaught` and `constant-trap` are reachable only when type errors are deferred, and the fixture runner always checks strictly. Strict checking reports an escaping error as `uncaught-error` first, and a deferred type error is only reached under deferral. Both are checked with exact text in `computed-consts.test.ts` (the defer and CLI cases). `constant-host` is unreachable from source: `effect-in-constant` refuses every effect the initializer could perform, so the test builds the IR by hand. `constant-failed` is the fallback for evaluator faults that are not constant codes or uncaught errors (`unmatched-case`, `reference-runtime`, and so on). No source program found reaches it: a non-exhaustive match is refused or trapped first.
+- The rules that a source program can hit are documented in the "Constants and tests" section of `docs/language-guide.md`, with a computed example that `laminar run` executes.
+- No compiler bug was found. Observed, not changed: a vector literal with a shared element is refused (`shared-into-mut`) in dual mode, for a constant and for a plain local alike, so the element needs `dup`. Separately, `run` on a program with a deferred type error prints that error more than once; that predates this work.

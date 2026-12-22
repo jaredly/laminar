@@ -10,4 +10,4 @@ Note that:
 - in strict mode, it's a type error if an error can escape a computed constant; calls whose errors are handled inside the initializer are allowed
 - top-level `const` is a dual-mode feature. Pure mode has no shared values, so it does not support top-level constants at all: `const` at file scope or in an `impl` is the checker error `pure-constant` there, with help to write a zero-argument `fn` or use dual mode. There are no special cases (no dup-required rule, no copy on read, no literal-only exception). The mode is program-wide, so a `const` in an imported module is rejected in a pure program too, at its declaration. Platform apps that supply constant value requirements (`fps :: U32` with `const fps = 8`) are dual.
 
-Plan: [Compile-time computed constants](../plans/computed-consts.md).
+Plan: [Compile-time computed constants](../done/computed-consts.md).

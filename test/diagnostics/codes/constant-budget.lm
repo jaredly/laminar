@@ -1,0 +1,5 @@
+// laminar: dual
+fn spin(n: Int) { spin(n + 1) }
+const forever = spin(0)
+
+fn uses() { forever }

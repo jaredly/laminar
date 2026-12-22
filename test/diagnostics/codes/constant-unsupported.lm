@@ -1,0 +1,5 @@
+// laminar: dual
+fn double(x) { x * 2 }
+const f = double
+
+fn uses() { f }

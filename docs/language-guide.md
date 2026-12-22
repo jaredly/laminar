@@ -863,28 +863,50 @@ owner. A `const` in pure mode, in the root file or in any imported file, is the 
 `pure-constant`, reported at the declaration. Write a function of no arguments (`fn limit() { 10 }`,
 read as `limit()`) or select dual mode instead.
 
-The initializer can call functions, use operators, and read other constants. It cannot perform
-effects, read a dependency that it does not `inject` itself, or, in strict checking, let an error
-escape: catch whatever it throws. References may point forward, but cycles are rejected. Every
-constant of the program is computed once, while compiling, by the reference evaluator, whether or
-not anything reads it; an error that escapes, a computation that does not finish, or a value that
-cannot be kept (a function, for example) stops the compilation at the initializer.
+A constant can be computed. Its initializer can call functions, use operators, and read other
+constants, in any order. It cannot perform effects, read a dependency that it does not `inject`
+itself, or run a top-level expression or a test. Every constant of the program is computed once,
+while compiling, by the reference evaluator, whether or not anything reads it, and each one is
+computed before the constants that read it:
 
 ```laminar
 // laminar: dual
-const greeting = "hello"
-const pair = (greeting, [1, 2])
+fn sum(xs) {
+    match xs {
+        [] -> 0
+        [head, ...tail] -> head + sum(tail)
+    }
+}
 
-fn answer() { 6 * 7 }
+const table = [1, 2, 3, 4]
+const total = sum(table) + offset
+const offset = 2 * limit
+const limit = 5
+const average = try { total / sum([]) } catch { DivisionByZero -> -1 }
 
-(greeting, greeting, pair, answer())
+fn over(n) { n > total }
+
+(total, over(20), table, average)
 ```
 
-A generic empty collection can be used at different types. A constant is a shared value, like any
-shared binding: it is not a place, so it cannot be borrowed, assigned, indexed, or directly
-projected as storage. `let mut editable = Type.initial` is rejected, and
-`let mut editable = dup(Type.initial)` makes a copy that can be changed. Linear constants are
-rejected.
+A constant is refused or stops the compilation when:
+
+- Its initializer lets an error escape. Strict checking (`check`, `--type-errors strict`, and
+  the API default) reports `uncaught-error` at the error, whether or not anything reads the
+  constant; catch whatever the initializer throws, as `average` does. The other modes (`run`,
+  `build`, `emit` and `test` by default) let it through and stop the compilation with
+  `constant-uncaught`, at the constant that lets it escape.
+- A read of it, through any chain of functions, reaches itself: `constant-cycle`, which names the
+  chain. A direct cycle is `recursive-constant`, at check time.
+- Its evaluation does not finish within 5,000,000 steps: `constant-budget`.
+- Its value is a function, which cannot be kept as data: `constant-unsupported`.
+
+A constant is a shared value, like any shared binding, and its value never changes. Its storage
+lives as long as the program does, and a read does not make a copy. It is not a place, so it
+cannot be borrowed, assigned, or projected as storage: `let mut x = total`, `x[0] := 1` on a plain
+binding of a constant, and `table[0] := 9` are rejected. `let mut editable = dup(table)` makes a
+copy that can be changed, and the constant is unchanged. A generic empty collection can be used at
+different types. Linear constants are rejected.
 
 Tests are file-level items:
 

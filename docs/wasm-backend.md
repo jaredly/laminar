@@ -356,7 +356,7 @@ Allocation checks overflow, the page limit, and `memory.grow` failure before acc
 new region. Exhaustion is a fatal trap, separate from checked collection resource errors.
 A trapped execution should be abandoned. The runner creates a fresh instance for each run.
 
-A top-level `const` (see [computed constants](plans/computed-consts.md)) is built once, when the
+A top-level `const` (see [computed constants](done/computed-consts.md)) is built once, when the
 module is instantiated: a `start` function (`constants_start`) runs the builder of each constant that
 the program reaches and keeps the pointer in a global of its own, and a read of the constant is that
 pointer. The arena then starts past these values, not at the end of static data: `main` and `reset`

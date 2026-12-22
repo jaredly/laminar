@@ -723,7 +723,7 @@ test "every use is the same value" {
 Underneath, a constant is still a function of no arguments and each reference a call of it, in typed IR
 and in every backend. Exported to a host, it is such a function: `laminar_Point_origin(void)`
 gives the host a new value of its own at each call. (Computed constants are being moved to
-compile-time evaluation: see [the plan](../plans/computed-consts.md).)
+compile-time evaluation: see [the plan](computed-consts.md).)
 
 ## Ownership in function types
 

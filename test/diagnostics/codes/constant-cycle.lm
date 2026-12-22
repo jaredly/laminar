@@ -1,0 +1,5 @@
+// laminar: dual
+fn through() { first }
+const first = through() + 1
+
+fn uses() { first }
