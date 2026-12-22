@@ -15,7 +15,7 @@ Original request: [`docs/tasks/gmae-2d-thoughts.md`](../tasks/gmae-2d-thoughts.m
 - Update `apps/pong.lm` or a small demo to show a score using text; update Readme Draw semantics.
 - Tests in `test/platforms/game-2d.test.ts`: headless draw-log entries, skip cases, `textWidth` behavior.
 
-## Phase 2: FPS debug overlay (simple)
+## Phase 2: FPS debug overlay (simple) — COMPLETE
 - Read env `LAMINAR_GAME2D_DEBUG` at host startup (e.g. `1`); off by default.
 - Record present timestamps and `app_step` duration over a rolling ~1s window.
 - Render top-left using the Phase 1 glyph renderer: avg fps, worst/tail frame time, target period, step time.
