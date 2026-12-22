@@ -211,6 +211,13 @@ describe('game-2d platform contract diagnostics', () => {
 // Headless execution.
 // ---------------------------------------------------------------------------------------------
 
+const INPUT_STEP = `fn step(~state: ~State, input: Input) {
+    let advance = if input.quit then 3 else if input.dt > 0.0 then 1 else 0
+    state.ticks := state.ticks + advance
+    ()
+}`;
+const inputApp = (step: string) => emptyText.replace(/^fn step\(.*?^}/ms, () => step);
+
 const TRACE_APP = `// laminar: dual
 app { pf: platform "../platform" }
 
@@ -373,6 +380,50 @@ fn done(state: State): Bool { state.ticks >= 3 }
 `;
 
 suite(suiteName, () => {
+    it('projects host-provided Input fields without constructing or matching Input', () => {
+        const projected = buildApp('input-projected', inputApp(INPUT_STEP));
+        const destructured = buildApp(
+            'input-destructured',
+            inputApp(
+                INPUT_STEP.replace('    let advance', '    let {quit, dt} = input\n    let advance')
+                    .replace('input.quit', 'quit')
+                    .replace('input.dt', 'dt'),
+            ),
+        );
+        for (const [script, frames] of [
+            ['\n\n\n', 4],
+            ['quit\n', 2],
+        ] as const) {
+            const result = runHeadless(projected, script);
+            expect(result).toEqual(runHeadless(destructured, script));
+            expect(result.status).toBe(0);
+            expect(result.lines).toHaveLength(frames);
+            expect(result.lines.at(-1)).toBe(`frame ${frames - 1} done=1 | clear #000000`);
+        }
+    });
+
+    it('mutates a field through a lens into a copy of host-provided Input', () => {
+        const step = INPUT_STEP.replace(
+            '    let advance',
+            `    let mut frame = dup(input)
+    markQuit(~frame)
+    let advance`,
+        )
+            .replace('input.quit', 'dup(~frame.quit)')
+            .replace('input.dt', 'dup(~frame.dt)');
+        const text = inputApp(`fn markQuit(~frame: ~Input) {
+    frame.quit := true
+    ()
+}
+${step}`);
+        const result = runHeadless(buildApp('input-lens', text), '\n');
+        expect(result.status).toBe(0);
+        expect(result.lines).toEqual([
+            'frame 0 done=0 | clear #000000',
+            'frame 1 done=1 | clear #000000',
+        ]);
+    });
+
     it('drives held, pressed, released, mouse, wheel, dt/time and quit input', () => {
         const artifact = buildApp('trace', TRACE_APP);
         const result = runHeadless(
@@ -411,12 +462,13 @@ suite(suiteName, () => {
         expect(result.status).toBe(0);
         expect(result.stderr).toBe('');
         expect(result.lines.length).toBe(6);
+        // The left paddle moves 360 px/s, or 3 px per frame at Pong's 120 FPS.
         const paddles = [
             { left: '258.000', right: '258.000' },
+            { left: '261.000', right: '58.000' },
             { left: '264.000', right: '58.000' },
-            { left: '270.000', right: '58.000' },
-            { left: '270.000', right: '358.000' },
             { left: '264.000', right: '358.000' },
+            { left: '261.000', right: '358.000' },
             { left: '258.000', right: '358.000' },
         ];
         result.lines.forEach((line, index) => {
@@ -486,9 +538,8 @@ suite(suiteName, () => {
         console.warn('[game-2d] UNAVAILABLE display: the window-mode smoke case did not run.');
     const windowIt = hasDisplay ? it : it.skip;
 
-    windowIt('window mode opens and runs an app to done', () => {
-        const text = readFileSync(join(appsDir, 'empty.lm'), 'utf8');
-        const artifact = buildApp('empty-window', text);
+    windowIt('window mode opens and runs the direct Input projection app to done', () => {
+        const artifact = buildApp('input-projected-window', inputApp(INPUT_STEP));
         const result = runArtifact(artifact, {
             args: [],
             stdin: '',

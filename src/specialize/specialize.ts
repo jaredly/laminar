@@ -24,6 +24,7 @@ import {
     typeKey,
     eraseEffects,
     type Instance,
+    type IRScheme,
     type IRUnit,
     type TypedProgram,
 } from '../typed-ir/typed-ir.ts';
@@ -171,19 +172,51 @@ function settleThrows(unit: IRUnit): void {
     if (ends) blocks.forEach(pruneDeadCode);
 }
 
-/**
- * The nominal types a `...rest` arm unwraps, all of whose constructors the arm is checked
- * against and converts with, whether or not the program builds or matches each.
- */
-function unwrappedTypes(units: IRUnit[]): Set<string> {
+/** Constructor metadata used without an explicit constructor instance in the IR. */
+function implicitConstructors(units: readonly IRUnit[], imports: readonly IRScheme[]): Set<string> {
+    const byType = new Map<string, IRScheme[]>();
+    for (const i of imports) {
+        const t = i.type;
+        if (
+            !i.definition.startsWith('constructor/') ||
+            t.tag !== 'fn' ||
+            t.result.tag !== 'plain' ||
+            t.result.value.tag !== 'con'
+        )
+            continue;
+        const name = t.result.value.name;
+        const cases = byType.get(name);
+        if (cases) cases.push(i);
+        else byType.set(name, [i]);
+    }
     const found = new Set<string>();
+    const seen = new Set<string>();
     const visit = (value: unknown): void => {
         if (!value || typeof value !== 'object') return;
-        const node = value as { kind?: unknown; type?: SemanticType };
-        if (node.kind === 'others' && node.type?.tag === 'con') found.add(node.type.name);
+        const node = value as { kind?: unknown; type?: SemanticType; tag?: unknown; name?: string };
+        // A `...rest` arm converts every remaining case, whether or not it is built or matched.
+        if (node.kind === 'others' && node.type?.tag === 'con')
+            byType.get(node.type.name)?.forEach((i) => found.add(i.definition));
+        if (node.tag === 'con' && node.name && !seen.has(node.name)) {
+            const name = node.name;
+            seen.add(name);
+            const cases = byType.get(name);
+            const wrapper = cases?.[0];
+            if (
+                cases?.length === 1 &&
+                wrapper?.definition === `constructor/${name}/${name}` &&
+                wrapper.type.tag === 'fn' &&
+                wrapper.type.args.length === 1
+            ) {
+                // Slot paths name steps, not constructor instances. A nested path can cross
+                // a wrapper whose type appears only inside another wrapper's payload.
+                found.add(wrapper.definition);
+                visit(wrapper.type.args);
+            }
+        }
         Object.values(value).forEach(visit);
     };
-    units.forEach((u) => visit([u.entry, u.functions]));
+    units.forEach(visit);
     return found;
 }
 
@@ -377,7 +410,7 @@ export function specializeOptimizedProgram(
         return record;
     };
     const rootIds = roots.map((r) => request(r.unit, r.arguments, [], true).id);
-    const unwrapped = [...unwrappedTypes(emitted)].map((name) => `constructor/${name}/`);
+    const implicitImports = implicitConstructors(emitted, input.imports);
     // Opaque capability checks still need the complete nominal graph after specialization.
     // Keep its compiler-only constructors, including unused cases and hidden dependencies.
     const retainsOpaque = input.nominalTypes?.some((t) => t.opaque);
@@ -391,7 +424,7 @@ export function specializeOptimizedProgram(
                 (i) =>
                     (retainsOpaque && i.definition.startsWith('constructor/')) ||
                     usedImports.has(i.definition) ||
-                    unwrapped.some((prefix) => i.definition.startsWith(prefix)),
+                    implicitImports.has(i.definition),
             ),
             units: emitted,
         },
