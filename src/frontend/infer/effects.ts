@@ -331,21 +331,42 @@ export class EffectAndThrowChecker {
         if (tail) this.solver.closeRow(tail, NOWHERE);
     }
     /**
-     * Evaluating a constant must have no effects. Its value is the body of the function that
-     * stands for it, so that function's arrow is what must have none. This does not rest on
-     * `constant-literal`, which refuses every call by its syntax.
+     * Evaluating a constant happens when the program is compiled, with no platform behind it.
+     * Its value is the body of the function that stands for it, so that function's arrow is
+     * what it holds to: it can have no effects, whether an effect is named or only a variable
+     * stands for one, and it can need nothing, since nothing supplies a dependency but an
+     * `inject` inside the initializer. In strict checking no error can escape it either.
+     * Deferring, an error that does escape aborts compilation when the constant is evaluated.
      */
-    requireNoConstantEffects(): void {
+    requireConstantContract(): void {
         const n = this.host.ast();
         if (n.type !== 'fn' || !n.constant) return;
         const type = this.solver.prune(this.host.type()!);
         if (type.tag !== 'fn') return;
         const found = this.solver.effects.held(type.effects);
-        if (!found) return;
+        if (found)
+            this.context.error(
+                'effect-in-constant',
+                found.path.filter((e) => e.loc >= 0).at(-1)?.loc ?? n.loc,
+                `The constant \`${n.name}\` can have no effects, but this performs \`${found.written}\``,
+            );
+        const needs = type.needs && this.solver.prune(type.needs);
+        if (needs?.tag === 'needs' && needs.entries.length) {
+            const listed = [...new Set(needs.entries.map((e) => e.name))];
+            this.context.error(
+                'effect-in-constant',
+                needs.entries[0]!.from ?? n.loc,
+                `The constant \`${n.name}\` can have no dependencies, but this needs ${listed.join(', ')}`,
+            );
+        }
+        if (this.options.allowEntryThrows) return;
+        const thrown = this.solver.prune(type.throws ?? NO_THROWS);
+        if (thrown.tag !== 'record' || !thrown.fields.length) return;
+        const listed = thrown.fields.map((f) => f.name);
         this.context.error(
-            'effect-in-constant',
-            found.path.filter((e) => e.loc >= 0).at(-1)?.loc ?? n.loc,
-            `The constant \`${n.name}\` can have no effects, but this performs \`${found.written}\``,
+            'uncaught-error',
+            this.ownSightings.get(listed[0]!)?.[0]?.loc ?? n.loc,
+            `The constant \`${n.name}\` lets ${listed.join(', ')} escape, and nothing catches it`,
         );
     }
     /**

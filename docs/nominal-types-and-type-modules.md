@@ -427,12 +427,14 @@ Roc warns when a member shadows an outer name. Laminar has no warnings, so it mu
 Laminar had no top-level value bindings: `let x = 1` alone is a syntax error. Associated values
 needed a new feature, `const`, which works at module top level too.
 
-A constant is **literal data**: numbers, strings, booleans, characters, tuples, records,
-vectors, lists, constructors and other constants. No calls and no operators.
+A constant is an expression with no effects or dependencies, such as literal data, a call of
+a function, or other constants (see [computed constants](plans/computed-consts.md)); strict
+checking also refuses one that lets an error escape.
 
-- It has no effects, needs, throws or traps, so there is **no initialization order**.
-- Each use makes a fresh copy. This fits affine values in pure mode: using a constant twice is not a
-  use after move.
+- It has no effects or needs, so there is **no initialization order**.
+- In dual mode a use is a shared value, so it can be read any number of times and a copy is made
+  with `dup`. In pure mode, which has no shared values, each use makes a fresh value, so using a
+  constant twice is not a use after move.
 - It cannot be linear.
 - A constant cannot depend on itself.
 - A constant such as an empty list can be generic, since it is a plain value. Roc generalizes only

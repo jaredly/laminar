@@ -347,7 +347,7 @@ fn bump(~v) {
             ],
         ],
         [
-            'constants in dual mode, owned by each use',
+            'constants in dual mode, shared by each use and copied to change',
             `// laminar: dual
 type Box := Vector(Int)
 impl Box {
@@ -361,9 +361,9 @@ impl Box {
     }
 }
 {
-    let mut a = Box.start
+    let mut a = dup(Box.start)
     Box.bump(~a)
-    let mut b = Box.start
+    let mut b = dup(Box.start)
     let w = Box.wrapped
     (a, b, Box.word, w, Box.wrapped)
 }`,
@@ -376,7 +376,7 @@ impl Box {
             ],
         ],
         [
-            'allocating constants dropped, matched and thrown in dual mode',
+            'copies of constants dropped, matched and thrown in dual mode',
             `// laminar: dual
 type Shape := [Dot, Pair(Shape, Shape), Label(String)]
 type Store := Int
@@ -401,14 +401,14 @@ impl Store {
     fn spin(n) {
         if n == 0 then { 0 } else {
             let _ = all
-            let mut kept = names
+            let mut kept = dup(names)
             kept[0] := "changed"
-            let mut gone = list
+            let mut gone = dup(list)
             spin(n - 1) + depth(shape) + punch(Ticket.([:1:]))
         }
     }
     fn fail(n) {
-        let mut held = all
+        let mut held = dup(all)
         if n == 0 then { throw Failed(names) } else { fail(n - 1) }
     }
 }

@@ -35,6 +35,7 @@ import { inferredExports } from './published.ts';
 import type { ItemChecking } from './frontend/item-graph.ts';
 import type { LoweringMemo, OptimizationMemo } from './cache-types.ts';
 import { CheckKeyer } from './frontend/check-keyer.ts';
+import { isUnrecoverable } from './frontend/policy.ts';
 import { resolveSchemaShape, type CheckedSchema } from './schema-shapes.ts';
 
 type Export = { identity: string; kind: 'type' | 'value'; constant: boolean; loc: number };
@@ -948,8 +949,7 @@ export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedPr
         ...d,
         related: [...d.related, ...(chains.get(graph.units.get(d.primary?.sourceId ?? '')!) ?? [])],
     }));
-    if (reported.some((d) => d.code === 'unknown-effect' || d.code.startsWith('platform/')))
-        blocking = true;
+    if (reported.some((d) => isUnrecoverable(d.code))) blocking = true;
     if (reported.length && (!defer || blocking))
         throw CompileError.inSources(graph.sources, reported, omitted);
     if (reported.length)

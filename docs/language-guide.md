@@ -856,10 +856,10 @@ operations an application may use.
 
 ## Constants and tests
 
-`const name = literalData` works at file scope or in an `impl`. Constants may contain scalars,
-strings without interpolation, tuples, records, lists, vectors, nominal constructors, and
-other constants. Calls, operators, functions, spreads, interpolation, and dependencies are not
-constant initializers. References may point forward, but cycles are rejected.
+`const name = expression` works at file scope or in an `impl`. The initializer can call
+functions, use operators, and read other constants. It cannot perform effects, read a
+dependency that it does not `inject` itself, or, in strict checking, let an error escape:
+catch whatever it throws. References may point forward, but cycles are rejected.
 
 ```laminar
 const greeting = "hello"
@@ -870,10 +870,11 @@ fn answer() { 6 * 7 }
 (greeting, greeting, pair, answer())
 ```
 
-Each constant reference constructs a fresh value; a generic empty collection can be used at
-different types. A constant is not a place: it cannot be borrowed, assigned, indexed, or directly
-projected as storage. Bind it locally first when access requires a place. Dual-mode constant
-uses are owned, so `let mut editable = Type.initial` can be valid. Linear constants are rejected.
+A generic empty collection can be used at different types. A constant is not a place: it cannot be borrowed, assigned, indexed, or directly projected as
+storage. Bind it locally first when access requires a place. In dual mode a constant is a shared
+value, like any shared binding: `let mut editable = Type.initial` is rejected, and
+`let mut editable = dup(Type.initial)` makes a copy that can be changed. Linear constants are
+rejected. Pure mode has no shared values, so each use of a constant is a value of its own there.
 
 Tests are file-level items:
 

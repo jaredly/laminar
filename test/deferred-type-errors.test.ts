@@ -368,9 +368,9 @@ T.two()`,
         diagnostics: ['constant-name'],
     },
     'refused constant that is used': {
-        source: `fn f() { 1 }\nconst c = f()\nc`,
-        diagnostics: ['constant-literal'],
-        trap: 'constant-literal',
+        source: `fn f() { 1 }\nconst c = f() + true\nc`,
+        diagnostics: mismatch,
+        trap: 'type-mismatch',
         absent: ['c'],
     },
 };

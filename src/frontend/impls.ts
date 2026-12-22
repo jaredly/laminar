@@ -2,7 +2,8 @@
 // member becomes a definition whose name is the string `Type.member`, and each reference is
 // rewritten to the full name it resolves to. No name in the source can contain a dot, so
 // these collide with nothing the programmer writes. A constant, at the top of a file or in
-// an `impl`, becomes a function of no arguments, and each reference to it a call of that.
+// an `impl`, is checked as a function of no arguments, and each reference to it as a read of
+// its value.
 // Nothing is checked here beyond the rules of `impl` and `const` themselves.
 import {
     isTypeDecl,
@@ -27,7 +28,6 @@ import {
     type TypeDecl,
 } from './ast.ts';
 import { similarName } from './similar-name.ts';
-import { nonLiteral } from './literal-data.ts';
 import { stronglyConnected } from './strongly-connected.ts';
 import { isBuiltinTypeName, isPreludeTypeName } from './type-names.ts';
 import { TypeDiagnostic } from './types.ts';
@@ -229,9 +229,7 @@ export function expandImpls(
         /** The nested types that are defined, by their full names. */
         nested = new Map<string, number>(),
         /** The constants at the top of the file, by what their names are first defined as. */
-        topConstants = new Set<string>(),
-        /** The names of the functions that are declared, by their full names. */
-        functionNames = new Set<string>();
+        topConstants = new Set<string>();
     for (const item of source) {
         if (isTypeDecl(item)) {
             if (!types.has(item.name.text)) types.set(item.name.text, item);
@@ -239,7 +237,6 @@ export function expandImpls(
         }
         const name = definedName(item);
         if (name === undefined) continue;
-        if (item.type !== 'const') functionNames.add(name);
         if (values.has(name)) continue;
         values.set(name, (item as { loc: number }).loc);
         if (item.type === 'const') topConstants.add(name);
@@ -436,11 +433,8 @@ export function expandImpls(
             if (value !== undefined) {
                 scope.values.set(value, prefix + value);
                 if (!own.values.has(value)) own.values.set(value, (item as { loc: number }).loc);
-                if (item.type !== 'const') {
-                    functionNames.add(prefix + value);
-                    // A dot call inside the block may name this member.
-                    scope.methods.set(value, prefix + value);
-                }
+                // A dot call inside the block may name this member.
+                if (item.type !== 'const') scope.methods.set(value, prefix + value);
             } else if (isTypeDecl(item)) {
                 const name = item.name.text;
                 const first = !declared.has(name);
@@ -873,8 +867,6 @@ export function expandImpls(
     }
     const { items, sources, constants } = finish(output, {
         outer,
-        functionNames,
-        lost: new Set(errors.flatMap((e) => e.lost.values)),
         refuse,
     });
     // A name that something else defines is not lost.
@@ -920,22 +912,16 @@ export function expandImpls(
 }
 
 /**
- * Resolve the names of each entry, now that every constant is known. A constant's value is
- * judged before its references are rewritten, while a use of one can be told from a call.
+ * Resolve the names of each entry, now that every constant is known. A constant's initializer
+ * is an ordinary expression, so a use of a constant in it becomes a read like any other.
  */
 function finish(
     entries: readonly Entry[],
     {
         outer,
-        functionNames,
-        lost,
         refuse,
     }: {
         outer: Names;
-        /** The names declared here as functions. */
-        functionNames: ReadonlySet<string>;
-        /** What is refused already, whose uses say nothing more. */
-        lost: ReadonlySet<string>;
         refuse: (
             error: TypeDiagnostic,
             source: number,
@@ -953,16 +939,11 @@ function finish(
     const constants = new Set(
         [...first].flatMap(([name, entry]) => (entry.item.type === 'const' ? [name] : [])),
     );
-    // What something here still defines is not lost, whatever else of its name was refused.
-    const gone = new Set([...lost].filter((name) => !first.has(name)));
     // A definition here hides what an outer scope has under the same name.
     const visible = new Set([
         ...[...outer.constants].filter((name) => !first.has(name)),
         ...constants,
     ]);
-    const isFunction = (name: string): boolean =>
-        functionNames.has(name) ||
-        ((outer.values.has(name) || outer.members.has(name)) && !outer.constants.has(name));
 
     const finished = new Map<Entry, FlatTopItem>(),
         dropped = new Set<Entry>();
@@ -971,8 +952,8 @@ function finish(
         if (entry.signature) dropped.add(entry.signature);
     };
     type Reference = { name: string; loc: Loc; end?: Loc };
-    /** The constants that parse as literal data, with what each refers to. */
-    const literals = new Map<string, { entry: Entry; references: Reference[] }>();
+    /** The constants that are defined, with what each refers to directly. */
+    const defined = new Map<string, { entry: Entry; references: Reference[] }>();
     for (const entry of entries) {
         if (!entry.scope) continue;
         const { scope, source } = entry;
@@ -986,13 +967,9 @@ function finish(
         const item = entry.item;
         if (item.type === 'const') {
             const full = entry.name!;
-            const error = notLiteral(item, full, scope, {
-                constants: visible,
-                isFunction,
-                lost: gone,
-            });
-            if (error) {
-                refuse(error, source, { values: [full] });
+            const body = resolveItem(item.value, scope, context);
+            if (refused.length) {
+                refuse(refused[0]!, source, { values: [full] });
                 drop(entry);
                 continue;
             }
@@ -1002,13 +979,13 @@ function finish(
                 type: 'fn',
                 name: full,
                 args: [],
-                body: resolveItem(item.value, scope, context),
+                body,
                 loc: item.loc,
                 ...(item.end === undefined ? {} : { end: item.end }),
                 constant: true,
             } as Linear);
             // A second definition of the name is refused as one, and is part of no cycle.
-            if (first.get(full) === entry) literals.set(full, { entry, references });
+            if (first.get(full) === entry) defined.set(full, { entry, references });
             continue;
         }
         const resolved =
@@ -1025,7 +1002,7 @@ function finish(
     }
 
     // As functions, constants that need each other would check, and never return.
-    const nodes = [...literals];
+    const nodes = [...defined];
     const position = new Map(nodes.map(([name], i) => [name, i]));
     const edges = nodes.map(([, { references }]) =>
         references.flatMap((r) => position.get(r.name) ?? []),
@@ -1089,54 +1066,6 @@ function shortestCycle(start: number, edges: readonly (readonly number[])[]): nu
         }
     }
     throw new Error('A cycle that does not return');
-}
-
-/**
- * Why the value of the constant `full` is not literal data, if it is not: numbers, booleans,
- * characters, strings without interpolation, tuples, records, vectors, lists, tags and
- * constructors of these, and other constants.
- */
-function notLiteral(
-    item: ConstItem,
-    full: string,
-    scope: Scope,
-    {
-        constants,
-        isFunction,
-        lost,
-    }: {
-        constants: ReadonlySet<string>;
-        isFunction: (name: string) => boolean;
-        lost: ReadonlySet<string>;
-    },
-): TypeDiagnostic | undefined {
-    const refused = (node: Linear, why: string): TypeDiagnostic => {
-        const error = new TypeDiagnostic(
-            'constant-literal',
-            node.loc,
-            `The value of the constant \`${full}\` must be literal data, but ${why}`,
-        );
-        error.end = (node as { end?: number }).end;
-        error.help.push('declare it as a function instead, with `fn`, and call that');
-        return error;
-    };
-    /** Why a name stands for something other than a constant of this value, if it does. */
-    const named = (name: string): string | undefined => {
-        if (constants.has(name) || lost.has(name)) return undefined;
-        if (isFunction(name)) return `\`${name}\` is a function`;
-        // No other definition has a dot, so the checker says that there is no such member.
-        if (name.includes('.')) return undefined;
-        const meant = similarName(name, constants);
-        return `\`${name}\` is not a constant${meant ? `. Did you mean ${meant}?` : ''}`;
-    };
-    const found = nonLiteral(item.value, {
-        id: (n) => named((n.invented ? undefined : scope.values.get(n.text)) ?? n.text),
-        field: (n) => {
-            const member = memberReference(n, scope.types);
-            return member === undefined ? 'this reads a field' : named(member);
-        },
-    });
-    return found && refused(found.node, found.reason);
 }
 
 /** The full names of what an `impl` of the type `type` would define. */
@@ -1403,19 +1332,15 @@ function memberReference(
 }
 
 /** Why the constant `name` cannot be borrowed or assigned, whole or in part. */
-function notAPlace(name: string, at: { loc: Loc; end?: Loc }, copied: boolean): TypeDiagnostic {
+function notAPlace(name: string, at: { loc: Loc; end?: Loc }): TypeDiagnostic {
     const error = new TypeDiagnostic(
         'constant-place',
         at.loc,
-        copied
-            ? `\`!\` is not needed here: each use of the constant \`${name}\` is a fresh value`
-            : `\`${name}\` is a constant, not a place, so it cannot be borrowed or assigned`,
+        `\`${name}\` is a constant, not a place, so it cannot be borrowed or assigned`,
     );
     error.end = at.end;
     error.help.push(
-        copied
-            ? `write \`${name}\``
-            : 'bind it with `let` first (`let mut` in dual mode), and use that',
+        `bind it with \`let\` first (\`let mut x = dup(${name})\` in dual mode), and use that`,
     );
     return error;
 }
@@ -1549,12 +1474,6 @@ export function resolveItem<Item extends Linear>(
             case 'assign':
                 return { ...n, lens: lens(n.lens, visible), value: linear(n.value, visible) };
             case 'apply': {
-                // `!c` copies nothing that is not new already, which is worth saying.
-                const [copied] = n.args;
-                if (n.fn.type === 'id' && n.fn.invented && copied?.type === 'lens') {
-                    const name = constantAt(copied.lens, visible);
-                    if (name !== undefined) constants.refuse?.(notAPlace(name, n, true));
-                }
                 return {
                     ...n,
                     fn: linear(n.fn, visible),
@@ -1598,7 +1517,7 @@ export function resolveItem<Item extends Linear>(
         switch (n.type) {
             case 'id': {
                 const name = constantAt(n, visible);
-                if (name !== undefined) constants.refuse?.(notAPlace(name, n, false));
+                if (name !== undefined) constants.refuse?.(notAPlace(name, n));
                 const full = n.invented ? undefined : visible.get(n.text);
                 return full === undefined ? { ...n } : { ...n, text: full };
             }
@@ -1615,7 +1534,7 @@ export function resolveItem<Item extends Linear>(
                 const member = memberReference(n, types);
                 if (member === undefined) return { ...n, target: lens(n.target, visible) };
                 const name = constantAt(n, visible);
-                if (name !== undefined) constants.refuse?.(notAPlace(name, n, false));
+                if (name !== undefined) constants.refuse?.(notAPlace(name, n));
                 const { target: _, name: __, type: ___, ...position } = n;
                 return { ...position, type: 'id', text: member };
             }

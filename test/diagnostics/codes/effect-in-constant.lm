@@ -1,0 +1,3 @@
+fn elapsed(now) { now - 1 }
+
+const started = elapsed(#clock)

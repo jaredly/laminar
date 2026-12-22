@@ -22,9 +22,10 @@ Console.print(greet("world"))
 // On the Reference interpreter, this document's top-level expressions also run as cells.
 //
 // const vs let:
-//   const is literal data at the top level. The REPL keeps it for later cells.
+//   const is a shared value at the top level, defined by an expression with no
+//   effects. The REPL keeps it for later cells.
 //   let is a local binding inside a block. It exists only while that cell
-//   runs. The REPL keeps declarations (fn, type, const), never computed values.
+//   runs. The REPL keeps declarations (fn, type, const), never the values of let.
 //
 // Use Reset session to start over: redefining a name is not allowed, and a
 // declaration cannot be changed once it is accepted.

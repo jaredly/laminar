@@ -684,32 +684,35 @@ const none = []
 type Point := {x: Int, y: Int}
 impl Point {
     const origin = Point.{x: 0, y: 0}
-    const corners = [:origin, Point.{x: 1, y: 1}:]
+    const corners = [origin, Point.{x: 1, y: 1}]
 }
 
-test "each use is a value of its own" {
+fn double(n) { n * 2 }
+const answer = double(21)
+
+test "every use is the same value" {
     let first = greeting
     let second = greeting
     assertEqual(first, second)
+    assertEqual(answer, 42)
 }
 
 (pair, half, none, Point.corners)
 ```
 
-- The value is **literal data**: numbers (`-1` too), booleans, characters, strings without
-  interpolation, tuples, records, vectors, lists, tags and constructors of these, and other
-  constants. Operators, calls, spreads, functions and `#needs` are not (`constant-literal`), nor
-  is a plain name that is no constant. Write a function for a computed value.
+- The value is any expression. It may call functions, use operators, and read other constants,
+  but it can have no effects and needs no dependency (`effect-in-constant`), and strict checking
+  refuses one that lets an error escape (`uncaught-error`): handle it with `try ... catch`.
 - Constants may refer to each other in either order, but not round a cycle
   (`recursive-constant`).
 - A signature `name :: T` states the type of the value. It cannot be a lens
   (`annotation-mismatch`) or `mut` (`invalid-mut`). Without one, a number with no point is an
   `Int`.
 - A constant can be generic, as `none` is.
-- Each use builds the value again. So in pure mode a constant can be used any number of times,
-  and in dual mode each use is owned, as if the result were `mut`: it can be bound with
-  `let mut` and changed, which leaves the next use as it was. Nothing is evaluated at compile
-  time.
+- A constant can be used any number of times. In dual mode its value is shared, as if the result
+  were not `mut`: `let mut` and `mut` parameters refuse it (`shared-into-mut`), a binding of it
+  cannot be assigned or borrowed, and `dup(name)` makes a copy that can be changed. Pure mode has
+  no shared values, so there each use is a value of its own.
 - A value that is linear is `linear-constant`.
 - A constant is not a place. It cannot be borrowed or assigned, whole or in part, and `!` of one
   is refused as pointless (`constant-place`). Bind it with `let` first.
@@ -717,9 +720,10 @@ test "each use is a value of its own" {
   (`field-target`), and it is not called: `greeting()` is an error.
 - Its name starts with a lowercase letter or `_` (`constant-name`).
 
-Underneath, a constant is a function of no arguments and each reference a call of it, in typed IR
+Underneath, a constant is still a function of no arguments and each reference a call of it, in typed IR
 and in every backend. Exported to a host, it is such a function: `laminar_Point_origin(void)`
-gives the host a new value of its own at each call.
+gives the host a new value of its own at each call. (Computed constants are being moved to
+compile-time evaluation: see [the plan](../plans/computed-consts.md).)
 
 ## Ownership in function types
 

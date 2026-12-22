@@ -138,6 +138,10 @@ const irrefutable = (p: Pat): boolean =>
     // A wrapper has one shape.
     (p.type === 'constructor' && !!p.wrapper && p.args.every(irrefutable));
 /** Whether a written type lists needs anywhere. */
+/** The type a constant's signature states: the result of the arrow that stands for it. */
+const constantValueOf = (declaration: Decl): Type | undefined =>
+    declaration.ann.type === 'fn' ? declaration.ann.body : undefined;
+
 /** Every `!` term written in `type`. */
 const effectTerms = (type: unknown, found = new Set<object>()): Set<object> => {
     if (!type || typeof type !== 'object') return found;
@@ -901,6 +905,7 @@ export class Inferencer implements InferVisitContext {
      */
     recoverySignature(ast: Linear & { type: 'fn' }, declaration: Decl): Scheme {
         this.annotations.signatureTerms = effectTerms(declaration.ann);
+        this.annotations.constantValue = ast.constant ? constantValueOf(declaration) : undefined;
         if (ast.constant) this.constantType(ast.name!, declaration);
         const type = this.annotations.annotation(declaration.ann, new Map());
         if (type.tag !== 'plain' || type.value.tag !== 'fn')
@@ -965,7 +970,11 @@ export class Inferencer implements InferVisitContext {
         const prepared = this.builder.prepare(ast, declaration);
         this.ast = ast = prepared.ast;
         this.declaration = declaration = prepared.declaration;
-        if (declaration) this.annotations.signatureTerms = effectTerms(declaration.ann);
+        if (declaration) {
+            this.annotations.signatureTerms = effectTerms(declaration.ann);
+            this.annotations.constantValue =
+                ast.type === 'fn' && ast.constant ? constantValueOf(declaration) : undefined;
+        }
         this.scope = this.ownership.env(this.globals);
         // Evaluating a top-level item can use no dependency but those it injects itself.
         this.rootNeeds = this.ambient = this.solver.fresh();
@@ -1141,7 +1150,7 @@ export class Inferencer implements InferVisitContext {
             m.deferred.forEach((check) => check());
             m.requireNoNeeds(m.rootNeeds, m.ast.loc);
             m.effects.requireNoThrows(m.itemSink);
-            m.effects.requireNoConstantEffects();
+            m.effects.requireConstantContract();
         }
         group.silentTasks.forEach((check) => check());
         if (group.mutual) Inferencer.settleGroupCallbacks(group);
@@ -2209,7 +2218,9 @@ export class Inferencer implements InferVisitContext {
                         `An element cannot be read straight from the constant \`${constant}\``,
                     );
                     error.help.push(
-                        'bind it with `let mut` first, then read it through a lens, as in `!v[i]`',
+                        this.options.linearTypes
+                            ? `copy it with \`let mut v = dup(${constant})\` first, then read it through a lens, as in \`!v[i]\``
+                            : 'bind it with `let` first, then read it through a lens, as in `!v[i]`',
                     );
                     throw error;
                 }

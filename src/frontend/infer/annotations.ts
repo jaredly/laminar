@@ -2,6 +2,7 @@ import type { Spot } from '../mismatch.ts';
 import { builtinTypeArity, isBuiltinTypeName } from '../type-names.ts';
 import type { Id, Type, EffectTerm, NeedsItem } from '../ast.ts';
 import {
+    CONSTANT_NOT_LINEAR,
     NOWHERE,
     endingAt,
     con,
@@ -56,6 +57,8 @@ export class AnnotationResolver {
      * what they hold.
      */
     signatureTerms = new Set<object>();
+    /** The type a constant's signature states, which is the arrow's result as it is written. */
+    constantValue?: Type;
     private signatureEffects = new Map<string, number>();
     /** Whether the annotation being read is of what a function is given. */
     private parameterEffects = false;
@@ -418,14 +421,21 @@ export class AnnotationResolver {
         if (!dual) return result;
         // A kind that cannot be shared says the result is owned by itself.
         if (isKinded(result.value)) return result;
-        this.sharedResult(result.value, loc);
+        this.sharedResult(result.value, loc, t === this.constantValue);
         return plain(result.value, SHARED);
     }
-    sharedResult(type: Ty, loc: number): void {
-        this.solver.require('Copyable', type, loc, [
-            'linear-plain',
-            'A result not written `mut` is shared, so it cannot be linear; write `=> mut T`',
-        ]);
+    sharedResult(type: Ty, loc: number, constant = false): void {
+        this.solver.require(
+            'Copyable',
+            type,
+            loc,
+            constant
+                ? ['linear-constant', CONSTANT_NOT_LINEAR]
+                : [
+                      'linear-plain',
+                      'A result not written `mut` is shared, so it cannot be linear; write `=> mut T`',
+                  ],
+        );
     }
     /** Whether an item of `={...}>` names particular entries, rather than a row variable. */
     isClosedNeed(item: NeedsItem): boolean {

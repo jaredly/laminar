@@ -43,7 +43,7 @@ import type { TypedProgram } from '../typed-ir/typed-ir.ts';
 import { TypeDiagnostic, type Scheme } from './types.ts';
 import { parseSource } from '../parse.ts';
 import type { Policy } from './mode.ts';
-import { resolvePolicy } from './policy.ts';
+import { isUnrecoverable, resolvePolicy } from './policy.ts';
 
 /** A fault in the compiler, met while checking the item at `loc`. */
 function internalDiagnostic(source: string, loc: number, error: unknown): Diagnostic {
@@ -528,8 +528,7 @@ export function analyze(source: string, options: UnitCheckOptions) {
     const reportProblem = (error: unknown, loc: number): Diagnostic => {
         if (
             !(error instanceof TypeDiagnostic) ||
-            (error instanceof TypeDiagnostic &&
-                (error.code.startsWith('platform/') || error.code === 'unknown-effect'))
+            (error instanceof TypeDiagnostic && isUnrecoverable(error.code))
         )
             blocking = true;
         const diagnostic =
@@ -864,7 +863,12 @@ export function analyze(source: string, options: UnitCheckOptions) {
             }
         } catch (error) {
             // Only a failed group is recovered, so a valid one checks exactly as in strict mode.
-            if (defer && unit.kind === 'functions' && error instanceof TypeDiagnostic) {
+            if (
+                defer &&
+                unit.kind === 'functions' &&
+                error instanceof TypeDiagnostic &&
+                !isUnrecoverable(error.code)
+            ) {
                 let salvaged: CheckedExpression[] | undefined;
                 try {
                     salvaged = salvage(
@@ -1081,8 +1085,7 @@ export function analyze(source: string, options: UnitCheckOptions) {
     // Items are not checked in the order they are written.
     const at = (d: Diagnostic) => d.primary?.span.start ?? 0;
     const diagnostics = problems.sort((a, b) => at(a) - at(b));
-    if (diagnostics.some((d) => d.code.startsWith('platform/') || d.code === 'unknown-effect'))
-        blocking = true;
+    if (diagnostics.some((d) => isUnrecoverable(d.code))) blocking = true;
     if (diagnostics.length && (!defer || blocking)) throw CompileError.of(source, diagnostics);
     // A test that was left out before checking was trapped first, out of order.
     if (dropped.length) {

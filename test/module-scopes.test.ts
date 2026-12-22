@@ -63,7 +63,7 @@ it('keeps private members and transitive names inaccessible', () => {
 it('rejects foreign impls, unknown exposures and duplicate or colliding imports', () => {
     refusal('import Stack as S\nimpl S { fn f() { 1 } }', 'impl-without-type');
     refusal('import Stack exposing [fill]', 'unknown-exposure');
-    refusal('import Stack as S\nconst f = S.push', 'constant-literal');
+    refusal('import Stack as S\nconst f = S.nope', 'unknown-member');
     refusal('import Stack\nimport Stack', 'import-conflict');
     refusal('import Stack exposing [push]\nfn push() { 1 }', 'import-conflict');
     refusal('import Stack as Int', 'import-conflict');
@@ -162,6 +162,23 @@ it('preserves imported constant freshness at runtime in both modes', () => {
             mode,
         );
         expect(() => executeTypedProgram(p)).not.toThrow();
+    }
+});
+it('computes a constant from an imported one, or a function of the module, in both modes', () => {
+    for (const mode of ['pure', 'dual'] as const) {
+        const p = check(
+            `import Stack as S exposing [empty]
+import Sizes
+const pushed = S.push(S.push(empty, 1), 2)
+const doubled = Sizes.double(Sizes.base) + Sizes.limit
+match pushed { S.(items) -> match items { [x, ..._] -> (x, doubled); [] -> (0, doubled) } }`,
+            {
+                '/app/Sizes.lm':
+                    'type Sizes := Int\nimpl Sizes { const base = 20 + 1\n const limit = double(base) - 40\n fn double(n) { n * 2 } }',
+            },
+            mode,
+        );
+        expect(executeTypedProgram(p)).toEqual([2, 44]);
     }
 });
 it('deduplicates implementation units across canonical alias routes', () => {

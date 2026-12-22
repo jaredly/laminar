@@ -29,6 +29,7 @@ import { builtinSourceBindings } from './builtin-modules.ts';
 import { resolveMethod, type MethodTarget } from './methods.ts';
 import { isBuiltinTypeName, isPreludeTypeName } from './type-names.ts';
 import {
+    CONSTANT_NOT_LINEAR,
     TypeDiagnostic,
     Solver,
     NOWHERE,
@@ -966,7 +967,6 @@ export class Checker {
                 ast.type === 'fn' && ast.name
                     ? definitionIdentity(this.unitId, ast.name)
                     : `${this.unitId}/expression/${this.nextExpression++}`;
-            declaration &&= this.statedFor(ast, declaration);
             // Operator syntax follows native identity even for an explicit custom environment,
             // which deliberately does not install the qualified source prelude.
             const negate = [...this.definitionIds].find(([, id]) => id === 'native/not')?.[0];
@@ -1082,25 +1082,7 @@ export class Checker {
         return checked;
     }
     /**
-     * `declaration` as the checker takes it. Each use of a constant makes a new value, which
-     * is its user's own, so in dual mode the result of its function is not a shared one.
-     */
-    private statedFor(ast: Linear, declaration: Decl): Decl {
-        const { ann } = declaration;
-        if (!this.policy.linearTypes || ast.type !== 'fn' || !ast.constant || ann.type !== 'fn')
-            return declaration;
-        // A kind of function that cannot be shared says that it is owned by itself.
-        if (ann.body.type === 'fn' && ann.body.kind) return declaration;
-        return {
-            ...declaration,
-            ann: {
-                ...ann,
-                body: { type: 'mut', value: ann.body, loc: declaration.loc },
-            },
-        };
-    }
-    /**
-     * Each use of a constant makes its value again, so the value cannot be one that has to be
+     * The value of a constant is shared by every read, so it cannot be one that has to be
      * used exactly once. Only the finished type of its function says whether it is.
      */
     private refuseLinearConstant(ast: Linear, { body }: Scheme): void {
@@ -1115,7 +1097,7 @@ export class Checker {
                 value,
                 undefined,
                 true,
-            )}\`. Each use of a constant makes its value again, so it cannot be linear`,
+            )}\`. ${CONSTANT_NOT_LINEAR}`,
         );
         error.help.push('declare it as a function instead, with `fn`, and call that');
         throw error;
@@ -1217,7 +1199,7 @@ export class Checker {
                 allowEntryThrows: this.allowEntryThrows,
             },
         );
-        const scheme = inferencer.recoverySignature(item, this.statedFor(item, declaration));
+        const scheme = inferencer.recoverySignature(item, declaration);
         if (
             scheme.body.tag !== 'fn' ||
             (matchArity && scheme.body.args.length !== item.args.length)

@@ -6,6 +6,7 @@ import { parseSource } from '../src/parse.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { checkTypedFile } from '../src/frontend/check.ts';
 import { formatReports } from '../src/test-runner.ts';
+import { ItemCache, sessionOf } from '../src/item-cache.ts';
 import { runTests, checkSource, CompileError } from './backend/checked-source.ts';
 import { captureUses } from '../src/frontend/captures.ts';
 import { prepareFile } from '../src/frontend/dependencies.ts';
@@ -2040,14 +2041,16 @@ test "twice" {
         );
     });
 
-    it('gives a fresh value each time, which changing a copy does not affect', () => {
+    it('stays as it was when a copy of it is changed', () => {
+        // Pure mode has no shared values: what each use gives is a value of its own.
+        const copy = (name: string) => (mode === 'dual' ? `dup(${name})` : name);
         passes(
             `const vector = [:1, 2:]
 const record = {a: [:1:]}
-test "fresh" {
-    let ${mut}v = vector
+test "copies" {
+    let ${mut}v = ${copy('vector')}
     v[0] := 10
-    let ${mut}r = record
+    let ${mut}r = ${copy('record')}
     r.a[0] := 20
     assertEqual(v, [:10, 2:])
     assertEqual(vector, [:1, 2:])
@@ -2137,53 +2140,45 @@ const speaksOfAConstant = (found: ReturnType<typeof only>) => {
     }
 };
 
-describe('values that are not literal data', () => {
+describe.each([...modes])('computed constants in %s mode', (mode) => {
     const file = `fn double(n) { n * 2 }
 type P := Int
 impl P { fn zero() 0 }
 const base = {a: 1}
 const items = [1]
 `;
-    it.each([
-        ['an operator', '1 + 2', 'an operator'],
-        ['negating a constant', '-items', 'an operator'],
-        ['not', 'not true', 'an operator'],
-        ['a call', 'double(1)', 'a call'],
-        ['a call of a member', 'P.zero()', 'a call'],
-        ['a function', 'double', '`double` is a function'],
-        ['a member function', 'P.zero', '`P.zero` is a function'],
-        ['a builtin', 'size', '`size` is not a constant'],
-        ['an unknown name', 'nope', '`nope` is not a constant'],
-        ['a record spread', '{...base, b: 2}', 'a spread'],
-        ['a record update', '{...base, a = 2}', 'a spread'],
-        ['a list spread', '[0, ...items]', 'a spread'],
-        ['a list spread of a literal', '[0, ...[1]]', 'a spread'],
-        ['a spread inside', '(1, [0, ...items])', 'a spread'],
-        ['a function written out', 'fn (x) x', 'a function'],
-        ['a need', '#clock', 'a dependency'],
-        ['interpolation', '"a ${base} b"', 'interpolation'],
-        ['an if', 'if true then 1 else 2', '`if`'],
-        ['and', 'true && false', '`&&`'],
-        ['a match', 'match 1 { _ -> 2 }', '`match`'],
-        ['a block', '{ let a = 1\n a }', 'a block'],
-        ['a field', 'base.a', 'a field'],
-        ['a field of a member', 'P.zero.a', 'a field'],
-        ['an index', 'items[0]', 'an element'],
-        ['a copy', '!items', '`!`'],
-        ['a throw', 'throw Nope', 'a `throw`'],
-        ['a call inside', '(1, Some({a: [:double(1):]}))', 'a call'],
-    ])('refuses %s', (_, value, said) => {
-        const source = `${file}const bad = ${value}\nfn uses() { (bad, bad) }`;
-        const found = only(source);
-        expect(found.code).toBe('constant-literal');
-        expect(found.message).toContain('`bad`');
-        expect(found.message).toContain(said);
-        speaksOfAConstant(found);
-        expect(fileCode(source)).toBe('constant-literal');
+
+    it('takes an initializer of any form', () => {
+        passes(
+            `${file}const sum = 1 + 2
+const negated = -sum
+const flipped = not true
+const doubled = double(21)
+const member = P.zero()
+const spread = {...base, b: 2}
+const updated = {...base, a = 2}
+const list = [0, ...items]
+const chosen = if true then 1 else 2
+const matched = match 1 { _ -> 2 }
+const block = { let a = 1
+ a + 1 }
+const text = "a \${sum} b"
+const lazy = true && false
+const nested = (1, Some({a: [:double(1):]}))
+const function = double
+test "computed" {
+    assertEqual((sum, negated, flipped, doubled, member), (3, -3, false, 42, 0))
+    assertEqual((spread, updated, list), ({a: 1, b: 2}, {a: 2}, [0, 1]))
+    assertEqual((chosen, matched, block, text, lazy), (1, 2, 2, "a 3 b", false))
+    assertEqual((nested, function(2)), ((1, Some({a: [:2:]})), 4))
+}`,
+            mode,
+        );
     });
 
-    it('says to write a function, and says nothing about what uses it', () => {
-        const source = `fn one() 1
+    it('takes an initializer that is made of members, in any order', () => {
+        passes(
+            `fn one() 1
 type P := Int
 impl P {
     two :: Int
@@ -2191,23 +2186,191 @@ impl P {
     const pair = (two, two)
     fn four() { two + two }
 }
-const other = P.two
-fn uses() { P.two + P.four() + other }
-test "t" { assertEqual(uses(), 0) }`;
+const other = P.two + later
+const later = P.four()
+test "members" { assertEqual((other, P.pair, later), (6, (2, 2), 4)) }`,
+            mode,
+        );
+    });
+
+    it('uses a function of the file that is defined after it', () => {
+        passes(
+            `const answer = fn_answer()
+fn fn_answer() { helper() * 2 }
+fn helper() 21
+test "ahead" { assertEqual(answer, 42) }`,
+            mode,
+        );
+    });
+
+    it.each([
+        ['an unknown name', 'nope', 'unbound-name'],
+        ['a builtin that is not in scope', 'size', 'unbound-name'],
+        ['an unknown member', 'P.nope', 'unknown-member'],
+        ['a call of the wrong type', 'double(true)', 'type-mismatch'],
+        ['an operator of the wrong type', '1 + "a"', 'type-mismatch'],
+        ['an unknown type', 'Nope.(1)', 'unknown-type'],
+        ['a field of a constant', 'base.a', 'field-target'],
+        ['an element of a constant', 'items[0]', 'index-value'],
+        ['a borrowed constant', '!items', 'constant-place'],
+    ])('still says what is wrong with %s', (_, value, code) => {
+        const source = `${file}const bad = ${value}\nfn uses() { (bad, bad) }`;
         const found = only(source);
-        expect(found.code).toBe('constant-literal');
-        expect(found.message).toContain('`P.two`');
-        expect(found.help.join(' ')).toContain('`fn`');
+        expect(found.code).toBe(code);
+        speaksOfAConstant(found);
+        expect(fileCode(source)).toBe(code);
     });
 
-    it('is refused before its references are rewritten', () => {
-        // A constant is not mistaken for the call that its references become.
-        expect(codes('const a = 1\nconst b = (a, a)')).toEqual([]);
-        expect(codes('const a = 1\nconst b = a(1)')).toEqual(['constant-literal']);
+    it('says nothing about what uses the constant that is wrong', () => {
+        const found = only(`${file}const bad = double(true)
+const worse = (bad, bad)
+fn uses() { (bad, worse) }
+test "t" { assertEqual(uses(), 0) }`);
+        expect(found.message).toContain('argument 1 of `double`');
     });
 
-    it('leaves an unknown member to be reported as one', () => {
-        expect(codes('type P := Int\nconst a = P.nope')).toEqual(['unknown-member']);
+    it('is refused where it calls a constant', () => {
+        expect(codes('const a = 1\nconst b = (a, a)', mode)).toEqual([]);
+        expect(codes('const a = 1\nconst b = a(1)', mode)).toEqual(['type-mismatch']);
+    });
+});
+
+describe.each([...modes])('what a computed constant may do in %s mode', (mode) => {
+    /** The codes of what checking finds, under the policy `typeErrors` for type errors. */
+    const found = (source: string, typeErrors: 'strict' | 'defer') => {
+        try {
+            checkSource(source, { mode, typeErrors });
+        } catch (error) {
+            if (error instanceof CompileError) return error.diagnostics.map((d) => d.code);
+            throw error;
+        }
+        return [];
+    };
+    const fail = 'fn f() { throw Boom }\nfn g() { throw Bang }\n';
+
+    describe.each(['strict', 'defer'] as const)('with %s type errors', (policy) => {
+        // What the host would have to answer cannot be asked of while compiling, and no trap
+        // can stand in for it: deferring does not leave it to the run.
+        it.each([
+            ['calls an effect', 'const c = sleep(1)'],
+            ['calls it through a function', 'fn f() sleep(1)\nconst c = f()'],
+            ['calls it through a callback', 'fn apply(g) g()\nconst c = apply(fn () sleep(1))'],
+            [
+                'calls it through a function passed as one',
+                'fn apply(g, n) g(n)\nconst c = apply(sleep, 1)',
+            ],
+            [
+                'calls it through a function of a group',
+                'fn f(n) { sleep(1)\n if n == 0 then 1 else c }\nconst c = f(0)',
+            ],
+            ['spawns a task', 'const c = { spawn(fn () ())\n 1 }'],
+            ['reads a dependency', 'const c = #clock'],
+            ['reads one through a function', 'fn f() #clock\nconst c = f()'],
+        ])('refuses an initializer that %s', (_, source) => {
+            expect(found(`${source}\nfn uses() { (c, c) }`, policy)).toEqual([
+                'effect-in-constant',
+            ]);
+        });
+
+        it('says what it performs, and where', () => {
+            const [error] = errors('fn f() sleep(1)\nconst c = f()\n', mode);
+            expect(error!.code).toBe('effect-in-constant');
+            expect(error!.message).toContain('The constant `c` can have no effects');
+            speaksOfAConstant(error!);
+        });
+
+        it('allows what is concrete and does nothing', () => {
+            expect(
+                found(
+                    `fn apply(g) g()
+const a = apply(fn () 1)
+const b = apply(fn () 2)
+const c = fn () sleep(1)
+const d = { inject clock = 1\n #clock }
+test "t" { assertEqual((a, b, d), (1, 2, 1)) }`,
+                    policy,
+                ),
+            ).toEqual([]);
+        });
+    });
+
+    it('refuses an error that can escape in strict checking', () => {
+        for (const value of [
+            'f()',
+            'throw Boom',
+            'try { f() + g() } catch { Boom -> 0 }',
+            'if true then 1 else f()',
+        ])
+            expect(found(`${fail}const c = ${value}`, 'strict')).toEqual(['uncaught-error']);
+    });
+
+    it('says which constant lets which error escape', () => {
+        const [error] = errors(`${fail}const c = f()`, mode);
+        expect(error!.code).toBe('uncaught-error');
+        expect(error!.message).toContain('`c`');
+        expect(error!.message).toContain('Boom');
+        expect(error!.help.join(' ')).toContain('try');
+        speaksOfAConstant(error!);
+    });
+
+    it('allows an error that is handled inside it, however it is thrown', () => {
+        for (const value of [
+            'try f() catch { Boom -> 0 }',
+            'try { f() + g() } catch { Boom -> 1\n Bang -> 2 }',
+            'try { throw Boom } catch { Boom -> 3 }',
+            '{ let a = try f() catch { Boom -> 4 }\n a + 1 }',
+        ])
+            expect(
+                found(`${fail}const c = ${value}\ntest "t" { assertEqual(c > 0, true) }`, 'strict'),
+            ).toEqual([]);
+    });
+
+    it('is checked as the policy says, so a cache cannot give one the answer of the other', () => {
+        const source = `${fail}const c = f()`;
+        const session = sessionOf(new ItemCache());
+        const check = (typeErrors: 'strict' | 'defer') => {
+            try {
+                checkSource(source, { mode, typeErrors, session });
+                return 'accepted';
+            } catch (error) {
+                if (error instanceof CompileError) return error.diagnostics.map((d) => d.code);
+                throw error;
+            }
+        };
+        expect([check('defer'), check('strict'), check('defer'), check('strict')]).toEqual([
+            'accepted',
+            ['uncaught-error'],
+            'accepted',
+            ['uncaught-error'],
+        ]);
+    });
+
+    it('lets an error that may escape pass while deferring, and reports it where it does', () => {
+        const source = `${fail}const ok = if true then 1 else f()
+const bad = f()
+test "completes" { assertEqual(ok, 1) }
+test "escapes" { assertEqual(bad, 1) }`;
+        expect(found(source, 'defer')).toEqual([]);
+        const reports = runTests(source, { mode, typeErrors: 'defer' }).map(
+            ({ name, failure }) => `${name}: ${failure?.code ?? 'ok'}`,
+        );
+        expect(reports).toEqual(['completes: ok', 'escapes: uncaught-error']);
+    });
+
+    it('is no escape for a rejects block, which is strict whatever the run is', () => {
+        const source = `${fail}rejects "uncaught-error" { const c = f() }`;
+        const reports = runTests(source, { mode, typeErrors: 'defer' }).map(
+            ({ failure }) => failure,
+        );
+        expect(reports).toEqual([undefined]);
+    });
+
+    it('is no escape for a constant that has a signature either', () => {
+        expect(found(`${fail}c :: Int\nconst c = f()`, 'strict')).toEqual(['uncaught-error']);
+        expect(found(`${fail}c :: Int\nconst c = f()`, 'defer')).toEqual([]);
+        expect(found(`${fail}c :: Int\nconst c = try f() catch { Boom -> 1 }`, 'strict')).toEqual(
+            [],
+        );
     });
 });
 
@@ -2337,7 +2500,7 @@ describe('the signature of a constant', () => {
 
     it('goes with a constant that is refused', () => {
         for (const source of [
-            'x :: Int\nconst x = 1 + 1\nfn y() 2',
+            'x :: Int\nconst x = nope\nfn y() 2',
             'x :: Int\nconst x = x\nfn y() 2',
             'X :: Int\nconst X = 1\nfn y() 2',
             'type P := Int\nfn x() 1\nimpl P {\n x :: Int\n const x = 1\n fn y() 2\n }',
@@ -2345,8 +2508,7 @@ describe('the signature of a constant', () => {
             expect(codes(source)).toHaveLength(1);
     });
 
-    it.each([...modes])("leaves each value its user's own in %s mode", (mode) => {
-        const mut = mode === 'dual' ? 'mut ' : '';
+    it('reads a value that is owned in pure mode, which has no shared values', () => {
         passes(
             `type P := {items: Vector(Int)}
 v :: Vector(Int)
@@ -2356,21 +2518,49 @@ const p = P.{items: v}
 generic :: (List(a), Int)
 const generic = ([], 1)
 const unsigned = [:1:]
-fn change(${mut}x) { x[0] := 5\n x }
+fn change(x) { x[0] := 5\n x }
 fn change_it(~x) { x[0] := 6 }
 test "owned" {
-    let ${mut}a = v
+    let a = v
     a[0] := 2
-    let ${mut}b = p
+    let b = p
     b.items[0] := 3
-    let ${mut}c = v
+    let c = v
     change_it(~c)
-    let ${mut}pair = (v, p)
+    let pair = (v, p)
     let (x, y) = generic
     assertEqual((a, b.items, c, change(v), change(unsigned)), ([:2:], [:3:], [:6:], [:5:], [:5:]))
-    assertEqual((v, p.(inner), pair, y), ([:1:], inner, ([:1:], P.{items: [:1:]}), 1))
-}`.replace('v, p.(inner), pair, y), ([:1:], inner, (', 'v, pair, y), ([:1:], ('),
-            mode,
+    assertEqual((v, pair, y), ([:1:], ([:1:], P.{items: [:1:]}), 1))
+}`,
+            'pure',
+        );
+    });
+
+    it('reads a shared value in dual mode, which a copy of it can leave', () => {
+        passes(
+            `type P := {items: Vector(Int)}
+v :: Vector(Int)
+const v = [:1:]
+p :: P
+const p = P.{items: v}
+generic :: (List(a), Int)
+const generic = ([], 1)
+const unsigned = [:1:]
+fn change(mut x) { x[0] := 5\n x }
+fn change_it(~x) { x[0] := 6 }
+fn pass(x) x
+test "shared" {
+    let mut a = dup(v)
+    a[0] := 2
+    let mut b = dup(p)
+    b.items[0] := 3
+    let mut c = dup(v)
+    change_it(~c)
+    let (x, y) = generic
+    assertEqual((a, b.items, c, change(dup(v)), change(dup(unsigned))), ([:2:], [:3:], [:6:], [:5:], [:5:]))
+    assertEqual((v, p, y, pass(v)), ([:1:], P.{items: [:1:]}, 1, [:1:]))
+}`,
+            'dual',
         );
     });
 
@@ -2472,9 +2662,8 @@ fn take(~x) ()
             expect(refused(`${target} := 2\n ()`).message).toContain('is a constant');
         });
 
-        it.each([...targets])('refuses `!%s`, since it is not needed', (target) => {
-            const found = refused(`let _ = !${target}\n ()`);
-            if (!/\.x|\.a|\[/.test(target)) expect(found.message).toContain('fresh value');
+        it.each([...targets])('refuses `!%s`, which copies a place', (target) => {
+            expect(refused(`let _ = !${target}\n ()`).message).toContain('is a constant');
         });
 
         it('refuses a lens that is bound or matched', () => {
@@ -2485,11 +2674,11 @@ fn take(~x) ()
         });
     });
 
-    it('says what is not needed', () => {
+    it('says that it is a constant, and what to do instead', () => {
         const found = only(`${file}fn f() { !P.origin }`);
-        expect(found.message).toContain('`!` is not needed');
         expect(found.message).toContain('`P.origin`');
-        expect(found.message).toContain('fresh value');
+        expect(found.message).toContain('is a constant, not a place');
+        expect(found.help.join(' ')).toContain('`let`');
     });
 
     it('is found in a test and a lens function', () => {
@@ -2547,17 +2736,35 @@ const w = {v: [:1:]}
         speaksOfAConstant(found);
     });
 
-    it.each([...modes])('reads it after a `let` in %s mode', (mode) => {
-        const mut = mode === 'dual' ? 'mut ' : '';
+    it('reads it after a `let` in pure mode', () => {
         passes(
             `${file}test "t" {
-    let ${mut}c = G.R.c
-    let ${mut}elements = v
+    let c = G.R.c
+    let elements = v
     let n = !elements[0]
     assertEqual((c.x.y, n), (1, 1))
 }`,
-            mode,
+            'pure',
         );
+    });
+
+    it('reads it after a `let`, or a copy of it, in dual mode', () => {
+        passes(
+            `${file}test "t" {
+    let c = G.R.c
+    let mut elements = dup(v)
+    let n = !elements[0]
+    assertEqual((c.x.y, n), (1, 1))
+}`,
+            'dual',
+        );
+    });
+
+    it('suggests a copy to index in dual mode, and a binding in pure mode', () => {
+        const read = `${file}fn f() v[0]`;
+        expect(only(read).help.join(' ')).toContain('`let` first');
+        const [found] = errors(`// laminar: dual\n${read}`, 'dual');
+        expect(found!.help.join(' ')).toContain('`let mut v = dup(v)`');
     });
 });
 
@@ -2664,8 +2871,9 @@ test "t" {
     });
 
     it.each([
-        ['constant-literal', 'const a = 1 + 1'],
-        ['constant-literal', 'type T := Int\nimpl T { const a = 1 + 1 }'],
+        ['type-mismatch', 'const a = 1 + "a"'],
+        ['type-mismatch', 'type T := Int\nimpl T { const a = 1 + "a" }'],
+        ['effect-in-constant', 'const a = #clock'],
         ['constant-name', 'const A = 1'],
         ['constant-place', 'const a = 1\nfn f() { a := 2 }'],
         ['constant-place', 'const a = 1\n{ a := 2 }'],
@@ -2689,7 +2897,7 @@ test "t" {
         // A function of that name is not read as the file's constant.
         expect(block('type-mismatch', 'fn a(n) n\n{ a(1) + "s" }')).toBe('ok');
         // A constant of the block cannot be made of one that is hidden.
-        expect(block('constant-literal', 'const a = 2\nconst d = b')).toBe('ok');
+        expect(block('unbound-name', 'const a = 2\nconst d = b')).toBe('ok');
     });
 
     it('shows a rejects block the constants written above it', () => {
@@ -2747,16 +2955,16 @@ describe('what a constant of a rejects block hides', () => {
         expect(block('type-mismatch', 'const d = base\n{ d + "s" }', 'const d = "later"')).toBe(
             'ok',
         );
-        expect(block('constant-literal', 'const d = base + 1', 'const d = "later"')).toBe('ok');
+        expect(block('type-mismatch', 'const d = base + "s"', 'const d = "later"')).toBe('ok');
         expect(block('constant-place', 'fn f() { base := 2 }', 'fn f() 1')).toBe('ok');
     });
 });
 
 describe('a function with the name of a member that is refused', () => {
-    it('is still no constant', () => {
+    it('says nothing more of a constant that uses it', () => {
         expect(
-            codes('type T := Int\nimpl T { fn f() 1 }\nimpl T { fn f() 2 }\nconst a = T.f'),
-        ).toEqual(['duplicate-impl', 'constant-literal']);
+            codes('type T := Int\nimpl T { fn f() 1 }\nimpl T { fn f() 2 }\nconst a = T.f()'),
+        ).toEqual(['duplicate-impl']);
     });
 });
 

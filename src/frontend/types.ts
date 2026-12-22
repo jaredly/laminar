@@ -163,6 +163,10 @@ export type Mismatch = {
 /** The position of an error that has none: nothing in the source is to blame for it. */
 export const NOWHERE = -1;
 
+/** Why the value of a constant is never linear: every read of it is the same shared value. */
+export const CONSTANT_NOT_LINEAR =
+    'A constant is shared by every read, so its value cannot be linear';
+
 /**
  * Note on an error where its source ends, when `node` is what it is about. The checker calls
  * this as an error leaves each node, so the innermost one that starts there says.

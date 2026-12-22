@@ -130,8 +130,8 @@ describe('written effects', () => {
 });
 
 describe('constants', () => {
-    // `constant-literal` refuses these by their syntax before the checker sees them, so mark
-    // a parsed function as the one that stands for a constant.
+    // Mark a parsed function as the one that stands for a constant, which the checker takes
+    // strictly: no error may escape it.
     const constant = (source: string, mode: Mode) => {
         const checker = new Checker(
             undefined,
@@ -177,6 +177,21 @@ describe('constants', () => {
             ['fn apply(g) g()\nfn c() apply(fn () sleep(1))', 'effect-in-constant'],
             ['fn c() { spawn(fn () ())\n 1 }', 'effect-in-constant'],
             ['c :: () => ()\nfn c() sleep(1)', 'effect-in-constant'],
+            // A callback that is concrete and pure is no effect, whatever the helper allows.
+            ['fn apply(g) g()\nfn c() apply(fn () 1)', 'accepted'],
+            ['fn apply(g, n) g(n)\nfn c() apply(sleep, 1)', 'effect-in-constant'],
+            // Nothing supplies a dependency to a constant, but an `inject` inside it can.
+            ['fn c() #clock', 'effect-in-constant'],
+            ['fn c() { inject clock = 1\n #clock }', 'accepted'],
+            // No error may escape it, but one that is caught whole is no matter.
+            ['fn c() { throw Boom }', 'uncaught-error'],
+            ['fn f() { throw Boom }\nfn c() f()', 'uncaught-error'],
+            ['fn f() { throw Boom }\nfn c() { try f() catch { Boom -> 0 } }', 'accepted'],
+            [
+                'fn f() { throw Boom }\nfn g() { throw Bang }\nfn c() { try { f() + g() } catch { Boom -> 0 } }',
+                'uncaught-error',
+            ],
+            ['c :: () => Int\nfn c() { throw Boom }', 'uncaught-error'],
         ])('%s', (source, expected) => expect(constant(source, mode)).toBe(expected));
     });
 });

@@ -27,25 +27,11 @@ export type LiteralValue =
 export type NonLiteral = { node: Linear; reason: string };
 
 /**
- * What a name or a field read means. A `const` value may be another constant, so its caller
- * decides which names are allowed; a field default may not name anything at all.
- */
-export type LiteralNames = {
-    id: (node: Linear & { type: 'id' }) => string | undefined;
-    field: (node: Linear & { type: 'field' }) => string | undefined;
-};
-
-const noNames: LiteralNames = {
-    id: () => 'this names a value',
-    field: () => 'this reads a field',
-};
-
-/**
  * Why `value` is not literal data, if it is not: numbers, booleans, characters, strings
  * without interpolation, tuples, records, vectors, lists, tags and constructors of these.
- * A name or field read is whatever `names` says it is.
+ * A name or a field read is never literal data.
  */
-export function nonLiteral(value: Linear, names: LiteralNames = noNames): NonLiteral | undefined {
+export function nonLiteral(value: Linear): NonLiteral | undefined {
     const all = (nodes: readonly Linear[]): NonLiteral | undefined => {
         for (const node of nodes) {
             const found = judge(node);
@@ -71,14 +57,10 @@ export function nonLiteral(value: Linear, names: LiteralNames = noNames): NonLit
                 return all(n.fields.map((f) => f.value));
             case 'constructor':
                 return all(n.args);
-            case 'id': {
-                const reason = names.id(n);
-                return reason === undefined ? undefined : { node: n, reason };
-            }
-            case 'field': {
-                const reason = names.field(n);
-                return reason === undefined ? undefined : { node: n, reason };
-            }
+            case 'id':
+                return { node: n, reason: 'this names a value' };
+            case 'field':
+                return { node: n, reason: 'this reads a field' };
             case 'apply': {
                 const callee = n.fn.type === 'id' ? n.fn : undefined;
                 // `-x` and `not x` are calls of these, which no source can name.
