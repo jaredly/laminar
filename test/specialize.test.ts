@@ -30,6 +30,25 @@ it('omits unused definitions and imports', () => {
     expect(r.program.imports).toHaveLength(0);
     expect(r.generic.units).toHaveLength(2);
 });
+it('retains nested nominal wrappers needed only by a field projection', () => {
+    const r = run(`// laminar: dual
+        type Timing := {dt: Float, valid: Bool}
+        type Input := {timing: Timing}
+        type Unused := {unused: Bool}
+        fn read(input: Input): Float { input.timing.dt }
+    `);
+    expect(r.generic.imports.map((i) => i.definition)).toContain('constructor/Unused/Unused');
+    expect(
+        r.program.imports
+            .map((i) => i.definition)
+            .filter((name) => name.startsWith('constructor/'))
+            .sort(),
+    ).toEqual(['constructor/Input/Input', 'constructor/Timing/Timing']);
+    expect(r.instances.every((i) => !i.source.startsWith('constructor/'))).toBe(true);
+    expect(r.program.units[0]!.functions[0]!.body.instructions).toContainEqual(
+        expect.objectContaining({ slot: expect.objectContaining({ path: [0, 0, 0, 0] }) }),
+    );
+});
 it('reserves a recursive instance before following its references', () => {
     const r = run('fn count(n) (match dup(~n) {0 -> 0; _ -> count(n - 1)})\ncount(3)');
     const count = r.instances.filter((s) => s.source.endsWith('/count'));

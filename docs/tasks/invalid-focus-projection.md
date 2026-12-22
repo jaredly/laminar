@@ -1,13 +1,17 @@
 # Invalid focus projection on host-provided nominal records
 
-**Status:** open
+**Status:** fixed
+
+Specialization now retains the constructor metadata of nominal wrappers referenced by surviving IR,
+including wrappers nested in their payloads. The verifier still checks the same projection paths.
+The game-2d regressions cover direct access, equivalent destructuring, and borrowed field mutation.
 
 ## Problem
 
-Reading a field directly from a nominal record that arrives from a platform boundary fails to compile
-with `error [invalid-ir]: Invalid focus projection`. For example, an application using the
-`local:game-2d` platform cannot write `input.dt` or `input.quit`; it must destructure the record
-(`let { dt, quit } = input`) or pass it to a helper that destructures it.
+Before the fix, reading a field directly from a nominal record that arrived from a platform boundary
+failed to compile with `error [invalid-ir]: Invalid focus projection`. For example, an application
+using the `local:game-2d` platform could not write `input.dt` or `input.quit`; it had to destructure
+the record (`let { dt, quit } = input`) or pass it to a helper that destructured it.
 
 This is a compiler bug, not a language limitation. The checked program is valid, and the same field
 access works in other contexts. The error only appears when specialization prunes the constructor
@@ -50,14 +54,14 @@ From the repository root:
 bun run laminar build examples/platforms/game-2d/apps/focusrepro.lm --target c -o /tmp/focusrepro
 ```
 
-Actual: compilation fails with `error [invalid-ir]: Invalid focus projection`.
+Before the fix: compilation failed with `error [invalid-ir]: Invalid focus projection`.
 
-Expected: the app builds and runs, with `input.quit` equivalent to the destructured
+With the fix: the app builds and runs, with `input.quit` equivalent to the destructured
 `let { quit } = input; if quit ...` version.
 
-Any target that goes through specialization and record erasure is affected; the failure is
-target-neutral and is hit before the C backend. The game-2d example currently works around it by
-destructuring `Input` in `platform/Input.lm`, `apps/pong.lm`, and the test apps.
+Any target that went through specialization and record erasure was affected; the failure was
+target-neutral and occurred before the C backend. The game-2d example previously worked around it
+by destructuring `Input`.
 
 ## Root cause
 
