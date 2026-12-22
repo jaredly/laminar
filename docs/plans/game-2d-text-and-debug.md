@@ -8,7 +8,7 @@ Original request: [`docs/tasks/gmae-2d-thoughts.md`](../tasks/gmae-2d-thoughts.m
 - The debug overlay is host-side, enabled by an env var, drawn after `app_step` and before present; it never appears in `--headless` logs.
 - Pacing changes are not bundled with the overlay: measure first, then fix.
 
-## Phase 1: `Draw.text` op and embedded font (complex)
+## Phase 1: `Draw.text` op and embedded font (complex) — COMPLETE
 - Embed a public-domain 8x8 glyph table in `platform/host/c/main.c`; render text in SDL with alpha blend, scale, and the standard skip rule (non-finite coord, non-positive size, empty string).
 - Add `hosted text :: (Float, Float, Float, String, Color) ={!Draw}> ()` and pure `textWidth(text, size): Float` to `platform/Draw.lm`.
 - Extend headless log with `text x y size #rrggbb "str"` (normalized, skip-rule aware).
