@@ -1,8 +1,15 @@
-# local:game-2d
+# game-2d
 
-`local:game-2d` gives one window, shape drawing via hosted Draw calls, per-frame mouse/keyboard Input, and a host-owned frame loop where state is updated through a lens.
+The `local:game-2d` platform gives an application one fixed window, shape drawing through hosted
+`Draw` calls, per-frame mouse and keyboard `Input`, and a host-owned frame loop. State lives in the
+host between frames and is updated in place through a lens in `step`; `draw` and `done` read it as
+an ordinary value. The first adapter is `c-native`, backed by SDL2 through a pkg-config module. The
+contract is library-neutral, so Go and browser adapters can follow without changing applications.
 
-## Contract template
+- Plan: [A 2D game platform (C first)](../../../docs/done/2d-game-platform.md)
+- Author guide: [A 2D game platform (C first)](../../../docs/platform-author-guide.md#a-2d-game-platform-c-first)
+
+## Contract
 
 ```lm
 platform "local:game-2d"
@@ -12,162 +19,170 @@ requires {
     height :: U32
     title :: String
     fps :: U32
-    init :: () -> State
-    step :: (~State, Input) -> ()
-    draw :: (State) -> {}
-    done :: (State) -> Bool
+    init :: () ={![]}> State
+    step :: (~State, Input) ={![]}> ()
+    draw :: (State) ={!Draw.Draw}> ()
+    done :: (State) ={![]}> Bool
 }
 exposes [Draw, Input, Driver]
 ```
 
-```lm
-// An app on local:game-2d
+An application supplies `type State`, the annotated value requirements `width`, `height`, `title`
+and `fps` (for example `width :: U32` above `const width = 800`; an unannotated integer literal
+infers `Int`), and `init`, `step`, `draw` and `done`. The Draw effect is spelled `Draw.Draw` because
+the module and its effect share a name. `link.imports` supplies `Draw`, `Input` and `Driver` to the
+application root, so the app does not write `import pf.*` for them. `apps/pong.lm` is the complete
+annotated example; a minimal app looks like this:
 
+```lm
+// laminar: dual
 app { pf: platform "../platform" }
 
-type State := { leftY: Float, paddleW: Float, ... }
+type State := {x: Float}
 
 width :: U32
 const width = 800
 height :: U32
 const height = 600
 title :: String
-const title = "Pong"
+const title = "example"
 fps :: U32
 const fps = 60
 
-fn init(): State { State.{ leftY: ..., ... } }
+init :: () ={![]}> State
+fn init(): State { State.{x: 0.0} }
 
+step :: (~State, Input) ={![]}> ()
 fn step(~state: ~State, input: Input) {
-    state.leftY := ...
+    let {dt} = input
+    state.x := dup(~state.x) + dt
     ()
 }
 
+draw :: (State) ={!Draw.Draw}> ()
 fn draw(state: State) {
-    Draw.clear(Draw.rgb(12, 12, 24))
-    Draw.rect(...)
+    Draw.clear(Draw.black())
+    Draw.circle(state.x, 10.0, 8.0, true, Draw.white())
 }
 
-fn done(state: State): Bool { ... }
-
-// Draw effect is named Draw.Draw, and step uses a lens borrows the host-held state:
-fn step(~state: ~State, input: Input) { ... }
+done :: (State) ={![]}> Bool
+fn done(state: State): Bool { false }
 ```
 
-Annotate value requirements (`width :: U32`, `const width = 800`) — an unannotated integer literal infers `Int`. Value arguments must be `~State` for the lens or a normal value for `draw`/`done`.
+Reading the state through the lens more than once uses `dup(~state.field)` (for example
+`state.x := dup(~state.x) + dup(~state.dx) * dt`; a plain function result assigned into the lens
+also needs `dup(...)`). Destructure `Input` (`let {dt, mouseY} = input`) rather than projecting
+`input.field` directly: the typed IR verifier currently rejects direct field projections on the
+`Input` nominal record.
 
 ## Build and run
 
-This is an `embedded` product, so use `build` not `run`:
+This is an `embedded` product (the host owns `main`), so use `build`, not `run`:
 
-```bash
-# Build the artifact (SDL2 requires pkg-config + SDL2 at build time)
+```sh
+# Build the artifact directory; the executable is /tmp/pong/bin/program.
 bun run laminar build examples/platforms/game-2d/apps/pong.lm --target c -o /tmp/pong
 /tmp/pong/bin/program
 
-# Type-check the platform and apps (skips with UNAVAILABLE when clang/pkg-config/SDL2 missing)
-bun run laminar check examples/platforms/game-2d/platform/platform.lm
+# Type-check an application.
 bun run laminar check examples/platforms/game-2d/apps/pong.lm
 ```
 
-App must not import `Draw`/`Input`/`Driver` themselves; `link.imports` brings them via the manifest. Linking via `pkgConfig: ["sdl2"]` is an adapter RMS: SDL2 must be installed with pkg-config for builds to succeed.
+The `c-native` adapter declares `"pkgConfig": ["sdl2"]`. Building needs `clang`, `pkg-config` and
+an installed SDL2; a missing tool or module is a build diagnostic (`assembly/tool-missing` or
+`assembly/library-missing`). See [Native libraries on C](../../../docs/platform-author-guide.md#native-libraries-on-c).
 
-## Controls for apps
+## Apps and controls
 
-**apps/pong.lm:**
-- Left paddle: Arrow Up/Down, A/D, or W/S
-- Right paddle: Mouse Y movement
-- Win condition: First to 5 scores
+- `apps/pong.lm`: two paddles, a ball scoring points, and `done` when a player reaches 5. The left
+  paddle moves with **ArrowUp/ArrowDown**, **a/d**, or **w/s**; the right paddle follows the mouse
+  Y position. Closing the window or setting `quit` renders that frame and exits 0.
+- `apps/empty.lm`: minimal smoke app that ticks until `done` after three steps.
 
-**apps/empty.lm:**
-- Simple smoke/test: ticks until `done` is true after three steps (physically verifies `step` lens mutation and step count)
+## Input
 
-Closing the window or quitting exits 0.
+`Input` is one nominal record per frame: `dt`, `time`, `width`, `height`, `mouseX`, `mouseY`,
+`mouseDown`, `mousePressed`, `mouseReleased`, `keysDown`, `keysPressed`, `keysReleased`, `wheel`,
+`quit`. `*Down` lists are held state; `*Pressed` and `*Released` are the events received since the
+previous frame in arrival order (auto-repeat is a separate press). Key names follow browser
+`KeyboardEvent.key`: named keys (`ArrowUp`, `Escape`, `Enter`, `Tab`, ...) and the typed character
+otherwise, including `" "`. Mouse buttons are `"left"`, `"right"` and `"middle"`. Focus loss clears
+held keys and buttons so nothing sticks. The `Input` predicates are `Input.held(input, key)`,
+`Input.pressed`, `Input.released`, `Input.mouseHeld`, `Input.buttonPressed` and
+`Input.buttonReleased` (the mouse event helpers are named `button*` to avoid colliding with the
+record's `mousePressed`/`mouseReleased` fields). `wheel` accumulates this frame's vertical deltas.
+
+## Draw semantics
+
+Coordinates are logical pixels with the origin at the top-left, +x right and +y down; `width` ×
+`height` is the logical size. The host clears the target to opaque black before invoking the entry
+and presents it after the entry returns. Hosted calls execute immediately into the current target,
+so call order is draw order. Every operation applies the same skip rule: a call with a non-finite
+coordinate or a non-positive width, height, radius or thickness draws nothing. Alpha blends over
+what is already on the target; `clear` ignores alpha. Other limits and deferrals:
+
+- Fixed window, no resize; HiDPI scaling is deferred.
+- Outline strokes are 1 logical pixel; circle segment counts derive from the radius and are clamped
+  to 12..256.
+- Text (fonts), polygons beyond triangles, images/sprites, audio, retained values for C/Go, and the
+  Go, `ts-browser` and `wasm-direct-browser` adapters are follow-ups.
+- ABI 2 copies `State` at each crossing; the lens lives entirely inside the program and the
+  exported wrappers stay value-to-value.
 
 ## Headless scripted mode
 
-Use `--headless --script <file>` to skip SDL display. One script line per frame (after frame 0 — empty line = no input; EOF = blank). The script drive Input tokens:
+`--headless --script <file>` skips SDL entirely (no display is needed), logs hosted draw calls
+instead of rendering, and prints one line per presented frame:
 
-```
-keydown:<name>
-keyup:<name>
-mousedown:<button>
-mouseup:<button>
-mouse:<x>,<y>
-wheel:<delta>
-quit
+```sh
+printf '\nmouse:300,100 keydown:d\nquit\n' > /tmp/pong-script.txt
+/tmp/pong/bin/program --headless --script /tmp/pong-script.txt
 ```
 
-Frontend pins `dt=1/fps` and `time=frame/fps` for determinism.
+The script has one line per frame after frame 0 (a blank line means no events; EOF acts as a blank
+line). Tokens are whitespace-separated and applied in order: `keydown:<name>`, `keyup:<name>`,
+`mousedown:<button>`, `mouseup:<button>`, `mouse:<x>,<y>`, `wheel:<delta>`, `quit`. Headless mode
+pins `dt = 1/fps` and `time = frame/fps` for determinism; frame 0 gets a zero `Input`.
 
-Output format (one line per presented frame):
+Frame line: `frame <n> done=<0|1> | <entries>`, where entries are joined by `"; "` in call order
+(an empty log leaves nothing after `|`). Normalized entries, with numbers fixed to 3 decimals,
+`filled` as `1`/`0`, and color as lowercase `#rrggbb` (alpha is not logged):
 
-```
-frame <n> done=<0|1> | <entries>
-```
-
-Draw log entries are normalized (hosted Draw calls are converted to columnar form; alpha values omitted, filled f=value):
-
-```
-clear #rrggbb            -- Draw.clear(c)
-rect x y w h filled f #rrggbb       -- Draw.rect(x, y, w, h, filled, c)
-circle x y r filled f #rrggbb       -- Draw.circle(x, y, r, filled, c)
-line x1 y1 x2 y2 t #rrggbb         -- Draw.line(x1, y1, x2, y2, t, c)
-triangle x1 y1 x2 y2 x3 y3 filled f #rrggbb -- Draw.triangle(x1, y1, x2, y2, x3, y3, filled, c)
-```
-
-Numbers are fixed to 3 decimal places; filled f is 1 or 0. Skipped calls (non-finite coordinates or non-positive dimensions/radius/thickness) are marked:
-
-```
-skip rect ...
-skip circle ...
-skip line ...
-skip triangle ...
+```text
+clear #rrggbb
+rect x y w h filled #rrggbb
+circle x y radius filled #rrggbb
+line x1 y1 x2 y2 thickness #rrggbb
+triangle x1 y1 x2 y2 x3 y3 filled #rrggbb
 ```
 
-**Exit codes:**
-- 0: drawn and rendered with `done` true or script `quit`
-- 1: host initialization failure (SDL unavailable, window creation)
-- 70: fatal program status (trap or unhandled failure)
+A call caught by the skip rule is logged as `skip <op> ` followed by the same arguments, for example
+`skip rect 10.000 20.000 0.000 40.000 1 #ffffff` or `skip circle 0.000 0.000 inf 1 #ffffff`.
 
-See `test/platforms/game-2d.test.ts` for expectations and examples.
+Exit codes: 0 when the `done` or `quit` frame has been printed/presented; 70 for a fatal program
+status (a trap or undeclared failure, printed to stderr as `fatal: <code>: <message>`); 1 for a
+host init, usage or script error.
 
-## Semantics and limits
-
-- **Coordinate system:** logical pixels, top-left origin, +x right, +y down.
-- **Window:** fixed size per `width`/`height` with no resize, no HiDPI in this first cut.
-- **Skip rule:** a call with a non-finite coordinate or a non-positive width/height/radius/thickness draws nothing.
-- **Alpha:** draws are blended over existing content (alpha not logged when 255).
-- **Host:** host clears target to opaque black before each frame, presents after `draw` returns.
-- **Text, polygons beyond triangles, images/sprites, audio:** deferred to follow-ups.
-- **Adapters:** Go, `ts-browser`, and `wasm-direct-browser` adapters are follow-ups.
-- **ABI 2:** frames copy `State` at each crossing (host holds a value, application borrows it through `~State`).
-- **pkgConfig:** `pkg-config` provides SDL2; SDL2 must be installed, otherwise builds skip.
-- **Typed-IR caveat:** destructure `Input` (`let {dt, mouseY} = input`) rather than projecting `input.field` directly — the IR verifier rejects direct nominal-record field projections.
-
-## Layout
+## Layout and tests
 
 | File | Role |
 | --- | --- |
-| `platform/platform.lm` | Platform contract (see contract template) |
-| `platform/Draw.lm` | `Draw` module with hosted ops (`!Draw.Draw`), `Color`, pure helpers (`rgb`, `rgba`, named colors) |
-| `platform/Input.lm` | Input record and list predicates (`held`, `pressed`, `released`, `buttonPressed`, `buttonReleased`, `mouseHeld`) |
-| `platform/Driver.lm` | `Driver` with `Frame(s)` and `start(init, draw, done, input)` / `step(step, draw, done, model, input)` |
-| `platform/entry.lm` | Entry wrappers: `platformConfig()`, `platformStart()`, `platformStep()` |
-| `platform/platform.json` | Manifest: three adapters (C), `pkgConfig: ["sdl2"]`, `product: "embedded"`, `entryPolicy: "repeatable"` |
-| `host/c/main.c` | SDL2 host: window init, event pump, five host draw ops, frame loop, scripted mode support |
-| `apps/pong.lm` | Example game: double paddles, ball, scoring, mouse-controlled right paddle |
-| `apps/empty.lm` | Smoke app: ticks until done (3 steps) |
-| `test/platforms/game-2d.test.ts` | Conformance: contract diagnostics, headless execution (runs or skips on UNAVAILABLE toolchain) |
+| `platform/platform.lm` | The contract: `State`, value requirements, `init`, `step`, `draw`, `done`. |
+| `platform/Draw.lm` | `Draw` effect, `Color`, five hosted operations and pure color helpers. |
+| `platform/Input.lm` | The `Input` record and list predicates. |
+| `platform/Driver.lm` | `Config`, `Frame(s)`, lens-based `start` and `step`. |
+| `platform/entry.lm` | `platformConfig`, `platformStart`, `platformStep` wrappers. |
+| `platform/platform.json` | Inventory, entries, `link` imports, one `c-native` adapter (ABI 2, embedded, repeatable, `pkgConfig: ["sdl2"]`). |
+| `platform/host/c/main.c` | SDL2 host (window, events, frame loop, draw ops) and headless scripted mode. |
+| `apps/pong.lm` | The example game. |
+| `apps/empty.lm` | Minimal smoke app. |
+| `test/platforms/game-2d.test.ts` | Contract diagnostics and headless execution corpus. |
 
-**Tests run command:**
-
-```bash
+```sh
 bun test ./test/platforms/game-2d.test.ts
 ```
 
-Skips the entire suite when clang or pkg-config/SDL2 are missing.
-
-**Plan:** [2D game platform (C first)](../../../docs/done/2d-game-platform.md)
-
-**Platform author guide:** [A 2D game platform (C first)](../../../docs/platform-author-guide.md#a-2d-game-platform-c-first)
+Contract diagnostics always run (they need no toolchain). The build/run cases—input delivery,
+held/pressed/released state, pong mutations through the `step` lens, draw-log order, the skip rule,
+`done`/`quit`, exit codes, a fatal trap app, and a window-mode smoke when a display exists—skip
+with a visible `UNAVAILABLE` report when clang, pkg-config or SDL2 is missing.

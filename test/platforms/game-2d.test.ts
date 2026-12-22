@@ -1,4 +1,4 @@
-// Phase 5 of docs/plans/2d-game-platform.md: the local:game-2d platform's headless scripted
+// Phase 5 of docs/done/2d-game-platform.md: the local:game-2d platform's headless scripted
 // mode and contract diagnostics. The C host (`--headless --script <file>`) skips SDL entirely,
 // logs normalized Draw entries per frame and drives Input from a one-line-per-frame script.
 // Execution is skipped per missing toolchain (clang, pkg-config, SDL2) as a visible UNAVAILABLE

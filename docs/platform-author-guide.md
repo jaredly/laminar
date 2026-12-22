@@ -1327,28 +1327,103 @@ session, including that a `display` or `fps` edit keeps the game's `State`.
 
 ## A 2D game platform (C first)
 
-`examples/platforms/game-2d` (`local:game-2d`) gives one window, shape drawing through hosted Draw calls, per-frame mouse and keyboard Input, and a lens-based step that mutates host-held state in place. The driver keeps each frame's `State` and calls `platformStart` (frame 0) and `platformStep` (subsequent frames) repeatedly; the host owns the loop and draws inside `Draw.*` calls. This is an `embedded` product with SDL2 via `pkgConfig: ["sdl2"]` and one `c-native` adapter.
+[`examples/platforms/game-2d`](../examples/platforms/game-2d/Readme.md) (`local:game-2d`) is a
+small game platform: one fixed window, hosted shape draw calls, per-frame mouse and keyboard
+input, and a host-owned frame loop whose state is mutated in place through a lens. Its first
+adapter is `c-native`, backed by SDL2, which is declared as a pkg-config module; the contract is
+library-neutral, so Go and browser adapters can follow without changing applications. The plan is
+[2D game platform](done/2d-game-platform.md).
 
-The platform contract is a library-neutral template with three exported entries:
-- `platformConfig()`: returns driver configuration (`Config := {width, height, title, fps}`)
-- `platformStart(input)`: frame 0 entry, returns `Frame(State) = {state, done}`
-- `platformStep(state, input)`: per-frame step, returns `Frame(State)`, borrows `~state` into `step(:: State, Input) -> {}` and passes `draw :: (State) -> {}` (read-only value) and `done :: (State) -> Bool` (no draw effect)
+```lm
+platform "local:game-2d"
+requires {
+    type State
+    width :: U32
+    height :: U32
+    title :: String
+    fps :: U32
+    init :: () ={![]}> State
+    step :: (~State, Input) ={![]}> ()
+    draw :: (State) ={!Draw.Draw}> ()
+    done :: (State) ={![]}> Bool
+}
+exposes [Draw, Input, Driver]
+```
 
-A `step` lens borrows the host-held state for the current frame, so mutation updates fields in place (`state.field := ...`). The driver uses `dup(init())`/`dup(model)` before each call and `dup(~state)` for value arguments after the lens borrow ends. This lens lifecyle keeps exported wrappers still value-to-value across the ABIs (ABI 2 copies `State` at each crossing; ABI 3 would use references). Headless scripted mode (`--headless --script <file>`) skips SDL entirely, drives Input from a per-frame script and logs normalized Draw operations for deterministic testing.
+- **Repeatable entries, host-owned loop.** The platform exports three wrappers:
+  `platformConfig(): Driver.Config`, `platformStart(Input): Driver.Frame(State)` and
+  `platformStep(State, Input): Driver.Frame(State)`, where `Frame(s) := {state, done}`. The
+  adapter is `"product": "embedded"`, `"entryPolicy": "repeatable"`, so `laminar run` refuses it
+  and the embedding host uses `build`. Frame 0 calls `platformStart` with a zeroed Input; each
+  later frame calls `platformStep` with the previous frame's state and the new Input, and stops
+  after rendering the frame in which `done` is true or `Input.quit` is set (exit 0; a fatal program
+  status exits 70; a host init failure exits 1). The host keeps the previous outcome's owner alive
+  until the next entry returns, then releases it. This shape also works for browsers, where the
+  page cannot block its main thread. ABI 2 copies `State` at each crossing; extending retained
+  values to C is a separate follow-up.
+- **`step` mutates through a lens; `draw` and `done` read a value.** `step :: (~State, Input)` takes
+  a borrowed lens and returns `()`, so an application changes fields in place (`state.leftY := ...`,
+  `dup(~state.field)` for repeated reads) without rebuilding the record each frame. `draw` and
+  `done` take an ordinary `State` because drawing must not mutate it (a read-only lens mode is a
+  follow-up). The driver holds an owned mutable local (`dup(init())` / `dup(model)`), lends `~state`
+  to `step`, then duplicates the value for `draw` and `done`; the lens borrow ends before those
+  reads. The lens is entirely inside the program: the exported wrappers still take and return
+  `State` by value, so the boundary is unchanged. Applications are dual-mode (`// laminar: dual`)
+  and annotate value requirements (`width :: U32` above `const width = 800`); an unannotated
+  integer literal infers `Int`. Because the module and effect share a name, the contract spells the
+  Draw effect `!Draw.Draw`.
+- **Drawing is hosted draw calls, not a scene value.** `Draw` declares `Color := {r, g, b, a}`,
+  `effect Draw` and five hosted operations: `clear(Color)`, `rect(x, y, width, height, filled,
+  color)`, `circle(x, y, radius, filled, color)`, `line(x1, y1, x2, y2, thickness, color)` and
+  `triangle(x1, y1, x2, y2, x3, y3, filled, color)` (plus pure helpers `rgb`, `rgba` and named
+  colors). Each call invokes the host immediately into the current frame's target, so call order
+  is draw order. The host clears to opaque black before the entry and presents after it returns;
+  there is no `present` op, canvas handle or per-frame scene value. The `Draw` effect confines
+  calls to `draw`; `step` and `done` stay pure. Every adapter applies the same semantic rule:
+  coordinates are logical pixels, origin top-left, +x right, +y down, fixed logical size; a
+  non-finite coordinate or non-positive width, height, radius or thickness draws nothing; alpha
+  blends over what is already on the target. This keeps headless logs and later cross-adapter
+  transcripts comparable as draw calls rather than pixels. The C host renders rects with SDL
+  draw/fill APIs, circles as a triangle fan or ring (segment count from radius), lines as geometry
+  quads and triangles as geometry or three outline lines.
+- **Input is one nominal record per frame.** Fields are `dt`, `time`, `width`, `height`, `mouseX`,
+  `mouseY`, `mouseDown`, `mousePressed`, `mouseReleased`, `keysDown`, `keysPressed`,
+  `keysReleased`, `wheel` and `quit`. Held state is `*Down`; `*Pressed`/`*Released` are the events
+  received since the previous frame in arrival order (auto-repeat is a separate press). Key names
+  follow browser `KeyboardEvent.key` spellings (named keys and the typed character, including
+  `" "`); mouse buttons are `"left"`, `"right"` and `"middle"`. Focus loss clears held keys and
+  buttons. `Input` exposes list predicates `held`, `pressed`, `released`, `mouseHeld`,
+  `buttonPressed` and `buttonReleased` (the mouse event helpers avoid the `mousePressed` and
+  `mouseReleased` field names). In dual-mode applications destructure the record
+  (`let {dt, mouseY} = input`) rather than projecting `input.field`: the typed-IR verifier
+  currently rejects direct field projections on this nominal record. `dt` is measured and 0 on
+  frame 0; headless mode pins `dt = 1/fps` and `time = frame/fps`.
+- **Declared native libraries ride on `pkgConfig`.** The adapter's assembly table includes
+  `"pkgConfig": ["sdl2"]`; the assembler resolves module versions, cflags and libs through
+  `pkg-config` at build time (emission never invokes it), converts `-I` include directories to
+  `-isystem`, and folds module names and resolved versions into the toolchain fingerprint. Module
+  names are validated, and `pkgConfig` on any other profile is `assembly/profile-fields`. See
+  [Native libraries on C](#native-libraries-on-c) for the rule and diagnostics.
+- **Headless scripted mode is a host flag, not another adapter.** `--headless --script <file>`
+  skips SDL entirely. Hosted draw operations append normalized entries to a per-frame log
+  (`clear #rrggbb`, `rect x y w h filled #rrggbb`, `circle ...`, `line ...`, `triangle ...`; a
+  skipped call logs `skip <op> ...`; three-decimal numbers, `1`/`0` filled, lowercase RGB with
+  alpha omitted), and the host prints one line per presented frame: `frame <n> done=<0|1> |
+  <entries>` with entries joined by `"; "`. The script has one whitespace-separated token line per
+  frame after frame 0 (a blank line means no events): `keydown:<name>`, `keyup:<name>`,
+  `mousedown:<button>`, `mouseup:<button>`, `mouse:<x>,<y>`, `wheel:<delta>`, `quit`. The same
+  input-transition functions and draw helpers serve window and scripted modes, so both exercise
+  the same hosted-operation path.
 
-Hosted draw calls are via the `Draw` module and effect (`!Draw.Draw`). The `Color` type combines r/g/b/a (alpha blending). Five host-ops execute immediately during the entry (`clear(Color)`, `rect(x, y, w, h, filled, Color)`, `circle(x, y, r, filled, Color)`, `line(x1, y1, x2, y2, thickness, Color)`, `triangle(x1, y1, x2, y2, x3, y3, filled, Color)`). Hosted ops skip draws with non-finite coordinates or non-positive dimensions/radius/thickness; coordinate system is logical pixels with top-left origin, fixed window, and no HiDPI in this first cut. The host clears black before each frame and presents after the entry. Later adapters (Go, `ts-browser`, `wasm-direct-browser`) will map `Draw.*` to their respective libraries.
-
-Input is a nominal `Input` record with fields `dt`, `time`, `width`, `height`, `mouseX`, `mouseY`, `mouseDown` (held), `mousePressed`/`mouseReleased` (events), `keysDown`/`keysPressed`/`keysReleased`, `wheel`, `quit`. Predicates include `held(input, key)`, `pressed(input, key)`, `mouseHeld(input, button)` (`buttonPressed`, `buttonReleased` avoid collision with Input fields). Keys follow browser `KeyboardEvent.key` spelling (named keys like `ArrowUp`, printable characters like `" "`). Applications read Input destructuring (`let {dt, mouseY} = input`) rather than projecting or using `input.field` directly (the typed-IR verifier rejects direct nominal-record field projections).
-
-The host loop is repeatable: frame 0 calls `platformStart(zero Input)`, then for each frame calls `platformStep(prev state, prev Input)` unless previous `done` is true. Frame rendering runs during `draw` calls (host enters `Draw.*` sides) then presents. The host clears per-frame similarly to the `text-game` model, so skippers and alpha blending are consistent. After `done` is true or `quit` is set, the host renders the final frame and exits 0; a fatal trap exits 70; init failure exits 1.
-
-The `pkgConfig` field in the `c-native` adapter declares native libraries. For `local:game-2d` it uses `"pkgConfig": ["sdl2"]` and links SDL2 via pkg-config. The assembler probes for pkg-config and SDL2 versions at build time; builds skip with a warning when the toolchain is missing. Later adapters will declare their own `pkgConfig` for system libraries.
-
-Headless scripted mode is a single file with one line per frame (after frame 0 — blank line = no events). Tokens match those in input (e.g., `mouse:100,200`). Hosted operations log operations rather than drawing (`clear #rrggbb`, `rect x y w h filled #rrggbb`, etc.), and output lines follow `frame <n> done=<0|1> | <normalized log>` to enable deterministic corpus testing.
-
-**Tests:** run with `bun test ./test/platforms/game-2d.test.ts`. If clang, pkg-config or SDL2 are missing, the entire suite is skipped and reported as UNAVAILABLE. The suite checks contract diagnostics, Input predicates, lens-based state mutation, draw-call log order and normalize, skip rule, `done` and `quit` exit behavior, fatal program exit, and the smoke window-mode app (when a display exists).
-
-**Follow-ups:** Go adapter, `ts-browser` adapter, and resumed draw (alpha, text, polygons beyond triangles, images/sprites, audio, resizable windows, HiDPI, resolved retention of `draw` read-only lenses).
+Tests: [`test/platforms/game-2d.test.ts`](../test/platforms/game-2d.test.ts) covers contract
+diagnostics (missing `done`, wrongly typed `draw` or `step`, unannotated `width`, missing `title`),
+input delivery and held/pressed/released state, pong state mutations persisting through the `step`
+lens across frames (keys and mouse), draw-call order and the skip rule (including non-finite
+values), `done` and scripted `quit` exiting 0 on the rendered frame, a fatal trap application
+exiting 70, and a window-mode smoke when a display exists. The build/run cases skip with a visible
+`UNAVAILABLE` report when clang, pkg-config or SDL2 is missing; the contract diagnostics always
+run. `apps/pong.lm` is the example game (arrow keys or a/d/w/s for the left paddle, the mouse for
+the right, first to 5).
 
 ## Browser playground support
 
