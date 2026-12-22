@@ -337,24 +337,18 @@ and marking it done once complete; follow the repository workflow by moving this
 
 **Completed:**
 
-- Verified no dead code remained in schema-shapes.ts or schema-js.ts: only compatibility re-exports needed
-  (`CheckedSchemaShape` exported for external `compiler-core.ts` users; `CheckedSchema` used in
-  `schema-spec.ts` as alias for `SchemaSpec`).
-- Updated `test/changed.ts` mapping for all new/untracked schema test files (since Phase 6 added
-  `scripts/bench-schema-runtime.ts` plus all schema-specific tests: stage1-5, lists-JS, shapes-lists,
-  record-defaults, plan, JS runtime, conformance, spec-golden).
-- Added tech-debt note at step 12 (paths: `dsi/docs/spikes/tech-debt.md`, updated to point to
-  `docs/done/schema-spec-unification.md` and mark implementation complete).
-- Moved plan to `docs/done/schema-spec-unification.md` (git mv).
-- All targeted tests pass:
-    - `bun run typecheck` - all pass (zero type errors)
-    - `schema-conformance.test.ts` (4 fixtures) - all pass
-    - `schema-spec-golden.test.ts` (fingerprint/version checks) - all pass
-    - `schema-plan.test.ts` (21 tests) - all pass
-    - `schema-stage1.test.ts`, `schema-stage2.test.ts` - all pass (25 total)
-    - `schema-stage4.test.ts`, `schema-stage5.test.ts` - all pass (17 total)
-    - `schema-lists-js.test.ts`, `schema-shapes-lists.test.ts`, `record-defaults-schema.test.ts` - all pass (48 total)
-    - `schema-js-runtime.test.ts` - all pass (2 tests)
+- Verified no dead code remained in schema-shapes.ts or schema-js.ts: only compatibility re-exports
+  remained (`CheckedSchemaShape` exported for external `compiler-core.ts` users).
+- Updated `test/changed.ts` mapping for new schema files: `src/schema/spec.ts` and
+  `src/schema/plan.ts` use the established-ownership set, schema-specific test files select
+  themselves, and `scripts/bench-schema-runtime.ts` selects the JS runtime test.
+- Added the tech-debt note at step 12 pointing to `docs/done/schema-spec-unification.md` and
+  marking implementation complete.
+- Moved the plan to `docs/done/schema-spec-unification.md`.
+- All targeted tests pass: `bun run typecheck`, `schema-conformance.test.ts` (50 tests),
+  `schema-spec-golden.test.ts`, `schema-plan.test.ts` (21 tests), `schema-js-runtime.test.ts`,
+  the stage suites (`schema-stage1`–`schema-stage5`), `schema-lists-js.test.ts`,
+  `schema-shapes-lists.test.ts`, `record-defaults-schema.test.ts`, and `changed.test.ts`.
 - All schema targets generate artifacts with identical fingerprints (encoding version 4,
   transport version 3) and behave consistently across Laminar and JS runtimes.
 

@@ -115,6 +115,19 @@ test('schema conformance support files select the conformance suite instead of t
         }
     // A removed support file still cannot be mapped to an owner.
     expect(selection('test/support/schema-conformance/old.ts', 'D').mode).toBe('full');
+    // New schema spec/planner files have established ownership rather than escalating to full.
+    for (const path of ['src/schema/spec.ts', 'src/schema/plan.ts'])
+        expect(selection(path, 'A').mode, path).toBe('selected');
+    // Schema-specific tests and the runtime benchmark select their own owners.
+    for (const path of [
+        'test/schema-plan.test.ts',
+        'test/schema-conformance.test.ts',
+        'test/schema-spec-golden.test.ts',
+    ])
+        expect(selectedTests(path), path).toContain(`./${path}`);
+    expect(selectedTests('scripts/bench-schema-runtime.ts')).toContain(
+        './test/schema-js-runtime.test.ts',
+    );
     // Other files under test/support remain shared infrastructure.
     expect(selection('test/support/other.ts').mode).toBe('full');
     // Editing the compiled schema library or the JS artifact generator selects tests by import.

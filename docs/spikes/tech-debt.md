@@ -1155,18 +1155,15 @@ or localized; "complex" phases change contracts and need characterization tests.
 | 9    | Split platform config/link/check/project; replace probe-based requirement checking with compatibility checks. **Done**: [`platform-split.md`](../done/platform-split.md)                                   | complex                   |
 | 10   | Decompose `Inferencer` behind concern interfaces (ownership, effects/throws, annotations, nominal resolution, diagnostics). **Done**: [`inferencer-decomposition.md`](../done/inferencer-decomposition.md) | complex                   |
 | 11   | Complete shared-backend-core remaining slices; add runtime-semantics conformance tables. **Done**: [`shared-backend-core.md`](../done/shared-backend-core.md)                                              | complex                   |
-| 12   | Unify schema shape/codec specification; add a shared conformance set                                                                                                                                       | complex                   |
-
-    *Implementation plan*: [`docs/plans/schema-spec-unification.md`](../plans/schema-spec-unification.md)
-    **Done**: See [`docs/done/schema-spec-unification.md`](../done/schema-spec-unification.md) for implementation details and expectations fulfilled.
-
-| 13 | Consolidate web/CLI worker sessions and drivers; enforce dependency boundaries with a test | complex |
+| 12   | Unify schema shape/codec specification; add a shared conformance set. **Done**: [`schema-spec-unification.md`](../done/schema-spec-unification.md)                                                           | complex                   |
+| 13   | Consolidate web/CLI worker sessions and drivers; enforce dependency boundaries with a test                                             | complex                   |
 
 Implementation plans: step 6 [`graph-first-checking.md`](../done/graph-first-checking.md) (done),
 step 7 [`phase-owned-caches.md`](../done/phase-owned-caches.md) (done), step 8
 [`boundary-target-registry.md`](../done/boundary-target-registry.md) (done) with assembly
 drivers [`boundary-assembly-drivers.md`](../done/boundary-assembly-drivers.md) (done).
-Step 9 [`platform-split.md`](../done/platform-split.md) (done).
+Step 9 [`platform-split.md`](../done/platform-split.md) (done), step 12
+[`schema-spec-unification.md`](../done/schema-spec-unification.md) (done).
 
 Steps 3–5 are intentionally small and unblock the larger refactors. Step 6 should
 happen before step 7 so cache decorators wrap a single pipeline instead of two.
