@@ -1,3 +1,4 @@
+// laminar: dual
 // rejected: linear-live-at-throw. A statement held across a call that can fail, with no catch to release it.
 app { pf: platform "../platform" }
 import pf.Console

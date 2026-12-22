@@ -1,4 +1,5 @@
-each :: (() => ()) ={![]}> ()
-fn each(f) { f() }
+// laminar: dual
+each :: (mut () => mut ()) ={![]}> mut ()
+fn each(mut f) { f() }
 
 fn main() { each(fn () sleep(1)) }

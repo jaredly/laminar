@@ -1,1 +1,2 @@
+// laminar: dual
 fn f(~{x, ...r}) { 1 }

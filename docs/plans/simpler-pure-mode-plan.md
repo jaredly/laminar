@@ -115,12 +115,26 @@ fixtures when migrating the corpus.
   `rewritePure` and adds `// laminar: dual`. It edits text, so comments and formatting survive.
 - Delete it in phase 7.
 
-### Phase 5: migrate `.lm` corpora (simple)
+### Phase 5: migrate `.lm` corpora (simple, complete)
 - Move the teaching examples (`*-pure.lm` and the starter examples) to `examples/pure/`.
 - Run the script over the remaining pure-default `.lm` files: platform apps, `test/diagnostics`,
   `bench`, `test/platforms`, schema fixtures.
 - Regenerate the diagnostic `.txt` expectations and review the diffs against the phase 1
   inventory.
+
+The numbered starters and both `*-pure.lm` examples now live under `examples/pure/`. The
+latter two compute in memory because pure syntax excludes platform imports. Their hosted
+counterparts still provide interactive play and file output. The shared backend corpus
+keeps its line-based IDs by adding the temporary dual pragma to the extracted prelude.
+Its accepted and rejected cases are unchanged. Platform, schema and benchmark sources that
+already relied on dual semantics received only the temporary pragma. The hostile
+`lib-own-platform/Lib.lm` must start with its illegal header at offset zero.
+
+The diagnostic review retired `dual-only`, `pure-constant` and `function-copy` examples and
+moved the injection case to `inject-shared-closure`. The explicit dual version of
+`throws-mismatch` still reaches the intended error. All other diagnostic codes were stable.
+In phase 7, regenerate the diagnostics and run `bun run web:platforms` after stripping pragmas.
+In phase 8, remove the four temporary exceptions in `test/diagnostics-coverage.test.ts`.
 
 ### Phase 6: migrate inline test programs (simple, lengthy; split by test directory if needed)
 - Tests that check downstream behavior (IR, backends, platforms): convert the source strings to

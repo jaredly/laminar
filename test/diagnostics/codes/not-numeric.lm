@@ -1,4 +1,5 @@
-fn f(s) {
+// laminar: dual
+fn f(mut s) {
     -"a"
 }
 

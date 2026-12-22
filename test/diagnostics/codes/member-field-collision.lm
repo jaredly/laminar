@@ -1,4 +1,5 @@
+// laminar: dual
 type Point := {x: Int, y: Int}
 impl Point {
-    fn x(p) p
+    fn x(mut p) p
 }

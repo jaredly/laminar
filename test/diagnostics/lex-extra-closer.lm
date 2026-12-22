@@ -1,3 +1,4 @@
-fn f(x) { x }}
+// laminar: dual
+fn f(mut x) { x }}
 
 f(1)

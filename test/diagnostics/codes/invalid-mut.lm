@@ -1,3 +1,4 @@
-f :: (Chan(mut Int)) => ()
-fn f(c) { () }
+// laminar: dual
+f :: (mut Chan(mut Int)) => mut ()
+fn f(mut c) { () }
 1

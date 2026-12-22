@@ -1,3 +1,4 @@
+// laminar: dual
 // A message is a union: each case carries the values it needs and nothing else. (Before `derive
 // schema` could carry payload unions this was a kind enum plus `text` and `amount` slots.) The
 // cases are written in the schema's order, which is alphabetical.

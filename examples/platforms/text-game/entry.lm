@@ -1,3 +1,4 @@
+// laminar: dual
 // Appended to the application root by the platform's `link` declaration. The loop lives here,
 // not in a separate module, because this file is part of the application's own scope: every
 // iteration reads `fps`, `step`, `onKey`, `display` and `done` from the live definition table.

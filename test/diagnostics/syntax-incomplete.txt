@@ -1,5 +1,5 @@
 parse error [syntax]: this is not a complete expression
-  --> syntax-incomplete.lm:2:14
+  --> syntax-incomplete.lm:3:14
     |
-  2 |     let p = {a: , b: 2}
+  3 |     let p = {a: , b: 2}
     |              ^^^^^^^^^

@@ -1,3 +1,4 @@
+// laminar: dual
 platform "local:author-walkthrough"
 requires { main :: () ={Console.OutputError, Env.Error, !Console.Stdout, !Env.Read, !Random.Draw}> () }
 exposes [Console, Env, Random, Driver]

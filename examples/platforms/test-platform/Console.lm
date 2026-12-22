@@ -1,3 +1,4 @@
+// laminar: dual
 type Console := {}
 impl Console {
     hosted print :: (String) => ()

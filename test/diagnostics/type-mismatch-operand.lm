@@ -1,5 +1,6 @@
-fn f(x) {
-    let a = 1
+// laminar: dual
+fn f(mut x) {
+    let mut a = 1
     a + "two"
 }
 

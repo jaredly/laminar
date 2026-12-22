@@ -1,3 +1,4 @@
+// laminar: dual
 // Stable bottom-up mergesort
 // records are (key, original position).
 fn min(a, b) { if a < b then a else b }

@@ -1,3 +1,4 @@
+// laminar: dual
 import Worker
 
 // Timers are host events: `after` asks the host to deliver a tick once its clock reaches

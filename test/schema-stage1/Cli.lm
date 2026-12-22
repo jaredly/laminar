@@ -1,3 +1,4 @@
+// laminar: dual
 // A CLI consumer of the same schema interface. Its source never names an application field:
 // it walks the descriptor, tokenizes `--key value`, builds an Input tree, and lets the typed
 // decoder own shape, duplicate and unknown-key policy.

@@ -1,3 +1,4 @@
+// laminar: dual
 platform "local:stepper"
 requires {
     init :: () => Int

@@ -1,3 +1,4 @@
+// laminar: dual
 type S = [...r, A]
 
 1

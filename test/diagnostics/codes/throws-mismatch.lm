@@ -1,4 +1,5 @@
-fn later(f) {
+// laminar: dual
+fn later(mut f) {
     spawn(fn () { f() })
 }
 later(fn () { throw Big })

@@ -1,5 +1,5 @@
 type error [needy-dependency]: A function stored in a dependency cannot need dependencies itself, but this one needs a
-  --> codes/needy-dependency.lm:2:13
+  --> codes/needy-dependency.lm:3:13
     |
-  2 |  inject r = {f: (fn () { #a })}
+  3 |  inject r = {f: (fn () { #a })}
     |             ^

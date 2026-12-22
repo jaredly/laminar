@@ -1,3 +1,4 @@
+// laminar: dual
 // The view vocabulary an application's `view` returns. `Node(m)` is a tree whose interactive
 // leaves carry a message of the application's own `Msg` type: a click does not call back into
 // the program, it hands the host a message value to feed into the next `update`.

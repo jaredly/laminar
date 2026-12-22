@@ -1,5 +1,6 @@
+// laminar: dual
 fn f() {
-    let n = 1
+    let mut n = 1
     n(2)
 }
 

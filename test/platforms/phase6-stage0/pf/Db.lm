@@ -1,3 +1,4 @@
+// laminar: dual
 import Sql
 
 type resource Db

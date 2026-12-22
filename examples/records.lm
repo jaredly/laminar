@@ -1,6 +1,7 @@
+// laminar: dual
 
 fn main() {
-    let person = {name: "Lam", age: 5}
+    let mut person = {name: "Lam", age: 5}
     {
         let {name, age} = ~person
         name := "Yes"

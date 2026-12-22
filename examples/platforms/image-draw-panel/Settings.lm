@@ -1,3 +1,4 @@
+// laminar: dual
 import ./Mode
 import pf.Rgb
 

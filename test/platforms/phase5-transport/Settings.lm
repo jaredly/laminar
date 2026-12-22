@@ -1,3 +1,4 @@
+// laminar: dual
 // The application-supplied configuration used by the stage-2 transport tests. One schema
 // drives the generated JavaScript encoder, the canonical binary stream and the Laminar
 // decoder, so every backend must agree on the accepted values and stable error codes.

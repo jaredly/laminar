@@ -1,6 +1,6 @@
 parse error [syntax]: this `fn` is incomplete: it needs parameters and a body
-  --> syntax-fn-without-body.lm:1:1
+  --> syntax-fn-without-body.lm:2:1
     |
-  1 | fn f(x)
+  2 | fn f(x)
     | ^^^^^^^
   = help: write `fn name(a, b) { ... }`

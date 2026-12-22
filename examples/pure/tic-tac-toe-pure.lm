@@ -1,0 +1,70 @@
+// Replay a game. Edit the list of squares below or use ../tic-tac-toe.lm to play interactively.
+
+type Cell := [Empty, X, O]
+// the nine places on the board, left to right and top to bottom
+type Square := [C0, C1, C2, C3, C4, C5, C6, C7, C8]
+type Outcome := [Won(Cell), Draw]
+// where a square lives in the board vector
+fn slot(sq) {
+    match sq {
+        C0 -> 0
+        C1 -> 1
+        C2 -> 2
+        C3 -> 3
+        C4 -> 4
+        C5 -> 5
+        C6 -> 6
+        C7 -> 7
+        C8 -> 8
+    }
+}
+fn cellAt(sq, ~board) {!board[slot(sq)]}
+// who owns the line, or Empty if nobody does
+fn lineOwner(a, b, c, ~board) {
+    let first = cellAt(a, ~board)
+    if !first != Empty && !first == cellAt(b, ~board) && !first == cellAt(c, ~board) then first else Empty
+}
+fn winnerIn(lines, ~board) {
+    match lines {
+        [] -> Empty
+        [(a, b, c), ...rest] -> {
+            match lineOwner(a, b, c, ~board) {
+                Empty -> winnerIn(rest, ~board)
+                owner -> owner
+            }
+        }
+    }
+}
+fn winner(~board) {
+    winnerIn(
+        [
+            (C0, C1, C2), (C3, C4, C5), (C6, C7, C8), (C0, C3, C6), (C1, C4, C7), (C2, C5, C8), (C0, C4, C8), (C2, C4, C6)
+        ], ~board
+    )
+}
+fn other(player) {
+    match player {
+        X -> O
+        _ -> X
+    }
+}
+// Ignore occupied squares. Stop as soon as one player wins.
+fn play(player, moves, ~board) {
+    match moves {
+        [] -> Draw
+        [square, ...rest] -> {
+            if cellAt(!square, ~board) != Empty then play(player, rest, ~board) else {
+                board[slot(square)] := !player
+                match winner(~board) {
+                    Empty -> play(other(player), rest, ~board)
+                    owner -> Won(owner)
+                }
+            }
+        }
+    }
+}
+
+try {
+    let board = Vector.array(9, Empty)
+    play(X, [C0, C3, C1, C4, C2, C5, C6, C7, C8], ~board)
+} catch { _ -> Failed }

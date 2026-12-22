@@ -1,5 +1,6 @@
-fn f(x) {
+// laminar: dual
+fn f(mut x) {
     match x {
-        cnos(a, b) -> a
+        mut cnos(a, b) -> a
     }
 }

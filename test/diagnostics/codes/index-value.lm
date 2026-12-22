@@ -1,1 +1,2 @@
-fn (v) v[0]
+// laminar: dual
+fn (mut v) v[0]

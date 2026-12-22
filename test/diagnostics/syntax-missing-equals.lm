@@ -1,3 +1,4 @@
+// laminar: dual
 fn f(x) {
     let a = 1
     let b 2

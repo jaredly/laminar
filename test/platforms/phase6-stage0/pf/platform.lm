@@ -1,3 +1,4 @@
+// laminar: dual
 platform "local:spike"
 requires {
     main :: (~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()

@@ -1,3 +1,4 @@
+// laminar: dual
 // Deliberately narrow zlib milestone: one final stored block, <=65535 bytes.
 fn adler(i, a, b, ~bytes) {
     if i == Vector.size(~bytes) then b * 65536 + a else {

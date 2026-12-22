@@ -1,5 +1,5 @@
 type error [type-mismatch]: this pattern matches `(a, b)`, but the value matched is `Int`
-  --> type-mismatch-tuple-pattern.lm:2:9
+  --> type-mismatch-tuple-pattern.lm:3:13
     |
-  2 |     let (a, b) = 1
-    |         ^^^^^^ `(a, b)`
+  3 |     let mut (a, b) = 1
+    |             ^^^^^^ `(a, b)`

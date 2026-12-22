@@ -81,7 +81,7 @@ export function corpusCases(file: string): {
 } {
     const raw = readFileSync(join(import.meta.dir, '../..', file), 'utf8');
     const line = (loc: number) => raw.slice(0, loc).split('\n').length;
-    const prelude: string[] = [];
+    const prelude: string[] = ['// laminar: dual'];
     const cases: CorpusCase[] = [],
         rejectedDefinitions: { name: string; code: string }[] = [];
     let declaration: string | undefined;

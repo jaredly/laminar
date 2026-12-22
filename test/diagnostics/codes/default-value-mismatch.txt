@@ -1,6 +1,6 @@
 type error [type-mismatch]: the default for field `a` must be `Int`, but it is `Bool`
-  --> codes/default-value-mismatch.lm:1:21
+  --> codes/default-value-mismatch.lm:2:21
     |
-  1 | type X := {a: Int = true}
+  2 | type X := {a: Int = true}
     |                     ^^^^ `Bool`
     |               --- it is annotated here

@@ -1,3 +1,4 @@
+// laminar: dual
 fn bump(~xs) {
     match ~xs {
         [] -> ()
@@ -8,7 +9,7 @@ fn bump(~xs) {
     }
 }
 {
-    let x = [1,2,3]
+    let mut x = [1,2,3]
     bump(~x)
     x
 }

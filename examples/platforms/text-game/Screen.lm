@@ -1,3 +1,4 @@
+// laminar: dual
 // Screen.lm
 type Screen := {}
 impl Screen {

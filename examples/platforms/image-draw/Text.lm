@@ -1,3 +1,4 @@
+// laminar: dual
 // Small string helpers for the platform's tokenizer. The language has `String.charList` but no
 // slicing or scanning builtins, so this is ordinary library code like the schema fixtures.
 

@@ -1,3 +1,4 @@
+// laminar: dual
 platform "local:keeper"
 requires {
     type State

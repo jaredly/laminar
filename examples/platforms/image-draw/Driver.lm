@@ -1,3 +1,4 @@
+// laminar: dual
 // The platform's generic driver. It is parameterized by the application's schema and entry, so
 // it never names an application field: tokenization, validation and construction all go through
 // the shared `Schema` decoder, and the canvas is created, presented and released here.

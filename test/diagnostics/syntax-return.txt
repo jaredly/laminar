@@ -1,6 +1,6 @@
 parse error [syntax]: Laminar has no `return`
-  --> syntax-return.lm:2:5
+  --> syntax-return.lm:3:5
     |
-  2 |     return x
+  3 |     return x
     |     ^^^^^^
   = help: leave out `return`: a block has the value of its last expression

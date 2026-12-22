@@ -1,6 +1,7 @@
+// laminar: dual
 type Id := Int
 impl Id {
-    fn clamp(n) { n }
-    fn twice(n) { clamp(clamp(n)) }
+    fn clamp(mut n) { n }
+    fn twice(mut n) { clamp(clamp(n)) }
 }
-fn clamp(n) { n }
+fn clamp(mut n) { n }

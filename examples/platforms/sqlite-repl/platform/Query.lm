@@ -1,3 +1,4 @@
+// laminar: dual
 // Convenience queries built from the typed `Db` and `Stmt` operations. Ordinary Laminar code: it
 // has no authority beyond what those operations grant, and it lives in its own module because it
 // mentions both resources (stage-0 finding V1).

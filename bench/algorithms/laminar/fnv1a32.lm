@@ -1,3 +1,4 @@
+// laminar: dual
 // Packed bytes, wrapping U32 operations. Bit-at-a-time CRC, not a table or hardware CRC.
 fn readHashBytes(i, ~v) {
     if i == Vector.size(~v) then () else { v[i] := U8.fromInteger(readInt())

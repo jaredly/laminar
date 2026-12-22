@@ -1,2 +1,3 @@
-f :: () ={Int}> Int
+// laminar: dual
+f :: () ={Int}> mut Int
 fn f() { 1 }

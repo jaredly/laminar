@@ -1,4 +1,5 @@
-fn f(x) {
+// laminar: dual
+fn f(mut x) {
     if x then 1 else "no"
 }
 

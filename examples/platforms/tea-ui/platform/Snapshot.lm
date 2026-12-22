@@ -1,3 +1,4 @@
+// laminar: dual
 // Snapshots: a model (or a message) as the canonical `Schema.Input` byte encoding, version 2.
 // `Schema.decodeBytes` already reads it; this module is the missing writer, ordinary Laminar code
 // over the portable `Schema.Input` algebra (docs/plans/platforms-plan-phase6.md, stage 6).

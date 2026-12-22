@@ -1,3 +1,4 @@
+// laminar: dual
 type Channel := {}
 impl Channel {
     effect Transfer

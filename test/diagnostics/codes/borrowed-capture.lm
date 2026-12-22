@@ -1,4 +1,5 @@
-{let x = 1
- let f = fn () ~{lens v <- 2
+// laminar: dual
+{let mut x = 1
+ let mut f = fn () ~{lens v <- 2
  x := v}
  ()}

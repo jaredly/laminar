@@ -1,3 +1,4 @@
+// laminar: dual
 app { pf: platform "../../platform" }
 import pf.Privileged
 

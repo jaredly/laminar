@@ -1,2 +1,3 @@
-other :: (a) => a
-fn id(x) x
+// laminar: dual
+other :: (mut a) => mut a
+fn id(mut x) x

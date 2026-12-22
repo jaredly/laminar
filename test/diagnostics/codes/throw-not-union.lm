@@ -1,1 +1,2 @@
+// laminar: dual
 fn f() { throw 1 }

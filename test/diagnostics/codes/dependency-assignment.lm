@@ -1,1 +1,2 @@
+// laminar: dual
 fn f() { #x := 1 }

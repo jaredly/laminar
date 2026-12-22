@@ -6,7 +6,7 @@ import { join } from 'node:path';
 
 const cli = join(import.meta.dir, '../cli/laminar.ts');
 const root = join(import.meta.dir, '..');
-const example = join(root, 'examples/1-plain-fns.lm');
+const example = join(root, 'examples/pure/1-plain-fns.lm');
 
 /** The real CLI, so flag parsing and the Node wiring are both exercised. */
 const laminar = (args: string[], input?: string) =>

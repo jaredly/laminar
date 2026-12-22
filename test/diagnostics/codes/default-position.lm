@@ -1,2 +1,3 @@
+// laminar: dual
 type S = {a: Int = 5}
-fn use(s: S) { s }
+fn use(mut s: S) { s }

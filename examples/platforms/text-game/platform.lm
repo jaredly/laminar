@@ -1,3 +1,4 @@
+// laminar: dual
 platform "local:text-game"
 requires {
     type State

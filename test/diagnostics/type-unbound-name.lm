@@ -1,5 +1,6 @@
-fn f(count) {
-    let a = 1
+// laminar: dual
+fn f(mut count) {
+    let mut a = 1
     cout + a
 }
 

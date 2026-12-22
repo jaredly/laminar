@@ -1,5 +1,5 @@
 parse error [lex]: a character literal cannot be empty: ''
-  --> lex-empty-char.lm:1:10
+  --> lex-empty-char.lm:2:10
     |
-  1 | fn f() { '' }
+  2 | fn f() { '' }
     |          ^^

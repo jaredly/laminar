@@ -1,1 +1,2 @@
-fn loop(x) loop([x])
+// laminar: dual
+fn loop(mut x) loop([x])

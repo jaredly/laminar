@@ -27,7 +27,7 @@ const app = (name: string, source: string) => {
 const header = 'app { host: platform "laminar:default" }\n';
 const strict = ['--type-errors', 'strict'];
 const plainFunctions = readFileSync(
-    new URL('../../examples/1-plain-fns.lm', import.meta.url),
+    new URL('../../examples/pure/1-plain-fns.lm', import.meta.url),
     'utf8',
 );
 // Migrate the plain-functions example's final tuple to explicit scalar interpolation.

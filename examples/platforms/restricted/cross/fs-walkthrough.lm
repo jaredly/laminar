@@ -1,3 +1,4 @@
+// laminar: dual
 app { pf: platform "../../author-walkthrough/step2" }
 import ./FsReport
 

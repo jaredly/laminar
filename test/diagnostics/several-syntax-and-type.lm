@@ -1,3 +1,4 @@
+// laminar: dual
 fn parses(x) {
     let y 2
     y

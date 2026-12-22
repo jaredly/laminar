@@ -1,3 +1,4 @@
+// laminar: dual
 app { pf: platform "../portable-cli" }
 import pf.Console
 

@@ -1,5 +1,5 @@
 type error [inexact-borrowed-record]: A borrowed match with constructors rebuilds its records, so a record pattern in it must list every field
-  --> codes/inexact-borrowed-record.lm:3:9
+  --> codes/inexact-borrowed-record.lm:4:9
     |
-  3 |         {x, ...r} -> ()
+  4 |         {x, ...r} -> ()
     |         ^^^^^^^^^

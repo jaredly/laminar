@@ -1,3 +1,4 @@
+// laminar: dual
 type Mode := [
     /// Still being edited.
     Draft

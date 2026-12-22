@@ -1,3 +1,4 @@
+import { examplePath } from './aggregate-fixtures.ts';
 import { testPlatformDirectory } from '../platforms/test-platform.ts';
 // Run from ts/: bun test/optimized-ir/capture-stage7.ts
 // Refresh review modules from the actual CLI; preserve historical stage metrics.
@@ -18,11 +19,11 @@ const run = (args: string[], input?: string) => {
 
 export function captureReviewArtifacts() {
     return names.map((name) => {
-        const source = readFileSync(join(root, `examples/${name}.lm`), 'utf8');
+        const source = readFileSync(examplePath(name), 'utf8');
         const code = run([
             'cli/laminar.ts',
             'emit',
-            `examples/${name}.lm`,
+            examplePath(name),
             '--platform',
             testPlatformDirectory,
             '--target',

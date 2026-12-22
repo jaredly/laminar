@@ -1,3 +1,4 @@
+// laminar: dual
 // Appended to the application root by the platform linker.
 platformRun :: () ={!Console.Stdout, !Task.Fork, !Channel.Transfer, !Clock.Pause}> Int
 fn platformRun() { Driver.run(main) }

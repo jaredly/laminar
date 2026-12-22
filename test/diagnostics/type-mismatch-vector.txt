@@ -1,5 +1,5 @@
 type error [type-mismatch]: this element of the vector must be `Int`, but it is `String`
-  --> type-mismatch-vector.lm:1:9
+  --> type-mismatch-vector.lm:2:9
     |
-  1 | [:1, 2, "three":]
+  2 | [:1, 2, "three":]
     |         ^^^^^^^ `String`

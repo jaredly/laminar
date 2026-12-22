@@ -1,3 +1,4 @@
+// laminar: dual
 // The owner side of the stage 1 proof. `Settings` is opaque, so only this file can construct
 // it. `schema()` is the hand-written stand-in for the member that `derive schema` will generate;
 // it returns a `Schema(Settings)` whose decoder is the only public route to a Settings value.

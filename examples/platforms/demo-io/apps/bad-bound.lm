@@ -1,3 +1,4 @@
+// laminar: dual
 // A bound below 1 is the checked InvalidRandomBound error: the driver exits 64.
 app { pf: platform "../" }
 import pf.Random

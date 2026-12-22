@@ -1,3 +1,4 @@
+// laminar: dual
 app { pf: platform "../step0" }
 import pf.Console
 

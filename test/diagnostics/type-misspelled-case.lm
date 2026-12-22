@@ -1,7 +1,8 @@
-fn area(s) {
+// laminar: dual
+fn area(mut s) {
     match s {
-        Circle(r) -> r
-        Square(w) -> w
+        mut Circle(r) -> r
+        mut Square(w) -> w
     }
 }
 

@@ -1,3 +1,4 @@
+// laminar: dual
 type T := [a(Int)]
 
 1

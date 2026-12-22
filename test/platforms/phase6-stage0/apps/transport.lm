@@ -1,3 +1,4 @@
+// laminar: dual
 app { pf: platform "../pf" }
 import pf.Console
 import pf.Db

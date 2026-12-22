@@ -1,1 +1,2 @@
+// laminar: dual
 type t(a, a) = a

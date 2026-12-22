@@ -1,3 +1,4 @@
+// laminar: dual
 import ./Item
 
 // A list of records in the model. The platform saves it with its derived schema, so the list is

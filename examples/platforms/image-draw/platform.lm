@@ -1,3 +1,4 @@
+// laminar: dual
 platform "local:image-draw"
 requires {
     type Config derives schema

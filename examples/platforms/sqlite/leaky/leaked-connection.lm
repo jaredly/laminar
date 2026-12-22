@@ -1,3 +1,4 @@
+// laminar: dual
 // rejected: linear-unconsumed. A second connection that is never closed.
 app { pf: platform "../platform" }
 import pf.Console

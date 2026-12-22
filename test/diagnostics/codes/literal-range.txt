@@ -1,5 +1,5 @@
 type error [literal-range]: 9223372036854775808 does not fit in an Int
-  --> codes/literal-range.lm:1:2
+  --> codes/literal-range.lm:2:2
     |
-  1 | {9223372036854775808}
+  2 | {9223372036854775808}
     |  ^^^^^^^^^^^^^^^^^^^

@@ -3,8 +3,8 @@ import { join } from 'node:path';
 
 const example = (name: string) =>
     readFileSync(join(import.meta.dir, '../../examples', name), 'utf8');
-const plain = example('1-plain-fns.lm');
-const lens = example('2-little-lens.lm');
+const plain = example('pure/1-plain-fns.lm');
+const lens = example('pure/2-little-lens.lm');
 
 export const witnesses = [
     { name: 'plain', source: plain, result: [25, 15] },

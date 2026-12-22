@@ -1,4 +1,5 @@
+// laminar: dual
 type Id = Int
 impl Id {
-    fn next(n) { n + 1 }
+    fn next(mut n) { n + 1 }
 }

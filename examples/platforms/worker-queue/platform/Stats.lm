@@ -1,3 +1,4 @@
+// laminar: dual
 // Counters in the host, shared by every entry on every instance. Concurrency mode: synchronized.
 // The host updates a counter atomically, so concurrent entries that each call `incr` once see
 // distinct results and the counter ends at the number of calls. (The alternative a resource may

@@ -1,3 +1,4 @@
+// laminar: dual
 // The application-supplied type in stage 5. A platform or host wrapper needs only its
 // authorized schema capability: the name it is imported under (`Config`) is an alias, never a
 // second type.

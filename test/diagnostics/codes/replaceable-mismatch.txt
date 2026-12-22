@@ -1,5 +1,5 @@
 type error [replaceable-mismatch]: A lens whose whole value can be replaced does not match one built from a constructor of borrowed fields
-  --> codes/replaceable-mismatch.lm:1:1
+  --> codes/replaceable-mismatch.lm:2:1
     |
-  1 | r :: (~Int) => =Int
+  2 | r :: (~Int) => =Int
     | ^

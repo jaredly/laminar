@@ -1,3 +1,4 @@
+// laminar: dual
 type pair(a, b) = (a, b)
-f :: (pair(Float)) => Float
-fn f(x) 1
+f :: (mut pair(Float)) => mut Float
+fn f(mut x) 1

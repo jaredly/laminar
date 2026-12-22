@@ -1,4 +1,5 @@
-mapInPlace :: (~a, (a) ={e}> a) ={e}> ()
-fn mapInPlace(~x, f) {
+// laminar: dual
+mapInPlace :: (~a, mut (mut a) ={e}> mut a) ={e}> mut ()
+fn mapInPlace(~x, mut f) {
  x := f(x)
  () }

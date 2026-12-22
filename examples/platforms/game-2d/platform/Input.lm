@@ -1,3 +1,4 @@
+// laminar: dual
 // One nominal input record per frame. *Down lists are held state;
 // *Pressed and *Released are the events received since the previous frame, in
 // arrival order (auto-repeat is a separate press). Key names follow browser

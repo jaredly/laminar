@@ -1,3 +1,4 @@
+// laminar: dual
 import Console
 import Fs
 import Privileged // platform-internal: the driver could use it, an application cannot import it

@@ -1,2 +1,3 @@
+// laminar: dual
 platformRun :: () ={!Sql.Open, !Sql.Read, !Sql.Write, !Console.Stdout}> Int
 fn platformRun() { Driver.run(main) }

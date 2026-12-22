@@ -1,3 +1,4 @@
+// laminar: dual
 // The one checked error `update` may throw. A rejected message leaves the model exactly as it
 // was: the driver reports the reason and returns the model it was given.
 type Ui := []

@@ -1,1 +1,2 @@
+// laminar: dual
 fn (~x) fst(~x)

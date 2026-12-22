@@ -1,2 +1,3 @@
-fn withName(m) { {...m, name: "Yes"} }
+// laminar: dual
+fn withName(mut m) { {...m, name: "Yes"} }
 withName({name: 42})

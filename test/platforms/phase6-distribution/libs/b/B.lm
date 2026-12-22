@@ -1,3 +1,4 @@
+// laminar: dual
 import deps/shared/Shared
 
 // Consumes a Shared.Token.

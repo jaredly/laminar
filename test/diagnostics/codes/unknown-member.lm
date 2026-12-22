@@ -1,5 +1,6 @@
+// laminar: dual
 type Point := Int
 impl Point {
-    fn add(a, b) { a + b }
+    fn add(mut a, mut b) { a + b }
 }
 fn f() { Point.ad(1, 2) }

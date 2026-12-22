@@ -1,5 +1,6 @@
-fn f(b) {
-    let v = match b {
+// laminar: dual
+fn f(mut b) {
+    let mut v = match b {
         true -> A
         false -> B
     }

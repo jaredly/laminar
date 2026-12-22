@@ -1,3 +1,4 @@
+// laminar: dual
 fn f() { '' }
 
 f()

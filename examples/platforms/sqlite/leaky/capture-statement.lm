@@ -1,3 +1,4 @@
+// laminar: dual
 // rejected: borrowed-capture. A closure that captures a borrowed statement.
 app { pf: platform "../platform" }
 import pf.Console

@@ -1,3 +1,4 @@
+// laminar: dual
 // Request and response as closed records, the only shapes the wire carries. A list of records is
 // not transferable, so headers travel as one string of `name: value` lines separated by `\n`:
 // request header names are lower-cased and sorted, one line per value, and every value is valid

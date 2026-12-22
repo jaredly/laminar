@@ -1,2 +1,3 @@
+// laminar: dual
 r :: (~Int) => =Int
 fn r(~x) ~x

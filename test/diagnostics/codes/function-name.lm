@@ -1,3 +1,4 @@
-fn Make(x) { x }
+// laminar: dual
+fn Make(mut x) { x }
 
 fn f() { 1 }

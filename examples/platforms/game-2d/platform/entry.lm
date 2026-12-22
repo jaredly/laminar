@@ -1,3 +1,4 @@
+// laminar: dual
 // Platform entry wrappers, linked into the app root. They package the app's
 // contract requirements and delegate the per-frame loop to Driver.
 fn platformConfig(): Driver.Config {

@@ -1,3 +1,4 @@
+// laminar: dual
 app { pf: platform "./platforms/demo-io" }
 import pf.Console
 
@@ -7,11 +8,11 @@ import pf.Console
  */
 // ~a means the same as a/a,
 // so this has type `Float/Int -> ()`, modifying the integer it was passed in place.
-inc :: (~Float) => ()
+inc :: (~Float) => mut ()
 fn inc(~x) {x := x + 1}
 
 test "inc" {
-    let x = 5
+    let mut x = 5
     inc(~x)
     assertEqual(x, 6)
 }
@@ -22,28 +23,28 @@ fn fst2(~(x, y)) ~x
 fn snd(~(x, y)) ~y
 
 test "nested lens" {
-    let x = (1, 2)
-    let z = {
+    let mut x = (1, 2)
+    let mut z = {
         let y = ~fst2(~x)
         y := 5
     }
     assertEqual((z, x), (1, (5, 2)))
 }
 
-incFst :: (~(Float, a)) => ()
+incFst :: (~(Float, a)) => mut ()
 fn incFst(~x) inc(~fst(~x))
 
 test "incfst" {
-    let x = (1, 4)
+    let mut x = (1, 4)
     incFst(~x)
     assertEqual(x, (2, 4))
 }
 
-idf :: (~a) => ()
+idf :: (~a) => mut ()
 fn idf(~x) ()
 
 test "idf" {
-    let x = 2
+    let mut x = 2
     idf(~x)
     assertEqual(x, 2)
 }
@@ -52,8 +53,8 @@ idl :: (a/b) => a/b
 fn idl(~x) ~x
 
 test "idl" {
-    let x = 2
-    let z = {
+    let mut x = 2
+    let mut z = {
         let m = ~idl(~x)
         m := 4
     }
@@ -64,22 +65,22 @@ united :: (~a) => ~()
 fn united(~x) ~()
 
 test "united" {
-    let x = 2
-    let z = {
+    let mut x = 2
+    let mut z = {
         let m = ~united(~x)
         m := ()
     }
     assertEqual((z, x), ((), 2))
 }
 
-fn gimme(initial) ~{
+fn gimme(mut initial) ~{
     lens b <- initial
     ()
 }
 
 test "gimme" {
-    let x = 2
-    let z = {
+    let mut x = 2
+    let mut z = {
         let m = ~gimme(5)
         m := ()
     }
@@ -104,8 +105,8 @@ but right now I don't.
 (1, 3, 2)
 */
 test "ok" {
-    let m = ()
-    let n = {
+    let mut m = ()
+    let mut n = {
         let ok = ~{
             lens b <- 5
             m := b
@@ -119,7 +120,7 @@ swap :: ((a, b)/(c, d)) => (b, a)/(d, c)
 fn swap(~(x, y)) ~(y, x)
 
 test "swap" {
-    let x = (1, 2)
+    let mut x = (1, 2)
     {
         let z = ~swap(~x)
         incFst(~z)
@@ -128,16 +129,16 @@ test "swap" {
 }
 
 test "incfst swap" {
-    let x = (1, 2)
+    let mut x = (1, 2)
     {incFst(~swap(~x))}
     assertEqual(x, (1,3))
 }
 
-united' :: (~a) => ()
+united' :: (~a) => mut ()
 fn united'(~x) ()
 
 test "united2" {
-    let x = 1
+    let mut x = 1
     united'(~x)
     assertEqual(x, 1)
 }
@@ -145,22 +146,22 @@ test "united2" {
 makeunit :: (()) => mut ~()
 fn makeunit(()) ~()
 
-take :: (a/()) => a
+take :: (a/()) => mut a
 fn take(~a) {a := ()}
 
 test "take" {
-    let x = 1
+    let mut x = 1
     take(~x)
     assertEqual(x, ())
 }
 
-map :: ((a) => b, a/b) => ()
-fn map(f, ~x) {x := f(x)}
+map :: (mut (mut a) => mut b, a/b) => mut ()
+fn map(mut f, ~x) {x := f(x)}
 
-fn double(x) {(x * 2)}
+fn double(mut x) {(x * 2)}
 
 test "map double" {
-    let x = 10
+    let mut x = 10
     map(double, ~x)
     assertEqual(x, 20)
 }
@@ -171,12 +172,12 @@ test "nothing" {
 }
 
 test "multi" {
-    fn multi(a, b, c) {(a, b + c)}
+    fn multi(mut a, mut b, mut c) {(a, b + c)}
     assertEqual(multi(2, 3, 4), (2,7))
 }
 
-unmap :: ((a/b) => (), a) => b
-fn unmap(f, x) {
+unmap :: (mut (a/b) => mut (), mut a) => mut b
+fn unmap(mut f, mut x) {
     f(~x)
     x
 }
@@ -184,8 +185,8 @@ fn unmap(f, x) {
 test "unmap" {assertEqual(unmap(inc, 5), 6)}
 
 test "swapp" {
-    let a = (1, 2)
-    let m = {
+    let mut a = (1, 2)
+    let mut m = {
         let x = ~swap(~a)
         5
     }
@@ -195,33 +196,33 @@ test "swapp" {
 fn swap2(~v) ~swap(~v)
 
 test "fst swap" {
-    let x = (1, 2)
+    let mut x = (1, 2)
     inc(~fst(~swap2(~x)))
     assertEqual(x, (1,3))
 }
 
-fcomp :: ((b/b') => c/c', (a/a') => b/b', a/a') => c/c'
-fn fcomp(g, f, ~x) {~g(~f(~x))}
+fcomp :: (mut (b/b') => c/c', mut (a/a') => b/b', a/a') => c/c'
+fn fcomp(mut g, mut f, ~x) {~g(~f(~x))}
 
 test "fcomp" {
-    let x = ((1, 2), 3)
+    let mut x = ((1, 2), 3)
     fcomp(fst, fst, ~x) := 5
     assertEqual(x, ((5,2),3))
 }
 
-over :: (((a) => b), ((c/d) => a/b), c) => d
-fn over(f, g, x) {
+over :: ((mut (mut a) => mut b), (mut (c/d) => a/b), mut c) => mut d
+fn over(mut f, mut g, mut x) {
     map(f, ~g(~x))
     x
 }
 
 test "over double" {
-    let x = (5, 2)
+    let mut x = (5, 2)
     assertEqual(over(double, fst, (5, 2)), (10, 2))
 }
 
 // join :: ((a/a' => b/b'), (c/c' => d/d'), (a,c)/(a',c')) => (b,d)/(b',d')
-fn join(f, g, ~(x, y)) ~(f(~x), g(~y))
+fn join(mut f, mut g, ~(x, y)) ~(f(~x), g(~y))
 
 // funcurry :: (a/a' -> b/b' -> c/c') -> (a, b)/(a', b') -> c/c'
 // fn funcurry(f, ~(x, y)) ~f(~(x, y))
@@ -231,7 +232,7 @@ fn join(f, g, ~(x, y)) ~(f(~x), g(~y))
 fn swapPair(~(x, y)) {y := x := y}
 
 test "swapPair" {
-    let x = (1, 2)
+    let mut x = (1, 2)
     swapPair(~x)
     assertEqual(x, (2,1))
 }
@@ -270,7 +271,7 @@ closeFile :: Handle -> ~World -> ()
 // pop :: ~(List Float) -> Float
 fn pop(~xs) (
     match xs {
-        [y, ...ys] -> {
+        mut [y, ...ys] -> {
             xs := ys
             y
         }
@@ -283,7 +284,7 @@ fn pop(~xs) (
 
 test "ok folks" {
     try {
-        let x = [1, 2, 3]
+        let mut x = [1, 2, 3]
         pop(~x)
         assertEqual(x, [2,3])
     } catch {_ -> ()}
@@ -291,17 +292,17 @@ test "ok folks" {
 
 // Push an element onto a list in-place.
 // push :: Float -> ~(List Float) -> ()
-fn push(x, ~xs) {xs := [x, ...xs]}
+fn push(mut x, ~xs) {xs := [x, ...xs]}
 
 test "push" {
-    let x = [1, 2]
+    let mut x = [1, 2]
     push(5, ~x)
     assertEqual(x, [5,1,2])
 }
 
 // Making sure match on string works
 test "match on string" {
-    let x = "Hello"
+    let mut x = "Hello"
     assertEqual(match x {
         "One" -> 5
         "Hello" -> 10
@@ -310,40 +311,40 @@ test "match on string" {
 }
 
 // exec :: List (Either Float Char) -> ~(List Float, World) -> ()
-fn exec(is, ~(stk, w)) (
+fn exec(mut is, ~(stk, w)) (
     match is {
         [] -> ()
-        [Left(n), ...is] -> {
+        mut [Left(n), ...is] -> {
             push(n, ~stk)
             exec(is, ~(stk, w))
         }
-        [Right("+"), ...is] -> {
+        mut [Right("+"), ...is] -> {
             push(pop(~stk) + pop(~stk), ~stk)
             exec(is, ~(stk, w))
         }
-        [Right("-"), ...is] -> {
+        mut [Right("-"), ...is] -> {
             push(pop(~stk) - pop(~stk), ~stk)
             exec(is, ~(stk, w))
         }
-        [Right("*"), ...is] -> {
+        mut [Right("*"), ...is] -> {
             push(pop(~stk) * pop(~stk), ~stk)
             exec(is, ~(stk, w))
         }
-        [Right("/"), ...is] -> {
+        mut [Right("/"), ...is] -> {
             push(pop(~stk) / pop(~stk), ~stk)
             exec(is, ~(stk, w))
         }
-        [Right("p"), ...is] -> {
+        mut [Right("p"), ...is] -> {
             Console.print("Ya ${pop(~stk)}")
             exec(is, ~(stk, w))
         }
-        [Right("d"), ...is] -> {
-            let x = pop(~stk)
+        mut [Right("d"), ...is] -> {
+            let mut x = pop(~stk)
             push(dup(~x), ~stk)
             push(x, ~stk)
             exec(is, ~(stk, w))
         }
-        [Right(x), ...is] -> {
+        mut [Right(x), ...is] -> {
             // putStrLn("Unrecognised operation:", ~w)
             Console.print(x)
             exec(is, ~(stk, w))
@@ -351,9 +352,9 @@ fn exec(is, ~(stk, w)) (
     }
 )
 
-fn run(is) {
-    let stk = []
-    let w = 0
+fn run(mut is) {
+    let mut stk = []
+    let mut w = 0
     exec(is, ~(stk, w))
     stk
 }
@@ -379,7 +380,7 @@ test "run 52 - 5 * 10" {
 //
 // First we need to establish some basic functions on lists.
 // negate :: Bool -> Bool
-fn negate(b) (
+fn negate(mut b) (
     match b {
         true -> false
         false -> true
@@ -390,10 +391,10 @@ test "negate" {assertEqual(negate(true), false)}
 
 // Consumes the input.
 // length' :: List String -> Float
-fn length'(xs) (
+fn length'(mut xs) (
     match xs {
         [] -> 0
-        [y, ...ys] -> {
+        mut [y, ...ys] -> {
             // drop(y)
             1 + length'(ys)
         }
@@ -411,24 +412,24 @@ fn length(~xs) (
 )
 
 test "length ~" {
-    let x = [1, 2, 3]
+    let mut x = [1, 2, 3]
     assertEqual((length(~x), x), (3, [1, 2, 3]))
 }
 
 
-split :: (Char, List(Char)) => (List(Char), List(Char))
-fn split(c, xs) (
+split :: (mut Char, mut List(Char)) => mut (List(Char), List(Char))
+fn split(mut c, mut xs) (
     match xs {
         [] -> {
             ([], [])
         }
-        [x, ...xs] -> (
+        mut [x, ...xs] -> (
             match (dup(~x) == dup(~c)) {
                 true -> {
                     ([], xs)
                 }
                 false -> {
-                    let (y, z) = split(c, xs)
+                    let mut (y, z) = split(c, xs)
                     ([x, ...y], z)
                 }
             }
@@ -436,21 +437,21 @@ fn split(c, xs) (
     }
 )
 
-splitMany :: (Char, List(Char)) => List(List(Char))
-fn splitMany(c, xs) (
+splitMany :: (mut Char, mut List(Char)) => mut List(List(Char))
+fn splitMany(mut c, mut xs) (
     match split(dup(~c), xs) {
-        (word, []) -> {
+        mut (word, []) -> {
             [word]
         }
-        (word, tail) -> [word, ...splitMany(c, tail)]
+        mut (word, tail) -> [word, ...splitMany(c, tail)]
     }
 )
 
 // words :: String -> List String
-fn words(text) splitMany(' ', text)
+fn words(mut text) splitMany(' ', text)
 
 // lines :: String -> List String
-fn lines(text) splitMany('\n', text)
+fn lines(mut text) splitMany('\n', text)
 
 // fileWords :: ~(World, Handle) -> Float
 fn fileWords(~(w, f)) length'(words(String.charList(#readFile(~(w, f)))))
@@ -459,8 +460,8 @@ fn fileWords(~(w, f)) length'(words(String.charList(#readFile(~(w, f)))))
 fn fileLines(~(w, f)) length'(lines(String.charList(#readFile(~(w, f)))))
 
 // avg :: ~World -> ()
-fn avg(fileName, ~w) {
-    let f = #openFile(fileName, ~w)
+fn avg(mut fileName, ~w) {
+    let mut f = #openFile(fileName, ~w)
     #putStrLn(
         "This source file has the following average number of words per line:", ~w
     )
@@ -552,16 +553,16 @@ execDemo ~w =
   putStrLn "Final stack was:" ~w
   print stack ~w
   */
-fn range(n) {
+fn range(mut n) {
     match n {
         0 -> []
-        n -> [dup(~n), ...range(n - 1)]
+        mut n -> [dup(~n), ...range(n - 1)]
     }
 }
 
 fn main() {
     match range(10) {
-        [first, ..._] -> Console.print("range(10) starts at ${first}")
+        mut [first, ..._] -> Console.print("range(10) starts at ${first}")
         [] -> Console.print("empty")
     }
 }

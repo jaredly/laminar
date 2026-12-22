@@ -1,5 +1,5 @@
 type error [type-name-case]: The name of a `:=` type starts with a capital letter, since `id.` would be read as a field of `id`
-  --> codes/type-name-case.lm:1:6
+  --> codes/type-name-case.lm:2:6
     |
-  1 | type id := Int
+  2 | type id := Int
     |      ^^

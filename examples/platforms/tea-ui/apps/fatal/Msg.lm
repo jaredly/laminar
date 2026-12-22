@@ -1,3 +1,4 @@
+// laminar: dual
 type Msg := [
     /// Add one.
     Increment

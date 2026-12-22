@@ -1,3 +1,4 @@
-{let v = [:1:]
+// laminar: dual
+{let mut v = [:1:]
 let x = ~v[0]
 v}

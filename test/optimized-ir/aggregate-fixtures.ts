@@ -23,7 +23,12 @@ const platformless = (source: string) =>
 export const examplePath = (name: string) =>
     name === 'errors'
         ? join(import.meta.dir, 'fixtures/errors.lm')
-        : join(import.meta.dir, '../../examples', name + '.lm');
+        : join(
+              import.meta.dir,
+              '../../examples',
+              ['1-plain-fns', '2-little-lens'].includes(name) ? 'pure' : '',
+              name + '.lm',
+          );
 export const exampleSource = (name: string) =>
     platformless(readFileSync(examplePath(name), 'utf8'));
 export const errorsOutput =

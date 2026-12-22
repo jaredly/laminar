@@ -1,6 +1,7 @@
+// laminar: dual
 type A := [One]
 type B := [One]
-fn f(x) {
+fn f(mut x) {
     match x {
         A.One -> 1
         B.One -> 2

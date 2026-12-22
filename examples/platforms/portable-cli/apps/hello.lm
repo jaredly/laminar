@@ -1,3 +1,4 @@
+// laminar: dual
 // hello on the portable-cli platform: the same program the native adapters print.
 app { pf: platform "../" }
 import pf.Console

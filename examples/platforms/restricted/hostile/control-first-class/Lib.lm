@@ -1,3 +1,4 @@
+// laminar: dual
 type Lib := {}
 impl Lib {
     apply :: ((String) ={a, !e}> String, String) ={a, !e}> String

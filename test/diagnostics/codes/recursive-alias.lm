@@ -1,1 +1,2 @@
+// laminar: dual
 type Loop = [End, Next(Loop)]

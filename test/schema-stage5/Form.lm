@@ -1,3 +1,4 @@
+// laminar: dual
 // A form-model consumer of the same schema interface. It produces control descriptions and
 // never touches a DOM or names an application field; a browser adapter would render these.
 

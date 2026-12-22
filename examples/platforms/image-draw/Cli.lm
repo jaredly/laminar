@@ -1,3 +1,4 @@
+// laminar: dual
 // Descriptor-driven command-line decoding. The source names no application field: it walks the
 // schema, tokenizes `--key value` pairs into the portable `Schema.Input` algebra, and lets the
 // same typed decoder that browser hosts use own shape, duplicate, default and unknown-key policy.

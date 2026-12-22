@@ -1,3 +1,4 @@
+// laminar: dual
 type Shape := [Point, Circle(Shape.Point)]
 impl Shape {
     type Point := {x: Int, y: Int}

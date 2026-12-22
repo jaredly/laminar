@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { executeTypedProgram } from '@/src/eval-typed.ts';
 import { expect, it } from 'bun:test';
 import { checkSource } from '@/src/compiler-core.ts';
 import { CompileError } from '@/src/core/errors.ts';
@@ -89,4 +91,15 @@ it('checks test bodies using the requested syntax', () => {
     expect(runTests('test "ok" { let n = 3\n let result = !n + n\n () }', options)).toMatchObject([
         { name: 'ok', output: '' },
     ]);
+});
+
+it('runs the single-file teaching examples with the pure rewrite', () => {
+    const run = (name: string) =>
+        executeTypedProgram(
+            check(readFileSync(new URL(`../examples/pure/${name}.lm`, import.meta.url), 'utf8')),
+        );
+    expect(run('1-plain-fns')).toEqual([25, 15]);
+    expect(run('2-little-lens')).toBe(4);
+    expect(run('mandelbrot-pure')).toMatchObject({ name: 'Image', items: [66, 77, 16, 12] });
+    expect(run('tic-tac-toe-pure')).toMatchObject({ name: 'Won', items: [{ name: 'X' }] });
 });

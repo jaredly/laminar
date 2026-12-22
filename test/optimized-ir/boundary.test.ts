@@ -216,7 +216,7 @@ test('external-runtime CLI artifacts remain byte-identical for both baseline exa
             [
                 'cli/laminar.ts',
                 'emit',
-                `examples/${name}.lm`,
+                `examples/pure/${name}.lm`,
                 '--platform',
                 testPlatformDirectory,
                 '--target',

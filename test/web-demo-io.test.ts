@@ -24,10 +24,8 @@ const demoIoExamples = [
     'flow',
     'guess-my-number',
     'mandelbrot',
-    'mandelbrot-pure',
     'snake',
     'tic-tac-toe',
-    'tic-tac-toe-pure',
 ].map((name) => `${name}.lm`);
 
 /** Both engines' bindings for the demo-io operations over `files`, writing console text to `out`. */

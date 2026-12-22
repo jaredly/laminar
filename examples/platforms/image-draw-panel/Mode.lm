@@ -1,3 +1,4 @@
+// laminar: dual
 type Mode := [
     /// Checkerboard tiles.
     Blocks

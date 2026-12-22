@@ -1,3 +1,4 @@
+// laminar: dual
 // Input.lm
 type Input := {}
 impl Input {

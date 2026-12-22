@@ -1,3 +1,4 @@
+// laminar: dual
 type Task := {}
 impl Task {
     effect Spawn

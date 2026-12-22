@@ -1,3 +1,4 @@
+// laminar: dual
 // Interactive smoke test: type a line, then a key. `LAMINAR_SEED=7` fixes the number.
 app { pf: platform "../" }
 import pf.Console

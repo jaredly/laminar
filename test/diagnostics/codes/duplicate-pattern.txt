@@ -1,6 +1,6 @@
 type error [duplicate-pattern]: Duplicate pattern name x
-  --> codes/duplicate-pattern.lm:1:8
+  --> codes/duplicate-pattern.lm:2:16
     |
-  1 | fn (x, x) x
-    |        ^
-    |     - it is first here
+  2 | fn (mut x, mut x) x
+    |                ^
+    |         - it is first here

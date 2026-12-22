@@ -29,6 +29,11 @@ const moduleDiagnostics = new Set([
     'schema-mode',
 ]);
 const unreachable: Record<string, string> = {
+    // Legacy pure checker only. Remove these with the policy branches in phase 8.
+    'dual-only': 'the pure rewrite reports pure-syntax instead',
+    'pure-constant': 'the pure rewrite reports pure-syntax instead',
+    'function-copy': 'reusable functions are copyable',
+    'local-function-dependency': 'injecting a captured mutable binding reports shared-closure',
     'alias-shape': 'guards an invariant of aliases that other checks keep first',
     'invalid-ir': 'the typed IR verifier, which only a fault in the compiler fails',
     'open-import': 'lowering, which only a fault in the checker fails',

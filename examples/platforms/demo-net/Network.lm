@@ -1,3 +1,4 @@
+// laminar: dual
 import Console
 
 // Blocking TCP sockets: a listener and its connections are integer handles. The host owns every

@@ -1,3 +1,4 @@
+// laminar: dual
 fn f(~v) {
     match ~v {
         {x, ...r} -> ()

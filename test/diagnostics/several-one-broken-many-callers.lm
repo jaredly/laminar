@@ -1,4 +1,5 @@
-fn broken(x) {
+// laminar: dual
+fn broken(mut x) {
     x + missing
 }
 

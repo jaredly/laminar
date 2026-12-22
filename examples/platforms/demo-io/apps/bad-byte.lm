@@ -1,3 +1,4 @@
+// laminar: dual
 // A byte outside [0, 255] is the checked InvalidByte error: the driver exits 65.
 app { pf: platform "../" }
 import pf.File

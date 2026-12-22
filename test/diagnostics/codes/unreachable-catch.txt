@@ -1,5 +1,5 @@
 type error [unreachable-catch]: Nothing in this `try` throws Unauthorized
-  --> codes/unreachable-catch.lm:10:5
+  --> codes/unreachable-catch.lm:11:9
      |
-  10 |     Unauthorized(value) -> 14
-     |     ^^^^^^^^^^^^
+  11 |     mut Unauthorized(value) -> 14
+     |         ^^^^^^^^^^^^

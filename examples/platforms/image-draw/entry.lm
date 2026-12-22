@@ -1,3 +1,4 @@
+// laminar: dual
 // Appended to the application root by the linker. `Config` and `main` are the application's
 // required names; the platform never imports the application. Both host entries end at the same
 // checked decoder: native hosts pass NUL-separated argv tokens, browser hosts pass canonical

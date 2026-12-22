@@ -1,3 +1,4 @@
+// laminar: dual
 // accepted. A statement prepared by hand is fine when every path releases it: the `catch`
 // consumes it on a checked failure, the normal path finalizes it.
 app { pf: platform "../platform" }

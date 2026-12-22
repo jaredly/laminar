@@ -1,5 +1,5 @@
 parse error [syntax]: expected `=` after the pattern of this `let`
-  --> syntax-missing-equals.lm:3:11
+  --> syntax-missing-equals.lm:4:11
     |
-  3 |     let b 2
+  4 |     let b 2
     |           ^ expected `=`

@@ -1,3 +1,4 @@
+// laminar: dual
 type T {
     A
     B(Int)

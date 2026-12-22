@@ -1,5 +1,5 @@
-type error [type-mismatch]: what is called here must be `(Int) => a`, but it is `Int`
-  --> type-mismatch-not-function.lm:3:5
+type error [type-mismatch]: what is called here must be `(mut Int) => mut a`, but it is `Int`
+  --> type-mismatch-not-function.lm:4:5
     |
-  3 |     n(2)
+  4 |     n(2)
     |     ^^^^ `Int`

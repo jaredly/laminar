@@ -1,1 +1,2 @@
-fn (x) ~x
+// laminar: dual
+fn (mut x) ~x

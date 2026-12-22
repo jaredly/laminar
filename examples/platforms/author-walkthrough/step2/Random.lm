@@ -1,3 +1,4 @@
+// laminar: dual
 // Step 1: a scalar host operation. A bodyless `hosted` declaration plus one function per
 // adapter is the whole implementation; no compiler change is involved.
 type Random := {}

@@ -1,10 +1,11 @@
+// laminar: dual
 
 // type Option(a) {
 //     Some(a)
 //     None
 // }
 
-fn replace(needle, repl, ~lst) {
+fn replace(mut needle, mut repl, ~lst) {
     match ~lst {
         [one, ...rest] -> {
             match (dup(~one) == dup(~needle)) {
@@ -21,7 +22,7 @@ fn replace(needle, repl, ~lst) {
     }
 }
 
-fn find(needle, ~lst) ~{
+fn find(mut needle, ~lst) ~{
     match ~lst {
         [one, ...rest] -> {
             match (dup(~one) == dup(~needle)) {
@@ -36,7 +37,7 @@ fn find(needle, ~lst) ~{
 }
 
 {
-    let x = [1,2,3,4]
+    let mut x = [1,2,3,4]
     replace(2, 5, ~x)
     match ~find(3, ~x) {
         Some(one) -> {

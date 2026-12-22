@@ -1,3 +1,4 @@
+// laminar: dual
 fn f() {
     const x = 1
     x

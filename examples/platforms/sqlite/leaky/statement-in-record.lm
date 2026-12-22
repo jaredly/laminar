@@ -1,3 +1,4 @@
+// laminar: dual
 // rejected: linear-unconsumed. Storing a statement in a record does not release it.
 app { pf: platform "../platform" }
 import pf.Console

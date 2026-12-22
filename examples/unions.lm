@@ -1,26 +1,27 @@
+// laminar: dual
 // Unions that need no declaration (docs/type-inference.md), and one that is declared.
 
 // A match with no catch-all must handle every case its argument may be.
-fn area(shape) {
+fn area(mut shape) {
     match shape {
-        Circle(r) -> 3 * dup(~r) * r
-        Square(w) -> dup(~w) * w
+        mut Circle(r) -> 3 * dup(~r) * r
+        mut Square(w) -> dup(~w) * w
     }
 }
 
 // `...rest` is the shapes the arms above it leave, so `other` never sees a rectangle.
-fn rectOr(shape, other) {
+fn rectOr(mut shape, mut other) {
     match shape {
-        Rect(w, h) -> w * h
+        mut Rect(w, h) -> w * h
         ...rest -> other(rest)
     }
 }
 
 // A plain catch-all keeps the whole type, so one case can be updated and the others kept.
-fn grow(shape) {
+fn grow(mut shape) {
     match shape {
-        Circle(r) -> Circle(r + 1)
-        other -> other
+        mut Circle(r) -> Circle(r + 1)
+        mut other -> other
     }
 }
 
@@ -39,24 +40,24 @@ fn double(~shape) {
 // and matched with its name wherever nothing else says what they are.
 type Tree := [Leaf(Int), Node(Tree, Tree)]
 
-fn total(tree) {
+fn total(mut tree) {
     match tree {
-        Tree.Leaf(n) -> n
-        Node(l, r) -> total(l) + total(r)
+        mut Tree.Leaf(n) -> n
+        mut Node(l, r) -> total(l) + total(r)
     }
 }
 
-fn leaf(n) {
+fn leaf(mut n) {
     Tree.Leaf(n)
 }
 
 try {Completed({
-    let rect = rectOr(Rect(2, 5), area)
-    let circle = rectOr(grow(Circle(1)), area)
-    let side = Square(3)
+    let mut rect = rectOr(Rect(2, 5), area)
+    let mut circle = rectOr(grow(Circle(1)), area)
+    let mut side = Square(3)
     double(~side)
-    let tree = Tree.Node(leaf(1), Node(leaf(2), leaf(3)))
+    let mut tree = Tree.Node(leaf(1), Node(leaf(2), leaf(3)))
     (rect, circle, side, total(tree))
 }
 
-)} catch {error -> Failed(error)}
+)} catch {mut error -> Failed(error)}

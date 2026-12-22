@@ -1,3 +1,4 @@
+// laminar: dual
 import Worker
 
 // Queue messages. A message is data the host delivers; `publish` hands one to the host's queue,

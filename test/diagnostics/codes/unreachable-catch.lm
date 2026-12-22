@@ -1,11 +1,12 @@
+// laminar: dual
 type HttpError = [NotFound(Int), Unauthorized(String)]
-fn someFn(input) {
+fn someFn(mut input) {
     if input < 12 then throw NotFound(23) else ()
     15
 }
 try {
     someFn(5)
 } catch {
-    NotFound(value) -> 10
-    Unauthorized(value) -> 14
+    mut NotFound(value) -> 10
+    mut Unauthorized(value) -> 14
 }

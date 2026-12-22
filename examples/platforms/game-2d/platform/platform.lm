@@ -1,3 +1,4 @@
+// laminar: dual
 // The local:game-2d platform contract: a single window, hosted shape drawing,
 // per-frame mouse/keyboard input, and lens-based state updates.
 platform "local:game-2d"

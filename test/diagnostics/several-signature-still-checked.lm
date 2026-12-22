@@ -1,5 +1,6 @@
-broken :: (Int) => Int
-fn broken(x) {
+// laminar: dual
+broken :: (mut Int) => mut Int
+fn broken(mut x) {
     x + missing
 }
 

@@ -1,2 +1,3 @@
+// laminar: dual
 type Shape = [Circle(Int)]
 fn f() { Shape.Circle(1) }

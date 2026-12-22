@@ -1,3 +1,4 @@
+// laminar: dual
 // Byte values represented as Vector<Int>, not packed bytes.
 fn checksum(i, a, b, ~bytes) {
     if i == Vector.size(~bytes) then b * 65536 + a else {
