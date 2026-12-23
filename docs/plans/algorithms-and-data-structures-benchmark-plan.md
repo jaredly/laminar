@@ -16,9 +16,9 @@ Start with mergesort and a ring-buffer queue, establish the complete measurement
 
 ## Existing foundations
 
-Use the current TypeScript/Bun compiler and native C and Go targets described in [compiler usage](../compiler.md). The [compiler API](../../src/compiler.ts) separates checking, specialization/emission, and [native building](../../src/build.ts). Reuse its target discovery, diagnostics, and retained build artifacts.
+Use the current TypeScript/Bun compiler and native C and Go targets described in [compiler usage](../done/compiler.md). The [compiler API](../../src/compiler.ts) separates checking, specialization/emission, and [native building](../../src/build.ts). Reuse its target discovery, diagnostics, and retained build artifacts.
 
-Coordinate with [optimization reports and cost measurements](optimization-reports-and-costs-plan.md), which proposes resource counters and a small optimization benchmark suite. That plan owns shared counter semantics and instrumentation; this plan adds realistic workloads and external baselines. Use the same runner infrastructure where practical. Full reporting support is not a prerequisite for the first timing runs. The [resource regression plan](optimization-resource-regressions-plan.md) is the destination for small deterministic regressions extracted from findings.
+Coordinate with [allocation counters](allocation-counters-plan.md), which proposes resource counters and a small cost benchmark. That plan owns shared counter semantics and instrumentation; this plan adds realistic workloads and external baselines. Use the same runner infrastructure where practical. Counters are not a prerequisite for the first timing runs. Small deterministic regressions extracted from findings belong in that plan's phase 2 tests.
 
 The current C runtime has allocation/retain/release helpers and a live-context count; this is not yet a measure of total allocation volume. Also distinguish Laminar emitter optimization from the downstream compiler's `-O2`: audit the effective options rather than assuming the CLI enables every optimization.
 

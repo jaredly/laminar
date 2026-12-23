@@ -1,6 +1,8 @@
 # Return borrow annotations
 
 Status: draft. This proposes language and compiler work; the syntax below is not implemented.
+Signatures use the spellings from the [read-only lenses plan](readonly-lenses-plan.md), which should
+land first: `~T` is a read-only borrow, `mut ~T` a writable borrow and `own ~T` an owned lens.
 
 ## Goal
 
@@ -51,7 +53,7 @@ lifetime language to solve the SQLite case.
 Use a `borrows [...]` clause after the lens result, following its cleanup-effect suffix:
 
 ```text
-prepare :: (~Db, String) ={Db.Error, !Sql.Read}> mut ~Stmt![] borrows []
+prepare :: (mut ~Db, String) ={Db.Error, !Sql.Read}> own ~Stmt![] borrows []
 
 focus :: (source: ~Record) ={![]}> ~Field![] borrows [source]
 
@@ -82,10 +84,10 @@ Keep the existing ownership vocabulary:
 
 | Effective return borrow list | Result spelling | Meaning |
 | --- | --- | --- |
-| Empty | `mut ~T` | The caller owns the lens and its cleanup obligation. |
-| Nonempty | `~T` | The result remains tied to the listed caller borrows. |
+| Empty | `own ~T` | The caller owns the lens and its cleanup obligation. |
+| Nonempty | `~T` or `mut ~T` | The result remains tied to the listed caller borrows. |
 
-Reject an inconsistent explicit ownership marker. A moved `mut ~` parameter is not a retained
+Reject an inconsistent explicit ownership marker. A moved `own ~` parameter is not a retained
 caller borrow: the callee has received its ownership obligation. Forwarding that lens must
 continue carrying its cleanup and effects.
 
@@ -178,10 +180,10 @@ not add lens results to the hosted ABI or statically model SQLite's foreign pare
 Keep the raw acquisition as a hosted operation and make public preparation an ordinary producer:
 
 ```text
-hosted prepareRaw :: (~Db, String) ={Db.Error, !Sql.Read}> mut Stmt
+hosted prepareRaw :: (mut ~Db, String) ={Db.Error, !Sql.Read}> mut Stmt
 
-prepare :: (~Db, String) ={Db.Error, !Sql.Read}> mut ~Stmt![] borrows []
-fn prepare(~db, sql) ~{
+prepare :: (mut ~Db, String) ={Db.Error, !Sql.Read}> own ~Stmt![] borrows []
+fn prepare(mut ~db, sql) ~{
     lens stmt <- prepareRaw(~db, sql)
     finalize(stmt)
 }

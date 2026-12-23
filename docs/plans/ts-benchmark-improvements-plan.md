@@ -1,7 +1,7 @@
 # TypeScript backend improvements for AVL tree and mergesort
 
 Proposed follow-up to the [benchmark spike](../spikes/ts-wasm-bench-results.md)
-and the [TypeScript codegen plan](ts-codegen-plan.md), phase 10. This work
+and the [TypeScript codegen plan](../done/ts-codegen-plan.md), phase 10. This work
 targets the generic TypeScript emitter and its runtime. The direct Wasm work
 can proceed independently.
 

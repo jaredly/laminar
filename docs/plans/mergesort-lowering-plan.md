@@ -1,6 +1,22 @@
-# Borrowed iterators and the mergesort benchmark
+# Mergesort lowering: tail calls, element access, then iterators
 
-Status: proposed.
+Status: partly landed; rechecked 2026-12-22. Formerly "Borrowed iterators and the mergesort
+benchmark".
+
+- **Phase 0:** `test/algorithm-benchmarks.test.ts` passes again (22 of 22). The longer
+  mergesort-only run was not checked.
+- **Phase 1:** partly done. In a small program with the same shape as `merge` and `recordDigest`:
+
+  | Function | C | Go |
+  | --- | --- | --- |
+  | `merge`-style (unit result, call under nested `let` and `if`) | recursive | loops |
+  | digest-style (value result, call under nested `let` and `if`) | recursive | recursive |
+
+  The Go unit-result gap is closed (`passedOnUnit` in the shared pass). The nested-result gap is
+  open on both targets.
+- **Phases 2 to 4:** not started.
+
+The timings below are from `9ab2f48` and predate that work and the shared backend core.
 
 ## Summary
 
@@ -74,7 +90,7 @@ Checked runtime errors made these functions throwing, which exposes two gaps:
   program `readValues`, `fill`, `copyRange`, `merge`, `runs` and `passes` all stay
   recursive in Go. `recordDigest` and `batch` loop.
 
-[compiler.md](../compiler.md#self-tail-calls) says both targets loop a self call whose
+[compiler.md](../done/compiler.md#self-tail-calls) says both targets loop a self call whose
 error is passed straight on, so these are gaps against documented behaviour. Deep inputs
 are exposed to stack growth as well as slowness; this was not tested.
 
@@ -97,7 +113,7 @@ try { run() } catch { _ -> ([: (0, 0) :], -1) }
 The failures inspected were this same checker error. Only mergesort's native builds were
 tried.
 
-## Phase 0: a working baseline
+## Phase 0: a working baseline (simple, mostly done)
 
 - Handle errors at the entry of each benchmark source. A failed run must still fail
   validation, as the `-1` digest above does.
@@ -107,14 +123,14 @@ tried.
 
 Exit: all four mergesort builds run and validate from a clean checkout.
 
-## Phase 1: loop throwing self calls
+## Phase 1: loop throwing self calls (complex, partly done)
 
 This is the largest gain for the least design work.
 
 - In the shared pass, follow a final `result = t` back into the preceding `if` or `switch`,
   treating `t` as the result in each arm. Only do this when the copy is the sole use of `t`.
-- In the Go dialect, recognise a self call followed by the pass-on test when the result is
-  unit and unused. Check the C dialect for the same shape.
+- Done in Go: recognise a self call followed by the pass-on test when the result is unit and
+  unused. C still needs it for `merge`.
 - Keep every current reason to leave a call alone: drops after the call, lens restoration,
   caught or converted errors, and in C, lenses on frame locals.
 
@@ -126,7 +142,7 @@ arrives unchanged, and that ineligible calls stay calls.
 Expected from the ablations: C near 55 ms once `merge` and `recordDigest` loop. Go near
 146 ms or better; only `merge` and `copyRange` were hand-looped.
 
-## Phase 2: direct element access
+## Phase 2: direct element access (complex)
 
 This is mainly for Go.
 
@@ -151,7 +167,7 @@ lowered as before.
 Expected: Go from about 146 ms toward 90 ms. That ablation also removed the `key` lens, so
 it includes the later step. Expect little change in C.
 
-## Phase 3: measure again
+## Phase 3: measure again (simple)
 
 - Rerun the extended mergesort rows and replace the stale figures.
 - Profile what remains. In C, the best ablation was still 12–15 ms behind handwritten C,
@@ -164,11 +180,12 @@ it includes the later step. Expect little change in C.
 phases 1 and 2 gains at least 10% on a mergesort kernel in C or Go. Present evidence is
 below that. Building them for readability is a separate decision.
 
-## Phase 4: borrowed cursors
+## Phase 4: borrowed cursors (complex)
 
 ### What the language prevents today
 
-- A lens is exclusive. There are no shared read-only borrows.
+- A lens is exclusive. [Read-only lenses](readonly-lenses-plan.md) will allow overlapping views of a
+  shared value, but borrows of mutable storage stay exclusive.
 - Two views of one vector cannot be live together, even if their ranges are disjoint. So a
   merge cannot hold a view of each run in `a`.
 - A view cannot be stored in a value, so a library cannot define an iterator record that
@@ -228,7 +245,7 @@ Alternatives:
 | User-defined iterators with borrows in records | general | needs borrows stored in types, a much larger change to the ownership rules |
 
 If the gate is not met but disjoint runs would still be useful, do the first option alone.
-It is the part [concurrency.md](../concurrency.md) option D would also need.
+It is the part [concurrency.md](../done/concurrency.md) option D would also need.
 
 ### Steps, if chosen
 

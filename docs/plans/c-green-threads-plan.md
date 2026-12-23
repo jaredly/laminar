@@ -1,7 +1,14 @@
 # Green threads for the C backend
 
-Status: proposed. This extends the concurrency model described in [concurrency.md](../concurrency.md)
-to generated C. It does not change the language's ownership rules.
+Status: proposed. Written 2026-11-29, revised 2026-12-22 for platforms. This extends the concurrency
+model described in [concurrency.md](../done/concurrency.md) to generated C. It does not change the
+language's ownership rules.
+
+Tasks, channels and sleep are no longer built in. A platform declares them as hosted operations
+(`Task.spawn`, `Channel.send`, `Clock.sleep`) and its adapter maps them to compiler runtime services
+(`task.spawn`, `channel.send`, `clock.sleep`), with `"scheduler": true`. `examples/platforms/demo-net`
+does this for Go. So the target of this plan is a `c-native` adapter for a platform like that one.
+C still rejects `spawn` ("spawn has no C implementation").
 
 ## Direction
 
@@ -26,15 +33,15 @@ CPU-bound tasks will interleave, but will not execute on multiple cores.
 
 ## Existing contracts to preserve
 
-- In dual mode, `spawn(f)` becomes a detached invocation. The task still passes through normal
+- `Task.spawn(f)` becomes a detached invocation. The task still passes through normal
   callable representation inference, entries, and wrappers. C currently rejects detached invokes.
 - A task owns its captures. Captures can move or share values, but cannot borrow the spawner's
   stack. Mutable language data remains exclusive; immutable allocations may have multiple holders.
-- `spawn` returns `()` immediately, and its task must return `()`.
+- Spawning returns `()` immediately, and its task must return `()`.
 - Channels are typed and unbuffered. Sending transfers ownership; receiving gives the receiver
   an owned value. A plain value is copied according to existing language semantics before transfer.
 - Main returning ends the program, even if tasks remain blocked. There is no implicit join.
-- Existing traps remain process failures. This proposal does not add task-local recovery,
+- A task handles its own checked errors; a spawned function may not throw. This proposal does not add task-local recovery,
   cancellation, joins, channel closing, or shared mutable language values.
 
 The reference evaluator already has a cooperative scheduler in `src/eval-tasks.ts`. Use its task
@@ -98,15 +105,21 @@ The single-worker runtime needs no mutex around scheduler-owned channel queues. 
 wait protocols and explicit ownership states that can later be protected by synchronization in the
 parallel runtime.
 
-Network operations must use nonblocking sockets and an event loop: an operation that would block
+**Network calls belong to the platform's C host**, not to the compiler. The version 1 boundary is
+synchronous, so a host operation that blocks stops every task. Go avoids this because each task is a
+goroutine. C needs a way for a hosted operation to park its task and be resumed when the host is ready.
+That is a boundary contract change and should be designed before phase 4. Timers and channels do not
+depend on it.
+
+With that contract, network operations must use nonblocking sockets and an event loop: an operation that would block
 registers interest, parks its task, and retries when ready. Timers and I/O readiness must share the
 scheduler's idle wait so neither stalls the other. Readiness does not guarantee the retry succeeds.
 
-Audit every host import. Synchronous stdin, filesystem operations, DNS, and foreign calls can block
+Synchronous stdin, filesystem operations, DNS, and foreign calls can block
 the only worker. Initially document those limitations explicitly. An eventual blocking-operation
 pool must receive isolated requests and return completions; it must not manipulate ordinary-RC
-language objects concurrently. Do not advertise the existing server examples as supported until
-their network imports have scheduler-aware implementations.
+language objects concurrently. Do not add a `c-native` adapter to `demo-net` until its
+network operations can park.
 
 ## Reference counting
 
@@ -141,19 +154,20 @@ objects between incompatible runtimes is unsupported.
 
 ## Configuration and embedding
 
-Represent runtime mode in `TargetConfig.features` so it participates in target identity and
-specialization keys. Expose one coherent CLI/API selection, provisionally
-`--concurrency=off|cooperative|parallel`. Implement `off` and `cooperative` first; reject `parallel`
-until its runtime is ready. Default to `off` initially.
+The platform adapter selects the runtime; there is no CLI flag. `"scheduler": true` on a `c-native`
+adapter includes the cooperative runtime, and an adapter without it stays sequential and pays nothing.
+`src/boundary/validate.ts` already rejects programs that reach a suspending service without a
+scheduler. A later parallel mode would be another value of the same adapter field.
 
-Gate detached invocation and thread imports on both runtime mode and target support. Carry the
-selection through emit/run/test, concrete verification, library generation, and both C build paths
-(`src/compiler.ts` and `src/c/build.ts`). Emitted code must clearly identify its runtime requirements.
+The choice must be part of target identity and specialization keys, and emitted code must state its
+runtime requirements. The runtime itself belongs in the C backend (`src/backends/c/`), linked by its
+assembly driver.
 
-Treat native executable support as the first milestone. Exported libraries additionally need an
+Treat native executable support as the first milestone. Repeatable entries, such as a
+host-owned game loop, additionally need an
 explicit runtime lifecycle: how the host drives the scheduler, whether exports may be reentered,
-and how outstanding tasks are stopped before teardown. Initially reject task-enabled library
-exports until that contract exists. Cooperative mode does not permit concurrent host access to
+and how outstanding tasks are stopped before teardown. Initially reject a
+scheduler on repeatable entries until that contract exists. Cooperative mode does not permit concurrent host access to
 managed values; parallel mode still does not permit unsynchronized mutation of the same value.
 
 The generated executable adapter currently checks that `live_contexts` is zero on return. That
@@ -164,20 +178,21 @@ to execute cleanup in abandoned tasks.
 
 ## Implementation sequence
 
-1. **Runtime contract and configuration.** Add mode validation and capability diagnostics. Specify
+1. **Runtime contract and configuration (complex).** Allow `scheduler` on a `c-native` adapter. Specify
    stack ownership, blocking points, main exit, and deadlock behavior. Select the context-switching
    implementation after a small native/sanitizer feasibility check.
-2. **Stackful task runtime and detached lowering.** Implement task creation, runnable queue,
+2. **Stackful task runtime and detached lowering (complex).** Implement task creation, runnable queue,
    trampoline, completion, and stack reclamation. Reuse existing callable wrappers. Handle allocation
-   and context-creation failures through the runtime trap contract.
-3. **Timers and typed channels.** Add parking/wakeup and payload transfer. Run the existing shared
+   and context-creation failures as external failures with a message, like out of memory.
+3. **Timers and typed channels (complex).** Implement the `clock.sleep` and `channel.*` services. Add parking/wakeup and payload transfer. Run the existing shared
    task corpus on native C, preserving ownership and owned-lens cleanup behavior.
-4. **Fairness and host integration.** Add compiler checkpoints, an event loop, and nonblocking
-   network imports. Audit remaining blocking imports. Run concurrent server workloads.
-5. **Validation and measurement.** Stress many waiting tasks, deep calls, nested spawns, stack
+4. **Fairness and host integration (complex).** Add compiler checkpoints, the parking contract for
+   hosted operations, and an event loop. Then add the `c-native` adapter to `demo-net` and run its
+   server examples.
+5. **Validation and measurement (simple).** Stress many waiting tasks, deep calls, nested spawns, stack
    limits, main exit, deadlock, and cleanup. Measure task creation, stack memory, context switches,
    channel throughput, and checkpoint overhead against sequential C and the Go backend.
-6. **Parallel runtime.** Fix final-release and consuming ownership protocols, add atomic RC,
+6. **Parallel runtime (complex).** Fix final-release and consuming ownership protocols, add atomic RC,
    synchronize scheduler/channel/global state, then introduce multiple workers. Begin with a simple
    shared runnable queue; add work stealing only when measurements justify it. Decide task migration
    and foreign thread-affinity rules explicitly.

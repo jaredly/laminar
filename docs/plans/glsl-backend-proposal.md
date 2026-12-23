@@ -1,5 +1,8 @@
 # Laminar GLSL Backend and Shader Dependency Injection
 
+Status: proposed. Written 2026-11-29, revised 2026-12-22: a shader's interface is now a platform
+contract, and paths and stages match the current compiler.
+
 ## Proposal
 
 Add a GLSL backend for a restricted subset of Laminar, starting with procedural fragment shaders targeting GLSL ES 3.00. Preserve type inference, generic functions, records, pattern matching, and dependency injection wherever they can compile to finite data and shader-compatible control flow.
@@ -8,7 +11,7 @@ This is a medium-sized compiler project. The existing typed IR and semantic spec
 
 Use Laminar dependencies to express the inputs shader helpers require. Map the shader entry's remaining needs to graphics resources through an explicit interface description. Ordinary local injection should retain its existing semantics.
 
-The first deliverable should compile a Laminar function into a fragment shader, generate its input binding metadata, and render a small animated example. Shader support described below is proposed; the compiler currently emits C and Go.
+The first deliverable should compile a Laminar function into a fragment shader, generate its input binding metadata, and render a small animated example. Shader support described below is proposed; no part of it exists.
 
 ## Supported language subset
 
@@ -24,7 +27,7 @@ The first deliverable should compile a Laminar function into a fragment shader, 
 | Tail recursion | Transform supported self calls into loops. |
 | Strings, dynamic collections, recursive data and allocation | Reject reachable uses initially. |
 | Host I/O, tasks and networking | Reject reachable uses. |
-| Exceptions and runtime traps | Reject initially; define any later support explicitly. |
+| Checked errors (including division and indexing) | Reject initially if any can reach the entry; define any later support explicitly. |
 
 Eligibility should follow the selected shader entry's reachable code. CPU-only helpers elsewhere in a module should not prevent shader compilation. The backend must also reject allocation introduced by its own representations, even when the source contains no explicit allocation.
 
@@ -77,11 +80,24 @@ Here the local value supplies `time`; that dependency does not require an extern
 
 This also allows a wrapper to adjust camera or lighting data for a group of helpers. The backend must preserve shadowing and callback behavior. Replacing every `#name` with a reference to a GLSL global would break local overrides.
 
-### Describe the graphics source separately
+### The platform describes the graphics interface
 
-A need expresses which value code requires. The entry interface describes where the graphics pipeline supplies it.
+A platform already says what an application must provide and what its host supplies. A shader is the
+same relationship, with the graphics pipeline as host. The proposed `shader` platform would:
 
-| Dependency role | Possible graphics source |
+- require an entry such as `fragment :: (Vec2) -> Vec4`;
+- declare the inputs a fragment may use, with their types and whether each is a uniform, an
+  interpolated value or a stage built-in;
+- expose the shader math modules and vector types.
+
+```text
+// Sketch. Whether `requires` can state needs like this is stage 0's question.
+platform "local:shader"
+requires { fragment :: (Vec2) ={time: F32, resolution: Vec2}> Vec4 }
+exposes [Vec, Shader]
+```
+
+| Input | Possible graphics source |
 | --- | --- |
 | Time, resolution, camera and lighting | Uniforms or uniform blocks |
 | Vertex attributes | Vertex shader inputs |
@@ -89,19 +105,18 @@ A need expresses which value code requires. The entry interface describes where 
 | Fragment position and similar values | Stage built-ins |
 | Texture resources | Samplers with explicit resource mappings |
 
-A value being injected does not imply that it is uniform across shader invocations. Stage legality, interpolation qualifiers, and resource restrictions belong to the shader interface and validation rules.
+Missing or mistyped inputs then become ordinary contract errors at the source, and one checked
+declaration produces both the GLSL declarations and the host's binding metadata. No separate
+"shader entry API" is needed.
 
-Two interface designs remain plausible: map ordinary names such as `time` through entry configuration, or group values under entries such as `#uniforms.time` and `#fragment.position`. Entry configuration keeps helpers less coupled to a particular graphics source. Grouping makes the source more visible. Neither requires changing the meaning of `inject`.
+If contracts cannot express needs, the fallback is a wrapper in the platform's driver that injects each
+input from a declared hosted value. Application helpers read `#time` either way.
 
-Prefer returning shader outputs from the entry function. A generated wrapper can assign the returned fields to fragment outputs, vertex position, and other supported stage outputs.
+Textures need special handling: GLSL samplers are opaque and have placement restrictions. Their
+Laminar type and copy rules must be designed explicitly, probably as a platform resource type.
 
-### Resolve needs at the host boundary
-
-Current executable entries must need nothing, and C library exports reject unresolved needs. Introduce a dedicated shader entry API that accepts external dependencies only when its interface supplies them. Missing mappings and incompatible types should produce source-level diagnostics.
-
-The compiler should retain the entry's named requirements before DI lowering erases them. The generated GLSL wrapper can read shader inputs, construct the dependency arguments, and invoke the lowered function. The same interface description should generate host metadata containing original dependency names, generated symbols, resource kinds, shader types, and applicable binding or location information.
-
-Textures need special handling: GLSL samplers are opaque resources with placement restrictions. They cannot automatically use the same ordinary-record representation as scalar dependency values. Their Laminar type, copyability rules, and shader lowering must be designed explicitly.
+An existing game platform could later host a shader. A program with both CPU code and shaders needs two
+entries compiled for two targets, which platforms do not support today, so it is out of scope here.
 
 ### CPU testing
 
@@ -109,51 +124,47 @@ The same helpers can run with fixed values injected for time, resolution, and ca
 
 ## Compiler architecture
 
-Reuse the parser, inference, ownership checks, typed IR, and the applicable parts of semantic specialization. Add a shader target profile and a dedicated entry interface instead of treating GLSL as a renamed C target.
+The shader target is a new boundary profile with its own emitter, following the pattern in the
+[architecture guide](../architecture.md):
 
-The proposed pipeline is:
+1. Check the application against the shader platform's contract with the ordinary graph-first checker.
+2. Lower to typed IR and optimized IR as usual. `src/optimized-ir/` is target-neutral.
+3. Specialize reachable code and lower needs with `src/specialize/`, resolving known callbacks.
+4. Turn eligible self tail calls into loops, and reject any remaining recursion.
+5. Check that everything reachable is finite, non-throwing and representable.
+6. Choose shader layouts and emit GLSL from `src/backends/glsl/`.
+7. Emit the GLSL and binding metadata through a `BoundaryTarget`, assembled by an `AssemblyDriver`.
+   Both are registered in `src/boundary-targets.ts`.
 
-1. Check the source and select an explicitly named shader entry.
+Branch before `src/concrete-ir/`. That IR commits to CPU layouts: `f64`, pointers and closure
+environments. `TargetConfig` in `src/backend/target.ts` also assumes a pointer width and an ABI, so a
+shader profile needs its own description.
 
-2. Resolve and retain its named needs and graphics interface metadata.
-
-3. Specialize reachable generic code and lower dependency passing.
-
-4. Resolve supported higher-order calls, lift captures, and eliminate supported tail recursion.
-
-5. Validate reachable operations, finite data representations, stage rules, numeric types, and the resulting call graph.
-
-6. Lower to a shader representation and emit GLSL declarations, helpers, and the entry wrapper.
-
-7. Return GLSL source together with host binding metadata and source mappings.
-
-Some eligibility checks can run early for better diagnostics; final checks must run after transformations so a source lambda or recursive helper is accepted only when it actually lowers to supported shader code.
-
-Current `specializeProgram` invokes target validation and includes dependency lowering in its work. Reusing it therefore requires extending or separating its CPU-oriented target configuration. The current `TargetConfig` also assumes pointer width, byte order, and a C or Go ABI; shader profiles should describe their own meaningful properties.
-
-Avoid feeding the shader emitter the existing concrete IR unchanged. That IR includes `f64` layouts, pointer fields, and callable ABIs with opaque environment pointers. Reuse analyses where useful, but choose shader data layouts before those CPU assumptions become mandatory.
+Some eligibility checks can run early for better messages. Final checks must run after the
+transformations, so that a lambda or recursive helper is accepted only if it lowered to valid shader code.
 
 The initial emitted entry can be a small wrapper around a pure color function. Keep graphics API setup in a host adapter, with declarations and bindings derived from one interface description.
 
 ## Implementation stages
 
-### Procedural fragment shader
+### Stage 0: settle the contract (complex)
+
+Write the shader platform and one procedural application by hand, along with the GLSL they should
+produce. Answer three questions: can `requires` state named inputs, what is the numeric type, and does
+specialization run without a CPU `TargetConfig`? Stop here if the contract needs a second mechanism
+beside platforms.
+
+### Stage 1: procedural fragment shader (complex)
 
 Choose GLSL ES 3.00, a numeric policy, and an entry interface. Support scalar arithmetic, booleans, direct helper calls, basic aggregates, an output color, and a small math library. Map time and resolution through DI, emit binding metadata, and render an animated example. Unsupported reachable features should fail with source locations.
 
-### Useful Laminar subset
+### Stage 2: useful Laminar subset (complex)
 
 Add supported tail recursion, specialization of known callbacks, simple local and field lenses, finite unions, and additional vector and matrix operations. Preserve dependency shadowing through wrappers and callbacks. Validate generated call graphs and reject unsupported storage.
 
-### Graphics integration
+### Stage 3: graphics integration (complex)
 
 Add texture sampling, a fuller vertex and fragment interface, interpolation rules, and additional host resource handling. Define stage-specific intrinsics and control-flow restrictions before exposing them. Expand portability testing and improve generated-source diagnostics.
-
-### Effort estimate
-
-For someone familiar with this compiler, a procedural demo could take several focused days to two weeks. A useful subset with tail recursion, static higher-order functions, math types, DI bindings, and good diagnostics would likely take several weeks. A polished graphics target with textures, stage interfaces, portability, and debugging could take a few months.
-
-These are rough engineering estimates. Explicit numeric types, general lens support, and runtime callable support could materially expand the work. The initial demo should establish the compilation path and DI behavior before broadening the subset.
 
 ## Validation
 
@@ -177,9 +188,9 @@ For later texture and derivative support, add tests for opaque resource handling
 
 ## Open decisions
 
-1. **Numeric contract:** explicit `Float32` and shader integer types, or a target-specific numeric profile? How does this fit the existing numeric-types proposal, which currently proposes a double precision `Float`?
+1. **Numeric contract:** explicit `Float32` and shader integer types, or a target-specific numeric profile? The language has `Int`, double-precision `Float`, `U8`, `U32` and `U64`, and no 32-bit float.
 
-2. **Entry interface:** configuration-based mappings for ordinary dependency names, grouped dependency records, or a combination?
+2. **Entry interface:** needs stated in the platform contract, or inputs injected by its driver?
 
 3. **Input and output conventions:** which values are ordinary parameters, dependencies, returned fields, or explicitly mapped resources?
 
@@ -199,27 +210,12 @@ The recommended starting point is a fragment shader with time and resolution sup
 
 ### Laminar implementation
 
-Paths below refer to the current local TypeScript implementation.
-
-- `ts/src/compiler.ts` — compilation entry points, C and Go dispatch, and host export restrictions.
-
-- `ts/src/typed-ir.ts` — typed operations, functions, dependency reads, injection, and source origins.
-
-- `ts/src/specialize.ts` — reachable semantic specialization and dependency lowering integration.
-
-- `ts/src/lower-needs.ts` — conversion of needs into explicit dependency records and parameters.
-
-- `ts/src/concrete-ir.ts` — CPU-oriented layouts, pointers, and callable ABIs.
-
-- `ts/src/backend/target.ts` — current target configuration and validation.
-
-- `ts/src/runtime-imports.ts` — numeric semantics and runtime capability declarations.
-
-- `ts/src/go/tail-calls.ts` — existing self-tail-call transformation.
-
-- `ts/docs/done/dependency-injection-plan.md` — implemented DI design and recorded differences.
-
-- `ts/docs/plans/numeric-types-plan.md` — proposed numeric types, distinct from current implementation.
+- [`src/boundary-targets.ts`](../../src/boundary-targets.ts), [`src/boundary/target.ts`](../../src/boundary/target.ts): how a profile is registered.
+- [`src/specialize/specialize.ts`](../../src/specialize/specialize.ts), [`lower-needs.ts`](../../src/specialize/lower-needs.ts): specialization and dependency passing.
+- [`src/backend/imperative/tail-calls.ts`](../../src/backend/imperative/tail-calls.ts): the shared self-tail-call pass, which works on finished statements.
+- [`src/scalars.ts`](../../src/scalars.ts), [`src/runtime-imports.ts`](../../src/runtime-imports.ts): numeric types and operations.
+- [Dependency injection](../done/dependency-injection-plan.md) and [numeric types](../done/numeric-types-plan.md): the implemented designs.
+- [Platform author guide](../platform-author-guide.md).
 
 ### Graphics specifications
 

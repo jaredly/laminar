@@ -1,6 +1,7 @@
 # Plan: Laminar language server for Zed and the web editor
 
-Status: proposed (2026-12-01). This document describes implementation work; no language server is implemented by this plan.
+Status: proposed. Written 2026-12-01; foundations and scope revised 2026-12-22 for graph-first
+checking, modules, platforms and the playground's checker worker. No language server exists yet.
 
 ## Recommendation
 
@@ -21,16 +22,22 @@ The implementation lives in `ts/`; paths below are relative to that repository u
 | --- | --- |
 | [`src/parse.ts`](../../src/parse.ts) | `parseSource` returns valid/invalid top-level items, diagnostics, recovery markers, and a completeness flag. Reuse its bounded recovery for arbitrary editor buffers. |
 | [`src/diagnostics.ts`](../../src/diagnostics.ts) | Structured codes, primary/related spans, and help text already exist. Add an LSP presentation adapter instead of parsing rendered compiler errors. |
-| [`src/frontend.ts`](../../src/frontend.ts) | The private `analyze` function handles dependency order, recursion groups, multiple type errors, and failed-definition recovery. It currently rejects any syntax-damaged file before checking, and throws rather than returning partial results. `checkSource` also lowers to verified typed IR. Extract reusable analysis without weakening compilation's acceptance gate. |
+| [`src/module-check.ts`](../../src/module-check.ts) | `analyzeProgram` is the one checking path. It takes a module graph and returns a `CheckedProgram` with diagnostics, interfaces and per-unit analyses, without lowering. This is the entry point for editor analysis. A single file is a one-unit graph. |
+| [`src/module-graph.ts`](../../src/module-graph.ts) | `loadModuleGraph` reads modules through a `ModuleHost`, and `MemoryModuleHost` already exists. Open editor buffers become a host layered over disk. |
+| [`src/frontend/unit-check.ts`](../../src/frontend/unit-check.ts), [`recovery.ts`](../../src/frontend/recovery.ts) | Checks one unit, reports several type errors and marks failed definitions so others still check. Confirm how syntax-damaged items are treated before relying on it for partial results. |
+| [`src/cache-types.ts`](../../src/cache-types.ts) | A `CompileSession` already reuses checked items between checks. Keep one per workspace instead of designing a new cache. |
+| [`src/frontend/doc-comments.ts`](../../src/frontend/doc-comments.ts) | Attaches doc comments to declarations. Use it for hover text. |
 | [`src/frontend/check.ts`](../../src/frontend/check.ts), [`infer.ts`](../../src/frontend/infer.ts), and [`elaborated.ts`](../../src/frontend/elaborated.ts) | Schemes, definition/binding IDs, inference state, and elaboration provide useful raw material. There is no complete public editor index of source occurrences, scopes, and types. Add source-level observations at the points where the compiler resolves and checks names. |
 | [`src/frontend/ast.ts`](../../src/frontend/ast.ts) | Many nodes have a start `loc`, but exact end offsets and identifier selection ranges are not uniformly available. Navigation and edits need exact ranges and source provenance through desugaring. |
 | [`src/highlight.ts`](../../src/highlight.ts) | `highlightSource` works without a valid AST or checker. Preserve this fallback while semantic analysis is unavailable. Its grammatical roles are not proof of symbol identity. |
-| [`web/App.tsx`](../../web/App.tsx) | React plus CodeJar; highlighting rewrites a contenteditable surface. No language-client plumbing exists. Introduce an editor component boundary before swapping the implementation. |
-| [`web/useProgram.ts`](../../web/useProgram.ts) | Run uses `checkSource` in dual mode and the typed evaluator. Keep execution separate from language analysis; running code must not block the analysis worker. |
+| [`web/SourceEditor.tsx`](../../web/SourceEditor.tsx) | The CodeJar editor is already its own component, so the editor can be swapped here. |
+| [`web/checker.worker.ts`](../../web/checker.worker.ts) | One long-lived worker checks documents, separately from the workers that run programs. The browser server should extend or replace it, so a document is not checked twice. |
 | Sibling [`zed/zed-gleam`](../../../zed/zed-gleam/extension.toml) | A Laminar extension scaffold already associates `.lm` files and launches `laminar lsp`. It contains a release downloader and completion label code inherited from an older setup. Audit these against the new executable and Laminar syntax. |
 | Sibling [`zed/tree-sitter-laminar`](../../../zed/tree-sitter-laminar/grammar.js) | Keep Tree-sitter for Zed's syntax features. Compare it with the current compiler grammar and examples; the LSP is not a replacement for maintaining that grammar. |
 
-The [parser recovery plan](parser-recovery-plan.md) is the starting contract for damaged syntax. Respect invalid-item boundaries, especially between a signature and its implementation. The [module investigation](../module-system-options.md) is research, and parts predate current forward-reference/recursion support. Follow current `dependencies.ts` behavior; do not build an import system as part of the LSP.
+The [parser recovery plan](../done/parser-recovery-plan.md) is the starting contract for damaged syntax. Respect invalid-item boundaries, especially between a signature and its implementation.
+
+A document may belong to an application with a platform. The server must resolve the `app` header, the platform package and imports the way the CLI does, through `src/platform-project.ts`, or every platform file will show false errors.
 
 ## Architecture and boundaries
 
@@ -71,10 +78,10 @@ These are proposed files. Keep protocol types out of compiler inference, and kee
 
 ### Analysis result
 
-Introduce a report-returning frontend entry point, tentatively `analyzeSource`, with two consumers:
+Build editor analysis on `analyzeProgram`, which already separates checking from lowering:
 
-- Strict compilation uses the same checking machinery and rejects syntax damage, incomplete work, and any errors before producing executable IR.
-- Editor analysis returns diagnostics and trustworthy partial facts without lowering to executable IR. Syntax-invalid items never become executable definitions.
+- Compilation keeps its strict gate and lowers only a program that passed.
+- Editor analysis stops at the `CheckedProgram` and adds an index of source occurrences. Syntax-invalid items never become executable definitions.
 
 Each immutable result belongs to a URI, document version, and configuration revision. It contains:
 
@@ -92,7 +99,7 @@ Record types after applying the relevant solver substitutions, then freeze or se
 
 For the first diagnostics milestone, syntax errors may suppress type checking for that file, matching today's compiler. Syntax diagnostics, highlighting, and sound syntax-derived outline entries must still work.
 
-Next, check intact dependency units conservatively. Reuse `prepareFile`, `checkingOrder`, and failed-definition recovery rather than checking a filtered list of valid items as though damaged text never existed. Never attach a declaration across an invalid region. A failing recursive group publishes none of its implementations; a recovered declared signature is explicitly marked as signature-only. Independent valid definitions can still provide useful types and navigation.
+Next, check intact dependency units conservatively. Reuse the item graph and failed-definition recovery rather than checking a filtered list of valid items as though damaged text never existed. Never attach a declaration across an invalid region. A failing recursive group publishes none of its implementations; a recovered declared signature is explicitly marked as signature-only. Independent valid definitions can still provide useful types and navigation.
 
 Within an invalid function, initially provide lexical completion candidates and syntax-derived declarations only when their scope is certain. Do not report guessed types as checked. Later, add editor-only completion context extraction for unfinished calls, `value.`, and partial names, with an explicit trust boundary. General AST holes and speculative type inference are separate extensions, not prerequisites for the first server.
 
@@ -159,24 +166,24 @@ Both options must talk to the same LSP handlers; do not create a second browser-
 
 The spike must demonstrate diagnostics, hover, completion, and go to definition over a worker connection in both Vite development and production builds. Measure compressed JS size, cold startup, warm query latency, and edit responsiveness. Set an explicit load-budget decision from those measurements rather than guessing a package version or bundle size now. Check the deployed page's worker/CSP constraints and repeated mount/unmount behavior.
 
-Use a worker-local virtual document store; no backend service is required for the initial single-file playground. Later multi-file examples can supply virtual files through the host interface. A remote WebSocket server is a future option for filesystem-dependent workloads, with session isolation and resource limits, rather than a requirement for launch.
+Use a worker-local virtual document store; no backend service is required. The playground already has multi-file documents and bundled platforms, supplied through the module host. A remote WebSocket server is a future option for filesystem-dependent workloads, with session isolation and resource limits, rather than a requirement for launch.
 
-Do not reuse the analysis worker for evaluation. `useProgram` currently runs on the main thread; moving evaluation to a separate execution worker is a useful adjacent improvement if long-running programs impair editing, but it should be a separate change with its own input/output protocol.
+Running programs already happens in separate workers. Keep it that way.
 
-Use compiler policy resolution consistently: preserve the web runner's current explicit dual-mode choice, expose the same setting to analysis, and honor/report file pragma conflicts through `resolvePolicy`. Local files can use the existing default pure mode with project overrides. Reanalyze on configuration changes; identical text under different modes must not share an incompatible cache entry.
+[Simpler pure mode](simpler-pure-mode-plan.md) removes the mode pragma and the per-file mode. Do not build mode settings into the server. If pure files need support, pass the compiler's `pure` option for them.
 
 ## Delivery sequence and exit criteria
 
-### 1. Establish source and analysis contracts
+### 1. Establish source and analysis contracts (complex)
 
 - Add document snapshots/line mapping and precise source ranges/provenance.
-- Extract shared checking orchestration from `frontend.ts`; expose reports without IR lowering while keeping strict compilation behavior.
+- Drive `analyzeProgram` from an editor module host with open buffers over disk, resolving platforms as the CLI does.
 - Add initial declaration/occurrence observations and snapshot-owned type rendering.
-- Validate successful and erroneous source against existing compiler diagnostics and recursion/mode tests.
+- Validate successful and erroneous source against existing compiler diagnostics, including a multi-module platform application.
 
 Exit: a service API can analyze a file without execution, report syntax/type errors, and answer basic declaration/type queries with exact source ranges. A malformed file cannot pass strict compilation through this API.
 
-### 2. Deliver the first useful Zed server
+### 2. Deliver the first useful Zed server (complex)
 
 - Implement stdio lifecycle, synchronization, push diagnostics, symbols, hover, and definition.
 - Add the development launcher and update the existing extension to start it reliably.
@@ -184,7 +191,7 @@ Exit: a service API can analyze a file without execution, report syntax/type err
 
 Exit: editing a real `.lm` example in Zed gives updating errors, readable types, and correct jumps, including shadowing and forward references. Restarting the server recovers open documents without losing editor text.
 
-### 3. Complete source indexing and tolerant queries
+### 3. Complete source indexing and tolerant queries (complex)
 
 - Finish scope/occurrence coverage for patterns, closures, type names, constructors, signatures, and recursion groups.
 - Add conservative checking of intact units around syntax damage and context extraction for unfinished expressions.
@@ -192,15 +199,15 @@ Exit: editing a real `.lm` example in Zed gives updating errors, readable types,
 
 Exit: completion works while typing a partial name/call/field access; rename changes only the intended binding and refuses captures. An error in one function does not erase trustworthy facts for unrelated definitions.
 
-### 4. Prove and integrate the browser client
+### 4. Prove and integrate the browser client (complex)
 
 - Implement the worker entry point and run the Monaco dependency/transport spike.
 - Record the client choice and measurements, then replace the CodeJar surface if the gate passes.
 - Verify shared feature fixtures through stdio and worker transports, and preserve playground execution/input behavior.
 
-Exit: Zed and the web editor agree on diagnostics, types, completions, and navigation for the same source and mode. A static production build works without a language-server backend. The spike can run earlier alongside server development, but migration depends on its results.
+Exit: Zed and the web editor agree on diagnostics, types, completions, and navigation for the same source. A static production build works without a language-server backend. The spike can run earlier alongside server development, but migration depends on its results.
 
-### 5. Add polish and distribute
+### 5. Add polish and distribute (simple)
 
 - Add semantic tokens, configurable hints, documentation, and selected structured code actions.
 - Implement formatting as a dedicated workstream with comment-preservation and semantic checks.
@@ -219,15 +226,15 @@ Use existing Bun tests for pure service behavior and protocol fixtures for integ
 - Protocol initialization/capabilities, document lifecycle, stale result suppression, cancellation, shutdown, and separation of logs from stdout. Exercise the actual spawned executable, not just handler calls.
 - Run shared requests through the browser worker and stdio server. Confirm production bundling imports no Node/Bun APIs into the browser service.
 - Browser checks for model disposal, reconnect/restart, example switching, keyboard shortcuts, focus/input isolation, and undo/redo. Manual Zed smoke checks supplement protocol tests.
-- When compiler internals change, run relevant frontend tests, `bun test`, and `bunx tsc --noEmit`. When the editor/worker changes, also run `bunx vite build web` and the browser integration checks. Record unrelated baseline failures explicitly.
+- When compiler internals change, run targeted frontend tests and `bun run typecheck`. When the editor/worker changes, also run `bun run web:build` and the browser integration checks. Record unrelated baseline failures explicitly.
 
 Benchmark representative small examples, a large real file, a generated file with hundreds of definitions, and adversarial malformed buffers. Initial goals on a documented development machine: warm hover/definition queries under 50 ms p95 and diagnostics under 250 ms after debounce for typical examples. These are proposed targets, not current measurements. Track cold start, full analysis time, maximum blocked interval, cancellation delay, and retained memory after repeated edits/closes. Introduce caching by dependency unit only once correctness and invalidation rules are covered; include source, policy/configuration, and dependency revisions in cache validity.
 
 ## Decisions and scope limits
 
-- **First release:** single-file semantics, stdio for Zed, worker transport for the playground, current compiler modes, and the feature capabilities actually completed.
+- **First release:** diagnostics across an application's modules, navigation within one file, stdio for Zed, worker transport for the playground, and the feature capabilities actually completed.
 - **Chosen direction:** one shared compiler-backed language service; reuse the parser recovery/highlighting work and existing Zed scaffold.
 - **Decision gates:** full Monaco language client versus a thin provider bridge; release runtime/package after launch testing; fine-grained analysis caching after benchmarks.
-- **Separate projects:** module/package resolution, cross-file semantic rename, general parser holes, a production formatter, debugger support, and an execution worker. These may extend the service later without blocking useful Zed support now.
+- **Separate projects:** cross-file semantic rename, general parser holes, a comment-preserving production formatter (the playground has a basic one in `web/format-source.ts`), and debugger support. These may extend the service later without blocking useful Zed support now.
 
 The main implementation risk is losing source identity through transformations or retaining mutable inference state. Make exact ranges, provenance, and snapshot ownership the first milestone so every later IDE feature rests on the same reliable facts.

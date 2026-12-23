@@ -1,4 +1,4 @@
-// Stage 3 of docs/plans/direct-layout-matching-plan.md: the grammar matcher reads original
+// Stage 3 of docs/done/direct-layout-matching-plan.md: the grammar matcher reads original
 // sequence ranges directly. The oracle for logical behaviour is the archived projected matcher at
 // 5589c38 (loaded from git, never run in production): both are given the same grammar and the same
 // source and must agree on acceptance, action values and the spans actions are given. Nothing

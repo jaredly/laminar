@@ -1,6 +1,6 @@
 // Maintained baseline for the direct layout-matching rollout
-// (docs/plans/direct-layout-matching-plan.md, stage 1; inventory and budget in
-// docs/plans/direct-layout-matching-inventory.md).
+// (docs/done/direct-layout-matching-plan.md, stage 1; inventory and budget in
+// docs/done/direct-layout-matching-inventory.md).
 //
 //   bun bench/layout-matching.ts [--arms original,projected,current] [--samples 7] [--warmup 2]
 //                                [--workload <substring>] [--phase reader,matcher,strict,report,color,format]
@@ -766,13 +766,13 @@ async function main() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Budget (see docs/plans/direct-layout-matching-inventory.md, "Rollout budget")
+// Budget (see docs/done/direct-layout-matching-inventory.md, "Rollout budget")
 // ---------------------------------------------------------------------------------------------
 
 /**
  * Ratios of medians measured in the same run, so machine speed cancels. `current` is the direct
  * path once stage 5 lands; before that these checks show how far the tree still is from it. The
- * rationale and the recorded baseline are in docs/plans/direct-layout-matching-inventory.md.
+ * rationale and the recorded baseline are in docs/done/direct-layout-matching-inventory.md.
  */
 export const budget = {
     /** current / original, whole-workload median. "Typical" is real source; "stress" is synthetic. */

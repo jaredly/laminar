@@ -81,14 +81,14 @@ const report = {
     samples: sizes,
 };
 writeFileSync(
-    new URL('../../docs/plans/ts-codegen-measurements.json', import.meta.url),
+    new URL('../../docs/done/ts-codegen-measurements.json', import.meta.url),
     JSON.stringify(report, null, 2) + '\n',
 );
 console.log(
     JSON.stringify(
         {
             ...report,
-            samples: `${sizes.length} per-sample rows in docs/plans/ts-codegen-measurements.json`,
+            samples: `${sizes.length} per-sample rows in docs/done/ts-codegen-measurements.json`,
         },
         null,
         2,

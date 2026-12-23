@@ -1,4 +1,4 @@
-// Stage 4 of docs/plans/direct-layout-matching-plan.md: the compiler's own consumers of source
+// Stage 4 of docs/done/direct-layout-matching-plan.md: the compiler's own consumers of source
 // nodes read sequences, ranges and trace evidence directly. One group of tests per consumer
 // that used to depend on a grouped (projected) tree.
 import { expect, it } from 'bun:test';
