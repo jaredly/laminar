@@ -304,7 +304,7 @@ export const syntax: SyntaxDescription = {
         ],
         Pat: [
             lit('_'),
-            b('bool', /true|false/),
+            b('bool', /^true$|^false$/),
             re(/^'/),
             list('', b('one', /^[0-9]+$/), lit('.'), b('two', /^[0-9]+$/)),
             re(/^[0-9]+$/),
@@ -654,7 +654,7 @@ export const syntax: SyntaxDescription = {
             list('', b('one', /^[0-9]+$/), lit('.'), b('two', /^[0-9]+$/)),
             re(/^[0-9]+$/),
             re(/^0x[0-9a-fA-F]+$/),
-            re(/true|false/),
+            re(/^true$|^false$/),
             re(/^'/),
             b('text', /^[A-Z]/),
             b('text', 'id'),

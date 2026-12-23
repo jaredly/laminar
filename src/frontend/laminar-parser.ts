@@ -881,7 +881,7 @@ grammar.add('Pat', [
     // Pat:1
     option(lit('_'), ({ node }: { node: Node }): Pat => ({ type: 'drop', loc: node.loc })),
     // Pat:2
-    option(b('bool', /true|false/), ({ bool, node }: { bool: Id; node: Node }): Pat => ({
+    option(b('bool', /^true$|^false$/), ({ bool, node }: { bool: Id; node: Node }): Pat => ({
         type: 'bool',
         loc: node.loc,
         value: bool.text === 'true',
@@ -2672,7 +2672,7 @@ grammar.add('Linear', [
         loc: node.loc,
     })),
     // Linear:4
-    option(re(/true|false/), ({ node }: { node: Node }): Linear => ({
+    option(re(/^true$|^false$/), ({ node }: { node: Node }): Linear => ({
         type: 'bool',
         value: (node as Id).text === 'true',
         loc: node.loc,

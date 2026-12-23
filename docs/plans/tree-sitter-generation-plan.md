@@ -297,7 +297,7 @@ Each phase ends with something that can be checked. Phase 0 decides whether phas
   If recovery is poor around zero-width tokens, try tokens that consume the gap where it is not
   empty before reconsidering the design. Evidence and corrections are in
   [Phase 0 results](#phase-0-results).
-- **Phase 1: anchor the boolean regex (simple).** Change both uses to `^true$|^false$`, a form
+- **Phase 1: anchor the boolean regex (simple). Done 2026-12-22.** Change both uses to `^true$|^false$`, a form
   that `toHighlightFile`'s keyword discovery already understands. Regenerate and add regression
   tests. It does not depend on phase 0 and is worth doing even if the spike fails.
 - **Phase 2: shared token table (simple).** Describe names, numbers, characters, strings, escapes,
