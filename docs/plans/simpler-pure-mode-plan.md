@@ -1,8 +1,9 @@
 # Simpler pure mode
 
-Status: in progress. Task: [docs/tasks/simpler-pure-mode.md](../tasks/simpler-pure-mode.md). Phases 1 to 9 were
-written on `codex/simpler-pure-mode` before read-only lenses. That branch is now merged with `main`,
-and [Phase R](#phase-r-carry-the-branch-over-read-only-lenses-complex) comes next.
+Status: phases 1 to 9 and [Phase R](#phase-r-carry-the-branch-over-read-only-lenses-complex-complete)
+are complete. Only phase 10 (docs) is left. Task:
+[docs/tasks/simpler-pure-mode.md](../tasks/simpler-pure-mode.md). Phases 1 to 9 were written on
+`codex/simpler-pure-mode` before read-only lenses, and Phase R carried them over that change.
 
 ## Goal
 
@@ -21,7 +22,7 @@ Read-only lenses land first. They leave the two languages with different lens sp
 | Read-only borrow | none | `~A` |
 | Owned lens | `mut ~A` | `own ~A` |
 
-That affects this plan in four ways:
+That affected this plan in four ways, which Phase R settled:
 
 - **The rewrite must handle lenses.** On the branch it leaves lens patterns and lens types alone,
   because both languages spelled them alike. After read-only lenses, an unmarked `~x` parameter is
@@ -109,7 +110,8 @@ builtin table, so whichever lands second must settle programs such as `fst(~x) :
 
 ### Phase 1: pure→dual rewrite and divergence inventory (complex, complete)
 - Add `src/frontend/pure.ts` with `rewritePure(ast)`. It marks the binders described above and
-  reports the restricted forms. It should also return the binder offsets, which phase 4 reuses.
+  reports the restricted forms. It also returned the binder offsets for phase 4's script, until
+  Phase R removed them.
 - Add the `once` flag to `fn` nodes, honor it where `infer/visit/lambda.ts` computes a closure's
   kind, and set it in the rewrite. Check that pure programs passing local functions to library
   and user callbacks still work, since a `once` function only fits a parameter called at most once.
@@ -146,7 +148,7 @@ the same. The bundled driver takes its entry by ownership under the dual checker
 The shared multi-backend corpus still uses its original source options until phases 5–6.
 Forcing the teaching syntax on every unmarked shared case rejected 17 cases with explicit
 `mut` in `test/flow.test.lm` and 66 cases involving callback kinds. Keep those as dual
-fixtures when migrating the corpus.
+fixtures when migrating the corpus. Phase R measured this again: see its linear lowering note.
 
 ### Phase 4: migration script (simple, complete)
 - Write a one-off `scripts/migrate-pure.ts` that inserts `mut ` at the binder offsets from
@@ -169,53 +171,50 @@ already relied on dual semantics received only the temporary pragma. The hostile
 `lib-own-platform/Lib.lm` must start with its illegal header at offset zero.
 
 The diagnostic review retired `dual-only`, `pure-constant` and `function-copy` examples and
-moved the injection case to `inject-shared-closure`. The explicit dual version of
+moved the injection case to `inject-shared-closure`. This phase left every lens in its old spelling,
+which Phase R corrected. It also missed `examples/platforms/async-cli`, whose task and channel
+services did not match the ownership of their templates. The explicit dual version of
 `throws-mismatch` still reaches the intended error. All other diagnostic codes were stable.
 In phase 7, regenerate the diagnostics and run `bun run web:platforms` after stripping pragmas.
 In phase 8, remove the four temporary exceptions in `test/diagnostics-coverage.test.ts`.
 
-### Phase R: carry the branch over read-only lenses (complex)
+### Phase R: carry the branch over read-only lenses (complex, complete)
 
-Start once read-only lenses is in `main`. Its phases 1 to 6 are what matter here.
+The branch was merged with `main` after read-only lenses landed, and then:
 
-- **Start from the phase 6 snapshot.** The unfinished edits are saved on the branch as `b18e0f44`,
-  untested. It includes two temporary helpers, `.check-samples.ts` and `.migrate-tests.ts`, to
-  delete before merging.
-- **Merge `main` into the branch.** Both sides changed `src/frontend/ast.ts`, `infer.ts`,
-  `infer/visit/lambda.ts`, `types.ts` and `src/linear-ir/lower-linear.ts`. Keep both the `once` flag
-  and the lens fields. `FnArg.ownedLens` and the type's `owned` flag no longer exist.
-- **Extend `rewritePure`** with the lens rules in decision 2. In `src/frontend/pure.ts`:
-  - `bind` returns early for a lens pattern. For a function parameter it must set `mut`. It must
-    still leave borrowed `let` and `match` patterns alone.
-  - `annotation` reads `t.owned`. It must read `t.access`, reject a written word and otherwise set
-    one. Function types and definitions choose the word for a lens result from their parameters.
-  - Add these offsets to `binderOffsets`, along with the word to insert, since it is now `mut` or
-    `own`.
-- **Regenerate the migrated `.lm` files instead of merging them.** The script skips files that
-  already have the dual pragma, so it cannot repair the branch's versions. For each file that the
-  branch migrated with inserted `mut`, take `main`'s version, run the extended script, then reapply
-  the hand edits recorded under phase 5. Files that got only the pragma already held dual source;
-  check whether the read-only work migrated their lenses, because without a pragma it may have
-  treated them as pure.
-- **Repeat the phase 1 comparison** against the new `main` and replace "Phase 1 results" below.
-  Differences should still be explained by the surface restrictions.
-- **Linear lowering:** rewritten programs contain only writable and owned lenses. Reject a
-  read-only lens structurally with `unsupported-linear`, since no mode flag guards the backend.
+- **`rewritePure` handles lenses** by the rules in decision 2. A written `mut` or `own` on a lens
+  parameter or a lens type is `pure-syntax`. The binder offsets are gone, since the only script that
+  read them was deleted in phase 7.
+- **Stale sources were respelled**: old `~A` to `mut ~A`, and old `mut ~A` to `own ~A`. A read-only
+  lens can pass checking where a writable one was meant, so the sources were found by comparing them
+  with `main`, and by logging the mode in which `main` checked each inline program, not by test
+  failures. 20 `.lm` files and about 480 string literals changed. Programs that `main` checked as
+  dual keep their read-only `~`.
+- **Phase 6 had missed about 35 test files** in `test/c`, `test/go`, `test/ts`, `test/wasm` and
+  `test/boundary`. The ones that failed under the dual default now have `mut` on their values, which
+  restored the output they expected on `main`. The ones that still passed got the lens words only,
+  so some of their programs now read shared values where they used to read owned ones.
+- **Linear lowering rejects a read-only lens** as `unsupported-linear`, whether it is a parameter
+  or made from shared storage. Reads by natives such as `dup(~x)` of `mut` storage are unaffected.
+- **Linear IR did not change.** 829 pure programs of `main`'s linear corpora were lowered with
+  `pure: true`. All 748 that check gave the same printed IR as on `main`. 64 are rejected because
+  they mix single-use and reusable functions, for example a `match` with a closure in one arm and a
+  top-level function in the other. That follows from local functions being `once` in decision 2. The
+  other 17 are cases of `flow.test.lm`, whose prelude writes `mut`.
+- **Regenerated expectations** changed only in spelling, line numbers, types that print `mut`, and
+  hashes. No diagnostic code or run result changed.
 
-Tests: a pure lens parameter that writes, one that only reads, a type-changing `A/B` lens, a lens
-result with and without a borrowed parameter, a lens in a callback type, and rejection of `mut ~`
-and `own ~`. Rerun the linear lowering snapshots; their IR should not change.
-
-Exit: phases 1 to 5 hold again on top of `main`, and the phase notes above are updated to match.
+One limit of the grammar remains. A result annotation has no room for a word, so
+`fn f(mut ~x): mut ~A` does not parse and needs a separate signature. Pure syntax is not
+affected, because its result annotations never have one.
 
 ### Phase 6: migrate inline test programs (simple, complete)
 - Tests that check downstream behavior (IR, backends, platforms): convert the source strings to
   dual, using the script on extracted snippets.
 - Tests that check pure ownership semantics: use `pure: true` where the behavior still holds, and
   delete them where decision 2 removes the behavior (copying a function held by an unannotated parameter).
-- Converted snippets need the lens words too. Use the script from phase R, and recheck every
-  snippet converted before it. `test/linear-owned-lens.test.ts` and `test/linear-throws.test.ts` were
-  also changed by the read-only work.
+- Converted snippets need the lens words too. Phase R added them, and migrated the test files that
+  this phase had missed.
 
 The default now selects dual while the explicit mode options remain for phase 7. Inline
 ownership tests use the pure rewrite where appropriate. Switching playground documents
@@ -259,24 +258,38 @@ now includes ownership. Refresh the cache-key snapshots after removing mode opti
 
 ## Phase 1 results
 
-Measured on the branch before read-only lenses. Phase R replaces these.
+Measured in Phase R against `main` at `a5e9260f`, with read-only lenses.
 
 The rewrite leaves the outer arrow of a named signature and a directly declared dependency
 function reusable. A named definition must agree with its signature, and dependency entries
 must be copyable. Nested callbacks are `once`. Written arrows take and return owned values,
 except for lenses. The rewrite copies value reads with `dup` and marks dependency reads with
 the calling convention for inferred parameters. This also works when a binding or a field
-separates the read from the call. Keep this convention when removing `plainEntries` in phase 8.
+separates the read from the call.
 
-Compared all 466 tracked `.lm` files without a dual pragma at `3dded27f` as standalone roots
-through `analyzeProgram`, once with default policy and once with the rewrite. Used the Bun
-test helper's platform selection (legacy bindings where needed). Compared acceptance and
-ordered diagnostic codes, start offsets and messages. This checks each file independently.
+Compared all 466 tracked `.lm` files without a dual pragma on `main` as standalone roots through
+`analyzeProgram`: `main`'s compiler with its default policy, and this branch with `pure: true`. Both
+used the Bun test helper's platform selection (legacy bindings where needed). Compared acceptance
+and ordered diagnostic codes, start offsets and messages. This checks each file independently.
 Package headers, hosted declarations and imports can fail before body checking, so these
 results do not establish that a platform application runs or even links.
 
-All 20 previously accepted roots still passed. Of 193 differences, six were outside the
-surface restrictions. Paths below are relative to `test/diagnostics/`.
+267 files gave the same result, including all 20 that `main` accepts. Of the 199 that differ, 193
+add `pure-syntax`, counted here by the first restriction reported:
+
+| Restriction | Files |
+| --- | --- |
+| Imports | 146 |
+| `mut` | 33 |
+| `derive schema` | 13 |
+| `const` | 1 |
+
+Many of these already held dual source despite having no pragma. Before read-only lenses the `mut`
+count was 27. The other six are `platform.lm` and `entry.lm` files, whose lens types now say
+`mut ~A`.
+
+The remaining six are the same ones as before read-only lenses. Paths are relative to
+`test/diagnostics/`.
 
 - `codes/function-copy.lm` now passes. Its array copies a reusable top-level function.
 - `codes/local-function-dependency.lm` reports `shared-closure` in place of
@@ -284,102 +297,4 @@ surface restrictions. Paths below are relative to `test/diagnostics/`.
 - `codes/throws-mismatch.lm` reports `shared-closure` before the throw mismatch. The callback
   escapes into a spawned closure.
 - `codes/mode-mismatch.lm`, `type-mismatch-callback.lm` and `type-mismatch-not-function.lm`
-  retain their codes and offsets. Their messages now show `mut` on owned types.
-
-The remaining 187 differences add `pure-syntax`. Each file is listed under the first
-restriction reported, grouped by directory. Many of these fixtures already contain dual
-source despite having no pragma. Preserve that code during migration.
-
-### `mut` (27)
-
-- `bench/algorithms/laminar/` — `adler32-packed.lm`, `adler32-view.lm`, `adler32.lm`, `avl-tree.lm`, `crc32.lm`, `fnv1a32.lm`, `hash-map.lm`, `heap-indexed.lm`, `heap-swap.lm`, `heap.lm`, `mergesort.lm`, `ring-queue.lm`, `zlib-stored-packed.lm`, `zlib-stored.lm`
-- `examples/platforms/demo-net/` — `Channel.lm`, `Clock.lm`, `Task.lm`
-- `examples/platforms/go-http/platform/` — `Http.lm`, `entry.lm`, `platform.lm`
-- `examples/platforms/image-draw/` — `entry.lm`
-- `examples/platforms/tea-ui/platform/` — `Snapshot.lm`, `entry.lm`
-- `test/diagnostics/codes/` — `dual-only.lm`, `invalid-mut.lm`, `lens-ownership-mismatch.lm`
-- `test/` — `flow.test.lm`
-
-### Imports (146)
-
-- `examples/` — `flow.lm`, `mandelbrot-pure.lm`, `tic-tac-toe-pure.lm`
-- `examples/platforms/async-cli/` — `Driver.lm`
-- `examples/platforms/author-walkthrough/apps/` — `draws.lm`, `env-escape.lm`, `env-invalid.lm`, `env.lm`, `hello.lm`, `lookup.lm`, `union-attempt.lm`
-- `examples/platforms/author-walkthrough/step0/` — `Driver.lm`
-- `examples/platforms/author-walkthrough/step1/` — `Driver.lm`
-- `examples/platforms/author-walkthrough/step2/` — `Driver.lm`
-- `examples/platforms/author-walkthrough/step3/` — `Driver.lm`
-- `examples/platforms/demo-io/` — `Driver.lm`, `File.lm`
-- `examples/platforms/demo-io/apps/` — `bad-bound.lm`, `bad-byte.lm`, `missing-file.lm`, `probe.lm`
-- `examples/platforms/demo-net/` — `Driver.lm`, `Network.lm`
-- `examples/platforms/game-2d/platform/` — `Driver.lm`
-- `examples/platforms/go-http/platform/` — `Driver.lm`
-- `examples/platforms/hello-cli/` — `main.lm`
-- `examples/platforms/image-draw-panel/` — `Settings.lm`
-- `examples/platforms/image-draw/` — `Canvas.lm`, `Cli.lm`, `Driver.lm`
-- `examples/platforms/portable-cli/` — `Driver.lm`, `main.lm`
-- `examples/platforms/portable-cli/apps/` — `hello.lm`
-- `examples/platforms/restricted/apps/` — `read.lm`
-- `examples/platforms/restricted/cross/` — `FsReport.lm`, `fs-portable.lm`, `fs-restricted.lm`, `fs-walkthrough.lm`, `portable.lm`, `restricted.lm`, `walkthrough.lm`
-- `examples/platforms/restricted/hostile/control-first-class/` — `main.lm`
-- `examples/platforms/restricted/hostile/control-inject/` — `main.lm`
-- `examples/platforms/restricted/hostile/control-read/` — `main.lm`
-- `examples/platforms/restricted/hostile/control-reexport/` — `Lib.lm`, `main.lm`
-- `examples/platforms/restricted/hostile/first-class-let/` — `main.lm`
-- `examples/platforms/restricted/hostile/first-class-param/` — `Lib.lm`, `main.lm`
-- `examples/platforms/restricted/hostile/inject-launder/` — `main.lm`
-- `examples/platforms/restricted/hostile/legacy-builtin/` — `main.lm`
-- `examples/platforms/restricted/hostile/lib-effect-decl/` — `main.lm`
-- `examples/platforms/restricted/hostile/lib-hosted-decl/` — `main.lm`
-- `examples/platforms/restricted/hostile/lib-own-platform/` — `Lib.lm`, `main.lm`
-- `examples/platforms/restricted/hostile/lib-private-import/` — `Lib.lm`, `main.lm`
-- `examples/platforms/restricted/hostile/lib-pure-annotated/` — `Lib.lm`, `main.lm`
-- `examples/platforms/restricted/hostile/lib-resource-decl/` — `main.lm`
-- `examples/platforms/restricted/hostile/lib-shadow-fs/` — `main.lm`
-- `examples/platforms/restricted/hostile/lib-transitive/` — `Inner.lm`, `Outer.lm`, `main.lm`
-- `examples/platforms/restricted/hostile/lib-unknown-package/` — `Lib.lm`, `main.lm`
-- `examples/platforms/restricted/hostile/needs-ambient-unannotated/` — `main.lm`
-- `examples/platforms/restricted/hostile/needs-ambient/` — `main.lm`
-- `examples/platforms/restricted/hostile/no-write-operation/` — `main.lm`
-- `examples/platforms/restricted/hostile/private-alias/` — `main.lm`
-- `examples/platforms/restricted/hostile/private-import/` — `main.lm`
-- `examples/platforms/restricted/hostile/private-via-driver/` — `main.lm`
-- `examples/platforms/restricted/hostile/reexport-launder/` — `Lib.lm`, `main.lm`
-- `examples/platforms/restricted/hostile/slash-escape/` — `main.lm`
-- `examples/platforms/restricted/platform/` — `Driver.lm`
-- `examples/platforms/retained-values/platform/` — `Driver.lm`
-- `examples/platforms/sqlite-repl/apps/` — `repl.lm`, `trap.lm`
-- `examples/platforms/sqlite-repl/platform/` — `Db.lm`, `Driver.lm`, `Query.lm`, `Stmt.lm`
-- `examples/platforms/sqlite/apps/` — `bank-abort.lm`, `bank-verify.lm`, `bank.lm`, `busy.lm`, `errors.lm`, `escape.lm`, `hello.lm`, `int-range.lm`, `notes.lm`, `params.lm`, `query.lm`, `report.lm`, `statements.lm`, `types.lm`
-- `examples/platforms/sqlite/leaky/` — `capture-db.lm`, `capture-statement.lm`, `close-borrowed-db.lm`, `control-manual-statement.lm`, `control-scoped.lm`, `double-finalize.lm`, `dup-db.lm`, `finalize-borrowed-statement.lm`, `leaked-connection.lm`, `leaked-statement.lm`, `owned-db-across-throw.lm`, `return-borrowed-db.lm`, `return-statement.lm`, `statement-across-throw.lm`, `statement-in-record.lm`
-- `examples/platforms/sqlite/platform/` — `Db.lm`, `Driver.lm`, `Query.lm`, `Stmt.lm`
-- `examples/platforms/stepper/apps/counter/` — `main.lm`
-- `examples/platforms/tea-ui/apps/form/` — `Model.lm`
-- `examples/platforms/tea-ui/apps/todo/` — `Model.lm`
-- `examples/platforms/tea-ui/platform/` — `Driver.lm`
-- `examples/platforms/test-platform/apps/` — `print.lm`
-- `examples/platforms/worker-queue/platform/` — `Driver.lm`, `Queue.lm`, `Timer.lm`
-- `test/diagnostics/codes/` — `import-loader-required.lm`
-- `test/platforms/phase6-distribution/apps/` — `both.lm`, `diamond.lm`, `hello.lm`
-- `test/platforms/phase6-distribution/libs/a/` — `A.lm`
-- `test/platforms/phase6-distribution/libs/b-split/` — `B.lm`
-- `test/platforms/phase6-distribution/libs/b/` — `B.lm`
-- `test/platforms/phase6-stage0/apps/` — `close-failure.lm`, `deferred-trap.lm`, `host-fatal.lm`, `int-extremes.lm`, `statements.lm`, `transaction.lm`, `transport.lm`
-- `test/platforms/phase6-stage0/pf/` — `Db.lm`, `Driver.lm`, `Stmt.lm`
-- `test/schema-stage1/` — `Cli.lm`, `Form.lm`, `Json.lm`, `Settings.lm`
-- `test/schema-stage5/` — `Cli.lm`
-
-### `derive schema` (13)
-
-- `examples/platforms/image-draw-panel/` — `Mode.lm`
-- `examples/platforms/image-draw/` — `Rgb.lm`
-- `examples/platforms/tea-ui/apps/counter/` — `Model.lm`, `Msg.lm`
-- `examples/platforms/tea-ui/apps/fatal/` — `Model.lm`, `Msg.lm`
-- `examples/platforms/tea-ui/apps/form/` — `Mode.lm`, `Msg.lm`, `Point.lm`
-- `examples/platforms/tea-ui/apps/todo/` — `Item.lm`, `Msg.lm`
-- `test/platforms/phase5-transport/` — `Settings.lm`
-- `test/schema-stage5/` — `Settings.lm`
-
-### `const` (1)
-
-- `test/diagnostics/codes/` — `pure-constant.lm`
+  retain their codes and offsets. Their messages now show `mut` on owned types and lenses.

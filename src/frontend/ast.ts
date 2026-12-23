@@ -67,8 +67,7 @@ export type Type =
           replaceable?: boolean;
           /**
            * How the lens was spelled: `mut ~A` is `'mut'` and `own ~A` is `'own'`; a bare `~A`
-           * has none. What a bare `~A` means depends on the language: in dual mode it is
-           * read-only, in pure mode writable.
+           * has none and is read-only. `rewritePure` gives every lens of pure syntax a word.
            */
           access?: 'mut' | 'own';
           /** The `!` suffix: what ending it may perform. Absent means inferred. */
@@ -304,8 +303,8 @@ export type FnArg = {
     shared?: boolean;
     /**
      * What a lens parameter may do, as the dual-mode desugar decides from how it was written:
-     * `~x` is `'read'`, `own ~x` is `'own'`, and `mut ~x` (and any lens of the pure language) has
-     * none and is a writable borrow. The same words as the serialized `lensMode`.
+     * `~x` is `'read'`, `own ~x` is `'own'`, and `mut ~x` has none and is a writable borrow. The
+     * same words as the serialized `lensMode`.
      */
     lensMode?: 'read' | 'own';
 };
