@@ -109,3 +109,5 @@ lenses, and capability polymorphism in pure mode.
   lens mode, compile-time compatibility checks, read-only body checking, and shared-value lens
   sources. Mode polymorphism should be designed against the implemented concrete-mode rules, not
   developed alongside them.
+
+Plan: [lens-mode-polymorphism-plan.md](../plans/lens-mode-polymorphism-plan.md)
