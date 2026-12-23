@@ -289,8 +289,8 @@ const corpus = execFileSync('git', ['ls-files', '--', '*.lm'], { cwd: root, enco
 
 describe('token table against scanSource', () => {
     test('agrees with scanSource over every tracked .lm file', () => {
-        expect(corpus.length).toBeGreaterThan(0);
-        expect(corpus.length).toBe(529);
+        // A floor, not the exact count, so that adding a program does not break this test.
+        expect(corpus.length).toBeGreaterThan(400);
         const failures: string[] = [];
         const counts = new Map<string, number>();
         let tokenCount = 0;
