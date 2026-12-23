@@ -100,7 +100,8 @@ reject('missing root', (a) => {
 reject('missing entry', (a) => {
     a.entries.pop();
 });
-const lensText = 'fn inc(~(x, y)) {x := x + 1}\n{let mut a = 1\n let mut b = 2\n inc(~(a, b))\n (a, b)}';
+const lensText =
+    'fn inc(~(x, y)) {x := x + 1}\n{let mut a = 1\n let mut b = 2\n inc(~(a, b))\n (a, b)}';
 reject(
     'missing backing',
     (a) => {

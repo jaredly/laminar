@@ -109,7 +109,11 @@ export const stringSamples = [
         expected: ['h', 'é', 'l', 'l', 'o', '😀'],
     },
     { name: 'empty charList', source: 'String.charList("")', expected: [] },
-    { name: 'charList value', source: '{let mut f = String.charList\n f("ab")}', expected: ['a', 'b'] },
+    {
+        name: 'charList value',
+        source: '{let mut f = String.charList\n f("ab")}',
+        expected: ['a', 'b'],
+    },
     {
         name: 'charList length',
         source: 'fn len(mut l) {match l {[] -> 0; mut [x, ...rest] -> 1 + len(rest)}}\nlen(String.charList("abc"))',

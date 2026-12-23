@@ -76,7 +76,8 @@ for (const target of [goTarget('test'), cTestTarget('test')]) {
 }
 
 test('substitution reruns scalar recognition without treating generic T as scalar', () => {
-    const source = 'fn copy(~x) {dup(~x)}\n{let mut n = 3\nlet mut pair = (4,5)\n(copy(~n),copy(~pair))}';
+    const source =
+        'fn copy(~x) {dup(~x)}\n{let mut n = 3\nlet mut pair = (4,5)\n(copy(~n),copy(~pair))}';
     const original = checkSource(source),
         optimized = prepareProgram(original);
     expect(instructions(optimized.body).some((i) => i.op === 'scalar-read')).toBe(false);
@@ -150,7 +151,11 @@ const cases = [
         expected: 3,
         output: 'first\nsecond\n',
     },
-    { name: 'first-class native retained', source: '{let mut f = Bool.not\nf(true)}', expected: false },
+    {
+        name: 'first-class native retained',
+        source: '{let mut f = Bool.not\nf(true)}',
+        expected: false,
+    },
     {
         name: 'scalar read in deferred restoration',
         source: '{let mut seen = 0\n{let f = ~{lens v <- 1\nseen := !v\nv}\nf := 8}\nseen}',

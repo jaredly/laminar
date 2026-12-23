@@ -182,7 +182,9 @@ fn paint(mut c) {
     it('means the type a signature states, in patterns and in results', () => {
         expect(typeOf(`${color}${paint}`)).toBe('(mut Color) ={![]}> mut Int');
         expect(
-            typeOf(`${color}pick :: (mut Bool) => mut Color\nfn pick(mut b) { if b then Red else Blue }`),
+            typeOf(
+                `${color}pick :: (mut Bool) => mut Color\nfn pick(mut b) { if b then Red else Blue }`,
+            ),
         ).toBe('(mut Bool) ={![]}> mut Color');
         expect(
             typeOf(`${color}f :: () => mut (Color, List(Color), {c: Color})
@@ -335,7 +337,7 @@ f(UserId(7))`);
         mut {x, y: _} -> x
     }
 }`),
-        ).toBe('(Point) ={![]}> Float');
+        ).toBe('(mut Point) ={![]}> mut Float');
     });
     it('closes a structural union it wraps', () => {
         expect(
@@ -362,7 +364,9 @@ fn f(mut v) {
         ).toBe('dup-linear');
     });
     it('is not comparable where what it wraps is not', () => {
-        expect(code('type F := () ={![]}> mut Int\nF.(fn () 1) == F.(fn () 1)')).toBe('not-comparable');
+        expect(code('type F := () ={![]}> mut Int\nF.(fn () 1) == F.(fn () 1)')).toBe(
+            'not-comparable',
+        );
     });
 });
 
@@ -396,7 +400,9 @@ fn f(~l) {
         ).toBe('(~Line) ={![]}> mut ()');
     });
     it('still takes a value of unknown type for a structural record', () => {
-        expect(typeOf('fn get(mut p) { p.x }')).toBe('(mut {x: a, ...b}) ={![]}> mut a where Droppable(b)');
+        expect(typeOf('fn get(mut p) { p.x }')).toBe(
+            '(mut {x: a, ...b}) ={![]}> mut a where Droppable(b)',
+        );
         const error = failure(`${types}fn get(mut p) { p.x }\nget(Point.{x: 1.0, y: 2.0})`);
         expect(error.code).toBe('type-mismatch');
     });
@@ -404,7 +410,9 @@ fn f(~l) {
         const error = failure(taking('l.fro'));
         expect(error.code).toBe('unknown-field');
         expect(error.message).toBe('Line has no field fro (it has from, to). Did you mean from?');
-        expect(code('type U := Int\nf :: (mut U) => mut Int\nfn f(mut u) { u.x }')).toBe('unknown-record');
+        expect(code('type U := Int\nf :: (mut U) => mut Int\nfn f(mut u) { u.x }')).toBe(
+            'unknown-record',
+        );
     });
     it('gives a refilled field its declared type, bare tags included', () => {
         const chain = 'type N := {next: Option(N), name: String}\n';
@@ -634,21 +642,27 @@ describe('`List` and `Option`', () => {
     });
     it('are no reservation of their tags', () => {
         expect(typeOf('type Maybe := [Some(Int), Nothing]\nMaybe.Some(1)')).toBe('Maybe');
-        expect(typeOf('f :: (mut [Some(Int), Other]) => mut Int\nfn f(mut x) { 1 }\nf(Some(2))')).toBe('Int');
+        expect(
+            typeOf('f :: (mut [Some(Int), Other]) => mut Int\nfn f(mut x) { 1 }\nf(Some(2))'),
+        ).toBe('Int');
     });
     it('need every case matched', () => {
         expect(code('fn f(mut o) {\n    match o {\n        mut Some(x) -> x\n    }\n}')).toBe(
             'non-exhaustive-match',
         );
-        expect(code('fn f(mut xs) {\n    match xs {\n        mut [x, ...rest] -> x\n    }\n}')).toBe(
-            'non-exhaustive-match',
-        );
+        expect(
+            code('fn f(mut xs) {\n    match xs {\n        mut [x, ...rest] -> x\n    }\n}'),
+        ).toBe('non-exhaustive-match');
         // A list of one length leaves the others to a catch-all.
         expect(
-            code('fn f(mut xs) {\n    match xs {\n        [] -> 0\n        mut [a, b] -> a\n    }\n}'),
+            code(
+                'fn f(mut xs) {\n    match xs {\n        [] -> 0\n        mut [a, b] -> a\n    }\n}',
+            ),
         ).toBe('non-exhaustive-match');
         expect(
-            typeOf('fn f(mut xs) {\n    match xs {\n        mut [a, b] -> a\n        _ -> 0\n    }\n}'),
+            typeOf(
+                'fn f(mut xs) {\n    match xs {\n        mut [a, b] -> a\n        _ -> 0\n    }\n}',
+            ),
         ).toBe('(mut List(Int)) ={![]}> mut Int');
     });
 });

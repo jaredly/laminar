@@ -26,7 +26,11 @@ const someChecked = () => {
 const someItems = (): CheckedItem[] => {
     const cache = new ItemCache();
     for (const { checked } of checkedExamples(cache)) {
-        if (checked && [...cache.entries()].filter(([, item]) => item.definitions.length).length >= 3) break;
+        if (
+            checked &&
+            [...cache.entries()].filter(([, item]) => item.definitions.length).length >= 3
+        )
+            break;
     }
     return [...cache.entries()].map(([, item]) => item);
 };

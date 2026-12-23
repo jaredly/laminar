@@ -21,8 +21,6 @@ import { testPlatformSelection } from '../platforms/test-platform.ts';
 
 export * from '@/src/compiler.ts';
 
-
-
 function optionsFor<
     T extends {
         platform?: unknown;

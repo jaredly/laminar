@@ -36,7 +36,12 @@ export const runtimeImportSamples = [
         expected: 'done',
         output: 'x\ny\n',
     },
-    { name: 'print as a value', source: '{let mut p = print\n p("x")}', expected: null, output: 'x\n' },
+    {
+        name: 'print as a value',
+        source: '{let mut p = print\n p("x")}',
+        expected: null,
+        output: 'x\n',
+    },
     {
         name: 'write has no newline',
         source: '{write("a")\n write("b${1}")\n 3}',

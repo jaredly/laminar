@@ -86,7 +86,11 @@ export const nominalSamples = [
         source: '{let mut l = [1, 2]\n let mut f = fn () l\n 3}',
         expected: 3,
     },
-    { name: 'dropped list of closures', source: '{let mut l = [fn () 1, fn () 2]\n 4}', expected: 4 },
+    {
+        name: 'dropped list of closures',
+        source: '{let mut l = [fn () 1, fn () 2]\n 4}',
+        expected: 4,
+    },
     {
         name: 'option of list',
         source: 'Some([1, 2])',

@@ -80,7 +80,11 @@ for (const [source, code, message] of [
         'borrowed-capture',
         'Closure cannot borrow outer binding x',
     ],
-    ['fn raw() ~{let mut v = 1\n v}', 'escaping-lens', 'Returned lens must refer to a lens parameter'],
+    [
+        'fn raw() ~{let mut v = 1\n v}',
+        'escaping-lens',
+        'Returned lens must refer to a lens parameter',
+    ],
     ['fn bad() ~{lens (v, v) <- (1, 2)\n v}', 'duplicate-pattern', 'Duplicate pattern name v'],
 ] as const)
     it(`aslens rejects ${code}: ${source}`, () => {

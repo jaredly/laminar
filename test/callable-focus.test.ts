@@ -131,6 +131,8 @@ it('rejects missing scattered alias owner protection', () => {
 });
 it('keeps scattered callable alias owners exclusive', () => {
     expect(() =>
-        typedProgram('{let mut f = fn () 3\n let mut n = 4\n let (a, b) = ~(f, n)\n f()\n a := fn () 7}'),
+        typedProgram(
+            '{let mut f = fn () 3\n let mut n = 4\n let (a, b) = ~(f, n)\n f()\n a := fn () 7}',
+        ),
     ).toThrow('Binding is exclusively borrowed until its aliases leave scope');
 });

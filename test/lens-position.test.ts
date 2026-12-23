@@ -214,7 +214,9 @@ it('moves each owned lens separately', () => {
 
 it('verifies independently that call lenses do not overlap', () => {
     const typed = JSON.parse(
-        JSON.stringify(checkSource(swap + '{let mut x = 1\n let mut y = 2\n swap(~x, ~y)\n (x, y)}')),
+        JSON.stringify(
+            checkSource(swap + '{let mut x = 1\n let mut y = 2\n swap(~x, ~y)\n (x, y)}'),
+        ),
     );
     expect(() => verifyTypedProgram(typed)).not.toThrow();
     const entry = JSON.stringify(typed.units.at(-1));

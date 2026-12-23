@@ -33,8 +33,14 @@ for (const [source, code] of [
         '{let mut x = 1\n {let f = ~{match true {true -> x; false -> x}}\n x}\n ()}',
         'use-while-borrowed',
     ],
-    ['{let mut x = 1\n {let f = ~{match true {true -> x; false -> x}}\n f}\n ()}', 'unrestored-lens'],
-    ['fn local(mut b) ~{match b {true -> {let mut x = 1\n x}; false -> {let mut x = 2\n x}}}', 'escaping-lens'],
+    [
+        '{let mut x = 1\n {let f = ~{match true {true -> x; false -> x}}\n f}\n ()}',
+        'unrestored-lens',
+    ],
+    [
+        'fn local(mut b) ~{match b {true -> {let mut x = 1\n x}; false -> {let mut x = 2\n x}}}',
+        'escaping-lens',
+    ],
 ])
     it(`lens branches reject ${code}`, () => {
         try {
@@ -203,7 +209,8 @@ it('retains storage across nested branch selections', () => {
 });
 
 it('releases owned legacy branch storage after restoration', () => {
-    const source = '{{let f = ~{match true {mut flag -> {let mut n = 1\n n}}}\n f := true}\n heapsize()}';
+    const source =
+        '{{let f = ~{match true {mut flag -> {let mut n = 1\n n}}}\n f := true}\n heapsize()}';
     expect(executeTypedProgram(typedProgram(source))).toBe(0);
 });
 

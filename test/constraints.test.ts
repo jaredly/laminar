@@ -22,13 +22,16 @@ it('formats tuples recursively, quoting nested strings with Laminar escapes', ()
 });
 
 it('instantiates and forwards Display through local and higher-order calls', () => {
-    const through = label + 'fn apply(mut f, mut x) { f(x) }\nfn render(mut x) { apply(label, x) }\n';
+    const through =
+        label + 'fn apply(mut f, mut x) { f(x) }\nfn render(mut x) { apply(label, x) }\n';
     const program = checkSource(through + 'render((2, true))');
     expect(program.units[2]!.signature.bounds).toEqual([{ parameter: 0, predicate: 'Display' }]);
     for (const bad of ['Some(1)', '[1]', '{x: 1}', '(false, [:1:])', 'fn (mut n) n'])
         expect(() => checkSource(through + 'render(' + bad + ')')).toThrow('Display');
     expect(() => checkSource(label + '{let mut f = label\n f([1])}')).toThrow('Display');
-    expect(() => checkSource('label :: (mut List(Float)) => mut String\n' + label)).toThrow('Display');
+    expect(() => checkSource('label :: (mut List(Float)) => mut String\n' + label)).toThrow(
+        'Display',
+    );
     const broken = structuredClone(program);
     delete broken.units[2]!.signature.bounds;
     expect(() => verifyTypedProgram(broken)).toThrow('Display');
@@ -52,7 +55,10 @@ it('exports Comparable and inspects the payloads of nominal types', () => {
         checkSource(
             'type Tree(a) := [Leaf(a), Node(Tree(a), Tree(a))]\n' + eq + 'eq(Leaf(1), Leaf(2))',
         ).units[0]!.signature.bounds,
-    ).toEqual([{ parameter: 0, predicate: 'Comparable' }, {parameter:0, predicate:'Copyable'}]);
+    ).toEqual([
+        { parameter: 0, predicate: 'Comparable' },
+        { parameter: 0, predicate: 'Copyable' },
+    ]);
 });
 
 it('carries distinct copy and drop bounds across definitions in dual mode', () => {

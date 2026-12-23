@@ -150,9 +150,12 @@ export const runtimeHelpers: readonly HelperSpec[] = [
             fails('negative index', '{let mut v = [:1:]\n dup(~v[0 - 1])}', 'IndexOutOfBounds', [
                 [-1, 1],
             ]),
-            fails('write past the end', '{let mut v = [:1, 2:]\n v[2] := 9\n v}', 'IndexOutOfBounds', [
-                [2, 2],
-            ]),
+            fails(
+                'write past the end',
+                '{let mut v = [:1, 2:]\n v[2] := 9\n v}',
+                'IndexOutOfBounds',
+                [[2, 2]],
+            ),
         ],
     },
     {

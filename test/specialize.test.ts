@@ -104,7 +104,9 @@ it('fails with the definition chain instead of returning a partial graph', () =>
     ).toThrow(/budget 1 exceeded: .* -> .*id/);
 });
 it('diagnoses changing-specialization recursion in verified generic IR', () => {
-    const p = structuredClone(parse('loop :: (mut a) => mut Float\nfn loop(mut x) loop(x)\nloop(1)'));
+    const p = structuredClone(
+        parse('loop :: (mut a) => mut Float\nfn loop(mut x) loop(x)\nloop(1)'),
+    );
     const body = p.units[0]!.functions[0]!.body;
     const global = body.instructions.find((i) => i.op === 'global')!;
     const call = body.instructions.find((i) => i.op === 'call')!;

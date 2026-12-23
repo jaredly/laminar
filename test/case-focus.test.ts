@@ -82,7 +82,8 @@ fn fail(~xs) {
 });
 
 describe('verification', () => {
-    const program = () => structuredClone(focused(`${bump}{let mut x = [1, 2]\n bump(~x)\n x}`)) as any;
+    const program = () =>
+        structuredClone(focused(`${bump}{let mut x = [1, 2]\n bump(~x)\n x}`)) as any;
     const focus = (p: any): any => instructions(p).find((i) => i.op === 'case-focus');
     const unit = (p: any): any =>
         p.units.find((u: any) => u.functions.some((f: any) => f.id.includes('bump')));

@@ -101,7 +101,12 @@ export const backendCorpus = [
         source: 'fn count(mut n) (match dup(~n) {0 -> 0; _ -> count(n - 1)})\ncount(3)',
         expected: 0,
     },
-    { name: 'type-changing-slot', phase: 5, source: '{let mut x = 1\n x := true\n x}', expected: true },
+    {
+        name: 'type-changing-slot',
+        phase: 5,
+        source: '{let mut x = 1\n x := true\n x}',
+        expected: true,
+    },
     {
         name: 'returned-focus',
         phase: 5,
@@ -114,7 +119,12 @@ export const backendCorpus = [
         source: 'fn set(~(x, y)) {x := true}\n{let mut a = (1, 2)\n let mut b = 3\n set(~(a, b))\n (a, b)}',
         expected: [true, 3],
     },
-    { name: 'closure', phase: 6, source: '{let mut x = 1\n let mut f = fn (()) x\n f(())}', expected: 1 },
+    {
+        name: 'closure',
+        phase: 6,
+        source: '{let mut x = 1\n let mut f = fn (()) x\n f(())}',
+        expected: 1,
+    },
     {
         name: 'capture-restore',
         phase: 6,

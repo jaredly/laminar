@@ -43,7 +43,11 @@ export const borrowedNominalSamples = [
             '{let mut xs = Row.Row(1, [2])\n {let Row(h, rest) = ~xs\n h := true\n rest := []}\n xs}',
         row(true, []),
     ],
-    ['borrowed tuple match', '{let mut xs = (1, 2)\n match ~xs {(h, rest) -> {h := 3}}\n xs}', [3, 2]],
+    [
+        'borrowed tuple match',
+        '{let mut xs = (1, 2)\n match ~xs {(h, rest) -> {h := 3}}\n xs}',
+        [3, 2],
+    ],
     [
         'nested constructor patterns',
         rowType + '{let mut xs = Row.Row(1, 2)\n {let Row(a, b) = ~xs\n a := 3\n b := 4}\n xs}',

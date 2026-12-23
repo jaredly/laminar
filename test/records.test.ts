@@ -89,9 +89,9 @@ describe('records: types', () => {
         const src =
             'type P = {x: Int, y: Bool}\nf :: (mut P) => mut Int\nfn f(mut {x, y: _}) { x }\nf({y: false, x: 3})';
         expect(typeOf(src)).toBe('Int');
-        expect(code('type P = {x: Int}\nf :: (mut P) => mut Int\nfn f(mut {x}) { x }\nf({x: true})')).toBe(
-            'type-mismatch',
-        );
+        expect(
+            code('type P = {x: Int}\nf :: (mut P) => mut Int\nfn f(mut {x}) { x }\nf({x: true})'),
+        ).toBe('type-mismatch');
     });
     it('rejects mismatches', () => {
         expect(code('{\n let mut {x, z} = {x: 1, y: 2}\n x\n}')).toBe('type-mismatch');
@@ -362,7 +362,9 @@ describe('records: attribute access', () => {
     });
     it('is affine per field', () => {
         expect(code('{\n let mut r = {x: 1}\n (r.x, r.x)\n}')).toBe('use-after-move');
-        expect(code('{\n let mut r = {x: 1, y: 2}\n let mut a = r.x\n r\n}')).toBe('use-after-move');
+        expect(code('{\n let mut r = {x: 1, y: 2}\n let mut a = r.x\n r\n}')).toBe(
+            'use-after-move',
+        );
     });
     it('rejects unknown fields and unknown record types', () => {
         expect(code('{\n let mut r = {x: 1}\n r.z\n}')).toBe('unknown-field');

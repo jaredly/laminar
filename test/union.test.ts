@@ -56,7 +56,9 @@ describe('unions: construction', () => {
     it('needs no declaration', () => {
         expect(typeOf('Foo')).toBe('[Foo, ...a]');
         expect(typeOf('Foo(1, true)')).toBe('[Foo(Int, Bool), ...a]');
-        expect(typeOf('fn circle(mut r) {\n    Circle(r)\n}')).toBe('(mut a) ={![]}> mut [Circle(a), ...b]');
+        expect(typeOf('fn circle(mut r) {\n    Circle(r)\n}')).toBe(
+            '(mut a) ={![]}> mut [Circle(a), ...b]',
+        );
     });
     it('joins branches that build different constructors', () => {
         expect(
@@ -127,7 +129,9 @@ describe('unions: matching', () => {
         Pair(_, _) -> 3
     }
 }`),
-        ).toBe('(mut [Pair([A, ...a], [B, ...b])]) ={![]}> mut Int where Droppable(b), Droppable(a)');
+        ).toBe(
+            '(mut [Pair([A, ...a], [B, ...b])]) ={![]}> mut Int where Droppable(b), Droppable(a)',
+        );
         expect(
             code(`fn f(mut p) {
     match p {
@@ -154,7 +158,9 @@ describe('unions: matching', () => {
         {x: B} -> 3
     }
 }`),
-        ).toBe('(mut {x: [A, B], y: [C, ...a], ...b}) ={![]}> mut Int where Droppable(a), Droppable(b)');
+        ).toBe(
+            '(mut {x: [A, B], y: [C, ...a], ...b}) ={![]}> mut Int where Droppable(a), Droppable(b)',
+        );
     });
     it('rejects a constructor with only a literal payload', () => {
         expect(code('fn f(mut x) {\n    match x {\n        A(1) -> 1\n    }\n}')).toBe(
@@ -162,7 +168,9 @@ describe('unions: matching', () => {
         );
     });
     it('closes a destructuring binding and parameter', () => {
-        expect(typeOf('fn f(mut v) {\n    let mut A(x) = v\n    x\n}')).toBe('(mut [A(a)]) ={![]}> mut a');
+        expect(typeOf('fn f(mut v) {\n    let mut A(x) = v\n    x\n}')).toBe(
+            '(mut [A(a)]) ={![]}> mut a',
+        );
         expect(typeOf('fn f(mut A(x)) {\n    x\n}')).toBe('(mut [A(a)]) ={![]}> mut a');
     });
     it('does not close what a signature leaves open', () => {
@@ -267,13 +275,15 @@ describe('unions: signatures', () => {
             '(mut [...a]) ={![]}> mut Int',
             '(mut {x: [A, ...a]}) ={![]}> mut Int',
         ])
-            expect(signature(written, constant).split(" where ")[0]).toBe(written);
+            expect(signature(written, constant).split(' where ')[0]).toBe(written);
         expect(signature('(mut [A((Int, Bool))]) ={![]}> mut Int', constant)).toBe(
             '(mut [A((Int, Bool))]) ={![]}> mut Int',
         );
     });
     it('keeps what a declared row must lack', () => {
-        expect(signature('(mut [...a]) ={![]}> mut [...a]', identity)).toBe('(mut [...a]) ={![]}> mut [...a]');
+        expect(signature('(mut [...a]) ={![]}> mut [...a]', identity)).toBe(
+            '(mut [...a]) ={![]}> mut [...a]',
+        );
         expect(
             signature(
                 '(mut [...a]) ={![]}> mut [...a]',
@@ -335,7 +345,9 @@ ${arms}
             ).toBe('stateful-closure-mismatch');
         });
         it('shows a field of a parameter it states', () => {
-            expect(code('f :: (mut {a: Int}) => mut Int\nfn f(mut x) {\n    x.b\n}')).toBe('unknown-field');
+            expect(code('f :: (mut {a: Int}) => mut Int\nfn f(mut x) {\n    x.b\n}')).toBe(
+                'unknown-field',
+            );
         });
     });
     it('narrows an exported type to the signature', () => {
@@ -349,15 +361,23 @@ ${arms}
         expect(typeOf(`${shapes}f :: (mut Shape([])) => mut Int\n${constant}`)).toBe(
             '(mut [Circle(Int)]) ={![]}> mut Int',
         );
-        expect(code(`${shapes}f :: (mut Shape(Int)) => mut Int\n${constant}`)).toBe('type-mismatch');
-        expect(code(`${shapes}f :: (mut Shape([Circle])) => mut Int\n${constant}`)).toBe('row-lacks');
+        expect(code(`${shapes}f :: (mut Shape(Int)) => mut Int\n${constant}`)).toBe(
+            'type-mismatch',
+        );
+        expect(code(`${shapes}f :: (mut Shape([Circle])) => mut Int\n${constant}`)).toBe(
+            'row-lacks',
+        );
     });
     it('does not mix a record remainder with a union one', () => {
         expect(['row-kind', 'type-mismatch']).toContain(
-            code(`f :: (mut {x: Int, ...r}, mut [A, ...r]) => mut Int\nfn f(mut x, mut y) {\n    1\n}`),
+            code(
+                `f :: (mut {x: Int, ...r}, mut [A, ...r]) => mut Int\nfn f(mut x, mut y) {\n    1\n}`,
+            ),
         );
         expect(['row-kind', 'type-mismatch']).toContain(
-            code(`f :: (mut [A, ...r], mut {x: Int, ...r}) => mut Int\nfn f(mut x, mut y) {\n    1\n}`),
+            code(
+                `f :: (mut [A, ...r], mut {x: Int, ...r}) => mut Int\nfn f(mut x, mut y) {\n    1\n}`,
+            ),
         );
     });
     it('lets a declared union hold a closed one, or take one as a parameter', () => {
@@ -510,10 +530,14 @@ describe('unions: narrowing', () => {
     }
 }`;
     it('binds the cases the earlier arms leave', () => {
-        expect(typeOf(areaOr)).toBe('(mut [Circle(Int), ...a], mut ([...a]) ={b, !e}> mut Int) ={b, !e}> mut Int where Droppable(a), Copyable(a)');
+        expect(typeOf(areaOr)).toBe(
+            '(mut [Circle(Int), ...a], mut ([...a]) ={b, !e}> mut Int) ={b, !e}> mut Int where Droppable(a), Copyable(a)',
+        );
     });
     it('lets a rewrite say which case is gone', () => {
-        expect(typeOf(upgrade)).toBe('(mut [New(a), Old(a), ...b]) ={![]}> [New(a), ...b] where Droppable(b), Droppable(a), Copyable(a), Copyable(b)');
+        expect(typeOf(upgrade)).toBe(
+            '(mut [New(a), Old(a), ...b]) ={![]}> [New(a), ...b] where Droppable(b), Droppable(a), Copyable(a), Copyable(b)',
+        );
     });
     it('leaves a plain name at the full type, so a case can be updated', () => {
         expect(
@@ -572,12 +596,12 @@ f(A)`),
         ).toBe('Int');
     });
     it('is only the last arm of a match on a structural union', () => {
-        expect(code('fn f(mut x) {\n    match x {\n        ...r -> 1\n        A -> 2\n    }\n}')).toBe(
-            'invalid-rest',
-        );
-        expect(code('fn f(mut x) {\n    match x {\n        1 -> 1\n        ...r -> 2\n    }\n}')).toBe(
-            'invalid-rest',
-        );
+        expect(
+            code('fn f(mut x) {\n    match x {\n        ...r -> 1\n        A -> 2\n    }\n}'),
+        ).toBe('invalid-rest');
+        expect(
+            code('fn f(mut x) {\n    match x {\n        1 -> 1\n        ...r -> 2\n    }\n}'),
+        ).toBe('invalid-rest');
         expect(
             code('fn f(~x) {\n    match ~x {\n        A -> ()\n        ...r -> ()\n    }\n}'),
         ).toBe('unsupported-lens-rest');

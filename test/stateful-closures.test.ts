@@ -173,7 +173,7 @@ describe('pure mode: the only functions a dependency holds are top-level ones', 
         ],
         ['data from a call', 'inject n = inc(1)\n (#n, #n)', [2, 2]],
     ])('accepts %s', (_, statements, result) => {
-        const checked = checkSource(checkedEntry(body(statements)), {pure:true});
+        const checked = checkSource(checkedEntry(body(statements)), { pure: true });
         expect(successfulValue(executeTypedProgram(checked, { stdout: () => {} }))).toEqual(
             result as never,
         );

@@ -24,7 +24,10 @@ for (const [source, code] of [
         '{let mut xs = Row.Row(1, [2])\n {let Row(h, rest) = ~xs\n {let f = ~{match true {true -> h; false -> h}}\n f}}\n xs}',
         'unrestored-lens',
     ],
-    ['{let mut xs = Row.Row(1, [2])\n {let Row(h, rest) = ~xs\n xs := []}\n xs}', 'use-while-borrowed'],
+    [
+        '{let mut xs = Row.Row(1, [2])\n {let Row(h, rest) = ~xs\n xs := []}\n xs}',
+        'use-while-borrowed',
+    ],
     ['{let mut xs = Row.Row(1, [2])\n {let Row(h, rest) = ~xs\n h}\n xs}', 'unrestored-lens'],
     ['{let mut xs = Row.Row(1, [2])\n match ~xs {Row.Row(h, rest) -> h}\n xs}', 'unrestored-lens'],
     [

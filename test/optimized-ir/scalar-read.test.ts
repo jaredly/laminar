@@ -62,7 +62,10 @@ const cases = [
         'branch joins',
         'fn choose(mut b) {let mut x = 3\nif b then !x else {x := 8\n!x}}\n(choose(true),choose(false))',
     ],
-    ['projected named record', '{let mut x = {a:3,b:4}\nlet mut before = !x.a\nx.a := 9\n(before,x)}'],
+    [
+        'projected named record',
+        '{let mut x = {a:3,b:4}\nlet mut before = !x.a\nx.a := 9\n(before,x)}',
+    ],
     ['direct lexical alias', '{let mut x = 4\n{let y = ~x\n!y}}'],
     [
         'loan release on checked throw',

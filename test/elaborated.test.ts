@@ -140,7 +140,8 @@ it('retains alias paths, exclusive borrow scopes, and capture moves', () => {
 });
 
 it('retains separate branch states and event spans before joining availability', () => {
-    const e = elaborate('{let mut x = 1\n match true {true -> {x\n ()}; false -> ()}\n ()}').results[0];
+    const e = elaborate('{let mut x = 1\n match true {true -> {x\n ()}; false -> ()}\n ()}')
+        .results[0];
     const x = named(e, 'x')[0],
         branch = e.branches[0];
     expect(branch.input.find((s) => s.place === x.place)?.empty).toEqual([]);

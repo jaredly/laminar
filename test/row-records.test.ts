@@ -61,9 +61,15 @@ describe('row records: inferred schemes', () => {
         [withoutName, '(mut {name: a, ...b}) ={![]}> mut {...b} where Droppable(a)'],
         [replaceName, '(mut {name: a, ...b}) ={![]}> mut {name: String, ...b} where Droppable(a)'],
         ['fn get(mut m) { m.name }', '(mut {name: a, ...b}) ={![]}> mut a where Droppable(b)'],
-        ['fn both(mut m) { (m.x, m.y) }', '(mut {x: a, y: b, ...c}) ={![]}> mut (a, b) where Droppable(c)'],
+        [
+            'fn both(mut m) { (m.x, m.y) }',
+            '(mut {x: a, y: b, ...c}) ={![]}> mut (a, b) where Droppable(c)',
+        ],
         ['fn id(mut m) { {...m} }', '(mut {...a}) ={![]}> mut {...a}'],
-        ['fn rename(mut m) { {...m, -old, new: m.old} }', '(mut {old: a, ...b}) ={![]}> mut {new: a, ...b}'],
+        [
+            'fn rename(mut m) { {...m, -old, new: m.old} }',
+            '(mut {old: a, ...b}) ={![]}> mut {new: a, ...b}',
+        ],
         [
             'fn mapName(mut f, mut m) { {...m, -name = f(m.name)} }',
             // The callback's needs are the caller's, so both show them.
@@ -74,8 +80,14 @@ describe('row records: inferred schemes', () => {
             '(mut {...a}) ={![]}> mut {x: Int, y: Bool, ...a}',
         ],
         // A constraint nothing in the type shows is still part of the scheme.
-        ['fn tmp(mut m) { {...{...m, t: 1}, -t} }', '(mut {...a}) ={![]}> mut {...a} where a lacks t'],
-        ['fn split(mut {name, ...rest}) { (name, rest) }', '(mut {name: a, ...b}) ={![]}> mut (a, {...b})'],
+        [
+            'fn tmp(mut m) { {...{...m, t: 1}, -t} }',
+            '(mut {...a}) ={![]}> mut {...a} where a lacks t',
+        ],
+        [
+            'fn split(mut {name, ...rest}) { (name, rest) }',
+            '(mut {name: a, ...b}) ={![]}> mut (a, {...b})',
+        ],
         [
             'fn merge(mut m) { {...{a: 1}, ...m, ...{z: true}} }',
             '(mut {...a}) ={![]}> mut {a: Int, z: Bool, ...a}',
@@ -134,11 +146,15 @@ describe('row records: signatures', () => {
             '(mut {x: Int, ...a}) ={![]}> mut Int where Droppable(a)',
         );
         const named = 'type Named(r) = {name: String, ...r}\n';
-        expect(scheme(`${named}f :: (mut Named({age: Int})) => mut Int\nfn f(mut m) { m.age }`)).toBe(
-            '(mut {age: Int, name: String}) ={![]}> mut Int',
+        expect(
+            scheme(`${named}f :: (mut Named({age: Int})) => mut Int\nfn f(mut m) { m.age }`),
+        ).toBe('(mut {age: Int, name: String}) ={![]}> mut Int');
+        expect(code(`${named}f :: (mut Named({name: Int})) => mut Int\nfn f(mut m) { 1 }`)).toBe(
+            'row-lacks',
         );
-        expect(code(`${named}f :: (mut Named({name: Int})) => mut Int\nfn f(mut m) { 1 }`)).toBe('row-lacks');
-        expect(code(`${named}f :: (mut Named(Int)) => mut Int\nfn f(mut m) { 1 }`)).toBe('type-mismatch');
+        expect(code(`${named}f :: (mut Named(Int)) => mut Int\nfn f(mut m) { 1 }`)).toBe(
+            'type-mismatch',
+        );
     });
     it('adds the lacks constraints the body needs to a declared contract', () => {
         const source = 'f :: (mut {...r}) => mut {...r}\nfn f(mut m) { {...{...m, tmp: 1}, -tmp} }';
@@ -147,7 +163,9 @@ describe('row records: signatures', () => {
     });
     it('does not let a body give a declared remainder new fields', () => {
         expect(code('f :: (mut {...r}) => mut Int\nfn f(mut m) { m.x }')).toBe('type-mismatch');
-        expect(code('f :: (mut {...r}) => mut {...r}\nfn f(mut m) { {...m, a: 1} }')).toBe('type-mismatch');
+        expect(code('f :: (mut {...r}) => mut {...r}\nfn f(mut m) { {...m, a: 1} }')).toBe(
+            'type-mismatch',
+        );
     });
 });
 
@@ -299,7 +317,11 @@ const programs: [name: string, source: string, result: unknown][] = [
         [0, 's'],
     ],
     // Nothing constrains these rows, so specialization makes them empty.
-    ['an uncalled closure that spreads', '{\n let mut f = fn (mut m) { {...m, a: 1} }\n "ok"\n }', 'ok'],
+    [
+        'an uncalled closure that spreads',
+        '{\n let mut f = fn (mut m) { {...m, a: 1} }\n "ok"\n }',
+        'ok',
+    ],
     ['an uncalled closure with a rest', '{\n let mut f = fn (mut {...r}) { r }\n "ok"\n }', 'ok'],
     ['a row that is empty at one use', 'fn f(mut m) { {...m} }\n(f({}), f({a: "a"}))', [[], ['a']]],
     [

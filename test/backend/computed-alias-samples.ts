@@ -2,7 +2,8 @@ const first = 'fn first(~(x, y)) ~x\n';
 export const computedAliases = [
     {
         name: 'returned',
-        source: first + '{let mut pair = (1, 2)\n {let focus = ~first(~pair)\n focus := true}\n pair}',
+        source:
+            first + '{let mut pair = (1, 2)\n {let focus = ~first(~pair)\n focus := true}\n pair}',
         expected: [true, 2],
     },
     {
@@ -33,13 +34,16 @@ export const computedAliases = [
     },
     {
         name: 'scattered-computed-alias',
-        source: first + '{let mut a = 1\n let mut b = 2\n {let f = ~first(~(a, b))\n f := true}\n (a, b)}',
+        source:
+            first +
+            '{let mut a = 1\n let mut b = 2\n {let f = ~first(~(a, b))\n f := true}\n (a, b)}',
         expected: [true, 2],
     },
     {
         name: 'nested-computed-alias',
         source:
-            first + '{let mut pair = ((1, 2), 3)\n {let f = ~first(~first(~pair))\n f := true}\n pair}',
+            first +
+            '{let mut pair = ((1, 2), 3)\n {let f = ~first(~first(~pair))\n f := true}\n pair}',
         expected: [[true, 2], 3],
     },
     {

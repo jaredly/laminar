@@ -449,7 +449,9 @@ describe('checked compilation', () => {
     it('checks generic signatures rigidly and accepts valid flow signatures', () => {
         const checked = (source: string) => checkTypedFile(parse(source)).program.units;
         expect(checked('id :: (mut a) => mut a\nfn id(mut x) x')).toHaveLength(1);
-        expect(() => checked('bad :: (mut a) => mut a\nfn bad(mut x) {x + 1}')).toThrow(TypeDiagnostic);
+        expect(() => checked('bad :: (mut a) => mut a\nfn bad(mut x) {x + 1}')).toThrow(
+            TypeDiagnostic,
+        );
         expect(checked('take :: (a/()) => mut a\nfn take(~x) {x := ()}')).toHaveLength(1);
         expect(checked('inc :: (~Float) => mut ()\nfn inc(~x) {x := x + 1}')).toHaveLength(1);
     });

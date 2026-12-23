@@ -136,11 +136,16 @@ moved the injection case to `inject-shared-closure`. The explicit dual version o
 In phase 7, regenerate the diagnostics and run `bun run web:platforms` after stripping pragmas.
 In phase 8, remove the four temporary exceptions in `test/diagnostics-coverage.test.ts`.
 
-### Phase 6: migrate inline test programs (simple, lengthy; split by test directory if needed)
+### Phase 6: migrate inline test programs (simple, complete)
 - Tests that check downstream behavior (IR, backends, platforms): convert the source strings to
   dual, using the script on extracted snippets.
 - Tests that check pure ownership semantics: use `pure: true` where the behavior still holds, and
   delete them where decision 2 removes the behavior (copying a function held by an unannotated parameter).
+
+The default now selects dual while the explicit mode options remain for phase 7. Inline
+ownership tests use the pure rewrite where appropriate. Switching playground documents
+between shared and owned results exposed a cache collision, so the interface fingerprint
+now includes ownership. Refresh the cache-key snapshots after removing mode options.
 
 ### Phase 7: remove mode plumbing (simple)
 - Delete `Mode`, `modes`, `declaredMode`, `resolvePolicy`, the `--mode` flag, the module-graph

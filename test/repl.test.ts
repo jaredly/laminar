@@ -303,7 +303,6 @@ describe('malformed and unsupported input', () => {
         });
     });
 
-
     it('rejects redefinition and shadowing across cells', () => {
         const s = new Session();
         s.submit('fn x() { 1 }');
@@ -431,9 +430,7 @@ describe('formatting', () => {
         expect(text.text.length).toBeLessThanOrEqual(11);
 
         const s = new Session({ limits: { maxDisplayItems: 3 } });
-        s.submit(
-            'fn count(n: Int): List(Int) { if n == 0 { [] } else { [n, ...count(n - 1)] } }',
-        );
+        s.submit('fn count(n: Int): List(Int) { if n == 0 { [] } else { [n, ...count(n - 1)] } }');
         const out = s.submit('count(8)');
         expect(out.kind === 'value' && out.truncated).toBe(true);
         expect(out.kind === 'value' && out.value).toBe('[8, 7, 6, … 5 more]');

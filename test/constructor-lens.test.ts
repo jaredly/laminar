@@ -78,7 +78,9 @@ describe('constructor lens types', () => {
     it('leaves a single-constructor type replaceable', () => {
         const box = 'type Box(a) := [Box(a)]\nfn bx(~a) ~{Box.Box(a)}\n';
         expect(typeOf(box)).toBe('(a/b) => Box(a)/Box(b)');
-        expect(typeOf(`${box}{\n    let mut x = 1\n    bx(~x) := Box.Box(5)\n    x\n}`)).toBe('Int');
+        expect(typeOf(`${box}{\n    let mut x = 1\n    bx(~x) := Box.Box(5)\n    x\n}`)).toBe(
+            'Int',
+        );
     });
     it('leaves ordinary lens functions unchanged', () => {
         expect(typeOf('fn id(~x) ~x')).toBe('(a/b) => a/b');
@@ -134,9 +136,9 @@ describe('what a constructor lens cannot do', () => {
         expect(code(using('    find(1, ~x) := Some(3)'))).toBe('not-replaceable');
     });
     it('cannot be replaced as a whole through a tuple-pattern parameter', () => {
-        expect(code('fn pair(~(a, b)) ~{Some(a)}\n{ let mut p = (1, 2)\n pair(~p) := None\n p }')).toBe(
-            'not-replaceable',
-        );
+        expect(
+            code('fn pair(~(a, b)) ~{Some(a)}\n{ let mut p = (1, 2)\n pair(~p) := None\n p }'),
+        ).toBe('not-replaceable');
     });
     it('can be bound by name, but the binding keeps the restriction', () => {
         const scoped = (inner: string) =>

@@ -490,13 +490,16 @@ fn choose(f: Flag, ~a, ~b) ~{ f.pick(~a, ~b) }
 
     it('consumes a plain receiver in pure mode, as a direct call does', () => {
         expect(
-            only(`type Cell := Int
+            only(
+                `type Cell := Int
 impl Cell { fn take(Cell.(n)) { n } }
 fn f() {
     let c = Cell.(4)
     let a = c.take()
     c.take()
-}`, true).code,
+}`,
+                true,
+            ).code,
         ).toBe('use-after-move');
     });
 

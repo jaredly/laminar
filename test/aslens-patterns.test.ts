@@ -101,7 +101,9 @@ for (const [source, code, message] of [
 
 it('rejects refutable cleanup patterns before any effects execute', () => {
     expect(() =>
-        typedProgram('{let mut seen = 0\n {let f = ~{lens 4 <- 1\n seen := true}\n f := 3}\n seen}'),
+        typedProgram(
+            '{let mut seen = 0\n {let f = ~{lens 4 <- 1\n seen := true}\n f := 3}\n seen}',
+        ),
     ).toThrow('These patterns do not cover every value');
 });
 

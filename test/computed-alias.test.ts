@@ -50,7 +50,9 @@ it('rejects removed or forged computed owner protection before execution', () =>
 
 it('preserves empty slots when a tuple lens becomes a persistent alias', () => {
     expect(() =>
-        typedProgram('{let mut a = 1\n let mut b = 2\n let mut old = a\n {let f = ~(a, b)\n ()}\n ()}'),
+        typedProgram(
+            '{let mut a = 1\n let mut b = 2\n let mut old = a\n {let f = ~(a, b)\n ()}\n ()}',
+        ),
     ).toThrow(TypeDiagnostic);
     const source =
         '{let mut a = 1\n let mut b = 2\n let mut old = a\n {let (x, y) = ~(a, b)\n x := true}\n (a, b)}';

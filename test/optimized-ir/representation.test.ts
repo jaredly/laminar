@@ -182,7 +182,10 @@ test('Stage 5 strict TypeScript runs on Bun and Node with real cleanup and old-v
         [
             ...witnesses,
             { name: 'old swap result', source: '{let mut x = 2\nlet mut old = x := 3\n(old,x)}' },
-            { name: 'RHS consumes root', source: '{let mut x = 2\nlet mut old = x := x + 1\n(old,x)}' },
+            {
+                name: 'RHS consumes root',
+                source: '{let mut x = 2\nlet mut old = x := x + 1\n(old,x)}',
+            },
             { name: 'type change', source: '{let mut x = 2\nx := true\nx}' },
             {
                 name: 'read snapshot',
@@ -238,7 +241,9 @@ test('moving an incoming lens empties it before a trap and preserves restoration
     const code = lowerTs(checkSource('fn neg(mut x) {-x}\n(neg(-1),neg(-0.0))')).code;
     expect(code).not.toContain('--1');
     expect(
-        compileTsJavaScript(checkSource('fn neg(mut x) {-x}\n(neg(-1),neg(-0.0))')).program.main({}),
+        compileTsJavaScript(checkSource('fn neg(mut x) {-x}\n(neg(-1),neg(-0.0))')).program.main(
+            {},
+        ),
     ).toEqual([1, 0]);
 });
 
