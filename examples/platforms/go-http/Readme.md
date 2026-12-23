@@ -14,7 +14,7 @@ Tests: `test/platforms/phase6-go-http.test.ts` (CI job `platform-extensibility`,
 trusted foreign code and the handle and header checks catch mistakes; none of this is a sandbox.
 
 ```sh
-# from ts/ (applications are written in dual mode, see the pragma on their first line)
+# from ts/
 bun cli/laminar.ts build examples/platforms/go-http/apps/server.lm --target go -o /tmp/go-http
 /tmp/go-http/bin/program -addr 127.0.0.1:8080 &       # prints `listening http://127.0.0.1:8080`
 curl -i http://127.0.0.1:8080/greet/Zo%C3%AB          # héllo, Zoë

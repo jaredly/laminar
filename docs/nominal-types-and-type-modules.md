@@ -344,7 +344,6 @@ discussion below gives the reasons. Method calls are built. Opaque types are bui
 ### The shape
 
 ```laminar
-// laminar: dual
 type Point := {x: Float, y: Float}
 
 impl Point {
@@ -568,8 +567,7 @@ top-level nominal type `Stack`. That type and the members in its `impl` are the 
 interface. Every other top-level item is private.
 
 ```
-// laminar: dual
-// Stack.lm (dual mode, since `empty` is a constant)
+// Stack.lm (`empty` is a constant)
 type opaque Stack(a) := List(a)
 
 impl Stack {

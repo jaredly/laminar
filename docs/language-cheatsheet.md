@@ -1,7 +1,7 @@
 # Laminar LLM Cheatsheet
 
 Generation reference for the current checked language. Details: [Language Guide](language-guide.md).
-Choose a mode first. Do not invent syntax or APIs from Rust, JS, Python, or old Laminar snapshots.
+Do not invent syntax or APIs from Rust, JS, Python, or old Laminar snapshots.
 
 ## Validate
 
@@ -27,50 +27,50 @@ reported, and aborts the run (not a trap), and no `try` catches it.
 - `f :: (A, B) => C` before definition; inline `fn f(x: A): B { ... }`.
 - Type args: `List(Int)`, NOT `List<Int>`. Lowercase type variables: `a`, `b`.
 - Top-level functions/constant schemes instantiate per use. Local stored values/functions are
-  monomorphic; pure-mode local function calls consume the function.
+  monomorphic. A local function that captures only shared values can be called repeatedly.
 - Recursive groups are monomorphic internally. No source `where` clauses.
-- Dual destructuring: `match v { mut Tag(x) -> ... }` keeps payloads owned; ordinary arms share.
+- Destructuring: `match v { mut Tag(x) -> ... }` keeps payloads owned; ordinary arms share.
 
-## Ownership: never mix the two policies
+## Ownership: shared and owned
 
-**Pure (default, or `// laminar: pure`):**
-
-- Every local value read consumes it, including scalars. Unused values may be dropped.
-- `let x = value` creates assignable/borrowable storage. No `mut`, `type linear` or top-level `const`.
-- Preserve with `dup(~x)` or shorthand `!x`; works for `!r.field`, `!v[i]`.
-- `fn square(x) { dup(~x) * x }` preserves one copy then consumes the original.
-- Reassigning replenishes consumed storage; its type may change.
-
-**Dual (`// laminar: dual` on FIRST nonblank line, or `--mode dual`):**
-
-- `let x = ...`, `fn f(x)` = shared immutable, reusable. Cannot assign `x`; a read-only lens `~x` views it.
-- `let mut x = ...`, `fn f(mut x)` = owned. Aggregates move on use; scalar reads can copy.
-- Fresh values are owned. Ordinary `let` freezes them as shared. Top-level `const` (shared) is dual-only.
-- Lens spellings: `fn f(~x)` read-only (`dup(~x)`/`!x` only; writes and bare reads rejected);
-  `fn f(mut ~x)` writable borrow of `mut` storage; `fn f(own ~x)` owned, always writable.
-  Pass `~y` to `~` params freely; writable weakens to read-only. No lens may be captured or stored.
-  Two lenses of one `mut` place in a call conflict even if both are read-only; shared views do not.
-- Copies: `dup(sharedValue)` or `dup(~sharedValue)` → owned; `dup(~ownedPlace)` / `!ownedPlace` → owned copy.
-- NEVER `dup(ownedValue)`. Writing to a shared value is `plain-lens`; to a constant, `constant-place`.
-- `let mut ys = dup(xs)` to edit shared `xs`.
+- `let x = ...`, `fn f(x)` = shared, immutable, reusable. Cannot assign `x`; a read-only lens `~x`
+  views it.
+- `let mut x = ...`, `fn f(mut x)` = owned, assignable. EVERY read consumes it, scalars included:
+  `n + n` on a `mut` binding is `use-after-move`.
+- Preserve an owned value with `dup(~x)` or shorthand `!x`; also `!r.field`, `!v[i]`. Example:
+  `let mut n = 6` then `let d = dup(~n) + n`.
+- Consumed storage is empty until reassigned; `n := 7` replenishes it (its type may change).
+- Fresh values are owned and can be used directly. `let a = n` moves an owned `n` into a shared
+  `a`, which then cannot be assigned.
+- Copies of shared values: `dup(sharedValue)` or `dup(~sharedValue)` → owned.
+- NEVER `dup(ownedValue)` (`dup-of-owned`); use `dup(~ownedValue)`.
+- A shared aggregate cannot initialize `mut` storage, fill an owned slot, or go to a `mut`
+  parameter (`shared-into-mut`); copy it first. `let mut ys = dup(xs)` edits a copy of shared `xs`.
+- Writing to a shared value is `plain-lens`; to a constant, `constant-place`.
 - Written function types: `(A) => B` shared positions; `(mut A) => mut B` owned positions.
 - `type linear T := Backing`: owned, exactly-once consumption; no copy/drop; `let mut`, `mut`
   parameters. Containing nominal types must be linear too. No linear aliases.
 - `once (...) => ...`: owned callback callable once or droppable. `linear (...) => ...`: must
-  call once. Capturing owned mutable state / linear data can impose these kinds.
+  call once. A closure that captures a `mut` value is single-use.
 
-All imports use the root's policy; conflicting pragmas fail. After a branch, anything consumed
-on ANY path is unavailable until replenished. Closures capture at creation; never borrow an
-outer binding from inside a closure. Borrowed aliases cannot escape into tasks.
+After a branch, anything consumed on ANY path is unavailable until replenished. Closures capture
+at creation; never borrow an outer binding from inside a closure. Borrowed aliases cannot escape
+into tasks.
 
 ## Lenses and swap semantics
 
-- `fn inc(~x) { x := x + 1 }`; call `inc(~n)`.
+- Lens spellings: `~A`/`~x` read-only borrow; `mut ~A` writable borrow of `mut` storage;
+  `own ~A` owned lens (callee ends it; always writable). The call site always writes `~`.
+- `fn inc(mut ~x) { x := x + 1 }`; call `inc(~n)` with `let mut n`.
+- A read-only lens cannot write or move: `fn f(~x) { x }` is `readonly-lens-write`; use `dup(~x)`.
+- Writable weakens to read-only; read-only never goes to a `mut ~` or `own ~` parameter.
+- Two lenses of one `mut` place in a call conflict even if both are read-only; shared views do not.
+- No lens may be captured or stored.
 - `A/B` lens: starts with `A`, must finish with `B`. `~A` = `A/A`.
 - `:=` returns old contents STILL PRESENT at swap time. If RHS consumed them, returns `()`.
-  Pure: `let old = x := 2` returns old x; `x := x + 1` returns unit.
-  Dual scalar copying may preserve old contents. Append `()` to promise unit explicitly.
-- Returning lens: `fn first(~(a, b)) { ~a }`. Call as `~first(~pair)` or `first(~pair) := value`.
+  `let mut x = 1` then `let old = x := 2` returns 1; `x := x + 1` returns unit.
+  Append `()` to promise unit when the old value is not read first.
+- Returning lens: `fn first(mut ~(a, b)) { ~a }`. Call as `~first(~pair)` or `first(~pair) := value`.
 - `let alias = ~place` exclusively borrows owner UNTIL BLOCK EXIT. Use an inner block, end it,
   then read owner. Every borrowed focus must be full on return/scope exit/checked throw.
 - `let (a, b) = ~pair`, `let {x, y} = ~r`, `match ~xs { ... }`: aliases into contents.
@@ -79,10 +79,9 @@ outer binding from inside a closure. Borrowed aliases cannot escape into tasks.
 - Fixed lens `=A` or `A/=B`: inspect/update parts, cannot replace whole assembled value.
   Structural constructor lenses and vector slices are fixed.
 - Raw returned lenses must come from lens parameters, not ordinary local storage.
-- Computed lens: `fn shifted(~x) ~{ lens final <- x + 2` then newline `x := final - 2 }`.
+- Computed lens: `fn shifted(mut ~x) ~{ lens final <- x + 2` then newline `x := final - 2 }`.
   `<-` sets up once; remaining body cleans up later using FINAL contents; cleanup cannot throw.
-- Dual `own ~x` takes OWNERSHIP of an owned lens; `mut ~x` is a writable borrow. A borrowed
-  lens/reborrow cannot move into `own ~x`. Pure mode has no `mut`/`own` lens parameters.
+- `own ~x` takes OWNERSHIP of an owned lens; a borrowed lens/reborrow cannot move into `own ~x`.
 
 ## Data and control
 
@@ -94,7 +93,7 @@ outer binding from inside a closure. Borrowed aliases cannot escape into tasks.
 | List | `List(a)`, `[]`, `[a, b]`, `[head, ...tail]`; destructure recursively |
 | Vector | `Vector(a)`, `[::]`, `[:a, b:]`; NOT a list |
 | Vector read | ONLY `dup(~v[i])`, `!v[i]`, or borrow `~v[i]`; bare value `v[i]` fails |
-| Vector write | `v[i] := value`; same element type, always restore; dual requires owned `mut` vector |
+| Vector write | `v[i] := value`; same element type, always restore; needs owned `let mut` vector |
 | Record | `{x: value, y: value}`; `r.x`, `~r.x`; type `{x: Int, ...r}` for open row |
 | Record pattern | `{x, y: renamed}`, `{x, ...rest}`; borrowed patterns cannot bind rest |
 | Add field | `{...r, x: value}` requires x absent |
@@ -128,8 +127,8 @@ qualify to avoid order dependence. Existing structural variables never auto-wrap
   `%` binds LESS tightly than `+`. Parenthesize. `not a == b` = `not (a == b)`.
 - Bit ops: `bitAnd`, `bitOr`, `bitXor`, `bitNot`, `bitShiftLeft/Right`, `bitRotateLeft/Right`.
 - `Vector.array(n, init)`, `Vector.size(~v)`, `Vector.swapElements(i, j, ~v)`,
-  `Vector.slice(start, end, ~v)`; initializer copyable; slice fixed. Dual: swap/slice need `mut ~v`;
-  read-only code uses `~v[i]` or destructuring. `fst` also needs `mut ~`.
+  `Vector.slice(start, end, ~v)`; initializer copyable; slice fixed. `Vector.slice`,
+  `Vector.swapElements` and `fst` need `mut ~v`; read-only code uses `~v[i]` or destructuring.
 - `String.charList(s)`, `Char.code(c)`, `Char.fromCode(i)`.
 - `Float.fromInt(i)`, `Float.round/floor/ceil/trunc(f)` → Int.
 - `Int.fromInteger(n)`, `U8/U32/U64.fromInteger(n)` truncate to width.
@@ -141,7 +140,7 @@ qualify to avoid order dependence. Existing structural variables never auto-wrap
 
 ## Members, modules, constants
 
-- `impl T { fn ...; const ...; type ... }` (prefer newline items; `const` is dual-only). One impl per local nominal
+- `impl T { fn ...; const ...; type ... }` (prefer newline items). One impl per local nominal
   type; none for aliases, imports, builtins, or prelude types. Members call each other by plain name.
 - Known nominal `r.m(a)` = `T.m(r, a)`; NO auto-borrow. Use `Vector.size(~v)`, NOT `v.size()`.
 - `r.m` alone is a field, not a bound method. `T.m` obtains member value; `(r.m)(args)` calls field.
@@ -150,10 +149,11 @@ qualify to avoid order dependence. Existing structural variables never auto-wrap
 - Imports BEFORE other items: `import collections/Stack as S exposing [push, empty]`.
   Unquoted path, no `.lm`; bare from source root, `./` / `../` relative. Exact case; no cycles.
 - Lowercase entry files aren't importable. No wildcards, per-member aliases, or constructor imports.
-- `const name = expression`: DUAL MODE ONLY (pure mode: error `pure-constant`, also for imported files;
-  use `fn name() { ... }` and call it). File/impl only. Computed once at compile time by the reference
-  evaluator: may call functions, no effects/dependencies, errors must be caught in strict checking;
-  functions/linear values are refused. A shared read, not a place: `~name` views it read-only; `dup(name)` gives a `let mut` copy.
+- `const name = expression`: a shared value at file or `impl` level. Pure syntax rejects it
+  (`pure-syntax`); there, use `fn name() { ... }` and call it. Computed once at
+  compile time by the reference evaluator: may call functions, no effects/dependencies, errors must
+  be caught in strict checking; functions/linear values are refused. A shared read, not a place:
+  `~name` views it read-only; `let mut m = dup(name)` gives an owned copy.
 - Namespace: `type Math := []` plus `impl Math { ... }`.
 - Nominal record defaults: `type Settings := {width: Int = 800, title: String}`;
   `Settings.{title: "Hi"}` fills width. Only nongeneric, nonlinear nominal records; closed
@@ -162,7 +162,7 @@ qualify to avoid order dependence. Existing structural variables never auto-wrap
 ## Dependencies, checked errors, effects
 
 - Dependency read `#clock()`; `inject clock = topLevelFunction` for rest of block. Needs inferred.
-  Pure mode injects only top-level function values. Closure needs come from CALLER.
+  Closure needs come from CALLER.
 - `throw Bad(payload)` throws STRUCTURAL union only. Nominal values may be payloads.
 - `try { work() } catch { Bad(x) -> fallback(x); ...rest -> throw rest }`.
   Unmatched errors propagate. Catching impossible cases fails (`unreachable-catch`).
@@ -171,7 +171,8 @@ qualify to avoid order dependence. Existing structural variables never auto-wrap
   and aborts the run (no `try` catches it). Wrap fallible arithmetic, indexing, conversion,
   assertions, and host operations as needed.
 - All exiting lenses must be full; no live untransferred linear values on throw. Never empty a
-  lens before a fallible call: use `let next = parse(dup(~x))` then `x := next` (dual: `let mut next`).
+  lens before a fallible call: use `let mut next = parse(dup(~x))` then `x := next` (`parse`
+  takes `mut n`, so its result is owned).
 - No escaping checked errors in cleanup or spawned task. Fatal traps are NOT catchable.
 - Arrow entries: `={log: (String) => (), [Bad(Int)], !Sleep}> Result`.
   Record entries = dependencies; union entries = throws; `!` entries = effects.
@@ -201,7 +202,13 @@ qualify to avoid order dependence. Existing structural variables never auto-wrap
   different platform, e.g. `demo-io`. To see a main-less document's values on the CLI, run it
   with `--target reference` (or `--repl`); each top-level expression is shown as a cell value.
 
-## Minimal pure-mode example
+## Pure teaching syntax
+
+`--pure` (CLI) or `pure: true` (API) checks one file in pure syntax, which the compiler rewrites
+to ordinary Laminar first: every binding and parameter becomes `mut`, every lens writable (`~` =
+`mut ~`), and local functions single-use. It rejects `mut`, `own`, `const`, `type linear`,
+written `once`/`linear` types, `derive schema` and imports (`pure-syntax`). Diagnostics use the
+ordinary spelling.
 
 ```laminar
 fn increment(~x) { x := x + 1 }
@@ -220,7 +227,8 @@ fn increment(~x) { x := x + 1 }
 ## Tests and final generation check
 
 - `test "name" { assertEqual(actual, expected) }`.
-- `rejects "use-after-move" { let x = 1` newline `(x, x) }` checks rejection.
-- Before emitting code: select mode; count pure/owned uses; replenish every lens; scope aliases;
-  qualify nominal constructors; use index lenses; handle inferred throws; use current builtin names;
-  run strict checker. Do not declare unimplemented host APIs to bypass errors.
+- `rejects "use-after-move" { let mut x = 1` newline `(x, x) }` checks rejection.
+- Before emitting code: decide `mut` for every value you update or read twice; count owned
+  uses; replenish every lens; scope aliases; qualify nominal constructors; use index lenses;
+  handle inferred throws; use current builtin names; run strict checker. Do not declare
+  unimplemented host APIs to bypass errors.

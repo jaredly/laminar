@@ -7,7 +7,7 @@ export type Id = {
     /** A name the grammar wrote, such as the `dup` of `!x`, which always means the builtin. */
     invented?: true;
     /**
-     * A lens names a shared value here, so it is read-only and borrows nothing. The dual-mode
+     * A lens names a shared value here, so it is read-only and borrows nothing. The binding-mode
      * desugar says so, with how a message names the value.
      */
     shared?: string;
@@ -289,10 +289,10 @@ export type LensOp = { loc: Loc; end?: Loc } & (
 );
 
 export type Op = { type: 'op'; text: string; loc: Loc };
-/** `mut` (dual mode) makes the parameter exclusive and lensable; otherwise it is plain. */
+/** `mut` makes the parameter exclusive and lensable; otherwise it is plain. */
 /**
- * `shared` is set by the dual-mode desugar on a plain parameter, whose value is shared and
- * immutable. A pure parameter is never shared.
+ * `shared` is set by the binding-mode desugar on a plain parameter, whose value is shared and
+ * immutable. A `mut` parameter is never shared.
  */
 export type FnArg = {
     pat: Pat;
@@ -302,7 +302,7 @@ export type FnArg = {
     own?: boolean;
     shared?: boolean;
     /**
-     * What a lens parameter may do, as the dual-mode desugar decides from how it was written:
+     * What a lens parameter may do, as the binding-mode desugar decides from how it was written:
      * `~x` is `'read'`, `own ~x` is `'own'`, and `mut ~x` has none and is a writable borrow. The
      * same words as the serialized `lensMode`.
      */

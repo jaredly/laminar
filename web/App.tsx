@@ -183,7 +183,7 @@ export function App() {
                     )}
                     <SourceEditor ref={editor} value={code} onChange={setCode} />
                     <footer className="panel-footer">
-                        <span>Laminar · {pure ? 'pure mode' : 'dual mode'}</span>
+                        <span>Laminar · {pure ? 'pure syntax' : 'dual'}</span>
                         <span>{code.split('\n').length} lines</span>
                     </footer>
                 </section>

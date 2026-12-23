@@ -1431,7 +1431,7 @@ export class Solver {
             throw new TypeDiagnostic(
                 'lens-ownership-mismatch',
                 loc,
-                'An owned lens position does not match a borrowed one; a callee that is not yet known borrows, so annotate it `own ~A` (in pure mode, `mut ~A`) if it takes ownership',
+                'An owned lens position does not match a borrowed one; a callee that is not yet known borrows, so annotate it `own ~A` if it takes ownership',
             );
         }
     }

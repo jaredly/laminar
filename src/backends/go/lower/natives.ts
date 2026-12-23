@@ -252,7 +252,9 @@ export function nativeFamily(ctx: LowerContext) {
                 body: ['fmt.Print(value)', go`return ${zero(result)}`],
             }));
         if (op === 'spawn')
-            return unsupported('spawn runs a task detached, which only dual mode can express');
+            return unsupported(
+                'spawn runs a task detached, which only programs with shared bindings can express',
+            );
         const unit = () => go`return ${zero(result)}`;
         if (op === 'sleep') {
             hostImports.add('time');

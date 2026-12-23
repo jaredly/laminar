@@ -131,7 +131,7 @@ export function requirements<V>(
 
 /**
  * Compute two monotone fixed points over the same nominal graph. Structural function
- * containment drives pure-mode ownership; equality additionally seeds non-opted-in opaque
+ * containment drives ownership; equality additionally seeds non-opted-in opaque
  * types as unavailable. Recursive parameter obligations can only grow in either pass.
  */
 export function comparableUnions(

@@ -293,10 +293,8 @@ packages never receive writes.
   expressions in the root have nowhere to run. Move them into `main` or remove them:
   `platform/unreachable-top-level-expression` is a hard error even with `--type-errors defer`.
 - A value requirement (a bare `name :: Type` in `requires`, as `fps :: U32` is below) is supplied by
-  an application's top-level `const`, and only dual mode has constants. Applications of a platform
-  with value requirements therefore start with `// laminar: dual`; in pure mode (the default) the
-  `const` is the error `pure-constant`. The application's mode is the program's, so the platform's
-  own modules are checked in it too.
+  an application's top-level `const`, and pure syntax has no constants (`pure-syntax`). Applications
+  of a platform with value requirements therefore use ordinary Laminar, not `--pure`.
 
 ## The second boundary: unions, and where compiler work begins
 
@@ -1230,7 +1228,7 @@ random numbers (it replaces the ambient `getInput`, `waitKey`, `print`, `write`,
   [Lists and vectors](#lists-and-vectors-at-the-boundary)). A host that returns a `Uint8Array` for
   `readBytes` fails inside the first operation that touches it.
 
-In dual-mode sources a hosted result is a shared value: `let mut bytes = dup(File.readBytes(path))`
+In ordinary Laminar a hosted result is a shared value: `let mut bytes = dup(File.readBytes(path))`
 before borrowing it with `~`, and pass `dup(~bytes)` to `File.writeBytes`.
 
 `test/platforms/demo-io.test.ts` is the conformance test: scripted stdin through `getInput` twice and
@@ -1275,7 +1273,7 @@ worth stealing:
   need it.
 - **`fps` is a value requirement, re-read every frame.** The loop reads the application's `fps` on
   every iteration, which is what makes a same-type hot edit take effect on the next frame. The
-  application (dual mode, like any with a constant) must annotate it (`fps :: U32` above
+  application (like any with a constant) must annotate it (`fps :: U32` above
   `const fps = 8`): unannotated, the literal
   infers `Int`, and the check fails at the entry's `Input.wait(fps)` call with a `must be U32, but
   it is Int` diagnostic. The host takes the frame *rate*, not a duration, and computes the period
@@ -1410,7 +1408,7 @@ exposes [Draw, Input, Driver]
   parameter would let them read the lens instead, and is the cleaner signature for a renderer. The driver holds an owned mutable local (`dup(init())` / `dup(model)`), lends `~state`
   to `step`, then duplicates the value for `draw` and `done`; the lens borrow ends before those
   reads. The lens is entirely inside the program: the exported wrappers still take and return
-  `State` by value, so the boundary is unchanged. Applications are dual-mode (`// laminar: dual`)
+  `State` by value, so the boundary is unchanged. Applications use ordinary Laminar
   and annotate value requirements (`width :: U32` above `const width = 800`); an unannotated
   integer literal infers `Int`. Because the module and effect share a name, the contract spells the
   Draw effect `!Draw.Draw`.

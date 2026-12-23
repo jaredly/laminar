@@ -12,7 +12,7 @@ import type { LocalPlatform } from './manifest.ts';
 
 /**
  * A top-level constant is published as a zero-argument function whose result is the value: in
- * dual mode that result is owned, as each use makes a fresh value. A platform requirement names
+ * ordinary Laminar that result is owned, as each use makes a fresh value. A platform requirement names
  * the value's type, so compare a constant by its result rather than by the function around it.
  */
 function valueScheme(scheme: Scheme): Scheme {

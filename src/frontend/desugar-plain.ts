@@ -4,8 +4,8 @@ import { plainLens, sharedName } from './infer/lens-mode.ts';
 import { TypeDiagnostic } from './types.ts';
 
 /**
- * Dual mode's binding modes, as a rewrite in front of the checker. A binding is either `mut`
- * (exclusive and lensable, consumed by a read, as in the pure language) or plain (shared and
+ * Binding modes, as a rewrite in front of the checker. A binding is either `mut`
+ * (exclusive and lensable, consumed by a read) or plain (shared and
  * immutable, readable any number of times). Plain is the default; `let mut`, `fn (mut x)`,
  * `~x` parameters, `let x = ~lens` aliases and the names a borrowed `match ~x` binds are `mut`.
  *

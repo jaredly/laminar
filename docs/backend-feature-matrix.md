@@ -50,14 +50,14 @@ explain the non-obvious cells.
 
 | Feature | Reference | Linear / JS | TypeScript | C | Go | Direct Wasm |
 | --- | --- | --- | --- | --- | --- | --- |
-| Pure mode | Yes | Yes | Yes | Yes | Yes | Yes |
-| Dual mode (`// laminar: dual`) | Yes | No⁵ | Yes | Yes | Yes | Yes |
+| Pure syntax (`--pure`) | Yes | Yes | Yes | Yes | Yes | Yes |
+| Shared and `mut` bindings | Yes | No⁵ | Yes | Yes | Yes | Yes |
 | Linear resources (`type linear T`) | Yes | No⁵ | Yes | Yes | Yes | Yes⁶ |
 | Function ownership kinds (`once` / `linear` function types) | Yes | No⁵ | Yes | Yes | Yes | No⁷ |
 | Dependency injection (`inject`, `#name`, needs rows) | Yes | No⁸ | Yes | Yes | Yes | Yes⁹ |
 | Borrowed lens parameters & projections (`~x`, field/index/computed lenses) | Yes | Yes | Yes | Yes | Yes | Yes |
 | Type-changing slots and lens shapes | Yes | Yes | Yes | Yes | Yes | Yes |
-| Read-only lens parameters (`~x`, dual mode) | Yes | No⁵ | Yes | Yes | Yes | Yes |
+| Read-only lens parameters (`~x`) | Yes | No⁵ | Yes | Yes | Yes | Yes |
 | Owned lens parameters (`own ~x`) | Yes | No¹⁰ | Yes | Yes | Yes | Yes |
 | Returned lenses, lens-valued matches/scopes, manual restoration (`lens`, `aslens`) | Yes | Yes | Yes | Yes | Yes | Yes |
 | Checked errors (`throw`, `try`/`catch`, throws rows) | Yes | Yes | Yes | Yes | Yes | Yes |

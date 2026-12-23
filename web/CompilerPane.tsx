@@ -18,7 +18,7 @@ const descriptions = {
     types: 'Inferred types of top-level definitions',
     typed: 'Generic, typed IR',
     optimized: 'Verified generic optimization IR',
-    linear: 'Target-independent linear IR · pure mode',
+    linear: 'Target-independent linear IR · pure syntax',
     concrete: 'Specialized, target-specific IR',
     code: 'Emitted source · no native build required',
 };

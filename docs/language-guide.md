@@ -4,9 +4,10 @@ Laminar is a statically checked, expression-oriented language built around **flo
 functions can consume values, borrow storage through lenses, and put values back with a
 different type. Its compiler has reference execution and several compiled backends.
 
-This guide describes the language implemented in this checkout. It uses **pure mode** unless
-a snippet starts with `// laminar: dual`. Each unlabelled Laminar code block is an independent
-example. For a compact generation reference, see the [LLM cheatsheet](language-cheatsheet.md).
+This guide describes the language implemented in this checkout. Each Laminar code block is an
+independent example, checked as ordinary Laminar unless it says otherwise. The one
+[pure teaching syntax](#pure-teaching-syntax) is a separate, single-file surface and is marked
+where it appears. For a compact generation reference, see the [LLM cheatsheet](language-cheatsheet.md).
 
 ## Contents
 
@@ -14,7 +15,7 @@ example. For a compact generation reference, see the [LLM cheatsheet](language-c
 - [Source and expressions](#source-and-expressions)
 - [Values and operators](#values-and-operators)
 - [Functions and types](#functions-and-types)
-- [Ownership modes](#ownership-modes)
+- [Ownership](#ownership)
 - [Assignment and lenses](#assignment-and-lenses)
 - [Control flow and patterns](#control-flow-and-patterns)
 - [Lists and vectors](#lists-and-vectors)
@@ -25,6 +26,7 @@ example. For a compact generation reference, see the [LLM cheatsheet](language-c
 - [Constants and tests](#constants-and-tests)
 - [Platforms and host operations](#platforms-and-host-operations)
 - [Common mistakes](#common-mistakes)
+- [Pure teaching syntax](#pure-teaching-syntax)
 
 ## Getting started
 
@@ -64,17 +66,17 @@ top-level expressions altogether. See
 [Platforms and host operations](#platforms-and-host-operations) for the entry rules.
 
 ```laminar
-fn inc(~x) { x := x + 1 }
+fn inc(mut ~x) { x := x + 1 }
 
 {
-    let count = 4
+    let mut count = 4
     inc(~count)
     Console.print("Count: ${count}")
 }
 ```
 
-The final value is `5`. Although `let` has no `mut` marker here, pure-mode storage can be
-assigned and borrowed. Dual mode uses different binding rules, described below.
+The program prints `Count: 5`. Storage that a function updates is declared `mut`, and the call borrows it
+with `~`. The binding rules are described in [Ownership](#ownership).
 
 ## Source and expressions
 
@@ -157,7 +159,8 @@ additional operators from another language: use the global `bitAnd`, `bitOr`, `b
 
 Integer arithmetic wraps at its fixed width; integer division and remainder can raise
 `DivisionByZero`. String
-interpolation consumes its inputs in pure mode just as other value expressions do. Interpolate
+interpolation reads its inputs like any other value expression, so an owned `mut` value is consumed
+by it. Use `dup(~x)` to interpolate a copy and keep `x`. Interpolate
 supported display values such as scalars and strings; arbitrary containers and opaque values do
 not acquire a display conversion merely because the CLI can print a final result.
 
@@ -184,10 +187,11 @@ Lowercase variables in signatures stand for generic types; they are not explicit
 arguments. Type aliases use `type Name = T` or `type Name(a) = T`.
 
 Top-level functions are reusable polymorphic definitions. Local stored values, including local
-function values, are monomorphic. In pure mode a locally stored function is consumed by a call,
-even if it came from a reusable top-level definition. Call the top-level name directly when each
-use needs fresh polymorphism. Local named functions can be written inside blocks, but do not
-assume they have top-level reuse or generalization rules.
+function values, are monomorphic. A local function that captures only shared values can be called
+repeatedly; one that captures owned state is single-use (see
+[Linear resources and closures](#linear-resources-and-closures)). Call the top-level name directly
+when each use needs fresh polymorphism. Local named functions can be written inside blocks, but do
+not assume they have top-level reuse or generalization rules.
 
 Functions and nominal types may be mutually recursive within a module. Recursion uses one type
 per definition within its recursive group: polymorphic recursion is unsupported. Use signatures
@@ -198,54 +202,43 @@ Constraints such as `Numeric(a)`, `Copyable`, row `lacks`, and printed `where` c
 inference results. They are not source-level `where` declarations; do not paste diagnostic type
 printing blindly into a signature.
 
-## Ownership modes
+## Ownership
 
-The root file's mode selects the policy for the whole program. Default is `pure`. To select
-dual mode, put `// laminar: dual` on the first nonblank line, or pass `--mode dual` to the CLI.
-An explicit file pragma must agree with the selected mode. Imported files inherit the policy;
-conflicting explicit pragmas are errors.
+Laminar has one language. A binding is either **shared**, which is immutable and may be read
+again and again, or **owned**, which is declared `mut`, may be assigned, and is consumed by a read.
+A lens borrows storage for the length of a call. The lens spellings are described once, in
+[Lens spellings](#lens-spellings).
 
-### Pure mode: explicit consumption and duplication
+### Shared and owned bindings
 
-Reading a local value consumes it, including numbers, strings, tuples, and function values.
-Unused owned values may be dropped, so the rule is affine (at most once), rather than requiring
-every value to be used. To keep a value available, borrow it or explicitly copy it.
+| Form | Meaning |
+| --- | --- |
+| `let x = value` / `fn f(x)` | Shared, immutable binding / parameter |
+| `let mut x = value` / `fn f(mut x)` | Owned binding / parameter |
 
 ```laminar
 {
-    let n = 6
+    let mut n = 6
     let doubled = dup(~n) + n
     doubled
 }
 ```
 
-`dup(~n)` copies the contents while preserving `n`. `!n` is shorthand for `dup(~n)`;
-`!record.field` and `!vector[index]` also copy places. After the later `n` read, that storage
-is empty until assigned again. Plain pure-mode values can change type when replenished.
-`mut`, `type linear` and top-level `const` belong to dual mode and are rejected in pure mode: a
-constant is a shared value, and pure mode has none (see [Constants and tests](#constants-and-tests)).
+Reading an owned value consumes it, whatever its type, so `n + n` on a `mut` binding is
+`use-after-move`. Copy it with `dup(~n)` or `!n`, which keep `n`; `!record.field` and
+`!vector[index]` copy places in the same way. A consumed place is empty until it is assigned
+again, so `n := 7` replenishes it. A plain `let a = n` moves an owned value into a shared binding,
+and `a` then cannot be assigned.
 
-A branch join preserves availability conservatively: if any possible branch consumes a value,
-it cannot be read after the branch unless replenished. This applies to short-circuit operators
-too. A literal condition does not excuse inconsistent ownership paths.
-
-### Dual mode: shared values and owned `mut` storage
-
-| Form | Meaning in dual mode |
-| --- | --- |
-| `let x = value` / `fn f(x)` | Shared, immutable binding / parameter |
-| `let mut x = value` / `fn f(mut x)` | Owned binding / parameter |
-| `fn f(~x)` | Read-only lens parameter |
-| `fn f(mut ~x)` | Writable borrowed lens parameter |
-| `fn f(own ~x)` | Owned lens parameter (always writable) |
-
-Shared bindings may be read repeatedly and viewed by a read-only lens (`~x`), but they cannot be
-assigned, or lent to a writable lens. Owned aggregates move when consumed; owned scalar reads
-have copying behavior, so code should not generalize scalar convenience to lists, records,
-vectors, or closures. The lens spellings are described in [Dual-mode lenses](#dual-mode-lenses).
+Shared values are copied with `dup(s)` or `dup(~s)`. `dup(ownedValue)` is rejected (`dup-of-owned`),
+because it would move the value being copied: write `dup(~ownedValue)` instead. A shared aggregate
+cannot initialize `mut` storage, fill an owned slot, or be passed to a `mut` parameter without
+copying (`shared-into-mut`). A fresh constructed value is owned and can be used directly. A shared
+value can be read repeatedly and viewed through a read-only lens, but
+it cannot be assigned or lent to a writable lens (`plain-lens`).
 
 ```laminar
-// laminar: dual
+// The explicit owned copy of shared data, and a writable borrow of it.
 fn sum(xs) {
     match xs {
         [] -> 0
@@ -269,27 +262,19 @@ fn bump(mut ~xs) {
 }
 ```
 
-Use `dup(sharedValue)` or `dup(~sharedValue)` to obtain an owned copy of shared data. Use
-`dup(~ownedPlace)` or `!ownedPlace` to preserve owned storage. `dup(ownedValue)` is rejected: it
-would move the very value being copied. A shared aggregate cannot initialize `mut` storage, fill
-an owned slot, or be passed to a `mut` parameter without copying. A fresh constructed value is
-owned and can be used directly. Binding an owned value to an ordinary shared binding freezes it.
+The result is `(6, 9, 6)`. Written function types mark owned positions with `mut`: an unmarked
+position is shared, as in `(String) => String`, and `(mut String) => mut String` takes and returns
+owned values. A signature must agree with the parameters' ownership. A result can be published as
+shared by freezing an owned result; a shared result cannot be promised as owned.
 
-In written dual-mode function types, unmarked positions are shared and `mut` marks owned ones:
-`(String) => String`, `(mut String) => mut String`. Lens positions follow their spelling:
-`(~a) => B` takes a read-only lens and `(mut ~a) => B` a writable one.
-A signature must agree with parameter ownership. A result can be published as shared by freezing
-an owned result; a shared result cannot be promised as owned.
+### Linear resources
 
-### Linear resources and closures
-
-Dual mode can declare `type linear Token := Int`. A linear value must be transferred or
-consumed exactly once; it cannot be copied or silently dropped. Store it with `let mut` and
-accept it with `mut` parameters. A nominal type containing linear data must itself be declared
-linear. A linear alias is not supported.
+`type linear Token := Int` declares a linear value. A linear value must be transferred or consumed
+exactly once; it cannot be copied or silently dropped. Store it with `let mut` and accept it with a
+`mut` parameter. A nominal type containing linear data must itself be declared linear. A linear
+alias is not supported.
 
 ```laminar
-// laminar: dual
 type linear Token := Int
 fn finish(mut token) {
     match token { mut Token.(number) -> number }
@@ -300,15 +285,18 @@ fn finish(mut token) {
 }
 ```
 
-The `mut` match arm keeps destructured bindings owned in dual mode. An ordinary arm binds
-shared values; keep ownership explicit when a pattern extracts linear payloads.
+The `mut` match arm keeps destructured bindings owned. An ordinary arm binds shared values, so keep
+ownership explicit when a pattern extracts linear payloads.
 
-Closures capture values when created. Pure-mode captures move; dual-mode shared captures stay
-shared and owned captures transfer ownership. Borrowing an outer variable inside a closure is
-rejected, read-only lenses included; a closure cannot outlive or secretly retain someone else's
-borrowed storage. A closure may use `~s` of a shared value `s`, because it captures `s` itself.
+### Linear resources and closures
 
-Dual-mode function kinds describe what their holder may do:
+A closure captures values when it is created. A shared capture stays shared. An owned capture is
+moved into the closure, so a closure that captures a `mut` value may change it and is called once.
+Borrowing an outer variable inside a closure is rejected, read-only lenses included; a closure
+cannot outlive or secretly retain someone else's borrowed storage. A closure may use `~s` of a
+shared value `s`, because it captures `s` itself.
+
+Function types carry a kind that describes what their holder may do:
 
 | Function type prefix | Holder's permission |
 | --- | --- |
@@ -330,17 +318,17 @@ is empty and the result is unit.
 
 ```laminar
 {
-    let x = 1
+    let mut x = 1
     let previous = x := 2
     let updateResult = x := x + 3
     (previous, updateResult, x)
 }
 ```
 
-The result is `(1, (), 5)`. This explains why `fn inc(~x) { x := x + 1 }` returns unit,
-whereas `fn take(~x) { x := () }` returns the original value and changes the caller's storage
-to unit. In dual mode scalar copying can leave the old contents present; append `()` when an
-update function should promise unit regardless of that distinction.
+The result is `(1, (), 5)`. The right side of `x := x + 3` reads `x`, which consumes the old
+value, so the swap returns unit. This explains why `fn inc(mut ~x) { x := x + 1 }` returns unit,
+whereas `fn take(mut ~x) { x := () }` returns the original value and changes the caller's storage
+to unit. A swap that does not read the old value first, such as `x := 2`, returns it.
 
 Assignment is not spelled `=`; `=` initializes a binding or appears in record-update syntax.
 Do not treat `:=` as a statement-only operation or assume it always returns unit.
@@ -348,16 +336,17 @@ Do not treat `:=` as a statement-only operation or assume it always returns unit
 ### Borrow storage with `~`
 
 A lens gives a function temporary access to storage, with an obligation to put a value back.
-In pure mode, use `~` at the parameter and at the call (dual mode has three spellings, see
-[Dual-mode lenses](#dual-mode-lenses)). A lens is a distinct mode, not an ordinary reference
-value you can freely store in records or lists.
+A lens parameter is marked in its signature and the call site always writes `~`. Write `~x` for a
+read-only parameter, `mut ~x` for a writable one, and `own ~x` for an owned one; see
+[Lens spellings](#lens-spellings). A lens is a borrow, not an ordinary reference value you can freely
+store in records or lists.
 
 ```laminar
-fn first(~(a, b)) { ~a }
-fn replaceWithText(~x) { x := "updated" }
+fn first(mut ~(a, b)) { ~a }
+fn replaceWithText(mut ~x) { x := "updated" }
 
 {
-    let pair = (10, true)
+    let mut pair = (10, true)
     replaceWithText(~first(~pair))
     pair
 }
@@ -375,7 +364,7 @@ through its parent. End an alias's lifetime with a nested block before reading t
 
 ```laminar
 {
-    let pair = (1, 2)
+    let mut pair = (1, 2)
     {
         let left = ~fst(~pair)
         left := 9
@@ -386,7 +375,7 @@ through its parent. End an alias's lifetime with a nested block before reading t
 ```
 
 Every borrowed focus must be full when its lifetime ends, including on a checked throw.
-Reading through an alias may empty it in pure mode; replenish it before scope exit. Raw returned
+Reading an owned focus through an alias consumes it; replenish it before scope exit. Raw returned
 lenses must be rooted in lens parameters, not in local variables that would disappear.
 
 Two arguments to one call cannot borrow overlapping storage. Different elements of one vector
@@ -406,10 +395,10 @@ assembled constructor as a whole. Fixed types use `=A` (same endpoints) or `A/=B
 endpoints). Do not assume every lens accepts whole-value assignment. Structural constructor
 lenses and vector slices have this restriction.
 
-### Dual-mode lenses
+### Lens spellings
 
-Dual mode has three lens kinds, spelled as a prefix on a lens type or parameter. Pure mode keeps
-`~` as its only borrow, which is writable.
+A lens has one of three kinds, spelled as a prefix on a lens type or parameter. The call site
+always writes `~`, and the kind comes from the parameter or from the producing function.
 
 | Spelling | Meaning |
 | --- | --- |
@@ -422,7 +411,6 @@ the owned form with differing endpoints. The same prefixes go on parameters: `fn
 `fn step(mut ~s)`, `fn take(own ~s)`.
 
 ```laminar
-// laminar: dual
 fn step(mut ~state) {
     state.ticks := dup(~state.ticks) + 1
 }
@@ -468,13 +456,13 @@ value out, so it is rejected (`readonly-lens-write`).
 A computed lens can expose a temporary value and run restoration code later:
 
 ```laminar
-fn shifted(~x) ~{
+fn shifted(mut ~x) ~{
     lens final <- x + 2
     x := final - 2
 }
 
 {
-    let n = 1
+    let mut n = 1
     shifted(~n) := 10
     n
 }
@@ -487,7 +475,7 @@ The cleanup pattern describes the final value, so it can differ in type from the
 Cleanup cannot throw a checked error. This is specialized lens syntax inside `~{ ... }`, not a
 general replacement for `let`.
 
-In dual mode a producer borrowing caller storage returns a borrowed lens. A producer managing
+A producer borrowing caller storage returns a borrowed lens. A producer managing
 its own temporary can return an owned lens. Such a lens may be transferred to an `own ~x`
 parameter or an owning closure, and its eventual holder is responsible for ending it. A reborrow
 of someone else's lens cannot be transferred this way.
@@ -555,7 +543,7 @@ failures are checked errors.
 
 ```laminar
 try {
-    let v = [:10, 20:]
+    let mut v = [:10, 20:]
     let first = dup(~v[0])
     v[1] := first + 1
     (Vector.size(~v), v)
@@ -568,17 +556,16 @@ Use `Vector.array(length, initializer)` for repeated initialization; the initial
 copyable. Other builtin members are `Vector.swapElements(i, j, ~v)` and
 `Vector.slice(start, end, ~v)`. A slice is a fixed lens: its elements can be updated but its whole
 vector cannot be replaced. `Vector.slice`, `fst` and `Vector.swapElements` take a writable lens, so
-code that only has a read-only one (`~A` in dual mode) projects a field or an element, or
-destructures a pair, instead: `~v[i]`, `~r.x`, `let (a, b) = ~pair`. In dual mode, bind a vector
-you will update with `let mut`; a shared vector can be read through `~v[i]` or `dup(~v[i])`, but
-`v[i] := value` needs `mut` storage. In dual mode, `Vector.slice` and `Vector.swapElements` take
-`mut ~v`.
+code that only has a read-only one (`~A`) projects a field or an element, or destructures a pair,
+instead: `~v[i]`, `~r.x`, `let (a, b) = ~pair`. Bind a vector you will update with `let mut`; a
+shared vector can be read through `~v[i]` or `dup(~v[i])`, but `v[i] := value` needs `mut` storage.
+`Vector.slice` and `Vector.swapElements` take `mut ~v`.
 
 ## Records
 
 Records are structural and independent of field order: `{x: 1, y: true}`. Project with `r.x`,
-lens with `~r.x`, and assign with `r.x := value`. A pure-mode projection moves that field;
-the remainder still has its own availability. Patterns can rename fields (`{x: horizontal}`),
+lens with `~r.x`, and assign with `r.x := value`. Reading an owned field `r.x` consumes that field;
+the rest of the record keeps its own availability. Patterns can rename fields (`{x: horizontal}`),
 ignore fields, or bind the rest (`{x, ...rest}`). Borrowed record patterns cannot bind `...rest`.
 
 Record types have no width subtyping. A function that accepts exactly `{x: Int}` cannot be
@@ -602,8 +589,8 @@ changeAgeType(rename({name: "Lam", age: 5}))
 ```
 
 Update items apply left to right; duplicate fields are rejected. Multiple spreads cannot contain
-conflicting fields, and at most one spread can have unknown fields at a given point. Pure-mode
-code can move and rename a field with `{...r, -old, new: r.old}`. Update operands and computed
+conflicting fields, and at most one spread can have unknown fields at a given point. A record can
+move and rename a field with `{...r, -old, new: r.old}`. Update operands and computed
 spreads evaluate before place spreads are taken, allowing this form.
 
 Nominal records also have fields, but their nominal type must already be known at the access.
@@ -704,7 +691,7 @@ omitted defaulted field. Defaults do not change pattern matching or the record's
 `type opaque Token := String` hides its representation from other files. Importers may name,
 pass, borrow, and replace the whole value, and call public operations. They cannot construct,
 match, project, or update its backing. The defining file, including its tests and helpers, can.
-The combined dual-mode modifier order is `type linear opaque Token := T`.
+The modifier order is `type linear opaque Token := T`.
 
 Transparent nominal types inherit equality from comparable contents. Opaque types require
 `derive eq` inside their own `impl` to opt into equality:
@@ -834,7 +821,7 @@ fn greeting(who) { "${#clock()} ${who}" }
 
 A top-level expression must have all its dependencies supplied. Dependency entries are reusable,
 so they cannot be linear. Injecting a function with needs resolves those needs at injection.
-Pure mode only permits top-level functions as injected function values.
+Injected function values are reusable, so a closure that captures owned state cannot be injected.
 
 In a definition signature, `=>` allows inference. `={}>` fixes dependencies and checked errors
 to none; it does not by itself forbid effects. `={Http, Clock}>` combines record aliases;
@@ -879,15 +866,15 @@ and cleanup runs from inner scopes outward. No untransferred linear value may be
 For an update involving a fallible function, compute from a copy before emptying the target:
 
 ```laminar
-fn parse(n) { if dup(~n) < 0 then throw Negative(n) else n }
-fn update(~x) {
-    let next = parse(dup(~x))
+fn parse(mut n) { if dup(~n) < 0 then throw Negative(n) else n }
+fn update(mut ~x) {
+    let mut next = parse(dup(~x))
     x := next
     ()
 }
 
 try {
-    let n = 3
+    let mut n = 3
     update(~n)
     n
 } catch { _ -> 0 }
@@ -922,11 +909,10 @@ operations an application may use.
 
 ## Constants and tests
 
-`const name = expression` works at file scope or in an `impl`, **in dual mode only**. A constant
-is a value that every read shares, and pure mode has no shared values: each value there has one
-owner. A `const` in pure mode, in the root file or in any imported file, is the error
-`pure-constant`, reported at the declaration. Write a function of no arguments (`fn limit() { 10 }`,
-read as `limit()`) or select dual mode instead.
+`const name = expression` works at file scope or in an `impl`. A constant is a value that every
+read shares. Pure syntax has no shared values, so it rejects `const` (`pure-syntax`), in the root
+file or in any imported file. Write a function of no arguments instead (`fn limit() { 10 }`, read
+as `limit()`).
 
 A constant can be computed. Its initializer can call functions, use operators, and read other
 constants, in any order. It cannot perform effects, read a dependency that it does not `inject`
@@ -935,7 +921,6 @@ while compiling, by the reference evaluator, whether or not anything reads it, a
 computed before the constants that read it:
 
 ```laminar
-// laminar: dual
 fn sum(xs) {
     match xs {
         [] -> 0
@@ -958,8 +943,8 @@ A constant is refused or stops the compilation when:
 
 - Its initializer lets an error escape. Strict checking (`check`, `--type-errors strict`, and
   the API default) reports `uncaught-error` at the error, whether or not anything reads the
-  constant; catch whatever the initializer throws, as `average` does. The other modes (`run`,
-  `build`, `emit` and `test` by default) let it through and stop the compilation with
+  constant; catch whatever the initializer throws, as `average` does. The other type-error policy (`defer`, the
+  default for `run`, `build`, `emit` and `test`) let it through and stop the compilation with
   `constant-uncaught`, at the constant that lets it escape.
 - A read of it, through any chain of functions, reaches itself: `constant-cycle`, which names the
   chain. A direct cycle is `recursive-constant`, at check time.
@@ -977,16 +962,16 @@ different types. Linear constants are rejected.
 Tests are file-level items:
 
 ```laminar
-fn inc(~x) { x := x + 1 }
+fn inc(mut ~x) { x := x + 1 }
 
 test "increments in place" {
-    let n = 2
+    let mut n = 2
     inc(~n)
     assertEqual(n, 3)
 }
 
 rejects "use-after-move" {
-    let n = 2
+    let mut n = 2
     (n, n)
 }
 ```
@@ -1037,10 +1022,10 @@ hot-reload a running program and evaluate REPL cells against its live state; the
 in-process reference runs. See [hot reload and the live REPL](hot-reload.md) for what hot-swaps,
 the backend support matrix, and its limits.
 
-For compiler tests and pure compiler runs, select the minimal test platform under
+For compiler tests and compiler runs, select the minimal test platform under
 `examples/platforms/test-platform` with `--platform`. The test platform package requires
 `main :: () => ()`, declares no throws row or effects, and provides a `Console.print(String)`
-hosted operation. In a pure compiler run a function named `main` is ordinary code: call it from
+hosted operation. On that platform a `main` written in the file is ordinary code: call it from
 a top-level expression to run it. `--platform` also supplies the compiler authority to
 `emit --concrete`, `emit --target ts --runtime <directory>`, `check --published`, and
 `emit --export … --header …`; the compiler APIs take the same platform parameter (`platform`),
@@ -1083,13 +1068,15 @@ beyond opaque equality.
 
 ## Common mistakes
 
-- **Mixing modes:** default pure code cannot reuse locals freely; dual-mode shared bindings cannot
-  be mutated. Select a mode first and apply its rules consistently.
+- **Forgetting `mut`:** a shared binding cannot be assigned or lent to a writable lens, and a `mut`
+  binding is consumed by its first read. Declare storage you update `mut`, and copy with `dup(~x)`
+  when you need the value again.
 - **Confusing copying forms:** `dup(~place)` / `!place` copies any place, shared or owned, through a
   lens; `dup(value)` copies a shared value without a lens, and `dup(ownedValue)` is rejected.
 - **Writing with a read-only lens:** `~x` only reads. Use `mut ~x` to write through a parameter, and
   `own ~x` when the callee ends the lens.
-- **Assuming assignment returns unit:** `:=` returns the old contents still present at the swap.
+- **Assuming assignment returns unit:** `:=` returns the old contents, which are unit when a read
+  consumed them first.
 - **Keeping aliases live too long:** finish their nested block before accessing the owner.
 - **Reading a vector as `v[i]`:** use a copying or borrowing lens form and handle checked errors.
 - **Using `[]` for a vector:** it is a list; vectors use `[: ... :]` and `[::]`.
@@ -1104,3 +1091,35 @@ The [frontend grammar](../src/frontend/laminar.cst),
 [implemented inference rules](done/type-inference.md), and language tests under
 [`test/`](../test) provide more detail on corner cases. Some older design documents describe
 proposals or historical syntax; implementation and strict checking take precedence.
+
+## Pure teaching syntax
+
+`--pure` on the CLI (`check`, `run`, `emit` and `test`), `pure: true` in the programmatic APIs, and
+the playground's Pure setting select a teaching surface for a single file. The file is rewritten to
+ordinary Laminar before it is checked, so diagnostics and printed types use the ordinary spelling
+(a pure user sees `mut ~A`). The rewrite:
+
+- makes every binding `mut`: `let`, function and lambda parameters, and match patterns;
+- makes every lens writable: `~x` means `mut ~x`, and a written lens result is `own ~` when the
+  function borrows no lens;
+- makes every local function single-use (`once`), so it cannot be copied. Top-level functions stay
+  reusable by name.
+
+It rejects these forms as `pure-syntax`: `mut`, `own`, `const`, `type linear`, written `once` or
+`linear` function types, `derive schema`, and imports, since a pure program is one file. Pure
+programs have no shared values and no read-only or owned lens spelling: `~` is always writable,
+and a function that only reads through a lens also takes `~`. Teaching examples live in
+[`examples/pure/`](../examples/pure/).
+
+```laminar
+fn inc(~x) { x := x + 1 }
+
+{
+    let count = 4
+    inc(~count)
+    Console.print("Count: ${count}")
+}
+```
+
+This is the program from [Getting started](#getting-started) in pure syntax; it is checked with
+`--pure`.

@@ -1,7 +1,7 @@
 # Simpler pure mode
 
-Status: phases 1 to 9 and [Phase R](#phase-r-carry-the-branch-over-read-only-lenses-complex-complete)
-are complete. Only phase 10 (docs) is left. Task:
+Status: all phases are complete: phases 1 to 9, [Phase R](#phase-r-carry-the-branch-over-read-only-lenses-complex-complete)
+and phase 10 (docs). Task:
 [docs/tasks/simpler-pure-mode.md](../tasks/simpler-pure-mode.md). Phases 1 to 9 were written on
 `codex/simpler-pure-mode` before read-only lenses, and Phase R carried them over that change.
 
@@ -245,7 +245,7 @@ now includes ownership. Refresh the cache-key snapshots after removing mode opti
   `examples/pure/` default to Pure.
 - Pass the setting through the worker to `inspect.ts`. Show the Linear IR tab only in Pure.
 
-### Phase 10: docs (simple)
+### Phase 10: docs (simple, complete)
 - Rewrite the "Ownership modes" section of `docs/language-guide.md`: dual becomes the language,
   and pure becomes a short appendix on the teaching syntax.
 - Describe `~`, `mut ~` and `own ~` once, as the language's lens spellings. The pure appendix says
@@ -256,6 +256,20 @@ now includes ownership. Refresh the cache-key snapshots after removing mode opti
 - Fix the stale claim that owned scalar reads copy, in `docs/language-guide.md` (ownership and
   assignment sections) and `docs/language-cheatsheet.md`. That behavior was built and removed; see
   Phase 1 of [mut-and-linear-plan.md](../done/mut-and-linear-plan.md).
+
+Phase 10 results: the language guide's ownership section is one language, with lens spellings
+described once and pure syntax as an appendix. Every guide snippet checks as its block says, except the
+effect example, which needs a platform. The pure appendix checks with `--pure`, and the cheatsheet,
+the Readme and the import example check too. Two cheatsheet claims were
+wrong and are fixed: a `mut` read consumes its value, and `:=` returns the old value only when it
+was not read first. Pragmas and `--mode` are gone from the listed docs. The `mode` field of
+`languagePolicy` is removed from the host-bindings table. Stale comments are fixed in src and web,
+and the playground's pure status label now reads `pure syntax`. The owned-lens hint in `types.ts`
+no longer suggests `mut ~A` in pure mode, and the Go `spawn` message says "programs with shared
+bindings". No diagnostic test expected either wording. `laminar.cst` was regenerated; only
+`laminar-syntax.ts` changed. Not rewritten: prose that still says "pure mode" in the linear IR,
+optimized IR, nominal types, wasm backend, and type-system pages, and in the Dual section of
+`type-system.html`. The `demo-io` Readme still says "dual-mode sources".
 
 ## Phase 1 results
 

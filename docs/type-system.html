@@ -291,10 +291,9 @@ fn first(~(x, y)) ~x</code></pre>
                     <section id="dual">
                         <h2>Dual mode</h2>
                         <p>
-                            A file with <code>// laminar: dual</code> on its first nonblank line
-                            opts into shared immutable bindings alongside exclusive ones. Lens
-                            endpoints still work the same way. What changes is which bindings allow
-                            another read, a move, or a borrow.
+                            Shared immutable bindings sit alongside exclusive <code>mut</code> ones.
+                            Lens endpoints still work the same way. What changes is which bindings
+                            allow another read, a move, or a borrow.
                         </p>
                         <div class="scroll">
                             <table>
@@ -307,25 +306,24 @@ fn first(~(x, y)) ~x</code></pre>
                                 </thead>
                                 <tbody>
                                     <tr>
-                                        <td>Pure <code>let x</code></td>
+                                        <td>Pure syntax <code>let x</code></td>
                                         <td>Moves the value</td>
                                         <td>Allowed</td>
                                     </tr>
                                     <tr>
-                                        <td>Dual <code>let x</code></td>
+                                        <td><code>let x</code></td>
                                         <td>Shares an immutable value</td>
                                         <td>Rejected</td>
                                     </tr>
                                     <tr>
-                                        <td>Dual <code>let mut x</code></td>
+                                        <td><code>let mut x</code></td>
                                         <td>Moves the value</td>
                                         <td>Allowed</td>
                                     </tr>
                                 </tbody>
                             </table>
                         </div>
-                        <pre><code>// laminar: dual
-{
+                        <pre><code>{
     let p = (1, 2)
     let mut q = dup(p)
     fst(~q) := true
