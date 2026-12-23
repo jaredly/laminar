@@ -12,7 +12,6 @@ export function unionFamily(ctx: LowerContext) {
         cc,
         declarations,
         dot,
-        drop,
         helpers,
         layout,
         packageNames,
@@ -86,7 +85,7 @@ export function unionFamily(ctx: LowerContext) {
                     name: helper,
                     signature,
                     body: [
-                        ...layout(from).fields.map((f, n): Statement => {
+                        ...layout(from).fields.map((_, n): Statement => {
                             const at = mapping.cases[n]!.to;
                             if (at < 0) return unsupported('An error its handler does not expect');
                             return {

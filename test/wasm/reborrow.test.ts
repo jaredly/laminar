@@ -6,7 +6,6 @@ import { printWasm } from '@/src/backends/wasm/print.ts';
 import { lowerWasm } from '@/src/backends/wasm/lower.ts';
 import { encodeWasm } from '@/src/backends/wasm/encode.ts';
 import {
-    call,
     func,
     get,
     i32,

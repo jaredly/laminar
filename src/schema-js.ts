@@ -29,7 +29,6 @@ import {
     schemaExpectedText,
     schemaFloatRules,
     schemaLimits,
-    schemaTransportVersion,
     type PlanNode,
     type PortableSchemaDefault,
     type SchemaErrorSpec,

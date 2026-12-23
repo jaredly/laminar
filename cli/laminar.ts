@@ -9,7 +9,7 @@ import { blankExpressions, splitDocumentCells } from '../src/document-cells.ts';
 import { parseSource } from '../src/parse.ts';
 import { runWasm } from '../src/backends/wasm/run.ts';
 import { basename, dirname, relative, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import 'node:url';
 import { createFilesystemModuleHost } from '../src/module-filesystem.ts';
 import { typeIdentifier } from '../src/module-path.ts';
 /**
@@ -73,13 +73,7 @@ import {
     compileTs,
 } from '../src/compiler.ts';
 import type { TypeErrorMode } from '../src/frontend.ts';
-import {
-    detectTarget,
-    detectTsBrowserTarget,
-    detectTsTarget,
-    targetNames,
-    type TargetName,
-} from '../src/backend/host.ts';
+import { detectTarget, targetNames, type TargetName } from '../src/backend/host.ts';
 import { BackendDiagnostic } from '../src/backend/target.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { readLine } from '../src/hot/node-terminal.ts';
@@ -94,7 +88,6 @@ import { writeSupportFiles } from '../src/backends/ts/build.ts';
 import {
     mainRuntimeExportNames,
     numericRuntimeExportNames,
-    runtimeExportNames,
 } from '../src/backends/ts/runtimeExportNames.ts';
 import { format as formatTypeScript } from 'oxfmt';
 import { runCacheCommand } from '../src/cache-command.ts';

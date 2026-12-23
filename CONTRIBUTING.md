@@ -24,7 +24,7 @@ For diffs that span subsystems, use `bun run test:changed --dry-run` (add `--bas
 
 ## Formatting
 
-- `bun x --no-install oxfmt path/to/changed.ts` formats just the edited files. `bun run format` formats all TypeScript, JavaScript, CSS, and HTML in scope. `bun run format:check` is the non-writing CI check. `bun run typecheck` runs `tsc --noEmit`; there is no separate lint script.
+- `bun x --no-install oxfmt path/to/changed.ts` formats just the edited files. `bun run format` formats all TypeScript, JavaScript, CSS, and HTML in scope. `bun run format:check` is the non-writing CI check. `bun run typecheck` runs `tsc --noEmit` and then `tsc -p tsconfig.generated.json --noEmit` for the generated examples; there is no separate lint script.
 - For native examples, adapters, and benchmarks, `bun run format:native` runs `clang-format` (or Xcode's formatter on macOS) and `gofmt`. `bun run format:native:check` checks without writing. For a single file, use `clang-format -i path/to/file.c` or `gofmt -w path/to/file.go`.
 - Bulk formatting excludes checked-in compiler-emitted examples (`*.lm.ts`, `*.lm.c`, `*.lm.go/`, `examples/generic.ts`) and vendored native sources. Change generated examples at their source rather than formatting the emitted text. Regenerate the checked-in Laminar parser with `bun run laminar-parser`, which already formats its output.
 - The playground can format an individual `.lm` program. Don't batch-format Laminar fixtures: some contain intentionally invalid syntax or are paired with exact diagnostic spans, snapshots, or output fixtures.

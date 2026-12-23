@@ -732,7 +732,7 @@ function emitOptimizedTs(optimized: OptimizedProgram, options: TsOptions): TsLow
             const t = i.type;
             const wire = options.boundary?.hosts.find((entry) => entry.definition === i.definition);
             const label = q(`hosted ${hostSymbol}`);
-            const wireArguments = t.args.map((argument, k) => {
+            const wireArguments = t.args.map((_, k) => {
                 const plan = wire?.signature.parameters[k];
                 return plan && needsAdapter(plan) ? plan : undefined;
             });
@@ -2230,7 +2230,7 @@ function emitOptimizedTs(optimized: OptimizedProgram, options: TsOptions): TsLow
                                 : suspending
                                   ? `yield* rt.call(${callee(i.callee)},[${i.args.map(argument).join(',')}])`
                                   : `${callee(i.callee)}(${i.args.map(argument)})`;
-                        const borrowed = i.args.filter((a, k) => {
+                        const borrowed = i.args.filter((_, k) => {
                             const t = signature?.args[k];
                             return (
                                 t?.tag === 'flow' &&

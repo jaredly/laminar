@@ -7,7 +7,6 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadPlatformConfig } from '../src/platform/manifest.ts';
 import { moduleDirectory, normalizeModulePath } from '../src/module-path.ts';
-import type { BrowserPlatformReducer } from '../src/browser-platform.ts';
 import type { SourceUnit } from '../src/sources.ts';
 
 const root = join(import.meta.dir, '..');

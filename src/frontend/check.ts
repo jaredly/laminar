@@ -886,8 +886,7 @@ export class Checker {
         checked: CheckedExpression;
         imports: IRScheme[];
     } {
-        const checker = this.fork(`${this.unitId}/test/${test.loc}`),
-            unit: Linear = { type: 'tuple', items: [], loc: test.loc };
+        const checker = this.fork(`${this.unitId}/test/${test.loc}`);
         checker.recovery = this.recovery;
         const body: Linear = {
             type: 'let',

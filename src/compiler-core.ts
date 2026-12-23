@@ -18,7 +18,7 @@ export { collectSchemaShapes, schemaEncodingVersion, schemaFingerprint } from '.
 export type { CheckedSchema, CheckedSchemaShape } from './schema-shapes.ts';
 export type { SourceOptions } from './frontend.ts';
 import { SourceRegistry, type SourceUnit } from './sources.ts';
-import { CompileError, checkSource, programSource, type SourceOptions } from './frontend.ts';
+import { CompileError, programSource, type SourceOptions } from './frontend.ts';
 import { splitOptions, type SplitOptions } from './check-options.ts';
 import { backendError } from './frontend/unit-check.ts';
 import { lowerLinearProgram } from './linear-ir/lower-linear.ts';
@@ -34,10 +34,10 @@ import { lowerC } from './backends/c/lower.ts';
 import { printC } from './backends/c/syntax.ts';
 import type { SemanticType } from './frontend/elaborated.ts';
 import { emitGo } from './backends/go/emit.ts';
-import { emitTs } from './backends/ts/emit.ts';
+import './backends/ts/emit.ts';
 import { textKind, type EmitCache, type EmitKind } from './emit-cache.ts';
 import type { CompileSession, OptimizationMemo } from './cache-types.ts';
-import { lowerTs } from './backends/ts/lower.ts';
+import './backends/ts/lower.ts';
 
 export { CompileError, checkSource, checkSourceWithItems } from './frontend.ts';
 export type { TopLevelItem, ThrownCase } from './frontend.ts';

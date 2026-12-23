@@ -1,7 +1,7 @@
 import { sourceEscapes } from '@/src/frontend/display.ts';
 import { BackendDiagnostic } from '@/src/backend/target.ts';
 import { printableAscii, spellBytes, utf8 } from '@/src/backend/text.ts';
-import type { Statement, TranslationUnit } from './syntax.ts';
+import type { TranslationUnit } from './syntax.ts';
 
 /**
  * Laminar strings are owned, immutable UTF-8 byte sequences. A string value is a

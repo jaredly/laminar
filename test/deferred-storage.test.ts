@@ -1,5 +1,5 @@
 import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
-import { printConcreteProgram } from '../src/concrete-ir/print-concrete.ts';
+import '../src/concrete-ir/print-concrete.ts';
 import { specializeProgram } from '../src/specialize/specialize.ts';
 import { expect, it } from 'bun:test';
 import { deferredStorageSamples } from './backend/deferred-storage-samples.ts';
@@ -38,18 +38,6 @@ function concrete(
             ]),
         ),
     );
-}
-function selectedCase(c: any): any {
-    function find(block: any): any {
-        for (const i of block.instructions) {
-            if (i.storageJoins?.some((j: any) => j.restoration)) return i;
-            if (i.op === 'scope') {
-                const nested = find(i.body);
-                if (nested) return nested;
-            }
-        }
-    }
-    return c.code.map((code: any) => find(code.body)).find(Boolean);
 }
 it('normalizes deferred replacement of divergent storage', () => {
     const source = `{let mut x = 1
@@ -116,28 +104,6 @@ it('normalizes distinct cleanup callable provenance with matching result types',
         ]),
     ).not.toThrow();
 });
-const postCleanupSource = () =>
-    deferredStorageSamples.find((s) => s.name === 'deferred selected divergent continuation true')!
-        .source;
-function cleanupCase(c: any): any {
-    function find(block: any): any {
-        for (const i of block.instructions) {
-            if (i.cleanupJoins) return i;
-            if (i.op === 'scope') {
-                const nested = find(i.body);
-                if (nested) return nested;
-            }
-            if (i.op === 'case') {
-                const nested = i.cases.map((arm: any) => find(arm.body)).find(Boolean);
-                if (nested) return nested;
-            }
-        }
-    }
-    return c.code.map((code: any) => find(code.body)).find(Boolean);
-}
-const retainedReplacementSource = (suffix = 'true') =>
-    deferredStorageSamples.find((s) => s.name === `deferred retained replacement ${suffix}`)!
-        .source;
 it('completes callee-local replacement restoration before escape', () => {
     const source = `fn select(mut flag, mut first, mut second, mut ~x) ~{let mut f = first
  match flag {true -> {let mut old = f := second
@@ -157,8 +123,6 @@ it('completes callee-local replacement restoration before escape', () => {
         ]),
     ).not.toThrow();
 });
-const returnedLocalSource = () =>
-    deferredStorageSamples.find((s) => s.name === 'returned local replacement true')!.source;
 const armLocalAliasSource = () =>
     deferredStorageSamples.find((s) => s.name === 'selected arm local alias true')!.source;
 for (const use of ['let stolen = f', 'dup(~x)'])

@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { rmSync } from 'node:fs';
 import { moduleSamples, moduleOptions, opaqueSentinel } from './backend/module-fixtures.ts';
 
-import { runTests, runCompiledTests, checkSource } from './backend/checked-source.ts';
+import { runCompiledTests, checkSource } from './backend/checked-source.ts';
 import { compileSource, compileLinear } from './backend/checked-source.ts';
 import { buildCompiled } from '../src/build.ts';
 import { detectTarget } from '../src/backend/host.ts';

@@ -14,7 +14,6 @@ import {
     defaultReplLimits,
     formatReplValue,
     prepareReplCell,
-    replayReplLedger,
     type ReplHosted,
     type ReplPreparedExpression,
     type ReplOutcome,
@@ -33,7 +32,6 @@ import {
     checkPlaygroundSource,
     playgroundPromptChecker,
     missingImportMessage,
-    playgroundItemCache,
     playgroundSession,
 } from './platform.ts';
 import type {

@@ -531,10 +531,7 @@ export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
                     const input = endpoint(id, 'read');
                     const focusInputs: { data: Data; body: Statement[] }[] = [];
                     const joined = storage.own(phi(input, focusInputs, body));
-                    const normalize = (
-                        actions: (typeof i.cases)[number]['setup'],
-                        output: Statement[],
-                    ) =>
+                    const normalize = (actions: (typeof i.cases)[number]['setup']) =>
                         actions?.forEach((a) => {
                             if (a.kind !== 'drop-place')
                                 return unsupported('Invalid branch normalization');
@@ -564,7 +561,7 @@ export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
                         const nested: Statement[] = [];
                         select(arm, nested);
                         block(arm.body, nested);
-                        normalize(arm.setup, nested);
+                        normalize(arm.setup);
                         const lens = lenses.get(arm.body.result)!;
                         const forward = returned.has(i.out.id)
                             ? forwardable(lens, arm, outputLayouts.get(arm.body.result)!, id)
@@ -646,7 +643,7 @@ export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
                                 if (!readOnly) storage.put(arm.lens.view, replacement);
                                 const nested: Statement[] = [];
                                 arm.lens.finish(nested);
-                                normalize(arm.arm.restored, nested);
+                                normalize(arm.arm.restored);
                                 return { nested, state: storage.snapshot() };
                             });
                             storage.reset(current);
@@ -672,7 +669,7 @@ export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
                 // Each arm starts with the same lenses, and ends or moves on its own.
                 const lensesBefore = lensMaps.snapshot(),
                     gone = lensesBefore.map(() => new Set<string>());
-                const arms = i.cases.map((arm, armIndex) => {
+                const arms = i.cases.map((arm) => {
                     storage.reset(before);
                     lensMaps.restore(lensesBefore);
                     const nested: Statement[] = [];

@@ -327,7 +327,6 @@ fn viaInput(input: Schema.Input): String {
 
 // ---- Cases
 
-const ok = (items: unknown) => items;
 const good = (overrides: Record<string, unknown> = {}) => ({
     counts: ['1', '-2', '3'],
     notes: { tag: 'Some', value: ['x', 'y'] },
@@ -589,7 +588,7 @@ describe('list and union external artifact: validator agrees with the Laminar de
         }
         for (const name of ['Model', 'Shape']) {
             const rows = laminarRoundTrip(name, inputs[name]!, bytes[name]!);
-            rows.forEach(([viaInput, viaBytes, shown], index) => {
+            rows.forEach(([viaInput, viaBytes, shown]) => {
                 // Both paths build the same nominal value and the same canonical Input.
                 expect(viaBytes).toBe(viaInput!);
                 expect(viaInput!.endsWith(`#${shown}`)).toBe(true);

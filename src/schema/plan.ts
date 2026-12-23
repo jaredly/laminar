@@ -22,7 +22,6 @@ import {
     type SchemaOptionSpec,
     type SchemaRecordSpec,
     type SchemaScalarSpec,
-    type SchemaUnionSpec,
     type Scalar,
 } from './spec.ts';
 
@@ -1032,7 +1031,7 @@ function listPlan(node: SchemaListSpec, item: PlanNode): PlanList {
     };
 }
 
-function unionPlan(node: SchemaUnionSpec, cases: ExpandedCaseInput<PlanNode>[]): PlanUnion {
+function unionPlan(cases: ExpandedCaseInput<PlanNode>[]): PlanUnion {
     const planCases: PlanUnionCase[] = cases.map((entry) => {
         const arity = entry.payload.length;
         return {
@@ -1141,7 +1140,7 @@ export function planSchema(
         option: (node, inner) => optionPlan(node, inner),
         record: (node, fields) => recordPlan(node, fields),
         list: (node, item) => listPlan(node, item),
-        union: (node, cases) => unionPlan(node, cases),
+        union: (_, cases) => unionPlan(cases),
         backEdge: (node) => {
             recordNominal(node.identity);
             return nominalRefPlan(node);

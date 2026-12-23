@@ -360,7 +360,7 @@ describe('Direct Wasm inspection', () => {
 
         const checked = checkPlaygroundSource(hello);
         let wat = '';
-        const compiled = compileWebWasm(checked, 'status', { onLowered: (m) => (wat = 'seen') });
+        const compiled = compileWebWasm(checked, 'status', { onLowered: () => (wat = 'seen') });
         expect(wat).toBe('seen');
         expect(WebAssembly.validate(compiled.bytes)).toBe(true);
         const run = runWasm(compiled.bytes);

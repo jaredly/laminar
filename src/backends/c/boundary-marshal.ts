@@ -1,10 +1,8 @@
-import type { Expr } from '@/src/backend/imperative/code.ts';
-import { Declaration } from '@/src/backend/reachable.ts';
+import '@/src/backend/reachable.ts';
 import type { CBoundaryExportPlan, WireValuePlan } from '@/src/backend/boundary-plan.ts';
 import {
     cUnionNames,
     cUnionTypeName,
-    LM_WIRE_MAX_DEPTH,
     mapConcreteCase,
     wireDeep,
 } from '@/src/backend/boundary-wire.ts';
@@ -1186,7 +1184,6 @@ export function boundaryMarshalFamily(ctx: LowerContext) {
                     head: 'if (!args)',
                     body: ['lm_boundary_fail("invalid-value", "null entry arguments");'],
                 });
-            const concreteArgs: Statement[] = [];
             const callArgs: string[] = [];
             /** Lens cells made for borrowed resource parameters; released once the call returns. */
             const borrowedCells: string[] = [];

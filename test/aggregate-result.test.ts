@@ -25,14 +25,3 @@ for (const sample of aggregateResultSamples)
         verifyConcreteProgram(c);
         expect(() => emitC(c)).not.toThrow();
     });
-
-function concrete() {
-    const p = typedProgram(aggregateResultSamples[0]!.source);
-    return JSON.parse(
-        JSON.stringify(
-            compileConcreteProgram(p, cTestTarget('test'), [
-                { unit: p.units.at(-1)!.id, arguments: [] },
-            ]),
-        ),
-    );
-}

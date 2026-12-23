@@ -136,7 +136,7 @@ test('Phase 5 vectors, checked domain failures and host natives: strict batch, B
 test('vector lens parent rereads, in-place storage and slice integrity in debug and release', () => {
     const entries = [];
     for (const debug of [true, false])
-        for (const [label, body, expected] of [
+        for (const [, body, expected] of [
             [
                 'fresh-parent',
                 'const parent=rt.cell(new Vector([1,2]));const a=rt.element(0,parent,false);parent.replace(new Vector([3,4]));a.replace(9);return [a.peek(),rt.read(parent)];',

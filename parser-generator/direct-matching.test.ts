@@ -6,7 +6,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { extractBaseline, type ArchivedBaseline } from './archived-baseline.ts';
 import * as current from './grammar-lexer.ts';
-import { ActionFault, MatchLimit, type Grammar } from './grammar-lexer.ts';
+import { ActionFault, MatchLimit } from './grammar-lexer.ts';
 import { dsl, readSourceLayout, readSourceLayoutTolerant, type Node } from './lexer.ts';
 import type { LayoutLevel } from './layout.ts';
 import { LayoutSession } from './layout-cursor.ts';

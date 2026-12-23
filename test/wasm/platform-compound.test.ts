@@ -1268,12 +1268,6 @@ export const bad = program.echo_tree({ tag: 'Leaf', items: ['x'] });
         }, 60_000);
 
         describe('depth cap', () => {
-            const u32 = (n: number): number[] => [
-                n & 255,
-                (n >> 8) & 255,
-                (n >> 16) & 255,
-                n >>> 24,
-            ];
             /** A raw `Chain` argument frame with `links` links, built by a loop. */
             const rawChain = (links: number): Uint8Array => {
                 const bytes = new Uint8Array(links * 12 + 4);

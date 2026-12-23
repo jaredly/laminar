@@ -126,7 +126,7 @@ const record = (line: Record<string, unknown>) => {
 const medians = new Map<string, number>();
 
 /** Keeps the result of every timed call observable so a call cannot be optimized away. */
-let sink: unknown;
+export let sink: unknown;
 
 /** Mean ms per call over `inner` calls, repeated for each sample after warmup. */
 function measure(

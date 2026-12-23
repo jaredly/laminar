@@ -8,7 +8,7 @@ Laminar is a flow-typed language: `~` borrows a value or location, and `:=` upda
 
 ```sh
 bun install                                 # CI uses Bun 1.4.2
-bun run typecheck                           # tsc --noEmit; separate from Bun tests
+bun run typecheck                           # tsc --noEmit, then tsc -p tsconfig.generated.json; separate from Bun tests
 bun run format:check                        # CI formatting check; bun run format fixes it
 bun run web:build                           # build the playground into dist/web
 bun run laminar check examples/method-calls.lm

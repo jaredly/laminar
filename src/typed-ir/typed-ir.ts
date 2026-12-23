@@ -1,5 +1,4 @@
 import type { IRScheme } from '../core/ir-scheme.ts';
-import type { Bound } from '../frontend/constraints.ts';
 import type { WordType } from '../scalars.ts';
 import { lensFits } from '../core/semantic.ts';
 import {
@@ -18,7 +17,6 @@ import {
     UNWRAP,
 } from '../frontend/elaborated.ts';
 import type { RecordOp } from '../frontend/ast.ts';
-import type { RowConstraint } from '../frontend/types.ts';
 import type { Span } from '../diagnostics.ts';
 import type { ConstantEntry } from '../constants.ts';
 

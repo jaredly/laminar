@@ -5,7 +5,7 @@ import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { checkSource, compileTs } from '../backend/checked-source.ts';
-import { buildTsPackage, runtimeSource, tsCompilerOptions } from '@/src/backends/ts/build.ts';
+import { buildTsPackage, tsCompilerOptions } from '@/src/backends/ts/build.ts';
 import { compileTsJavaScript } from '@/src/backends/ts/javascript.ts';
 import { gate } from './phase6-gate.ts';
 import {

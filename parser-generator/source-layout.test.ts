@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { compact, LexError, readFile, readLines, readSourceLayout } from './lexer.ts';
+import { LexError, readFile, readLines, readSourceLayout } from './lexer.ts';
 import { compileLayout } from './layout.ts';
 import { LayoutSession, sequenceRange } from './layout-cursor.ts';
 import type { Node, SourceSequence } from './lexer.ts';

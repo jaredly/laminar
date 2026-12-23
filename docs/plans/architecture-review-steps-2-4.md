@@ -43,7 +43,7 @@ is plain data that workers post to each other, so it reports the stack as text a
 Not included: verifying IR in `laminar build`. The review offers it as a related idea, not as part of
 the step.
 
-## Phase 3: unused-code flags (simple) (step 3, finding 12)
+## Phase 3: unused-code flags (simple) (step 3, finding 12) — done
 
 - Turn on `noUnusedLocals` and `noUnusedParameters` in `tsconfig.json`, and fix what they report in
   hand-written code by **deleting** it. A parameter that an interface requires gets a leading `_`.

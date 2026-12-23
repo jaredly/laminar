@@ -34,7 +34,6 @@ import {
     mapSemantic,
     constructorsOfType,
     nominalCase,
-    subpatterns,
     nestedBlocks,
     focusViewType,
     type FocusArm,
@@ -2503,7 +2502,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                                 JSON.stringify([...other.state.loans.keys()])
                             )
                                 fail('Branch borrow-state mismatch');
-                            for (const [id, slot] of s.slots) {
+                            for (const id of s.slots.keys()) {
                                 const a = first.slots.get(id)!,
                                     b = other.state.slots.get(id)!;
                                 eq(a.type, b.type);

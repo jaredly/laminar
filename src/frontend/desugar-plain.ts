@@ -335,7 +335,7 @@ export function desugarPlain(source: Linear): PlainResult {
         }));
         let body = term(n.body, inner);
         const loc = n.loc;
-        const temporaries = captured.map((name) => `$plain${fresh++}`);
+        const temporaries = captured.map(() => `$plain${fresh++}`);
         // Inside the body the copy is bound plain again, under the original name.
         captured.forEach((name, i) => {
             const rebind = {
@@ -348,7 +348,7 @@ export function desugarPlain(source: Linear): PlainResult {
                     : { type: 'let', ...rebind, body, loc };
         });
         let result: Linear = { ...n, args, body };
-        captured.forEach((name, i) => {
+        captured.forEach((_, i) => {
             const index = captured.length - 1 - i;
             result = {
                 type: 'let',

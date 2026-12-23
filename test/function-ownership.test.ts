@@ -319,7 +319,7 @@ fn two() { 2 }
             'k :: (mut Vector(once () => Int)) => mut Vector(once () => Int)\nfn k(mut v) { v }\n0',
             'accepted',
         ],
-    ])('%s', (name, source, expected) => {
+    ])('%s', (_name, source, expected) => {
         expect(code(`${fns}${source}`)).toBe(expected);
     });
 

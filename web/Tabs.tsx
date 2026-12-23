@@ -1,4 +1,4 @@
-import React from 'react';
+import 'react';
 
 export function Tabs<T extends string>({
     label,

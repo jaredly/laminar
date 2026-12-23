@@ -65,7 +65,6 @@ import {
     pressed,
     scripts,
     todo,
-    todoScreen,
     todoScript,
     TODO_TITLE,
     type Cmd,

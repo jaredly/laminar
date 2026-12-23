@@ -14,7 +14,6 @@ import {
     writeEmittedArtifact,
     type AssemblyResult,
     type BuildOptions,
-    type EmittedBoundary,
 } from '@/src/boundary/index.ts';
 import { defaultAssemblyDrivers, defaultBoundaryTargets } from '@/src/boundary-targets.ts';
 import { computeAssemblyFingerprint } from '@/src/boundary/assemble/fingerprint.ts';

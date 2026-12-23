@@ -31,7 +31,7 @@ export function storageFamily(ctx: LowerContext) {
     const storage = new Storage((s) => {
         const wrapped = onlyCase(s.layout);
         if (wrapped) return splitWrapper(s, wrapped);
-        return layout(s.layout).fields.map((f, i) => {
+        return layout(s.layout).fields.map((f) => {
             if (f.kind !== 'value' || !f.name.startsWith('item')) {
                 return unsupported('Non-data projection');
             }

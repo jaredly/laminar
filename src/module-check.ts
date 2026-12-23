@@ -566,7 +566,7 @@ export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedPr
             });
             const leaks: Diagnostic[] = [];
             /** The private types each public path exposes. */
-            const exposes = (path: string, exp: Export) => {
+            const exposes = (exp: Export) => {
                 const hidden = new Set<string>();
                 const inspect = (type: Ty) =>
                     mapType(type, (t) => {
@@ -593,7 +593,7 @@ export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedPr
             };
             const leaking = new Map<string, Diagnostic>();
             for (const [path, exp] of exports) {
-                for (const name of exposes(path, exp)) {
+                for (const name of exposes(exp)) {
                     const declaration = decodeDeclarationIdentity(name)!;
                     const privateName = declaration.path.join('.');
                     const loc = originalNames!.types.get(privateName);
@@ -640,7 +640,7 @@ export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedPr
                     const [cause] = leaking.values();
                     leaking.clear();
                     for (const [path, exp] of exports)
-                        if (exposes(path, exp).size) leaking.set(path, cause!);
+                        if (exposes(exp).size) leaking.set(path, cause!);
                 }
             }
             // The compiler-supplied Schema module is trusted; it is not a user library.
@@ -741,7 +741,6 @@ export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedPr
                 keyer.derive(definition, result);
                 return result;
             };
-            const firstElaboration = elaborations.length;
             elaborations.push(...checked.executable.map(named));
             analyses.set(unit, {
                 ...checked,

@@ -39,7 +39,7 @@ export const toFile = (items: FileItem[], config: ToFileConfig) => {
                     (opt, i) => `    // ${item.rule.name.name.text}:${i + 1}\n    option(
                     ${asDSL(opt.pat)},${
                         opt.res
-                            ? `\n    ${dslHead(opt.pat, ruleTypes)}: ${ruleTypes[rule.name.name.text]} => ${stringify(opt.res)}`
+                            ? `\n    ${dslHead(opt.pat, ruleTypes, stringify(opt.res))}: ${ruleTypes[rule.name.name.text]} => ${stringify(opt.res)}`
                             : ''
                     }
                 )`,
@@ -54,14 +54,20 @@ export const toFile = (items: FileItem[], config: ToFileConfig) => {
             return `function ${stringify(item.rest)}`;
         }
     });
-    return `\
-import {Grammar, Id, Op, Node, option, ${[...imports].join(', ')}} from "${config.lib}";
-import {${names.join(', ')}} from "${config.types}";
-
+    const body = `
 export const grammar = new Grammar(${JSON.stringify(grammarConfig)}${Object.keys(metadata.layouts ?? {}).length ? `, ${JSON.stringify(metadata.layouts)}` : ''});
 
 ${chunks.join('\n\n')}
     `;
+    // Import only the names the file reads, so that no generated import is unused.
+    const libNames = ['Grammar', 'Id', 'Op', 'Node', 'option', ...imports].filter((name) =>
+        reads(name, body),
+    );
+    const typeNames = names.filter((name) => reads(name, body));
+    return `\
+import {${libNames.join(', ')}} from "${config.lib}";
+import {${typeNames.join(', ')}} from "${config.types}";
+${body}`;
 };
 type ToFileConfig = { lib: string; types: string };
 
@@ -95,13 +101,26 @@ export const toSyntax = (grammar: Grammar) => {
     ].join('\n\n');
 };
 
-export const dslHead = (pat: Pat, ruleTypes: Record<string, string>) => {
+/** Whether the code `body` reads `name` as a variable: not as a property, but as a spread is. */
+const reads = (name: string, body: string) =>
+    new RegExp(`(?<=^|[^\\w$.]|\\.\\.\\.)${name}(?![\\w$])`).test(body);
+
+/**
+ * The parameter of an action: only the bindings and `node` that its body `body` reads, so that the
+ * generated parser has no unused names. An action that reads none takes no parameter.
+ */
+export const dslHead = (pat: Pat, ruleTypes: Record<string, string>, body: string) => {
     const bindings: Record<string, string> = {};
     collectBindings(pat, bindings, { id: 'Id', chars: 'Id', any: 'Node', op: 'Op', ...ruleTypes });
-    if (!Object.keys(bindings).length) return '({node}:{node:Node})';
-    return `({${Object.keys(bindings).join(',')},node}: {${Object.entries(bindings)
+    const fields: Record<string, string> = {};
+    for (const [name, value] of Object.entries(bindings))
+        if (reads(name, body)) fields[name] = value;
+    if (reads('node', body)) fields.node = 'Node';
+    const names = Object.keys(fields);
+    if (!names.length) return '()';
+    return `({${names.join(',')}}: {${Object.entries(fields)
         .map(([name, value]) => `${name}: ${value}`)
-        .join(',')},node:Node})`;
+        .join(',')}})`;
 };
 
 export const dslImports = (pat: Pat, imports: Set<string>): unknown => {

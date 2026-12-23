@@ -198,7 +198,7 @@ export function eraseRecordForms(program: TypedProgram): TypedProgram {
                     discard(into, i.origin, done, irUnit());
                     return;
                 }
-                const targets = fields.map((f, n) => (survives[n] ? fresh('spread') : undefined));
+                const targets = fields.map((_, n) => (survives[n] ? fresh('spread') : undefined));
                 into.push({
                     op: 'bind',
                     origin: i.origin,

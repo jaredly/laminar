@@ -9,17 +9,7 @@ import type { TargetConfig } from '../backend/target.ts';
 import type { SemanticEffects, SemanticType } from '../frontend/elaborated.ts';
 import type { IRScheme, TypedProgram } from '../typed-ir/typed-ir.ts';
 
-import {
-    isBrowserProfile,
-    isDirectWasmProfile,
-    isTsProfile,
-    isCProfile,
-    SUPPORTED_ABI_VERSIONS,
-    REFERENCE_ABI_VERSION,
-    isReferenceAbi,
-    abiAvailableOnProfile,
-    type BoundaryProfile,
-} from '../abi-profiles.ts';
+import { isBrowserProfile, isReferenceAbi, type BoundaryProfile } from '../abi-profiles.ts';
 
 /**
  * A checked and lowered program plus its complete hosted declaration table. `TypedProgram`
