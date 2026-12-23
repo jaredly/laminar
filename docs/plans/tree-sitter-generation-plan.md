@@ -1,6 +1,6 @@
 # Plan: generate the tree-sitter grammar and queries from `.cst` grammars
 
-Status: proposed 2026-12-01, revised 2026-12-22 for grammar-owned layouts. Phases 0 to 8 are done
+Status: proposed 2026-12-01, revised 2026-12-22 for grammar-owned layouts. Phases 0 to 9 are done
 (phase 0 with a conditional go); the rest is not implemented.
 
 ## Goal
@@ -356,8 +356,8 @@ Each phase ends with something that can be checked. Phase 0 decides whether phas
   and field names that phases 8 to 10 use.
 - **Phase 8: highlights (complex). Done 2026-12-23.** Generate `highlights.scm` and meet highlight
   parity. See [Phase 8 results](#phase-8-results).
-- **Phase 9: other queries (simple).** Generate brackets, indents, locals, outline, tags and
-  runnables, each with a few fixtures.
+- **Phase 9: other queries (simple). Done 2026-12-23.** Generate brackets, indents, locals, outline, tags and
+  runnables, each with a few fixtures. See [Phase 9 results](#phase-9-results).
 - **Phase 10: switch over (simple).** Write into the Zed directories and fix `tasks.json`. Remove
   `grammar-gleam.js`, the Gleam corpus tests, the old scanner and stale metadata. Document the
   workflow. Someone has to try the result in Zed.
@@ -981,6 +981,72 @@ string takes the rest of the file. Tests list these.
 - Brackets, commas and `${` all have the one `punctuation` role, though Zed has finer names.
 - About one random edit in 10,000 gives another tree incrementally than from scratch. The same edits did
   so before this phase, which corrects the claim of phase 5 (it tried 4000).
+
+## Phase 9 results
+
+Code is in `parser-generator/editor/tree-sitter/queries.ts`, which prints brackets, indents, locals,
+outline, tags and runnables through the same `files` table and `resolvePath` as highlights. Its input
+types are `QueryMetadata` in `emit.ts`, and the Laminar values are `queries` in
+`src/frontend/laminar-editor.ts`. Tests are `other-queries.test.ts`, and `make.test.ts` now lists all
+eight query files for `--out`, `--zed-out` and `--check`.
+
+| File | Source | Captures and output |
+| --- | --- | --- |
+| `brackets.scm` | Wrapper pairs, angle brackets, `${` and `}`, and the string quote, from the token table. Each pair is printed for each labelled node that holds both of its delimiters. | `@open`, `@close`. 50 patterns. |
+| `indents.scm` | The same pairs, except quotes: `(label open close @end) @indent`. | `@indent`, `@end`. |
+| `locals.scm` | `scopes` (labels), `definitions` (paths through `resolvePath`), and `localName`, the named leaf that a name is. | `@local.scope`, `@local.definition`, `@local.reference`. |
+| `outline.scm` | `items`: functions, constants, types, impls, signatures, effects and tests, each with a name path and an optional context token. | `@item`, `@name`, `@context`. |
+| `tags.scm` | The same items. | `@name` and `@definition.function`, `.constant`, `.type`, `.class` (impl), `.interface` (effect). |
+| `runnables.scm` | `runnables`: `test` blocks, with a tag. | `@run` on the name text, and `(#set! tag laminar-test)`. |
+| `injections.scm` | Nothing. | The header only. |
+
+**Zed's documentation.** The page at zed.dev/docs/extensions/languages confirms the captures for
+brackets (`@open`, `@close`), indents (`@indent`, `@end`), outline (`@item`, `@name`, `@context`) and
+runnables (`@run`). It does not mention `locals.scm` or `tags.scm`, and it marks `#set! tag` as TBD. So
+locals use tree-sitter's own `@local.*` names and tags use tree-sitter's tag kinds. `laminar-test` is the
+tag that the Zed Gleam extension's `tasks.json` expects. Whether Zed reads `tags.scm` is not documented,
+so the file goes to the Zed directory as the table says, and Zed ignores it if it does not use it.
+
+**Validation.** Every binding path goes through `resolvePath`, so a bad one fails generation with its
+name (for example `Linear[let].pat.nothing`). A scope must be a labelled node, `localName` a named leaf,
+and an item's name a direct field of its node. A context must be a token of the item's node. `resolvePath`
+and the context check have tests for each message.
+
+**Locals and `let`.** A `let` is a sibling of the statements after it, so its scope is the enclosing
+block. That is acceptable for an editor, with these limits. The query gives no order, so the test
+resolves references itself, with a definition in effect from the end of its statement. Under that rule
+`let x = 1; let x = x + 1; x` resolves as expected, and a use before its `let` is not bound to it. A
+resolver that ignores position would bind `let x = x` to the new `x`, and would bind an earlier use to
+the later `let`. Zed's resolver was not checked.
+
+**Fixtures.** `other-queries.test.ts` has 20 tests, with these checks:
+
+- Every query compiles against the built parser, and `injections.scm` captures nothing.
+- Brackets pair `Box<Box<a>>` as `<Box<a>>` with `<a>`, and `"p ${g("q")} r"` with its interpolation,
+  the call's parentheses, the parameter's and the inner string.
+- Indents give the function, the call's arguments, a record and the body block, and an unclosed block
+  closes at the missing `}` that the parser inserts at the end of the file.
+- Outline lists ten items in source order, with the two items of an impl inside it, and the context of
+  each. Tags give each item its kind.
+- Runnables capture `adds` and `subtracts`. An empty test name has no text, so it is not captured.
+- Locals: parameters (including a tuple), let and match-arm patterns are definitions in the right scope,
+  and resolution covers shadowing, a use before a `let`, and a match arm's `z`.
+
+**Corpus.** All 500 accepted files run through every query without an exception. The outline has 2028
+items, of which 6 are in a block or in a `rejects` body. The other 2022 equal the strict parser's
+top-level and impl declarations, by kind (`fn` with a name, `const`, `type`, `nominal`, effects,
+signatures, `test` and `impl`). The strict parser lists a top-level `fn` without a name as a function
+expression, which is not a declaration, and the outline does not list it either.
+
+**Known gaps.**
+
+- Bracket pairs come from sibling patterns, so two openers under one node could pair across. The
+  fixtures and the corpus did not show it, but nothing checks it.
+- Definitions go two levels into a pattern (tuple, list and constructor items). A deeper name is not a
+  definition, and a reference to it is unresolved.
+- A reference is any lowercase name, so a field after `.` or a record field name counts as one.
+- Outline has no `@annotation`, so doc comments are not shown with their item.
+- Runnables capture only the name, with no `ZED_CUSTOM_` variable. `tasks.json` is left to phase 10.
 
 ## Design decisions
 

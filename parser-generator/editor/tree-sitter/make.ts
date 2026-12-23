@@ -160,12 +160,15 @@ export const generatedQueries = (cstText: string, meta: EditorMetadata): Record<
 function generateAll(cstText: string, meta: EditorMetadata) {
     const syntax = syntaxFromCst(cstText);
     const emitted = emitSyntax(syntax, meta);
+    const table = buildTokenTable(defaultConfig, syntax, { docComment: meta.docComment });
     const queries = generateQueries({
         rules: syntax.rules,
         labels: syntax.labels ?? {},
         emitted,
         keywords: meta.highlight?.keywords ?? [],
         captures: meta.highlight?.captures ?? [],
+        table,
+        queries: meta.queries ?? {},
     });
     return { parser: parserFiles(emitted), queries };
 }

@@ -69,6 +69,40 @@ export type EditorMetadata = {
      * roles of bindings. These are the ones that the web highlighter has.
      */
     highlight?: { keywords: readonly string[]; captures: readonly CaptureSpec[] };
+    /** What the other queries say: scopes, definitions, outline items and runnables. */
+    queries?: QueryMetadata;
+};
+
+/**
+ * A path of bindings, as `resolvePath` reads it (`args.pat`), in the alternatives of `rule` that
+ * have the literal `when`, if it is given. Every path is checked at generation time.
+ */
+export type BindingPath = { rule: string; when?: string; path: string };
+
+/** What an outline or a tag is, as the query files name it. */
+export type ItemKind = 'function' | 'constant' | 'type' | 'impl' | 'signature' | 'effect' | 'test';
+
+/**
+ * A declaration that outline.scm and tags.scm list. `path` is its name. `context` is a literal
+ * that the declaration has as a token of its own, shown before the name in an outline.
+ */
+export type ItemSpec = BindingPath & { kind: ItemKind; context?: string };
+
+/** A block that an editor runs as a task, by the tag that the editor's tasks match. */
+export type RunnableSpec = BindingPath & { tag: string };
+
+export type QueryMetadata = {
+    /** Labels of nodes that open a local scope. */
+    scopes?: readonly string[];
+    /**
+     * The named leaf that a name is, which the local definitions and references are. The grammar's
+     * name tokens are several leaves, so the metadata says which one a local is.
+     */
+    localName?: string;
+    /** Bindings whose name is a local definition: the name at the end of the path. */
+    definitions?: readonly BindingPath[];
+    items?: readonly ItemSpec[];
+    runnables?: readonly RunnableSpec[];
 };
 
 /** How to print a grammar, beyond the facts of the language. */

@@ -138,6 +138,41 @@ export const laminarEditor: EditorMetadata = {
         item: ['FileItem'],
     },
     highlight: { keywords: laminarKeywords, captures: laminarCaptures },
+    queries: {
+        // A `let` is a sibling of the statements after it, so its scope is the block around it (the
+        // rest of the block sees it, and so does a use before it; see locals.scm in the plan).
+        scopes: ['block', 'function_declaration', 'function_expression', 'match_arm'],
+        localName: 'lower_identifier',
+        // A pattern binds its names at its top, in a tuple or list (`items`), or in the arguments of
+        // a constructor (`args`). Deeper nesting is not read.
+        definitions: [
+            { rule: 'Linear', when: 'fn', path: 'args.pat' },
+            { rule: 'Linear', when: 'fn', path: 'args.pat.items' },
+            { rule: 'Linear', when: 'fn', path: 'args.pat.args' },
+            { rule: 'Linear', when: 'let', path: 'pat' },
+            { rule: 'Linear', when: 'let', path: 'pat.items' },
+            { rule: 'Linear', when: 'let', path: 'pat.args' },
+            { rule: 'Lens', when: 'let', path: 'pat' },
+            { rule: 'Lens', when: 'let', path: 'pat.items' },
+            { rule: 'Lens', when: 'let', path: 'pat.args' },
+            { rule: 'LinearCase', path: 'pat' },
+            { rule: 'LinearCase', path: 'pat.items' },
+            { rule: 'LinearCase', path: 'pat.args' },
+            { rule: 'LensCase', path: 'pat' },
+            { rule: 'LensCase', path: 'pat.items' },
+            { rule: 'LensCase', path: 'pat.args' },
+        ],
+        items: [
+            { rule: 'Linear', when: 'fn', path: 'name', kind: 'function', context: 'fn' },
+            { rule: 'FileItem', when: 'const', path: 'name', kind: 'constant', context: 'const' },
+            { rule: 'TypeDecl', path: 'name', kind: 'type', context: 'type' },
+            { rule: 'ImplItem', path: 'name', kind: 'impl', context: 'impl' },
+            { rule: 'FileItem', when: '::', path: 'name', kind: 'signature' },
+            { rule: 'FileItem', when: 'effect', path: 'name', kind: 'effect', context: 'effect' },
+            { rule: 'TopItem', when: 'test', path: 'name', kind: 'test', context: 'test' },
+        ],
+        runnables: [{ rule: 'TopItem', when: 'test', path: 'name', tag: 'laminar-test' }],
+    },
 };
 
 export default laminarEditor;
