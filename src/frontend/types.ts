@@ -290,6 +290,23 @@ export function mapEffects(t: Ty, replace: (id: number) => number): Ty {
     );
 }
 
+/**
+ * Why `scheme`, which came from outside the source as `name`, is not closed, in the words of its
+ * `open-signature` diagnostic; undefined when it is. A closed scheme has every free variable
+ * quantified, and its row and bound constraints name quantified parameters. Instantiation relies
+ * on all of this, so a scheme that breaks it is refused when it is published, not when used.
+ */
+export function openSignatureProblem(name: string, scheme: Scheme): string | undefined {
+    const free = new Solver().free(withMethods(scheme.body, scheme.constraints));
+    if ([...free].some((id) => !scheme.quantified.includes(id)))
+        return `External signature ${name} contains unquantified variables`;
+    if (scheme.rows?.some((r) => scheme.quantified[r.parameter] === undefined))
+        return 'Row constraint on an unquantified parameter';
+    if (scheme.bounds?.some((b) => scheme.quantified[b.parameter] === undefined))
+        return 'Constraint on an unquantified parameter';
+    return undefined;
+}
+
 export class Solver {
     private next = 0;
     /** What each effect variable holds. */

@@ -131,7 +131,39 @@ At 800 the one-line shape went from 4.94 to 2.56 ms per declaration, and five-li
 200 went from 13.04 to 4.63. The two-case shape did not change, as expected:
 its costs are phase 5's.
 
-### Phase 2: Publish schemes frozen, through one door (simple)
+### Phase 2: Publish schemes frozen, through one door (simple) — complete
+
+Deviations: published objects are shared by one module-level `WeakSet`, not per checker, since a
+frozen object is published whichever checker holds it. `elsewhere` returns a published copy, cached per
+published scheme, so every importer of one scheme shares one relocated copy. `fork` builds its copy
+through the constructor and then installs every table of its parent, rather than copying the maps. The
+`open-signature` check also refuses a row or bound that names a parameter which is not quantified, since
+instantiation would otherwise find that out only when a body used the name. `infer.ts` keeps its own
+check of its environment, because tests build an `Inferencer` directly; the free-variable part of the two
+checks is therefore written twice. `recoverSignature` is split into a check and an install, so that
+`declareHosted` edits the scheme before publishing it. `addTypes` and `functionsDelta` return the published
+objects, and the clone of the delta in `unit-check.ts` is gone. `checkGroup` still clones the scheme it keeps
+in `checked`, which is bookkeeping and not a table.
+
+Writes left outside the doors (`install`, `installType`, `installConstructor` and their `uninstall`
+counterparts): none to the environment, constructor or type tables. The other `.set(` calls in `check.ts` are
+on the declared names, the sightings, the `checked` record, and a local `bindings` map. The `Inferencer`'s
+own maps are not checker tables.
+
+Benchmark after this phase, one run on the same machine (`bun run bench:check-scaling`; ms per declaration,
+best of two; compare with the phase 1 table). An earlier run of the same code, under other load, was up to
+40% slower on some cells, so single runs here vary by about that much:
+
+| Shape       | 50   | 100  | 200  | 400  | 800  |
+| ----------- | ---- | ---- | ---- | ---- | ---- |
+| one-line    | -    | 1.01 | 1.32 | 1.68 | 2.84 |
+| five-line   | -    | 1.81 | 1.92 | 2.45 | 3.44 |
+| two-case    | -    | 0.64 | 0.86 | 1.55 | 3.02 |
+| test        | 2.58 | 2.98 | 4.17 | -    | -    |
+
+The cold check is about what phase 1 left, since most of what remains is in phases 3 to 5. Forks and
+groups are cheaper: a micro-benchmark of one run on the same machine, with 300 definitions in the checker,
+measured `fork` falling from 2.2 ms to 0.28 ms, and `checkGroup` from 5.8 ms to 2.5 ms.
 
 - Add one private `install(name, scheme, definition, loc?)` to `Checker`, used by the constructor,
   `importInterface`, `publishGroup`, `restore` and `installSignature`. It checks that the scheme is

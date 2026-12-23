@@ -385,8 +385,8 @@ function checkUnit(
 ): [number, Elaboration][] {
     if (unit.kind === 'types') {
         const delta = checker.addTypes(unit.types.map((t) => t.item));
-        // What was declared is the checker's own, so a copy is what is kept.
-        keep?.(structuredClone(delta));
+        // What was declared is published, so the delta shares it.
+        keep?.(delta);
         return [];
     }
     if (unit.kind === 'functions') {

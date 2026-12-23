@@ -27,6 +27,7 @@ import {
     Solver,
     NOWHERE,
     mapType,
+    openSignatureProblem,
     printType,
     type Scheme,
     type Ty,
@@ -114,27 +115,66 @@ export type GroupDelta =
     | { kind: 'test' };
 
 /**
- * A copy of what another file declared, where its effect bounds were written no longer
- * meaning anything: offsets belong to their own file.
+ * Every scheme and type definition a checker has published. Each is a copy that no caller holds,
+ * deeply frozen, so a checker, its forks and the interfaces it returns share the same object. A
+ * missed mutation then throws instead of changing another definition.
  */
-function elsewhere<T extends object>(declared: T): T {
+const published = new WeakSet<object>();
+/** The copy of each published declaration whose effect limits were moved to `NOWHERE`. */
+const relocated = new WeakMap<object, object>();
+
+/** A published copy of `declared`, which is itself if it was published already. */
+function publish<T extends object>(declared: T): T {
+    if (published.has(declared)) return declared;
+    // Detached before freezing: the caller's object, and any source syntax in an alias, stay theirs.
     const copy = structuredClone(declared);
-    const { effects } = copy as { effects?: EffectEntry[] };
-    for (const entry of effects ?? []) for (const limit of entry.limits) limit.loc = NOWHERE;
+    published.add(freezeTree(copy));
     return copy;
 }
+
+/**
+ * A published declaration of another file, where its effect bounds were written no longer
+ * meaning anything: offsets belong to their own file. A declaration without limits is itself.
+ */
+function elsewhere<T extends object>(declared: T): T {
+    const { effects } = declared as { effects?: EffectEntry[] };
+    if (!effects?.some((entry) => entry.limits.length)) return declared;
+    const shared = published.has(declared);
+    const made = shared ? relocated.get(declared) : undefined;
+    if (made) return made as T;
+    const copy = structuredClone(declared);
+    for (const entry of (copy as { effects: EffectEntry[] }).effects)
+        for (const limit of entry.limits) limit.loc = NOWHERE;
+    published.add(freezeTree(copy));
+    if (shared) relocated.set(declared, copy);
+    return copy;
+}
+/** The natives a checker finds by their definitions, rather than by scanning every definition. */
+const INDEXED_NATIVES = ['native/not', 'native/dup', 'native/size'] as const;
+
 /** Owns persistent definition schemes. A failed check never publishes a definition. */
 export class Checker {
-    private environment: Map<string, Scheme>;
+    /*
+     * The tables below are written only by `install`, `installType`, `installConstructor` and their
+     * `uninstall` counterparts, which publish what they store.
+     */
+    private environment = new Map<string, Scheme>();
     /** Where each definition and type in the source was written. */
     private definedAt = new Map<string, number>();
     private declaredAt: ReadonlyMap<string, { loc: number; end?: number }> = new Map();
     /** What each type's declaration derives to build and match it, by type and tag. */
-    private constructors = preludeConstructors();
-    private types = new Map<string, TypeDefinition>(preludeTypes());
+    private constructors = new Map<string, Scheme>();
+    private types = new Map<string, TypeDefinition>();
     private implementationTypes = new Map<string, TypeDefinition>();
     private implementationConstructors = new Map<string, Scheme>();
     private definitionIds = new Map<string, string>();
+    /**
+     * The names bound to each native the checker finds by its definition, kept in the order they
+     * were installed: a group that uses `not`, `dup` or `size` need not scan every definition.
+     */
+    private natives = new Map<string, Set<string>>(
+        [...INDEXED_NATIVES].map((definition) => [definition, new Set<string>()]),
+    );
     /** Every place each checked body saw a thrown case, keyed by elaboration id. */
     private throwSightings = new Map<DefinitionId, ReadonlyMap<string, readonly ThrowSighting[]>>();
     /** The types and members of the source, whether or not they have been checked. */
@@ -194,11 +234,59 @@ export class Checker {
             bindings.set(name, binding);
         for (const [name, binding] of serviceBindings) bindings.set(name, binding);
         this.preludeDefinitions = new Set([...bindings.values()].map((b) => b.definition));
-        this.environment = structuredClone(
-            new Map([...bindings].map(([name, { scheme }]) => [name, scheme])),
-        );
-        for (const [name, { definition }] of bindings) this.definitionIds.set(name, definition);
+        for (const [name, { scheme, definition }] of bindings)
+            this.install(name, scheme, definition);
+        for (const [name, definition] of preludeTypes()) this.installType(name, definition);
+        for (const [key, scheme] of preludeConstructors()) this.installConstructor(key, scheme);
     }
+    /**
+     * The one door for a definition's scheme. The scheme must be closed; it is then published, so
+     * the checker keeps a copy the caller does not hold. `loc` is where the source defines it.
+     */
+    private install(name: string, scheme: Scheme, definition: string, loc?: number): void {
+        this.refuseOpen(name, scheme, loc);
+        const previous = this.definitionIds.get(name);
+        this.environment.set(name, publish(scheme));
+        this.definitionIds.set(name, definition);
+        if (loc !== undefined) this.definedAt.set(name, loc);
+        this.indexNative(name, previous, definition);
+    }
+    private uninstall(name: string): void {
+        const previous = this.definitionIds.get(name);
+        this.environment.delete(name);
+        this.definitionIds.delete(name);
+        this.definedAt.delete(name);
+        if (previous !== undefined) this.natives.get(previous)?.delete(name);
+    }
+    /** The constructor door: the same rules as `install`, for `type`'s case constructors. */
+    private installConstructor(key: string, scheme: Scheme, implementation = false): void {
+        this.refuseOpen(key, scheme);
+        const table = implementation ? this.implementationConstructors : this.constructors;
+        table.set(key, publish(scheme));
+    }
+    private uninstallConstructor(key: string): void {
+        this.constructors.delete(key);
+    }
+    /** The type door, for the type definitions of `type` declarations and the prelude. */
+    private installType(name: string, definition: TypeDefinition, implementation = false): void {
+        const table = implementation ? this.implementationTypes : this.types;
+        table.set(name, publish(definition));
+    }
+    private uninstallType(name: string): void {
+        this.types.delete(name);
+    }
+    private refuseOpen(name: string, scheme: Scheme, loc = NOWHERE): void {
+        if (published.has(scheme)) return;
+        const problem = openSignatureProblem(name, scheme);
+        if (problem) throw new TypeDiagnostic('open-signature', loc, problem);
+    }
+    /** Keeps the native indexes right when `name` moves from `previous` to `definition`. */
+    private indexNative(name: string, previous: string | undefined, definition: string): void {
+        if (previous === definition) return;
+        if (previous !== undefined) this.natives.get(previous)?.delete(name);
+        this.natives.get(definition)?.add(name);
+    }
+
     /** Whether checking happens under a platform's authority rather than a bare program. */
     private get platformSelected(): boolean {
         return (
@@ -218,7 +306,7 @@ export class Checker {
         ]);
     }
     get definitions(): TypeEnvironment {
-        return structuredClone(this.environment);
+        return new Map(this.environment);
     }
 
     /**
@@ -245,18 +333,18 @@ export class Checker {
     importInterface(checked: CheckedInterface): void {
         for (const name of checked.values.keys())
             if (this.environment.has(name)) throw this.duplicate(name, NOWHERE);
-        for (const [name, value] of checked.values) {
-            const scheme = elsewhere(value.scheme);
-            this.environment.set(name, scheme);
-            this.definitionIds.set(name, value.definition);
-        }
+        // Refused before anything is installed, so that a bad interface changes nothing.
+        for (const [name, value] of checked.values) this.refuseOpen(name, value.scheme);
+        for (const [key, scheme] of checked.constructors) this.refuseOpen(key, scheme);
+        for (const [name, value] of checked.values)
+            this.install(name, elsewhere(value.scheme), value.definition);
         for (const [name, type] of checked.implementation?.types ?? [])
-            this.implementationTypes.set(name, elsewhere(type));
-        for (const [name, scheme] of checked.implementation?.constructors ?? [])
-            this.implementationConstructors.set(name, elsewhere(scheme));
-        for (const [name, type] of checked.types) this.types.set(name, elsewhere(type));
-        for (const [name, scheme] of checked.constructors)
-            this.constructors.set(name, elsewhere(scheme));
+            this.installType(name, elsewhere(type), true);
+        for (const [key, scheme] of checked.implementation?.constructors ?? [])
+            this.installConstructor(key, elsewhere(scheme), true);
+        for (const [name, type] of checked.types) this.installType(name, elsewhere(type));
+        for (const [key, scheme] of checked.constructors)
+            this.installConstructor(key, elsewhere(scheme));
     }
     private effectSightings = new Map<DefinitionId, () => EffectSightings>();
     /** A snapshot of where each checked body performs effects, by elaboration id. */
@@ -272,7 +360,7 @@ export class Checker {
     }
     /** A snapshot of local declarations only. The coordinator selects the public interface. */
     get checkedInterface(): CheckedInterface {
-        return structuredClone({
+        return {
             values: new Map(
                 [...this.environment].flatMap(([name, scheme]) => {
                     const definition = this.definitionIds.get(name)!;
@@ -285,7 +373,7 @@ export class Checker {
             constructors: new Map(
                 [...this.constructors].filter(([name]) => this.localConstructors.has(name)),
             ),
-        });
+        };
     }
 
     /** Includes uninhabited types, which intentionally have no constructor import. */
@@ -343,7 +431,8 @@ export class Checker {
     }
     private hostedDefinitions = new Set<string>();
     declareHosted(item: Linear & { type: 'fn' }, declaration: Decl): void {
-        const signature = this.recoverSignature(item, declaration);
+        // Edited before it is installed, since a published scheme is frozen.
+        const signature = this.checkSignature(item, declaration);
         // A read-only runtime borrow accepts either permission. This implicit capability
         // parameter is supplied by the selected compiler template, not a source native ID.
         const template = [...this.serviceBindings.values()].find(
@@ -369,8 +458,8 @@ export class Checker {
                 }
             });
             if (template.callsOnce) signature.scheme.callsOnce = template.callsOnce;
-            this.installSignature(signature);
         }
+        this.installSignature(signature);
         this.hostedDefinitions.add(signature.id);
     }
     /** Typed-IR imports: the natives this checker started with, plus every constructor. */
@@ -541,7 +630,7 @@ export class Checker {
     }
 
     get typeDefinitions(): TypeDefinitions {
-        return structuredClone(this.types);
+        return new Map(this.types);
     }
 
     /** Note what the source declares, so that errors can speak of it before it is checked. */
@@ -630,17 +719,17 @@ export class Checker {
         );
         this.declaredAt = inferencer.declarations;
         for (const [name, definition] of definitions) {
-            this.types.set(name, definition);
+            this.installType(name, definition);
             this.localTypes.add(name);
         }
-        for (const [name, scheme] of constructors) {
-            this.constructors.set(name, scheme);
-            this.localConstructors.add(name);
+        for (const [key, scheme] of constructors) {
+            this.installConstructor(key, scheme);
+            this.localConstructors.add(key);
         }
         return {
             kind: 'types',
-            types: [...definitions],
-            constructors: [...constructors],
+            types: [...definitions].map(([name]) => [name, this.types.get(name)!]),
+            constructors: [...constructors].map(([key]) => [key, this.constructors.get(key)!]),
             declarations,
         };
     }
@@ -653,12 +742,13 @@ export class Checker {
     functionsDelta(members: readonly CheckedExpression[]): GroupDelta & { kind: 'functions' } {
         return {
             kind: 'functions',
+            // As published: `publishGroup` has installed them, so these are what the checker holds.
             values: members.map((member) => {
                 const stored = this.checked.get(member)!;
                 const ast = stored.ast as Linear & { type: 'fn' };
                 return {
                     name: ast.name!,
-                    scheme: structuredClone(stored.scheme),
+                    scheme: this.environment.get(ast.name!)!,
                     definition: stored.definitionId,
                     loc: ast.loc,
                 };
@@ -717,11 +807,9 @@ export class Checker {
         }
         if (delta.kind === 'functions') {
             if (delta.values.some(({ name }) => this.environment.has(name))) return false;
-            for (const { name, scheme, definition, loc } of structuredClone(delta.values)) {
-                this.definedAt.set(name, loc);
-                this.environment.set(name, scheme);
-                this.definitionIds.set(name, definition);
-            }
+            for (const { name, scheme } of delta.values) this.refuseOpen(name, scheme);
+            for (const { name, scheme, definition, loc } of delta.values)
+                this.install(name, scheme, definition, loc);
             for (const [id, sightings] of delta.throwSightings)
                 this.throwSightings.set(id, sightings);
             for (const [id, sightings] of delta.effectSightings)
@@ -744,15 +832,16 @@ export class Checker {
             if (error instanceof TypeDiagnostic) return false;
             throw error;
         }
-        const { types, constructors, declarations } = structuredClone(delta);
+        const { types, constructors, declarations } = delta;
+        for (const [key, scheme] of constructors) this.refuseOpen(key, scheme);
         this.declaredAt = new Map([...this.declaredAt, ...declarations]);
         for (const [name, definition] of types) {
-            this.types.set(name, definition);
+            this.installType(name, definition);
             this.localTypes.add(name);
         }
-        for (const [name, scheme] of constructors) {
-            this.constructors.set(name, scheme);
-            this.localConstructors.add(name);
+        for (const [key, scheme] of constructors) {
+            this.installConstructor(key, scheme);
+            this.localConstructors.add(key);
         }
         return true;
     }
@@ -825,17 +914,27 @@ export class Checker {
             this.effectAliases,
             this.selectedByPlatform,
         );
-        copy.constructors = structuredClone(this.constructors);
-        copy.types = structuredClone(this.types);
-        copy.implementationTypes = structuredClone(this.implementationTypes);
-        copy.implementationConstructors = structuredClone(this.implementationConstructors);
-        copy.definitionIds = new Map(this.definitionIds);
+        copy.inherit(this);
         copy.preludeDefinitions = new Set(this.preludeDefinitions);
         copy.declaredAt = new Map(this.declaredAt);
         copy.definedAt = new Map(this.definedAt);
         copy.declaredNames = structuredClone(this.declaredNames);
         if (hidden) copy.forget(hidden);
         return copy;
+    }
+    /**
+     * Installs everything `from` publishes, in its order, so that this checker sees what `from`
+     * sees. The shared objects are the same, and nothing is copied.
+     */
+    private inherit(from: Checker): void {
+        for (const [name, scheme] of from.environment)
+            this.install(name, scheme, from.definitionIds.get(name)!);
+        for (const [name, definition] of from.types) this.installType(name, definition);
+        for (const [key, scheme] of from.constructors) this.installConstructor(key, scheme);
+        for (const [name, definition] of from.implementationTypes)
+            this.installType(name, definition, true);
+        for (const [key, scheme] of from.implementationConstructors)
+            this.installConstructor(key, scheme, true);
     }
     private forget({ values, types }: { values: Set<string>; types: Set<string> }): void {
         const mentions = (type: Ty): boolean => {
@@ -849,19 +948,15 @@ export class Checker {
         for (const name of values) this.declaredNames.members.delete(name);
         for (const name of types) {
             this.declaredNames.types.delete(name);
-            this.types.delete(name);
+            this.uninstallType(name);
             this.declaredAt = new Map(
                 [...this.declaredAt].filter(([key]) => key !== `type ${name}`),
             );
         }
         for (const key of this.constructors.keys())
-            if (types.has(typeOf(key))) this.constructors.delete(key);
+            if (types.has(typeOf(key))) this.uninstallConstructor(key);
         for (const [name, scheme] of this.environment)
-            if (values.has(name) || mentions(scheme.body)) {
-                this.environment.delete(name);
-                this.definitionIds.delete(name);
-                this.definedAt.delete(name);
-            }
+            if (values.has(name) || mentions(scheme.body)) this.uninstall(name);
     }
 
     /**
@@ -956,7 +1051,7 @@ export class Checker {
                     : `${this.unitId}/expression/${this.nextExpression++}`;
             // Operator syntax follows native identity even for an explicit custom environment,
             // which deliberately does not install the qualified source prelude.
-            const negate = [...this.definitionIds].find(([, id]) => id === 'native/not')?.[0];
+            const negate = this.natives.get('native/not')?.values().next().value;
             if (negate !== 'Bool.not') {
                 const syntax = (node: any): any => {
                     if (!node || typeof node !== 'object') return node;
@@ -971,11 +1066,7 @@ export class Checker {
             }
             ast = normalizeAssignments(
                 normalizeNeeds(ast),
-                new Set(
-                    [...this.definitionIds].flatMap(([name, definition]) =>
-                        definition === 'native/dup' || definition === 'native/size' ? [name] : [],
-                    ),
-                ),
+                new Set([...this.natives.get('native/dup')!, ...this.natives.get('native/size')!]),
             );
             const { ast: rewritten, plainBinders } = desugarPlain(ast);
             const inferencer = new Inferencer(
@@ -1114,23 +1205,24 @@ export class Checker {
         });
         for (const { name, loc } of definitions)
             if (this.environment.has(name)) throw this.duplicate(name, loc);
-        for (const { stored, name, loc } of definitions) {
-            this.definedAt.set(name, loc);
-            this.environment.set(name, structuredClone(stored.scheme));
-            this.definitionIds.set(name, stored.definitionId);
-        }
+        for (const { stored, name, loc } of definitions)
+            this.install(name, stored.scheme, stored.definitionId, loc);
     }
     /** Recovery only: validate and publish the interface, never a fabricated body. */
     recoverSignature(item: Linear & { type: 'fn' }, declaration: Decl): RecoveredSignature {
+        const recovered = this.checkSignature(item, declaration);
+        this.installSignature(recovered);
+        return recovered;
+    }
+    /** A declared signature that is valid for this checker, which nothing has yet published. */
+    private checkSignature(item: Linear & { type: 'fn' }, declaration: Decl): RecoveredSignature {
         if (!item.name || item.name !== declaration.name.text || this.environment.has(item.name))
             throw new TypeDiagnostic(
                 'declaration-name',
                 declaration.loc,
                 'Declaration must name its implementation',
             );
-        const recovered = this.signatureForRecovery(item, declaration);
-        this.installSignature(recovered);
-        return recovered;
+        return this.signatureForRecovery(item, declaration);
     }
 
     /**
@@ -1194,10 +1286,7 @@ export class Checker {
     }
 
     private installSignature(recovered: RecoveredSignature): void {
-        const name = recovered.item.name!;
-        this.definedAt.set(name, recovered.item.loc);
-        this.environment.set(name, structuredClone(recovered.scheme));
-        this.definitionIds.set(name, recovered.id);
+        this.install(recovered.item.name!, recovered.scheme, recovered.id, recovered.item.loc);
     }
 
     /**
