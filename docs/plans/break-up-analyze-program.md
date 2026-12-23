@@ -1,6 +1,6 @@
 # Break up `analyzeProgram`
 
-Status: proposed
+Status: in progress
 Date: 2026-12-23
 Source: [architecture review](../spikes/architecture-review.md#suggested-order), step 5 (finding 7)
 
@@ -148,6 +148,10 @@ Script: `/Users/jared/.claude/jobs/87717c8e/tmp/compare-analyze.ts` (not committ
 runs 162 graphs, each strict and deferred: 38 in memory, and 124 examples. Applications go through
 `prepareProject`, so they are checked with their real platform. 92 of the 324 runs throw at the starting
 commit, on purpose. It takes about a minute. Set `COMPARE_VERBOSE=1` to list what threw.
+
+The starting commit is `02e73168`, which merges `arch-review-steps-2-4` at `7f8135a2`. A copy of it is in
+`/Users/jared/.claude/jobs/87717c8e/tmp/baseline`, to pass as `<baseline-root>`. Do not run the script and
+the slow gate at the same time: the gate's tests then time out.
 
 Pinned behavior that looks wrong (kept, for phase 4 and phase 6 to decide):
 
