@@ -1,5 +1,5 @@
-// What the reference and compiled TypeScript hot sessions share, and where they differ on purpose
-// or by accident: failures, and the state that each leaves behind.
+// The reference and compiled TypeScript hot sessions behave the same, also in failures and the state
+// that each leaves behind. The one difference is on purpose, and is at the end.
 import { describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { createHotSession } from '../src/hot/session.ts';
 import type { HotProgramInfo, HotSession, HotStep } from '../src/hot/session-core.ts';
@@ -163,9 +163,7 @@ describe.each(engines)('both hot engines (%s)', (engine) => {
         const { session } = sessionOf(engine, { edit: breakMarked });
         session.start(plus(1), path);
         const checked = check(session, broken + plus(2));
-        // The reference engine throws; the compiled engine refuses.
-        if (engine === 'reference') expect(() => session.applySwap(checked.token)).toThrow();
-        else expect(session.applySwap(checked.token)).toMatchObject({ ok: false });
+        expect(session.applySwap(checked.token)).toMatchObject({ ok: false });
         expect(session.source).toBe(plus(1));
         expect(session.status().kind).toBe('idle');
         expect(session.evalCell([], callF)).toMatchObject({ value: '2' });
@@ -175,37 +173,38 @@ describe.each(engines)('both hot engines (%s)', (engine) => {
         });
     });
 
-    it('has adopted the document, but not its cells, when a survivor cannot be loaded', () => {
-        // Prompt fragments normally hold only declarations, which need no loading. This one has an
-        // expression, and its program is broken once the swap has been checked.
-        let breaks = false;
-        const survivor = { id: 'late', text: 'fn lateF(x) { x }\nlateF(1)' };
+    it('adopts a candidate whole, whatever becomes of a survivor', () => {
+        // The checker refuses the survivor once the swap has been checked. The next cell that
+        // includes it says so.
+        let refuses = false;
+        const survivor = { id: 'g', text: 'fn g(x) { x }' };
         const { session } = sessionOf(engine, {
             makeCellChecker: (source, at) => {
                 const inner = playgroundPromptChecker(source, { typeErrors: 'defer', path: at });
                 return (request) => {
-                    const result = inner(request);
-                    return breaks ? { ...result, program: breakProgram(result.program) } : result;
+                    if (refuses) throw new Error('no longer checks');
+                    return inner(request);
                 };
             },
         });
         session.start(plus(1), path);
         const candidate = `${plus(2)}f(1)\n`;
         const checked = check(session, candidate, [survivor]);
-        expect(checked.survivors).toEqual([survivor]);
-        breaks = true;
-        expect(() => session.applySwap(checked.token)).toThrow();
-        expect(session.source).toBe(candidate);
-        expect(session.status().kind).toBe('idle');
-        expect(session.advance()).toEqual({ kind: 'idle' });
-
-        // A full reload has started the document by then.
-        expect(() => session.fullReload(candidate, path, [survivor])).toThrow();
+        refuses = true;
+        expect(session.applySwap(checked.token)).toMatchObject({
+            ok: true,
+            survivors: [survivor],
+            cells: { resumed: true },
+        });
         expect(session.source).toBe(candidate);
         expect(session.status().kind).toBe('running');
+        expect(session.evalCell([survivor], { id: 'c', text: 'g(1)' })).toMatchObject({
+            kind: 'error',
+            diagnostics: [{ message: 'no longer checks' }],
+        });
     });
 
-    it('registers the definitions of a survivor again over the new document', () => {
+    it('runs the definitions of a survivor over the new document', () => {
         const { session } = sessionOf(engine);
         const survivor = { id: 'g', text: 'fn g(x) { f(x) * 10 }\ng(1)' };
         session.start(plus(1), path);
@@ -241,131 +240,58 @@ describe.each(engines)('both hot engines (%s)', (engine) => {
         expect(session.advance()).toEqual({ kind: 'idle' });
         expect(session.applySwap(checked.token).ok).toBe(false);
     });
-});
 
-describe('where the hot engines differ', () => {
-    it('a document that cannot be loaded: reference throws, compiled reports it', () => {
+    it('reports a document that cannot be loaded, and can go on from there', () => {
         const source = `${broken + plus(1)}f(1)\n`;
-        const reference = sessionOf('reference', { edit: breakMarked }).session;
-        expect(() => reference.start(source, path)).toThrow();
-        expect(reference.status()).toEqual({ kind: 'idle', entry: false });
-        expect(reference.source).toBe(source);
-
-        const compiled = sessionOf('ts', { edit: breakMarked }).session;
-        const started = compiled.start(source, path);
+        const { session } = sessionOf(engine, { edit: breakMarked });
+        const started = session.start(source, path);
         if (started.ok) throw new Error('the broken document started');
-        expect(compiled.status()).toMatchObject({
+        expect(session.status()).toMatchObject({
             kind: 'failed',
             entry: true,
             detail: started.message,
         });
-        expect(compiled.source).toBe(source);
-        expect(compiled.fullReload(source, path, [])).toEqual(started);
-        // There is no runtime to run a cell on, or to swap against.
-        expect(compiled.advance()).toEqual({ kind: 'idle' });
-        expect(compiled.evalCell([], callF)).toMatchObject({
-            kind: 'error',
-            diagnostics: [{ message: 'No REPL runtime is loaded' }],
-        });
-        const checked = check(compiled, plus(1));
-        expect(compiled.applySwap(checked.token)).toEqual({
-            ok: false,
-            message: 'No running document to swap against',
-        });
-        expect(compiled.source).toBe(source);
+        expect(session.source).toBe(source);
+        expect(session.fullReload(source, path, [])).toEqual(started);
+        expect(session.advance()).toEqual({ kind: 'idle' });
+        expect(session.evalCell([], { id: 'sum', text: '1 + 1' })).toMatchObject({ value: '2' });
+        expect(session.applySwap(check(session, plus(2)).token).ok).toBe(true);
+        expect(session.evalCell([], callF)).toMatchObject({ value: '3' });
     });
 
-    it('before a document is started: only the reference engine evaluates and swaps', () => {
-        const cell = { id: 'sum', text: '1 + 1' };
-        const reference = sessionOf('reference').session;
-        expect(reference.evalCell([], cell)).toMatchObject({ value: '2' });
-        expect(reference.applySwap(check(reference, plus(1)).token).ok).toBe(true);
-        expect(reference.evalCell([], callF)).toMatchObject({ value: '2' });
-
-        const compiled = sessionOf('ts').session;
-        expect(compiled.evalCell([], cell)).toMatchObject({
-            diagnostics: [{ message: 'No REPL runtime is loaded' }],
-        });
-        expect(compiled.applySwap(check(compiled, plus(1)).token)).toEqual({
-            ok: false,
-            message: 'No running document to swap against',
-        });
+    it('evaluates and swaps before a document is started', () => {
+        const { session } = sessionOf(engine);
+        expect(session.evalCell([], { id: 'sum', text: '1 + 1' })).toMatchObject({ value: '2' });
+        expect(session.applySwap(check(session, `${plus(1)}f(5)\n`).token).ok).toBe(true);
+        expect(session.evalCell([], callF)).toMatchObject({ value: '2' });
+        expect(next(session)).toMatchObject({ kind: 'cell', outcome: { value: '6' } });
     });
 
-    it('a survivor that no longer checks: reference skips it, compiled refuses', () => {
-        const apply = (engine: Engine) => {
-            let refuses = false;
-            const { session } = sessionOf(engine, {
-                makeCellChecker: (source, at) => {
-                    const inner = playgroundPromptChecker(source, {
-                        typeErrors: 'defer',
-                        path: at,
-                    });
-                    return (request) => {
-                        if (refuses) throw new Error('no longer checks');
-                        return inner(request);
-                    };
-                },
-            });
-            session.start(plus(1), path);
-            const candidate = `${plus(2)}f(1)\n`;
-            const checked = check(session, candidate, [{ id: 'g', text: 'fn g(x) { x }' }]);
-            refuses = true;
-            const applied = session.applySwap(checked.token);
-            // Either way, the document has been adopted.
-            expect(session.source).toBe(candidate);
-            return { applied, status: session.status().kind };
-        };
-        expect(apply('reference')).toMatchObject({
-            applied: { ok: true, cells: { resumed: true } },
-            status: 'running',
+    it('reports two removed operations that read the same once', () => {
+        const { session } = sessionOf(engine, {
+            edit: (info, source) => {
+                const twins = ['a/definition/ping', 'b/definition/ping'].map((definition) => ({
+                    ...info.program.imports.find((one) => !one.quantified.length)!,
+                    definition,
+                }));
+                return {
+                    ...info,
+                    program: { ...info.program, imports: [...info.program.imports, ...twins] },
+                    hosted: {
+                        platform: 'twins',
+                        operations: source.startsWith('//')
+                            ? []
+                            : twins.map((twin) => ({ id: twin.definition })),
+                    },
+                };
+            },
         });
-        // Its cells have not.
-        expect(apply('ts')).toEqual({
-            applied: { ok: false, message: 'no longer checks' },
-            status: 'idle',
-        });
+        session.start(plus(1), path);
+        expect(check(session, `//\n${plus(1)}`).disagreements).toHaveLength(1);
     });
 
-    it('a removed definition: reference allows it unless it is live, compiled disagrees', () => {
-        const disagreements = (engine: Engine) => {
-            const { session } = sessionOf(engine);
-            session.start(`${plus(1)}fn g(x) { x }\n`, path);
-            return check(session, plus(1)).disagreements;
-        };
-        expect(disagreements('reference')).toEqual([]);
-        expect(disagreements('ts')).toMatchObject([{ kind: 'definition', name: 'g' }]);
-    });
-
-    it('two removed operations that read the same: only the reference engine reports one', () => {
-        const disagreements = (engine: Engine) => {
-            const { session } = sessionOf(engine, {
-                edit: (info, source) => {
-                    const twins = ['a/definition/ping', 'b/definition/ping'].map((definition) => ({
-                        ...info.program.imports.find((one) => !one.quantified.length)!,
-                        definition,
-                    }));
-                    return {
-                        ...info,
-                        program: { ...info.program, imports: [...info.program.imports, ...twins] },
-                        hosted: {
-                            platform: 'twins',
-                            operations: source.startsWith('//')
-                                ? []
-                                : twins.map((twin) => ({ id: twin.definition })),
-                        },
-                    };
-                },
-            });
-            session.start(plus(1), path);
-            return check(session, `//\n${plus(1)}`).disagreements;
-        };
-        expect(disagreements('reference')).toHaveLength(1);
-        expect(disagreements('ts')).toHaveLength(2);
-    });
-
-    it('whether there is an entry: reference keeps the answer from the start of the run', () => {
-        const entryAfter = (engine: Engine, from: string, to: string) => {
+    it('has an entry after a swap when the new document has one', () => {
+        const entryAfter = (from: string, to: string) => {
             const { session } = sessionOf(engine);
             session.start(from, path);
             session.stop();
@@ -374,17 +300,12 @@ describe('where the hot engines differ', () => {
             return session.status();
         };
         const withMain = `${plus(1)}fn main() { Console.print("hi") }\n`;
-        expect(entryAfter('reference', withMain, plus(1))).toMatchObject({
-            kind: 'exited',
-            entry: true,
-        });
-        expect(entryAfter('ts', withMain, plus(1))).toMatchObject({ kind: 'idle', entry: false });
-        expect(entryAfter('reference', plus(1), withMain)).toMatchObject({ entry: false });
-        expect(entryAfter('ts', plus(1), withMain)).toMatchObject({ entry: true });
+        expect(entryAfter(withMain, plus(1))).toMatchObject({ kind: 'idle', entry: false });
+        expect(entryAfter(plus(1), withMain)).toMatchObject({ kind: 'exited', entry: true });
     });
 
-    it('host operations a candidate does not name: compiled uses those of the running document', () => {
-        const { session, output } = sessionOf('ts', {
+    it('calls the host from a candidate that does not name its operations', () => {
+        const { session, output } = sessionOf(engine, {
             edit: (info, source) =>
                 source.startsWith(broken)
                     ? { ...info, hosted: { ...info.hosted!, hostOperations: undefined } }
@@ -406,16 +327,41 @@ fn main() {
         expect(output.join('')).toBe('one\ntwo\n');
     });
 
-    it('the step limit: only the reference engine stops a long prompt cell', () => {
+    it('stops a prompt cell at the step limit, and nothing else', () => {
         const count = 'fn count(mut n) { if dup(~n) == 0 then 0 else count(n - 1) }\n';
-        const evaluate = (engine: Engine) => {
-            const { session } = sessionOf(engine, { limits: { maxSteps: 2_000 } });
-            session.start(`${count}count(5000)\n`, path);
-            // A cell of the document has no limit in either engine.
-            expect(next(session)).toMatchObject({ kind: 'cell', outcome: { value: '0' } });
-            return session.evalCell([], { id: 'long', text: 'count(5000)' });
+        const { session } = sessionOf(engine, { limits: { maxSteps: 2_000 } });
+        session.start(`${count}count(5000)\ncount(5001)\n`, path);
+        // A cell of the document has no limit.
+        expect(next(session)).toMatchObject({ kind: 'cell', outcome: { value: '0' } });
+        const stopped = {
+            kind: 'error',
+            diagnostics: [
+                {
+                    code: 'reference-step-limit',
+                    help: ['the cell ran past its budget of 2000 steps and was stopped'],
+                },
+            ],
         };
-        expect(evaluate('reference')).toMatchObject({ kind: 'error' });
-        expect(evaluate('ts')).toMatchObject({ kind: 'value', value: '0' });
+        // In the document's code, in the cell's own, and in a cycle of calls.
+        expect(session.evalCell([], { id: 'a', text: 'count(5000)' })).toMatchObject(stopped);
+        const spin = 'fn spin(n) { spin(n + 1) }\nspin(0)';
+        expect(session.evalCell([], { id: 'b', text: spin })).toMatchObject(stopped);
+        const cycle = 'fn ping(n) { pong(n) }\nfn pong(n) { ping(n) }\nping(0)';
+        expect(session.evalCell([], { id: 'c', text: cycle })).toMatchObject({ kind: 'error' });
+        // Each cell has the whole limit, and the document still has none.
+        expect(session.evalCell([], { id: 'd', text: 'count(50)' })).toMatchObject({ value: '0' });
+        expect(next(session)).toMatchObject({ kind: 'cell', outcome: { value: '0' } });
+    });
+});
+
+describe('where the hot engines differ', () => {
+    it('a removed definition: reference allows it unless it is live, compiled disagrees', () => {
+        const disagreements = (engine: Engine) => {
+            const { session } = sessionOf(engine);
+            session.start(`${plus(1)}fn g(x) { x }\n`, path);
+            return check(session, plus(1)).disagreements;
+        };
+        expect(disagreements('reference')).toEqual([]);
+        expect(disagreements('ts')).toMatchObject([{ kind: 'definition', name: 'g' }]);
     });
 });

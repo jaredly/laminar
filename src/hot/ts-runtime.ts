@@ -35,6 +35,11 @@ export type HotTsHost = {
      * is emitted whole (`src/emit-cache.ts` says why emission is not per definition).
      */
     emitCache?: EmitCache;
+    /**
+     * Called at each function call and turn of a loop in compiled code, wherever it was compiled
+     * from. It may throw to stop the code.
+     */
+    step?: () => void;
     /** The host's optimizer memo: the cache its checked programs were lowered through. */
     optimizationMemo?: OptimizationMemo;
 };
@@ -62,7 +67,7 @@ export function createTsRuntime(): TsRuntime {
 
 /**
  * Lower a program in hot mode and instantiate it against the caller's runtime and table. The
- * generated factory parameters are `rt`, `__lm_defs` and the host operation record; the numeric
+ * generated factory parameters are `rt`, `__lm_defs`, the host operation record and `__lm_step`; the numeric
  * and runtime helpers are ordinary free variables, exactly as `compileTsJavaScript` supplies them.
  */
 export function compileHotTs(program: TypedProgram, options: CompileHotTsOptions): HotTsCompiled {
@@ -83,6 +88,7 @@ export function compileHotTs(program: TypedProgram, options: CompileHotTsOptions
         'rt',
         '__lm_defs',
         '__laminar_host',
+        '__lm_step',
         ...names,
         `${lowered.code}\nreturn {register: __lm_register, definitions: __lm_defs${
             hasEntry ? ', main, startProgram' : ''
@@ -97,6 +103,7 @@ export function compileHotTs(program: TypedProgram, options: CompileHotTsOptions
         options.rt,
         options.defs,
         options.hostOperationsRecord ?? {},
+        options.step ?? (() => {}),
         ...names.map((name) => values[name]),
     );
     return {
@@ -219,6 +226,7 @@ export function startHotTsCell(
             : {}),
         ...(hostOperationsMap ? { hostOperationsMap } : {}),
         ...(options.optimizationMemo ? { optimizationMemo: options.optimizationMemo } : {}),
+        ...(options.step ? { step: options.step } : {}),
     };
     registerHotTsProgram(prepared.program, {
         ...host,

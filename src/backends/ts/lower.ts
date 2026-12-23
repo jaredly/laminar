@@ -150,7 +150,8 @@ export type TsOptions = {
     };
     /**
      * Hot-reload emission (docs/plans/hot-reload.md): the caller supplies the runtime and the
-     * definition table as the factory parameters `rt` and `__lm_defs`. Every program definition
+     * definition table as the factory parameters `rt` and `__lm_defs`, and `__lm_step`, which every
+     * function call and turn of a loop calls. Every program definition
      * resolves through that table by definition + scheme fingerprint, and the module also emits
      * `__lm_register(only)` to install its definitions without running the entry.
      */
@@ -428,6 +429,7 @@ function emitOptimizedTs(optimized: OptimizedProgram, options: TsOptions): TsLow
     if (hot) {
         moduleNames.taken.add('__lm_defs');
         moduleNames.taken.add('__lm_register');
+        moduleNames.taken.add('__lm_step');
     }
     for (const u of [...units.values(), ...(library ? [] : roots)]) {
         if (u.definition) {
@@ -2626,7 +2628,7 @@ function emitOptimizedTs(optimized: OptimizedProgram, options: TsOptions): TsLow
                       return `if(__lm_defs[${key}]!==${name(declaration)}){return ${result};}`;
                   })()
                 : '';
-        const prologue = `${plan.context ? 'const entryContext=rt.context();' : ''}${continuation}${guarded ? 'try {' : ''}${plan.tail ? 'tail: while(true) {' : ''}${dispatch}`;
+        const prologue = `${plan.context ? 'const entryContext=rt.context();' : ''}${continuation}${guarded ? 'try {' : ''}${plan.tail ? 'tail: while(true) {' : ''}${hot ? '__lm_step();' : ''}${dispatch}`;
         const epilogue = `${plan.tail ? '}' : ''}${guarded ? '}' : ''}${plan.pending ? `catch(error){if(error instanceof LaminarThrow)${suspending ? 'yield* ' : ''}drain(true);throw error;}` : ''}${plan.context ? 'finally{rt.restoreContext(entryContext);}' : ''}`;
         // Place cells live inside each loop iteration: deferred continuations must
         // retain that iteration's storage rather than observe the next parameters.
