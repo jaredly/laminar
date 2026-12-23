@@ -332,8 +332,17 @@ Each phase ends with something that can be checked. Phase 0 decides whether phas
   with hidden nodes, resolve or record conflicts, and meet accept parity. Parity and ordered choice
   are met. Error recovery was measured again and did not improve. See
   [Phase 5 results](#phase-5-results).
-- **Phase 6: label syntax (simple).** Extend `self.cst` and the generated outputs. Check that strict
-  parsing is unchanged.
+- **Phase 6: label syntax (simple). Done 2026-12-23.** `@name` before an alternative, in
+  `self.cst`, `grammar-lexer.ts` and `toFile.ts`. Labels reach `SyntaxDescription.labels` (by rule and
+  alternative index, only for rules with a label) and `syntaxFromCst`. The strict parser ignores them:
+  `laminar-parser.ts` and `laminar-syntax.ts` are unchanged, and a fixture generates identical code and
+  reads the same with and without labels. `layout` is reserved, and a label must be a lowercase
+  identifier. The rule annotation `@layout(...)` follows a rule name, so the two do not clash. The
+  syntax is documented in [architecture](../architecture.md#parser-generation).
+  Notes for phase 7: no `laminar.cst` alternative is labelled yet. The field-compatibility check for
+  shared labels waits for fields. A label on one of the covered alternatives still needs reporting
+  (see [Phase 5 results](#phase-5-results)). A malformed `@` line fails with the generic parse
+  error, not a label-specific one.
 - **Phase 7: labelled trees (complex).** Label `laminar.cst`, add fields and statement flattening,
   and add the golden trees.
 - **Phase 8: highlights (complex).** Generate `highlights.scm` and meet highlight parity.

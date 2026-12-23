@@ -64,12 +64,17 @@ export function syntaxFromCst(text: string): SyntaxDescription {
     const file = parsed.value;
     const metadata = resolveLayoutMetadata(file);
     const rules: SyntaxDescription['rules'] = {};
+    const labels: NonNullable<SyntaxDescription['labels']> = {};
     for (const item of file) {
         if (item.type !== 'rule') continue;
-        rules[item.rule.name.name.text] = item.rule.options.map((option) => option.pat);
+        const name = item.rule.name.name.text;
+        rules[name] = item.rule.options.map((option) => option.pat);
+        if (item.rule.options.some((option) => option.label !== undefined))
+            labels[name] = item.rule.options.map((option) => option.label?.text ?? null);
     }
     return {
         rules,
+        labels,
         layouts: metadata.layouts,
         defaultLayout: metadata.defaultLayout,
         ruleLayouts: metadata.ruleLayouts,

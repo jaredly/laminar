@@ -64,7 +64,8 @@ export type Pat =
     | { type: 'many'; name: Id; rule: Id }
     | { type: 'many-items'; name: Id; items: Pat[] };
 
-export type Option = { pat: Pat; res?: Function };
+/** `label` names the alternative for the generated syntax; the strict parser never reads it. */
+export type Option = { pat: Pat; res?: Function; label?: string };
 export type RawRule = { name: { name: Id; ann?: Node }; options: RawOption[]; layout?: Id };
 export type RawLayoutLevel = { kinds: Id[]; alias: boolean; loc: number; end?: number };
 export type LayoutDeclaration = { name: Id; levels: RawLayoutLevel[]; loc: number; end?: number };
@@ -137,12 +138,50 @@ export class LayoutDeclarationError extends Error {
 }
 export function validateGrammarFile(items: File): File {
     resolveLayoutMetadata(items);
+    validateLabels(items);
     return items;
 }
 export function malformedLayout(node: Node): never {
     throw new LayoutDeclarationError('malformed layout declaration or alias group', node);
 }
-export type RawOption = { pat: Pat; res?: Node };
+
+/**
+ * Labels are lowercase identifiers, so that they are usable as node names. `layout` is refused: a
+ * rule's `@layout(...)` annotation follows the rule name, and a label is written before its
+ * alternative, but a bare `@layout` alternative would read as either.
+ */
+const labelSpelling = /^[a-z][a-z0-9_]*$/;
+const reservedLabels = ['layout'];
+export function validateLabels(items: File): void {
+    for (const item of items) {
+        if (item.type !== 'rule') continue;
+        for (const option of item.rule.options) {
+            const label = option.label;
+            if (!label) continue;
+            if (!labelSpelling.test(label.text))
+                throw new LabelError(
+                    `invalid label ${label.text}: a label is a lowercase identifier starting with a letter`,
+                    label,
+                );
+            if (reservedLabels.includes(label.text))
+                throw new LabelError(
+                    `label ${label.text} is reserved for the @layout rule annotation`,
+                    label,
+                );
+        }
+    }
+}
+export class LabelError extends Error {
+    readonly loc: number;
+    readonly end?: number;
+    constructor(message: string, at: { loc: number; end?: number }) {
+        super(`${message} at ${at.loc}${at.end === undefined ? '' : `..${at.end}`}`);
+        this.name = 'LabelError';
+        this.loc = at.loc;
+        this.end = at.end;
+    }
+}
+export type RawOption = { pat: Pat; res?: Node; label?: Id };
 
 export const collectBindings = (
     pat: Pat,
@@ -534,7 +573,8 @@ export class Grammar {
         this.setRuleOptions(name, options);
         if (!name) throw new Error(`no name given`);
         this.rules[name] = rule.map((option: RawOption): Option => {
-            if (!option.res) return { pat: option.pat };
+            const labelled = option.label === undefined ? {} : { label: option.label.text };
+            if (!option.res) return { pat: option.pat, ...labelled };
             const bindings: Record<string, string> = {};
             collectBindings(option.pat, bindings, {});
             const body = stringify(option.res);
@@ -544,7 +584,7 @@ export class Grammar {
                     `{${Object.keys(bindings).join(',')}}`,
                     body.trim().startsWith('{') ? body : 'return ' + body,
                 );
-                return { pat: option.pat, res };
+                return { pat: option.pat, res, ...labelled };
             } catch (err) {
                 console.log(bindings, body);
                 throw err;

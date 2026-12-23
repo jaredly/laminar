@@ -32,6 +32,8 @@ The shared lexer, grammar runtime, generator, and its tests live in `parser-gene
 
 The Laminar grammar is `src/frontend/laminar.cst`; regenerate its checked-in parser with `bun run laminar-parser`. `bun run self` regenerates the generator's self parser. Run both after changes to generator behavior and commit any resulting parser changes.
 
+A `.cst` rule has a header and alternatives. The header may carry a layout, as in `Rule @layout(loose) { ... }`, which names a layout declared with `@layout name = ...`. An alternative may carry a label, written before its pattern with no space after the `@`: `@let_expression ["{\n" ...] -> (...)`. A label is a lowercase identifier starting with a letter (`[a-z][a-z0-9_]*`), so it can name a tree-sitter node. Several alternatives may share one label. `layout` is reserved. The two annotations cannot be confused: `@layout(...)` follows a rule name, and a label comes before an alternative. Labels are data for the editor syntax description (`labels` in `SyntaxDescription`, by rule and alternative index). The strict parser ignores them, and the generated parser is the same with or without them.
+
 ## Tests
 
 For local iteration, start with [an explicit test file or filter](../CONTRIBUTING.md#pick-a-test-slice). The broader tiers below are for targeted lanes (with a path or name filter) or deliberately scheduled integration runs.

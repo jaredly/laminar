@@ -17,6 +17,11 @@ export type HighlightRole =
 export type CaptureSpec = { rule: string; when?: string; bindings: Record<string, HighlightRole> };
 export type SyntaxDescription = LayoutMetadata & {
     rules: Record<string, Pat[]>;
+    /**
+     * The label of each alternative, by rule and then by alternative index, for the rules that have
+     * any labelled alternative. Each array has the length of `rules[rule]`; `null` is unlabelled.
+     */
+    labels?: Record<string, (string | null)[]>;
     reserved: string[];
     keywords: string[];
     captures: CaptureSpec[];

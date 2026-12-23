@@ -88,7 +88,7 @@ export const toSyntax = (grammar: Grammar) => {
         ...Object.entries(grammar.rules).map(([name, options]) => {
             return `${name}${grammar.ruleOptions[name]?.layout ? ` @layout(${grammar.ruleOptions[name].layout})` : ''} {${options
                 .map((option) => {
-                    return `\n    ${asSyntax(option.pat)}${option.res ? ' -> ' + (option.res + '').replace(/^.*?=>/, '').trim() : ''}`;
+                    return `\n    ${option.label ? `@${option.label} ` : ''}${asSyntax(option.pat)}${option.res ? ' -> ' + (option.res + '').replace(/^.*?=>/, '').trim() : ''}`;
                 })
                 .join('')}\n}`;
         }),
@@ -192,6 +192,14 @@ export const toHighlightFile = (
     Object.values(rules)
         .flat()
         .forEach((p) => dslImports(p, imports));
+    // Labels are data for the generated syntax only: the strict parser never reads them.
+    const labels = Object.fromEntries(
+        items.flatMap((i) =>
+            i.type === 'rule' && i.rule.options.some((o) => o.label)
+                ? [[i.rule.name.name.text, i.rule.options.map((o) => o.label?.text ?? null)]]
+                : [],
+        ),
+    );
     const reserved = items
         .filter((i) => i.type === 'config')
         .flatMap((i) => (i.values.reserved as string[]) ?? []);
@@ -211,7 +219,7 @@ export const toHighlightFile = (
     Object.values(rules).flat().forEach(discover);
     for (const keyword of keywords)
         if (!literals.has(keyword)) throw new Error(`Unknown highlight keyword ${keyword}`);
-    return `// Generated with the strict parser. Do not edit.\nimport { ${[...imports].join(', ')} } from ${JSON.stringify(config.lib)};\nimport type { SyntaxDescription } from ${JSON.stringify(config.metadata)};\nexport const syntax: SyntaxDescription = {\n${Object.keys(metadata.layouts ?? {}).length ? `layouts: ${JSON.stringify(metadata.layouts)},\ndefaultLayout: ${JSON.stringify(metadata.defaultLayout) ?? 'undefined'},\nruleLayouts: ${JSON.stringify(metadata.ruleLayouts)},\n` : ''}reserved: ${JSON.stringify(reserved)},\nkeywords: ${JSON.stringify(keywords)},\ncaptures: ${JSON.stringify(captures)},\nrules: {\n${Object.entries(
+    return `// Generated with the strict parser. Do not edit.\nimport { ${[...imports].join(', ')} } from ${JSON.stringify(config.lib)};\nimport type { SyntaxDescription } from ${JSON.stringify(config.metadata)};\nexport const syntax: SyntaxDescription = {\n${Object.keys(metadata.layouts ?? {}).length ? `layouts: ${JSON.stringify(metadata.layouts)},\ndefaultLayout: ${JSON.stringify(metadata.defaultLayout) ?? 'undefined'},\nruleLayouts: ${JSON.stringify(metadata.ruleLayouts)},\n` : ''}reserved: ${JSON.stringify(reserved)},\nkeywords: ${JSON.stringify(keywords)},\ncaptures: ${JSON.stringify(captures)},\n${Object.keys(labels).length ? `labels: ${JSON.stringify(labels)},\n` : ''}rules: {\n${Object.entries(
         rules,
     )
         .map(([name, pats]) => JSON.stringify(name) + ': [' + pats.map(asDSL).join(',\n') + ']')
