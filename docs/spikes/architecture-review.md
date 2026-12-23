@@ -205,6 +205,10 @@ lookup instead of all at once. Keep one import index per `Checker` that `publish
 item cache hides this cost on edits, but not on a cold check, and the cost of each miss still grows
 with the file.
 
+Plan: [Share published schemes and import them on demand](../plans/shared-published-schemes-plan.md). Its
+profile found a larger cost than those above: every elaboration carries a binding for every global in
+scope.
+
 ### 6. `compileSource` defeats the emit cache
 
 On an emit-cache hit, `compileProgram` returns a result whose `concrete` is a lazy getter, so that
