@@ -13,6 +13,13 @@ import type { ModuleExport, ModuleInterface, UnitBindings } from './module-inter
 import { addInterface, mergeImports, type ProgramMetadata } from './module-check/metadata.ts';
 import { poisonRefused, resolveImports } from './module-check/imports.ts';
 import { UnitNames } from './module-check/names.ts';
+import {
+    displayNames,
+    importChains,
+    nameDefinition,
+    showNames,
+    type NameTable,
+} from './module-check/report.ts';
 import { declarationIdentity, decodeDeclarationIdentity } from './frontend/identity.ts';
 import { preludeTypes } from './frontend/builtins.ts';
 import { schemaModuleId } from './frontend/schema-library.ts';
@@ -21,7 +28,7 @@ import { lowerTypedProgram } from './typed-ir/lower-typed.ts';
 import { finalizeConstants } from './finalize-constants.ts';
 import { resolveMethodEvidence } from './specialize/method-evidence.ts';
 import { constantPool, type ConstantPool } from './constants.ts';
-import { isElaboration, type AnalysisDefinition } from './frontend/elaborated.ts';
+import type { AnalysisDefinition } from './frontend/elaborated.ts';
 import { mapFlow, mapType, type Ty } from './frontend/types.ts';
 import { Inferencer, type TypeDefinition } from './frontend/infer.ts';
 import type { IRScheme } from './typed-ir/typed-ir.ts';
@@ -158,44 +165,19 @@ export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedPr
         const { values, types, outer, poisoned, importedValues, schemaImports } = usable;
         const names = new UnitNames(usable, defer);
         const identity = (name: string) => declarationIdentity(unit.source.id, name.split('.'));
-        const report = (found: readonly Diagnostic[]) => {
-            const display = new Map<string, string>();
-            for (const [name, target] of [...types, ...values])
-                if (!display.has(target)) display.set(target, name);
-            const declared = names.written?.names;
-            if (declared)
-                for (const name of [
-                    ...declared.types.keys(),
-                    ...declared.values.keys(),
-                    ...declared.members.keys(),
-                ])
-                    display.set(identity(name), name);
-            for (const name of metadata.types.keys()) {
-                if (display.has(name)) continue;
-                const declaration = decodeDeclarationIdentity(name);
-                if (!declaration) continue;
-                const source = graph.sources.get(declaration.sourceId);
-                const file = source.path.replace(`${graph.sourceRoot}/`, '').replace(/\.lm$/, '');
-                const typeName = graph.units.get(source.id)?.typeName;
-                const suffix =
-                    declaration.path[0] === typeName ? declaration.path.slice(1) : declaration.path;
-                display.set(name, [file, ...suffix].join('.'));
-            }
-            const show = (text: string) =>
-                [...display]
-                    .sort(([a], [b]) => b.length - a.length)
-                    .reduce((s, [id, name]) => s.replaceAll(id, name), text);
-            return found.map((d) => ({
-                ...d,
-                message: show(d.message),
-                help: d.help.map(show),
-                primary: d.primary && {
-                    ...d.primary,
-                    ...(d.primary.label ? { label: show(d.primary.label) } : {}),
-                },
-                related: d.related.map((mark) => ({ ...mark, label: show(mark.label) })),
-            }));
-        };
+        // Built by the first report. Every report comes after the file is expanded, if it is at
+        // all, and before this unit is added to `metadata`, so the table is the one each would build.
+        let table: NameTable | undefined;
+        const report = (found: readonly Diagnostic[]) =>
+            showNames(
+                (table ??= displayNames(graph, {
+                    unit,
+                    imported: usable,
+                    written: names.written,
+                    metadata: metadata.types,
+                })),
+                found,
+            );
         // Check the unit group by group, when what it imports can be keyed, and nothing about
         // how it was imported is wrong.
         const itemChecking: ItemChecking | undefined = keyer.keyUnit(unit, {
@@ -419,47 +401,8 @@ export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedPr
                     ...bindings.get(unit)!.types,
                 ]),
             });
-            const display = (definition: AnalysisDefinition): AnalysisDefinition => {
-                if (isElaboration(definition))
-                    return {
-                        ...definition,
-                        ...(definition.traps
-                            ? {
-                                  traps: definition.traps.map((trap) => {
-                                      const sourceId = trap.diagnostic.primary?.sourceId;
-                                      return {
-                                          ...trap,
-                                          diagnostic: report([trap.diagnostic])[0]!,
-                                          ...(sourceId
-                                              ? { trapPath: graph.sources.get(sourceId).path }
-                                              : {}),
-                                      };
-                                  }),
-                              }
-                            : {}),
-                        bindings: definition.bindings.map((binding) => {
-                            const declaration = decodeDeclarationIdentity(binding.name);
-                            return declaration
-                                ? { ...binding, displayName: declaration.path.join('.') }
-                                : binding;
-                        }),
-                    };
-                // The runtime report of a trap uses the names diagnostics do, in the file
-                // its cause is in.
-                const sourceId = definition.diagnostic.primary?.sourceId;
-                return {
-                    ...definition,
-                    diagnostic: report([definition.diagnostic])[0]!,
-                    ...(sourceId ? { trapPath: graph.sources.get(sourceId).path } : {}),
-                };
-            };
-            // Display names are a function of the definition, so what the lowering cache knows
-            // of one it knows of the other.
-            const named = (definition: AnalysisDefinition): AnalysisDefinition => {
-                const result = display(definition);
-                keyer.derive(definition, result);
-                return result;
-            };
+            const named = (definition: AnalysisDefinition) =>
+                nameDefinition(definition, report, graph.sources, keyer);
             elaborations.push(...checked.executable.map(named));
             analyses.set(unit, {
                 ...checked,
@@ -629,25 +572,14 @@ export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedPr
             omitted += e.omitted;
         }
     }
-    const chains = new Map<ModuleUnit, Diagnostic['related']>([[graph.root, []]]);
-    const visit = (unit: ModuleUnit) => {
-        for (const edge of unit.imports) {
-            if (chains.has(edge.target)) continue;
-            chains.set(edge.target, [
-                ...chains.get(unit)!,
-                {
-                    sourceId: unit.source.id,
-                    span: { start: edge.item.loc, end: edge.item.loc + 6 },
-                    label: 'imported here',
-                },
-            ]);
-            visit(edge.target);
-        }
-    };
-    if (diagnostics.length) visit(graph.root);
+    // The chains are needed only when there are diagnostics to add them to.
+    const chains = diagnostics.length ? importChains(graph) : undefined;
     const reported = diagnostics.map((d) => ({
         ...d,
-        related: [...d.related, ...(chains.get(graph.units.get(d.primary?.sourceId ?? '')!) ?? [])],
+        related: [
+            ...d.related,
+            ...(chains?.get(graph.units.get(d.primary?.sourceId ?? '')!) ?? []),
+        ],
     }));
     if (reported.some((d) => isUnrecoverable(d.code))) blocking = true;
     if (reported.length && (!defer || blocking))

@@ -214,6 +214,8 @@ Status: complete.
 - Move `display` and `named` out as `nameDefinition`. It must still call `keyer.derive` for each copy.
 - Move the import-chain code here as `importChains(graph)`.
 
+Status: complete.
+
 ## Phase 6: exports and leaks (simple)
 
 - Create `exports.ts` with `collectExports`, `exposedPrivateTypes` (now `exposes`), `leakDiagnostic`,
