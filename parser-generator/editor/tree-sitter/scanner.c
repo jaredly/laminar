@@ -93,7 +93,16 @@ void SCANNER_ENTRY(_external_scanner_deserialize)(void *payload, const char *buf
 #define OP_CHARS "-+/~=*!@:#$%^&<>?.|"
 #endif
 
-static bool is_op_char(int32_t c) { return c > 0 && c < 128 && strchr(OP_CHARS, (int)c) != NULL; }
+// Membership of an ASCII character in a set. It stands in for strchr, which tree-sitter's wasm runtime
+// does not provide, so a scanner that used it would fail to load in Zed. NUL is never a member.
+static bool in_chars(const char *set, int32_t c) {
+    if (c <= 0 || c >= 128) return false;
+    for (const char *p = set; *p != '\0'; p++)
+        if (*p == (char)c) return true;
+    return false;
+}
+
+static bool is_op_char(int32_t c) { return in_chars(OP_CHARS, c); }
 
 static void advance(TSLexer *lexer, bool skip) { lexer->advance(lexer, skip); }
 
@@ -324,8 +333,8 @@ bool SCANNER_ENTRY(_external_scanner_scan)(void *payload, TSLexer *lexer,
         advance(lexer, false);
         lexer->mark_end(lexer);
         // `<` followed by a configured prefix opens an angle wrapper; only `<` is consumed.
-        if (angle_allowed && n == 1 && lexeme[0] == '<' && lexer->lookahead > 0 &&
-            lexer->lookahead < 128 && strchr(ANGLE_PREFIX_CHARS, (int)lexer->lookahead)) {
+        if (angle_allowed && n == 1 && lexeme[0] == '<' &&
+            in_chars(ANGLE_PREFIX_CHARS, lexer->lookahead)) {
             lexer->result_symbol = LT_OPEN;
             return true;
         }

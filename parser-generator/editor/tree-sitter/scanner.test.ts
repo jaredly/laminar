@@ -1,7 +1,8 @@
 import { beforeAll, describe, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Parser } from 'web-tree-sitter';
-import { loadParser } from './harness.ts';
+import { buildGrammar, loadParser } from './harness.ts';
 import { mulberry32, source } from './scanner-gen.ts';
 import { readerEvents, treeEvents } from './scanner-events.ts';
 import { isDocLine } from '../../../src/frontend/doc-comments.ts';
@@ -200,3 +201,53 @@ describe.each(modes)('scanner against the reader: $name', ({ ops }) => {
         expect(failures.slice(0, 3)).toEqual([]);
     });
 });
+
+// Zed compiles a grammar with WASI clang and loads it into its own runtime, which provides only the
+// C library functions below (the set that tree-sitter's wasm runtime exports). A scanner that calls
+// anything else still builds here, but fails to load in Zed. This build is made the same way, so it
+// reports the imports that would fail. The list is the runtime's: add to it only after checking that
+// the runtime provides the function.
+const runtimeProvided = [
+    'calloc',
+    'free',
+    'malloc',
+    'realloc',
+    'memchr',
+    'memcmp',
+    'memcpy',
+    'memmove',
+    'memset',
+    'strcmp',
+    'strlen',
+    'strncat',
+    'strncmp',
+    'strncpy',
+    'towlower',
+    'towupper',
+    'iswalnum',
+    'iswalpha',
+    'iswblank',
+    'iswdigit',
+    'iswlower',
+    'iswpunct',
+    'iswspace',
+    'iswupper',
+    'iswxdigit',
+];
+
+test('the scanner imports only C library functions that the tree-sitter wasm runtime provides', () => {
+    const report = buildGrammar({
+        name: 'scanner-test-imports',
+        grammar: join(here, 'test-grammar', 'grammar.js'),
+        sources: [
+            join(here, 'scanner.c'),
+            { from: join(here, 'test-grammar', 'ops.h'), as: 'ops.h' },
+        ],
+    });
+    const module = new WebAssembly.Module(readFileSync(report.wasm));
+    const imported = WebAssembly.Module.imports(module)
+        .filter((entry) => entry.kind === 'function')
+        .map((entry) => entry.name);
+    const provided = new Set(runtimeProvided);
+    expect(imported.filter((name) => !provided.has(name))).toEqual([]);
+}, 600_000);

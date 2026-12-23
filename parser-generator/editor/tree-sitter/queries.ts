@@ -441,7 +441,9 @@ function runnables(input: QueryInput): string {
             if (steps.length !== 1)
                 fail(`the name of the runnable ${spec.rule}.${spec.path} is nested`);
             const [{ label, field }] = steps;
-            lines.push(`((${label} ${field}: (_) @run) (#set! tag ${spec.tag}))`);
+            // @run places the button. @name is exposed to a task as ZED_CUSTOM_name, the text of the
+            // name, so that a task can run only that test.
+            lines.push(`((${label} ${field}: (_) @run @name) (#set! tag ${spec.tag}))`);
         }
     return `${header}${[...new Set(lines)].join('\n')}${lines.length ? '\n' : ''}`;
 }

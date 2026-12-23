@@ -4,9 +4,12 @@
 //   bun run tree-sitter -- [--out <dir>] [--zed-out <dir>] [--grammar <file.cst>]
 //                          [--metadata <file.ts>] [--check]
 //
-//   --out        writes grammar.js, src/scanner.c, src/ops.h, package.json and queries/*.scm into
-//                <dir>, then runs `tree-sitter generate` there, which writes src/parser.c and its
-//                companions.
+//   --out        writes grammar.js, src/scanner.c, src/ops.h and queries/*.scm into <dir>, then runs
+//                `tree-sitter generate` there, which writes src/parser.c and its companions.
+//                package.json is written only when <dir> has none, or has one that the generator
+//                wrote (it carries the generatedBy key). Any other package.json belongs to the user
+//                and is left alone, but the command fails before writing anything if its "type" is
+//                "module", because grammar.js must load as CommonJS.
 //   --zed-out    writes the same query files directly into <dir>, which is the directory of the
 //                language in a Zed extension. The other files there are written by hand.
 //
@@ -45,6 +48,7 @@ import type { SyntaxDescription } from '../../highlight-metadata.ts';
 import { buildTokenTable } from '../tokens.ts';
 import {
     emitTreeSitter,
+    generatedMarker,
     type EditorMetadata,
     type EmitOptions,
     type EmittedGrammar,
@@ -180,6 +184,44 @@ function parserFiles({ grammarJs, opsH, packageJson }: EmittedGrammar): Record<s
         'src/ops.h': opsH,
         'package.json': packageJson,
     };
+}
+
+/** What an output directory holds at package.json. */
+export type PackageJsonState =
+    | { kind: 'absent' }
+    /** Written by the generator: it may be overwritten. */
+    | { kind: 'generated' }
+    /** Written by someone else: it is left alone. */
+    | { kind: 'other' };
+
+/**
+ * Read the package.json of an output directory, and refuse one that stops grammar.js from loading.
+ * Throws before anything is written, so a failure leaves the directory as it was.
+ */
+export function readPackageJson(dir: string): PackageJsonState {
+    const path = join(dir, 'package.json');
+    if (!existsSync(path)) return { kind: 'absent' };
+    const text = readFileSync(path, 'utf8');
+    let value: unknown;
+    try {
+        value = JSON.parse(text);
+    } catch {
+        throw new Error(
+            `${path} is not valid JSON, so the generator cannot tell whether grammar.js will load.\n` +
+                `Fix it, or move it aside so that the generator writes its own.`,
+        );
+    }
+    const fields =
+        value && typeof value === 'object' && !Array.isArray(value)
+            ? (value as Record<string, unknown>)
+            : {};
+    if (fields.type === 'module')
+        throw new Error(
+            `${path} has "type": "module", but tree-sitter reads grammar.js as CommonJS, so it will not load.\n` +
+                `The generator leaves a package.json that it did not write. Remove the "type" field from it, ` +
+                `or set it to "commonjs".`,
+        );
+    return generatedMarker in fields ? { kind: 'generated' } : { kind: 'other' };
 }
 
 const ANSI = /\x1b\[[0-9;]*[A-Za-z]/g;
@@ -373,11 +415,18 @@ export async function main(argv: string[]): Promise<number> {
     const { parser, queries } = generateAll(readFileSync(parsed.grammar, 'utf8'), meta);
     const targets: Target[] = [];
     if (out !== undefined) {
-        const inQueries = Object.entries(queries).map(([name, text]) => [`queries/${name}`, text]);
+        const inQueries = Object.fromEntries(
+            Object.entries(queries).map(([name, text]) => [`queries/${name}`, text]),
+        );
+        const everything = { ...parser, ...inQueries };
+        // A package.json the generator did not write stays as it is, so it is not listed.
+        const { 'package.json': _generatedPackage, ...withoutPackage } = everything;
+        const owned = readPackageJson(out).kind === 'other' ? withoutPackage : everything;
         targets.push({
             dir: out,
             flag: '--out',
-            files: { ...parser, ...Object.fromEntries(inQueries) },
+            files: owned,
+            scratch: everything,
             generate: true,
         });
     }
@@ -404,8 +453,18 @@ export async function main(argv: string[]): Promise<number> {
     return 0;
 }
 
-/** A directory that the command writes, and the files that it owns there. */
-type Target = { dir: string; flag: string; files: Record<string, string>; generate: boolean };
+/**
+ * A directory that the command writes, and the files that it owns there. `scratch`, when given, is
+ * the full set that a conflict check builds from, which can include a package.json that `files`
+ * leaves out.
+ */
+type Target = {
+    dir: string;
+    flag: string;
+    files: Record<string, string>;
+    generate: boolean;
+    scratch?: Record<string, string>;
+};
 
 function writeFiles(dir: string, files: Record<string, string>): void {
     for (const [path, text] of Object.entries(files)) {
@@ -416,13 +475,13 @@ function writeFiles(dir: string, files: Record<string, string>): void {
 
 function check(targets: readonly Target[], metadataPath: string): number {
     let failed = false;
-    for (const { dir, flag, files, generate } of targets) {
+    for (const { dir, flag, files, generate, scratch: full } of targets) {
         if (generate) {
             // The fresh output is generated in a scratch directory, so that a conflict fails the
             // check too.
             const scratch = mkdtempSync(join(tmpdir(), 'laminar-tree-sitter-check-'));
             try {
-                writeFiles(scratch, files);
+                writeFiles(scratch, full ?? files);
                 const generated = treeSitterGenerate(scratch, metadataPath);
                 if (!generated.ok) {
                     console.error(generated.message);

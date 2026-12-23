@@ -301,4 +301,94 @@ describe('bun run tree-sitter', () => {
         expect(result.status).toBe(2);
         expect(result.err).toContain('--out or --zed-out is required');
     });
+
+    describe('package.json that the generator did not write', () => {
+        // A package.json in the shape of a grammar repository, with no marker.
+        const userPackage = (fields: Record<string, unknown> = {}) =>
+            `${JSON.stringify(
+                {
+                    name: 'tree-sitter-json',
+                    version: '1.0.0',
+                    scripts: { test: 'tree-sitter test' },
+                    dependencies: { nan: '^2.18.0' },
+                    ...fields,
+                },
+                null,
+                2,
+            )}\n`;
+
+        const dirWith = (name: string, packageText?: string) => {
+            const dir = join(scratch, name);
+            mkdirSync(dir, { recursive: true });
+            if (packageText !== undefined) writeFileSync(join(dir, 'package.json'), packageText);
+            return dir;
+        };
+
+        test('a user package.json is kept byte for byte, and the grammar still generates', () => {
+            const text = userPackage();
+            const dir = dirWith('user-package', text);
+            const result = run([...json, '--out', dir]);
+            expect([result.status, result.err]).toEqual([0, '']);
+            expect(readFileSync(join(dir, 'package.json'), 'utf8')).toBe(text);
+            expect(existsSync(join(dir, 'src', 'parser.c'))).toBe(true);
+            // It is not stale, so --check passes with the file as the user has it.
+            const check = run([...json, '--out', dir, '--check']);
+            expect([check.status, check.err]).toEqual([0, '']);
+        }, 60000);
+
+        test('a user package.json with "type": "commonjs" is accepted', () => {
+            const dir = dirWith('user-commonjs', userPackage({ type: 'commonjs' }));
+            expect(run([...json, '--out', dir]).status).toBe(0);
+        }, 60000);
+
+        test('"type": "module" fails before anything is written, and the file is kept', () => {
+            const text = userPackage({ type: 'module' });
+            const dir = dirWith('user-module', text);
+            const result = run([...json, '--out', dir]);
+            expect(result.status).toBe(1);
+            expect(result.err).toContain('"type": "module"');
+            expect(result.err).toContain('commonjs');
+            expect(readFileSync(join(dir, 'package.json'), 'utf8')).toBe(text);
+            expect(listFiles(dir)).toEqual(['package.json']);
+        });
+
+        test('--check fails on "type": "module" too, and writes nothing', () => {
+            const dir = dirWith('user-module-check', userPackage({ type: 'module' }));
+            const before = listFiles(dir);
+            const result = run([...json, '--out', dir, '--check']);
+            expect(result.status).toBe(1);
+            expect(result.err).toContain('"type": "module"');
+            expect(listFiles(dir)).toEqual(before);
+        });
+
+        test('invalid JSON fails with a message, and the file is kept', () => {
+            const text = '{ "name": "x", ';
+            const dir = dirWith('user-broken', text);
+            const result = run([...json, '--out', dir]);
+            expect(result.status).toBe(1);
+            expect(result.err).toContain('is not valid JSON');
+            expect(readFileSync(join(dir, 'package.json'), 'utf8')).toBe(text);
+            expect(existsSync(join(dir, 'grammar.js'))).toBe(false);
+        });
+
+        test('a package.json the generator wrote is overwritten, and --check sees edits to it', () => {
+            const dir = join(scratch, 'generated-package');
+            expect(run([...json, '--out', dir]).status).toBe(0);
+            const generated = readFileSync(join(dir, 'package.json'), 'utf8');
+            expect(generated).toContain('"generatedBy"');
+            expect(run([...json, '--out', dir, '--check']).status).toBe(0);
+            writeFileSync(join(dir, 'package.json'), userPackage({ x: 1 }));
+            // Without the marker it is the user's now: --check no longer compares it.
+            expect(run([...json, '--out', dir, '--check']).status).toBe(0);
+            writeFileSync(
+                join(dir, 'package.json'),
+                generated.replace('"commonjs"', '"commonjs" '),
+            );
+            const stale = run([...json, '--out', dir, '--check']);
+            expect(stale.status).toBe(1);
+            expect(stale.err).toContain('package.json');
+            expect(run([...json, '--out', dir]).status).toBe(0);
+            expect(readFileSync(join(dir, 'package.json'), 'utf8')).toBe(generated);
+        }, 60000);
+    });
 });

@@ -118,12 +118,22 @@ export type EmitOptions = {
     alternativeNodes?: boolean;
 };
 
+/**
+ * The key that marks a package.json as written by the generator. The command overwrites only a
+ * package.json that has it. Any other one belongs to the user and is left alone.
+ */
+export const generatedMarker = 'generatedBy';
+export const generatedBy = 'bun run tree-sitter';
+
 export type EmittedGrammar = {
     /** The text of grammar.js. */
     grammarJs: string;
     /** The text of src/ops.h, which the scanner template includes. */
     opsH: string;
-    /** The text of package.json. tree-sitter reads grammar.js as CommonJS, so it needs this. */
+    /**
+     * The text of package.json, with the generator's marker. tree-sitter reads grammar.js as
+     * CommonJS, so the package must not say "type": "module".
+     */
     packageJson: string;
     /** The named nodes that labels give, with their fields. */
     nodes: NodeShape[];
@@ -758,7 +768,7 @@ ${docDefines}static const char *const OP_LITERALS[] = {${opLiterals.length ? opL
 #define OP_LITERAL_COUNT ${opLiterals.length}
 `;
 
-    const packageJson = `${JSON.stringify({ name: `tree-sitter-${meta.name}`, type: 'commonjs' }, null, 4)}\n`;
+    const packageJson = `${JSON.stringify({ name: `tree-sitter-${meta.name}`, type: 'commonjs', [generatedMarker]: generatedBy }, null, 4)}\n`;
     const leaves = [...reachableLeaves(lowered, (t) => leavesOf(t, table)), ...extraLeaves(table)];
     return { grammarJs, opsH, packageJson, nodes, leaves, alternatives, statements };
 }

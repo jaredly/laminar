@@ -227,8 +227,16 @@ describe('runnables.scm', () => {
     test('each test block captures its name text', () => {
         const source = 'test "adds" {\n  1\n}\ntest "subtracts" True\nfn f() { 2 }\n';
         const { captures } = run('runnables.scm', source);
-        expect(captures.map((c) => c.text)).toEqual(['adds', 'subtracts']);
-        expect(captures.every((c) => c.name === 'run')).toBe(true);
+        // `run` places the button. `name` is exposed to a task as ZED_CUSTOM_name.
+        expect(captures.filter((c) => c.name === 'run').map((c) => c.text)).toEqual([
+            'adds',
+            'subtracts',
+        ]);
+        expect(captures.filter((c) => c.name === 'name').map((c) => c.text)).toEqual([
+            'adds',
+            'subtracts',
+        ]);
+        expect(captures.every((c) => c.name === 'run' || c.name === 'name')).toBe(true);
     });
 
     test('a test with an empty name has no text to run', () => {

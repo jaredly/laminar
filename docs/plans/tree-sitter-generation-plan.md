@@ -1,7 +1,7 @@
 # Plan: generate the tree-sitter grammar and queries from `.cst` grammars
 
 Status: proposed 2026-12-01, revised 2026-12-22 for grammar-owned layouts. Phases 0 to 9 are done
-(phase 0 with a conditional go); the rest is not implemented.
+(phase 0 with a conditional go). Phase 10 is prepared, awaiting approval and a trial in Zed.
 
 ## Goal
 
@@ -358,9 +358,10 @@ Each phase ends with something that can be checked. Phase 0 decides whether phas
   parity. See [Phase 8 results](#phase-8-results).
 - **Phase 9: other queries (simple). Done 2026-12-23.** Generate brackets, indents, locals, outline, tags and
   runnables, each with a few fixtures. See [Phase 9 results](#phase-9-results).
-- **Phase 10: switch over (simple).** Write into the Zed directories and fix `tasks.json`. Remove
-  `grammar-gleam.js`, the Gleam corpus tests, the old scanner and stale metadata. Document the
-  workflow. Someone has to try the result in Zed.
+- **Phase 10: switch over (simple). Prepared 2026-12-23, awaiting approval and a trial in Zed.** Write
+  into the Zed directories and fix `tasks.json`. Remove `grammar-gleam.js`, the Gleam corpus tests, the
+  old scanner and stale metadata. Document the workflow. Nothing in the real repositories has changed;
+  see [Phase 10 results](#phase-10-results). Someone has to try the result in Zed.
 
 ## Phase 0 results
 
@@ -368,8 +369,8 @@ Everything below was run with `tree-sitter-cli` and `web-tree-sitter` 0.27.3 (AB
 
 **What was built.** `parser-generator/editor/tree-sitter/scanner.c` is the template (no Laminar
 names, no state). `scanner.test.ts` runs it, built to wasm from a minimal grammar
-(`test-grammar/`), against `readSourceLayout`. `spikes/tree-sitter/lower-slice.ts` is a throwaway
-version of phase 3. It reads the action-free patterns from `laminar-syntax.ts`, specializes rules by
+(`test-grammar/`), against `readSourceLayout`. `spikes/tree-sitter/lower-slice.ts` was a throwaway
+version of phase 3 (deleted in phase 10, see below). It reads the action-free patterns from `laminar-syntax.ts`, specializes rules by
 gap-class set and prints `grammar.js` and `ops.h`, rather than lowering by hand. The slice is 23
 of the 45 rules. Alternatives that name a rule outside it are dropped. `slice.ts` declares every
 conflict tree-sitter reports and measures the result. `recovery.ts` damages a slice-valid file.
@@ -380,9 +381,12 @@ so no emscripten or docker is needed. Builds are cached in `node_modules/.cache/
 
 ```sh
 bun test ./parser-generator/editor/tree-sitter/scanner.test.ts   # cold build plus run: 1.4 s
-bun spikes/tree-sitter/slice.ts [--consuming] [--all]            # lower, generate, measure
-bun spikes/tree-sitter/recovery.ts [--consuming]                 # run slice.ts with the same flag first
 ```
+
+The spike scripts (`spikes/tree-sitter/`) were deleted in phase 10. Their measurements that still
+apply are reproduced for the full grammar by `measure.ts perf` (sizes, generation time, wasm size) and
+`measure.ts recovery`, and the conflict count by `bun run tree-sitter -- --print-conflicts`. The
+23-rule slice figures in this section were measured once and cannot be rerun.
 
 I chose wasm with `web-tree-sitter` over a native library with `tree-sitter parse`, because later
 phases need queries and incremental parses, which the CLI does not expose. The tests stay in
@@ -997,7 +1001,7 @@ eight query files for `--out`, `--zed-out` and `--check`.
 | `locals.scm` | `scopes` (labels), `definitions` (paths through `resolvePath`), and `localName`, the named leaf that a name is. | `@local.scope`, `@local.definition`, `@local.reference`. |
 | `outline.scm` | `items`: functions, constants, types, impls, signatures, effects and tests, each with a name path and an optional context token. | `@item`, `@name`, `@context`. |
 | `tags.scm` | The same items. | `@name` and `@definition.function`, `.constant`, `.type`, `.class` (impl), `.interface` (effect). |
-| `runnables.scm` | `runnables`: `test` blocks, with a tag. | `@run` on the name text, and `(#set! tag laminar-test)`. |
+| `runnables.scm` | `runnables`: `test` blocks, with a tag. | `@run` and `@name` on the name text (phase 10), and `(#set! tag laminar-test)`. |
 | `injections.scm` | Nothing. | The header only. |
 
 **Zed's documentation.** The page at zed.dev/docs/extensions/languages confirms the captures for
@@ -1046,7 +1050,185 @@ expression, which is not a declaration, and the outline does not list it either.
   definition, and a reference to it is unresolved.
 - A reference is any lowercase name, so a field after `.` or a record field name counts as one.
 - Outline has no `@annotation`, so doc comments are not shown with their item.
-- Runnables capture only the name, with no `ZED_CUSTOM_` variable. `tasks.json` is left to phase 10.
+- Runnables capture the name with `@run` and with `@name`, which a task reads as `ZED_CUSTOM_name` (phase 10).
+
+## Phase 10 results
+
+Status: **prepared, awaiting approval and a trial in Zed.** Nothing in the real repositories has
+changed. Every change was made in clones, and the patch sets below apply to the real repositories as
+local commits. Nothing has been pushed, and both `origin` remotes still point to the Gleam upstreams.
+
+**What is in this repo.**
+
+- `make.ts` and `emit.ts`: the command writes `package.json` only where there is none, or over one
+  that it wrote itself (its `generatedBy` key). Any other `package.json` is left byte for byte. A
+  `"type": "module"` there fails before anything is written, with a message, and so does invalid
+  JSON. `--check` follows the same rule. Six tests in `make.test.ts`.
+- `scanner.c`: `strchr` is replaced by `in_chars`, which returns false for NUL and for anything at or
+  above 128, as `strchr` did at both call sites. A test in `scanner.test.ts` fails if the built wasm
+  imports a function that the wasm runtime does not provide (the CLI's own build also refuses one).
+- `queries.ts`: a runnable's name is captured as `@name` on the same node as `@run`, so a task can read
+  `ZED_CUSTOM_name`. `other-queries.test.ts` checks both captures.
+- `spikes/tree-sitter/` is deleted. Nothing else referred to it. Its phase 0 measurements are
+  reproduced for the full grammar by `measure.ts perf` and `measure.ts recovery`, and the conflict
+  count by `--print-conflicts`. The 23-rule slice figures cannot be rerun.
+- `docs/tree-sitter-workflow.md` is the procedure for the editor: generating, testing, committing in
+  the grammar repository, pinning, reinstalling the dev extension, `--check`, new conflicts, labels,
+  goldens and the origin warning. `docs/architecture.md` links to it.
+
+**Patch sets.** Rehearsal branch `laminar-generated` in each clone, made from the real HEADs
+(`6e70b3c` for `tree-sitter-laminar`, `f6fd8d2` for `zed-gleam`). The rehearsal hashes are
+`b89239c240e4959eb7c391fd566b404a76c18484` and `274fde24e3d6b11c44b9bb21a2bdc55fe83b6792`. The patches are in
+`/Users/jared/.claude/jobs/ee5bad93/tmp/rehearsal/patches/`. `apply-to-real-repos.sh` in the same folder
+checks the preconditions and prints the plan by default. With `--apply` it makes the two commits on
+branch `tree-sitter-generated`, pins the real grammar hash in `extension.toml`, and runs the `--check`.
+Applying the patches to fresh clones gives trees identical to the rehearsal, so the patches are the
+rehearsal's content.
+
+**Files each real repository would change.**
+
+`tree-sitter-laminar` (61 files: 9 added, 16 modified, 30 deleted, 6 renamed):
+
+- Added: `src/ops.h`, `queries/brackets.scm`, `queries/indents.scm`, `queries/outline.scm`,
+  `queries/runnables.scm`, `test/corpus/ambiguous.txt`, `test/corpus/items.txt`,
+  `test/corpus/patterns.txt`, `test/corpus/types.txt`.
+- Modified: `grammar.js`, `src/parser.c`, `src/grammar.json`, `src/node-types.json`, `src/scanner.c`,
+  `src/tree_sitter/array.h` (header from the new CLI), `queries/highlights.scm`,
+  `queries/injections.scm` (now the generated header only), `queries/locals.scm`,
+  `queries/tags.scm`, `test/corpus/functions.txt`, `test/corpus/statements.txt`,
+  `test/corpus/strings.txt`, `tree-sitter.json` (file-types), `package.json` (`build-wasm` removed,
+  `tree-sitter-cli` pinned to 0.27.3), `package-lock.json` (one entry).
+- Renamed: `bindings/python/tree_sitter_gleam/*` to `tree_sitter_laminar/` (4 files, which
+  `setup.py` already names); `bindings/swift/TreeSitterGleamTests/TreeSitterGleamTests.swift` to
+  `TreeSitterLaminarTests/TreeSitterLaminarTests.swift` (which `Package.swift` already names);
+  `bindings/swift/TreeSitterLaminar/gleam.h` to `tree-sitter-laminar.h`.
+- Deleted: `grammar-gleam.js`, 19 Gleam corpus files (`test/corpus/*.txt` except the four kept above and
+  the three added), `test/highlight/*.gleam` (10 files), `test/tags/*.gleam` (2 files).
+
+`zed-gleam` (10 files modified, none added or deleted):
+
+- `extension.toml`: the `commit` pin only.
+- `languages/laminar/`: `brackets.scm`, `highlights.scm`, `indents.scm`, `injections.scm`, `locals.scm`,
+  `outline.scm`, `runnables.scm`, `tags.scm` (generated, identical to the grammar's `queries/`), and
+  `tasks.json`.
+- `config.toml` is unchanged. Nothing in it is wrong for Laminar.
+
+`git diff --stat`: `tree-sitter-laminar` 61 files, 146078 insertions, 27011 deletions (most of it is
+`parser.c`). `zed-gleam` 10 files, 245 insertions, 251 deletions.
+
+**Tree-sitter ABI and Zed's build.** The pinned commit (`5b6f949`), HEAD and the new output are all
+ABI 15 (`LANGUAGE_VERSION 15`). The new CLI, 0.27.3, emits ABI 15 too, so the ABI does not change. Zed
+does not run the tree-sitter CLI. Its `compile_grammar`, in `crates/extension/src/extension_builder.rs`,
+runs WASI SDK clang with `-fPIC -shared -Os`, `-Wl,--export=tree_sitter_<name>`,
+`-Wl,--max-memory=4294967296`, `-I src`, `src/parser.c`, and `src/scanner.c` if it exists. It checks no
+ABI. Whether Zed's runtime accepts ABI 15 was not read from source, and the existing pin (ABI 15) is the
+evidence that it does. The grammar's wasm, built with those flags, imports `calloc`, `free` and `strcmp`
+as functions, plus memory, table and globals. Zed's WASI SDK pin is 34. The local clang is another version,
+so the result is close to Zed's build, not identical.
+
+**libc in the scanner.** Tree-sitter's wasm runtime does not export `strchr`. The CLI's own wasm build
+reports the symbols that a Wasm parser may use: `calloc free iswalnum iswalpha iswblank iswdigit
+iswlower iswpunct iswspace iswupper iswxdigit malloc memchr memcmp memcpy memmove memset realloc strcmp
+strlen strncat strncmp strncpy towlower towupper`. The `lib/src/wasm/stdlib-symbols.txt` file in the
+tree-sitter repository could not be fetched (404 on `master` and on `v0.27.3`), so this list comes from
+the CLI and the web runtime's exports, which agree. In this build the old `strchr` call compiled to a
+`memchr` import, which the runtime provides, so the old scanner would probably have loaded. It was
+replaced anyway, because it depended on the optimiser. The CLI's wasm build refuses a scanner that
+uses a symbol outside that list: a probe with a `strtol` call failed with `Missing symbols: strtol`. So
+`scanner.test.ts` fails loudly for such a call, and the check is not only a symbol-name test. Whether
+Zed's host provides the same list was not verified.
+
+**tasks.json.**
+
+Before:
+
+```json
+[
+  { "label": "laminar test", "command": "laminar", "args": ["test"] },
+  { "label": "laminar test $ZED_SYMBOL", "command": "laminar",
+    "args": ["test", "--", "--test-name-filter=$ZED_SYMBOL"], "tags": ["laminar-test"] }
+]
+```
+
+After:
+
+```json
+[
+  { "label": "laminar test $ZED_FILENAME", "command": "laminar", "args": ["test", "$ZED_FILE"] },
+  { "label": "laminar test $ZED_CUSTOM_name", "command": "laminar",
+    "args": ["test", "$ZED_FILE", "--filter", "$ZED_CUSTOM_name"], "tags": ["laminar-test"] }
+]
+```
+
+The old first task ran with no file, and `laminar test` requires one. The old second task passed
+`--`, `--test-name-filter=`, which the CLI does not take. Checked with the CLI:
+`laminar test examples/flow.lm --filter "nested lens"` runs one test and passes. The test name comes
+from `ZED_CUSTOM_name`, which Zed documents as the form for non-`run` captures. Zed's documentation
+does not show a worked example, so this was not seen in Zed.
+
+**Verification (in the rehearsal clones unless stated).**
+
+- `bun run tree-sitter -- --out <clone> --zed-out <zed clone>/languages/laminar` ran and wrote 11 and 8
+  files. `--check` on the clone reports up to date. `tree-sitter generate` ran in the clone with the
+  worktree's pinned CLI.
+- Corpus: `test/corpus` holds the 68 golden cases in 7 files, one per golden file. Expectations were
+  recorded with `tree-sitter test --update` and then checked. The golden trees are in the other layout
+  (not s-expressions), so they were not copied. `tree-sitter test` passes 68 of 68, and no expectation
+  contains `ERROR` or `MISSING`.
+- Files: all 529 tracked `.lm` files were parsed one at a time. The 500 that the strict parser accepts
+  all parse with no error node. The 18 files with error nodes are all among the 29 that the strict parser
+  rejects. Eleven strictly rejected files parse cleanly, which the design allows (over-acceptance).
+- Queries: each of the 8 files loads with `tree-sitter query` against a real file. A query with an
+  unknown node name fails the same check. The eight `zed-gleam` copies are byte-identical to the grammar's.
+- Runnables: `tree-sitter query runnables.scm examples/flow.lm` gives `run` and `name` captures with the
+  test names (`inc`, `nested lens`, `incfst`, `idf`).
+- Rust: `cargo check` and `cargo test` pass in the clone (the doc test parses Laminar source).
+- Python: `binding.c` and `__init__.py` compile, and the paths `setup.py` names exist after the rename.
+  Not built: the package was not installed.
+- Not verified: Go (`go vet` stops at a missing `go.sum`, and fetching needs network), Node (`node-gyp`
+  not run), Swift (not built). `npm ci` was not run; the lockfile was changed by `npm install
+  --package-lock-only`, which touched one entry.
+- In this repo: `make.test.ts` 17 pass, `scanner.test.ts` 8 pass and 1 pre-existing `test.if` skip,
+  `other-queries.test.ts` 20 pass. `bun test ./parser-generator/ ./test/highlight.test.ts`: 441 pass, 0
+  fail. `bun run typecheck` and `bun run format:check` pass.
+
+**Metadata that needs the user's decision.** These were left as they are, because they are the user's
+statements about authorship and location.
+
+- `tree-sitter.json` `authors` (two people with email addresses), `links.repository`
+  (`laminar-lang/tree-sitter-laminar`), `bugs` and `homepage` in `package.json`.
+- `package.json`: `author` (Jonathan Arnett), `repository`, `bugs` and `homepage`, which point to
+  `J3RN/tree-sitter-laminar`. This does not match `tree-sitter.json`, `Cargo.toml`, `pyproject.toml` or
+  `go.mod`, which use `laminar-lang`. Pick one.
+- `package.json` `peerDependencies`: `tree-sitter ^0.21.0`, which is older than the runtimes used here.
+- `package.json` `tree.file-types` is now `lm`. Its `injection-regex` (`^laminar$`) is kept.
+- `tree-sitter.json` `version` and `license`; `package.json` `keywords` and `nan`/`node-gyp`/`prettier`
+  (whether prettier still checks `grammar.js`, which was not run).
+- `.github/workflows/generate-parser.yml` runs `npx tree-sitter generate` on each push to `main` and
+  pushes a commit to it. With generated output committed, this is at odds with the generator. Remove it,
+  or change it to run `--check`. This is a decision for the user, and it is the workflow most likely to
+  push to the wrong place.
+- `README.md` still describes the hand-written grammar ("largely based on the Laminar parser itself")
+  and was not edited.
+- `zed-gleam` `extension.toml`: `authors` and `repository` (`laminar-lang/zed-laminar`) are untouched.
+- The `test/integration` directory and the scripts `scripts/integration_test.sh` and
+  `scripts/parse_repo.sh` name `laminar-lang/*` repositories. Left as they are.
+
+**Known gaps.**
+
+- Zed has not been run. The dev extension has not been reinstalled, and the pinned grammar has not been
+  fetched and built by Zed. This is the trial that the plan asks for.
+- The rehearsal hashes differ from the real ones, which exist only after the grammar commit. The apply
+  script handles this, but the patch files still carry the rehearsal hash in `extension.toml` until it runs.
+- Zed's `tags.scm` support is not documented. Zed ignores the file if it does not use it.
+- `tree-sitter.json` has no entries for `brackets`, `indents`, `outline` or `runnables`. Zed reads those
+  from its own language directory, and the tree-sitter CLI schema was not checked for them.
+- The corpus expectations were recorded from the grammar, so they confirm the current behaviour, not a
+  review of each tree. The golden trees, which were read in phase 7, are the reviewed record.
+- The phase 5 keyword gap is unchanged: `fn(1)`, `match(1)` and similar keyword-named calls are errors.
+- The real `tree-sitter-laminar` checkout has an untracked `laminar.dylib`, which the commit leaves alone.
+- Early in the work, a plain `git status` ran in both real repositories. It can refresh the index stat
+  cache but changes no content, and every later check used `--no-optional-locks`.
 
 ## Design decisions
 
@@ -1064,7 +1246,7 @@ expression, which is not a declaration, and the outline does not list it either.
 ## Open decision
 
 Should generated output stay in the separate `tree-sitter-laminar` repo, or move into this one?
-Staying is recommended, because Zed already pins it. It only affects phase 10.
+Staying is recommended, because Zed already pins it. It only affects phase 10. Phase 10 is prepared for staying. The user has not yet decided.
 
 ## Next step: a TextMate grammar
 
