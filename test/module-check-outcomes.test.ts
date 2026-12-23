@@ -1,4 +1,4 @@
-// Characterization of `analyzeProgram` behavior that the module-check split (docs/plans/
+// Characterization of `analyzeProgram` behavior that the module-check split (docs/done/
 // break-up-analyze-program.md, phase 1) must keep. Each test pins what the code does today.
 import { describe, expect, it } from 'bun:test';
 import { analyzeProgram, checkProgramTests, MemoryModuleHost } from './module-check.ts';

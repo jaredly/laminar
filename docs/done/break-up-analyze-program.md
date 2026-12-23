@@ -1,6 +1,6 @@
 # Break up `analyzeProgram`
 
-Status: in progress
+Status: done
 Date: 2026-12-23
 Source: [architecture review](../spikes/architecture-review.md#suggested-order), step 5 (finding 7)
 
@@ -141,17 +141,12 @@ that file alone before treating a timeout there as a failure.
   tests' graphs, both strict and deferred, and compares interfaces, bindings, scopes, elaborations,
   imports and diagnostics. Use `canonical` and `difference` from `test/cache-equivalence.ts`. Key maps by
   source id, and leave out functions and checkers. Aim for under a minute.
-- Later phases run this script as well. Put its path in this document while the work is in progress.
+- Later phases run this script as well.
 
-Script: `/Users/jared/.claude/jobs/87717c8e/tmp/compare-analyze.ts` (not committed). Usage:
-`bun compare-analyze.ts <baseline-root> <current-root>`. It exits 1 on any difference or unloadable graph. It
-runs 162 graphs, each strict and deferred: 38 in memory, and 124 examples. Applications go through
-`prepareProject`, so they are checked with their real platform. 92 of the 324 runs throw at the starting
-commit, on purpose. It takes about a minute. Set `COMPARE_VERBOSE=1` to list what threw.
-
-The starting commit is `02e73168` merged with the finished `arch-review-steps-2-4` (`2440e480`). A copy is in
-`/Users/jared/.claude/jobs/87717c8e/tmp/baseline2`, to pass as `<baseline-root>`. Do not run the script and
-the slow gate at the same time: the gate's tests then time out.
+The script was not kept. It ran 162 graphs, each strict and deferred: 38 in memory, and 124 examples, with
+applications checked through `prepareProject` so that they had their real platform. It compared each phase with
+`02e73168`, and from phase 8 with that commit merged with the finished `arch-review-steps-2-4` (`2440e480`).
+No phase differed.
 
 Pinned behavior that looks wrong (kept, for phase 4 and phase 6 to decide):
 
@@ -162,7 +157,8 @@ Pinned behavior that looks wrong (kept, for phase 4 and phase 6 to decide):
   primary span is at `Mid`'s declaration, not at `get`. `onTypeErrors` gets one `private-type-leak`.
 - Calling `elaborateSignature` leaves no visible trace in `rejects` settlement. The made-up `signatureOf` name
   (fact 3) stays unbound in a `rejects` block that uses it. This is not a bug today, but phase 4 must keep it so.
-- The phase 6 suspected leak mark bug was not probed in this phase.
+- When deferring, a method withdrawn for a leak can still be called on a value of its type from another module,
+  since `checked.values` is taken before withdrawal. Found in phase 6, and not changed.
 
 Status: complete.
 
