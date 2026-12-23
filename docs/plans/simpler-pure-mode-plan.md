@@ -4,7 +4,7 @@ Status: paused until [read-only lenses](readonly-lenses-plan.md) lands. Task:
 [docs/tasks/simpler-pure-mode.md](../tasks/simpler-pure-mode.md).
 
 Phases 1 to 5 are complete on the branch `codex/simpler-pure-mode` (`44f1939b`, based on
-`3dded27f`), and phase 6 was started there. None of it is in `main`. "Complete" below means
+`3dded27f`), and phase 6 is partly done there (`b18e0f44`). None of it is in `main`. "Complete" below means
 complete on that branch, against the lens syntax that came before read-only lenses.
 [Phase R](#phase-r-carry-the-branch-over-read-only-lenses-complex) comes next.
 
@@ -182,8 +182,9 @@ In phase 8, remove the four temporary exceptions in `test/diagnostics-coverage.t
 
 Start once read-only lenses is in `main`. Its phases 1 to 6 are what matter here.
 
-- **Save the unfinished phase 6 work first.** It is uncommitted in the branch's worktree. Commit it
-  on the branch as work in progress before merging anything.
+- **Start from the phase 6 snapshot.** The unfinished edits are saved on the branch as `b18e0f44`,
+  untested. It includes two temporary helpers, `.check-samples.ts` and `.migrate-tests.ts`, to
+  delete before merging.
 - **Merge `main` into the branch.** Both sides changed `src/frontend/ast.ts`, `infer.ts`,
   `infer/visit/lambda.ts`, `types.ts` and `src/linear-ir/lower-linear.ts`. Keep both the `once` flag
   and the lens fields. `FnArg.ownedLens` and the type's `owned` flag no longer exist.

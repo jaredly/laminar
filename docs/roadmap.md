@@ -39,7 +39,7 @@ duplicate logs/handoffs are not separate tasks.
 
 - [ ] [TypeScript benchmark improvements](plans/ts-benchmark-improvements-plan.md) (4/6) — Phases 1–4 are implemented and verified: scalar vector reads without tuple rebuild/write-back, eligibility checks, redundant argument preparation and empty reborrows. Phase 5 (owned tuple copies) and phase 6 (standalone runtime size) remain. Evidence is in the [benchmark spike](spikes/ts-wasm-bench-results.md).
 
-- [ ] [Explicit `where` clauses](plans/where-clauses-plan.md) — **Implemented on 2026-12-03 but never merged:** five commits ending at `7720c857`, on no branch and about 725 commits behind `main`. Decide between porting and reimplementing.
+- [ ] [Explicit `where` clauses](plans/where-clauses-plan.md) — **Implemented on 2026-12-03 but never merged:** five commits on the branch `where-clauses`, about 725 commits behind `main`. Decide between porting and reimplementing.
 
 ## Not started
 
