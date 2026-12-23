@@ -13,9 +13,11 @@
 // certainly redundant, and the accepted language does not change.
 //
 // Only a later alternative is dropped for an earlier one (the earlier one has the higher rank, so it
-// is the one that the ordered choice would take). Bindings (`field`) are ignored, because they name
-// parts of a tree and do not change what is accepted. So the bindings of a dropped alternative are
-// lost, and those of the covering one are what a tree shows.
+// is the one that the ordered choice would take). Labels and bindings (`field`) are ignored, because
+// they name parts of a tree and do not change what is accepted. So the label and the bindings of a
+// dropped alternative are lost, and those of the covering one are what a tree shows, as it is the
+// one that the strict matcher takes. labels.ts reports a label that is lost everywhere. An
+// alternative that is only narrowed keeps its bindings.
 //
 // Rules are simplified one at a time, and what a reference derives is read from the rules as they
 // are by then, without the alternative that is being judged. Each step therefore keeps the language
@@ -33,6 +35,7 @@ import {
 function items(form: Form): Form[] {
     switch (form.k) {
         case 'field':
+        case 'node':
             return items(form.item);
         case 'seq':
             return form.items.flatMap(items);
@@ -42,11 +45,16 @@ function items(form: Form): Form[] {
 }
 
 const plain = (form: Form): Form => (form.k === 'field' ? plain(form.item) : form);
+
+/** `inner` under the bindings that `outer` has, so that narrowing an item keeps its field. */
+const rebind = (outer: Form, inner: Form): Form =>
+    outer.k === 'field' ? { ...outer, item: rebind(outer.item, inner) } : inner;
 const keyOf = (form: Form) => formKey(unfield(form));
 
 function unfield(form: Form): Form {
     switch (form.k) {
         case 'field':
+        case 'node':
             return unfield(form.item);
         case 'seq':
             return { k: 'seq', items: form.items.map(unfield) };
@@ -163,6 +171,8 @@ function canBeEmpty(form: Form): boolean {
             return f.items.every(canBeEmpty);
         case 'choice':
             return f.alternatives.some(canBeEmpty);
+        case 'node':
+            return canBeEmpty(f.item);
         default:
             return false;
     }
@@ -191,7 +201,10 @@ function forceItem(form: Form, index: number): Form | null {
     if (item.k === 'optional') forced = item.item;
     else if (item.k === 'repeat' && item.min === 0) forced = { ...item, min: 1 };
     else return null;
-    return flatten({ ...form, items: form.items.map((it, i) => (i === index ? forced : it)) });
+    return flatten({
+        ...form,
+        items: form.items.map((it, i) => (i === index ? rebind(it, forced) : it)),
+    });
 }
 
 /** A seq whose nested seqs are spliced in, so that every item is at the top level. Bindings stay. */
@@ -226,7 +239,10 @@ function narrow(
     let current = flatten(later.k === 'seq' ? later : { k: 'seq', items: [later] });
     let changed = false;
     const replaceItem = (seq: Form & { k: 'seq' }, at: number, item: Form): Form =>
-        flatten({ ...seq, items: seq.items.map((it, j) => (j === at ? item : it)) });
+        flatten({
+            ...seq,
+            items: seq.items.map((it, j) => (j === at ? rebind(it, item) : it)),
+        });
     for (let again = true; again;) {
         again = false;
         if (current.k !== 'seq') break;
@@ -316,7 +332,12 @@ export function dropSubsumed(
             if (!nameClasses.has(form.token.class)) nameClasses.set(form.token.class, form.token);
         if (form.k === 'seq') form.items.forEach(scan);
         else if (form.k === 'choice') form.alternatives.forEach(scan);
-        else if (form.k === 'repeat' || form.k === 'optional' || form.k === 'field')
+        else if (
+            form.k === 'repeat' ||
+            form.k === 'optional' ||
+            form.k === 'field' ||
+            form.k === 'node'
+        )
             scan(form.item);
     };
     lowered.rules.forEach((rule) => rule.alternatives.forEach((alt) => scan(alt.form)));

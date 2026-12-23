@@ -44,15 +44,19 @@ export function fixture(text: string): Fixture {
     const metadata = resolveLayoutMetadata(file);
     const strict = new Grammar({ defaultLayout: metadata.defaultLayout }, metadata.layouts);
     const rules: Record<string, SyntaxDescription['rules'][string]> = {};
+    const labels: NonNullable<SyntaxDescription['labels']> = {};
     for (const item of file) {
         if (item.type !== 'rule') continue;
         const rule: RawRule = item.rule;
         const name = rule.name.name.text;
         strict.addRaw(name, rule.options, rule.layout ? { layout: rule.layout.text } : {});
         rules[name] = rule.options.map((option) => option.pat);
+        if (rule.options.some((option) => option.label))
+            labels[name] = rule.options.map((option) => option.label?.text ?? null);
     }
     const syntax: SyntaxDescription = {
         rules,
+        labels,
         layouts: metadata.layouts,
         defaultLayout: metadata.defaultLayout,
         ruleLayouts: metadata.ruleLayouts,

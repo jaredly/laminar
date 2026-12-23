@@ -1,6 +1,6 @@
 # Plan: generate the tree-sitter grammar and queries from `.cst` grammars
 
-Status: proposed 2026-12-01, revised 2026-12-22 for grammar-owned layouts. Phases 0 to 5 are done
+Status: proposed 2026-12-01, revised 2026-12-22 for grammar-owned layouts. Phases 0 to 7 are done
 (phase 0 with a conditional go); the rest is not implemented.
 
 ## Goal
@@ -196,13 +196,15 @@ Queries need stable node and field names. Rules are too coarse (`Linear` has 42 
 alternative numbers are fragile. Add optional labels to `.cst` alternatives:
 
 ```text
-@let_expression ["{\n" [" " "let" pat:Pat "=" ...value:*Term] ...body:*Linear] -> (...)
+@let_statement ["{\n" [" " "let" pat:Pat "=" ...value:*Term] ...body:*Linear] -> (...)
 ```
 
 - Several alternatives can share a label, such as the `let` forms in `Linear` and `BraceBlock`.
 - Unlabelled alternatives are hidden.
 - Pattern bindings become `field(...)` names.
 - A shared label must give each field a compatible meaning, which the generator checks.
+- On a statement alternative the label names the statement alone (see
+  [Phase 7 results](#phase-7-results)).
 
 This follows the existing `@layout(...)` rule annotation. It needs new `RawOption` forms in
 `self.cst`, a `label` in `grammar-lexer.ts`, output from `toHighlightFile` and `toSyntax`, and
@@ -243,11 +245,14 @@ parser-generator/editor/
     contexts.ts     rule layouts -> specialized rules
     lower.ts        specialized rules + token table -> intermediate form
     subsume.ts, factor.ts   drop redundant alternatives, share common ones
+    statements.ts   make statement lists flat
+    labels.ts       checks on labels and fields, and the list of nodes
     form-interpreter.ts, lower-fixtures.ts   test support: run the form over reader output
     emit.ts         intermediate form -> grammar.js
     queries.ts      metadata -> .scm
     scanner.c       template
-    make.ts         CLI: grammar, metadata, output directory, --print-conflicts
+    make.ts         CLI: grammar, metadata, output directory, --print-conflicts, --print-nodes
+    golden.ts, golden/*.txt   golden trees, updated with golden.ts --update
     measure.ts      slow measurements: recovery, perf, choices
 ```
 
@@ -343,8 +348,9 @@ Each phase ends with something that can be checked. Phase 0 decides whether phas
   shared labels waits for fields. A label on one of the covered alternatives still needs reporting
   (see [Phase 5 results](#phase-5-results)). A malformed `@` line fails with the generic parse
   error, not a label-specific one.
-- **Phase 7: labelled trees (complex).** Label `laminar.cst`, add fields and statement flattening,
-  and add the golden trees.
+- **Phase 7: labelled trees (complex). Done 2026-12-23.** Label `laminar.cst`, add fields and
+  statement flattening, and add the golden trees. See [Phase 7 results](#phase-7-results) for the node
+  and field names that phases 8 to 10 use.
 - **Phase 8: highlights (complex).** Generate `highlights.scm` and meet highlight parity.
 - **Phase 9: other queries (simple).** Generate brackets, indents, locals, outline, tags and
   runnables, each with a few fixtures.
@@ -786,6 +792,116 @@ the same tree incrementally as from scratch, with and without errors.
 so `fn(1)`, `match(1)`, `try(1)` and `throw(1)` as calls, `test(1)` as a whole top-level item and `type
 opaque = Int` are errors here and valid to the strict parser. None occurs in the corpus, and a test
 lists them. Lifting this means letting each keyword also be a name, at the cost of more conflicts.
+
+## Phase 7 results
+
+All labels are in `laminar.cst`. `laminar-parser.ts` is unchanged, and `laminar-syntax.ts` gained only
+`labels`. `bun run tree-sitter -- --print-nodes` prints the current list of nodes, the alternatives they
+come from, their fields and what each field can hold.
+
+| | phase 5 | now |
+| --- | --- | --- |
+| accepted corpus files with no error, and with the leaves of `scanSource` | 500 of 500 | 500 of 500 |
+| choices that differ, corpus, debug parser | 0 of 72,248 | 0 of 72,248 |
+| labelled nodes that differ from the strict matcher, corpus, **shipped parser** | no nodes | **0 of 33,858** |
+| conflict sets | 25 (largest 4) | 30 (largest 7) |
+| `parser.c`, states, wasm | 3.12 MB, 5581, 448 KB | 3.69 MB, 5434, 573 KB |
+| `tree-sitter generate`; whole corpus | 0.14 s; 67 ms | 0.14 s; 71 ms |
+
+**Checking the shipped parser.** `compareNodes` in `laminar-choices.ts` takes each labelled alternative
+that the matcher chose, and requires a node with that name and range and with no field that the
+alternative does not bind. The tree may have no other labelled node. Over 5421 random texts (23,280
+nodes), 28 texts differ. In 27 an action refused the first match, as in phase 5 (`x :: ~A.B!e`), and
+one is a deep nesting. This comparison found two faults that the debug parser cannot show. Tree-sitter
+drops the dynamic precedence of a hidden rule with one child in some states only, so `(a, b)/(c, d)`
+took the wrong alternative. Such alternatives now have no rank at all, and two more priorities settle
+the types.
+
+**What a label names.**
+
+- An alternative with a label is a node, and its bindings are fields. An unlabelled alternative adds no
+  node, and its bindings are not printed. When a binding is inside another, only the outer one is.
+- On a statement alternative (a nested list or a rule, then a `...x:*R` tail) the label is that of the
+  statement. When the head is only a rule, as in `["{\n" value:Term ...body:*Lens]`, the label is that
+  of the list with its braces. `statements.ts` explains the pass. A `block` has statements as children,
+  with no field, and nothing nests the rest of the block.
+- `LinearInterp` is read in place, so its label names the `${...}` alone.
+
+**Checks.** Generation fails on a label that no parse can take, naming the alternative that covers it.
+21 of the covered alternatives would otherwise have had a label. Alternatives that share a label must
+agree on each field: of the two sets of nodes that it can hold, one must contain the other. The
+metadata's `kinds` says which rules count as one kind (`Linear`, `Lens` and `Term` are expressions).
+
+**Metadata.** `priorities` use `Rule#label`. A position is only accepted for an alternative with no
+label. Conflict ids use labels too: `Linear_infix_expression` is a node, `Linear_statement` a list of
+statements, and `Linear__with_boolean` a part that specializations share, named after its first label.
+Only ids such as `Linear__all` and `TypePart_one__none`, which name a context, are as before. Five more
+sets are needed because a node such as `Lens_tuple_expression` is reduced before the parser knows
+whether it reads a lens or an expression.
+
+**Nodes and fields.** Leaves are as in phase 5. A field may repeat. `expr`, `pat` and `type` stand for
+any node of that kind, which includes bare leaves: a name in an expression or a pattern has no node
+around it.
+
+| Group | Nodes, with their fields |
+| --- | --- |
+| Items | `function_declaration` (name, args, ann, body), `const_declaration` (name, value), `signature_declaration` (name, ann; `name :: Type` and `hosted`), `effect_declaration` (name), `type_declaration` (name, args, alias for `=`, backing for `:=`), `impl_declaration` (name, items, one), `derive_declaration` (name, clauses), `wire_clause` (target), `test_declaration` (name, body), `rejects_declaration` (code, message, items), `rejected_items` (items, one) |
+| Modules | `import_declaration` (path, alias, exposing), `import_path` (name, parts), `exposed_names` (names), `app_header` (app), `app_platform` (alias, path), `platform_header` (name), `requires_header` (items), `required_value` (name, ann), `required_type` (name, derives), `exposes_header` (names) |
+| Statements | `block` (lens, only for `{~x}`), `let_statement` (pat, value), `inject_statement` (name, value), `lens_statement` (pat, value) |
+| Functions, arms | `function_expression` (args, ann, body), `parameter` (pat, typ), `match_expression` (value, cases), `match_arm` (pat or rest, body), `try_expression` (body, cases), `catch_arms` (cases), `if_expression` (parts), `throw_expression` (value) |
+| Expressions | `postfix_expression` (target, then suffixes, or ops in a lens), `arguments` (args), `subscript` (index), `record_arguments` (first, items, one), `infix_expression` (left, op, right), `logical_expression` (left, parts; a run with `not`, `if` or `throw`), `unary_expression` (arg), `copy_expression` (value, or target and ops), `need_expression` (name, suffixes), `lens_expression` (lens), `assignment_expression` (lens, value), `constructor_expression` (of, fn, args), `tuple_expression` (items), `list_expression` (items, tail), `vector_expression` (items) |
+| Lens positions only | `call_expression` (fn, or of or target with name; args), `wrapper_expression` (of, args), `dotted_expression` (first, second, parts), `member_call` (name, args), `lens_arguments` (args), `lens_wrapper_arguments` (args) |
+| Records | `record_expression` (first, items, one), `record_field` (name, value), `record_update` (name, value), `record_removal` (name), `record_spread` (head, suffixes) |
+| Literals | `string` (text, head, interp), `interpolation` (value), `float` (one, two), `boolean` (bool, in patterns) |
+| Patterns | `wildcard_pattern`, `constructor_pattern` (of, name, args), `wrapper_pattern` (of, args, fields), `dotted_pattern` (first, second, parts), `pattern_arguments` (args), `wrapper_arguments` (args, fields), `lens_pattern` (inner), `record_pattern` (fields), `field_pattern` (name, pat), `rest_pattern` (rest), `tuple_pattern` (items), `list_pattern` (items, tail) |
+| Types | `type_identifier` (text, or name as a part of a longer type), `generic_type` (name, args), `type_arguments` (args), `type_parameters` (args), `lens_type` (left, right, name, args, first, second, parts), `dotted_type` (first, second, parts), `type_segment` (name), `effectful_type` (parts), `effect_set` (name, effects, first, second, more), `effect_name` (name, first, second, more), `function_type` (args, needs, body), `needs` (items), `modified_type` (value), `tuple_type` (items), `record_type` (fields), `type_field` (name, type, value), `union_type` (items), `union_case` (name, args), `rest_type` (rest, first, second, more) |
+
+Things to know when writing queries:
+
+- A call, a field access and `Name.(...)` in an expression are all one flat `postfix_expression`:
+  `a.b(c)` has the target `a` and the suffixes `.`, `b` and `(arguments)`. Only a lens has
+  `call_expression`. A function that is called is a target or a name followed by `(arguments)`.
+- `if` is a flat run in `parts`, with its keywords, and so is `not`. A branch in braces is a `block`.
+- One field or one item is in `one` where the grammar has an alternative for it (`{x: 1}`), and in
+  `items` otherwise. An `impl` or `rejects` body with one item normally has `items`.
+- `punct` nodes and comments are children too, so anchors (`.`) in a query have to allow for them.
+- A `let` scopes over the statements after it. In the tree they are its siblings, so in `locals.scm` the
+  scope is the `block`, and a name is also visible before its `let`.
+
+A test checks that every path in `laminarCaptures` is a field of a labelled node, for each alternative
+that can be reached.
+
+**Golden trees.** 68 cases in `golden/*.txt`, in the layout of tree-sitter's corpus files, with the
+text of each leaf. I read each of them. `golden.test.ts` also requires that the strict parser accepts
+each case and agrees on the nodes. Update them with
+`bun parser-generator/editor/tree-sitter/golden.ts --update`, and read the diff.
+
+**Recovery.** Items kept, before and after, with the same measurement:
+
+| edit | small file | 11 corpus files | 85 corpus files |
+| --- | --- | --- | --- |
+| delete a closer | 20% to 22% | 59% to 48% | 54% to 54% |
+| delete an opener | 55% to 82% | 92% to 88% | 88% to 90% |
+| delete a word | 83% to 88% | 99% to 99% | 99% to 99% |
+| delete a mark | 82% to 87% | 99% to 99% | 98% to 98% |
+| half-typed line | 58% to 66% | 69% to 64% | 78% to 77% |
+| stray token | 84% to 84% | 92% to 91% | 93% to 94% |
+| truncate | 100% to 100% | 100% to 100% | 100% to 100% |
+
+On the 11 files of phase 5, lost closers and half-typed lines are clearly worse. On the larger sample,
+which `measure.ts recovery` now prints as well, nothing moves by more than two points. So the change is
+about even, and the 11 files are too few to compare grammars with. The labels alone do not change
+recovery. Without the flattening pass the 85 files give 56% for closers and 78% for half-typed lines.
+
+**Known gaps.**
+
+- `{~x}` is a `block` with a `lens` field and no `lens_expression` in it, because one alternative reads
+  both.
+- `x :: ~A.B!e` is a `lens_type` with the effect in its parts, where the strict parser makes what
+  `effectful_type` stands for (see above).
+- `~a` and `=a` are both `lens_type`, as `mut`, `once` and `linear` are `modified_type`. The token tells
+  them apart.
+- Phase 5's keyword gap is unchanged (`fn(1)`, `match(1)` and so on).
 
 ## Design decisions
 

@@ -10,8 +10,11 @@
 // characters and the grammar name. This file prints both, so the two stay in step.
 //
 // Shape of the output:
-//   - Every specialized rule of the lowered grammar is hidden (`_` prefix). Its alternatives are
-//     unlabelled, so they add no nodes; labels come with the phase 6 and 7 work (see `printForm`).
+//   - Every specialized rule of the lowered grammar is hidden (`_` prefix), and so is an alternative
+//     with no label: its parts are children of the nearest labelled node around it. A labelled
+//     alternative is a hidden rule of its own, shown under the name of its label.
+//   - The bindings of a labelled alternative are fields of its node. Those of an unlabelled one are
+//     not printed, because they would become fields of whatever node is around it.
 //   - Leaf tokens are visible: the name tokens (one per first-character class), number and hex, char, string_content,
 //     comment, doc_comment and punct. Operators are the `operator` node, and the literal operators
 //     are anonymous nodes with their own text.
@@ -19,8 +22,16 @@
 
 import type { GapClass } from './contexts.ts';
 import { factorShared } from './factor.ts';
+import {
+    checkLabelsReachable,
+    nodeShapes,
+    reachableRules,
+    type NodeShape,
+    type RuleKinds,
+} from './labels.ts';
+import { flattenStatements, type StatementInfo } from './statements.ts';
 import { dropSubsumed } from './subsume.ts';
-import type { Form, LoweredGrammar, Token } from './lower.ts';
+import type { Form, LoweredAlternative, LoweredGrammar, Token } from './lower.ts';
 import { nullable, walkRefs } from './lower.ts';
 import type { TokenTable } from '../tokens.ts';
 
@@ -38,13 +49,18 @@ export type EditorMetadata = {
      */
     conflicts: readonly (readonly string[])[];
     /**
-     * Alternatives that must win an ambiguity whatever their rank says, as `Rule#rank` (the rank
-     * is the position of the alternative in its rule, from 0) and the bonus added to the dynamic
-     * precedence of every alternative so named. A rank-based precedence cannot beat a derivation
+     * Alternatives that must win an ambiguity whatever their rank says, as `Rule#label` (every
+     * alternative of the rule with that label) and the bonus added to the dynamic precedence of
+     * each. An alternative with no label is named by its position from 0, as `Rule#3`. A rank-based precedence cannot beat a derivation
      * that has more alternatives nested inside it, so a grammar names the few cases where the
      * first match of the strict parser has to win (see the ordered-choice note in `emitTreeSitter`).
      */
     priorities?: Readonly<Record<string, number>>;
+    /**
+     * Rules that are the same kind of thing, by a name for the kind. Alternatives that share a label
+     * have to agree on what each field holds, and a field agrees if it holds rules of one kind.
+     */
+    kinds?: RuleKinds;
 };
 
 /** How to print a grammar, beyond the facts of the language. */
@@ -54,6 +70,8 @@ export type EmitOptions = {
      * `alt_<Rule>_<rank>`, so that a tree shows which alternative of which rule was chosen. This
      * changes the parser's states and so the conflicts it needs; it is for tools that compare the
      * parser's choices with the strict matcher's (see laminar-choices.ts), not for shipping.
+     * Labels and the flattening of statement lists are left out, so that the nodes have the ranges
+     * that the matcher read.
      */
     alternativeNodes?: boolean;
 };
@@ -65,6 +83,10 @@ export type EmittedGrammar = {
     opsH: string;
     /** The text of package.json. tree-sitter reads grammar.js as CommonJS, so it needs this. */
     packageJson: string;
+    /** The named nodes that labels give, with their fields. */
+    nodes: NodeShape[];
+    /** What the labels of statement alternatives name (see statements.ts). */
+    statements: StatementInfo[];
 };
 
 /** Gap class to the external token that the scanner returns for it. */
@@ -155,7 +177,17 @@ type Printer = {
     table: TokenTable;
     /** Class id to the tree-sitter rule that matches it. */
     classRule: Map<string, string>;
+    /** Make a rule for a labelled node, and return the reference that shows it under its label. */
+    node: (id: string, label: string, forms: { form: Form; rank: number }[]) => string;
 };
+
+const ranked = (rank: number, text: string) =>
+    rank === 0 ? text : `prec.dynamic(${rank}, ${text})`;
+
+const oneOf = (alternatives: readonly string[]) =>
+    alternatives.length === 1
+        ? alternatives[0]
+        : `choice(\n${alternatives.map((alt) => `            ${alt}`).join(',\n')},\n        )`;
 
 /** The rule that a token class uses. Numbers and words get their own; first-character classes use `identifier`. */
 function tokenForClass(id: string, p: Printer): string {
@@ -231,33 +263,43 @@ function wordSet(source: string, table: TokenTable): string {
         .join(', ')})`;
 }
 
-/** A form as a tree-sitter expression. `field` is printed without its name (see the comment there). */
-function printForm(form: Form, p: Printer): string {
+/**
+ * A form as a tree-sitter expression. `fields` is whether the form is part of a labelled node, whose
+ * bindings are its fields. A binding inside another one is not printed: each child has one name, and
+ * the outer binding is the one that the alternative itself gives.
+ */
+function printForm(form: Form, p: Printer, fields: boolean): string {
     switch (form.k) {
         case 'seq':
             return form.items.length === 0
                 ? 'blank()'
                 : form.items.length === 1
-                  ? printForm(form.items[0], p)
-                  : `seq(${form.items.map((item) => printForm(item, p)).join(', ')})`;
+                  ? printForm(form.items[0], p, fields)
+                  : `seq(${form.items.map((item) => printForm(item, p, fields)).join(', ')})`;
         case 'choice':
-            return `choice(${form.alternatives.map((alt) => printForm(alt, p)).join(', ')})`;
+            return `choice(${form.alternatives.map((alt) => printForm(alt, p, fields)).join(', ')})`;
         case 'repeat':
-            return `${form.min === 1 ? 'repeat1' : 'repeat'}(${printForm(form.item, p)})`;
+            return `${form.min === 1 ? 'repeat1' : 'repeat'}(${printForm(form.item, p, fields)})`;
         case 'optional':
-            return `optional(${printForm(form.item, p)})`;
+            return `optional(${printForm(form.item, p, fields)})`;
         case 'token':
             return printToken(form.token, p);
         case 'separator':
             return separatorToken[form.cls];
         case 'ref':
             return `$._${form.rule}`;
-        case 'field':
-            // Phase 6 and 7: a binding becomes `field(name, ...)` once labels exist. Until then the
-            // name is ignored and the item is printed as it is.
-            return printForm(form.item, p);
+        case 'field': {
+            const item = printForm(form.item, p, false);
+            return fields ? `field(${JSON.stringify(form.name)}, ${item})` : item;
+        }
+        case 'node':
+            return p.node(`${form.rule}_${form.label}`, form.label, [{ form: form.item, rank: 0 }]);
     }
 }
+
+/** Whether a form is always exactly one child of the rule that holds it. */
+const isUnit = (form: Form): boolean =>
+    form.k === 'token' || form.k === 'ref' || (form.k === 'field' && isUnit(form.item));
 
 /** The rule name of a visible token class, from the class id. */
 const classRuleName = (id: string) => id.replace(/-/g, '_');
@@ -376,14 +418,16 @@ export function emitTreeSitter(
     if (!isId(meta.name) || meta.name !== meta.name.toLowerCase())
         fail(`grammar name ${meta.name} must be a lowercase C identifier`);
     checkScannerAssumptions(table);
-    const lowered = factorShared(
-        dropSubsumed(
-            unfactored,
-            table.names.classes
-                .filter((cls) => cls.kind === 'name' && cls.first)
-                .map((cls) => cls.id),
-        ).grammar,
-    ).grammar;
+    const simplified = dropSubsumed(
+        unfactored,
+        table.names.classes.filter((cls) => cls.kind === 'name' && cls.first).map((cls) => cls.id),
+    );
+    checkLabelsReachable(simplified.grammar, simplified.subsumed);
+    const { grammar: flattened, statements } = options.alternativeNodes
+        ? { grammar: simplified.grammar, statements: [] }
+        : flattenStatements(simplified.grammar);
+    const lowered = factorShared(reachableRules(flattened)).grammar;
+    const nodes = options.alternativeNodes ? [] : nodeShapes(lowered, meta.kinds);
 
     // Every rule's name is an identifier, and no rule matches the empty string.
     const byId = new Map(lowered.rules.map((rule) => [rule.id, rule]));
@@ -400,36 +444,33 @@ export function emitTreeSitter(
     }
     if (!byId.has(lowered.entry)) fail(`the entry ${lowered.entry} is not a lowered rule`);
 
-    // Declared conflicts name existing rules.
-    const altIds = new Set<string>();
-    if (options.alternativeNodes)
-        for (const rule of lowered.rules)
-            rule.alternatives.forEach((alt, index) => {
-                if (!alt.shared) altIds.add(`alt_${rule.id}_${index}`);
-            });
-    for (const set of meta.conflicts) {
-        for (const id of set) {
-            if (byId.has(id) || altIds.has(id) || EMITTER_RULES.includes(id)) continue;
-            const merged = lowered.rules.find((rule) => rule.merged.includes(id));
+    // Priorities name alternatives, by label or, for one without a label, by position.
+    const priorities = new Map<string, number>();
+    const named = (rule: string, alt: LoweredAlternative) => `${rule}#${alt.label ?? alt.rank}`;
+    for (const [key, bonus] of Object.entries(meta.priorities ?? {})) {
+        const found = lowered.rules.some((rule) =>
+            rule.alternatives.some((alt) => !alt.shared && named(rule.rule, alt) === key),
+        );
+        if (!found) {
+            const [, rule, rank] = /^(.+)#(\d+)$/.exec(key) ?? [];
+            const label = rule && lowered.labels[rule]?.[Number(rank)];
             fail(
-                merged
-                    ? `conflict ${id} names a rule merged into ${merged.id}; name ${merged.id}`
-                    : `conflict ${id} names no rule of this grammar`,
+                label
+                    ? `priority ${key} names an alternative with a label; write ${rule}#${label}`
+                    : `priority ${key} names no alternative of the grammar`,
             );
         }
-    }
-
-    for (const key of Object.keys(meta.priorities ?? {})) {
-        const m = /^(.+)#(\d+)$/.exec(key);
-        if (
-            !m ||
-            !lowered.rules.some(
-                (rule) =>
-                    rule.rule === m[1] &&
-                    rule.alternatives.some((alt) => alt.rank === Number(m[2])),
-            )
-        )
-            fail(`priority ${key} names no alternative of the grammar`);
+        const unit = lowered.rules.some((rule) =>
+            rule.alternatives.some(
+                (alt) => named(rule.rule, alt) === key && !alt.label && isUnit(alt.form),
+            ),
+        );
+        // See the note on ranks above `ruleText`.
+        if (unit && !options.alternativeNodes)
+            fail(
+                `priority ${key} names an alternative with one part and no label, which has no rank`,
+            );
+        priorities.set(key, bonus);
     }
 
     // Literal operators, in sorted order, each an external token.
@@ -439,14 +480,47 @@ export function emitTreeSitter(
             literals.add(form.token.text);
         if (form.k === 'seq' || form.k === 'choice') {
             (form.k === 'seq' ? form.items : form.alternatives).forEach(collect);
-        } else if (form.k === 'repeat' || form.k === 'optional' || form.k === 'field')
+        } else if (
+            form.k === 'repeat' ||
+            form.k === 'optional' ||
+            form.k === 'field' ||
+            form.k === 'node'
+        )
             collect(form.item);
     };
     lowered.rules.forEach((rule) => rule.alternatives.forEach((alt) => collect(alt.form)));
     const opLiterals = [...literals].sort();
     const operators = new Map(opLiterals.map((text, index) => [text, index]));
 
-    const printer: Printer = { operators, table, classRule: classRules(table) };
+    // The alternatives of a rule that share a label are one rule of their own, shown as a node. Its
+    // name, which a conflict may have to use, is made of the source rule and the label, so it stays
+    // when alternatives are added. A number follows where contexts of the rule differ in them.
+    // Where two source rules make the same node of the same parts at the same rank, they share the
+    // node rule, so that the parser does not have to tell them apart.
+    //
+    // The rank is inside the node rule and not on the reference to it (see `rankOf` below).
+    const nodeRules: string[] = [];
+    const nodeIds = new Set<string>();
+    const nodeByText = new Map<string, string>();
+    const printer: Printer = {
+        operators,
+        table,
+        classRule: classRules(table),
+        node: (base, label, forms) => {
+            if (options.alternativeNodes) return printForm(forms[0].form, printer, false);
+            const text = oneOf(
+                forms.map(({ form, rank }) => ranked(rank, printForm(form, printer, true))),
+            );
+            const known = nodeByText.get(`${label}\0${text}`);
+            if (known) return `alias($._${known}, $.${label})`;
+            let id = base;
+            for (let n = 2; nodeIds.has(id) || byId.has(id); n++) id = `${base}_${n}`;
+            nodeIds.add(id);
+            nodeByText.set(`${label}\0${text}`, id);
+            nodeRules.push(`        _${id}: ($) => ${text},`);
+            return `alias($._${id}, $.${label})`;
+        },
+    };
     const externals = [...FIXED_EXTERNALS, ...opLiterals.map((_, i) => `_op_${i}`)];
 
     // Ordered choice. Where two derivations of the same text compete, tree-sitter adds up the dynamic
@@ -455,32 +529,77 @@ export function emitTreeSitter(
     // the strict matcher 1.75% of the time. A penalty that grows with the rank, on every alternative,
     // favours early alternatives and small derivations together, and brings that to 0.04%.
     // `priorities` in the metadata settle the rest.
-    const altRules: string[] = [];
+    //
+    // A hidden alternative with a single child has no rank, though. Tree-sitter removes the reduction
+    // of such a rule from some states of the parse table and not from others, and the precedence goes
+    // with it (`remove_unit_reductions` in its generator), so a rank there would count in one reading
+    // and not in the next. The nodes inside have their ranks, and where that is not enough a priority
+    // helps. The nodes of the debugging output are visible, so those keep every rank.
     const ruleText = (rule: (typeof lowered.rules)[number]) => {
-        const alts = rule.alternatives.map((alt, index) => {
-            const text = printForm(alt.form, printer);
+        const alts: string[] = [];
+        // The alternatives of the rule that have a label, by label, with the rank of each.
+        const labelled = new Map<string, { form: Form; rank: number }[]>();
+        const rankOf = (alt: LoweredAlternative) =>
             // A reference to shared alternatives has no rank of its own: each of them has one.
-            const bonus = meta.priorities?.[`${rule.rule}#${alt.rank}`] ?? 0;
-            const rank = alt.shared ? 0 : bonus - 10 * alt.rank;
-            const ranked = rank === 0 ? text : `prec.dynamic(${rank}, ${text})`;
-            if (!options.alternativeNodes || alt.shared) return ranked;
+            alt.shared || (isUnit(alt.form) && !alt.label && !options.alternativeNodes)
+                ? 0
+                : (priorities.get(named(rule.rule, alt)) ?? 0) - 10 * alt.rank;
+        if (!options.alternativeNodes)
+            for (const alt of rule.alternatives)
+                if (alt.label)
+                    labelled.set(alt.label, [
+                        ...(labelled.get(alt.label) ?? []),
+                        { form: alt.form, rank: rankOf(alt) },
+                    ]);
+        rule.alternatives.forEach((alt, index) => {
+            const label = options.alternativeNodes ? undefined : alt.label;
+            if (label) {
+                // All alternatives with this label are one node rule, printed for the first of them.
+                const members = labelled.get(label);
+                if (!members) return;
+                labelled.delete(label);
+                alts.push(printer.node(`${rule.rule}_${label}`, label, members));
+                return;
+            }
+            const text = ranked(rankOf(alt), printForm(alt.form, printer, false));
+            if (!options.alternativeNodes || alt.shared) {
+                alts.push(text);
+                return;
+            }
             // The alternative is a rule of its own, shown under the name of its source alternative.
             const own = `_alt_${rule.id}_${index}`;
-            altRules.push(`        ${own}: ($) => ${ranked},`);
-            return `alias($.${own}, ${JSON.stringify(`alt_${rule.rule}_${alt.rank}`)})`;
+            nodeIds.add(own.slice(1));
+            nodeRules.push(`        ${own}: ($) => ${text},`);
+            alts.push(`alias($.${own}, ${JSON.stringify(`alt_${rule.rule}_${alt.rank}`)})`);
         });
-        const body =
-            alts.length === 1
-                ? alts[0]
-                : `choice(\n${alts.map((a) => `            ${a}`).join(',\n')},\n        )`;
-        return `        _${rule.id}: ($) => ${body},`;
+        return `        _${rule.id}: ($) => ${oneOf(alts)},`;
     };
     const entryRule = `        source_file: ($) => $._${lowered.entry},`;
     const ruleLines = [...lowered.rules]
         .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
         .map(ruleText);
-    ruleLines.push(...altRules);
+    ruleLines.push(...nodeRules);
     const tokenLines = tokenRules(table, opLiterals);
+
+    // A label must not hide one of the names that the tokens and the root already have.
+    const reserved = new Set(['source_file', 'ERROR', 'MISSING']);
+    for (const line of tokenLines) reserved.add(/^\s*(\w+):/.exec(line)![1]);
+    for (const { label, from } of nodes)
+        if (reserved.has(label))
+            fail(`the label @${label} (${from[0]}) is the name of a token; choose another`);
+
+    // Declared conflicts name existing rules.
+    for (const set of meta.conflicts) {
+        for (const id of set) {
+            if (byId.has(id) || nodeIds.has(id) || EMITTER_RULES.includes(id)) continue;
+            const merged = lowered.rules.find((rule) => rule.merged.includes(id));
+            fail(
+                merged
+                    ? `conflict ${id} names a rule merged into ${merged.id}; name ${merged.id}`
+                    : `conflict ${id} names no rule of this grammar`,
+            );
+        }
+    }
 
     const conflicts = meta.conflicts.map(
         (set) =>
@@ -500,7 +619,12 @@ export function emitTreeSitter(
             wordTexts.add(form.token.text);
         if (form.k === 'seq' || form.k === 'choice')
             (form.k === 'seq' ? form.items : form.alternatives).forEach(collectWords);
-        else if (form.k === 'repeat' || form.k === 'optional' || form.k === 'field')
+        else if (
+            form.k === 'repeat' ||
+            form.k === 'optional' ||
+            form.k === 'field' ||
+            form.k === 'node'
+        )
             collectWords(form.item);
     };
     lowered.rules.forEach((rule) => rule.alternatives.forEach((alt) => collectWords(alt.form)));
@@ -539,5 +663,5 @@ static const char *const OP_LITERALS[] = {${opLiterals.length ? opLiterals.map(c
 `;
 
     const packageJson = `${JSON.stringify({ name: `tree-sitter-${meta.name}`, type: 'commonjs' }, null, 4)}\n`;
-    return { grammarJs, opsH, packageJson };
+    return { grammarJs, opsH, packageJson, nodes, statements };
 }

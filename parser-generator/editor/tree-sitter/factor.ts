@@ -9,7 +9,7 @@
 // together is a conflict of its own.
 //
 // This pass moves every alternative that two or more specializations of a rule share, with the same
-// rank and the same form, into one rule of its own. The specializations that contain a set of
+// rank and the same form (labels and bindings included), into one rule of its own. The specializations that contain a set of
 // alternatives all refer to one such rule, so each alternative is derived in exactly one place. An
 // alternative that differs between specializations stays where it is. That includes an alternative
 // that is only a reference to the rule's own specialization (a pass-through), whose form names the
@@ -26,14 +26,25 @@ import {
     type LoweredRule,
 } from './lower.ts';
 
-/** The id of the rule that holds the alternatives shared by some specializations of `rule`. */
-const sharedId = (rule: LoweredRule, firstRank: number, taken: ReadonlySet<string>) => {
+/**
+ * The id of the rule that holds the alternatives shared by some specializations of `rule`. Conflicts
+ * in the metadata name it, so it uses the first label among them, which does not change when an
+ * alternative is added before it. Without a label it uses the position of the first alternative.
+ */
+const sharedId = (
+    rule: LoweredRule,
+    alternatives: readonly LoweredAlternative[],
+    taken: ReadonlySet<string>,
+) => {
     const mode = rule.mode === 'rule' ? '' : rule.mode === 'single' ? '_one' : '_run';
-    const base = `${rule.rule}${mode}__alt${firstRank}`;
+    const label = alternatives.find((alt) => alt.label)?.label;
+    const base = `${rule.rule}${mode}__${label ? `with_${label}` : `alt${alternatives[0].rank}`}`;
     let id = base;
     for (let n = 2; taken.has(id); n++) id = `${base}_${n}`;
     return id;
 };
+
+const keyOf = (alt: LoweredAlternative) => `${alt.rank}\0${alt.label ?? ''}\0${formKey(alt.form)}`;
 
 export type FactorStats = {
     /** Rules added to hold shared alternatives. */
@@ -62,7 +73,7 @@ export function factorShared(lowered: LoweredGrammar): {
         for (const rule of group) {
             alternativesBefore += rule.alternatives.length;
             for (const alt of rule.alternatives) {
-                const key = `${alt.rank}\0${formKey(alt.form)}`;
+                const key = keyOf(alt);
                 const entry = owners.get(key) ?? { alt, ids: [] };
                 entry.ids.push(rule.id);
                 owners.set(key, entry);
@@ -80,7 +91,7 @@ export function factorShared(lowered: LoweredGrammar): {
             const ids = signature.split('\0');
             const members = group.filter((rule) => ids.includes(rule.id));
             alts.sort((a, b) => a.rank - b.rank);
-            const id = sharedId(members[0], alts[0].rank, taken);
+            const id = sharedId(members[0], alts, taken);
             taken.add(id);
             sharedRules.set(signature, {
                 id,
@@ -98,7 +109,7 @@ export function factorShared(lowered: LoweredGrammar): {
             const kept: LoweredAlternative[] = [];
             const used = new Set<string>();
             for (const alt of rule.alternatives) {
-                const entry = owners.get(`${alt.rank}\0${formKey(alt.form)}`)!;
+                const entry = owners.get(keyOf(alt))!;
                 if (entry.ids.length < 2) {
                     kept.push(alt);
                     continue;

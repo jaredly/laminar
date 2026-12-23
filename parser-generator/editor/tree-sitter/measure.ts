@@ -9,13 +9,16 @@
 // `recovery` damages a small file and counts the items that survive. `--control` runs the same edits
 // on another grammar and an equivalent file. `perf` gives sizes, generation time and parse times, and
 // parses every prefix of a few files. `choices` compares the alternatives tree-sitter chose with the
-// strict matcher's, over the corpus and random texts (laminar-choices.ts).
+// strict matcher's, over the corpus and random texts (laminar-choices.ts), with the debug parser and,
+// for the labelled nodes, with the one that ships.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Language, Parser } from 'web-tree-sitter';
 import { loadGenerated } from './laminar-build.ts';
 import { addRows, measureRecovery, pct, showItems } from './recovery.ts';
-import { compareChoices, loadDebugParser } from './laminar-choices.ts';
+import { compareChoices, compareNodes, loadDebugParser } from './laminar-choices.ts';
+import { grammar as strict } from '../../../src/frontend/laminar-parser.ts';
+import { readSourceLayout } from '../../lexer.ts';
 import { corpus, sampleFiles } from './laminar-parity.ts';
 import { generatedFiles, treeSitterGenerate } from './make.ts';
 import laminarEditor from '../../../src/frontend/laminar-editor.ts';
@@ -58,6 +61,12 @@ const recoveryFiles = () =>
     corpus()
         .filter((file) => file.accepted && file.text.length > 1500 && file.text.length < 6000)
         .filter((_, index) => index % 6 === 0)
+        .map((file) => file.text);
+
+/** Many small corpus files. The few above vary by several points from one grammar to the next. */
+const manyRecoveryFiles = () =>
+    corpus()
+        .filter((file) => file.accepted && file.text.length > 600 && file.text.length < 3000)
         .map((file) => file.text);
 
 function printRows(name: string, parser: Parser, bases: string[]) {
@@ -141,6 +150,7 @@ async function perf() {
 
 async function choices(perRule: number) {
     const parser = await loadDebugParser();
+    const { parser: shipped } = await loadGenerated();
     const groups: [string, string[]][] = [
         [
             'corpus',
@@ -177,6 +187,22 @@ async function choices(perRule: number) {
         );
         for (const [kind, { n, example }] of [...kinds].sort((a, b) => b[1].n - a[1].n))
             console.log(`  ${n} ${kind}, e.g. ${JSON.stringify(example.slice(0, 70))}`);
+        let nodes = 0;
+        let wrong = 0;
+        const bad: string[] = [];
+        for (const text of texts) {
+            const result = compareNodes(text, shipped.parse(text)!.rootNode);
+            if (!result) continue;
+            nodes += result.compared;
+            wrong += result.missing.length;
+            if (result.missing.length || result.extra.length) bad.push(text);
+        }
+        const refused = bad.filter(
+            (text) => strict.traceSource('File', readSourceLayout(text).root).faults.length > 0,
+        );
+        console.log(
+            `  shipped parser: ${nodes} labelled nodes, ${wrong} not in the tree, in ${bad.length} texts (an action refused the first match in ${refused.length} of them)`,
+        );
         console.log(
             `  not in the tree under the same rule and range: ${[...unplaced].map(([k, n]) => `${k} ${n}`).join(', ') || 'none'}`,
         );
@@ -191,6 +217,8 @@ if (command === 'recovery') {
     });
     printRows('laminar, the eight-item file', parser, [recoveryBase]);
     printRows('laminar, some corpus files', parser, recoveryFiles());
+    const many = manyRecoveryFiles();
+    printRows(`laminar, ${many.length} small corpus files`, parser, many);
     const at = rest.indexOf('--control');
     if (at >= 0) {
         const control = new Parser();

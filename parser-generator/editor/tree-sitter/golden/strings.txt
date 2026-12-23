@@ -1,0 +1,55 @@
+===
+text and escapes
+===
+"a, b: \n // no comment"
+---
+(source_file
+  (string
+    text: (string_content "a, b: \\n // no comment")))
+
+===
+interpolation
+===
+"hi ${name}, ${f("in ${x}") + 1}!"
+---
+(source_file
+  (string
+    head: (string_content "hi ")
+    interp: (interpolation
+      value: (lower_identifier "name"))
+    interp: (string_content ", ")
+    interp: (interpolation
+      value: (infix_expression
+        left: (postfix_expression
+          target: (lower_identifier "f")
+          suffixes: (arguments
+            args: (string
+              head: (string_content "in ")
+              interp: (interpolation
+                value: (lower_identifier "x")))))
+        op: (operator "+")
+        right: (decimal "1")))
+    interp: (string_content "!")))
+
+===
+interpolation at both ends
+===
+"${a}${b}"
+---
+(source_file
+  (string
+    interp: (interpolation
+      value: (lower_identifier "a"))
+    interp: (interpolation
+      value: (lower_identifier "b"))))
+
+===
+an empty string
+===
+f("")
+---
+(source_file
+  (postfix_expression
+    target: (lower_identifier "f")
+    suffixes: (arguments
+      args: (string "\"\""))))

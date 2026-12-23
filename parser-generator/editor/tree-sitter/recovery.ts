@@ -164,6 +164,7 @@ export function measureRecovery(parser: Parser, base: string): RecoveryRow[] {
             row.clean++;
             row.local++;
             row.kept += untouched.length;
+            tree.delete();
             continue;
         }
         const errors = errorRanges(tree.rootNode);
@@ -174,6 +175,8 @@ export function measureRecovery(parser: Parser, base: string): RecoveryRow[] {
         const to =
             (items[Math.min(items.length - 1, Math.max(hit, 0) + 1)]?.end ?? text.length) + delta;
         if (!truncated && errors.every((e) => e.start >= from && e.end <= to)) row.local++;
+        // The trees live in the memory of the wasm module, which many files would fill.
+        tree.delete();
     }
     return [...rows.values()];
 }

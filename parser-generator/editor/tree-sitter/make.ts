@@ -17,6 +17,9 @@
 //                metadata declares that are no longer needed. It changes no file: paste the output
 //                into the metadata after reviewing it. Prefer removing a conflict from the grammar
 //                (see the Ambiguity section of docs/plans/tree-sitter-generation-plan.md).
+//   --print-nodes
+//                prints the named nodes that the labels of the grammar give, one per line, with
+//                their fields and what each field can hold. The queries are written against these.
 //   --zed-out    is refused. Queries (.scm files) are generated in phase 8 of the plan; until then
 //                the command has nothing to write there.
 //
@@ -36,7 +39,12 @@ import { grammar as self } from '../../self-lexer.ts';
 import { defaultConfig, grammarConfig, locLines, readSourceLayout } from '../../lexer.ts';
 import type { SyntaxDescription } from '../../highlight-metadata.ts';
 import { buildTokenTable } from '../tokens.ts';
-import { emitTreeSitter, type EditorMetadata, type EmitOptions } from './emit.ts';
+import {
+    emitTreeSitter,
+    type EditorMetadata,
+    type EmitOptions,
+    type EmittedGrammar,
+} from './emit.ts';
 import { lowerGrammar } from './lower.ts';
 
 const here = import.meta.dir;
@@ -101,7 +109,9 @@ export function checkMetadata(value: unknown, path: string): EditorMetadata {
     }
     if (!Array.isArray(m.conflicts)) bad('conflicts must be an array of rule-name arrays');
     if (m.priorities !== undefined && (typeof m.priorities !== 'object' || m.priorities === null))
-        bad('priorities must be an object from Rule#rank to a number');
+        bad('priorities must be an object from Rule#label or Rule#rank to a number');
+    if (m.kinds !== undefined && (typeof m.kinds !== 'object' || m.kinds === null))
+        bad('kinds must be an object from a name to an array of rules');
     return m as EditorMetadata;
 }
 
@@ -110,16 +120,24 @@ export async function loadMetadata(path: string): Promise<EditorMetadata> {
     return checkMetadata(mod.default, path);
 }
 
+/** Lower a grammar and emit it, with the nodes that its labels give. */
+export function emitCst(
+    cstText: string,
+    meta: EditorMetadata,
+    options: EmitOptions = {},
+): EmittedGrammar {
+    const syntax = syntaxFromCst(cstText);
+    const table = buildTokenTable(defaultConfig, syntax, { docComment: meta.docComment });
+    return emitTreeSitter(lowerGrammar(syntax, table, { entry: meta.entry }), table, meta, options);
+}
+
 /** The four files the generator owns, by path inside the output directory. */
 export function generatedFiles(
     cstText: string,
     meta: EditorMetadata,
     options: EmitOptions = {},
 ): Record<string, string> {
-    const syntax = syntaxFromCst(cstText);
-    const table = buildTokenTable(defaultConfig, syntax, { docComment: meta.docComment });
-    const lowered = lowerGrammar(syntax, table, { entry: meta.entry });
-    const { grammarJs, opsH, packageJson } = emitTreeSitter(lowered, table, meta, options);
+    const { grammarJs, opsH, packageJson } = emitCst(cstText, meta, options);
     return {
         'grammar.js': grammarJs,
         'src/scanner.c': readFileSync(scannerTemplate, 'utf8'),
@@ -220,6 +238,7 @@ type Args = {
     out?: string;
     check: boolean;
     printConflicts: boolean;
+    printNodes: boolean;
     zedOut?: string;
 };
 
@@ -229,6 +248,7 @@ export function parseArgs(argv: string[]): Args | { error: string } {
         metadata: defaultMetadata,
         check: false,
         printConflicts: false,
+        printNodes: false,
     };
     for (let i = 0; i < argv.length; i++) {
         const flag = argv[i];
@@ -254,6 +274,9 @@ export function parseArgs(argv: string[]): Args | { error: string } {
             case '--check':
                 args.check = true;
                 break;
+            case '--print-nodes':
+                args.printNodes = true;
+                break;
             case '--print-conflicts':
                 args.printConflicts = true;
                 break;
@@ -266,7 +289,7 @@ export function parseArgs(argv: string[]): Args | { error: string } {
     return args;
 }
 
-const usage = `usage: bun run tree-sitter -- --out <dir> [--grammar <file.cst>] [--metadata <file.ts>] [--check]\n       bun run tree-sitter -- --print-conflicts [--grammar <file.cst>] [--metadata <file.ts>]`;
+const usage = `usage: bun run tree-sitter -- --out <dir> [--grammar <file.cst>] [--metadata <file.ts>] [--check]\n       bun run tree-sitter -- --print-conflicts [--grammar <file.cst>] [--metadata <file.ts>]\n       bun run tree-sitter -- --print-nodes [--grammar <file.cst>] [--metadata <file.ts>]`;
 
 export async function main(argv: string[]): Promise<number> {
     const parsed = parseArgs(argv);
@@ -279,6 +302,16 @@ export async function main(argv: string[]): Promise<number> {
             '--zed-out is not implemented yet. Queries (highlights.scm and the other .scm files) are generated in phase 8 of docs/plans/tree-sitter-generation-plan.md. Nothing was written.',
         );
         return 2;
+    }
+    if (parsed.printNodes) {
+        const meta = await loadMetadata(parsed.metadata);
+        for (const { label, from, fields } of emitCst(readFileSync(parsed.grammar, 'utf8'), meta)
+            .nodes) {
+            console.log(`${label}  (${from.join(', ')})`);
+            for (const [name, holds] of Object.entries(fields))
+                console.log(`    ${name}: ${holds.join(' | ')}`);
+        }
+        return 0;
     }
     if (parsed.printConflicts) {
         const meta = await loadMetadata(parsed.metadata);

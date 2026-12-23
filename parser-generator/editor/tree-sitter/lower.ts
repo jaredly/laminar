@@ -8,7 +8,7 @@
 // what keeps a list of one kind from reaching into a looser one.
 //
 // The result is plain data, with no names of any language and nothing for a particular parser
-// generator. The emitter (a later phase) prints it. The guarantee is that the form accepts every
+// generator. The emitter (emit.ts) prints it. The guarantee is that the form accepts every
 // input the strict matcher accepts; it may accept more, where the matcher's choices depend on
 // backtracking order or on an action. Nothing is dropped silently: an alternative that cannot match
 // in a context is reported with a reason, and a pattern that cannot be lowered throws.
@@ -85,16 +85,28 @@ export type Form =
     | { k: 'separator'; cls: GapClass }
     /** A specialized rule, by id. */
     | { k: 'ref'; rule: string }
-    /** The binding name of a pattern item. Later phases turn it into a field. */
-    | { k: 'field'; name: string; item: Form };
+    /**
+     * The binding name of a pattern item, which the emitter prints as a field inside a labelled
+     * node. `rest` marks the tail of a statement alternative, which statements.ts makes flat (see
+     * `isStatement`).
+     */
+    | { k: 'field'; name: string; item: Form; rest?: true }
+    /**
+     * A labelled node inside an alternative: the `${...}` of a string, whose parts are lowered in
+     * place. `rule` and `rank` say which source alternative has the label.
+     */
+    | { k: 'node'; label: string; rule: string; rank: number; item: Form };
 
 export type LoweredAlternative = {
     /** The index of the alternative in its source rule: the order in which the matcher tries them. */
     rank: number;
     form: Form;
+    /** The label of the source alternative: the name of the node that it makes. */
+    label?: string;
     /**
-     * Set by factor.ts on a reference to a rule that holds alternatives shared by several
-     * specializations. It is not an alternative of the source rule itself.
+     * Set on an alternative that a later pass made and that is not one of the source rule: a
+     * reference to a rule that holds shared alternatives (factor.ts), or a flattened list
+     * (statements.ts). The alternatives it stands for have ranks of their own.
      */
     shared?: true;
 };
@@ -152,6 +164,8 @@ export type LoweredGrammar = {
     /** Sorted by id. */
     rules: LoweredRule[];
     dropped: DroppedAlternative[];
+    /** Every label of the source grammar, by rule and alternative, whether it was lowered or not. */
+    labels: NonNullable<SyntaxDescription['labels']>;
     stats: {
         /** Specialized rules reached from the entry, before and after dropping and merging. */
         specializations: { requested: number; viable: number; final: number };
@@ -236,7 +250,12 @@ export function repeat(item: Form, min: 0 | 1): Form {
 const repeatAtLeast = (item: Form, n: number): Form =>
     n <= 0 ? repeat(item, 0) : seq(...Array(n - 1).fill(item), repeat(item, 1));
 
-const field = (name: string, item: Form): Form => ({ k: 'field', name, item });
+const field = (name: string, item: Form, rest?: true): Form => ({
+    k: 'field',
+    name,
+    item,
+    ...(rest && { rest }),
+});
 
 /** A string that is equal for equal forms. `canon` renames references. */
 export function formKey(form: Form, canon: (ref: string) => string = (ref) => ref): string {
@@ -257,7 +276,9 @@ export function formKey(form: Form, canon: (ref: string) => string = (ref) => re
             case 'ref':
                 return `@${canon(f.rule)}`;
             case 'field':
-                return `${f.name}=${key(f.item)}`;
+                return `${f.name}${f.rest ? '*' : ''}=${key(f.item)}`;
+            case 'node':
+                return `${f.label}#${f.rule}#${f.rank}(${key(f.item)})`;
         }
     };
     return key(form);
@@ -276,7 +297,9 @@ export function mapRefs(form: Form, rename: (ref: string) => string): Form {
             case 'optional':
                 return optional(go(f.item));
             case 'field':
-                return field(f.name, go(f.item));
+                return field(f.name, go(f.item), f.rest);
+            case 'node':
+                return { ...f, item: go(f.item) };
             case 'ref':
                 return { k: 'ref', rule: rename(f.rule) };
             default:
@@ -298,6 +321,7 @@ export function nullable(form: Form): boolean {
         case 'optional':
             return true;
         case 'field':
+        case 'node':
             return nullable(form.item);
         default:
             return false;
@@ -324,6 +348,8 @@ export function showForm(form: Form): string {
                 return `@${f.rule}`;
             case 'field':
                 return `${f.name}:${group(f.item)}`;
+            case 'node':
+                return `${f.label}[${show(f.item)}]`;
         }
     };
     const group = (f: Form) => (f.k === 'seq' && f.items.length > 1 ? `(${show(f)})` : show(f));
@@ -356,6 +382,8 @@ const showToken = (t: Token): string => {
 // Lowering one list
 // ---------------------------------------------------------------------------------------------
 
+const BUILTINS = ['id', 'op', 'chars', 'any', '*'];
+
 type ListPat = Extract<Pat, { type: 'list' }>;
 type WrapperPat = Extract<Pat, { type: 'wrapper' }>;
 type RulePat = Extract<Pat, { type: 'rule' }>;
@@ -387,11 +415,25 @@ type Part =
           entries: number;
           min: number;
           terminal: boolean;
-          runs?: { single: Form | null; multi: Form | null; minEntries: number };
+          runs?: { name: string; single: Form; multi: Form | null; minEntries: number };
       };
 
 const isSpread = (pat: Pat) =>
     pat.type === 'rest' || pat.type === 'many' || pat.type === 'many-items';
+
+/**
+ * Whether a list is a statement and the rest of a block: two entries, the first a nested list or a
+ * rule and the second a `...x:*R` tail. When the first is one token, the token is a keyword or a
+ * prefix operator, and the tail is its operand.
+ */
+const isStatement = ({ items }: ListPat) =>
+    items.length === 2 &&
+    items[1].type === 'rest' &&
+    !items[1].multi &&
+    (items[0].type === 'list' ||
+        (items[0].type === 'rule' &&
+            items[0].rule.type === 'id' &&
+            !BUILTINS.includes(items[0].rule.text)));
 
 export type LowerOptions = {
     /** The rule that the whole input matches. */
@@ -420,6 +462,8 @@ class Lowering {
     private spec!: Specialization;
     private alternative = 0;
     private order!: LayoutOrder;
+    // Its list, when that is a statement alternative, alone or as the contents of a wrapper.
+    private statement: ListPat | null = null;
 
     constructor(
         private readonly syntax: SyntaxDescription,
@@ -479,12 +523,15 @@ class Lowering {
             for (const form of forms) {
                 if (nullable(form))
                     throw new Error(`lowering ${spec.id} alternative ${index} can match nothing`);
-                raw.alternatives.push({ rank: index, form });
+                const label = this.syntax.labels?.[spec.rule]?.[index];
+                raw.alternatives.push({ rank: index, form, ...(label && { label }) });
             }
         });
     }
 
     private lowerAlternative(pat: Pat, spec: Specialization): Form[] {
+        const own = pat.type === 'wrapper' ? pat.child : pat;
+        this.statement = own?.type === 'list' && isStatement(own) ? own : null;
         if (pat.type === 'list') {
             const mode: EntryMode = spec.mode === 'single' ? 'single' : 'real';
             return this.list(pat, spec.classes, mode);
@@ -610,7 +657,16 @@ class Lowering {
      * Lower string items starting at slot `start`, appending to `out`. A string's parts alternate
      * between text (even slots) and code (odd slots). Returns the slot after the last item.
      */
-    private stringItems(items: Pat[], start: number, out: Form[], top: boolean): number {
+    private stringItems(
+        items: Pat[],
+        start: number,
+        out: Form[],
+        top: boolean,
+        source = { rule: this.spec.rule, rank: this.alternative },
+    ): number {
+        // The label of an alternative read in place names its `${...}`, since the text beside it is
+        // a token of its own. The label of a whole string is on the alternative instead.
+        const label = top ? undefined : this.syntax.labels?.[source.rule]?.[source.rank];
         let slot = start;
         items.forEach((item, at) => {
             const last = at === items.length - 1;
@@ -628,13 +684,12 @@ class Lowering {
                 if (!this.isBuiltin(item.rule.text)) {
                     if (slot % 2 === 0)
                         this.drop('entry-count', 'code where the string holds text');
-                    out.push(
-                        seq(
-                            token({ t: 'interpolation-open' }),
-                            field(item.name.text, this.ref(item.rule.text, 'rule', ALL_CLASSES)),
-                            token({ t: 'interpolation-close' }),
-                        ),
+                    const code = seq(
+                        token({ t: 'interpolation-open' }),
+                        field(item.name.text, this.ref(item.rule.text, 'rule', ALL_CLASSES)),
+                        token({ t: 'interpolation-close' }),
                     );
+                    out.push(label ? { k: 'node', label, ...source, item: code } : code);
                     slot++;
                 } else this.unsupported(`the builtin rule ${item.rule.text} in a string`);
             } else if (item.type === 'rest' && item.multi && top && last) {
@@ -655,7 +710,10 @@ class Lowering {
             if (option.type !== 'list' || option.kind.text !== '"') return;
             const parts: Form[] = [];
             try {
-                const end = this.stringItems(option.items, slot, parts, false);
+                const end = this.stringItems(option.items, slot, parts, false, {
+                    rule,
+                    rank: index,
+                });
                 if (end === slot || (end - slot) % 2)
                     this.drop('entry-count', 'a run must keep text and code in step');
                 runs.push(seq(...parts));
@@ -678,7 +736,7 @@ class Lowering {
     }
 
     private isBuiltin(name: string) {
-        return ['id', 'op', 'chars', 'any', '*'].includes(name);
+        return BUILTINS.includes(name);
     }
 
     // -- lists ------------------------------------------------------------------------------
@@ -743,7 +801,7 @@ class Lowering {
                             entries: 1,
                             min: 0,
                             terminal: true,
-                            runs: { single, multi, minEntries: 0 },
+                            runs: { name: item.name.text, single, multi, minEntries: 0 },
                         });
                     } else {
                         parts.push({
@@ -751,6 +809,7 @@ class Lowering {
                             form: field(
                                 item.name.text,
                                 this.ref(item.rule.text, 'rule', tailClasses),
+                                pat === this.statement || undefined,
                             ),
                         });
                     }
@@ -861,10 +920,11 @@ class Lowering {
             if (part.form && rest) {
                 if (part.runs && part.runs.minEntries >= 2) {
                     // Two entries from runs alone: a run of several, or a run of one and another.
-                    const { single, multi } = part.runs;
+                    const { name, single, multi } = part.runs;
                     const unit = sep ? seq(sep, part.form) : null;
-                    if (multi && unit) branches.push(seq(multi, repeat(unit, 0), rest));
-                    if (single && unit) branches.push(seq(single, repeat(unit, 1), rest));
+                    if (multi && unit)
+                        branches.push(seq(field(name, multi), repeat(unit, 0), rest));
+                    if (unit) branches.push(seq(field(name, single), repeat(unit, 1), rest));
                 } else {
                     const units = part.min;
                     const unit = sep ? seq(sep, part.form) : null;
@@ -910,7 +970,7 @@ class Lowering {
                         );
                         continue;
                     }
-                    kept.push({ rank: alt.rank, form: result });
+                    kept.push({ ...alt, form: result });
                 }
                 if (kept.length !== raw.alternatives.length) changed = true;
                 raw.alternatives = kept;
@@ -967,7 +1027,7 @@ class Lowering {
                     continue;
                 }
                 firstOf.set(key, alt.rank);
-                alternatives.push({ rank: alt.rank, form });
+                alternatives.push({ ...alt, form });
             }
             const { spec } = raw;
             rules.push({
@@ -998,6 +1058,7 @@ class Lowering {
             entry: rename(entryId),
             rules,
             dropped,
+            labels: this.syntax.labels ?? {},
             stats: {
                 specializations: { requested, viable, final: rules.length },
                 alternatives: {
@@ -1059,7 +1120,11 @@ function prunedForm(form: Form, alive: ReadonlySet<string>): Form | string {
         }
         case 'field': {
             const result = prunedForm(form.item, alive);
-            return typeof result === 'string' ? result : field(form.name, result);
+            return typeof result === 'string' ? result : field(form.name, result, form.rest);
+        }
+        case 'node': {
+            const result = prunedForm(form.item, alive);
+            return typeof result === 'string' ? result : { ...form, item: result };
         }
     }
 }
@@ -1079,6 +1144,7 @@ export function walkRefs(form: Form, visit: (ref: string) => void) {
         case 'repeat':
         case 'optional':
         case 'field':
+        case 'node':
             walkRefs(form.item, visit);
             return;
     }

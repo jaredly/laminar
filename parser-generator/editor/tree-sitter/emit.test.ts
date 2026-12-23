@@ -11,6 +11,7 @@ import { buildTokenTable } from '../tokens.ts';
 import { emitTreeSitter, type EditorMetadata } from './emit.ts';
 import { fixture, layouts, strictAccepts } from './lower-fixtures.ts';
 import { loadParser } from './harness.ts';
+import laminarEditor from '../../../src/frontend/laminar-editor.ts';
 import { generatedFiles, syntaxFromCst, treeSitterGenerate } from './make.ts';
 import { lowerGrammar } from './lower.ts';
 
@@ -270,12 +271,7 @@ describe('names, operators and priorities', () => {
 
 describe('Laminar through the emitter', () => {
     test('the full grammar emits, and tree-sitter stops at its first undeclared conflict', () => {
-        const laminarMeta: EditorMetadata = {
-            name: 'laminar',
-            entry: 'File',
-            docComment: { prefix: '///', notFollowedBy: '/' },
-            conflicts: [],
-        };
+        const laminarMeta: EditorMetadata = { ...laminarEditor, conflicts: [] };
         const dir = writeTree(
             'laminar',
             generatedFiles(readFileSync(laminarCst, 'utf8'), laminarMeta),

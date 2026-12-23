@@ -191,6 +191,7 @@ export class Interpreter {
             case 'ref':
                 return new Set(this.ends(form.rule, at));
             case 'field':
+            case 'node':
                 return this.match(form.item, at);
         }
     }
@@ -278,6 +279,7 @@ export function sample(
             case 'ref':
                 return smallest.get(form.rule) ?? Infinity;
             case 'field':
+            case 'node':
                 return size(form.item);
         }
     };
@@ -329,6 +331,7 @@ export function sample(
                 return;
             }
             case 'field':
+            case 'node':
                 go(form.item, depth);
                 return;
         }

@@ -1,5 +1,6 @@
-// The two passes between lowering and printing (subsume.ts and factor.ts) make the same language
-// with fewer ways to derive it. Each is checked on small grammars, and both on Laminar's.
+// The passes between lowering and printing (subsume.ts, statements.ts and factor.ts) keep the language
+// of a grammar. The first and the last give it fewer derivations. Each is checked on small grammars
+// (statements.ts in statements.test.ts), and all of them together on Laminar's.
 import { describe, expect, test } from 'bun:test';
 import { classSet } from './contexts.ts';
 import { factorShared } from './factor.ts';
@@ -7,6 +8,7 @@ import { Interpreter, flatten, render, sample, seeded } from './form-interpreter
 import { cst, fixture, read } from './lower-fixtures.ts';
 import { corpus, loweredLaminar } from './laminar-parity.ts';
 import type { Form, LoweredGrammar } from './lower.ts';
+import { flattenStatements } from './statements.ts';
 import { covers, dropSubsumed } from './subsume.ts';
 
 const word = (text: string): Form => ({
@@ -59,7 +61,8 @@ describe('covers', () => {
 
 /** Simplify as the emitter does. */
 const simplify = (lowered: LoweredGrammar) =>
-    factorShared(dropSubsumed(lowered, ['upper', 'lower']).grammar).grammar;
+    factorShared(flattenStatements(dropSubsumed(lowered, ['upper', 'lower']).grammar).grammar)
+        .grammar;
 
 /** Texts drawn from a grammar and damaged copies of them, on which two grammars must agree. */
 function disagreements(before: LoweredGrammar, after: LoweredGrammar, count: number, seed: number) {
