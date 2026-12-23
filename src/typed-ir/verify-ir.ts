@@ -502,8 +502,9 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
     // not depend on it. Safety does, so it is checked on what the checker produced. A
     // specialized program may share one instance between types that differ only in this.
     const checksOwnership = !program.units.some((u) => u.id.startsWith('spec_'));
-    // Specialization works on a program whose effects are gone.
-    const checksEffects = checksOwnership && !program.effectsErased;
+    // Specialization works on a program whose effects are gone, and an instance of a
+    // definition with a `where` clause has the effects of the clause: see `methodsResolved`.
+    let checksEffects = checksOwnership && !program.effectsErased;
     /**
      * A value against the position it fills. A read-only lens position puts back what it read,
      * whether or not the whole of the lens that fills it could be replaced. So that lens writes
@@ -627,6 +628,27 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                 r.parameter >= scheme.quantified.length
             )
                 fail('Invalid row constraint');
+        const methodKeys = new Set<string>();
+        for (const c of scheme.constraints ?? []) {
+            const key = `${typeKey(c.receiver)}.${c.member}`;
+            if (!c.member || methodKeys.has(key)) fail('Invalid or duplicate method constraint');
+            methodKeys.add(key);
+            validType(c.receiver);
+            validType(c.type);
+            if (
+                c.receiver.tag !== 'variable' ||
+                !allowed.has(c.receiver.id) ||
+                c.type.tag !== 'fn' ||
+                c.type.args[0]?.tag !== 'plain'
+            )
+                fail('Invalid method constraint');
+            if (c.type.tag === 'fn' && c.type.args[0]?.tag === 'plain')
+                eq(c.receiver, c.type.args[0].value);
+            mapSemantic(c.type, (id) => {
+                if (!allowed.has(id)) fail('Unbound variable in method constraint');
+                return undefined;
+            });
+        }
         mapSemantic(scheme.type, (id) => {
             if (!allowed.has(id)) fail('Unbound variable in exported signature');
             return undefined;
@@ -732,6 +754,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
     const recursive = recursionGroups(defined);
     program.units.forEach(verifyUnit);
     function verifyUnit(u: IRUnit): void {
+        checksEffects = checksOwnership && !program.effectsErased && !u.methodsResolved;
         const origins = new Set(u.origins.map((n) => n.id));
         const emitted = new Set<string>();
         const replayed = new Set<IRBlock>();
@@ -1321,6 +1344,14 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                 fail(`Unsatisfied ${predicate} constraint`);
         };
         const instantiate = (i: Instance): SemanticType => {
+            if (i.constraint !== undefined) {
+                const c =
+                    Number.isSafeInteger(i.constraint) && u.signature.constraints?.[i.constraint];
+                if (!c || i.constraint < 0 || i.arguments.length || i.evidence?.length)
+                    return fail('Invalid forwarded method constraint');
+                eq(c.type, i.type);
+                return c.type;
+            }
             const scheme =
                 definitions.get(i.definition) ?? fail(`Unknown definition ${i.definition}`);
             const args = new Map(i.arguments.map((a) => [a.parameter, a.type]));
@@ -1332,6 +1363,26 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                 fail(
                     `Wrong specialization type arguments for ${i.definition}: expected ${scheme.quantified.join(', ')}, got ${[...args.keys()].join(', ')}`,
                 );
+            if ((i.evidence?.length ?? 0) !== (scheme.constraints?.length ?? 0))
+                fail('Wrong method evidence count');
+            const evidence: SemanticType[] = [];
+            for (const [index, c] of (scheme.constraints ?? []).entries()) {
+                const actual = instantiate(i.evidence![index]!);
+                const required = mapSemantic(c.type, (id) => args.get(id));
+                if (actual.tag !== 'fn' || required.tag !== 'fn')
+                    return fail('Method evidence must be a function');
+                if (
+                    actual.needs &&
+                    (!required.needs || typeKey(actual.needs) !== typeKey(required.needs))
+                )
+                    fail('Method evidence needs more dependencies');
+                if (!throwsWithin(actual.throws, required.throws))
+                    fail('Method evidence throws more errors');
+                const { needs: _n, throws: _t, ...from } = actual;
+                const { needs: _rn, throws: _rt, ...into } = required;
+                fits(irPlain(from), irPlain(into));
+                evidence.push(actual);
+            }
             for (const b of scheme.bounds ?? [])
                 requireBound(b.predicate, args.get(scheme.quantified[b.parameter]!)!);
             for (const r of scheme.rows ?? []) {
@@ -1348,7 +1399,16 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                     : undefined;
             const type = mapSemantic(body ?? scheme.type, (id) => args.get(id));
             eq(type, i.type);
-            effectsCover(body ?? scheme.type, i.type);
+            // A use supplies the methods as it does its arguments, so what they perform is held
+            // to the same limits.
+            const supplied = (type: SemanticType, methods: readonly SemanticType[]) =>
+                methods.length
+                    ? { tag: 'tuple' as const, items: [type, methodsType(methods)] }
+                    : type;
+            effectsCover(
+                supplied(body ?? scheme.type, scheme.constraints?.map((c) => c.type) ?? []),
+                supplied(i.type, evidence),
+            );
             return type;
         };
         const pattern = (
@@ -2627,6 +2687,12 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
 }
 
 /** The type of the function a definition creates, as its body was checked at. */
+/** What takes `methods`, so that they stand where parameters do. */
+const methodsType = (methods: readonly SemanticType[]): SemanticType => ({
+    tag: 'fn',
+    args: methods.map(irPlain),
+    result: irPlain({ tag: 'tuple', items: [] }),
+});
 function bodyType(u: IRUnit): SemanticType | undefined {
     const made = u.entry.instructions[0];
     return made?.op === 'closure'

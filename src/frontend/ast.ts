@@ -217,7 +217,19 @@ export type RejectsItem = {
     items: RejectedItems;
     loc: Loc;
 };
-export type Decl = { type: 'decl'; name: Id; ann: Type; loc: number; hosted?: true };
+/** Source method requirement; elaboration gives its type the signature's variables. */
+export type MethodConstraint = { receiver: Type; member: Id; ann: Type; loc: Loc };
+export type WhereClause = MethodConstraint[];
+/** The type of a signature with a `where` clause, which the grammar reads as one. */
+export type ConstrainedType = { ann: Type; constraints: WhereClause };
+export type Decl = {
+    type: 'decl';
+    name: Id;
+    ann: Type;
+    constraints?: WhereClause;
+    loc: number;
+    hosted?: true;
+};
 
 export type Lens =
     | Id

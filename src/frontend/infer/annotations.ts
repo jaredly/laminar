@@ -65,6 +65,11 @@ export class AnnotationResolver {
     private statedLensEffects = new WeakSet<FlowTy>();
     /** Whether an arrow that says nothing about needs has them inferred. */
     inferOmitted = true;
+    /**
+     * Whether what is read is a method a `where` clause requires. It has no body to infer
+     * from, so an arrow there that says nothing needs, throws and performs nothing.
+     */
+    private required = false;
     /** Collects the rows made for such arrows while a signature is read. */
     omitted?: number[];
     /** Whether an alias body is being expanded, which may name the defining scope's types. */
@@ -201,7 +206,7 @@ export class AnnotationResolver {
                 const effects = this.arrowEffects(t, vars);
                 const items = t.needs?.filter((item) => !('effects' in item));
                 if (items) ({ needed, thrown } = this.effectsAnnotation(items, vars, closed));
-                else if (this.inferOmitted) {
+                else if (this.inferOmitted && !this.required) {
                     needed = this.solver.fresh();
                     thrown = this.freshThrows(0);
                     for (const row of [needed, thrown])
@@ -276,6 +281,17 @@ export class AnnotationResolver {
             this.parameterEffects = outer;
         }
     }
+    /** The type of a method that a `where` clause requires, which a use of it supplies. */
+    methodAnnotation(t: Type, vars: Map<string, Ty>): Ty {
+        const outer = this.parameterEffects;
+        this.required = this.parameterEffects = true;
+        try {
+            return this.valueAnnotation(t, vars);
+        } finally {
+            this.required = false;
+            this.parameterEffects = outer;
+        }
+    }
     /**
      * The effect variable of a written arrow, from its `!` terms. With none it is inferred;
      * with any, they are all it may perform.
@@ -284,6 +300,7 @@ export class AnnotationResolver {
         const items = t.needs?.flatMap((item) => ('effects' in item ? [item] : [])) ?? [];
         const loc = t.loc ?? NOWHERE;
         if (!items.length) {
+            if (this.required) return this.effectSet([], loc, vars);
             // A declared type has no body to infer from.
             if (!this.inferOmitted)
                 this.context.error(
@@ -371,6 +388,8 @@ export class AnnotationResolver {
     }
     /** A declared type has no body to infer a lens's effects from either. */
     private requireLensEffects(lens: FlowTy, loc: number): void {
+        if (this.required && lens.tag === 'flow' && !this.statedLensEffects.has(lens))
+            this.solver.effects.limit(lens.effects, { names: [], vars: [], loc, parameter: true });
         if (!this.inferOmitted && !this.statedLensEffects.has(lens))
             this.context.error(
                 'missing-effects',

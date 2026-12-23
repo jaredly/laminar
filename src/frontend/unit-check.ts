@@ -217,7 +217,16 @@ export function settleRejection(
     // so the last logical item is the last one, whatever it is. An `impl` is one item as
     // written, however many it expands to, so any of those may be what is refused.
     const { names, imported } = writtenView(outer, scope);
-    const prepared = prepareFile(block.items, names, imported, transform);
+    const prepared = prepareFile(
+        block.items,
+        names,
+        imported,
+        transform,
+        undefined,
+        true,
+        undefined,
+        checker.methodClauses,
+    );
     checker.noteNames(prepared.names);
     const last = block.items.length - 1;
     const earlier = prepared.errors.find((e) => e.source < last);
@@ -514,6 +523,7 @@ export function analyze(source: string, options: UnitCheckOptions) {
         options.schemaImports,
         options.schemaImports !== undefined,
         docs,
+        checker.methodClauses,
     );
     // A mistake in one item is no reason to say nothing about the others.
     const problems: Diagnostic[] = [],

@@ -12,7 +12,7 @@ import type { CheckedInterface } from './frontend/check.ts';
 import type { DefinitionId, Elaboration } from './frontend/elaborated.ts';
 import type { EffectSightings } from './effect-sightings.ts';
 import { effectPrinter, displayEffect } from './effects.ts';
-import { effectPositions, type Scheme } from './frontend/types.ts';
+import { effectPositions, withMethods, type Scheme } from './frontend/types.ts';
 import type { LensOrigin, PassedValue, ThrowSighting } from './throws.ts';
 
 export type { DefinitionId } from './frontend/elaborated.ts';
@@ -262,11 +262,11 @@ export function buildEffectProvenance(
         sightings: ReadonlyMap<DefinitionId, () => EffectSightings>;
     },
 ): ThrowProvenanceGraph {
-    const listed = functions(input, ({ body, effects }) =>
+    const listed = functions(input, ({ body, effects, constraints }) =>
         body.tag === 'fn' && effects
             ? effectPrinter(
                   effects,
-                  effectPositions(body).given,
+                  effectPositions(withMethods(body, constraints)).given,
                   true,
               )(body.effects).filter((term) => !term.startsWith('...'))
             : [],

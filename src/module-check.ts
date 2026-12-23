@@ -12,6 +12,7 @@ import type { CheckedInterface } from './frontend/check.ts';
 import { isTypeDecl, type Linear, type FlatTopItem } from './frontend/ast.ts';
 import {
     resolveDecl,
+    resolveConstraints,
     resolveItem,
     resolveType,
     type Expansion,
@@ -26,6 +27,7 @@ import { isBuiltinTypeName, isPreludeTypeName } from './frontend/type-names.ts';
 import { importScheme } from './core/ir-scheme.ts';
 import { lowerTypedProgram } from './typed-ir/lower-typed.ts';
 import { finalizeConstants } from './finalize-constants.ts';
+import { resolveMethodEvidence } from './specialize/method-evidence.ts';
 import { constantPool, type ConstantPool } from './constants.ts';
 import { isElaboration, type AnalysisDefinition } from './frontend/elaborated.ts';
 import { TypeDiagnostic, mapFlow, mapType, type Ty } from './frontend/types.ts';
@@ -406,6 +408,7 @@ export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedPr
                         ...n,
                         name: { ...n.name, text: localValues.get(n.name.text) ?? n.name.text },
                         ann: resolveType(n.ann, localScope.types),
+                        constraints: resolveConstraints(n, localScope.types),
                     };
                 if (n.type === 'rejects') return n;
                 if (n.type === 'test') return { ...n, body: resolveItem(n.body, localScope) };
@@ -578,9 +581,11 @@ export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedPr
                             hidden.add(t.name);
                         return undefined;
                     });
-                if (exp.kind === 'value')
-                    inspect(checked.interface.values.get(exp.identity)!.scheme.body);
-                else {
+                if (exp.kind === 'value') {
+                    const scheme = checked.interface.values.get(exp.identity)!.scheme;
+                    inspect(scheme.body);
+                    scheme.constraints?.forEach((constraint) => inspect(constraint.type));
+                } else {
                     const definition = checked.interface.types.get(exp.identity)!;
                     if (definition.kind === 'nominal') {
                         if (!definition.opaque) inspect(definition.backing);
@@ -980,13 +985,14 @@ export function checkProgram(root: SourceUnit, split: SplitOptions) {
 }
 
 /**
- * Lower a previously analyzed graph once, preserving source and nominal metadata, and evaluate
- * its constants (`finalizeConstants`): this is what every compilation path and run is given.
+ * Lower a previously analyzed graph once, preserving source and nominal metadata, resolve its
+ * `where` clauses (`resolveMethodEvidence`) and evaluate its constants (`finalizeConstants`): this is what every compilation path and run is given.
  */
 export function lowerCheckedProgram(checked: CheckedProgram) {
     const lowered = lowerCheckedUnits(checked);
     try {
-        return finalizeConstants(lowered, { lowering: checked.lowering });
+        const resolved = resolveMethodEvidence(lowered, checked.lowering);
+        return finalizeConstants(resolved, { lowering: checked.lowering });
     } catch (e) {
         throw backendError(e, checked.graph.sources, lowered);
     }
@@ -994,8 +1000,8 @@ export function lowerCheckedProgram(checked: CheckedProgram) {
 
 /**
  * The lowered units of a checked graph as they are, the initializer of each constant in its
- * unit and nothing evaluated. It is `lowerCheckedProgram` before constants are finalized, for
- * what inspects them (`evaluateConstants`); it is not a program to run or compile.
+ * unit and nothing evaluated, and `where` clauses unresolved. It is `lowerCheckedProgram` before
+ * either, for what inspects them (`evaluateConstants`); it is not a program to run or compile.
  */
 export function lowerCheckedUnits(checked: CheckedProgram) {
     try {
@@ -1094,7 +1100,9 @@ export function checkProgramTests(root: SourceUnit, split: SplitOptions, depende
                 };
                 let finished: typeof lowered;
                 try {
-                    finished = finalizeConstants(lowered, { known: constants });
+                    finished = finalizeConstants(resolveMethodEvidence(lowered), {
+                        known: constants,
+                    });
                 } catch (e) {
                     throw backendError(e, checked.graph.sources, lowered);
                 }

@@ -625,6 +625,7 @@ export function expandImpls(
                             ...pending,
                             name: { ...pending.name, text: block.prefix + pending.name.text },
                             ann: resolveType(pending.ann, block.scope.types),
+                            constraints: resolveConstraints(pending, block.scope.types),
                         },
                         source,
                     };
@@ -688,7 +689,11 @@ export function expandImpls(
         }
         if (item.type === 'decl') {
             const entry = {
-                item: { ...item, ann: resolveType(item.ann, imported.types) },
+                item: {
+                    ...item,
+                    ann: resolveType(item.ann, imported.types),
+                    constraints: resolveConstraints(item, imported.types),
+                },
                 source: at,
             };
             output.push(entry);
@@ -1594,4 +1599,13 @@ export function resolveItem<Item extends Linear>(
         }
     };
     return linear(body, scope.values) as Item;
+}
+
+/** Rewrite types in a clause, preserving its receiver variable and source positions. */
+export function resolveConstraints(declaration: Decl, types: ReadonlyMap<string, string>) {
+    return declaration.constraints?.map((c) => ({
+        ...c,
+        receiver: resolveType(c.receiver, types),
+        ann: resolveType(c.ann, types),
+    }));
 }

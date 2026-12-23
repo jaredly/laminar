@@ -126,6 +126,8 @@ type Outcome = {
 };
 
 export function call(ctx: InferVisitContext, n: Application, env: Env, lensResult: boolean): View {
+    // A member that a `where` clause selects may say what the receiver is.
+    ctx.solveMethods();
     const selected = selectMethod(ctx, n, env);
     const lenses = setUpLenses(ctx, n, selected.args, env);
     const { node, receiver } = chooseCallee(ctx, n, env, selected);
@@ -140,6 +142,8 @@ export function call(ctx: InferVisitContext, n: Application, env: Env, lensResul
     checkLensConflicts(ctx, site);
     const outcome = callType(ctx, site, callee, resolved, args);
     unifyCallee(ctx, site, callee, resolved, outcome);
+    // The arguments may have said which members the callee's `where` clause selects.
+    ctx.solveMethods();
     recordEffects(ctx, site, callee, resolved, outcome, passedTypes);
     recordThrows(ctx, site, callee, resolved, outcome, passedTypes);
     const { what, borrowed, restore } = settleLenses(ctx, site, outcome);
@@ -182,8 +186,13 @@ function selectMethod(
     if (candidate) {
         const placeType = placeReceiverType(ctx, candidate.target, env);
         if (placeType !== undefined) {
+            const { name, loc } = n.method!;
             const owner = nominalOwner(ctx, placeType);
-            if (owner !== undefined) {
+            const required = ctx.constrainedCallee(placeType, name, loc, env);
+            if (required) {
+                node = required;
+                args = [candidate.target, ...n.args];
+            } else if (owner !== undefined) {
                 const qualified = `${owner}.${n.method!.name}`;
                 if (env.get(qualified)?.scheme !== undefined) {
                     node = methodCallee(ctx, owner, n.method!.name, n.method!.loc, env);
@@ -244,9 +253,11 @@ function chooseCallee(
     let receiver: Ty | undefined;
     if (selected.pending) {
         receiver = ctx.linear(selected.pending, env);
+        const { name, loc } = n.method!;
         const owner = nominalOwner(ctx, receiver);
-        if (owner === undefined) methodReceiver(ctx, receiver, n.method!.name, n.method!.loc);
-        node = methodCallee(ctx, owner, n.method!.name, n.method!.loc, env);
+        const required = ctx.constrainedCallee(receiver, name, loc, env);
+        if (!required && owner === undefined) methodReceiver(ctx, receiver, name, loc);
+        node = required ?? methodCallee(ctx, owner!, name, loc, env);
     }
     if (node !== n.fn)
         ctx.builder.methodCalls.push({
@@ -1043,7 +1054,7 @@ function placeReceiverType(ctx: InferVisitContext, n: Linear | Lens, env: Env): 
  * The canonical name of the type whose visible members a dot call may select. Type
  * arguments take no part; a type variable or a structural type has no members to select.
  */
-function nominalOwner(ctx: InferVisitContext, type: Ty): string | undefined {
+export function nominalOwner(ctx: InferVisitContext, type: Ty): string | undefined {
     const t = ctx.solver.shape(type);
     if (t.tag !== 'con') return undefined;
     const kind = ctx.nominal.typeDefinitions.get(t.name)?.kind;

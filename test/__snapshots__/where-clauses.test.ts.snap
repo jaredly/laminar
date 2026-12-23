@@ -1,0 +1,133 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`where clause syntax and signatures (phase 1) snapshots one and several constraints 1`] = `
+[
+  {
+    "ann": {
+      "args": [
+        {
+          "text": "a",
+          "type": "id",
+        },
+      ],
+      "body": {
+        "text": "String",
+        "type": "id",
+      },
+      "type": "fn",
+    },
+    "constraints": [
+      {
+        "ann": {
+          "args": [
+            {
+              "text": "a",
+              "type": "id",
+            },
+          ],
+          "body": {
+            "text": "String",
+            "type": "id",
+          },
+          "type": "fn",
+        },
+        "member": {
+          "text": "show",
+          "type": "id",
+        },
+        "receiver": {
+          "text": "a",
+          "type": "id",
+        },
+      },
+    ],
+    "name": {
+      "text": "f",
+      "type": "id",
+    },
+    "type": "decl",
+  },
+]
+`;
+
+exports[`where clause syntax and signatures (phase 1) snapshots one and several constraints 2`] = `
+[
+  {
+    "ann": {
+      "args": [
+        {
+          "text": "a",
+          "type": "id",
+        },
+      ],
+      "body": {
+        "text": "String",
+        "type": "id",
+      },
+      "type": "fn",
+    },
+    "constraints": [
+      {
+        "ann": {
+          "args": [
+            {
+              "text": "a",
+              "type": "id",
+            },
+          ],
+          "body": {
+            "text": "String",
+            "type": "id",
+          },
+          "type": "fn",
+        },
+        "member": {
+          "text": "show",
+          "type": "id",
+        },
+        "receiver": {
+          "text": "a",
+          "type": "id",
+        },
+      },
+      {
+        "ann": {
+          "args": [
+            {
+              "text": "a",
+              "type": "id",
+            },
+          ],
+          "body": {
+            "items": [],
+            "type": "tuple",
+          },
+          "type": "fn",
+        },
+        "member": {
+          "text": "visit",
+          "type": "id",
+        },
+        "receiver": {
+          "text": "a",
+          "type": "id",
+        },
+      },
+    ],
+    "name": {
+      "text": "f",
+      "type": "id",
+    },
+    "type": "decl",
+  },
+]
+`;
+
+exports[`where clause syntax and signatures (phase 1) supports multiline bracket contents and stable formatting 1`] = `
+"f :: (a) => String where [
+    a.show: (a) => String
+    a.visit: (a) => ()
+]
+fn f(a) a.show()
+"
+`;

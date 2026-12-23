@@ -125,6 +125,14 @@ export interface InferVisitContext extends InferContext {
     /** Run the `arms` of `n` as paths that join again, each from the state they all start in. */
     joinArms(n: Linear, env: Env, roots: Root[], arms: BranchArm[]): void;
 
+    /** Find the member for each method requirement whose receiver is now known. */
+    solveMethods(): void;
+    /**
+     * What a dot call of `member` on `receiver` calls, if the definition's `where` clause has
+     * it. Refuses one on a type variable of the signature that the clause does not mention.
+     */
+    constrainedCallee(receiver: Ty, member: string, loc: number, env: Env): Linear | undefined;
+
     /** The binding `name` names in `env`. */
     lookup(env: Env, name: string, loc: number, near?: readonly string[]): Binding;
     /** The place a field lens or field access names. */
