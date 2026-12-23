@@ -106,7 +106,65 @@ export type Binding = {
      */
     replaceable?: Ty;
 };
-export type Env = Map<string, Binding>;
+/**
+ * The names in scope, in two layers. The globals are the published definitions every scope of
+ * a checker sees, each with a scheme. The locals are what a scope binds, and what a group's
+ * members are bound as. `child` copies only the locals, so a scope or branch that binds names
+ * leaves its parent as it was, and every scope shares the globals.
+ */
+export class Env {
+    private readonly own: Map<string, Binding>;
+    /** Where each global is in the order the globals were given: the order of `names`. */
+    private readonly order: ReadonlyMap<string, number>;
+    constructor(
+        private readonly globals: ReadonlyMap<string, Binding>,
+        own: Map<string, Binding> = new Map(),
+        order?: ReadonlyMap<string, number>,
+    ) {
+        this.own = own;
+        this.order = order ?? new Map([...globals.keys()].map((name, i) => [name, i]));
+    }
+    /** An environment with no globals and no locals. */
+    static empty(): Env {
+        return new Env(new Map());
+    }
+    get(name: string): Binding | undefined {
+        return this.own.get(name) ?? this.globals.get(name);
+    }
+    has(name: string): boolean {
+        return this.own.has(name) || this.globals.has(name);
+    }
+    /** Bind `name` as a local, shadowing any global of that name. */
+    set(name: string, binding: Binding): void {
+        this.own.set(name, binding);
+    }
+    /** A scope inside this one: its own locals, starting from these, and the same globals. */
+    child(): Env {
+        return new Env(this.globals, new Map(this.own), this.order);
+    }
+    /**
+     * Every name in scope, each once, in the order a single map of the globals and then the
+     * locals would give. For spelling suggestions, where ties are decided by order.
+     */
+    names(): string[] {
+        return [
+            ...this.globals.keys(),
+            ...[...this.own.keys()].filter((name) => !this.globals.has(name)),
+        ];
+    }
+    /**
+     * The locals, with their names, in the order the same single map would give: a local that
+     * shadows a global keeps that global's place, which comes first. Globals are not included.
+     * Group members are locals, so a caller that must skip those with a scheme does so itself.
+     */
+    locals(): [string, Binding][] {
+        const shadowing: [string, Binding][] = [],
+            others: [string, Binding][] = [];
+        for (const entry of this.own) (this.globals.has(entry[0]) ? shadowing : others).push(entry);
+        shadowing.sort((a, b) => this.order.get(a[0])! - this.order.get(b[0])!);
+        return [...shadowing, ...others];
+    }
+}
 /** A spread's value: what it holds now, what it held before any moves, and the emptied fields. */
 export type SpreadValue = { current: Ty; original: Ty; holes: Set<string> };
 export type View = {

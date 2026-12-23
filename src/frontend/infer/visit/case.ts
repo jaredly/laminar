@@ -15,7 +15,14 @@ import {
     tuple,
     type Ty,
 } from '../../types.ts';
-import type { Binding, Borrow, Env, OnceParameters, Root, View } from '../context.ts';
+import {
+    Env,
+    type Binding,
+    type Borrow,
+    type OnceParameters,
+    type Root,
+    type View,
+} from '../context.ts';
 import { readOnlyPart } from '../lens-mode.ts';
 import { commonOnceParameters } from '../places.ts';
 import type { InferVisitContext } from './context.ts';
@@ -33,7 +40,7 @@ function focusOwner(
 function matchFocus(ctx: InferVisitContext, pat: Pat, scrutinee: Ty): void {
     ctx.matchingFocus = true;
     try {
-        ctx.pattern(pat, scrutinee, new Map());
+        ctx.pattern(pat, scrutinee, Env.empty());
     } finally {
         ctx.matchingFocus = false;
     }
@@ -177,7 +184,10 @@ function openFocus(
         id: loan.id,
         at,
     };
-    if (!owner.root.shared) owner.root.borrows.add(protection);
+    if (!owner.root.shared) {
+        ctx.ownership.assertLocal(owner.root);
+        owner.root.borrows.add(protection);
+    }
     ctx.builder.borrows.push({
         id: loan.id,
         node: ctx.builder.node(written),
@@ -244,7 +254,8 @@ export function lensCase(ctx: InferVisitContext, n: Lens & { type: 'case' }, env
     const scrutinee = scrutinize(ctx, n, env);
     if (!n.cases.length) ctx.error('empty-case', n.loc, 'Case requires at least one branch');
     ctx.nominal.hintPatterns(n.cases.map((arm) => arm.pat));
-    const roots = [...new Set([...env.values()].map((b) => b.root))];
+    // Globals are not roots: no arm can change or lend one, so they are the same in every arm.
+    const roots = [...new Set(env.locals().map(([, b]) => b.root))];
     type Snapshot = {
         type: Ty;
         empty: Step[][];
@@ -328,7 +339,7 @@ export function lensCase(ctx: InferVisitContext, n: Lens & { type: 'case' }, env
     const replaceable = ctx.solver.fresh();
     const arms = n.cases.map((arm, at) => {
         restore(initial);
-        const sub = new Map(env);
+        const sub = env.child();
         if (arm.focus) matchFocus(ctx, arm.pat, scrutinee);
         else ctx.armPattern(n.cases, at, scrutinee, sub);
         const start = ctx.builder.transitions.length;
@@ -416,7 +427,7 @@ export function lensCase(ctx: InferVisitContext, n: Lens & { type: 'case' }, env
                 ),
             );
             if (lost) {
-                const name = [...env].find(([, b]) => b.root === use.root)?.[0];
+                const name = env.locals().find(([, b]) => b.root === use.root)?.[0];
                 ctx.error(
                     'branch-state',
                     n.loc,
@@ -530,7 +541,8 @@ export function caseBody(
         result = ctx.solver.fresh();
     if (!n.cases.length) ctx.error('empty-case', n.loc, 'Case requires at least one branch');
     ctx.nominal.hintPatterns(n.cases.map((arm) => arm.pat));
-    const roots = [...new Set([...env.values()].map((b) => b.root))];
+    // Globals are not roots: no arm can change or lend one, so they are the same in every arm.
+    const roots = [...new Set(env.locals().map(([, b]) => b.root))];
     const kind = ctx.explain.branchKind(n);
     // Said here, before the patterns that stand for `then` and `else` would say it.
     if (kind !== 'match')
@@ -549,7 +561,7 @@ export function caseBody(
         n.cases.map((branch, at) => ({
             node: branch.body,
             run: () => {
-                const sub = new Map(env);
+                const sub = env.child();
                 if (branch.focus) matchFocus(ctx, branch.pat, scrutinee);
                 else ctx.armPattern(n.cases, at, scrutinee, sub);
                 return () => {

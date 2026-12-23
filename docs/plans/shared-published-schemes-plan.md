@@ -177,7 +177,7 @@ measured `fork` falling from 2.2 ms to 0.28 ms, and `checkGroup` from 5.8 ms to 
 - Remove the `structuredClone` calls that protected schemes and types: `definitions`,
   `typeDefinitions`, `checkedInterface`, `fork`, `functionsDelta` and `restore`.
 
-### Phase 3: Split `Env` into locals and globals (simple)
+### Phase 3: Split `Env` into locals and globals (simple) — complete
 
 Globals are still built eagerly here, so this is a mechanical change that the type checker drives.
 
@@ -190,6 +190,47 @@ Globals are still built eagerly here, so this is a mechanical change that the ty
 - Use `locals()` for the `roots` that `case.ts` (two places) and `try.ts` save, and for `states`.
 - `put` already refuses a global with `immutable-definition`. Have the other ownership code that changes a
   root, such as adding a loan, throw an internal error for one, so that decision 3 is checked everywhere.
+
+Deviations: `Env` is a class in `src/frontend/infer/context.ts` over the eager globals map, with a
+name-to-position index of the globals built once per environment. `locals()` returns entries, not
+values, since `case.ts` needs the name of a root. It keeps the order a single map gave: a local that
+shadows a global comes first, in the global's place, then the other locals in the order they were bound.
+Spelling suggestions use `names()`, which is the old key order exactly. A randomised comparison against
+the old `Map` model (scopes, copies, shadowing, 3,000 trials) matched on `names`, `locals`, `get` and
+`has`; it lived outside the repo.
+
+Walks of the whole environment, and what replaced them:
+- `PlaceEnvironment.states` used `values()` then skipped schemes: now `locals()` then the same filter.
+  Every global has a scheme, so the output is the same.
+- `case.ts` (both `roots`), `try.ts` (`roots`): now `locals()`, de-duplicated as before. The old
+  roots also held each global's root. A global can never be a lens target (`alias` and `fieldPlace`
+  refuse a scheme, and `aslens` drops them), so no borrow, emptying or move reaches one, its state never
+  changes, and `external`, `joinArms`, `caughtState` and the snapshots treat it as nothing. Dropping
+  it is therefore the same.
+- `case.ts` name lookup for a root (`[...env].find`): now `locals()`. A global root never reaches it,
+  since nothing can consume one.
+- `lambda.ts` (`sub.values()` filtered by parameter ids): now `locals()`. Parameter ids are never
+  global ids.
+- `unbound` and the suggestion calls (`env.keys()`): now `names()`, same order.
+
+Group members are locals with a scheme, as the plan says. Their roots stay in the `roots` lists, as
+before, since the old code did not skip them there. `states` skips them, as before.
+
+Internal guard: `PlaceEnvironment` records the root of each global, and `assertLocal` throws a plain
+`Error` for one. It is called in `put` after the `immutable-definition` check, in `restorePaths`, `lend`,
+`viewOf`, `markShared`, the two borrow registrations in `let.ts`, and the owner's borrow in `openFocus`.
+No legitimate path reaches it (see above, and a focus owner is always a generated or lens-parameter name).
+No user-facing diagnostic changed. Test expectations and snapshots did not change.
+
+Benchmark after this phase (`bun run bench:check-scaling`, run alone, best of two; ms per declaration).
+This is a different session from phase 2, so compare it with the trial, not with the phase 2 row:
+
+| Shape       | 50   | 100  | 200  | 400  | 800  |
+| ----------- | ---- | ---- | ---- | ---- | ---- |
+| one-line    | -    | 0.73 | 0.85 | 1.12 | 1.86 |
+| five-line   | -    | 1.07 | 1.33 | 1.58 | 2.28 |
+| two-case    | -    | 0.41 | 0.60 | 1.07 | 2.03 |
+| test        | 1.48 | 1.88 | 2.51 | -    | -    |
 
 ### Phase 4: Import schemes on first use (complex)
 

@@ -146,7 +146,7 @@ export function lambda(
     const uses = captureUses(n.body, bound, (node) =>
         Boolean(ctx.options.recovery?.regions.has(nodeId(node)!)),
     );
-    const sub = new Map(env),
+    const sub = env.child(),
         vars = new Map<string, Ty>();
     const captureRoots: Root[] = [];
     const { lensCaptures, lensEnds } = captureLenses(ctx, n, env, sub, uses, captureRoots);
@@ -167,7 +167,11 @@ export function lambda(
     const functionRoots = [
         ...new Set([
             ...captureRoots,
-            ...[...sub.values()].filter((b) => parameterIds.has(b.id!)).map((b) => b.root),
+            ...sub
+                .locals()
+                .map(([, b]) => b)
+                .filter((b) => parameterIds.has(b.id!))
+                .map((b) => b.root),
             ...exits.map((e) => e.root.root),
         ]),
     ];

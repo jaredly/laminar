@@ -717,7 +717,7 @@ export class Inferencer implements InferVisitContext {
         const cause = this.options.recovery?.poisoned.get(name);
         if (cause) throw new PoisonedUse(name, loc, cause);
         const members = new Set(
-            [...(this.options.declaredNames?.members ?? []), ...env.keys()].filter((v) =>
+            [...(this.options.declaredNames?.members ?? []), ...env.names()].filter((v) =>
                 memberName(v),
             ),
         );
@@ -783,7 +783,7 @@ export class Inferencer implements InferVisitContext {
                       found.map((v) => `\`${v}\``),
                       'or',
                   )}`
-                : `Unbound name ${name}${this.meant(name, [...near, ...env.keys()])}`,
+                : `Unbound name ${name}${this.meant(name, [...near, ...env.names()])}`,
         );
     }
     /** Keep each operand while the ones after it are evaluated. */
@@ -3428,7 +3428,7 @@ export class Inferencer implements InferVisitContext {
             // Transfer the owned final contents into cleanup-local storage. These
             // bindings do not borrow an enclosing owner and need not be refilled.
             const final = this.ownership.consume(temporary, n.loc);
-            const sub = new Map(env);
+            const sub = env.child();
             this.pattern(n.pat, final, sub);
             this.nominal.closeMatch([n.pat], n.loc);
             // A cleanup runs when its lens ends, perhaps outside the block that created it.
