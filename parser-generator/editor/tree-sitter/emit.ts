@@ -15,10 +15,11 @@
 //     alternative is a hidden rule of its own, shown under the name of its label.
 //   - The bindings of a labelled alternative are fields of its node. Those of an unlabelled one are
 //     not printed, because they would become fields of whatever node is around it.
-//   - Leaf tokens are visible: the name tokens (one per first-character class), number and hex, char, string_content,
-//     comment, doc_comment and punct. Operators are the `operator` node, and the literal operators
-//     are anonymous nodes with their own text.
-//   - Gap separators are scanner tokens, and so is every operator. Whitespace is an extra.
+//   - Leaf tokens are visible: the name tokens (one per first-character class), number and hex, char,
+//     string_content with an escape_sequence for each escape in it, comment, doc_comment and punct.
+//     Operators are the `operator` node, and the literal operators are anonymous nodes with their own
+//     text. The result lists them (leaves.ts), for the queries.
+//   - Gap separators are scanner tokens, and so are operators and doc comments. Whitespace is an extra.
 
 import type { GapClass } from './contexts.ts';
 import { factorShared } from './factor.ts';
@@ -29,10 +30,12 @@ import {
     type NodeShape,
     type RuleKinds,
 } from './labels.ts';
+import { reachableLeaves, ROOT, type Leaf, type LeafKind } from './leaves.ts';
 import { flattenStatements, type StatementInfo } from './statements.ts';
 import { dropSubsumed } from './subsume.ts';
 import type { Form, LoweredAlternative, LoweredGrammar, Token } from './lower.ts';
 import { nullable, walkRefs } from './lower.ts';
+import type { CaptureSpec } from '../../highlight-metadata.ts';
 import type { TokenTable } from '../tokens.ts';
 
 /** Facts about one language that the generator cannot read from the grammar. */
@@ -61,6 +64,11 @@ export type EditorMetadata = {
      * have to agree on what each field holds, and a field agrees if it holds rules of one kind.
      */
     kinds?: RuleKinds;
+    /**
+     * What `highlights.scm` says beyond the kinds of the tokens: the words that are keywords, and the
+     * roles of bindings. These are the ones that the web highlighter has.
+     */
+    highlight?: { keywords: readonly string[]; captures: readonly CaptureSpec[] };
 };
 
 /** How to print a grammar, beyond the facts of the language. */
@@ -85,6 +93,10 @@ export type EmittedGrammar = {
     packageJson: string;
     /** The named nodes that labels give, with their fields. */
     nodes: NodeShape[];
+    /** The leaf nodes, with what each is lexically. */
+    leaves: Leaf[];
+    /** The alternatives of the source grammar that a parse can take, as `Rule#rank`. */
+    alternatives: ReadonlySet<string>;
     /** What the labels of statement alternatives name (see statements.ts). */
     statements: StatementInfo[];
 };
@@ -111,6 +123,8 @@ const FIXED_EXTERNALS = [
     '_gt_close',
     '_op',
     '_error_sentinel',
+    'doc_comment',
+    '_string_text',
 ];
 
 /** Rules of the emitted grammar that are not lowered rules, and may still be in a conflict. */
@@ -212,12 +226,8 @@ function printToken(token: Token, p: Printer): string {
             return `$.${tokenForClass(token.class, p)}`;
         case 'name': {
             if (!token.except?.length) return '$._name';
-            const kept = nameTokens(table).filter(
-                (t) => !token.except!.some((id) => t.id === `${classRuleName(id)}_identifier`),
-            );
-            return kept.length === 1
-                ? `$.${kept[0].id}`
-                : `choice(${kept.map((t) => `$.${t.id}`).join(', ')})`;
+            const kept = namesOf(token, table).map((id) => `$.${id}`);
+            return kept.length === 1 ? kept[0] : `choice(${kept.join(', ')})`;
         }
         case 'operator':
             return '$.operator';
@@ -225,20 +235,10 @@ function printToken(token: Token, p: Printer): string {
             return '$.string_content';
         case 'open':
         case 'close': {
-            const wrapper = token.wrapper;
-            if (table.angles && wrapper === table.angles.open)
-                return token.t === 'open'
-                    ? `alias($._lt_open, ${JSON.stringify(table.angles.open)})`
-                    : `alias($._gt_close, ${JSON.stringify(table.angles.close)})`;
-            // A wrapper kind is either a plain delimiter pair or its paired form, such as `[:` ... `:]`.
-            const plain = table.wrappers.find((w) => w.open === wrapper);
-            const paired = table.wrappers.find((w) => w.paired?.open === wrapper);
-            if (plain) return JSON.stringify(token.t === 'open' ? plain.open : plain.close);
-            if (paired?.paired)
-                return JSON.stringify(
-                    token.t === 'open' ? paired.paired.open : paired.paired.close,
-                );
-            fail(`wrapper ${wrapper} is not in the token table`);
+            const text = JSON.stringify(delimiter(token, table));
+            if (table.angles && token.wrapper === table.angles.open)
+                return `alias($.${token.t === 'open' ? '_lt_open' : '_gt_close'}, ${text})`;
+            return text;
         }
         case 'quote':
             if (!table.strings) fail('the grammar has a string but the token table has none');
@@ -252,16 +252,70 @@ function printToken(token: Token, p: Printer): string {
     }
 }
 
-/** A word set (`true|false`) is keywords: string literals that the word token extracts. */
-function wordSet(source: string, table: TokenTable): string {
+/** The leaf nodes that `printToken` makes of a token. */
+function leavesOf(token: Token, table: TokenTable): Omit<Leaf, 'within'>[] {
+    const named = (kind: LeafKind, ...types: string[]) =>
+        types.map((type) => ({ type, named: true, kind }));
+    const anonymous = (kind: LeafKind, ...types: string[]) =>
+        types.map((type) => ({ type, named: false, kind }));
+    switch (token.t) {
+        case 'literal':
+            return anonymous(token.lexeme, token.text);
+        case 'class': {
+            if (token.class === 'word-set')
+                return anonymous('word', ...wordsOf(token.source, table));
+            if (token.class === 'char') return named('character', 'char');
+            const cls = table.names.classes.find((c) => c.id === token.class)!;
+            return named(cls.kind, classRules(table).get(cls.id)!);
+        }
+        case 'name':
+            return named('name', ...namesOf(token, table));
+        case 'operator':
+            return named('operator', 'operator');
+        case 'text':
+            return [...named('text', 'string_content'), ...named('escape', 'escape_sequence')];
+        case 'quote':
+            return anonymous('quote', table.strings!.quote);
+        case 'interpolation-open':
+            return anonymous('delimiter', table.strings!.interpolation.open);
+        case 'interpolation-close':
+            return anonymous('delimiter', table.strings!.interpolation.close);
+        case 'open':
+        case 'close':
+            return anonymous('delimiter', delimiter(token, table));
+    }
+}
+
+/** The name tokens that a `name` takes. */
+const namesOf = (token: Token & { t: 'name' }, table: TokenTable): string[] =>
+    nameTokens(table)
+        .map((t) => t.id)
+        .filter((id) => !token.except?.some((cls) => id === `${classRuleName(cls)}_identifier`));
+
+/** The text of a wrapper's delimiter. */
+function delimiter(token: Token & { t: 'open' | 'close' }, table: TokenTable): string {
+    const { wrapper } = token;
+    if (table.angles && wrapper === table.angles.open) return table.angles[token.t];
+    // A wrapper kind is either a plain delimiter pair or its paired form, such as `[:` ... `:]`.
+    const plain = table.wrappers.find((w) => w.open === wrapper);
+    if (plain) return plain[token.t];
+    const paired = table.wrappers.find((w) => w.paired?.open === wrapper)?.paired;
+    return paired ? paired[token.t] : fail(`wrapper ${wrapper} is not in the token table`);
+}
+
+/** The words of a word set. */
+function wordsOf(source: string, table: TokenTable): string[] {
     const cls = table.names.classes.find((c) => c.id === 'word-set');
     if (!cls?.whole || source !== `^${cls.whole.split('|').join('$|^')}$`)
         fail(`word set ${source} is not in the token table`);
-    return `choice(${cls.whole
-        .split('|')
+    return cls.whole.split('|');
+}
+
+/** A word set (`true|false`) is keywords: string literals that the word token extracts. */
+const wordSet = (source: string, table: TokenTable): string =>
+    `choice(${wordsOf(source, table)
         .map((w) => JSON.stringify(w))
         .join(', ')})`;
-}
 
 /**
  * A form as a tree-sitter expression. `fields` is whether the form is part of a labelled node, whose
@@ -368,9 +422,11 @@ function tokenRules(table: TokenTable, opLiterals: readonly string[]): string[] 
         out.push(
             `        string_content: ($) => repeat1(choice(` +
                 `token.immediate(prec(1, ${regex('[^"\\\\$]+')})), ` +
-                `token.immediate(${regex(escape)}), ` +
-                `token.immediate('$'))),`,
+                `$.escape_sequence, ` +
+                // The scanner never returns this one. It is how the scanner knows string text.
+                `token.immediate('$'), $._string_text)),`,
         );
+        out.push(`        escape_sequence: ($) => token.immediate(${regex(escape)}),`);
     }
     // The generic operator accepts every operator lexeme, including the ones that the grammar also
     // uses as literals (a prefix `-` and an infix `-` are the same lexeme). The scanner returns the
@@ -379,18 +435,6 @@ function tokenRules(table: TokenTable, opLiterals: readonly string[]): string[] 
     out.push(
         `        operator: ($) => choice($._op${opLiterals.map((_, i) => `, $._op_${i}`).join('')}),`,
     );
-    // The doc comment is defined before the comment and has no precedence: where `///` and an
-    // ordinary comment match the same text the first rule wins, and where the comment is longer
-    // (`////`, which the doc comment's regex stops before) the longer match wins.
-    if (table.comments.doc) {
-        const doc = table.comments.doc;
-        const notFollowed = doc.notFollowedBy;
-        if ([...notFollowed].length !== 1)
-            fail(`doc comment spelling ${notFollowed} must name one character`);
-        // `///` then either the end of the line or a character other than `notFollowedBy`.
-        const source = `${escapeRegex(doc.prefix)}(?:[^${escapeClass(notFollowed)}\\n][^\\n]*)?\\n?`;
-        out.push(`        doc_comment: ($) => token(${regex(source)}),`);
-    }
     if (table.comments.line && table.comments.block) {
         out.push(
             `        comment: ($) => token(choice(${regex(table.comments.line.source)}, ${regex(table.comments.block.source)})),`,
@@ -404,6 +448,14 @@ function tokenRules(table: TokenTable, opLiterals: readonly string[]): string[] 
     );
     return out;
 }
+
+/** The leaves that can be anywhere. */
+const extraLeaves = (table: TokenTable): Leaf[] =>
+    [
+        { type: 'punct', kind: 'separator' as const },
+        { type: 'comment', kind: 'comment' as const },
+        ...(table.comments.doc ? [{ type: 'doc_comment', kind: 'doc-comment' as const }] : []),
+    ].map((leaf) => ({ ...leaf, named: true, within: [] }));
 
 const escapeRegex = (text: string) => text.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
 const escapeClass = (text: string) => text.replace(/[\]\\^-]/g, '\\$&');
@@ -422,7 +474,7 @@ export function emitTreeSitter(
         unfactored,
         table.names.classes.filter((cls) => cls.kind === 'name' && cls.first).map((cls) => cls.id),
     );
-    checkLabelsReachable(simplified.grammar, simplified.subsumed);
+    const alternatives = checkLabelsReachable(simplified.grammar, simplified.subsumed);
     const { grammar: flattened, statements } = options.alternativeNodes
         ? { grammar: simplified.grammar, statements: [] }
         : flattenStatements(simplified.grammar);
@@ -574,7 +626,7 @@ export function emitTreeSitter(
         });
         return `        _${rule.id}: ($) => ${oneOf(alts)},`;
     };
-    const entryRule = `        source_file: ($) => $._${lowered.entry},`;
+    const entryRule = `        ${ROOT}: ($) => $._${lowered.entry},`;
     const ruleLines = [...lowered.rules]
         .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
         .map(ruleText);
@@ -582,7 +634,7 @@ export function emitTreeSitter(
     const tokenLines = tokenRules(table, opLiterals);
 
     // A label must not hide one of the names that the tokens and the root already have.
-    const reserved = new Set(['source_file', 'ERROR', 'MISSING']);
+    const reserved = new Set([ROOT, 'ERROR', 'MISSING', 'doc_comment']);
     for (const line of tokenLines) reserved.add(/^\s*(\w+):/.exec(line)![1]);
     for (const { label, from } of nodes)
         if (reserved.has(label))
@@ -654,14 +706,25 @@ ${tokenLines.join('\n')}
 });
 `;
 
+    // The scanner returns doc comments, so their spelling is in ops.h.
+    const doc = table.comments.doc;
+    if (doc && (doc.notFollowedBy.length !== 1 || !doc.prefix.startsWith('//')))
+        fail(
+            `doc comment ${doc.prefix} must start with //, and ${doc.notFollowedBy} must be one character`,
+        );
+    const docDefines = doc
+        ? `#define DOC_PREFIX ${cString(doc.prefix)}\n#define DOC_NOT_FOLLOWED_BY ${doc.notFollowedBy.codePointAt(0)}\n`
+        : '';
+
     const opsH = `// Generated by parser-generator/editor/tree-sitter/make.ts. Do not edit.
 #define LANGUAGE_NAME ${meta.name}
 #define OP_CHARS ${cString(operatorChars(table))}
 #define ANGLE_PREFIX_CHARS ${cString(table.angles ? table.angles.prefixes.join('') : '')}
-static const char *const OP_LITERALS[] = {${opLiterals.length ? opLiterals.map(cString).join(', ') : 'NULL'}};
+${docDefines}static const char *const OP_LITERALS[] = {${opLiterals.length ? opLiterals.map(cString).join(', ') : 'NULL'}};
 #define OP_LITERAL_COUNT ${opLiterals.length}
 `;
 
     const packageJson = `${JSON.stringify({ name: `tree-sitter-${meta.name}`, type: 'commonjs' }, null, 4)}\n`;
-    return { grammarJs, opsH, packageJson, nodes, statements };
+    const leaves = [...reachableLeaves(lowered, (t) => leavesOf(t, table)), ...extraLeaves(table)];
+    return { grammarJs, opsH, packageJson, nodes, leaves, alternatives, statements };
 }

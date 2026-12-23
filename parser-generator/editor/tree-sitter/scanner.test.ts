@@ -4,6 +4,8 @@ import type { Parser } from 'web-tree-sitter';
 import { loadParser } from './harness.ts';
 import { mulberry32, source } from './scanner-gen.ts';
 import { readerEvents, treeEvents } from './scanner-events.ts';
+import { isDocLine } from '../../../src/frontend/doc-comments.ts';
+import { scanSource } from '../../lexer.ts';
 
 // Runs the real scanner.c, through a minimal grammar, against the strict reader.
 // Needs `bun install` and the first wasm build downloads wasi-sdk; see harness.ts.
@@ -16,6 +18,22 @@ const modes = [
     { name: 'zero-width gap tokens', ops: 'ops.h' },
     { name: 'gap tokens that consume the gap', ops: 'ops-consuming.h' },
 ];
+
+/** The offsets of the doc comments, or undefined if the tree has errors. */
+const docComments = (text: string) => {
+    const tree = parser.parse(text)!;
+    const found = tree.rootNode.hasError
+        ? undefined
+        : tree.rootNode
+              .descendantsOfType('doc_comment')
+              .map((node) => [node!.startIndex, node!.endIndex]);
+    tree.delete();
+    return found;
+};
+const docLines = (text: string) =>
+    scanSource(text)
+        .filter((token) => isDocLine(text, token))
+        .map((token) => [token.start, token.end]);
 
 const compare = (text: string) => {
     let expected: string[];
@@ -42,6 +60,7 @@ const compare = (text: string) => {
           };
 };
 
+// The other mode has no doc comments (DOC_PREFIX is not defined for it).
 describe.each(modes)('scanner against the reader: $name', ({ ops }) => {
     beforeAll(async () => {
         ({ parser } = await loadParser({
@@ -120,6 +139,44 @@ describe.each(modes)('scanner against the reader: $name', ({ ops }) => {
             if (result !== 'same' && result !== 'rejected')
                 throw new Error(JSON.stringify(result, null, 1));
         }
+    });
+
+    test.if(ops === 'ops.h')('a doc comment has a line to itself, as `isDocLine` says', () => {
+        const cases: [string, number][] = [
+            ['/// a', 1],
+            ['/// a\nb', 1],
+            ['  /// a\n\t/// b\nc', 2],
+            ['///\nb', 1],
+            ['a /// b\nc', 0],
+            ['a, /// b\nc', 0],
+            ['a\n, /// b\nc', 0],
+            ['a\n/// b\n, c', 1],
+            ['a // b\n/// c\nd', 1],
+            ['a /* b\n */ /// c\nd', 0],
+            ['(a\n  /// b\n)', 1],
+            ['(\n  /// b\na /// c\n)', 1],
+            ['f<a\n/// b\n>', 1],
+            ['//// a\nb', 0],
+            ['a\n//// b\n/// c\nd', 1],
+            ['a\n// /// b\nc', 0],
+            ['"\n/// a\n"', 0],
+            ['"a${\n/// b\nc}\n/// d\n"', 1],
+            ['a\r\n/// b\r\nc', 1],
+        ];
+        for (const [text, count] of cases) {
+            expect({ text, found: docLines(text).length }).toEqual({ text, found: count });
+            expect({ text, found: docComments(text) }).toEqual({ text, found: docLines(text) });
+            expect(compare(text)).toBe('same');
+        }
+        let seen = 0;
+        for (let seed = 1; seed <= 2000; seed++) {
+            const text = source(mulberry32(seed));
+            const found = docComments(text);
+            if (!found) continue;
+            expect({ text, found }).toEqual({ text, found: docLines(text) });
+            seen += found.length;
+        }
+        expect(seen).toBeGreaterThan(300);
     });
 
     test('seeded random sources agree with the reader', () => {

@@ -1,6 +1,6 @@
 # Plan: generate the tree-sitter grammar and queries from `.cst` grammars
 
-Status: proposed 2026-12-01, revised 2026-12-22 for grammar-owned layouts. Phases 0 to 7 are done
+Status: proposed 2026-12-01, revised 2026-12-22 for grammar-owned layouts. Phases 0 to 8 are done
 (phase 0 with a conditional go); the rest is not implemented.
 
 ## Goal
@@ -249,16 +249,19 @@ parser-generator/editor/
     labels.ts       checks on labels and fields, and the list of nodes
     form-interpreter.ts, lower-fixtures.ts   test support: run the form over reader output
     emit.ts         intermediate form -> grammar.js
+    leaves.ts       the leaf nodes, with the lexical kind of each
     queries.ts      metadata -> .scm
     scanner.c       template
     make.ts         CLI: grammar, metadata, output directory, --print-conflicts, --print-nodes
     golden.ts, golden/*.txt   golden trees, updated with golden.ts --update
-    measure.ts      slow measurements: recovery, perf, choices
+    highlight-spans.ts   test support: the roles that Zed would show, compared with the web highlighter
+    measure.ts      slow measurements: recovery, perf, choices, highlights
 ```
 
 `bun run tree-sitter -- --out <dir>` writes the generated files and runs `tree-sitter generate`.
-`--zed-out <dir>` is accepted but refused until phase 8 writes the queries. Output is deterministic
-and has a "do not edit" header. `--check` reports stale output (see [Phase 4 results](#phase-4-results)).
+`--zed-out <dir>` writes the same query files directly into the Zed language directory, with or without
+`--out`. Output is deterministic and has a "do not edit" header. `--check` reports stale output in both
+directories and writes nothing (see [Phase 4 results](#phase-4-results)).
 
 The generator writes `grammar.js`, `src/scanner.c` and `queries/`. Then `tree-sitter generate`
 writes `parser.c` and the related files. The Zed language directory gets the same queries.
@@ -351,7 +354,8 @@ Each phase ends with something that can be checked. Phase 0 decides whether phas
 - **Phase 7: labelled trees (complex). Done 2026-12-23.** Label `laminar.cst`, add fields and
   statement flattening, and add the golden trees. See [Phase 7 results](#phase-7-results) for the node
   and field names that phases 8 to 10 use.
-- **Phase 8: highlights (complex).** Generate `highlights.scm` and meet highlight parity.
+- **Phase 8: highlights (complex). Done 2026-12-23.** Generate `highlights.scm` and meet highlight
+  parity. See [Phase 8 results](#phase-8-results).
 - **Phase 9: other queries (simple).** Generate brackets, indents, locals, outline, tags and
   runnables, each with a few fixtures.
 - **Phase 10: switch over (simple).** Write into the Zed directories and fix `tasks.json`. Remove
@@ -902,6 +906,81 @@ recovery. Without the flattening pass the 85 files give 56% for closers and 78% 
 - `~a` and `=a` are both `lens_type`, as `mut`, `once` and `linear` are `modified_type`. The token tells
   them apart.
 - Phase 5's keyword gap is unchanged (`fn(1)`, `match(1)` and so on).
+
+## Phase 8 results
+
+`roles.ts` has the capture name of each role, `queries.ts` prints `highlights.scm` from the metadata
+(`highlight` in `laminar-editor.ts`, which passes on `laminarKeywords` and `laminarCaptures`), and
+`make.ts` writes it.
+
+**Parity.** Over the 500 accepted files, 87,617 spans of `highlightSource` were compared and 13 differ, all
+for one listed reason: `scanSource` calls a hexadecimal literal an identifier, and here it is a number.
+The 64 snippets (588 spans) add two of the same. Over 1408 random texts (16,072 spans), 86 more are hex
+literals, and 59 are in texts with a `let`, `inject` or `lens` outside a block. The web highlighter reads
+each top-level line on its own and does not know those words there, and the compiler refuses them.
+
+| Role | Capture | Role | Capture |
+| --- | --- | --- | --- |
+| `keyword` | `@keyword` | `identifier` | `@variable` |
+| `operator` | `@operator` | `function-declaration` | `@function` |
+| `punctuation` | `@punctuation` | `parameter-declaration` | `@variable.parameter` |
+| `number` | `@number` | `type` | `@type` |
+| `string` | `@string` | `field` | `@property` |
+| `escape` | `@string.escape` | `comment` | `@comment` |
+| `doc-comment` | `@comment.doc` | | |
+
+All are in Zed's list of captures. A theme without a dotted name uses the part before the dot.
+
+**How Zed picks a capture.** Its documentation does not say, so this comes from its source
+(`BufferChunks::next`) and tree-sitter's. The innermost captured node wins, and for one node the last
+pattern wins. The parity test works out roles the same way, on the real order of `query.captures`, with
+Zed's limit of 64 matches (the corpus needs 2). This has not been tried in Zed itself.
+
+**Names have no pattern.** A capture of `ann` or `args.pat` covers a node, and every name inside it has to
+take the role, as in `~a` or `Box<b>`. A query cannot say "every name below this node", but the rule
+above does it, as long as no name has a capture of its own. So the root is captured as `@variable`, and
+so is `ERROR`, which is the root of a badly damaged file. In a tool where the first pattern wins, or
+that ignores nesting, this file would look wrong.
+
+**Checks.** Every path has to be a field of a labelled node in each alternative that a parse can take, or
+generation fails with the path and the reason (no such rule, literal or binding, a rule with no label, a
+binding that is not a field, an alternative that is never taken). It also fails for a field with two
+roles, for a field that a capture covers in only some of the alternatives with that label, and for a
+keyword that the grammar does not spell out. `resolvePath` is separate from highlighting, so phase 9 can
+use it for name paths, and `files` in `queries.ts` is where the other queries go.
+
+**Changes to the parser.** The nodes, conflicts, choices and recovery are as in phase 7. `parser.c` is
+3.62 MB and the corpus parses in 69 ms.
+
+- *Doc comments* come from the scanner, which can see that a comment has its line to itself. They now
+  agree with `isDocLine`, also after damage, and `x /// y` is a `comment`. The scanner has one bit of state
+  for this. A gap token now follows the doc comments that its gap starts with.
+- *Escapes* are `escape_sequence` nodes in `string_content`. One golden tree changed. `treeText` shows the
+  text of a node that has text of its own.
+- `>` is both a bracket and the end of `={...}>`. The generator finds such a clash and prints
+  `(function_type ">" @operator)` after the general pattern.
+
+**`true` and `false`.** They were already keywords in match arms. They were identifiers only as a whole
+parameter (`fn f(true)`), where the web highlighter had two roles for one word and chose neither. A word
+that the grammar matched as a keyword now wins there, with a test in `test/highlight.test.ts`.
+
+**Damaged files.** With the edits of the recovery measurement on the 11 corpus files, these shares of
+the items away from the edit look exactly as before (`measure.ts highlights`):
+
+| closer | opener | word | mark | half-typed line | stray token | truncated |
+| --- | --- | --- | --- | --- | --- | --- |
+| 94.3% | 99.0% | 99.9% | 99.8% | 95.3% | 98.1% | 100% |
+
+An unfinished `const x =` or `import a as` still changes some roles in the next item, and an unfinished
+string takes the rest of the file. Tests list these.
+
+**Known gaps.**
+
+- `app`, `derives`, `effect`, `exposes`, `hosted`, `platform`, `requires`, `resource` and `wire` are not in
+  `laminarKeywords`, so neither highlighter shows them as keywords.
+- Brackets, commas and `${` all have the one `punctuation` role, though Zed has finer names.
+- About one random edit in 10,000 gives another tree incrementally than from scratch. The same edits did
+  so before this phase, which corrects the claim of phase 5 (it tried 4000).
 
 ## Design decisions
 

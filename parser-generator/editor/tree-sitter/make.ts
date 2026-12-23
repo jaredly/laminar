@@ -1,13 +1,19 @@
 #!/usr/bin/env bun
 // Generate a tree-sitter grammar from a .cst grammar and its editor metadata.
 //
-//   bun run tree-sitter -- --out <dir> [--grammar <file.cst>] [--metadata <file.ts>] [--check]
+//   bun run tree-sitter -- [--out <dir>] [--zed-out <dir>] [--grammar <file.cst>]
+//                          [--metadata <file.ts>] [--check]
 //
-// Writes grammar.js, src/scanner.c, src/ops.h and package.json into <dir>, then runs
-// `tree-sitter generate` there, which writes src/parser.c and its companions. The defaults are the
-// Laminar grammar and its metadata (src/frontend/laminar-editor.ts).
+//   --out        writes grammar.js, src/scanner.c, src/ops.h, package.json and queries/*.scm into
+//                <dir>, then runs `tree-sitter generate` there, which writes src/parser.c and its
+//                companions.
+//   --zed-out    writes the same query files directly into <dir>, which is the directory of the
+//                language in a Zed extension. The other files there are written by hand.
 //
-//   --check      writes nothing. It compares the four files above with <dir>, and it runs
+// At least one of the two is needed. The defaults are the Laminar grammar and its metadata
+// (src/frontend/laminar-editor.ts).
+//
+//   --check      writes nothing. It compares the files above with <dir>, and for --out it runs
 //                `tree-sitter generate` on the fresh output in a temporary directory, so that an
 //                undeclared conflict also fails the check. It exits 1, naming the stale files.
 //   --print-conflicts
@@ -20,8 +26,6 @@
 //   --print-nodes
 //                prints the named nodes that the labels of the grammar give, one per line, with
 //                their fields and what each field can hold. The queries are written against these.
-//   --zed-out    is refused. Queries (.scm files) are generated in phase 8 of the plan; until then
-//                the command has nothing to write there.
 //
 // Generation fails, and prints the conflict, when tree-sitter reports a conflict that the metadata
 // does not declare. Nothing is added to the metadata automatically.
@@ -46,6 +50,7 @@ import {
     type EmittedGrammar,
 } from './emit.ts';
 import { lowerGrammar } from './lower.ts';
+import { generateQueries } from './queries.ts';
 
 const here = import.meta.dir;
 export const repoRoot = resolve(here, '..', '..', '..');
@@ -86,7 +91,7 @@ export function syntaxFromCst(text: string): SyntaxDescription {
         layouts: metadata.layouts,
         defaultLayout: metadata.defaultLayout,
         ruleLayouts: metadata.ruleLayouts,
-        // The generator reads neither: keywords and reserved words are for the queries.
+        // The lowering reads none of these. Keywords and captures come with the metadata.
         reserved: [],
         keywords: [],
         captures: [],
@@ -112,6 +117,11 @@ export function checkMetadata(value: unknown, path: string): EditorMetadata {
         bad('priorities must be an object from Rule#label or Rule#rank to a number');
     if (m.kinds !== undefined && (typeof m.kinds !== 'object' || m.kinds === null))
         bad('kinds must be an object from a name to an array of rules');
+    if (m.highlight !== undefined) {
+        const highlight = m.highlight as Record<string, unknown> | null;
+        if (!Array.isArray(highlight?.keywords) || !Array.isArray(highlight?.captures))
+            bad('highlight must be { keywords, captures }, both arrays');
+    }
     return m as EditorMetadata;
 }
 
@@ -120,24 +130,47 @@ export async function loadMetadata(path: string): Promise<EditorMetadata> {
     return checkMetadata(mod.default, path);
 }
 
-/** Lower a grammar and emit it, with the nodes that its labels give. */
-export function emitCst(
-    cstText: string,
+const emitSyntax = (
+    syntax: SyntaxDescription,
     meta: EditorMetadata,
-    options: EmitOptions = {},
-): EmittedGrammar {
-    const syntax = syntaxFromCst(cstText);
+    options?: EmitOptions,
+): EmittedGrammar => {
     const table = buildTokenTable(defaultConfig, syntax, { docComment: meta.docComment });
     return emitTreeSitter(lowerGrammar(syntax, table, { entry: meta.entry }), table, meta, options);
-}
+};
 
-/** The four files the generator owns, by path inside the output directory. */
-export function generatedFiles(
+/** Lower a grammar and emit it, with the nodes that its labels give. */
+export const emitCst = (
     cstText: string,
     meta: EditorMetadata,
     options: EmitOptions = {},
-): Record<string, string> {
-    const { grammarJs, opsH, packageJson } = emitCst(cstText, meta, options);
+): EmittedGrammar => emitSyntax(syntaxFromCst(cstText), meta, options);
+
+/** The four files that a parser is built from, by path inside the output directory. */
+export const generatedFiles = (
+    cstText: string,
+    meta: EditorMetadata,
+    options: EmitOptions = {},
+): Record<string, string> => parserFiles(emitCst(cstText, meta, options));
+
+/** The query files of a grammar, by name. */
+export const generatedQueries = (cstText: string, meta: EditorMetadata): Record<string, string> =>
+    generateAll(cstText, meta).queries;
+
+function generateAll(cstText: string, meta: EditorMetadata) {
+    const syntax = syntaxFromCst(cstText);
+    const emitted = emitSyntax(syntax, meta);
+    const queries = generateQueries({
+        rules: syntax.rules,
+        labels: syntax.labels ?? {},
+        emitted,
+        keywords: meta.highlight?.keywords ?? [],
+        captures: meta.highlight?.captures ?? [],
+    });
+    return { parser: parserFiles(emitted), queries };
+}
+
+function parserFiles({ grammarJs, opsH, packageJson }: EmittedGrammar): Record<string, string> {
     return {
         'grammar.js': grammarJs,
         'src/scanner.c': readFileSync(scannerTemplate, 'utf8'),
@@ -289,18 +322,12 @@ export function parseArgs(argv: string[]): Args | { error: string } {
     return args;
 }
 
-const usage = `usage: bun run tree-sitter -- --out <dir> [--grammar <file.cst>] [--metadata <file.ts>] [--check]\n       bun run tree-sitter -- --print-conflicts [--grammar <file.cst>] [--metadata <file.ts>]\n       bun run tree-sitter -- --print-nodes [--grammar <file.cst>] [--metadata <file.ts>]`;
+const usage = `usage: bun run tree-sitter -- [--out <dir>] [--zed-out <dir>] [--grammar <file.cst>] [--metadata <file.ts>] [--check]\n       bun run tree-sitter -- --print-conflicts [--grammar <file.cst>] [--metadata <file.ts>]\n       bun run tree-sitter -- --print-nodes [--grammar <file.cst>] [--metadata <file.ts>]`;
 
 export async function main(argv: string[]): Promise<number> {
     const parsed = parseArgs(argv);
     if ('error' in parsed) {
         console.error(`${parsed.error}\n${usage}`);
-        return 2;
-    }
-    if (parsed.zedOut !== undefined) {
-        console.error(
-            '--zed-out is not implemented yet. Queries (highlights.scm and the other .scm files) are generated in phase 8 of docs/plans/tree-sitter-generation-plan.md. Nothing was written.',
-        );
         return 2;
     }
     if (parsed.printNodes) {
@@ -334,59 +361,90 @@ export async function main(argv: string[]): Promise<number> {
         }
         return added.length || report.unneeded.length ? 1 : 0;
     }
-    if (parsed.out === undefined) {
-        console.error(`--out is required\n${usage}`);
+    const { out, zedOut } = parsed;
+    if (out === undefined && zedOut === undefined) {
+        console.error(`--out or --zed-out is required\n${usage}`);
         return 2;
     }
-    const out = parsed.out;
     const meta = await loadMetadata(parsed.metadata);
-    const files = generatedFiles(readFileSync(parsed.grammar, 'utf8'), meta);
-
-    if (parsed.check) return check(files, out, parsed.metadata);
-
-    for (const [path, text] of Object.entries(files)) {
-        mkdirSync(dirname(join(out, path)), { recursive: true });
-        writeFileSync(join(out, path), text);
+    const { parser, queries } = generateAll(readFileSync(parsed.grammar, 'utf8'), meta);
+    const targets: Target[] = [];
+    if (out !== undefined) {
+        const inQueries = Object.entries(queries).map(([name, text]) => [`queries/${name}`, text]);
+        targets.push({
+            dir: out,
+            flag: '--out',
+            files: { ...parser, ...Object.fromEntries(inQueries) },
+            generate: true,
+        });
     }
-    const generated = treeSitterGenerate(out, parsed.metadata);
-    if (!generated.ok) {
-        console.error(generated.message);
-        return 1;
-    }
-    console.log(`wrote ${Object.keys(files).length} files and ran tree-sitter generate in ${out}`);
-    return 0;
-}
+    if (zedOut !== undefined)
+        targets.push({ dir: zedOut, flag: '--zed-out', files: queries, generate: false });
 
-function check(files: Record<string, string>, out: string, metadataPath: string): number {
-    const stale = Object.entries(files)
-        .filter(
-            ([path, text]) =>
-                !existsSync(join(out, path)) || readFileSync(join(out, path), 'utf8') !== text,
-        )
-        .map(([path]) => path);
-    // The fresh output is generated in a scratch directory, so that a conflict fails the check too.
-    const scratch = mkdtempSync(join(tmpdir(), 'laminar-tree-sitter-check-'));
-    try {
-        for (const [path, text] of Object.entries(files)) {
-            mkdirSync(dirname(join(scratch, path)), { recursive: true });
-            writeFileSync(join(scratch, path), text);
+    if (parsed.check) return check(targets, parsed.metadata);
+
+    for (const { dir, files, generate } of targets) {
+        writeFiles(dir, files);
+        const count = Object.keys(files).length;
+        const wrote = `wrote ${count} file${count === 1 ? '' : 's'}`;
+        if (!generate) {
+            console.log(`${wrote} in ${dir}`);
+            continue;
         }
-        const generated = treeSitterGenerate(scratch, metadataPath);
+        const generated = treeSitterGenerate(dir, parsed.metadata);
         if (!generated.ok) {
             console.error(generated.message);
             return 1;
         }
-    } finally {
-        rmSync(scratch, { recursive: true, force: true });
+        console.log(`${wrote} and ran tree-sitter generate in ${dir}`);
     }
-    if (stale.length) {
-        console.error(
-            `stale output in ${out}: ${stale.join(', ')}\nRun bun run tree-sitter -- --out ${out}`,
-        );
-        return 1;
-    }
-    console.log(`up to date: ${out}`);
     return 0;
+}
+
+/** A directory that the command writes, and the files that it owns there. */
+type Target = { dir: string; flag: string; files: Record<string, string>; generate: boolean };
+
+function writeFiles(dir: string, files: Record<string, string>): void {
+    for (const [path, text] of Object.entries(files)) {
+        mkdirSync(dirname(join(dir, path)), { recursive: true });
+        writeFileSync(join(dir, path), text);
+    }
+}
+
+function check(targets: readonly Target[], metadataPath: string): number {
+    let failed = false;
+    for (const { dir, flag, files, generate } of targets) {
+        if (generate) {
+            // The fresh output is generated in a scratch directory, so that a conflict fails the
+            // check too.
+            const scratch = mkdtempSync(join(tmpdir(), 'laminar-tree-sitter-check-'));
+            try {
+                writeFiles(scratch, files);
+                const generated = treeSitterGenerate(scratch, metadataPath);
+                if (!generated.ok) {
+                    console.error(generated.message);
+                    return 1;
+                }
+            } finally {
+                rmSync(scratch, { recursive: true, force: true });
+            }
+        }
+        const stale = Object.entries(files)
+            .filter(
+                ([path, text]) =>
+                    !existsSync(join(dir, path)) || readFileSync(join(dir, path), 'utf8') !== text,
+            )
+            .map(([path]) => path);
+        if (!stale.length) {
+            console.log(`up to date: ${dir}`);
+            continue;
+        }
+        failed = true;
+        console.error(
+            `stale output in ${dir}: ${stale.join(', ')}\nRun bun run tree-sitter -- ${flag} ${dir}`,
+        );
+    }
+    return failed ? 1 : 0;
 }
 
 if (import.meta.main) {

@@ -121,6 +121,10 @@ describe('tokens', () => {
             parser.parse(text)!.rootNode.children.map((child) => child?.type);
         expect(types('//// no\nx :: Int')[0]).toBe('comment');
         expect(types('/// yes\nx :: Int')[0]).toBe('doc_comment');
+        // Only a comment with a line to itself is a doc comment (scanner.test.ts has more cases).
+        expect(types('x :: Int /// no\ny :: Int').filter((type) => /comment/.test(type!))).toEqual([
+            'comment',
+        ]);
     });
 
     test('known gap: a word that starts a construct, used as a name where that construct may start', () => {
@@ -185,6 +189,8 @@ describe('incomplete input', () => {
             ':',
             '.',
             'let ',
+            '/',
+            '/// ',
         ];
         for (let i = 0; i < 1500; i++) {
             const file = pick(small);

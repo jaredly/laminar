@@ -75,17 +75,32 @@ export function readerEvents(text: string): Event[] {
 const gapTokens = new Set(['tight', 'colon', 'sp', 'comma', 'semi', 'newline']);
 const atomTokens = new Set(['identifier', 'number', 'char', 'op', '=', ':=', '~', '.']);
 
-/** The same events from a tree of the test grammar. `undefined` if the tree has errors. */
+/**
+ * The same events from a tree of the test grammar. `undefined` if the tree has errors.
+ *
+ * A gap that starts with doc comments has its token after them, since the scanner returns those
+ * first (see scanner.c). The event has the offset where the gap starts, as the reader's has.
+ */
 export function treeEvents(text: string, root: TsNode): Event[] | undefined {
     if (root.hasError) return undefined;
     const events: Event[] = [];
+    // The end of the last leaf that is not a doc comment, and of the doc comments after it.
+    let atomEnd = 0;
+    let docEnd = -1;
     const visit = (node: TsNode) => {
         if (node.childCount) {
             for (const child of node.children) visit(child!);
             return;
         }
         const type = node.type;
-        if (gapTokens.has(type)) events.push(`g:${type}@${node.startIndex}`);
+        if (type === 'doc_comment') {
+            docEnd = node.endIndex;
+            return;
+        }
+        const start = node.startIndex === docEnd ? atomEnd : node.startIndex;
+        if (!gapTokens.has(type)) atomEnd = node.endIndex;
+        docEnd = -1;
+        if (gapTokens.has(type)) events.push(`g:${type}@${start}`);
         else if (atomTokens.has(type))
             events.push(
                 `a:${text.slice(node.startIndex, node.endIndex)}@${node.startIndex}-${node.endIndex}`,

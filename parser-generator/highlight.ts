@@ -29,7 +29,11 @@ import {
 } from './layout-shape.ts';
 import type { Pat } from './grammar-lexer.ts';
 import { adaptInput } from './legacy-input.ts';
-import type { HighlightRole, SyntaxDescription } from './highlight-metadata.ts';
+import {
+    containsLiteral,
+    type HighlightRole,
+    type SyntaxDescription,
+} from './highlight-metadata.ts';
 
 export type Capture = { start: number; end: number; role: HighlightRole };
 type Value = { input: MatchInput; bindings: Record<string, Value[]> };
@@ -150,12 +154,6 @@ function capture(
                 ])),
             );
         return known;
-    };
-    const containsLiteral = (pat: Pat, literal: string): boolean => {
-        if (pat.type === 'literal') return pat.text.text === literal;
-        if (pat.type === 'list' || pat.type === 'many-items')
-            return pat.items.some((p) => containsLiteral(p, literal));
-        return pat.type === 'wrapper' && !!pat.child && containsLiteral(pat.child, literal);
     };
     const better = (a: Match, b: Match) =>
         Number(a.anchored) - Number(b.anchored) ||

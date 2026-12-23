@@ -40,12 +40,13 @@ export function walkNodes(form: Form, visit: (node: Form & { k: 'node' }) => voi
 
 /**
  * Throw if a label of the source grammar is on an alternative that no parse can take. `simplified`
- * is the result of `dropSubsumed`, whose report of what covers what explains the error.
+ * is the result of `dropSubsumed`, whose report of what covers what explains the error. Returns the
+ * alternatives that a parse can take, as `Rule#rank`.
  */
 export function checkLabelsReachable(
     simplified: LoweredGrammar,
     subsumed: readonly Subsumed[],
-): void {
+): Set<string> {
     const alive = new Set<string>();
     for (const rule of simplified.rules)
         for (const alt of rule.alternatives) {
@@ -69,6 +70,7 @@ export function checkLabelsReachable(
         });
     if (problems.length)
         throw new Error(`these labels can never appear in a tree:\n  ${problems.join('\n  ')}`);
+    return alive;
 }
 
 /** What a label gives: its fields, and what each can hold in each alternative that has the label. */

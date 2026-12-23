@@ -6,19 +6,31 @@
 // "ops.h" and lists the externals in this order:
 //
 //   _tight _colon _sp _comma _semi _newline _lt_open _gt_close _op _error_sentinel
+//   doc_comment _string_text
 //   followed by one external per entry of OP_LITERALS, in table order.
 //
 // ops.h defines LANGUAGE_NAME (the grammar name, which the entry points are named after),
-// OP_CHARS, ANGLE_PREFIX_CHARS, OP_LITERALS and OP_LITERAL_COUNT. The defaults below are for a
-// hand-written test grammar.
+// OP_CHARS, ANGLE_PREFIX_CHARS, OP_LITERALS and OP_LITERAL_COUNT, and for a language with doc
+// comments DOC_PREFIX and DOC_NOT_FOLLOWED_BY. The defaults below are for a hand-written test
+// grammar.
 //
 // Gap tokens are zero width. They are valid only where the grammar joins two atoms, and
-// no gap token is ever valid directly after another, so the scanner keeps no state. The
+// no gap token is ever valid directly after another, so gaps need no state. The
 // comments and separator punctuation (`,` `;` `:`) of the gap are extras that the internal
 // lexer reads as visible tokens. Before an operator the scanner skips only whitespace, so a
 // gap with anything else in it is left to the internal lexer, which then hands the position
 // after each extra back to the scanner.
+//
+// Doc comments are the one kind of trivia that the scanner returns itself, because only a line
+// comment with nothing but whitespace before it on its line is one, and the internal lexer cannot
+// look back. Such a comment comes out as an extra before the gap token of the gap that it starts.
+// The rest of that gap has to count as one with a newline, so the scanner's only state is whether
+// the token before was a doc comment. The state outlives the tokens of the internal lexer, so it
+// means something only in column 0, where the comment ended. String text looks like any other place
+// to the scanner, so the grammar makes _string_text valid where text may continue. The scanner never
+// returns it.
 
+#include "tree_sitter/alloc.h"
 #include "tree_sitter/parser.h"
 #include "ops.h"
 
@@ -37,6 +49,8 @@ enum TokenType {
     GT_CLOSE,
     OP,
     ERROR_SENTINEL,
+    DOC_COMMENT,
+    STRING_TEXT,
     OP_LITERAL_BASE,
 };
 
@@ -57,18 +71,22 @@ enum TokenType {
 #define SCANNER_PASTE(a, b) SCANNER_PASTE_(a, b)
 #define SCANNER_ENTRY(suffix) SCANNER_PASTE(SCANNER_PASTE(tree_sitter_, LANGUAGE_NAME), suffix)
 
-void *SCANNER_ENTRY(_external_scanner_create)(void) { return NULL; }
-void SCANNER_ENTRY(_external_scanner_destroy)(void *payload) { (void)payload; }
+typedef struct {
+    // The last token of the scanner was a doc comment.
+    bool after_doc;
+} State;
+
+void *SCANNER_ENTRY(_external_scanner_create)(void) { return ts_calloc(1, sizeof(State)); }
+void SCANNER_ENTRY(_external_scanner_destroy)(void *payload) { ts_free(payload); }
 unsigned SCANNER_ENTRY(_external_scanner_serialize)(void *payload, char *buffer) {
-    (void)payload;
-    (void)buffer;
-    return 0;
+    // No bytes for the usual state.
+    if (!((State *)payload)->after_doc) return 0;
+    buffer[0] = 1;
+    return 1;
 }
 void SCANNER_ENTRY(_external_scanner_deserialize)(void *payload, const char *buffer,
                                                  unsigned length) {
-    (void)payload;
-    (void)buffer;
-    (void)length;
+    ((State *)payload)->after_doc = length > 0 && buffer[0];
 }
 
 #ifndef OP_CHARS
@@ -93,19 +111,43 @@ typedef struct {
     int32_t pending;
     // The gap ends in `:)`, `:]` or `:}`, which closes a wrapper and is not a separator.
     bool closer_colon;
+    // The gap starts with a doc comment, which was asked for. The scan stopped at its end.
+    bool doc;
 } Gap;
 
 static bool only_whitespace(const Gap *gap) {
     return !gap->semi && !gap->comma && !gap->colon && !gap->comment;
 }
 
+#ifdef DOC_PREFIX
+// After the first two characters of a line comment, read the rest of it. True if it is a doc
+// comment, whose end is then the end of the token.
+static bool read_doc_comment(TSLexer *lexer) {
+    unsigned i = 2;
+    while (DOC_PREFIX[i] && !lexer->eof(lexer) && lexer->lookahead == DOC_PREFIX[i]) {
+        advance(lexer, false);
+        i++;
+    }
+    if (DOC_PREFIX[i]) return false;
+    if (!lexer->eof(lexer) && lexer->lookahead == DOC_NOT_FOLLOWED_BY) return false;
+    while (!lexer->eof(lexer) && lexer->lookahead != '\n') advance(lexer, false);
+    if (!lexer->eof(lexer)) advance(lexer, false);
+    lexer->mark_end(lexer);
+    return true;
+}
+#endif
+
 // Skip the trivia and separators at the cursor. Stops at the first character that starts
 // anything else. A `/` or `:` that turns out to start an operator has been consumed without
-// skipping, so the token starts at it.
-static Gap skip_gap(TSLexer *lexer, bool keep) {
-    Gap gap = {false, false, false, false, false, false, false, -1, false};
+// skipping, so the token starts at it. With `doc`, stops after a doc comment that is the first
+// thing in the gap and on its line.
+static Gap skip_gap(TSLexer *lexer, bool keep, bool doc) {
+    Gap gap = {false, false, false, false, false, false, false, -1, false, false};
+    // The whitespace before the first other character.
+    uint32_t indent = 0;
     while (!lexer->eof(lexer)) {
         int32_t c = lexer->lookahead;
+        if (c == ' ' || c == '\t' || c == '\r') indent++;
         if (c == ' ' || c == '\t') {
             gap.space = gap.skipped = true;
             pass(lexer, keep);
@@ -126,8 +168,24 @@ static Gap skip_gap(TSLexer *lexer, bool keep) {
         } else if (c == '/') {
             advance(lexer, false);
             if (lexer->lookahead == '/') {
+#ifdef DOC_PREFIX
+                // With no newline in the gap, the line has to start where the scan did. The
+                // column is after the first slash. Asking for it is slow, so this is the only
+                // place that does it for text without doc comments.
+                bool may_be_doc = doc && only_whitespace(&gap) &&
+                                  (gap.newline || lexer->get_column(lexer) == indent + 1);
+#else
+                bool may_be_doc = false;
+                (void)doc;
+#endif
                 gap.comment = gap.space = gap.skipped = true;
-                pass(lexer, keep);
+                pass(lexer, keep || may_be_doc);
+#ifdef DOC_PREFIX
+                if (may_be_doc && read_doc_comment(lexer)) {
+                    gap.doc = true;
+                    return gap;
+                }
+#endif
                 // The line comment includes its newline.
                 while (!lexer->eof(lexer) && lexer->lookahead != '\n') pass(lexer, keep);
                 if (!lexer->eof(lexer)) {
@@ -182,23 +240,37 @@ static int gap_class(const Gap *gap) {
 
 bool SCANNER_ENTRY(_external_scanner_scan)(void *payload, TSLexer *lexer,
                                            const bool *valid_symbols) {
-    (void)payload;
-    // During error recovery every symbol is valid. Let the internal lexer recover.
-    if (valid_symbols[ERROR_SENTINEL]) return false;
+    State *state = payload;
+    bool after_doc = state->after_doc;
+    state->after_doc = false;
+    // During error recovery every symbol is valid. Let the internal lexer recover, apart from doc
+    // comments, which it cannot tell from others.
+    bool recovering = valid_symbols[ERROR_SENTINEL];
+    if (valid_symbols[STRING_TEXT] && !recovering) return false;
 
     bool gap_valid = valid_symbols[TIGHT] || valid_symbols[COLON] || valid_symbols[SP] ||
                      valid_symbols[COMMA] || valid_symbols[SEMI] || valid_symbols[NEWLINE];
     bool op_valid = valid_symbols[LT_OPEN] || valid_symbols[GT_CLOSE] || valid_symbols[OP];
     for (unsigned i = 0; !op_valid && i < OP_LITERAL_COUNT; i++)
         op_valid = valid_symbols[OP_LITERAL_BASE + i];
-    if (!gap_valid && !op_valid) return false;
+    bool doc_valid = valid_symbols[DOC_COMMENT];
+    if (!gap_valid && !op_valid && !doc_valid) return false;
 
     // Zero-width gap tokens end where the scan began. Everything read after this is lookahead,
     // or is skipped trivia that no token covers.
     lexer->mark_end(lexer);
     // Only a gap token may cover trivia; an operator after trivia starts where the trivia ends.
     bool kept = GAP_CONSUMES && gap_valid;
-    Gap gap = skip_gap(lexer, kept);
+    // This gap started with the doc comment (see the top of the file).
+    bool line_started = after_doc && lexer->get_column(lexer) == 0;
+    Gap gap = skip_gap(lexer, kept, doc_valid && !kept);
+    if (gap.doc) {
+        state->after_doc = true;
+        lexer->result_symbol = DOC_COMMENT;
+        return true;
+    }
+    if (recovering) return false;
+    if (line_started) gap.newline = gap.space = true;
     if (gap.closer_colon) return false;
     if (gap.pending < 0 && lexer->eof(lexer)) return false;
 

@@ -1,5 +1,6 @@
 // Editor metadata for the Laminar grammar (src/frontend/laminar.cst), read by
 // parser-generator/editor/tree-sitter/make.ts. The generator holds none of these facts itself.
+import { laminarCaptures, laminarKeywords } from '@/parser-generator/highlight-metadata.ts';
 import type { EditorMetadata } from '@/parser-generator/editor/tree-sitter/emit.ts';
 
 /**
@@ -136,6 +137,7 @@ export const laminarEditor: EditorMetadata = {
         type: ['Type'],
         item: ['FileItem'],
     },
+    highlight: { keywords: laminarKeywords, captures: laminarCaptures },
 };
 
 export default laminarEditor;

@@ -5,16 +5,19 @@
 //   bun parser-generator/editor/tree-sitter/measure.ts recovery [--control <parser.wasm> <base-file>]
 //   bun parser-generator/editor/tree-sitter/measure.ts perf
 //   bun parser-generator/editor/tree-sitter/measure.ts choices [samples per rule]
+//   bun parser-generator/editor/tree-sitter/measure.ts highlights
 //
 // `recovery` damages a small file and counts the items that survive. `--control` runs the same edits
 // on another grammar and an equivalent file. `perf` gives sizes, generation time and parse times, and
 // parses every prefix of a few files. `choices` compares the alternatives tree-sitter chose with the
 // strict matcher's, over the corpus and random texts (laminar-choices.ts), with the debug parser and,
-// for the labelled nodes, with the one that ships.
+// for the labelled nodes, with the one that ships. `highlights` makes the edits of `recovery` and counts
+// the items that keep their highlighting.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Language, Parser } from 'web-tree-sitter';
-import { loadGenerated } from './laminar-build.ts';
+import { measureHighlightRecovery } from './highlight-spans.ts';
+import { loadGenerated, loadHighlights } from './laminar-build.ts';
 import { addRows, measureRecovery, pct, showItems } from './recovery.ts';
 import { compareChoices, compareNodes, loadDebugParser } from './laminar-choices.ts';
 import { grammar as strict } from '../../../src/frontend/laminar-parser.ts';
@@ -229,9 +232,17 @@ if (command === 'recovery') {
     await perf();
 } else if (command === 'choices') {
     await choices(Number(rest[0] ?? 1500));
+} else if (command === 'highlights') {
+    const { parser, query } = await loadHighlights();
+    for (const { kind, items, same } of measureHighlightRecovery(parser, query, recoveryFiles()))
+        console.log(
+            kind.padEnd(22),
+            `${items} items`.padEnd(13),
+            `${((100 * same) / items).toFixed(1)}% look the same`,
+        );
 } else if (import.meta.main) {
     console.error(
-        'usage: measure.ts recovery [--control <parser.wasm> <base-file>] | perf | choices [n]',
+        'usage: measure.ts recovery [--control <parser.wasm> <base-file>] | perf | choices [n] | highlights',
     );
     process.exitCode = 2;
 }

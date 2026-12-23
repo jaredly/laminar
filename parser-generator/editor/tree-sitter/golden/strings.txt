@@ -5,7 +5,8 @@ text and escapes
 ---
 (source_file
   (string
-    text: (string_content "a, b: \\n // no comment")))
+    text: (string_content "a, b: \\n // no comment"
+      (escape_sequence "\\n"))))
 
 ===
 interpolation

@@ -13,12 +13,14 @@ module.exports = grammar({
         $.gt_close,
         $.op,
         $._error_sentinel,
+        $.doc_comment,
+        $._string_text,
         $._op_eq,
         $._op_coloneq,
         $._op_tilde,
         $._op_dot,
     ],
-    extras: ($) => [/\s/, $.comment, $.punct],
+    extras: ($) => [/\s/, $.comment, $.doc_comment, $.punct],
     conflicts: ($) => [[$._atom, $.angled_name]],
     rules: {
         source: ($) => optional($._chain),
@@ -57,7 +59,7 @@ module.exports = grammar({
         string: ($) =>
             seq(
                 '"',
-                repeat(choice($.string_content, $.escape, $.interpolation)),
+                repeat(choice($.string_content, $.escape, $.interpolation, $._string_text)),
                 token.immediate('"'),
             ),
         // Precedence keeps string text from being read as a comment extra, which is valid

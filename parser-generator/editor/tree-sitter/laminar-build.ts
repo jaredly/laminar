@@ -3,9 +3,10 @@
 // caches the build while they are unchanged.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { Query } from 'web-tree-sitter';
 import laminarEditor from '../../../src/frontend/laminar-editor.ts';
 import { loadParser } from './harness.ts';
-import { generatedFiles } from './make.ts';
+import { generatedFiles, generatedQueries } from './make.ts';
 import type { EditorMetadata, EmitOptions } from './emit.ts';
 
 const root = join(import.meta.dir, '..', '..', '..');
@@ -39,4 +40,11 @@ export async function loadGenerated(
         grammar: join(dir, 'grammar.js'),
         sources: [join(dir, 'src', 'scanner.c'), join(dir, 'src', 'ops.h')],
     });
+}
+
+/** The Laminar parser and its `highlights.scm`, compiled against it. */
+export async function loadHighlights() {
+    const { parser, language } = await loadGenerated();
+    const queries = generatedQueries(readFileSync(laminarCstPath, 'utf8'), laminarEditor);
+    return { parser, query: new Query(language, queries['highlights.scm']) };
 }

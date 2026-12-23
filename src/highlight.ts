@@ -44,22 +44,20 @@ export function highlightSource(
             while (next < captures.length && captures[next].start <= token.start)
                 active.push(captures[next++]);
             active = active.filter((c) => c.end >= token.end);
-            const supported = active;
-            const smallest = supported.reduce<(typeof captures)[number] | undefined>(
+            const smallest = active.reduce<(typeof captures)[number] | undefined>(
                 (best, c) => (!best || c.end - c.start < best.end - best.start ? c : best),
                 undefined,
             );
-            // Equal candidates that disagree have no strong interpretation; stay generic.
-            const ambiguous =
-                smallest &&
-                supported.some(
-                    (c) =>
-                        c.start === smallest.start &&
-                        c.end === smallest.end &&
-                        c.role !== smallest.role,
-                );
-            if (smallest && !ambiguous) {
-                role = smallest.role;
+            const roles = new Set(
+                active
+                    .filter((c) => c.start === smallest!.start && c.end === smallest!.end)
+                    .map((c) => c.role),
+            );
+            // Equal candidates that disagree have no strong interpretation; stay generic. A word that
+            // the grammar spells out is one whatever its place is for, such as `true` as a parameter.
+            const only = roles.has('keyword') ? 'keyword' : roles.size === 1 ? [...roles][0] : null;
+            if (only) {
+                role = only;
                 basis = 'grammar';
             }
         }

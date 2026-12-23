@@ -2,7 +2,8 @@
 import type { Node } from 'web-tree-sitter';
 
 /**
- * A tree as an indented s-expression, one node per line. A leaf has its text. An anonymous node
+ * A tree as an indented s-expression, one node per line. A leaf has its text, and so has a node with
+ * text that none of its children has, such as a string with an escape. An anonymous node
  * (a keyword, a bracket or an operator that the grammar spells out) appears only if it has a field,
  * since the others say no more than the source does. The `punct` extras are left out as well.
  */
@@ -17,9 +18,8 @@ export function treeText(root: Node): string {
         if (node.type === 'punct') return;
         const missing = node.isMissing ? 'MISSING ' : '';
         const leaf = node.namedChildCount === 0 && !hasFields(node);
-        lines.push(
-            `${prefix}(${missing}${node.type}${leaf ? ` ${JSON.stringify(node.text)})` : ''}`,
-        );
+        const text = leaf || hasOwnText(node) ? ` ${JSON.stringify(node.text)}` : '';
+        lines.push(`${prefix}(${missing}${node.type}${text}${leaf ? ')' : ''}`);
         if (leaf) return;
         node.children.forEach(
             (child, i) => child && visit(child, node.fieldNameForChild(i), depth + 1),
@@ -29,5 +29,17 @@ export function treeText(root: Node): string {
     visit(root, null, 0);
     return lines.join('\n');
 }
+
+/** Whether some text of a node, other than whitespace, is in none of its children. */
+const hasOwnText = (node: Node) => {
+    let at = 0;
+    let own = '';
+    for (const child of node.children) {
+        if (!child) continue;
+        own += node.text.slice(at, child.startIndex - node.startIndex);
+        at = child.endIndex - node.startIndex;
+    }
+    return (own + node.text.slice(at)).trim() !== '';
+};
 
 const hasFields = (node: Node) => node.children.some((_, i) => node.fieldNameForChild(i) !== null);
