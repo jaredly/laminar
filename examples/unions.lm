@@ -13,7 +13,7 @@ fn area(mut shape) {
 fn rectOr(mut shape, mut other) {
     match shape {
         mut Rect(w, h) -> w * h
-        ...rest -> other(rest)
+        ...rest -> other(dup(rest))
     }
 }
 

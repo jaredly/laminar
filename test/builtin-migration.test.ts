@@ -218,7 +218,7 @@ it('CLI check, test, run and emit share the qualified source interface', () => {
         file,
         `test "qualified builtin" { assertEqual(Bool.not(false), true) }
 rejects "unbound-name" { size }
-{ let n = try { let v = Vector.array(2, 7)
+{ let mut n = try { let mut v = Vector.array(2, 7)
  Vector.size(~v) } catch { _ -> 0 }
  Console.print("\${n}") }`,
     );

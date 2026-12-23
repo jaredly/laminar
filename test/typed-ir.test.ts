@@ -83,22 +83,22 @@ it('rejects duplicated operands and temporaries used before their definition', (
 });
 
 it('requires disposal of unused owned scope values and balanced exclusive loans', () => {
-    const ir = structuredClone(program('{let x = 1\n ()}'));
+    const ir = structuredClone(program('{let mut x = 1\n ()}'));
     const scope = allInstructions(ir).find((i) => i.op === 'scope')!;
     if (scope.op === 'scope') scope.body.cleanup = [];
     expect(() => verifyTypedProgram(ir)).toThrow(BackendDiagnostic);
-    const borrowed = structuredClone(program('{let x = 1\n {let y = ~x\n y := 2}\n x}'));
+    const borrowed = structuredClone(program('{let mut x = 1\n {let y = ~x\n y := 2}\n x}'));
     for (const i of allInstructions(borrowed))
         if (i.op === 'scope') i.body.cleanup = i.body.cleanup.filter((c) => c.kind !== 'release');
     expect(() => verifyTypedProgram(borrowed)).toThrow(BackendDiagnostic);
-    const unpermitted = structuredClone(program('{let x = 1\n {let y = ~x\n y := 2}\n x}'));
+    const unpermitted = structuredClone(program('{let mut x = 1\n {let y = ~x\n y := 2}\n x}'));
     const access = allInstructions(unpermitted).find((i) => i.op === 'acquire' && i.slot.permit)!;
     if (access.op === 'acquire') delete access.slot.permit;
     expect(() => verifyTypedProgram(unpermitted)).toThrow(BackendDiagnostic);
 });
 
 it('verifies lens restoration independently of cleanup annotations', () => {
-    const ir = structuredClone(program('fn id(x) x'));
+    const ir = structuredClone(program('fn id(mut x) x'));
     const unit = ir.units[0],
         f = unit.functions[0];
     const t = f.type.args[0];
@@ -117,7 +117,7 @@ it('verifies lens restoration independently of cleanup annotations', () => {
 it('drops unused closure environments on the right branch without duplicating captures', () => {
     for (const condition of ['true', 'false']) {
         const ir = program(
-            `{let x = 1\n let f = fn (()) x\n match ${condition} {true -> {f(())\n ()}; false -> ()}}`,
+            `{let mut x = 1\n let mut f = fn (()) x\n match ${condition} {true -> {f(())\n ()}; false -> ()}}`,
         );
         let drops = 0;
         expect(executeTypedProgram(ir, { onDisposeClosure: () => drops++ })).toBeNull();
@@ -126,7 +126,7 @@ it('drops unused closure environments on the right branch without duplicating ca
 });
 
 it('has an owned typed lowering API and a whole-file typed path', () => {
-    const source = 'fn id(x) x\nid(2)';
+    const source = 'fn id(mut x) x\nid(2)';
     const items = readLines(source).nodes.map((node) => {
         const parsed = grammar.parse<FileItem>('FileItem', node);
         if (parsed.type === 'failure') throw new Error('Parse failed');
@@ -149,7 +149,7 @@ it('has an owned typed lowering API and a whole-file typed path', () => {
 
 it('materializes empty unit focuses at call boundaries without reading uninitialized storage', () => {
     // The expectation follows the checked flow contract.
-    expect(executeTypedProgram(program('{let x = ()\n x\n dup(~x)}'))).toBeNull();
+    expect(executeTypedProgram(program('{let mut x = ()\n x\n dup(~x)}'))).toBeNull();
 });
 
 it('preserves all numeric literal values through JSON serialization', () => {
@@ -158,12 +158,12 @@ it('preserves all numeric literal values through JSON serialization', () => {
         expect(Object.is(executeTypedProgram(JSON.parse(JSON.stringify(ir))), value)).toBe(true);
     }
     const huge = `${'9'.repeat(400)}.0`;
-    const ir = program(`match ${huge} {${huge} -> 1; _ -> 0}`);
+    const ir = program(`match ${huge} {mut ${huge} -> 1; _ -> 0}`);
     expect(executeTypedProgram(JSON.parse(JSON.stringify(ir)))).toBe(1);
 });
 
 it('verifies derived constructor schemas and executes their patterns', () => {
-    const source = 'match Some(2) {Some(x) -> x; None -> 0}';
+    const source = 'match Some(2) {mut Some(x) -> x; None -> 0}';
     const items = readLines(source).nodes.map((node) => {
         const result = grammar.parse<FileItem>('FileItem', node);
         if (result.type === 'failure') throw new Error('Invalid constructor test');
@@ -182,7 +182,7 @@ it('rejects unmatched cases and applies a deterministic reference step limit', (
         'These patterns do not cover every value',
     );
     expect(() =>
-        executeTypedProgram(program('fn loop(x) loop(x)\nloop(1)'), { maxSteps: 40 }),
+        executeTypedProgram(program('fn loop(mut x) loop(x)\nloop(1)'), { maxSteps: 40 }),
     ).toThrow('step limit');
 });
 

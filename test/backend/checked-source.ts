@@ -21,7 +21,7 @@ import { testPlatformSelection } from '../platforms/test-platform.ts';
 
 export * from '@/src/compiler.ts';
 
-const dual = (source: string) => /^\s*\/\/\s*laminar: dual/m.test(source);
+
 
 function optionsFor<
     T extends {
@@ -30,9 +30,9 @@ function optionsFor<
         serviceBindings?: unknown;
         mode?: unknown;
     },
->(source: string, options: T | undefined, linear = false): T {
+>(source: string, options: T | undefined): T {
     const given = options?.platform ?? options?.platformSelection;
-    const linearTypes = !linear && (options?.mode === 'dual' || dual(source));
+    const linearTypes = options?.mode !== 'pure';
     const merged = { ...(options ?? {}) } as T & {
         platform?: unknown;
         platformSelection?: unknown;
@@ -56,12 +56,12 @@ export const compileSource: typeof compiler.compileSource = (source, options) =>
     compiler.compileSource(source, optionsFor(source, options));
 
 export const compileLinear: typeof compiler.compileLinear = (source, options) =>
-    compiler.compileLinear(source, optionsFor(source, options, true));
+    compiler.compileLinear(source, optionsFor(source, options));
 
 export const compileLinearWithDiagnostics: typeof compiler.compileLinearWithDiagnostics = (
     source,
     options,
-) => compiler.compileLinearWithDiagnostics(source, optionsFor(source, options, true));
+) => compiler.compileLinearWithDiagnostics(source, optionsFor(source, options));
 
 export const compileLibrary: typeof compiler.compileLibrary = (source, options) =>
     compiler.compileLibrary(source, optionsFor(source, options));

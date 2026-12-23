@@ -22,10 +22,12 @@ const someChecked = () => {
     throw new Error('no example checks');
 };
 
-/** The items the item cache keeps after checking one example: the biggest has the most to read. */
+/** The items the item cache keeps after checking enough examples for three definitions: the biggest has the most to read. */
 const someItems = (): CheckedItem[] => {
     const cache = new ItemCache();
-    for (const { checked } of checkedExamples(cache)) if (checked) break;
+    for (const { checked } of checkedExamples(cache)) {
+        if (checked && [...cache.entries()].filter(([, item]) => item.definitions.length).length >= 3) break;
+    }
     return [...cache.entries()].map(([, item]) => item);
 };
 

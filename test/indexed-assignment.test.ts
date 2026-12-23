@@ -70,9 +70,9 @@ const field = dual(`type Queue = {items: Vector(Int), head: Int}
 }`);
 const fieldOutput = [0, [2, 0, 10]];
 
-// The pure language assigns the same way, here from an owned result of a read.
-const pure = `{
-    let v = [:1, 2, 3:]
+// Assign from another element, here from an owned result of a read.
+const owned = `{
+    let mut v = [:1, 2, 3:]
     v[0] := dup(~v[2]) + Vector.size(~v)
     v
 }`;
@@ -92,7 +92,7 @@ const programs = [
     ['an index that replaces the vector', replacing, [5, 6, 6], ''],
     ['effects in order', ordered, orderedOutput, orderedText],
     ['a vector in a field', field, fieldOutput, ''],
-    ['the pure language', pure, [6, 2, 3], ''],
+    ['an owned read', owned, [6, 2, 3], ''],
 ] as const;
 
 const trapping = (destination: number, source: number) =>

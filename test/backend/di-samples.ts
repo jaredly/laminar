@@ -4,7 +4,7 @@ export const diSamples: [name: string, source: string, result: unknown][] = [
     [
         'the example from the plan',
         `fn log(message) { "\${#now()} \${message}" }
-fn fetch(url) {
+fn fetch(mut url) {
     (log("get \${dup(~url)}"), #get(url))
 }
 fn noon() { "noon" }
@@ -30,8 +30,8 @@ main()`,
     [
         'callbacks with different needs',
         `fn both(g, h) { (g(), h()) }
-fn a() { #x }
-fn b() { #y }
+fn a() { dup(#x) }
+fn b() { dup(#y) }
 {
     inject x = "x"
     inject y = 2
@@ -66,7 +66,7 @@ fn inc(n) { n + 1 }
     [
         'an import where needs are expected',
         `fn use(g, h) { (g(), h()) }
-fn k() { #k }
+fn k() { dup(#k) }
 {
     inject k = 1
     use(k, heapsize)
@@ -156,8 +156,8 @@ go()`,
     ],
     [
         'recursion under inject with a declaration',
-        `f :: (Int) ={depth: Int}> Int
-fn f(n) { if !n > 0 then {
+        `f :: (mut Int) ={depth: Int}> Int
+fn f(mut n) { if !n > 0 then {
     inject depth = !n
     f(n - 1)
 } else #depth }
@@ -181,14 +181,13 @@ fn g() { (f(), #b) }
     ],
     [
         'a closed parameter called with more entries',
-        `type Clock = {now: () => String}
-f :: (() ={Clock}> String) ={Clock, a: String}> (String, String)
+        `type Clock = {now: String}
+f :: (() ={Clock}> mut String) ={Clock, a: String}> (String, String)
 fn f(g) { (#a, g()) }
-fn tick() { "tick \${#now()}" }
-fn noon() { "noon" }
+fn tick() { "tick \${#now}" }
 {
     inject a = "A"
-    inject now = noon
+    inject now = "noon"
     f(tick)
 }`,
         ['A', 'tick noon'],
@@ -196,7 +195,7 @@ fn noon() { "noon" }
     [
         'heap entries read twice',
         `fn first() {
-    let v = #v
+    let mut v = dup(#v)
     dup(~v[0])
 }
 {
@@ -329,7 +328,7 @@ go()`,
         `fn bump(~c) { c := c + #step }
 {
     inject step = 5
-    let n = 1
+    let mut n = 1
     bump(~n)
     n
 }`,
@@ -356,12 +355,12 @@ fn needy() { #a + 0 }
     ],
     [
         'inferred recursion',
-        'fn count(n) { if !n > 0 then count(n - #step) else !n }\n{\n    inject step = 2\n    count(7)\n}',
+        'fn count(mut n) { if !n > 0 then count(n - #step) else !n }\n{\n    inject step = 2\n    count(7)\n}',
         -1,
     ],
     [
-        'pure: mutate a copy of an entry',
-        'fn change() {\n    let v = #v\n    v[0] := "changed"\n    dup(~v[0])\n}\n{\n    inject v = [:"a", "b":]\n    (change(), change(), #v)\n}',
+        'mutate a copy of an entry',
+        'fn change() {\n    let mut v = dup(#v)\n    v[0] := "changed"\n    dup(~v[0])\n}\n{\n    inject v = [:"a", "b":]\n    (change(), change(), #v)\n}',
         ['changed', 'changed', ['a', 'b']],
     ],
     [
@@ -379,7 +378,7 @@ fn needy() { #a + 0 }
     ],
     [
         'callbacks in a list',
-        'fn one() { #a }\nfn two() { #a + 1 }\nfn sum(list) {\n    match list {\n        [f, ...rest] -> f() + sum(rest)\n        [] -> 0\n    }\n}\nsums :: () ={a: Int}> Int\nfn sums() { sum([one, two]) }\n{\n    inject a = 10\n    sums()\n}',
+        'fn one() { dup(#a) }\nfn two() { #a + 1 }\nfn sum(list) {\n    match list {\n        [f, ...rest] -> f() + sum(rest)\n        [] -> 0\n    }\n}\nsums :: () ={a: Int}> Int\nfn sums() { sum([one, two]) }\n{\n    inject a = 10\n    sums()\n}',
         21,
     ],
     [

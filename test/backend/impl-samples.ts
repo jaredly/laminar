@@ -15,24 +15,24 @@ export const implSamples: {
             'members and nested members',
             `type Point := {x: Int, y: Int}
 impl Point {
-    add :: (Point, Point) => Point
-    fn add(a, b) {
-        let Point.{x, y} = a
-        let Point.{x: x2, y: y2} = b
+    add :: (mut Point, mut Point) => mut Point
+    fn add(mut a, mut b) {
+        let mut Point.{x, y} = a
+        let mut Point.{x: x2, y: y2} = b
         Point.{x: (x + x2), y: (y + y2)}
     }
-    fn shifted(p) { add(p, Point.{x: 1, y: 1}) }
+    fn shifted(mut p) { add(p, Point.{x: 1, y: 1}) }
     type Bounds := {low: Point, high: Point}
     impl Bounds {
-        fn at(p: Point) { Bounds.{low: shifted(dup(~p)), high: add(dup(~p), p)} }
-        fn width(b) {
-            let Bounds.{low: Point.{x, y: _}, high: Point.{x: x2, y: _}} = b
+        fn at(mut p: Point) { Bounds.{low: shifted(dup(~p)), high: add(dup(~p), p)} }
+        fn width(mut b) {
+            let mut Bounds.{low: Point.{x, y: _}, high: Point.{x: x2, y: _}} = b
             x2 - x
         }
     }
 }
 {
-    let Point.{x: _, y} = Point.shifted(Point.{x: 3, y: 4})
+    let mut Point.{x: _, y} = Point.shifted(Point.{x: 3, y: 4})
     (Point.Bounds.width(Point.Bounds.at(Point.{x: 10, y: 2})), y)
 }`,
             [9, 5],
@@ -47,9 +47,9 @@ impl G {
     type Id := String
     impl R {
         type Deep := (String, G.Id)
-        fn deep(s) { Deep.((s, Id.("in"))) }
+        fn deep(mut s) { Deep.((s, Id.("in"))) }
     }
-    fn make(name) { R.{name: name, tail: U.More(R.{name: "second", tail: U.Stop})} }
+    fn make(mut name) { R.{name: name, tail: U.More(R.{name: "second", tail: U.Stop})} }
 }
 (G.make("first"), G.R.deep("d"), [G.Id.("a"), G.Id.("b")], G.U.Stop)`,
             [
@@ -93,18 +93,18 @@ impl G {
         [
             'recursion across the edge of the block',
             `type Walk := Int
-fn odd(n, seen) { if dup(~n) == 0 then (false, seen) else Walk.even(n - 1, ["odd", ...seen]) }
+fn odd(mut n, mut seen) { if dup(~n) == 0 then (false, seen) else Walk.even(n - 1, ["odd", ...seen]) }
 impl Walk {
-    fn even(n, seen) { if dup(~n) == 0 then (true, seen) else odd(n - 1, ["even", ...seen]) }
-    fn count(n) {
-        let (found, seen) = even(n, [])
+    fn even(mut n, mut seen) { if dup(~n) == 0 then (true, seen) else odd(n - 1, ["even", ...seen]) }
+    fn count(mut n) {
+        let mut (found, seen) = even(n, [])
         (found, length(seen))
     }
 }
-fn length(items) {
+fn length(mut items) {
     match items {
         [] -> 0
-        [_, ...rest] -> 1 + length(rest)
+        mut [_, ...rest] -> 1 + length(rest)
     }
 }
 (Walk.count(100), Walk.count(7))`,
@@ -118,24 +118,24 @@ fn length(items) {
             `type Math := Int
 impl Math {
     fn unit() { "!" }
-    fn shout(s) { "\${s}\${unit()}" }
-    fn both(f, g, v) { g(f(v)) }
-    fn table() { [shout, fn (s) { shout(shout(s)) }, Math.shout] }
-    fn each(fs, v) {
+    fn shout(mut s) { "\${s}\${unit()}" }
+    fn both(mut f, mut g, mut v) { g(f(v)) }
+    fn table() { [shout, fn (mut s) { shout(shout(s)) }, Math.shout] }
+    fn each(mut fs, mut v) {
         match fs {
             [] -> v
-            [f, ...rest] -> each(rest, f(v))
+            mut [f, ...rest] -> each(rest, f(v))
         }
     }
-    fn captured(prefix) {
-        let f = shout
-        fn (s) { f("\${prefix}\${s}") }
+    fn captured(mut prefix) {
+        let mut f = shout
+        fn (mut s) { f("\${prefix}\${s}") }
     }
 }
 {
-    let f = Math.shout
-    let g = Math.captured("held ")
-    let unused = Math.captured("never called ")
+    let mut f = Math.shout
+    let mut g = Math.captured("held ")
+    let mut unused = Math.captured("never called ")
     (f("a"), Math.both(Math.shout, Math.shout, "b"), Math.each(Math.table(), "c"), g("d"))
 }`,
             ['a!', 'b!!', 'c!!!!', 'held d!'],
@@ -145,12 +145,12 @@ impl Math {
             `type Cell := {name: String, count: Int}
 impl Cell {
     fn first(~(a, b)) ~a
-    fn pick(~(a, b), left) ~{match left {true -> a; false -> b}}
-    fn again(~pair, left) ~pick(~pair, left)
+    fn pick(~(a, b), mut left) ~{match left {true -> a; false -> b}}
+    fn again(~pair, mut left) ~pick(~pair, left)
     fn rename(~c) { c := "renamed \${!c}" }
 }
 {
-    let pair = ("one", "two")
+    let mut pair = ("one", "two")
     Cell.rename(~Cell.first(~pair))
     Cell.rename(~Cell.again(~pair, false))
     Cell.again(~pair, true) := "kept"
@@ -165,39 +165,39 @@ impl Ast {
     type Expr := [Num(Int), Block(List(Ast.Stmt)), Named(Ast.Name, Ast.Expr)]
     type Stmt := [Bind(String, Ast.Expr), Run(Ast.Expr)]
     type Name := String
-    fn expr(e) {
+    fn expr(mut e) {
         match e {
-            Expr.Num(n) -> n
-            Expr.Block(items) -> stmts(items)
-            Expr.Named(_, inner) -> expr(inner)
+            mut Expr.Num(n) -> n
+            mut Expr.Block(items) -> stmts(items)
+            mut Expr.Named(_, inner) -> expr(inner)
         }
     }
-    fn stmts(items) {
+    fn stmts(mut items) {
         match items {
             [] -> 0
-            [s, ...rest] -> stmt(s) + stmts(rest)
+            mut [s, ...rest] -> stmt(s) + stmts(rest)
         }
     }
-    fn stmt(s) {
+    fn stmt(mut s) {
         match s {
-            Stmt.Bind(_, e) -> expr(e)
-            Stmt.Run(e) -> expr(e)
+            mut Stmt.Bind(_, e) -> expr(e)
+            mut Stmt.Run(e) -> expr(e)
         }
     }
-    fn strip(e) {
+    fn strip(mut e) {
         match e {
-            Expr.Named(_, inner) -> strip(inner)
-            other -> other
+            mut Expr.Named(_, inner) -> strip(inner)
+            mut other -> other
         }
     }
     type Tree(a) := [Leaf, Node(Tree.Branch(a))]
     impl Tree {
         type Branch(a) := {left: Ast.Tree(a), value: a, right: Ast.Tree(a)}
-        fn one(v) { Ast.Tree.Node(Branch.{left: Leaf, value: v, right: Leaf}) }
-        fn size(t) {
+        fn one(mut v) { Ast.Tree.Node(Branch.{left: Leaf, value: v, right: Leaf}) }
+        fn size(mut t) {
             match t {
                 Ast.Tree.Leaf -> 0
-                Ast.Tree.Node(Branch.{left, value: _, right}) -> size(left) + 1 + size(right)
+                mut Ast.Tree.Node(Branch.{left, value: _, right}) -> size(left) + 1 + size(right)
             }
         }
     }
@@ -588,15 +588,15 @@ impl G {
 }
 type More := [Blue, ...G.Colors]
 type Wide := {size: Int, ...G.Fields}
-fn show(c) {
+fn show(mut c) {
     match c {
         More.Blue -> "blue"
         More.Red -> "red"
-        More.Named(name) -> name
+        mut More.Named(name) -> name
     }
 }
 ({
-    let Wide.{name, size: _} = Wide.{name: "wide", size: 1}
+    let mut Wide.{name, size: _} = Wide.{name: "wide", size: 1}
     name
 }, show(More.Named("green")), [More.Blue, More.Named("kept")])`,
             [

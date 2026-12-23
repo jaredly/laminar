@@ -5,7 +5,7 @@ import { executeTypedProgram } from '../src/eval-typed.ts';
 const run = (source: string) => executeTypedProgram(checkSource(source, { mode: 'dual' }), {});
 const code = (source: string, mode: 'pure' | 'dual' = 'dual') => {
     try {
-        checkSource(source, { mode });
+        checkSource(source, { pure: mode === 'pure' });
     } catch (error) {
         if (error instanceof CompileError) return error.code;
         throw error;
@@ -76,9 +76,9 @@ it('copies a plain binding into a closure', () => {
 });
 
 it('rejects mut in pure mode', () => {
-    expect(code('{let mut n = 1\n n}', 'pure')).toBe('dual-only');
-    expect(code('fn f(mut x) {x}\nf(1)', 'pure')).toBe('dual-only');
-    expect(code('{let m = (1, 2)\n match m {\n mut (a, b) -> a\n }}', 'pure')).toBe('dual-only');
+    expect(code('{let mut n = 1\n n}', 'pure')).toBe('pure-syntax');
+    expect(code('fn f(mut x) {x}\nf(1)', 'pure')).toBe('pure-syntax');
+    expect(code('{let m = (1, 2)\n match m {\n mut (a, b) -> a\n }}', 'pure')).toBe('pure-syntax');
 });
 
 it('rejects a linear value in a plain binding', () => {

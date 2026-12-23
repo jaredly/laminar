@@ -141,16 +141,16 @@ export const runtimeHelpers: readonly HelperSpec[] = [
         arguments: [scalar('Int'), vector(element)],
         result: element,
         vectors: [
-            ok('reads an element', '{let v = [:1, 2:]\n dup(~v[1])}', 2),
-            ok('writes an element', '{let v = [:1, 2, 3:]\n v[1] := 9\n v}', [1, 9, 3]),
-            ok('reads a string element', '{let v = [:"a", "b":]\n dup(~v[0])}', 'a'),
-            fails('index past the end', '{let v = [:1:]\n dup(~v[1])}', 'IndexOutOfBounds', [
+            ok('reads an element', '{let mut v = [:1, 2:]\n dup(~v[1])}', 2),
+            ok('writes an element', '{let mut v = [:1, 2, 3:]\n v[1] := 9\n v}', [1, 9, 3]),
+            ok('reads a string element', '{let mut v = [:"a", "b":]\n dup(~v[0])}', 'a'),
+            fails('index past the end', '{let mut v = [:1:]\n dup(~v[1])}', 'IndexOutOfBounds', [
                 [1, 1],
             ]),
-            fails('negative index', '{let v = [:1:]\n dup(~v[0 - 1])}', 'IndexOutOfBounds', [
+            fails('negative index', '{let mut v = [:1:]\n dup(~v[0 - 1])}', 'IndexOutOfBounds', [
                 [-1, 1],
             ]),
-            fails('write past the end', '{let v = [:1, 2:]\n v[2] := 9\n v}', 'IndexOutOfBounds', [
+            fails('write past the end', '{let mut v = [:1, 2:]\n v[2] := 9\n v}', 'IndexOutOfBounds', [
                 [2, 2],
             ]),
         ],
@@ -161,8 +161,8 @@ export const runtimeHelpers: readonly HelperSpec[] = [
         arguments: [vector(element)],
         result: scalar('Int'),
         vectors: [
-            ok('size of a literal', '{let v = [:1, 2:]\n Vector.size(~v)}', 2),
-            ok('size of an empty vector', '{let v = Vector.array(0, 0)\n Vector.size(~v)}', 0),
+            ok('size of a literal', '{let mut v = [:1, 2:]\n Vector.size(~v)}', 2),
+            ok('size of an empty vector', '{let mut v = Vector.array(0, 0)\n Vector.size(~v)}', 0),
         ],
     },
     {
@@ -174,7 +174,7 @@ export const runtimeHelpers: readonly HelperSpec[] = [
             ok('repeats the element', 'Vector.array(3, "a")', ['a', 'a', 'a']),
             ok(
                 'each element is a copy',
-                '{let v = Vector.array(2, [:"x", "y":])\n v[1][0] := "q"\n v}',
+                '{let mut v = Vector.array(2, [:"x", "y":])\n v[1][0] := "q"\n v}',
                 [
                     ['x', 'y'],
                     ['q', 'y'],
@@ -192,23 +192,23 @@ export const runtimeHelpers: readonly HelperSpec[] = [
         vectors: [
             ok(
                 'exchanges two elements',
-                '{let v = [:1, 2, 3:]\n Vector.swapElements(0, 2, ~v)\n v}',
+                '{let mut v = [:1, 2, 3:]\n Vector.swapElements(0, 2, ~v)\n v}',
                 [3, 2, 1],
             ),
             ok(
                 'equal indexes leave the vector as it was',
-                '{let v = [:1, 2, 3:]\n Vector.swapElements(1, 1, ~v)\n v}',
+                '{let mut v = [:1, 2, 3:]\n Vector.swapElements(1, 1, ~v)\n v}',
                 [1, 2, 3],
             ),
             fails(
                 'index past the end',
-                '{let v = [:1, 2, 3:]\n Vector.swapElements(0, 3, ~v)}',
+                '{let mut v = [:1, 2, 3:]\n Vector.swapElements(0, 3, ~v)}',
                 'IndexOutOfBounds',
                 [[3, 3]],
             ),
             fails(
                 'negative index',
-                '{let v = [:1, 2, 3:]\n Vector.swapElements(0 - 1, 1, ~v)}',
+                '{let mut v = [:1, 2, 3:]\n Vector.swapElements(0 - 1, 1, ~v)}',
                 'IndexOutOfBounds',
                 [[-1, 3]],
             ),
@@ -222,34 +222,34 @@ export const runtimeHelpers: readonly HelperSpec[] = [
         vectors: [
             ok(
                 'size of a slice',
-                '{let v = [:1, 2, 3:]\n Vector.size(~Vector.slice(1, 3, ~v))}',
+                '{let mut v = [:1, 2, 3:]\n Vector.size(~Vector.slice(1, 3, ~v))}',
                 2,
             ),
             ok(
                 'an empty slice at the end',
-                '{let v = [:1, 2, 3:]\n dup(~Vector.slice(3, 3, ~v))}',
+                '{let mut v = [:1, 2, 3:]\n dup(~Vector.slice(3, 3, ~v))}',
                 [],
             ),
             ok(
                 'writes through the view',
-                'fn bump(~w) {w[0] := 9\n ()}\n{let v = [:1, 2, 3:]\n bump(~Vector.slice(1, 3, ~v))\n v}',
+                'fn bump(~w) {w[0] := 9\n ()}\n{let mut v = [:1, 2, 3:]\n bump(~Vector.slice(1, 3, ~v))\n v}',
                 [1, 9, 3],
             ),
             fails(
                 'end past the size',
-                '{let v = [:1, 2, 3:]\n Vector.size(~Vector.slice(1, 4, ~v))}',
+                '{let mut v = [:1, 2, 3:]\n Vector.size(~Vector.slice(1, 4, ~v))}',
                 'InvalidSlice',
                 [[4, 3, 1]],
             ),
             fails(
                 'start after end',
-                '{let v = [:1, 2, 3:]\n Vector.size(~Vector.slice(2, 1, ~v))}',
+                '{let mut v = [:1, 2, 3:]\n Vector.size(~Vector.slice(2, 1, ~v))}',
                 'InvalidSlice',
                 [[1, 3, 2]],
             ),
             fails(
                 'negative start',
-                '{let v = [:1, 2, 3:]\n Vector.size(~Vector.slice(0 - 1, 1, ~v))}',
+                '{let mut v = [:1, 2, 3:]\n Vector.size(~Vector.slice(0 - 1, 1, ~v))}',
                 'InvalidSlice',
                 [[1, 3, -1]],
             ),

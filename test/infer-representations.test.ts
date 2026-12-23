@@ -19,13 +19,13 @@ for (const sample of backendCorpus.filter((s) => s.phase <= 6))
         expect(Object.isFrozen(result)).toBe(true);
     });
 it('reuses variants for equivalent calls', () => {
-    const r = analyze('fn id(x) x\n(id(1),id(2),id(true))');
+    const r = analyze('fn id(mut x) x\n(id(1),id(2),id(true))');
     expect(r.variants).toHaveLength(2);
     expect(r.entries[0]!.calls[0]!.target).toBe(r.entries[0]!.calls[1]!.target);
 });
 it('separates thin and scattered variants at identical semantic types', () => {
     const r = analyze(
-        'fn inc(~(x, y)) {x := x + 1}\n{let pair = (1, 2)\n let a = 1\n let b = 2\n inc(~pair)\n inc(~(a, b))\n (pair, a, b)}',
+        'fn inc(~(x, y)) {x := x + 1}\n{let mut pair = (1, 2)\n let mut a = 1\n let mut b = 2\n inc(~pair)\n inc(~(a, b))\n (pair, a, b)}',
         ['inc'],
     );
     expect(r.variants).toHaveLength(2);
@@ -44,22 +44,22 @@ it('reserves recursive variants before analyzing bodies', () => {
 it('gives strings primitive storage and diagnoses callable roots', () => {
     expect(analyze('"a"').layouts.map((l) => l.storage)).toEqual(['string']);
     // A generic entry expression is instantiated at unit, leaving a callable root.
-    expect(() => analyze('fn id(x) x\nid')).toThrow('Callable entry roots');
-    const p = typedProgram('fn id(x) x\nid(1)');
+    expect(() => analyze('fn id(mut x) x\nid')).toThrow('Callable entry roots');
+    const p = typedProgram('fn id(mut x) x\nid(1)');
     const s = specializeProgram(p, target, [
         { unit: p.units[0]!.id, arguments: [{ tag: 'con', name: 'Float', args: [] }] },
     ]);
     expect(() => inferRepresentations(s)).toThrow('Callable entry roots');
 });
 it('rejects invalid budgets and reports variant expansion', () => {
-    const p = semantic('fn id(x) x\n(id(1),id(true))');
+    const p = semantic('fn id(mut x) x\n(id(1),id(true))');
     expect(() => inferRepresentations(p, { maxVariants: 0 })).toThrow('positive integer');
     expect(() => inferRepresentations(p, { maxVariants: 1 })).toThrow(
         'Representation resource limit 1 exceeded',
     );
 });
 it('is deterministic after serialization and separates targets', () => {
-    const p = semantic('fn id(x) x\nid(1)'),
+    const p = semantic('fn id(mut x) x\nid(1)'),
         a = inferRepresentations(p);
     expect(inferRepresentations(JSON.parse(JSON.stringify(p)))).toEqual(a);
     const native = {
@@ -76,7 +76,7 @@ it('is deterministic after serialization and separates targets', () => {
     ).not.toBe(a.variants[0]!.id);
 });
 it('propagates known higher-order callable arguments', () => {
-    const r = analyze('fn apply(f, x) f(x)\nfn id(x) x\napply(id, 1)');
+    const r = analyze('fn apply(mut f, mut x) f(x)\nfn id(mut x) x\napply(id, 1)');
     expect(r.variants).toHaveLength(2);
     expect(r.variants.some((v) => v.arguments[0]?.kind === 'callable')).toBe(true);
     const ids = new Set(r.variants.map((v) => v.id));
@@ -93,7 +93,7 @@ it('propagates known higher-order callable arguments', () => {
 });
 it('records every target of a runtime callable join', () => {
     const analysis = analyze(
-        '{let b = true\nlet f = match b {true -> fn (x) x; false -> fn (x) x}\n f(1)}',
+        '{let mut b = true\nlet mut f = match b {true -> fn (mut x) x; false -> fn (mut x) x}\n f(1)}',
     );
     const call = analysis.entries.at(-1)!.calls.find((c) => c.targets)!;
     expect(call.targets).toHaveLength(2);
@@ -101,7 +101,7 @@ it('records every target of a runtime callable join', () => {
 });
 it('records nested mixed topology and projection without flattening', () => {
     const r = analyze(
-        'fn set(~(x, y)) {x := true}\n{let a = (1, 2)\n let b = 3\n set(~(a, b))\n (a, b)}',
+        'fn set(~(x, y)) {x := true}\n{let mut a = (1, 2)\n let mut b = 3\n set(~(a, b))\n (a, b)}',
     );
     const arg = r.variants[0]!.arguments[0]!;
     if (arg.kind !== 'lens') throw Error('Expected lens');
@@ -126,7 +126,7 @@ it('records nested mixed topology and projection without flattening', () => {
 });
 it('propagates user returned-lens representations to callers', () => {
     const r = analyze(
-        'fn first(~(x, y)) ~x\n{let pair = ((1, 2), 3)\n first(~pair) := true\n pair}',
+        'fn first(~(x, y)) ~x\n{let mut pair = ((1, 2), 3)\n first(~pair) := true\n pair}',
     );
     expect(r.variants).toHaveLength(1);
     expect(r.variants[0]!.result?.kind).toBe('lens');
@@ -136,7 +136,7 @@ it('propagates user returned-lens representations to callers', () => {
 it('specializes recursive changes from thin to scattered arguments', () => {
     expect(() =>
         analyze(
-            'fn rec(n, ~(x, y)) (match dup(~n) {0 -> (); _ -> rec(n - 1, ~(x, y))})\n{let pair = (1, 2)\n rec(2, ~pair)}',
+            'fn rec(mut n, ~(x, y)) (match dup(~n) {0 -> (); _ -> rec(n - 1, ~(x, y))})\n{let mut pair = (1, 2)\n rec(2, ~pair)}',
             ['rec'],
         ),
     ).not.toThrow();
@@ -148,7 +148,7 @@ it('propagates scattered results through more than 64 dependent bodies', () => {
         [
             'fn step80(~(x, y)) ~(x, y)',
             ...definitions.reverse(),
-            '{let p = (1, 2)\n step0(~p) := (3, 4)\n p}',
+            '{let mut p = (1, 2)\n step0(~p) := (3, 4)\n p}',
         ].join('\n'),
     );
     expect(r.variants).toHaveLength(81);
@@ -162,7 +162,7 @@ it('propagates scattered results through more than 64 dependent bodies', () => {
     ).toBe(true);
 });
 it('reports representation exhaustion as a configurable resource limit', () => {
-    const p = semantic('fn id(x) x\nid(1)');
+    const p = semantic('fn id(mut x) x\nid(1)');
     expect(() => inferRepresentations(p, { maxWorkItems: 0 })).toThrow('positive integer');
     try {
         inferRepresentations(p, { maxWorkItems: 1 });

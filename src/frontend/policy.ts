@@ -33,7 +33,7 @@ export const unknownIntsError = (source: string, invalid: string): CompileError 
 
 /**
  * The mode a program is compiled in: the `// laminar: <mode>` pragma, else the requested mode,
- * else `pure`. A pragma that disagrees with the requested mode is an error, because the two
+ * else `dual`. A pragma that disagrees with the requested mode is an error, because the two
  * languages are never mixed.
  */
 export function resolvePolicy(source: string, requested?: Mode): Policy {
@@ -50,5 +50,5 @@ export function resolvePolicy(source: string, requested?: Mode): Policy {
             'mode-mismatch',
             `The file declares ${declared} mode but ${requested} mode was requested`,
         );
-    return policyFor(declared ?? requested ?? 'pure');
+    return policyFor(declared ?? requested ?? 'dual');
 }

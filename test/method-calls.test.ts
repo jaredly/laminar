@@ -32,17 +32,17 @@ const definition = (source: string) => (items(source)[0] as Linear & { type: 'fn
 const prepared = (source: string) => prepareFile(items(source));
 const functionNamed = (source: string, name: string) =>
     [...prepared(source).functions.values()].find((f) => f.name === name)!.item;
-const errors = (source: string) => {
+const errors = (source: string, pure = false) => {
     try {
-        checkSource(source);
+        checkSource(source, { pure });
     } catch (error) {
         if (error instanceof CompileError) return error.diagnostics;
         throw error;
     }
     return [];
 };
-const only = (source: string) => {
-    const found = errors(source);
+const only = (source: string, pure = false) => {
+    const found = errors(source, pure);
     expect(found.map((d) => d.code)).toHaveLength(1);
     return found[0]!;
 };
@@ -496,7 +496,7 @@ fn f() {
     let c = Cell.(4)
     let a = c.take()
     c.take()
-}`).code,
+}`, true).code,
         ).toBe('use-after-move');
     });
 
@@ -965,7 +965,7 @@ describe('builtin and prelude receivers', () => {
         expect(
             executeTypedProgram(
                 checkSource(
-                    'fn size(~v) { Vector.size(~v) }\ntry { let v = [:1, 2, 3:]\n size(~v) } catch { _ -> 0 }',
+                    'fn size(~v) { Vector.size(~v) }\ntry { let mut v = [:1, 2, 3:]\n size(~v) } catch { _ -> 0 }',
                 ),
             ),
         ).toBe(3);

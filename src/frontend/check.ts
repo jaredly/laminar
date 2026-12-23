@@ -62,7 +62,7 @@ import {
     type TypedProgram,
 } from '../typed-ir/typed-ir.ts';
 import { verifyTypedProgram } from '../typed-ir/verify-ir.ts';
-import { pureMode, type Policy } from './mode.ts';
+import { dualMode, type Policy } from './mode.ts';
 import { isLinear } from './linear.ts';
 import { desugarPlain } from './desugar-plain.ts';
 import { normalizeNeeds } from './normalize-needs.ts';
@@ -197,7 +197,7 @@ export class Checker {
         environment: TypeEnvironment | undefined = undefined,
         private unitId = 'unit',
         /** Where the pure and dual languages differ; the checker consults it in later phases. */
-        readonly policy: Policy = pureMode,
+        readonly policy: Policy = dualMode,
         readonly serviceBindings: import('../runtime-services.ts').CompilerServiceBindings = new Map(),
         selection?: ResolvedPlatformSelection,
         /** Defer mode: a top-level expression may throw beyond the entry's empty row. */
@@ -1328,7 +1328,7 @@ export function checkTypedFile(
     file: File,
     environment: TypeEnvironment | undefined = undefined,
     unitId = 'unit',
-    policy: Policy = pureMode,
+    policy: Policy = dualMode,
 ): { program: TypedProgram; definitions: TypeEnvironment } {
     const { checker, expressions } = checkItems(file, environment, unitId, policy);
     return {

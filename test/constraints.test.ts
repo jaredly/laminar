@@ -11,7 +11,7 @@ import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
 import { specializeProgram } from '../src/specialize/specialize.ts';
 import { cTestTarget } from './backend/test-target.ts';
 
-const label = 'fn label(x) { "${x}" }\n';
+const label = 'fn label(mut x) { "${x}" }\n';
 const nested = label + 'label((1, ("a\\n\\\"\\\\\\${", true), (), "é"))';
 const expected = '(1, ("a\\n\\\"\\\\\\${", true), (), "é")';
 
@@ -22,13 +22,13 @@ it('formats tuples recursively, quoting nested strings with Laminar escapes', ()
 });
 
 it('instantiates and forwards Display through local and higher-order calls', () => {
-    const through = label + 'fn apply(f, x) { f(x) }\nfn render(x) { apply(label, x) }\n';
+    const through = label + 'fn apply(mut f, mut x) { f(x) }\nfn render(mut x) { apply(label, x) }\n';
     const program = checkSource(through + 'render((2, true))');
     expect(program.units[2]!.signature.bounds).toEqual([{ parameter: 0, predicate: 'Display' }]);
-    for (const bad of ['Some(1)', '[1]', '{x: 1}', '(false, [:1:])', 'fn (n) n'])
+    for (const bad of ['Some(1)', '[1]', '{x: 1}', '(false, [:1:])', 'fn (mut n) n'])
         expect(() => checkSource(through + 'render(' + bad + ')')).toThrow('Display');
-    expect(() => checkSource(label + '{let f = label\n f([1])}')).toThrow('Display');
-    expect(() => checkSource('label :: (List(Float)) => String\n' + label)).toThrow('Display');
+    expect(() => checkSource(label + '{let mut f = label\n f([1])}')).toThrow('Display');
+    expect(() => checkSource('label :: (mut List(Float)) => mut String\n' + label)).toThrow('Display');
     const broken = structuredClone(program);
     delete broken.units[2]!.signature.bounds;
     expect(() => verifyTypedProgram(broken)).toThrow('Display');
@@ -43,7 +43,7 @@ it('instantiates and forwards Display through local and higher-order calls', () 
 });
 
 it('exports Comparable and inspects the payloads of nominal types', () => {
-    const eq = 'fn eq(x, y) {x == y}\nfn id(x) x\n';
+    const eq = 'fn eq(mut x, mut y) {x == y}\nfn id(mut x) x\n';
     expect(() => checkSource(eq + 'eq(id, id)')).toThrow('cannot be compared');
     expect(() =>
         checkSource('type F := [F((Float) ={![]}> Float)]\n' + eq + 'eq(F(id), F(id))'),
@@ -52,7 +52,7 @@ it('exports Comparable and inspects the payloads of nominal types', () => {
         checkSource(
             'type Tree(a) := [Leaf(a), Node(Tree(a), Tree(a))]\n' + eq + 'eq(Leaf(1), Leaf(2))',
         ).units[0]!.signature.bounds,
-    ).toEqual([{ parameter: 0, predicate: 'Comparable' }]);
+    ).toEqual([{ parameter: 0, predicate: 'Comparable' }, {parameter:0, predicate:'Copyable'}]);
 });
 
 it('carries distinct copy and drop bounds across definitions in dual mode', () => {

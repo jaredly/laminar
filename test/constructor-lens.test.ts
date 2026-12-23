@@ -39,7 +39,7 @@ const code = (source: string): string => {
     throw new Error('Expected a diagnostic');
 };
 
-const find = `fn find(needle, ~lst) ~{
+const find = `fn find(mut needle, ~lst) ~{
     match ~lst {
         [x, ...rest] -> {
             match (dup(~x) == dup(~needle)) {
@@ -58,7 +58,7 @@ const find = `fn find(needle, ~lst) ~{
 }
 `;
 const using = (body: string) => `${find}{
-    let x = [1, 2, 3]
+    let mut x = [1, 2, 3]
 ${body}
     x
 }`;
@@ -78,7 +78,7 @@ describe('constructor lens types', () => {
     it('leaves a single-constructor type replaceable', () => {
         const box = 'type Box(a) := [Box(a)]\nfn bx(~a) ~{Box.Box(a)}\n';
         expect(typeOf(box)).toBe('(a/b) => Box(a)/Box(b)');
-        expect(typeOf(`${box}{\n    let x = 1\n    bx(~x) := Box.Box(5)\n    x\n}`)).toBe('Int');
+        expect(typeOf(`${box}{\n    let mut x = 1\n    bx(~x) := Box.Box(5)\n    x\n}`)).toBe('Int');
     });
     it('leaves ordinary lens functions unchanged', () => {
         expect(typeOf('fn id(~x) ~x')).toBe('(a/b) => a/b');
@@ -134,7 +134,7 @@ describe('what a constructor lens cannot do', () => {
         expect(code(using('    find(1, ~x) := Some(3)'))).toBe('not-replaceable');
     });
     it('cannot be replaced as a whole through a tuple-pattern parameter', () => {
-        expect(code('fn pair(~(a, b)) ~{Some(a)}\n{ let p = (1, 2)\n pair(~p) := None\n p }')).toBe(
+        expect(code('fn pair(~(a, b)) ~{Some(a)}\n{ let mut p = (1, 2)\n pair(~p) := None\n p }')).toBe(
             'not-replaceable',
         );
     });
@@ -171,17 +171,17 @@ ${inner}
         expect(code(using('    let r = ~find(2, ~x)'))).toBe('use-while-borrowed');
     });
     it('can be read and forwarded through permission-polymorphic functions', () => {
-        expect(typeOf('fn pick(~a) ~{Some(a)}\n{\n let x = 1\n dup(~pick(~x))\n}')).toBe(
+        expect(typeOf('fn pick(~a) ~{Some(a)}\n{\n let mut x = 1\n dup(~pick(~x))\n}')).toBe(
             'Option(Int)',
         );
         expect(
             typeOf(
-                'fn pick(~a) ~{Some(a)}\nfn id2(~b) ~b\n{\n let x = 1\n {let r = ~id2(~pick(~x))\n ()}\n x\n}',
+                'fn pick(~a) ~{Some(a)}\nfn id2(~b) ~b\n{\n let mut x = 1\n {let r = ~id2(~pick(~x))\n ()}\n x\n}',
             ),
         ).toBe('Int');
         expect(
             code(
-                'fn pick(~a) ~{Some(a)}\nfn replace(~b) {b := None}\n{let x = 1\n replace(~pick(~x))}',
+                'fn pick(~a) ~{Some(a)}\nfn replace(~b) {b := None}\n{let mut x = 1\n replace(~pick(~x))}',
             ),
         ).toBe('replaceable-mismatch');
     });
@@ -191,7 +191,7 @@ ${inner}
     });
     it('joins a stored lens and a constructor lens with a fixed result', () => {
         expect(() =>
-            typeOf(`fn mix(c, ~o) ~{
+            typeOf(`fn mix(mut c, ~o) ~{
     match c {
         true -> {
             None
@@ -205,7 +205,7 @@ ${inner}
     });
     it('joins two constructor lenses', () => {
         expect(
-            typeOf(`fn mix(c, ~a) ~{
+            typeOf(`fn mix(mut c, ~a) ~{
     match c {
         true -> {
             Some(a)

@@ -11,7 +11,7 @@ import { cTestTarget } from './backend/test-target.ts';
 // (`lens-construct`), the reference evaluator runs them, and the independent verifier
 // checks them. Concrete (C/Go/Wasm) representations are later work.
 
-const find = `fn find(needle, ~lst) ~{
+const find = `fn find(mut needle, ~lst) ~{
     match ~lst {
         [x, ...rest] -> {
             match (dup(~x) == dup(~needle)) {
@@ -31,7 +31,7 @@ const find = `fn find(needle, ~lst) ~{
 `;
 const updateFirst = (list: string, needle: number, to: number) =>
     `${find}{
-    let x = ${list}
+    let mut x = ${list}
     match ~find(${needle}, ~x) {
         Some(y) -> {
             y := ${to}
@@ -65,7 +65,7 @@ describe('executing constructor lenses', () => {
     it('matches through a named binding', () => {
         expect(
             run(`${find}{
-    let x = [1, 2, 3]
+    let mut x = [1, 2, 3]
     {
         let r = ~find(3, ~x)
         match ~r {
@@ -82,7 +82,7 @@ describe('executing constructor lenses', () => {
     });
     it('returns a constructor lens from a non-recursive function', () => {
         expect(
-            run(`fn pick(c, ~a) ~{
+            run(`fn pick(mut c, ~a) ~{
     match c {
         true -> {
             Some(a)
@@ -93,7 +93,7 @@ describe('executing constructor lenses', () => {
     }
 }
 {
-    let x = 1
+    let mut x = 1
     match ~pick(true, ~x) {
         Some(y) -> {
             y := 5
@@ -110,7 +110,7 @@ describe('executing constructor lenses', () => {
             run(`type Box(a) := [Box(a)]
 fn bx(~a) ~{Box.Box(a)}
 {
-    let x = 1
+    let mut x = 1
     bx(~x) := Box.Box(5)
     x
 }`),
@@ -178,7 +178,7 @@ describe('verifying constructor lenses independently', () => {
     });
     it('rejects a non-replaceable lens as a tuple lens item', () => {
         const p = JSON.parse(
-            JSON.stringify(typedProgram('fn f(~(a, b)) ~(a, b)\n{ let p = (1, 2)\n 1 }')),
+            JSON.stringify(typedProgram('fn f(~(a, b)) ~(a, b)\n{ let mut p = (1, 2)\n 1 }')),
         );
         const tuple = find1(p, 'lens-tuple') as Extract<Instruction, { op: 'lens-tuple' }>;
         const item = everything(p).find((i) => 'out' in i && i.out.id === tuple.items[0])!;

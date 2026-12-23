@@ -26,15 +26,15 @@ for (const sample of samples)
     });
 for (const [source, code] of [
     [
-        '{let x = 1\n let y = 2\n {let f = ~{match true {true -> x; false -> y}}\n f := true}\n ()}',
+        '{let mut x = 1\n let mut y = 2\n {let f = ~{match true {true -> x; false -> y}}\n f := true}\n ()}',
         'branch-state',
     ],
     [
-        '{let x = 1\n {let f = ~{match true {true -> x; false -> x}}\n x}\n ()}',
+        '{let mut x = 1\n {let f = ~{match true {true -> x; false -> x}}\n x}\n ()}',
         'use-while-borrowed',
     ],
-    ['{let x = 1\n {let f = ~{match true {true -> x; false -> x}}\n f}\n ()}', 'unrestored-lens'],
-    ['fn local(b) ~{match b {true -> {let x = 1\n x}; false -> {let x = 2\n x}}}', 'escaping-lens'],
+    ['{let mut x = 1\n {let f = ~{match true {true -> x; false -> x}}\n f}\n ()}', 'unrestored-lens'],
+    ['fn local(mut b) ~{match b {true -> {let mut x = 1\n x}; false -> {let mut x = 2\n x}}}', 'escaping-lens'],
 ])
     it(`lens branches reject ${code}`, () => {
         try {
@@ -47,7 +47,7 @@ for (const [source, code] of [
     });
 /** `body` runs while the lens of a `case`, one arm of which opens `loan`, is still open. */
 const whileOpen = (loan: string, body: string) =>
-    `fn neg(~n) ~{lens v <- 0 - dup(~n)\n n := 0 - v}\n{let a = 1\n let w = 3\n {match true {true -> {let m = ${loan}\n w}; false -> w}} := {${body}\n 5}\n (a, w)}`;
+    `fn neg(~n) ~{lens v <- 0 - dup(~n)\n n := 0 - v}\n{let mut a = 1\n let mut w = 3\n {match true {true -> {let m = ${loan}\n w}; false -> w}} := {${body}\n 5}\n (a, w)}`;
 for (const [name, source] of [
     ['a write under a lens call', whileOpen('~neg(~a)', 'a := 100')],
     ['a read under a lens call', whileOpen('~neg(~a)', 'let q = dup(~a)')],
@@ -55,7 +55,7 @@ for (const [name, source] of [
     ['a write under a tuple of places', whileOpen('~(a, w)', 'a := 100')],
     [
         'a loan from a nested case',
-        '{let a = 1\n let w = 3\n {match true {true -> {match false {true -> {let m = ~a\n w}; false -> w}}; false -> w}} := {a := 7\n 5}\n (a, w)}',
+        '{let mut a = 1\n let mut w = 3\n {match true {true -> {match false {true -> {let m = ~a\n w}; false -> w}}; false -> w}} := {a := 7\n 5}\n (a, w)}',
     ],
 ] as const)
     it(`locks what an arm borrows until the lens is used: ${name}`, () => {
@@ -64,7 +64,7 @@ for (const [name, source] of [
 
 it('frees what an arm borrows once the lens is used', () => {
     const source =
-        '{let a = 1\n let w = 3\n {match true {true -> {let m = ~a\n w}; false -> w}} := 5\n a := 9\n (a, w)}';
+        '{let mut a = 1\n let mut w = 3\n {match true {true -> {let m = ~a\n w}; false -> w}} := 5\n a := 9\n (a, w)}';
     expect(executeTypedProgram(typedProgram(source))).toEqual([9, 5]);
 });
 
@@ -82,13 +82,13 @@ for (const [condition, expected] of [
     ] as const)
         it(`keeps the owner of a borrowed match in one arm: ${shape}, ${condition}`, () => {
             const arms = 'true -> {match ~p {Pair(u, v) -> w}}; false -> y';
-            const source = `${pair}{let p = Pair(1, 9)\n let w = 3\n let y = 8\n ${open(arms)} := 4\n (w, y, match p {Pair(a, b) -> (a, b)})}`;
+            const source = `${pair}{let mut p = Pair(1, 9)\n let mut w = 3\n let mut y = 8\n ${open(arms)} := 4\n (w, y, match p {mut Pair(a, b) -> (a, b)})}`;
             expect(executeTypedProgram(typedProgram(source))).toEqual(expected as never);
             expect(runJs(compileLinear(checkedEntry(source)))).toEqual(returned(expected));
         });
 
 it('lets another arm focus the owner of a borrowed match', () => {
-    const source = `${pair}{let p = Pair(1, 9)\n let o = Pair(2, 2)\n {match false {true -> {match ~p {Pair(u, v) -> o}}; false -> p}} := Pair(5, 5)\n (match p {Pair(a, b) -> (a, b)}, match o {Pair(a, b) -> (a, b)})}`;
+    const source = `${pair}{let mut p = Pair(1, 9)\n let mut o = Pair(2, 2)\n {match false {true -> {match ~p {Pair(u, v) -> o}}; false -> p}} := Pair(5, 5)\n (match p {mut Pair(a, b) -> (a, b)}, match o {mut Pair(a, b) -> (a, b)})}`;
     expect(executeTypedProgram(typedProgram(source))).toEqual([
         [5, 5],
         [2, 2],
@@ -101,13 +101,13 @@ for (const [name, arms] of [
     ['matches', 'true -> {match ~w {[] -> z; [h, ...t] -> z}}; false -> {eat(w)\n z}'],
 ] as const)
     it(`rejects an arm that consumes what another arm ${name}`, () => {
-        const source = `fn eat(v) { () }\n{let w = [3]\n let z = [5]\n {match true {${arms}}} := [4]\n ()}`;
+        const source = `fn eat(mut v) { () }\n{let mut w = [3]\n let mut z = [5]\n {match true {${arms}}} := [4]\n ()}`;
         expect(() => typedProgram(source)).toThrow('which the lens of another arm still uses');
     });
 
 it('lets the cleanup of one arm refill what another arm consumes', () => {
     const source =
-        'fn eat(v) { () }\n{let w = [:3:]\n let z = [:5:]\n {match false {true -> {eat(w)\n z}; false -> {lens x <- [:1:]\n w := x}}} := [:4:]\n ()}';
+        'fn eat(mut v) { () }\n{let mut w = [:3:]\n let mut z = [:5:]\n {match false {true -> {eat(w)\n z}; false -> {lens x <- [:1:]\n w := x}}} := [:4:]\n ()}';
     expect(executeTypedProgram(typedProgram(source))).toBe(null);
 });
 
@@ -126,14 +126,14 @@ for (const [condition, count] of [
     it(`executes only selected setup: ${condition}`, () => {
         const source =
             first +
-            `fn counted(~(p, count)) ~{count := count + 1\n first(~p)}\n{let p = (1, 2)\n let count = 0\n {let f = ~{match ${condition} {true -> counted(~(p, count)); false -> {count := count + 10\n first(~p)}}}\n f := true}\n (p, count)}`;
+            `fn counted(~(p, count)) ~{count := count + 1\n first(~p)}\n{let mut p = (1, 2)\n let mut count = 0\n {let f = ~{match ${condition} {true -> counted(~(p, count)); false -> {count := count + 10\n first(~p)}}}\n f := true}\n (p, count)}`;
         const p = JSON.parse(JSON.stringify(typedProgram(source)));
         expect(executeTypedProgram(p)).toEqual([[true, 2], count]);
     });
 
 it('defers selected branch closure disposal until restoration', () => {
     const source =
-        '{let x = 1\n {let f = ~{match true {flag -> {let unused = fn (()) flag\n x}}}\n f := true}\n x}';
+        '{let mut x = 1\n {let f = ~{match true {mut flag -> {let mut unused = fn (()) flag\n x}}}\n f := true}\n x}';
     const events: string[] = [];
     const p = JSON.parse(JSON.stringify(typedProgram(source)));
     expect(
@@ -179,13 +179,13 @@ it('independently rejects missing setup normalization and deferred cleanup', () 
 
 it('rejects incomplete lens branches before execution', () => {
     expect(() =>
-        typedProgram('{let x = 1\n {let f = ~{match false {true -> x}}\n f := true}\n x}'),
+        typedProgram('{let mut x = 1\n {let f = ~{match false {true -> x}}\n f := true}\n x}'),
     ).toThrow('These patterns do not cover every value');
 });
 
 it('joins setup availability independently of the selected runtime branch', () => {
     const source =
-        '{let x = 1\n let spare = 2\n {let f = ~{match false {true -> {spare\n x}; false -> x}}\n spare}\n ()}';
+        '{let mut x = 1\n let mut spare = 2\n {let f = ~{match false {true -> {spare\n x}; false -> x}}\n spare}\n ()}';
     try {
         typedProgram(source);
         throw Error('Expected rejection');
@@ -197,13 +197,13 @@ it('joins setup availability independently of the selected runtime branch', () =
 
 it('retains storage across nested branch selections', () => {
     const source =
-        '{let f = ~{match true {flag -> {match flag {true -> {let n = 1\n n}; false -> {let n = 2\n n}}}}}\n f := true}';
+        '{let f = ~{match true {mut flag -> {match flag {true -> {let mut n = 1\n n}; false -> {let mut n = 2\n n}}}}}\n f := true}';
     const p = JSON.parse(JSON.stringify(typedProgram(source)));
     expect(executeTypedProgram(p)).toBe(1);
 });
 
 it('releases owned legacy branch storage after restoration', () => {
-    const source = '{{let f = ~{match true {flag -> {let n = 1\n n}}}\n f := true}\n heapsize()}';
+    const source = '{{let f = ~{match true {mut flag -> {let mut n = 1\n n}}}\n f := true}\n heapsize()}';
     expect(executeTypedProgram(typedProgram(source))).toBe(0);
 });
 

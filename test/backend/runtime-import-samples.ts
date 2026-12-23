@@ -15,11 +15,11 @@ export const runtimeImportSamples = [
         source: 'Float.round(0.49999999999999994)',
         expected: 0,
     },
-    { name: 'round as a value', source: '{let r = Float.round\n r(1.6)}', expected: 2 },
+    { name: 'round as a value', source: '{let mut r = Float.round\n r(1.6)}', expected: 2 },
     { name: 'heapsize', source: 'heapsize()', expected: 0 },
     {
         name: 'round through a runtime join',
-        source: '{let f = match false {true -> fn (x) {Float.floor(x) + 1}; false -> Float.round}\n f(2.5)}',
+        source: '{let mut f = match false {true -> fn (mut x) {Float.floor(x) + 1}; false -> Float.round}\n f(2.5)}',
         expected: 3,
     },
     { name: 'print', source: 'print("hi")', expected: null, output: 'hi\n' },
@@ -36,7 +36,7 @@ export const runtimeImportSamples = [
         expected: 'done',
         output: 'x\ny\n',
     },
-    { name: 'print as a value', source: '{let p = print\n p("x")}', expected: null, output: 'x\n' },
+    { name: 'print as a value', source: '{let mut p = print\n p("x")}', expected: null, output: 'x\n' },
     {
         name: 'write has no newline',
         source: '{write("a")\n write("b${1}")\n 3}',

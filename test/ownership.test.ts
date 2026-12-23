@@ -5,7 +5,7 @@ import { rootDefinition } from './root-identity.ts';
 
 /** `mut` marks an owned position, `shared` a plain one. */
 const modes = (source: string, name: string, mode: 'pure' | 'dual' = 'dual') => {
-    const unit = checkSource(source, { mode }).units.find(
+    const unit = checkSource(source, { pure: mode === 'pure' }).units.find(
         (u) => u.definition === rootDefinition(name),
     )!;
     const type = unit.signature.type;

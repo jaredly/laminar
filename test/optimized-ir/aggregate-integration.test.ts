@@ -163,7 +163,7 @@ for (const name of ['bump', 'deep-update', 'errors'])
                 const inspected = inspectSource(source, target, false);
                 expect(inspected.error).toBeUndefined();
                 expect(inspected.optimized).toBe(printOptimizedProgram(prepareProgram(program)));
-                expect(inspected.linear).not.toBe('');
+                expect(inspected.linear).toBe('');
             }
         expect(program).toEqual(original);
     }, 120_000);

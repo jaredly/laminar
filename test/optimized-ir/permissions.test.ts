@@ -24,7 +24,7 @@ test('literal boolean cases simplify without evaluating operations or losing cho
     for (const source of [
         'if true then 2 else 3',
         'if false then 2 else {try {print("chosen")} catch {IoError(_) -> ()}\n4}',
-        'if true then {let x = 4\nx} else 3',
+        'if true then {let mut x = 4\nx} else 3',
     ]) {
         const original = checkSource(source);
         const optimized = prepareProgram(original);
@@ -75,7 +75,7 @@ test('unused traps, checked throws, scalar diagnostic reads and cleanup remain e
     for (const source of [
         '{1 + 2\n4}',
         'try {1 / 0\n4} catch {DivisionByZero -> 8}',
-        '{let x = 3\n!x\nx}',
+        '{let mut x = 3\n!x\nx}',
         '{let f = ~{lens v <- 4\ntry {print("restore")} catch {IoError(_) -> ()}\nv}\n!f}',
     ]) {
         const original = checkSource(source);
@@ -98,7 +98,7 @@ test('unused traps, checked throws, scalar diagnostic reads and cleanup remain e
 });
 
 test('terminal move permissions are path sensitive, release only, and retain semantic invalidation', () => {
-    const source = 'fn choose(b,x) {if b then x else x}\nchoose(true,4)';
+    const source = 'fn choose(mut b,mut x) {if b then x else x}\nchoose(true,4)';
     const optimized = prepared(source);
     const storage = optimized.facts.storage.find((s) => s.releaseTerminalMoves.length === 3)!;
     expect(storage).toBeDefined();
@@ -122,9 +122,9 @@ test('terminal move permissions are path sensitive, release only, and retain sem
 
 test('aliases, projections, incoming restoration and captures block terminal permissions', () => {
     for (const source of [
-        '{let x = {a:3,b:4}\n(x.a,x.b)}',
-        '{let x = 4\n{let f = ~x\nf := 5}\nx}',
-        'fn inc(~x) {x := x + 1}\n{let x = 3\ninc(~x)\nx}',
+        '{let mut x = {a:3,b:4}\n(x.a,x.b)}',
+        '{let mut x = 4\n{let f = ~x\nf := 5}\nx}',
+        'fn inc(~x) {x := x + 1}\n{let mut x = 3\ninc(~x)\nx}',
         '// laminar: dual\n{let mut x = 3\nlet f = fn () x\nx := 9\n(f(),x)}',
     ]) {
         const optimized = prepared(source);
@@ -173,7 +173,7 @@ test('call preparation and normal/checked completion keep reverse argument and s
 
 test('returned and incoming lenses stay conservative and checked unwind lists stay identity bound', () => {
     const returned = prepared(
-        'fn first(~x) ~{let (a,b) = ~x\na}\n{let x = (1,2)\nfirst(~x) := 9\nx}',
+        'fn first(~x) ~{let (a,b) = ~x\na}\n{let mut x = (1,2)\nfirst(~x) := 9\nx}',
     );
     expect(
         returned.facts.instructions.some(
@@ -181,7 +181,7 @@ test('returned and incoming lenses stay conservative and checked unwind lists st
         ),
     ).toBe(true);
     const checked = prepared(
-        '{let x = 4\ntry {{let y = ~x\ny := 5\n1 / 0}} catch {DivisionByZero -> x}}',
+        '{let mut x = 4\ntry {{let y = ~x\ny := 5\n1 / 0}} catch {DivisionByZero -> x}}',
     );
     expect(checked.facts.instructions.some((f) => f.call?.checkedThrow.unwind.length)).toBe(true);
     const incoming = prepared('fn read(~x) {dup(~x)}\nread(~{lens v <- 4\nv})');
@@ -207,7 +207,7 @@ test('generic simplification executes through every selected backend', async () 
         for (const [source, expected] of [
             ['if true then 2 else 3', 2],
             ['{123\n4}', 4],
-            ['fn choose(b,x) {if b then x else x}\nchoose(false,4)', 4],
+            ['fn choose(mut b,mut x) {if b then x else x}\nchoose(false,4)', 4],
             ['try {1 / 0} catch {DivisionByZero -> 8}', 8],
         ] as const)
             await expectRun(backend, source, { expected });
@@ -235,7 +235,7 @@ test('forged scalar materialization and completion permissions are rejected', ()
 
 test('lens-valued and divergent cases retain their proof structure', () => {
     for (const source of [
-        '{let x = 1\nlet y = 2\nlet f = ~{match true {true -> x; false -> y}}\n!f}',
+        '{let mut x = 1\nlet mut y = 2\nlet f = ~{match true {true -> x; false -> y}}\n!f}',
         'try {if true then throw Boom(2) else 1} catch {Boom(n) -> n}',
     ]) {
         const original = checkSource(source);
@@ -250,7 +250,7 @@ test('lens-valued and divergent cases retain their proof structure', () => {
         const compared = differential(original, () => optimized.body);
         expect(compared.after).toEqual(compared.before);
     }
-    const higherOrder = prepared('fn invoke(f,x) {f(x)}\ninvoke(Bool.not,true)');
+    const higherOrder = prepared('fn invoke(mut f,mut x) {f(x)}\ninvoke(Bool.not,true)');
     expect(
         higherOrder.facts.instructions.some((f) => f.call?.materialization.includes('unknown')),
     ).toBe(true);

@@ -93,6 +93,7 @@ export function checkExample(source: string, path: string, file: string, itemCac
         });
     }
     const options: SourceOptions = {
+        pure: file.includes("/examples/pure/"),
         source: { id: basename(file), path: file },
         host: createFilesystemModuleHost(),
         typeErrors: 'defer',

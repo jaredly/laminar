@@ -54,7 +54,7 @@ export function typedProgram(
     // This low-level test helper binds the removed names through the test-only legacy platform
     // selection, so legacy IR fixtures keep their output oracle. Production source never
     // resolves them; the negative tests use the production `checkSource` directly.
-    const linearTypes = declared === 'dual';
+    const linearTypes = declared !== 'pure';
     const checker = new Checker(
         opts?.environment,
         undefined,

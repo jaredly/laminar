@@ -42,7 +42,7 @@ for (const sample of backendCorpus.filter((s) => s.phase <= 6))
         expect(Object.isFrozen(p)).toBe(true);
     });
 it('emits wrappers for first-class and higher-order function values', () => {
-    const p = compile('fn apply(f, x) f(x)\nfn id(x) x\napply(id, 1)');
+    const p = compile('fn apply(mut f, mut x) f(x)\nfn id(mut x) x\napply(id, 1)');
     expect(p.wrappers.filter((w) => w.kind === 'invoke')).toHaveLength(2);
     const ops = p.code.flatMap((c) => instructions(c.body));
     expect(ops.some((i) => i.op === 'make-callable')).toBe(true);
@@ -53,7 +53,7 @@ it('emits wrappers for first-class and higher-order function values', () => {
 });
 it('gives identical semantic types distinct thin/scattered call ABIs', () => {
     const p = compile(
-        'fn inc(~(x, y)) {x := x + 1}\n{let pair = (1, 2)\n let a = 1\n let b = 2\n inc(~pair)\n inc(~(a, b))\n (pair, a, b)}',
+        'fn inc(~(x, y)) {x := x + 1}\n{let mut pair = (1, 2)\n let mut a = 1\n let mut b = 2\n inc(~pair)\n inc(~(a, b))\n (pair, a, b)}',
         ['inc'],
     );
     const invokes = p.wrappers.filter((w) => w.kind === 'invoke');
@@ -61,7 +61,7 @@ it('gives identical semantic types distinct thin/scattered call ABIs', () => {
     expect(invokes[0]!.abi).not.toBe(invokes[1]!.abi);
 });
 it('uses disposal-only callable storage when invocation is unreachable', () => {
-    const p = compile('{let x = 1\n let f = fn (()) x\n 2}');
+    const p = compile('{let mut x = 1\n let mut f = fn (()) x\n 2}');
     // The closure's type record and its member record, neither invoked.
     expect(p.callables).toHaveLength(2);
     expect(p.callables.every((c) => c.entries.length === 0)).toBe(true);
@@ -85,7 +85,7 @@ it('resolves recursive code and all forward declarations', () => {
 });
 function reject(name: string, mutate: (p: ConcreteProgram) => void) {
     it(`rejects concrete corruption: ${name}`, () => {
-        const p = structuredClone(compile('fn id(x) x\n(id(1), id(true))'));
+        const p = structuredClone(compile('fn id(mut x) x\n(id(1), id(true))'));
         mutate(p);
         try {
             verifyConcreteProgram(p);
@@ -248,7 +248,7 @@ it('compiles explicit generic function entries with concrete incoming lens topol
     expect(programs[0]!.code[0]!.abi).not.toBe(programs[1]!.code[0]!.abi);
 });
 it('compiles an explicit generic scalar function entry', () => {
-    const generic = typedProgram('fn id(x) x');
+    const generic = typedProgram('fn id(mut x) x');
     const semantic = specializeProgram(generic, target, [
         { unit: generic.units[0]!.id, arguments: [{ tag: 'con', name: 'Float', args: [] }] },
     ]);
@@ -260,7 +260,7 @@ it('compiles an explicit generic scalar function entry', () => {
     expect(p.code[0]!.parameters).toHaveLength(1);
 });
 it('gives returned closures typed wrappers and environment layouts', () => {
-    const p = compile('fn make(x) {fn (y) {x + y}}\n{let f = make(1)\n f(2)}');
+    const p = compile('fn make(mut x) {fn (mut y) {x + y}}\n{let mut f = make(1)\n f(2)}');
     // The returned closure is a member of its type, with one entry for `f(2)`.
     expect(
         p.callables.filter((c) => c.descriptor.kind === 'closure' && c.entries.length === 1),
@@ -333,7 +333,7 @@ it('layout cache identities include normalized schema definitions', () => {
     expect(new ConcreteLayoutTable(target, renamed).data(type)).toBe(a.data(type));
 });
 it('keeps concrete native and wasm layouts, wrappers, and ABIs separate', () => {
-    const generic = typedProgram('fn id(x) x\nid(1)'),
+    const generic = typedProgram('fn id(mut x) x\nid(1)'),
         roots = [{ unit: generic.units.at(-1)!.id, arguments: [] }];
     const native = {
         ...target,
@@ -349,7 +349,7 @@ it('keeps concrete native and wasm layouts, wrappers, and ABIs separate', () => 
     expect(a.wrappers.some((x) => b.wrappers.some((y) => x.id === y.id))).toBe(false);
 });
 it('canonicalizes concrete callable keys independently of property order', () => {
-    const p = compile('fn apply(f, x) f(x)\nfn id(x) x\napply(id, 1)');
+    const p = compile('fn apply(mut f, mut x) f(x)\nfn id(mut x) x\napply(id, 1)');
     const reorder = (v: any): any =>
         Array.isArray(v)
             ? v.map(reorder)
@@ -364,7 +364,7 @@ it('canonicalizes concrete callable keys independently of property order', () =>
     expect(r).toEqual(p);
 });
 it('keeps cache identities independent of source-local place IDs', () => {
-    const generic = typedProgram('fn inc(~x) {x := x + 1}\n{let a = 1\n inc(~a)\n a}');
+    const generic = typedProgram('fn inc(~x) {x := x + 1}\n{let mut a = 1\n inc(~a)\n a}');
     const rename = (v: any): any =>
         Array.isArray(v)
             ? v.map(rename)
@@ -387,19 +387,19 @@ it('keeps cache identities independent of source-local place IDs', () => {
     expect(a.code.map((c) => c.id)).toEqual(b.code.map((c) => c.id));
 });
 it('shares a single concrete specialization across repeated calls', () => {
-    const p = compile('fn id(x) x\n(id(1), id(2))');
+    const p = compile('fn id(mut x) x\n(id(1), id(2))');
     expect(p.code.filter((c) => c.function)).toHaveLength(1);
     expect(p.wrappers.filter((w) => w.kind === 'invoke')).toHaveLength(1);
 });
 it('omits unused generic definitions from concrete code', () => {
-    const p = compile('fn unused(x) x\n1');
+    const p = compile('fn unused(mut x) x\n1');
     expect(p.code).toHaveLength(1);
     expect(p.callables).toHaveLength(0);
     expect(p.semantic.generic.units).toHaveLength(2);
 });
 it('propagates returned lens representation contracts into concrete call results', () => {
     const p = compile(
-        'fn first(~(x, y)) ~x\n{let pair = ((1, 2), 3)\n first(~pair) := true\n pair}',
+        'fn first(~(x, y)) ~x\n{let mut pair = ((1, 2), 3)\n first(~pair) := true\n pair}',
     );
     const c = p.code.find((c) => c.function)!;
     const abi = p.abis.find((a) => a.id === c.abi)!;
@@ -412,10 +412,10 @@ it('propagates returned lens representation contracts into concrete call results
 });
 it('keeps semantic and dynamic result diagnostics in the concrete API', () => {
     // A generic entry expression is instantiated at unit, leaving a callable root.
-    expect(() => compile('fn id(x) x\nid')).toThrow('Callable entry roots');
+    expect(() => compile('fn id(mut x) x\nid')).toThrow('Callable entry roots');
     expect(() =>
         compile(
-            '{let f = match true {true -> fn () {fn (x) x}; false -> fn () {fn (x) x}}\n let g = f()\n g(1)}',
+            '{let mut f = match true {true -> fn () {fn (mut x) x}; false -> fn () {fn (mut x) x}}\n let mut g = f()\n g(1)}',
         ),
     ).not.toThrow();
 });
@@ -474,7 +474,7 @@ it('does not leave partial layout cache records after a failed expansion', () =>
     expect(() => t.data({ tag: 'con', name: 'Float', args: [] })).not.toThrow();
 });
 it('preserves specialization and representation budgets through the whole phase-3 API', () => {
-    const generic = typedProgram('fn id(x) x\n(id(1), id(true))'),
+    const generic = typedProgram('fn id(mut x) x\n(id(1), id(true))'),
         roots = [{ unit: generic.units.at(-1)!.id, arguments: [] }];
     expect(() => compileConcreteProgram(generic, target, roots, { maxInstances: 1 })).toThrow(
         'Specialization budget',
@@ -485,25 +485,25 @@ it('preserves specialization and representation budgets through the whole phase-
 });
 
 it('directly invokes a locally bound captured closure', () => {
-    const c = compile('{let x = 3\n let f = fn () x\n f()}');
+    const c = compile('{let mut x = 3\n let mut f = fn () x\n f()}');
     const calls = c.code.flatMap((c) => instructions(c.body)).filter((i) => i.op === 'invoke');
     expect(calls).toHaveLength(1);
     expect(calls[0]!.op === 'invoke' && calls[0]!.field).toBeUndefined();
     expect(calls[0]!.op === 'invoke' && calls[0]!.wrapper).toBeString();
 });
 it('directly invokes a closure returned through a lexical scope', () => {
-    const c = compile('{let f = {let x = 3\n fn () x}\n f()}');
+    const c = compile('{let mut f = {let mut x = 3\n fn () x}\n f()}');
     const calls = c.code.flatMap((c) => instructions(c.body)).filter((i) => i.op === 'invoke');
     expect(calls).toHaveLength(1);
     expect(calls[0]!.op === 'invoke' && calls[0]!.field).toBeUndefined();
 });
 it('forgets known local code when its storage is borrowed and replaced', () => {
-    const c = compile('{let x = 3\n let f = fn () x\n f := fn () 9\n f()}');
+    const c = compile('{let mut x = 3\n let mut f = fn () x\n f := fn () 9\n f()}');
     const call = c.code.flatMap((c) => instructions(c.body)).find((i) => i.op === 'invoke');
     expect(call?.op === 'invoke' && call.field).toBeString();
 });
 it('independently rejects forged local known-callee provenance', () => {
-    const c = structuredClone(compile('{let x = 3\n let f = fn () x\n f()}'));
+    const c = structuredClone(compile('{let mut x = 3\n let mut f = fn () x\n f()}'));
     const call = c.analysis.entries
         .flatMap((e) => e.calls)
         .find((c) => c.callee?.kind === 'closure')!;

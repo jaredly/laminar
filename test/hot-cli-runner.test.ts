@@ -44,7 +44,7 @@ describe('hot reload CLI flags', () => {
 
     it('runs a definitions-only document in the prompt loop', () => {
         const file = join(directory, 'functions.lm');
-        writeFileSync(file, 'fn f(n) { n + 1 }\n');
+        writeFileSync(file, 'fn f(mut n) { n + 1 }\n');
         const result = laminar(['run', file, '--repl'], 'f(41)\n:quit\n');
         expect(result.status).toBe(0);
         expect(result.stdout).toContain('42 : Int');

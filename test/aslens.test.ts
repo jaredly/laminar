@@ -60,7 +60,7 @@ for (const [source, code, message] of [
         'Lens must contain a value at the end of its lifetime',
     ],
     [
-        '{let x = 1\n {let f = ~{lens v <- 2\n x := v}\n x}\n ()}',
+        '{let mut x = 1\n {let f = ~{lens v <- 2\n x := v}\n x}\n ()}',
         'use-while-borrowed',
         'Binding is exclusively borrowed until its aliases leave scope',
     ],
@@ -71,16 +71,16 @@ for (const [source, code, message] of [
         'Lens must contain a value at the end of its lifetime',
     ],
     [
-        '{let x = 1\n let f = fn () ~{lens v <- 2\n x := v}\n ()}',
+        '{let mut x = 1\n let mut f = fn () ~{lens v <- 2\n x := v}\n ()}',
         'borrowed-capture',
         'Closure cannot borrow outer binding x',
     ],
     [
-        '{let x = 1\n {let f = ~{lens v <- 2\n fn () {x := v}}\n f := 3}\n x}',
+        '{let mut x = 1\n {let f = ~{lens v <- 2\n fn () {x := v}}\n f := 3}\n x}',
         'borrowed-capture',
         'Closure cannot borrow outer binding x',
     ],
-    ['fn raw() ~{let v = 1\n v}', 'escaping-lens', 'Returned lens must refer to a lens parameter'],
+    ['fn raw() ~{let mut v = 1\n v}', 'escaping-lens', 'Returned lens must refer to a lens parameter'],
     ['fn bad() ~{lens (v, v) <- (1, 2)\n v}', 'duplicate-pattern', 'Duplicate pattern name v'],
 ] as const)
     it(`aslens rejects ${code}: ${source}`, () => {

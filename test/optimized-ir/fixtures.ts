@@ -1,10 +1,6 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-
-const example = (name: string) =>
-    readFileSync(join(import.meta.dir, '../../examples', name), 'utf8');
-const plain = example('pure/1-plain-fns.lm');
-const lens = example('pure/2-little-lens.lm');
+import { exampleSource } from './aggregate-fixtures.ts';
+const plain = exampleSource('1-plain-fns');
+const lens = exampleSource('2-little-lens');
 
 export const witnesses = [
     { name: 'plain', source: plain, result: [25, 15] },
@@ -19,7 +15,7 @@ export const witnesses = [
         source: lens.replace(/\b(inc|x)\b/g, (name) => `renamed_${name}`),
         result: 4,
     },
-    { name: 'generic', source: example('generic.lm'), result: [42, true] },
+    { name: 'generic', source: exampleSource('generic'), result: [42, true] },
 ];
 
 /** Program body only: imports/runtime assembly are verified separately. These are

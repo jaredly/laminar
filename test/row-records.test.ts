@@ -23,7 +23,7 @@ const items = (source: string): FlatItem[] =>
         return parsed.value;
     });
 /** The scheme of the last definition or expression. */
-const scheme = (source: string, mode: Mode = 'pure') => {
+const scheme = (source: string, mode: Mode = 'dual') => {
     const checker = new Checker(undefined, undefined, policyFor(mode));
     let declaration: Decl | undefined,
         last = '';
@@ -39,7 +39,7 @@ const scheme = (source: string, mode: Mode = 'pure') => {
     }
     return last;
 };
-const code = (source: string, mode: Mode = 'pure') => {
+const code = (source: string, mode: Mode = 'dual') => {
     try {
         scheme(source, mode);
     } catch (e) {
@@ -49,36 +49,36 @@ const code = (source: string, mode: Mode = 'pure') => {
     return 'accepted';
 };
 
-const withName = 'fn withName(m) { {...m, name: "Yes"} }';
-const setName = 'fn setName(m) { {...m, name = "Yes"} }';
-const withoutName = 'fn withoutName(m) { {...m, -name} }';
-const replaceName = 'fn replaceName(m) { {...m, -name = "Yes"} }';
+const withName = 'fn withName(mut m) { {...m, name: "Yes"} }';
+const setName = 'fn setName(mut m) { {...m, name = "Yes"} }';
+const withoutName = 'fn withoutName(mut m) { {...m, -name} }';
+const replaceName = 'fn replaceName(mut m) { {...m, -name = "Yes"} }';
 
 describe('row records: inferred schemes', () => {
     it.each([
-        [withName, '({...a}) ={![]}> {name: String, ...a}'],
-        [setName, '({name: String, ...a}) ={![]}> {name: String, ...a}'],
-        [withoutName, '({name: a, ...b}) ={![]}> {...b}'],
-        [replaceName, '({name: a, ...b}) ={![]}> {name: String, ...b}'],
-        ['fn get(m) { m.name }', '({name: a, ...b}) ={![]}> a'],
-        ['fn both(m) { (m.x, m.y) }', '({x: a, y: b, ...c}) ={![]}> (a, b)'],
-        ['fn id(m) { {...m} }', '({...a}) ={![]}> {...a}'],
-        ['fn rename(m) { {...m, -old, new: m.old} }', '({old: a, ...b}) ={![]}> {new: a, ...b}'],
+        [withName, '(mut {...a}) ={![]}> mut {name: String, ...a}'],
+        [setName, '(mut {name: String, ...a}) ={![]}> mut {name: String, ...a}'],
+        [withoutName, '(mut {name: a, ...b}) ={![]}> mut {...b} where Droppable(a)'],
+        [replaceName, '(mut {name: a, ...b}) ={![]}> mut {name: String, ...b} where Droppable(a)'],
+        ['fn get(mut m) { m.name }', '(mut {name: a, ...b}) ={![]}> mut a where Droppable(b)'],
+        ['fn both(mut m) { (m.x, m.y) }', '(mut {x: a, y: b, ...c}) ={![]}> mut (a, b) where Droppable(c)'],
+        ['fn id(mut m) { {...m} }', '(mut {...a}) ={![]}> mut {...a}'],
+        ['fn rename(mut m) { {...m, -old, new: m.old} }', '(mut {old: a, ...b}) ={![]}> mut {new: a, ...b}'],
         [
-            'fn mapName(f, m) { {...m, -name = f(m.name)} }',
+            'fn mapName(mut f, mut m) { {...m, -name = f(m.name)} }',
             // The callback's needs are the caller's, so both show them.
-            '((a) ={b, !e}> c, {name: a, ...d}) ={b, !e}> {name: c, ...d} where Droppable(d)',
+            '(mut (mut a) ={b, !e}> mut c, mut {name: a, ...d}) ={b, !e}> mut {name: c, ...d} where Droppable(d)',
         ],
         [
-            'fn addX(r) { {...r, x: 1} }\nfn addY(r) { {...r, y: true} }\nfn addBoth(r) { addX(addY(r)) }',
-            '({...a}) ={![]}> {x: Int, y: Bool, ...a}',
+            'fn addX(mut r) { {...r, x: 1} }\nfn addY(mut r) { {...r, y: true} }\nfn addBoth(mut r) { addX(addY(r)) }',
+            '(mut {...a}) ={![]}> mut {x: Int, y: Bool, ...a}',
         ],
         // A constraint nothing in the type shows is still part of the scheme.
-        ['fn tmp(m) { {...{...m, t: 1}, -t} }', '({...a}) ={![]}> {...a} where a lacks t'],
-        ['fn split({name, ...rest}) { (name, rest) }', '({name: a, ...b}) ={![]}> (a, {...b})'],
+        ['fn tmp(mut m) { {...{...m, t: 1}, -t} }', '(mut {...a}) ={![]}> mut {...a} where a lacks t'],
+        ['fn split(mut {name, ...rest}) { (name, rest) }', '(mut {name: a, ...b}) ={![]}> mut (a, {...b})'],
         [
-            'fn merge(m) { {...{a: 1}, ...m, ...{z: true}} }',
-            '({...a}) ={![]}> {a: Int, z: Bool, ...a}',
+            'fn merge(mut m) { {...{a: 1}, ...m, ...{z: true}} }',
+            '(mut {...a}) ={![]}> mut {a: Int, z: Bool, ...a}',
         ],
     ])('%s', (source, expected) => {
         expect(scheme(source)).toBe(expected);
@@ -104,19 +104,19 @@ describe('row records: rejections', () => {
         ['{...{a: 1}, -b}', 'unknown-field'],
         ['{...{a: 1}, a: 2}', 'duplicate-field'],
         ['{...{a: 1}, ...{a: 2}}', 'duplicate-field'],
-        ['fn f(a, b) { {...a, ...b} }', 'unknown-spread'],
-        ['fn f(m) { {...{x: 1}, ...m, ...{x: 2}} }', 'duplicate-field'],
+        ['fn f(mut a, mut b) { {...a, ...b} }', 'unknown-spread'],
+        ['fn f(mut m) { {...{x: 1}, ...m, ...{x: 2}} }', 'duplicate-field'],
         ['fn f(~{x, ...r}) { 1 }', 'unsupported-lens-rest'],
         ['type U(r) := [U({a: Int, ...r})]', 'open-record-in-union'],
         // A moved field must be removed or replaced, and `=` keeps the type it had.
-        ['fn f(m) { {...m, copy: m.name} }', 'use-after-move'],
-        ['fn g(x) { 1 }\nfn f(m) { {...m, x: g(m)} }', 'use-after-move'],
+        ['fn f(mut m) { {...m, copy: m.name} }', 'use-after-move'],
+        ['fn g(mut x) { 1 }\nfn f(mut m) { {...m, x: g(m)} }', 'use-after-move'],
         [
-            'fn f() { {\n let r = {name: "a"}\n {...r, name = {\n let n = r.name\n 1\n }}\n } }',
+            'fn f() { {\n let mut r = {name: "a"}\n {...r, name = {\n let mut n = r.name\n 1\n }}\n } }',
             'type-mismatch',
         ],
         [
-            'type B := {a: Int, b: Int}\nfn f(v) {\n match ~v {\n B.({a}) -> 1\n }\n }',
+            'type B := {a: Int, b: Int}\nfn f(mut v) {\n match ~v {\n B.({a}) -> 1\n }\n }',
             'type-mismatch',
         ],
     ])('%s', (source, expected) => {
@@ -127,27 +127,27 @@ describe('row records: rejections', () => {
 
 describe('row records: signatures', () => {
     it('writes open records and splices alias parameters', () => {
-        expect(scheme('f :: ({name: a, ...r}) => a\nfn f(m) { m.name }')).toBe(
-            '({name: a, ...b}) ={![]}> a',
+        expect(scheme('f :: (mut {name: a, ...r}) => mut a\nfn f(mut m) { m.name }')).toBe(
+            '(mut {name: a, ...b}) ={![]}> mut a where Droppable(b)',
         );
-        expect(scheme('f :: ({x: Int, ..._}) => Int\nfn f({x}) { x }')).toBe(
-            '({x: Int, ...a}) ={![]}> Int',
+        expect(scheme('f :: (mut {x: Int, ..._}) => mut Int\nfn f(mut {x}) { x }')).toBe(
+            '(mut {x: Int, ...a}) ={![]}> mut Int where Droppable(a)',
         );
         const named = 'type Named(r) = {name: String, ...r}\n';
-        expect(scheme(`${named}f :: (Named({age: Int})) => Int\nfn f(m) { m.age }`)).toBe(
-            '({age: Int, name: String}) ={![]}> Int',
+        expect(scheme(`${named}f :: (mut Named({age: Int})) => mut Int\nfn f(mut m) { m.age }`)).toBe(
+            '(mut {age: Int, name: String}) ={![]}> mut Int',
         );
-        expect(code(`${named}f :: (Named({name: Int})) => Int\nfn f(m) { 1 }`)).toBe('row-lacks');
-        expect(code(`${named}f :: (Named(Int)) => Int\nfn f(m) { 1 }`)).toBe('type-mismatch');
+        expect(code(`${named}f :: (mut Named({name: Int})) => mut Int\nfn f(mut m) { 1 }`)).toBe('row-lacks');
+        expect(code(`${named}f :: (mut Named(Int)) => mut Int\nfn f(mut m) { 1 }`)).toBe('type-mismatch');
     });
     it('adds the lacks constraints the body needs to a declared contract', () => {
-        const source = 'f :: ({...r}) => {...r}\nfn f(m) { {...{...m, tmp: 1}, -tmp} }';
-        expect(scheme(source)).toBe('({...a}) ={![]}> {...a} where a lacks tmp');
+        const source = 'f :: (mut {...r}) => mut {...r}\nfn f(mut m) { {...{...m, tmp: 1}, -tmp} }';
+        expect(scheme(source)).toBe('(mut {...a}) ={![]}> mut {...a} where a lacks tmp');
         expect(code(`${source}\nf({tmp: 2})`)).toBe('row-lacks');
     });
     it('does not let a body give a declared remainder new fields', () => {
-        expect(code('f :: ({...r}) => Int\nfn f(m) { m.x }')).toBe('type-mismatch');
-        expect(code('f :: ({...r}) => {...r}\nfn f(m) { {...m, a: 1} }')).toBe('type-mismatch');
+        expect(code('f :: (mut {...r}) => mut Int\nfn f(mut m) { m.x }')).toBe('type-mismatch');
+        expect(code('f :: (mut {...r}) => mut {...r}\nfn f(mut m) { {...m, a: 1} }')).toBe('type-mismatch');
     });
 });
 
@@ -219,7 +219,7 @@ fn go() {
 const programs: [name: string, source: string, result: unknown][] = [
     [
         'one definition at two layouts',
-        'fn getx(r) { r.x }\n(getx({x: 1, y: true}), getx({a: 2, x: false, z: 3}))',
+        'fn getx(mut r) { r.x }\n(getx({x: 1, y: true}), getx({a: 2, x: false, z: 3}))',
         [1, false],
     ],
     [
@@ -235,17 +235,17 @@ const programs: [name: string, source: string, result: unknown][] = [
     ['replacement', `${replaceName}\nreplaceName({name: 42, age: 42})`, [42, 'Yes']],
     [
         'rename',
-        'fn rename(m) { {...m, -old, new: m.old} }\nrename({a: 1, old: "o", z: 3})',
+        'fn rename(mut m) { {...m, -old, new: m.old} }\nrename({a: 1, old: "o", z: 3})',
         [1, 'o', 3],
     ],
     [
         'mapping a field in place',
-        'fn inc(x) { x + 1 }\nfn mapName(f, m) { {...m, -name = f(m.name)} }\nmapName(inc, {age: "7", name: 1})',
+        'fn inc(mut x) { x + 1 }\nfn mapName(mut f, mut m) { {...m, -name = f(m.name)} }\nmapName(inc, {age: "7", name: 1})',
         ['7', 2],
     ],
     [
         'subset and rest patterns',
-        'fn split({name, ...rest}) { (name, rest) }\n(split({a: "a", name: 2, z: "z"}), split({name: true}))',
+        'fn split(mut {name, ...rest}) { (name, rest) }\n(split({a: "a", name: 2, z: "z"}), split({name: true}))',
         [
             [2, ['a', 'z']],
             [true, []],
@@ -253,12 +253,12 @@ const programs: [name: string, source: string, result: unknown][] = [
     ],
     [
         'dropping unnamed fields',
-        'fn get({name}) { name }\n(get({a: "dropped", name: 2}), get({name: "kept", z: "dropped"}))',
+        'fn get(mut {name}) { name }\n(get({a: "dropped", name: 2}), get({name: "kept", z: "dropped"}))',
         [2, 'kept'],
     ],
     [
         'field lens on open records',
-        'fn inc(~c) { c := c + 1 }\nfn bump(~m) { inc(~m.count) }\n{\n let a = {count: 1, z: "z"}\n let b = {a: "a", count: 10}\n bump(~a)\n bump(~b)\n (a, b)\n}',
+        'fn inc(~c) { c := c + 1 }\nfn bump(~m) { inc(~m.count) }\n{\n let mut a = {count: 1, z: "z"}\n let mut b = {a: "a", count: 10}\n bump(~a)\n bump(~b)\n (a, b)\n}',
         [
             [2, 'z'],
             ['a', 11],
@@ -266,12 +266,12 @@ const programs: [name: string, source: string, result: unknown][] = [
     ],
     [
         'subset lens pattern',
-        'fn inc(~c) { c := c + 1 }\nfn bump(~{count}) { inc(~count) }\n{\n let b = {a: "a", count: 10, z: true}\n bump(~b)\n b\n}',
+        'fn inc(~c) { c := c + 1 }\nfn bump(~{count}) { inc(~count) }\n{\n let mut b = {a: "a", count: 10, z: true}\n bump(~b)\n b\n}',
         ['a', 11, true],
     ],
     [
         'merging static records with an open one',
-        'fn both(m) { {...{a: "a"}, ...m, ...{z: 2}} }\n(both({k: 3}), both({}))',
+        'fn both(mut m) { {...{a: "a"}, ...m, ...{z: 2}} }\n(both({k: 3}), both({}))',
         [
             ['a', 3, 2],
             ['a', 2],
@@ -279,29 +279,29 @@ const programs: [name: string, source: string, result: unknown][] = [
     ],
     [
         'temporary fields and temporary bases',
-        'fn tmp(m) {\n let {t, ...rest} = {...m, t: "t"}\n (t, rest)\n}\ntmp({b: "b"})',
+        'fn tmp(mut m) {\n let mut {t, ...rest} = {...m, t: "t"}\n (t, rest)\n}\ntmp({b: "b"})',
         ['t', ['b']],
     ],
     ['a call as a base', 'fn make() { {a: "gone", b: "b"} }\n{...make(), -a, c: "c"}', ['b', 'c']],
     [
         'a field of a record as a base',
-        'fn nest(m) { {...m.inner, extra: m.other} }\nnest({inner: {a: "a"}, other: "o"})',
+        'fn nest(mut m) { {...m.inner, extra: m.other} }\nnest({inner: {a: "a"}, other: "o"})',
         ['a', 'o'],
     ],
     [
         'borrowed constructor pattern with fields out of order',
-        'type Box := {a: Int, b: Int}\n{\n let v = Box.({b: 2, a: 1})\n match ~v {\n Box.({b, a}) -> {\n b := b + 10\n 0\n }\n }\n v\n}',
+        'type Box := {a: Int, b: Int}\n{\n let mut v = Box.({b: 2, a: 1})\n match ~v {\n Box.({b, a}) -> {\n b := b + 10\n 0\n }\n }\n v\n}',
         { kind: 'variant', name: 'Box', items: [[1, 12]] },
     ],
     [
         'recursion on an open record',
-        'fn count(m) {\n if dup(~m.n) > 0 then count({...m, -n = m.n - 1}) else m\n }\ncount({n: 3, s: "s"})',
+        'fn count(mut m) {\n if dup(~m.n) > 0 then count({...m, -n = m.n - 1}) else m\n }\ncount({n: 3, s: "s"})',
         [0, 's'],
     ],
     // Nothing constrains these rows, so specialization makes them empty.
-    ['an uncalled closure that spreads', '{\n let f = fn (m) { {...m, a: 1} }\n "ok"\n }', 'ok'],
-    ['an uncalled closure with a rest', '{\n let f = fn ({...r}) { r }\n "ok"\n }', 'ok'],
-    ['a row that is empty at one use', 'fn f(m) { {...m} }\n(f({}), f({a: "a"}))', [[], ['a']]],
+    ['an uncalled closure that spreads', '{\n let mut f = fn (mut m) { {...m, a: 1} }\n "ok"\n }', 'ok'],
+    ['an uncalled closure with a rest', '{\n let mut f = fn (mut {...r}) { r }\n "ok"\n }', 'ok'],
+    ['a row that is empty at one use', 'fn f(mut m) { {...m} }\n(f({}), f({a: "a"}))', [[], ['a']]],
     [
         'plain values keep every field',
         '// laminar: dual\nfn setName(m) { {...m, name = "Yes"} }\nfn go() {\n let p = {age: 5, name: "Lam"}\n let q = setName(p)\n let r = {...p, copy: p.name}\n (p, q, r)\n}\ngo()',
@@ -340,7 +340,7 @@ describe('row records: execution', () => {
         executeTypedProgram(
             checkSource(
                 checkedEntry(
-                    'fn say(s) {\n print(dup(~s))\n s\n }\nfn make() {\n print("base")\n {a: "a"}\n }\n(({...make(), b: say("one")}), {...{...make()}, c: say("two")})',
+                    'fn say(mut s) {\n print(dup(~s))\n s\n }\nfn make() {\n print("base")\n {a: "a"}\n }\n(({...make(), b: say("one")}), {...{...make()}, c: say("two")})',
                 ),
             ),
             { stdout: (text) => output.push(text.trim()) },
@@ -351,8 +351,8 @@ describe('row records: execution', () => {
     it('checks spread construction and rest patterns', () => {
         for (const source of [
             '{...{a: 1}, b: 2}',
-            '{\n let {a} = {a: 1, b: 2}\n a\n }',
-            '{\n let {...r} = {a: 1}\n r\n }',
+            '{\n let mut {a} = {a: 1, b: 2}\n a\n }',
+            '{\n let mut {...r} = {a: 1}\n r\n }',
         ])
             expect(() => checkTypedFile(items(source))).not.toThrow();
     });

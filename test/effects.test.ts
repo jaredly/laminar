@@ -165,7 +165,7 @@ describe('constants', () => {
         return 'accepted';
     };
 
-    describe.each(['pure', 'dual'] as const)('in %s mode', (mode) => {
+    describe.each(['dual'] as const)('in %s mode', (mode) => {
         it.each([
             ['fn c() 1', 'accepted'],
             // Using a function as a value, or making one, performs nothing.

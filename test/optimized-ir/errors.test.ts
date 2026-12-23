@@ -142,7 +142,7 @@ const routingSamples = [
     },
     {
         name: 'actual source handler remains observable',
-        source: '{let n = 0\nlet x = try {try {throw Z(7)} catch {Z(v) -> {n := 9\nthrow Z(v)}}} catch {Z(v) -> v}\n(x,n)}',
+        source: '{let mut n = 0\nlet mut x = try {try {throw Z(7)} catch {mut Z(v) -> {n := 9\nthrow Z(v)}}} catch {mut Z(v) -> v}\n(x,n)}',
         result: [7, 9],
     },
 ];

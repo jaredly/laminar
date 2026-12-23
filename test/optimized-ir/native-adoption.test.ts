@@ -76,7 +76,7 @@ for (const target of [goTarget('test'), cTestTarget('test')]) {
 }
 
 test('substitution reruns scalar recognition without treating generic T as scalar', () => {
-    const source = 'fn copy(~x) {dup(~x)}\n{let n = 3\nlet pair = (4,5)\n(copy(~n),copy(~pair))}';
+    const source = 'fn copy(~x) {dup(~x)}\n{let mut n = 3\nlet mut pair = (4,5)\n(copy(~n),copy(~pair))}';
     const original = checkSource(source),
         optimized = prepareProgram(original);
     expect(instructions(optimized.body).some((i) => i.op === 'scalar-read')).toBe(false);
@@ -131,29 +131,29 @@ const cases = [
     },
     {
         name: 'substituted scalar and aggregate',
-        source: 'fn copy(~x) {dup(~x)}\n{let n = 3\nlet pair = (4,5)\n(copy(~n),copy(~pair))}',
+        source: 'fn copy(~x) {dup(~x)}\n{let mut n = 3\nlet mut pair = (4,5)\n(copy(~n),copy(~pair))}',
         expected: [3, [4, 5]],
     },
     {
         name: 'incoming scalar snapshot before write',
-        source: 'fn update(~x) {let old = !x\nx := 9\n(old,!x)}\n{let x = 3\n(update(~x),x)}',
+        source: 'fn update(~x) {let mut old = !x\nx := 9\n(old,!x)}\n{let mut x = 3\n(update(~x),x)}',
         expected: [[3, 9], 9],
     },
     {
         name: 'checked native failure and cleanup',
-        source: '{let seen = 0\ntry {let l = ~{lens v <- 4\nseen := v}\nl := 8\n1 / 0} catch {DivisionByZero -> 7}\nseen}',
+        source: '{let mut seen = 0\ntry {let l = ~{lens v <- 4\nseen := v}\nl := 8\n1 / 0} catch {DivisionByZero -> 7}\nseen}',
         expected: 8,
     },
     {
         name: 'native operands once in source order',
-        source: 'fn side(n,text) {try {print(text)} catch {IoError(_) -> ()}\nn}\nside(1,"first") + side(2,"second")',
+        source: 'fn side(mut n,mut text) {try {print(text)} catch {IoError(_) -> ()}\nn}\nside(1,"first") + side(2,"second")',
         expected: 3,
         output: 'first\nsecond\n',
     },
-    { name: 'first-class native retained', source: '{let f = Bool.not\nf(true)}', expected: false },
+    { name: 'first-class native retained', source: '{let mut f = Bool.not\nf(true)}', expected: false },
     {
         name: 'scalar read in deferred restoration',
-        source: '{let seen = 0\n{let f = ~{lens v <- 1\nseen := !v\nv}\nf := 8}\nseen}',
+        source: '{let mut seen = 0\n{let f = ~{lens v <- 1\nseen := !v\nv}\nf := 8}\nseen}',
         expected: 8,
     },
 ] as const;

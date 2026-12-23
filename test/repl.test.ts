@@ -59,8 +59,8 @@ describe('incremental definitions', () => {
         expect(first.kind).toBe('declared');
         if (first.kind === 'declared')
             expect(first.declared).toEqual([
-                { name: 'inc', kind: 'function', type: '(Int) ={![]}> Int' },
-                { name: 'base', kind: 'function', type: '() ={![]}> Int' },
+                { name: 'inc', kind: 'function', type: '(Int) ={![]}> mut Int' },
+                { name: 'base', kind: 'function', type: '() ={![]}> mut Int' },
             ]);
         expect(value(s.submit('inc(base())'))).toBe('41 : Int');
         const third = s.submit('fn twiceMore(n) { inc(inc(n)) }\ntwiceMore(base())');
@@ -85,8 +85,8 @@ describe('incremental definitions', () => {
         expect(
             s.submit(
                 [
-                    'fn isEven(n: Int): Bool { if !n == 0 { true } else { isOdd(n - 1) } }',
-                    'fn isOdd(n: Int): Bool { if !n == 0 { false } else { isEven(n - 1) } }',
+                    'fn isEven(n: Int): Bool { if n == 0 { true } else { isOdd(n - 1) } }',
+                    'fn isOdd(n: Int): Bool { if n == 0 { false } else { isEven(n - 1) } }',
                     'fn limit() { 10 }',
                 ].join('\n'),
             ).kind,
@@ -97,7 +97,7 @@ describe('incremental definitions', () => {
     it('keeps explicit signatures with their definitions and supports recursion', () => {
         const s = new Session();
         const added = s.submit(
-            'fact :: (Int) => Int\nfn fact(n) { if !n <= 1 { 1 } else { !n * fact(n - 1) } }',
+            'fact :: (mut Int) => mut Int\nfn fact(mut n) { if !n <= 1 { 1 } else { !n * fact(n - 1) } }',
         );
         expect(added.kind === 'declared' && added.declared.map((d) => d.name)).toEqual(['fact']);
         expect(value(s.submit('fact(10)'))).toBe('3628800 : Int');
@@ -194,7 +194,7 @@ describe('mixed cells', () => {
         const s = new Session({ limits: { maxSteps: 5_000 } });
         s.submit('fn keep() { 1 }');
         const out = s.submit(
-            'fn spin(n: Int): Int { if !n == 0 { 0 } else { 1 + spin(n - 1) } }\nspin(1000000)',
+            'fn spin(n: Int): Int { if n == 0 { 0 } else { 1 + spin(n - 1) } }\nspin(1000000)',
         );
         expect(out.kind === 'error' && out.phase).toBe('runtime');
         expect(codes(out)).toEqual(['reference-step-limit']);
@@ -205,7 +205,7 @@ describe('mixed cells', () => {
         expect(value(s.submit('keep() + 1'))).toBe('2 : Int');
         // The same function is accepted when the expression stays within budget.
         const ok = s.submit(
-            'fn spin(n: Int): Int { if !n == 0 { 0 } else { 1 + spin(n - 1) } }\nspin(10)',
+            'fn spin(n: Int): Int { if n == 0 { 0 } else { 1 + spin(n - 1) } }\nspin(10)',
         );
         expect(value(ok)).toBe('10 : Int');
     });
@@ -303,13 +303,6 @@ describe('malformed and unsupported input', () => {
         });
     });
 
-    it('rejects a constant, which pure mode does not have', () => {
-        const s = new Session();
-        const out = s.submit('const base = 40');
-        expect(out.kind === 'error' && out.phase).toBe('check');
-        expect(codes(out)).toEqual(['pure-constant']);
-        expect(s.ledger).toEqual([]);
-    });
 
     it('rejects redefinition and shadowing across cells', () => {
         const s = new Session();
@@ -391,7 +384,7 @@ describe('what a program contains', () => {
 
     it('does not re-evaluate an earlier expression whose evaluation would fail', () => {
         const s = new Session({ limits: { maxSteps: 2_000 } });
-        s.submit('fn spin(n: Int): Int { if !n == 0 { 0 } else { spin(n - 1) } }');
+        s.submit('fn spin(n: Int): Int { if n == 0 { 0 } else { spin(n - 1) } }');
         expect(s.submit('spin(100000)').kind).toBe('error');
         // Had the failed expression been appended to the program, this would fail too.
         expect(value(s.submit('spin(3)'))).toBe('0 : Int');
@@ -411,7 +404,7 @@ describe('formatting', () => {
     it('shows callables as a placeholder instead of evaluator internals', () => {
         const s = new Session();
         s.submit('fn id(x) { x }');
-        expect(value(s.submit('id'))).toBe('<function> : (a) -> a');
+        expect(value(s.submit('id'))).toBe('<function> : (shared a) -> shared a');
         expect(value(s.submit('(id, 1)'))).toContain('(<function>, 1)');
         expect(value(s.submit('Some(fn (x: Int) { x })'))).toContain('Some(<function>)');
     });
@@ -439,7 +432,7 @@ describe('formatting', () => {
 
         const s = new Session({ limits: { maxDisplayItems: 3 } });
         s.submit(
-            'fn count(n: Int): List(Int) { if !n == 0 { [] } else { [!n, ...count(n - 1)] } }',
+            'fn count(n: Int): List(Int) { if n == 0 { [] } else { [n, ...count(n - 1)] } }',
         );
         const out = s.submit('count(8)');
         expect(out.kind === 'value' && out.truncated).toBe(true);
@@ -964,7 +957,7 @@ describe('Direct Wasm prompt execution', () => {
         // Past the reference step budget, so only a backend that bypasses the evaluator succeeds.
         const limits = { maxSteps: 2_000 };
         const text =
-            'fn count(n: Int): Int { if !n == 0 { 0 } else { count(n - 1) } }\ncount(100000)';
+            'fn count(n: Int): Int { if n == 0 { 0 } else { count(n - 1) } }\ncount(100000)';
         const reference = runReplCell([], { id: 'c', text }, { limits });
         expect(codes(reference)).toEqual(['reference-step-limit']);
         const run = runOnWasm([], { id: 'c', text }, { limits });

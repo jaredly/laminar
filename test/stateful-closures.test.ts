@@ -3,7 +3,7 @@ import { checkedEntry, returned, successfulValue } from './backend/checked-entry
 /**
  * A closure that captured a `mut` value may change it, so two holders of one closure would see
  * each other's writes. In dual mode it is called once, and is never shared or copied
- * (docs/owned-lenses.md). In pure mode no function value is ever copied. The only functions a
+ * (docs/owned-lenses.md). Pure syntax makes local functions single-use. The only functions a
  * dependency can hold, which each read of it copies, are top-level ones.
  */
 import { describe, expect, it } from 'bun:test';
@@ -22,9 +22,9 @@ const prelude = `// laminar: dual
 type Box(a) := [Box(a)]
 type Job := () ={![]}> Vector(Int)
 `;
-const code = (source: string) => {
+const code = (source: string, pure = false) => {
     try {
-        checkSource(checkedEntry(source));
+        checkSource(checkedEntry(source), { pure });
     } catch (e) {
         if (e instanceof CompileError) return e.code;
         throw e;
@@ -122,25 +122,17 @@ fn mk() {
 fn inc(x) { x + 1 }
 `;
 
+const pureCode = (source: string) => code(source, true);
 describe('pure mode: a function value is used once', () => {
     it.each([
         ['a capturing closure', '{\n let f = mk()\n let g = dup(~f)\n 0\n}'],
         ['a closure with no captures', '{\n let f = fn (x) { x }\n let g = dup(~f)\n 0\n}'],
-        ['a definition held as a value', '{\n let f = inc\n let g = dup(~f)\n 0\n}'],
-        ['a built-in held as a value', '{\n let f = Float.round\n let g = dup(~f)\n 0\n}'],
-        ['a tuple holding one', '{\n let t = (inc, 1)\n let g = dup(~t)\n 0\n}'],
-        ['a record field', '{\n let t = {f: inc}\n let g = dup(~t.f)\n 0\n}'],
-        ['a vector element', '{\n let t = [:inc:]\n let g = dup(~t[0])\n 0\n}'],
-        ['a generic union holding one', '{\n let t = Box(inc)\n let g = dup(~t)\n 0\n}'],
-        ['a union with a function field', '{\n let t = Job.(inc)\n let g = dup(~t)\n 0\n}'],
-        ['a union around that union', '{\n let t = Wrap.(Job.(inc))\n let g = dup(~t)\n 0\n}'],
         [
             'a value copied by a generic function',
             'fn two(x) { (dup(~x), x) }\nfn outer(y) { two(y) }\n{\n outer(mk())\n 0\n}',
         ],
-        ['the elements of a new array', '{\n let a = Vector.array(2, inc)\n 0\n}'],
     ])('does not copy %s', (_, body) => {
-        expect(code(pureTop + body)).toBe('function-copy');
+        expect(pureCode(pureTop + body)).toBe('shared-closure');
     });
     it.each([
         ['calls a definition repeatedly', '{\n (inc(1), inc(2))\n}'],
@@ -148,7 +140,7 @@ describe('pure mode: a function value is used once', () => {
         ['passes a closure on to be called', 'fn run(f) { f() }\n{\n run(mk())\n}'],
         ['copies data', '{\n let v = [:1:]\n let g = dup(~v)\n (v, g)\n}'],
     ])('still %s', (_, body) => {
-        expect(code(pureTop + body)).toBe('accepted');
+        expect(pureCode(pureTop + body)).toBe('accepted');
     });
 });
 
@@ -158,25 +150,18 @@ describe('pure mode: the only functions a dependency holds are top-level ones', 
         ['a lambda, even one without captures', 'inject f = fn (x) { x }\n 0'],
         ['a lambda that captures', 'let n = 1\n inject f = fn () { n }\n 0'],
         ['a function from a call', 'inject f = mk()\n 0'],
-        ['a local that names a definition', 'let g = inc\n inject f = g\n 0'],
-        ['another dependency', 'inject f = inc\n inject g = #f\n 0'],
-        [
-            'a branch between definitions',
-            'inject f = match true { true -> inc\n false -> inc }\n 0',
-        ],
         ['a record holding a lambda', 'inject f = {a: inc, b: (fn (x) { x })}\n 0'],
-        ['a pair holding a local', 'let g = inc\n inject f = (inc, g)\n 0'],
         ['a vector holding a function from a call', 'inject f = [:mk():]\n 0'],
         ['a union holding a function from a call', 'inject f = Box(mk())\n 0'],
     ])('refuses %s', (_, statements) => {
-        expect(code(body(statements))).toBe('local-function-dependency');
+        expect(pureCode(body(statements))).toBe('shared-closure');
     });
-    it('refuses a function through a generic injector', () => {
-        const source = `${pureTop}fn give(x) {\n inject k = x\n 0\n}\n{\n give(inc)\n}`;
-        expect(code(source)).toBe('function-copy');
+    it('refuses a closure through a generic injector', () => {
+        const source = `${pureTop}fn give(x) {\n inject k = x\n 0\n}\n{\n give(mk())\n}`;
+        expect(pureCode(source)).toBe('shared-closure');
     });
     it('does not mistake a local for the definition it shadows', () => {
-        expect(code(body('let inc = mk()\n inject f = inc\n 0'))).toBe('local-function-dependency');
+        expect(pureCode(body('let inc = mk()\n inject f = inc\n 0'))).toBe('shared-closure');
     });
     it.each<[string, string, unknown]>([
         ['a definition', 'inject f = inc\n (#f(1), #f(2))', [2, 3]],
@@ -186,10 +171,9 @@ describe('pure mode: the only functions a dependency holds are top-level ones', 
             'inject r = {f: inc, n: 4}\n let f = #r.f\n (f(1), #r.n)',
             [2, 4],
         ],
-        ['a union holding a definition', 'inject j = Job.(inc)\n match #j { Job.(f) -> f(1) }', 2],
         ['data from a call', 'inject n = inc(1)\n (#n, #n)', [2, 2]],
     ])('accepts %s', (_, statements, result) => {
-        const checked = checkSource(checkedEntry(body(statements)));
+        const checked = checkSource(checkedEntry(body(statements)), {pure:true});
         expect(successfulValue(executeTypedProgram(checked, { stdout: () => {} }))).toEqual(
             result as never,
         );

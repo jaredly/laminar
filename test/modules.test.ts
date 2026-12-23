@@ -194,7 +194,7 @@ describe('import grammar and graph', () => {
         ).toBe('dual');
         const e = code(
             () =>
-                graph('import Stack', { '/app/Stack.lm': `// laminar: dual\n${module('Stack')}` }),
+                graph('import Stack', { '/app/Stack.lm': `// laminar: pure\n${module('Stack')}` }),
             'mode-mismatch',
         );
         expect(e.diagnostics[0]!.primary?.sourceId).toBe(root.id);
@@ -306,7 +306,7 @@ it('reports invalid policy pragmas and locates a dependency pragma after blanks'
     );
     const error = code(
         () =>
-            graph('import Stack', { '/app/Stack.lm': '\n\n//   laminar: dual\ntype Stack := Int' }),
+            graph('import Stack', { '/app/Stack.lm': '\n\n//   laminar: pure\ntype Stack := Int' }),
         'mode-mismatch',
     );
     expect(error.diagnostics[0]!.related[0]!.span.start).toBe(2);
