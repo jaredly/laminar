@@ -30,7 +30,7 @@ unit module/source/definition/%40source%40fib : (Int) -> Int {
     fn lambda0 : (Int) -> Int captures () parameters ($p0: Int) {
         %1: (shared Int, shared Int) -> Bool = global native/< <native/</q0: Int>
         %2: Int / Int = acquire $p0
-        %3: (Int / Int) -> Int = global native/dup <native/dup/q0: Int, native/dup/q1: $replaceable>
+        %3: (read Int / Int fixed) -> Int = global native/dup <native/dup/q0: Int>
         %4: Int = call %3(%2)
         %5: Int = 2: Int
         %6: Bool = call %1(%4, %5)
@@ -45,7 +45,7 @@ unit module/source/definition/%40source%40fib : (Int) -> Int {
                 %10: (Int) -> Int = global module/source/definition/%40source%40fib
                 %11: (shared Int, shared Int) -> Int = global native/- <native/-/q0: Int>
                 %12: Int / Int = acquire $p0
-                %13: (Int / Int) -> Int = global native/dup <native/dup/q0: Int, native/dup/q1: $replaceable>
+                %13: (read Int / Int fixed) -> Int = global native/dup <native/dup/q0: Int>
                 %14: Int = call %13(%12)
                 %15: Int = 1: Int
                 %16: Int = call %11(%14, %15)

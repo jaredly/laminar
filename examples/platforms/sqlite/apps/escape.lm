@@ -6,8 +6,8 @@ import pf.Sql
 // A checked error the application does not handle reaches the driver, which reports it on stderr,
 // closes the database and exits with status 65.
 
-main :: (~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
-fn main(~db) {
+main :: (mut ~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
+fn main(mut ~db) {
     Db.exec(~db, "CREATE TABLE t(n INTEGER NOT NULL)")
     Console.line("before")
     Db.exec(~db, "INSERT INTO t VALUES (NULL)")

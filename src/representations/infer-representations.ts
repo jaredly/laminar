@@ -264,6 +264,18 @@ export function inferRepresentations(
         f.replaceable === false && reps.scatterable(f.read, f.write)
             ? reps.sum(f.read, f.write)
             : reps.thin(f.read, f.write);
+    /**
+     * The lens that stands for whichever of `lenses` there turns out to be. A read-only lens
+     * is not replaceable whatever it is built from, so some may be scattered and others not. A
+     * scattered one can be put behind a thin one, but not the other way round.
+     */
+    const joinedShape = (
+        f: SemanticFlow & { tag: 'flow' },
+        lenses: readonly ValueRepresentation[],
+    ): LensRepId => {
+        const whole = resultShape(f);
+        return lenses.every((v) => shape(v) === whole) ? whole : reps.thin(f.read, f.write);
+    };
     const retype = (id: LensRepId, read: SemanticType, write: SemanticType): LensRepId => {
         const r = reps.get(id);
         if (r.kind === 'thin') return reps.thin(read, write);
@@ -380,7 +392,7 @@ export function inferRepresentations(
                 (results.every((r) => r.kind === 'lens') &&
                     results.some((r) => !equal(r, results[0]!)))
             )
-                result = { kind: 'lens', shape: resultShape(resultType) };
+                result = { kind: 'lens', shape: joinedShape(resultType, results) };
             else result = join(results, true);
             const targets = calls.map((call) => call.target);
             return { target: JSON.stringify(['dispatch', targets]), targets, result };
@@ -687,7 +699,7 @@ export function inferRepresentations(
                     );
                     out =
                         i.out.type.tag === 'flow'
-                            ? { kind: 'lens', shape: resultShape(i.out.type) }
+                            ? { kind: 'lens', shape: joinedShape(i.out.type, reaching) }
                             : reaching.length
                               ? join(reaching, true)
                               : typeRep(i.out.type.value);

@@ -87,7 +87,7 @@ for (const mode of ['pure', 'dual'] as const) {
             '/app/Builtins.lm': `type Builtins := []
 impl Builtins {
  fn make(n, item) { Vector.array(n, ${mode === 'dual' ? 'dup(item)' : 'dup(~item)'}) }
- fn count(~v) { Vector.size(~v) }
+ fn count(${mutable}~v) { Vector.size(~v) }
  fn letters(s) { String.charList(s) }
 }`,
             '/app/Left.lm': `import Builtins
@@ -95,7 +95,7 @@ impl Builtins {
  impl Left { fn make(n, item) { Builtins.make(n, item) } }`,
             '/app/Right.lm': `import Builtins
  type Right := []
- impl Right { fn count(~v) { Builtins.count(~v) }
+ impl Right { fn count(${mutable}~v) { Builtins.count(~v) }
  fn letters(s) { Builtins.letters(s) } }`,
         },
         source: `import Left
@@ -151,12 +151,12 @@ impl Token { derive eq
 }`;
 export const resourceModule = `type linear opaque Resource := { payload: Int }
 impl Resource {
- fn scoped(~closed) { ~{lens resource <- make()
+ fn scoped(mut ~closed) { ~{lens resource <- make()
  closed := close(resource)} }
  make :: () => mut Resource
  fn make() { Resource.{payload: 5} }
- peek :: (~Resource) => Int
- fn peek(~Resource.{payload}) { !payload }
+ peek :: (mut ~Resource) => Int
+ fn peek(mut ~Resource.{payload}) { !payload }
  close :: (mut Resource) => mut Int
  fn close(mut Resource.{payload}) { payload }
  transfer :: (mut Resource) => mut Resource
@@ -288,7 +288,7 @@ moduleSamples.push(
 for (const mode of ['pure', 'dual'] as const) {
     const mutable = mode === 'dual' ? 'mut ' : '';
     const prefix = `import Box as B
-fn counted(~count, n) { count := !count + 1
+fn counted(${mutable}~count, n) { count := !count + 1
  B.make(n) }
 `;
     moduleSamples.push(
@@ -339,12 +339,12 @@ Tree.Node(Forest.Cons(Tree.Leaf, Forest.Cons(Tree.Node(Forest.Cons(Tree.Leaf, Fo
             linearError: 'does not support dependencies yet',
             source: `type Flag := Bool
 impl Flag {
- fn pick(Flag.(f), ~a, ~b) ~{ match f { true -> a; false -> b } }
+ fn pick(Flag.(f), ${mutable}~a, ${mutable}~b) ~{ match f { true -> a; false -> b } }
 }
 type Counter := Int
 impl Counter {
  fn read(Counter.(n)) { #setting + n }
- fn fail(Counter.(n), ~x) { x := !x + n
+ fn fail(Counter.(n), ${mutable}~x) { x := !x + n
  throw Oops }
 }
 { let ${mutable}x = 1

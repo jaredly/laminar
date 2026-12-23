@@ -68,7 +68,7 @@ fn connection(n) ~{
     lens c <- Conn.(n)
     finish(c)
 }
-fn end(mut ~c, extra) { match ~c { Conn.(n) -> dup(~n) + extra } }
+fn end(own ~c, extra) { match ~c { Conn.(n) -> dup(~n) + extra } }
 {
     let mut conn = ~connection(40)
     end(~conn, 2)
@@ -135,12 +135,12 @@ fn noisy(mut name) ~{
     lens v <- 0
     try {write(name)} catch {IoError(_) -> ()}
 }
-fn both(~a, ~b) { () }
-fn first(~a, ~b) ~a
-fn end(mut ~a, mut ~b) { () }
-fn pass(mut ~a, mut ~b) { end(~a, ~b) }
-fn forward(~a, ~b) { both(~a, ~b) }
-fn endFirst(mut ~a, ~b) { () }
+fn both(mut ~a, mut ~b) { () }
+fn first(mut ~a, mut ~b) ~a
+fn end(own ~a, own ~b) { () }
+fn pass(own ~a, own ~b) { end(~a, ~b) }
+fn forward(mut ~a, mut ~b) { both(~a, ~b) }
+fn endFirst(own ~a, mut ~b) { () }
 `;
 
 // Lenses end like nested scopes: the last one set up is the first one cleaned up.

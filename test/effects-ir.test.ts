@@ -35,9 +35,9 @@ const lenses = `fn noisy() ~{
     lens v <- 1
     sleep(1)
 }
-fn peek(~c) { let _ = dup(~c)
+fn peek(mut ~c) { let _ = dup(~c)
     () }
-fn end(mut ~c) { peek(~c) }
+fn end(own ~c) { peek(~c) }
 fn boom() { throw Boom }
 `;
 
@@ -76,10 +76,10 @@ describe('effects in typed IR', () => {
         '{ let c = ~noisy()\n end(~c) }',
         'end(~noisy())',
         '{ noisy() := 2\n () }',
-        'fn defer(mut ~c) { fn () end(~c) }\n{ let mut g = defer(~noisy())\n g() }',
-        'fn pass(mut ~c) ~c\n{ let c = ~pass(~noisy())\n () }',
+        'fn defer(own ~c) { fn () end(~c) }\n{ let mut g = defer(~noisy())\n g() }',
+        'fn pass(own ~c) ~c\n{ let c = ~pass(~noisy())\n () }',
         'fn held() ~{\n let c = ~noisy()\n c\n }\nend(~held())',
-        'fn k(mut ~c, x) end(~c)\ntry k(~noisy(), boom()) catch {_ -> ()}',
+        'fn k(own ~c, x) end(~c)\ntry k(~noisy(), boom()) catch {_ -> ()}',
         'fn f(b) ~{ match b { true -> noisy()\n false -> noisy() } }\nend(~f(true))',
     ])('verifies lens ends in %s', (source) => {
         expect(() => verifyTypedProgram(check(lenses + source, 'dual'))).not.toThrow();

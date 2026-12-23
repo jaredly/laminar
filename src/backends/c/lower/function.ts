@@ -1,3 +1,4 @@
+import type { ReadOnlyLenses } from '@/src/typed-ir/read-only.ts';
 import type { Expr } from '@/src/backend/imperative/code.ts';
 import type { ForwardPlan as SharedPlan, Lens as SharedLens } from '@/src/backend/lens-forward.ts';
 import type { Locals } from '@/src/backend/imperative/locals.ts';
@@ -73,6 +74,8 @@ export type FunctionContext = {
     held: Map<string, Lens>;
     source: IRFunction | undefined;
     ownsParameter: (n: number) => boolean;
+    /** The places and lenses that are only read, which nothing is written back through. */
+    reading: ReadOnlyLenses;
     declaredLayouts: Map<string, string>;
     mentionDeclared: <T extends Statement[]>(body: T) => T;
     declare: (
@@ -123,7 +126,7 @@ export type FunctionContext = {
         subject: Expr,
         body: Statement[],
     ) => void;
-    parameters: { expression: string; layout: string; view: View }[];
+    parameters: { expression: string; layout: string; view: View; readOnly: boolean }[];
     /** Incoming lenses as passed, so a call that needs the same lens can forward one. */
     physicalLenses: { expression: string; layout: string; data: Data }[];
     flushParameters: (body: Statement[]) => void;
@@ -137,14 +140,24 @@ export type FunctionContext = {
     enclosingFinishes: ((body: Statement[]) => void)[];
     /** Enclosing cleanup a forwarding join already ran inside each arm's restoration. */
     consumed: Set<(body: Statement[]) => void>;
-    forwardable: (lens: Lens, arm: { restored?: unknown[] }, id: string) => ForwardPlan | undefined;
+    forwardable: (
+        lens: Lens,
+        arm: { restored?: unknown[] },
+        id: string,
+        whole: string,
+    ) => ForwardPlan | undefined;
     adapt: (
         lens: Lens,
         id: string,
         escapes: boolean,
         body: Statement[],
     ) => { expression: string; finish: (body: Statement[]) => void };
-    runtimeLens: (name: string, id: string, after: (body: Statement[]) => void) => Lens;
+    runtimeLens: (
+        name: string,
+        id: string,
+        after: (body: Statement[]) => void,
+        readOnly?: boolean,
+    ) => Lens;
     loans: Map<string, Lens>;
     literal: (v: unknown, id: string) => Expr;
     matches: (p: IRPattern, expr: Expr, id: string) => Expr;

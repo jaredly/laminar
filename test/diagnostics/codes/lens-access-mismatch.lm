@@ -1,0 +1,4 @@
+// laminar: dual
+fn step(mut ~state: mut ~Int) { state := state + 1 }
+fn draw(~state: ~Int) { step(~state) }
+0

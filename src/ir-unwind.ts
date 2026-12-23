@@ -353,7 +353,7 @@ export function insertUnwind(
             const argument = f.type.args[n]!;
             if (!p.lensPlace)
                 for (const place of new Set(places(p.pattern))) owed.push({ kind: 'place', place });
-            else if (argument.tag === 'flow' && argument.owned)
+            else if (argument.tag === 'flow' && argument.lensMode === 'own')
                 owed.push({ kind: 'held', place: p.lensPlace });
         });
         local = placesOf(f.body, [

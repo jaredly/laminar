@@ -3,7 +3,7 @@ import pf.Console
 import pf.Db
 import pf.Sql
 
-main :: (~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
-fn main(~db) {
+main :: (mut ~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
+fn main(mut ~db) {
     Console.line("hello")
 }

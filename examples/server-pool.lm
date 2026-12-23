@@ -111,13 +111,13 @@ fn report(error) {
 type linear Conn := Int
 
 // borrows: the connection stays where it is. A lens argument comes last.
-fn recvFrom(~conn) {
+fn recvFrom(mut ~conn) {
     match ~conn {
         Conn.(fd) -> Network.recv(dup(~fd))
     }
 }
 
-fn sendTo(text, ~conn) {
+fn sendTo(text, mut ~conn) {
     match ~conn {
         Conn.(fd) -> Network.send(dup(~fd), text)
     }

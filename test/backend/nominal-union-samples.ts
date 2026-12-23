@@ -365,12 +365,12 @@ fn open(n) ~{
     lens c <- Conn.(n + 0)
     finish(c)
 }
-fn read(~c) {
+fn read(mut ~c) {
     match ~c {
         Conn.(fd) -> print("read \${dup(~fd)}")
     }
 }
-fn own(mut ~c) { read(~c) }
+fn own(own ~c) { read(~c) }
 {
     let c = ~open(14)
     let mut task = fn () { own(~c) }

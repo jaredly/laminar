@@ -1277,7 +1277,7 @@ fn bump(x, n) =
 
 exports[`printed linear IR of owned lenses that a throw ends an owned parameter is ended on the way out 1`] = `
 "
-fn use(mut ~c, mut now) {
+fn use(own ~c, mut now) {
     check(now)
     end(~c)
 }

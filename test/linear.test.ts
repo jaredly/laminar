@@ -52,13 +52,13 @@ it('requires a linear local to be consumed', () => {
 
 it('binds `lens p <- v` names as ordinary mut values of their own type', () => {
     const shifted = (cleanup: string) =>
-        `fn shifted(~x) ~{lens v <- x + 2\n ${cleanup}}\n{let mut n = 1\n shifted(~n) := 5\n n}`;
+        `fn shifted(mut ~x) ~{lens v <- x + 2\n ${cleanup}}\n{let mut n = 1\n shifted(~n) := 5\n n}`;
     expect(code(shifted('x := v - 2'))).toBe('ok');
     // A Float can be copied or dropped, as in the pure language.
     expect(code(shifted('x := dup(~v) - 2'))).toBe('ok');
     expect(code(shifted('x := 0'))).toBe('ok');
     // A linear value bound this way is linear by its type.
-    const wrap = `${fd}fn open(~x) ~{lens Fd.(n) <- Fd.(x)\n LEAK}\n`;
+    const wrap = `${fd}fn open(mut ~x) ~{lens Fd.(n) <- Fd.(x)\n LEAK}\n`;
     expect(code(wrap.replace('LEAK', 'x := n'))).toBe('ok');
 });
 
@@ -75,7 +75,7 @@ it('requires a linear parameter to be consumed', () => {
         code(`${conn}fn close(mut c) {match c {Conn.(fd) -> fd}}\nfn through(mut c) {close(c)}\n1`),
     ).toBe('ok');
     // a lens parameter is borrowed, so the caller keeps the value
-    expect(code(`${conn}fn peek(~c) {match ~c {Conn.(fd) -> dup(~fd)}}\n1`)).toBe('ok');
+    expect(code(`${conn}fn peek(mut ~c) {match ~c {Conn.(fd) -> dup(~fd)}}\n1`)).toBe('ok');
 });
 
 it('rejects a linear argument for a function that drops its parameter', () => {

@@ -14,10 +14,10 @@ type Driver := []
 // `Driver` is exposed because the linking wrapper calls it, so everything public here is callable
 // by an application; nothing privileged lives on it.
 impl Driver {
-    respond :: ((~Db, String) ={Db.Error, !Sql.Read, !Sql.Write, !Log.Write}> String, ~Db, String) ={!Sql.Read, !Sql.Write, !Log.Write}> {code: Int, body: String}
-    fn respond(handler, ~db, request) {
+    respond :: ((mut ~Db, String) ={Db.Error, !Sql.Read, !Sql.Write, !Log.Write}> String, mut ~Db, String) ={!Sql.Read, !Sql.Write, !Log.Write}> {code: Int, body: String}
+    fn respond(handler, mut ~db, request) {
         try {
-            let body = Db.transaction(~db, fn (~d) { handler(~d, request) })
+            let body = Db.transaction(~db, fn (mut ~d) { handler(~d, request) })
             {code: 0, body: body}
         } catch {
             Syntax(m) -> {code: 1, body: m}

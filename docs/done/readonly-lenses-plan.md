@@ -1,6 +1,6 @@
 # Read-only lenses
 
-Status: proposed. This changes dual-mode lens syntax and adds a read-only lens capability.
+Status: implemented. This changed dual-mode lens syntax and added a read-only lens capability.
 Follow-up task (not in this work): [lens mode polymorphism](../tasks/lens-mode-polymorphism.md).
 
 ## Is this a good idea?
@@ -35,8 +35,8 @@ What is **not** worth doing now:
 - **Capability-polymorphic lens functions.** Do not infer or quantify lens modes (`fst` returning
   writable for writable input and read-only for read-only input). The cost and the reason to defer
   are in design decision 4.
-- **Promising zero-copy reads everywhere.** `dup(~x)` and scalar reads stay the explicit way to
-  obtain values; read-only lenses avoid copying the owner, not every element read.
+- **Promising zero-copy reads everywhere.** `dup(~x)` stays the explicit way to obtain values,
+  scalars included; read-only lenses avoid copying the owner, not every element read.
 
 The alternatives are weaker: mutable lens discipline has no enforcement, `dup` copies and lets
 values escape, and getter records are indirect and do not compose with lens projection or pattern
@@ -76,14 +76,18 @@ fn loop() {
 }
 ```
 
-Pure mode keeps its current meaning: `~A` is the writable borrowed lens, and `mut`/`own` on lenses
-are dual-only errors. Existing owned-lens spelling in dual mode moves from `mut ~` to `own ~`.
+Pure mode keeps its current meaning: `~A` is the writable borrowed lens, and `own` on lenses is a
+dual-only error. A pure-mode type annotation `mut ~A` still means an owned lens (`examples/flow.lm`
+uses it), and `mut` on a lens parameter is a dual-only error. Existing owned-lens spelling in dual
+mode moves from `mut ~` to `own ~`.
 
 ## Semantics
 
 A read-only lens has the read side of its source lens and no write side:
 
-- Reading a scalar, `dup(~x)`, or copying a copyable focus is allowed.
+- Reading is explicit: `dup(~x)` copies the focus, scalars included. A bare `x` or `x.n` is a
+  move, as it is through a writable lens, so it is rejected (decided after Phase 3; allowing
+  bare scalar reads would be a wider change to both kinds of lens).
 - `x := value`, replacing the whole focus, and moving out of the focus are rejected.
 - Field, index, and borrowed-pattern views of a read-only lens are themselves read-only.
 - Passing a read-only lens to another read-only parameter is allowed. Passing a writable lens to a
@@ -153,7 +157,7 @@ A read-only lens has the read side of its source lens and no write side:
 
 ## Implementation phases
 
-### Phase 1: One ternary lens mode in the core type model (simple)
+### Phase 1: One ternary lens mode in the core type model (simple) ✅ complete
 
 Replace the two-valued ownership field with one coherent lens mode, without changing source
 behavior.
@@ -172,7 +176,7 @@ behavior.
 
 Exit: existing tests and dual examples pass; no source syntax has changed.
 
-### Phase 2: Dual-mode lens syntax and corpus migration (complex)
+### Phase 2: Dual-mode lens syntax and corpus migration (complex) ✅ complete
 
 Implement the final spellings and keep the two languages separate.
 
@@ -193,7 +197,23 @@ Implement the final spellings and keep the two languages separate.
 Exit: all targeted lens, dual-mode, diagnostics, and example tests pass with the new syntax and
 no semantic behavior beyond spelling changed.
 
-### Phase 3: Read-only view checking for mutable storage (complex)
+Implementation notes:
+
+- The AST keeps the spelling: a lens `Type` has `access?: 'mut' | 'own'` and a lens `FnArg` has
+  `mut`/`own`. The dual-mode desugar turns a lens parameter into `lensMode?: 'read' | 'own'`
+  (absent is a writable borrow); `src/frontend/infer/lens-mode.ts` maps spellings to modes.
+- `own` is not a reserved word: it is a keyword only where a type or a parameter starts with it
+  and a lens follows, so identifiers named `own` still work.
+- Pure mode keeps its older spelling exactly, because pure programs must not change: `~A` is
+  writable and a type written `mut ~A` is still an owned lens (`examples/flow.lm` uses it).
+  Only `own` is a dual-only error there, as is `mut ~x` on a parameter, which already was.
+- Interim compatibility is `lensArgument` in `lens-mode.ts`, used by direct calls: a lens
+  argument passed to a parameter that is already known to be read-only weakens to read-only.
+  Phase 4 replaces it with the directional rule. Not yet enforced: a read-only lens may still
+  go to a writable or owned parameter, and reads of a read-only parameter are unchecked in the
+  body (Phase 3); returns, branch joins and function values are exact (Phase 4).
+
+### Phase 3: Read-only view checking for mutable storage (complex) ✅ complete
 
 Enforce read-only mode inside a body.
 
@@ -203,7 +223,7 @@ Enforce read-only mode inside a body.
   refinement.
 - Reject assignment through a read-only view (`assign` in `infer.ts`), whole-value movement or
   replacement (`visit/update.ts`), moving an aggregate focus out, and passing a read-only focus as
-  an owned or writable argument. Allow `dup(~x)`, scalar reads, and copies of copyable data.
+  an owned or writable argument. Allow `dup(~x)`, including of scalars.
 - Reject constructing a computed lens (`aslens`) over a read-only source and reject read-only
   type-changing lens annotations.
 - Add `readonly-lens-write` and `lens-access-mismatch` diagnostics in the checker's error table
@@ -212,7 +232,23 @@ Enforce read-only mode inside a body.
 Exit: new `test/readonly-lenses.test.ts` covers accepted reads, projections, patterns, and copies,
 and rejects writes, moves, computed lenses, and closure capture.
 
-### Phase 4: Calls, returns, and function types (complex)
+Implementation notes:
+
+- Read-only is a property of the `Root` (`Root.readOnly`, set by `lensParameter` for a `~A`
+  parameter), so every alias, projection, destructured name and borrowed-match view of it is
+  read-only without being tracked one by one. `View.readOnly` says the same of a view, and
+  `lens()` derives it from the targets or from a call result of read mode. Its `source` is
+  `'either'` for a parameter; `'mut'`/`'shared'` are for Phase 5.
+- Moves are refused in `PlaceEnvironment.consume`/`vacate`; `:=` in `assign`; a read-only lens
+  to a writable or owned parameter in `call.ts` (`lens-access-mismatch`); a writable result from
+  a read-only parameter in `checkLensBody`. A closure that captures one is `borrowed-capture`.
+- `dup`, `Vector.size` and `v[i]` keep their writable signatures (flipping `size`/`dup` would
+  break callbacks of unknown mode such as `apply(Vector.size, ~s)` before Phase 4's function-value
+  rule). `call.ts` lets a read-only lens through to those three native imports instead (`readers`),
+  and the view `v[i]` gives is read-only because its target is. Phase 4 should flip the signatures
+  and delete `readers`.
+
+### Phase 4: Calls, returns, and function types (complex) ✅ complete
 
 Make read-only lenses compose across function boundaries, with concrete modes only.
 
@@ -242,7 +278,30 @@ Make read-only lenses compose across function boundaries, with concrete modes on
 
 Exit: the dual-mode checker behavior in the semantics section is covered by tests.
 
-### Phase 5: Shared values as read-only lens sources (complex)
+Implementation notes:
+
+- The rule is `lensFits` in `src/core/semantic.ts`. The checker applies it in `lens-mode.ts`
+  (`lensArgument` for a direct call, `openLens` for a function value) and in `checkLensBody`; the
+  verifier applies it in `ownershipFits`.
+- Function values follow the plain-ownership conversion: `Inferencer.convert` leaves a lens
+  position that may weaken open, with what it was as its default, and settles it when the item is
+  done. A call settles the callee first, so a function is called as what it is. Containers of
+  functions still match exactly, and a type-changing lens never becomes read-only. An owned mode
+  cannot fill an open one.
+- An unknown callee takes a read-only argument read-only, and a writable one writably. What it
+  gives is read-only if all it borrows is. So `h(~w) + h(~r)` with an unannotated `h` is refused,
+  though `h(~r) + h(~w)` checks; annotating `h` as `(~A) => B` allows both.
+- A borrowed result has the mode its annotation or signature says, and otherwise the old default.
+  In dual mode a lens annotation has to agree with the parameter or result it is on.
+- `v[i]` is the one import that takes a read-only lens by exception (`picksPart`); `dup` and
+  `Vector.size` have read-only signatures, in pure mode too, where nothing prints or checks
+  differently.
+- `typeKey` no longer tells function types apart by lens access or replaceability, since compiled
+  code does not depend on them; `ownershipKey` does. A read-only lens of a union may be scattered
+  or thin, so where both can reach one place (a branch, an indirect call) it is made thin.
+- Hosted operations still cannot take a `~A` parameter (`referenceBorrow` wants a replaceable lens).
+
+### Phase 5: Shared values as read-only lens sources (complex) ✅ complete
 
 Let a read-only lens view immutable shared storage, with no exclusive loan.
 
@@ -264,7 +323,37 @@ Let a read-only lens view immutable shared storage, with no exclusive loan.
 Exit: shared-backed read-only lenses check and execute on the backends that support shared values,
 with multiple views allowed and no mutation.
 
-### Phase 6: IR verification and execution (simple)
+Implementation notes:
+
+- **One layout, and no write-back.** A shared-backed lens is passed exactly as a `mut`-backed one,
+  so `typeKey` stays as it is and a `~` function called as `mut ~` needs no adapter. What makes
+  that safe is that nothing is put back through any read-only lens, whatever it is of: not by a
+  `~A` parameter, a lens result, a choice of lenses, a borrowed match or an adapter between lens
+  layouts. A lens producer's own restoration still runs. Telling the two apart in the layout would
+  have needed a second copy of every reader, or a wrapper wherever one is weakened.
+- **What is only read** is worked out by `readOnlyLenses` (`src/typed-ir/read-only.ts`) from two
+  facts: which parameters are `~A`, and `IRUnit.shared` (from `Elaboration.shared`), the places of
+  shared values that a lens was written of. C, Go and TypeScript ask it; direct Wasm never wrote
+  back. The reference evaluator does not: there, replacing through a read-only lens is an error,
+  so running a program checks the rule. `shared` is absent where no lens of a shared value is
+  written, so what other programs compile to changes only in the bodies of `~A` functions.
+- **Nothing is borrowed.** The desugar marks a lens of a plain binding (`Id.shared`), and the
+  checker then sets `Root.shared`. Such a place opens no loan, its lenses may overlap, and a
+  borrowed match does not empty it. `let view = ~s` is another name for the place, with no `borrow`
+  in the IR. A focus that stands only on shared places is shared too. A lens that may be of `mut`
+  storage is not, nor is a `~A` parameter, so both keep the exclusive rule.
+- **Constants** are sources. `~config` is a lens of a plain binding of its value, made by name
+  resolution (`impls.ts`). Reading a field by value straight from one (`config.a`) is still refused.
+- **Diagnostics.** A writable use of a shared value stays `plain-lens`, and of a constant
+  `constant-place`, through an alias or a match too, since the fix is at that binding.
+  `lens-access-mismatch` would say to change a parameter. Moving out of a view is
+  `readonly-lens-write`, and capturing one `borrowed-capture`.
+- `dup(~s)` and `!s` of a plain binding are now allowed, and mean `dup(s)`.
+- Top-level fields are lent by a pointer into the holder's own copy of the record's header, as for
+  `mut` storage; elements, boxes and strings are not copied and no reference count changes.
+- Direct Wasm took an error it had caught for one thrown by the handler's first call; fixed here.
+
+### Phase 6: IR verification and execution (simple) ✅ complete
 
 Confirm the lens mode is erased safely after checking.
 
@@ -281,7 +370,26 @@ Confirm the lens mode is erased safely after checking.
 Exit: focused IR and backend tests pass; read-only samples produce identical output on supported
 targets.
 
-### Phase 7: Documentation and examples (simple)
+Implementation notes:
+
+- `verifyCall` refuses a read-only lens (`reading.lenses`, or a lens typed `read`) passed to a
+  parameter that is not `~A`, in `checksOwnership` programs only. The exemption is `v[i]`
+  (`INDEX_DEFINITION`, by `global` or direct `native`). In practice the earlier key check usually
+  reports `Value/lens type mismatch` first, since a read-only lens is non-replaceable and a
+  writable position is not; the new message is what a fixed writable position gets.
+- `give` refuses a read-only lens as the moved value or as the loan it moves; `swap` also checks
+  the lens's own type. A computed lens (`aslens`) typed `read` is refused. A read-only type must
+  write what it reads and be fixed (`validFlow`, as `verifyElaboration` does).
+- Not added: a check that a computed loan of a read-only lens writes nothing back. Its release
+  still runs the producer's restoration, which `write` checks as equal-only for shared places.
+- Known gap: the IR types a lens of a shared place, or the result of `v[i]` on a read-only lens,
+  as a plain writable lens (no `lensMode`). Protection depends on `readOnlyLenses`, not the type.
+  Fixing it means the checker's elaborated type, not the verifier, so it is left for later.
+- Execution: no new samples. `test/shared-lenses.test.ts` (`accepted`) runs read-only programs
+  that check owners are unchanged and copies match on reference, TS, direct Wasm, C and Go.
+  `test/readonly-lens-functions.test.ts` covers function boundaries on the same backends.
+
+### Phase 7: Documentation and examples (simple) ✅ complete
 
 - Update `docs/language-guide.md`, `docs/language-cheatsheet.md`, and platform/boundary notes that
   mention `mut ~` owned lenses. Document the three dual spellings, the exclusive-borrow limit,
@@ -292,6 +400,25 @@ targets.
 - Mark this plan's status and move it to `docs/done/` when implemented.
 
 Exit: docs describe the implemented syntax and all examples check with strict mode.
+
+Implementation notes:
+
+- The docs that changed are the language guide and cheatsheet, the platform author guide (hosted
+  borrows are `mut ~T`, owned lenses `own ~x`), the linear IR and backend matrix, `host-bindings-api`,
+  and the built-in module notes. `docs/owned-lenses.md` does not exist; the owned-lens reference is
+  the language guide. Historical notes and `docs/done/` were not rewritten.
+- `examples/readonly-lenses.lm` is the dual example. It names `laminar:default` in its header
+  (explicit, so the reference target accepts it, and the test helpers can run it), and prints
+  through `Console.print`. It prints the same lines on reference, TypeScript, C, Go and Wasm.
+  `test/examples.test.ts` checks its TypeScript output.
+- Dual examples: `guess-my-number`'s `nextGuess` takes `~` now, since it only reads. The
+  `server*` examples say `own ~` in the comment on their owned lens. The other `mut ~` parameters
+  write, or are hosted-operation borrows, which must stay writable.
+- Hosted operations cannot take a read-only `~T`: `referenceBorrow` admits only a replaceable
+  call-scoped borrow, so `mut ~T` is the spelling. The platform examples already use `mut ~`. A read-only resource borrow (`~Canvas`) still
+  emits.
+- `~pair.0` on a tuple is not a projection in either mode, so read-only code destructures a pair.
+  This is not a change from before this plan.
 
 ## Not in this work
 

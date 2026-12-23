@@ -74,10 +74,16 @@ export function closureFamily(ctx: LowerContext, fn: FunctionContext) {
         into.push({ kind: 'switch', subject: dot(expression, 'tag'), cases });
         return name;
     };
-    const runtimeLens = (name: string, id: string, after: (body: Statement[]) => void): Lens => {
+    const runtimeLens = (
+        name: string,
+        id: string,
+        after: (body: Statement[]) => void,
+        readOnly = false,
+    ): Lens => {
         const view = incoming(name, id);
         return {
             view,
+            ...(readOnly ? { readOnly } : {}),
             finish: (body) => {
                 const current = storage.get(view);
                 if (
@@ -98,6 +104,23 @@ export function closureFamily(ctx: LowerContext, fn: FunctionContext) {
                                 body: [
                                     ...final,
                                     go`${dot(name, 'restore')}(${dot(name, 'context')}, ${value})`,
+                                ],
+                            },
+                        ],
+                    });
+                    after(body);
+                    return;
+                }
+                if (readOnly) {
+                    // Its producer may have more to restore; what it focuses is as it was.
+                    const held = read(storage.get(view), endpoint(id, 'replacement'));
+                    body.push({
+                        kind: 'if',
+                        arms: [
+                            {
+                                condition: go`${dot(name, 'restore')} != nil`,
+                                body: [
+                                    go`${dot(name, 'restore')}(${dot(name, 'context')}, ${held})`,
                                 ],
                             },
                         ],

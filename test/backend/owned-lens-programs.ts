@@ -69,7 +69,7 @@ export function ownedLensProgram(seed: number, { tasks = false } = {}): string {
             else if (choice === 4 && nests) {
                 const helper = `helper${names++}`;
                 const inner = block(new Set(['c']), depth + 1, 1 + random(4), runs);
-                helpers.push(`fn ${helper}(${closed}mut ~c) ${body(inner)}`);
+                helpers.push(`fn ${helper}(${closed}own ~c) ${body(inner)}`);
                 out.push(`${helper}(${closed}~${taken()})`);
             } else if (choice === 5 && nests) {
                 const captured = new Set<string>();
@@ -117,14 +117,14 @@ export function ownedLensProgram(seed: number, { tasks = false } = {}): string {
 fn collect(closed, report, left, sum) {
     if left == 0 then chanSend(report, sum) else collect(closed, report, left - 1, sum + chanRecv(closed))
 }
-fn peek(~conn) { () }
-fn end(mut ~c) { () }`
+fn peek(mut ~conn) { () }
+fn end(own ~c) { () }`
         : `fn connection(mut n) ~{
     lens fd <- n
     recordOutput("close \${dup(~fd)}")
 }
-fn peek(~conn) { recordOutput("peek \${dup(~conn)}") }
-fn end(mut ~c) { recordOutput("end \${dup(~c)}") }`;
+fn peek(mut ~conn) { recordOutput("peek \${dup(~conn)}") }
+fn end(own ~c) { recordOutput("end \${dup(~c)}") }`;
     const program = tasks
         ? [
               'let closed = chanNew()',
@@ -139,9 +139,9 @@ fn end(mut ~c) { recordOutput("end \${dup(~c)}") }`;
 // Ordering probes are best effort; missing output fails the test oracle.
 fn recordOutput(text) {try {print(text)} catch {IoError(_) -> ()}}
 ${functions}
-fn drain(n, mut ~c) { if n == 0 then end(~c) else { peek(~c)
+fn drain(n, own ~c) { if n == 0 then end(~c) else { peek(~c)
     drain(n - 1, ~c) } }
-fn wrap(mut ~c) ~c
+fn wrap(own ~c) ~c
 fn run(mut task) { ${tasks ? '' : 'recordOutput("run")\n    '}task() }
 ${helpers.join('\n')}
 {

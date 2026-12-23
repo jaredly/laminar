@@ -7,6 +7,7 @@ import { dirname, join, posix, relative } from 'node:path';
 //   annotations, nominal depend on context only, plus the outside modules they already use.
 //                        nominal also takes the `AnnotationResolver` and `TypeScope` types from
 //                        annotations (type-only; it has no runtime edge).
+//   lens-mode            depends on context only; annotations and places ask it too.
 //   effects, places      depend on context and explain.
 //   visit/*              may depend on any concern and on visit/context.
 //   nothing in infer/ imports the coordinator (`../infer`, `Inferencer`).
@@ -25,6 +26,7 @@ const allowedImports: Record<string, readonly string[]> = {
         '../type-names',
         '../types',
         'context',
+        'lens-mode',
     ],
     context: [
         '../../check-options',
@@ -75,7 +77,10 @@ const allowedImports: Record<string, readonly string[]> = {
         '../types',
         'context',
         'explain',
+        'lens-mode',
     ],
+    // What a lens may do, which every concern that sees one asks; it holds no state.
+    'lens-mode': ['../ast', '../normalize-vectors', '../types', 'context'],
     literals: ['../../scalars', '../types', 'context'],
     explain: ['../../unwind', '../ast', '../identity', '../mismatch', '../types', 'context'],
     // Visitors may use the concerns, but never `Inferencer`; `visit/context` is what they are given.
@@ -114,6 +119,7 @@ const allowedImports: Record<string, readonly string[]> = {
         '../mismatch',
         '../types',
         'context',
+        'lens-mode',
         'places',
         'visit/context',
     ],
@@ -131,6 +137,7 @@ const allowedImports: Record<string, readonly string[]> = {
         '../mismatch',
         '../types',
         'context',
+        'lens-mode',
         'visit/context',
     ],
     'visit/call': [
@@ -145,6 +152,7 @@ const allowedImports: Record<string, readonly string[]> = {
         '../type-names',
         '../types',
         'context',
+        'lens-mode',
         'visit/context',
     ],
     'visit/update': ['../ast', '../elaborated', '../types', 'context', 'visit/context'],

@@ -63,7 +63,7 @@ function semanticFlow(t: SemanticFlow, names: ReadonlyMap<string, string>): Node
     return t.tag === 'plain'
         ? words(...(t.mode ? [t.mode] : []), semantic(t.value))
         : words(
-              ...(t.owned ? ['owned'] : []),
+              ...(t.lensMode ? [t.lensMode === 'own' ? 'owned' : 'read'] : []),
               semantic(t.read),
               '/',
               semantic(t.write),
@@ -449,6 +449,7 @@ export function ltyped(program: TypedProgram): Node {
                     ),
                 ),
                 words('entry', block(u.entry)),
+                ...(u.shared ? [words('shared', tuple(u.shared.map(place)))] : []),
             ]),
         );
     };

@@ -76,15 +76,15 @@ test('owned self-tail continuations, capture snapshots, traps and affine debug c
     const cases = [
         [
             'owned scalar tail',
-            'fn temp() ~{lens x <- 7\n try {print("close ${x}")} catch {IoError(_) -> ()}}\nfn loop(mut n, mut ~x) {if dup(~n) == 0 then dup(~x) else loop(n - 1, ~x)}\nloop(30000, ~temp())',
+            'fn temp() ~{lens x <- 7\n try {print("close ${x}")} catch {IoError(_) -> ()}}\nfn loop(mut n, own ~x) {if dup(~n) == 0 then dup(~x) else loop(n - 1, ~x)}\nloop(30000, ~temp())',
         ],
         [
             'owned nominal tail',
-            'type Box(a) := [Box(a)]\nfn temp() ~{lens x <- Box(7)\n match x {Box(v) -> try {print("close ${v}")} catch {IoError(_) -> ()}}}\nfn loop(mut n, mut ~x) {match (dup(~n) == 0) {true -> match ~x {Box(v) -> dup(~v)}; false -> loop(n - 1, ~x)}}\nloop(20000, ~temp())',
+            'type Box(a) := [Box(a)]\nfn temp() ~{lens x <- Box(7)\n match x {Box(v) -> try {print("close ${v}")} catch {IoError(_) -> ()}}}\nfn loop(mut n, own ~x) {match (dup(~n) == 0) {true -> match ~x {Box(v) -> dup(~v)}; false -> loop(n - 1, ~x)}}\nloop(20000, ~temp())',
         ],
         [
             'owned checked unwind',
-            'fn temp() ~{lens x <- 7\n try {print("close ${x}")} catch {IoError(_) -> ()}}\nfn own(mut ~x) {1 / 0}\ntry {own(~temp())} catch {DivisionByZero -> 9}',
+            'fn temp() ~{lens x <- 7\n try {print("close ${x}")} catch {IoError(_) -> ()}}\nfn own(own ~x) {1 / 0}\ntry {own(~temp())} catch {DivisionByZero -> 9}',
         ],
         ['capture snapshot', '{let mut x = 3\nlet f = fn () x\nx := 9\n(f(),x)}'],
     ];
@@ -114,7 +114,7 @@ test('owned self-tail continuations, capture snapshots, traps and affine debug c
                 });
     }
     const trapSource =
-        '// laminar: dual\nfn temp() ~{lens x <- 7\ntry {print("unexpected cleanup")} catch {IoError(_) -> ()}}\nfn loop(mut n, mut ~x) {if dup(~n) == 0 then 9007199254740991 + 1 else loop(n - 1, ~x)}\nloop(20000, ~temp())';
+        '// laminar: dual\nfn temp() ~{lens x <- 7\ntry {print("unexpected cleanup")} catch {IoError(_) -> ()}}\nfn loop(mut n, own ~x) {if dup(~n) == 0 then 9007199254740991 + 1 else loop(n - 1, ~x)}\nloop(20000, ~temp())';
     for (const debug of [true, false])
         entries.push({
             name: 'trap' + entries.length,

@@ -24,7 +24,7 @@ const CANVAS = `type resource Canvas
 
 impl Canvas {
     hosted create   :: (Int) => mut Canvas
-    hosted read     :: (~Canvas) => Int
+    hosted read     :: (mut ~Canvas) => Int
     hosted release  :: (mut Canvas) => ()
 }
 `;

@@ -4,6 +4,7 @@ import type { NumberPredicate } from './frontend/constraints.ts';
 import {
     Solver,
     FIXED,
+    READ_LENS,
     SHARED,
     CHANNEL,
     con,
@@ -288,7 +289,7 @@ const importDefinitions: readonly RuntimeImport[] = [
         name: 'dup',
         signature: (s) => {
             const a = s.fresh();
-            return fn([flow(a, a, s.fresh())], plain(a));
+            return fn([flow(a, a, FIXED, READ_LENS)], plain(a));
         },
         arguments: ['lens'],
         result: 'owned',
@@ -311,7 +312,7 @@ const importDefinitions: readonly RuntimeImport[] = [
         name: 'size',
         signature: (s) => {
             const v = con('Vector', s.fresh());
-            return fn([flow(v, v, s.fresh())], plain(int));
+            return fn([flow(v, v, FIXED, READ_LENS)], plain(int));
         },
         arguments: ['lens'],
         result: 'owned',

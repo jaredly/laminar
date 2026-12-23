@@ -143,3 +143,9 @@ it('errors: catches, cleans up on the way out, and passes errors through', () =>
         '',
     ]);
 });
+
+it('readonly-lenses: a read-only renderer draws mutable and shared state', () => {
+    expect(play('readonly-lenses.lm').output).toBe(
+        'tick 1, score 1\ntick 2, score 3\ntick 10, score 100\ntick 2, score 3\n',
+    );
+});

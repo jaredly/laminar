@@ -390,7 +390,7 @@ class Lowering {
                 this.checkAliases(pattern, fn.origin);
                 const slot = { place: lensPlace, path: [] };
                 const name = this.nameOf(slot);
-                if (!type.owned) {
+                if (type.lensMode !== 'own') {
                     const param = this.fresh(name === 't' ? 'p' : name, false);
                     this.places.set(lensPlace, { kind: 'whole', var: param, type: type.read });
                     lenses.push(lensPlace);
@@ -1752,7 +1752,7 @@ class Lowering {
             if (value.kind !== 'lens') return broken('a value passed as a lens');
             const argument = { lens: value.lens, write: parameter.write };
             // A `mut ~` parameter takes the lens itself, and ends it.
-            return parameter.owned ? { moved: argument } : argument;
+            return parameter.lensMode === 'own' ? { moved: argument } : argument;
         });
         const fn = this.var(callee);
         const lenses = args.flatMap((a): LensArgument[] => ('lens' in a ? [a] : []));

@@ -1,6 +1,6 @@
 # Lens mode polymorphism for borrowed lenses
 
-Status: proposed, follow-up to [read-only lenses](../plans/readonly-lenses-plan.md). That plan
+Status: proposed, follow-up to [read-only lenses](../done/readonly-lenses-plan.md). That plan
 keeps every function type's lens mode concrete.
 
 ## Goal
@@ -23,7 +23,7 @@ lens access modes and is resolved statically.
 
 ## Why
 
-The [read-only lens plan](../plans/readonly-lenses-plan.md) deliberately avoids capability
+The [read-only lens plan](../done/readonly-lenses-plan.md) deliberately avoids capability
 polymorphism. As a result, `fst` and `Vector.slice` stay writable and read-only code has to use
 direct field/index projection and destructuring. User-written lens-returning helpers likewise
 need separate read-only and writable definitions. Mode polymorphism would let one helper preserve
@@ -105,7 +105,7 @@ lenses, and capability polymorphism in pure mode.
 
 ## Depends on
 
-- The [read-only lenses plan](../plans/readonly-lenses-plan.md): the ternary `READ`/`WRITE`/`OWN`
+- The [read-only lenses plan](../done/readonly-lenses-plan.md): the ternary `READ`/`WRITE`/`OWN`
   lens mode, compile-time compatibility checks, read-only body checking, and shared-value lens
   sources. Mode polymorphism should be designed against the implemented concrete-mode rules, not
   developed alongside them.

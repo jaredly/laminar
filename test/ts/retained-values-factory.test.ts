@@ -33,8 +33,8 @@ impl Probe {
     fn ping(p) { p }
     tick :: (Int) => Int
     fn tick(n) { n }
-    bumpPt :: (~Pt) => ()
-    fn bumpPt(~p) { p.x := p.x + 1
+    bumpPt :: (mut ~Pt) => ()
+    fn bumpPt(mut ~p) { p.x := p.x + 1
  () }
 }
 viaPing :: (Probe.Pt) => Probe.Pt
@@ -45,8 +45,8 @@ keep :: (Probe.Bag) => Probe.Bag
 fn keep(b) { b }
 nameOf :: (Probe.Bag) => String
 fn nameOf(b) { b.name }
-bump :: (~Probe.Pt) => ()
-fn bump(~p) { Probe.bumpPt(~p) }
+bump :: (mut ~Probe.Pt) => ()
+fn bump(mut ~p) { Probe.bumpPt(~p) }
 `;
 // ABI 1 and 2 cannot carry a borrowed place: their module drops the `~Pt` operation and export.
 const MODULE_WITHOUT_BORROW = MODULE.replace(

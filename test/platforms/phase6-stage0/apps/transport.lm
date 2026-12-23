@@ -4,14 +4,14 @@ import pf.Db
 import pf.Stmt
 import pf.Sql
 
-fn statement(~db, sql) ~{
+fn statement(mut ~db, sql) ~{
     lens s <- Stmt.prepare(~db, sql)
     Stmt.finalize(s)
     ()
 }
 
-main :: (~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
-fn main(~db) {
+main :: (mut ~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
+fn main(mut ~db) {
     // 64-bit transport
     let mx = Db.maxInt(~db)
     let mn = Db.minInt(~db)

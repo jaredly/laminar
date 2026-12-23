@@ -893,8 +893,8 @@ fn dropped(i) {
         Deep(m) -> "caught \${m}"
     }
 }
-rename :: (~Node) ={[Deep(String)]}> ()
-fn rename(~n) {
+rename :: (mut ~Node) ={[Deep(String)]}> ()
+fn rename(mut ~n) {
     let mut old = n.name
     n.name := "renamed \${old}"
     let mut x = boom(1)

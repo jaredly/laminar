@@ -1,4 +1,5 @@
 import type { Expr } from '@/src/backend/imperative/code.ts';
+import type { ReadOnlyLenses } from '@/src/typed-ir/read-only.ts';
 import type {
     Completion,
     ForwardPlan as SharedPlan,
@@ -91,6 +92,8 @@ export type FunctionContext = {
     held: Map<string, Lens>;
     source: IRFunction | undefined;
     ownsParameter: (n: number) => boolean;
+    /** The places and lenses that are only read, which nothing is written back through. */
+    reading: ReadOnlyLenses;
     fresh: () => string;
     declare: (id: string, expression: Expr, body: Statement[], name?: string) => string;
     defer: (
@@ -129,7 +132,7 @@ export type FunctionContext = {
         n: number,
         body: Statement[],
     ) => Opened;
-    parameters: { expression: Expr; layout: string; view: View }[];
+    parameters: { expression: Expr; layout: string; view: View; readOnly: boolean }[];
     physicalLenses: { expression: Expr; layout: string; data: Data }[];
     setup: Statement[];
     /** Storage cells that are a focus view over its owner's own storage. */
@@ -161,7 +164,12 @@ export type FunctionContext = {
     ) => { expression: Expr; finish: (body: Statement[]) => void };
     /** The union a scattered lens denotes, built by statements into `into`; returns its name. */
     sumUnion: (expression: Expr, id: string, into: Statement[]) => string;
-    runtimeLens: (name: string, id: string, after: (body: Statement[]) => void) => Lens;
+    runtimeLens: (
+        name: string,
+        id: string,
+        after: (body: Statement[]) => void,
+        readOnly?: boolean,
+    ) => Lens;
     literal: (v: unknown, id: string) => Expr;
     outputLayouts: Map<string, string>;
     outputTypes: Map<string, SemanticFlow>;
@@ -180,7 +188,12 @@ export type FunctionContext = {
         body: Statement[],
         flushIncoming: boolean,
     ) => string;
-    forwardable: (lens: Lens, arm: { restored?: unknown[] }, id: string) => ForwardPlan | undefined;
+    forwardable: (
+        lens: Lens,
+        arm: { restored?: unknown[] },
+        id: string,
+        whole: string,
+    ) => ForwardPlan | undefined;
     leave: (
         error: Expr,
         from: string,

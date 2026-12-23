@@ -29,8 +29,8 @@ fn lines(rows) {
     }
 }
 
-main :: (~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
-fn main(~db) {
+main :: (mut ~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
+fn main(mut ~db) {
     Console.line("in transaction ${Db.inTransaction(~db)}")
     lines(Query.query(~db, "SELECT name, balance FROM accounts ORDER BY name", []))
 }

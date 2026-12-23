@@ -16,14 +16,16 @@ import {
     type Hint,
 } from '../../hints.ts';
 import type { Spot } from '../../mismatch.ts';
+import { parameterLensMode, writesOwnedLens } from '../lens-mode.ts';
 import {
-    BORROWED_LENS,
+    WRITE_LENS,
     OWNED,
-    OWNED_LENS,
+    OWN_LENS,
     SHARED,
     endingAt,
     fn,
     flow,
+    lensFits,
     mapType,
     plain,
     type FlowTy,
@@ -303,6 +305,15 @@ function captureValues(
         );
         const b = ctx.lookup(env, name, n.loc);
         if (!b.scheme) {
+            if (b.root.readOnly)
+                ctx.error(
+                    'borrowed-capture',
+                    (firstUses.get(name) as Spot | undefined)?.loc ?? n.loc,
+                    `Closure cannot borrow outer binding ${name}, which is part of ${
+                        b.root.shared ? 'a read-only lens of' : 'the read-only lens'
+                    } \`${b.root.readOnly.name}\``,
+                    ctx.labelled(n as Spot, 'in this closure'),
+                );
             const once = !b.path.length ? b.root.callsOnce : undefined;
             const type = ctx.ownership.consume(b, n.loc),
                 captured = ctx.ownership.freshBinding(type);
@@ -445,7 +456,9 @@ function lensParameter(
         permission = ctx.solver.fresh();
     root.replaceable = permission;
     const effects = freshEffect();
-    if (a.ownedLens) root.root.ownedLens = { effects };
+    if (a.lensMode === 'own') root.root.ownedLens = { effects };
+    // A read-only parameter takes mutable or shared storage, so its body knows neither.
+    if (a.lensMode === 'read') root.root.readOnly = { name: parameterName(a), source: 'either' };
     ctx.effects.trace.lens(effects, {
         kind: 'parameter',
         name: names(a.pat)[0] ?? 'a lens',
@@ -458,7 +471,17 @@ function lensParameter(
     ctx.pattern(pat.inner, read, sub, root, seen);
     ctx.nominal.closeMatch([a.pat], n.loc);
     params.exits.push({ root, read, write });
-    return flow(read, write, permission, a.ownedLens ? OWNED_LENS : BORROWED_LENS, effects);
+    return flow(read, write, permission, parameterLensMode(a), effects);
+}
+
+/** How a message names a lens parameter: by its name, or by the names its pattern binds. */
+function parameterName(a: (Linear & { type: 'fn' })['args'][number]): string {
+    const bound = names(a.pat);
+    return a.pat.type === 'lens' && a.pat.inner.type === 'id'
+        ? bound[0]!
+        : bound.length
+          ? `(${bound.join(', ')})`
+          : 'a lens parameter';
 }
 
 /** A plain parameter, which is bound by its pattern. */
@@ -489,6 +512,7 @@ function restateParameter(
     vars: Map<string, Ty>,
 ): void {
     if (annotated) {
+        sameLens(ctx, 'this parameter', type, annotated, a.pat.loc);
         ctx.matching(
             () => ({ subject: 'this parameter, as annotated,', expected: 1 }),
             () => ctx.solver.unifyFlow(type, annotated, a.pat.loc, false),
@@ -505,10 +529,37 @@ function restateParameter(
         declared &&
         ((ctx.options.linearTypes && writesFunction(declared)) ||
             (declared.type === 'fn' &&
-                (declared.args.some((t) => t.type === 'mut' || (t.type === 'lens' && t.owned)) ||
+                (declared.args.some(
+                    (t) =>
+                        t.type === 'mut' ||
+                        (t.type === 'lens' && writesOwnedLens(ctx.options.linearTypes, t)),
+                ) ||
                     statesNeeds(declared))))
     )
         ctx.solver.unifyFlow(type, ctx.annotations.annotation(declared, vars), a.pat.loc, false);
+}
+
+/**
+ * In dual mode a written lens type says what the lens may do and who ends it, which has to be
+ * what the definition says. The unification of the two leaves modes out, as pure mode, whose
+ * spellings say less, needs.
+ */
+function sameLens(
+    ctx: InferVisitContext,
+    what: string,
+    is: FlowTy,
+    annotated: FlowTy,
+    loc: number,
+): void {
+    if (!ctx.options.linearTypes || is.tag !== 'flow' || annotated.tag !== 'flow') return;
+    const [own, said] = [ctx.solver.lensMode(is.lensMode), ctx.solver.lensMode(annotated.lensMode)];
+    if (own === said || own === 'unknown' || said === 'unknown') return;
+    const spelled = { read: '`~`', write: '`mut ~`', own: '`own ~`' };
+    ctx.error(
+        own === 'own' || said === 'own' ? 'lens-ownership-mismatch' : 'lens-access-mismatch',
+        loc,
+        `${what[0]!.toUpperCase()}${what.slice(1)} is ${spelled[own]}, but is annotated ${spelled[said]}`,
+    );
 }
 
 /** Check a body that returns a lens, which must be of a lens parameter. */
@@ -532,10 +583,22 @@ function checkLensBody(
             .some((t) => !exits.some((e) => e.root.root === t.root))
     )
         ctx.error('escaping-lens', n.loc, 'Returned lens must refer to a lens parameter');
+    // A writable lens weakens to a read-only result. The other way round, a result would be a
+    // way to write through what some parameter only reads.
+    const mode = ctx.ownership.resultOwnership(n);
+    const access = ctx.solver.lensMode(mode);
+    if (view.readOnly && access !== 'unknown' && !lensFits('read', access))
+        ctx.error(
+            'lens-access-mismatch',
+            n.loc,
+            `This function returns a lens of \`${view.readOnly.name}\`, which is read-only (\`~\`), as a writable one (\`mut ~\`); annotate its result \`~A\`, or make what it returns a lens of writable`,
+        );
     const read = view.read;
     // What ending the returned lens does is the caller's, not this body's.
     const returned = (ofResult = freshEffect());
     mayEndHere = hasBranch(lens);
+    // A read-only lens writes back what it read, so the result's write type is its read type.
+    if (access === 'read') ctx.solver.unify(write, read, n.loc);
     ctx.effects.under(returned, () => view.put(write));
     const rests = new Set((view.provenance ?? view.targets).flatMap(owners).map((t) => t.root));
     const used = new Set(view.targets.flatMap(owners).map((t) => t.root));
@@ -546,7 +609,7 @@ function checkLensBody(
         // Where an arm may leave it behind, this body may end it too.
         if (rests.has(root.root) && !hasBranch(lens)) passedOn.add(root.root);
     }
-    const result = flow(read, write, view.replaceable, ctx.ownership.resultOwnership(n), returned);
+    const result = flow(read, write, view.replaceable, mode, returned);
     return { result, passedOn, ofResult, mayEndHere };
 }
 
@@ -643,6 +706,7 @@ function checkResultAnnotation(
 ): void {
     if (n.ann) {
         const stated = ctx.annotations.annotation(n.ann, vars);
+        sameLens(ctx, 'the result of this function', result, stated, n.loc);
         ctx.matching(
             () => ({
                 subject: 'the result of this function',

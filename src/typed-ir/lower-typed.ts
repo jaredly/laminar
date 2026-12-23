@@ -479,7 +479,7 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
             return emitAt(
                 inner,
                 origin,
-                argument.owned
+                argument.lensMode === 'own'
                     ? { op: 'give', from: { place } }
                     : { op: 'acquire', slot: { place, path: [] } },
                 argument,
@@ -756,9 +756,17 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
     ): IRValue => {
         const nested = block(n);
         if (n.value.type === 'lens') {
+            const loan = e.borrows.find((loan) => loan.node === id(n));
+            if (!loan) {
+                // Another name for a shared value: it borrows nothing, so nothing has to end.
+                if (!e.shared?.includes(binding(n.value.lens).place))
+                    return fail('Missing lexical borrow', n);
+                nested.result = (
+                    lensBody ? lens(n.body as Lens, nested) : linear(n.body as Linear, nested)
+                ).id;
+                return emit(b, n, { op: 'scope', body: nested });
+            }
             const view = lens(n.value.lens, b);
-            const loan =
-                e.borrows.find((loan) => loan.node === id(n)) ?? fail('Missing lexical borrow', n);
             nested.instructions.push({ op: 'borrow', origin: id(n), loan: loan.id, lens: view.id });
             nested.result = (
                 lensBody ? lens(n.body as Lens, nested) : linear(n.body as Linear, nested)
@@ -1179,7 +1187,7 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
                 const f =
                     e.functions.find((f) => f.node === id(n)) ??
                     fail('Missing function metadata', n);
-                const t = plainType(n);
+                const t = f.type ?? plainType(n);
                 if (t.tag !== 'fn') return fail('Function has a non-function type', n);
                 const captures = e.captures
                     .filter((c) => c.node === id(n))
@@ -1221,7 +1229,7 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
                 const disposals = parameters.map((p, i): Cleanup[] => {
                     const argument = t.args[i];
                     return p.lensPlace && argument.tag === 'flow'
-                        ? argument.owned
+                        ? argument.lensMode === 'own'
                             ? ends(p.lensPlace)
                             : [
                                   {
@@ -1705,6 +1713,7 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
         origins: unitOrigins(e),
         bindings: e.bindings,
         loans: e.borrows,
+        ...(e.shared ? { shared: e.shared } : {}),
         functions,
         entry,
     });

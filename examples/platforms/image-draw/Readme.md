@@ -12,7 +12,7 @@ application; see [Browser products](#browser-products).
 platform "local:image-draw"
 requires {
     type Config derives schema
-    main :: (Config, ~Canvas) ={!Canvas.Draw}> ()
+    main :: (Config, mut ~Canvas) ={!Canvas.Draw}> ()
 }
 exposes [Canvas, Rgb]
 ```
@@ -32,8 +32,8 @@ impl Canvas {
     type BoundsError = [OutOfBounds({x: Int, y: Int})]
 
     hosted create   :: (Int, Int) => mut Canvas
-    hosted putPixel :: (~Canvas, Int, Int, Rgb) ={BoundsError, !Draw}> ()
-    hosted present  :: (~Canvas) ={!Draw}> ()
+    hosted putPixel :: (mut ~Canvas, Int, Int, Rgb) ={BoundsError, !Draw}> ()
+    hosted present  :: (mut ~Canvas) ={!Draw}> ()
     hosted release  :: (mut Canvas) => ()
 }
 ```
@@ -45,7 +45,7 @@ The driver (not application code) creates the canvas, calls `main` with a borrow
 result and releases the resource exactly once:
 
 ```text
-runEntry :: ((t, ~Canvas) ={!Canvas.Draw}> (), t) => Int
+runEntry :: ((t, mut ~Canvas) ={!Canvas.Draw}> (), t) => Int
 ```
 
 `Cli` tokenizes flags into the portable `Schema.Input` algebra and calls the same

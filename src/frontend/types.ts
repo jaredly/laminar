@@ -1,7 +1,5 @@
 import { isNumericType } from '../scalars.ts';
 import {
-    BORROWED_LENS,
-    BORROWED_LENS_NAME,
     CHANNEL,
     con,
     FIXED,
@@ -14,11 +12,15 @@ import {
     mono,
     NO_NEEDS,
     NO_THROWS,
+    OWN_LENS,
+    OWN_LENS_NAME,
     OWNED,
-    OWNED_LENS,
-    OWNED_LENS_NAME,
     OWNED_NAME,
     plain,
+    READ_LENS,
+    READ_LENS_NAME,
+    WRITE_LENS,
+    WRITE_LENS_NAME,
     reads,
     record,
     needs,
@@ -32,6 +34,7 @@ import {
     type Capture,
     type EffectEntry,
     type FlowTy,
+    type LensAccess,
     type Need,
     type OpenKind,
     type RecordTy,
@@ -57,6 +60,7 @@ export type {
     Bound,
     Capture,
     FlowTy,
+    LensAccess,
     Need,
     OpenKind,
     RecordTy,
@@ -66,7 +70,6 @@ export type {
     Ty,
 } from '../core/semantic.ts';
 export {
-    BORROWED_LENS,
     CHANNEL,
     con,
     FIXED,
@@ -78,8 +81,10 @@ export {
     NO_NEEDS,
     NO_THROWS,
     OWNED,
-    OWNED_LENS,
+    lensFits,
+    OWN_LENS,
     plain,
+    READ_LENS,
     reads,
     record,
     needs,
@@ -88,6 +93,7 @@ export {
     throwsNothing,
     tuple,
     union,
+    WRITE_LENS,
     unionOf,
 } from '../core/semantic.ts';
 import { similarName } from './similar-name.ts';
@@ -215,7 +221,7 @@ export function mapType(t: Ty, replace: (t: Ty) => Ty | undefined): Ty {
 export function mapFlow(t: FlowTy, f: (t: Ty) => Ty): FlowTy {
     return t.tag === 'plain'
         ? plain(f(t.value), f(t.mode))
-        : flow(f(t.read), f(t.write), f(t.replaceable), f(t.owned), t.effects);
+        : flow(f(t.read), f(t.write), f(t.replaceable), f(t.lensMode), t.effects);
 }
 
 /**
@@ -1280,7 +1286,7 @@ export class Solver {
         });
     }
     /** `unknown` while the flag is still a meta; callers decide how to treat it. */
-    replaceability(t: FlowTy & { tag: 'flow' }): 'replaceable' | 'fixed' | 'unknown' {
+    replaceability(t: { replaceable: Ty }): 'replaceable' | 'fixed' | 'unknown' {
         const r = this.prune(t.replaceable);
         return r.tag === 'con' && r.name === FIXED_NAME
             ? 'fixed'
@@ -1312,13 +1318,24 @@ export class Solver {
     settleOpenMode(mode: Ty): void {
         const r = this.prune(mode);
         const fallback = r.tag === 'meta' ? this.modeDefaults.get(r.id) : undefined;
-        if (r.tag === 'meta' && fallback) this.substitutions.set(r.id, fallback);
+        if (r.tag === 'meta' && fallback) this.settleMode(r.id, fallback);
+    }
+    /** An open mode takes its fallback, unless that has since become the same variable. */
+    private settleMode(id: number, fallback: Ty): void {
+        const value = this.prune(fallback);
+        if (value.tag !== 'meta' || value.id !== id) this.substitutions.set(id, value);
+    }
+    /** `settleOpenMode` for a lens position, whose permission may have been left open too. */
+    settleOpenLens(t: FlowTy & { tag: 'flow' }, loc: number): void {
+        this.settleOpenMode(t.lensMode);
+        if (this.lensMode(t.lensMode) === 'read') this.readOnlyFlow(t, loc);
+        this.settleOpenMode(t.replaceable);
     }
     /** Give every open mode nothing changed its fallback, wherever it appears. */
     settleOpenModes(): void {
         for (const [id, fallback] of this.modeDefaults) {
             const mode = this.prune({ tag: 'meta', id });
-            if (mode.tag === 'meta') this.substitutions.set(mode.id, fallback);
+            if (mode.tag === 'meta') this.settleMode(mode.id, fallback);
         }
         this.modeDefaults.clear();
     }
@@ -1334,7 +1351,7 @@ export class Solver {
               ? 'owned'
               : 'unknown';
     }
-    /** An ownership mismatch between two function types names where they differ. */
+    /** A mismatch in ownership or lens access between two function types names where it is. */
     private unifyPosition(a: Ty, b: Ty, what: string, loc: number, unify: () => void): void {
         try {
             unify();
@@ -1347,6 +1364,19 @@ export class Solver {
                     `${this.printed(a)} and ${this.printed(
                         b,
                     )} differ in who owns ${what}: it is \`mut\` in one and shared in the other, and neither fits where the other is expected`,
+                );
+                located.positioned = true;
+                throw located;
+            }
+            if (e instanceof TypeDiagnostic && e.code === 'lens-access-mismatch' && !e.positioned) {
+                const [narrow, wide] = what === 'the result' ? ['mut ~', '~'] : ['~', 'mut ~'];
+                const verb = what === 'the result' ? 'gives' : 'takes';
+                const located = new TypeDiagnostic(
+                    'lens-access-mismatch',
+                    loc,
+                    `${this.printed(a)} and ${this.printed(
+                        b,
+                    )} differ in whether ${what} may be written through: it is writable (\`mut ~\`) in one and read-only (\`~\`) in the other. A function that ${verb} \`${narrow}\` fits where one that ${verb} \`${wide}\` is expected, but not the other way round`,
                 );
                 located.positioned = true;
                 throw located;
@@ -1396,26 +1426,50 @@ export class Solver {
         }
     }
     /** `unknown` while a call to an unknown callee has not been settled. */
-    lensOwnership(owned: Ty): 'owned' | 'borrowed' | 'unknown' {
-        const r = this.prune(owned);
-        return r.tag === 'con' && r.name === OWNED_LENS_NAME
-            ? 'owned'
-            : r.tag === 'con' && r.name === BORROWED_LENS_NAME
-              ? 'borrowed'
-              : 'unknown';
+    lensMode(mode: Ty): LensAccess | 'unknown' {
+        const r = this.prune(mode);
+        return r.tag === 'con' && r.name === OWN_LENS_NAME
+            ? 'own'
+            : r.tag === 'con' && r.name === WRITE_LENS_NAME
+              ? 'write'
+              : r.tag === 'con' && r.name === READ_LENS_NAME
+                ? 'read'
+                : 'unknown';
     }
-    unifyLensOwnership(a: Ty, b: Ty, loc: number): void {
+    unifyLensMode(a: Ty, b: Ty, loc: number): void {
+        const [first, second] = [this.lensMode(a), this.lensMode(b)];
         try {
             this.unify(a, b, loc);
         } catch (e) {
-            if (e instanceof TypeDiagnostic && e.code === 'type-mismatch')
+            if (!(e instanceof TypeDiagnostic) || e.code !== 'type-mismatch') throw e;
+            if (first !== 'own' && second !== 'own')
                 throw new TypeDiagnostic(
-                    'lens-ownership-mismatch',
+                    'lens-access-mismatch',
                     loc,
-                    'An owned lens position does not match a borrowed one; a callee that is not yet known borrows, so annotate it `mut ~A` if it takes ownership',
+                    'A read-only lens (`~A`) does not match a writable one (`mut ~A`)',
                 );
-            throw e;
+            throw new TypeDiagnostic(
+                'lens-ownership-mismatch',
+                loc,
+                'An owned lens position does not match a borrowed one; a callee that is not yet known borrows, so annotate it `own ~A` (in pure mode, `mut ~A`) if it takes ownership',
+            );
         }
+    }
+    /** What follows from a lens being read-only: it writes what it read, and is fixed. */
+    readOnlyFlow(t: { read: Ty; write: Ty; replaceable: Ty }, loc: number): void {
+        try {
+            this.unify(t.write, t.read, loc);
+        } catch (e) {
+            if (!(e instanceof TypeDiagnostic) || e.code !== 'type-mismatch') throw e;
+            const changes = new TypeDiagnostic(
+                'lens-access-mismatch',
+                loc,
+                'A lens that changes what it focuses on (`mut A/B`) cannot be used as a read-only one (`~A`)',
+            );
+            changes.positioned = true;
+            throw changes;
+        }
+        this.unifyReplaceable(t.replaceable, FIXED, loc);
     }
     unifyReplaceable(a: Ty, b: Ty, loc: number): void {
         try {
@@ -1442,9 +1496,17 @@ export class Solver {
         }
         if (a.tag === 'flow' && b.tag === 'flow') {
             this.unify(a.read, b.read, loc);
+            // A read-only lens differs from others in more than its mode, so the mode is said
+            // first: that is why the rest does not match.
+            const access = modes && [a, b].some((f) => this.lensMode(f.lensMode) === 'read');
+            if (access) {
+                this.unifyLensMode(a.lensMode, b.lensMode, loc);
+                this.readOnlyFlow(a, loc);
+                this.readOnlyFlow(b, loc);
+            }
             this.unify(a.write, b.write, loc);
             this.unifyReplaceable(a.replaceable, b.replaceable, loc);
-            if (modes) this.unifyLensOwnership(a.owned, b.owned, loc);
+            if (modes && !access) this.unifyLensMode(a.lensMode, b.lensMode, loc);
             this.effects.merge(a.effects, b.effects, loc);
             return;
         }
@@ -1487,6 +1549,9 @@ export class Solver {
                         ? 'Type contains itself. A structural union cannot be recursive; declare it as a type of its own, with `type Name := [...]`'
                         : 'Type contains itself',
                 );
+            // What a lens may do can change where it is used, but not who ends it.
+            const fallback = this.modeDefaults.get(variable.id);
+            if (fallback && this.lensMode(value) === 'own') throw this.differ(fallback, value, loc);
             // A row variable only ever becomes fields of a record, and keeps what it lacks.
             const required = this.lacks.get(variable.id);
             if (required) {
@@ -1499,7 +1564,6 @@ export class Solver {
             if (this.at && value.tag !== 'meta' && !this.origins.has(variable.id))
                 this.origins.set(variable.id, this.at);
             if (this.literalMetas.has(variable.id)) this.markLiteral(value);
-            const fallback = this.modeDefaults.get(variable.id);
             if (fallback && value.tag === 'meta' && !this.modeDefaults.has(value.id))
                 this.modeDefaults.set(value.id, fallback);
             if (this.entryMetas.has(variable.id)) this.selfContained(value, loc);
@@ -1785,16 +1849,24 @@ export function printType(
             return (marks && owned && !kinded ? 'mut ' : '') + show(t.value);
         }
         const fixed = t.replaceable.tag === 'con' && t.replaceable.name === FIXED_NAME;
-        const owned = t.owned.tag === 'con' && t.owned.name === OWNED_LENS_NAME;
+        const owned = t.lensMode.tag === 'con' && t.lensMode.name === OWN_LENS_NAME;
+        const readOnly = t.lensMode.tag === 'con' && t.lensMode.name === READ_LENS_NAME;
         // Next to `~`, `=` or `/`, a function type needs its parentheses.
         const side = (v: Ty) => (v.tag === 'fn' ? `(${show(v)})` : show(v));
         const read = side(t.read),
             write = side(t.write);
-        const lens =
-            read === write ? `${fixed ? '=' : '~'}${read}` : `${read}${fixed ? '/=' : '/'}${write}`;
+        // A read-only lens is canonical (write is read, fixed), so it is `~A` alone.
+        const lens = readOnly
+            ? `~${read}`
+            : read === write
+              ? `${fixed ? '=' : '~'}${read}`
+              : `${read}${fixed ? '/=' : '/'}${write}`;
         // A borrowed parameter's lens is never ended by who has it, so says nothing.
         const ends = effects && (owned || result) ? writeEffects(effects(t.effects)) : '';
-        return (owned ? 'mut ' : '') + lens + ends;
+        // Dual mode says what a lens may do: `~A` reads, `mut ~A` writes, `own ~A` is owned. The
+        // pure language has no read-only lens, so `~A` writes and `mut ~A` is owned.
+        const word = marks ? (owned ? 'own ' : readOnly ? '' : 'mut ') : owned ? 'mut ' : '';
+        return word + lens + ends;
     };
     const body = show(t);
     const parameter = (id: number) => show({ tag: 'meta', id }, true);

@@ -5,8 +5,8 @@ import pf.Stmt
 import pf.Sql
 
 // An owned Stmt held across a throwing callback, released on both paths by an explicit catch.
-withStatement :: (~Db, String, (~Db, ~Stmt) ={Db.Error, [...x], !e}> a) ={Db.Error, [...x], ![Sql.Read, ...e]}> a
-fn withStatement(~db, sql, body) {
+withStatement :: (mut ~Db, String, (mut ~Db, mut ~Stmt) ={Db.Error, [...x], !e}> a) ={Db.Error, [...x], ![Sql.Read, ...e]}> a
+fn withStatement(mut ~db, sql, body) {
     let mut s = Stmt.prepare(~db, sql)
     try {
         let r = body(~db, ~s)
@@ -20,18 +20,18 @@ fn withStatement(~db, sql, body) {
     }
 }
 
-main :: (~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
-fn main(~db) {
-    withStatement(~db, "SELECT outer", fn (~d, ~outer) {
+main :: (mut ~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
+fn main(mut ~db) {
+    withStatement(~db, "SELECT outer", fn (mut ~d, mut ~outer) {
         Console.line("outer ${Stmt.step(~outer)}")
-        withStatement(~d, "SELECT inner", fn (~d2, ~inner) {
+        withStatement(~d, "SELECT inner", fn (mut ~d2, mut ~inner) {
             Console.line("live=${Db.liveStatements(~d2)} ${Stmt.step(~inner)}")
             Db.exec(~d2, "INSERT inside")
         })
     })
     Console.line("after: live=${Db.liveStatements(~db)}")
     try {
-        withStatement(~db, "SELECT x", fn (~d, ~s) {
+        withStatement(~db, "SELECT x", fn (mut ~d, mut ~s) {
             Db.exec(~d, "INSERT FAIL")
         })
     } catch {

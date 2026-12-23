@@ -5,6 +5,7 @@ import {
     semanticNeeds,
     semanticRecord,
     semanticUnion,
+    serializedLensMode,
     throwsProperty,
     type Bound,
     type BindingId,
@@ -98,6 +99,13 @@ export type Elaboration = {
         /** Present for independent computed focuses; absent for direct aliases. */
         owners?: { place: PlaceId; path: Step[]; permit?: string }[];
     }[];
+    /**
+     * Places of shared values that some lens is of: plain bindings, and the focuses of lenses
+     * that stand only on such places. Nothing writes them or moves out of them, so their lenses
+     * are read-only, borrow nothing and may overlap; an alias of one is only another name for
+     * it, without an entry in `borrows`. Absent when there are none.
+     */
+    shared?: PlaceId[];
     temporaryLenses: {
         node: NodeId;
         initial: NodeId;
@@ -177,6 +185,11 @@ export type Elaboration = {
         transitions: [number, number];
         entry: PlaceState[];
         exit: PlaceState[];
+        /**
+         * The type its parameters and body have, where the closure is used as another: `node`
+         * then has the type it is used at.
+         */
+        type?: SemanticType;
     }[];
     /**
      * Expressions that were not checked, each of which is a fatal trap. `node` has no
@@ -287,6 +300,7 @@ export class ElaborationBuilder {
     readonly lensMoves: { node: NodeId; binding: BindingId; write?: Ty; effects?: number }[] = [];
     readonly discards: NodeId[] = [];
     readonly supplies = new Set<NodeId>();
+    readonly shared = new Set<PlaceId>();
     readonly traps: ElaboratedTrap[] = [];
     readonly transitions: {
         node: NodeId;
@@ -323,6 +337,8 @@ export class ElaborationBuilder {
         transitions: [number, number];
         entry: RawState[];
         exit: RawState[];
+        /** Set where the closure was converted (`Inferencer.convert`): what it was before. */
+        type?: Ty;
     }[] = [];
     constructor(readonly context: ElaborationContext) {}
     node(value: object): NodeId {
@@ -461,14 +477,14 @@ export class ElaborationBuilder {
                 ...(flag !== '$fixed' && flag !== '$replaceable'
                     ? { replaceability: permission }
                     : {}),
-                ...(solver.lensOwnership(f.owned) === 'owned' ? { owned: true as const } : {}),
+                ...serializedLensMode(f.lensMode),
             };
         };
         /** A lens position of a function type, whose end someone performs. */
         const position = (f: FlowTy, result: boolean): SemanticFlow => {
             const made = flow(f);
             // The variable of a borrowed parameter means nothing.
-            if (f.tag === 'flow' && made.tag === 'flow' && (result || made.owned))
+            if (f.tag === 'flow' && made.tag === 'flow' && (result || made.lensMode === 'own'))
                 effects.mark(made, f.effects);
             return made;
         };
@@ -513,6 +529,7 @@ export class ElaborationBuilder {
             uses: this.uses,
             ...(this.methodCalls.length ? { methodCalls: this.methodCalls } : {}),
             borrows: this.borrows,
+            ...(this.shared.size ? { shared: [...this.shared] } : {}),
             temporaryLenses: this.temporaryLenses.map((m) => ({
                 ...m,
                 staged: m.staged.map(state),
@@ -578,11 +595,20 @@ export class ElaborationBuilder {
             })),
             ...(this.supplies.size ? { supplies: [...this.supplies] } : {}),
             scopes: this.scopes.map((s) => ({ ...s, exit: s.exit.map(state) })),
-            functions: this.functions.map((f) => ({
-                ...f,
-                entry: f.entry.map(state),
-                exit: f.exit.map(state),
-            })),
+            functions: this.functions.map(({ type: made, ...f }) => {
+                const own = made && type(made);
+                const used = this.records.get(f.node)?.type;
+                const differs =
+                    own &&
+                    used?.tag === 'plain' &&
+                    JSON.stringify(own) !== JSON.stringify(type(used.value));
+                return {
+                    ...f,
+                    entry: f.entry.map(state),
+                    exit: f.exit.map(state),
+                    ...(differs ? { type: own } : {}),
+                };
+            }),
             signature: {
                 quantified,
                 ...(scheme.bounds && { bounds: scheme.bounds }),

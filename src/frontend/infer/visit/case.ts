@@ -5,6 +5,7 @@ import { either, valueOf, type Hint } from '../../hints.ts';
 import { typeOf } from '../../identity.ts';
 import type { Spot } from '../../mismatch.ts';
 import {
+    FIXED,
     TypeDiagnostic,
     REPLACEABLE,
     con,
@@ -15,6 +16,7 @@ import {
     type Ty,
 } from '../../types.ts';
 import type { Binding, Borrow, Env, OnceParameters, Root, View } from '../context.ts';
+import { readOnlyPart } from '../lens-mode.ts';
 import { commonOnceParameters } from '../places.ts';
 import type { InferVisitContext } from './context.ts';
 
@@ -164,6 +166,7 @@ function openFocus(
     const { written } = arm.focus!;
     const at = arm.body as Spot;
     const view = ctx.ownership.freshBinding(viewType(ctx, arm.pat));
+    ctx.ownership.viewOf(view.root, owner.root.readOnly, [owner]);
     view.root.owners = [owner];
     view.root.protectedOwners = [owner];
     const loan: Borrow = { path: [], id: ctx.builder.borrow() };
@@ -174,7 +177,7 @@ function openFocus(
         id: loan.id,
         at,
     };
-    owner.root.borrows.add(protection);
+    if (!owner.root.shared) owner.root.borrows.add(protection);
     ctx.builder.borrows.push({
         id: loan.id,
         node: ctx.builder.node(written),
@@ -223,7 +226,7 @@ function focusLens(
     const result = ctx.lens(arm.body, env);
     return {
         ...result,
-        owned: undefined,
+        lensMode: undefined,
         holder: undefined,
         put: (type) => {
             result.put(type);
@@ -238,7 +241,7 @@ export function lensCase(ctx: InferVisitContext, n: Lens & { type: 'case' }, env
             n.loc,
             'Matching a lens requires scoped restoration checking',
         );
-    const scrutinee = ctx.linear(n.value, env);
+    const scrutinee = scrutinize(ctx, n, env);
     if (!n.cases.length) ctx.error('empty-case', n.loc, 'Case requires at least one branch');
     ctx.nominal.hintPatterns(n.cases.map((arm) => arm.pat));
     const roots = [...new Set([...env.values()].map((b) => b.root))];
@@ -336,7 +339,9 @@ export function lensCase(ctx: InferVisitContext, n: Lens & { type: 'case' }, env
             subject: 'this arm of the `match`',
             expected: 0,
         }));
-        ctx.solver.unifyReplaceable(replaceable, view.replaceable ?? REPLACEABLE, arm.body.loc);
+        // Nothing replaces the focus of a read-only arm, so it need not agree with the others.
+        if (!view.readOnly)
+            ctx.solver.unifyReplaceable(replaceable, view.replaceable ?? REPLACEABLE, arm.body.loc);
         const state = snapshot();
         record.arms.push({
             node: ctx.builder.node(arm.body),
@@ -435,9 +440,19 @@ export function lensCase(ctx: InferVisitContext, n: Lens & { type: 'case' }, env
                         (other.path.length < b.path.length || j < i),
                 ),
         );
+    // Where an arm is read-only the whole is. It then has storage for the whole value, as a
+    // tuple item needs, only if every arm does.
+    const readOnly = readOnlyPart(arms.map((a) => a.view));
+    const permissions = arms.map((a) => a.view.replaceable ?? REPLACEABLE);
+    const fixed =
+        !!readOnly &&
+        permissions.some((p) => ctx.solver.replaceability({ replaceable: p }) === 'fixed');
+    if (readOnly && !fixed)
+        for (const p of permissions) ctx.solver.unifyReplaceable(replaceable, p, n.loc);
     return {
         read,
-        replaceable,
+        replaceable: fixed ? FIXED : replaceable,
+        readOnly,
         targets,
         empty: arms.flatMap((a) => a.empty),
         provenance: arms.flatMap((a) => a.view.provenance ?? a.view.targets),
@@ -490,6 +505,15 @@ export function lensCase(ctx: InferVisitContext, n: Lens & { type: 'case' }, env
         },
     };
 }
+/** The value a match looks at; a borrowed match names its owner, which it only lends out. */
+function scrutinize(ctx: InferVisitContext, n: (Linear | Lens) & { type: 'case' }, env: Env): Ty {
+    const value = n.value as Linear;
+    // `normalizeBorrowed` makes the value of a borrowed match a bare copy of its owner's name,
+    // and only that is lent: anything else in the scrutinee is checked as it is written.
+    return n.cases.some((arm) => arm.focus) && value.type === 'id'
+        ? ctx.ownership.focused(() => ctx.linear(value, env))
+        : ctx.linear(value, env);
+}
 export function caseBody(
     ctx: InferVisitContext,
     n: Linear & { type: 'case' },
@@ -502,7 +526,7 @@ export function caseBody(
             n.loc,
             'Matching a lens requires scoped restoration checking',
         );
-    const scrutinee = ctx.linear(n.value, env),
+    const scrutinee = scrutinize(ctx, n, env),
         result = ctx.solver.fresh();
     if (!n.cases.length) ctx.error('empty-case', n.loc, 'Case requires at least one branch');
     ctx.nominal.hintPatterns(n.cases.map((arm) => arm.pat));

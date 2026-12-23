@@ -92,7 +92,7 @@ export function throwsProgram(seed: number): string {
             } else if (choice === 7 && nests) {
                 const helper = `helper${names++}`;
                 const inner = block(new Set(['c']), depth + 1, 1 + random(4));
-                helpers.push(`fn ${helper}(mut ~c) ${text(inner.statements)}`);
+                helpers.push(`fn ${helper}(own ~c) ${text(inner.statements)}`);
                 add(throws, inner.throws);
                 out.push(`${helper}(~${taken()})`);
             } else if (choice === 8 && nests) {
@@ -177,9 +177,9 @@ fn connection(mut n) ~{
     lens fd <- n
     recordOutput("close \${dup(~fd)}")
 }
-fn peek(~conn) { recordOutput("peek \${dup(~conn)}") }
-fn end(mut ~c) { recordOutput("end \${dup(~c)}") }
-fn wrap(mut ~c) ~{
+fn peek(mut ~conn) { recordOutput("peek \${dup(~conn)}") }
+fn end(own ~c) { recordOutput("end \${dup(~c)}") }
+fn wrap(own ~c) ~{
     c := "\${dup(~c)}w"
     c
 }

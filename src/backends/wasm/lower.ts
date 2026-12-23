@@ -2118,10 +2118,10 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
                     b.body = handled;
                     ctx.values.set(i.caught.id, b.save(global('error')));
                     ctx.types.set(i.caught.id, i.caught.layout);
-                    handled.push(
-                        globalSet('error', i32(0)),
-                        set(resultLocal, blockLower(ctx, i.handler)),
-                    );
+                    // Caught before the handler's own code, which checks the same flag after each
+                    // call and would take this error for one of its own.
+                    handled.push(globalSet('error', i32(0)));
+                    handled.push(set(resultLocal, blockLower(ctx, i.handler)));
                     b.body = saved;
                     saved.push(iff(global('error'), handled));
                     result = get(resultLocal);

@@ -327,9 +327,21 @@ export function projectionFamily(ctx: LowerContext, fn: FunctionContext) {
             matched,
         );
         const view = storage.own(opened.view);
+        places.set(arm.place, view);
+        // What the owner holds was never taken out of it, so there is nothing to put back.
+        if (owner.readOnly) {
+            loans.set(arm.loan, {
+                view,
+                readOnly: true,
+                finish: (output) => {
+                    storage.put(view, nothing());
+                    owner.finish(output);
+                },
+            });
+            return;
+        }
         // A write into an in-place view reaches the owner's storage where it happens.
         if (inPlace && !Array.isArray(view)) inPlaceCells.add(view.cell);
-        places.set(arm.place, view);
         loans.set(arm.loan, {
             view,
             finish: (output) => {

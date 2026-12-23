@@ -135,19 +135,19 @@ fn crcBit(c, k) {
         crcBit(bitXor(bitShiftRight(c, 1), bitAnd(0xedb88320, mask)), k - 1)
     }
 }
-fn crc(i, c, ~data) {
+fn crc(i, c, mut ~data) {
     if i == Vector.size(~data) then bitNot(c) else {
         let next = crcBit(bitXor(c, U32.fromInteger(dup(~data[i]))), 8)
         crc(i + 1, next, ~data)
     }
 }
-fn fnv32(i, h, ~data) {
+fn fnv32(i, h, mut ~data) {
     if i == Vector.size(~data) then h else {
         let next = bitXor(h, U32.fromInteger(dup(~data[i]))) * 16777619
         fnv32(i + 1, next, ~data)
     }
 }
-fn fnv64(i, h, ~data) {
+fn fnv64(i, h, mut ~data) {
     if i == Vector.size(~data) then h else {
         let next = bitXor(h, U64.fromInteger(dup(~data[i]))) * 0x100000001b3
         fnv64(i + 1, next, ~data)
@@ -179,7 +179,7 @@ const primes = [
 const fraction = (value: number) => Math.floor((value - Math.floor(value)) * 2 ** 32);
 const vector = (items: number[]) => `[:${items.map((n) => `U32.fromInteger(${n})`).join(', ')}:]`;
 const sha = `// laminar: dual
-fn expand(i, ~w) {
+fn expand(i, mut ~w) {
     if i == 64 then () else {
         let x = dup(~w[i - 15])
         let y = dup(~w[i - 2])
@@ -190,7 +190,7 @@ fn expand(i, ~w) {
         expand(i + 1, ~w)
     }
 }
-fn rounds(i, a, b, c, d, e, f, g, h, ~w, ~k) {
+fn rounds(i, a, b, c, d, e, f, g, h, mut ~w, mut ~k) {
     if i == 64 then (a, b, c, d, e, f, g, h) else {
         let s1 = bitXor(bitXor(bitRotateRight(e, 6), bitRotateRight(e, 11)), bitRotateRight(e, 25))
         let choose = bitXor(bitAnd(e, f), bitAnd(bitNot(e), g))

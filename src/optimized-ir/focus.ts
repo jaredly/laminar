@@ -275,7 +275,7 @@ export function analyzeViews(body: TypedProgram): {
                         ? ordered(
                               fn.args
                                   .flatMap((arg, n) =>
-                                      arg.tag === 'flow' && !arg.owned
+                                      arg.tag === 'flow' && arg.lensMode !== 'own'
                                           ? [env.values.get(i.args[n]!)?.completion ?? 'unknown']
                                           : [],
                                   )

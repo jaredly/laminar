@@ -280,16 +280,16 @@ const rule = (source: string) => code(`${conn}${source}`);
 
 describe('throws: lenses that end are ended', () => {
     it('rejects a hole in a borrowed lens parameter', () => {
-        expect(rule('fn update(~x) { x := parse(x) }')).toBe('unrestored-lens-on-throw');
+        expect(rule('fn update(mut ~x) { x := parse(x) }')).toBe('unrestored-lens-on-throw');
     });
     it('accepts it once the lens is full whenever a throw can happen', () => {
-        expect(rule('fn update(~x) {\n let mut next = parse(dup(~x))\n x := next\n ()\n }')).toBe(
-            'accepted',
-        );
+        expect(
+            rule('fn update(mut ~x) {\n let mut next = parse(dup(~x))\n x := next\n ()\n }'),
+        ).toBe('accepted');
     });
     it('requires a callback that would find a hole to throw nothing', () => {
-        const source = 'fn mapInPlace(~x, mut f) { x := f(x)\n () }';
-        expect(scheme(`${conn}fn mapInPlace(~x, f) { x := f(x) }`)).toMatch(
+        const source = 'fn mapInPlace(mut ~x, mut f) { x := f(x)\n () }';
+        expect(scheme(`${conn}fn mapInPlace(mut ~x, f) { x := f(x) }`)).toMatch(
             /\(mut a\) =\{c, \[\], !e\}> mut b\) =\{c, !e\}>/,
         );
         expect(
@@ -325,12 +325,12 @@ fn go() {
         // `x` outlives the `try`, so the arm may fill it.
         expect(
             rule(
-                'fn f(~x) {\n try { x := parse(x)\n () } catch {\n Bad -> { x := 0\n () }\n }\n }',
+                'fn f(mut ~x) {\n try { x := parse(x)\n () } catch {\n Bad -> { x := 0\n () }\n }\n }',
             ),
         ).toBe('accepted');
         // Left empty by the arm, it is empty when the function returns.
         expect(
-            rule('fn f(~x) {\n try { x := parse(x)\n () } catch {\n Bad -> ()\n }\n }'),
+            rule('fn f(mut ~x) {\n try { x := parse(x)\n () } catch {\n Bad -> ()\n }\n }'),
         ).not.toBe('accepted');
         // A borrow made inside the `try` would end on the way out.
         expect(
@@ -340,7 +340,7 @@ fn go() {
         ).toBe('unrestored-lens-on-throw');
     });
     it('rebuilds a borrowed match on the way out', () => {
-        const source = `fn f(~pair, n) {
+        const source = `fn f(mut ~pair, n) {
     match ~pair {
         (a, b) -> {
             mightThrow(n)
@@ -351,7 +351,7 @@ fn go() {
 }`;
         expect(rule(source)).toBe('accepted');
         const hole = `type Box := Int
-fn f(~box) {
+fn f(mut ~box) {
     match ~box {
         Box.(n) -> {
             n := parse(n)
@@ -362,12 +362,14 @@ fn f(~box) {
         expect(rule(hole)).toBe('unrestored-lens-on-throw');
     });
     it('rules out the throw before it narrows a lens that may change type', () => {
-        const apply = 'fn apply(f, ~p) ~f(~p)';
+        const apply = 'fn apply(f, mut ~p) ~f(~p)';
         // The callback must throw nothing, and may still hand back a lens of another type.
-        expect(scheme(apply)).toBe('((a/b) ={c, [], !e}> d/e!f, a/b) ={c, !e}> d/e!f');
+        expect(scheme(apply)).toBe(
+            '((mut a/b) ={c, [], !e}> mut d/e!f, mut a/b) ={c, !e}> mut d/e!f',
+        );
     });
     it('ends a captured lens at the type its holder expects', () => {
-        const source = (rest: string) => `fn f(mut ~c, n) {
+        const source = (rest: string) => `fn f(own ~c, n) {
     let mut task = fn () {
         mightThrow(n)
         ${rest}
@@ -378,7 +380,7 @@ fn f(~box) {
         expect(rule(source('c := "${dup(~c) + 1}"\n ()'))).toBe('unrestored-lens-on-throw');
     });
     it('keeps the caller’s storage at one type', () => {
-        const source = `fn f(~x, n) {
+        const source = `fn f(mut ~x, n) {
     mightThrow(n)
     x := "\${dup(~x) + 1}"
     ()
@@ -543,7 +545,7 @@ f(1)`;
 });
 
 describe('throws: a callback that must throw nothing says why', () => {
-    const mapInPlace = 'fn mapInPlace(~x, mut f) {\n    x := f(x)\n    ()\n}\n';
+    const mapInPlace = 'fn mapInPlace(mut ~x, mut f) {\n    x := f(x)\n    ()\n}\n';
     const given = (callee: string) =>
         `fn go() {\n    let mut n = 1\n    ${callee}(~n, fn (v) { if v > 0 then throw Big else v * 1 })\n}`;
     it('after a lens that would be left empty', () => {
@@ -552,7 +554,7 @@ describe('throws: a callback that must throw nothing says why', () => {
         );
     });
     it('through a function that passes its own parameter on', () => {
-        const wrap = 'fn wrap(~y, mut g) { mapInPlace(~y, g) }\n';
+        const wrap = 'fn wrap(mut ~y, mut g) { mapInPlace(~y, g) }\n';
         expect(message(mapInPlace + wrap + given('wrap'))).toContain(
             '`wrap` requires a function it is given to throw nothing: in `mapInPlace`, `x` is empty',
         );

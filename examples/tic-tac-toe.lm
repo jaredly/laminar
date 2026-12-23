@@ -97,7 +97,7 @@ fn other(player) {
 }
 
 // asks until the player names an empty square, then claims it
-fn takeTurn(player, ~board) {
+fn takeTurn(player, mut ~board) {
     let input = Console.getInput("${symbol(player)}, pick a square (1-9): ")
     match parseSquare(input) {
         None -> {
@@ -117,7 +117,7 @@ fn takeTurn(player, ~board) {
 }
 
 // plays until someone wins or the board fills up
-fn play(player, turns, ~board) {
+fn play(player, turns, mut ~board) {
     render(~board)
     match winner(~board) {
         Empty -> {

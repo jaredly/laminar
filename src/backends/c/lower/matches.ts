@@ -70,6 +70,7 @@ export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
         outputLayouts,
         own,
         places,
+        reading,
         ref,
         returned,
         runtimeLens,
@@ -473,6 +474,7 @@ export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
                 };
                 if (i.lensJoin) {
                     const before = storage.snapshot();
+                    const readOnly = reading.lenses.has(i.out.id);
                     const selected = fresh();
                     variables.push({ name: selected, type: 'int' });
                     body.push(locals.declaration(selected, 'int', '0'));
@@ -516,7 +518,7 @@ export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
                         normalize(arm.setup, nested);
                         const lens = lenses.get(arm.body.result)!;
                         const forward = returned.has(i.out.id)
-                            ? forwardable(lens, arm, outputLayouts.get(arm.body.result)!)
+                            ? forwardable(lens, arm, outputLayouts.get(arm.body.result)!, id)
                             : undefined;
                         // Setup storage used by deferred cleanup is declared in the arm;
                         // declaration placement lifts it out of the conditional.
@@ -547,6 +549,7 @@ export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
                                 storage.reset(a.state);
                                 const whole: Lens = {
                                     view: a.lens.view,
+                                    readOnly,
                                     finish: (output) => {
                                         a.lens.finish(output);
                                         for (let k = enclosing.length - 1; k >= 0; k--)
@@ -578,20 +581,21 @@ export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
                     );
                     if (forwardedJoin) {
                         lenses.set(i.out.id, {
-                            ...runtimeLens(forwardedJoin, id, noFinish),
+                            ...runtimeLens(forwardedJoin, id, noFinish, readOnly),
                             forwarded: { expression: forwardedJoin, rest: noFinish },
                         });
                         return undefined;
                     }
                     lenses.set(i.out.id, {
                         view: joined,
+                        readOnly,
                         finish: (output) => {
                             const current = storage.snapshot();
                             const replacement = storage.get(joined);
                             const restored = arms.map((arm) => {
                                 storage.reset(arm.state);
                                 before.forEach((_, cell) => (cell.data = current.get(cell)!));
-                                storage.put(arm.lens.view, replacement);
+                                if (!readOnly) storage.put(arm.lens.view, replacement);
                                 const nested: Statement[] = [];
                                 arm.lens.finish(nested);
                                 normalize(arm.arm.restored, nested);

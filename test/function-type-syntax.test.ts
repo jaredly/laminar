@@ -13,7 +13,7 @@ const show = (t: Type): string => {
         case 'mut':
             return `mut[${show(t.value)}]`;
         case 'lens':
-            return `${t.owned ? 'owned' : 'borrowed'}-lens[${show(t.left)}${t.right ? `, ${show(t.right)}` : ''}${t.replaceable === false ? ', fixed' : ''}]`;
+            return `${t.access ?? 'bare'}-lens[${show(t.left)}${t.right ? `, ${show(t.right)}` : ''}${t.replaceable === false ? ', fixed' : ''}]`;
         case 'tuple':
             return `tuple[${all(t.items)}]`;
         case 'constr':
@@ -49,25 +49,27 @@ describe('written function types', () => {
         ['mut (a) => mut b', 'mut[fn[a][mut[b]]]'],
         ['(a, (b) => mut c) => d', 'fn[a, fn[b][mut[c]]][d]'],
         // Lenses.
-        ['(~a) => ~b', 'fn[borrowed-lens[a]][borrowed-lens[b]]'],
-        ['(mut ~a) => mut ~b', 'fn[owned-lens[a]][owned-lens[b]]'],
-        ['(a) => =b', 'fn[a][borrowed-lens[b, fixed]]'],
-        ['(a) => mut =b', 'fn[a][owned-lens[b, fixed]]'],
-        ['(a) => a/b', 'fn[a][borrowed-lens[a, b]]'],
-        ['(a) => mut a/b', 'fn[a][owned-lens[a, b]]'],
-        ['(a) => a/=b', 'fn[a][borrowed-lens[a, b, fixed]]'],
-        ['(a) => mut a/=b', 'fn[a][owned-lens[a, b, fixed]]'],
+        ['(~a) => ~b', 'fn[bare-lens[a]][bare-lens[b]]'],
+        ['(mut ~a) => mut ~b', 'fn[mut-lens[a]][mut-lens[b]]'],
+        ['(own ~a) => own ~b', 'fn[own-lens[a]][own-lens[b]]'],
+        ['(own a/=b) => own =c', 'fn[own-lens[a, b, fixed]][own-lens[c, fixed]]'],
+        ['(a) => =b', 'fn[a][bare-lens[b, fixed]]'],
+        ['(a) => mut =b', 'fn[a][mut-lens[b, fixed]]'],
+        ['(a) => a/b', 'fn[a][bare-lens[a, b]]'],
+        ['(a) => mut a/b', 'fn[a][mut-lens[a, b]]'],
+        ['(a) => a/=b', 'fn[a][bare-lens[a, b, fixed]]'],
+        ['(a) => mut a/=b', 'fn[a][mut-lens[a, b, fixed]]'],
         // Lenses of applied types, which lex flat.
-        ['(~Box(a)) => ~Box(Box(a))', 'fn[borrowed-lens[Box[a]]][borrowed-lens[Box[Box[a]]]]'],
-        ['(=Box(a)) => mut ~P(a, b)', 'fn[borrowed-lens[Box[a], fixed]][owned-lens[P[a, b]]]'],
-        ['(a) => Box(a)/b', 'fn[a][borrowed-lens[Box[a], b]]'],
-        ['(a) => a/Box(b)', 'fn[a][borrowed-lens[a, Box[b]]]'],
-        ['(a) => mut Box(a)/=Box(b)', 'fn[a][owned-lens[Box[a], Box[b], fixed]]'],
-        ['(a) => Box(a)/=b', 'fn[a][borrowed-lens[Box[a], b, fixed]]'],
-        ['(a) => a/=Box(b)', 'fn[a][borrowed-lens[a, Box[b], fixed]]'],
+        ['(~Box(a)) => ~Box(Box(a))', 'fn[bare-lens[Box[a]]][bare-lens[Box[Box[a]]]]'],
+        ['(=Box(a)) => mut ~P(a, b)', 'fn[bare-lens[Box[a], fixed]][mut-lens[P[a, b]]]'],
+        ['(a) => Box(a)/b', 'fn[a][bare-lens[Box[a], b]]'],
+        ['(a) => a/Box(b)', 'fn[a][bare-lens[a, Box[b]]]'],
+        ['(a) => mut Box(a)/=Box(b)', 'fn[a][mut-lens[Box[a], Box[b], fixed]]'],
+        ['(a) => Box(a)/=b', 'fn[a][bare-lens[Box[a], b, fixed]]'],
+        ['(a) => a/=Box(b)', 'fn[a][bare-lens[a, Box[b], fixed]]'],
         // Needs.
         ['(a) ={}> mut b', 'fn[a]={0}[mut[b]]'],
-        ['(a) ={e}> mut ~b', 'fn[a]={1}[owned-lens[b]]'],
+        ['(a) ={e}> mut ~b', 'fn[a]={1}[mut-lens[b]]'],
         // Functions of functions, and grouping.
         ['(a) => (b) => c', 'fn[a][fn[b][c]]'],
         ['(a) => mut (b) => mut c', 'fn[a][mut[fn[b][mut[c]]]]'],
@@ -76,7 +78,7 @@ describe('written function types', () => {
         ['(a, b)', 'tuple[a, b]'],
         // Record fields.
         ['{f: (a) => mut b, g: mut a}', 'record[f: fn[a][mut[b]], g: mut[a]]'],
-        ['{f: (a) => mut ~b}', 'record[f: fn[a][owned-lens[b]]]'],
+        ['{f: (a) => mut ~b}', 'record[f: fn[a][mut-lens[b]]]'],
         ['{f: (a) ={}> mut b}', 'record[f: fn[a]={0}[mut[b]]]'],
         ['{f: (a) => (b) => c}', 'record[f: fn[a][fn[b][c]]]'],
         ['{f: mut (a) => b}', 'record[f: mut[fn[a][b]]]'],

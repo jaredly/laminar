@@ -6,14 +6,14 @@ import Sql
 type Driver := []
 
 // The driver owns the database: it opens the target named by the host (the first command-line
-// argument, or `:memory:`), lends it to the application as `~Db`, and closes it on every checked
+// argument, or `:memory:`), lends it to the application as `mut ~Db`, and closes it on every checked
 // path. A failing entry error wins over a failing close. Exit codes: 0 success, 65 an escaped
 // `Db.Error` (reported on stderr), 74 an output failure; an unexpected failure is the host 70.
 //
 // `Driver` is exposed because the linking wrapper calls it, so everything public here is
 // callable by an application: keep privileged operations out of it (they live in `Diag`).
 impl Driver {
-    run :: ((~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> (), String) ={!Sql.Open, !Sql.Read, !Sql.Write, !Console.Stdout}> Int
+    run :: ((mut ~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> (), String) ={!Sql.Open, !Sql.Read, !Sql.Write, !Console.Stdout}> Int
     fn run(entry, target) {
         try {
             let mut db = Db.open(target)

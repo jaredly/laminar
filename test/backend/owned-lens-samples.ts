@@ -7,8 +7,8 @@ fn connection(n) ~{
     lens fd <- n + 0
     recordOutput("close \${dup(~fd)}")
 }
-fn peek(~conn) { recordOutput("peek \${dup(~conn)}") }
-fn handle(label, mut ~conn) {
+fn peek(mut ~conn) { recordOutput("peek \${dup(~conn)}") }
+fn handle(label, own ~conn) {
     recordOutput("\${label} start")
     peek(~conn)
     recordOutput("\${label} done")
@@ -35,12 +35,12 @@ const cases: [string, string, string][] = [
     ],
     [
         'cleanup sees what was written before and after the move',
-        'fn bump(mut ~c) {c := dup(~c) + 100}\n{let conn = ~connection(1)\n conn := dup(~conn) + 10\n bump(~conn)\n recordOutput("after")}',
+        'fn bump(own ~c) {c := dup(~c) + 100}\n{let conn = ~connection(1)\n conn := dup(~conn) + 10\n bump(~conn)\n recordOutput("after")}',
         lines('close 111', 'after'),
     ],
     [
         'a holder can pass the lens on',
-        'fn forward(mut ~c) {recordOutput("in")\n handle("a", ~c)\n recordOutput("out")}\n{forward(~connection(4))\n recordOutput("after")}',
+        'fn forward(own ~c) {recordOutput("in")\n handle("a", ~c)\n recordOutput("out")}\n{forward(~connection(4))\n recordOutput("after")}',
         lines('in', ...used('a', 4), 'close 4', 'out', 'after'),
     ],
     ...[true, false].map((flag): [string, string, string] => [
@@ -52,7 +52,7 @@ const cases: [string, string, string][] = [
     ]),
     ...[true, false].map((flag): [string, string, string] => [
         `an owned parameter that one branch passes on ends on every path (${flag})`,
-        `fn choose(flag, mut ~c) {if flag then handle("a", ~c) else peek(~c)\n recordOutput("joined")}\n{choose(${flag}, ~connection(6))\n recordOutput("after")}`,
+        `fn choose(flag, own ~c) {if flag then handle("a", ~c) else peek(~c)\n recordOutput("joined")}\n{choose(${flag}, ~connection(6))\n recordOutput("after")}`,
         flag
             ? lines(...used('a', 6), 'close 6', 'joined', 'after')
             : lines('peek 6', 'close 6', 'joined', 'after'),
@@ -79,27 +79,27 @@ const cases: [string, string, string][] = [
     ],
     [
         'a recursive holder ends it once',
-        'fn drain(n, mut ~c) {if n == 0 then handle("a", ~c) else {peek(~c)\n drain(n - 1, ~c)}}\n{drain(2, ~connection(11))\n recordOutput("after")}',
+        'fn drain(n, own ~c) {if n == 0 then handle("a", ~c) else {peek(~c)\n drain(n - 1, ~c)}}\n{drain(2, ~connection(11))\n recordOutput("after")}',
         lines('peek 11', 'peek 11', ...used('a', 11), 'close 11', 'after'),
     ],
     [
         'an owned parameter can be lent out again as the result',
-        'fn wrap(mut ~c) ~c\n{let conn = ~connection(12)\n let again = ~wrap(~conn)\n handle("a", ~again)\n recordOutput("after")}',
+        'fn wrap(own ~c) ~c\n{let conn = ~connection(12)\n let again = ~wrap(~conn)\n handle("a", ~again)\n recordOutput("after")}',
         lines(...used('a', 12), 'close 12', 'after'),
     ],
     [
         'a handler chosen at run time takes the lens',
-        'fn one(mut ~c) {handle("one", ~c)}\nfn two(mut ~c) {handle("two", ~c)}\neach :: (mut Int, mut (mut ~Int) => ()) => ()\nfn each(mut n, mut handler) {let conn = ~connection(n)\n handler(~conn)\n recordOutput("returned")}\n{each(13, if true then two else one)\n recordOutput("after")}',
+        'fn one(own ~c) {handle("one", ~c)}\nfn two(own ~c) {handle("two", ~c)}\neach :: (mut Int, mut (own ~Int) => ()) => ()\nfn each(mut n, mut handler) {let conn = ~connection(n)\n handler(~conn)\n recordOutput("returned")}\n{each(13, if true then two else one)\n recordOutput("after")}',
         lines(...used('two', 13), 'close 13', 'returned', 'after'),
     ],
     [
         'the lens may hold a linear value',
-        'type linear Conn := [Conn(Int)]\nfn open(n) ~{lens c <- Conn(n)\n match c {mut Conn(fd) -> recordOutput("shut ${fd}")}}\nfn read(~c) {match ~c {Conn(fd) -> recordOutput("read ${dup(~fd)}")}}\nfn own(mut ~c) {read(~c)}\n{let c = ~open(14)\n let mut task = fn () {own(~c)}\n task()\n recordOutput("after")}',
+        'type linear Conn := [Conn(Int)]\nfn open(n) ~{lens c <- Conn(n)\n match c {mut Conn(fd) -> recordOutput("shut ${fd}")}}\nfn read(mut ~c) {match ~c {Conn(fd) -> recordOutput("read ${dup(~fd)}")}}\nfn own(own ~c) {read(~c)}\n{let c = ~open(14)\n let mut task = fn () {own(~c)}\n task()\n recordOutput("after")}',
         lines('read 14', 'shut 14', 'after'),
     ],
     [
         'a lens over a pair moves whole',
-        'fn pair(n) ~{lens p <- (n, n + 1)\n match p {(a, b) -> recordOutput("close ${a} ${b}")}}\nfn both(mut ~p) {match ~p {(a, b) -> recordOutput("both ${dup(~a)} ${dup(~b)}")}}\n{let p = ~pair(1)\n both(~p)\n recordOutput("after")}',
+        'fn pair(n) ~{lens p <- (n, n + 1)\n match p {(a, b) -> recordOutput("close ${a} ${b}")}}\nfn both(own ~p) {match ~p {(a, b) -> recordOutput("both ${dup(~a)} ${dup(~b)}")}}\n{let p = ~pair(1)\n both(~p)\n recordOutput("after")}',
         lines('both 1 2', 'close 1 2', 'after'),
     ],
     [
@@ -109,17 +109,17 @@ const cases: [string, string, string][] = [
     ],
     [
         'a closure keeps an owned parameter after its function returns',
-        'fn make(mut ~c) {fn () {handle("a", ~c)}}\n{let mut task = make(~connection(1))\n recordOutput("calling")\n task()}',
+        'fn make(own ~c) {fn () {handle("a", ~c)}}\n{let mut task = make(~connection(1))\n recordOutput("calling")\n task()}',
         lines('calling', ...used('a', 1), 'close 1'),
     ],
     [
         'a lens over a vector is changed by its holder and freed by its producer',
-        'fn items(mut n) ~{lens v <- [:dup(~n), 2:]\n try {recordOutput("end ${dup(~v[0])} ${dup(~v[1])}")} catch {IndexOutOfBounds(_) -> recordOutput("unexpected invalid vector")}}\nfn grow(mut ~v) {v[0] := 9\n v[1] := 10\n ()}\ntry {let v = ~items(1)\n let mut task = fn () {grow(~v)}\n task()\n recordOutput("after")} catch {IndexOutOfBounds(_) -> recordOutput("unexpected invalid vector")}',
+        'fn items(mut n) ~{lens v <- [:dup(~n), 2:]\n try {recordOutput("end ${dup(~v[0])} ${dup(~v[1])}")} catch {IndexOutOfBounds(_) -> recordOutput("unexpected invalid vector")}}\nfn grow(own ~v) {v[0] := 9\n v[1] := 10\n ()}\ntry {let v = ~items(1)\n let mut task = fn () {grow(~v)}\n task()\n recordOutput("after")} catch {IndexOutOfBounds(_) -> recordOutput("unexpected invalid vector")}',
         lines('end 9 10', 'after'),
     ],
     [
         'a lens over a string is replaced by its holder',
-        'fn text(mut s) ~{lens v <- s\n recordOutput("end ${v}")}\nfn mark(~s) {s := "${dup(~s)}?"\n ()}\nfn shout(mut ~s) {s := "${dup(~s)}!"\n ()}\n{let s = ~text("hi")\n mark(~s)\n shout(~s)\n recordOutput("after")}',
+        'fn text(mut s) ~{lens v <- s\n recordOutput("end ${v}")}\nfn mark(mut ~s) {s := "${dup(~s)}?"\n ()}\nfn shout(own ~s) {s := "${dup(~s)}!"\n ()}\n{let s = ~text("hi")\n mark(~s)\n shout(~s)\n recordOutput("after")}',
         lines('end hi?!', 'after'),
     ],
     [
@@ -153,7 +153,7 @@ const cases: [string, string, string][] = [
     // C once read the moved lens's freed storage while joining the branches.
     ...[true, false].map((flag): [string, string, string] => [
         `one branch writes through a lens that the other moves (${flag})`,
-        `fn text(mut s) ~{lens v <- s\n recordOutput("end \${v}")}\nfn take(mut ~v) {()}\nfn choose(flag) {let l = ~text("a\${1}")\n if flag then {l := "\${dup(~l)}+"\n ()} else take(~l)\n recordOutput("joined")}\nchoose(${flag})`,
+        `fn text(mut s) ~{lens v <- s\n recordOutput("end \${v}")}\nfn take(own ~v) {()}\nfn choose(flag) {let l = ~text("a\${1}")\n if flag then {l := "\${dup(~l)}+"\n ()} else take(~l)\n recordOutput("joined")}\nchoose(${flag})`,
         flag ? lines('end a1+', 'joined') : lines('end a1', 'joined'),
     ]),
 ];

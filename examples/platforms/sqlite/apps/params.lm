@@ -8,19 +8,19 @@ import pf.Stmt
 // parameter count and scans the SQL text instead; this corpus pins that scan to the C adapter's
 // real answer on every shape below.
 
-fn count(~db, sql) {
+fn count(mut ~db, sql) {
     try {
         let s = ~Stmt.scoped(Stmt.prepare(~db, sql))
         Stmt.parameterCount(~s)
     } catch { _ -> 0 - 1 }
 }
 
-fn row(~db, label, sql) {
+fn row(mut ~db, label, sql) {
     Console.line("${label}: ${count(~db, sql)}")
 }
 
-main :: (~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
-fn main(~db) {
+main :: (mut ~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
+fn main(mut ~db) {
     row(~db, "none", "SELECT 1")
     row(~db, "one", "SELECT ?")
     row(~db, "two", "SELECT ?, ?")

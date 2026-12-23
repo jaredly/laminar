@@ -21,8 +21,8 @@ This is the first phase-6 stage that changes the compiler. The platform itself i
 and adapters; three compiler capabilities make the product possible (details in the plan's
 [Stage 4 findings](../../../docs/plans/platforms-plan-phase6.md#stage-4-findings)):
 
-- **A borrowed resource parameter on an exported wrapper.** `platformHandle(~db, request)` takes the
-  host's handle as `~Db`. Owned (`mut Db`) parameters, resources in records and any resource result
+- **A borrowed resource parameter on an exported wrapper.** `platformHandle(mut ~db, request)` takes the
+  host's handle as `mut ~Db`. Owned (`mut Db`) parameters, resources in records and any resource result
   stay rejected (`boundary/resource-placement`).
 - **`entryPolicy` on an adapter.** `"product": "embedded"` plus `"entryPolicy": "repeatable"`: after
   an entry that ends normally the instance is ready again. Only an embedded product may declare it
@@ -40,7 +40,7 @@ conversion for a borrowed handle is not written, so both are rejected with a dia
 ```text
 platform "local:sqlite-repl"
 requires {
-    handle :: (~Db, String) ={Db.Error, !Sql.Read, !Sql.Write, !Log.Write}> String
+    handle :: (mut ~Db, String) ={Db.Error, !Sql.Read, !Sql.Write, !Log.Write}> String
 }
 exposes [Sql, Db, Stmt, Value, Query, Log, Driver]
 ```

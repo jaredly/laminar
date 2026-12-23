@@ -66,7 +66,7 @@ function walkSemantic(
         walk(f.read);
         walk(f.write);
         if (f.replaceability) walk(f.replaceability);
-        if (f.owned) on.effects(f.effects);
+        if (f.lensMode === 'own') on.effects(f.effects);
     };
     const walk = (t: SemanticType): void => {
         switch (t.tag) {

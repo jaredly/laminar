@@ -11,7 +11,7 @@ impl Config {
     derive schema
 }
 
-fn fill(~canvas, w, y, x, color) {
+fn fill(mut ~canvas, w, y, x, color) {
     if x <= 0 {
         if y <= 0 {
             ()
@@ -24,7 +24,7 @@ fn fill(~canvas, w, y, x, color) {
     }
 }
 
-fn main(config: Config, ~canvas: ~Canvas) {
+fn main(config: Config, mut ~canvas: mut ~Canvas) {
     try {
         fill(~canvas, 20, 15, 0, {r: 255, g: 255, b: 0, a: 255})
         // Canvas.putPixel(~canvas, 3, 3, {r: 255, g: 255, b: 0, a: 255})

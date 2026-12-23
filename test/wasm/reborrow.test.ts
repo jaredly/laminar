@@ -94,7 +94,7 @@ const concreteOps = (source: string): string[] => {
     return ops;
 };
 
-const increment = (n: number) => `fn count(n, ~v) {
+const increment = (n: number) => `fn count(n, mut ~v) {
     if n == 0 then dup(~v[0]) else {
         v[0] := dup(~v[0]) + 1
         count(n - 1, ~v)
@@ -106,7 +106,7 @@ const increment = (n: number) => `fn count(n, ~v) {
     (last, dup(~v[0]))
 }`;
 
-const readOnly = (n: number) => `fn spin(n, ~v) {
+const readOnly = (n: number) => `fn spin(n, mut ~v) {
     if n == 0 then dup(~v[0]) else spin(n - 1, ~v)
 }
 {
@@ -115,7 +115,7 @@ const readOnly = (n: number) => `fn spin(n, ~v) {
     (last, dup(~v[0]))
 }`;
 
-const alternating = (n: number) => `fn bounce(n, ~a, ~b) {
+const alternating = (n: number) => `fn bounce(n, mut ~a, mut ~b) {
     if n == 0 then dup(~a) + dup(~b) else {
         a := dup(~a) + 1
         b := dup(~b) + 10
@@ -129,7 +129,7 @@ const alternating = (n: number) => `fn bounce(n, ~a, ~b) {
     (r, x, y)
 }`;
 
-const vectorField = `fn poke(~r) {
+const vectorField = `fn poke(mut ~r) {
     {
         let a = ~r.a
         r.b := dup(~r.b) + 1
@@ -152,8 +152,8 @@ const typeChangingSwap = `type R := {a: Int}
     (x.p.a, x.q)
 }`;
 
-const focusAndAcquire = (n: number) => `fn add1(~x) { x := dup(~x) + 1 }
-fn both(n, ~pair) {
+const focusAndAcquire = (n: number) => `fn add1(mut ~x) { x := dup(~x) + 1 }
+fn both(n, mut ~pair) {
     if n == 0 then () else {
         match ~pair {
             (a, b) -> {
@@ -238,7 +238,7 @@ describe('reborrows on Wasm', () => {
         // The payload is read before the alias is finished, so the complete outcome, not just a
         // successful value, is the oracle.
         const source = `type E := [Boom(Int)]
-fn f(~x) {
+fn f(mut ~x) {
     let y = ~x
     throw Boom(dup(~y) + 1)
 }

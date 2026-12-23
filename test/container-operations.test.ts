@@ -17,7 +17,7 @@ const code = (source: string) => {
 const dual = (source: string) => `// laminar: dual\n${source}`;
 
 // Elements that own buffers move without being copied, within a vector and within a view.
-const swaps = dual(`fn reverse(i, j, ~v) {
+const swaps = dual(`fn reverse(i, j, mut ~v) {
     if i >= j then () else {
         Vector.swapElements(i, j, ~v)
         reverse(i + 1, j - 1, ~v)
@@ -54,8 +54,8 @@ const swapsOutput = [
 
 // Assignment gives back the value it replaces, which is owned, so nothing needs copying to
 // move an element out. `replace` is that as a function.
-const replacing = dual(`fn replace(~place, mut value) { place := value }
-fn exchange(~a, ~b) {
+const replacing = dual(`fn replace(mut ~place, mut value) { place := value }
+fn exchange(mut ~a, mut ~b) {
     let mut held = replace(~a, [::])
     a := replace(~b, held)
     ()
@@ -77,7 +77,7 @@ const replacingOutput = [[[7], [9, 2]], [3], [], [5, 6], [4], 2, 1];
 
 // Linear elements, which cannot be copied at all, can still be moved both ways.
 const linear = dual(`type linear Token := [Token(Int)]
-fn replace(~place, mut value) { place := value }
+fn replace(mut ~place, mut value) { place := value }
 fn spend(mut token) {
     match token {
         Token.Token(n) -> n
@@ -99,7 +99,7 @@ const programs = [
 ] as const;
 
 const outside = (i: number, j: number) =>
-    dual(`fn swap(i, j, ~v) { Vector.swapElements(i, j, ~v) }
+    dual(`fn swap(i, j, mut ~v) { Vector.swapElements(i, j, ~v) }
 {
     let mut v = [:1, 2:]
     swap(${i}, ${j}, ~v)

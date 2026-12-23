@@ -53,8 +53,8 @@ fn connection(mut n) ~{
     lens fd <- n
     try {print("close \${dup(~fd)}")} catch {_ -> ()}
 }
-fn peek(~conn) { dup(~conn) }
-fn end(mut ~c) { () }
+fn peek(mut ~conn) { dup(~conn) }
+fn end(own ~c) { () }
 `;
 
 /** Printed IR. Each program is shown without the three functions of the header above. */
@@ -95,13 +95,13 @@ const programs: Record<string, string> = {
     }
     task()
 }`,
-    'an owned parameter lent out again as the result': `fn wrap(mut ~c) ~c
+    'an owned parameter lent out again as the result': `fn wrap(own ~c) ~c
 {
     let c = ~connection(6)
     let again = ~wrap(~c)
     end(~again)
 }`,
-    'a closure that keeps an owned parameter after its function returns': `fn make(mut ~c) {
+    'a closure that keeps an owned parameter after its function returns': `fn make(own ~c) {
     fn () {end(~c)}
 }
 {
@@ -129,7 +129,7 @@ const programs: Record<string, string> = {
     end(~c)
 }`,
     'a lambda with an owned parameter': `{
-    let mut f = fn (mut ~x) {end(~x)}
+    let mut f = fn (own ~x) {end(~x)}
     f(~connection(8))
 }`,
 };

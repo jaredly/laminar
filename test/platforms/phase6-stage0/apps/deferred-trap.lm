@@ -3,8 +3,8 @@ import pf.Console
 import pf.Db
 import pf.Sql
 
-transaction :: (~Db, (~Db) ={Db.Error, [...x], !e}> a) ={Db.Error, [...x], ![Sql.Write, ...e]}> a
-fn transaction(~db, body) {
+transaction :: (mut ~Db, (mut ~Db) ={Db.Error, [...x], !e}> a) ={Db.Error, [...x], ![Sql.Write, ...e]}> a
+fn transaction(mut ~db, body) {
     Db.exec(~db, "BEGIN")
     try {
         let r = body(~db)
@@ -18,10 +18,10 @@ fn transaction(~db, body) {
     }
 }
 
-main :: (~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
-fn main(~db) {
+main :: (mut ~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
+fn main(mut ~db) {
     Console.line("before")
-    transaction(~db, fn (~d) {
+    transaction(~db, fn (mut ~d) {
         Db.exec(~d, "INSERT")
         let bad = 1 + "x"
         ()

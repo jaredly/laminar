@@ -126,7 +126,7 @@ Wasm (the `c-native`, `go-native` and direct Wasm profiles) have no reference in
 
 | Stage | API | What it does |
 | --- | --- | --- |
-| Validate | `validateBoundary(program, { abiVersion: 3, profile: 'ts-node' \| 'ts-browser', ... })` | The same validator with a reference transfer policy: non-empty tuples, `Vector(t)` as its own node, declared opaque nominals, `Option`, and call-scoped `~T` borrows are admitted; `Char`, owned lenses, lens results, function values, unresolved generics and dependency rows are still refused, and a wrapper that can throw is `boundary/wrapper-throws` |
+| Validate | `validateBoundary(program, { abiVersion: 3, profile: 'ts-node' \| 'ts-browser', ... })` | The same validator with a reference transfer policy: non-empty tuples, `Vector(t)` as its own node, declared opaque nominals, `Option`, and call-scoped `mut ~T` borrows are admitted; `Char`, owned lenses, lens results, function values, unresolved generics and dependency rows are still refused, and a wrapper that can throw is `boundary/wrapper-throws` |
 | Plan | `planReferenceBoundary(validated)` | A position-independent `ReferenceBoundaryPlan`: declarations (record, union, opaque; sorted, with their runtime tags and `recursive` flag), and per signature the semantic mode of every parameter and result (`shared`, `owned`, `borrowed`) |
 | Emit | `emitBoundary(validated, ...)` | `laminar_generated/bindings.ts` (declarations, constructors, guards, `LmList`, `LmProgram`, `LmHostOperations`, `LmValues`) and a program module whose only entry is `createProgram(hostOperations)`. There is no wire plan, no wire adapter and no `setHost` module export |
 

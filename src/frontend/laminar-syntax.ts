@@ -60,6 +60,7 @@ export const syntax: SyntaxDescription = {
         'let',
         'lens',
         'mut',
+        'own',
         'linear',
         'opaque',
         'derive',
@@ -527,6 +528,7 @@ export const syntax: SyntaxDescription = {
             wrapper('{', b('one', 'TypeField')),
             wrapper('(', null),
             list(' ', lit('mut'), rest('value', 'Type', false)),
+            list(' ', lit('own'), rest('value', 'Type', false)),
             list(' ', lit('once'), rest('value', 'Type', false)),
             list(' ', lit('linear'), rest('value', 'Type', false)),
             list(
@@ -826,6 +828,8 @@ export const syntax: SyntaxDescription = {
             list(':', b('pat', 'Pat'), b('typ', 'Type')),
             list(' ', lit('mut'), b('pat', 'Pat')),
             list(':', list(' ', lit('mut'), b('pat', 'Pat')), b('typ', 'Type')),
+            list(' ', lit('own'), b('pat', 'Pat')),
+            list(':', list(' ', lit('own'), b('pat', 'Pat')), b('typ', 'Type')),
             list(
                 ' ',
                 list(':', b('pat', 'Pat'), wrapper('(', list(',', many('args', 'Type')))),

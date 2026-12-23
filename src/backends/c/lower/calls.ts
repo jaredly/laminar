@@ -60,6 +60,7 @@ export function callFamily(ctx: LowerContext, fn: FunctionContext) {
         outputTypes,
         parameters,
         physicalLenses,
+        reading,
         runtimeLens,
         sameStorage,
         value,
@@ -91,7 +92,9 @@ export function callFamily(ctx: LowerContext, fn: FunctionContext) {
         lens: Lens,
         arm: { restored?: unknown[] },
         id: string,
-    ): ForwardPlan | undefined => forwardLens(forwarding.deps, forwarding.dialect, lens, arm, id);
+        whole: string,
+    ): ForwardPlan | undefined =>
+        forwardLens(forwarding.deps, forwarding.dialect, lens, arm, id, whole);
     const forwardsQuietly = (rest: (body: Statement[]) => void): boolean =>
         quiet(forwarding.deps, forwarding.dialect, rest);
     // Adapt input/output backing at calls. Escaping calls use heap backing, so
@@ -133,7 +136,7 @@ export function callFamily(ctx: LowerContext, fn: FunctionContext) {
                 return {
                     expression: declare(id, cc`(${type(id)}){.read=${live.address}}`, body),
                     finish: (body) => {
-                        storage.put(lens.view, live);
+                        if (!lens.readOnly) storage.put(lens.view, live);
                         lens.finish(body);
                     },
                 };
@@ -270,6 +273,12 @@ export function callFamily(ctx: LowerContext, fn: FunctionContext) {
         return {
             expression: arg,
             finish: (body) => {
+                if (lens.readOnly) {
+                    // The backing was only lent; the owner holds what it did.
+                    lens.finish(body);
+                    if (escapes) body.push(cc`${use('release_context')}(${name});`);
+                    return;
+                }
                 // Copy before freeing backing; subsequent versions never reference freed memory.
                 const result = declare(
                     endpoint(id, 'replacement'),
@@ -349,7 +358,7 @@ export function callFamily(ctx: LowerContext, fn: FunctionContext) {
                             i.op === 'native'
                                 ? i.instance.type.tag === 'fn' &&
                                   i.instance.type.args[n]?.tag === 'flow' &&
-                                  !!i.instance.type.args[n]?.owned
+                                  i.instance.type.args[n]?.lensMode === 'own'
                                 : movesArgument(outputTypes, calleeId(), n)
                         )
                             // The callee ends it: hand over its whole restoration
@@ -448,7 +457,7 @@ export function callFamily(ctx: LowerContext, fn: FunctionContext) {
                 if (isLens) {
                     const rest = (body: Statement[]) => finishAdapters(body);
                     lenses.set(i.out.id, {
-                        ...runtimeLens(name, id, rest),
+                        ...runtimeLens(name, id, rest, reading.lenses.has(i.out.id)),
                         forwarded: { expression: name, rest },
                     });
                 } else finishAdapters(body);

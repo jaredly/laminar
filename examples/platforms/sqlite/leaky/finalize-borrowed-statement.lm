@@ -5,10 +5,10 @@ import pf.Db
 import pf.Stmt
 import pf.Sql
 
-fn invalid(~s) { Stmt.finalize(s) }
+fn invalid(mut ~s) { Stmt.finalize(s) }
 
-main :: (~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
-fn main(~db) {
+main :: (mut ~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
+fn main(mut ~db) {
     let s = ~Stmt.scoped(Stmt.prepare(~db, "SELECT 1"))
     invalid(~s)
     ()

@@ -261,8 +261,8 @@ describe('strict and deferred type errors', () => {
     it('defers an unrelated error but rejects it under strict checking', () => {
         const w = workspace({
             main: MAIN.replace(
-                'fn main(config, ~canvas) {',
-                'fn unused() { 1 + "x" }\n\nfn main(config, ~canvas) {',
+                'fn main(config, mut ~canvas) {',
+                'fn unused() { 1 + "x" }\n\nfn main(config, mut ~canvas) {',
             ),
         });
         for (const target of ['native', 'go'] as const) {

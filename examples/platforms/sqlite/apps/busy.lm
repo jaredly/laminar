@@ -22,14 +22,14 @@ fn describe(err) {
     }
 }
 
-fn attempt(~db, sql) {
+fn attempt(mut ~db, sql) {
     try {
         Db.exec(~db, sql)
         "ok"
     } catch { err -> describe(err) }
 }
 
-fn path(~db) {
+fn path(mut ~db) {
     let rows = Query.query(~db, "SELECT file FROM pragma_database_list WHERE name = 'main'", [])
     match rows {
         [[Value.Text(file)]] -> file
@@ -37,12 +37,12 @@ fn path(~db) {
     }
 }
 
-main :: (~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
-fn main(~db) {
+main :: (mut ~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
+fn main(mut ~db) {
     Db.exec(~db, "CREATE TABLE IF NOT EXISTS t(n INTEGER)")
     let file = path(~db)
     Console.line("file database: ${file != ""}")
-    Db.withSecond(~db, file, fn (~mine, ~other) {
+    Db.withSecond(~db, file, fn (mut ~mine, mut ~other) {
         Db.exec(~other, "BEGIN EXCLUSIVE")
         Console.line("write while the other holds the lock: ${attempt(~mine, "INSERT INTO t VALUES (1)")}")
         Console.line("read while the other holds the lock: ${attempt(~mine, "SELECT count(*) FROM t")}")

@@ -16,12 +16,12 @@ fn readInt() {
         xs -> digits(xs, 0)
     }
 }
-fn readValues(i, ~v) {
+fn readValues(i, mut ~v) {
     if i == Vector.size(~v) then () else {
         v[i] := dup(readInt())
         readValues(i + 1, ~v)
     }
 }
-fn digest(i, ~v, acc) {
+fn digest(i, mut ~v, acc) {
     if i == Vector.size(~v) then acc else digest(i + 1, ~v, (acc * 131 + dup(~v[i]) + 3) % 1000000007)
 }

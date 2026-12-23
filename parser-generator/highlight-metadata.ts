@@ -67,6 +67,7 @@ export const laminarKeywords = [
     'let',
     'lens',
     'mut',
+    'own',
     'linear',
     'opaque',
     'derive',

@@ -63,34 +63,34 @@ impl Probe {
     fn take(mut b) { Vector.size(~b.nums) }
     boom :: (Int) ={Err}> Pt
     fn boom(n) { if n < 0 then throw Bad(Pt.{x: n, y: 0}) else Pt.{x: n, y: n + 1} }
-    bump :: (~Pt) => ()
-    fn bump(~p) { p.x := p.x + 1000
+    bump :: (mut ~Pt) => ()
+    fn bump(mut ~p) { p.x := p.x + 1000
  () }
-    bumpFail :: (~Pt) ={Err}> ()
-    fn bumpFail(~p) { p.x := p.x + 1000
+    bumpFail :: (mut ~Pt) ={Err}> ()
+    fn bumpFail(mut ~p) { p.x := p.x + 1000
  throw Bad(dup(~p)) }
-    touch :: (~Vector(Int)) => ()
-    fn touch(~v) { v := [:77, 2, 3:]
+    touch :: (mut ~Vector(Int)) => ()
+    fn touch(mut ~v) { v := [:77, 2, 3:]
  () }
     make :: (Int) => Bag
     fn make(n) { Bag.{name: "made", nums: [:dup(n), n + 1:]} }
-    bumpInt :: (~Int) => ()
-    fn bumpInt(~n) { n := n + 100
+    bumpInt :: (mut ~Int) => ()
+    fn bumpInt(mut ~n) { n := n + 100
  () }
     log :: (String) => ()
     fn log(s) { () }
 }
-nudge :: (~Probe.Pt) => ()
-fn nudge(~p) { p.x := p.x + 10
+nudge :: (mut ~Probe.Pt) => ()
+fn nudge(mut ~p) { p.x := p.x + 10
  () }
-incr :: (~Int) => ()
-fn incr(~n) { n := n + 1
+incr :: (mut ~Int) => ()
+fn incr(mut ~n) { n := n + 1
  () }
-replaceWhole :: (~Probe.Pt) => ()
-fn replaceWhole(~p) { p := Probe.Pt.{x: 100, y: 200}
+replaceWhole :: (mut ~Probe.Pt) => ()
+fn replaceWhole(mut ~p) { p := Probe.Pt.{x: 100, y: 200}
  () }
-sliceUnwind :: (~Vector(Int)) => ()
-fn sliceUnwind(~v) {
+sliceUnwind :: (mut ~Vector(Int)) => ()
+fn sliceUnwind(mut ~v) {
     try {let s = ~Vector.slice(1, 3, ~v)
  s[0] := 4
  throw Stop } ${CATCH_ALL}
@@ -877,12 +877,12 @@ describe('hosted checked errors and failures', () => {
 const SMALL = `type Probe := {}
 impl Probe {
     type Pt := {x: Int, y: Int}
-    bump :: (~Pt) => ()
-    fn bump(~p) { p.x := p.x + 1000
+    bump :: (mut ~Pt) => ()
+    fn bump(mut ~p) { p.x := p.x + 1000
  () }
 }
-nudge :: (~Probe.Pt) => ()
-fn nudge(~p) { p.x := p.x + 10
+nudge :: (mut ~Probe.Pt) => ()
+fn nudge(mut ~p) { p.x := p.x + 10
  () }
 `;
 const WITH = (extra: string) => `${SMALL}${extra}\n`;
@@ -926,7 +926,7 @@ describe('lens shapes that stay unsupported', () => {
     });
 
     it('rejects an owned lens naming the owned value as the alternative', () => {
-        const module = WITH('ownedLens :: (mut ~Probe.Pt) => ()\nfn ownedLens(mut ~p) { () }');
+        const module = WITH('ownedLens :: (own ~Probe.Pt) => ()\nfn ownedLens(own ~p) { () }');
         const out = reasons({ module, hosted: ['bump'], exports: ['ownedLens'] });
         expect(out).toContain('boundary/lens');
         expect(out).toContain('owned lens');
@@ -934,7 +934,9 @@ describe('lens shapes that stay unsupported', () => {
     });
 
     it('rejects a lens result', () => {
-        const module = WITH('firstOf :: (~(Int, Int)) => ~Int\nfn firstOf(~(x, y)) ~{x}');
+        const module = WITH(
+            'firstOf :: (mut ~(Int, Int)) => mut ~Int\nfn firstOf(mut ~(x, y)) ~{x}',
+        );
         const out = reasons({ module, hosted: ['bump'], exports: ['firstOf'] });
         expect(out).toContain('boundary/lens');
         expect(out).toContain('would outlive the call');
@@ -942,8 +944,8 @@ describe('lens shapes that stay unsupported', () => {
 
     it('rejects an owned lens at a hosted operation', () => {
         const module = SMALL.replace(
-            '    bump :: (~Pt) => ()',
-            '    held :: (mut ~Pt) => ()\n    fn held(mut ~p) { () }\n    bump :: (~Pt) => ()',
+            '    bump :: (mut ~Pt) => ()',
+            '    held :: (own ~Pt) => ()\n    fn held(own ~p) { () }\n    bump :: (mut ~Pt) => ()',
         );
         const out = reasons({ module, hosted: ['held', 'bump'], exports: ['nudge'] });
         expect(out).toContain('boundary/lens');
@@ -951,13 +953,13 @@ describe('lens shapes that stay unsupported', () => {
     });
 
     it('rejects a function value that closes over a borrow', () => {
-        const module = WITH('applyTo :: ((~Int) => ()) => ()\nfn applyTo(f) { () }');
+        const module = WITH('applyTo :: ((mut ~Int) => ()) => ()\nfn applyTo(f) { () }');
         const out = reasons({ module, hosted: ['bump'], exports: ['applyTo'] });
         expect(out).toMatch(/boundary\/(function-field|lens)/);
     });
 
     it('still rejects an unresolved or generic borrow', () => {
-        const module = WITH('genericBorrow :: (~a) => ()\nfn genericBorrow(~x) { () }');
+        const module = WITH('genericBorrow :: (mut ~a) => ()\nfn genericBorrow(mut ~x) { () }');
         const out = reasons({ module, hosted: ['bump'], exports: ['genericBorrow'] });
         expect(out).toContain('boundary/unresolved-parameter');
     });

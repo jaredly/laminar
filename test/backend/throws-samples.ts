@@ -120,7 +120,7 @@ fn run(stop) {
     },
     {
         name: 'writes made before a throw stay',
-        source: dual(`fn store(~v, n) {
+        source: dual(`fn store(mut ~v, n) {
     v[0] := n + 0
     if n > 5 then throw Big(n) else ()
     v[1] := n + 0
@@ -142,7 +142,7 @@ fn run(n) {
     {
         name: 'a throw through a borrowed match rebuilds the owner',
         source: dual(`type Pair := [Pair(Int, String)]
-fn poke(~pair, n) {
+fn poke(mut ~pair, n) {
     match ~pair {
         Pair(count, label) -> {
             count := n + 0
@@ -282,7 +282,7 @@ fn run(stop) {
     lens x <- label
     recordOutput("ended \${x}")
 }
-fn consume(mut ~h, stop) {
+fn consume(own ~h, stop) {
     if stop then throw Stop else ()
     h := "used"
     ()
@@ -331,7 +331,7 @@ try { count(0) } catch {
     {
         name: 'a tuple lens parameter is written back on the way out',
         source: dual(`fn check(n) { if n > 5 then throw Big else () }
-fn bump(~(a, b), n) {
+fn bump(mut ~(a, b), n) {
     a := n + 0
     check(n)
     b := n + 0
@@ -350,7 +350,7 @@ fn run(n) {
     {
         name: 'a record field lens keeps what was written before a throw',
         source: dual(`fn check(n) { if n > 5 then throw Big else () }
-fn grow(~world, n) {
+fn grow(mut ~world, n) {
     world.count := n + 0
     world.names[0] := "seen \${n}"
     check(n)
@@ -546,7 +546,7 @@ fn run(n) {
     {
         name: 'a throw while other lens arguments are set up',
         source: dual(`fn check(n) { if n > 5 then throw Big else n * 1 }
-fn set(~a, ~b, n) {
+fn set(mut ~a, mut ~b, n) {
     a := "set \${n}"
     b := "also \${n}"
     ()
