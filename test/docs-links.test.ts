@@ -1,4 +1,4 @@
-// Checks the relative links of the tracked Markdown files, from docs/plans/architecture-review-steps-2-4.md
+// Checks the relative links of the tracked Markdown files, from docs/done/architecture-review-steps-2-4.md
 // (phase 5). Sources are every tracked `.md` file outside `docs/done/`, which is a historical record:
 // its own links are not checked, but a link from elsewhere into it is.
 //

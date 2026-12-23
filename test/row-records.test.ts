@@ -7,7 +7,7 @@ import { rmSync } from 'node:fs';
 import { readLines } from '../parser-generator/lexer.ts';
 import { grammar } from '../src/frontend/laminar-parser.ts';
 import type { Decl, FlatItem } from '../src/frontend/ast.ts';
-import { Checker, checkTypedFile } from '../src/frontend/check.ts';
+import { Checker } from '../src/frontend/check.ts';
 import { buildCompiled, checkSource, compileSource } from './backend/checked-source.ts';
 import { detectTarget } from '../src/backend/host.ts';
 import { cTestTarget } from './backend/test-target.ts';
@@ -374,7 +374,7 @@ describe('row records: execution', () => {
             '{\n let mut {a} = {a: 1, b: 2}\n a\n }',
             '{\n let mut {...r} = {a: 1}\n r\n }',
         ])
-            expect(() => checkTypedFile(items(source))).not.toThrow();
+            expect(() => checkSource(source)).not.toThrow();
     });
 });
 

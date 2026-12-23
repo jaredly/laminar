@@ -4,7 +4,8 @@ import { describe, expect, it } from 'bun:test';
 import { readLines } from '../parser-generator/lexer.ts';
 import { grammar } from '../src/frontend/laminar-parser.ts';
 import type { FlatItem, Linear } from '../src/frontend/ast.ts';
-import { Checker, checkTypedFile } from '../src/frontend/check.ts';
+import { Checker } from '../src/frontend/check.ts';
+import { checkSource, checkSourceWithItems, CompileError } from './backend/checked-source.ts';
 import {
     Solver,
     TypeDiagnostic,
@@ -450,10 +451,10 @@ describe('checked compilation', () => {
         rejects('fn id(mut x) true', 'duplicate-definition', checker);
     });
     it('checks generic signatures rigidly and accepts valid flow signatures', () => {
-        const checked = (source: string) => checkTypedFile(parse(source)).program.units;
+        const checked = (source: string) => checkSource(source).units;
         expect(checked('id :: (mut a) => mut a\nfn id(mut x) x')).toHaveLength(1);
         expect(() => checked('bad :: (mut a) => mut a\nfn bad(mut x) {x + 1}')).toThrow(
-            TypeDiagnostic,
+            CompileError,
         );
         expect(checked('take :: (mut a/()) => mut a\nfn take(mut ~x) {x := ()}')).toHaveLength(1);
         expect(checked('inc :: (mut ~Float) => mut ()\nfn inc(mut ~x) {x := x + 1}')).toHaveLength(
@@ -461,10 +462,12 @@ describe('checked compilation', () => {
         );
     });
     it('diagnoses mismatched and orphan declarations without publishing failures', () => {
-        expect(() => checkTypedFile(parse('other :: (mut a) => mut a\nfn id(mut x) x'))).toThrow(
-            TypeDiagnostic,
+        expect(() => checkSource('other :: (mut a) => mut a\nfn id(mut x) x')).toThrow(
+            CompileError,
         );
-        expect(() => checkTypedFile(parse('other :: Float'))).toThrow(TypeDiagnostic);
+        // Production accepts a signature with no definition after it, so this one case reads the
+        // orphan check that the deleted file path applied. It is found by preparing the file.
+        expect(prepareFile(parse('other :: Float')).orphan).toBeDefined();
         const checker = new Checker();
         expect(() =>
             checker.define(expression('fn bad(mut x) x(x)') as Linear & { type: 'fn' }),
@@ -541,15 +544,16 @@ describe('checked compilation', () => {
 });
 
 describe('type declarations', () => {
+    /** The type the file publishes for `name`, as its item summary writes it. */
     const definition = (source: string, name: string) =>
-        printType(checkTypedFile(parse(source)).definitions.get(name)!.body);
+        checkSourceWithItems(source).items.find((item) => item.name === name)!.type;
     const rejectsFile = (source: string, code: string) => {
         try {
-            checkTypedFile(parse(source));
+            checkSource(source);
             throw new Error('Expected type error');
         } catch (e) {
-            expect(e).toBeInstanceOf(TypeDiagnostic);
-            expect((e as TypeDiagnostic).code).toBe(code);
+            expect(e).toBeInstanceOf(CompileError);
+            expect((e as CompileError).code).toBe(code);
         }
     };
     const direction = `type Direction := [Higher, Lower]`;
@@ -565,7 +569,7 @@ fn flip(mut d) {
 }`,
                 'flip',
             ),
-        ).toBe('(mut Direction) => mut Direction');
+        ).toBe('(mut Direction) ={![]}> mut Direction');
     });
     it('resolves declared union names in annotations, ahead of type variables', () => {
         expect(
@@ -575,7 +579,7 @@ pick :: (mut Direction) => mut Float
 fn pick(mut d) 1`,
                 'pick',
             ),
-        ).toBe('(mut Direction) => mut Float');
+        ).toBe('(mut Direction) ={![]}> mut Float');
         rejectsFile(
             `${direction}
 pick :: (mut Direction) => mut Float
@@ -587,7 +591,7 @@ pick(2)`,
     it('supports parameterized and recursive unions', () => {
         const tree = `type Tree(a) := [Leaf, Node(Tree(a), a, Tree(a))]`;
         expect(definition(`${tree}\nfn single(x) Tree.Node(Leaf, x, Leaf)`, 'single')).toBe(
-            '(a) => Tree(a)',
+            '(a) ={![]}> Tree(a) where Copyable(a)',
         );
         rejectsFile(`${tree}\nTree.Node(Leaf, 1, Node(Leaf, "a", Leaf))`, 'type-mismatch');
     });
@@ -599,7 +603,7 @@ swap :: (mut pair(a, b)) => mut pair(b, a)
 fn swap(mut (a, b)) (b, a)`,
                 'swap',
             ),
-        ).toBe('(mut (a, b)) => mut (b, a)');
+        ).toBe('(mut (a, b)) ={![]}> mut (b, a)');
         expect(
             definition(
                 `type counter = mut ~Float
@@ -607,7 +611,7 @@ inc :: (counter) => mut ()
 fn inc(mut ~x) {x := x + 1}`,
                 'inc',
             ),
-        ).toBe('(mut ~Float) => mut ()');
+        ).toBe('(mut ~Float) ={![]}> mut ()');
     });
     it('rejects malformed declarations and uses', () => {
         rejectsFile('type t = (a, Float)', 'unknown-type');

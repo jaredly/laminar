@@ -29,6 +29,10 @@ afterEach(() => {
 });
 
 describe('a fault met while compiling a program', () => {
+    it('names the file it was compiling when the program has a source registry', () => {
+        const found = backendError(new Error('invariant broke'), new SourceRegistry());
+        expect(found.render('main.lm', { color: false })).toContain('--> main.lm\n');
+    });
     it('is an internal backend error that says so, and keeps the thrown error as its cause', () => {
         const fault = new Error('invariant broke');
         const found = withDebug(undefined, () => backendError(fault, source));

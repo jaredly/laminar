@@ -1,6 +1,6 @@
 # Architecture review, steps 2 to 4
 
-Status: in progress
+Status: done
 Source: [architecture review](../spikes/architecture-review.md#suggested-order), findings 3, 4, 6, 10, 11 and 12
 
 Step 1 of the review is separate work on another branch. These phases do not depend on it, and avoid
@@ -107,7 +107,7 @@ Decision: this phase moves no files. The review asks for the rule first, so move
   `lowerCheckedUnits` uses, taking the elaborations and imports to lower, so `hostedDeclarations`
   and `typeAliases` are there too. Constants stay shared between tests, and errors stay per test.
 
-## Phase 7: remove the second checking path (simple) (step 4, finding 10)
+## Phase 7: remove the second checking path (simple) (step 4, finding 10) — done
 
 - Delete `checkTypedFile` and `checkItems` from `src/frontend/check.ts`, with the typed-IR imports
   that only they need, and remove the exceptions this clears from phase 4.
@@ -118,7 +118,7 @@ Decision: this phase moves no files. The review asks for the rule first, so move
 - Do not weaken a test. If the pipelines disagree about a program, stop and report it, since that is
   a finding. A test whose only purpose is to compare the two pipelines can go.
 
-## Phase 8: one hot session (complex) (step 4, finding 10)
+## Phase 8: one hot session (complex) (step 4, finding 10) — done
 
 - Extract `src/hot/session-core.ts`: one class that implements `HotSession` and owns the document,
   cells, status, stepping, pending swap and reload. It takes a `HotEngine`, an interface for what

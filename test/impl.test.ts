@@ -4,14 +4,12 @@ import { join } from 'node:path';
 import { parseSource } from '../src/parse.ts';
 
 import { executeTypedProgram } from '../src/eval-typed.ts';
-import { checkTypedFile } from '../src/frontend/check.ts';
 import { formatReports } from '../src/test-runner.ts';
 import { ItemCache, sessionOf } from '../src/item-cache.ts';
 import { runTests, checkSource, CompileError } from './backend/checked-source.ts';
 import { captureUses } from '../src/frontend/captures.ts';
 import { prepareFile } from '../src/frontend/dependencies.ts';
-import { TypeDiagnostic } from '../src/frontend/types.ts';
-import type { Linear, TopItem } from '../src/frontend/ast.ts';
+import { isTypeDecl, type Linear, type TopItem } from '../src/frontend/ast.ts';
 
 const items = (source: string): TopItem[] => {
     const report = parseSource(source);
@@ -53,12 +51,12 @@ const only = (source: string) => {
     expect(found.map((d) => `${d.code}: ${d.message}`)).toHaveLength(1);
     return found[0]!;
 };
-/** What `checkTypedFile` throws, which is the first thing it finds. */
+/** The code checking refuses `source` with, which is the first thing it finds. */
 const fileCode = (source: string) => {
     try {
-        checkTypedFile(items(source));
+        checkSource(source);
     } catch (error) {
-        if (error instanceof TypeDiagnostic) return error.code;
+        if (error instanceof CompileError) return error.code;
         throw error;
     }
     return 'accepted';
@@ -2525,8 +2523,16 @@ describe('the signature of a constant', () => {
         expect(codes('type P := Int\nimpl P {\n const x = 1\n y :: Int\n }')).toEqual([
             'orphan-declaration',
         ]);
-        expect(fileCode('a :: Int\nb :: Int\nconst b = 1')).toBe('orphan-declaration');
-        expect(fileCode('x :: Int\ntype T := Int\nconst x = 1')).toBe('orphan-declaration');
+        // Production accepts a signature that a later signature or type leaves unimplemented (see
+        // docs/tasks/orphan-signatures-accepted.md). These two cases keep the refusal that the deleted file path
+        // made, as preparation finds it: an item that a pending signature is waiting for.
+        const refusesSignature = (source: string) =>
+            prepare(source).items.some(
+                ({ item, pending }) =>
+                    pending !== undefined && (item.type === 'decl' || isTypeDecl(item)),
+            );
+        expect(refusesSignature('a :: Int\nb :: Int\nconst b = 1')).toBe(true);
+        expect(refusesSignature('x :: Int\ntype T := Int\nconst x = 1')).toBe(true);
     });
 
     it('goes with a constant that is refused', () => {

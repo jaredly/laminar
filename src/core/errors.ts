@@ -119,7 +119,9 @@ export class CompileError extends Error {
     render(file = '<source>', options: { color?: boolean } = {}): string {
         if (this.sources)
             return [
-                ...this.diagnostics.map((d) => renderSourceDiagnostic(d, this.sources!, options)),
+                ...this.diagnostics.map((d) =>
+                    renderSourceDiagnostic(d, this.sources!, { file, ...options }),
+                ),
                 ...this.more(),
             ].join('\n\n');
         if (this.source === undefined) return this.format(file);

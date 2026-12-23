@@ -18,7 +18,8 @@ import type {
 } from '../repl.ts';
 import { describeCellChanges, placeDocumentOutcome, type DocumentCell } from '../document-cells.ts';
 import type { HotDisagreement, HotStatus } from './protocol.ts';
-import { createHotSession, type HotDocumentLoader } from './session.ts';
+import { createHotSession } from './session.ts';
+import type { HotDocumentLoader } from './session-core.ts';
 
 /** Where the loop gets the document and its watched file. */
 export type HotCliHost = {
