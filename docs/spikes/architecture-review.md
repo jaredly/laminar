@@ -98,6 +98,8 @@ call that fails). Unwinding runs lens cleanups, which can call functions contain
 error should be held in a local, the global cleared while cleanups run, and then restored before
 the branch.
 
+Task: [Direct Wasm runs handlers and cleanups with a stale error](../tasks/wasm-stale-error-in-handlers.md).
+
 Evidence, using the existing generator in `test/backend/throws-programs.ts`:
 
 | Seeds 0–159 of `throwsProgram` | Agree with reference | Trap |
@@ -128,6 +130,8 @@ constantly, but `compiledRandomCases` in `test/backend/random-cases.ts` runs onl
 
 For this review the generators were run on both. TypeScript agreed on all 65 `throws` seeds and 40
 owned-lens seeds tried, and Wasm agreed on 148 owned-lens seeds.
+
+Task: [Random differential tests for Wasm and TypeScript](../tasks/wasm-ts-random-differential-tests.md).
 
 **Recommendation.** Add `wasm` to `BackendName` and run both generators on `ts` and `wasm` in CI.
 Wasm needs no toolchain and ran about two programs a second with verification on, so 40 seeds per
@@ -333,9 +337,9 @@ since that is true now and easy to lose.
   280 errors in 24 files, 85 of them in `wasm/lower.ts`. Turn on the first two now, and the third
   one directory at a time.
 - **Exports.** Of 1,244 exported values in `src/`, 81 are used in no other file and 64 only by tests.
-- **Documentation links.** 80 links to `.md` or `.ts` files in the live docs are dead, mostly
-  because plans moved to `docs/done/`. The [roadmap](../roadmap.md) still lists schema unification
-  as not started, though it is done. A link check in CI would catch both the move and the drift.
+- **Documentation links.** 31 links to `.md` or `.ts` files in the live docs are dead, mostly
+  because plans moved to `docs/done/`. A cleanup on 2026-12-22 fixed about 50 more. A link check in
+  CI would keep them fixed.
 - **Cache version.** `compilerSourceFiles` ignores a missing directory, so a CLI packaged without
   its sources would get the same version for every release and could serve stale cache entries.
   It is fine while the CLI runs from source. Make an empty file list an error before packaging it.
