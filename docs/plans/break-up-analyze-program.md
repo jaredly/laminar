@@ -143,6 +143,27 @@ that file alone before treating a timeout there as a failure.
   source id, and leave out functions and checkers. Aim for under a minute.
 - Later phases run this script as well. Put its path in this document while the work is in progress.
 
+Script: `/Users/jared/.claude/jobs/87717c8e/tmp/compare-analyze.ts` (not committed). Usage:
+`bun compare-analyze.ts <baseline-root> <current-root>`. It exits 1 on any difference or unloadable graph. It
+runs 312 graphs (38 in memory, 274 examples), each strict and deferred, in six child processes. At the
+starting commit it ran 624 checks in about 40 s, and 480 of them threw in both trees. Most example throws
+are `platform/header-context` or `platform/unauthorized-*`, since `analyzeProgram` alone has no platform
+project. Examples are checked as memory graphs under `/ex`. The script was proved to detect a change by
+relabelling one diagnostic in a temporary copy, which gave 26 differences; that copy was then removed.
+
+Pinned behavior that looks wrong (kept, for phase 4 and phase 6 to decide):
+
+- A `rejects` block that defines a built-in name, such as `fn fst(x)`, fails with `duplicate-definition`
+  from the checker. The phase 4 text says a block "may redefine a built-in, which then keeps its plain name".
+  The plain name is kept for uses (`{ fst(1) }` is refused with `mode-mismatch`), but the definition is refused.
+- When a leak withdraws `Mod.Mid`, the other withdrawn export `get` is recorded with `Mid`'s diagnostic, whose
+  primary span is at `Mid`'s declaration, not at `get`. `onTypeErrors` gets one `private-type-leak`.
+- Calling `elaborateSignature` leaves no visible trace in `rejects` settlement. The made-up `signatureOf` name
+  (fact 3) stays unbound in a `rejects` block that uses it. This is not a bug today, but phase 4 must keep it so.
+- The phase 6 suspected leak mark bug was not probed in this phase.
+
+Status: complete.
+
 If a test shows behavior that looks wrong, record it here and keep it. Fixes are separate commits.
 
 ## Phase 2: types, metadata and import merging (simple)
