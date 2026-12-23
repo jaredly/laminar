@@ -588,10 +588,11 @@ describe('the typed IR', () => {
     });
 });
 
-describe('pure mode', () => {
-    it('gives a builtin reader to a callback that takes a writable lens, as before', () => {
+describe('pure syntax', () => {
+    it('gives a builtin reader to a callback that takes a writable lens', () => {
         const source = `fn apply(f, ~s) { f(~s) }
-fn choose(c) { match c {true -> fn (~x) (dup(~x) + 3); false -> dup} }
+fn plus(~x) { dup(~x) + 3 }
+fn choose(c) { match c {true -> plus; false -> dup} }
 {let x = 2
  let f = choose(true)
  let g = choose(false)

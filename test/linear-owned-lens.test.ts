@@ -158,7 +158,7 @@ it('compiles owned lenses directly from source', () => {
 });
 
 it('rejects explicit owned lens parameters in pure syntax', () => {
-    expect(() => checkSource('fn end(mut ~c) { () }\n1', { pure: true })).toThrow(/mut/);
+    expect(() => checkSource('fn end(own ~c) { () }\n1', { pure: true })).toThrow(/own/);
 });
 
 it('allows a once closure to capture a locally owned lens in pure syntax', () => {

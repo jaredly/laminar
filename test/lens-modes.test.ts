@@ -148,12 +148,12 @@ describe('lens modes in printed types', () => {
         expect(printed(OWN_LENS)).toBe('(own ~Int) => mut Int');
     });
 
-    it('prints a writable lens with a different write type as before', () => {
+    it('prints a writable lens with a different write type', () => {
         const print = printScheme({
             quantified: [],
             body: takes(WRITE_LENS, int, bool),
         });
-        expect(print).toBe('(Int/Bool) => Int');
+        expect(print).toBe('(mut Int/Bool) => mut Int');
     });
 });
 

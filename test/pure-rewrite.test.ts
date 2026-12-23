@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { executeTypedProgram } from '@/src/eval-typed.ts';
-import { expect, it } from 'bun:test';
+import { describe, expect, it } from 'bun:test';
 import { checkSource } from '@/src/compiler-core.ts';
 import { CompileError } from '@/src/core/errors.ts';
 import { runTests } from '@/src/test-runner.ts';
@@ -12,23 +12,91 @@ function check(text: string) {
     return checkSource(text, { platform: legacySelection(), pure: true });
 }
 
-it('reports insertion points for written binders and owned types, excluding borrowed lenses and generated patterns', () => {
-    const text = 'f :: (Int, ~Int) => Int\nfn f(x, ~y) { let z = x\n if true then z else 0 }';
-    const parsed = parseSource(text);
+const run = (text: string) => executeTypedProgram(check(text)) as unknown;
+
+it('marks parameters and lets as mut, leaves the parsed tree alone, and chooses the words of written lenses', () => {
+    const parsed = parseSource(
+        'f :: (Int, ~Int, a/b) => ~Int\nfn f(x, ~y): ~Int ~{ let z = x\n y }\nmake :: (Int) => ~Int',
+    );
     expect(parsed.diagnostics).toEqual([]);
     const source = parsed.items.flatMap((i) => (i.kind === 'valid' ? [i.value] : []));
-    const result = rewritePure(source);
-    expect([...result.binderOffsets].map((i) => text.slice(i).match(/^\w+/)?.[0])).toEqual([
-        'Int',
-        'Int',
-        'x',
-        'z',
+    const before = structuredClone(source);
+    const { ast, diagnostics: rejected } = rewritePure(source);
+    expect(rejected).toEqual([]);
+    expect(source).toEqual(before);
+    expect(ast).toMatchObject([
+        {
+            ann: {
+                args: [
+                    { type: 'mut' },
+                    { type: 'lens', access: 'mut' },
+                    { type: 'lens', access: 'mut' },
+                ],
+                body: { type: 'lens', access: 'mut' },
+            },
+        },
+        {
+            args: [
+                { pat: { text: 'x' }, mut: true },
+                { pat: { type: 'lens' }, mut: true },
+            ],
+            ann: { type: 'lens', access: 'mut' },
+            body: { type: 'lens', lens: { type: 'let', mut: true } },
+        },
+        // It borrows no lens, so the one it gives is owned.
+        { ann: { body: { type: 'lens', access: 'own' } } },
     ]);
-    expect(source[1]).toMatchObject({
-        type: 'fn',
-        args: [{ pat: { text: 'x' } }, { pat: { type: 'lens' } }],
+});
+
+describe('lenses are writable borrows', () => {
+    it('writes through a parameter, written or not', () => {
+        for (const parameter of ['~x', '~x: ~Int'])
+            expect(run(`fn inc(${parameter}) { x := x + 1 }\n{ let n = 1\n inc(~n)\n n }`)).toBe(2);
+        expect(
+            run('inc :: (~Int) => ()\nfn inc(~x) { x := x + 1 }\n{ let n = 1\n inc(~n)\n n }'),
+        ).toBe(2);
     });
-    check(text);
+
+    it('takes a parameter that is only read, and lends it to one that only reads', () => {
+        const source = 'fn double(~x) { dup(~x) * 2 }\n{ let n = 4\n let d = double(~n)\n (d, n) }';
+        expect(run(source)).toEqual([8, 4]);
+        // It is still a writable lens, which is how the type is printed.
+        expect(diagnostics(`${source}\ndouble(1)`)[0]!.message).toContain('mut ~');
+    });
+
+    it('changes the type of what a lens holds', () => {
+        for (const source of [
+            'show :: (Int/String) => ()\nfn show(~x) { x := "${x}" }',
+            'fn show(~x: Int/String) { x := "${x}" }',
+        ])
+            expect(run(`${source}\n{ let n = 1\n show(~n)\n n }`)).toBe('1');
+    });
+
+    it('gives a borrowed lens from a function that borrows one', () => {
+        for (const source of [
+            'first :: (~(Int, Int)) => ~Int\nfn first(~(a, b)) ~a',
+            'fn first(~(a, b)): ~Int ~a',
+        ])
+            expect(run(`${source}\n{ let p = (1, 2)\n first(~p) := 5\n p }`)).toEqual([5, 2]);
+    });
+
+    it('gives an owned lens from a function that borrows none', () => {
+        for (const source of [
+            'fresh :: (Int) => ~Int\nfn fresh(n) ~{ lens v <- n\n v }',
+            'fn fresh(n): ~Int ~{ lens v <- n\n v }',
+        ])
+            expect(run(`${source}\n{ let c = ~fresh(3)\n c := c + 1\n dup(~c) }`)).toBe(4);
+    });
+
+    it('writes a lens in the type of a callback', () => {
+        const apply = 'apply :: ((~Int) => (), ~Int) => ()\nfn apply(f, ~x) { f(~x) }';
+        expect(run(`${apply}\n{ let n = 1\n apply(fn (~x) { x := x + 1 }, ~n)\n n }`)).toBe(2);
+        expect(
+            run(
+                'use :: ((~(Int, Int)) => ~Int) => Int\nfn use(f) { let p = (1, 2)\n f(~p) := 7\n let (a, b) = p\n a + b }\nuse(fn (~(a, b)) ~a)',
+            ),
+        ).toBe(9);
+    });
 });
 
 it('passes local closures to user and library callbacks but refuses to copy one', () => {
@@ -68,6 +136,14 @@ it('rejects dual-only forms and imports before module resolution', () => {
         ['fn f(g: linear (Int) => Int) { g(1) }', 'linear'],
         ['type T := [A]\nimpl T { derive schema }', 'derive schema'],
         ['import Stack', 'single-file'],
+        ['fn f(mut ~x) { x := 1 }', '`mut`'],
+        ['fn f(own ~x) { () }', '`own`'],
+        ['fn f(~x: mut ~Int) { x := 1 }', '`mut`'],
+        ['f :: (mut ~Int) => ()', '`mut`'],
+        ['f :: (own ~Int) => ()', '`own`'],
+        ['f :: (~Int) => mut ~Int', '`mut`'],
+        ['f :: (Int) => own ~Int', '`own`'],
+        ['f :: ((mut a/b) => ()) => ()', '`mut`'],
     ] as const) {
         expect(diagnostics(source)).toMatchObject([
             { code: 'pure-syntax', message: expect.stringContaining(form) },

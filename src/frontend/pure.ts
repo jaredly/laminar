@@ -1,18 +1,8 @@
-import {
-    names,
-    type File,
-    type Lens,
-    type Linear,
-    type Pat,
-    type Term,
-    type TopItem,
-    type Type,
-} from './ast.ts';
+import type { File, FnArg, Lens, Linear, Pat, Term, TopItem, Type } from './ast.ts';
 
 /** Translate parsed teaching syntax before name resolution. Keep the parsed tree for tooling. */
 export function rewritePure(source: File) {
     const ast = structuredClone(source);
-    const binderOffsets = new Set<number>();
     const diagnostics: { code: string; message: string; loc: number }[] = [];
     function reject(form: string, loc: number) {
         diagnostics.push({
@@ -22,11 +12,18 @@ export function rewritePure(source: File) {
         });
     }
 
+    /** A parameter or result of a written function type, which moves unless it is a lens. */
     function owned(t: Type, fallback: number): Type {
         annotation(t, fallback);
         if (t.type === 'lens' || t.type === 'mut') return t;
-        if (t.loc !== undefined) binderOffsets.add(t.loc);
         return { type: 'mut', value: t, loc: t.loc ?? fallback };
+    }
+
+    /** A written result. A function that borrows no lens can only return one it owns. */
+    function result(t: Type, borrows: boolean, fallback: number): Type {
+        const written = owned(t, fallback);
+        if (written.type === 'lens' && !borrows) written.access = 'own';
+        return written;
     }
 
     function annotation(t: Type, fallback: number, reusable = false) {
@@ -36,7 +33,9 @@ export function rewritePure(source: File) {
                 reject('`mut`', loc);
                 break;
             case 'lens':
-                if (t.access) reject('`mut`', loc);
+                if (t.access) reject(`\`${t.access}\``, loc);
+                // `~` is always writable in pure syntax.
+                t.access = 'mut';
                 annotation(t.left, loc);
                 if (t.right) annotation(t.right, loc);
                 break;
@@ -65,16 +64,24 @@ export function rewritePure(source: File) {
                     // Dependency functions are copyable top-level names.
                     if ('type' in item) annotation(item.type, item.loc, true);
                 }
-                t.body = owned(t.body, loc);
+                t.body = result(
+                    t.body,
+                    t.args.some((arg) => arg.type === 'lens'),
+                    loc,
+                );
         }
     }
 
     function bind(b: { pat: Pat; mut?: boolean }, borrowed = false) {
         if (b.mut) reject('`mut`', b.pat.loc);
-        if (borrowed || b.pat.type === 'lens') return;
-        b.mut = true;
-        // Sequences and ifs also parse as lets and cases, without a written binder.
-        if (names(b.pat).length) binderOffsets.add(b.pat.loc);
+        if (!borrowed) b.mut = true;
+    }
+
+    /** `x` becomes `mut x`, and `~x`, which is writable in pure syntax, becomes `mut ~x`. */
+    function parameter(a: FnArg) {
+        if (a.own) reject('`own`', a.pat.loc);
+        delete a.own;
+        bind(a);
     }
 
     function dependency(n: Term | Lens) {
@@ -100,9 +107,15 @@ export function rewritePure(source: File) {
                     // forbidden function type only, not an unwritten keyword.
                     if (a.typ?.type === 'fn' && a.typ.kind) delete a.mut;
                     if (a.typ) annotation(a.typ, a.pat.loc);
-                    bind(a);
+                    parameter(a);
                 }
-                if (n.ann) annotation(n.ann, n.loc);
+                if (n.ann?.type === 'lens')
+                    n.ann = result(
+                        n.ann,
+                        n.args.some((a) => a.pat.type === 'lens'),
+                        n.loc,
+                    );
+                else if (n.ann) annotation(n.ann, n.loc);
                 n.body = expression(n.body);
                 break;
             case 'let':
@@ -217,5 +230,5 @@ export function rewritePure(source: File) {
         }
         return n;
     }
-    return { ast: ast.map(item), binderOffsets, diagnostics };
+    return { ast: ast.map(item), diagnostics };
 }

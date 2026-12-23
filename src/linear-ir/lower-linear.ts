@@ -41,6 +41,7 @@ import {
     type UnwindStep,
     type ValueId,
 } from '../typed-ir/typed-ir.ts';
+import { readOnlyLenses } from '../typed-ir/read-only.ts';
 import { isNoThrows, throwsParameters, unfilledRows, withNoThrows } from './throws-rows.ts';
 import {
     boundVars,
@@ -266,6 +267,8 @@ class Lowering {
     /** The types typed IR gives its temporaries, by id. */
     private readonly types = new Map<ValueId, SemanticType>();
     private readonly flows = new Map<ValueId, SemanticFlow & { tag: 'flow' }>();
+    /** The lenses that only read, which are put back nowhere, and where each is made. */
+    private readonly readOnly = new Map<ValueId, string | undefined>();
     /** Variables not yet named after anything in the source, which a binding may rename. */
     private readonly unnamed = new WeakSet<Var>();
     /** The statements that take a variable apart, with the parts each makes. */
@@ -286,17 +289,18 @@ class Lowering {
         private readonly runtime: (definition: string) => string,
     ) {
         this.outcomes = outcomes;
-        const index = (block: IRBlock): void =>
+        const index = (block: IRBlock, lenses: ReadonlySet<ValueId>): void =>
             block.instructions.forEach((i) => {
+                if ('out' in i && lenses.has(i.out.id)) this.readOnly.set(i.out.id, i.origin);
                 if (i.op === 'try' && i.caught.type.tag === 'plain')
                     this.types.set(i.caught.id, i.caught.type.value);
                 if ('out' in i && i.out.type.tag === 'plain')
                     this.types.set(i.out.id, i.out.type.value);
                 if ('out' in i && i.out.type.tag === 'flow') this.flows.set(i.out.id, i.out.type);
-                nestedBlocks(i).forEach(index);
+                nestedBlocks(i).forEach((nested) => index(nested, lenses));
             });
-        index(body);
-        unit.functions.forEach((fn) => index(fn.body));
+        index(body, readOnlyLenses(unit, body).lenses);
+        unit.functions.forEach((fn) => index(fn.body, readOnlyLenses(unit, fn.body, fn).lenses));
     }
 
     private get statements(): Statement[] {
@@ -386,6 +390,7 @@ class Lowering {
             const type = fn.type.args[i]!;
             if (lensPlace !== undefined) {
                 if (type.tag !== 'flow') return broken('a lens parameter without a lens type');
+                if (type.lensMode === 'read') return unsupported('read-only lenses', fn.origin);
                 // The names in its pattern are paths into it, so they need no code.
                 this.checkAliases(pattern, fn.origin);
                 const slot = { place: lensPlace, path: [] };
@@ -1310,6 +1315,7 @@ class Lowering {
 
     private take(id: ValueId): Value {
         const value = this.values.get(id) ?? broken(`no temporary ${id}`);
+        if (this.readOnly.has(id)) return unsupported('read-only lenses', this.readOnly.get(id));
         this.values.delete(id);
         return value;
     }

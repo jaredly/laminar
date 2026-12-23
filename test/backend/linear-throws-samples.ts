@@ -12,10 +12,11 @@ import { lowerLinearProgram } from '@/src/linear-ir/lower-linear.ts';
 import { verifyLinearProgram } from '@/src/linear-ir/verify-linear.ts';
 import { legacySelection } from '../platforms/legacy-host.ts';
 
-/** Clears the mark on every shared read, leaving a plain `dup`. */
+/** Clears the mark on every shared read and place, leaving a plain `dup` of what is writable. */
 function withoutSharing(node: unknown): void {
     if (!node || typeof node !== 'object') return;
     if ((node as { op?: unknown }).op === 'call') delete (node as { share?: true }).share;
+    if ('shared' in node && Array.isArray(node.shared)) node.shared = [];
     Object.values(node).forEach(withoutSharing);
 }
 
