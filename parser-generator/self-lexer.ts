@@ -334,6 +334,39 @@ grammar.add('RawOption', [
             pat: { type: 'regexp', regexp: new RegExp(raw.text) },
         }),
     ),
+    // RawOption:4
+    option(
+        list(' ', b('label', 'Label'), b('pat', 'Pat'), lit('->'), rest('res', 'any', false)),
+        ({ label, pat, res, node }: { label: Id; pat: Pat; res: Node; node: Node }): RawOption => ({
+            label,
+            pat,
+            res,
+        }),
+    ),
+    // RawOption:5
+    option(
+        list(' ', b('label', 'Label'), list('"', b('text', 'id'))),
+        ({ label, text, node }: { label: Id; text: Id; node: Node }): RawOption => ({
+            label,
+            pat: { type: 'literal', text },
+        }),
+    ),
+    // RawOption:6
+    option(
+        list(' ', b('label', 'Label'), list('', lit('re'), list('"', b('raw', 'id')))),
+        ({ label, raw, node }: { label: Id; raw: Id; node: Node }): RawOption => ({
+            label,
+            pat: { type: 'regexp', regexp: new RegExp(raw.text) },
+        }),
+    ),
+]);
+
+grammar.add('Label', [
+    // Label:1
+    option(
+        list('', lit('@'), b('name', 'id')),
+        ({ name, node }: { name: Id; node: Node }): Id => name,
+    ),
 ]);
 
 function parseList(kind: Id, items: Pat[]): Pat {

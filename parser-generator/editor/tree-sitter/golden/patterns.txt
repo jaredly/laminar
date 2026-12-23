@@ -1,0 +1,95 @@
+===
+records in a let, with shorthand, renaming and a rest
+===
+fn f(p) {
+    let {x, y: (a, _), ...r} = p
+    a
+}
+---
+(source_file
+  (function_declaration
+    name: (lower_identifier "f")
+    args: (parameter
+      pat: (lower_identifier "p"))
+    body: (block
+      (let_statement
+        pat: (record_pattern
+          fields: (field_pattern
+            name: (lower_identifier "x"))
+          fields: (field_pattern
+            name: (lower_identifier "y")
+            pat: (tuple_pattern
+              items: (lower_identifier "a")
+              items: (wildcard_pattern "_")))
+          fields: (rest_pattern
+            rest: (lower_identifier "r")))
+        value: (lower_identifier "p"))
+      (lower_identifier "a"))))
+
+===
+lists, literals and lenses
+===
+match x {
+    [] -> 0
+    [a, 1.5, ...more] -> 1
+    ["s", true, 'c', 12] -> 2
+    ~Some(~a) -> 3
+}
+---
+(source_file
+  (match_expression
+    value: (lower_identifier "x")
+    cases: (match_arm
+      pat: (list_pattern "[]")
+      body: (decimal "0"))
+    cases: (match_arm
+      pat: (list_pattern
+        items: (lower_identifier "a")
+        items: (float
+          one: (decimal "1")
+          two: (decimal "5"))
+        tail: (lower_identifier "more"))
+      body: (decimal "1"))
+    cases: (match_arm
+      pat: (list_pattern
+        items: (string
+          text: (string_content "s"))
+        items: (boolean
+          bool: "true")
+        items: (char "'c'")
+        items: (decimal "12"))
+      body: (decimal "2"))
+    cases: (match_arm
+      pat: (lens_pattern
+        inner: (constructor_pattern
+          name: (upper_identifier "Some")
+          args: (lens_pattern
+            inner: (lower_identifier "a"))))
+      body: (decimal "3"))))
+
+===
+a wrapper pattern and a longer name
+===
+match x {Id.(a) -> a; Id.{b} -> b; A.B.(c) -> c}
+---
+(source_file
+  (match_expression
+    value: (lower_identifier "x")
+    cases: (match_arm
+      pat: (wrapper_pattern
+        of: (upper_identifier "Id")
+        args: (lower_identifier "a"))
+      body: (lower_identifier "a"))
+    cases: (match_arm
+      pat: (wrapper_pattern
+        of: (upper_identifier "Id")
+        fields: (field_pattern
+          name: (lower_identifier "b")))
+      body: (lower_identifier "b"))
+    cases: (match_arm
+      pat: (dotted_pattern
+        first: (upper_identifier "A")
+        second: (upper_identifier "B")
+        parts: (wrapper_arguments
+          args: (lower_identifier "c")))
+      body: (lower_identifier "c"))))

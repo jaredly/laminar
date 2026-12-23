@@ -1,0 +1,239 @@
+===
+a lens type of one name
+===
+x :: ~a
+---
+(source_file
+  (signature_declaration
+    name: (lower_identifier "x")
+    ann: (lens_type
+      left: (type_identifier
+        text: (lower_identifier "a")))))
+
+===
+a lens type into another
+===
+x :: a/b
+---
+(source_file
+  (signature_declaration
+    name: (lower_identifier "x")
+    ann: (lens_type
+      left: (type_identifier
+        text: (lower_identifier "a"))
+      right: (type_identifier
+        text: (lower_identifier "b")))))
+
+===
+a lens type of an applied type
+===
+x :: Box(a)/a
+---
+(source_file
+  (signature_declaration
+    name: (lower_identifier "x")
+    ann: (lens_type
+      name: (upper_identifier "Box")
+      args: (type_arguments
+        args: (type_identifier
+          text: (lower_identifier "a")))
+      right: (type_identifier
+        text: (lower_identifier "a")))))
+
+===
+a lens type between tuples
+===
+x :: (a, b)/(c, d)
+---
+(source_file
+  (signature_declaration
+    name: (lower_identifier "x")
+    ann: (lens_type
+      left: (tuple_type
+        items: (type_identifier
+          text: (lower_identifier "a"))
+        items: (type_identifier
+          text: (lower_identifier "b")))
+      right: (tuple_type
+        items: (type_identifier
+          text: (lower_identifier "c"))
+        items: (type_identifier
+          text: (lower_identifier "d"))))))
+
+===
+a lens type that cannot be replaced
+===
+x :: (=a, a/=b)
+---
+(source_file
+  (signature_declaration
+    name: (lower_identifier "x")
+    ann: (tuple_type
+      items: (lens_type
+        left: (type_identifier
+          text: (lower_identifier "a")))
+      items: (lens_type
+        left: (type_identifier
+          text: (lower_identifier "a"))
+        right: (type_identifier
+          text: (lower_identifier "b"))))))
+
+===
+a chain of lens types
+===
+x :: a/b/c
+---
+(source_file
+  (signature_declaration
+    name: (lower_identifier "x")
+    ann: (lens_type
+      left: (type_identifier
+        text: (lower_identifier "a"))
+      right: (lens_type
+        left: (type_identifier
+          text: (lower_identifier "b"))
+        right: (type_identifier
+          text: (lower_identifier "c"))))))
+
+===
+a lens type with an effect
+===
+x :: (~a!e, a/b![Stdout, ...e])
+---
+(source_file
+  (signature_declaration
+    name: (lower_identifier "x")
+    ann: (tuple_type
+      items: (effectful_type
+        parts: "~"
+        parts: (type_identifier
+          name: (lower_identifier "a"))
+        parts: (effect_set
+          name: (lower_identifier "e")))
+      items: (effectful_type
+        parts: (type_identifier
+          name: (lower_identifier "a"))
+        parts: "/"
+        parts: (type_identifier
+          name: (lower_identifier "b"))
+        parts: (effect_set
+          effects: (effect_name
+            name: (upper_identifier "Stdout"))
+          effects: (effect_name
+            name: (lower_identifier "e")))))))
+
+===
+a lens type in angle brackets
+===
+x :: Box<~a>
+---
+(source_file
+  (signature_declaration
+    name: (lower_identifier "x")
+    ann: (generic_type
+      name: (upper_identifier "Box")
+      args: (type_arguments
+        args: (lens_type
+          left: (type_identifier
+            text: (lower_identifier "a")))))))
+
+===
+a nested type name
+===
+x :: G.R(a)
+---
+(source_file
+  (signature_declaration
+    name: (lower_identifier "x")
+    ann: (dotted_type
+      first: (upper_identifier "G")
+      second: (upper_identifier "R")
+      parts: (type_arguments
+        args: (type_identifier
+          text: (lower_identifier "a"))))))
+
+===
+angle brackets and parentheses
+===
+x :: Box<Pair(a, Box<b>)>
+---
+(source_file
+  (signature_declaration
+    name: (lower_identifier "x")
+    ann: (generic_type
+      name: (upper_identifier "Box")
+      args: (type_arguments
+        args: (generic_type
+          name: (upper_identifier "Pair")
+          args: (type_arguments
+            args: (type_identifier
+              text: (lower_identifier "a"))
+            args: (generic_type
+              name: (upper_identifier "Box")
+              args: (type_arguments
+                args: (type_identifier
+                  text: (lower_identifier "b"))))))))))
+
+===
+function types and what they need
+===
+x :: (a, ~b) =>  once () ={log: (String) => (), !Stdout, ...r}> mut c
+---
+(source_file
+  (signature_declaration
+    name: (lower_identifier "x")
+    ann: (function_type
+      args: (type_identifier
+        text: (lower_identifier "a"))
+      args: (lens_type
+        left: (type_identifier
+          text: (lower_identifier "b")))
+      body: (modified_type
+        value: (function_type
+          needs: (needs
+            items: (type_field
+              name: (lower_identifier "log")
+              type: (function_type
+                args: (type_identifier
+                  text: (upper_identifier "String"))
+                body: (tuple_type "()")))
+            items: (effect_set
+              name: (upper_identifier "Stdout"))
+            items: (rest_type
+              rest: (lower_identifier "r")))
+          body: (modified_type
+            value: (type_identifier
+              text: (lower_identifier "c"))))))))
+
+===
+records and unions
+===
+x :: ({a: Int, b: c, ...r}, [A, B(Int), ...G.R], [], {})
+---
+(source_file
+  (signature_declaration
+    name: (lower_identifier "x")
+    ann: (tuple_type
+      items: (record_type
+        fields: (type_field
+          name: (lower_identifier "a")
+          type: (type_identifier
+            text: (upper_identifier "Int")))
+        fields: (type_field
+          name: (lower_identifier "b")
+          type: (type_identifier
+            text: (lower_identifier "c")))
+        fields: (rest_type
+          rest: (lower_identifier "r")))
+      items: (union_type
+        items: (union_case
+          name: (upper_identifier "A"))
+        items: (union_case
+          name: (upper_identifier "B")
+          args: (type_identifier
+            text: (upper_identifier "Int")))
+        items: (rest_type
+          first: (upper_identifier "G")
+          second: (upper_identifier "R")))
+      items: (union_type "[]")
+      items: (record_type "{}"))))

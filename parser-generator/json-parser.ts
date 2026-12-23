@@ -19,7 +19,7 @@ grammar.add('JSONValue', [
         Object.fromEntries([pair]),
     ),
     option(list('"', b('text', 'id')), ({ text }: { text: Id }): JSONValue => text.text),
-    option(re(/[0-9]+/), ({ node }: { node: Node }): JSONValue => +(node as Id).text),
+    option(re(/^[0-9]+$/), ({ node }: { node: Node }): JSONValue => +(node as Id).text),
 ]);
 
 grammar.add('JSONPair', [

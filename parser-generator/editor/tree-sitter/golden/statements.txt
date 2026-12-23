@@ -1,0 +1,171 @@
+===
+statements are siblings
+===
+fn f(a) {
+    let x = 1
+    let mut y = x
+    print(x)
+    y := x
+    y
+}
+---
+(source_file
+  (function_declaration
+    name: (lower_identifier "f")
+    args: (parameter
+      pat: (lower_identifier "a"))
+    body: (block
+      (let_statement
+        pat: (lower_identifier "x")
+        value: (decimal "1"))
+      (let_statement
+        pat: (lower_identifier "y")
+        value: (lower_identifier "x"))
+      (postfix_expression
+        target: (lower_identifier "print")
+        suffixes: (arguments
+          args: (lower_identifier "x")))
+      (assignment_expression
+        lens: (lower_identifier "y")
+        value: (lower_identifier "x"))
+      (lower_identifier "y"))))
+
+===
+a block of one statement
+===
+fn f(a) {
+    a
+}
+---
+(source_file
+  (function_declaration
+    name: (lower_identifier "f")
+    args: (parameter
+      pat: (lower_identifier "a"))
+    body: (block
+      (lower_identifier "a"))))
+
+===
+a nested block has its own statements
+===
+fn f(a) {
+    let x = {
+        let y = 1
+        y
+    }
+    x
+}
+---
+(source_file
+  (function_declaration
+    name: (lower_identifier "f")
+    args: (parameter
+      pat: (lower_identifier "a"))
+    body: (block
+      (let_statement
+        pat: (lower_identifier "x")
+        value: (block
+          (let_statement
+            pat: (lower_identifier "y")
+            value: (decimal "1"))
+          (lower_identifier "y")))
+      (lower_identifier "x"))))
+
+===
+an inject and a block that ends in a record
+===
+fn f() {
+    inject log = print
+    let r = 1
+    {r: r}
+}
+---
+(source_file
+  (function_declaration
+    name: (lower_identifier "f")
+    body: (block
+      (inject_statement
+        name: (lower_identifier "log")
+        value: (lower_identifier "print"))
+      (let_statement
+        pat: (lower_identifier "r")
+        value: (decimal "1"))
+      (record_expression
+        one: (record_field
+          name: (lower_identifier "r")
+          value: (lower_identifier "r"))))))
+
+===
+statements inside a lens block
+===
+fn f(a) ~{
+    let b = a
+    b.c
+}
+---
+(source_file
+  (function_declaration
+    name: (lower_identifier "f")
+    args: (parameter
+      pat: (lower_identifier "a"))
+    body: (lens_expression
+      lens: (block
+        (let_statement
+          pat: (lower_identifier "b")
+          value: (lower_identifier "a"))
+        (postfix_expression
+          target: (lower_identifier "b")
+          ops: "."
+          ops: (lower_identifier "c"))))))
+
+===
+comments and doc comments between statements
+===
+fn f() {
+    // one
+    let x = 1 // two
+
+    /* three */
+    x
+}
+---
+(source_file
+  (function_declaration
+    name: (lower_identifier "f")
+    body: (block
+      (comment "// one\n")
+      (let_statement
+        pat: (lower_identifier "x")
+        value: (decimal "1"))
+      (comment "// two\n")
+      (comment "/* three */")
+      (lower_identifier "x"))))
+
+===
+statements in a branch and in an arm
+===
+fn f(a) {
+    if a {
+        let b = 1
+        b
+    } else {
+        2
+    }
+}
+---
+(source_file
+  (function_declaration
+    name: (lower_identifier "f")
+    args: (parameter
+      pat: (lower_identifier "a"))
+    body: (block
+      (if_expression
+        parts: (lower_identifier "a")
+        parts: (block
+          (let_statement
+            pat: (lower_identifier "b")
+            value: (decimal "1"))
+          (lower_identifier "b"))
+        parts: "else"
+        parts: (block
+          (decimal "2"))))))

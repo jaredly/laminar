@@ -1,0 +1,292 @@
+===
+a function with typed, mutable and pattern arguments
+===
+fn f(a, b: Int, mut c, mut d: List(a), {x, y}: P, _) { a }
+---
+(source_file
+  (function_declaration
+    name: (lower_identifier "f")
+    args: (parameter
+      pat: (lower_identifier "a"))
+    args: (parameter
+      pat: (lower_identifier "b")
+      typ: (type_identifier
+        text: (upper_identifier "Int")))
+    args: (parameter
+      pat: (lower_identifier "c"))
+    args: (parameter
+      pat: (lower_identifier "d")
+      typ: (generic_type
+        name: (upper_identifier "List")
+        args: (type_arguments
+          args: (type_identifier
+            text: (lower_identifier "a")))))
+    args: (parameter
+      pat: (record_pattern
+        fields: (field_pattern
+          name: (lower_identifier "x"))
+        fields: (field_pattern
+          name: (lower_identifier "y")))
+      typ: (type_identifier
+        text: (upper_identifier "P")))
+    args: (parameter
+      pat: (wildcard_pattern "_"))
+    body: (block
+      (lower_identifier "a"))))
+
+===
+a function with a result type
+===
+fn add(a: Int, b: Int): Int { a + b }
+---
+(source_file
+  (function_declaration
+    name: (lower_identifier "add")
+    args: (parameter
+      pat: (lower_identifier "a")
+      typ: (type_identifier
+        text: (upper_identifier "Int")))
+    args: (parameter
+      pat: (lower_identifier "b")
+      typ: (type_identifier
+        text: (upper_identifier "Int")))
+    ann: (type_identifier
+      text: (upper_identifier "Int"))
+    body: (block
+      (infix_expression
+        left: (lower_identifier "a")
+        op: (operator "+")
+        right: (lower_identifier "b")))))
+
+===
+anonymous functions
+===
+map(xs, fn (x) {x + 1}, fn (y: Int): Int y)
+---
+(source_file
+  (postfix_expression
+    target: (lower_identifier "map")
+    suffixes: (arguments
+      args: (lower_identifier "xs")
+      args: (function_expression
+        args: (parameter
+          pat: (lower_identifier "x"))
+        body: (block
+          (infix_expression
+            left: (lower_identifier "x")
+            op: (operator "+")
+            right: (decimal "1"))))
+      args: (function_expression
+        args: (parameter
+          pat: (lower_identifier "y")
+          typ: (type_identifier
+            text: (upper_identifier "Int")))
+        ann: (type_identifier
+          text: (upper_identifier "Int"))
+        body: (lower_identifier "y")))))
+
+===
+a function argument with a function type
+===
+fn f(g: (Int, a) => a) { g(1) }
+---
+(source_file
+  (function_declaration
+    name: (lower_identifier "f")
+    args: (parameter
+      pat: (lower_identifier "g")
+      typ: (function_type
+        args: (type_identifier
+          text: (upper_identifier "Int"))
+        args: (type_identifier
+          text: (lower_identifier "a"))
+        body: (type_identifier
+          text: (lower_identifier "a"))))
+    body: (block
+      (postfix_expression
+        target: (lower_identifier "g")
+        suffixes: (arguments
+          args: (decimal "1"))))))
+
+===
+calls, chains and an index
+===
+f(1)(2).g(~x)[0]
+---
+(source_file
+  (postfix_expression
+    target: (lower_identifier "f")
+    suffixes: (arguments
+      args: (decimal "1"))
+    suffixes: (arguments
+      args: (decimal "2"))
+    suffixes: "."
+    suffixes: (lower_identifier "g")
+    suffixes: (arguments
+      args: (lens_expression
+        lens: (lower_identifier "x")))
+    suffixes: (subscript
+      index: (decimal "0"))))
+
+===
+a copy, a need, a negative number and a throw
+===
+fn f(a) { g(!a, !a.b[0], #log(1), -a) }
+---
+(source_file
+  (function_declaration
+    name: (lower_identifier "f")
+    args: (parameter
+      pat: (lower_identifier "a"))
+    body: (block
+      (postfix_expression
+        target: (lower_identifier "g")
+        suffixes: (arguments
+          args: (copy_expression
+            value: (lower_identifier "a"))
+          args: (copy_expression
+            target: (lower_identifier "a")
+            ops: "."
+            ops: (lower_identifier "b")
+            ops: (subscript
+              index: (decimal "0")))
+          args: (need_expression
+            name: (lower_identifier "log")
+            suffixes: (arguments
+              args: (decimal "1")))
+          args: (unary_expression
+            arg: (lower_identifier "a")))))))
+
+===
+a match with arms
+===
+fn f(x) {
+    match x {
+        Some(Color.Red) -> 1
+        A.B.C(y) -> y
+        mut z -> z
+        ...rest -> 2
+    }
+}
+---
+(source_file
+  (function_declaration
+    name: (lower_identifier "f")
+    args: (parameter
+      pat: (lower_identifier "x"))
+    body: (block
+      (match_expression
+        value: (lower_identifier "x")
+        cases: (match_arm
+          pat: (constructor_pattern
+            name: (upper_identifier "Some")
+            args: (constructor_pattern
+              of: (upper_identifier "Color")
+              name: (upper_identifier "Red")))
+          body: (decimal "1"))
+        cases: (match_arm
+          pat: (dotted_pattern
+            first: (upper_identifier "A")
+            second: (upper_identifier "B")
+            parts: "."
+            parts: (upper_identifier "C")
+            parts: (pattern_arguments
+              args: (lower_identifier "y")))
+          body: (lower_identifier "y"))
+        cases: (match_arm
+          pat: (lower_identifier "z")
+          body: (lower_identifier "z"))
+        cases: (match_arm
+          rest: (lower_identifier "rest")
+          body: (decimal "2"))))))
+
+===
+a match on one line
+===
+match x {Some(a) -> a; None -> 0}
+---
+(source_file
+  (match_expression
+    value: (lower_identifier "x")
+    cases: (match_arm
+      pat: (constructor_pattern
+        name: (upper_identifier "Some")
+        args: (lower_identifier "a"))
+      body: (lower_identifier "a"))
+    cases: (match_arm
+      pat: (upper_identifier "None")
+      body: (decimal "0"))))
+
+===
+a match on a lens
+===
+fn f(x) ~{
+    match ~x {
+        Some(a) -> a
+        None -> x
+    }
+}
+---
+(source_file
+  (function_declaration
+    name: (lower_identifier "f")
+    args: (parameter
+      pat: (lower_identifier "x"))
+    body: (lens_expression
+      lens: (block
+        (match_expression
+          value: (lens_expression
+            lens: (lower_identifier "x"))
+          cases: (match_arm
+            pat: (constructor_pattern
+              name: (upper_identifier "Some")
+              args: (lower_identifier "a"))
+            body: (lower_identifier "a"))
+          cases: (match_arm
+            pat: (upper_identifier "None")
+            body: (lower_identifier "x")))))))
+
+===
+a try and its arms
+===
+try f(x) catch {
+    NotFound(p) -> throw Failed(p)
+    _ -> 0
+}
+---
+(source_file
+  (try_expression
+    body: (postfix_expression
+      target: (lower_identifier "f")
+      suffixes: (arguments
+        args: (lower_identifier "x")))
+    cases: (catch_arms
+      cases: (match_arm
+        pat: (constructor_pattern
+          name: (upper_identifier "NotFound")
+          args: (lower_identifier "p"))
+        body: (throw_expression
+          value: (constructor_expression
+            fn: (upper_identifier "Failed")
+            args: (lower_identifier "p"))))
+      cases: (match_arm
+        pat: (wildcard_pattern "_")
+        body: (decimal "0")))))
+
+===
+an if with then, and nested
+===
+if a then b else if c then d else e
+---
+(source_file
+  (if_expression
+    parts: (lower_identifier "a")
+    parts: "then"
+    parts: (lower_identifier "b")
+    parts: "else"
+    parts: "if"
+    parts: (lower_identifier "c")
+    parts: "then"
+    parts: (lower_identifier "d")
+    parts: "else"
+    parts: (lower_identifier "e")))

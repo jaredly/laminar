@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { parseSource } from '../src/parse.ts';
 import { checkSource, checkTests, CompileError } from './backend/checked-source.ts';
 import { grammar } from '../src/frontend/laminar-parser.ts';
+import type { Linear, Pat } from '../src/frontend/ast.ts';
 import { readLines, readLinesTolerant } from '../parser-generator/lexer.ts';
 import type { TopItem } from '../src/frontend/ast.ts';
 
@@ -204,3 +205,31 @@ test('long whitespace suffixes remain linear and leave no damage', () => {
     expect(parseSource(text)).toMatchObject({ diagnostics: [], recoveries: [], complete: true });
     expect(performance.now() - start).toBeLessThan(1000);
 });
+
+test.each(['untrue', 'falsey', 'true_thing', 'false_positive', 'nottrue'])(
+    'boolean keywords do not match inside the identifier %s',
+    (name) => {
+        const [node] = readLines(name).nodes;
+        const expression = grammar.parse<Linear>('Linear', node!);
+        const pattern = grammar.parse<Pat>('Pat', node!);
+        expect(expression.type).toBe('success');
+        expect(pattern.type).toBe('success');
+        if (expression.type !== 'success' || pattern.type !== 'success') return;
+        expect(expression.value).toMatchObject({ type: 'id', text: name });
+        expect(pattern.value).toMatchObject({ type: 'id', text: name });
+    },
+);
+
+test.each(['true', 'false'])(
+    'the boolean literal %s still parses in expressions and patterns',
+    (text) => {
+        const [node] = readLines(text).nodes;
+        const expression = grammar.parse<Linear>('Linear', node!);
+        const pattern = grammar.parse<Pat>('Pat', node!);
+        expect(expression.type).toBe('success');
+        expect(pattern.type).toBe('success');
+        if (expression.type !== 'success' || pattern.type !== 'success') return;
+        expect(expression.value).toMatchObject({ type: 'bool', value: text === 'true' });
+        expect(pattern.value).toMatchObject({ type: 'bool', value: text === 'true' });
+    },
+);

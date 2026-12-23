@@ -1,0 +1,374 @@
+===
+a lens in an argument, and an expression
+===
+fn f(a) { g(~a.b, a.b) }
+---
+(source_file
+  (function_declaration
+    name: (lower_identifier "f")
+    args: (parameter
+      pat: (lower_identifier "a"))
+    body: (block
+      (postfix_expression
+        target: (lower_identifier "g")
+        suffixes: (arguments
+          args: (lens_expression
+            lens: (postfix_expression
+              target: (lower_identifier "a")
+              ops: "."
+              ops: (lower_identifier "b")))
+          args: (postfix_expression
+            target: (lower_identifier "a")
+            suffixes: "."
+            suffixes: (lower_identifier "b")))))))
+
+===
+a lens with an index, borrowed and read
+===
+fn f(a) { g(~a[0].b, a[0].b) }
+---
+(source_file
+  (function_declaration
+    name: (lower_identifier "f")
+    args: (parameter
+      pat: (lower_identifier "a"))
+    body: (block
+      (postfix_expression
+        target: (lower_identifier "g")
+        suffixes: (arguments
+          args: (lens_expression
+            lens: (postfix_expression
+              target: (lower_identifier "a")
+              ops: (subscript
+                index: (decimal "0"))
+              ops: "."
+              ops: (lower_identifier "b")))
+          args: (postfix_expression
+            target: (lower_identifier "a")
+            suffixes: (subscript
+              index: (decimal "0"))
+            suffixes: "."
+            suffixes: (lower_identifier "b")))))))
+
+===
+an assignment to a field
+===
+a.b := 3
+---
+(source_file
+  (assignment_expression
+    lens: (postfix_expression
+      target: (lower_identifier "a")
+      ops: "."
+      ops: (lower_identifier "b"))
+    value: (decimal "3")))
+
+===
+an assignment to an index inside a block
+===
+fn f(v) {
+    v[0].x := 1 + 2
+    v
+}
+---
+(source_file
+  (function_declaration
+    name: (lower_identifier "f")
+    args: (parameter
+      pat: (lower_identifier "v"))
+    body: (block
+      (assignment_expression
+        lens: (postfix_expression
+          target: (lower_identifier "v")
+          ops: (subscript
+            index: (decimal "0"))
+          ops: "."
+          ops: (lower_identifier "x"))
+        value: (infix_expression
+          left: (decimal "1")
+          op: (operator "+")
+          right: (decimal "2")))
+      (lower_identifier "v"))))
+
+===
+a call in a lens position
+===
+swap(x) := y
+---
+(source_file
+  (assignment_expression
+    lens: (call_expression
+      fn: (lower_identifier "swap")
+      args: (lower_identifier "x"))
+    value: (lower_identifier "y")))
+
+===
+a method call in a lens position
+===
+r.first(~a) := 1
+---
+(source_file
+  (assignment_expression
+    lens: (call_expression
+      target: (lower_identifier "r")
+      name: (lower_identifier "first")
+      args: (lens_expression
+        lens: (lower_identifier "a")))
+    value: (decimal "1")))
+
+===
+a constructor of lenses after `~`
+===
+fn f(a) ~Some(a.b)
+---
+(source_file
+  (function_declaration
+    name: (lower_identifier "f")
+    args: (parameter
+      pat: (lower_identifier "a"))
+    body: (lens_expression
+      lens: (constructor_expression
+        fn: (upper_identifier "Some")
+        args: (postfix_expression
+          target: (lower_identifier "a")
+          ops: "."
+          ops: (lower_identifier "b"))))))
+
+===
+braces around a name are a block
+===
+fn f(x) {x}
+---
+(source_file
+  (function_declaration
+    name: (lower_identifier "f")
+    args: (parameter
+      pat: (lower_identifier "x"))
+    body: (block
+      (lower_identifier "x"))))
+
+===
+braces around a field are a record
+===
+fn f() { {x: 1} }
+---
+(source_file
+  (function_declaration
+    name: (lower_identifier "f")
+    body: (block
+      (record_expression
+        one: (record_field
+          name: (lower_identifier "x")
+          value: (decimal "1"))))))
+
+===
+a block and a record as arguments
+===
+f({x}, {x: 1}, {})
+---
+(source_file
+  (postfix_expression
+    target: (lower_identifier "f")
+    suffixes: (arguments
+      args: (block
+        (lower_identifier "x"))
+      args: (record_expression
+        one: (record_field
+          name: (lower_identifier "x")
+          value: (decimal "1")))
+      args: (record_expression "{}"))))
+
+===
+a record update
+===
+{...r, x = 1, -y, -z = 2, w: 3}
+---
+(source_file
+  (record_expression
+    first: (record_spread
+      head: (lower_identifier "r"))
+    items: (record_update
+      name: (lower_identifier "x")
+      value: (decimal "1"))
+    items: (record_removal
+      name: (lower_identifier "y"))
+    items: (record_update
+      name: (lower_identifier "z")
+      value: (decimal "2"))
+    items: (record_field
+      name: (lower_identifier "w")
+      value: (decimal "3"))))
+
+===
+a wrapper: a type name, a dot and parentheses
+===
+Name.(1, 2)
+---
+(source_file
+  (postfix_expression
+    target: (upper_identifier "Name")
+    suffixes: "."
+    suffixes: (arguments
+      args: (decimal "1")
+      args: (decimal "2"))))
+
+===
+a wrapper of a record
+===
+Point.{x: 1}
+---
+(source_file
+  (postfix_expression
+    target: (upper_identifier "Point")
+    suffixes: "."
+    suffixes: (record_arguments
+      one: (record_field
+        name: (lower_identifier "x")
+        value: (decimal "1")))))
+
+===
+a field access and a method call
+===
+a.b.c(1)
+---
+(source_file
+  (postfix_expression
+    target: (lower_identifier "a")
+    suffixes: "."
+    suffixes: (lower_identifier "b")
+    suffixes: "."
+    suffixes: (lower_identifier "c")
+    suffixes: (arguments
+      args: (decimal "1"))))
+
+===
+a case of a type, bare and with an argument
+===
+f(Color.Red, Option.Some(1))
+---
+(source_file
+  (postfix_expression
+    target: (lower_identifier "f")
+    suffixes: (arguments
+      args: (postfix_expression
+        target: (upper_identifier "Color")
+        suffixes: "."
+        suffixes: (upper_identifier "Red"))
+      args: (postfix_expression
+        target: (upper_identifier "Option")
+        suffixes: "."
+        suffixes: (upper_identifier "Some")
+        suffixes: (arguments
+          args: (decimal "1"))))))
+
+===
+a wrapper in a lens position
+===
+fn f(a) ~Name.(a)
+---
+(source_file
+  (function_declaration
+    name: (lower_identifier "f")
+    args: (parameter
+      pat: (lower_identifier "a"))
+    body: (lens_expression
+      lens: (wrapper_expression
+        of: (upper_identifier "Name")
+        args: (lower_identifier "a")))))
+
+===
+a float and a field access
+===
+f(1.5, a.b)
+---
+(source_file
+  (postfix_expression
+    target: (lower_identifier "f")
+    suffixes: (arguments
+      args: (float
+        one: (decimal "1")
+        two: (decimal "5"))
+      args: (postfix_expression
+        target: (lower_identifier "a")
+        suffixes: "."
+        suffixes: (lower_identifier "b")))))
+
+===
+a typed parameter, under the value layout
+===
+fn f(a: b, c) d
+---
+(source_file
+  (function_declaration
+    name: (lower_identifier "f")
+    args: (parameter
+      pat: (lower_identifier "a")
+      typ: (type_identifier
+        text: (lower_identifier "b")))
+    args: (parameter
+      pat: (lower_identifier "c"))
+    body: (lower_identifier "d")))
+
+===
+a colon and a space under the value layout: `a: b c` is `a: (b c)`
+===
+fn f() { {a: b + c, d: e} }
+---
+(source_file
+  (function_declaration
+    name: (lower_identifier "f")
+    body: (block
+      (record_expression
+        first: (record_field
+          name: (lower_identifier "a")
+          value: (infix_expression
+            left: (lower_identifier "b")
+            op: (operator "+")
+            right: (lower_identifier "c")))
+        items: (record_field
+          name: (lower_identifier "d")
+          value: (lower_identifier "e"))))))
+
+===
+a colon and a space under the statement layout: `fn f(a): b c` is `fn (f(a): b) c`
+===
+fn f(a): Int a
+---
+(source_file
+  (function_declaration
+    name: (lower_identifier "f")
+    args: (parameter
+      pat: (lower_identifier "a"))
+    ann: (type_identifier
+      text: (upper_identifier "Int"))
+    body: (lower_identifier "a")))
+
+===
+infix, with `not` and without
+===
+fn f(a, b) { g(a + b * 2, a && not b, not a) }
+---
+(source_file
+  (function_declaration
+    name: (lower_identifier "f")
+    args: (parameter
+      pat: (lower_identifier "a"))
+    args: (parameter
+      pat: (lower_identifier "b"))
+    body: (block
+      (postfix_expression
+        target: (lower_identifier "g")
+        suffixes: (arguments
+          args: (infix_expression
+            left: (lower_identifier "a")
+            op: (operator "+")
+            right: (lower_identifier "b")
+            op: (operator "*")
+            right: (decimal "2"))
+          args: (logical_expression
+            left: (lower_identifier "a")
+            parts: (operator "&&")
+            parts: "not"
+            parts: (lower_identifier "b"))
+          args: (logical_expression
+            parts: (lower_identifier "a")))))))

@@ -27,6 +27,7 @@
         "self": "bun parser-generator/make.ts parser-generator/self.cst parser-generator/self-lexer.ts ./grammar-lexer.ts ./grammar-lexer.ts && oxfmt parser-generator/self-lexer.ts",
         "laminar-parser": "bun parser-generator/make.ts src/frontend/laminar.cst src/frontend/laminar-parser.ts ./ast.ts @/parser-generator/grammar-lexer.ts src/frontend/laminar-syntax.ts && oxfmt src/frontend/laminar-parser.ts src/frontend/laminar-syntax.ts",
         "laminar": "bun cli/laminar.ts",
+        "tree-sitter": "bun parser-generator/editor/tree-sitter/make.ts",
         "web:platforms": "bun scripts/bundle-playground-platforms.ts && bun scripts/bundle-browser-platforms.ts && oxfmt web/bundled-platform-files.ts web/browser-platforms.generated.ts web/browser-platform-views.generated.tsx",
         "web": "vite web",
         "web:precompile": "bun scripts/precompile-examples.ts",
@@ -57,7 +58,12 @@
         "react": "^19.3.1",
         "react-dom": "^19.3.1",
         "react-simple-code-editor": "^0.14.1",
+        "tree-sitter-cli": "0.27.3",
         "typescript": "^7.0.2",
-        "vite": "^8.3.8"
-    }
+        "vite": "^8.3.8",
+        "web-tree-sitter": "0.27.3"
+    },
+    "trustedDependencies": [
+        "tree-sitter-cli"
+    ]
 }
