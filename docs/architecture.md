@@ -42,6 +42,8 @@ For local iteration, start with [an explicit test file or filter](../CONTRIBUTIN
 | `bun run test:reference` | Every regression file, including the reference corpus, C and Go emission, C reachability, and extended reference tests. |
 | `bun run test:execution` | Discovers the full suite with native C and Go execution enabled, including shared corpus programs, targeted backend checks, host exports, command-line builds, and compiled random seeds. Use `bun run test:native` or `bun run test:go` for one lane. |
 | `bun run test:extended` | Reference execution of the random owned-lens, task, and throw seeds, and the algorithm reference fixtures. |
+| `bun run test:wasm` | Direct Wasm: the shared corpus on Bun and Node, runtime, platform, and bridge tests. |
+| `LAMINAR_BACKENDS=wasm bun run test:random` | 40 random owned-lens seeds and 40 throw seeds compiled and compared with the reference. Use `ts` for the TypeScript backend. |
 | `bun run test:algorithms` | Algorithm differential checks, native interoperability and malformed-input checks, and C sanitizer benchmarks. Prints the output directory for the run. |
 | `bun run test:full` | TypeScript checking, full reference and emission coverage, both execution backends, and all algorithm gates. |
 
@@ -72,10 +74,13 @@ workers live in `test/corpus/`, and `test/corpus.test.ts` checks negative
 classifications and backend restrictions. Reproduce a random failure with its
 half-open seed interval, for example
 `LAMINAR_LENS_SEEDS=29-30 bun run test:go owned-lens-random`. The throw
-generator uses `LAMINAR_THROW_SEEDS` with the same interval syntax.
+generator uses `LAMINAR_THROW_SEEDS` with the same interval syntax. For Wasm and
+TypeScript, select the backend directly, for example
+`LAMINAR_BACKENDS=wasm LAMINAR_THROW_SEEDS=29-30 bun test throws-random -t 'on seed'`.
 
-CI runs the regression, native, Go, and algorithm jobs independently and
-requires all of them to pass. The regression job reuses compatible per-file
+CI runs the regression, TypeScript, direct Wasm, native, Go, algorithm, platform,
+and playground jobs independently and requires all of them to pass. The
+TypeScript and direct Wasm jobs also run `test:random` for their backend. The regression job reuses compatible per-file
 timings to schedule work and publishes fresh timings on each run.
 
 ### Change-aware local feedback

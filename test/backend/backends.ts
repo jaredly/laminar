@@ -8,8 +8,15 @@ import { buildAndRun } from '@/src/backends/c/build.ts';
 import { buildAndRunGo } from '@/src/backends/go/build.ts';
 import { buildTs } from '@/src/backends/ts/build.ts';
 import { referenceRun } from './reference-run.ts';
-import { checkSource, compileLinear, compileSource, CompileError } from './checked-source.ts';
+import {
+    checkSource,
+    compileLinear,
+    compileSource,
+    compileWasmSource,
+    CompileError,
+} from './checked-source.ts';
 import { runJs } from '@/src/backends/js/emit.ts';
+import { runWasm } from '@/src/backends/wasm/run.ts';
 import { writeFileSync } from 'node:fs';
 import { internalOutputBindings } from './internal-output.ts';
 
@@ -19,13 +26,20 @@ const outputBindings = (source: string) =>
 
 /**
  * Execution backends for the shared corpus. Select them explicitly with
- * `LAMINAR_BACKENDS=reference,native,go,linear`. Without it, the typed-IR reference
+ * `LAMINAR_BACKENDS=reference,native,go,linear,ts,wasm`. Without it, the typed-IR reference
  * always runs, and `LAMINAR_EXEC=1` adds every compiled backend. The shared corpus also
  * runs `linear`, the value-passing backend, which needs no toolchain: see
  * `corpusBackends`.
  */
-export type BackendName = 'reference' | 'native' | 'go' | 'linear' | 'ts';
-export const backendNames: readonly BackendName[] = ['reference', 'native', 'go', 'linear', 'ts'];
+export type BackendName = 'reference' | 'native' | 'go' | 'linear' | 'ts' | 'wasm';
+export const backendNames: readonly BackendName[] = [
+    'reference',
+    'native',
+    'go',
+    'linear',
+    'ts',
+    'wasm',
+];
 const defaultBackends: readonly BackendName[] = ['reference', 'native', 'go'];
 
 export function selectedBackends(env = process.env): BackendName[] {
@@ -63,6 +77,8 @@ export function backendAvailable(name: BackendName): boolean {
         name === 'linear' ||
         // Generated TypeScript needs only Bun and the pinned compiler, both installed.
         name === 'ts' ||
+        // Direct Wasm is encoded by the compiler and runs in Bun's own engine.
+        name === 'wasm' ||
         (name === 'native' ? hasTool('clang', ['--version']) : hasTool('go', ['version']));
     if (!present && process.env.CI && selectedBackends().includes(name))
         throw Error(`Required backend toolchain missing for ${name}`);
@@ -253,6 +269,20 @@ async function expectRunOutput(name: BackendName, source: string, e: Expectation
         } finally {
             build.cleanup();
         }
+        return;
+    }
+    if (name === 'wasm') {
+        const lines = (e.stdin ?? '').split('\n');
+        let next = 0;
+        const { bytes } = compileWasmSource(source, { serviceBindings: bindings });
+        const run = runWasm(bytes, { stdin: () => lines[next++] ?? '' });
+        const actual = JSON.stringify(canonical(run.results));
+        const wanted = JSON.stringify(canonical([expected]));
+        if (actual !== wanted) throw Error(`Wasm results ${actual}, expected ${wanted}`);
+        if (run.output !== output)
+            throw Error(
+                `Wasm output ${JSON.stringify(run.output)}, expected ${JSON.stringify(output)}`,
+            );
         return;
     }
     const { code } = compileSource(source, {

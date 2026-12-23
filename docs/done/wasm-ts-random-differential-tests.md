@@ -1,6 +1,6 @@
 # Random differential tests for Wasm and TypeScript
 
-**Status:** open. Difficulty: simple.
+**Status:** done (2026-12-22). Difficulty: simple.
 
 Found by the [architecture review](../spikes/architecture-review.md#2-random-differential-tests-skip-wasm-and-typescript).
 
@@ -27,6 +27,11 @@ run them in CI. All 757 tests in `test/wasm/corpus.test.ts` pass while the direc
 For a sense of cost, a trial with IR verification on ran about two Wasm programs a second in one process.
 TypeScript agreed with the reference on 65 throw seeds and 40 owned-lens seeds, and Wasm on 148 owned-lens
 seeds, so only Wasm with `throws` should need a compiler fix.
+
+## Outcome
+
+`wasm` is a `BackendName`, and the `direct-wasm` and `typescript` CI jobs run `bun run test:random` with
+`LAMINAR_BACKENDS` set to their backend: 40 seeds of each generator.
 
 ## Done when
 
