@@ -278,7 +278,7 @@ Run only the targeted tests, not the whole suite.
 
 ## Phases
 
-Each phase ends with something that can be checked. Phase 0 decides whether the rest holds.
+Each phase ends with something that can be checked. Phase 0 decides whether phases 3 to 10 go ahead.
 
 - **Phase 0: spike, go or no-go (complex).** Write the scanner and its differential test. Hand-lower
   a hard slice: `File`, blocks and `let`, tight suffixes and calls, `Lens :=`, records and `FnArg`
