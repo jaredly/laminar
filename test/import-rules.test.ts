@@ -96,10 +96,8 @@ const EXCEPTION_GROUPS: string[][] = [
         'src/representations/verify-representations.ts -> src/concrete-ir/layout-definitions.ts',
         'src/representations/verify-representations.ts -> src/concrete-ir/layouts.ts',
     ],
-    // `frontend/check.ts` and `unit-check.ts` lower and verify typed IR, and use method evidence from
-    // `specialize/`. Phase 7 of the plan removes the second checking path in `check.ts`.
+    // `frontend/check.ts` and `unit-check.ts` lower and verify typed IR.
     [
-        'src/frontend/check.ts -> src/specialize/method-evidence.ts',
         'src/frontend/check.ts -> src/typed-ir/lower-typed.ts',
         'src/frontend/check.ts -> src/typed-ir/typed-ir.ts',
         'src/frontend/check.ts -> src/typed-ir/verify-ir.ts',

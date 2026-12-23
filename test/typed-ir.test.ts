@@ -1,8 +1,9 @@
 import { expect, it } from 'bun:test';
 import { readLines } from '../parser-generator/lexer.ts';
 import { grammar } from '../src/frontend/laminar-parser.ts';
-import type { FileItem } from '../src/frontend/ast.ts';
-import { Checker, checkTypedFile } from '../src/frontend/check.ts';
+import type { FileItem, Linear } from '../src/frontend/ast.ts';
+import { Checker } from '../src/frontend/check.ts';
+import { checkSource } from './backend/checked-source.ts';
 import { lowerTypedProgram } from '../src/typed-ir/lower-typed.ts';
 import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
 import { backendCorpus } from './backend/corpus.ts';
@@ -129,8 +130,7 @@ it('has an owned typed lowering API and a whole-file typed path', () => {
         if (parsed.type === 'failure') throw new Error('Parse failed');
         return parsed.value;
     });
-    const compiled = checkTypedFile(items);
-    expect(executeTypedProgram(compiled.program)).toBe(2);
+    expect(executeTypedProgram(checkSource(source))).toBe(2);
     const checker = new Checker(),
         ast = items[1];
     if (ast.type === 'decl') throw new Error('Expected expression');
@@ -151,7 +151,15 @@ it('materializes empty unit focuses at call boundaries without reading uninitial
 
 it('preserves all numeric literal values through JSON serialization', () => {
     for (const value of [NaN, Infinity, -Infinity, -0, 1.25]) {
-        const { program: ir } = checkTypedFile([{ type: 'number', value, loc: 0 }]);
+        // A literal that no source can write, so this case builds its program from a syntax tree.
+        const checker = new Checker();
+        const checked = checker.check({ type: 'number', value, loc: 0 } as Linear);
+        const ir = lowerTypedProgram(
+            [checked.elaboration],
+            checker.imports,
+            undefined,
+            checker.platformSelection?.authority,
+        );
         expect(Object.is(executeTypedProgram(JSON.parse(JSON.stringify(ir))), value)).toBe(true);
     }
     const huge = `${'9'.repeat(400)}.0`;
@@ -161,12 +169,7 @@ it('preserves all numeric literal values through JSON serialization', () => {
 
 it('verifies derived constructor schemas and executes their patterns', () => {
     const source = 'match Some(2) {mut Some(x) -> x; None -> 0}';
-    const items = readLines(source).nodes.map((node) => {
-        const result = grammar.parse<FileItem>('FileItem', node);
-        if (result.type === 'failure') throw new Error('Invalid constructor test');
-        return result.value;
-    });
-    const { program: ir } = checkTypedFile(items);
+    const ir = checkSource(source);
     expect(executeTypedProgram(ir)).toBe(2);
     const corrupt = structuredClone(ir);
     const construct = allInstructions(corrupt).find((i) => i.op === 'construct')!;

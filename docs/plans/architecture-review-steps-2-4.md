@@ -107,7 +107,7 @@ Decision: this phase moves no files. The review asks for the rule first, so move
   `lowerCheckedUnits` uses, taking the elaborations and imports to lower, so `hostedDeclarations`
   and `typeAliases` are there too. Constants stay shared between tests, and errors stay per test.
 
-## Phase 7: remove the second checking path (simple) (step 4, finding 10)
+## Phase 7: remove the second checking path (simple) (step 4, finding 10) — done
 
 - Delete `checkTypedFile` and `checkItems` from `src/frontend/check.ts`, with the typed-IR imports
   that only they need, and remove the exceptions this clears from phase 4.

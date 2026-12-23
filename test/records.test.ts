@@ -3,7 +3,8 @@ import { describe, expect, it } from 'bun:test';
 import { readLines } from '../parser-generator/lexer.ts';
 import { grammar } from '../src/frontend/laminar-parser.ts';
 import type { Decl, FlatItem } from '../src/frontend/ast.ts';
-import { Checker, checkTypedFile } from '../src/frontend/check.ts';
+import { Checker } from '../src/frontend/check.ts';
+import { checkSource } from './backend/checked-source.ts';
 import { TypeDiagnostic, printType } from '../src/frontend/types.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 
@@ -29,7 +30,7 @@ const typeOf = (source: string) => {
     }
     return last;
 };
-const run = (source: string) => executeTypedProgram(checkTypedFile(parseFile(source)).program);
+const run = (source: string) => executeTypedProgram(checkSource(source));
 const code = (source: string) => {
     try {
         typeOf(source);
@@ -309,11 +310,9 @@ let mut q = bump(p)
         expect(run(src)).toEqual([5, 9]);
     });
     it('fills omitted defaults at lowering, in declaration order', () => {
-        const { program } = checkTypedFile(
-            parseFile(`type P := {x: Int = 1, y: Int}
+        const program = checkSource(`type P := {x: Int = 1, y: Int}
 {let mut {x, y} = P.{y: 2}
-(x, y)}`),
-        );
+(x, y)}`);
         // The tuple is the constructed record in name order: the default x then the written y.
         expect(executeTypedProgram(program)).toEqual([1, 2]);
     });
@@ -347,9 +346,7 @@ fn bumpx(mut ~{x, y}) {
         ).toEqual(6);
     });
     it('checks as well as executes a destructuring block', () => {
-        expect(() =>
-            checkTypedFile(parseFile('{\n let mut {y, x} = {x: 1, y: 2}\n (y, x)\n}')),
-        ).not.toThrow();
+        expect(() => checkSource('{\n let mut {y, x} = {x: 1, y: 2}\n (y, x)\n}')).not.toThrow();
     });
 });
 
@@ -405,6 +402,6 @@ describe('records: attribute access', () => {
         expect(run(src)).toEqual([2, 10]);
     });
     it('checks a bare field read', () => {
-        expect(checkTypedFile(parseFile('{\n let mut r = {x: 1}\n r.x\n}')).program).toBeDefined();
+        expect(checkSource('{\n let mut r = {x: 1}\n r.x\n}')).toBeDefined();
     });
 });

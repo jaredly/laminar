@@ -3,14 +3,7 @@ import { verifyIR } from '../verification.ts';
 import { decodeDeclarationIdentity, definitionIdentity } from './identity.ts';
 import type { Bound } from './constraints.ts';
 import { freezeTree } from './elaborated.ts';
-import {
-    isTypeDecl,
-    type Decl,
-    type File,
-    type Linear,
-    type TestItem,
-    type TypeDecl,
-} from './ast.ts';
+import { type Decl, type Linear, type TestItem, type TypeDecl } from './ast.ts';
 import {
     Group,
     Inferencer,
@@ -52,22 +45,18 @@ import type { EffectSightings } from '../effect-sightings.ts';
 import type { Spot } from './mismatch.ts';
 import type { EffectEntry } from '../effects.ts';
 import { importScheme } from '../core/ir-scheme.ts';
-import { lowerTypedProgram, lowerTypedUnit } from '../typed-ir/lower-typed.ts';
-import { finalizeConstants } from '../finalize-constants.ts';
-import { resolveMethodEvidence } from '../specialize/method-evidence.ts';
+import { lowerTypedUnit } from '../typed-ir/lower-typed.ts';
 import {
     nominalCase,
     type IRScheme,
     type IRNominalType,
     type IRUnit,
-    type TypedProgram,
 } from '../typed-ir/typed-ir.ts';
 import { verifyTypedProgram } from '../typed-ir/verify-ir.ts';
 import { isLinear } from './linear.ts';
 import { desugarPlain } from './desugar-plain.ts';
 import { normalizeNeeds } from './normalize-needs.ts';
 import { normalizeAssignments } from './normalize-assignments.ts';
-import { checkingOrder, prepareFile } from './dependencies.ts';
 import type { Names } from './impls.ts';
 
 /** Checked metadata, separate from implementation elaborations. Names are supplied by a coordinator.
@@ -1299,74 +1288,6 @@ export class Checker {
         this.publish(checked);
         return { checked };
     }
-}
-
-/** Checked, verified generic IR for a whole file, in the order of the file. */
-export function checkTypedFile(
-    file: File,
-    environment: TypeEnvironment | undefined = undefined,
-    unitId = 'unit',
-): { program: TypedProgram; definitions: TypeEnvironment } {
-    const { checker, expressions } = checkItems(file, environment, unitId);
-    return {
-        program: finalizeConstants(
-            resolveMethodEvidence(
-                lowerTypedProgram(
-                    expressions.map((e) => e.elaboration),
-                    checker.imports,
-                    checker.nominalTypes,
-                    checker.platformSelection?.authority,
-                ),
-            ),
-        ),
-        definitions: checker.definitions,
-    };
-}
-
-function checkItems(
-    file: File,
-    environment: TypeEnvironment | undefined,
-    unitId: string,
-): {
-    checker: Checker;
-    expressions: CheckedExpression[];
-} {
-    const checker = new Checker(environment, unitId);
-    const orphaned = (declaration: Decl) =>
-        new TypeDiagnostic(
-            'orphan-declaration',
-            declaration.loc,
-            'Declaration has no implementation',
-        );
-    const prepared = prepareFile(file);
-    if (prepared.errors.length) throw prepared.errors[0]!.error;
-    checker.noteNames(prepared.names);
-    for (const { item, pending } of prepared.items)
-        if (pending && (item.type === 'decl' || item.type === 'test' || isTypeDecl(item)))
-            throw orphaned(pending);
-    if (prepared.orphan) throw orphaned(prepared.orphan);
-    /** By the position of the item, whatever order they are checked in. */
-    const checked: CheckedExpression[] = [];
-    for (const unit of checkingOrder(prepared)) {
-        if (unit.kind === 'types') checker.addTypes(unit.types.map((t) => t.item));
-        else if (unit.kind === 'functions') {
-            const members = checker.checkGroup(
-                unit.functions.map((f) => ({ ast: f.item, declaration: f.declaration })),
-            );
-            checker.publishGroup(members);
-            members.forEach((member, i) => (checked[unit.indices[i]!] = member));
-        } else {
-            // Only expressions and tests are steps of their own.
-            const item = unit.entry.item as Linear | TestItem;
-            if (item.type === 'test') checker.checkTest(item);
-            else checked[unit.entry.index] = checker.check(item, unit.entry.pending);
-        }
-    }
-    return {
-        checker,
-        // Holes are the items that give no expression.
-        expressions: checked.filter(() => true),
-    };
 }
 
 function project(

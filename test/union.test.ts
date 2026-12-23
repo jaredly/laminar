@@ -4,7 +4,8 @@ import { syntaxDiagnostic } from '../src/frontend/syntax-errors.ts';
 import { readLines } from '../parser-generator/lexer.ts';
 import { grammar } from '../src/frontend/laminar-parser.ts';
 import type { Decl, FlatItem } from '../src/frontend/ast.ts';
-import { Checker, checkTypedFile } from '../src/frontend/check.ts';
+import { Checker } from '../src/frontend/check.ts';
+import { checkSource } from './backend/checked-source.ts';
 import { TypeDiagnostic, printScheme } from '../src/frontend/types.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 
@@ -30,7 +31,7 @@ const typeOf = (source: string) => {
     }
     return last;
 };
-const run = (source: string) => executeTypedProgram(checkTypedFile(parseFile(source)).program);
+const run = (source: string) => executeTypedProgram(checkSource(source));
 const failure = (source: string) => {
     try {
         typeOf(source);
