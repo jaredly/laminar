@@ -420,8 +420,8 @@ const isDeclaration = (item: TopItem, allowImports: boolean) =>
     item.type === 'const' ||
     (item.type === 'fn' && !!item.name);
 
-/** A `// laminar:` line is a pragma, and its position in a session would change its meaning. */
-const pragma = /^[ \t]*\/\/[ \t]*laminar:/m;
+/** An integer pragma would have a different meaning at different positions in a session. */
+const pragma = /^[ \t]*\/\/[ \t]*laminar:[ \t]*ints\b/m;
 
 type Classified = {
     /** Source retained when the cell succeeds: up to the end of its last declaration. */
@@ -861,7 +861,7 @@ function checkCell(
                 { start: at, end: at + cell.text.slice(at).search(/\n|$/) },
                 'usage',
                 'repl-pragma',
-                'mode and integer pragmas are not supported in the REPL',
+                'integer pragmas are not supported in the REPL',
                 ['the REPL runs in the standard `pure` mode with default integers'],
             ),
         ]);

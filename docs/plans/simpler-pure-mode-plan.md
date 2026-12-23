@@ -147,7 +147,7 @@ ownership tests use the pure rewrite where appropriate. Switching playground doc
 between shared and owned results exposed a cache collision, so the interface fingerprint
 now includes ownership. Refresh the cache-key snapshots after removing mode options.
 
-### Phase 7: remove mode plumbing (simple)
+### Phase 7: remove mode plumbing (simple, complete)
 - Delete `Mode`, `modes`, `declaredMode`, `resolvePolicy`, the `--mode` flag, the module-graph
   mode checks, the per-mode platform cache and the mode parameters in the test and hot runners.
 - Strip every `// laminar: dual` line and delete `scripts/migrate-pure.ts`.

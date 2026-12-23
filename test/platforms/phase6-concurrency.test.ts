@@ -86,7 +86,6 @@ function request(
         sourceId: file,
         target: adapter,
         typeErrors: 'strict',
-        mode: 'dual',
         resolveTarget:
             adapter === 'go' ? () => goNativeTarget : () => tsTarget('phase6-concurrency'),
         ...extra,
@@ -403,8 +402,7 @@ describe('worker-queue: layout and contract', () => {
         const platform = join(root, 'platform');
         cpSync(queuePlatform, platform, { recursive: true });
         mkdirSync(join(root, 'apps'));
-        const HEADER = `// laminar: dual
-app { pf: platform "../platform" }
+        const HEADER = `app { pf: platform "../platform" }
 import pf.Log
 import pf.Queue
 import pf.Stats
@@ -544,8 +542,7 @@ async function serve(built: Built, args: string[] = [], env: Record<string, stri
     return { ...session, port };
 }
 
-const HTTP_HEADER = `// laminar: dual
-app { pf: platform "../platform" }
+const HTTP_HEADER = `app { pf: platform "../platform" }
 import pf.Http
 import pf.Log
 

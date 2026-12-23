@@ -132,7 +132,6 @@ describe('wasm-direct-node: real portable-cli package', () => {
             sourceId: helloFile,
             target: 'wasm',
             typeErrors: 'strict',
-            mode: 'dual',
         });
         expect(project.profile).toBe('wasm-direct-node');
         expect(project.adapter.id).toBe('local:portable-cli/wasm-direct-node');
@@ -150,7 +149,6 @@ describe('wasm-direct-node: real portable-cli package', () => {
             sourceId: helloFile,
             target: 'wasm',
             typeErrors: 'strict',
-            mode: 'dual',
         });
         const destination = tempDirectory('emit');
         const artifact = emitArtifact(project, { destination, cache: noCache });
@@ -187,7 +185,6 @@ describe('wasm-direct-node: real portable-cli package', () => {
                 sourceId: helloFile,
                 target: 'wasm',
                 typeErrors: 'strict',
-                mode: 'dual',
             });
             const built = build(project, tempDirectory(`built-${optimize}`), { optimize });
             expect(built.description.state).toBe('built');
@@ -473,7 +470,7 @@ impl Socket {
             ),
         );
 
-        const project = prepare(w, { mode: 'dual' });
+        const project = prepare(w);
         const validated = project.validate();
         expect(validated.ok).toBe(false);
         if (!validated.ok) {

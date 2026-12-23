@@ -293,8 +293,7 @@ it('passes a linear closure only to a function that consumes it', () => {
 
 it('carries exactly-once callback evidence through function values', () => {
     const source = (bind: string) =>
-        `// laminar: dual
-type linear Token := Int
+        `type linear Token := Int
 fn finish(mut t) { match t { mut Token.(n) -> n } }
 fn run(mut f) { f() }
 fn maybe(mut f) { if true then f() else 0 }
@@ -546,8 +545,7 @@ it('runs a move on the reference evaluator', () => {
 });
 
 it('verifies in typed IR that each owned lens ends exactly once', () => {
-    const source = `// laminar: dual
-${net}fn choose(flag, mut ~c) { if flag then handle("a", ~c) else () }
+    const source = `${net}fn choose(flag, mut ~c) { if flag then handle("a", ~c) else () }
 { try {choose(true, ~connection(1))} catch {_ -> ()} }`;
     const forged = (edit: (cleanup: { kind: string }[]) => void) => {
         const program = structuredClone(

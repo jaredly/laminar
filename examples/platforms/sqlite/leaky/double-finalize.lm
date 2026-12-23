@@ -1,4 +1,3 @@
-// laminar: dual
 // rejected: use-after-move. Releasing a statement twice.
 app { pf: platform "../platform" }
 import pf.Console

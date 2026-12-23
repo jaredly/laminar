@@ -447,8 +447,7 @@ const inputHotBundle = Bun.build({
     return build.outputs[0]!.text();
 });
 
-const inputHotSource = `// laminar: dual
-app { pf: platform "./platforms/hot-input-fixture" }
+const inputHotSource = `app { pf: platform "./platforms/hot-input-fixture" }
 type Config := {size: Int}
 impl Config {
     derive schema

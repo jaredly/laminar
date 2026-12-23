@@ -39,7 +39,6 @@ export type { RecoveredDefinition } from './frontend/elaborated.ts';
 // The checking helpers live in `unit-check.ts`, which neither this module nor the module
 // layers import in a cycle; `typeDiagnostic` is re-exported here so the public API is unchanged.
 export { typeDiagnostic } from './frontend/unit-check.ts';
-export { resolvePolicy } from './frontend/policy.ts';
 export type { TypeErrorMode } from './frontend/policy.ts';
 export type { CheckedRejection, CheckedTest, TestFailure } from './frontend/unit-check.ts';
 

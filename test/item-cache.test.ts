@@ -203,7 +203,7 @@ describe('editing one item of a large file', () => {
         both(largeFile(), {}, cache);
         const text = largeFile().replace(
             'fn user1(x: Int) { base(x) }',
-            'fn user1(x: Int) {\n    let y = base(x)\n    y\n}',
+            'fn user1(x: Int) {\n    let mut y = base(x)\n    y\n}',
         );
         const after = both(text, {}, cache);
         // user1 alone: user2 uses it as before, so it is restored.
@@ -256,30 +256,27 @@ test "scaled" {
 viaBuild(3)
 `;
 
-// The file has a constant, so it is dual.
-const dual = { mode: 'dual' } as const;
-
 describe('items of every kind', () => {
     it('are restored where they moved to', () => {
-        both(richFile, {}, cache, dual);
+        both(richFile, {}, cache);
         const moved = richFile
             .replace(/\n/g, '\n\n// between the items\n')
             .replace('fn add(a, b) { a + b }', 'fn add(a,   b) {\n    a + b\n}')
             .replace('type Pt := { x: Int, y: Int }', 'type Pt := {\n    x: Int,\n    y: Int,\n}');
-        const after = both(moved, {}, cache, dual);
+        const after = both(moved, {}, cache);
         expect(after.cached).toBe(0);
         expect(cache.stats.rebased).toBeGreaterThan(5);
-        expect(both(richFile, {}, cache, dual).cached).toBe(0);
+        expect(both(richFile, {}, cache).cached).toBe(0);
     });
 
     it('re-check what an edit reaches, tests and expressions among it', () => {
-        both(richFile, {}, cache, dual);
+        both(richFile, {}, cache);
         // `add` is the same to its users, so its tests and expression are restored.
         const body = richFile.replace('fn add(a, b) { a + b }', 'fn add(a, b) { b + a }');
-        expect(both(body, {}, cache, dual).cached).toBe(1);
+        expect(both(body, {}, cache).cached).toBe(1);
         // A new field changes `Pt`, and what is built from it, and the tests that run them.
         const field = richFile.replace('{ x: Int, y: Int }', '{ x: Int, y: Int, z: Int = 0 }');
-        const after = both(field, {}, cache, { typeErrors: 'defer', mode: 'dual' });
+        const after = both(field, {}, cache, { typeErrors: 'defer' });
         expect(after.cached).toBeGreaterThan(3);
     });
 

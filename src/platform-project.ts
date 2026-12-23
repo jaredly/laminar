@@ -123,7 +123,7 @@ function failure(code: string, message: string, source?: SourceUnit): CompileErr
 
 export type PlatformProjectRequest = Pick<GraphOptions, 'sourceRoot' | 'pure'> &
     Required<Pick<CheckOptions, 'typeErrors'>> &
-    Pick<CheckOptions, 'ints' | 'mode' | 'onTypeErrors'> & {
+    Pick<CheckOptions, 'ints' | 'onTypeErrors'> & {
         /** The application root as the user named it. */
         file: string;
         text: string;
@@ -348,7 +348,6 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
             adapterId: request.adapterId,
             sourceRoot,
             ints: request.ints,
-            mode: request.mode,
             pure: request.pure,
             typeErrors: request.typeErrors,
             onTypeErrors: request.onTypeErrors,
@@ -408,7 +407,6 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
         target,
         sourceRoot,
         ints: request.ints,
-        mode: request.mode,
         pure: request.pure,
         typeErrors: request.typeErrors,
         onTypeErrors: request.onTypeErrors,

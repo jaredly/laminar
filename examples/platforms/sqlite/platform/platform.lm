@@ -1,4 +1,3 @@
-// laminar: dual
 platform "local:sqlite"
 requires {
     main :: (~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()

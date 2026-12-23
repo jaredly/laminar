@@ -1,4 +1,3 @@
-// laminar: dual
 type Host := []
 
 // The one hosted operation: a callback that takes a compound value. The host receives the

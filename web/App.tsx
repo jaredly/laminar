@@ -1,5 +1,4 @@
 import React from 'react';
-import { declaredMode } from '../src/frontend/mode.ts';
 import { CompilerPane, type CompilerView } from './CompilerPane.tsx';
 import { ReplPane, ReplStatus } from './ReplPane.tsx';
 import { SourceEditor, type SourceEditorHandle } from './SourceEditor.tsx';
@@ -51,7 +50,6 @@ export function App() {
     const [backend, setBackend] = React.useState<Backend>(defaultBackend);
     const [preferredView, setPreferredView] = React.useState<View>('repl');
     const [formatError, setFormatError] = React.useState('');
-    const mode = declaredMode(code) ?? 'pure';
     React.useEffect(() => setFormatError(''), [code]);
     const engine = replEngine(backend);
     const disabledReason = engine === undefined ? missingRunner(backend) : undefined;
@@ -180,7 +178,7 @@ export function App() {
                     <SourceEditor ref={editor} value={code} onChange={changeCode} />
                     <footer className="panel-footer">
                         <span>
-                            Laminar · {typeof mode === 'string' ? `${mode} mode` : 'Unknown mode'}
+                            Laminar · {path?.includes('/pure/') ? 'pure mode' : 'dual mode'}
                         </span>
                         <span>{code.split('\n').length} lines</span>
                     </footer>
@@ -261,7 +259,7 @@ export function App() {
                         view={view === 'repl' ? undefined : view}
                         backend={backend}
                         {...inspection}
-                        dualMode={mode === 'dual'}
+                        dualMode={!path?.includes('/pure/')}
                         scope={repl.state.scope}
                         onJump={(loc) => editor.current?.focusAt(loc)}
                     />

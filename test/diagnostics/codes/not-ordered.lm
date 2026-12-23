@@ -1,3 +1,2 @@
-// laminar: dual
 fn less(mut x, mut y) { x < y }
 {less(true, false)}

@@ -375,8 +375,7 @@ const say = `fn say(mut s) {
     try { print(s) } catch { _ -> () }
 }
 `;
-const dual = `// laminar: dual
-type linear Tok := Int
+const dual = `type linear Tok := Int
 ${say}fn close(mut t) {
     let Tok.(_) = t
     ()
@@ -616,8 +615,7 @@ fn f(mut b) { if b { 1 + "x" } else { 2 + true } }
         output: 'pre\nuse\nrestore\n',
     },
     'value used after it moved': {
-        source: `// laminar: dual
-${say}fn eat(mut v) { () }
+        source: `${say}fn eat(mut v) { () }
 fn f() {
     let mut v = [1, 2]
     eat(v)
@@ -909,8 +907,7 @@ describe('signed stubs', () => {
     );
 
     it('keeps dual-mode ownership contracts', () => {
-        const source = `// laminar: dual
-type linear Token := Int
+        const source = `type linear Token := Int
 bad :: (mut Token) => Int
 fn bad(mut t) { "no" }
 shared :: (a) => a

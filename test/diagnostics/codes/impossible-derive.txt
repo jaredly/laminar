@@ -1,5 +1,5 @@
 type error [impossible-derive]: Cannot derive eq: the backing contains functions or opaque data without derived equality
-  --> codes/impossible-derive.lm:3:17
+  --> codes/impossible-derive.lm:2:17
     |
-  3 | impl Callback { derive eq }
+  2 | impl Callback { derive eq }
     |                 ^^^^^^^^^

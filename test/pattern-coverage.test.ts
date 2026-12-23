@@ -245,12 +245,12 @@ it('independently rejects a forged incomplete borrowed match', () => {
 });
 
 it('enforces whole-pattern coverage in both language modes', () => {
-    for (const mode of ['pure', 'dual'] as const) {
+    for (const pure of [false, true]) {
         expect(
-            executeTypedProgram(checkSource('match false {true -> 1\n false -> 2}', { mode })),
+            executeTypedProgram(checkSource('match false {true -> 1\n false -> 2}', { pure })),
         ).toBe(2);
         expect(() =>
-            checkSource('match (true, false) {(true, true) -> 1\n (false, false) -> 2}', { mode }),
+            checkSource('match (true, false) {(true, true) -> 1\n (false, false) -> 2}', { pure }),
         ).toThrow('These patterns do not cover every value');
     }
 });

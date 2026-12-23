@@ -39,7 +39,7 @@ import { textKind, type EmitCache, type EmitKind } from './emit-cache.ts';
 import type { CompileSession, OptimizationMemo } from './cache-types.ts';
 import { lowerTs } from './backends/ts/lower.ts';
 
-export { CompileError, checkSource, checkSourceWithItems, resolvePolicy } from './frontend.ts';
+export { CompileError, checkSource, checkSourceWithItems } from './frontend.ts';
 export type { TopLevelItem, ThrownCase } from './frontend.ts';
 export {
     throwProvenancePaths,

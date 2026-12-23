@@ -1,4 +1,3 @@
-// laminar: dual
 // Interactive console operations. Blocking: this is a demo platform, not a production one.
 type Console := {}
 impl Console {

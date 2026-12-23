@@ -1,5 +1,5 @@
 type error [non-exhaustive-match]: This match does not handle B of [A, B, ...a]; add an arm for it, or a catch-all
-  --> codes/non-exhaustive-match.lm:8:9
+  --> codes/non-exhaustive-match.lm:7:9
     |
-  8 |         A -> 1
+  7 |         A -> 1
     |         ^

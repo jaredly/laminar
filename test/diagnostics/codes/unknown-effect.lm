@@ -1,3 +1,2 @@
-// laminar: dual
 f :: () ={!Stdot}> mut ()
 fn f() { () }

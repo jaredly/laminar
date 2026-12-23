@@ -1,4 +1,3 @@
-// laminar: dual
 fn readBytesValues(i, ~v) {
     if i == Vector.size(~v) then () else {
         v[i] := U8.fromInteger(readInt())

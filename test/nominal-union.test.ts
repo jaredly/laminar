@@ -771,8 +771,7 @@ describe('IR identity', () => {
 
 describe('recursive values', () => {
     // Built, narrowed through `...rest`, half built when an error is thrown, and wrapped.
-    const source = `// laminar: dual
-type Tree := [Leaf, Node(Tree, String, Tree)]
+    const source = `type Tree := [Leaf, Node(Tree, String, Tree)]
 type Named := {name: String, tree: Tree}
 build :: (Int) => mut Tree
 fn build(n) {
@@ -840,8 +839,7 @@ int main(void) {
 
 describe('records partly moved out of', () => {
     // Each way something is left behind in, or taken out of, a boxed record.
-    const source = `// laminar: dual
-type Node := {name: String, tags: Vector(String), next: Option(Node)}
+    const source = `type Node := {name: String, tags: Vector(String), next: Option(Node)}
 build :: (Int) => mut Node
 fn build(i) {
     if i < 1 then {

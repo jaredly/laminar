@@ -1,4 +1,3 @@
-// laminar: dual
 // accepted. Independently scoped statement lenses and a second connection, each
 // released on every checked exit.
 app { pf: platform "../platform" }

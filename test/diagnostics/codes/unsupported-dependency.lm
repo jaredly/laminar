@@ -1,4 +1,3 @@
-// laminar: dual
 fn bump(~x) { x := x + #k }
 {
  inject k = 1

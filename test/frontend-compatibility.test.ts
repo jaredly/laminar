@@ -8,26 +8,23 @@ import { TypeDiagnostic } from '../src/frontend/types.ts';
 import { analyzeProgram } from './module-check.ts';
 import { legacySelection } from './platforms/test-host.ts';
 
-type Mode = 'pure' | 'dual';
-
 /** `'OK'`, or the code of the diagnostic: of the root, of the signature, or of the mismatch. */
 function verdict(
     text: string,
     signature: string,
-    mode: Mode = 'pure',
     options: CompatibilityOptions = {},
     name = 'main',
 ): string {
     const checked = analyzeProgram(
         { id: '/app/main.lm', path: '/app/main.lm', text },
-        { mode, platformSelection: legacySelection(mode === 'dual') },
+        { platformSelection: legacySelection(true) },
     );
     const id = checked.rootScope.values.get(name)!;
     const entry = [...checked.root.interface.values.values()].find((v) => v.definition === id)!;
     try {
         const required = checked.root.elaborateSignature(signature);
         const result = isCompatible(entry.scheme, required, {
-            linearTypes: mode === 'dual',
+            linearTypes: true,
             types: checked.root.interface.types,
             ...options,
         });
@@ -66,7 +63,7 @@ describe('isCompatible: shapes', () => {
     });
 
     it('compares function parameters, and nested function types', () => {
-        expect(verdict('fn main(f) { f() }', '(() => ()) => ()')).toBe('OK');
+        expect(verdict('fn main(f: () => ()) { f() }', '(() => ()) => ()')).toBe('OK');
         expect(verdict('fn main(f: (Int) => Int) { () }', '((Int) => Int) => ()')).toBe('OK');
         expect(verdict('fn main(f: (Int) => String) { () }', '((Int) => Int) => ()')).toBe(
             'type-mismatch',
@@ -99,8 +96,7 @@ describe('isCompatible: polymorphism', () => {
 
 describe('isCompatible: ownership modes', () => {
     it('rejects a parameter that is shared where an owned one is required, and the reverse', () => {
-        expect(verdict('fn main(x) { () }', '(~Int) => ()', 'pure')).toBe('mode-mismatch');
-        expect(verdict('fn main(x) { () }', '(~Int) => ()', 'dual')).toBe('mode-mismatch');
+        expect(verdict('fn main(x) { () }', '(~Int) => ()')).toBe('mode-mismatch');
         expect(verdict('fn main(x: Int) { x }', '(~Int) => Int')).toBe('mode-mismatch');
     });
 
@@ -122,34 +118,22 @@ describe('isCompatible: resource types', () => {
 
     it('rejects an owned linear parameter against either spelling', () => {
         expect(
-            verdict(
-                `${token}fn main(mut t) { match t { mut Token.(n) -> () } }`,
-                '(~Token) => ()',
-                'dual',
-            ),
+            verdict(`${token}fn main(mut t) { match t { mut Token.(n) -> () } }`, '(~Token) => ()'),
         ).toBe('mode-mismatch');
         expect(
-            verdict(
-                `${token}fn main(mut t) { match t { mut Token.(n) -> () } }`,
-                '(Token) => ()',
-                'dual',
-            ),
+            verdict(`${token}fn main(mut t) { match t { mut Token.(n) -> () } }`, '(Token) => ()'),
         ).toBe('mode-mismatch');
     });
 
     it('rejects a linear value where it would be duplicated or dropped', () => {
-        expect(verdict(`${token}fn main(t) { () }`, '(Token) => ()', 'dual')).toBe('dup-linear');
-        expect(verdict(`${token}fn main() { Token.(1) }`, '() => Token', 'dual')).toBe(
-            'linear-plain',
-        );
-        expect(verdict(`${token}fn main(mut x) { x }`, '(Token) => Token', 'dual')).toBe(
-            'linear-plain',
-        );
+        expect(verdict(`${token}fn main(t) { () }`, '(Token) => ()')).toBe('dup-linear');
+        expect(verdict(`${token}fn main() { Token.(1) }`, '() => Token')).toBe('linear-plain');
+        expect(verdict(`${token}fn main(mut x) { x }`, '(Token) => Token')).toBe('linear-plain');
     });
 
     it('accepts a generic definition and a signature of no linear type', () => {
-        expect(verdict(`${token}fn main(x) { x }`, '(a) => a', 'dual')).toBe('OK');
-        expect(verdict(`${token}fn main() { 1 }`, '() => Int', 'dual')).toBe('OK');
+        expect(verdict(`${token}fn main(x) { x }`, '(a) => a')).toBe('OK');
+        expect(verdict(`${token}fn main() { 1 }`, '() => Int')).toBe('OK');
     });
 });
 
@@ -198,17 +182,10 @@ describe('isCompatible: thrown errors', () => {
     it('lets defer mode accept the cases a signature does not list when their payloads agree', () => {
         const defer = { allowEntryThrows: true };
         const other = `${boom}type Other := {}\nfn main() { throw Other(1) }`;
-        expect(verdict(other, '() ={[Boom(Int)]}> ()', 'pure', defer)).toBe('OK');
-        expect(verdict(`${boom}fn main() { throw Boom(1) }`, '() ={[]}> ()', 'pure', defer)).toBe(
-            'OK',
-        );
+        expect(verdict(other, '() ={[Boom(Int)]}> ()', defer)).toBe('OK');
+        expect(verdict(`${boom}fn main() { throw Boom(1) }`, '() ={[]}> ()', defer)).toBe('OK');
         expect(
-            verdict(
-                `${boom}fn main() { throw Boom(1) }`,
-                '() ={[Boom(String)]}> ()',
-                'pure',
-                defer,
-            ),
+            verdict(`${boom}fn main() { throw Boom(1) }`, '() ={[Boom(String)]}> ()', defer),
         ).toBe('throws-mismatch');
     });
 });

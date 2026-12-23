@@ -1,4 +1,3 @@
-// laminar: dual
 fn f() { "hi }
 
 f()

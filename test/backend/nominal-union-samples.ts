@@ -334,8 +334,7 @@ export const linearWrapperSamples = [
         name: 'a channel of jobs held in a wrapper',
         // The C backend has no channels.
         backends: ['reference', 'go'],
-        source: `// laminar: dual
-type Job := () ={![]}> mut Int
+        source: `type Job := () ={![]}> mut Int
 fn work(jobs, out) {
     match chanRecv(jobs) {
         mut Job.(run) -> chanSend(out, run())
@@ -353,8 +352,7 @@ fn work(jobs, out) {
     },
     {
         name: 'an owned lens over a linear wrapper',
-        source: `// laminar: dual
-type linear Conn := Int
+        source: `type linear Conn := Int
 fn recordOutput(text) {try {print(text)} catch {IoError(_) -> ()}}
 fn finish(mut c) {
     match c {
@@ -480,8 +478,7 @@ const tail = node('b3', none, ['y4']);
 export const recordFieldSamples = [
     {
         name: 'a borrowed match leaves the other fields of a record usable',
-        source: `// laminar: dual
-{
+        source: `{
     let mut r = {a: Some("a"), b: "b", c: 0}
     match ~r.a {
         Some(x) -> {
@@ -503,8 +500,7 @@ export const recordFieldSamples = [
     },
     {
         name: 'an alias of a field of a nominal record leaves its siblings usable',
-        source: `// laminar: dual
-type Inner := {c: Option(String), d: String}
+        source: `type Inner := {c: Option(String), d: String}
 type Outer := {a: Inner, b: String}
 {
     let mut r = Outer.{a: Inner.{c: Some("c"), d: "d"}, b: "b"}
@@ -861,8 +857,7 @@ fn times(mut x) { x * 5 }
     {
         // The spread value is a shared read, so its box is not the spread's to empty.
         name: 'a plain record is spread while it is still in use',
-        source: `// laminar: dual
-${chain}go :: (Node) => String
+        source: `${chain}go :: (Node) => String
 fn go(n) {
     let m = Node.{...n, name: "copy \${n.name}"}
     "\${m.name} \${n.name}"
@@ -874,8 +869,7 @@ run(1)`.replace('name: "copy', 'name = "copy'),
     },
     {
         name: 'linear fields are moved out, refilled and spread',
-        source: `// laminar: dual
-type linear Conn := Int
+        source: `type linear Conn := Int
 close :: (mut Conn) => mut String
 fn close(mut c) {
     match c {

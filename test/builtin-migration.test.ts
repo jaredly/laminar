@@ -150,17 +150,17 @@ impl Local { fn size(x) { x + 1 } }
     expect(executeTypedProgram(checkSource(source))).toEqual([3, 4, 5, 7]);
 });
 
-for (const mode of ['pure', 'dual'] as const) {
-    it(`${mode}: all moved operations have qualified success examples`, () => {
+{
+    it(`all moved operations have qualified success examples`, () => {
         const source = `try {
- let ${mode === 'dual' ? 'mut ' : ''}v = Vector.array(3, 7)
+ let mut v = Vector.array(3, 7)
  Vector.swapElements(0, 2, ~v)
  let n = { let s = ~Vector.slice(1, 3, ~v)\n Vector.size(~s) }
  (n, String.charList("a"), Char.code(Char.fromCode(97)), Float.fromInt(2),
   Float.round(2.5), Float.floor(2.5), Float.ceil(2.5), Float.trunc(2.5),
   Int.fromInteger(U8.fromInteger(257)), U32.fromInteger(2), U64.fromInteger(3), Bool.not(false))
 } catch { _ -> (0, [], 0, 0.0, 0, 0, 0, 0, 0, U32.fromInteger(0), U64.fromInteger(0), false) }`;
-        expect(executeTypedProgram(checkSource(source, { mode }))).toEqual([
+        expect(executeTypedProgram(checkSource(source))).toEqual([
             2,
             ['a'],
             97,
@@ -175,23 +175,23 @@ for (const mode of ['pure', 'dual'] as const) {
             true,
         ]);
     });
-    it(`${mode}: recognizes the native reader while a removed spelling is bound locally`, () => {
+    it(`recognizes the native reader while a removed spelling is bound locally`, () => {
         const source = `try {
  let size = fn (x) { x + 1 }
- let ${mode === 'dual' ? 'mut ' : ''}v = [:1, 2:]
+ let mut v = [:1, 2:]
  v[0] := Vector.size(~v)
  (v, size(6))
 } catch { _ -> ([::], 0) }`;
-        expect(executeTypedProgram(checkSource(source, { mode }))).toEqual([[2, 2], 7]);
+        expect(executeTypedProgram(checkSource(source))).toEqual([[2, 2], 7]);
     });
-    it(`${mode}: preserves generated operators, indexing and vector literals under shadowing`, () => {
+    it(`preserves generated operators, indexing and vector literals under shadowing`, () => {
         const lexical = `fn array(x) { x }
 fn size(x) { x }
 fn slice(x) { x }
-try { let ${mode === 'dual' ? 'mut ' : ''}v = [:1, 2:]
+try { let mut v = [:1, 2:]
  (not false, dup(~v[0]) + 2, Vector.size(~v), array(size(slice(4))))
 } catch { _ -> (false, 0, 0, 0) }`;
-        expect(executeTypedProgram(checkSource(lexical, { mode }))).toEqual([true, 3, 2, 4]);
+        expect(executeTypedProgram(checkSource(lexical))).toEqual([true, 3, 2, 4]);
     });
 }
 
@@ -201,7 +201,7 @@ for (const [body, code] of [
     ['{ let mut v = [:Ticket.(1):]\n () }', 'linear-unconsumed'],
 ] as const) {
     it(`preserves linear-element vector bounds: ${code}: ${body}`, () => {
-        expect(() => checkSource(`type linear Ticket := Int\n${body}`, { mode: 'dual' })).toThrow(
+        expect(() => checkSource(`type linear Ticket := Int\n${body}`)).toThrow(
             expect.objectContaining({ code }),
         );
     });

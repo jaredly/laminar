@@ -277,7 +277,6 @@ describe('malformed and unsupported input', () => {
         ['a hosted declaration', 'hosted op :: (Int) => Int', 'unsupported'],
         ['an effect declaration', 'effect Log', 'unsupported'],
         ['a resource declaration', 'type resource Handle', 'unsupported'],
-        ['a mode pragma', '// laminar: dual\nfn f(x) { x }', 'unsupported'],
         ['an integer pragma', '// laminar: ints exact\n1', 'unsupported'],
     ];
     for (const [name, text, phase] of rejected)
@@ -293,6 +292,11 @@ describe('malformed and unsupported input', () => {
             expect(s.programs).toEqual([]);
             if (phase === 'unsupported') expect(out.phase).toBe('unsupported');
         });
+
+    it('treats former mode directives as ordinary comments', () => {
+        const session = new Session();
+        expect(session.submit('// laminar: pure\nfn f(x) { x }').kind).not.toBe('error');
+    });
 
     it('explains an unsupported item at its position', () => {
         const s = new Session();
@@ -1005,8 +1009,7 @@ describe('Direct Wasm prompt execution', () => {
         expect(plain.kind === 'expression' && typeof plain.sources).toBe('object');
         expect(plain.kind === 'expression' && plain.hosted).toBeUndefined();
 
-        const demo = `// laminar: dual
-app { pf: platform "./platforms/demo-io" }
+        const demo = `app { pf: platform "./platforms/demo-io" }
 import pf.Console
 
 fn main() { Console.print("hosted") }

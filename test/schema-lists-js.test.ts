@@ -101,7 +101,6 @@ const host = () =>
     new MemoryModuleHost({ '/app/Model.lm': modelModule, '/app/Shape.lm': shapeModule });
 const interfaces = analyzeProgram(root('import Model\nimport Shape\n1'), {
     host: host(),
-    mode: 'dual',
 }).interfaces;
 
 type Shape = { kind: string; [key: string]: any };
@@ -265,7 +264,7 @@ fn detail(errors: List(Schema.ValidationError)): String {
 `;
 
 const execute = (text: string, maxSteps = 200_000_000) =>
-    executeTypedProgram(checkProgram(root(text), { host: host(), mode: 'dual' }), { maxSteps });
+    executeTypedProgram(checkProgram(root(text), { host: host() }), { maxSteps });
 
 /** The summary function of each root type. */
 const summaryOf = (name: string) => (name === 'Model' ? 'Model.summary' : 'Shape.show');
@@ -889,7 +888,6 @@ const recursiveFiles = {
 const recursiveImports = 'import Tree\nimport Chain\nimport A\nimport Doc\n';
 const recursiveInterfaces = analyzeProgram(root(`${recursiveImports}1`), {
     host: new MemoryModuleHost(recursiveFiles),
-    mode: 'dual',
 }).interfaces;
 const recursiveArtifact = (file: string, name: string) => {
     const artifact = generateSchemaArtifact(
@@ -905,10 +903,9 @@ const pairArtifact = recursiveArtifact('A', 'A');
 const docArtifact = recursiveArtifact('Doc', 'Doc');
 
 const executeRecursive = (text: string, maxSteps = 200_000_000) =>
-    executeTypedProgram(
-        checkProgram(root(text), { host: new MemoryModuleHost(recursiveFiles), mode: 'dual' }),
-        { maxSteps },
-    );
+    executeTypedProgram(checkProgram(root(text), { host: new MemoryModuleHost(recursiveFiles) }), {
+        maxSteps,
+    });
 
 const leafValue = (n: number) => ({ tag: 'Leaf', items: [String(n)] });
 const branchValue = (...kids: unknown[]) => ({ tag: 'Branch', items: [kids] });

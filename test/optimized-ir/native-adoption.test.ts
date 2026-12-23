@@ -116,17 +116,17 @@ test('independent representation and concrete verification reject forged native/
 const cases = [
     {
         name: 'String owned snapshot retains C backing',
-        source: '// laminar: dual\n{let mut x = "before"\nlet snapshot = dup(~x)\nx := "after"\n(snapshot,x)}',
+        source: '{let mut x = "before"\nlet snapshot = dup(~x)\nx := "after"\n(snapshot,x)}',
         expected: ['before', 'after'],
     },
     {
         name: 'String shared scalar read retains C backing',
-        source: '// laminar: dual\n{let x = "hello"\n(dup(x),x,x)}',
+        source: '{let x = "hello"\n(dup(x),x,x)}',
         expected: ['hello', 'hello', 'hello'],
     },
     {
         name: 'substituted cleanup retains captured String protection',
-        source: '// laminar: dual\nfn noisy(label,mut n) ~{lens x <- n\ntry {print("${label} ${x}")} catch {IoError(_) -> ()}}\n{let f = ~noisy("saved",1)\nf := 8\n()}',
+        source: 'fn noisy(label,mut n) ~{lens x <- n\ntry {print("${label} ${x}")} catch {IoError(_) -> ()}}\n{let f = ~noisy("saved",1)\nf := 8\n()}',
         expected: null,
         output: 'saved 8\n',
     },

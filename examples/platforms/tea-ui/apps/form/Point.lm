@@ -1,4 +1,3 @@
-// laminar: dual
 type Point := {
     /// Horizontal position.
     x: Int,

@@ -49,7 +49,6 @@ export function analyzeFixture(fixture: FixtureModuleInput) {
         },
         {
             host: new MemoryModuleHost(fixture.modules as Record<string, string>),
-            mode: 'dual',
             ...(fixture.ints ? { ints: fixture.ints } : {}),
         },
     );

@@ -15,7 +15,7 @@ import { compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
 import { prepareFile, stronglyConnected, type Prepared } from '../src/frontend/dependencies.ts';
 import { parseSource } from '../src/parse.ts';
 import { Checker, checkTypedFile, type CheckedExpression } from '../src/frontend/check.ts';
-import { dualMode, pureMode, type Mode, type Policy } from '../src/frontend/mode.ts';
+import { dualMode, pureMode, type Policy } from '../src/frontend/mode.ts';
 import { runTests } from './backend/checked-source.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { lowerTypedProgram } from '../src/typed-ir/lower-typed.ts';
@@ -1192,17 +1192,17 @@ run()`);
 });
 
 /** Every code a source is refused with, in the order reported. */
-const sourceCodes = (source: string, mode?: Mode) => {
+const sourceCodes = (source: string, mode?: 'pure' | 'dual') => {
     try {
-        checkSource(source, { mode });
+        checkSource(source, { pure: mode === 'pure' });
     } catch (error) {
         if (error instanceof CompileError) return error.diagnostics.map((d) => d.code);
         throw error;
     }
     return [];
 };
-const reports = (source: string, mode?: Mode) =>
-    runTests(source, { mode }).map(
+const reports = (source: string, mode?: 'pure' | 'dual') =>
+    runTests(source, { pure: mode === 'pure' }).map(
         ({ name, failure }) => `${name}: ${failure ? failure.code : 'ok'}`,
     );
 
@@ -1231,7 +1231,9 @@ fn negated(w) {
                 `${family}\nvalue(Expr.Neg(Of(Num(3))))`,
                 `value(Expr.Neg(Of(Num(3))))\n${functions}\n${types.reverse().join('\n')}`,
             ])
-                expect(executeTypedProgram(checkSource(source, { mode }))).toBe(-3);
+                expect(executeTypedProgram(checkSource(source, { pure: mode === 'pure' }))).toBe(
+                    -3,
+                );
     });
 
     it('gives the same result from source and from its items', () => {

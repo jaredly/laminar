@@ -137,8 +137,7 @@ test "keep two" { assert(false) }`;
     'an unsupported test fails alone, and the others are built on their own',
     () => {
         const { reports, builds } = counted(
-            `// laminar: dual
-test "before" { () }
+            `test "before" { () }
 test "threads" {
     let channel = chanNew()
     chanSend(channel, 1)

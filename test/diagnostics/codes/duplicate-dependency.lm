@@ -1,4 +1,3 @@
-// laminar: dual
 type Http = {get: (mut String) => mut String, put: (mut String, mut String) => mut String}
 type Clock = {now: () => mut String}
 f :: () ={Clock, Clock}> mut String

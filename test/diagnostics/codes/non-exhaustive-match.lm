@@ -1,4 +1,3 @@
-// laminar: dual
 fn f(mut b) {
     let mut v = match b {
         true -> A

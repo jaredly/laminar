@@ -1,4 +1,3 @@
-// laminar: dual
 inc :: (~Float) => mut ()
 fn inc(~x) {x := x + 1}
 fst :: ((a, b)/(a', b)) => a/a'

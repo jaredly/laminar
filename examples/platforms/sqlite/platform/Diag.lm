@@ -1,4 +1,3 @@
-// laminar: dual
 // Platform-internal diagnostics: the driver reports an escaped checked error on stderr before it
 // maps it to an exit status. Bound by every adapter but not exposed, so an application cannot
 // write to stderr (stage-2 finding R3: privileged operations live in unexposed modules, and

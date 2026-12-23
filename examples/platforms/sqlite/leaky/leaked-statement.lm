@@ -1,4 +1,3 @@
-// laminar: dual
 // rejected: linear-unconsumed. A statement that is never finalized.
 app { pf: platform "../platform" }
 import pf.Console

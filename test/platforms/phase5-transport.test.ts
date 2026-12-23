@@ -30,7 +30,7 @@ const files = { '/app/Settings.lm': fixture };
 const root = (text: string) => ({ id: '/app/main.lm', path: '/app/main.lm', text });
 const identity = declarationIdentity('/app/Settings.lm', ['Settings']);
 const analyze = (text = 'import Settings\n1'): ReturnType<typeof analyzeProgram> =>
-    analyzeProgram(root(text), { host: new MemoryModuleHost(files), mode: 'dual' });
+    analyzeProgram(root(text), { host: new MemoryModuleHost(files) });
 const analysis = analyze();
 const artifact = generateSchemaArtifact(analysis.interfaces.values(), identity, {
     typeName: 'ConfigInput',
@@ -101,8 +101,7 @@ const showFunction = `fn show(~bytes: ~Vector(U8)): String {
     }
 }
 `;
-const check = (text: string) =>
-    checkProgram(root(text), { host: new MemoryModuleHost(files), mode: 'dual' });
+const check = (text: string) => checkProgram(root(text), { host: new MemoryModuleHost(files) });
 
 describe('phase 5 stage 2: generated configuration artifacts', () => {
     it('exports a descriptor, a validator, an encoder and a plain ES module', () => {
@@ -470,7 +469,6 @@ exposes []
             sourceId: file,
             target,
             typeErrors: 'strict' as const,
-            mode: 'dual' as const,
             resolveTarget,
         }),
         cleanup: () => rmSync(root, { recursive: true, force: true }),

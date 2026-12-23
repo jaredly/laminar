@@ -1,5 +1,5 @@
 type error [type-arity]: Type pair expects 2 arguments, found 1
-  --> codes/type-arity.lm:3:11
+  --> codes/type-arity.lm:2:11
     |
-  3 | f :: (mut pair(Float)) => mut Float
+  2 | f :: (mut pair(Float)) => mut Float
     |           ^^^^^^^^^^^

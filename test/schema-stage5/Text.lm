@@ -1,4 +1,3 @@
-// laminar: dual
 // Small string helpers the stage 1 consumers need. The language has String.charList but no
 // slicing or concatenation operator, so these are userland library code like the rest of the
 // prototype. Nothing here is specific to schemas.

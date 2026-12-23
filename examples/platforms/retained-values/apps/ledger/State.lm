@@ -1,4 +1,3 @@
-// laminar: dual
 type State := {
     /// The sum of every input so far.
     total: Int,

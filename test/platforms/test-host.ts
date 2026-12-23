@@ -62,31 +62,29 @@ impl Random {
 }`;
 
 /**
- * Scheduler services (`Task`, `Channel`, `Clock`) mirror `async-cli` in pure mode and
- * `demo-net` in dual mode: `serviceScheme` checks the hosted signature's ownership against the
- * selected mode. The reference evaluator runs them as the compiler's native task operations.
+ * Scheduler services mirror the ownership signatures used by the runtime templates.
  */
-const taskModule = (mut: boolean) => `type Task := {}
+const taskModule = `type Task := {}
 impl Task {
     effect Spawn
 
-    hosted spawn :: (${mut ? 'mut ' : ''}() ={!e}> ${mut ? 'mut ' : ''}()) ={![Spawn, ...e]}> ${mut ? 'mut ' : ''}()
+    hosted spawn :: (mut () ={!e}> mut ()) ={![Spawn, ...e]}> mut ()
 }`;
 
-const channelModule = (mut: boolean) => `type Channel := {}
+const channelModule = `type Channel := {}
 impl Channel {
     effect Channel
 
-    hosted new :: () ={!Channel}> ${mut ? 'mut ' : ''}Chan(a)
-    hosted send :: (Chan(a), ${mut ? 'mut ' : ''}a) ={!Channel}> ${mut ? 'mut ' : ''}()
-    hosted recv :: (Chan(a)) ={!Channel}> ${mut ? 'mut ' : ''}a
+    hosted new :: () ={!Channel}> mut Chan(a)
+    hosted send :: (Chan(a), mut a) ={!Channel}> mut ()
+    hosted recv :: (Chan(a)) ={!Channel}> mut a
 }`;
 
-const clockModule = (mut: boolean) => `type Clock := {}
+const clockModule = `type Clock := {}
 impl Clock {
     effect Sleep
 
-    hosted sleep :: (Int) ={!Sleep}> ${mut ? 'mut ' : ''}()
+    hosted sleep :: (Int) ={!Sleep}> mut ()
 }`;
 
 /**
@@ -94,7 +92,7 @@ impl Clock {
  * not by the compiler's runtime services. The test host supplies deterministic in-memory
  * sockets through `ReferenceOptions.foreign`.
  */
-const networkModule = (mut: boolean) => `import Console
+const networkModule = `import Console
 
 type Network := {}
 impl Network {
@@ -102,11 +100,11 @@ impl Network {
 
     type Error = [InvalidPort(Int), InvalidHandle({handle: Int, operation: String})]
 
-    hosted listen :: (Int) ={Console.Error, [InvalidPort(Int)], !Network}> ${mut ? 'mut ' : ''}Int
-    hosted accept :: (Int) ={Console.Error, [InvalidHandle({handle: Int, operation: String})], !Network}> ${mut ? 'mut ' : ''}Int
-    hosted recv :: (Int) ={Console.Error, [InvalidHandle({handle: Int, operation: String})], !Network}> ${mut ? 'mut ' : ''}String
-    hosted send :: (Int, String) ={Console.Error, [InvalidHandle({handle: Int, operation: String})], !Network}> ${mut ? 'mut ' : ''}()
-    hosted closeHandle :: (Int) ={Console.Error, [InvalidHandle({handle: Int, operation: String})], !Network}> ${mut ? 'mut ' : ''}()
+    hosted listen :: (Int) ={Console.Error, [InvalidPort(Int)], !Network}> mut Int
+    hosted accept :: (Int) ={Console.Error, [InvalidHandle({handle: Int, operation: String})], !Network}> mut Int
+    hosted recv :: (Int) ={Console.Error, [InvalidHandle({handle: Int, operation: String})], !Network}> mut String
+    hosted send :: (Int, String) ={Console.Error, [InvalidHandle({handle: Int, operation: String})], !Network}> mut ()
+    hosted closeHandle :: (Int) ={Console.Error, [InvalidHandle({handle: Int, operation: String})], !Network}> mut ()
 }`;
 
 const platformModule =
@@ -120,7 +118,7 @@ const networkSymbols = {
     'Network.closeHandle': 'CloseHandle',
 };
 
-const platformConfig = (mut: boolean) => ({
+const platformConfig = () => ({
     schemaVersion: 1,
     id: 'test:host',
     root: '.',
@@ -364,20 +362,17 @@ const hooks = (
     };
 };
 
-export type TestHostOptions = { mode?: 'pure' | 'dual'; seed?: number };
+export type TestHostOptions = { seed?: number };
 
 const source = (path: string, text: string) => ({ id: path, path, text });
 
 /** A checked project for `app { pf: platform "../pf" }` with the test platform's modules. */
 export function testHostProject(body: string, options: TestHostOptions = {}) {
-    const mode = options.mode ?? 'pure';
-    const mut = mode === 'dual';
-    const config = JSON.stringify(platformConfig(mut));
+    const config = JSON.stringify(platformConfig());
     return preparePlatformProject({
         root: source(
             '/app/main.lm',
             [
-                ...(mode === 'dual' ? ['// laminar: dual'] : []),
                 'app { pf: platform "../pf" }',
                 'import pf.Console',
                 'import pf.File',
@@ -398,15 +393,14 @@ export function testHostProject(body: string, options: TestHostOptions = {}) {
             '/pf/Console.lm': consoleModule,
             '/pf/File.lm': fileModule,
             '/pf/Random.lm': randomModule,
-            '/pf/Task.lm': taskModule(mut),
-            '/pf/Channel.lm': channelModule(mut),
-            '/pf/Clock.lm': clockModule(mut),
-            '/pf/Network.lm': networkModule(mut),
+            '/pf/Task.lm': taskModule,
+            '/pf/Channel.lm': channelModule,
+            '/pf/Clock.lm': clockModule,
+            '/pf/Network.lm': networkModule,
             '/pf/platform.lm': platformModule,
             '/pf/platform.json': config,
         }),
         target: goNativeTarget,
-        mode,
         typeErrors: 'strict',
     });
 }

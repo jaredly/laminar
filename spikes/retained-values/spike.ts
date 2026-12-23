@@ -95,7 +95,6 @@ const project = prepareProject({
     text: source,
     sourceId: file,
     target: 'ts',
-    mode: 'dual',
     typeErrors: 'strict',
     resolveTarget: () => tsTarget('retained-spike'),
 });
@@ -257,7 +256,6 @@ export function recallForSpike(token) { return rememberedForSpike.get(token); }
         text: source + '\nfn spikePanic(): Int { missingForSpike }\n',
         sourceId: file,
         target: 'ts',
-        mode: 'dual',
         typeErrors: 'defer',
         resolveTarget: () => tsTarget('retained-spike'),
     });

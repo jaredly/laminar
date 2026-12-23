@@ -1,4 +1,3 @@
-// laminar: dual
 fn f(a b) { a }
 
 f(1, 2)

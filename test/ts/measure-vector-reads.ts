@@ -448,9 +448,7 @@ for (const workload of ['avl-tree', 'mergesort'] as const) {
 // traffic cancels, leaving adapter calls and preparation writes caused only by reads.
 const pureReadIterations = 128;
 const pureRead = (iterations: number) => {
-    const compiled = compileTs(
-        checkSource(checkedEntry(pureReadSource(iterations)), { mode: 'dual' }),
-    );
+    const compiled = compileTs(checkSource(checkedEntry(pureReadSource(iterations))));
     const ordinaryFile = join(output, `pure-read-${iterations}-ordinary.ts`);
     const countedFile = join(output, `pure-read-${iterations}-counted.ts`);
     for (const [name, text] of Object.entries(compiled.supportFiles)) write(name, text);
@@ -488,7 +486,7 @@ const evidence = {
             pureRead128: hash(pureReadSource(pureReadIterations)),
         },
         diagnostics: fixtureDiagnostics.map(({ name, source, functions }) => {
-            const compiled = lowerTs(checkSource(checkedEntry(source), { mode: 'dual' }));
+            const compiled = lowerTs(checkSource(checkedEntry(source)));
             return {
                 name,
                 functions: functions.map((fn) => diagnose(compiled.optimized, fn)),

@@ -1,3 +1,2 @@
-// laminar: dual
 f :: ~Int
 fn f(mut x) { x }

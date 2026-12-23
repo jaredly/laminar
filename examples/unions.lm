@@ -1,4 +1,3 @@
-// laminar: dual
 // Unions that need no declaration (docs/type-inference.md), and one that is declared.
 
 // A match with no catch-all must handle every case its argument may be.

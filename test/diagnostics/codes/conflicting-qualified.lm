@@ -1,4 +1,3 @@
-// laminar: dual
 type A := [One]
 type B := [One]
 fn f(mut x) {

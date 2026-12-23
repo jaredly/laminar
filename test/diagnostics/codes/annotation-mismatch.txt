@@ -1,5 +1,5 @@
 type error [annotation-mismatch]: Definition signature must be a value type
-  --> codes/annotation-mismatch.lm:2:1
+  --> codes/annotation-mismatch.lm:1:1
     |
-  2 | f :: ~Int
+  1 | f :: ~Int
     | ^

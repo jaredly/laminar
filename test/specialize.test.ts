@@ -31,8 +31,7 @@ it('omits unused definitions and imports', () => {
     expect(r.generic.units).toHaveLength(2);
 });
 it('retains nested nominal wrappers needed only by a field projection', () => {
-    const r = run(`// laminar: dual
-        type Timing := {dt: Float, valid: Bool}
+    const r = run(`        type Timing := {dt: Float, valid: Bool}
         type Input := {timing: Timing}
         type Unused := {unused: Bool}
         fn read(input: Input): Float { input.timing.dt }

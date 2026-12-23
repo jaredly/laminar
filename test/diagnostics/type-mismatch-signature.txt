@@ -1,7 +1,7 @@
 type error [type-mismatch]: the result of `f` must be `String`, but it is `Int`
-  --> type-mismatch-signature.lm:3:15
+  --> type-mismatch-signature.lm:2:15
     |
-  2 | f :: (mut Int) => mut String
+  1 | f :: (mut Int) => mut String
     | ---------------------------- the signature is here
-  3 | fn f(mut x) { x + 1 }
+  2 | fn f(mut x) { x + 1 }
     |               ^^^^^ `Int`

@@ -1,4 +1,3 @@
-// laminar: dual
 fn identity(mut x) { x }
 
 (identity(42), identity(true))

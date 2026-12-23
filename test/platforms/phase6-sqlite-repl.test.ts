@@ -100,7 +100,6 @@ function request(
         sourceId: file,
         target,
         typeErrors: 'strict',
-        mode: 'dual',
         resolveTarget: target === 'ts' ? fixedTarget.ts : () => detectTarget(target as 'native'),
         ...extra,
     } as PlatformProjectRequest;
@@ -427,8 +426,6 @@ describe.skipIf(!baseAvailable)(
                         join(pristine(), 'cli/laminar.ts'),
                         'emit',
                         join(appsDir, 'repl.lm'),
-                        '--mode',
-                        'dual',
                         '--type-errors',
                         'strict',
                         '--target',

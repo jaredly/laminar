@@ -1,4 +1,3 @@
-// laminar: dual
 // A prepared statement. `Stmt.scoped` turns an owned statement into a lens, which
 // finalizes it on every checked exit. Hosts keep a statement tied to its database: closing the
 // database finalizes it, and every later use of the handle is a host-detected misuse.

@@ -19,7 +19,7 @@ const withOutput = <T extends { platform?: unknown; platformSelection?: unknown 
     needsInternalOutput(source) && !options.platform && !options.platformSelection
         ? {
               ...options,
-              platformSelection: legacySelection(/^\s*\/\/\s*laminar: dual/m.test(source)),
+              platformSelection: legacySelection(true),
           }
         : options.platform || options.platformSelection
           ? options
@@ -140,8 +140,7 @@ for (const backend of selectedBackends()) {
 
         test('stops a test that runs too long', () => {
             // Not recursion that clang can see never ends, which it refuses to build.
-            const source =
-                '// laminar: dual\nfn spin(n) { if n < 0 then () else spin(n + 1) }\ntest "a" { spin(0) }';
+            const source = 'fn spin(n) { if n < 0 then () else spin(n + 1) }\ntest "a" { spin(0) }';
             const [report] = run(source, 500);
             // A build may run out of stack first, and then the reference accounts for it.
             expect(['timeout', 'reference-step-limit']).toContain(report!.failure!.code);

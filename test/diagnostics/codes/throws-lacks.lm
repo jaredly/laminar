@@ -1,4 +1,3 @@
-// laminar: dual
 fn f(n) {
     try {
         if n > 5 then throw B else ()

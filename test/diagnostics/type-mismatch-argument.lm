@@ -1,4 +1,3 @@
-// laminar: dual
 fn double(mut n) { n * 2 }
 
 double("a")

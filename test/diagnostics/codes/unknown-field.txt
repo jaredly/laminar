@@ -1,5 +1,5 @@
 type error [unknown-field]: Record has no field b
-  --> codes/unknown-field.lm:2:13
+  --> codes/unknown-field.lm:1:13
     |
-  2 | {...{a: 1}, -b}
+  1 | {...{a: 1}, -b}
     |             ^

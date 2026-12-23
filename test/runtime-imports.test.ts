@@ -82,14 +82,12 @@ const probes: Record<string, string> = {
     print: 'print("x")',
     write: 'write("x")',
     // only dual mode rewrites spawn into a detached call
-    spawn: '// laminar: dual\nspawn(fn () { () })',
+    spawn: 'spawn(fn () { () })',
     sleep: 'sleep(0)',
     chanNew: 'chanNew()',
     // a send and a receive need each other, and a task to be the other side
-    chanSend:
-        '// laminar: dual\n{let ch = chanNew()\n spawn(fn () {chanSend(ch, 1)})\n chanRecv(ch)}',
-    chanRecv:
-        '// laminar: dual\n{let ch = chanNew()\n spawn(fn () {chanSend(ch, 1)})\n chanRecv(ch)}',
+    chanSend: '{let ch = chanNew()\n spawn(fn () {chanSend(ch, 1)})\n chanRecv(ch)}',
+    chanRecv: '{let ch = chanNew()\n spawn(fn () {chanSend(ch, 1)})\n chanRecv(ch)}',
 };
 
 it('derives source signatures from the registry, in registry order', () => {
@@ -134,11 +132,10 @@ for (const entry of runtimeImports) {
     for (const style of isHostService(entry.name) ? ['direct', 'first-class'] : ['direct'])
         it(`implements ${entry.name} ${style} on every claimed backend`, () => {
             const probe = probes[entry.name]!;
-            const dual = probe.startsWith('// laminar: dual');
             const source =
                 style === 'direct'
                     ? probe
-                    : `${dual ? '// laminar: dual\n' : ''}{let ${dual ? 'mut ' : ''}invoke = ${entry.name}\n${probe.replace('// laminar: dual\n', '').replaceAll(new RegExp(`\\b${entry.name}\\b`, 'g'), 'invoke')}}`;
+                    : `{let mut invoke = ${entry.name}\n${probe.replaceAll(new RegExp(`\\b${entry.name}\\b`, 'g'), 'invoke')}}`;
             if (entry.backends.includes('wasm'))
                 expect(
                     runWasm(

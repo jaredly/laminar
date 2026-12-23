@@ -1,4 +1,3 @@
-// laminar: dual
 type Clock := {}
 impl Clock {
     effect Sleep

@@ -1,6 +1,6 @@
 type error [missing-effects]: A function that a `:=` type holds must say what effects it has
-  --> codes/missing-effects.lm:2:19
+  --> codes/missing-effects.lm:1:19
     |
-  2 | type Task := [Run(() => mut ())]
+  1 | type Task := [Run(() => mut ())]
     |                   ^^^^^^^^^^^^
   = help: write `![]` for a function that has no effects, as in `() ={![]}> ()`

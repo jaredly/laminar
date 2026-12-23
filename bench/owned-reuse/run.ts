@@ -85,8 +85,7 @@ let failed = false;
 for (const n of sizes) {
     const reps = Math.max(1, Math.round(CELLS / n));
     for (const [name, step] of Object.entries(steps)) {
-        const source = `// laminar: dual
-${prelude}
+        const source = `${prelude}
 fn step() {
     ${step(n)}
 }

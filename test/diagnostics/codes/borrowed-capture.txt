@@ -1,7 +1,7 @@
 type error [borrowed-capture]: Closure cannot borrow outer binding x
-  --> codes/borrowed-capture.lm:4:2
+  --> codes/borrowed-capture.lm:3:2
     |
-  3 |  let mut f = fn () ~{lens v <- 2
+  2 |  let mut f = fn () ~{lens v <- 2
     |              ------------------- in this closure
-  4 |  x := v}
+  3 |  x := v}
     |  ^

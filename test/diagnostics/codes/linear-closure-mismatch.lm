@@ -1,4 +1,3 @@
-// laminar: dual
 type linear Ticket := Int
 fn spend(mut t) { match t { mut Ticket.(n) -> n } }
 fn two() { 2 }

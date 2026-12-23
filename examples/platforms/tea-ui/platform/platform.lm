@@ -1,4 +1,3 @@
-// laminar: dual
 platform "local:tea-ui"
 requires {
     type Model derives schema

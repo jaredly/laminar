@@ -83,7 +83,6 @@ export type BuildBoundaryFixtureInput = {
     ownerId?: string;
     /** The adapter's declared entry policy; the profile's default when omitted. */
     entryPolicy?: EntryPolicy;
-    mode?: 'pure' | 'dual';
     typeErrors?: 'strict' | 'defer';
 };
 
@@ -121,7 +120,6 @@ export function buildBoundaryFixture(input: BuildBoundaryFixtureInput): Boundary
     const root: SourceUnit = { id: input.root, path: input.root, text: rootText };
     const options: SourceOptions = {
         host: new MemoryModuleHost(input.modules),
-        ...(input.mode ? { mode: input.mode } : {}),
         ...(input.typeErrors ? { typeErrors: input.typeErrors } : {}),
         ...(input.effectAliases ? { effectAliases: input.effectAliases } : {}),
     };
@@ -309,10 +307,7 @@ export function buildBoundaryFixture(input: BuildBoundaryFixtureInput): Boundary
         ...(input.entryPolicy ? { entryPolicy: input.entryPolicy } : {}),
         abiVersion: input.abiVersion ?? SUPPORTED_ABI_VERSION,
         ...(input.assembly ? { assembly: input.assembly } : {}),
-        languagePolicy: {
-            mode: input.mode ?? 'pure',
-            ...(input.languagePolicy ?? { typeErrors: input.typeErrors ?? 'strict' }),
-        },
+        languagePolicy: input.languagePolicy ?? { typeErrors: input.typeErrors ?? 'strict' },
         sources: checked.graph.sources,
         ...(input.adapterId !== undefined ? { adapterId: input.adapterId } : {}),
         ...(input.ownerId !== undefined ? { ownerId: input.ownerId } : {}),

@@ -1,3 +1,2 @@
-// laminar: dual
 type X(T) := {a: Int = 5}
 fn use(mut x: X(Int)) { x }

@@ -1,4 +1,3 @@
-// laminar: dual
 // two players take turns at the keyboard.
 app { pf: platform "./platforms/demo-io" }
 import pf.Console

@@ -1,4 +1,3 @@
-// laminar: dual
 fn bump(~xs) {
     match ~xs {
         [] -> ()

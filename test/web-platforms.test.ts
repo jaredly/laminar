@@ -265,8 +265,7 @@ it('keeps linking the default ts-node entry call, and a supplied call replaces i
     const source = {
         id: playgroundMainPath,
         path: playgroundMainPath,
-        text: `// laminar: dual
-app { pf: platform "./platforms/demo-io" }
+        text: `app { pf: platform "./platforms/demo-io" }
 import pf.Console
 fn main() {
     Console.print("x")

@@ -61,7 +61,6 @@ const request = (
     sourceId: workspace.file,
     target,
     typeErrors,
-    mode: 'dual',
     resolveTarget: resolvers[target],
 });
 

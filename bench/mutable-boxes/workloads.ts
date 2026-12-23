@@ -75,7 +75,7 @@ fn updates(r, ~xs) {
 `;
     const built = kind === 'list' ? `build(0, ${size}, [])` : `build(${size})`;
     const total = kind === 'list' ? 'total(xs, 0)' : 'total(xs)';
-    const source = `// laminar: pure\n${kind === 'list' ? list : tree}\n${update}\n{
+    const source = `${kind === 'list' ? list : tree}\n${update}\n{
     let xs = ${style === 'owned' ? `updates(${rounds}, ${built})` : built}
     ${style === 'borrowed' ? `updates(${rounds}, ~xs)` : ''}
     ${total}

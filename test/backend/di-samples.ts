@@ -1,4 +1,3 @@
-const dual = '// laminar: dual\n';
 /** Programs with their results, as the reference evaluator reports them. */
 export const diSamples: [name: string, source: string, result: unknown][] = [
     [
@@ -105,8 +104,7 @@ fn k() { dup(#k) }
     [
         'a callback under inject sees the injected entry',
         // The new logger captures the outer one, so pure mode would refuse it.
-        `// laminar: dual
-fn quietly(job) {
+        `fn quietly(job) {
     let loud = #log
     inject log = fn (m) { loud("(quiet) \${m}") }
     job()
@@ -207,8 +205,7 @@ fn tick() { "tick \${#now}" }
     ],
     [
         'dual: plain values through calls',
-        dual +
-            `fn log(message) { "\${#now()} \${message}" }
+        `fn log(message) { "\${#now()} \${message}" }
 fn fetch(url) {
     (log("get \${url}"), #get(url))
 }
@@ -225,8 +222,7 @@ main()`,
     ],
     [
         'dual: a callback that takes `mut`, written and stored',
-        dual +
-            `fn first(mut v) { v[0] := "changed"\n v }
+        `fn first(mut v) { v[0] := "changed"\n v }
 type IndexError = [IndexOutOfBounds({index: Int, length: Int})]
 ap :: (mut (mut Vector(String)) ={IndexError}> Vector(String)) ={step: (mut Vector(String)) ={IndexError}> Vector(String), IndexError}> (Vector(String), Vector(String))
 fn ap(mut f) {
@@ -245,8 +241,7 @@ go()`,
     ],
     [
         'dual: a definition as a declared entry',
-        dual +
-            `fn get(u) { "g \${u}" }
+        `fn get(u) { "g \${u}" }
 f :: (String) ={get: (String) => String}> (String, String)
 fn f(u) { (#get(u), #get(u)) }
 fn go() {
@@ -258,8 +253,7 @@ go()`,
     ],
     [
         'dual: a shared vector entry is not written through',
-        dual +
-            `fn peek() {
+        `fn peek() {
     let v = #v
     let mut own = dup(v)
     own[0] := "changed"
@@ -310,8 +304,7 @@ pick()`,
     ],
     [
         'a dependency in the setup of a computed lens',
-        dual +
-            `fn conn() ~{
+        `fn conn() ~{
     lens fd <- #base + 1
     try {print("done")} catch {IoError(_) -> ()}
 }
@@ -389,20 +382,17 @@ fn needy() { #a + 0 }
     [
         // Pure mode never copies a function, so this is the dual language's shared closure.
         'copy a needy closure',
-        dual +
-            'fn mk() { fn () { #a } }\nfn go() {\n let f = mk()\n inject a = 5\n let g = f\n (g(), f())\n }\ngo()',
+        'fn mk() { fn () { #a } }\nfn go() {\n let f = mk()\n inject a = 5\n let g = f\n (g(), f())\n }\ngo()',
         [5, 5],
     ],
     [
         'function sent over a channel needs the receiver',
-        dual +
-            'fn worker(jobs, replies) {\n    let mut job = chanRecv(jobs)\n    inject who = "worker"\n    chanSend(replies, job())\n}\nfn go() {\n    let jobs = chanNew()\n    let replies = chanNew()\n    spawn(fn () { worker(jobs, replies) })\n    chanSend(jobs, fn () { "job run by ${#who}" })\n    chanRecv(replies)\n}\ngo()',
+        'fn worker(jobs, replies) {\n    let mut job = chanRecv(jobs)\n    inject who = "worker"\n    chanSend(replies, job())\n}\nfn go() {\n    let jobs = chanNew()\n    let replies = chanNew()\n    spawn(fn () { worker(jobs, replies) })\n    chanSend(jobs, fn () { "job run by ${#who}" })\n    chanRecv(replies)\n}\ngo()',
         'job run by worker',
     ],
     [
         'spawn passes ambient entries',
-        dual +
-            'fn report(replies) {\n    let v = #v\n    let mut own = dup(v)\n    chanSend(replies, try {Some("${#name}: ${dup(~own[1])}")} catch {IndexOutOfBounds(_) -> None})\n}\nfn go() {\n    inject name = "task"\n    inject v = [:"a", "b":]\n    let replies = chanNew()\n    spawn(fn () { report(replies) })\n    spawn(fn () { report(replies) })\n    (chanRecv(replies), chanRecv(replies), #name, #v)\n}\ngo()',
+        'fn report(replies) {\n    let v = #v\n    let mut own = dup(v)\n    chanSend(replies, try {Some("${#name}: ${dup(~own[1])}")} catch {IndexOutOfBounds(_) -> None})\n}\nfn go() {\n    inject name = "task"\n    inject v = [:"a", "b":]\n    let replies = chanNew()\n    spawn(fn () { report(replies) })\n    spawn(fn () { report(replies) })\n    (chanRecv(replies), chanRecv(replies), #name, #v)\n}\ngo()',
         [
             { kind: 'variant', name: 'Some', items: ['task: b'] },
             { kind: 'variant', name: 'Some', items: ['task: b'] },
@@ -412,8 +402,7 @@ fn needy() { #a + 0 }
     ],
     [
         'dual: mut copy of a need',
-        dual +
-            'fn go() {\n    inject v = [:1:]\n    let mut own = dup(#v)\n    own[0] := 2\n    (dup(~own), #v)\n}\ngo()',
+        'fn go() {\n    inject v = [:1:]\n    let mut own = dup(#v)\n    own[0] := 2\n    (dup(~own), #v)\n}\ngo()',
         [[2], [1]],
     ],
     [

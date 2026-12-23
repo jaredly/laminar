@@ -1,5 +1,5 @@
 parse error [syntax]: an operand is missing after `+`
-  --> syntax-trailing-operator.lm:3:15
+  --> syntax-trailing-operator.lm:2:15
     |
-  3 |     let a = x +
+  2 |     let a = x +
     |               ^

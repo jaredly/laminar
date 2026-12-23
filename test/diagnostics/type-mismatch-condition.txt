@@ -1,5 +1,5 @@
 type error [type-mismatch]: the condition of an `if` must be `Bool`, but it is `Int`
-  --> type-mismatch-condition.lm:3:8
+  --> type-mismatch-condition.lm:2:8
     |
-  3 |     if 1 { () }
+  2 |     if 1 { () }
     |        ^ `Int`

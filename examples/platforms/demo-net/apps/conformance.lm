@@ -1,4 +1,3 @@
-// laminar: dual
 // Exercises every demo-net operation: console output, a task that sleeps and sends on a channel,
 // then one accepted connection that is read, answered and closed. Used by
 // test/platforms/demo-net.test.ts.

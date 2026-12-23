@@ -1,4 +1,3 @@
-// laminar: dual
 type Pont := {x: Int}
 impl Point {
     fn zero() 0

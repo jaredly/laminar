@@ -267,7 +267,7 @@ test('module identities, nominal registries, quantifiers, bindings and origins a
 test('cleanup bodies, captures, arm setup/restoration and unwind references are indexed', () => {
     for (const source of [
         '{let mut seen = 0\n {let f = ~{lens v <- 1\n seen := v}\n f := 4}\n seen}',
-        '// laminar: dual\n{let x = 3\nlet f = fn () x\n()}',
+        '{let x = 3\nlet f = fn () x\n()}',
         'fn bump(~xs) {match ~xs {[] -> (); [h, ...t] -> {h := h + 1\nbump(~t)}}}\n{let mut x = [1, 2]\nbump(~x)\nx}',
     ]) {
         const original = checkSource(source);
@@ -302,7 +302,7 @@ for (const source of [
     'try {print("first")\nprint("second")} catch {IoError(_) -> ()}\n42',
     'try {throw Boom(7)} catch {Boom(n) -> n}',
     'try {print("before")} catch {IoError(_) -> ()}\ntry {1 / 0} catch {DivisionByZero -> 9}',
-    '// laminar: dual\n{let x = 3\nlet f = fn () x\n()}',
+    '{let x = 3\nlet f = fn () x\n()}',
 ]) {
     test(`optimized body preserves ordered effects and checked error/disposal observations: ${source.split('\n')[0]}`, () => {
         const comparison = differential(checkSource(source), (input) => prepareProgram(input).body);

@@ -18,8 +18,7 @@ import {
 import { detectTarget } from '../src/backend/host.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 
-const prelude = `// laminar: dual
-type Box(a) := [Box(a)]
+const prelude = `type Box(a) := [Box(a)]
 type Job := () ={![]}> Vector(Int)
 `;
 const code = (source: string, pure = false) => {
@@ -183,7 +182,7 @@ describe('pure mode: the only functions a dependency holds are top-level ones', 
 describe('`array` copies its value', () => {
     it('so a linear one is refused', () => {
         const source =
-            '// laminar: dual\ntype linear H := Int\nfn go() {\n let mut a = Vector.array(2, H.(7))\n a\n}\ngo()';
+            'type linear H := Int\nfn go() {\n let mut a = Vector.array(2, H.(7))\n a\n}\ngo()';
         expect(code(source)).toBe('dup-linear');
     });
 });

@@ -18,7 +18,7 @@ test('Phase 6 dependency snapshots, checked cleanup and deep injected tail conti
         [
             {
                 name: 'supplied escaping closure snapshots vector and context',
-                source: '// laminar: dual\nfn mk() {inject v = [:7:]\ninject read = fn () {let mut x = dup(#v)\nx[0] := 8\n(x,#v)}\n#read}\n{let f = mk()\nlet g = f\ninject v = [:99:]\n(f(),g(),#v)}',
+                source: 'fn mk() {inject v = [:7:]\ninject read = fn () {let mut x = dup(#v)\nx[0] := 8\n(x,#v)}\n#read}\n{let f = mk()\nlet g = f\ninject v = [:99:]\n(f(),g(),#v)}',
             },
             {
                 name: 'checked failure restores shadowed entry',

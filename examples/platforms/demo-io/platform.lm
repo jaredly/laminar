@@ -1,4 +1,3 @@
-// laminar: dual
 platform "local:demo-io"
 requires { main :: () ={Console.Error, File.Error, Random.Error, !Console.Stdout, !Console.Stdin, !File.Read, !File.Write, !Random.Draw}> () }
 exposes [Console, File, Random, Driver]

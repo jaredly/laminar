@@ -1,2 +1,1 @@
-// laminar: dual
 fn f(mut a, mut b) { {...a, ...b} }

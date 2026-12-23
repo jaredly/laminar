@@ -1,4 +1,3 @@
-// laminar: dual
 // Vector-indexed AVL set: nodes (key,left,right,height); -1 is null.
 // Slots are reserved for all operations; deleted slots are not recycled.
 fn key(i, ~nodes) { let (k, _, _, _) = ~nodes[i]

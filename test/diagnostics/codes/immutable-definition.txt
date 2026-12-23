@@ -1,6 +1,6 @@
 type error [immutable-definition]: Reusable definitions cannot be lens targets
-  --> codes/immutable-definition.lm:5:5
+  --> codes/immutable-definition.lm:4:5
     |
-  5 |     g := 2
+  4 |     g := 2
     |     ^
   = help: a definition cannot change: copy it into a `let mut` binding

@@ -1,6 +1,6 @@
 parse error [syntax]: `const` only works at the top of a file or in an `impl`
-  --> syntax-const.lm:3:5
+  --> syntax-const.lm:2:5
     |
-  3 |     const x = 1
+  2 |     const x = 1
     |     ^^^^^
   = help: in a block, write `let name = value`

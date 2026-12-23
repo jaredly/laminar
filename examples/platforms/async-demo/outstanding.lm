@@ -1,4 +1,3 @@
-// laminar: dual
 // Lifecycle note: Laminar uses Go-style task semantics. The program ends when `main`
 // returns, so the spawned task here is dropped while it waits on a channel. There is no
 // drain/join API; a platform that wants different shutdown rules must implement them in its

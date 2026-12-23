@@ -1,4 +1,3 @@
-// laminar: dual
 // Appended to the application root by the platform's `link` declaration. Effects are inferred, so
 // adding a platform effect never edits this file.
 fn platformRun() { Driver.run(main) }

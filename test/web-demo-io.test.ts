@@ -113,8 +113,7 @@ it('runs mandelbrot as compiled TypeScript and writes the same bitmap', () => {
 it('pauses for a line of input and reads back a file an earlier run wrote', () => {
     const files = new MemoryFiles();
     files.write('note.txt', new TextEncoder().encode('hi'));
-    const checked = checkPlaygroundSource(`// laminar: dual
-app { pf: platform "./platforms/demo-io" }
+    const checked = checkPlaygroundSource(`app { pf: platform "./platforms/demo-io" }
 import pf.Console
 import pf.File
 
@@ -159,8 +158,7 @@ registerBundledPlatform('repl-origin-test', {
 });
 
 /** A demo-io document with an observable entry and a non-exported helper. */
-const promptDocument = `// laminar: dual
-app { pf: platform "./platforms/demo-io" }
+const promptDocument = `app { pf: platform "./platforms/demo-io" }
 import pf.Console
 
 fn helper(n: Int) { n + 1 }
@@ -184,7 +182,6 @@ it('checks a prompt against a bundled document with its names, aliases and polic
     let runs = 0;
     const cell = {
         id: 'cell',
-        // The `mut` binding is dual-only: the document's `// laminar: dual` must be inherited.
         text: 'fn bump(n: Int): Int { let mut x = dup(n)\n x := x + 1\n x }\nbump(helper(1))',
     };
     const checked = checkReplCell(accepted, cell, {
@@ -214,22 +211,6 @@ it('checks a prompt against a bundled document with its names, aliases and polic
     expect(runs).toBe(1);
     // The document's `main` would have written EDITOR; the prompt program never calls it.
     expect(output).toBe('');
-});
-
-it('inherits a pure document policy rather than the dual one', () => {
-    const cell = {
-        id: 'probe',
-        text: 'fn bump(n: Int): Int { let mut x = dup(n)\n x := x + 1\n x }\nbump(1)',
-    };
-    expect(checkReplCell([], cell, { check: playgroundPromptChecker(promptDocument) }).kind).toBe(
-        'checked',
-    );
-    const pure = checkReplCell([], cell, {
-        check: playgroundPromptChecker(promptDocument.replace('// laminar: dual\n', '')),
-    });
-    expect(pure.kind).toBe('error');
-    if (pure.kind === 'error')
-        expect(pure.diagnostics.some((one) => /dual/.test(one.message))).toBe(true);
 });
 
 it('reports a missing prompt import in its cell', () => {

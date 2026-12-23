@@ -187,19 +187,8 @@ describe('import grammar and graph', () => {
             'import-cycle',
         );
     });
-    it('selects root policy once and diagnoses conflicting dependency pragmas at imports', () => {
-        expect(
-            graph('// laminar: dual\nimport Stack', { '/app/Stack.lm': module('Stack') }).policy
-                .mode,
-        ).toBe('dual');
+    it('diagnoses conflicting integer pragmas at imports', () => {
         const e = code(
-            () =>
-                graph('import Stack', { '/app/Stack.lm': `// laminar: pure\n${module('Stack')}` }),
-            'mode-mismatch',
-        );
-        expect(e.diagnostics[0]!.primary?.sourceId).toBe(root.id);
-        expect(e.diagnostics[0]!.related[0]!.sourceId).toBe('/app/Stack.lm');
-        code(
             () =>
                 graph('import Stack', {
                     '/app/Stack.lm': `// laminar: ints exact\n${module('Stack')}`,
@@ -210,7 +199,8 @@ describe('import grammar and graph', () => {
             graph('// laminar: ints exact\nimport Stack', { '/app/Stack.lm': module('Stack') })
                 .ints,
         ).toBe('exact');
-        code(() => graph('// laminar: dual', {}, { mode: 'pure' }), 'mode-mismatch');
+        expect(e.diagnostics[0]!.primary?.sourceId).toBe(root.id);
+        expect(e.diagnostics[0]!.related[0]!.sourceId).toBe('/app/Stack.lm');
     });
 });
 
@@ -293,12 +283,7 @@ it('validates capitalized roots and requires hosts on the graph API too', () => 
 });
 
 it('reports invalid policy pragmas and locates a dependency pragma after blanks', () => {
-    code(() => graph('// laminar: bogus'), 'unknown-mode');
     code(() => graph('// laminar: ints bogus'), 'unknown-ints');
-    code(
-        () => graph('import Stack', { '/app/Stack.lm': '// laminar: bogus\ntype Stack := Int' }),
-        'unknown-mode',
-    );
     code(
         () =>
             graph('import Stack', { '/app/Stack.lm': '// laminar: ints bogus\ntype Stack := Int' }),
@@ -306,8 +291,10 @@ it('reports invalid policy pragmas and locates a dependency pragma after blanks'
     );
     const error = code(
         () =>
-            graph('import Stack', { '/app/Stack.lm': '\n\n//   laminar: pure\ntype Stack := Int' }),
-        'mode-mismatch',
+            graph('import Stack', {
+                '/app/Stack.lm': '\n\n//   laminar: ints exact\ntype Stack := Int',
+            }),
+        'integer-policy-mismatch',
     );
     expect(error.diagnostics[0]!.related[0]!.span.start).toBe(2);
 });

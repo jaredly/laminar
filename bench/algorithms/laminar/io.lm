@@ -1,4 +1,3 @@
-// laminar: dual
 // Shared input for the algorithm benchmark corpus. The harness compiles this with the
 // benchmark platform, whose `Console.getInput` is a compiler runtime service.
 app { pf: platform "../platform" }

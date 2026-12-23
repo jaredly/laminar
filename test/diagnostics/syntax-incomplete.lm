@@ -1,4 +1,3 @@
-// laminar: dual
 fn f(x) {
     let p = {a: , b: 2}
     p

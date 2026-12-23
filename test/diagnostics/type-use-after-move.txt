@@ -1,8 +1,8 @@
 type error [use-after-move]: Value has already been consumed
-  --> type-use-after-move.lm:4:6
+  --> type-use-after-move.lm:3:6
     |
-  3 |     let mut y = x
+  2 |     let mut y = x
     |                 - it is moved here
-  4 |     (x, y)
+  3 |     (x, y)
     |      ^
   = help: a value is used once: where it is first used, pass a copy with `dup(~name)` to keep it

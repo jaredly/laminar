@@ -1,3 +1,2 @@
-// laminar: dual
 f :: () ={![], !Stdout}> mut ()
 fn f() { () }

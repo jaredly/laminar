@@ -1,4 +1,3 @@
-// laminar: dual
 // rejected: unrestored-lens. Releasing a statement a function only borrows.
 app { pf: platform "../platform" }
 import pf.Console

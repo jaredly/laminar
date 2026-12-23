@@ -1,4 +1,3 @@
-// laminar: dual
 fn c() ~{
  lens x <- 1
  "${#a}"

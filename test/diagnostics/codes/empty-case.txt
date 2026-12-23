@@ -1,5 +1,5 @@
 type error [empty-case]: Case requires at least one branch
-  --> codes/empty-case.lm:3:5
+  --> codes/empty-case.lm:2:5
     |
-  3 |     match x {}
+  2 |     match x {}
     |     ^^^^^^^^^^

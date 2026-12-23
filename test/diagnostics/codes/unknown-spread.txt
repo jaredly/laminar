@@ -1,5 +1,5 @@
 type error [unknown-spread]: Records can be merged only when at most one of them has unknown fields at this point
-  --> codes/unknown-spread.lm:2:29
+  --> codes/unknown-spread.lm:1:29
     |
-  2 | fn f(mut a, mut b) { {...a, ...b} }
+  1 | fn f(mut a, mut b) { {...a, ...b} }
     |                             ^^^

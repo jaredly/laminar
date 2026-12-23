@@ -1,5 +1,5 @@
 type error [duplicate-dependency]: The dependency now is listed twice
-  --> codes/duplicate-dependency.lm:4:18
+  --> codes/duplicate-dependency.lm:3:18
     |
-  4 | f :: () ={Clock, Clock}> mut String
+  3 | f :: () ={Clock, Clock}> mut String
     |                  ^^^^^

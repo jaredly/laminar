@@ -214,8 +214,7 @@ impl Ast {
         ],
         [
             'constants of each kind that allocates',
-            `// laminar: dual
-type Entry := {key: String, tags: List(String)}
+            `type Entry := {key: String, tags: List(String)}
 type Shape := [Dot, Pair(Shape, Shape), Label(String)]
 type Id := String
 const word = "word"
@@ -270,8 +269,7 @@ const everything = (entry, shape, [shape, shape], id, maybe)
         [
             // Nothing keeps these, so each has to be released where it is dropped.
             'constants that are used and dropped',
-            `// laminar: dual
-type N := Int
+            `type N := Int
 impl N {
     const names = [:"one", "two", "three":]
     const chain = ["a", "b"]
@@ -292,8 +290,7 @@ N.spin(50, 0)`,
         ],
         [
             'constants held by closures, and passed to a throw',
-            `// laminar: dual
-const message = "boom \\"quoted\\""
+            `const message = "boom \\"quoted\\""
 const items = [:"held":]
 fn fail(n) {
     let kept = items
@@ -323,8 +320,7 @@ fn attempt() {
         ],
         [
             'constants in dual mode, shared by each use and copied to change',
-            `// laminar: dual
-type Box := Vector(Int)
+            `type Box := Vector(Int)
 impl Box {
     start :: Vector(Int)
     const start = [:1, 2:]
@@ -352,8 +348,7 @@ impl Box {
         ],
         [
             'copies of constants dropped, matched and thrown in dual mode',
-            `// laminar: dual
-type Shape := [Dot, Pair(Shape, Shape), Label(String)]
+            `type Shape := [Dot, Pair(Shape, Shape), Label(String)]
 type Store := Int
 impl Store {
     const shape = Shape.Pair(Shape.Label("a"), Shape.Pair(Dot, Shape.Label("bb")))
@@ -404,8 +399,7 @@ impl Store {
         [
             // Evaluated once when compiling: no target runs these initializers.
             'computed constants are the values their initializers made, shared by each use',
-            `// laminar: dual
-fn fib(n: Int) { if n < 2 then n else fib(n - 1) + fib(n - 2) }
+            `fn fib(n: Int) { if n < 2 then n else fib(n - 1) + fib(n - 2) }
 fn build(n: Int, acc) { if n == 0 then acc else build(n - 1, [fib(n), ...acc]) }
 fn total(xs) { match xs { [] -> 0; [x, ...rest] -> x + total(rest) } }
 type Cell := {name: String, score: Int}
@@ -456,8 +450,7 @@ fn rename(~v) {
             // One object for the whole program: a copy changes without it, however often and
             // however deep, and what is read after is the value that was built.
             'a copy of a constant is its own, however deep, and the constant stays as it was',
-            `// laminar: dual
-type Cell := {name: String, tags: Vector(String)}
+            `type Cell := {name: String, tags: Vector(String)}
 const grid = [:[:1, 2:], [:3:]:]
 const rec = {name: "n", cells: [:[:5, 6:]:]}
 const cells = [:Cell.{name: "a", tags: [:"x":]}, Cell.{name: "b", tags: [:"y", "z":]}:]
@@ -516,8 +509,7 @@ fn scribble(n) {
             // Each way a value is taken apart: by a pattern, through a closure, and by a throw
             // that carries one, leaving the constant the same for the read after.
             'a constant taken apart by patterns, closures and throws is whole for the next read',
-            `// laminar: dual
-type Shape := [Dot, Pair(Shape, Shape), Label(String)]
+            `type Shape := [Dot, Pair(Shape, Shape), Label(String)]
 const shape = Shape.Pair(Shape.Label("l"), Shape.Pair(Dot, Shape.Label("r")))
 const pairs = [(1, "one"), (2, "two")]
 const fields = {first: [:"a", "b":], second: 7}

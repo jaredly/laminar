@@ -4,16 +4,16 @@ import { readLines } from '../parser-generator/lexer.ts';
 import { grammar } from '../src/frontend/laminar-parser.ts';
 import type { Decl, FlatItem } from '../src/frontend/ast.ts';
 import { Checker } from '../src/frontend/check.ts';
-import { policyFor, type Mode } from '../src/frontend/mode.ts';
+import { dualMode, pureMode } from '../src/frontend/mode.ts';
 import { TypeDiagnostic, printScheme } from '../src/frontend/types.ts';
 import { legacyTaskSelection, needsLegacyTaskBindings } from './platforms/test-host.ts';
 
 /** The scheme of the last definition or expression. */
-const scheme = (source: string, mode: Mode = 'dual') => {
+const scheme = (source: string, mode: 'pure' | 'dual' = 'dual') => {
     const checker = new Checker(
         undefined,
         undefined,
-        policyFor(mode),
+        mode === 'pure' ? pureMode : dualMode,
         undefined,
         needsLegacyTaskBindings(source) ? legacyTaskSelection(mode === 'dual') : undefined,
     );
@@ -34,7 +34,7 @@ const scheme = (source: string, mode: Mode = 'dual') => {
     }
     return last;
 };
-const code = (source: string, mode: Mode = 'dual') => {
+const code = (source: string, mode: 'pure' | 'dual' = 'dual') => {
     try {
         scheme(source, mode);
     } catch (e) {

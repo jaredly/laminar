@@ -24,10 +24,9 @@ const codes = (run: () => unknown) => {
         return e.diagnostics.map((d) => d.code);
     }
 };
-const imported = (body: string, derive = false, mode: 'pure' | 'dual' = 'pure', backing = 'Int') =>
+const imported = (body: string, derive = false, backing = 'Int') =>
     checkProgram(root(`import Token as T\n${body}`), {
         host: new MemoryModuleHost({ '/app/Token.lm': module(derive, backing) }),
-        mode,
     });
 function verified(source: string) {
     const p = checkSource(source);
@@ -84,7 +83,6 @@ fn make(x) { Token.(x) }
         const check = (body: string) =>
             checkProgram(root(`import Token as T\n${body}`), {
                 host: new MemoryModuleHost({ '/app/Token.lm': source }),
-                mode: 'dual',
             });
         const p = check('type Holder := T(Int)\nHolder.(T.make(1)) == Holder.(T.make(1))');
         verifyTypedProgram(p);
@@ -127,37 +125,28 @@ fn make(x) { Token.(x) }
             ),
         ).toContain('impossible-derive');
     });
-    it('retains pure and dual copy/drop rules when equality is disabled', () => {
-        for (const mode of ['pure', 'dual'] as const) {
-            const p = imported(
-                `{ let x = T.make(1)\nlet y = ${mode === 'pure' ? '!x' : '(x, x)'}\ntrue }`,
-                false,
-                mode,
-            );
-            verifyTypedProgram(p);
-            expect(executeTypedProgram(p)).toBe(true);
-        }
-        expect(
-            codes(() =>
-                imported('{ let x = T.make(fn () { 1 })\n!x }', false, 'pure', '() ={![]}> Int'),
-            ),
-        ).toContain('function-copy');
+    it('allows copying opaque values without granting equality', () => {
+        const p = imported('{ let mut x = dup(T.make(1))\nlet y = !x\ntrue }');
+        verifyTypedProgram(p);
+        expect(executeTypedProgram(p)).toBe(true);
+        verifyTypedProgram(
+            imported('{ let mut x = dup(T.make(fn () { 1 }))\n!x }', false, '() ={![]}> Int'),
+        );
     });
     it('retains dual linear restrictions despite derived equality', () => {
         const source = 'type linear opaque R := Int\nimpl R { derive eq }\n';
-        expect(
-            codes(() => checkSource(`${source}{ let mut x = R.(1)\ndup(~x) }`, { mode: 'dual' })),
-        ).toContain('dup-linear');
-        expect(
-            codes(() => checkSource(`${source}{ let mut x = R.(1)\n1 }`, { mode: 'dual' })),
-        ).toContain('linear-unconsumed');
+        expect(codes(() => checkSource(`${source}{ let mut x = R.(1)\ndup(~x) }`))).toContain(
+            'dup-linear',
+        );
+        expect(codes(() => checkSource(`${source}{ let mut x = R.(1)\n1 }`))).toContain(
+            'linear-unconsumed',
+        );
     });
     it('preserves throw cleanup and closure captures without granting equality', () => {
-        for (const mode of ['pure', 'dual'] as const) {
+        {
             const p = imported(
                 '{ let x = T.make(1)\nlet f = fn () { x }\nlet y = f()\ntry { throw Bad(1) } catch { Bad(_) -> true } }',
                 false,
-                mode,
             );
             verifyTypedProgram(p);
             expect(executeTypedProgram(p)).toBe(true);
@@ -168,7 +157,7 @@ fn make(x) { Token.(x) }
             '{ let mut x = R.(1)\nlet mut f = fn () { x }\n1 }',
             '{ let mut x = R.(1)\ntry { throw Bad(1) } catch { Bad(_) -> 0 } }',
         ])
-            expect(codes(() => checkSource(source + body, { mode: 'dual' }))).toContain(
+            expect(codes(() => checkSource(source + body))).toContain(
                 body.startsWith('R.') ? 'dup-linear' : 'linear-unconsumed',
             );
     });

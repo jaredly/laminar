@@ -10,7 +10,6 @@ import { readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CompileError } from '../frontend.ts';
-import type { Mode } from '../frontend/mode.ts';
 import type { ForeignOperation } from '../eval-typed.ts';
 import { defaultPlatformId } from '../platform/manifest.ts';
 import { checkPlaygroundSource, playgroundPromptChecker } from '@/web/platform.ts';
@@ -39,7 +38,6 @@ export type HotCommandRequest = {
     /** Re-read the file at safe points and hot-swap changes; implied by `repl`. Default true. */
     watch?: boolean;
     pure?: boolean;
-    mode?: Mode | undefined;
 };
 
 /** The repository's `examples` directory, whose `platforms/` tree the virtual paths mirror. */
@@ -189,7 +187,6 @@ export function runHotCommand(request: HotCommandRequest): number {
             process.stderr.write(`${errors.render()}\n`);
         },
         pure: request.pure,
-        ...(request.mode ? { mode: request.mode } : {}),
     });
 
     const loadDocument: HotDocumentLoader = (source, documentPath) => {

@@ -24,7 +24,6 @@ const root = (text: string) => ({ id: '/app/main.lm', path: '/app/main.lm', text
 const analyze = (text: string, extra: Record<string, string> = {}) =>
     analyzeProgram(root(text), {
         host: new MemoryModuleHost({ ...files, ...extra }),
-        mode: 'dual',
     });
 const settingsIdentity = declarationIdentity('/app/Settings.lm', ['Settings']);
 
@@ -95,7 +94,6 @@ import Form
 }`;
         const program = checkProgram(root(source), {
             host: new MemoryModuleHost(files),
-            mode: 'dual',
         });
         await compareModuleBackends(moduleBackends, program, [
             'Hello|800|200|18446744073709551615|true|Full|hi',
@@ -177,7 +175,6 @@ describe('derive schema stage 5: artifact invalidation', () => {
                     '/copy/Form.lm': read('Form.lm'),
                     '/copy/Text.lm': read('Text.lm'),
                 }),
-                mode: 'dual',
             },
         );
         const there = schemaFingerprint(

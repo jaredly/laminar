@@ -49,8 +49,7 @@ const temp = (prefix: string): string => {
 // ---------------------------------------------------------------------------------------------
 
 const CATCH_ALL = 'catch { Stop -> (); IndexOutOfBounds(_) -> (); InvalidSlice(_) -> () }';
-const MODULE = `// laminar: dual
-type Err = [Bad(Probe.Pt)]
+const MODULE = `type Err = [Bad(Probe.Pt)]
 type Probe := {}
 impl Probe {
     type Pt := {x: Int, y: Int}
@@ -186,7 +185,6 @@ function validated(options: Fixture = {}): ValidatedBoundary {
     const fixture = buildBoundaryFixture({
         root: '/main.lm',
         modules: { '/main.lm': 'import Probe\n()', '/Probe.lm': options.module ?? MODULE },
-        mode: 'dual',
         operations: hosted.map((name) => ({
             module: '/Probe.lm',
             name: `Probe.${name}`,

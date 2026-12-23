@@ -2,7 +2,7 @@ import { expect, it } from 'bun:test';
 import { CompileError, checkSource } from './backend/checked-source.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 
-const run = (source: string) => executeTypedProgram(checkSource(source, { mode: 'dual' }), {});
+const run = (source: string) => executeTypedProgram(checkSource(source), {});
 const code = (source: string, mode: 'pure' | 'dual' = 'dual') => {
     try {
         checkSource(source, { pure: mode === 'pure' });

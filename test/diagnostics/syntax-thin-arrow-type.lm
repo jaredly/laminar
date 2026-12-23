@@ -1,4 +1,3 @@
-// laminar: dual
 f :: (Int) -> String
 fn f(mut x) { "a" }
 

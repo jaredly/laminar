@@ -48,8 +48,7 @@ describe('random programs over owned lenses', () => {
     }, 60_000);
 });
 
-const header = `// laminar: dual
-fn connection(mut n) ~{
+const header = `fn connection(mut n) ~{
     lens fd <- n
     try {print("close \${dup(~fd)}")} catch {_ -> ()}
 }
@@ -158,20 +157,12 @@ it('compiles owned lenses directly from source', () => {
     ).not.toThrow();
 });
 
-it('cannot be written in pure mode', () => {
-    for (const [source, code] of [
-        ['fn end(mut ~c) { () }\n1', 'dual-only'],
-        [
-            'fn fresh() ~{lens v <- 2\n    v}\n{\n    let c = ~fresh()\n    let f = fn () { dup(~c) }\n    f()\n}',
-            'borrowed-capture',
-        ],
-    ] as const) {
-        let thrown: { code?: string } | undefined;
-        try {
-            checkSource(source);
-        } catch (error) {
-            thrown = error as { code?: string };
-        }
-        expect(thrown?.code).toBe(code);
-    }
+it('rejects explicit owned lens parameters in pure syntax', () => {
+    expect(() => checkSource('fn end(mut ~c) { () }\n1', { pure: true })).toThrow(/mut/);
+});
+
+it('allows a once closure to capture a locally owned lens in pure syntax', () => {
+    const source =
+        'fn fresh() ~{lens v <- 2\n    v}\n{\n    let c = ~fresh()\n    let f = fn () { dup(~c) }\n    f()\n}';
+    expect(runJs(compileLinear(source, { pure: true }))).toBe(2);
 });

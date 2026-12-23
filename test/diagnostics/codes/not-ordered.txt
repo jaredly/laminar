@@ -1,5 +1,5 @@
 type error [not-ordered]: `<`, `>`, `<=` and `>=` need a number or a Char
-  --> codes/not-ordered.lm:3:2
+  --> codes/not-ordered.lm:2:2
     |
-  3 | {less(true, false)}
+  2 | {less(true, false)}
     |  ^^^^

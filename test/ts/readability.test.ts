@@ -197,7 +197,7 @@ test('readability witnesses preserve leaf, calls, recursion, lenses, dependencie
             },
             {
                 name: 'task channel',
-                source: '// laminar: dual\n{let ch = chanNew()\nspawn(fn () {chanSend(ch, 42)})\nchanRecv(ch)}',
+                source: '{let ch = chanNew()\nspawn(fn () {chanSend(ch, 42)})\nchanRecv(ch)}',
             },
         ],
         'readability',
@@ -328,7 +328,7 @@ test('Stage 2 first-class instantiations, indirect calls and dictionary captures
             { name: 'native first-class reference', source: "{let f = Char.code\nf('a')}" },
             {
                 name: 'local capture snapshot',
-                source: '// laminar: dual\n{let mut x = 3\nlet f = fn () x\nx := 9\n(f(),x)}',
+                source: '{let mut x = 3\nlet f = fn () x\nx := 9\n(f(),x)}',
             },
             {
                 name: 'returned borrowed lens',
@@ -375,12 +375,12 @@ test('Stage 3 preserves effects, traps, snapshots, partial moves, restoration an
             },
             {
                 name: 'mutable reads across writes and calls',
-                source: '// laminar: dual\nfn inc(~x) {x := x + 1}\n{let mut x = 3\nlet before = dup(~x)\ninc(~x)\nlet middle = dup(~x)\nx := 9\n(before,middle,x)}',
+                source: 'fn inc(~x) {x := x + 1}\n{let mut x = 3\nlet before = dup(~x)\ninc(~x)\nlet middle = dup(~x)\nx := 9\n(before,middle,x)}',
             },
             { name: 'constant tuple and record', source: '{let x = (1,true)\n{pair:x,empty:()}}' },
             {
                 name: 'capture snapshot across write',
-                source: '// laminar: dual\n{let mut x = 3\nlet f = fn () x\nx := 9\n(f(),x)}',
+                source: '{let mut x = 3\nlet f = fn () x\nx := 9\n(f(),x)}',
             },
             {
                 name: 'partial move and restore',
@@ -404,7 +404,7 @@ test('Stage 3 preserves effects, traps, snapshots, partial moves, restoration an
             },
             {
                 name: 'yielded argument ordering',
-                source: '// laminar: dual\n{let ch = chanNew()\nspawn(fn () {chanSend(ch,42)})\n(chanRecv(ch),7)}',
+                source: '{let ch = chanNew()\nspawn(fn () {chanSend(ch,42)})\n(chanRecv(ch),7)}',
             },
         ],
         'readability_stage3',

@@ -1,4 +1,3 @@
-// laminar: dual
 platform "local:test-platform"
 requires { main :: () => () }
 exposes [Console]

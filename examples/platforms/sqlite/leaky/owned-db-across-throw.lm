@@ -1,4 +1,3 @@
-// laminar: dual
 // rejected: linear-live-at-throw. A second connection held across a call that can fail.
 app { pf: platform "../platform" }
 import pf.Console

@@ -1,7 +1,7 @@
 type error [type-mismatch]: the result of this function must be `String`, but it is `Int`
-  --> type-mismatch-annotation.lm:3:5
+  --> type-mismatch-annotation.lm:2:5
     |
-  2 | fn f(mut x): String {
+  1 | fn f(mut x): String {
     |              ------ it is annotated here
-  3 |     x + 1
+  2 |     x + 1
     |     ^^^^^ `Int`

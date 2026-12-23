@@ -1,4 +1,3 @@
-// laminar: dual
 // The database connection. `Db` is a linear opaque resource that the *embedding host* owns: the
 // host opens the database once, lends it to each entry as the borrowed `~Db` of `handle` and
 // closes it itself. There is no hosted `open` or `close` here, so neither the application nor the

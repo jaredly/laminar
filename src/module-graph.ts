@@ -3,7 +3,6 @@
 // can share it without a cycle.
 import { declarationIdentity } from './frontend/identity.ts';
 import { CompileError } from './core/errors.ts';
-import { resolvePolicy } from './frontend/policy.ts';
 import { parseSource } from './parse.ts';
 import { indexDocComments, type DocIndex } from './frontend/doc-comments.ts';
 import { SourceRegistry, type SourceUnit } from './sources.ts';
@@ -18,7 +17,7 @@ import {
     type TopItem,
 } from './frontend/ast.ts';
 import { rewritePure } from './frontend/pure.ts';
-import { dualMode, declaredInts, declaredMode } from './frontend/mode.ts';
+import { dualMode, declaredInts } from './frontend/mode.ts';
 import {
     schemaLibrarySource,
     schemaModuleId,
@@ -126,7 +125,7 @@ export class MemoryModuleHost implements ModuleHost {
 /** Parse each canonical file once and return a deterministic dependency-first graph. No checking or execution. */
 export function loadModuleGraph(
     rootSource: SourceUnit,
-    options: GraphOptions & Pick<CheckOptions, 'mode' | 'ints'> = {},
+    options: GraphOptions & Pick<CheckOptions, 'ints'> = {},
 ) {
     const sources = new SourceRegistry([rootSource]);
     const diagnostics: Diagnostic[] = [];
@@ -151,16 +150,7 @@ export function loadModuleGraph(
             help: [],
         });
     };
-    let policy;
-    try {
-        policy = options.pure ? dualMode : resolvePolicy(rootSource.text, options.mode);
-    } catch (e) {
-        if (!(e instanceof CompileError)) throw e;
-        throw CompileError.inSources(
-            sources,
-            e.diagnostics.map((d) => ({ ...d, primary: mark(rootSource, 0) })),
-        );
-    }
+    const policy = dualMode;
     const rootInts = declaredInts(rootSource.text);
     if (rootInts && typeof rootInts === 'object')
         fail('unknown-ints', `Unknown integer policy "${rootInts.invalid}"`, rootSource, 0);
@@ -182,8 +172,8 @@ export function loadModuleGraph(
     const stack: { source: SourceUnit; item: ImportItem }[] = [];
     // Resolution is memoized by normalized requested filename, including diamond imports.
     const resolved = new Map<string, SourceUnit>();
-    /** The first `derive schema`, whose module graph needs the Schema library. */
-    let schemaDerive: { source: SourceUnit; loc: number } | undefined;
+    /** Whether any module needs the Schema library. */
+    let schemaDerive = false;
     const visit = (
         source: SourceUnit,
         incoming?: { source: SourceUnit; item: ImportItem },
@@ -320,10 +310,7 @@ export function loadModuleGraph(
         const items = expandHosted(
             rewritten ? rewritten.ast.filter((i) => i.type !== 'import') : valid,
         );
-        if (!schemaDerive) {
-            const found = findSchemaDerive(items);
-            if (found !== undefined) schemaDerive = { source, loc: found.loc };
-        }
+        schemaDerive ||= findSchemaDerive(items) !== undefined;
         unit.headers = items.filter(isHeader);
         if (unit.headers.length) {
             if (options.validateHeaders) options.validateHeaders(source, unit.headers);
@@ -385,30 +372,7 @@ export function loadModuleGraph(
             }
         }
         if (incoming || source.id !== rootSource.id) {
-            const mode = declaredMode(source.text),
-                integer = declaredInts(source.text);
-            const note = (kind: string) => {
-                const pattern =
-                    kind === 'ints'
-                        ? /\/\/[^\S\n]*laminar:[^\S\n]*ints\b/g
-                        : /\/\/[^\S\n]*laminar:[^\S\n]*(?:pure|dual)\b/g;
-                return [
-                    {
-                        ...mark(source, pattern.exec(source.text)?.index ?? 0),
-                        label: 'dependency policy declared here',
-                    },
-                ];
-            };
-            if (mode && typeof mode === 'object')
-                fail('unknown-mode', `Unknown mode "${mode.invalid}"`, source, 0);
-            else if (mode && mode !== policy.mode)
-                fail(
-                    'mode-mismatch',
-                    `Dependency declares ${mode} mode; program uses ${policy.mode}`,
-                    incoming?.source ?? source,
-                    incoming?.item.loc ?? 0,
-                    note(mode),
-                );
+            const integer = declaredInts(source.text);
             if (integer && typeof integer === 'object')
                 fail('unknown-ints', `Unknown integer policy "${integer.invalid}"`, source, 0);
             else if (integer && integer !== ints)
@@ -417,7 +381,15 @@ export function loadModuleGraph(
                     `Dependency declares ${integer} integers; program uses ${ints}`,
                     incoming?.source ?? source,
                     incoming?.item.loc ?? 0,
-                    note('ints'),
+                    [
+                        {
+                            ...mark(
+                                source,
+                                /\/\/[^\S\n]*laminar:[^\S\n]*ints\b/.exec(source.text)?.index ?? 0,
+                            ),
+                            label: 'dependency policy declared here',
+                        },
+                    ],
                 );
         }
         let nonImport = false;
@@ -507,14 +479,6 @@ export function loadModuleGraph(
         });
     }
     if (schemaDerive) {
-        if (policy.mode === 'pure') {
-            fail(
-                'schema-mode',
-                '`derive schema` needs dual mode: a generated codec owns the values it decodes',
-                schemaDerive.source,
-                schemaDerive.loc,
-            );
-        }
         // The capability library is an ordinary type module, injected only for programs that
         // use the feature and imported by every module of such a program.
         const schemaUnit = visit({

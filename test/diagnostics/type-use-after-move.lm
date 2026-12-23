@@ -1,4 +1,3 @@
-// laminar: dual
 fn f(mut x) {
     let mut y = x
     (x, y)

@@ -1,4 +1,3 @@
-// laminar: dual
 // A userland JSON codec prototype. Its syntax tree is deliberately separate from Schema.Input:
 // parsing preserves number tokens, object order and duplicate keys, and a descriptor-directed
 // mapping step is the only bridge into Input. Configuration policy stays in the typed decoder.

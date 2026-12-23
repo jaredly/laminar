@@ -1,3 +1,2 @@
-// laminar: dual
 type Job(x) := [Job(() ={[Extra, ...x], ![]}> mut Int)]
 1

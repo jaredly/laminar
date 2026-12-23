@@ -7,7 +7,6 @@ import { lowerTypedProgram } from '@/src/typed-ir/lower-typed.ts';
 import { finalizeConstants } from '@/src/finalize-constants.ts';
 import type { Elaboration } from '@/src/frontend/elaborated.ts';
 import type { TypeEnvironment } from '@/src/frontend/infer.ts';
-import { declaredMode, policyFor } from '@/src/frontend/mode.ts';
 import { legacySelection, needsLegacyBindings } from '../platforms/legacy-host.ts';
 
 /**
@@ -49,18 +48,15 @@ export function typedProgram(
         serviceBindings?: import('@/src/runtime-services.ts').CompilerServiceBindings;
     },
 ) {
-    // A `// laminar: dual` pragma selects the dual language, as it does for the compiler.
-    const declared = declaredMode(source);
     // This low-level test helper binds the removed names through the test-only legacy platform
     // selection, so legacy IR fixtures keep their output oracle. Production source never
     // resolves them; the negative tests use the production `checkSource` directly.
-    const linearTypes = declared !== 'pure';
     const checker = new Checker(
         opts?.environment,
         undefined,
-        typeof declared === 'string' ? policyFor(declared) : undefined,
+        undefined,
         opts?.serviceBindings,
-        needsLegacyBindings(source) ? legacySelection(linearTypes) : undefined,
+        needsLegacyBindings(source) ? legacySelection(true) : undefined,
     );
     const elaborations = elaborateSource(source, checker);
     // As every compilation path gives it: the constants of the program evaluated.

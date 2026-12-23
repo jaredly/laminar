@@ -1,4 +1,3 @@
-// laminar: dual
 // What every handler shares with the host that runs it: the checked errors a handler may end with,
 // the two record shapes the wrapper returns and takes, and the cancellation controls.
 //

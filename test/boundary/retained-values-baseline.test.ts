@@ -114,7 +114,6 @@ function emitData(optimize: boolean): EmittedBoundary {
     const fixture = buildBoundaryFixture({
         root: '/main.lm',
         modules: { '/main.lm': 'import Probe\n()', '/Probe.lm': MODULE },
-        mode: 'dual',
         operations: HOSTED.map((name) => ({
             module: '/Probe.lm',
             name: `Probe.${name}`,
@@ -437,7 +436,6 @@ function emitResource(app: string, exports: readonly string[]): EmittedBoundary 
         exports: [...exports],
         profile: 'ts-node',
         target: tsTarget('retained-baseline-resource'),
-        mode: 'dual',
         typeErrors: 'strict',
         assembly: {
             root: PACKAGE,
@@ -515,7 +513,6 @@ function wrapperOutcome(source: string, hosted = false): string[] {
     const fixture = buildBoundaryFixture({
         root: '/main.lm',
         modules: { '/main.lm': 'import Probe\n()', '/Probe.lm': hostedModule },
-        mode: 'dual',
         operations: hosted ? [{ module: '/Probe.lm', name: 'Probe.f', ownerId: 'fixture' }] : [],
         exports: [{ name: hosted ? 'viaHost' : 'f' }],
         profile: 'ts-node',

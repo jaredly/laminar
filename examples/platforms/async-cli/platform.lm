@@ -1,4 +1,3 @@
-// laminar: dual
 // Task lifecycle: the run ends when `main` returns, wherever other tasks are (the same
 // semantics as the reference evaluator and Go). No drain/join/assert API is exposed; a
 // platform that wants a stricter convention must implement it in its entry wrapper.

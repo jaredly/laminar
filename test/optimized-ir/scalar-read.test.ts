@@ -55,9 +55,9 @@ for (const witness of witnesses.filter((w) => w.name.startsWith('plain'))) {
 const cases = [
     [
         'snapshots around mutation and calls',
-        '// laminar: dual\nfn inc(~x) {x := x + 1}\n{let mut x = 3\nlet before = dup(~x)\ninc(~x)\nlet middle = dup(~x)\nx := 9\n(before,middle,x)}',
+        'fn inc(~x) {x := x + 1}\n{let mut x = 3\nlet before = dup(~x)\ninc(~x)\nlet middle = dup(~x)\nx := 9\n(before,middle,x)}',
     ],
-    ['capture snapshot', '// laminar: dual\n{let mut x = 3\nlet f = fn () x\nx := 9\n(f(),x)}'],
+    ['capture snapshot', '{let mut x = 3\nlet f = fn () x\nx := 9\n(f(),x)}'],
     [
         'branch joins',
         'fn choose(mut b) {let mut x = 3\nif b then !x else {x := 8\n!x}}\n(choose(true),choose(false))',
@@ -71,7 +71,7 @@ const cases = [
         'loan release on checked throw',
         '{let mut x = 4\ntry {{let y = ~x\nlet mut n = !y\n1 / (n - 4)}} catch {DivisionByZero -> !x}}',
     ],
-    ['owned and shared scalar copies', '// laminar: dual\n{let x = 3\n(dup(x),x,x)}'],
+    ['owned and shared scalar copies', '{let x = 3\n(dup(x),x,x)}'],
     [
         'scoped restoration remains owned',
         '{let mut seen = 0\nlet mut copied = dup(~{lens v <- 1\nseen := v})\n(copied,seen)}',

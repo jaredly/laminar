@@ -1,5 +1,5 @@
 type error [type-mismatch]: argument 1 of `double` must be `Int`, but it is `String`
-  --> type-mismatch-argument.lm:4:8
+  --> type-mismatch-argument.lm:3:8
     |
-  4 | double("a")
+  3 | double("a")
     |        ^^^ `String`

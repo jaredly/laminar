@@ -1,4 +1,3 @@
-// laminar: dual
 fn f() {
     let mut p = {age: 1}
     {...p, age = "old"}

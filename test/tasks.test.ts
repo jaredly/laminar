@@ -16,7 +16,7 @@ for (const backend of selectedBackends().filter((b) => b !== 'native'))
         );
 
 const run = (source: string, maxSteps?: number) =>
-    executeTypedProgram(checkSource(`// laminar: dual\n${source}`), {
+    executeTypedProgram(checkSource(`${source}`), {
         maxSteps,
         stdout: () => {},
     });

@@ -1,4 +1,3 @@
-// laminar: dual
 // Appended to the application root by the platform's `link` declaration. `Model`, `Msg`, `init`,
 // `update` and `view` are the application's required names; the platform never imports the
 // application. The host holds the model between calls as the program's own `Model` value (the

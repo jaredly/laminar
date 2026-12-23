@@ -1,4 +1,3 @@
-// laminar: dual
 // Linear probing: slots (status, key, value), 0 empty / 1 live / 2 tombstone.
 fn status(i, ~slots) { let (s, _, _) = ~slots[i]
  dup(~s) }

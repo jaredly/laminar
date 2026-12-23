@@ -1,4 +1,3 @@
-// laminar: dual
 fn f(mut x) {
     U8.fromInteger(x)
 }

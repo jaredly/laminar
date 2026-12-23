@@ -1,9 +1,9 @@
 type error [duplicate-impl]: There is already an `impl Id`
-  --> codes/duplicate-impl.lm:6:1
+  --> codes/duplicate-impl.lm:5:1
     |
-  3 | impl Id {
+  2 | impl Id {
     | ---- the first one is here
   ...
-  6 | impl Id {
+  5 | impl Id {
     | ^^^^^^^
   = help: put all the members in one `impl`

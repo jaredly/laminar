@@ -115,7 +115,6 @@ function request(
         sourceId: file,
         target,
         typeErrors: 'strict',
-        mode: 'dual',
         resolveTarget: target === 'ts' ? fixedTarget.ts : () => detectTarget(target as 'native'),
         ...extra,
     } as PlatformProjectRequest;
@@ -1246,15 +1245,7 @@ describe.skipIf(!baseAvailable)(
             target: Target,
             args: string[] = [],
         ) => {
-            const argv = [
-                join(pristine(), 'cli/laminar.ts'),
-                command,
-                file,
-                '--mode',
-                'dual',
-                '--target',
-                target,
-            ];
+            const argv = [join(pristine(), 'cli/laminar.ts'), command, file, '--target', target];
             if (args.length) argv.push('--', ...args);
             const result = spawnSync(process.execPath, argv, {
                 cwd: pristine(),

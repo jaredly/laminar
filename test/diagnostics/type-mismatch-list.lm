@@ -1,4 +1,3 @@
-// laminar: dual
 {
     let mut xs = [1, "a"]
     xs

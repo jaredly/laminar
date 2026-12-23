@@ -83,7 +83,6 @@ buildArtifact(
         sourceId: appFile,
         target: targetName,
         typeErrors: 'strict',
-        mode: 'dual',
         optimize: true,
         resolveTarget: () =>
             tsTarget(

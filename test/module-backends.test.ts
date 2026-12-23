@@ -28,7 +28,7 @@ const directTargets = (tree: unknown): string[] => {
 };
 for (const sample of moduleSamples.filter((sample) => sample.qualifiedSource)) {
     it(`typed IR: method and qualified targets/instantiations: ${sample.name}`, () => {
-        const options = { ...moduleOptions(sample.files), mode: sample.mode };
+        const options = moduleOptions(sample.files);
         const method = checkSource(sample.source, options);
         const qualified = checkSource(sample.qualifiedSource!, options);
         verifyTypedProgram(method);
@@ -46,7 +46,7 @@ const executionSamples = moduleSamples.flatMap((sample) => [
 ]);
 for (const sample of executionSamples) {
     for (const ints of ['default', 'exact'] as const) {
-        const options = { ...moduleOptions(sample.files), mode: sample.mode, ints };
+        const options = { ...moduleOptions(sample.files), ints };
         const label = `${sample.name} (${ints})`;
         it(`reference: ${label}`, () => {
             const program = checkSource(sample.source, options);
@@ -55,12 +55,14 @@ for (const sample of executionSamples) {
             expect<unknown>(result).toEqual(sample.expected);
             expect(JSON.stringify(result)).not.toContain(opaqueSentinel);
         });
-        if (sample.mode === 'pure')
-            it(`linear/JS: ${label}`, () => {
-                if (sample.linearError)
-                    expect(() => compileLinear(sample.source, options)).toThrow(sample.linearError);
-                else expect(runJs(compileLinear(sample.source, options))).toEqual(sample.expected);
-            });
+
+        it(`linear/JS: ${label}`, () => {
+            if (sample.linearError)
+                expect(() => compileLinear(sample.source, options)).toThrow(
+                    `does not support ${sample.linearError}`,
+                );
+            else expect(runJs(compileLinear(sample.source, options))).toEqual(sample.expected);
+        });
         for (const [name, flags] of [
             ['native', { sanitize: true }],
             ['native', { optimize: true }],
@@ -202,7 +204,6 @@ const tsResult = (value: unknown): unknown => {
                 source: compileTs(
                     checkSource(sample.source, {
                         ...moduleOptions(sample.files),
-                        mode: sample.mode,
                         ints,
                     }),
                     { ints },

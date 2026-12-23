@@ -19,17 +19,17 @@ import {
 import { detectTarget } from '../src/backend/host.ts';
 import { cTestTarget } from './backend/test-target.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
-import { policyFor, type Mode } from '../src/frontend/mode.ts';
+import { dualMode, pureMode } from '../src/frontend/mode.ts';
 import { specializeProgram } from '../src/specialize/specialize.ts';
 import { TypeDiagnostic, printScheme } from '../src/frontend/types.ts';
 import { internalOutputBindings } from './backend/internal-output.ts';
 
 /** The scheme of the last definition or expression. */
-const scheme = (source: string, mode: Mode = 'pure') => {
+const scheme = (source: string, mode: 'pure' | 'dual' = 'pure') => {
     const checker = new Checker(
         undefined,
         undefined,
-        policyFor(mode),
+        mode === 'pure' ? pureMode : dualMode,
         internalOutputBindings(mode === 'dual'),
     );
     let declaration: Decl | undefined,
@@ -49,7 +49,7 @@ const scheme = (source: string, mode: Mode = 'pure') => {
     }
     return last;
 };
-const code = (source: string, mode: Mode = 'pure') => {
+const code = (source: string, mode: 'pure' | 'dual' = 'pure') => {
     try {
         scheme(source, mode);
     } catch (e) {
@@ -111,7 +111,7 @@ describe('dependencies: inferred needs', () => {
 });
 
 describe('dependencies: rejections', () => {
-    it.each<[string, string, Mode]>([
+    it.each<[string, string, 'pure' | 'dual']>([
         ['#x', 'missing-dependency', 'pure'],
         ['fn f() { #a }\nf()', 'missing-dependency', 'pure'],
         ['fn f() { #x := 1 }', 'dependency-assignment', 'pure'],

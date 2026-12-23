@@ -1,5 +1,5 @@
 parse error [syntax]: `.` needs the name of a field after it
-  --> syntax-dangling-dot.lm:3:6
+  --> syntax-dangling-dot.lm:2:6
     |
-  3 |     x.
+  2 |     x.
     |      ^

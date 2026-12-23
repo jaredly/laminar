@@ -1,4 +1,3 @@
-// laminar: dual
 type Item := {
     /// Stable identity, handed out by the model.
     id: Int,

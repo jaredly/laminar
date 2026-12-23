@@ -134,9 +134,5 @@ export const backendCorpus = [
     { name: 'list', phase: 7, source: '[1, 2, 3]', expected: [1, 2, 3] },
     { name: 'string', phase: 7, source: '"hello"', expected: 'hello' },
     ...mutualRecursionSamples.map((s) => ({ ...s, phase: 6 })),
-    // The checks that read this list take no dual-mode programs, so impl-execution.test.ts
-    // runs those, with the rest, and on Wasm too.
-    ...implSamples
-        .filter((s) => !s.source.startsWith('// laminar: dual'))
-        .map((s) => ({ ...s, phase: 6 })),
+    ...implSamples.map((s) => ({ ...s, phase: 6 })),
 ] as const;

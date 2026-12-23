@@ -1,4 +1,3 @@
-// laminar: dual
 // a small concurrent web server with eight long-running workers and one accept loop that
 // sends them the connections.
 // run it with `bun cli/laminar.ts run examples/server-workers.lm --target go`, then try

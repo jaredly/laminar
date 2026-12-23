@@ -101,8 +101,7 @@ const called = `${cases.flatMap((c) => c.definitions).join('\n')}
 const calledOutput = printed(cases.flatMap((c) => c.results.map(([, value]) => value)));
 
 // As written in one body, where a target compiler would see the constants.
-const constants = `// laminar: dual
-add :: () => (U8, U32, U64, U64, Bool, Bool)
+const constants = `add :: () => (U8, U32, U64, U64, Bool, Bool)
 fn add() { (255 + 1, 0 - 1, 0xffffffffffffffff * 3, 18446744073709551615, 0 <= 0xffffffff, 0 > 1) }
 name :: (U64) => String
 fn name(n) {
@@ -127,8 +126,7 @@ const constantsOutput =
 // Known-answer hashes over the ASCII bytes of a message.
 const message = '123456789';
 const bytes = `[:${[...message].map((c) => `U8.fromInteger(${c.charCodeAt(0)})`).join(', ')}:]`;
-const hashes = `// laminar: dual
-crcBit :: (U32, Int) => U32
+const hashes = `crcBit :: (U32, Int) => U32
 fn crcBit(c, k) {
     if k == 0 then c else {
         let mask = 0 - bitAnd(c, 1)
@@ -178,8 +176,7 @@ const primes = [
 /** The first 32 bits of the fraction of a root, as the standard defines its constants. */
 const fraction = (value: number) => Math.floor((value - Math.floor(value)) * 2 ** 32);
 const vector = (items: number[]) => `[:${items.map((n) => `U32.fromInteger(${n})`).join(', ')}:]`;
-const sha = `// laminar: dual
-fn expand(i, ~w) {
+const sha = `fn expand(i, ~w) {
     if i == 64 then () else {
         let x = dup(~w[i - 15])
         let y = dup(~w[i - 2])
@@ -285,9 +282,9 @@ describe('unsigned word types', () => {
     it('keeps the widths and the operations apart', () => {
         expect(code('{U8.fromInteger(1) + U32.fromInteger(2)}')).toBe('type-mismatch');
         expect(code('{U32.fromInteger(1) + 1.5}')).toBe('type-mismatch');
-        expect(
-            code('// laminar: dual\n{let mut v = [:1:]\n Vector.size(~v) + U32.fromInteger(1)}'),
-        ).toBe('type-mismatch');
+        expect(code('{let mut v = [:1:]\n Vector.size(~v) + U32.fromInteger(1)}')).toBe(
+            'type-mismatch',
+        );
         expect(code('{bitAnd(1, 2)}')).toBe('not-word');
         expect(code('{bitNot(1.5)}')).toBe('not-word');
         expect(code('fn f(x) { bitNot(x) }\n{f(1)}')).toBe('not-word');

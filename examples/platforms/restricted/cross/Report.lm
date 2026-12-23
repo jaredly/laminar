@@ -1,4 +1,3 @@
-// laminar: dual
 type Report := {}
 impl Report {
     // The sink is the caller's: effects and errors are whatever the sink has.

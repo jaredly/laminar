@@ -1,4 +1,3 @@
-// laminar: dual
 import Db
 import Sql
 

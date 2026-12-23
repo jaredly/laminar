@@ -1,5 +1,5 @@
 type error [type-mismatch]: argument 1 of `apply` must be `(mut Int) => mut Int`, but it is `(mut Int) => mut String`. They differ in the result, where `Int` is expected and `String` is found
-  --> type-mismatch-callback.lm:4:7
+  --> type-mismatch-callback.lm:3:7
     |
-  4 | apply(fn (mut x) "no")
+  3 | apply(fn (mut x) "no")
     |       ^^^^^^^^^^^^^^^

@@ -1,4 +1,3 @@
-// laminar: dual
 fn f(mut p) { p.person.age + 1 }
 
 f({person: {name: "a", age: "old"}})

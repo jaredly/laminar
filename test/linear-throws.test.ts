@@ -21,12 +21,11 @@ import { internalOutputBindings } from './backend/internal-output.ts';
 import { definitionDisplayName } from '../src/runtime/fingerprint.ts';
 
 /** Runs lowered IR, and holds it to the reference's result and output, which it returns. */
-function differential(program: LinearProgram, source: string): string {
+function differential(program: LinearProgram, source: string, pure = false): string {
     let output = '';
     const result = runJs(program, { stdout: (text) => (output += text) });
-    const dual = /^\s*\/\/\s*laminar: dual/m.test(source);
     const reference = referenceRun(
-        checkSource(source, { serviceBindings: internalOutputBindings(dual) }),
+        checkSource(source, { pure, serviceBindings: internalOutputBindings(true) }),
     );
     expect(output).toBe(reference.output);
     expect(normalize(result)).toEqual(normalize(reference.result));
@@ -50,7 +49,7 @@ describe('printed linear IR of programs that throw', () => {
                     (f) => !shared.includes(definitionDisplayName(f.name)),
                 ),
             };
-            const output = differential(program, source);
+            const output = differential(program, source, true);
             expect(
                 `\n${body}\n---\n${printLinearProgram(used)}\n--- output\n${output}`,
             ).toMatchSnapshot();
@@ -138,6 +137,7 @@ describe('random programs that throw through computed lenses', () => {
                         serviceBindings: internalOutputBindings(),
                     }),
                     source,
+                    true,
                 );
                 caught += output.match(/^caught|caught$/gm)?.length ?? 0;
                 ended += output.match(/^end /gm)?.length ?? 0;
@@ -153,8 +153,7 @@ describe('random programs that throw through computed lenses', () => {
 
 /** Printed IR of owned lenses on the way out, which only dual mode can write. */
 describe('printed linear IR of owned lenses that a throw ends', () => {
-    const header = `// laminar: dual
-fn say(mut text) {try {print(text)} catch {_ -> ()}}
+    const header = `fn say(mut text) {try {print(text)} catch {_ -> ()}}
 fn connection(mut n) ~{
     lens fd <- n
     say("close \${dup(~fd)}")

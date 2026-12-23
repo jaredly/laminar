@@ -1,4 +1,3 @@
-// laminar: dual
 type Draw := []
 impl Draw {
     effect Draw

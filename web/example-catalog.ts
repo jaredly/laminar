@@ -123,7 +123,7 @@ export function createExampleCatalog(
             const filename = path.slice(root.length);
             const source =
                 group === 'Benchmarks'
-                    ? `// laminar: dual\n// Benchmark: ${filename}\n// Input: length, batches (at least 1), then values; one integer per line.\n${checkedEntry(`${benchmarks[`${root}io.lm`]}\n${files[path]}`)}`
+                    ? `// Benchmark: ${filename}\n// Input: length, batches (at least 1), then values; one integer per line.\n${checkedEntry(`${benchmarks[`${root}io.lm`]}\n${files[path]}`)}`
                     : files[path];
             catalog[`${group.toLowerCase()}/${filename}`] = {
                 name: filename,

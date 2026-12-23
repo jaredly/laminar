@@ -125,7 +125,7 @@ test('aliases, projections, incoming restoration and captures block terminal per
         '{let mut x = {a:3,b:4}\n(x.a,x.b)}',
         '{let mut x = 4\n{let f = ~x\nf := 5}\nx}',
         'fn inc(~x) {x := x + 1}\n{let mut x = 3\ninc(~x)\nx}',
-        '// laminar: dual\n{let mut x = 3\nlet f = fn () x\nx := 9\n(f(),x)}',
+        '{let mut x = 3\nlet f = fn () x\nx := 9\n(f(),x)}',
     ]) {
         const optimized = prepared(source);
         const addressed = new Set(

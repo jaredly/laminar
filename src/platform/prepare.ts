@@ -30,7 +30,7 @@ import { boundarySpec } from './boundary-spec.ts';
 
 export type PlatformProjectInput = Pick<GraphOptions, 'sourceRoot' | 'pure'> &
     Required<Pick<GraphOptions, 'host'>> &
-    Pick<CheckOptions, 'ints' | 'mode' | 'typeErrors' | 'onTypeErrors'> & {
+    Pick<CheckOptions, 'ints' | 'typeErrors' | 'onTypeErrors'> & {
         root: SourceUnit;
         /** The caller mounted the bundled package, possibly selected without a source header. */
         bundledDefault?: { linkImports: ReadonlyMap<string, string> };
@@ -57,7 +57,6 @@ export type PlatformProjectInput = Pick<GraphOptions, 'sourceRoot' | 'pure'> &
     };
 
 export function preparePlatformProject(input: PlatformProjectInput) {
-    const mode = input.pure ? 'dual' : input.mode;
     const resolved = resolvePlatformContract(input);
     const { platform, modules, entryNames } = resolved;
     const { parts, graph, extras, contractAliases } = platformGraph(input, resolved);
@@ -65,14 +64,13 @@ export function preparePlatformProject(input: PlatformProjectInput) {
     const { resolvedServices, slots, compilerBindings } = resolveRuntimeServices(
         input.config,
         adapter.runtimeServices,
-        mode === 'dual',
+        true,
         modules,
         extras,
     );
     const initial: SplitOptions = {
         graph: { ...graph, pure: input.pure },
         check: {
-            mode,
             ints: input.ints,
             typeErrors: input.typeErrors ?? 'strict',
             onTypeErrors: input.onTypeErrors,
@@ -137,7 +135,6 @@ export function preparePlatformProject(input: PlatformProjectInput) {
         authorizedResources: resources,
         bindings,
         assembly: input.assembly,
-        mode,
         typeErrors: input.typeErrors,
     });
     return {

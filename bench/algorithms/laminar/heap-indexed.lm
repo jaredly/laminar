@@ -1,4 +1,3 @@
-// laminar: dual
 // Fixed operation-count capacity
 // priority queue with minimum at root.
 fn exchange(i, j, ~buf) {

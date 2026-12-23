@@ -39,7 +39,6 @@ function project(
         services?: any;
         slots?: any;
         files?: Record<string, string>;
-        mode?: 'pure' | 'dual';
         typeErrors?: 'strict' | 'defer';
         imports?: string;
         profile?: 'c-native' | 'go-native';
@@ -83,21 +82,13 @@ function project(
                 ],
             }),
         ),
-        host: new MemoryModuleHost(
-            Object.fromEntries(
-                Object.entries({
-                    '/pf/Task.lm': task,
-                    '/pf/Channel.lm': channel,
-                    '/pf/Clock.lm': clock,
-                    ...changes.files,
-                }).map(([path, text]) => [
-                    path,
-                    changes.mode === 'pure' ? text.replaceAll('mut ', '') : text,
-                ]),
-            ),
-        ),
+        host: new MemoryModuleHost({
+            '/pf/Task.lm': task,
+            '/pf/Channel.lm': channel,
+            '/pf/Clock.lm': clock,
+            ...changes.files,
+        }),
         target: changes.profile === 'c-native' ? cNativeTarget : goNativeTarget,
-        mode: changes.mode ?? 'dual',
         typeErrors: changes.typeErrors ?? 'strict',
     });
 }
@@ -171,14 +162,14 @@ test('authorized task/channel operations survive ordinary and optimized executio
     }
 }, 60_000);
 
-test('spawn effect propagation and first class wrappers agree in pure and dual syntax modes', () => {
-    for (const mode of ['pure', 'dual'] as const) {
+test('spawn effect propagation and first class wrappers agree', () => {
+    {
         for (const body of [
             'spawn(fn () { sleep(1) })\n sleep(2)',
             'let start = Task.launch\n start(fn () { Clock.pause(1) })\n Clock.pause(2)',
             'let start = spawn\n start(fn () { sleep(1) })\n sleep(2)',
         ]) {
-            const p = project(body, { mode });
+            const p = project(body);
             const main = p.program.units.find((u) => u.definition === p.exports[0]!.definition)!;
             expect(main.signature.type.tag).toBe('fn');
             if (main.signature.type.tag === 'fn') {
@@ -206,29 +197,27 @@ test('restricted selections reject direct, first class, detached and dependency 
         chanRecv: 'Channel.take',
         sleep: 'Clock.pause',
     };
-    for (const mode of ['pure', 'dual'] as const)
-        for (const typeErrors of ['strict', 'defer'] as const) {
-            const restricted = {
-                mode,
-                typeErrors,
-                services: noTasks,
-                slots,
-                files: { '/pf/Task.lm': 'type Task := {}' },
-            };
-            for (const body of ['spawn(fn () ())', 'let escaped = spawn\n escaped(fn () ())'])
-                expect(() => project(body, restricted)).toThrow('does not grant spawn');
-            expect(() =>
-                project('Escape.launch(fn () ())', {
-                    ...restricted,
-                    imports: 'import ./Escape',
-                    files: {
-                        ...restricted.files,
-                        '/app/Escape.lm':
-                            'type Escape := {}\nimpl Escape { fn launch(f) { spawn(f) } }',
-                    },
-                }),
-            ).toThrow('does not grant spawn');
-        }
+    for (const typeErrors of ['strict', 'defer'] as const) {
+        const restricted = {
+            typeErrors,
+            services: noTasks,
+            slots,
+            files: { '/pf/Task.lm': 'type Task := {}' },
+        };
+        for (const body of ['spawn(fn () ())', 'let escaped = spawn\n escaped(fn () ())'])
+            expect(() => project(body, restricted)).toThrow('does not grant spawn');
+        expect(() =>
+            project('Escape.launch(fn () ())', {
+                ...restricted,
+                imports: 'import ./Escape',
+                files: {
+                    ...restricted.files,
+                    '/app/Escape.lm':
+                        'type Escape := {}\nimpl Escape { fn launch(f) { spawn(f) } }',
+                },
+            }),
+        ).toThrow('does not grant spawn');
+    }
 });
 test('slots cannot substitute foreign symbols, other services or cross package operations', () => {
     for (const slots of [

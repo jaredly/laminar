@@ -4,12 +4,11 @@ import { CompileError } from './backend/checked-source.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
 import { semanticDomain } from '../src/typed-ir/pattern-coverage.ts';
-function program(text: string, files: Record<string, string>, mode: 'pure' | 'dual' = 'pure') {
+function program(text: string, files: Record<string, string>) {
     return checkProgram(
         { id: '/app/main.lm', path: '/app/main.lm', text },
         {
             host: new MemoryModuleHost(files),
-            mode,
         },
     );
 }
@@ -106,15 +105,15 @@ it('keeps uninhabited namespaces unconstructible and retains the empty-match rul
     }
     expect(() => program('import Void\nVoid.()', files)).toThrow(CompileError);
 });
-it('preserves transparent record operations, generic bounds, copying and dropping in both modes', () => {
-    for (const mode of ['pure', 'dual'] as const) {
+it('preserves transparent record operations, generic bounds, copying and dropping', () => {
+    {
         const p = program(
             `import Cell as C
- { let ${mode === 'dual' ? 'mut ' : ''}cell = C.{ value: 3 }
+ { let mut cell = C.{ value: 3 }
  C.get(~cell) := 9
- let ${mode === 'dual' ? 'mut ' : ''}other = !cell
+ let mut other = !cell
  let equal = C.equal(cell, !other)
- let ${mode === 'dual' ? 'mut ' : ''}C.{ value } = other
+ let mut C.{ value } = other
  if equal { value } else { 0 } }`,
             {
                 '/app/Cell.lm': `type Cell(a) := { value: a }
@@ -123,18 +122,13 @@ impl Cell {
  fn equal(a, b) { a == b }
 }`,
             },
-            mode,
         );
         expect(executeTypedProgram(p)).toBe(9);
         // Function values do not satisfy an imported Comparable bound.
         expect(() =>
-            program(
-                'import Cell\nCell.equal(fn (x) x, fn (x) x)',
-                {
-                    '/app/Cell.lm': 'type Cell := Int\nimpl Cell { fn equal(a, b) { a == b } }',
-                },
-                mode,
-            ),
+            program('import Cell\nCell.equal(fn (x) x, fn (x) x)', {
+                '/app/Cell.lm': 'type Cell := Int\nimpl Cell { fn equal(a, b) { a == b } }',
+            }),
         ).toThrow(CompileError);
     }
 });
@@ -150,15 +144,15 @@ it('preserves linear nominal ownership through transitive interfaces in dual mod
  n }
  }`,
     };
-    const p = program('import Facade\nFacade.take(Facade.make())', files, 'dual');
+    const p = program('import Facade\nFacade.take(Facade.make())', files);
     expect(executeTypedProgram(p)).toBe(5);
     expect(p.nominalTypes?.some((t) => t.linear)).toBe(true);
-    expect(() =>
-        program('import Facade\n{ let mut t = Facade.make()\n !t }', files, 'dual'),
-    ).toThrow(CompileError);
-    expect(() =>
-        program('import Facade\n{ let mut t = Facade.make()\n 0 }', files, 'dual'),
-    ).toThrow(CompileError);
+    expect(() => program('import Facade\n{ let mut t = Facade.make()\n !t }', files)).toThrow(
+        CompileError,
+    );
+    expect(() => program('import Facade\n{ let mut t = Facade.make()\n 0 }', files)).toThrow(
+        CompileError,
+    );
 });
 it('keeps needs and thrown labels structural across imports', () => {
     const files = {

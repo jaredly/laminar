@@ -14,7 +14,7 @@ const code = (source: string) => {
     }
     return 'ok';
 };
-const dual = (source: string) => `// laminar: dual\n${source}`;
+const dual = (source: string) => `${source}`;
 
 /** A heap's exchange, as written and with its read held in a temporary of its own. */
 const exchange = (second: string) =>

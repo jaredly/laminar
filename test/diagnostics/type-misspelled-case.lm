@@ -1,4 +1,3 @@
-// laminar: dual
 fn area(mut s) {
     match s {
         mut Circle(r) -> r

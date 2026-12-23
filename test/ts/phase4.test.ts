@@ -89,11 +89,9 @@ test('owned self-tail continuations, capture snapshots, traps and affine debug c
         ['capture snapshot', '{let mut x = 3\nlet f = fn () x\nx := 9\n(f(),x)}'],
     ];
     for (const [label, source] of cases) {
-        const p = checkSource(checkedEntry('// laminar: dual\n' + source!));
+        const p = checkSource(checkedEntry(source!));
         const oracle = checkSource(
-            checkedEntry(
-                '// laminar: dual\n' + source!.replaceAll('30000', '30').replaceAll('20000', '30'),
-            ),
+            checkedEntry('' + source!.replaceAll('30000', '30').replaceAll('20000', '30')),
         );
         let stdout = '';
         const expected = canonical(
@@ -114,7 +112,7 @@ test('owned self-tail continuations, capture snapshots, traps and affine debug c
                 });
     }
     const trapSource =
-        '// laminar: dual\nfn temp() ~{lens x <- 7\ntry {print("unexpected cleanup")} catch {IoError(_) -> ()}}\nfn loop(mut n, mut ~x) {if dup(~n) == 0 then 9007199254740991 + 1 else loop(n - 1, ~x)}\nloop(20000, ~temp())';
+        'fn temp() ~{lens x <- 7\ntry {print("unexpected cleanup")} catch {IoError(_) -> ()}}\nfn loop(mut n, mut ~x) {if dup(~n) == 0 then 9007199254740991 + 1 else loop(n - 1, ~x)}\nloop(20000, ~temp())';
     for (const debug of [true, false])
         entries.push({
             name: 'trap' + entries.length,
@@ -154,7 +152,7 @@ test('owned self-tail continuations, capture snapshots, traps and affine debug c
             stdout: '',
         });
     const failedPrint = checkSource(
-        checkedEntry('// laminar: dual\ntry {print("hello")\n""} catch {IoError(e) -> e.message}'),
+        checkedEntry('try {print("hello")\n""} catch {IoError(e) -> e.message}'),
     );
     const failedExpected = canonical(
         executeTypedProgram(failedPrint, {

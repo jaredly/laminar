@@ -152,8 +152,7 @@ fn add(mut n) {
     },
     {
         name: 'dual mode: reading and rebuilding strings in a case',
-        source: `// laminar: dual
-fn label(x) {
+        source: `fn label(x) {
     match x {
         Name(s) -> "\${s}!"
         Id(n) -> "\${n}"
@@ -387,8 +386,7 @@ fn amount(mut x) {
     },
     {
         name: 'dual mode: the rest of a plain value',
-        source: `// laminar: dual
-fn name(x) {
+        source: `fn name(x) {
     match x {
         Named(s) -> "\${s}"
         _ -> "?"

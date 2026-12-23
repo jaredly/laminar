@@ -1,4 +1,3 @@
-// laminar: dual
 platform "local:worker-queue"
 requires {
     onMessage :: (Queue.Message) ={Worker.Error, !Log.Write, !Queue.Publish, !Timer.Schedule, !Worker.Control, !Stats.Count}> ()

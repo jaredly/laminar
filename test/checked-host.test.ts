@@ -36,7 +36,7 @@ it('restores a borrowed vector after a failed write on the test platform', () =>
         `{ let mut bytes = [:U8.fromInteger(1),U8.fromInteger(2):]
 try { File.writeFile("dir", [:1,256:]) } catch { InvalidByte(_) -> () }
 bytes }`,
-        { mode: 'dual' },
+        {},
     );
     expect(successfulValue(result)).toEqual([1, 2] as never);
 });
@@ -51,7 +51,7 @@ it('handles a file error inside cleanup on the test platform', () => {
 }
 { let x = ~hold(1)
  () }`,
-        { mode: 'dual' },
+        {},
     );
     expect(successfulValue(result)).toBeNull();
     expect(output).toBe('cleanup caught\n');
@@ -76,8 +76,7 @@ it('normalizes an injected stdout failure without catching implementation faults
     expect(successfulValue(result)).toEqual(['broken pipe', 'print', 'stdout']);
 });
 
-const channelSource = `// laminar: dual
-{ let ch = chanNew()
+const channelSource = `{ let ch = chanNew()
  spawn(fn () { chanSend(ch, 7) })
  chanRecv(ch) }`;
 it('emits channel code for the compiler runtime service', () =>

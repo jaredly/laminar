@@ -1,9 +1,9 @@
 type error [member-shadows]: The member `Id.clamp` would hide the top-level `clamp` inside its `impl`
-  --> codes/member-shadows.lm:4:5
+  --> codes/member-shadows.lm:3:5
     |
-  4 |     fn clamp(mut n) { n }
+  3 |     fn clamp(mut n) { n }
     |     ^^^^^^^^
   ...
-  7 | fn clamp(mut n) { n }
+  6 | fn clamp(mut n) { n }
     | -- the top-level one is here
   = help: rename one of them

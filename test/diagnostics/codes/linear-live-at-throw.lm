@@ -1,4 +1,3 @@
-// laminar: dual
 type linear Conn := Int
 fn finish(mut c) {
     match c {

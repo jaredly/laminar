@@ -80,7 +80,7 @@ const samples = [
     },
     {
         name: 'generic closure copy isolation',
-        source: '// laminar: dual\nfn copy(~x) {dup(~x)}\n{let n = 7\nlet mut f = fn (x) {n + x}\nlet g = copy(~f)\n(g(1),f(2))}',
+        source: 'fn copy(~x) {dup(~x)}\n{let n = 7\nlet mut f = fn (x) {n + x}\nlet g = copy(~f)\n(g(1),f(2))}',
         expected: [8, 9],
         output: '',
     },

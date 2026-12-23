@@ -1,6 +1,6 @@
 type error [uncaught-error]: Nothing catches A, thrown here
-  --> codes/uncaught-error.lm:2:1
+  --> codes/uncaught-error.lm:1:1
     |
-  2 | throw A
+  1 | throw A
     | ^^^^^
   = help: handle it with `try ... catch`

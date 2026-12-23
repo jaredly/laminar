@@ -1,4 +1,3 @@
-// laminar: dual
 type Random := {}
 impl Random {
     effect Draw

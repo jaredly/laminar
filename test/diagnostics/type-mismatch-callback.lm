@@ -1,4 +1,3 @@
-// laminar: dual
 fn apply(mut f) { f(1) + 1 }
 
 apply(fn (mut x) "no")

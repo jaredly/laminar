@@ -40,7 +40,7 @@ import { referenceRun } from '../backend/reference-run.ts';
  * a comment there for the historical record. Phase 3 of
  * docs/plans/wasm-reborrow-flattening-plan.md adds a growth bound.
  */
-const dual = (source: string) => `// laminar: dual\n${source}`;
+const dual = (source: string) => `${source}`;
 const OPTIMIZATIONS = [true, false] as const;
 const memory = { maxMemoryPages: 4096 };
 

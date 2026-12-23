@@ -1,4 +1,3 @@
-// laminar: dual
 // Platform-owned color data. It is a plain record so application configuration may name it,
 // and it derives a schema so a `Config` containing an `Rgb` field can transport it unchanged.
 

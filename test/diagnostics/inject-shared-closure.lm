@@ -1,4 +1,3 @@
-// laminar: dual
 type Box(a) := [Box(a)]
 type Job := [Job((mut Int) ={![]}> mut Int)]
 type Wrap := [Wrap(Job)]

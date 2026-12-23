@@ -2,7 +2,6 @@ import { printOptimizedProgram } from '../src/optimized-ir/print.ts';
 import {
     compileProgram,
     compileLinearProgram,
-    resolvePolicy,
     CompileError,
     type TopLevelItem,
     type ThrowProvenanceGraph,
@@ -66,9 +65,11 @@ export function inspectSource(
     };
     try {
         // Deferred errors are still errors here: they are shown beside what compiled anyway.
+        const pure = path?.includes('/pure/') ?? false;
         const checked = check(
             source,
             {
+                pure,
                 typeErrors: 'defer',
                 onTypeErrors: (errors) => {
                     result.error = errors.render();
@@ -82,7 +83,7 @@ export function inspectSource(
         result.throwProvenance = checked.throwProvenance;
         result.effectProvenance = checked.effectProvenance;
         result.typed = printTypedProgram(program);
-        if (resolvePolicy(source).mode === 'pure') {
+        if (pure) {
             try {
                 result.linear = printLinearProgram(
                     compileLinearProgram(program, checked.sources, {

@@ -3,8 +3,6 @@
 import type { TargetConfig } from './backend/target.ts';
 import { tsTarget } from './backend/target.ts';
 import type { BoundaryProfile } from './boundary/types.ts';
-import { resolvePolicy } from './frontend/policy.ts';
-import type { Mode } from './frontend/mode.ts';
 import type { CheckOptions, GraphOptions } from './check-options.ts';
 import { MemoryModuleHost } from './modules.ts';
 import { parseSource } from './parse.ts';
@@ -106,12 +104,12 @@ impl Console {
 }
 `;
 
-const driverSource = (owned: string) => `import Console
+const driverModule = `import Console
 
 type Driver := {}
 impl Driver {
-    run :: (${owned}() ={Console.Error, !Console.Stdout}> ()) ={!Console.Stdout}> Int
-    fn run(${owned}entry) {
+    run :: (mut () ={Console.Error, !Console.Stdout}> ()) ={!Console.Stdout}> Int
+    fn run(mut entry) {
         try {
             entry()
             0
@@ -161,7 +159,7 @@ const source = (name: string, text: string): SourceUnit => {
 export function prepareDefaultPlatform(
     application: SourceUnit,
     options: Pick<GraphOptions, 'host' | 'sourceRoot' | 'pure'> &
-        Pick<CheckOptions, 'ints' | 'mode' | 'typeErrors' | 'onTypeErrors'> & {
+        Pick<CheckOptions, 'ints' | 'typeErrors' | 'onTypeErrors'> & {
             profile?: BoundaryProfile;
             target?: TargetConfig;
             resolveTarget?: (profile: BoundaryProfile) => TargetConfig;
@@ -181,10 +179,6 @@ export function prepareDefaultPlatform(
 ${entry}()
 `;
     const root = { ...application, text: `${assembled.text}\n${link}` };
-    // The driver consumes the entry exactly once. Keep its read linear too.
-    const driverModule = driverSource(
-        options.pure || resolvePolicy(application.text, options.mode).mode === 'dual' ? 'mut ' : '',
-    );
     const platformConfig = {
         schemaVersion: 1,
         id: defaultPlatformId,
@@ -225,7 +219,6 @@ ${entry}()
         adapterId: options.adapterId,
         sourceRoot: options.sourceRoot,
         ints: options.ints,
-        mode: options.mode,
         pure: options.pure,
         typeErrors: options.typeErrors,
         onTypeErrors: options.onTypeErrors,
@@ -252,19 +245,15 @@ ${entry}()
     };
 }
 
-const selections = new Map<Mode | undefined, ResolvedPlatformSelection>();
+let selection: ResolvedPlatformSelection | undefined;
 
 /**
  * The bundled platform's compiler authority, for compiler APIs that compile a source outside an
  * application project (`check --published`, library exports, concrete IR, external-runtime TS).
  */
-export function defaultPlatformSelection(mode?: Mode): ResolvedPlatformSelection {
-    const cached = selections.get(mode);
-    if (cached) return cached;
-    const prepared = prepareDefaultPlatform(
+export function defaultPlatformSelection(): ResolvedPlatformSelection {
+    return (selection ??= prepareDefaultPlatform(
         { id: '/default-selection/main.lm', path: '/default-selection/main.lm', text: '' },
-        { profile: 'ts-node', mode },
-    );
-    selections.set(mode, prepared.selection);
-    return prepared.selection;
+        { profile: 'ts-node' },
+    ).selection);
 }

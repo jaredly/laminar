@@ -1,4 +1,3 @@
-// laminar: dual
 import deps/shared/Shared
 
 // Consumes a Shared.Token (this build of B uses shared 1.1.0).

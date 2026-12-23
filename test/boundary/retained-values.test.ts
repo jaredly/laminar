@@ -202,7 +202,6 @@ function fixture(options: Options = {}): BoundaryFixture {
     const built = buildBoundaryFixture({
         root: '/main.lm',
         modules: { '/main.lm': 'import Probe\n()', '/Probe.lm': options.module ?? MODULE },
-        mode: 'dual',
         operations: order(hosted).map((name) => ({
             module: '/Probe.lm',
             name: `Probe.${name}`,
@@ -979,7 +978,6 @@ fn platformRun() { main() }
         exports: [...exports],
         profile: 'ts-node',
         target: tsTarget('reference-plan-resource'),
-        mode: 'dual',
         typeErrors: 'strict',
         assembly: {
             root: PACKAGE,

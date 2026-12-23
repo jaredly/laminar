@@ -1,5 +1,5 @@
 type error [type-mismatch]: the rest of the list must be `List(Int)`, but it is `List(String)`. They differ in what the `List` holds, where `Int` is expected and `String` is found
-  --> type-mismatch-list.lm:3:18
+  --> type-mismatch-list.lm:2:18
     |
-  3 |     let mut xs = [1, "a"]
+  2 |     let mut xs = [1, "a"]
     |                  ^^^^^^^^

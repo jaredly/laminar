@@ -22,11 +22,10 @@ const modules = new MemoryModuleHost(
     Object.fromEntries(moduleNames.map((name) => [`/app/${name}`, read(name)])),
 );
 const root = (text: string) => ({ id: '/app/main.lm', path: '/app/main.lm', text });
-const execute = (text: string) =>
-    executeTypedProgram(checkProgram(root(text), { host: modules, mode: 'dual' }));
+const execute = (text: string) => executeTypedProgram(checkProgram(root(text), { host: modules }));
 const codes = (text: string) => {
     try {
-        checkProgram(root(text), { host: modules, mode: 'dual' });
+        checkProgram(root(text), { host: modules });
         return [];
     } catch (error) {
         if (!(error instanceof CompileError)) throw error;

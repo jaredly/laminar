@@ -12,7 +12,7 @@ import { buildCompiled, checkSource, compileSource } from './backend/checked-sou
 import { detectTarget } from '../src/backend/host.ts';
 import { cTestTarget } from './backend/test-target.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
-import { policyFor, type Mode } from '../src/frontend/mode.ts';
+import { dualMode, pureMode } from '../src/frontend/mode.ts';
 import { specializeProgram } from '../src/specialize/specialize.ts';
 import { TypeDiagnostic, printScheme } from '../src/frontend/types.ts';
 
@@ -23,8 +23,8 @@ const items = (source: string): FlatItem[] =>
         return parsed.value;
     });
 /** The scheme of the last definition or expression. */
-const scheme = (source: string, mode: Mode = 'dual') => {
-    const checker = new Checker(undefined, undefined, policyFor(mode));
+const scheme = (source: string, mode: 'pure' | 'dual' = 'dual') => {
+    const checker = new Checker(undefined, undefined, mode === 'pure' ? pureMode : dualMode);
     let declaration: Decl | undefined,
         last = '';
     for (const item of items(source)) {
@@ -39,7 +39,7 @@ const scheme = (source: string, mode: Mode = 'dual') => {
     }
     return last;
 };
-const code = (source: string, mode: Mode = 'dual') => {
+const code = (source: string, mode: 'pure' | 'dual' = 'dual') => {
     try {
         scheme(source, mode);
     } catch (e) {
@@ -173,8 +173,7 @@ const closeH = 'type linear H := Int\nfn close(H.(n)) { n }\n';
 const holder = 'fn go() { f({h: H.(1), a: 2}) }';
 
 describe('row records: functions hidden in a row', () => {
-    const worker = (body: string, job = 'fn () { 2 }', top = '') => `// laminar: dual
-${top}fn worker(ch) {
+    const worker = (body: string, job = 'fn () { 2 }', top = '') => `${top}fn worker(ch) {
     ${body}
 }
 {
@@ -326,7 +325,7 @@ const programs: [name: string, source: string, result: unknown][] = [
     ['a row that is empty at one use', 'fn f(mut m) { {...m} }\n(f({}), f({a: "a"}))', [[], ['a']]],
     [
         'plain values keep every field',
-        '// laminar: dual\nfn setName(m) { {...m, name = "Yes"} }\nfn go() {\n let p = {age: 5, name: "Lam"}\n let q = setName(p)\n let r = {...p, copy: p.name}\n (p, q, r)\n}\ngo()',
+        'fn setName(m) { {...m, name = "Yes"} }\nfn go() {\n let p = {age: 5, name: "Lam"}\n let q = setName(p)\n let r = {...p, copy: p.name}\n (p, q, r)\n}\ngo()',
         [
             [5, 'Lam'],
             [5, 'Yes'],
@@ -335,7 +334,7 @@ const programs: [name: string, source: string, result: unknown][] = [
     ],
     [
         'mut values move into updates',
-        '// laminar: dual\nfn first({name}) { name }\nfn go() {\n let mut p = {age: "5", name: "Lam"}\n let q = {...p, -name = "x"}\n (first({k: 1, name: "n"}), q)\n}\ngo()',
+        'fn first({name}) { name }\nfn go() {\n let mut p = {age: "5", name: "Lam"}\n let q = {...p, -name = "x"}\n (first({k: 1, name: "n"}), q)\n}\ngo()',
         ['n', ['5', 'x']],
     ],
 ];

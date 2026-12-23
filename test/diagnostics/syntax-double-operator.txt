@@ -1,5 +1,5 @@
 parse error [syntax]: an operand is missing before `+`
-  --> syntax-double-operator.lm:3:17
+  --> syntax-double-operator.lm:2:17
     |
-  3 |     let a = 1 + + 2
+  2 |     let a = 1 + + 2
     |                 ^

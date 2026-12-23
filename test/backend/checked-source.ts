@@ -26,11 +26,9 @@ function optionsFor<
         platform?: unknown;
         platformSelection?: unknown;
         serviceBindings?: unknown;
-        mode?: unknown;
     },
 >(source: string, options: T | undefined): T {
     const given = options?.platform ?? options?.platformSelection;
-    const linearTypes = options?.mode !== 'pure';
     const merged = { ...(options ?? {}) } as T & {
         platform?: unknown;
         platformSelection?: unknown;
@@ -38,7 +36,7 @@ function optionsFor<
     merged.platform =
         given ??
         (needsLegacyBindings(source) || options?.serviceBindings
-            ? legacySelection(linearTypes)
+            ? legacySelection(true)
             : testPlatformSelection());
     merged.platformSelection = merged.platform;
     return merged as T;

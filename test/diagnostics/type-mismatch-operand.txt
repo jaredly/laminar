@@ -1,8 +1,8 @@
 type error [type-mismatch]: the right side of `+` must be `Int`, but it is `String`
-  --> type-mismatch-operand.lm:4:9
+  --> type-mismatch-operand.lm:3:9
     |
-  3 |     let mut a = 1
+  2 |     let mut a = 1
     |                 - `a` is `Int` because of this
-  4 |     a + "two"
+  3 |     a + "two"
     |         ^^^^^ `String`
     |     - the left side is `Int`

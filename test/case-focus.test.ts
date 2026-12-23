@@ -56,8 +56,7 @@ describe('reference semantics', () => {
         });
 
     it('writes the owner back when an arm throws', () => {
-        const source = `// laminar: dual
-fn fail(~xs) {
+        const source = `fn fail(~xs) {
     match ~xs {
         [] -> ()
         [h, ...t] -> {

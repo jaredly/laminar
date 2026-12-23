@@ -1,4 +1,3 @@
-// laminar: dual
 // An unreadable file is the checked IoError: the driver exits 74.
 app { pf: platform "../" }
 import pf.File

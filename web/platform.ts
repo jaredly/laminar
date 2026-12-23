@@ -147,7 +147,7 @@ export function checkPlaygroundSource(
         return {
             ...checkSourceWithItems(source, {
                 ...options,
-                platform: defaultPlatformSelection(options.pure ? 'dual' : undefined),
+                platform: defaultPlatformSelection(),
             }),
             platform: false,
             sources: source,

@@ -1,4 +1,3 @@
-// laminar: dual
 fn held(mut n) ~{
     lens x <- n
     throw A

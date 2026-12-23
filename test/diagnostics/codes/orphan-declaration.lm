@@ -1,3 +1,2 @@
-// laminar: dual
 f :: () => mut ()
 test "a" { () }

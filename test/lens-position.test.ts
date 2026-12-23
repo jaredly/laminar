@@ -61,8 +61,7 @@ for (const sample of samples) {
 }
 
 it('moves an owned lens through a parameter that is not last', () => {
-    const source = `// laminar: dual
-type linear Conn := Int
+    const source = `type linear Conn := Int
 fn finish(mut c) { match c { mut Conn.(n) -> n } }
 fn connection(n) ~{
     lens c <- Conn.(n)
@@ -130,8 +129,7 @@ for (const sample of several) {
 }
 
 /** Producers that report when they are cleaned up. */
-const noisy = `// laminar: dual
-fn noisy(mut name) ~{
+const noisy = `fn noisy(mut name) ~{
     lens v <- 0
     try {write(name)} catch {IoError(_) -> ()}
 }

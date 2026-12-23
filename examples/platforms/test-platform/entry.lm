@@ -1,4 +1,3 @@
-// laminar: dual
 fn platformRun() {
     main()
     0

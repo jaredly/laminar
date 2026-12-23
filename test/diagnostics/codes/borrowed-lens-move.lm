@@ -1,4 +1,3 @@
-// laminar: dual
 fn accept(listener) { listener + 0 }
 fn closeHandle(fd) { let _ = fd
     () }

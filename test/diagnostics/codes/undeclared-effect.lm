@@ -1,4 +1,3 @@
-// laminar: dual
 each :: (mut () => mut ()) ={![]}> mut ()
 fn each(mut f) { f() }
 

@@ -1,5 +1,5 @@
 type error [linear-plain]: f holds a linear value, so it must be declared `mut`
-  --> codes/linear-plain.lm:3:6
+  --> codes/linear-plain.lm:2:6
     |
-  3 | {let f = Fd.(1)
+  2 | {let f = Fd.(1)
     |      ^

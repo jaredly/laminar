@@ -1,2 +1,1 @@
-// laminar: dual
 type Task := [Run(() => mut ())]

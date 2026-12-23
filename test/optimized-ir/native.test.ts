@@ -126,8 +126,7 @@ test('overflow traps and Float edges remain correct', () => {
 });
 
 test('unsigned wrapping keeps the instance width through the direct form', () => {
-    const source =
-        '// laminar: dual\nfn add(a, b) { a + b }\nadd(U8.fromInteger(255), U8.fromInteger(1))';
+    const source = 'fn add(a, b) { a + b }\nadd(U8.fromInteger(255), U8.fromInteger(1))';
     expect(nativeDefinitions(prepareProgram(checkSource(source)).body)).toContain('native/+');
     expect(compileTsJavaScript(checkSource(source)).program.main()).toBe(0);
 });

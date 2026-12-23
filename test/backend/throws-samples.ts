@@ -2,8 +2,9 @@
  * Programs that throw and catch (docs/done/exceptions-plan.md). Lens cleanups print, so the output
  * says in what order they ran on the way out. Every backend must print and return the same.
  */
-const dual = (source: string) => `// laminar: dual
-// Fixture logging is best effort. The harness compares all emitted output.
+const dual = (
+    source: string,
+) => `// Fixture logging is best effort. The harness compares all emitted output.
 fn recordOutput(text) {try {print(text)} catch {IoError(_) -> ()}}
 ${source}`;
 

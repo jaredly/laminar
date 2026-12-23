@@ -1,4 +1,3 @@
-// laminar: dual
 type P := {a: String, b: String}
 {
     let mut p = P.{a: "1", b: "2"}

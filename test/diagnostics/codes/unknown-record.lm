@@ -1,4 +1,3 @@
-// laminar: dual
 {
  let mut r = 1
  r.x

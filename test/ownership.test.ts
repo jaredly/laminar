@@ -43,7 +43,7 @@ it('keeps every position owned in pure mode', () => {
 
 const errorCode = (source: string): string => {
     try {
-        checkSource(checkedEntry(source), { mode: 'dual' });
+        checkSource(checkedEntry(source));
     } catch (error) {
         if (error instanceof CompileError) return error.code;
         throw error;
@@ -85,9 +85,7 @@ it('makes a call whose callee is not known yet owned when it goes into mut stora
 });
 
 it('prints owned positions with mut in function types', () => {
-    expect(() => checkSource('fn f(x) {x + 1}\n{f(f)}', { mode: 'dual' })).toThrow(
-        '(Int) => mut Int',
-    );
+    expect(() => checkSource('fn f(x) {x + 1}\n{f(f)}')).toThrow('(Int) => mut Int');
 });
 
 it('copies a plain value into an owned one with dup(value)', () => {

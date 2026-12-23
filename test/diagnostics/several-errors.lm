@@ -1,4 +1,3 @@
-// laminar: dual
 fn a() { zzz }
 
 fn b() { 1 + true }

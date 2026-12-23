@@ -53,8 +53,7 @@ const Str = con('String');
 const unit = tuple();
 
 /** A real hosted-operation identity, which `hostedDefinitions` resolves by qualified name. */
-const demo = `// laminar: dual
-app { pf: platform "./platforms/demo-io" }
+const demo = `app { pf: platform "./platforms/demo-io" }
 import pf.Console
 
 fn main() {
@@ -574,8 +573,7 @@ describe('building the adapter', () => {
 // ---------------------------------------------------------------------------------------------
 // The checked demo-io platform, end to end on both engines.
 
-const app = (body: string) => `// laminar: dual
-app { pf: platform "./platforms/demo-io" }
+const app = (body: string) => `app { pf: platform "./platforms/demo-io" }
 import pf.Console
 import pf.File
 import pf.Random

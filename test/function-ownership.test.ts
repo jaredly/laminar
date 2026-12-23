@@ -5,16 +5,16 @@ import { grammar } from '../src/frontend/laminar-parser.ts';
 import type { Decl, FlatItem } from '../src/frontend/ast.ts';
 import { Checker } from '../src/frontend/check.ts';
 import { checkSource } from './backend/checked-source.ts';
-import { policyFor, type Mode } from '../src/frontend/mode.ts';
+import { dualMode, pureMode } from '../src/frontend/mode.ts';
 import { TypeDiagnostic, printScheme } from '../src/frontend/types.ts';
 import { legacyTaskSelection, needsLegacyTaskBindings } from './platforms/test-host.ts';
 
 /** `accepted`, or the code of the first diagnostic. */
-const code = (source: string, mode: Mode = 'dual') => {
+const code = (source: string, mode: 'pure' | 'dual' = 'dual') => {
     const checker = new Checker(
         undefined,
         undefined,
-        policyFor(mode),
+        mode === 'pure' ? pureMode : dualMode,
         undefined,
         needsLegacyTaskBindings(source) ? legacyTaskSelection(mode === 'dual') : undefined,
     );
@@ -47,11 +47,11 @@ const owned = 'fn make(s) { "x ${s}" }\n';
 const keeps = (value: string) => `fn main() { let mut k = ${value}\n  k := "y"\n  () }`;
 
 /** The printed scheme of each definition, in order. */
-const schemes = (source: string, mode: Mode) => {
+const schemes = (source: string, mode: 'pure' | 'dual') => {
     const checker = new Checker(
         undefined,
         undefined,
-        policyFor(mode),
+        mode === 'pure' ? pureMode : dualMode,
         undefined,
         needsLegacyTaskBindings(source) ? legacyTaskSelection(mode === 'dual') : undefined,
     );
@@ -74,7 +74,7 @@ const schemes = (source: string, mode: Mode) => {
 };
 
 describe('printed types', () => {
-    it.each<[Mode, string, string]>([
+    it.each<['pure' | 'dual', string, string]>([
         ['dual', 'fn f(n) { n + 1 }', '(Int) ={![]}> mut Int'],
         ['dual', 'fn f(mut s) { s }', '(mut a) ={![]}> mut a'],
         ['dual', 'fn f(g) { g("a") }', '((mut String) ={a, !e}> mut b) ={a, !e}> mut b'],
@@ -430,8 +430,7 @@ describe('annotating a parameter with a function type', () => {
 
 describe('an ownership mismatch', () => {
     it('names the position and shows both types', () => {
-        const source = `// laminar: dual
-fn take(mut s) { "x \${s}" }
+        const source = `fn take(mut s) { "x \${s}" }
 reads :: ((String) => String) => String
 fn reads(f) { f("r") }
 reads(take)`;

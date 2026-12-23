@@ -32,12 +32,12 @@ for (const [name, source, expected] of [
     ],
     [
         'a once callable parameter',
-        '// laminar: dual\no :: (once () => mut Int) => mut Int\nfn o(mut f) { f() }\nfn two() { 2 }\no(two)',
+        'o :: (once () => mut Int) => mut Int\nfn o(mut f) { f() }\nfn two() { 2 }\no(two)',
         2,
     ],
     [
         'a linear callable union field',
-        '// laminar: dual\ntype linear J := linear () ={![]}> mut Int\nfn two() { 2 }\nmatch J.(two) { mut J.(f) -> f() }',
+        'type linear J := linear () ={![]}> mut Int\nfn two() { 2 }\nmatch J.(two) { mut J.(f) -> f() }',
         2,
     ],
 ] as const)

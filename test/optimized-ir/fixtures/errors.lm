@@ -1,4 +1,3 @@
-// laminar: dual
 // errors: what a function throws is part of its type, and what a throw leaves behind is
 // cleaned up. run it with `bun cli/laminar.ts run examples/errors.lm`.
 

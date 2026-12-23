@@ -62,8 +62,7 @@ it('exports Comparable and inspects the payloads of nominal types', () => {
 });
 
 it('carries distinct copy and drop bounds across definitions in dual mode', () => {
-    const src =
-        '// laminar: dual\nfn lose(mut x) { () }\nfn fork(mut x) { (dup(~x), x) }\nfn pass(mut x) { x }\n';
+    const src = 'fn lose(mut x) { () }\nfn fork(mut x) { (dup(~x), x) }\nfn pass(mut x) { x }\n';
     const [lose, fork, pass] = checkSource(src).units;
     expect(lose!.signature.bounds).toEqual([{ parameter: 0, predicate: 'Droppable' }]);
     expect(fork!.signature.bounds).toEqual([{ parameter: 0, predicate: 'Copyable' }]);

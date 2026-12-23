@@ -1,4 +1,3 @@
-// laminar: dual
 // rejected: dup-linear. Copying the connection.
 app { pf: platform "../platform" }
 import pf.Console

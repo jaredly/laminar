@@ -1,4 +1,3 @@
-// laminar: dual
 fn risky(mut n) { if n == 0 then throw Zero else 1 }
 
 fn f() {

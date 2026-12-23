@@ -1,4 +1,3 @@
-// laminar: dual
 app { pf: platform "../platform" }
 
 // Pong on the game-2d platform. The left paddle is controlled by the keyboard

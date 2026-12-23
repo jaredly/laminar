@@ -1,4 +1,3 @@
-// laminar: dual
 type opaque Token := String
 impl Token {
     derive eq

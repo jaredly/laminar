@@ -1,4 +1,3 @@
-// laminar: dual
 fn f(~s) {
     match ~s {
         A(n) -> {

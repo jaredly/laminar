@@ -1,2 +1,1 @@
-// laminar: dual
 type T(r) := [Wrap([A, ...r])]

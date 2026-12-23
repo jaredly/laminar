@@ -1,3 +1,2 @@
-// laminar: dual
 f :: () ={}> mut Int
 fn f() { throw B }

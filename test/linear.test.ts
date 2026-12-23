@@ -15,7 +15,7 @@ const code = (source: string, mode: 'pure' | 'dual' = 'dual') => {
 it('needs dual mode for `type linear`', () => {
     expect(code(`${fd}1`, 'pure')).toBe('pure-syntax');
     expect(code(`${fd}1`)).toBe('ok');
-    expect(code(`// laminar: dual\n${fd}1`, 'dual')).toBe('ok');
+    expect(code(`${fd}1`, 'dual')).toBe('ok');
 });
 
 it('declares generic linear unions', () => {

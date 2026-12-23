@@ -1,4 +1,3 @@
-// laminar: dual
 // Console output. Tasks print concurrently, so the host serializes whole lines. Blocking and
 // unbuffered: this is a demo platform, not a production one.
 type Console := {}

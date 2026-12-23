@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { Checker } from '../src/frontend/check.ts';
-import { policyFor, type Mode } from '../src/frontend/mode.ts';
+import { dualMode, pureMode } from '../src/frontend/mode.ts';
 import { prepareFile } from '../src/frontend/dependencies.ts';
 import { TypeDiagnostic, printScheme } from '../src/frontend/types.ts';
 import { highlightSource } from '../src/highlight.ts';
@@ -13,11 +13,11 @@ import {
 } from './platforms/test-host.ts';
 
 /** The printed scheme of every function, checked group by group. */
-const schemes = (source: string, mode: Mode = 'pure') => {
+const schemes = (source: string, mode: 'pure' | 'dual' = 'pure') => {
     const checker = new Checker(
         undefined,
         undefined,
-        policyFor(mode),
+        mode === 'pure' ? pureMode : dualMode,
         undefined,
         needsLegacyBindings(source) ? legacySelection(mode === 'dual') : undefined,
     );
@@ -38,8 +38,9 @@ const schemes = (source: string, mode: Mode = 'pure') => {
     }
     return found;
 };
-const scheme = (source: string, mode?: Mode) => Object.values(schemes(source, mode)).at(-1)!;
-const code = (source: string, mode?: Mode) => {
+const scheme = (source: string, mode?: 'pure' | 'dual') =>
+    Object.values(schemes(source, mode)).at(-1)!;
+const code = (source: string, mode?: 'pure' | 'dual') => {
     try {
         schemes(source, mode);
     } catch (error) {
@@ -132,11 +133,11 @@ describe('written effects', () => {
 describe('constants', () => {
     // Mark a parsed function as the one that stands for a constant, which the checker takes
     // strictly: no error may escape it.
-    const constant = (source: string, mode: Mode) => {
+    const constant = (source: string, mode: 'pure' | 'dual') => {
         const checker = new Checker(
             undefined,
             undefined,
-            policyFor(mode),
+            mode === 'pure' ? pureMode : dualMode,
             undefined,
             needsLegacyBindings(source) ? legacySelection(mode === 'dual') : undefined,
         );
@@ -371,7 +372,6 @@ impl Lib {
             { id: '/app/main.lm', path: '/app/main.lm', text: main },
             {
                 host: new MemoryModuleHost({ '/app/Lib.lm': lib }),
-                mode: 'dual',
                 platformSelection: legacyTaskSelection(true),
             },
         );

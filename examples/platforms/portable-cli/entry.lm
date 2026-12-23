@@ -1,4 +1,3 @@
-// laminar: dual
 // Appended to the application root by the local prototype bridge.
 platformRun :: () ={!Console.Stdout}> Int
 fn platformRun() { Driver.run(main) }

@@ -1,3 +1,2 @@
-// laminar: dual
 test "a" { () }
 test "a" { () }

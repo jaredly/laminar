@@ -1,4 +1,3 @@
-// laminar: dual
 // q = (owned buffer, head, length)
 // capacity doubles from 2.
 fn copyQueue(i, count, head, ~old, ~next) {

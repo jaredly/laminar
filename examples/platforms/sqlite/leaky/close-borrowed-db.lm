@@ -1,4 +1,3 @@
-// laminar: dual
 // rejected: unrestored-lens. Closing the connection the driver lent.
 app { pf: platform "../platform" }
 import pf.Console

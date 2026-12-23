@@ -1118,7 +1118,7 @@ describe('what is not supported yet', () => {
         it(`rejects ${construct}: ${JSON.stringify(source)}`, () => {
             let thrown: unknown;
             try {
-                compileLinear(source, { mode: 'dual' });
+                compileLinear(source);
             } catch (error) {
                 thrown = error;
             }
@@ -1129,7 +1129,7 @@ describe('what is not supported yet', () => {
 });
 
 it('lowers owned reads the same way in dual and pure source', () => {
-    const dual = compileLinear('{let mut n = 1\n n}', { mode: 'dual' });
+    const dual = compileLinear('{let mut n = 1\n n}');
     const pure = compileLinear('{let n = 1\n n}', { pure: true });
     expect(printLinearProgram(dual)).toEqual(printLinearProgram(pure));
 });

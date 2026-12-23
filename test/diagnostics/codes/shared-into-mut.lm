@@ -1,4 +1,3 @@
-// laminar: dual
 fn go() {
  let mut v = #v
  v

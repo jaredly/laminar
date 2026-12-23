@@ -1,4 +1,3 @@
-// laminar: dual
 platform "local:go-http"
 requires {
     handle :: (mut Http.Request) ={Http.Error, !Log.Write}> Http.Response

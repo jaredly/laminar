@@ -4,10 +4,8 @@ import { checkSourceWithItems, throwProvenancePaths } from './backend/checked-so
 import { siteLabel } from '../web/throw-labels.ts';
 
 /** Each route of `effect` in `name`, as what the panel would say along it. */
-function routes(source: string, name: string, effect: string, mode?: 'dual'): string[] {
-    const { items, effectProvenance: graph } = checkSourceWithItems(source, {
-        mode,
-    });
+function routes(source: string, name: string, effect: string): string[] {
+    const { items, effectProvenance: graph } = checkSourceWithItems(source);
     const id = items.find((item) => item.name === name)!.id!;
     const names = new Map(graph.definitions.map((d) => [d.id, d.name]));
     return throwProvenancePaths(graph, id, effect).map((path) =>
@@ -64,8 +62,8 @@ fn gives() {
  inject log = pause
  asks()
  }
-param :: (() ={!Sleep}> ()) => ()
-fn param(f) { f() }
+param :: (mut () ={!Sleep}> ()) => ()
+fn param(mut f) { f() }
 declared :: () ={!Network}> ()
 fn declared() { () }`;
     it.each([
@@ -105,10 +103,8 @@ fn declared() { () }`;
     });
 
     it('routes `spawn` through the selected operation in dual mode', () => {
-        expect(routes(calls, 'spawned', 'Spawn', 'dual')).toEqual([
-            operation(7, 'spawned', 'spawn'),
-        ]);
-        expect(routes(calls, 'spawned', 'Sleep', 'dual')).toEqual([
+        expect(routes(calls, 'spawned', 'Spawn')).toEqual([operation(7, 'spawned', 'spawn')]);
+        expect(routes(calls, 'spawned', 'Sleep')).toEqual([
             `7: \`spawned\` passes \`loud\` to \`spawn\` | ${operation(1, 'loud', 'sleep')}`,
         ]);
     });
@@ -119,7 +115,7 @@ fn pick(b) {
  let q = fn () ()
  let f = if b { q } else { loud }
  q() }`;
-        expect(routes(source, 'pick', 'Sleep', 'dual')).toContain(
+        expect(routes(source, 'pick', 'Sleep')).toContain(
             '4: `pick` makes two function types one here | [merge]',
         );
     });
@@ -151,13 +147,13 @@ fn nested() { let x = ~outer(~noisy())
             '15: `nested` ends the lens from `outer` | 13: `cleanup of outer` calls imported `heapsize` | [imported]',
         ],
     ])('follows the lens %s ends to the cleanup performing %s', (name, effect, route) => {
-        expect(routes(lenses, name, effect, 'dual')).toEqual([route]);
+        expect(routes(lenses, name, effect)).toEqual([route]);
     });
 
     it('ends at a lens parameter', () => {
         const source = `quiet :: (mut ~Int!Sleep) => ()
 fn quiet(mut ~c) ()`;
-        expect(routes(source, 'quiet', 'Sleep', 'dual')).toEqual([
+        expect(routes(source, 'quiet', 'Sleep')).toEqual([
             '2: `quiet` ends the lens parameter `c` | [parameter]',
         ]);
     });
@@ -165,7 +161,7 @@ fn quiet(mut ~c) ()`;
 
 it('follows a recursion group, and puts effects in the inspection', () => {
     // `heapsize` is supplied by the test-only legacy platform, like the other removed names.
-    const source = `fn a(n) { if !n == 0 then heapsize() else b(n - 1) }
+    const source = `fn a(n) { if n == 0 then heapsize() else b(n - 1) }
 fn b(n) { a(n) }
 b(1)`;
     expect(routes(source, 'b', 'Heap').sort()).toEqual([

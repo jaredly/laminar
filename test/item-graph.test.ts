@@ -1,7 +1,8 @@
 // Item graph and keys (docs/done/aggressive-caching.md, Phase 1): a key must change exactly
 // when the check of its item could.
 import { describe, expect, it } from 'bun:test';
-import { parseSource, resolvePolicy } from '../src/frontend.ts';
+import { dualMode } from '../src/frontend/mode.ts';
+import { parseSource } from '../src/frontend.ts';
 import { analyzeText } from './unit-items.ts';
 import { prepareFile } from '../src/frontend/dependencies.ts';
 import { indexDocComments } from '../src/frontend/doc-comments.ts';
@@ -86,7 +87,7 @@ function checkedKeys(text: string): Map<string, string> {
     const result = analyzeText(unit, {
         sources: new SourceRegistry(),
         // The program has a constant, so it is dual.
-        policy: resolvePolicy(text, 'dual'),
+        policy: dualMode,
         unitId: UNIT,
     });
     const definitions = new Map<string, AnalysisDefinition>(
@@ -389,7 +390,7 @@ describe('interface hashes', () => {
     const signatures = (text: string) => {
         const result = analyzeText(
             { id: '/a.lm', path: '/a.lm', text },
-            { sources: new SourceRegistry(), policy: resolvePolicy(text), unitId: UNIT },
+            { sources: new SourceRegistry(), policy: dualMode, unitId: UNIT },
         );
         return new Map(
             result.elaborations.map((e) => [e.id.slice(`${UNIT}/definition/`.length), e.signature]),

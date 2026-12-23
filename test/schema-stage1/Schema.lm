@@ -1,4 +1,3 @@
-// laminar: dual
 // Stage 1 prototype of the `derive schema` public interface.
 //
 // This is ordinary userland Laminar: the compiler knows none of these declarations. A type

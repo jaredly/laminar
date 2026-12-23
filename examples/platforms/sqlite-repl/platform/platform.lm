@@ -1,4 +1,3 @@
-// laminar: dual
 platform "local:sqlite-repl"
 requires {
     handle :: (~Db, String) ={Db.Error, !Sql.Read, !Sql.Write, !Log.Write}> String

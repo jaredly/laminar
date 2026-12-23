@@ -66,7 +66,6 @@ const request = (
         sourceId: file,
         target,
         typeErrors: 'strict',
-        mode: 'dual',
         resolveTarget: resolvers[target],
         ...extra,
     }) as PlatformProjectRequest;

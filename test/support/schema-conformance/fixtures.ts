@@ -119,7 +119,7 @@ export type CompilationCase = {
     name: string;
     source: string;
     modules?: Readonly<Record<string, string>>;
-    mode?: 'dual' | 'pure';
+    pure?: boolean;
     ints?: 'default' | 'exact';
     /** Diagnostic codes that must all be present; empty means derivation must compile. */
     requiredCodes: readonly string[];
@@ -2653,8 +2653,8 @@ export const compilationCases: readonly CompilationCase[] = [
     {
         name: 'reject-pure-mode',
         source: 'type S := Int\nimpl S { derive schema }\n1',
-        mode: 'pure',
-        requiredCodes: ['schema-mode'],
+        pure: true,
+        requiredCodes: ['pure-syntax'],
     },
     {
         name: 'reject-opaque-representation',

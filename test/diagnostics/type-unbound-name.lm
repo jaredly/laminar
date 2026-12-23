@@ -1,4 +1,3 @@
-// laminar: dual
 fn f(mut count) {
     let mut a = 1
     cout + a

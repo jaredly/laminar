@@ -1,5 +1,5 @@
 type error [not-comparable]: Equality requires comparable data; opaque types must opt in with `derive eq`, and functions cannot be compared
-  --> codes/not-comparable.lm:3:4
+  --> codes/not-comparable.lm:2:4
     |
-  3 | {f == f}
+  2 | {f == f}
     |    ^^

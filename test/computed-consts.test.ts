@@ -52,9 +52,7 @@ type Options = { typeErrors?: 'strict' | 'defer' };
 
 /** The units as lowered, each constant's initializer in its unit: what is evaluated. */
 const program = (source: string, options: Options = {}) => {
-    // Only dual mode has constants.
-    const given = { mode: 'dual' as const, ...options };
-    return lowerCheckedUnits(analyzeProgram(programSource(source, given), given));
+    return lowerCheckedUnits(analyzeProgram(programSource(source, options), options));
 };
 /** The value of each constant, by the name it has in the source. */
 const values = (source: string, options: Options = {}, budget = {}) => {
@@ -473,7 +471,7 @@ f() + g()`);
 const b = a + 1
 fn f() { b * 2 }
 f()`,
-            { mode: 'dual' },
+            {},
         );
         expect(executeTypedProgram(typed)).toBe(42);
     });
@@ -500,8 +498,7 @@ describe('a program lowered without its nominal types', () => {
 });
 
 describe('finalizing constants', () => {
-    const finalized = (source: string, options: Options = {}) =>
-        checkSource(source, { mode: 'dual', ...options });
+    const finalized = (source: string, options: Options = {}) => checkSource(source, options);
     /** The instructions of a unit, those of its functions and nested blocks included. */
     const code = (unit: IRUnit): Instruction[] => {
         const found: Instruction[] = [];
@@ -595,10 +592,10 @@ use()`;
     it('shares the values of a program between its tests', () => {
         const tests = checkProgramTests(
             programSource(
-                `// laminar: dual\nconst size = 21 * 2\ntest "a" { assertEqual(size, 42) }\ntest "b" { assertEqual(size, 42) }`,
+                `const size = 21 * 2\ntest "a" { assertEqual(size, 42) }\ntest "b" { assertEqual(size, 42) }`,
                 {},
             ),
-            { mode: 'dual' },
+            {},
         );
         expect(tests).toHaveLength(2);
         const [a, b] = tests.map((t) => ('program' in t ? t.program?.constants?.[0] : undefined));
@@ -609,7 +606,7 @@ use()`;
     it('stops a compilation at a constant that cannot be evaluated, where its source is', () => {
         const text = 'fn f() { throw Boom }\nconst c = f()\n';
         try {
-            checkSource(text, { mode: 'dual', typeErrors: 'defer' });
+            checkSource(text, { typeErrors: 'defer' });
         } catch (error) {
             expect(error).toBeInstanceOf(CompileError);
             const [found] = (error as CompileError).diagnostics;
@@ -625,7 +622,6 @@ use()`;
         const cache = new ItemCache();
         const optimized = (value: number) => {
             const typed = checkSource(`const a = ${value}\nfn use() { a + 1 }\nuse()`, {
-                mode: 'dual',
                 session: sessionOf(cache),
             });
             const unit = prepareProgram(typed, undefined, cache.units).body.units.find((u) =>
@@ -660,8 +656,7 @@ const definitionOf = (typed: TypedProgram, name: string) =>
     typed.units.find((u) => u.definition?.endsWith(`%40source%40${name}`))!.definition!;
 
 describe('the permanent storage of constants', () => {
-    const source = `// laminar: dual
-const table = [:1, 2, 3:]
+    const source = `const table = [:1, 2, 3:]
 const word = "word"
 const shape = (word, [:"a", "b":])
 fn size(v) {
@@ -676,12 +671,14 @@ fn spin(n, total) {
     }
 }
 (table, table, word, word, shape, shape, spin(50, 0))`;
-    const typed = () => checkSource(source, { mode: 'dual' });
+    const typed = () => checkSource(source);
 
     describe('the reference evaluator', () => {
         /** A program that reads constants of `size` elements, however many times. */
-        const reading = (size: number, turns: number) => `// laminar: dual
-const table = [:${Array.from({ length: size }, (_, n) => n).join(', ')}:]
+        const reading = (
+            size: number,
+            turns: number,
+        ) => `const table = [:${Array.from({ length: size }, (_, n) => n).join(', ')}:]
 const shape = ("word", table)
 fn size(v) {
     let mut c = dup(v)
@@ -697,7 +694,7 @@ fn spin(n, total) {
 spin(${turns}, 0)`;
         const steps = (source: string) => {
             let count = 0;
-            const result = executeTypedProgram(checkSource(source, { mode: 'dual' }), {
+            const result = executeTypedProgram(checkSource(source), {
                 onStep: () => count++,
             });
             return { count, result };
@@ -716,7 +713,7 @@ spin(${turns}, 0)`;
         });
 
         it('keeps the values frozen, so that a write through any alias is a fault', () => {
-            const program = checkSource(reading(3, 1), { mode: 'dual' });
+            const program = checkSource(reading(3, 1));
             expect(program.constants!.length).toBe(2);
             expect(executeTypedProgram(program)).toBe(6);
         });
@@ -724,14 +721,13 @@ spin(${turns}, 0)`;
         it('keeps a value that a copy changed intact', () => {
             const result = executeTypedProgram(
                 checkSource(
-                    checkedEntry(`// laminar: dual
-const grid = [:[:1, 2:], [:3:]:]
+                    checkedEntry(`const grid = [:[:1, 2:], [:3:]:]
 {
     let mut a = dup(grid)
     a[0][1] := 9
     (a, grid)
 }`),
-                    { mode: 'dual' },
+                    {},
                 ),
             );
             expect(JSON.stringify(result)).toBe(
@@ -846,7 +842,7 @@ const grid = [:[:1, 2:], [:3:]:]
         });
 
         it('builds each constant once, behind a flag, in TypeScript', () => {
-            const { code } = compileTs(checkSource(source, { mode: 'dual' }), {});
+            const { code } = compileTs(checkSource(source), {});
             const builders = [...code.matchAll(/^function (\w+_build)\(/gm)].map((m) => m[1]!);
             expect(builders.length).toBe(3);
             for (const build of builders) {
@@ -865,7 +861,6 @@ const grid = [:[:1, 2:], [:3:]:]
             const code = (pure: boolean) => {
                 try {
                     compileLinear(checkedEntry('const table = [:1, 2:]\ntable'), {
-                        mode: 'dual',
                         pure,
                     });
                 } catch (error) {
@@ -882,11 +877,10 @@ const grid = [:[:1, 2:], [:3:]:]
         it("gets a copy of a constant of its own from a TypeScript library, never the program's", async () => {
             const code = compileTs(
                 checkSource(
-                    `// laminar: dual
-const table = [:1, 2, 3:]
+                    `const table = [:1, 2, 3:]
 const names = ["a", "b"]
 fn pair() { (table, table) }`,
-                    { mode: 'dual' },
+                    {},
                 ),
                 { exports: [{ name: 'table' }, { name: 'pair' }, { name: 'names' }] },
             ).code;
@@ -917,8 +911,7 @@ fn pair() { (table, table) }`,
     describe('the direct Wasm arena', () => {
         // A read that made its own copy of this list would take 16 bytes of the arena for each of
         // its thousand cells: the 300 reads would take almost five million, of one and a third.
-        const big = `// laminar: dual
-const table = [${Array.from({ length: 1000 }, (_, n) => n).join(', ')}]
+        const big = `const table = [${Array.from({ length: 1000 }, (_, n) => n).join(', ')}]
 fn touch(xs) { 1 }
 fn spin(n, total) {
     if n == 0 then total else spin(n - 1, total + touch(table) + touch(table))
@@ -940,8 +933,7 @@ spin(300, 0)`;
 });
 
 describe('the constants of a native platform program', () => {
-    const app = (platform: string) => `// laminar: dual
-app { pf: platform "${platform}" }
+    const app = (platform: string) => `app { pf: platform "${platform}" }
 import pf.Console
 
 const names = [:"alpha", "beta":]
@@ -1052,7 +1044,7 @@ int main(void) {
 /** The codes a source is refused with, or none. */
 const refusals = (source: string, options: Record<string, unknown> = {}) => {
     try {
-        checkSource(source, { mode: 'dual', ...options } as Parameters<typeof checkSource>[1]);
+        checkSource(source, { ...options } as Parameters<typeof checkSource>[1]);
     } catch (error) {
         if (error instanceof CompileError) return error.diagnostics.map((d) => d.code);
         throw error;
@@ -1064,16 +1056,14 @@ describe('reading constants from other places', () => {
     it('reads a constant of an imported module, which may refer forward', () => {
         // A module's constants are its type's, so the module declares that type.
         const files = {
-            '/app/Limits.lm': `// laminar: dual
-type Limits := []
+            '/app/Limits.lm': `type Limits := []
 impl Limits {
     const top = scale * 2
     const scale = 5
     const table = [: dup(top), dup(scale) :]
 }`,
         };
-        const main = `// laminar: dual
-import Limits
+        const main = `import Limits
 test "imported" {
     assertEqual((Limits.top, Limits.table), (10, [: 10, 5 :]))
 }`;
@@ -1082,9 +1072,9 @@ test "imported" {
 
     it('stops a compilation at a failing constant of an imported module, unread', () => {
         const files = {
-            '/app/Bad.lm': '// laminar: dual\ntype Bad := []\nimpl Bad { const broken = 1 / 0 }\n',
+            '/app/Bad.lm': 'type Bad := []\nimpl Bad { const broken = 1 / 0 }\n',
         };
-        const found = refusals('// laminar: dual\nimport Bad\nfn f() 1', {
+        const found = refusals('import Bad\nfn f() 1', {
             ...moduleOptions(files),
             typeErrors: 'defer',
         });
@@ -1093,8 +1083,7 @@ test "imported" {
 
     it('is not stopped by a top-level expression that fails when it runs', () => {
         // The expression is run, not evaluated, so its failure is a run-time one.
-        const typed = checkSource('// laminar: dual\nconst a = 1\nthrow Boom\n', {
-            mode: 'dual',
+        const typed = checkSource('const a = 1\nthrow Boom\n', {
             typeErrors: 'defer',
         });
         expect(typed.constants!.map((e) => e.value)).toEqual([int(1)]);
@@ -1153,8 +1142,7 @@ const r = R.{items: [: 1 :]}`;
         });
 
     it('keeps the value for later reads after a scope has copied and changed it', () => {
-        const source = `// laminar: dual
-type R := {items: Vector(Int)}
+        const source = `type R := {items: Vector(Int)}
 const r = R.{items: [: 1, 2 :]}
 fn scoped() {
     let total = {
@@ -1171,7 +1159,7 @@ test "a later read is the constant" {
     assertEqual(scoped(), [: 7, 2 :])
     assertEqual(whole.items, [: 1, 2 :])
 }`;
-        expect(runTests(source, { mode: 'dual' }).map((t) => t.failure)).toEqual([undefined]);
+        expect(runTests(source).map((t) => t.failure)).toEqual([undefined]);
         // A later arena reset on the direct Wasm target cannot take the constant either.
         const entry = `${source.replace(/test "[^]*$/, '')}{\n    let whole = r\n    (scoped(), whole.items, scoped(), whole.items)\n}`;
         expect(runWasm(compileWasmSource(checkedEntry(entry)).bytes).results).toEqual([
@@ -1197,8 +1185,7 @@ describe('constants at the command line', () => {
         spawnSync('bun', [cli, command, file, ...rest], { encoding: 'utf8' });
 
     it('checks a file of constants only', () => {
-        const { directory, file } = withFile(`// laminar: dual
-const limits = [: 1, 2, 3 :]
+        const { directory, file } = withFile(`const limits = [: 1, 2, 3 :]
 const record = {name: "n", items: limits}
 const twice = (record, limits)
 `);
@@ -1211,7 +1198,7 @@ const twice = (record, limits)
     });
 
     it('refuses a file of constants with a failing one, under the strict check', () => {
-        const { directory, file } = withFile('// laminar: dual\nconst bad = 1 / 0\n');
+        const { directory, file } = withFile('const bad = 1 / 0\n');
         try {
             const checked = laminar('check', file);
             expect(checked.status).toBe(1);
@@ -1223,7 +1210,7 @@ const twice = (record, limits)
     });
 
     it('run reports a failing constant before any cell runs', () => {
-        const { directory, file } = withFile('// laminar: dual\nconst bad = 1 / 0\n"cell ran"\n');
+        const { directory, file } = withFile('const bad = 1 / 0\n"cell ran"\n');
         try {
             const ran = laminar('run', file, '--target', 'reference');
             expect(ran.status).toBe(1);
@@ -1236,7 +1223,7 @@ const twice = (record, limits)
 
     it('test reports a failing constant before any test runs', () => {
         const { directory, file } = withFile(
-            '// laminar: dual\nconst bad = 1 / 0\ntest "never" { assertEqual(1, 1) }\n',
+            'const bad = 1 / 0\ntest "never" { assertEqual(1, 1) }\n',
         );
         try {
             const tested = laminar('test', file, '--target', 'reference');
@@ -1249,9 +1236,7 @@ const twice = (record, limits)
     });
 
     it('run stops at a helper-mediated cycle before any cell runs', () => {
-        const cycle = withFile(
-            '// laminar: dual\nfn through() { first }\nconst first = through() + 1\n"cell ran"\n',
-        );
+        const cycle = withFile('fn through() { first }\nconst first = through() + 1\n"cell ran"\n');
         try {
             const ran = laminar('run', cycle.file, '--target', 'reference');
             expect(ran.status).toBe(1);

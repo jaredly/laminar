@@ -1,4 +1,3 @@
-// laminar: dual
 platform "local:demo-net"
 requires { main :: () ={Console.Error, Network.Error, !Console.Stdout, !Network.Network, !Task.Spawn, !Channel.Channel, !Clock.Sleep}> () }
 exposes [Console, Network, Task, Channel, Clock, Driver]

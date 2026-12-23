@@ -1,4 +1,3 @@
-// laminar: dual
 fn f(mut x) {
     match x {
         ...r -> 1

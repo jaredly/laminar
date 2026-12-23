@@ -6,8 +6,7 @@ import { describe, it } from 'bun:test';
 import { typedProgram } from './backend/typed-program.ts';
 import { backendAvailable, expectRun, selectedBackends } from './backend/backends.ts';
 
-const pick = `// laminar: dual
-pick :: (mut Bool, ~String, ~String) => ~String
+const pick = `pick :: (mut Bool, ~String, ~String) => ~String
 fn pick(mut f, ~a, ~b) {
     ~{
         match f {

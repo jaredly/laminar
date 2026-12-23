@@ -1,4 +1,3 @@
-// laminar: dual
 // renders the Mandelbrot set to mandelbrot.bmp: 24 bits per pixel, uncompressed.
 // run it with `bun cli/laminar.ts run examples/mandelbrot.lm --target native`.
 // examples/mandelbrot-comparison.c writes the same file by hand, for comparing performance.

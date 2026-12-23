@@ -1,4 +1,3 @@
-// laminar: dual
 type Shape := [Square(Int)]
 
 Shape.Square("big")

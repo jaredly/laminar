@@ -14,12 +14,11 @@ impl Stack {
 fn fill(stack, items) { match items { [] -> stack
  [item, ...rest] -> fill(Stack.push(stack, item), rest) } }`;
 // The Stack module has a constant, which only dual mode has.
-function check(text: string, files: Record<string, string> = {}, mode: 'pure' | 'dual' = 'dual') {
+function check(text: string, files: Record<string, string> = {}) {
     return checkProgram(
         { id: '/app/main.lm', path: '/app/main.lm', text },
         {
             host: new MemoryModuleHost({ '/app/Stack.lm': stack, ...files }),
-            mode,
         },
     );
 }
@@ -40,22 +39,6 @@ it('links qualified and aliased generic members and private recursive helpers', 
 });
 it('imports constants, including references in other constants', () => {
     check('import Stack as S exposing [empty, push]\nconst another = S.empty\npush(another, 1)');
-});
-it('refuses a constant of an imported module in pure mode, at its declaration', () => {
-    try {
-        check('import Stack as S\nS.of([1])', {}, 'pure');
-        throw Error('accepted');
-    } catch (e) {
-        expect(e).toBeInstanceOf(CompileError);
-        const [found, ...more] = (e as CompileError).diagnostics;
-        expect(more).toEqual([]);
-        expect(found!.code).toBe('pure-constant');
-        expect(found!.message).toContain('`Stack.empty`');
-        // The span is in the module that declares the constant, not in the program that imports it.
-        expect(found!.primary!.sourceId).toBe('/app/Stack.lm');
-        const { start, end } = found!.primary!.span;
-        expect(stack.slice(start, end)).toBe('const empty = Stack.([])');
-    }
 });
 it('resolves exposed nested types, aliases, constructors, annotations and patterns', () => {
     check(
@@ -116,11 +99,11 @@ it('executes a public call through its private recursive implementation', () => 
     );
     expect(executeTypedProgram(p)).toBe(3);
 });
-it('resolves qualified and exposed lens callees in both modes', () => {
-    for (const mode of ['pure', 'dual'] as const) {
+it('resolves qualified and exposed lens callees', () => {
+    {
         const p = check(
             `import Cell as C exposing [first]
- { let ${mode === 'dual' ? 'mut ' : ''}pair = (1, 2)
+ { let mut pair = (1, 2)
  C.first(~pair) := 4
  first(~pair) := 7
  let (a, _) = pair
@@ -128,7 +111,6 @@ it('resolves qualified and exposed lens callees in both modes', () => {
             {
                 '/app/Cell.lm': 'type Cell := Int\nimpl Cell { fn first(~(a, b)) ~a }',
             },
-            mode,
         );
         expect(executeTypedProgram(p)).toBe(7);
     }
@@ -203,7 +185,7 @@ it('deduplicates implementation units across canonical alias routes', () => {
             path: '/app/main.lm',
             text: 'import Stack as A\nimport alternate/Stack as B\nB.push(A.empty, 1)',
         },
-        { host, mode: 'dual' },
+        { host },
     );
     expect(checked.graph.order).toHaveLength(2);
     expect(new Set(checked.elaborations.map((e) => e.id)).size).toBe(checked.elaborations.length);
@@ -215,7 +197,7 @@ it('retains root host export lookup and dependency import-chain marks', () => {
             path: '/app/main.lm',
             text: 'import Stack\nfn privateRoot() { Stack.of([1]) }',
         },
-        { host: new MemoryModuleHost({ '/app/Stack.lm': stack }), mode: 'dual' },
+        { host: new MemoryModuleHost({ '/app/Stack.lm': stack }) },
     );
     expect(checked.rootBindings.values.has('privateRoot')).toBe(true);
     const e = refusal('import Bad', 'unbound-name', {
@@ -224,19 +206,15 @@ it('retains root host export lookup and dependency import-chain marks', () => {
     expect(e.diagnostics[0]!.related.some((mark) => mark.sourceId === '/app/main.lm')).toBe(true);
 });
 it('keeps parser-created copy references protected inside imported implementations', () => {
-    for (const mode of ['pure', 'dual'] as const) {
-        const p = check(
-            'import Copy as C\nC.copies([:3:])',
-            {
-                '/app/Copy.lm': `type Copy := Int
+    {
+        const p = check('import Copy as C\nC.copies([:3:])', {
+            '/app/Copy.lm': `type Copy := Int
  impl Copy {
  fn dup(n) { n + 1000 }
- fn copies(${mode === 'dual' ? 'mut ' : ''}v) { let w = !v
+ fn copies(mut v) { let w = !v
  (w, v) }
  }`,
-            },
-            mode,
-        );
+        });
         expect(executeTypedProgram(p)).toEqual([[3], [3]]);
     }
 });

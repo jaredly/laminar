@@ -96,7 +96,7 @@ export type CheckedProgram = {
 /** Check each file in its own scope, publishing successful interfaces only. */
 export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedProgram {
     const { graph: graphOptions, check, authority, groupMemo, lowering, optimization } = split;
-    const graph = loadModuleGraph(root, { ...graphOptions, mode: check.mode, ints: check.ints });
+    const graph = loadModuleGraph(root, { ...graphOptions, ints: check.ints });
     const builtinNames = builtinSourceNames();
     const interfaces = new Map<ModuleUnit, ModuleInterface>();
     const analyses = new Map<ModuleUnit, UnitAnalysis>();

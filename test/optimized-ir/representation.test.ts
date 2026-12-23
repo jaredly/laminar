@@ -201,7 +201,7 @@ test('Stage 5 strict TypeScript runs on Bun and Node with real cleanup and old-v
             },
             {
                 name: 'owned incoming lens',
-                source: '// laminar: dual\nfn temp() ~{lens v <- 2\ntry {print("owned restore")} catch {IoError(_) -> ()}}\nfn bump(mut ~x) {x := x + 1}\nbump(~temp())',
+                source: 'fn temp() ~{lens v <- 2\ntry {print("owned restore")} catch {IoError(_) -> ()}}\nfn bump(mut ~x) {x := x + 1}\nbump(~temp())',
             },
             {
                 name: 'returned lens',

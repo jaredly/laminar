@@ -1,4 +1,3 @@
-// laminar: dual
 // The linker supplies Console, Task, Channel, Clock and Driver imports. The sleeping task
 // must stay blocked while the immediate one replies on its own channel.
 app { pf: platform "../async-cli" }

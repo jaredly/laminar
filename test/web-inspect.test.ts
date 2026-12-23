@@ -118,7 +118,7 @@ it('summarizes each top-level item with its inferred type and source position', 
         },
     ]);
     // A constant is for dual mode.
-    const dual = '// laminar: dual\nconst answer = 42\n{answer}';
+    const dual = 'const answer = 42\n{answer}';
     const constant = inspectSource(dual, 'c');
     expect(constant.items[0]).toEqual({
         name: 'answer',
@@ -221,18 +221,13 @@ it('follows an uncaught `try` back to the original throw', () => {
     expect(paths[0]!.end).toEqual({ kind: 'throw', definition: rootDefinition('two') });
 });
 
-it('honors pure, dual and default-pure source modes', () => {
-    const pure = 'fn bump(~x) {x := dup(~x) + 1}\n{let x = 1\nbump(~x)\nx}';
-    for (const source of [pure, `// laminar: pure\n${pure}`]) {
-        expect(inspectSource(source, 'c').error).toBeUndefined();
-    }
-    const dual = '// laminar: dual\n{let mut x = 1\nx := 2\nx}';
+it('checks dual source by default', () => {
+    const dual = '{let mut x = 1\nx := 2\nx}';
     const dualResult = inspectSource(dual, 'go');
     expect(dualResult.error).toBeUndefined();
     expect(dualResult.linear).toBe('');
     expect(dualResult.linearError).toBeUndefined();
     expect(dualResult.typed).toContain('typed-ir 1');
-    expect(inspectSource('// laminar: unknown\n42', 'c').error).toContain('unknown-mode');
 });
 
 describe('thrown errors that arrive through a function a call is given', () => {
@@ -319,7 +314,7 @@ describe('thrown errors that arrive through a function a call is given', () => {
         ],
         [
             'an inline closure as a dependency',
-            '// laminar: dual\nfn h() { inject log = fn () { throw Boom }\n #log() }',
+            'fn h() { inject log = fn () { throw Boom }\n #log() }',
             [['`h` calls dependency `log`, injected as a closure', '`h` throws here', 'throw']],
         ],
     ])('%s', (_, source, expected) => expect(routes(source)).toEqual(expected));

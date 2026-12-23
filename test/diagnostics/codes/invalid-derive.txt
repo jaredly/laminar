@@ -1,7 +1,7 @@
 type error [invalid-derive]: Equality is already requested for this type
-  --> codes/invalid-derive.lm:5:5
+  --> codes/invalid-derive.lm:4:5
     |
-  4 |     derive eq
+  3 |     derive eq
     |     ------ the first derive is here
-  5 |     derive eq
+  4 |     derive eq
     |     ^^^^^^^^^

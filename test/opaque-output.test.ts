@@ -85,7 +85,6 @@ it('redacts nested public names', () => {
 });
 const resourceOptions = {
     ...moduleOptions({ '/app/Resource.lm': resourceModule }),
-    mode: 'dual' as const,
 };
 for (const [name, body, code] of [
     ['destructure', '{ let mut R.{payload} = R.make()\npayload }', 'opaque-representation'],

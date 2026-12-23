@@ -1,4 +1,3 @@
-// laminar: dual
 // rejected: unrestored-lens. Moving the lent connection into a binding.
 app { pf: platform "../platform" }
 import pf.Console

@@ -1,5 +1,5 @@
 type error [shared-closure]: A closure that captured a `mut` value may change it, so it is called once and cannot be shared or copied. Keep it `mut`, and pass it to a `mut` parameter that calls it exactly once on every path
-  --> inject-shared-closure.lm:11:13
+  --> inject-shared-closure.lm:10:13
      |
-  11 |  inject f = mk()
+  10 |  inject f = mk()
      |             ^^

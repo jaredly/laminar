@@ -65,7 +65,7 @@ function analyzeSource(source: string): {
     analysis: VectorAccessAnalysis;
     names: Map<string, string>;
 } {
-    return analyze(prepareProgram(checkSource(checkedEntry(source), { mode: 'dual' }), {}));
+    return analyze(prepareProgram(checkSource(checkedEntry(source)), {}));
 }
 
 const avlOptimized = prepareProgram(prepareBenchmark('avl-tree'), {});
@@ -173,8 +173,7 @@ describe('mergesort tuple-key reader resolves its generic element through the se
 describe('an opaque caller makes the same reader ineligible', () => {
     // Identical reader body, but the vector root is an injected dependency (#nodes), not a
     // compiler-created `native/array` local, so storage trust cannot be established.
-    const opaque = `// laminar: dual
-fn key(i, ~nodes) { let (k, _, _, _) = ~nodes[i]
+    const opaque = `fn key(i, ~nodes) { let (k, _, _, _) = ~nodes[i]
  dup(~k) }
 fn useKey(i, ~nodes) { key(i, ~nodes) }
 fn run() { let mut v = dup(#nodes)
@@ -193,8 +192,7 @@ fn run() { let mut v = dup(#nodes)
 });
 
 describe('a first-class use makes the same reader ineligible', () => {
-    const firstClass = `// laminar: dual
-fn key(i, ~nodes) { let (k, _, _, _) = ~nodes[i]
+    const firstClass = `fn key(i, ~nodes) { let (k, _, _, _) = ~nodes[i]
  dup(~k) }
 { let mut nodes = Vector.array(1, (0, -1, -1, 1))
   let f = key
@@ -262,7 +260,7 @@ const transparentPositions = (analysis: VectorAccessAnalysis, call: Call['call']
     );
 
 function optimizedSource(source: string): OptimizedProgram {
-    return prepareProgram(checkSource(checkedEntry(source), { mode: 'dual' }), {});
+    return prepareProgram(checkSource(checkedEntry(source)), {});
 }
 
 describe('phase 4 transparent arguments on the real benchmarks', () => {

@@ -1,5 +1,5 @@
 type error [unsupported-dependency]: A function with dependencies cannot be injected if it takes a lens
-  --> codes/unsupported-dependency.lm:5:13
+  --> codes/unsupported-dependency.lm:4:13
     |
-  5 |  inject f = bump
+  4 |  inject f = bump
     |             ^^^^
