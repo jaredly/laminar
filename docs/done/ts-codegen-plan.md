@@ -1,7 +1,11 @@
 # Plan: TypeScript Backend for Laminar
 
+> **Closed 2026-12-22.** Every active phase but 10 is complete. Phase 10's candidates moved to the
+> [code generation optimization task](../tasks/codegen-optimization-candidates.md) and the
+> [TypeScript benchmark improvements plan](../plans/ts-benchmark-improvements-plan.md).
+
 Status (2026-12-02): **Phases 0–6, 8 and 9 complete. Resume at Phase 10.** Phase 7
-is deferred pending need in a [separate provisional plan](ts-per-definition-integers-plan.md).
+is deferred pending need in a [separate provisional plan](../plans/ts-per-definition-integers-plan.md).
 See [the progress and handoff log](ts-codegen-progress.md). Revised 2026-11-30 for the current typed IR,
 which since the first draft has gained records and structural unions, sized
 integers, thrown errors, dependency injection, borrowed matches, owned lenses,
@@ -240,7 +244,7 @@ implemented in Phase 8.
 **Per-definition selection is deferred.** Whole-program selection is the
 supported scope of this plan. Mixed default/exact code, integer marks, and
 boundary adapters are an optional proposal in the
-[provisional per-definition integers plan](ts-per-definition-integers-plan.md).
+[provisional per-definition integers plan](../plans/ts-per-definition-integers-plan.md).
 Revisit it only when a concrete use case shows that whole-program selection is
 insufficient; it does not block the remaining phases.
 
@@ -441,7 +445,7 @@ Existing code to change:
 
 **Progress:** Phases **0–6 complete** at `e594e03`; Phases **8 and 9 complete**.
 Phase **10 is next**. Phase 7 is deferred to the
-[provisional per-definition integers plan](ts-per-definition-integers-plan.md)
+[provisional per-definition integers plan](../plans/ts-per-definition-integers-plan.md)
 and is not a gate for completing this plan.
 The handoff checkpoint above records validation and the required continuation
 workflow. The gates below remain the implementation contract.
@@ -565,6 +569,6 @@ Settled in Phase 1: `// laminar: ints exact` (or `default`) in the file header, 
 Deferred pending need:
 
 - Per-definition integer selection (former Phase 7), including syntax and
-  boundary adapters, lives in the [provisional plan](ts-per-definition-integers-plan.md).
+  boundary adapters, lives in the [provisional plan](../plans/ts-per-definition-integers-plan.md).
   Whole-program selection is sufficient for the active plan; revisit this only
   for a demonstrated use case.

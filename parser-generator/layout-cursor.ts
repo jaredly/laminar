@@ -1,4 +1,4 @@
-// Direct cursor operations over source sequences (docs/plans/direct-layout-matching-plan.md,
+// Direct cursor operations over source sequences (docs/done/direct-layout-matching-plan.md,
 // stage 2). A cursor is a bounded atom range `[start, end)` of one owning `SourceSequence`.
 // Layout precedence and aliases are applied here, when asked, by comparing the ranks of the
 // already-classified gaps: no grouping node, projection frame or shadow tree is ever built.

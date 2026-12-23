@@ -1,7 +1,7 @@
 # Provisional plan: Per-definition integers for the TypeScript backend
 
 Status (2026-12-01): **Deferred pending demonstrated need.** This proposal was
-split out of Phase 7 of the [TypeScript backend plan](ts-codegen-plan.md).
+split out of Phase 7 of the [TypeScript backend plan](../done/ts-codegen-plan.md).
 It is optional follow-up work, not a prerequisite for that plan's remaining
 phases or for shipping the backend. Phase numbers in the main plan are retained
 for continuity; Phase 8 is next.

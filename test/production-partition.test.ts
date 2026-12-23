@@ -1,4 +1,4 @@
-// Stage 5 of docs/plans/direct-layout-matching-plan.md: production parsing and action-free
+// Stage 5 of docs/done/direct-layout-matching-plan.md: production parsing and action-free
 // tooling read bounded ranges of the original source. Reporting partitions the complete input
 // with the entry layout and passes item ranges on, over one document-local session; coloring
 // shares splitting, aliases and coercion with the matcher. No path builds a projected tree.

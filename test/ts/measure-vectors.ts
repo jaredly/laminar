@@ -33,7 +33,7 @@ const rows = build.runs.map((run) => {
     return { runtime: run.runtime, n: e.n, ints: e.ints, debug: e.debug, medianMs: result[1] };
 });
 writeFileSync(
-    new URL('../../docs/plans/ts-codegen-vector-measurements.json', import.meta.url),
+    new URL('../../docs/done/ts-codegen-vector-measurements.json', import.meta.url),
     JSON.stringify(
         { warmups: 3, iterations: 7, tscInvocations: build.tscInvocations, rows },
         null,

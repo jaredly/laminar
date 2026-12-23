@@ -6,8 +6,8 @@ Implementation plan for [task 07](../tasks/07-boundary-option.md), following the
 
 ## Outcome
 
-These must work on all six profiles (`c-native`, `go-native`, `ts-node`, `emscripten-node`,
-`ts-browser`, `wasm-browser`):
+These must work on all six profiles (`c-native`, `go-native`, `ts-node`, `ts-browser`,
+`wasm-direct-node`, `wasm-direct-browser`):
 
 ```text
 hosted lookup :: (Option(String)) ={!Read}> Option(String)
@@ -56,10 +56,11 @@ gets an `Option`-specific wire shape, plan node, emitter branch or converter.
   `resolveValue` (line 486); the nominal branch below routes to `resolveNominalSum`, which reads
   payloads with `nominalCase`. `allowNominalSums` is on by default for every profile.
 - `src/boundary/validate.ts`: `allowOption: spec.profile === 'ts-node' || spec.profile ===
-'ts-browser'` (line 408).
-- Shared nominal-sum consumers already handle `Option`: `src/boundary/emit/{c,go,ts}.ts`,
+'ts-browser'` (line 377).
+- Shared nominal-sum consumers already handle `Option`: `src/backends/{c,go}/boundary-marshal.ts`,
   `src/backend/boundary-plan.ts` (it comments that its union plan covers the prelude `Option`),
-  `src/backends/ts/wire.ts`, and the C/Go lowerers. The TypeScript ABI 3 reference path already
+  `src/backends/ts/wire.ts`, the direct Wasm bridge
+  (`src/backends/wasm/bridge.ts`), and the C/Go lowerers. The TypeScript ABI 3 reference path already
   carries `Option` values (tea-ui's `form` app).
 - Existing tests and docs that pin the old rejection: `test/boundary/nominal-sums.test.ts`,
   `test/boundary/unions.test.ts`, `test/boundary/lists.test.ts`,
@@ -74,7 +75,8 @@ Before deleting the gate, confirm there is no hidden `Option`-specific path in t
 then write the findings to `docs/plans/platform-unions-07-boundary-option.log.md`:
 
 1. Temporarily bypass the `Option` rejection and emit and run an `Option(String)` boundary on
-   `ts-node`, `c-native`, `go-native` and the Emscripten/Wasm paths that convert through C.
+   `ts-node`, `c-native`, `go-native` and `wasm-direct-node`. Direct Wasm has
+   its own bridge and does not convert through C, so audit it separately.
    Confirm the concrete layout on C and Go is the ordinary boxed nominal sum (no option/null
    special layout or optimization), and that the generated C/Go union declarations, helpers and
    converters are the generic nominal-sum ones.
@@ -131,8 +133,7 @@ test/platforms/phase6-tea-ui.test.ts`.
 Expect no converter change: the nominal-sum C path already handles `Option`'s boxed union layout.
 If stage 0 found a real gap, fix the shared nominal-sum conversion rather than branching on the
 name `Option`. Add `test/boundary/c-options.test.ts`, compiled and run as a real C host under
-ASan/UBSan with optimization off and on (and one assembled Emscripten build, as the recursive
-suite does):
+ASan/UBSan with optimization off and on:
 
 - round trips of `Some`/`None`, nested options, options in records/lists/error payloads, an
   `Option(Tree)` at and over the depth cap; host input freed before the call ends and producer
@@ -155,6 +156,12 @@ Expect no converter change; any gap belongs in the shared nominal-sum Go convers
   by the existing validation rules.
 
 Targeted checks: `bun test test/boundary/go-options.test.ts`.
+
+## Stage 4b: direct Wasm conversion coverage (simple)
+
+Expect no bridge change if stage 0 found none. Add the same round trips, depth cap and invalid-value
+cases for `wasm-direct-node`, following `test/boundary/recursive-conformance-direct-host.ts`.
+`wasm-direct-browser` uses the same bridge and loader, so one browser smoke case is enough.
 
 ## Stage 5: conformance on all six profiles (simple)
 
@@ -197,10 +204,10 @@ bun test test/platforms/phase6-tea-ui.test.ts test/platforms/phase6-stage0.test.
 
 ## Order and risks
 
-Stages run in order: 0 gates the rest, 1 is the shared change, 2 to 4 are independent per-profile
+Stages run in order: 0 gates the rest, 1 is the shared change, 2 to 4b are independent per-profile
 coverage, 5 is the cross-profile gate and 6 closes out. There are no dependencies on tasks 05/06.
 
-- **A hidden `Option`-specific lowering or optimization path** on C/Go/Emscripten would make the
+- **A hidden `Option`-specific lowering or optimization path** on C, Go or direct Wasm would make the
   generic nominal-sum conversion disagree with the concrete layout. Stage 0 checks this before
   the gate is removed and before any profile tests rely on it; the fix, if needed, is in the
   generic nominal-sum path.

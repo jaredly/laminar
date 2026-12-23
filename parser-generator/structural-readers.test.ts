@@ -1,4 +1,4 @@
-// Stage 5 of docs/plans/direct-layout-matching-plan.md: the public structural readers return the
+// Stage 5 of docs/done/direct-layout-matching-plan.md: the public structural readers return the
 // unified node model. Lines are bounded shallow sequences over the file's own atoms, nothing is
 // regrouped into colon/space/newline lists, and redundant punctuation is normalized.
 import { expect, it } from 'bun:test';

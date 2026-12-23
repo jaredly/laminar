@@ -23,7 +23,7 @@ it does, but must not reject a program that it accepts.
   lists. It now returns a flat sequence of atoms, each gap carrying one class. Rules choose how
   those classes nest, through `@layout`. See
   [grammar-owned layout](../done/grammar-owned-layout.md) and
-  [direct layout matching](direct-layout-matching-plan.md).
+  [direct layout matching](../done/direct-layout-matching-plan.md).
 - **This makes the scanner easier and the lowering harder.** The scanner only classifies one gap.
   It needs no level rules, brace lookahead or record/block inference. The lowering has to apply
   each rule's layout.

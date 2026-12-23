@@ -2,7 +2,7 @@
 
 Status: complete (2026-12-20). Steps 1–4, their follow-up slices and step 5 (phases 0–9
 below) are implemented. This was step 11 of the [tech-debt audit](../spikes/tech-debt.md).
-Related: [readable compiler output](../plans/compiler-output-readability.md),
+Related: [readable compiler output](compiler-output-readability.md),
 [C backend](../c-backend.md), [Go plan](../done/go-codegen-plan.md).
 
 The Zig backend was shelved on 2026-11-30 (tag `archive/zig-backend`). Mentions of Zig
@@ -11,7 +11,7 @@ in the sections below are historical.
 ## Problem
 
 The readability work recorded in
-[compiler-output-readability.md](../plans/compiler-output-readability.md) improved only
+[compiler-output-readability.md](compiler-output-readability.md) improved only
 the Go output. The C output still has the problems that work fixed for Go:
 traversal-numbered functions (`fn0`), numbered layouts (`L4`), numbered
 temporaries (`v13`), and a `(void)v13;` after every local. Most of the issues
