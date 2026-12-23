@@ -62,6 +62,7 @@ const files = [
     'src/modules.ts',
     'src/module-check.ts',
     'src/module-check/imports.ts',
+    'src/module-check/names.ts',
     'src/module-path.ts',
     'src/module-filesystem.ts',
     'src/throws.ts',

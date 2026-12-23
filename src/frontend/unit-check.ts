@@ -424,8 +424,11 @@ export type UnitCheckOptions = CheckOptions &
         outer?: Names;
         scope?: Scope;
         transform?: (expanded: Expansion) => Expansion;
-        rejectionScope?: Scope;
-        rejectionTransform?: (expanded: Expansion) => Expansion;
+        /**
+         * What a `rejects` block sees of the file, and how its items are rewritten. It depends on
+         * what the file declares, so it is called only once the file is prepared.
+         */
+        rejection?: () => { scope: Scope; transform: (expanded: Expansion) => Expansion };
         /** The unit's authored items, without its imports and header: the loader's job. */
         items: readonly Exclude<TopItem, ImportItem | HeaderItem>[];
         /** Imported names that could not be defined, with why. */
@@ -982,15 +985,11 @@ export function analyze(source: string, options: UnitCheckOptions) {
     let shared: { imports: Checker['imports']; nominalTypes: Checker['nominalTypes'] } | undefined;
     for (const { item, pending, index } of prepared.items) {
         if (item.type === 'rejects') {
+            const rejection = options.rejection?.();
             const hidden = hiddenFrom(
                 prepared,
                 index,
-                prepareFile(
-                    item.items,
-                    options.outer,
-                    options.rejectionScope,
-                    options.rejectionTransform,
-                ),
+                prepareFile(item.items, options.outer, rejection?.scope, rejection?.transform),
             );
             tests.push({
                 rejects: item,
@@ -1015,8 +1014,8 @@ export function analyze(source: string, options: UnitCheckOptions) {
                     },
                     hidden,
                 ),
-                scope: options.rejectionScope,
-                transform: options.rejectionTransform,
+                scope: rejection?.scope,
+                transform: rejection?.transform,
             });
             continue;
         }

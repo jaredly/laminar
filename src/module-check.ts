@@ -12,28 +12,17 @@ import type { CheckedInterface } from './frontend/check.ts';
 import type { ModuleExport, ModuleInterface, UnitBindings } from './module-interface.ts';
 import { addInterface, mergeImports, type ProgramMetadata } from './module-check/metadata.ts';
 import { poisonRefused, resolveImports } from './module-check/imports.ts';
-import { isTypeDecl, type Linear, type FlatTopItem } from './frontend/ast.ts';
-import {
-    resolveDecl,
-    resolveConstraints,
-    resolveItem,
-    resolveType,
-    type Expansion,
-    type Names,
-    type Scope,
-} from './frontend/impls.ts';
+import { UnitNames } from './module-check/names.ts';
 import { declarationIdentity, decodeDeclarationIdentity } from './frontend/identity.ts';
 import { preludeTypes } from './frontend/builtins.ts';
 import { schemaModuleId } from './frontend/schema-library.ts';
-import { builtinSourceNames } from './frontend/builtin-modules.ts';
-import { isBuiltinTypeName, isPreludeTypeName } from './frontend/type-names.ts';
 import { importScheme } from './core/ir-scheme.ts';
 import { lowerTypedProgram } from './typed-ir/lower-typed.ts';
 import { finalizeConstants } from './finalize-constants.ts';
 import { resolveMethodEvidence } from './specialize/method-evidence.ts';
 import { constantPool, type ConstantPool } from './constants.ts';
 import { isElaboration, type AnalysisDefinition } from './frontend/elaborated.ts';
-import { TypeDiagnostic, mapFlow, mapType, type Ty } from './frontend/types.ts';
+import { mapFlow, mapType, type Ty } from './frontend/types.ts';
 import { Inferencer, type TypeDefinition } from './frontend/infer.ts';
 import type { IRScheme } from './typed-ir/typed-ir.ts';
 import { comparableUnions } from './frontend/constraints.ts';
@@ -114,7 +103,6 @@ function addSupplied(target: SuppliedTarget, unit: ModuleUnit, supplied: ModuleI
 export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedProgram {
     const { graph: graphOptions, check, authority, groupMemo, lowering, optimization } = split;
     const graph = loadModuleGraph(root, { ...graphOptions, ints: check.ints });
-    const builtinNames = builtinSourceNames();
     const interfaces = new Map<ModuleUnit, ModuleInterface>();
     const analyses = new Map<ModuleUnit, UnitAnalysis>();
     const diagnostics: Diagnostic[] = [];
@@ -168,133 +156,18 @@ export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedPr
         }
         const usable = imported.errors.length ? poisonRefused(imported) : imported;
         const { values, types, outer, poisoned, importedValues, schemaImports } = usable;
-        const scope: Scope = { values, types };
-        let originalNames: Names | undefined;
-        let ownItems: readonly FlatTopItem[] = [];
+        const names = new UnitNames(usable, defer);
         const identity = (name: string) => declarationIdentity(unit.source.id, name.split('.'));
-        const rejectionScope: Scope = {
-            values: new Map(values),
-            types: new Map(types),
-            methods: new Map(),
-        };
-        const transform = (expanded: Expansion, rejection = false): Expansion => {
-            if (!rejection) originalNames = expanded.names;
-            const collisions: Expansion['errors'] = [];
-            const collide = (
-                error: TypeDiagnostic,
-                lost: Partial<Expansion['errors'][0]['lost']>,
-            ) => {
-                if (!defer) throw error;
-                collisions.push({
-                    error,
-                    source: expanded.sources.length,
-                    lost: { values: [], types: [], ...lost },
-                });
-            };
-            for (const [name, loc] of expanded.names.types) {
-                if (!rejection && (isBuiltinTypeName(name) || isPreludeTypeName(name)))
-                    collide(
-                        new TypeDiagnostic('duplicate-type', loc, `Type ${name} already exists`),
-                        { types: [name] },
-                    );
-            }
-            for (const [name, loc] of expanded.names.values) {
-                if (!rejection && builtinNames.has(name))
-                    collide(
-                        new TypeDiagnostic(
-                            'duplicate-definition',
-                            loc,
-                            `Definition ${name} already exists`,
-                        ),
-                        { values: [name] },
-                    );
-            }
-            const localIdentity = (name: string) =>
-                rejection &&
-                (isBuiltinTypeName(name) || isPreludeTypeName(name) || builtinNames.has(name))
-                    ? name
-                    : identity(name);
-            const localTypes = new Map(
-                [...expanded.names.types.keys()].map((name) => [name, localIdentity(name)]),
-            );
-            const localValues = new Map(
-                [...expanded.names.values.keys(), ...expanded.names.members.keys()].map((name) => [
-                    name,
-                    localIdentity(name),
-                ]),
-            );
-            // Only a dotted name is a member; a plain name is a top-level definition.
-            const localMethods = new Map([...localValues].filter(([name]) => name.includes('.')));
-            if (!rejection) {
-                localValues.forEach((v, k) =>
-                    (rejectionScope.values as Map<string, string>).set(k, v),
-                );
-                localTypes.forEach((v, k) =>
-                    (rejectionScope.types as Map<string, string>).set(k, v),
-                );
-                localMethods.forEach((v, k) =>
-                    (rejectionScope.methods as Map<string, string>).set(k, v),
-                );
-            }
-            const localScope = {
-                values: new Map([...rejectionScope.values, ...localValues]),
-                types: new Map([...rejectionScope.types, ...localTypes]),
-                methods: new Map([...(rejectionScope.methods ?? []), ...localMethods]),
-            };
-            const item = (n: FlatTopItem): FlatTopItem => {
-                if (isTypeDecl(n))
-                    return resolveDecl(
-                        n,
-                        localTypes.get(n.name.text) ?? n.name.text,
-                        localScope.types,
-                    );
-                if (n.type === 'decl')
-                    return {
-                        ...n,
-                        name: { ...n.name, text: localValues.get(n.name.text) ?? n.name.text },
-                        ann: resolveType(n.ann, localScope.types),
-                        constraints: resolveConstraints(n, localScope.types),
-                    };
-                if (n.type === 'rejects') return n;
-                if (n.type === 'test') return { ...n, body: resolveItem(n.body, localScope) };
-                const resolved = resolveItem(n as Linear, localScope);
-                return resolved.type === 'fn' && resolved.name
-                    ? { ...resolved, name: localValues.get(resolved.name) ?? resolved.name }
-                    : resolved;
-            };
-            const remap = (table: ReadonlyMap<string, number>, map: ReadonlyMap<string, string>) =>
-                new Map([...table].map(([name, loc]) => [map.get(name) ?? name, loc]));
-            const items = expanded.items.map(item);
-            if (!rejection) ownItems = items;
-            return {
-                ...expanded,
-                items,
-                errors: [...expanded.errors, ...collisions].map((error) => ({
-                    ...error,
-                    // A refused declaration is lost by identity, and by the name it was written
-                    // with: a use of what resolved to nothing still has that name.
-                    lost: {
-                        values: error.lost.values.flatMap((name) => [identity(name), name]),
-                        types: error.lost.types.flatMap((name) => [identity(name), name]),
-                    },
-                })),
-                names: {
-                    types: remap(expanded.names.types, localTypes),
-                    values: remap(expanded.names.values, localValues),
-                    members: remap(expanded.names.members, localValues),
-                    constants: new Set([...expanded.names.constants].map(identity)),
-                },
-            };
-        };
         const report = (found: readonly Diagnostic[]) => {
             const display = new Map<string, string>();
             for (const [name, target] of [...types, ...values])
                 if (!display.has(target)) display.set(target, name);
-            if (originalNames)
+            const declared = names.written?.names;
+            if (declared)
                 for (const name of [
-                    ...originalNames.types.keys(),
-                    ...originalNames.values.keys(),
-                    ...originalNames.members.keys(),
+                    ...declared.types.keys(),
+                    ...declared.values.keys(),
+                    ...declared.members.keys(),
                 ])
                     display.set(identity(name), name);
             for (const name of metadata.types.keys()) {
@@ -345,16 +218,16 @@ export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedPr
                     { values: importedValues, types: new Map(), constructors: new Map() },
                 ],
                 outer,
-                scope,
-                transform,
-                rejectionScope,
-                rejectionTransform: (expanded) => transform(expanded, true),
+                scope: { values, types },
+                transform: (expanded) => names.transform(expanded),
+                rejection: () => names.rejection(),
                 poisoned,
                 schemaImports,
                 docs: unit.docs,
                 itemChecking,
                 groupMemo,
             });
+            const { names: originalNames, items: ownItems } = names.written!;
             keyer.publishChecked(checked.published);
             diagnostics.push(...report(checked.diagnostics));
             /** The public path of an identity this file declares, if it has one. */
@@ -380,11 +253,11 @@ export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedPr
                         identity: identity(name),
                         kind,
                         loc,
-                        constant: originalNames!.constants.has(name),
+                        constant: originalNames.constants.has(name),
                     });
                 };
-                originalNames!.types.forEach((loc, name) => add(name, 'type', loc));
-                originalNames!.members.forEach((loc, name) => add(name, 'value', loc));
+                originalNames.types.forEach((loc, name) => add(name, 'type', loc));
+                originalNames.members.forEach((loc, name) => add(name, 'value', loc));
             }
             unpublished.forEach((_, path) => exports.delete(path));
             const publicValues = new Set(
@@ -442,7 +315,7 @@ export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedPr
                 for (const name of exposes(exp)) {
                     const declaration = decodeDeclarationIdentity(name)!;
                     const privateName = declaration.path.join('.');
-                    const loc = originalNames!.types.get(privateName);
+                    const loc = originalNames.types.get(privateName);
                     const leak: Diagnostic = {
                         stage: 'type',
                         code: 'private-type-leak',
@@ -507,7 +380,7 @@ export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedPr
             bindings.set(unit, {
                 // A poisoned name has no definition to export to a host.
                 values: new Map(
-                    [...originalNames!.values.keys(), ...originalNames!.members.keys()].flatMap(
+                    [...originalNames.values.keys(), ...originalNames.members.keys()].flatMap(
                         (name) => {
                             const value = checked.interface.values.get(identity(name));
                             return value && !checked.poisoned.has(identity(name))
@@ -517,9 +390,9 @@ export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedPr
                     ),
                 ),
                 types: new Map(
-                    [...originalNames!.types.keys()].map((name) => [name, identity(name)]),
+                    [...originalNames.types.keys()].map((name) => [name, identity(name)]),
                 ),
-                constants: new Set(originalNames!.constants),
+                constants: new Set(originalNames.constants),
             });
             const compilerNames = unit.imports
                 .filter((edge) => edge.item.compilerOnly)

@@ -203,6 +203,8 @@ Status: complete.
 
 This phase is complex because of facts 1 to 3. Run the slow gate.
 
+Status: complete.
+
 ## Phase 5: reporting (simple)
 
 - Create `report.ts` with `displayNames(...)`, which builds the table from identity to source name, and
