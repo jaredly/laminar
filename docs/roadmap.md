@@ -75,7 +75,7 @@ assumptions and references against the current code before starting.
 
 - [ ] [Optimization resource regressions and guard checks](plans/optimization-resource-regressions-plan.md) — Written 2026-11-29; shares the stale box-reuse/verifier assumptions and moved references (backend contract, owned lenses). Update alongside the reports plan. **Depends on:** [optimization reports and costs](plans/optimization-reports-and-costs-plan.md), phase 3, for exact runtime resource assertions; fixture/verifier work can start independently.
 
-- [ ] [Tree-sitter generation from `.cst` grammars](plans/tree-sitter-generation-plan.md) — Written 2026-12-01; proposed scanner feasibility spike, grammar lowering/emission, node/query metadata, editor integration and parity/recovery testing. Predates the grammar-owned layout work, direct layout matching and lexer changes; recheck the phase-0 scanner assumption against the current `parser-generator` before implementing.
+- [ ] [Tree-sitter generation from `.cst` grammars](plans/tree-sitter-generation-plan.md) (0/10) — Revised 2026-12-22 for grammar-owned layouts and the current grammar; nothing is implemented. Phase 0 is a go/no-go spike for the scanner, conflicts and error recovery. Phase 1 fixes a live parser bug (`untrue` reads as `false`) and can be done independently.
 
 - [ ] [Per-definition TypeScript integers](plans/ts-per-definition-integers-plan.md) — Written 2026-12-01, deferred until a real program demonstrates a need for mixed default/exact integer representations. Its phase numbering, module-system reference and whole-program integer state predate later TypeScript work; refresh if a motivating program appears. This is optional and does not block the remaining TypeScript backend work.
 
