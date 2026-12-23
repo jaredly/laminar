@@ -37,6 +37,9 @@ const ORDER: string[][] = [
     ['platform'],
     ['hot'],
     ['cli', 'web', 'examples'],
+    // The steps of checking one module. Only the loose `module-check.ts` may import them, since
+    // they are above every other layer.
+    ['module-check'],
 ];
 
 /** Top-level programs. Nothing under src/ may import them. */

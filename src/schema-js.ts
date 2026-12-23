@@ -13,7 +13,7 @@ import {
     definitionIdentity,
     unitIdentity,
 } from './frontend/identity.ts';
-import type { ModuleInterface } from './module-check.ts';
+import type { ModuleInterface } from './module-interface.ts';
 import {
     collectSchemaShapes,
     expandSchemaSpec,

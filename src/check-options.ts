@@ -8,7 +8,7 @@ import type { HeaderItem } from './frontend/ast.ts';
 import type { TypeErrorMode } from './frontend/policy.ts';
 import type { SynthesizeEntryOptions } from './document-cells.ts';
 import type { ImportRequest, ModuleHost } from './module-graph.ts';
-import type { ModuleInterface } from './module-check.ts';
+import type { ModuleInterface } from './module-interface.ts';
 import { sessionMemos } from './item-cache.ts';
 import type { CompileSession, GroupMemo, LoweringMemo, OptimizationMemo } from './cache-types.ts';
 import type { CompilerServiceBindings, ResolvedPlatformSelection } from './runtime-services.ts';

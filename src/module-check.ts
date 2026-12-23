@@ -8,68 +8,44 @@ import { loadModuleGraph, type ModuleUnit } from './module-graph.ts';
 import type { SplitOptions } from './check-options.ts';
 import type { SourceUnit } from './sources.ts';
 import type { Diagnostic } from './diagnostics.ts';
-import type { CheckedInterface } from './frontend/check.ts';
-import { isTypeDecl, type Linear, type FlatTopItem } from './frontend/ast.ts';
+import type { ModuleInterface, UnitBindings } from './module-interface.ts';
 import {
-    resolveDecl,
-    resolveConstraints,
-    resolveItem,
-    resolveType,
-    type Expansion,
-    type Names,
-    type Scope,
-} from './frontend/impls.ts';
-import { declarationIdentity, decodeDeclarationIdentity } from './frontend/identity.ts';
-import { preludeTypes } from './frontend/builtins.ts';
-import { schemaModuleId } from './frontend/schema-library.ts';
-import { builtinSourceNames } from './frontend/builtin-modules.ts';
-import { isBuiltinTypeName, isPreludeTypeName } from './frontend/type-names.ts';
+    addInterface,
+    mergeImports,
+    type KnownMetadata,
+    type ProgramMetadata,
+} from './module-check/metadata.ts';
+import { poisonRefused, resolveImports, type ImportScope } from './module-check/imports.ts';
+import {
+    publishInterface,
+    unitBindings,
+    unitScope,
+    type UnitScope,
+} from './module-check/publish.ts';
+import { UnitNames, type WrittenNames } from './module-check/names.ts';
+import { checkPublished, knownTypes, leakScope, settleExports } from './module-check/exports.ts';
+import {
+    displayNames,
+    importChains,
+    nameDefinition,
+    reporter,
+    type Reporter,
+} from './module-check/report.ts';
+import { decodeDeclarationIdentity } from './frontend/identity.ts';
 import { importScheme } from './core/ir-scheme.ts';
 import { lowerTypedProgram } from './typed-ir/lower-typed.ts';
 import { finalizeConstants } from './finalize-constants.ts';
 import { resolveMethodEvidence } from './specialize/method-evidence.ts';
 import { constantPool, type ConstantPool } from './constants.ts';
-import { isElaboration, type AnalysisDefinition } from './frontend/elaborated.ts';
-import { TypeDiagnostic, mapFlow, mapType, type Ty } from './frontend/types.ts';
-import { Inferencer, type TypeDefinition } from './frontend/infer.ts';
+import type { AnalysisDefinition } from './frontend/elaborated.ts';
 import type { IRScheme } from './typed-ir/typed-ir.ts';
-import { comparableUnions } from './frontend/constraints.ts';
-import { typeOf } from './frontend/identity.ts';
-import { inferredExports } from './published.ts';
 import type { ItemChecking } from './frontend/item-graph.ts';
 import type { LoweringMemo, OptimizationMemo } from './cache-types.ts';
 import { CheckKeyer } from './frontend/check-keyer.ts';
 import { isUnrecoverable } from './frontend/policy.ts';
-import { resolveSchemaShape, type CheckedSchema } from './schema-shapes.ts';
-
-type Export = { identity: string; kind: 'type' | 'value'; constant: boolean; loc: number };
-export type ModuleInterface = {
-    effectInterfaceVersion: number;
-    source: SourceUnit;
-    exports: ReadonlyMap<string, Export>;
-    /** Public paths that could not be published, with why. Only deferral leaves any. */
-    poisoned: ReadonlyMap<string, Diagnostic>;
-    checked: CheckedInterface;
-    /** Type identities that publish a schema, with the identity of their `schema` member. */
-    schemaMembers: ReadonlyMap<string, string>;
-    /**
-     * Each authorized type's checked shape, by canonical identity. This includes nested
-     * private types, so an external artifact can inline the shape its owner published.
-     */
-    schemaShapes: ReadonlyMap<string, CheckedSchema>;
-    /**
-     * Canonical identities of the resources this module publishes. The package coordinator
-     * authorizes these for the foreign boundary; no adapter symbol or path grants access.
-     */
-    resourceTypes: ReadonlySet<string>;
-};
 
 type UnitAnalysis = ReturnType<typeof analyzeUnit>;
-type UnitBindings = {
-    values: ReadonlyMap<string, string>;
-    types: ReadonlyMap<string, string>;
-    constants: ReadonlySet<string>;
-};
+type Graph = ReturnType<typeof loadModuleGraph>;
 
 /**
  * What checking a graph produces, and the one input to everything after it: lowering, test
@@ -78,12 +54,12 @@ type UnitBindings = {
 export type CheckedProgram = {
     runtimeAuthority: UnitAnalysis['runtimeAuthority'];
     diagnostics: Diagnostic[];
-    graph: ReturnType<typeof loadModuleGraph>;
+    graph: Graph;
     interfaces: Map<ModuleUnit, ModuleInterface>;
     analyses: Map<ModuleUnit, UnitAnalysis>;
     bindings: Map<ModuleUnit, UnitBindings>;
     rootBindings: UnitBindings;
-    rootScope: { values: ReadonlyMap<string, string>; types: ReadonlyMap<string, string> };
+    rootScope: UnitScope;
     elaborations: AnalysisDefinition[];
     /** Lowered units to reuse and keep when lowering this program, from the host's cache. */
     lowering: LoweringMemo | undefined;
@@ -95,880 +71,354 @@ export type CheckedProgram = {
     root: UnitAnalysis;
 };
 
+/**
+ * What checking a graph has found so far. Only `addSupplied` and `addOutcome` change it, once for
+ * each unit.
+ */
+type ProgramState = {
+    readonly graph: Graph;
+    readonly split: SplitOptions;
+    readonly defer: boolean;
+    readonly keyer: CheckKeyer;
+    readonly interfaces: Map<ModuleUnit, ModuleInterface>;
+    /** Resolved metadata is needed for transitive types, but gives no source spelling to them. */
+    readonly metadata: ProgramMetadata;
+    readonly analyses: Map<ModuleUnit, UnitAnalysis>;
+    readonly bindings: Map<ModuleUnit, UnitBindings>;
+    readonly scopes: Map<ModuleUnit, UnitScope>;
+    readonly elaborations: AnalysisDefinition[];
+    readonly imports: Map<string, IRScheme>;
+    readonly diagnostics: Diagnostic[];
+    /** Diagnostics a unit's own report dropped for being past the limit. */
+    omitted: number;
+    /** Whether a unit has no interface, so that there is no program even when deferring. */
+    blocking: boolean;
+};
+
+/** What checking a unit reads of the program state, none of which it can change. */
+type KnownProgram = {
+    readonly graph: Graph;
+    readonly split: Readonly<SplitOptions>;
+    readonly defer: boolean;
+    /** It keys a unit, and tells the host's cache of copies. Neither changes what it remembers. */
+    readonly keyer: Pick<CheckKeyer, 'keyUnit' | 'derive'>;
+    readonly interfaces: ReadonlyMap<ModuleUnit, ModuleInterface>;
+    readonly metadata: KnownMetadata;
+};
+
+/** What checking one unit came to. Its diagnostics are in the order they are reported. */
+type ModuleOutcome =
+    /** A dependency has no interface. Nothing is reported, as the dependency already was. */
+    | { kind: 'skipped' }
+    /** `omitted` counts the errors that the unit's own report dropped for being past the limit. */
+    | { kind: 'failed'; diagnostics: readonly Diagnostic[]; omitted: number }
+    | {
+          kind: 'checked';
+          /** The deferred ones, if any. */
+          diagnostics: readonly Diagnostic[];
+          analysis: UnitAnalysis;
+          elaborations: readonly AnalysisDefinition[];
+          bindings: UnitBindings;
+          scope: UnitScope;
+          interface: ModuleInterface;
+          /** Whether the unit was checked with a keying context. */
+          keyed: boolean;
+      };
+
 /** Check each file in its own scope, publishing successful interfaces only. */
 export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedProgram {
-    const { graph: graphOptions, check, authority, groupMemo, lowering, optimization } = split;
-    const graph = loadModuleGraph(root, { ...graphOptions, ints: check.ints });
-    const builtinNames = builtinSourceNames();
-    const interfaces = new Map<ModuleUnit, ModuleInterface>();
-    const analyses = new Map<ModuleUnit, UnitAnalysis>();
-    const diagnostics: Diagnostic[] = [];
-    let blocking = false;
-    /** Diagnostics a unit's own report dropped for being past the limit. */
-    let omitted = 0;
-    const defer = check.typeErrors === 'defer';
-    const bindings = new Map<ModuleUnit, UnitBindings>();
-    const scopeBindings = new Map<
-        ModuleUnit,
-        { values: ReadonlyMap<string, string>; types: ReadonlyMap<string, string> }
-    >();
-    const elaborations: AnalysisDefinition[] = [];
-    const imports = new Map<string, IRScheme>();
-    // Resolved metadata is needed for transitive types, but gives no source spelling to them.
-    const metadata: CheckedInterface = {
-        values: new Map(),
-        types: new Map(),
-        constructors: new Map(),
-        implementation: { types: new Map(), constructors: new Map() },
+    const program = startProgram(root, split);
+    for (const unit of program.graph.order) {
+        const supplied = split.graph.moduleInterfaces?.get(unit.source.id);
+        if (supplied) addSupplied(program, unit, supplied);
+        else addOutcome(program, unit, checkModule(program, unit));
+    }
+    return finishProgram(program);
+}
+
+/** Loads the graph of `root`, with nothing in it checked yet. */
+function startProgram(root: SourceUnit, split: SplitOptions): ProgramState {
+    const { check, authority, groupMemo } = split;
+    const graph = loadModuleGraph(root, { ...split.graph, ints: check.ints });
+    return {
+        graph,
+        split,
+        defer: check.typeErrors === 'defer',
+        keyer: new CheckKeyer({ groupMemo, check, authority, ints: graph.ints }),
+        interfaces: new Map(),
+        metadata: {
+            values: new Map(),
+            types: new Map(),
+            constructors: new Map(),
+            implementation: { types: new Map(), constructors: new Map() },
+        },
+        analyses: new Map(),
+        bindings: new Map(),
+        scopes: new Map(),
+        elaborations: [],
+        imports: new Map(),
+        diagnostics: [],
+        omitted: 0,
+        blocking: false,
     };
-    const keyer = new CheckKeyer({
-        groupMemo,
-        check,
-        authority,
-        ints: graph.ints,
+}
+
+/**
+ * Adds a unit whose checked interface was supplied, without checking it. Its IR imports and
+ * metadata overwrite any earlier entry of the same identity; they are not merged.
+ */
+function addSupplied(program: ProgramState, unit: ModuleUnit, supplied: ModuleInterface): void {
+    if (supplied.effectInterfaceVersion !== EFFECT_INTERFACE_VERSION)
+        throw Error('Unsupported effect interface version');
+    if (unit === program.graph.root || supplied.source.id !== unit.source.id)
+        throw Error('A checked interface must belong to its dependency module');
+    program.interfaces.set(unit, supplied);
+    const values = new Map<string, string>(),
+        types = new Map<string, string>();
+    const constants = new Set<string>();
+    for (const entry of supplied.exports.values()) {
+        const declaration = decodeDeclarationIdentity(entry.identity);
+        if (!declaration) throw Error('Checked interface has no declaration identity');
+        const name = declaration.path.join('.');
+        (entry.kind === 'value' ? values : types).set(name, entry.identity);
+        if (entry.constant) constants.add(name);
+    }
+    program.bindings.set(unit, { values, types, constants });
+    for (const value of supplied.checked.values.values()) {
+        const entry = importScheme(value.definition, value.scheme);
+        program.imports.set(entry.definition, entry);
+    }
+    addInterface(program.metadata, supplied.checked);
+    program.keyer.publishSupplied(unit, supplied);
+}
+
+/** Adds what checking a unit came to. Only a unit that checked is seen by the units after it. */
+function addOutcome(program: ProgramState, unit: ModuleUnit, outcome: ModuleOutcome): void {
+    if (outcome.kind === 'skipped') {
+        program.blocking = true;
+        return;
+    }
+    program.diagnostics.push(...outcome.diagnostics);
+    if (outcome.kind === 'failed') {
+        program.blocking = true;
+        program.omitted += outcome.omitted;
+        return;
+    }
+    const { analysis } = outcome;
+    program.keyer.publishChecked(unit, outcome.keyed, analysis.published);
+    program.bindings.set(unit, outcome.bindings);
+    program.scopes.set(unit, outcome.scope);
+    program.elaborations.push(...outcome.elaborations);
+    program.analyses.set(unit, analysis);
+    mergeImports(program.imports, analysis.imports, 'IR');
+    addInterface(program.metadata, outcome.interface.checked);
+    program.interfaces.set(unit, outcome.interface);
+}
+
+/** Checks one unit against the interfaces of the units before it. */
+function checkModule(program: KnownProgram, unit: ModuleUnit): ModuleOutcome {
+    const imported = resolveImports(unit, program.interfaces);
+    if (!imported) return { kind: 'skipped' };
+    if (imported.errors.length && !program.defer) return failed(imported.errors);
+    const imports = imported.errors.length ? poisonRefused(imported) : imported;
+    const names = new UnitNames(imports, program.defer);
+    // Every report comes after the file is expanded, if it is at all, and before this unit is
+    // added to the metadata, so the one table is the one each report would build.
+    const report = reporter(() =>
+        displayNames(program.graph, {
+            unit,
+            imported: imports,
+            written: names.written,
+            metadata: program.metadata.types,
+        }),
+    );
+    // Check the unit group by group, when what it imports can be keyed, and nothing about
+    // how it was imported is wrong.
+    const itemChecking = program.keyer.keyUnit(unit, {
+        errors: imports.errors,
+        poisoned: imports.poisoned,
+        values: imports.values,
+        types: imports.types,
+        constants: imports.outer.constants,
+        schemaImports: imports.schemaImports,
+        importedValues: imports.importedValues,
     });
-    for (const unit of graph.order) {
-        const supplied = graphOptions.moduleInterfaces?.get(unit.source.id);
-        if (supplied) {
-            if (supplied.effectInterfaceVersion !== EFFECT_INTERFACE_VERSION)
-                throw Error('Unsupported effect interface version');
-            if (unit === graph.root || supplied.source.id !== unit.source.id)
-                throw Error('A checked interface must belong to its dependency module');
-            interfaces.set(unit, supplied);
-            const values = new Map<string, string>(),
-                types = new Map<string, string>();
-            const constants = new Set<string>();
-            for (const entry of supplied.exports.values()) {
-                const declaration = decodeDeclarationIdentity(entry.identity);
-                if (!declaration) throw Error('Checked interface has no declaration identity');
-                const name = declaration.path.join('.');
-                (entry.kind === 'value' ? values : types).set(name, entry.identity);
-                if (entry.constant) constants.add(name);
-            }
-            bindings.set(unit, { values, types, constants });
-            for (const value of supplied.checked.values.values()) {
-                const entry = importScheme(value.definition, value.scheme);
-                imports.set(entry.definition, entry);
-            }
-            for (const [name, value] of supplied.checked.types)
-                (metadata.types as Map<string, typeof value>).set(name, value);
-            for (const [name, value] of supplied.checked.constructors)
-                (metadata.constructors as Map<string, typeof value>).set(name, value);
-            for (const [name, value] of supplied.checked.implementation?.types ?? [])
-                (metadata.implementation!.types as Map<string, typeof value>).set(name, value);
-            for (const [name, value] of supplied.checked.implementation?.constructors ?? [])
-                (metadata.implementation!.constructors as Map<string, typeof value>).set(
-                    name,
-                    value,
-                );
-            keyer.publishSupplied(unit, supplied);
-            continue;
-        }
-        const errors: Diagnostic[] = [];
-        const values = new Map<string, string>(),
-            types = new Map<string, string>();
-        const outer = {
-            values: new Map<string, number>(),
-            types: new Map<string, number>(),
-            members: new Map<string, number>(),
-            constants: new Set<string>(),
-        };
-        const bound = new Map<string, number>();
-        const declarations = new Map<string, number>();
-        for (const item of unit.items) {
-            if (isTypeDecl(item)) declarations.set(item.name.text, item.name.loc);
-            else if (item.type === 'const' || item.type === 'decl')
-                declarations.set(item.name.text, item.name.loc);
-            else if (item.type === 'fn' && item.name) declarations.set(item.name, item.loc);
-        }
-        const fail = (
-            code: string,
-            message: string,
-            loc: number,
-            previous?: number,
-        ): Diagnostic => {
-            const diagnostic: Diagnostic = {
-                stage: 'type',
-                code,
-                message,
-                primary: { sourceId: unit.source.id, span: { start: loc, end: loc + 1 } },
-                related:
-                    previous === undefined
-                        ? []
-                        : [
-                              {
-                                  sourceId: unit.source.id,
-                                  span: { start: previous, end: previous + 1 },
-                                  label: 'the other binding is here',
-                              },
-                          ],
-                help: [],
-            };
-            errors.push(diagnostic);
-            return diagnostic;
-        };
-        /** Names this file imports that mean nothing, by their identities. */
-        const poisoned = new Map<string, Diagnostic>();
-        /** Names whose import was refused, so that neither meaning is taken. */
-        const refused: { name: string; plain: boolean; cause: Diagnostic }[] = [];
-        const poison = (name: string, identity: string, cause: Diagnostic, loc: number) => {
-            values.set(name, identity);
-            types.set(name, identity);
-            outer.values.set(name, loc);
-            outer.types.set(name, loc);
-            poisoned.set(identity, cause);
-        };
-        const bind = (name: string, exp: Export, loc: number) => {
-            const previous = bound.get(name) ?? declarations.get(name);
-            if (
-                previous !== undefined ||
-                isBuiltinTypeName(name) ||
-                isPreludeTypeName(name) ||
-                builtinNames.has(name)
-            ) {
-                const cause = fail(
-                    'import-conflict',
-                    `Imported name \`${name}\` conflicts with another file binding`,
-                    loc,
-                    previous,
-                );
-                // A built-in keeps its meaning; only the qualified imports are in doubt.
-                const plain = !isBuiltinTypeName(name) && !isPreludeTypeName(name);
-                refused.push({ name, plain: plain && !builtinNames.has(name), cause });
-                return;
-            }
-            bound.set(name, loc);
-            (exp.kind === 'type' ? types : values).set(name, exp.identity);
-            (exp.kind === 'type' ? outer.types : outer.values).set(name, loc);
-            if (exp.constant) outer.constants.add(exp.identity);
-        };
-        let unavailable = false;
-        const importedValues = new Map<
-            string,
-            { scheme: import('./frontend/types.ts').Scheme; definition: string }
-        >();
-        /** Imported types whose owner published a schema, by identity, with its member. */
-        const schemaImports = new Map<string, string>();
-        for (const edge of unit.imports) {
-            const dependency = interfaces.get(edge.target);
-            if (!dependency) {
-                unavailable = true;
-                continue;
-            }
-            for (const [identity, member] of dependency.schemaMembers)
-                schemaImports.set(identity, member);
-            const name = edge.item.alias?.text ?? edge.target.typeName!;
-            const nameLoc = edge.item.alias?.loc ?? edge.item.loc;
-            const rootExport = dependency.exports.get('');
-            if (rootExport) bind(name, rootExport, nameLoc);
-            for (const [path, exp] of dependency.exports) {
-                if (path === '') continue;
-                (exp.kind === 'type' ? types : values).set(`${name}.${path}`, exp.identity);
-                if (exp.constant) outer.constants.add(exp.identity);
-            }
-            const target = (path: string) =>
-                declarationIdentity(edge.target.source.id, [
-                    edge.target.typeName!,
-                    ...(path ? path.split('.') : []),
-                ]);
-            for (const [path, cause] of dependency.poisoned)
-                poison(path ? `${name}.${path}` : name, target(path), cause, nameLoc);
-            for (const exposed of edge.item.exposing ?? []) {
-                const exp = dependency.exports.get(exposed.text);
-                const cause = dependency.poisoned.get(exposed.text);
-                if (cause && !exposed.text.includes('.'))
-                    poison(exposed.text, target(exposed.text), cause, exposed.loc);
-                else if (!exp || exposed.text.includes('.')) {
-                    const unknown = fail(
-                        'unknown-exposure',
-                        `No direct public member \`${exposed.text}\``,
-                        exposed.loc,
-                    );
-                    refused.push({ name: exposed.text, plain: true, cause: unknown });
-                } else bind(exposed.text, exp, exposed.loc);
-            }
-            for (const [key, value] of dependency.checked.values) {
-                importedValues.set(key, value);
-                outer.members.set(key, edge.item.loc);
-            }
-        }
-        // A failed dependency publishes no interface. Continue independent graph branches.
-        if (unavailable) {
-            blocking = true;
-            continue;
-        }
-        if (errors.length) {
-            diagnostics.push(...errors);
-            if (!defer) {
-                blocking = true;
-                continue;
-            }
-            for (const { name, plain, cause } of refused) {
-                const doubted = [...values.keys(), ...types.keys()].filter((key) =>
-                    key.startsWith(`${name}.`),
-                );
-                for (const key of new Set([...(plain ? [name] : []), ...doubted])) {
-                    const local = declarations.get(key);
-                    // A local declaration of the name resolves to its own identity.
-                    if (local !== undefined)
-                        poisoned.set(declarationIdentity(unit.source.id, key.split('.')), cause);
-                    else
-                        poison(
-                            key,
-                            declarationIdentity(unit.source.id, ['$refused', ...key.split('.')]),
-                            cause,
-                            cause.primary!.span.start,
-                        );
-                }
-            }
-        }
-        const scope: Scope = { values, types };
-        let originalNames: Names | undefined;
-        let ownItems: readonly FlatTopItem[] = [];
-        const identity = (name: string) => declarationIdentity(unit.source.id, name.split('.'));
-        const rejectionScope: Scope = {
-            values: new Map(values),
-            types: new Map(types),
-            methods: new Map(),
-        };
-        const transform = (expanded: Expansion, rejection = false): Expansion => {
-            if (!rejection) originalNames = expanded.names;
-            const collisions: Expansion['errors'] = [];
-            const collide = (
-                error: TypeDiagnostic,
-                lost: Partial<Expansion['errors'][0]['lost']>,
-            ) => {
-                if (!defer) throw error;
-                collisions.push({
-                    error,
-                    source: expanded.sources.length,
-                    lost: { values: [], types: [], ...lost },
-                });
-            };
-            for (const [name, loc] of expanded.names.types) {
-                if (!rejection && (isBuiltinTypeName(name) || isPreludeTypeName(name)))
-                    collide(
-                        new TypeDiagnostic('duplicate-type', loc, `Type ${name} already exists`),
-                        { types: [name] },
-                    );
-            }
-            for (const [name, loc] of expanded.names.values) {
-                if (!rejection && builtinNames.has(name))
-                    collide(
-                        new TypeDiagnostic(
-                            'duplicate-definition',
-                            loc,
-                            `Definition ${name} already exists`,
-                        ),
-                        { values: [name] },
-                    );
-            }
-            const localIdentity = (name: string) =>
-                rejection &&
-                (isBuiltinTypeName(name) || isPreludeTypeName(name) || builtinNames.has(name))
-                    ? name
-                    : identity(name);
-            const localTypes = new Map(
-                [...expanded.names.types.keys()].map((name) => [name, localIdentity(name)]),
-            );
-            const localValues = new Map(
-                [...expanded.names.values.keys(), ...expanded.names.members.keys()].map((name) => [
-                    name,
-                    localIdentity(name),
-                ]),
-            );
-            // Only a dotted name is a member; a plain name is a top-level definition.
-            const localMethods = new Map([...localValues].filter(([name]) => name.includes('.')));
-            if (!rejection) {
-                localValues.forEach((v, k) =>
-                    (rejectionScope.values as Map<string, string>).set(k, v),
-                );
-                localTypes.forEach((v, k) =>
-                    (rejectionScope.types as Map<string, string>).set(k, v),
-                );
-                localMethods.forEach((v, k) =>
-                    (rejectionScope.methods as Map<string, string>).set(k, v),
-                );
-            }
-            const localScope = {
-                values: new Map([...rejectionScope.values, ...localValues]),
-                types: new Map([...rejectionScope.types, ...localTypes]),
-                methods: new Map([...(rejectionScope.methods ?? []), ...localMethods]),
-            };
-            const item = (n: FlatTopItem): FlatTopItem => {
-                if (isTypeDecl(n))
-                    return resolveDecl(
-                        n,
-                        localTypes.get(n.name.text) ?? n.name.text,
-                        localScope.types,
-                    );
-                if (n.type === 'decl')
-                    return {
-                        ...n,
-                        name: { ...n.name, text: localValues.get(n.name.text) ?? n.name.text },
-                        ann: resolveType(n.ann, localScope.types),
-                        constraints: resolveConstraints(n, localScope.types),
-                    };
-                if (n.type === 'rejects') return n;
-                if (n.type === 'test') return { ...n, body: resolveItem(n.body, localScope) };
-                const resolved = resolveItem(n as Linear, localScope);
-                return resolved.type === 'fn' && resolved.name
-                    ? { ...resolved, name: localValues.get(resolved.name) ?? resolved.name }
-                    : resolved;
-            };
-            const remap = (table: ReadonlyMap<string, number>, map: ReadonlyMap<string, string>) =>
-                new Map([...table].map(([name, loc]) => [map.get(name) ?? name, loc]));
-            const items = expanded.items.map(item);
-            if (!rejection) ownItems = items;
-            return {
-                ...expanded,
-                items,
-                errors: [...expanded.errors, ...collisions].map((error) => ({
-                    ...error,
-                    // A refused declaration is lost by identity, and by the name it was written
-                    // with: a use of what resolved to nothing still has that name.
-                    lost: {
-                        values: error.lost.values.flatMap((name) => [identity(name), name]),
-                        types: error.lost.types.flatMap((name) => [identity(name), name]),
-                    },
-                })),
-                names: {
-                    types: remap(expanded.names.types, localTypes),
-                    values: remap(expanded.names.values, localValues),
-                    members: remap(expanded.names.members, localValues),
-                    constants: new Set([...expanded.names.constants].map(identity)),
-                },
-            };
-        };
-        const report = (found: readonly Diagnostic[]) => {
-            const display = new Map<string, string>();
-            for (const [name, target] of [...types, ...values])
-                if (!display.has(target)) display.set(target, name);
-            if (originalNames)
-                for (const name of [
-                    ...originalNames.types.keys(),
-                    ...originalNames.values.keys(),
-                    ...originalNames.members.keys(),
-                ])
-                    display.set(identity(name), name);
-            for (const name of metadata.types.keys()) {
-                if (display.has(name)) continue;
-                const declaration = decodeDeclarationIdentity(name);
-                if (!declaration) continue;
-                const source = graph.sources.get(declaration.sourceId);
-                const file = source.path.replace(`${graph.sourceRoot}/`, '').replace(/\.lm$/, '');
-                const typeName = graph.units.get(source.id)?.typeName;
-                const suffix =
-                    declaration.path[0] === typeName ? declaration.path.slice(1) : declaration.path;
-                display.set(name, [file, ...suffix].join('.'));
-            }
-            const show = (text: string) =>
-                [...display]
-                    .sort(([a], [b]) => b.length - a.length)
-                    .reduce((s, [id, name]) => s.replaceAll(id, name), text);
-            return found.map((d) => ({
-                ...d,
-                message: show(d.message),
-                help: d.help.map(show),
-                primary: d.primary && {
-                    ...d.primary,
-                    ...(d.primary.label ? { label: show(d.primary.label) } : {}),
-                },
-                related: d.related.map((mark) => ({ ...mark, label: show(mark.label) })),
-            }));
-        };
-        // Check the unit group by group, when what it imports can be keyed, and nothing about
-        // how it was imported is wrong.
-        const itemChecking: ItemChecking | undefined = keyer.keyUnit(unit, {
-            errors,
-            poisoned,
+    let analysis: UnitAnalysis;
+    try {
+        analysis = analyzeFile(program, unit, imports, names, itemChecking);
+    } catch (e) {
+        if (!(e instanceof CompileError)) throw e;
+        return failed([...imports.errors, ...report(e.diagnostics)], e.omitted);
+    }
+    const written = names.written!;
+    const keyed = itemChecking !== undefined;
+    return publishModule(program, { unit, imports, written, analysis, keyed, report });
+}
+
+function failed(diagnostics: readonly Diagnostic[], omitted = 0): ModuleOutcome {
+    return { kind: 'failed', diagnostics, omitted };
+}
+
+/** Checks the unit's file. This is the one step of `checkModule` that throws a `CompileError`. */
+function analyzeFile(
+    program: KnownProgram,
+    unit: ModuleUnit,
+    imports: ImportScope,
+    names: UnitNames,
+    itemChecking: ItemChecking | undefined,
+): UnitAnalysis {
+    const { check, authority, groupMemo } = program.split;
+    const { values, types, outer, poisoned, importedValues, schemaImports } = imports;
+    return analyzeUnit(unit.source, {
+        sources: program.graph.sources,
+        ...check,
+        ...authority,
+        items: unit.items,
+        interfaces: [
+            program.metadata,
+            { values: importedValues, types: new Map(), constructors: new Map() },
+        ],
+        outer,
+        scope: { values, types },
+        transform: (expanded) => names.transform(expanded),
+        rejection: () => names.rejection(),
+        poisoned,
+        schemaImports,
+        docs: unit.docs,
+        itemChecking,
+        groupMemo,
+    });
+}
+
+/** A unit whose file has been checked, and what is needed to publish it. */
+type AnalyzedModule = {
+    unit: ModuleUnit;
+    imports: ImportScope;
+    written: WrittenNames;
+    analysis: UnitAnalysis;
+    keyed: boolean;
+    report: Reporter;
+};
+
+/**
+ * Settles what a checked unit exports, and what it publishes. A leaked private type, or an export
+ * that a published library leaves to inference, fails the unit unless deferring.
+ */
+function publishModule(program: KnownProgram, module: AnalyzedModule): ModuleOutcome {
+    const { metadata, defer } = program;
+    const { unit, imports, written, analysis, keyed, report } = module;
+    const { values, types, importedValues } = imports;
+    const { poisoned, interface: own } = analysis;
+    const diagnostics = [...imports.errors, ...report(analysis.diagnostics)];
+    const known = knownTypes(metadata, own);
+    const { exports, publicValues, unpublished, leaks } = settleExports({
+        unit,
+        names: written.names,
+        poisoned,
+        dependencies: program.interfaces.values(),
+        scope: leakScope(metadata, own, known),
+        defer,
+        report,
+    });
+    diagnostics.push(...report(leaks));
+    if (leaks.length && !defer) return failed(diagnostics);
+    if (program.split.check.published) {
+        const unspecified = checkPublished(unit, {
+            items: written.items,
+            exports,
+            values: own.values,
+            types: new Map([...metadata.implementation.types, ...known]),
+            named: new Set(types.values()),
+        });
+        diagnostics.push(...report(unspecified));
+        if (unspecified.length && !defer) return failed(diagnostics);
+    }
+    const bindings = unitBindings({
+        sourceId: unit.source.id,
+        names: written.names,
+        values: own.values,
+        poisoned,
+    });
+    return {
+        kind: 'checked',
+        diagnostics,
+        ...nameDefinitions(program, analysis, report),
+        bindings,
+        scope: unitScope({
+            unit,
             values,
             types,
-            constants: outer.constants,
-            schemaImports,
             importedValues,
-        });
-        try {
-            const checked = analyzeUnit(unit.source, {
-                sources: graph.sources,
-                ...check,
-                ...authority,
-                items: unit.items,
-                interfaces: [
-                    metadata,
-                    { values: importedValues, types: new Map(), constructors: new Map() },
-                ],
-                outer,
-                scope,
-                transform,
-                rejectionScope,
-                rejectionTransform: (expanded) => transform(expanded, true),
-                poisoned,
-                schemaImports,
-                docs: unit.docs,
-                itemChecking,
-                groupMemo,
-            });
-            keyer.publishChecked(checked.published);
-            diagnostics.push(...report(checked.diagnostics));
-            /** The public path of an identity this file declares, if it has one. */
-            const publicPath = (name: string): string | undefined => {
-                const declaration = decodeDeclarationIdentity(name);
-                if (declaration?.sourceId !== unit.source.id) return undefined;
-                return declaration.path[0] === unit.typeName
-                    ? declaration.path.slice(1).join('.')
-                    : undefined;
-            };
-            const unpublished = new Map<string, Diagnostic>();
-            for (const [name, cause] of checked.poisoned) {
-                const path = publicPath(name);
-                if (path !== undefined) unpublished.set(path, report([cause])[0]!);
-            }
-            const exports = new Map<string, Export>();
-            if (unit.typeName) {
-                const add = (name: string, kind: Export['kind'], loc: number) => {
-                    if (name !== unit.typeName && !name.startsWith(`${unit.typeName}.`)) return;
-                    const path =
-                        name === unit.typeName ? '' : name.slice(unit.typeName!.length + 1);
-                    exports.set(path, {
-                        identity: identity(name),
-                        kind,
-                        loc,
-                        constant: originalNames!.constants.has(name),
-                    });
-                };
-                originalNames!.types.forEach((loc, name) => add(name, 'type', loc));
-                originalNames!.members.forEach((loc, name) => add(name, 'value', loc));
-            }
-            unpublished.forEach((_, path) => exports.delete(path));
-            const publicValues = new Set(
-                [...exports.values()].filter((e) => e.kind === 'value').map((e) => e.identity),
-            );
-            // A public alias does not make its private target public. Only nominal declarations
-            // reachable by their declaring module's exported paths may occur after expansion.
-            const reachable = new Set([
-                ...[...interfaces.values()].flatMap((iface) =>
-                    [...iface.exports.values()]
-                        .filter((exp) => exp.kind === 'type')
-                        .map((exp) => exp.identity),
-                ),
-                ...[...exports.values()]
-                    .filter((exp) => exp.kind === 'type')
-                    .map((exp) => exp.identity),
-            ]);
-            const allTypes = new Map([
-                ...preludeTypes(),
-                ...metadata.types,
-                ...checked.interface.types,
-            ]);
-            const aliases = new Inferencer(undefined, undefined, undefined, allTypes, {
-                aliasDefinitions: metadata.implementation!.types,
-            });
-            const leaks: Diagnostic[] = [];
-            /** The private types each public path exposes. */
-            const exposes = (exp: Export) => {
-                const hidden = new Set<string>();
-                const inspect = (type: Ty) =>
-                    mapType(type, (t) => {
-                        if (
-                            t.tag === 'con' &&
-                            decodeDeclarationIdentity(t.name) &&
-                            !reachable.has(t.name)
-                        )
-                            hidden.add(t.name);
-                        return undefined;
-                    });
-                if (exp.kind === 'value') {
-                    const scheme = checked.interface.values.get(exp.identity)!.scheme;
-                    inspect(scheme.body);
-                    scheme.constraints?.forEach((constraint) => inspect(constraint.type));
-                } else {
-                    const definition = checked.interface.types.get(exp.identity)!;
-                    if (definition.kind === 'nominal') {
-                        if (!definition.opaque) inspect(definition.backing);
-                    } else if (definition.kind === 'alias')
-                        mapFlow(aliases.nominal.aliasBody(exp.identity), inspect);
-                }
-                return hidden;
-            };
-            const leaking = new Map<string, Diagnostic>();
-            for (const [path, exp] of exports) {
-                for (const name of exposes(exp)) {
-                    const declaration = decodeDeclarationIdentity(name)!;
-                    const privateName = declaration.path.join('.');
-                    const loc = originalNames!.types.get(privateName);
-                    const leak: Diagnostic = {
-                        stage: 'type',
-                        code: 'private-type-leak',
-                        message: `Public \`${unit.typeName}${path ? '.' + path : ''}\` exposes private nominal type \`${privateName}\``,
-                        primary: {
-                            sourceId: unit.source.id,
-                            span: { start: exp.loc, end: exp.loc + 1 },
-                        },
-                        related:
-                            loc === undefined
-                                ? []
-                                : [
-                                      {
-                                          sourceId: declaration.sourceId,
-                                          span: {
-                                              start: loc,
-                                              end: loc + privateName.split('.').at(-1)!.length,
-                                          },
-                                          label: 'private nominal type declared here',
-                                      },
-                                  ],
-                        help: [
-                            'Expose the nominal declaration through its declaring module’s impl, or use a public type in this interface',
-                        ],
-                    };
-                    leaks.push(leak);
-                    if (!leaking.has(path)) leaking.set(path, leak);
-                }
-            }
-            if (leaks.length && !defer) throw CompileError.inSources(graph.sources, leaks);
-            if (leaks.length) {
-                diagnostics.push(...report(leaks));
-                // Withdrawing a type can leave others exposing it, which are withdrawn too.
-                while (leaking.size) {
-                    for (const [path, leak] of leaking) {
-                        const exp = exports.get(path)!;
-                        if (exp.kind === 'type') reachable.delete(exp.identity);
-                        exports.delete(path);
-                        unpublished.set(path, report([leak])[0]!);
-                    }
-                    const [cause] = leaking.values();
-                    leaking.clear();
-                    for (const [path, exp] of exports)
-                        if (exposes(exp).size) leaking.set(path, cause!);
-                }
-            }
-            // The compiler-supplied Schema module is trusted; it is not a user library.
-            if (check.published && unit.typeName && unit.source.id !== schemaModuleId) {
-                const unspecified = inferredExports({
-                    sourceId: unit.source.id,
-                    items: ownItems,
-                    exports,
-                    publicName: (path) => (path ? `${unit.typeName}.${path}` : unit.typeName!),
-                    values: checked.interface.values,
-                    types: new Map([...metadata.implementation!.types, ...allTypes]),
-                    named: new Set(types.values()),
-                });
-                if (unspecified.length && !defer)
-                    throw CompileError.inSources(graph.sources, report(unspecified));
-                diagnostics.push(...report(unspecified));
-            }
-            bindings.set(unit, {
-                // A poisoned name has no definition to export to a host.
-                values: new Map(
-                    [...originalNames!.values.keys(), ...originalNames!.members.keys()].flatMap(
-                        (name) => {
-                            const value = checked.interface.values.get(identity(name));
-                            return value && !checked.poisoned.has(identity(name))
-                                ? [[name, value.definition] as const]
-                                : [];
-                        },
-                    ),
-                ),
-                types: new Map(
-                    [...originalNames!.types.keys()].map((name) => [name, identity(name)]),
-                ),
-                constants: new Set(originalNames!.constants),
-            });
-            const compilerNames = unit.imports
-                .filter((edge) => edge.item.compilerOnly)
-                .map((edge) => edge.item.alias!.text);
-            const sourceVisible = (name: string) =>
-                !compilerNames.some((prefix) => name === prefix || name.startsWith(`${prefix}.`));
-            scopeBindings.set(unit, {
-                values: new Map([
-                    ...[...values].flatMap(([name, identity]) => {
-                        const entry = importedValues.get(identity);
-                        return sourceVisible(name) && entry && !checked.poisoned.has(identity)
-                            ? [[name, entry.definition] as const]
-                            : [];
-                    }),
-                    ...bindings.get(unit)!.values,
-                ]),
-                types: new Map([
-                    ...[...types].filter(
-                        ([name, identity]) =>
-                            sourceVisible(name) &&
-                            metadata.types.has(identity) &&
-                            !checked.poisoned.has(identity),
-                    ),
-                    ...bindings.get(unit)!.types,
-                ]),
-            });
-            const display = (definition: AnalysisDefinition): AnalysisDefinition => {
-                if (isElaboration(definition))
-                    return {
-                        ...definition,
-                        ...(definition.traps
-                            ? {
-                                  traps: definition.traps.map((trap) => {
-                                      const sourceId = trap.diagnostic.primary?.sourceId;
-                                      return {
-                                          ...trap,
-                                          diagnostic: report([trap.diagnostic])[0]!,
-                                          ...(sourceId
-                                              ? { trapPath: graph.sources.get(sourceId).path }
-                                              : {}),
-                                      };
-                                  }),
-                              }
-                            : {}),
-                        bindings: definition.bindings.map((binding) => {
-                            const declaration = decodeDeclarationIdentity(binding.name);
-                            return declaration
-                                ? { ...binding, displayName: declaration.path.join('.') }
-                                : binding;
-                        }),
-                    };
-                // The runtime report of a trap uses the names diagnostics do, in the file
-                // its cause is in.
-                const sourceId = definition.diagnostic.primary?.sourceId;
-                return {
-                    ...definition,
-                    diagnostic: report([definition.diagnostic])[0]!,
-                    ...(sourceId ? { trapPath: graph.sources.get(sourceId).path } : {}),
-                };
-            };
-            // Display names are a function of the definition, so what the lowering cache knows
-            // of one it knows of the other.
-            const named = (definition: AnalysisDefinition): AnalysisDefinition => {
-                const result = display(definition);
-                keyer.derive(definition, result);
-                return result;
-            };
-            elaborations.push(...checked.executable.map(named));
-            analyses.set(unit, {
-                ...checked,
-                tests: checked.tests.map((test) =>
-                    'rejects' in test
-                        ? test
-                        : { ...test, elaborations: test.elaborations.map(named) },
-                ),
-            });
-            for (const entry of checked.imports) {
-                const previous = imports.get(entry.definition);
-                if (entry.serviceTemplate && previous) continue;
-                if (
-                    previous &&
-                    !previous.serviceTemplate &&
-                    !entry.serviceTemplate &&
-                    JSON.stringify(previous) !== JSON.stringify(entry)
-                )
-                    throw Error(`Inconsistent IR import ${entry.definition}`);
-                imports.set(entry.definition, entry);
-            }
-            const capabilities = comparableUnions(checked.imports, new Map(), checked.nominalTypes);
-            const publicTypes = new Set(
-                [...exports.values()].filter((e) => e.kind === 'type').map((e) => e.identity),
-            );
-            // Checked alias syntax keeps its canonical declaring-scope names. The checker
-            // resolves any private alias dependencies through compiler-only metadata.
-            const sourceTypes = new Map<string, TypeDefinition>(
-                [...checked.interface.types].flatMap<[string, TypeDefinition]>(
-                    ([name, definition]) => {
-                        if (!publicTypes.has(name)) return [];
-                        if (definition.kind !== 'nominal' || !definition.opaque)
-                            return [[name, definition] as const];
-                        const summary = capabilities.get(name);
-                        const entry = [...exports.values()].find(
-                            (e) => e.kind === 'type' && e.identity === name,
-                        )!;
-                        const publicName = decodeDeclarationIdentity(name)!.path.at(-1)!;
-                        return [
-                            [
-                                name,
-                                {
-                                    kind: 'abstract' as const,
-                                    declaration: {
-                                        sourceId: unit.source.id,
-                                        loc: entry.loc,
-                                        end: entry.loc + publicName.length,
-                                    },
-                                    params: definition.params,
-                                    opaque: true as const,
-                                    ...(definition.linear ? { linear: true } : {}),
-                                    ...(definition.resource ? { resource: true } : {}),
-                                    ...(definition.deriveEq
-                                        ? { deriveEq: definition.deriveEq }
-                                        : {}),
-                                    ...(definition.deriveSchema
-                                        ? { deriveSchema: definition.deriveSchema }
-                                        : {}),
-                                    capabilities: {
-                                        impossible: summary?.impossible ?? false,
-                                        required: [...(summary?.required ?? [])],
-                                        equalityImpossible: summary?.equalityImpossible ?? true,
-                                        equalityRequired: [...(summary?.equalityRequired ?? [])],
-                                        schema: !!definition.deriveSchema,
-                                    },
-                                },
-                            ] as const,
-                        ];
-                    },
-                ),
-            );
-            const sourceConstructors = new Map(
-                [...checked.interface.constructors].filter(
-                    ([key]) => sourceTypes.get(typeOf(key))?.kind === 'nominal',
-                ),
-            );
-            // An exported type's usable capability, by the canonical identity of its `schema`
-            // member. Aliases carry their target's capability, never a new grant.
-            const identityByPath = new Map(
-                [...exports].flatMap(([path, exp]) =>
-                    exp.kind === 'type' ? [[path, exp.identity] as const] : [],
-                ),
-            );
-            const memberOf = (
-                definition: TypeDefinition,
-                path: string,
-                seen: Set<string>,
-            ): string | undefined => {
-                if (definition.kind === 'nominal')
-                    return definition.deriveSchema
-                        ? exports.get(path ? `${path}.schema` : 'schema')?.identity
-                        : undefined;
-                if (definition.kind === 'abstract')
-                    return definition.capabilities.schema
-                        ? exports.get(path ? `${path}.schema` : 'schema')?.identity
-                        : undefined;
-                const body = definition.body;
-                const target =
-                    body.type === 'id'
-                        ? body.text
-                        : body.type === 'constr' && !(body.args ?? []).length
-                          ? body.name.text
-                          : undefined;
-                if (target === undefined || seen.has(target)) return undefined;
-                seen.add(target);
-                const targetPath = [...identityByPath].find(([, id]) => id === target)?.[0];
-                const targetDefinition = sourceTypes.get(target);
-                return targetPath === undefined || !targetDefinition
-                    ? undefined
-                    : memberOf(targetDefinition, targetPath, seen);
-            };
-            const schemaMembers = new Map<string, string>();
-            for (const [path, exp] of exports) {
-                if (exp.kind !== 'type') continue;
-                const definition = sourceTypes.get(exp.identity);
-                if (!definition) continue;
-                const member = memberOf(definition, path, new Set());
-                if (member !== undefined) schemaMembers.set(exp.identity, member);
-            }
-            // A generated shape refers to an imported capability by its `schema` member;
-            // external artifacts need the type identity that member belongs to.
-            const typeBySchemaMember = new Map<string, string>();
-            for (const dependency of interfaces.values())
-                for (const [typeIdentity, member] of dependency.schemaMembers)
-                    typeBySchemaMember.set(member, typeIdentity);
-            const schemaShapes = new Map<string, CheckedSchema>();
-            for (const [local, summary] of checked.schemaShapes ?? []) {
-                const localIdentity = (name: string) =>
-                    declarationIdentity(unit.source.id, name.split('.'));
-                const shape = resolveSchemaShape(summary.shape, localIdentity, (placeholder) => {
-                    const member = summary.placeholders.get(placeholder);
-                    return member === undefined ? undefined : typeBySchemaMember.get(member);
-                });
-                if (!shape) continue;
-                schemaShapes.set(localIdentity(local), {
-                    name: summary.name,
-                    ...(summary.description !== undefined
-                        ? { description: summary.description }
-                        : {}),
-                    shape,
-                });
-            }
-            const published: CheckedInterface = {
-                values: new Map(
-                    [...checked.interface.values].filter(([name]) => publicValues.has(name)),
-                ),
-                types: sourceTypes,
-                constructors: sourceConstructors,
-                implementation: {
-                    types: checked.interface.types,
-                    constructors: checked.interface.constructors,
-                },
-            };
-            for (const [key, value] of sourceTypes)
-                (metadata.types as Map<string, typeof value>).set(key, value);
-            for (const [key, value] of sourceConstructors)
-                (metadata.constructors as Map<string, typeof value>).set(key, value);
-            for (const [key, value] of checked.interface.types)
-                (metadata.implementation!.types as Map<string, typeof value>).set(key, value);
-            for (const [key, value] of checked.interface.constructors)
-                (metadata.implementation!.constructors as Map<string, typeof value>).set(
-                    key,
-                    value,
-                );
-            interfaces.set(unit, {
-                effectInterfaceVersion: EFFECT_INTERFACE_VERSION,
-                source: unit.source,
-                exports,
-                poisoned: unpublished,
-                checked: published,
-                schemaMembers,
-                schemaShapes,
-                // Declarations owned by this module, including private ones: a hosted
-                // signature may name a private resource even though application source cannot.
-                resourceTypes: new Set(
-                    [...checked.interface.types, ...(checked.interface.implementation?.types ?? [])]
-                        .filter(
-                            ([, definition]) =>
-                                definition.kind === 'nominal' && definition.resource,
-                        )
-                        .map(([name]) => name),
-                ),
-            });
-        } catch (e) {
-            if (!(e instanceof CompileError)) throw e;
-            blocking = true;
-            diagnostics.push(...report(e.diagnostics));
-            omitted += e.omitted;
-        }
-    }
-    const chains = new Map<ModuleUnit, Diagnostic['related']>([[graph.root, []]]);
-    const visit = (unit: ModuleUnit) => {
-        for (const edge of unit.imports) {
-            if (chains.has(edge.target)) continue;
-            chains.set(edge.target, [
-                ...chains.get(unit)!,
-                {
-                    sourceId: unit.source.id,
-                    span: { start: edge.item.loc, end: edge.item.loc + 6 },
-                    label: 'imported here',
-                },
-            ]);
-            visit(edge.target);
-        }
+            poisoned,
+            metadataTypes: metadata.types,
+            bindings,
+        }),
+        interface: publishInterface({
+            unit,
+            checked: analysis,
+            exports,
+            publicValues,
+            unpublished,
+            dependencies: program.interfaces.values(),
+        }),
+        keyed,
     };
-    if (diagnostics.length) visit(graph.root);
+}
+
+/** The unit's definitions, and those of its tests, shown by source name. */
+function nameDefinitions(
+    program: KnownProgram,
+    analysis: UnitAnalysis,
+    report: Reporter,
+): { elaborations: AnalysisDefinition[]; analysis: UnitAnalysis } {
+    const named = (definition: AnalysisDefinition) =>
+        nameDefinition(definition, report, program.graph.sources, program.keyer);
+    return {
+        elaborations: analysis.executable.map(named),
+        analysis: {
+            ...analysis,
+            tests: analysis.tests.map((test) =>
+                'rejects' in test ? test : { ...test, elaborations: test.elaborations.map(named) },
+            ),
+        },
+    };
+}
+
+/**
+ * The checked program, or the error for everything that is wrong with it. When deferring, errors
+ * that a trap can stand in for are given to `onTypeErrors` in place of being thrown.
+ */
+function finishProgram(program: ProgramState): CheckedProgram {
+    const { graph, split, analyses, bindings, diagnostics } = program;
+    const { check, authority, lowering, optimization } = split;
+    // The chains are needed only when there are diagnostics to add them to.
+    const chains = diagnostics.length ? importChains(graph) : undefined;
     const reported = diagnostics.map((d) => ({
         ...d,
-        related: [...d.related, ...(chains.get(graph.units.get(d.primary?.sourceId ?? '')!) ?? [])],
+        related: [
+            ...d.related,
+            ...(chains?.get(graph.units.get(d.primary?.sourceId ?? '')!) ?? []),
+        ],
     }));
-    if (reported.some((d) => isUnrecoverable(d.code))) blocking = true;
-    if (reported.length && (!defer || blocking))
-        throw CompileError.inSources(graph.sources, reported, omitted);
-    if (reported.length)
-        check.onTypeErrors?.(CompileError.inSources(graph.sources, reported, omitted));
+    if (reported.length) {
+        const error = CompileError.inSources(graph.sources, reported, program.omitted);
+        const blocking = program.blocking || reported.some((d) => isUnrecoverable(d.code));
+        if (!program.defer || blocking) throw error;
+        check.onTypeErrors?.(error);
+    }
     return {
         runtimeAuthority: authority.selection?.authority,
         diagnostics: reported,
         graph,
-        interfaces,
+        interfaces: program.interfaces,
         analyses,
         bindings,
         rootBindings: bindings.get(graph.root)!,
-        rootScope: scopeBindings.get(graph.root)!,
-        elaborations,
+        rootScope: program.scopes.get(graph.root)!,
+        elaborations: program.elaborations,
         lowering,
         optimization,
-        imports: [...imports.values()],
+        imports: [...program.imports.values()],
         hostedDeclarations: [...analyses.values()].flatMap((a) => a.hostedDeclarations),
         root: analyses.get(graph.root)!,
     };
@@ -1080,18 +530,7 @@ export function checkProgramTests(root: SourceUnit, split: SplitOptions, depende
                 ];
                 // Test imports can introduce natives absent from production; merge by definition identity.
                 const imports = new Map<string, IRScheme>();
-                for (const entry of [...checked.imports, ...test.imports]) {
-                    const previous = imports.get(entry.definition);
-                    if (entry.serviceTemplate && previous) continue;
-                    if (
-                        previous &&
-                        !previous.serviceTemplate &&
-                        !entry.serviceTemplate &&
-                        JSON.stringify(previous) !== JSON.stringify(entry)
-                    )
-                        throw Error(`Inconsistent test IR import ${entry.definition}`);
-                    imports.set(entry.definition, entry);
-                }
+                mergeImports(imports, [...checked.imports, ...test.imports], 'test IR');
                 // Test lowering takes no memo: its imports and elaborations are not production's.
                 const lowered = lowerUnits(checked, elaborations, [...imports.values()], undefined);
                 let finished: typeof lowered;
