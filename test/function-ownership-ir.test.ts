@@ -50,14 +50,10 @@ describe('ownership in function types, in the IR', () => {
         const bad = claiming(reads, (t) => shared(t.result as never, false));
         expect(() => verifyTypedProgram(bad)).toThrow('wrong ownership');
     });
-    it('keys ownership on the phase, not on the name of a unit', () => {
-        const unitId = owns.units.find((u) => u.definition)!.id;
+    it('allows shared instances in a specialized program whatever its units are called', () => {
+        expect(owns.units.some((u) => u.id.startsWith('spec_'))).toBe(false);
         const specialized = withPhase(
-            renamed(
-                claiming(owns, (t) => shared(t.args[0] as never, true)),
-                unitId,
-                'spec_0123456789abcdef',
-            ),
+            claiming(owns, (t) => shared(t.args[0] as never, true)),
             'specialized',
         );
         expect(() => verifyTypedProgram(specialized)).not.toThrow();
