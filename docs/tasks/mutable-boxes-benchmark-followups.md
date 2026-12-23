@@ -47,11 +47,9 @@ implementation task. No historical 10–25 times claim becomes a predicted speed
 
 ## 2. Measure allocation volume and lifetime costs
 
-Coordinate with [optimization reports and costs](../plans/optimization-reports-and-costs-plan.md)
-and [resource regressions](../plans/optimization-resource-regressions-plan.md).
-Those older plans contain references to the removed borrowed `retains`/`reuses`
-contract; use current `case-focus` and the new owned-reuse plan as the implementation
-context. Reuse their shared measurement helpers if available. If not, implement
+Coordinate with [allocation counters](../plans/allocation-counters-plan.md).
+Use current `case-focus` and the [owned-reuse plan](../plans/owned-box-reuse.md) as the
+implementation context. Reuse the shared measurement helper if available. If not, implement
 the smallest calibrated shared helper there, rather than a benchmark-only allocator.
 
 - In separate C resource runs, record successful allocations/frees, requested

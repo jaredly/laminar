@@ -7,7 +7,10 @@ Written 2026-11-30. Supersedes the "Remaining phases 7 and 8" section of
 
 ## Status
 
-**Update:** items 1 and 2 are done. Item 3 is partly done, item 4 is investigated
+**Update (2026-12-22):** the Zig and Emscripten backends have been removed, so nothing remains to do
+for them. [Dependent types](dependent-types.md) no longer proposes a trap effect.
+
+**Earlier update:** items 1 and 2 are done. Item 3 is partly done, item 4 is investigated
 only, and items 5 and 6 are open apart from the failure wording in the backend
 contract and the plan's phase 7 text. See the last phase 7 entry in the
 [implementation log](checked-runtime-errors-log.md). The list below is as first
@@ -151,7 +154,7 @@ Rules for migration (from the plan, unchanged):
 - Update the docs: the backend contract, the language docs (`docs/type-inference.md`
   errors section), and `dependent-types.md` (supersede the separate trap effect with
   checked errors and future proof-based elimination). Mark completed historical
-  plans as history. Update the TS, Wasm, Zig, and thread plans where they mention
+  plans as history. Update the TS, Wasm, and thread plans where they mention
   traps.
 
 ### 6. Final reconciliation
@@ -171,14 +174,10 @@ From the `ts` repository root:
 bunx --no-install tsc --noEmit
 LAMINAR_BACKENDS=reference,native,go LAMINAR_EXEC=1 bun test test/checked-resources.test.ts test/checked-entry.test.ts test/compiled-failure-outcomes.test.ts
 LAMINAR_BACKENDS=reference,native,go LAMINAR_EXEC=1 bun test test/go/ test/c/
-ZIG_GLOBAL_CACHE_DIR=/tmp/laminar-zig-global ZIG_LOCAL_CACHE_DIR=/tmp/laminar-zig-local bun test test/zig/checked-errors.test.ts
 ```
 
 Use targeted `bun test` runs. The repository's test guidance asks for targeted runs,
 not the full suite. Run long suites in the background and read their output file.
-
-Use temporary Zig cache directories as shown above to avoid permission failures in
-the user's cache directory.
 
 ## Unrelated workspace state
 

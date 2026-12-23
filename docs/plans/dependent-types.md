@@ -1,7 +1,16 @@
 # Lightweight dependent predicates and disjoint vector borrows
 
-Status: proposed. Written 2026-11-29 against the current TypeScript compiler;
-expanded after auditing runtime traps and adopting no-traps as a language goal.
+Status: proposed. Written 2026-11-29, revised 2026-12-22.
+
+What changed in the revision:
+
+- **No trap effect.** Runtime failures are now [checked errors](checked-runtime-errors-plan.md) in the
+  ordinary throws row. A proof removes an error from that row. The old phase 6 is gone.
+- **Swapping elements is solved.** `Vector.swapElements` exchanges two elements without copying them.
+  Disjoint borrows still matter for code that works through two element lenses at once.
+- **Exhaustiveness checking and `U8` exist**, so the parts that asked for them are done.
+- **Lens syntax changes** with [read-only lenses](readonly-lenses-plan.md), which should land first.
+  Examples here use its spellings.
 
 ## Goal
 
@@ -22,14 +31,13 @@ early safety use case, rather than only a later optimization. Defer `sorted(v)`,
 `unique(v)`, general arithmetic propositions, inferred user-function postconditions,
 and user-defined logical predicates. Bounds checks remain until verified evidence
 permits their elimination; checking dynamically must expose failure to the caller
-in the eventual no-traps API.
+as a checked error.
 
 ## Why this is worth implementing
 
 Disjoint borrowing alone could be supplied by a checked two-element primitive.
-The broader reason for refinement contracts is that Laminar should eventually
-guarantee no traps: an operation must expose failure, or accept evidence excluding
-it. Returning an Option from every vector access is safe, but makes callers handle
+The broader reason for refinement contracts is that every failing operation now
+puts an error in its throws row. That is safe, but callers must handle
 impossible failures even after establishing bounds. Branch facts and explicit
 preconditions make those guarantees usable across ordinary APIs.
 
@@ -62,7 +70,8 @@ The complete guarantee also needs the error and resource policies below.
 - `test/lens.fl` already demonstrates ordinary exchange via
   `fn swap(~(a, b)) { a := b := a }`. Preserve that idiom and make it usable on a
   tuple of distinct vector focuses; do not solve this solely with a vector-swap
-  builtin or require copying vector elements.
+  builtin (`Vector.swapElements` now covers plain exchange) or require copying
+  vector elements.
 
 There are two coupled changes: checking value preconditions, and representing
 element-level loans. Neither alone implements the requested behavior.
@@ -73,9 +82,9 @@ Proposed new syntax, illustrated in dual mode; these examples describe future
 syntax and are not executable on the current compiler:
 
 ```laminar
-fn exchange(~(a, b)) { a := b := a }
+fn exchange(mut ~(a, b)) { a := b := a }
 
-fn swap(~v, i, j) requires i != j {
+fn swap(mut ~v, i, j) requires i != j {
     exchange(~(v[i], v[j]))
 }
 
@@ -93,8 +102,8 @@ branch on equality and do nothing in the equal case; that wrapper has no
 precondition. This distinction is useful independently of whether a particular
 sorting algorithm needs swaps.
 
-The example isolates the separation requirement during migration. In the eventual
-no-traps API, its unchecked form also requires `0 <= i`, `i < len(v)`, `0 <= j`,
+The example isolates the separation requirement during migration. To
+throw no `IndexOutOfBounds`, it also requires `0 <= i`, `i < len(v)`, `0 <= j`,
 and `j < len(v)`. Equal indices can be a successful no-op in a total wrapper, but
 that wrapper still needs bounds evidence or an explicit out-of-bounds result.
 
@@ -298,15 +307,15 @@ the feature or explicitly reject it; it must not silently drop the contract.
    non-copyable elements, proven accesses omit bounds checks, and compiled execution
    agrees with the evaluator. Checked access exposes out-of-bounds failure as an
    optional result/focus; it does not convert a failed check into a trap.
-6. **No-traps enforcement.** Introduce a trap effect or equivalent checked
-   restriction, propagated through calls and callbacks. Discharge primitive effects
-   only with verified evidence. Give external failures explicit error APIs and
-   specify resource/deadlock policy. Gate: a function claiming no traps cannot hide
-   an unproved operation or `panic` behind an alias, callback, or cleanup. Keep this
-   gate distinct from completing refinement and disjoint-borrow support.
-7. **Documentation and regression pass.** Update `docs/type-inference.md` and
+6. **Discharging checked errors.** When evidence proves a primitive cannot fail, drop
+   that error from the throws row of the call: `DivisionByZero` for a nonzero divisor,
+   `IndexOutOfBounds` for a proven index. The typed IR keeps the evidence so the verifier
+   can check it. Gate: a guarded access needs no `catch`; removing the guard brings back
+   the uncaught-error diagnostic; an alias, callback or cleanup cannot hide an unproved
+   operation.
+7. **Documentation and regression pass.** Update the language guide and
    `docs/type-system.html` with syntax, supported proof rules, conservative limits,
-   and diagnostics. Run the full suite and applicable compiled execution checks.
+   and diagnostics. Run targeted suites and applicable compiled execution checks.
    Keep mergesort correctness/performance work in the separate
    [algorithm benchmark plan](algorithms-and-data-structures-benchmark-plan.md).
 
@@ -345,7 +354,11 @@ two projected paths and the missing inequality, while retaining existing ownersh
 errors for whole-vector access. Unsupported proof syntax should describe the
 accepted fragment rather than imply that every Boolean expression is provable.
 
-## Runtime trap audit and required predicates
+## Failure audit and required predicates
+
+This audit is from 2026-11-29, before failures became checked errors. "Current failure"
+below described traps. Those operations now throw, and the predicate column is still what
+would discharge each error. `src/runtime-errors.ts` has the current list.
 
 Audited `src/eval-typed.ts`, `src/eval-tasks.ts`, `src/runtime-imports.ts`, and
 `src/scalars.ts`. Representative failures were reproduced through `checkSource`
@@ -361,9 +374,9 @@ failures, rather than defensive checks for malformed IR:
 | `Char.fromCode(n)` | Outside Unicode scalar values | `0 <= n <= 0x10ffff` and `(n < 0xd800 or n > 0xdfff)` |
 | `round`, `floor`, `ceil`, `trunc` | Rounded integral result does not fit Int, including NaN/infinity | Result in `[-2^63, 2^63)`; input in that range is a straightforward sufficient contract |
 | `writeFile(path, values)` | An Int element is outside `[0, 255]` | Current API requires every element to be in range; migrate byte storage to ordinary `Byte` numeric values |
-| `assert(c)` | False condition | Proof of `c`, otherwise an explicit trap effect |
-| `assertEqual(a, b)` | Structural inequality | Proof of runtime `a == b`, otherwise an explicit trap effect |
-| `panic(message)` | Always traps when executed | Trap effect; exclude execution from no-traps code |
+| `assert(c)` | False condition | Proof of `c`, otherwise its checked error |
+| `assertEqual(a, b)` | Structural inequality | Proof of runtime `a == b`, otherwise its checked error |
+| `panic(message)` | Always traps when executed | Always its checked error |
 
 Int arithmetic wraps, including minimum Int divided by -1, so overflow is not an
 additional trap obligation under current semantics. Float arithmetic follows
@@ -382,29 +395,15 @@ Keep initial clauses conjunctive; a subsequent, bounded Boolean predicate fragme
 or a trusted Unicode-validity observation can express the excluded surrogate
 interval. An Option-returning constructor remains available when proof is absent.
 
-### Byte is an ordinary numeric type
+### Bytes
 
-Add Byte through the normal scalar/numeric machinery in `src/scalars.ts` and the
-numeric backend/type rules, not as a special refinement wrapper or dependent type.
-`Vector(Byte)` then supplies byte-range validity structurally, so writing byte data
-does not require a quantified vector predicate. Explicit Int-to-Byte conversion
-can return an Option or require `0 <= n`, `n < 256`; Byte-to-Int conversion is total.
-Specify arithmetic and conversion semantics as ordinary numeric-type behavior.
-This extends the earlier [numeric types plan](numeric-types-plan.md), which deferred
-Byte and retained runtime validation of `Vector(Int)` in `writeFile`.
-
-During migration, the existing `Vector(Int)` API still performs its checks. Even
-with `Vector(Byte)`, the actual filesystem write can fail and needs an explicit
-error result or checked exception. General `forall` predicates over vectors are
-not necessary to solve this byte-storage use case.
+`U8` is an ordinary numeric type, so `Vector(U8)` already guarantees byte range by its type. No
+vector predicate is needed for byte storage.
 
 ### Failures that comparison predicates do not solve
 
-- **Pattern matching:** literal and combined-pattern coverage is incomplete.
-  Checked source such as `match false { true -> 1 }`, `match 2 { 1 -> 3 }`, and
-  `match Some(2) { Some(1) -> 3; None -> 4 }` reaches `unmatched-case`. Close this
-  independently through [exhaustiveness checking](pattern-matching-exhaustiveness.md),
-  before promising no traps. Refinement-aware partial matches can follow later.
+- **Pattern matching:** done. [Exhaustiveness checking](../done/pattern-matching-exhaustiveness.md)
+  rejects incomplete matches.
 - **Host failures:** missing host services and filesystem failures are external
   conditions. The registry also documents Go-only `listen` failing to bind a port;
   the reference evaluator does not implement the network imports. Model required
@@ -427,27 +426,18 @@ not necessary to solve this byte-storage use case.
   as soundness obligations rather than adding value predicates for malformed IR.
   Uncaught language `throw` is already rejected with `uncaught-error`; preserve it.
 
-### Integrating the no-traps guarantee
+### Discharging errors
 
-Annotate primitive imports with their failure conditions and trap behavior in the
-runtime registry, and propagate unresolved trap possibilities through function
-types, callbacks, generic instantiation, cleanup, and exported signatures. Define
-the concrete effect syntax separately; the requirement is that no-traps checking
-cannot lose a latent trap when a function value crosses an abstraction boundary.
-Existing `throws` rows track recoverable language errors, not these runtime traps.
-
-A proof discharges only the associated failure condition: valid byte values do
-not discharge filesystem errors, and distinct indices do not discharge bounds.
-A runtime `assert` cannot make no-traps code safe by itself: its condition must
-already be proved, or its possible failure must remain represented. Unknown proof
-obligations in no-traps code require explicit failure handling or rejection; keeping
-an unmodeled runtime check is insufficient.
+A proof discharges only its own failure: valid byte values do not discharge filesystem errors, and
+distinct indices do not discharge bounds. An error that is not proved away stays in the throws row and
+propagates through function types, callbacks, generic instantiation and cleanup as it does today.
+A deferred type error (`--type-errors defer`) remains the one deliberate trap, and out of memory
+remains an external failure.
 
 Extend testing with nonzero/zero divisors, negative lengths, both random-bound
-edges, surrogate boundaries, conversion edges/NaN/infinities, and effect propagation
-through callbacks and cleanup. Validate Byte conversion and `Vector(Byte)` I/O when
-that ordinary numeric type is introduced. Include forged IR that deletes a trap
-effect or mismatches evidence with the operation it claims to make safe.
+edges, surrogate boundaries, conversion edges/NaN/infinities, and error propagation
+through callbacks and cleanup. Include forged IR that drops an error without evidence
+or pairs evidence with the wrong operation.
 
 Audit validation baseline: the numeric-execution, equality, and throws suites had
 78 passing tests and 14 compiled-backend tests skipped. Direct evaluator probes
@@ -483,8 +473,7 @@ or a later access with a changed index.
 Represent a proven in-bounds projection explicitly in typed IR, with evidence the
 verifier checks against the index, owner, and length version. Backends may emit an
 unchecked address operation only after that validation; accesses without sufficient
-evidence keep checks and expose failure through the checked API (or carry a trap
-effect during migration). Test negative indices, zero-length vectors,
+evidence keep checks and their checked error. Test negative indices, zero-length vectors,
 off-by-one guards, stale lengths after mutation, aliases, and forged IR evidence,
 as well as generated code showing check elimination in proven cases. Bounds proofs
 and disjointness proofs are independent: `swap` needs valid bounds for both indices

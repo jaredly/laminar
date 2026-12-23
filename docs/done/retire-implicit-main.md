@@ -249,7 +249,7 @@ a printed final value is asserted.
 - `cli/laminar.ts:33,129,187,551`, `src/hot/cli-runner.ts:41`
 
 *Historical docs, left alone:* `docs/done/*`, `docs/plans/implicit-main.md`,
-`docs/tasks/default-platform-value-main.md`, `docs/plans/direct-layout-matching-inventory.md`.
+`docs/tasks/default-platform-value-main.md`, `docs/done/direct-layout-matching-inventory.md`.
 
 **New pins (all `it.failing`, so the suite stays green):**
 

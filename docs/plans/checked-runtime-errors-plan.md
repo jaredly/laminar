@@ -1,7 +1,7 @@
 # Plan: replace runtime traps with checked exceptions
 
 Status: phases 1–6 implemented; phases 7–8 remain; see [implementation log](checked-runtime-errors-log.md). Written 2026-11-30 after inspecting the runtime import registry,
-typed evaluator, C/Go/Zig lowering, exception rules, and test runners. The phase gates below govern the migration; incomplete work is tracked explicitly.
+typed evaluator, C/Go lowering (and the since-removed Zig backend), exception rules, and test runners. The phase gates below govern the migration; incomplete work is tracked explicitly.
 
 ## Goal
 
@@ -18,7 +18,7 @@ prove a check unnecessary; they are not required to make failures catchable.
 This deliberately changes the decision in the implemented
 [exceptions plan](../done/exceptions-plan.md) that natives never throw and
 built-in failures remain fatal. The current ownership and cleanup rules in
-[type inference](../type-inference.md#errors) still apply. In particular, this
+[type inference](../done/type-inference.md#errors) still apply. In particular, this
 does not permit throwing through an empty lens, losing a linear value, or
 throwing from a cleanup.
 
@@ -57,9 +57,6 @@ in every backend, the `laminar trap [code]` report and the test runners' parsing
   conventions, but their native entry wrappers currently return only the success
   result. Direct native/intrinsic paths and generated helpers also bypass errors.
   [C numeric helpers](../../src/backends/c/numbers.ts) abort for domain errors.
-- [Zig lowering](../../src/backends/zig/lower.ts) rejects ABIs with an error
-  result and explicitly panics on integer division by zero. It needs exception
-  support before it can participate in this migration, even for division.
 - [checkTest](../../src/frontend/check.ts) checks tests as top-level expressions,
   which currently cannot throw. Both test runners rely on fatal assertions.
 - [signatureOnly](../../src/frontend/recovery.ts) fabricates a `panic` body to
@@ -224,9 +221,9 @@ path for checked source, not immunity to a corrupt runtime or killed host.
 ### 1. Establish the ledger and public contracts
 
 Audit every explicit and implicit failure site: `BackendDiagnostic`, `abort`,
-`os.Exit`, emitted Go/Zig panics, native host exceptions, unchecked indexing and
+`os.Exit`, emitted Go panics, native host exceptions, unchecked indexing and
 division, allocation helpers, and scheduler failures. Include all currently
-implemented targets; proposed TS/Wasm/Zig work must inherit the new contract.
+implemented targets; TS and direct Wasm must inherit the new contract.
 Use the table above as the starting ledger, with file/symbol, trigger, backend,
 classification, replacement, regression test, and migration status per site.
 
@@ -243,11 +240,6 @@ Replace signature recovery and make test bodies/error reporting exception-aware.
 Add support for throwing imports through the full pipeline and reference/C/Go
 native entry paths. Prove it with a small dedicated test import or fixture before
 changing common operators. Update host suspension responses to carry errors.
-
-Implement the required Zig success/error ABI, throw/try handling, and unwind
-support before migrating its arithmetic. During development retain explicit
-`unsupported-throws` rejection rather than emitting a panic fallback; Zig support
-is a required completion item, not a permanent exception to the plan.
 
 **Done when:** a throwing native works directly and as a value, errors survive
 wrappers, and borrowed/owned arguments are completed exactly once on failure.
@@ -298,7 +290,7 @@ lenses can perform fallible work with an explicit, nonthrowing cleanup policy.
 
 ### 6. Eliminate pattern failures and verify invariants
 
-Implement [pattern-matching exhaustiveness](pattern-matching-exhaustiveness.md):
+Implement [pattern-matching exhaustiveness](../done/pattern-matching-exhaustiveness.md):
 whole-pattern coverage, irrefutable bindings/parameters, partial catch residuals,
 and independent IR verification. Reject source-reachable invalid lens tag changes.
 Do not add an implicit `MatchFailed` throw to every match or binding as a substitute
@@ -316,7 +308,7 @@ and there is no managed allocation budget or emergency error reserve. Host
 exhaustion stops the program with a message naming the operation. Representation
 limits still raise `ResourceLimit` before allocating. See the
 [decision record](checked-runtime-errors-remaining-handoff.md#decision-implicit-allocation-failure-aborts-with-a-message)
-and the [backend contract](../backend-contract.md#resource-limits-and-memory-exhaustion).
+and the [backend contract](../done/backend-contract.md#resource-limits-and-memory-exhaustion).
 
 Implement checked capacity/size limits. Migrate examples, benchmarks, library code, web/CLI callers,
 tests, task bodies, and host exports to handle or propagate the new errors.
@@ -337,7 +329,7 @@ error tests and structured test-runner reports. Keep separate tests for delibera
 invalid-IR/compiler diagnostics and external run failures.
 
 Update the current backend contract, compiler/runtime docs, type inference docs,
-and the dependent-types, TS, Wasm, Zig, and thread plans. Supersede the proposed
+and the dependent-types, TS, Wasm, and thread plans. Supersede the proposed
 separate trap effect in `dependent-types.md` with ordinary checked errors and
 future proof-based elimination; leave completed historical plans marked as history.
 
@@ -377,7 +369,7 @@ ownership, test-runner, and backend suites. Add focused regression coverage for:
 Run `bun test` for the ordinary baseline. Run the shared execution corpus with
 `LAMINAR_BACKENDS=reference,native,go`, and execution-gated suites with
 `LAMINAR_EXEC=1` where toolchains are installed. Include C sanitizer and optimized
-builds, Emscripten checks where supported, and Zig's exception tests once enabled.
+builds and direct Wasm.
 Report unavailable toolchains as unverified; printer snapshots alone do not prove
 catchability, cleanup, or backend agreement.
 

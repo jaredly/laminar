@@ -33,7 +33,7 @@ No compiler correctness defect was confirmed by this delivery.
 
 ### 1. Unsigned words and bit operations
 
-**Implemented** ([semantics](../compiler.md#unsigned-words), `test/word-types.test.ts`). The matched
+**Implemented** ([semantics](../done/compiler.md#unsigned-words), `test/word-types.test.ts`). The matched
 CRC-32 and FNV-1a-32 matched benchmarks are now in `bench/algorithms`; SHA-256 throughput is still unmeasured.
 
 Start with unsigned 8-, 32- and 64-bit types; `U8`, `U32` and `U64` are provisional
@@ -59,7 +59,7 @@ Acceptance evidence:
 
 ### 2. Packed byte buffers, binary I/O and borrowed views
 
-**Implemented** ([semantics](../compiler.md#byte-buffers-and-views), `test/byte-buffers.test.ts`):
+**Implemented** ([semantics](../done/compiler.md#byte-buffers-and-views), `test/byte-buffers.test.ts`):
 `Vector(U8)` is packed, with `readBytes`, `writeBytes` and `slice` views. Replacing a view itself is
 caught at run time, not by the checker. Not yet done: byte-key maps, the next compression
 milestone, and copy-eliminating practical benchmark comparisons. Representation-matched packed Adler/stored-zlib and a borrowed-view Adler variant are now in `bench/algorithms`.
@@ -82,7 +82,7 @@ invalidated views; and separate representation-matched and practical comparisons
 
 ### 3. Read-before-write indexed assignment
 
-**Implemented** ([semantics](../compiler.md#assigning-from-the-vector-being-assigned-to),
+**Implemented** ([semantics](../done/compiler.md#assigning-from-the-vector-being-assigned-to),
 `test/indexed-assignment.test.ts`), for values that read the destination's vector only through
 `dup(~place)` and `Vector.size(~place)`. The original benchmark sources keep their explicit temporaries; `heap-indexed` measures the direct-assignment form alongside them.
 
@@ -123,7 +123,7 @@ sequencing agree across reference/C/Go.
 
 ### 5. Small container operations before more ownership syntax
 
-**Implemented** ([semantics](../compiler.md#moving-elements-without-copying),
+**Implemented** ([semantics](../done/compiler.md#moving-elements-without-copying),
 `test/container-operations.test.ts`). `swapElements` is a new import. Replacement needed
 nothing new, since an assignment already returns the value it replaces. The `heap-swap` benchmark compares it with the original scalar exchange helper. It is not named `swap`
 or `replace`, which a program's own functions could then not use.
@@ -161,7 +161,7 @@ shared instrumentation. RSS remains supporting evidence, not an allocation count
 
 ### 2. Explicit lowering of eligible self-tail calls to loops
 
-**Implemented** for C and Go ([semantics](../compiler.md#self-tail-calls),
+**Implemented** for C and Go ([semantics](../done/compiler.md#self-tail-calls),
 `test/tail-calls.test.ts`), ahead of suggestion 1. Cleanup is not moved, so a call that still
 has a drop after it, in C, is not eligible. The pass is shared between the targets and works
 on each lowered function.

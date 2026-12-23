@@ -174,7 +174,7 @@ of this migration. Do not stage, revert, or overwrite them:
 
 - `Dev Log.md`
 - `docs/nominal-types-and-type-modules.md`
-- `docs/plans/borrowed-iterators-plan.md`
+- `docs/plans/mergesort-lowering-plan.md`
 - `docs/plans/mutual-recursion-plan.md`
 - `docs/plans/value-passing-backend-plan.md`
 

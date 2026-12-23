@@ -1,5 +1,8 @@
 # Readable compiler output
 
+> **Closed 2026-12-22.** Items 1 to 11 are done, and item 12 partly. The rest is the
+> [output comments task](../tasks/compiler-output-comments.md).
+
 Generated code should preserve recognizable source structure and names while making
 necessary representation and ownership operations explicit. The current Go output
 exposes too much mechanical lowering detail. This work improves the emitted source;

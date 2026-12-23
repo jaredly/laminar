@@ -1,5 +1,9 @@
 # Per-function async coloring in TypeScript
 
+> **Retired 2026-12-22, not implemented.** The table below names built-in effects, which no longer exist:
+> platforms declare them now. What suspends comes from validated runtime-service metadata. The one useful
+> next step is a [measurement task](../tasks/ts-async-coloring-measurement.md).
+
 Status: deferred. Depends on [effects tracking](effects-tracking-plan.md).
 
 Today the TypeScript backend is either wholly generator-based or wholly direct. Effects could make

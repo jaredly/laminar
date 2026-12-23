@@ -1,4 +1,4 @@
-// Stage 4 of docs/plans/direct-layout-matching-plan.md: the consumers that used to read grouped
+// Stage 4 of docs/done/direct-layout-matching-plan.md: the consumers that used to read grouped
 // trees (raw captures, grammar generation, trace evidence, debugging output, builders) read
 // source sequences, ranges and evidence by range instead. Each test is for one such consumer.
 import { expect, it } from 'bun:test';

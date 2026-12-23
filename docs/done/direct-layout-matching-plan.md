@@ -1,5 +1,8 @@
 # Plan: direct layout matching with sequences in Node
 
+> **Closed 2026-12-22.** All six stages are implemented. The one real missed budget is the
+> [large-file highlighting task](../tasks/highlight-large-files.md).
+
 Status: stages 1 to 6 are implemented (2026-12-13) and the plan stays here because one benchmark gate is
 unmet: highlighting a very large file whose step budget runs out (`many-small-items/color`, 2.48x of the
 original against 1.25x) and, in one run, three worst-single-input measurements of 2.06x to 2.08x against
@@ -7,7 +10,7 @@ original against 1.25x) and, in one run, three worst-single-input measurements o
 differential checks pass and the typical-source phases are at or below the original. This supersedes the
 previous lazy-node-view design in this plan. The selected design makes source
 sequences part of `Node`, matches them directly, and adapts consumers to that model.
-It optimizes the completed [grammar layouts implementation](../done/grammar-layouts-plan.md)
+It optimizes the completed [grammar layouts implementation](grammar-layouts-plan.md)
 without changing the layout DSL or intended language acceptance.
 
 ## Goal and decisions

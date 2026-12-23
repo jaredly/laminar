@@ -189,3 +189,17 @@ Done means the list and fixed-path tree owned rebuilds reuse their shells in bot
 backends, independent verification rejects invalid permissions, fallback programs
 retain correct cleanup, and an isolated measurement establishes the actual benefit
 and lifetime costs. Broader reuse is a separate decision based on that evidence.
+
+## Guarding the optimization
+
+Folded in from the retired
+[resource regression plan](../done/optimization-resource-regressions-plan.md), whose own subject, the
+older borrowed-reconstruction reuse, no longer exists.
+
+- Get allocation counts from the [allocation counters plan](allocation-counters-plan.md), phase 1.
+- Give each safety condition in "First implementation boundary" one program that would misbehave if
+  the condition were dropped: a changed constructor or layout, a throw between opening and rebuilding,
+  shared input, and an ambiguous rebuild.
+- Once the malformed-IR tests exist, remove one guard at a time in a temporary copy of the source and
+  confirm that the mapped test fails. Do this by hand before rollout. A general mutation runner is not
+  worth building for one optimization.

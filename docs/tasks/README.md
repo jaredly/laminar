@@ -62,3 +62,7 @@ It splits into six tasks:
   [owned-box reuse plan](../plans/owned-box-reuse.md).
 - [Unify browser host adapters](../done/unify-browser-host-adapters.md): one implementation per platform,
   shared by the reference and compiled TypeScript engines.
+- Left over from closed plans: [code generation candidates](codegen-optimization-candidates.md),
+  [comments in generated code](compiler-output-comments.md),
+  [highlighting large files](highlight-large-files.md) and
+  [measuring async coloring in TypeScript](ts-async-coloring-measurement.md).

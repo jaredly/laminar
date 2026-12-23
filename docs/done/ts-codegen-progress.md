@@ -6,7 +6,7 @@ Checkpoints on `codex/ts-codegen`: `6194b77` (Phases 0–3), `668bd74` (Phase 4)
 implemented in `.claude/worktrees/ts-phase8` on branch `worktree-ts-phase8`,
 rebased onto local `main` (`37a64a8`); Phase 9 continued in the same worktree.
 The full repository regression has passed. Phase 7 was deferred on 2026-12-01 to the
-[provisional per-definition integers plan](ts-per-definition-integers-plan.md),
+[provisional per-definition integers plan](../plans/ts-per-definition-integers-plan.md),
 pending demonstrated need. It is not a prerequisite for the remaining phases.
 Use a new clean-context subagent for each phase and commit each completed phase
 separately before starting the next.
@@ -125,7 +125,7 @@ The full Phase 1 named-family wording reaches features assigned to later phases.
 
 `test/ts/phase1.test.ts` executes the explicit named claims and dedicated numeric/word cases in **both Int modes**, strictly checking the generated batch once and running every module under Bun and Node. Cases cover one generic at all numeric types, dictionary propagation and first-class references, generic word operations, comparisons/Char, rounding/conversions, checked errors, both safe limits, range traps, negative zero, exact 64-bit wrapping, immutable/open records, 100,000 tail calls, increasing-type recursion and simultaneous dictionary-swap recursion. Changing-specialization fixtures mutate verified generic IR following the existing specialization-test pattern: the source checker intentionally rejects polymorphic recursive source inference. The fixtures are independently verified and compared with the evaluator.
 
-`bun test/ts/measure.ts` reproduces `docs/plans/ts-codegen-measurements.json`: runtime bytes, 96 named-sample rows with emitted cast count/bytes/compile time, and both runtimes' default/exact timings. Casts are counted at emission, excluding runtime casts and source-string text. The benchmark runs 200,000 tail-loop iterations, 3 warmups and median of 7, comparing a statically typed add with one generic add. It measures total loop/call/storage cost, not an isolated dictionary instruction. Measurements are observations, not timing assertions.
+`bun test/ts/measure.ts` reproduces `docs/done/ts-codegen-measurements.json`: runtime bytes, 96 named-sample rows with emitted cast count/bytes/compile time, and both runtimes' default/exact timings. Casts are counted at emission, excluding runtime casts and source-string text. The benchmark runs 200,000 tail-loop iterations, 3 warmups and median of 7, comparing a statically typed add with one generic add. It measures total loop/call/storage cost, not an isolated dictionary instruction. Measurements are observations, not timing assertions.
 
 The final run measured Node 11.85/13.01 ms (default static/dictionary) and 14.03/15.26 ms (exact); Bun 13.93/16.32 and 16.56/19.03 ms. The inlined runtime is 19,633 bytes. Consult the JSON for the current measured run and exact source/runtime sizes. Counts across the 96 named rows: 0–10 casts per module, 168 total, primarily unknown place reads and type-changing tail parameters. All places currently use erased storage; future lowering can preserve static local types where possible to reduce casts.
 

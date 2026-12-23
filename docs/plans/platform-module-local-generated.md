@@ -10,14 +10,13 @@ Each host module owns its generated files under `<module>/laminar_generated/`, s
 - C hosts `#include "./laminar_generated/bindings.h"`;
 - Go already works this way (`host/go/laminar_generated/bindings`).
 
-Example C locations: `host/c/laminar_generated/`, and `host/wasm-browser/c/laminar_generated/`
-for wasm-browser's C host. Also add a package script to generate mirrors for all example platforms.
+For example, a C host's files go in `host/c/laminar_generated/`. Also add a package script to generate mirrors for all example platforms.
 
 ## Design decisions
 
 - `laminar_generated/` becomes module-local in artifact staging and the in-source mirror for all
-  profiles: TS (`ts-node`, `ts-browser`), direct Wasm, C (`c-native`, `emscripten-node`,
-  `wasm-browser` C side), and Go (already local).
+  profiles: TS (`ts-node`, `ts-browser`), direct Wasm (`wasm-direct-node`,
+  `wasm-direct-browser`), C (`c-native`), and Go (already local).
 - C adapters have no `module` field; derive the C host root from the common directory of declared
   `sources` (falling back to `.` when there are no sources). Generated C files (`bindings.h`,
   `bindings_internal.h`, `bindings.c`, `program.c`, `bindings.json`) move under
@@ -30,8 +29,9 @@ for wasm-browser's C host. Also add a package script to generate mirrors for all
   (`recipe.inputs.module` / C host root), so TS/direct-Wasm are identity and Go/C drop special
   cases. Writes stay atomic, skip unchanged bytes, and remain disabled for locked/installed
   packages; the default platform stays in-memory.
-- `wasm-browser`'s JS `./program.js` and `./schema/config.js` remain out of scope (Emscripten
-  outputs); its C-generated headers become module-local with the rest.
+- Boundary emission and staging now live with each backend, in `src/backends/<target>/boundary.ts`
+  and `assembly.ts`. Each driver changes its own paths. The shared reserved-directory rule in
+  `src/boundary/assemble/path.ts` and the mirror in `src/platform-generated.ts` change once.
 - Multiple applications sharing one host module still last-build-wins; per-host isolation solves
   only the two-hosts problem.
 
