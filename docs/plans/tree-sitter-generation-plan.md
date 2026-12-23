@@ -300,9 +300,22 @@ Each phase ends with something that can be checked. Phase 0 decides whether phas
 - **Phase 1: anchor the boolean regex (simple). Done 2026-12-22.** Change both uses to `^true$|^false$`, a form
   that `toHighlightFile`'s keyword discovery already understands. Regenerate and add regression
   tests. It does not depend on phase 0 and is worth doing even if the spike fails.
-- **Phase 2: shared token table (simple).** Describe names, numbers, characters, strings, escapes,
-  comments, operators, keywords and wrapper pairs as plain data, with no tree-sitter types. Test it
-  against `scanSource` over the corpus. It does not depend on phase 0.
+- **Phase 2: shared token table (simple). Done 2026-12-22.** `buildTokenTable(config, syntax,
+  { docComment })` in `parser-generator/editor/tokens.ts` returns plain data, with no RegExp. Its
+  test tokenizes all 529 tracked `.lm` files from the table alone and matches `scanSource` on
+  offsets and kinds, with one listed difference: 13 hex literals are `number` in the table and
+  `identifier` to `scanSource`. Notes for later phases:
+  - The caller passes the doc-comment spelling (`///`, not `////`, only indentation before it on
+    its line). The generator holds no Laminar literal, apart from the wrapper and escape facts it
+    mirrors from `lexer.ts`.
+  - Regex forms beyond the five the grammar uses, and flags, throw with the regex in the message.
+    Lookaround, backreferences and `\p{}` are refused in the config regexes too.
+  - Context fields are for the emitter: `strings.text.stopBefore`, `operators.cutBefore`,
+    `operators.colonOperator`, `angles.afterName` and `prefixes`, and `comments.doc.context`. The
+    last needs the scanner in tree-sitter, or a lookbehind in TextMate.
+  - `escapePolicy` is not read. Strict and permissive escapes have the same token boundaries.
+  - `parser-generator/editor/tokens.test.ts` has a small tokenizer that reads only the table. Later
+    phases can reuse it as a reference reader.
 - **Phase 3: contexts and pattern lowering (complex).** Specialize rules by gap classes and lower
   each row of the pattern table, with unit tests for both layouts.
 - **Phase 4: emitter and command (simple).** Print `grammar.js`, copy the scanner, add
