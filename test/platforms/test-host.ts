@@ -367,7 +367,7 @@ export type TestHostOptions = { seed?: number };
 const source = (path: string, text: string) => ({ id: path, path, text });
 
 /** A checked project for `app { pf: platform "../pf" }` with the test platform's modules. */
-export function testHostProject(body: string, options: TestHostOptions = {}) {
+export function testHostProject(body: string, _options: TestHostOptions = {}) {
     const config = JSON.stringify(platformConfig());
     return preparePlatformProject({
         root: source(

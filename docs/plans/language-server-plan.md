@@ -32,8 +32,8 @@ The implementation lives in `ts/`; paths below are relative to that repository u
 | [`src/highlight.ts`](../../src/highlight.ts) | `highlightSource` works without a valid AST or checker. Preserve this fallback while semantic analysis is unavailable. Its grammatical roles are not proof of symbol identity. |
 | [`web/SourceEditor.tsx`](../../web/SourceEditor.tsx) | The CodeJar editor is already its own component, so the editor can be swapped here. |
 | [`web/checker.worker.ts`](../../web/checker.worker.ts) | One long-lived worker checks documents, separately from the workers that run programs. The browser server should extend or replace it, so a document is not checked twice. |
-| Sibling [`zed/zed-gleam`](../../../zed/zed-gleam/extension.toml) | A Laminar extension scaffold already associates `.lm` files and launches `laminar lsp`. It contains a release downloader and completion label code inherited from an older setup. Audit these against the new executable and Laminar syntax. |
-| Sibling [`zed/tree-sitter-laminar`](../../../zed/tree-sitter-laminar/grammar.js) | Keep Tree-sitter for Zed's syntax features. Compare it with the current compiler grammar and examples; the LSP is not a replacement for maintaining that grammar. |
+| Sibling `zed/zed-gleam` | A Laminar extension scaffold already associates `.lm` files and launches `laminar lsp`. It contains a release downloader and completion label code inherited from an older setup. Audit these against the new executable and Laminar syntax. |
+| Sibling `zed/tree-sitter-laminar` | Keep Tree-sitter for Zed's syntax features. Compare it with the current compiler grammar and examples; the LSP is not a replacement for maintaining that grammar. |
 
 The [parser recovery plan](../done/parser-recovery-plan.md) is the starting contract for damaged syntax. Respect invalid-item boundaries, especially between a signature and its implementation.
 

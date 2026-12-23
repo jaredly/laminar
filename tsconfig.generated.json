@@ -1,0 +1,11 @@
+{
+    // The Laminar programs in examples/ are generated, so their unused names are not ours to fix.
+    // They are checked here with the unused-code flags off, and are excluded from tsconfig.json.
+    "extends": "./tsconfig.json",
+    "compilerOptions": {
+        "noUnusedLocals": false,
+        "noUnusedParameters": false
+    },
+    "include": ["examples/**/*.lm.ts"],
+    "exclude": []
+}

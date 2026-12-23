@@ -317,7 +317,12 @@ export const standaloneReplChecker: ReplChecker = (request) => {
     };
 };
 
-const emptyProgram = (): TypedProgram => ({ schemaVersion: 1, imports: [], units: [] });
+const emptyProgram = (): TypedProgram => ({
+    schemaVersion: 1,
+    phase: 'checked',
+    imports: [],
+    units: [],
+});
 
 const addToSet = <K, V>(map: Map<K, Set<V>>, key: K, value: V): void => {
     const set = map.get(key);

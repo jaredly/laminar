@@ -1,7 +1,7 @@
 # `go-http`: a Go-only request handler
 
-Platforms phase 6, stage 5 ([plan](../../../docs/plans/platforms-plan-phase6.md),
-[concurrency contract](../../../docs/plans/platforms-phase6-concurrency-contract.md)). The platform
+Platforms phase 6, stage 5 ([plan](../../../docs/done/platforms-plan-phase6.md),
+[concurrency contract](../../../docs/done/platforms-phase6-concurrency-contract.md)). The platform
 `local:go-http` has one adapter, `go-native`, built on `net/http`. The application supplies
 `handle`; the host calls the exported wrapper once per request.
 

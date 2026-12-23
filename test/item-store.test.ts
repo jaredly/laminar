@@ -100,7 +100,7 @@ describe('DirectoryItemBacking', () => {
     });
 
     it('drops a failed write without raising', () => {
-        const root = freshRoot();
+        freshRoot();
         // A file where the store's directory should be: every write fails.
         const blocked = join(directory, `blocked-${counter++}`);
         writeFileSync(blocked, 'not a directory');

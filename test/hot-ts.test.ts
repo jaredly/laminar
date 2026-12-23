@@ -7,7 +7,6 @@ import {
     createTsRuntime,
     registerHotTsProgram,
     type HotTsDefinitions,
-    type TsRuntime,
 } from '../src/hot/ts-runtime.ts';
 import { checkReplCell } from '../src/repl.ts';
 import type { TypedProgram } from '../src/typed-ir/typed-ir.ts';
@@ -35,7 +34,7 @@ function definitionOf<T>(defs: HotTsDefinitions, program: TypedProgram, name: st
 }
 
 /** Drive a generated run to completion; these programs never ask the host for anything. */
-function runToDone(rt: TsRuntime, execution: Generator<Request, unknown, unknown>): unknown {
+function runToDone(execution: Generator<Request, unknown, unknown>): unknown {
     let step = execution.next();
     while (!step.done) {
         if ((step.value as { op: string }).op === 'poll') {
@@ -57,7 +56,7 @@ test('hot emission registers definitions and runs through the table', () => {
 
     expect(defs[keyOf(program, 'double')]).toBeFunction();
     const execution = compiled.startProgram!({});
-    expect(runToDone(rt, execution)).toBe(42);
+    expect(runToDone(execution)).toBe(42);
 });
 
 test('hot emission has a registration entry and resolves every call site through the table', () => {
@@ -79,7 +78,7 @@ test('a definitions-only document compiles and registers without an entry', () =
     expect(compiled.startProgram).toBeUndefined();
     compiled.register();
     const double = definitionOf<(n: number) => Run<number>>(defs, program, 'double');
-    expect(runToDone(rt, double(21))).toBe(42);
+    expect(runToDone(double(21))).toBe(42);
 });
 
 test('a register-only module installs only the requested definitions', () => {

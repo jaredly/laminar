@@ -417,6 +417,7 @@ export function specializeOptimizedProgram(
     const lowered = lowerNeeds(
         {
             schemaVersion: 1,
+            phase: 'specialized',
             ...(input.runtimeAuthority ? { runtimeAuthority: input.runtimeAuthority } : {}),
             ...(input.effectsErased ? { effectsErased: true as const } : {}),
             ...(retainsOpaque ? { nominalTypes: structuredClone(input.nominalTypes) } : {}),

@@ -1,17 +1,14 @@
-import { isTypeDecl } from '../src/frontend/ast.ts';
 import { expect, it } from 'bun:test';
 import { readLines } from '../parser-generator/lexer.ts';
 import { grammar } from '../src/frontend/laminar-parser.ts';
-import type { Decl, FileItem } from '../src/frontend/ast.ts';
+import type { FileItem } from '../src/frontend/ast.ts';
 import { Checker, checkTypedFile } from '../src/frontend/check.ts';
 import { lowerTypedProgram } from '../src/typed-ir/lower-typed.ts';
 import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
-import type { Elaboration } from '../src/frontend/elaborated.ts';
 import { backendCorpus } from './backend/corpus.ts';
 import { elaborateSource } from './backend/typed-program.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { BackendDiagnostic } from '../src/backend/target.ts';
-import { Solver, con, fn, plain } from '../src/frontend/types.ts';
 import {
     irCon,
     irPlain,

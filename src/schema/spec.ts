@@ -321,12 +321,12 @@ export function expandSchemaSpec(
     return expandSchemaSpecWith<ExpandedSchemaSpec>(identity, shapes, {
         scalar: (node) => node,
         enum: (node) => node,
-        option: (node, inner) => ({ kind: 'option', inner }),
-        list: (node, item) => ({ kind: 'list', item }),
-        union: (node, cases) => ({ kind: 'union', cases }),
-        record: (node, fields) => ({ kind: 'record', fields }),
+        option: (_, inner) => ({ kind: 'option', inner }),
+        list: (_, item) => ({ kind: 'list', item }),
+        union: (_, cases) => ({ kind: 'union', cases }),
+        record: (_, fields) => ({ kind: 'record', fields }),
         backEdge: (node) => node,
-        nominal: (node, inner) => inner,
+        nominal: (_, inner) => inner,
         label: (inner, identities) => ({
             ...inner,
             rec: [...(inner.rec ?? []), ...identities],

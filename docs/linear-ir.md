@@ -1,6 +1,6 @@
 # Linear IR
 
-The IR of the value-passing backend ([plan](plans/value-passing-backend-plan.md)). It is a
+The IR of the value-passing backend ([plan](done/value-passing-backend-plan.md)). It is a
 first-order-looking functional language in A-normal form, with no assignment, borrow, scope,
 cleanup or lens form. It exists to be read and to check the compiler.
 

@@ -34,7 +34,6 @@ import {
     mapSemantic,
     constructorsOfType,
     nominalCase,
-    subpatterns,
     nestedBlocks,
     focusViewType,
     type FocusArm,
@@ -498,10 +497,12 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
             }
         } else fail('Invalid semantic mode');
     };
+    if (program.phase !== 'checked' && program.phase !== 'specialized')
+        fail('A program has no known phase');
     // `typeKey` ignores who owns what inside a function type, because the compiled code does
     // not depend on it. Safety does, so it is checked on what the checker produced. A
     // specialized program may share one instance between types that differ only in this.
-    const checksOwnership = !program.units.some((u) => u.id.startsWith('spec_'));
+    const checksOwnership = program.phase === 'checked';
     // Specialization works on a program whose effects are gone, and an instance of a
     // definition with a `where` clause has the effects of the clause: see `methodsResolved`.
     let checksEffects = checksOwnership && !program.effectsErased;
@@ -2501,7 +2502,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                                 JSON.stringify([...other.state.loans.keys()])
                             )
                                 fail('Branch borrow-state mismatch');
-                            for (const [id, slot] of s.slots) {
+                            for (const id of s.slots.keys()) {
                                 const a = first.slots.get(id)!,
                                     b = other.state.slots.get(id)!;
                                 eq(a.type, b.type);

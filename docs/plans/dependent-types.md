@@ -9,7 +9,7 @@ What changed in the revision:
 - **Swapping elements is solved.** `Vector.swapElements` exchanges two elements without copying them.
   Disjoint borrows still matter for code that works through two element lenses at once.
 - **Exhaustiveness checking and `U8` exist**, so the parts that asked for them are done.
-- **Lens syntax changes** with [read-only lenses](readonly-lenses-plan.md), which should land first.
+- **Lens syntax changes** with [read-only lenses](../done/readonly-lenses-plan.md), which should land first.
   Examples here use its spellings.
 
 ## Goal

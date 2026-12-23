@@ -25,26 +25,3 @@ for (const sample of storageJoinSamples)
         verifyConcreteProgram(c);
         expect(() => emitC(c)).not.toThrow();
     });
-
-function concrete(source = storageJoinSamples[0]!.source) {
-    const p = typedProgram(source);
-    return JSON.parse(
-        JSON.stringify(
-            compileConcreteProgram(p, cTestTarget('test'), [
-                { unit: p.units.at(-1)!.id, arguments: [] },
-            ]),
-        ),
-    );
-}
-function storageCase(c: any): any {
-    function find(block: any): any {
-        for (const i of block.instructions) {
-            if (i.storageJoins) return i;
-            if (i.op === 'scope') {
-                const nested = find(i.body);
-                if (nested) return nested;
-            }
-        }
-    }
-    return c.code.map((code: any) => find(code.body)).find(Boolean);
-}

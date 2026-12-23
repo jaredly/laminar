@@ -1,5 +1,3 @@
-import React from 'react';
-
 export function Tabs<T extends string>({
     label,
     panel,

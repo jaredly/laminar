@@ -6,7 +6,6 @@ import { printWasm } from '@/src/backends/wasm/print.ts';
 import { lowerWasm } from '@/src/backends/wasm/lower.ts';
 import { encodeWasm } from '@/src/backends/wasm/encode.ts';
 import {
-    call,
     func,
     get,
     i32,
@@ -69,7 +68,7 @@ const expectAgrees = (source: string, optimize = true): unknown[] => {
 };
 
 /** The folded WAT of a program, for asserting on its shape. */
-const foldedWat = (source: string) => printWasm(lowerWasm(compile(source).concrete, memory));
+const foldedWat = (source: string) => printWasm(lowerWasm(compile(source).concrete(), memory));
 
 /** Whether the folded module constructs a descriptor of this kind. */
 const hasDescriptorKind = (text: string, kind: number) =>
@@ -299,7 +298,7 @@ type CounterName = (typeof COUNTER_NAMES)[number];
 type Counters = Record<CounterName, number>;
 
 const countedModule = (source: string, optimize = true) => {
-    const module = lowerWasm(compile(source, optimize).concrete, memory);
+    const module = lowerWasm(compile(source, optimize).concrete(), memory);
     for (const name of COUNTER_NAMES) {
         const counter = `count_${name}`;
         module.globals.push({ name: counter, value: 0, mutable: true });
@@ -417,7 +416,7 @@ const makeDescriptor = (
 
 /** A module with the private canonicalizing helper and lens operations exported. */
 const internalModule = (source: string): WasmModule => {
-    const module = lowerWasm(compile(source).concrete, memory);
+    const module = lowerWasm(compile(source).concrete(), memory);
     if (!module.functions.some((fn) => fn.name === reborrowTargetName))
         module.functions.push(reborrowTarget());
     for (const name of [reborrowTargetName, 'lens_get', 'lens_set'] as const)
@@ -590,7 +589,7 @@ const insertProbes = (body: I[]): I[] => {
  * recorded descriptors intact for post-run completion checks.
  */
 const probeModule = (source: string): { module: WasmModule; callbackSlot: number } => {
-    const module = lowerWasm(compile(source).concrete, memory);
+    const module = lowerWasm(compile(source).concrete(), memory);
     for (const name of PROBE_GLOBALS) module.globals.push({ name, value: 0, mutable: true });
     module.globals.push({ name: RESTORE_COUNT, value: 0, mutable: true });
     const main = module.functions.find((fn) => fn.name === 'main');

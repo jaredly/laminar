@@ -1,4 +1,4 @@
-import { Linear, Id, IfPart } from './ast.ts';
+import { Linear, IfPart } from './ast.ts';
 import { Op } from '@/parser-generator/lexer.ts';
 import { ActionFault } from '@/parser-generator/grammar-lexer.ts';
 

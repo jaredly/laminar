@@ -26,14 +26,13 @@ import {
 import type { TargetConfig } from '../backend/target.ts';
 import { nestedBlocks, typeKey, type TypedProgram } from '../typed-ir/typed-ir.ts';
 import { errorTypes } from '../lowering/error-types.ts';
-import { concreteBlocks } from './concrete-ir.ts';
 import {
     layoutDefinitionsKey,
     relevantDefinitions,
     type NominalLayoutDefinition,
 } from './layout-definitions.ts';
 import type { EntryRepresentationArgument } from '../representations/infer-representations.ts';
-import type { IRBlock, IRUnit } from '../typed-ir/typed-ir.ts';
+import type { IRBlock } from '../typed-ir/typed-ir.ts';
 import type {
     ConcreteProgram,
     ConcreteWrapper,
@@ -42,7 +41,6 @@ import type {
     ConcreteInstruction,
     ConcreteCode,
     ConcreteField,
-    ConcreteLayout,
 } from './concrete-ir.ts';
 import { verifyConcreteProgram } from './verify-concrete.ts';
 
@@ -117,8 +115,6 @@ export function lowerConcreteProgram(
     };
     const memberOf = (code: { unit: string; function: string }, captures: ValueRepresentation[]) =>
         ({ kind: 'closure', unit: code.unit, function: code.function, captures }) as const;
-    const fnTypeKey = (unit: string, fn: string): string =>
-        typeKey(units.get(unit)!.functions.find((f) => f.id === fn)!.type);
     function discover(v: ValueRepresentation): void {
         if (v.kind === 'aggregate') v.items.forEach(discover);
         if (v.kind === 'callable') typeGroup(v.type);

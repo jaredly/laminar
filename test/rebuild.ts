@@ -1,4 +1,3 @@
-import { execSync } from 'child_process';
 // import { runFile } from './runl.ts';
 
 // const names = [

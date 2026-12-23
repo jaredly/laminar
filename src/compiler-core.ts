@@ -18,7 +18,7 @@ export { collectSchemaShapes, schemaEncodingVersion, schemaFingerprint } from '.
 export type { CheckedSchema, CheckedSchemaShape } from './schema-shapes.ts';
 export type { SourceOptions } from './frontend.ts';
 import { SourceRegistry, type SourceUnit } from './sources.ts';
-import { CompileError, checkSource, programSource, type SourceOptions } from './frontend.ts';
+import { CompileError, programSource, type SourceOptions } from './frontend.ts';
 import { splitOptions, type SplitOptions } from './check-options.ts';
 import { backendError } from './frontend/unit-check.ts';
 import { lowerLinearProgram } from './linear-ir/lower-linear.ts';
@@ -34,10 +34,8 @@ import { lowerC } from './backends/c/lower.ts';
 import { printC } from './backends/c/syntax.ts';
 import type { SemanticType } from './frontend/elaborated.ts';
 import { emitGo } from './backends/go/emit.ts';
-import { emitTs } from './backends/ts/emit.ts';
 import { textKind, type EmitCache, type EmitKind } from './emit-cache.ts';
 import type { CompileSession, OptimizationMemo } from './cache-types.ts';
-import { lowerTs } from './backends/ts/lower.ts';
 
 export { CompileError, checkSource, checkSourceWithItems } from './frontend.ts';
 export type { TopLevelItem, ThrownCase } from './frontend.ts';
@@ -80,9 +78,11 @@ export type CompileOptions = SourceOptions & {
     onOptimized?: (optimized: OptimizedProgram) => void;
     /**
      * Keep the emitted source or binary by the optimized program and these options, so emitting
-     * the same program again skips target lowering and emission (`src/emit-cache.ts`). The
-     * `concrete` program of the result is then made only if it is read. A caller that inspects
-     * the program on the way (`onConcrete`, `onLowered`) is never served from it.
+     * the same program again skips target lowering and emission (`src/emit-cache.ts`). On a hit
+     * nothing is lowered until the result's `concrete()` is called, which then lowers it once and
+     * keeps it. A compile that lowered the program anyway (a miss, or no cache at all) returns
+     * that program from `concrete()` without lowering again. A caller that inspects the program
+     * on the way (`onConcrete`, `onLowered`) is never served from the cache.
      */
     emitCache?: EmitCache;
     /**
@@ -99,16 +99,17 @@ const optimizationMemoOf = (options: {
     session?: CompileSession;
 }): OptimizationMemo | undefined => options.optimizationMemo ?? options.session?.optimization;
 
-/** `result` with `concrete` made when first read, and then kept. */
-function lazyConcrete<T extends object>(
-    result: Omit<T, 'concrete'>,
-    concrete: () => ConcreteProgram,
-): T {
+/**
+ * The `concrete` of a compile: the program the compile already lowered, if it did (`lowered`
+ * reads it, and is undefined when the compile was served from the emit cache), and otherwise
+ * lowered on the first call. Either way it is made at most once.
+ */
+function concreteOnce(
+    lowered: () => ConcreteProgram | undefined,
+    lower: () => ConcreteProgram,
+): () => ConcreteProgram {
     let made: ConcreteProgram | undefined;
-    return Object.defineProperty(result, 'concrete', {
-        enumerable: true,
-        get: () => (made ??= concrete()),
-    }) as T;
+    return () => (made ??= lowered() ?? lower());
 }
 
 /** A Wasm binary is held as its own bytes, and handed out as a copy a caller may write to. */
@@ -121,7 +122,8 @@ const wasmKind: EmitKind<Uint8Array<ArrayBuffer>> = {
 export type Compiled = {
     program: TypedProgram;
     optimized: OptimizedProgram;
-    concrete: ConcreteProgram;
+    /** The concrete program of the emitted code, made by the first call and kept after it. */
+    concrete(): ConcreteProgram;
     language: 'c' | 'go' | 'ts';
     code: string;
     /** Empty in strict mode; all deferred source diagnostics are retained, including omitted display errors. */
@@ -138,13 +140,11 @@ export function compileSource(source: string, options: CompileOptions): Compiled
         programSource(source, options),
         splitOptions(options, 'compiling'),
     );
-    return {
-        ...compileProgram(checked.program, checked.sources, {
-            ...options,
-            specializeLenses: sourceLensSelectors(checked, options.specializeLenses),
-        }),
+    return compileProgram(checked.program, checked.sources, {
+        ...options,
+        specializeLenses: sourceLensSelectors(checked, options.specializeLenses),
         diagnostics: checked.diagnostics,
-    };
+    });
 }
 
 export type CompiledWasm = Omit<Compiled, 'language' | 'code'> & {
@@ -161,13 +161,11 @@ export function compileWasmSource(
         programSource(source, options),
         splitOptions(options, 'compiling'),
     );
-    return {
-        ...compileWasmProgram(checked.program, checked.sources, {
-            ...options,
-            specializeLenses: sourceLensSelectors(checked, options.specializeLenses),
-        }),
+    return compileWasmProgram(checked.program, checked.sources, {
+        ...options,
+        specializeLenses: sourceLensSelectors(checked, options.specializeLenses),
         diagnostics: checked.diagnostics,
-    };
+    });
 }
 
 type WasmProgramOptions = Omit<CompileOptions, 'target'> &
@@ -175,6 +173,8 @@ type WasmProgramOptions = Omit<CompileOptions, 'target'> &
         target?: TargetConfig;
         /** Inspect the concrete program before binary lowering, which may still reject it. */
         onConcrete?: (concrete: ConcreteProgram) => void;
+        /** The diagnostics a deferred check reported, which the result carries. */
+        diagnostics?: readonly import('./diagnostics.ts').Diagnostic[];
     };
 
 /** Direct Wasm lowering for an already checked program, including linked applications. */
@@ -216,6 +216,7 @@ export function emitOptimizedWasm(
         singleValue: options.singleValue,
     };
     const lower = () => compileOptimizedConcreteProgram(optimized, target, roots, lowering);
+    const diagnostics = options.diagnostics ?? [];
     if (options.emitCache && !options.onConcrete && !options.onLowered) {
         let lowered: ConcreteProgram | undefined;
         const bytes = options.emitCache.memo(
@@ -225,15 +226,26 @@ export function emitOptimizedWasm(
             () => emitWasm((lowered = lower()), emit),
             optimizationMemoOf(options),
         );
-        return lazyConcrete<CompiledWasm>(
-            { program, optimized, language: 'wasm', bytes, diagnostics: [] },
-            () => lowered ?? lower(),
-        );
+        return {
+            program,
+            optimized,
+            concrete: concreteOnce(() => lowered, lower),
+            language: 'wasm',
+            bytes,
+            diagnostics,
+        };
     }
     const concrete = lower();
     options.onConcrete?.(concrete);
     const bytes = emitWasm(concrete, { ...emit, onLowered: options.onLowered });
-    return { program, optimized, concrete, language: 'wasm', bytes, diagnostics: [] };
+    return {
+        program,
+        optimized,
+        concrete: concreteOnce(() => concrete, lower),
+        language: 'wasm',
+        bytes,
+        diagnostics,
+    };
 }
 
 /** Root source spellings resolve before canonical module identities reach specialization. */
@@ -255,7 +267,10 @@ function sourceLensSelectors(
 export function compileProgram(
     program: TypedProgram,
     source: string | SourceRegistry,
-    options: Omit<CompileOptions, 'mode'>,
+    options: Omit<CompileOptions, 'mode'> & {
+        /** The diagnostics a deferred check reported, which the result carries. */
+        diagnostics?: readonly import('./diagnostics.ts').Diagnostic[];
+    },
 ): Compiled {
     try {
         if (options.target.abi === 'wasm')
@@ -279,6 +294,7 @@ export function compileProgram(
         const language = options.target.abi === 'go' ? 'go' : 'c';
         const print = (concrete: ConcreteProgram) =>
             language === 'go' ? emitGo(concrete, emit) : emitC(concrete, emit);
+        const diagnostics = options.diagnostics ?? [];
         if (options.emitCache) {
             let lowered: ConcreteProgram | undefined;
             const code = options.emitCache.memo(
@@ -288,13 +304,24 @@ export function compileProgram(
                 () => print((lowered = lower())),
                 optimization,
             );
-            return lazyConcrete<Compiled>(
-                { program, optimized, language, code, diagnostics: [] },
-                () => lowered ?? lower(),
-            );
+            return {
+                program,
+                optimized,
+                concrete: concreteOnce(() => lowered, lower),
+                language,
+                code,
+                diagnostics,
+            };
         }
         const concrete = lower();
-        return { program, optimized, concrete, language, code: print(concrete), diagnostics: [] };
+        return {
+            program,
+            optimized,
+            concrete: concreteOnce(() => concrete, lower),
+            language,
+            code: print(concrete),
+            diagnostics,
+        };
     } catch (error) {
         throw backendError(error, source, program);
     }

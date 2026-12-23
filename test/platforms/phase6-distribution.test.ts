@@ -990,7 +990,6 @@ describe('diamond dependencies', () => {
         const resolution = loadResolution(project.directory);
         const host = createDistributionHost(resolution);
         const hashA = resolution.lock.dependencies.a!;
-        const rootA = resolution.roots.get(hashA)!;
         const importer = libraryFile(resolution, 'a');
         const sharedRoot = resolution.roots.get(resolution.lock.dependencies.b!)!;
         // By relative path into a sibling package or the platform, and out of the package through deps.

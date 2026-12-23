@@ -347,7 +347,7 @@ describe('the text-game host operations', () => {
     it('Random.below draws the seeded xorshift32 sequence on both engines', () => {
         const expected = [583, 255, 507];
         const reference = adapterFor(() => {}, 7).foreign.get(belowId)!;
-        const drawn = expected.map((_, index) => reference([1000n], { stdout: () => {} }));
+        const drawn = expected.map(() => reference([1000n], { stdout: () => {} }));
         expect(drawn).toEqual(expected.map((value) => BigInt(value)));
 
         const compiled = createBrowserHostAdapter(

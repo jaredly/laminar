@@ -2,13 +2,13 @@
 
 Status: phases 1–9 built, including opaque types, builtin type modules, receiver method calls
 and explicit method constraints (updated 2026-12-03). The
-[union plan](plans/one-kind-of-union-plan.md) was completed on 2026-11-29, with nominal record
+[union plan](done/one-kind-of-union-plan.md) was completed on 2026-11-29, with nominal record
 field access added afterwards. [Mutual recursion](done/type-inference.md#mutual-recursion) was built
 after it, and then [`impl` blocks](done/type-inference.md#impl-blocks) with
 [constants](done/type-inference.md#constants), by the [`impl` blocks plan](done/impl-blocks-plan.md).
 The current language rules are in [type inference](done/type-inference.md#nominal-types).
 
-This design follows [the module system investigation](module-system-options.md) and takes up its
+This design follows [the module system investigation](done/module-system-options.md) and takes up its
 design 4, "type modules in the style of Roc".
 
 Implemented:
@@ -63,7 +63,7 @@ made one out of date, the text says so.
   and nominal types sit on top.
 - **Nominal types are built.** They wrap any closed backing type, including structural unions,
   records and scalars. They replace declared unions.
-- **The completed [union plan](plans/one-kind-of-union-plan.md) avoids recursive structural types.** Recursion
+- **The completed [union plan](done/one-kind-of-union-plan.md) avoids recursive structural types.** Recursion
   goes through nominal types only, as in Roc. So Laminar needs no recursive structural types, which
   removes that plan's main risk: unification that may not terminate.
 - **`impl` blocks and type modules are mostly name resolution.** They need little from the type
@@ -223,7 +223,7 @@ One exception keeps `Option` convenient: without context, bare `Some` and `None`
 in expressions and patterns. An expected nominal or structural type, or a qualified match arm,
 comes first. Thrown values stay structural, including `throw None`. The defaults are fixed by the
 prelude; declaring a type does not change other bare tags. See the
-[prelude rule](plans/one-kind-of-union-plan.md#the-prelude-default-for-some-and-none).
+[prelude rule](done/one-kind-of-union-plan.md#the-prelude-default-for-some-and-none).
 
 ### Nominal records
 
@@ -260,7 +260,7 @@ support landed after the union plan's seven phases.
 - A nominal type over a union has no lens rules of its own kind. Matching unwraps it, so the
   structural rules apply, except where they exist only because the cases are not all known. A
   nominal type's cases are known. The
-  [union plan](plans/one-kind-of-union-plan.md#what-a-nominal-type-inherits-from-its-backing-type) lists
+  [union plan](done/one-kind-of-union-plan.md#what-a-nominal-type-inherits-from-its-backing-type) lists
   each behavior and how it differs from the former declared unions.
 - Nominal record fields are places, so `~p.x` works.
 
@@ -330,7 +330,7 @@ Throws rows are union rows, and nominal values cannot be thrown. A thrown value 
 tag, though its payload may be nominal. A named set of errors stays an alias: `type ParseError = [Empty, NotADigit(String)]`.
 
 Dependency names have the clash described in the
-[earlier investigation](module-system-options.md#what-makes-this-harder). Type modules offer a
+[earlier investigation](done/module-system-options.md#what-makes-this-harder). Type modules offer a
 natural home for declared names, such as a `need` member in `impl Log`. That deserves its own design
 and is not covered here.
 
@@ -558,7 +558,7 @@ user-written `is_eq` or `plus` would need operators to resolve through methods, 
 ## Type modules
 
 **Built**, as of 2026-12-01: see [current language rules](done/type-inference.md#type-modules-and-imports),
-[CLI and loading APIs](compiler.md#multi-file-programs), and the
+[CLI and loading APIs](done/compiler.md#multi-file-programs), and the
 [completed plan](done/type-modules-plan.md). The examples below also explore future opacity.
 
 ### The rule
@@ -692,7 +692,7 @@ Users then write `Ast.Expr`, or import with `exposing`.
 ## Mutual recursion
 
 **Built** for the top level of a file: see [type inference](done/type-inference.md#mutual-recursion) for
-the rules and limits, and the [implementation plan](plans/mutual-recursion-plan.md) for what was
+the rules and limits, and the [implementation plan](done/mutual-recursion-plan.md) for what was
 done. The discussion below is the original design outline, and describes the code as it was then.
 
 ### What the programmer sees
@@ -811,7 +811,7 @@ reason to build method calls after mutual recursion.
 
 ### One kind of union
 
-The [union plan](plans/one-kind-of-union-plan.md) is built. There is now **one kind of union, the
+The [union plan](done/one-kind-of-union-plan.md) is built. There is now **one kind of union, the
 structural one**. Former declared unions are nominal types that **wrap** structural unions. There is no separate nominal union construct, and `:=` works the
 same way over a record or a scalar.
 
@@ -830,7 +830,7 @@ What changed is recursion:
 The plan records the differences from former declared unions, including exhaustive matches and
 structural `...rest` remainders. Its migration gate passed: only `unions.lm` needed qualified names
 among the examples that declared types (three names), and no example needed a new match arm or
-signature. See the [migration record](plans/one-kind-of-union-plan.md#migration-record).
+signature. See the [migration record](done/one-kind-of-union-plan.md#migration-record).
 
 ### The module system investigation
 
@@ -865,7 +865,7 @@ Phases 1 to 9 are complete; sizes below record the original estimates.
 | 8 | **Method calls** on receivers of known type, not through lenses. | built | medium | 4 |
 | 9 | **Explicit `where` clauses.** | built | large | 8 |
 
-Phase 3 was delivered by the [mutual recursion plan](plans/mutual-recursion-plan.md), and phase 4
+Phase 3 was delivered by the [mutual recursion plan](done/mutual-recursion-plan.md), and phase 4
 by the [`impl` blocks plan](done/impl-blocks-plan.md#results). Phase 5 was delivered by the
 [type modules plan](done/type-modules-plan.md), including CLI/compiler loading, source-aware tests,
 root host exports and cross-backend execution.
@@ -878,7 +878,7 @@ ordinary direct-call lowering and shared module execution gates.
 Phase 9 was delivered by the [explicit where clauses plan](done/where-clauses-plan.md), with
 written method requirements, member evidence and direct specialized calls.
 
-Phases 1 and 2 were delivered by the [union plan](plans/one-kind-of-union-plan.md#phases),
+Phases 1 and 2 were delivered by the [union plan](done/one-kind-of-union-plan.md#phases),
 including its seven steps and the nominal record field support added afterwards. The union plan's
 phase 3 bare-rule gate passed before migration.
 
@@ -908,7 +908,7 @@ a complete module system without any method syntax.
 | 13 | Plain member names inside an `impl`? | **Built:** yes, unlike Rust. |
 | 14 | The empty-type idiom for namespaces, or a keyword? | Start with the idiom. |
 
-Decision 3 was tested by the union plan's [gate](plans/one-kind-of-union-plan.md#gate-after-phase-3)
+Decision 3 was tested by the union plan's [gate](done/one-kind-of-union-plan.md#gate-after-phase-3)
 and migration. The remaining choices concern the unimplemented phases.
 
 ## Sources and confidence
@@ -932,7 +932,7 @@ and the
 - Whether the documentation matches the nightly compiler was not checked.
 
 **Laminar.** The implemented nominal rules above follow the completed
-[union plan](plans/one-kind-of-union-plan.md), its gate and migration record, and the current
+[union plan](done/one-kind-of-union-plan.md), its gate and migration record, and the current
 [type inference documentation](done/type-inference.md#nominal-types), including
 [nominal record fields](done/type-inference.md#fields). This documentation update did not rerun the
 compiler tests.

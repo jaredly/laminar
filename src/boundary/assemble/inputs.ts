@@ -2,7 +2,7 @@
 // in memory or a disk root; only assembly reads and stages them. Both routes share
 // `path.ts` validation, so portability never depends on the staging filesystem.
 import { readFileSync, readdirSync, lstatSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import type { AssemblyFile } from '../types.ts';
 import {
     findPathCollisions,

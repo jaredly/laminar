@@ -1,5 +1,4 @@
 import type { IRScheme } from '../core/ir-scheme.ts';
-import type { Bound } from '../frontend/constraints.ts';
 import type { WordType } from '../scalars.ts';
 import { lensFits } from '../core/semantic.ts';
 import {
@@ -18,7 +17,6 @@ import {
     UNWRAP,
 } from '../frontend/elaborated.ts';
 import type { RecordOp } from '../frontend/ast.ts';
-import type { RowConstraint } from '../frontend/types.ts';
 import type { Span } from '../diagnostics.ts';
 import type { ConstantEntry } from '../constants.ts';
 
@@ -535,6 +533,13 @@ export type TypedProgram = {
     /** Source aliases for target presentation; never consulted by semantic checking. */
     typeAliases?: { name: string; type: SemanticType }[];
     schemaVersion: 1;
+    /**
+     * What the program promises. `checked`: it is what lowering made of the checker's output, so
+     * every unit keeps the ownership the checker gave it. `specialized`: it is an instance graph
+     * from `src/specialize/`, whose units may share one instance between types that differ only in
+     * ownership. Passes that copy a program keep its phase; nothing else may tell the two apart.
+     */
+    phase: 'checked' | 'specialized';
     ints?: 'default' | 'exact';
     /** `eraseEffects` has run, so the types no longer say what anything performs. */
     effectsErased?: true;

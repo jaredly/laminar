@@ -1,4 +1,6 @@
 import { readFileSync } from 'node:fs';
+// Appended with a call to execute() by bench/algorithms/build.ts, which tsc never sees.
+// @ts-ignore
 function execute(packed: boolean, shape: 'records' | 'scalar' | 'stream' | 'trace') {
     const [n, batches, ...values] = readFileSync(0, 'utf8').trim().split('\n').map(Number);
     if (values.length !== n || !(batches > 0)) throw Error('invalid input');

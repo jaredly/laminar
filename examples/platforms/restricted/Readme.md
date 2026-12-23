@@ -1,6 +1,6 @@
 # `restricted`: a platform that can read files and print, and nothing else
 
-Platforms phase 6, stage 2 ([plan](../../../docs/plans/platforms-plan-phase6.md)). The platform
+Platforms phase 6, stage 2 ([plan](../../../docs/done/platforms-plan-phase6.md)). The platform
 `local:restricted` grants two things to an application: printing to stdout (`Console.line`) and
 reading files (`Fs.readFile`). Everything else is absent. The directory also holds the fixtures that
 test the claim.

@@ -43,6 +43,7 @@ const trap = (type = irUnit()): Instruction => ({
 });
 const unit = (instructions: Instruction[], result: string, diverges = false): TypedProgram => ({
     schemaVersion: 1,
+    phase: 'checked',
     imports: [],
     units: [
         {

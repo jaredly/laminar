@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
+import { beforeAll, describe, expect, it } from 'bun:test';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -192,7 +192,6 @@ describe('the browser backing', () => {
 describe('determinism', () => {
     const catalog = pickerCatalog();
     const some = (id: string) => ['hello', 'examples/snake.lm', 'benchmarks/crc32.lm'].includes(id);
-    const text = (result: Precompiled) => [...result.files].sort(([a], [b]) => (a < b ? -1 : 1));
 
     it('groups the same items the same way when checks run again in one process', () => {
         // The bytes of an item embed numbers from process-global counters (the effect sets of its

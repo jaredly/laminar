@@ -51,10 +51,10 @@ for (const target of [goTarget('test'), cTestTarget('test')]) {
         ).toBe(true);
         expect(JSON.stringify(original)).toBe(before);
         const compiled = compileSource(witnesses[0]!.source, { target });
-        const lowered = concreteInstructions(compiled.concrete);
+        const lowered = concreteInstructions(compiled.concrete());
         expect(lowered.filter((i) => i.op === 'scalar-read')).toHaveLength(2);
         for (const i of lowered.filter((i) => i.op === 'native')) {
-            expect(compiled.concrete.wrappers.find((w) => w.id === i.wrapper)).toMatchObject({
+            expect(compiled.concrete().wrappers.find((w) => w.id === i.wrapper)).toMatchObject({
                 kind: 'native',
                 definition: i.instance.definition,
                 abi: i.abi,
@@ -65,12 +65,12 @@ for (const target of [goTarget('test'), cTestTarget('test')]) {
             optimization: { optimize: false },
         });
         expect(
-            concreteInstructions(disabled.concrete).some(
+            concreteInstructions(disabled.concrete()).some(
                 (i) => i.op === 'scalar-read' || i.op === 'native',
             ),
         ).toBe(false);
         expect(() =>
-            verifyConcreteProgram(JSON.parse(JSON.stringify(compiled.concrete))),
+            verifyConcreteProgram(JSON.parse(JSON.stringify(compiled.concrete()))),
         ).not.toThrow();
     });
 }
@@ -96,16 +96,16 @@ test('substitution reruns scalar recognition without treating generic T as scala
 
 test('independent representation and concrete verification reject forged native/read annotations', () => {
     const compiled = compileSource(witnesses[0]!.source, { target: goTarget('test') });
-    const analysis = structuredClone(compiled.concrete.analysis);
+    const analysis = structuredClone(compiled.concrete().analysis);
     const native = analysis.variants
         .flatMap((v) => v.calls)
         .find((c) => c.callee?.kind === 'native')!;
     native.target = 'native/not';
-    expect(() => verifyRepresentations(compiled.concrete.semantic, analysis)).toThrow(
+    expect(() => verifyRepresentations(compiled.concrete().semantic, analysis)).toThrow(
         'Wrong native call target',
     );
     for (const op of ['native', 'scalar-read'] as const) {
-        const broken = structuredClone(compiled.concrete);
+        const broken = structuredClone(compiled.concrete());
         const i = concreteInstructions(broken).find((i) => i.op === op)!;
         if (i.op === 'native') i.wrapper = 'missing';
         else if (i.op === 'scalar-read') i.slot.place = 'foreign';

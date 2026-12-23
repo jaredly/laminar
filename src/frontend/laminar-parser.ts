@@ -89,25 +89,16 @@ export const grammar = new Grammar(
 
 grammar.add('File', [
     // File:1
-    option(
-        list('\n', many('items', 'TopItem')),
-        ({ items, node }: { items: TopItem[]; node: Node }): File => items,
-    ),
+    option(list('\n', many('items', 'TopItem')), ({ items }: { items: TopItem[] }): File => items),
     // File:2
-    option(b('item', 'TopItem'), ({ item, node }: { item: TopItem; node: Node }): File => [item]),
+    option(b('item', 'TopItem'), ({ item }: { item: TopItem }): File => [item]),
 ]);
 
 grammar.add('TopItem', [
     // TopItem:1
-    option(
-        b('header', 'HeaderItem'),
-        ({ header, node }: { header: HeaderItem; node: Node }): TopItem => header,
-    ),
+    option(b('header', 'HeaderItem'), ({ header }: { header: HeaderItem }): TopItem => header),
     // TopItem:2
-    option(
-        b('item', 'ImportItem'),
-        ({ item, node }: { item: ImportItem; node: Node }): TopItem => item,
-    ),
+    option(b('item', 'ImportItem'), ({ item }: { item: ImportItem }): TopItem => item),
     // TopItem:3
     option(
         list(' ', lit('test'), list('"', b('name', 'chars')), b('body', 'Linear')),
@@ -156,10 +147,7 @@ grammar.add('TopItem', [
         }),
     ),
     // TopItem:6
-    option(
-        b('item', 'FileItem'),
-        ({ item, node }: { item: FileItem; node: Node }): TopItem => item,
-    ),
+    option(b('item', 'FileItem'), ({ item }: { item: FileItem }): TopItem => item),
 ]);
 
 grammar.add('ImportItem', [
@@ -234,39 +222,31 @@ grammar.add('ImportItem', [
 
 grammar.add('ImportPath', [
     // ImportPath:1
-    option(b('name', 'id'), ({ name, node }: { name: Id; node: Node }): ImportPath => name.text),
+    option(b('name', 'id'), ({ name }: { name: Id }): ImportPath => name.text),
     // ImportPath:2
     option(
         list('', many('parts', 'ImportPathToken')),
-        ({ parts, node }: { parts: ImportPathToken[]; node: Node }): ImportPath => parts.join(''),
+        ({ parts }: { parts: ImportPathToken[] }): ImportPath => parts.join(''),
     ),
 ]);
 
 grammar.add('ImportPathToken', [
     // ImportPathToken:1
-    option(
-        b('text', 'id'),
-        ({ text, node }: { text: Id; node: Node }): ImportPathToken => text.text,
-    ),
+    option(b('text', 'id'), ({ text }: { text: Id }): ImportPathToken => text.text),
     // ImportPathToken:2
-    option(
-        b('text', 'op'),
-        ({ text, node }: { text: Op; node: Node }): ImportPathToken => text.text,
-    ),
+    option(b('text', 'op'), ({ text }: { text: Op }): ImportPathToken => text.text),
 ]);
 
 grammar.add('Exposures', [
     // Exposures:1
     option(
         wrapper('[', list(',', many('names', 'id'))),
-        ({ names, node }: { names: Id[]; node: Node }): Exposures => names,
+        ({ names }: { names: Id[] }): Exposures => names,
     ),
     // Exposures:2
-    option(wrapper('[', b('name', 'id')), ({ name, node }: { name: Id; node: Node }): Exposures => [
-        name,
-    ]),
+    option(wrapper('[', b('name', 'id')), ({ name }: { name: Id }): Exposures => [name]),
     // Exposures:3
-    option(wrapper('[', null), ({ node }: { node: Node }): Exposures => []),
+    option(wrapper('[', null), (): Exposures => []),
 ]);
 
 grammar.add('ConstrainedType', [
@@ -339,7 +319,7 @@ grammar.add('ConstrainedType', [
     // ConstrainedType:5
     option(
         list(' ', lit('once'), rest('value', 'ConstrainedType', false)),
-        ({ value, node }: { value: ConstrainedType; node: Node }): ConstrainedType => ({
+        ({ value }: { value: ConstrainedType }): ConstrainedType => ({
             ann: kinded(value.ann, 'once'),
             constraints: value.constraints,
         }),
@@ -347,7 +327,7 @@ grammar.add('ConstrainedType', [
     // ConstrainedType:6
     option(
         list(' ', lit('linear'), rest('value', 'ConstrainedType', false)),
-        ({ value, node }: { value: ConstrainedType; node: Node }): ConstrainedType => ({
+        ({ value }: { value: ConstrainedType }): ConstrainedType => ({
             ann: kinded(value.ann, 'linear'),
             constraints: value.constraints,
         }),
@@ -355,15 +335,10 @@ grammar.add('ConstrainedType', [
     // ConstrainedType:7
     option(
         list(' ', b('ann', 'Type'), lit('where'), b('constraints', 'WhereClause')),
-        ({
+        ({ ann, constraints }: { ann: Type; constraints: WhereClause }): ConstrainedType => ({
             ann,
             constraints,
-            node,
-        }: {
-            ann: Type;
-            constraints: WhereClause;
-            node: Node;
-        }): ConstrainedType => ({ ann, constraints }),
+        }),
     ),
 ]);
 
@@ -371,20 +346,20 @@ grammar.add('WhereClause', [
     // WhereClause:1
     option(
         wrapper('[', list(',', many('items', 'MethodConstraint'))),
-        ({ items, node }: { items: MethodConstraint[]; node: Node }): WhereClause => items,
+        ({ items }: { items: MethodConstraint[] }): WhereClause => items,
     ),
     // WhereClause:2
     option(
         wrapper('[', list('\n', many('items', 'MethodConstraint'))),
-        ({ items, node }: { items: MethodConstraint[]; node: Node }): WhereClause => items,
+        ({ items }: { items: MethodConstraint[] }): WhereClause => items,
     ),
     // WhereClause:3
     option(
         wrapper('[', b('one', 'MethodConstraint')),
-        ({ one, node }: { one: MethodConstraint; node: Node }): WhereClause => [one],
+        ({ one }: { one: MethodConstraint }): WhereClause => [one],
     ),
     // WhereClause:4
-    option(wrapper('[', null), ({ node }: { node: Node }): WhereClause => []),
+    option(wrapper('[', null), (): WhereClause => []),
 ]);
 
 grammar.add('MethodConstraint', [
@@ -521,15 +496,9 @@ grammar.add('FileItem', [
         }),
     ),
     // FileItem:5
-    option(
-        b('decl', 'TypeDecl'),
-        ({ decl, node }: { decl: TypeDecl; node: Node }): FileItem => decl,
-    ),
+    option(b('decl', 'TypeDecl'), ({ decl }: { decl: TypeDecl }): FileItem => decl),
     // FileItem:6
-    option(
-        b('impl', 'ImplItem'),
-        ({ impl, node }: { impl: ImplItem; node: Node }): FileItem => impl,
-    ),
+    option(b('impl', 'ImplItem'), ({ impl }: { impl: ImplItem }): FileItem => impl),
     // FileItem:7
     option(
         list(
@@ -586,10 +555,7 @@ grammar.add('FileItem', [
         }),
     ),
     // FileItem:12
-    option(
-        b('linear', 'Linear'),
-        ({ linear, node }: { linear: Linear; node: Node }): FileItem => linear,
-    ),
+    option(b('linear', 'Linear'), ({ linear }: { linear: Linear }): FileItem => linear),
 ]);
 
 grammar.add('ImplItem', [
@@ -646,38 +612,31 @@ grammar.add('RejectedItems', [
     // RejectedItems:1
     option(
         wrapper('{', list('\n', many('items', 'FileItem'))),
-        ({ items, node }: { items: FileItem[]; node: Node }): RejectedItems => items,
+        ({ items }: { items: FileItem[] }): RejectedItems => items,
     ),
     // RejectedItems:2
-    option(
-        wrapper('{', b('one', 'FileItem')),
-        ({ one, node }: { one: FileItem; node: Node }): RejectedItems => [one],
-    ),
+    option(wrapper('{', b('one', 'FileItem')), ({ one }: { one: FileItem }): RejectedItems => [
+        one,
+    ]),
 ]);
 
 grammar.add('TypeParams', [
     // TypeParams:1
-    option(
-        wrapper('(', list(',', many('args', 'id'))),
-        ({ args, node }: { args: Id[]; node: Node }): Id[] => args,
-    ),
+    option(wrapper('(', list(',', many('args', 'id'))), ({ args }: { args: Id[] }): Id[] => args),
     // TypeParams:2
-    option(
-        wrapper('<', list(',', many('args', 'id'))),
-        ({ args, node }: { args: Id[]; node: Node }): Id[] => args,
-    ),
+    option(wrapper('<', list(',', many('args', 'id'))), ({ args }: { args: Id[] }): Id[] => args),
 ]);
 
 grammar.add('TypeArgs', [
     // TypeArgs:1
     option(
         wrapper('(', list(',', many('args', 'Type'))),
-        ({ args, node }: { args: Type[]; node: Node }): Type[] => args,
+        ({ args }: { args: Type[] }): Type[] => args,
     ),
     // TypeArgs:2
     option(
         wrapper('<', list(',', many('args', 'Type'))),
-        ({ args, node }: { args: Type[]; node: Node }): Type[] => args,
+        ({ args }: { args: Type[] }): Type[] => args,
     ),
 ]);
 
@@ -1317,19 +1276,16 @@ grammar.add('Pat', [
         loc: node.loc,
     })),
     // Pat:28
-    option(list('', b('one', 'Pat')), ({ one, node }: { one: Pat; node: Node }): Pat => one),
+    option(list('', b('one', 'Pat')), ({ one }: { one: Pat }): Pat => one),
 ]);
 
 grammar.add('PatPart', [
     // PatPart:1
-    option(
-        list('', lit('.'), b('name', /^[A-Z]/)),
-        ({ name, node }: { name: Id; node: Node }): PatPart => ({
-            kind: 'name',
-            name,
-            loc: name.loc,
-        }),
-    ),
+    option(list('', lit('.'), b('name', /^[A-Z]/)), ({ name }: { name: Id }): PatPart => ({
+        kind: 'name',
+        name,
+        loc: name.loc,
+    })),
     // PatPart:2
     option(
         list('', lit('.'), wrapper('(', list(',', many('args', 'Pat')))),
@@ -1370,10 +1326,7 @@ grammar.add('PatPart', [
 
 grammar.add('PathPart', [
     // PathPart:1
-    option(
-        list('', lit('.'), b('name', /^[A-Z]/)),
-        ({ name, node }: { name: Id; node: Node }): PathPart => name,
-    ),
+    option(list('', lit('.'), b('name', /^[A-Z]/)), ({ name }: { name: Id }): PathPart => name),
 ]);
 
 grammar.add('TypePart', [
@@ -1474,14 +1427,11 @@ grammar.add('LensPart', [
         }),
     ),
     // LensPart:2
-    option(
-        list('', lit('.'), b('name', /^[A-Z]/)),
-        ({ name, node }: { name: Id; node: Node }): LensPart => ({
-            kind: 'name',
-            name,
-            loc: name.loc,
-        }),
-    ),
+    option(list('', lit('.'), b('name', /^[A-Z]/)), ({ name }: { name: Id }): LensPart => ({
+        kind: 'name',
+        name,
+        loc: name.loc,
+    })),
     // LensPart:3
     option(
         list('', lit('.'), wrapper('(', list(',', many('args', 'Lens')))),
@@ -1579,17 +1529,14 @@ grammar.add(
 
 grammar.add('Needs', [
     // Needs:1
-    option(wrapper('{', null), ({ node }: { node: Node }): Needs => [] as NeedsItem[]),
+    option(wrapper('{', null), (): Needs => [] as NeedsItem[]),
     // Needs:2
     option(
         wrapper('{', list(',', many('items', 'NeedsItem'))),
-        ({ items, node }: { items: NeedsItem[]; node: Node }): Needs => items,
+        ({ items }: { items: NeedsItem[] }): Needs => items,
     ),
     // Needs:3
-    option(
-        wrapper('{', b('one', 'NeedsItem')),
-        ({ one, node }: { one: NeedsItem; node: Node }): Needs => [one],
-    ),
+    option(wrapper('{', b('one', 'NeedsItem')), ({ one }: { one: NeedsItem }): Needs => [one]),
 ]);
 
 grammar.add('EffectTerm', [
@@ -1698,10 +1645,7 @@ grammar.add('NeedsItem', [
         }),
     ),
     // NeedsItem:7
-    option(
-        b('field', 'TypeField'),
-        ({ field, node }: { field: TypeField; node: Node }): NeedsItem => field,
-    ),
+    option(b('field', 'TypeField'), ({ field }: { field: TypeField }): NeedsItem => field),
     // NeedsItem:8
     option(b('type', 'Type'), ({ type, node }: { type: Type; node: Node }): NeedsItem => ({
         include: type,
@@ -1927,10 +1871,7 @@ grammar.add('RecordItem', [
         }),
     ),
     // RecordItem:5
-    option(
-        b('field', 'RecordField'),
-        ({ field, node }: { field: RecordField; node: Node }): RecordItem => field,
-    ),
+    option(b('field', 'RecordField'), ({ field }: { field: RecordField }): RecordItem => field),
 ]);
 
 grammar.add('SoleRecordItem', [
@@ -1952,10 +1893,7 @@ grammar.add('SoleRecordItem', [
         }),
     ),
     // SoleRecordItem:2
-    option(
-        b('field', 'RecordField'),
-        ({ field, node }: { field: RecordField; node: Node }): SoleRecordItem => field,
-    ),
+    option(b('field', 'RecordField'), ({ field }: { field: RecordField }): SoleRecordItem => field),
 ]);
 
 function erecord(items: RecordItem[], loc: number): Linear {
@@ -2175,7 +2113,7 @@ grammar.add('Type', [
         }): Type => dottedType(true, first, second, parts, node.loc),
     ),
     // Type:16
-    option(list('', b('one', 'Type')), ({ one, node }: { one: Type; node: Node }): Type => one),
+    option(list('', b('one', 'Type')), ({ one }: { one: Type }): Type => one),
     // Type:17
     option(
         list('', rest('parts', 'TypePart', true)),
@@ -2233,12 +2171,12 @@ grammar.add('Type', [
     // Type:28
     option(
         list(' ', lit('once'), rest('value', 'Type', false)),
-        ({ value, node }: { value: Type; node: Node }): Type => kinded(value, 'once'),
+        ({ value }: { value: Type }): Type => kinded(value, 'once'),
     ),
     // Type:29
     option(
         list(' ', lit('linear'), rest('value', 'Type', false)),
-        ({ value, node }: { value: Type; node: Node }): Type => kinded(value, 'linear'),
+        ({ value }: { value: Type }): Type => kinded(value, 'linear'),
     ),
     // Type:30
     option(
@@ -2276,32 +2214,29 @@ grammar.add('Type', [
         }): Type => ({ type: 'fn', args, needs, body, loc: node.loc }),
     ),
     // Type:32
-    option(list(' ', b('one', 'Type')), ({ one, node }: { one: Type; node: Node }): Type => one),
+    option(list(' ', b('one', 'Type')), ({ one }: { one: Type }): Type => one),
 ]);
 
 grammar.add('Term', [
     // Term:1
-    option(list(' ', b('one', 'Term')), ({ one, node }: { one: Term; node: Node }): Term => one),
+    option(list(' ', b('one', 'Term')), ({ one }: { one: Term }): Term => one),
     // Term:2
-    option(
-        list('', lit('~'), rest('lens', 'Lens', false)),
-        ({ lens, node }: { lens: Lens; node: Node }): Term => ({ type: 'lens', lens }),
-    ),
+    option(list('', lit('~'), rest('lens', 'Lens', false)), ({ lens }: { lens: Lens }): Term => ({
+        type: 'lens',
+        lens,
+    })),
     // Term:3
     option(
         wrapper('{', list('', lit('~'), rest('lens', 'Lens', false))),
-        ({ lens, node }: { lens: Lens; node: Node }): Term => ({ type: 'lens', lens }),
+        ({ lens }: { lens: Lens }): Term => ({ type: 'lens', lens }),
     ),
     // Term:4
-    option(
-        b('linear', 'Linear'),
-        ({ linear, node }: { linear: Linear; node: Node }): Term => linear,
-    ),
+    option(b('linear', 'Linear'), ({ linear }: { linear: Linear }): Term => linear),
 ]);
 
 grammar.add('Lens', [
     // Lens:1
-    option(b('text', /^[A-Z]/), ({ text, node }: { text: Id; node: Node }): Lens => ({
+    option(b('text', /^[A-Z]/), ({ text }: { text: Id }): Lens => ({
         type: 'constructor',
         name: text.text,
         args: [],
@@ -2314,13 +2249,13 @@ grammar.add('Lens', [
         loc: node.loc,
     })),
     // Lens:3
-    option(list('', b('one', 'Lens')), ({ one, node }: { one: Lens; node: Node }): Lens => one),
+    option(list('', b('one', 'Lens')), ({ one }: { one: Lens }): Lens => one),
     // Lens:4
-    option(list(' ', b('one', 'Lens')), ({ one, node }: { one: Lens; node: Node }): Lens => one),
+    option(list(' ', b('one', 'Lens')), ({ one }: { one: Lens }): Lens => one),
     // Lens:5
     option(
         list('', b('fn', /^[A-Z]/), wrapper('(', list(',', many('args', 'Lens')))),
-        ({ fn, args, node }: { fn: Id; args: Lens[]; node: Node }): Lens => ({
+        ({ fn, args }: { fn: Id; args: Lens[] }): Lens => ({
             type: 'constructor',
             name: fn.text,
             args,
@@ -2336,7 +2271,7 @@ grammar.add('Lens', [
             b('fn', /^[A-Z]/),
             wrapper('(', list(',', many('args', 'Lens'))),
         ),
-        ({ of, fn, args, node }: { of: Id; fn: Id; args: Lens[]; node: Node }): Lens => ({
+        ({ of, fn, args }: { of: Id; fn: Id; args: Lens[] }): Lens => ({
             type: 'constructor',
             name: fn.text,
             of: { type: 'id', text: of.text, loc: of.loc } as Id,
@@ -2347,13 +2282,11 @@ grammar.add('Lens', [
     // Lens:7
     option(
         list('', b('of', /^[A-Z]/), lit('.'), wrapper('(', list(',', many('args', 'Lens')))),
-        ({ of, args, node }: { of: Id; args: Lens[]; node: Node }): Lens =>
-            wrapped(of, args, of.loc),
+        ({ of, args }: { of: Id; args: Lens[] }): Lens => wrapped(of, args, of.loc),
     ),
     // Lens:8
-    option(
-        list('', b('of', /^[A-Z]/), lit('.'), wrapper('(', null)),
-        ({ of, node }: { of: Id; node: Node }): Lens => wrapped(of, [], of.loc),
+    option(list('', b('of', /^[A-Z]/), lit('.'), wrapper('(', null)), ({ of }: { of: Id }): Lens =>
+        wrapped(of, [], of.loc),
     ),
     // Lens:9
     option(
@@ -2364,7 +2297,7 @@ grammar.add('Lens', [
             b('name', /^[a-z_]/),
             wrapper('(', list(',', many('args', 'Term'))),
         ),
-        ({ of, name, args, node }: { of: Id; name: Id; args: Term[]; node: Node }): Lens => ({
+        ({ of, name, args }: { of: Id; name: Id; args: Term[] }): Lens => ({
             type: 'apply',
             fn: memberOf(constructorNamed(of), name.text, of.loc),
             args,
@@ -2391,17 +2324,7 @@ grammar.add('Lens', [
             b('name', /^[a-z_]/),
             wrapper('(', list(',', many('args', 'Term'))),
         ),
-        ({
-            target,
-            name,
-            args,
-            node,
-        }: {
-            target: Id;
-            name: Id;
-            args: Term[];
-            node: Node;
-        }): Lens => ({
+        ({ target, name, args }: { target: Id; name: Id; args: Term[] }): Lens => ({
             type: 'apply',
             fn: {
                 type: 'field',
@@ -2429,17 +2352,8 @@ grammar.add('Lens', [
             b('second', /^[A-Z]/),
             rest('parts', 'LensPart', true),
         ),
-        ({
-            first,
-            second,
-            parts,
-            node,
-        }: {
-            first: Id;
-            second: Id;
-            parts: LensPart[];
-            node: Node;
-        }): Lens => dottedLens(first, second, parts),
+        ({ first, second, parts }: { first: Id; second: Id; parts: LensPart[] }): Lens =>
+            dottedLens(first, second, parts),
     ),
     // Lens:14
     option(
@@ -2454,7 +2368,7 @@ grammar.add('Lens', [
         loc: node.loc,
     })),
     // Lens:16
-    option(wrapper('{', b('one', 'Lens')), ({ one, node }: { one: Lens; node: Node }): Lens => one),
+    option(wrapper('{', b('one', 'Lens')), ({ one }: { one: Lens }): Lens => one),
     // Lens:17
     option(wrapper('(', null), ({ node }: { node: Node }): Lens => ({
         type: 'tuple',
@@ -2528,12 +2442,9 @@ grammar.add('Lens', [
         }): Lens => ({ type: 'aslens', pat, value, body, loc: node.loc }),
     ),
     // Lens:21
-    option(
-        wrapper('{', list('\n', b('one', 'Lens'))),
-        ({ one, node }: { one: Lens; node: Node }): Lens => one,
-    ),
+    option(wrapper('{', list('\n', b('one', 'Lens'))), ({ one }: { one: Lens }): Lens => one),
     // Lens:22
-    option(list('\n', b('one', 'Lens')), ({ one, node }: { one: Lens; node: Node }): Lens => one),
+    option(list('\n', b('one', 'Lens')), ({ one }: { one: Lens }): Lens => one),
     // Lens:23
     option(
         wrapper('{', list('\n', b('value', 'Term'), rest('body', 'Lens', false))),
@@ -2923,7 +2834,7 @@ grammar.add('Linear', [
         loc: node.loc,
     })),
     // Linear:6
-    option(b('text', /^[A-Z]/), ({ text, node }: { text: Id; node: Node }): Linear => ({
+    option(b('text', /^[A-Z]/), ({ text }: { text: Id }): Linear => ({
         type: 'constructor',
         name: text.text,
         args: [],
@@ -2984,14 +2895,11 @@ grammar.add('Linear', [
             handleSuffixes({ type: 'need', name: name.text, loc: node.loc }, suffixes),
     ),
     // Linear:12
-    option(
-        list('', b('one', 'Linear')),
-        ({ one, node }: { one: Linear; node: Node }): Linear => one,
-    ),
+    option(list('', b('one', 'Linear')), ({ one }: { one: Linear }): Linear => one),
     // Linear:13
     option(
         list('', b('fn', /^[A-Z]/), wrapper('(', list(',', many('args', 'Linear')))),
-        ({ fn, args, node }: { fn: Id; args: Linear[]; node: Node }): Linear => ({
+        ({ fn, args }: { fn: Id; args: Linear[] }): Linear => ({
             type: 'constructor',
             name: fn.text,
             args,
@@ -3006,21 +2914,11 @@ grammar.add('Linear', [
     // Linear:15
     option(
         list('', b('target', 'Linear'), rest('suffixes', 'LinearOps', true)),
-        ({
-            target,
-            suffixes,
-            node,
-        }: {
-            target: Linear;
-            suffixes: LinearOps[];
-            node: Node;
-        }): Linear => handleSuffixes(target, suffixes),
+        ({ target, suffixes }: { target: Linear; suffixes: LinearOps[] }): Linear =>
+            handleSuffixes(target, suffixes),
     ),
     // Linear:16
-    option(
-        b('block', 'BraceBlock'),
-        ({ block, node }: { block: Linear; node: Node }): Linear => block,
-    ),
+    option(b('block', 'BraceBlock'), ({ block }: { block: Linear }): Linear => block),
     // Linear:17
     option(
         wrapper('(', list(',', many('items', 'Linear'))),
@@ -3239,15 +3137,8 @@ grammar.add('Linear', [
     // Linear:33
     option(
         list(' ', b('left', 'Linear'), manyItems('right', [b('op', 'op'), b('right', 'Linear')])),
-        ({
-            left,
-            right,
-            node,
-        }: {
-            left: Linear;
-            right: { op: Op; right: Linear }[];
-            node: Node;
-        }): Linear => partition(left, right),
+        ({ left, right }: { left: Linear; right: { op: Op; right: Linear }[] }): Linear =>
+            partition(left, right),
     ),
     // Linear:34
     option(
@@ -3267,15 +3158,9 @@ grammar.add('Linear', [
         ({ parts, node }: { parts: IfPart[]; node: Node }): Linear => ifExpr(parts, node.loc),
     ),
     // Linear:37
-    option(
-        list(' ', b('one', 'Linear')),
-        ({ one, node }: { one: Linear; node: Node }): Linear => one,
-    ),
+    option(list(' ', b('one', 'Linear')), ({ one }: { one: Linear }): Linear => one),
     // Linear:38
-    option(
-        list('\n', b('one', 'Linear')),
-        ({ one, node }: { one: Linear; node: Node }): Linear => one,
-    ),
+    option(list('\n', b('one', 'Linear')), ({ one }: { one: Linear }): Linear => one),
     // Linear:39
     option(
         list(
@@ -3478,15 +3363,9 @@ grammar.add('BraceBlock', [
         }),
     ),
     // BraceBlock:7
-    option(
-        wrapper('{', b('one', 'Linear')),
-        ({ one, node }: { one: Linear; node: Node }): Linear => one,
-    ),
+    option(wrapper('{', b('one', 'Linear')), ({ one }: { one: Linear }): Linear => one),
     // BraceBlock:8
-    option(
-        wrapper('{', list('\n', b('one', 'Linear'))),
-        ({ one, node }: { one: Linear; node: Node }): Linear => one,
-    ),
+    option(wrapper('{', list('\n', b('one', 'Linear'))), ({ one }: { one: Linear }): Linear => one),
     // BraceBlock:9
     option(
         wrapper('{', list('\n', b('value', 'Linear'), rest('body', 'Linear', false))),
@@ -3759,39 +3638,34 @@ grammar.add(
     'FnArg',
     [
         // FnArg:1
-        option(b('pat', 'Pat'), ({ pat, node }: { pat: Pat; node: Node }): FnArg => ({ pat })),
+        option(b('pat', 'Pat'), ({ pat }: { pat: Pat }): FnArg => ({ pat })),
         // FnArg:2
         option(
             list(':', b('pat', 'Pat'), b('typ', 'Type')),
-            ({ pat, typ, node }: { pat: Pat; typ: Type; node: Node }): FnArg => ({
+            ({ pat, typ }: { pat: Pat; typ: Type }): FnArg => ({
                 pat,
                 typ,
                 ...(typ.type === 'fn' && typ.kind ? { mut: true } : {}),
             }),
         ),
         // FnArg:3
-        option(
-            list(' ', lit('mut'), b('pat', 'Pat')),
-            ({ pat, node }: { pat: Pat; node: Node }): FnArg => ({ pat, mut: true }),
-        ),
+        option(list(' ', lit('mut'), b('pat', 'Pat')), ({ pat }: { pat: Pat }): FnArg => ({
+            pat,
+            mut: true,
+        })),
         // FnArg:4
         option(
             list(':', list(' ', lit('mut'), b('pat', 'Pat')), b('typ', 'Type')),
-            ({ pat, typ, node }: { pat: Pat; typ: Type; node: Node }): FnArg => ({
-                pat,
-                typ,
-                mut: true,
-            }),
+            ({ pat, typ }: { pat: Pat; typ: Type }): FnArg => ({ pat, typ, mut: true }),
         ),
         // FnArg:5
-        option(
-            list(' ', lit('own'), b('pat', 'Pat')),
-            ({ pat, node }: { pat: Pat; node: Node }): FnArg => ownArg(pat),
+        option(list(' ', lit('own'), b('pat', 'Pat')), ({ pat }: { pat: Pat }): FnArg =>
+            ownArg(pat),
         ),
         // FnArg:6
         option(
             list(':', list(' ', lit('own'), b('pat', 'Pat')), b('typ', 'Type')),
-            ({ pat, typ, node }: { pat: Pat; typ: Type; node: Node }): FnArg => ownArg(pat, typ),
+            ({ pat, typ }: { pat: Pat; typ: Type }): FnArg => ownArg(pat, typ),
         ),
         // FnArg:7
         option(
@@ -3801,17 +3675,10 @@ grammar.add(
                 lit('=>'),
                 rest('body', 'Type', false),
             ),
-            ({
+            ({ pat, args, body }: { pat: Pat; args: Type[]; body: Type }): FnArg => ({
                 pat,
-                args,
-                body,
-                node,
-            }: {
-                pat: Pat;
-                args: Type[];
-                body: Type;
-                node: Node;
-            }): FnArg => ({ pat, typ: { type: 'fn', args, body } as Type }),
+                typ: { type: 'fn', args, body } as Type,
+            }),
         ),
         // FnArg:8
         option(
@@ -3826,13 +3693,11 @@ grammar.add(
                 args,
                 needs,
                 body,
-                node,
             }: {
                 pat: Pat;
                 args: Type[];
                 needs: Needs;
                 body: Type;
-                node: Node;
             }): FnArg => ({ pat, typ: { type: 'fn', args, needs, body } as Type }),
         ),
         // FnArg:9
@@ -3844,17 +3709,7 @@ grammar.add(
                 lit('=>'),
                 rest('body', 'Type', false),
             ),
-            ({
-                pat,
-                args,
-                body,
-                node,
-            }: {
-                pat: Pat;
-                args: Type[];
-                body: Type;
-                node: Node;
-            }): FnArg => ({
+            ({ pat, args, body }: { pat: Pat; args: Type[]; body: Type }): FnArg => ({
                 pat,
                 typ: { type: 'fn', args, body } as Type,
                 mut: true,
@@ -3874,13 +3729,11 @@ grammar.add(
                 args,
                 needs,
                 body,
-                node,
             }: {
                 pat: Pat;
                 args: Type[];
                 needs: Needs;
                 body: Type;
-                node: Node;
             }): FnArg => ({
                 pat,
                 typ: { type: 'fn', args, needs, body } as Type,
@@ -3903,19 +3756,12 @@ grammar.add('LinearCase', [
     // LinearCase:2
     option(
         list(' ', b('pat', 'Pat'), lit('->'), rest('body', 'Linear', false)),
-        ({ pat, body, node }: { pat: Pat; body: Linear; node: Node }): LinearCase => ({
-            pat,
-            body,
-        }),
+        ({ pat, body }: { pat: Pat; body: Linear }): LinearCase => ({ pat, body }),
     ),
     // LinearCase:3
     option(
         list(' ', lit('mut'), b('pat', 'Pat'), lit('->'), rest('body', 'Linear', false)),
-        ({ pat, body, node }: { pat: Pat; body: Linear; node: Node }): LinearCase => ({
-            pat,
-            body,
-            mut: true,
-        }),
+        ({ pat, body }: { pat: Pat; body: Linear }): LinearCase => ({ pat, body, mut: true }),
     ),
 ]);
 
@@ -3923,18 +3769,17 @@ grammar.add('CatchArms', [
     // CatchArms:1
     option(
         wrapper('{', list('\n', many('cases', 'LinearCase'))),
-        ({ cases, node }: { cases: LinearCase[]; node: Node }): CatchArms => cases,
+        ({ cases }: { cases: LinearCase[] }): CatchArms => cases,
     ),
     // CatchArms:2
     option(
         wrapper('{', list(';', many('cases', 'LinearCase'))),
-        ({ cases, node }: { cases: LinearCase[]; node: Node }): CatchArms => cases,
+        ({ cases }: { cases: LinearCase[] }): CatchArms => cases,
     ),
     // CatchArms:3
-    option(
-        wrapper('{', b('one', 'LinearCase')),
-        ({ one, node }: { one: LinearCase; node: Node }): CatchArms => [one],
-    ),
+    option(wrapper('{', b('one', 'LinearCase')), ({ one }: { one: LinearCase }): CatchArms => [
+        one,
+    ]),
 ]);
 
 grammar.add('LensCase', [
@@ -3949,16 +3794,12 @@ grammar.add('LensCase', [
     // LensCase:2
     option(
         list(' ', b('pat', 'Pat'), lit('->'), rest('body', 'Lens', false)),
-        ({ pat, body, node }: { pat: Pat; body: Lens; node: Node }): LensCase => ({ pat, body }),
+        ({ pat, body }: { pat: Pat; body: Lens }): LensCase => ({ pat, body }),
     ),
     // LensCase:3
     option(
         list(' ', lit('mut'), b('pat', 'Pat'), lit('->'), rest('body', 'Lens', false)),
-        ({ pat, body, node }: { pat: Pat; body: Lens; node: Node }): LensCase => ({
-            pat,
-            body,
-            mut: true,
-        }),
+        ({ pat, body }: { pat: Pat; body: Lens }): LensCase => ({ pat, body, mut: true }),
     ),
 ]);
 
@@ -3966,7 +3807,7 @@ grammar.add('LinearInterp', [
     // LinearInterp:1
     option(
         list('"', b('value', 'Linear'), b('tail', 'chars')),
-        ({ value, tail, node }: { value: Linear; tail: Id; node: Node }): LinearInterp => ({
+        ({ value, tail }: { value: Linear; tail: Id }): LinearInterp => ({
             value,
             tail: tail.text,
         }),
@@ -4034,7 +3875,7 @@ grammar.add('Requirement', [
     // Requirement:1
     option(
         b('value', 'ValueRequirement'),
-        ({ value, node }: { value: Requirement; node: Node }): Requirement => value,
+        ({ value }: { value: Requirement }): Requirement => value,
     ),
     // Requirement:2
     option(
@@ -4078,12 +3919,9 @@ grammar.add('Requirement', [
 
 grammar.add('Derivation', [
     // Derivation:1
-    option(
-        list(',', many('names', 'id')),
-        ({ names, node }: { names: Id[]; node: Node }): Derivation => names,
-    ),
+    option(list(',', many('names', 'id')), ({ names }: { names: Id[] }): Derivation => names),
     // Derivation:2
-    option(b('name', 'id'), ({ name, node }: { name: Id; node: Node }): Derivation => [name]),
+    option(b('name', 'id'), ({ name }: { name: Id }): Derivation => [name]),
 ]);
 
 grammar.add(
@@ -4099,15 +3937,10 @@ grammar.add(
                     list(' ', lit('platform'), list('"', b('path', 'chars'))),
                 ),
             ),
-            ({
+            ({ alias, path }: { alias: Id; path: Id }): { alias: Id; path: string } => ({
                 alias,
-                path,
-                node,
-            }: {
-                alias: Id;
-                path: Id;
-                node: Node;
-            }): { alias: Id; path: string } => ({ alias, path: path.text }),
+                path: path.text,
+            }),
         ),
     ],
     { layout: 'value' },

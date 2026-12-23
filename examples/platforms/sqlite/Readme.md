@@ -1,6 +1,6 @@
 # `sqlite`: a database platform with dependent, long-lived resources
 
-Platforms phase 6, stage 3 ([plan](../../../docs/plans/platforms-plan-phase6.md)). The platform
+Platforms phase 6, stage 3 ([plan](../../../docs/done/platforms-plan-phase6.md)). The platform
 `local:sqlite` gives an application a SQLite connection (`Db`) and prepared statements (`Stmt`) as
 linear resources, typed bind and column calls, and ordinary Laminar code on top of them
 (`Query`, `Value`, `Db.transaction`). It is the phase's model of a platform whose natural data does
@@ -162,4 +162,4 @@ adapter edits alone: one `hosted` line in `Db.lm`, one manifest entry per adapte
 adapter, and no change to the contract, the driver, the entry wrapper or the compiler. The test
 applies exactly those edits to a copy of the platform, checks the diff shape, and builds and runs the
 result with the compiler from the commit that opened phase 6. See
-[Stage 3 findings](../../../docs/plans/platforms-plan-phase6.md#stage-3-findings).
+[Stage 3 findings](../../../docs/done/platforms-plan-phase6.md#stage-3-findings).

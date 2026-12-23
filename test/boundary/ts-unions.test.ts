@@ -349,7 +349,6 @@ function stage(emitted: EmittedBoundary): string {
     return root;
 }
 
-type Case = { readonly tag: string; readonly items?: readonly unknown[] };
 type Program = Record<string, (...args: unknown[]) => any> & {
     LifecycleError: new (message: string) => Error;
     LaminarTrap: new (code: string, message: string) => Error;

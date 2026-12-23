@@ -154,7 +154,7 @@ export function inspectSource(
                 result.optimized = printOptimizedProgram(optimized);
             },
         });
-        result.concrete = printConcreteProgram(compiled.concrete);
+        result.concrete = printConcreteProgram(compiled.concrete());
         result.code = compiled.code;
     } catch (error) {
         // A missing module or platform is not in the playground's tree; say so instead of

@@ -25,26 +25,3 @@ for (const sample of lensStorageJoinSamples)
         verifyConcreteProgram(c);
         expect(() => emitC(c)).not.toThrow();
     });
-
-function concrete() {
-    const p = typedProgram(lensStorageJoinSamples[0]!.source);
-    return JSON.parse(
-        JSON.stringify(
-            compileConcreteProgram(p, cTestTarget('test'), [
-                { unit: p.units.at(-1)!.id, arguments: [] },
-            ]),
-        ),
-    );
-}
-function selectedCase(c: any): any {
-    function find(block: any): any {
-        for (const i of block.instructions) {
-            if (i.storageJoins && i.lensJoin) return i;
-            if (i.op === 'scope') {
-                const nested = find(i.body);
-                if (nested) return nested;
-            }
-        }
-    }
-    return c.code.map((code: any) => find(code.body)).find(Boolean);
-}

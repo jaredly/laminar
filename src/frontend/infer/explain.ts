@@ -3,7 +3,6 @@ import { explainMismatch, type Reason, type Spot } from '../mismatch.ts';
 import { printType, type FlowTy, type Mismatch, type Solver, type Ty } from '../types.ts';
 import type { Lens, Linear, Term } from '../ast.ts';
 import type { Hazard } from '../../unwind.ts';
-import type { InferOptions } from './context.ts';
 
 /** The types of checked expressions, which the explainer reads to say what things were. */
 export interface NodeTypes {
@@ -24,7 +23,6 @@ export const constantUnder = (n: Linear | Lens): string | undefined => {
 export class DiagnosticExplainer {
     constructor(
         private readonly solver: Solver,
-        private readonly options: InferOptions,
         private readonly types: NodeTypes,
     ) {}
     /** The type of an expression that has been checked, as one word or so. */

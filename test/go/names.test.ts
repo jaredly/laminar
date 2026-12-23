@@ -69,10 +69,10 @@ it('escapes Go keywords, generated symbols and runtime names', () => {
 
 it('does not mutate IR and emits the same names on repeated lowering', () => {
     const compiled = compile(closure);
-    const before = JSON.stringify(compiled.concrete);
-    expect(emitGo(compiled.concrete)).toBe(compiled.code);
+    const before = JSON.stringify(compiled.concrete());
+    expect(emitGo(compiled.concrete())).toBe(compiled.code);
     expect(compile(closure).code).toBe(compiled.code);
-    expect(JSON.stringify(compiled.concrete)).toBe(before);
+    expect(JSON.stringify(compiled.concrete())).toBe(before);
 });
 
 for (const [name, source, expected] of [

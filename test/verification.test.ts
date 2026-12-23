@@ -9,9 +9,9 @@ import { verifyConcreteProgram } from './src/concrete-ir/verify-concrete.ts';
 import { backends } from './web/backends.ts';
 import { verifyIR } from './src/verification.ts';
 const compiled = compileSource('fn id(x) x\\n(id(1), id(true))', { target: backends.c.target });
-const corrupted = { ...compiled.concrete, schemaVersion: 2 };
+const corrupted = { ...compiled.concrete(), schemaVersion: 2 };
 const wasm = compileWasmSource('(1, true)');
-const corruptedWasm = { ...wasm.concrete, schemaVersion: 2 };
+const corruptedWasm = { ...wasm.concrete(), schemaVersion: 2 };
 function rejects(action) {
     try { action(); return false; }
     catch (error) {

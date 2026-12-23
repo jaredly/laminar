@@ -63,7 +63,7 @@ export const builtins: Record<string, (...args: any[]) => any> = {
     '+': (a, b) => a + b,
     '*': (a, b) => a * b,
     '-': (a, b) => a - b,
-    drop: (x) => {},
+    drop: () => {},
     consume: (x) => {
         consumed.push(x);
     },

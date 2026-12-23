@@ -1,4 +1,4 @@
-import { b, Grammar, Id, list, lit, many, option, re, wrapper } from './grammar-lexer.ts';
+import { b, Grammar, Id, list, many, option, re, wrapper } from './grammar-lexer.ts';
 import { it, expect } from 'bun:test';
 import { compact, read } from './lexer.ts';
 

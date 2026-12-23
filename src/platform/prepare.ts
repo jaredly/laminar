@@ -7,7 +7,6 @@ import {
     installRuntimeWrappers,
     type RuntimeAuthority,
 } from '../runtime-services.ts';
-import type { ModuleHost } from '../modules.ts';
 import type { CheckOptions, GraphOptions, SplitOptions } from '../check-options.ts';
 import type { SourceUnit } from '../sources.ts';
 import type { BoundaryProfile, BindingFileInput, AssemblyInput } from '../boundary/types.ts';

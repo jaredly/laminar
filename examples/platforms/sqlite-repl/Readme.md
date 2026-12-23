@@ -1,7 +1,7 @@
 # `sqlite-repl`: a host-owned database lent to repeated entries
 
-Platforms phase 6, stage 4 ([plan](../../../docs/plans/platforms-plan-phase6.md),
-[borrowed lending](../../../docs/plans/platforms-phase6-borrowed-lending.md)). The platform
+Platforms phase 6, stage 4 ([plan](../../../docs/done/platforms-plan-phase6.md),
+[borrowed lending](../../../docs/done/platforms-phase6-borrowed-lending.md)). The platform
 `local:sqlite-repl` is a product of the [`sqlite`](../sqlite/Readme.md) platform in which the
 **embedding host** owns the database: it opens a file once, calls the program's `handle` once per
 request with the connection lent as a borrowed handle, and closes it itself. The program can use
@@ -19,7 +19,7 @@ hosts are trusted foreign code: handle checks catch mistakes and are not a sandb
 
 This is the first phase-6 stage that changes the compiler. The platform itself is declarations
 and adapters; three compiler capabilities make the product possible (details in the plan's
-[Stage 4 findings](../../../docs/plans/platforms-plan-phase6.md#stage-4-findings)):
+[Stage 4 findings](../../../docs/done/platforms-plan-phase6.md#stage-4-findings)):
 
 - **A borrowed resource parameter on an exported wrapper.** `platformHandle(mut ~db, request)` takes the
   host's handle as `mut ~Db`. Owned (`mut Db`) parameters, resources in records and any resource result

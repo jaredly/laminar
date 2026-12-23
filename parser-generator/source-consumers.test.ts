@@ -17,7 +17,7 @@ import {
     type RawRule,
 } from './grammar-lexer.ts';
 import { compact, dsl, grammarConfig, readFile, readSourceLayout, stringify } from './lexer.ts';
-import { toFile, toSyntax } from './toFile.ts';
+import { toFile } from './toFile.ts';
 import { findDeepest, showDeepest, showFull } from './debugFailures.ts';
 import { sequenceRange } from './layout-cursor.ts';
 import { compileLayout } from './layout.ts';
@@ -65,7 +65,8 @@ it('captures raw code, imports and annotations as source nodes, not grouped tree
     expect(generated).toContain('function twice(x: number, y?: number): number {');
     expect(generated).toContain('const limit = {a: 1, b: [2, 3]}');
     expect(generated).toContain('import {readFileSync} from "fs"');
-    expect(generated).toContain('node:Node}): {name: string} => ({rest})');
+    // The action reads only `rest`, so its parameter binds only that.
+    expect(generated).toContain('({rest}: {rest: Node}): {name: string} => ({rest})');
 });
 
 it('generates the same grammar from source sequences as from the legacy grouped reader', () => {

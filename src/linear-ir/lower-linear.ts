@@ -26,7 +26,6 @@ import {
     irUnit,
     nestedBlocks,
     rewrapped,
-    wrapperStep,
     type Cleanup,
     type IRBlock,
     type IRFunction,

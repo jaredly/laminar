@@ -88,7 +88,7 @@ test('owned self-tail continuations, capture snapshots, traps and affine debug c
         ],
         ['capture snapshot', '{let mut x = 3\nlet f = fn () x\nx := 9\n(f(),x)}'],
     ];
-    for (const [label, source] of cases) {
+    for (const [, source] of cases) {
         const p = checkSource(checkedEntry(source!));
         const oracle = checkSource(
             checkedEntry('' + source!.replaceAll('30000', '30').replaceAll('20000', '30')),
@@ -120,7 +120,7 @@ test('owned self-tail continuations, capture snapshots, traps and affine debug c
             expected: { trap: 'int-range' },
             stdout: '',
         });
-    for (const [label, body, trap] of [
+    for (const [, body, trap] of [
         ['invoke twice', 'const f=rt.closure(()=>()=>null,[] as const);f();f();', 'affine-twice'],
         [
             'dispose twice',

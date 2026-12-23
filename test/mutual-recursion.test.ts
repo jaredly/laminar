@@ -1,17 +1,7 @@
-import { detectTarget } from '../src/backend/host.ts';
 import { describe, expect, it } from 'bun:test';
-import { spawnSync } from 'node:child_process';
 import { entryFirstSample, mutualRecursionSamples } from './backend/mutual-recursion-samples.ts';
-import {
-    backendAvailable,
-    expectRun,
-    selectedBackends,
-    executionEnabled,
-} from './backend/backends.ts';
-import { compileSource } from './backend/checked-source.ts';
+import { backendAvailable, expectRun, selectedBackends } from './backend/backends.ts';
 import { legacyTaskSelection, needsLegacyTaskBindings } from './platforms/test-host.ts';
-import { buildAndRun } from '../src/backends/c/build.ts';
-import { compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
 import { prepareFile, stronglyConnected, type Prepared } from '../src/frontend/dependencies.ts';
 import { parseSource } from '../src/parse.ts';
 import { Checker, checkTypedFile, type CheckedExpression } from '../src/frontend/check.ts';

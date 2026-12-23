@@ -107,7 +107,7 @@ execute(
 );
 
 it('allocates constructor constants in the reserved package namespace', () => {
-    const { concrete } = compile('[1]');
+    const concrete = compile('[1]').concrete();
     const union = concrete.layouts.find((l) => l.kind === 'union')!;
     const allocator = new CNames(['List_Float_cons']);
     const tags = unionTagNames(concrete, new Map([[union.id, 'List_Float']]), allocator);

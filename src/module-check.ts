@@ -566,7 +566,7 @@ export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedPr
             });
             const leaks: Diagnostic[] = [];
             /** The private types each public path exposes. */
-            const exposes = (path: string, exp: Export) => {
+            const exposes = (exp: Export) => {
                 const hidden = new Set<string>();
                 const inspect = (type: Ty) =>
                     mapType(type, (t) => {
@@ -593,7 +593,7 @@ export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedPr
             };
             const leaking = new Map<string, Diagnostic>();
             for (const [path, exp] of exports) {
-                for (const name of exposes(path, exp)) {
+                for (const name of exposes(exp)) {
                     const declaration = decodeDeclarationIdentity(name)!;
                     const privateName = declaration.path.join('.');
                     const loc = originalNames!.types.get(privateName);
@@ -640,7 +640,7 @@ export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedPr
                     const [cause] = leaking.values();
                     leaking.clear();
                     for (const [path, exp] of exports)
-                        if (exposes(path, exp).size) leaking.set(path, cause!);
+                        if (exposes(exp).size) leaking.set(path, cause!);
                 }
             }
             // The compiler-supplied Schema module is trusted; it is not a user library.
@@ -741,7 +741,6 @@ export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedPr
                 keyer.derive(definition, result);
                 return result;
             };
-            const firstElaboration = elaborations.length;
             elaborations.push(...checked.executable.map(named));
             analyses.set(unit, {
                 ...checked,
@@ -1001,50 +1000,59 @@ export function lowerCheckedProgram(checked: CheckedProgram) {
  */
 export function lowerCheckedUnits(checked: CheckedProgram) {
     try {
-        const nominalTypes = new Map(
-            [...checked.analyses.values()].flatMap((a) =>
-                a.nominalTypes.map((t) => [t.name, t] as const),
-            ),
-        );
-        const program = lowerTypedProgram(
-            checked.elaborations,
-            checked.imports,
-            [...nominalTypes.values()],
-            checked.runtimeAuthority,
-            checked.lowering,
-        );
-        // Retained aliases may reference canonical types from transitive imports.
-        // Public abstract definitions override private backing definitions.
-        const aliasTypes = new Map([
-            ...[...checked.analyses.values()].flatMap((a) => [
-                ...(a.interface.implementation?.types ?? []),
-            ]),
-            ...[...checked.analyses.values()].flatMap((a) => [...a.interface.types]),
-        ]);
-        return {
-            ...program,
-            hostedDeclarations: checked.hostedDeclarations,
-            ...(checked.graph.declaredInts ? { ints: checked.graph.declaredInts } : {}),
-            typeAliases: [...checked.analyses.values()].flatMap((a) =>
-                retainedTypeAliases(a.interface, aliasTypes),
-            ),
-        };
+        return lowerUnits(checked, checked.elaborations, checked.imports, checked.lowering);
     } catch (e) {
         throw backendError(e, checked.graph.sources);
     }
+}
+
+/**
+ * The lowered program of `elaborations` against `imports`, with the metadata every program of
+ * this graph carries: nominal types, hosted declarations, declared ints and retained aliases. The
+ * last three come from the graph's analyses, so a test program has the same ones as the production
+ * program. `lowering` is the memo of production units; a test passes none, since its elaborations
+ * and imports are not the production ones that memo was built for.
+ */
+function lowerUnits(
+    checked: CheckedProgram,
+    elaborations: AnalysisDefinition[],
+    imports: IRScheme[],
+    lowering: LoweringMemo | undefined,
+) {
+    const nominalTypes = new Map(
+        [...checked.analyses.values()].flatMap((a) =>
+            a.nominalTypes.map((t) => [t.name, t] as const),
+        ),
+    );
+    const program = lowerTypedProgram(
+        elaborations,
+        imports,
+        [...nominalTypes.values()],
+        checked.runtimeAuthority,
+        lowering,
+    );
+    // Retained aliases may reference canonical types from transitive imports.
+    // Public abstract definitions override private backing definitions.
+    const aliasTypes = new Map([
+        ...[...checked.analyses.values()].flatMap((a) => [
+            ...(a.interface.implementation?.types ?? []),
+        ]),
+        ...[...checked.analyses.values()].flatMap((a) => [...a.interface.types]),
+    ]);
+    return {
+        ...program,
+        hostedDeclarations: checked.hostedDeclarations,
+        ...(checked.graph.declaredInts ? { ints: checked.graph.declaredInts } : {}),
+        typeAliases: [...checked.analyses.values()].flatMap((a) =>
+            retainedTypeAliases(a.interface, aliasTypes),
+        ),
+    };
 }
 
 /** Run selection changes tests only: all reachable production definitions remain checked. */
 export function checkProgramTests(root: SourceUnit, split: SplitOptions, dependencies = false) {
     const checked = analyzeProgram(root, split);
     const units = dependencies ? checked.graph.order : [checked.graph.root];
-    const nominalTypes = [
-        ...new Map(
-            [...checked.analyses.values()].flatMap((a) =>
-                a.nominalTypes.map((t) => [t.name, t] as const),
-            ),
-        ).values(),
-    ];
     // The tests of a program share its constants: one that an earlier test's program evaluated
     // is not evaluated again for the next.
     let constants: ConstantPool | undefined;
@@ -1084,16 +1092,8 @@ export function checkProgramTests(root: SourceUnit, split: SplitOptions, depende
                         throw Error(`Inconsistent test IR import ${entry.definition}`);
                     imports.set(entry.definition, entry);
                 }
-                const program = lowerTypedProgram(
-                    elaborations,
-                    [...imports.values()],
-                    nominalTypes,
-                    checked.runtimeAuthority,
-                );
-                const lowered = {
-                    ...program,
-                    ...(checked.graph.declaredInts ? { ints: checked.graph.declaredInts } : {}),
-                };
+                // Test lowering takes no memo: its imports and elaborations are not production's.
+                const lowered = lowerUnits(checked, elaborations, [...imports.values()], undefined);
                 let finished: typeof lowered;
                 try {
                     finished = finalizeConstants(resolveMethodEvidence(lowered), {

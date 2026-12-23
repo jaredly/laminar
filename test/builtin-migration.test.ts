@@ -71,7 +71,7 @@ for (const [old, replacement] of movedBuiltinNames) {
     });
 }
 
-for (const [old, operation] of [
+for (const [old] of [
     ['print', 'Console.print'],
     ['write', 'Console.write'],
 ] as const) {

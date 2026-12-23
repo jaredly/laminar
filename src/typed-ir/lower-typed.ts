@@ -18,15 +18,7 @@ import type {
 import { isElaboration } from '../frontend/elaborated.ts';
 import type { Diagnostic } from '../diagnostics.ts';
 import { decodeDeclarationIdentity } from '../frontend/identity.ts';
-import {
-    freezeTree,
-    semanticRecord,
-    semanticUnion,
-    semanticNeeds,
-    needsProperty,
-    throwsProperty,
-} from '../frontend/elaborated.ts';
-import { Solver, type Ty, type Scheme } from '../frontend/types.ts';
+import { freezeTree, semanticRecord, semanticUnion } from '../frontend/elaborated.ts';
 import { builtinTypes, preludeConstructors } from '../frontend/builtins.ts';
 import { BackendDiagnostic } from '../backend/target.ts';
 import { importScheme } from '../core/ir-scheme.ts';
@@ -36,7 +28,6 @@ import type { LoweringMemo } from '../cache-types.ts';
 export { importScheme } from '../core/ir-scheme.ts';
 import { verifyElaboration } from '../frontend/verify-elaboration.ts';
 import { verifyTypedProgram } from './verify-ir.ts';
-import { effectSealer, schemeEffects } from '../frontend/elaborated.ts';
 import {
     encodeInt,
     encodeNumber,
@@ -1732,6 +1723,7 @@ export function lowerTypedProgram(
     const lower = lowering?.lowerer(imports);
     const program: TypedProgram = {
         schemaVersion: 1,
+        phase: 'checked',
         ...(nominalTypes ? { nominalTypes: structuredClone(nominalTypes) } : {}),
         imports: structuredClone(imports),
         // Units are frozen and share only frozen (elaboration) or freshly built data, so they

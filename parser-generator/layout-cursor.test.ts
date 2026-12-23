@@ -7,18 +7,15 @@ import { extractBaseline, type ArchivedBaseline } from './archived-baseline.ts';
 import { directShape, oracleShape } from './layout-oracle.ts';
 import { sourceFromNode } from './legacy-input.ts';
 import { dsl, readSourceLayout, readSourceLayoutTolerant, type Node } from './lexer.ts';
-import { compileLayout, defaultLayout, type CompiledLayout, type LayoutLevel } from './layout.ts';
+import { compileLayout, defaultLayout, type LayoutLevel } from './layout.ts';
 import {
     LayoutSession,
     atomAt,
     atomCount,
     bounded,
-    isRange,
     rangeSpan,
     sequenceRange,
     sliceRange,
-    type LayoutInput,
-    type SequenceRange,
 } from './layout-cursor.ts';
 
 const ORACLE = '5589c38';
