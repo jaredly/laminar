@@ -52,7 +52,7 @@ import {
     rewrapped,
 } from './typed-ir.ts';
 import { diverges } from '../ir-unwind.ts';
-import { readOnlyLenses, type ReadOnlyLenses } from './read-only.ts';
+import { INDEX_DEFINITION, readOnlyLenses, type ReadOnlyLenses } from './read-only.ts';
 import { erasedCases } from '../lowering/erase-unions.ts';
 import { runtimeImportErrors } from '../runtime-imports.ts';
 import { isHostService } from '../host-services.ts';
@@ -490,6 +490,12 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
             if (t.effects) validEffects(t.effects);
             validType(t.read);
             validType(t.write);
+            // Canonical, as in `verifyElaboration`: a read-only lens writes what it reads.
+            if (t.lensMode === 'read') {
+                if (t.replaceable !== false) fail('A read-only lens is replaceable');
+                if (JSON.stringify(t.write) !== JSON.stringify(t.read))
+                    fail('A read-only lens writes a type other than its read type');
+            }
         } else fail('Invalid semantic mode');
     };
     // `typeKey` ignores who owns what inside a function type, because the compiled code does
@@ -740,6 +746,9 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
             if (!loan.owners && shared.has(loan.place)) fail('A shared value is borrowed');
         /** The lenses of the body being verified that are only read. */
         let reading: ReadOnlyLenses = { places: shared, lenses: new Set() };
+        /** The values of `INDEX_DEFINITION`, and the loans of read-only lenses. */
+        const indexCallees = new Set<string>(),
+            readLoans = new Set<string>();
         /** The focus of `loan` may be a shared place only if its lens is of nothing else. */
         const checkSharedFocus = (place: string, lens: string, refs: SlotRef[]): void => {
             if (!shared.has(place)) return;
@@ -1523,6 +1532,8 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
             taskOperation?: string,
             /** A marked call carries its error past the unit boundary, where nothing catches it. */
             uncaught = false,
+            /** `v[i]`: see `INDEX_DEFINITION`, the one callee that takes a read-only lens writable. */
+            indexing = false,
         ): Cap | undefined => {
             if (f.args.length !== args.length) fail('Call arity mismatch');
             supplies(ambient, f.needs, origin);
@@ -1557,6 +1568,17 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                         fail('Overlapping call lenses', origin);
                     lent.push(...refs);
                     const parameter = f.args[index];
+                    // Passing a read-only lens where it may write: the callee type at this call
+                    // decides. Only `v[i]` may, since its result is read-only in turn.
+                    const onlyRead = reading.lenses.has(id) || v.type.lensMode === 'read';
+                    if (
+                        checksOwnership &&
+                        onlyRead &&
+                        parameter.tag === 'flow' &&
+                        parameter.lensMode !== 'read' &&
+                        !indexing
+                    )
+                        fail('A read-only lens is passed where it may be written', origin);
                     if (parameter.tag === 'flow' && parameter.lensMode === 'own') {
                         if (targets(c).length) fail('Moved lens borrows caller storage', origin);
                         // The callee now ends it, so this path is done with it.
@@ -1641,6 +1663,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                             cap: c,
                             type: v.type as SemanticFlow & { tag: 'flow' },
                         });
+                        if (reading.lenses.has(i.lens)) readLoans.add(i.loan);
                         continue;
                     }
                     if (
@@ -1651,6 +1674,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                         loan.parent !== c.slot.permit
                     )
                         fail('Invalid lexical loan acquisition');
+                    if (reading.lenses.has(i.lens)) readLoans.add(i.loan);
                     eq(read(s, c), (v.type as SemanticFlow & { tag: 'flow' }).read);
                     s.loans.set(i.loan, { cap: c, type: v.type as SemanticFlow & { tag: 'flow' } });
                     continue;
@@ -1778,6 +1802,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                     case 'global':
                         if (i.instance.definition.startsWith('constructor/'))
                             fail('Constructor signature used as a global value');
+                        if (i.instance.definition === INDEX_DEFINITION) indexCallees.add(i.out.id);
                         fits(irPlain(instantiate(i.instance)), i.out.type);
                         effectsFit(i.instance.type, valueType(i.out.type), i.origin);
                         break;
@@ -1922,6 +1947,8 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                             const id = i.from.loan,
                                 loan = loans.get(id) ?? fail('Unknown lens loan'),
                                 borrowed = s.loans.get(id) ?? fail('Lens loan is not held');
+                            if (readLoans.has(id) || t.lensMode === 'read')
+                                fail('A read-only lens is given', i.origin);
                             // An owned lens protects no storage but its own focus.
                             if (!loan.owners || loan.owners.length)
                                 fail('Only a lens that borrows nothing can move', i.origin);
@@ -1940,6 +1967,8 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                         } else {
                             const slot = { place: i.from.place, path: [] };
                             lexicalPlace(slot.place);
+                            if (reading.places.has(slot.place) || t.lensMode === 'read')
+                                fail('A read-only lens is given', i.origin);
                             const contract =
                                 s.held.get(slot.place) ?? fail('Place holds no owned lens');
                             if (!full(s, slot)) fail('Moved an unrestored lens', i.origin);
@@ -1961,7 +1990,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                             replacement = plain(take(s, i.value)),
                             c = cap(target);
                         const t = target.type as SemanticFlow & { tag: 'flow' };
-                        if (reading.lenses.has(i.lens))
+                        if (reading.lenses.has(i.lens) || t.lensMode === 'read')
                             fail('A read-only lens is written', i.origin);
                         if (t.replaceable === false)
                             fail('Whole-value replacement of a non-replaceable lens', i.origin);
@@ -1983,6 +2012,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                             i.origin,
                             i.taskOperation,
                             !!i.uncaught,
+                            indexCallees.has(i.callee),
                         );
                         if (computed) result.cap = computed;
                         break;
@@ -2009,6 +2039,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                             i.origin,
                             i.taskOperation,
                             !!i.uncaught,
+                            i.instance.definition === INDEX_DEFINITION,
                         );
                         if (computed) result.cap = computed;
                         break;
@@ -2042,6 +2073,9 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                         const initial = plain(take(s, i.initial));
                         const flow = i.out.type;
                         if (flow.tag !== 'flow') return fail('Temporary lens produced data');
+                        // Its cleanup writes the lens back, which a read-only lens never does.
+                        if (flow.lensMode === 'read')
+                            fail('A computed lens cannot be read-only', i.origin);
                         eq(initial, flow.read);
                         const record = u.bindings.find(
                             (b) => b.place === i.backing && b.declaration === i.origin,

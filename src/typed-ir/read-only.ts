@@ -22,7 +22,11 @@ export type ReadOnlyLenses = {
     readonly lenses: ReadonlySet<ValueId>;
 };
 
-const INDEX = `native/${vectorImports.index}`;
+/**
+ * `v[i]`, whose signature takes a writable lens but whose result is as read-only as what it
+ * indexes. It is the one callee a read-only lens may be passed to in writable position.
+ */
+export const INDEX_DEFINITION = `native/${vectorImports.index}`;
 
 /** `body` is the body of `fn`, or the entry of `unit` where there is no function. */
 export function readOnlyLenses(
@@ -56,7 +60,8 @@ export function readOnlyLenses(
     };
     const readOnly = (i: Exclude<Instruction, { op: 'bind' | 'borrow' }>): boolean => {
         if (i.out.type.tag === 'plain') {
-            if (i.op === 'global' && i.instance.definition === INDEX) indexing.add(i.out.id);
+            if (i.op === 'global' && i.instance.definition === INDEX_DEFINITION)
+                indexing.add(i.out.id);
             const type = i.out.type.value;
             if (type.tag === 'fn' && type.result.tag === 'flow' && type.result.lensMode === 'read')
                 reading.add(i.out.id);
@@ -75,7 +80,10 @@ export function readOnlyLenses(
                     (indexing.has(i.callee) && i.args.some((id) => lenses.has(id)))
                 );
             case 'native':
-                return i.instance.definition === INDEX && i.args.some((id) => lenses.has(id));
+                return (
+                    i.instance.definition === INDEX_DEFINITION &&
+                    i.args.some((id) => lenses.has(id))
+                );
             case 'scope':
             case 'case':
             case 'case-focus':

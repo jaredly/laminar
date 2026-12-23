@@ -351,7 +351,7 @@ Implementation notes:
   `mut` storage; elements, boxes and strings are not copied and no reference count changes.
 - Direct Wasm took an error it had caught for one thrown by the handler's first call; fixed here.
 
-### Phase 6: IR verification and execution (simple)
+### Phase 6: IR verification and execution (simple) ✅ complete
 
 Confirm the lens mode is erased safely after checking.
 
@@ -367,6 +367,25 @@ Confirm the lens mode is erased safely after checking.
 
 Exit: focused IR and backend tests pass; read-only samples produce identical output on supported
 targets.
+
+Implementation notes:
+
+- `verifyCall` refuses a read-only lens (`reading.lenses`, or a lens typed `read`) passed to a
+  parameter that is not `~A`, in `checksOwnership` programs only. The exemption is `v[i]`
+  (`INDEX_DEFINITION`, by `global` or direct `native`). In practice the earlier key check usually
+  reports `Value/lens type mismatch` first, since a read-only lens is non-replaceable and a
+  writable position is not; the new message is what a fixed writable position gets.
+- `give` refuses a read-only lens as the moved value or as the loan it moves; `swap` also checks
+  the lens's own type. A computed lens (`aslens`) typed `read` is refused. A read-only type must
+  write what it reads and be fixed (`validFlow`, as `verifyElaboration` does).
+- Not added: a check that a computed loan of a read-only lens writes nothing back. Its release
+  still runs the producer's restoration, which `write` checks as equal-only for shared places.
+- Known gap: the IR types a lens of a shared place, or the result of `v[i]` on a read-only lens,
+  as a plain writable lens (no `lensMode`). Protection depends on `readOnlyLenses`, not the type.
+  Fixing it means the checker's elaborated type, not the verifier, so it is left for later.
+- Execution: no new samples. `test/shared-lenses.test.ts` (`accepted`) runs read-only programs
+  that check owners are unchanged and copies match on reference, TS, direct Wasm, C and Go.
+  `test/readonly-lens-functions.test.ts` covers function boundaries on the same backends.
 
 ### Phase 7: Documentation and examples (simple)
 

@@ -11,6 +11,7 @@ import { cTestTarget } from './backend/test-target.ts';
 import { goTarget } from '../src/backend/target.ts';
 import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
 import { nestedBlocks, type Instruction, type IRBlock } from '../src/typed-ir/typed-ir.ts';
+import type { SemanticType } from '../src/core/semantic.ts';
 import { checkedEntry } from './backend/checked-entry.ts';
 import {
     checkSource,
@@ -695,6 +696,111 @@ describe('the typed IR', () => {
         Object.assign(parameter, { lensMode: 'read', replaceable: false });
         expect(instructions(f.body).some((i) => i.op === 'swap')).toBe(true);
         expect(() => verifyTypedProgram(p)).toThrow('A read-only lens is written');
+    });
+
+    /** Every instruction of every body in the program. */
+    const everything = (p: ReturnType<typeof program>): Instruction[] =>
+        p.units.flatMap((u) => [u.entry, ...u.functions.map((f) => f.body)].flatMap(instructions));
+    /** Make what an instruction produces a read-only lens, as the checker would have made it. */
+    const asReadOnly = (i: Instruction) => {
+        if (!('out' in i) || i.out.type.tag !== 'flow') throw Error('Expected a lens');
+        Object.assign(i.out.type, {
+            lensMode: 'read',
+            replaceable: false,
+            write: structuredClone(i.out.type.read),
+        });
+    };
+    /** The function type a `global` produces. */
+    const plainType = (i: Extract<Instruction, { op: 'global' }>): SemanticType => {
+        if (i.out.type.tag !== 'plain') throw Error('Expected a function value');
+        return i.out.type.value;
+    };
+    /** The first parameter of a function type, which is a lens. */
+    const firstLens = (t: SemanticType) => {
+        const arg = t.tag === 'fn' ? t.args[0] : undefined;
+        if (arg?.tag !== 'flow') throw Error('Expected a lens parameter');
+        return arg;
+    };
+    /** A net of the owned-lens tests, so that a lens of a call can be given on. */
+    const net = `fn accept(listener) { listener + 0 }
+fn closeHandle(fd) { let _ = fd\n () }
+fn recv(conn) { let _ = conn\n "" }
+fn connection(listener) ~{
+    lens fd <- accept(listener)
+    closeHandle(fd)
+}
+fn peek(mut ~conn) { recv(dup(~conn)) }
+fn handle(text, own ~conn) {
+    let request = peek(~conn)
+    let _ = request
+    ()
+}
+`;
+
+    it('is refused where a read-only lens is passed where it may be written', () => {
+        // A callee that takes its lens fixed and writable: the position a read-only one fits.
+        const p = program('fn w(mut ~n: mut ~Int) { dup(~n) }\nfn f(mut ~x: mut ~Int) { w(~x) }');
+        verifyTypedProgram(p);
+        const callee = body(p, '40w');
+        const fixed = (t: SemanticType) => {
+            firstLens(t).replaceable = false;
+        };
+        fixed(callee.functions[0]!.type);
+        fixed(callee.signature.type);
+        for (const i of instructions(callee.entry))
+            if (i.op === 'closure' && i.out.type.tag === 'plain') fixed(i.out.type.value);
+        const f = body(p, '40f');
+        for (const i of instructions(f.functions[0]!.body))
+            if (i.op === 'global' && i.out.type.tag === 'plain') {
+                fixed(i.out.type.value);
+                fixed(i.instance.type);
+            }
+        asReadOnly(instructions(f.functions[0]!.body).find((i) => i.op === 'acquire')!);
+        expect(() => verifyTypedProgram(p)).toThrow(
+            'A read-only lens is passed where it may be written',
+        );
+    });
+
+    it('is refused where a read-only lens is given', () => {
+        const p = program(`${net}fn f(l) { let x = ~connection(l)\n handle("a", ~x)\n 0 }\n0`);
+        verifyTypedProgram(p);
+        const give = everything(p).find((i) => i.op === 'give')!;
+        asReadOnly(give);
+        expect(() => verifyTypedProgram(p)).toThrow('A read-only lens is given');
+    });
+
+    it('is refused where a read-only lens is written, though its place is writable', () => {
+        const p = program('fn w(mut ~n: mut ~Int) { n := 3 }');
+        const w = body(p, '40w').functions[0]!;
+        asReadOnly(instructions(w.body).find((i) => i.op === 'acquire')!);
+        expect(() => verifyTypedProgram(p)).toThrow('A read-only lens is written');
+    });
+
+    it('is refused where a computed lens is read-only', () => {
+        const p = program(`${net}fn f(l) ~{ lens fd <- accept(l)\n  fd }\n0`);
+        verifyTypedProgram(p);
+        asReadOnly(everything(p).find((i) => i.op === 'aslens')!);
+        expect(() => verifyTypedProgram(p)).toThrow('A computed lens cannot be read-only');
+    });
+
+    it('is canonical: a read-only lens is fixed and writes what it reads', () => {
+        const p = program('fn f(s: State) { draw(~s) }');
+        // The read-only parameter of `draw`, as a call sees it.
+        const readOnly = (q: ReturnType<typeof program>) =>
+            instructions(body(q, '40f').functions[0]!.body).find(
+                (i): i is Extract<Instruction, { op: 'global' }> =>
+                    i.op === 'global' &&
+                    i.out.type.tag === 'plain' &&
+                    firstLens(i.out.type.value).lensMode === 'read',
+            )!;
+        const replaceable = structuredClone(p);
+        Object.assign(firstLens(plainType(readOnly(replaceable))), { replaceable: true });
+        expect(() => verifyTypedProgram(replaceable)).toThrow('A read-only lens is replaceable');
+        const widened = structuredClone(p);
+        firstLens(plainType(readOnly(widened))).write = { tag: 'con', name: 'Bool', args: [] };
+        expect(() => verifyTypedProgram(widened)).toThrow(
+            'A read-only lens writes a type other than its read type',
+        );
     });
 });
 
