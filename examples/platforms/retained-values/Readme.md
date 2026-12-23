@@ -1,7 +1,7 @@
 # `keeper`: a value kept across entries, by reference
 
-Stage 4 of the [platform retained value bindings plan](../../../docs/plans/platform-retained-value-bindings.md); results
-in [stage 4](../../../docs/plans/platform-retained-value-bindings-stage4.md). The smallest platform that shows what the
+Stage 4 of the [platform retained value bindings plan](../../../docs/done/platform-retained-value-bindings.md); results
+in [stage 4](../../../docs/done/platform-retained-value-bindings-stage4.md). The smallest platform that shows what the
 reference interface (ABI 3 on `ts-node` and `ts-browser`) does, with no UI and no schema:
 
 - The application declares `State`, an ordinary compound value (a record holding a list). The platform never looks

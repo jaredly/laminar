@@ -116,8 +116,8 @@ These are exported as `OUTCOME_STATUS`, `FATAL_CODES`, `LIFECYCLE_STATES`,
 
 ## ABI 3: the TypeScript reference interface
 
-Plan: [platform values by reference](plans/platform-retained-value-bindings.md); measurements in the
-[stage 6 note](plans/platform-retained-value-bindings-stage6.md); the platform author's view in the
+Plan: [platform values by reference](done/platform-retained-value-bindings.md); measurements in the
+[stage 6 note](done/platform-retained-value-bindings-stage6.md); the platform author's view in the
 [platform author guide](platform-author-guide.md#passing-values-by-reference-on-typescript-abi-3).
 
 `abiVersion: 3` is accepted on `ts-node` and `ts-browser` only (`abiAvailableOnProfile`). Anywhere else the validator

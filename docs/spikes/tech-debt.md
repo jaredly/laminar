@@ -404,7 +404,7 @@ type PlatformAuthority = {
 `PlatformAuthority` is explicit and immutable; it is not mixed into graph-loading
 options. `optionsFingerprint` takes `CheckOptions` plus the serialized authority and
 policy, not the whole graph options object. The implicit-main fields belong to the
-retiring implicit-main plan ([`retire-implicit-main.md`](../plans/retire-implicit-main.md)),
+retiring implicit-main plan ([`retire-implicit-main.md`](../done/retire-implicit-main.md)),
 not to the permanent graph API.
 
 ### 3.5 Post-checking adapters in `frontend/`
@@ -739,7 +739,7 @@ schema/boundary/config details itself. The `GraphOptions` split from section
 
 `src/implicit-main.ts` (98 lines) and the `implicitMain` fields threaded through
 `modules.ts`, `platform.ts`, `default-platform.ts`, and `document-cells.ts` are
-already the subject of [`retire-implicit-main.md`](../plans/retire-implicit-main.md).
+already the subject of [`retire-implicit-main.md`](../done/retire-implicit-main.md).
 Do not duplicate that work here; sequence it before or alongside the platform
 refactor so the platform checker does not need to preserve offset/`generatedStart`
 hacks.
@@ -1173,7 +1173,7 @@ happen before step 7 so cache decorators wrap a single pipeline instead of two.
 - [`shared-backend-core.md`](../done/shared-backend-core.md): shared imperative
   backend core for Go and C. Continue it; do not start a second backend-unification
   effort.
-- [`retire-implicit-main.md`](../plans/retire-implicit-main.md): remove implicit
+- [`retire-implicit-main.md`](../done/retire-implicit-main.md): remove implicit
   `main`, standalone mode, and the offset plumbing that complicates platform
   checking.
 - [`repl-improvements.md`](../done/repl-improvements.md): consolidates playground

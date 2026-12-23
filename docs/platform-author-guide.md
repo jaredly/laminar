@@ -1,6 +1,6 @@
 # Platform author guide
 
-Status: started in stage 1 of [platforms phase 6](plans/platforms-plan-phase6.md). It covers the
+Status: started in stage 1 of [platforms phase 6](done/platforms-plan-phase6.md). It covers the
 two boundaries a platform author needs first: what you can add with declarations and adapters
 alone, and where compiler work begins; stage 3 added a section on resources and vendored foreign code
 (`sqlite`) and stage 4 one on lending a host-owned resource to repeated entries (`sqlite-repl`) and stage 5 one on a single-backend request handler (`go-http`) and stage 6 one on application-supplied types and a host-held model (`tea-ui`) and stage 7 one on concurrent entries and host-triggered callbacks (`go-http`'s opt-in, `worker-queue`). Stage 8 added a section on distributing
@@ -10,7 +10,7 @@ bundles (a lockfile, verification, diamond dependencies). The retained-value bin
 [`examples/platforms/author-walkthrough`](../examples/platforms/author-walkthrough/Readme.md); the
 CI check that keeps this guide honest is `test/platforms/phase6-extensibility.test.ts`.
 
-Background: [the platforms plan](plans/platforms-plan.md) (design),
+Background: [the platforms plan](done/platforms-plan.md) (design),
 [host bindings API](host-bindings-api.md) and [assembly](host-bindings-assembly.md) (the
 boundary the generated code implements), and the
 [`portable-cli`](../examples/platforms/portable-cli/Readme.md) example for the normal commands.
@@ -506,7 +506,7 @@ JavaScriptCore in a browser are not measured, so the cap is not advertised for t
 - **Copy cost.** For ABI 1 and 2 the policy is `deep-copy-at-boundary`: inputs are borrowed and copied, outputs are
   copied into producer-owned storage (the outcome arena in C, fresh slices and pointees in Go, new objects in
   TypeScript), so each crossing is O(size of the value). For the structural tea-ui that was O(model + view) per
-  step (the [stage 6 measurements](plans/platform-retained-value-bindings-stage6.md) put it at about a quarter of a
+  step (the [stage 6 measurements](done/platform-retained-value-bindings-stage6.md) put it at about a quarter of a
   step at 1000 items). On the TypeScript profiles the reference interface (ABI 3) removes the copy entirely; see
   [Passing values by reference on TypeScript](#passing-values-by-reference-on-typescript-abi-3). C, Go and Wasm
   keep the copy.
@@ -694,7 +694,7 @@ entry* (what a host may pass in, how often it may enter) is the compiler's.
   (`LM_STATUS_LIFECYCLE_ERROR`, "entry is not available") and ts-node throws `LifecycleError` with the same
   message when an entry starts while another runs, for instance from a hosted operation that calls back
   into the program. Hosts that want more concurrency use more instances (the
-  [concurrency contract](plans/platforms-phase6-concurrency-contract.md)).
+  [concurrency contract](done/platforms-phase6-concurrency-contract.md)).
 - **An unexpected failure is not cleaned up by the program.** A trap or a host failure runs no Laminar
   cleanup: the host destroys a poisoned native instance, finalizes what the entry left, rolls back the
   open transaction on the lent connection and continues with a fresh instance and the same handle.
@@ -733,7 +733,7 @@ loader) is listed in the plan's Stage 4 findings; the phase-6 opening compiler r
 Stage 7 ([`go-http`](../examples/platforms/go-http/Readme.md) `-concurrency`,
 [`worker-queue`](../examples/platforms/worker-queue/Readme.md); tested by
 `test/platforms/phase6-concurrency.test.ts`) needed no compiler work. The rules come from the
-[concurrency contract](plans/platforms-phase6-concurrency-contract.md); what an author does with them:
+[concurrency contract](done/platforms-phase6-concurrency-contract.md); what an author does with them:
 
 - **Concurrency is a host choice, not a manifest field.** A Go host that wants overlap keeps one instance per
   in-flight entry and bounds the number (a semaphore: `go-http -concurrency N`, `worker-queue -workers N`);
@@ -773,7 +773,7 @@ Stage 7 ([`go-http`](../examples/platforms/go-http/Readme.md) `-concurrency`,
   validate), so status 0 is ok and 3 a rejected message (the model it was given comes back with its view). A step
   therefore costs what `update` and `view` cost, whatever the model's size. Under the structural ABI 1 each crossing
   copied and validated the value (`deep-copy-at-boundary`), which at 1000 items was about a quarter of a step;
-  [the measurements](plans/platform-retained-value-bindings-stage6.md) compare the two.
+  [the measurements](done/platform-retained-value-bindings-stage6.md) compare the two.
 - **Persistence is a separate, off-the-hot-path entry pair.** `platformSave(model)` returns the canonical snapshot
   bytes of the model's derived schema (`status` 4 when it cannot be encoded, for example an infinite `Float`) and
   `platformLoad(bytes)` returns a `Step` for a saved model (`status` 1 with the schema errors for bad bytes, because
@@ -881,8 +881,8 @@ depth) and reports `transport-truncated`, `transport-trailing`, `transport-tag` 
 
 ## Passing values by reference on TypeScript (ABI 3)
 
-Plan: [platform values by reference](plans/platform-retained-value-bindings.md); results and measurements in the
-[stage 6 note](plans/platform-retained-value-bindings-stage6.md). Runnable examples:
+Plan: [platform values by reference](done/platform-retained-value-bindings.md); results and measurements in the
+[stage 6 note](done/platform-retained-value-bindings-stage6.md). Runnable examples:
 [`tea-ui`](../examples/platforms/tea-ui/Readme.md) (a UI loop) and
 [`retained-values`](../examples/platforms/retained-values/Readme.md) (no UI, no schema, a hosted callback).
 
@@ -1075,7 +1075,7 @@ migration, and `git show 1eee99e:examples/platforms/tea-ui` is the same platform
 ### What it costs
 
 Measured on tea-ui's todo application (optimized, no tracing, same workloads, three arms; the full tables, spreads,
-raw data and reproduction commands are in the [stage 6 note](plans/platform-retained-value-bindings-stage6.md)): an
+raw data and reproduction commands are in the [stage 6 note](done/platform-retained-value-bindings-stage6.md)): an
 entry that only passes a model or a view takes about 5 ns whatever its size (the structural ABI took 87 us for a
 1000-item model and 439 us for its view); the shipped step is 1.5 to 2 times faster; a full frame (step plus rendering)
 is about 2 times faster, partly because the structural renderer also built JSON text for every message. A renderer

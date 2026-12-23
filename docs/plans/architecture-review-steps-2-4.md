@@ -84,7 +84,7 @@ hashes of the TypeScript boundary golden files changed.
 
 Decision: this phase moves no files. The review asks for the rule first, so moves can be seen to help.
 
-## Phase 5: documentation link check (simple) (step 3, finding 12)
+## Phase 5: documentation link check (simple) (step 3, finding 12) — done
 
 - Add `test/docs-links.test.ts`: every relative link in a tracked `.md` file outside `docs/done/`
   leads to a file that exists, and a `#fragment` on a link to Markdown to a heading that exists, by

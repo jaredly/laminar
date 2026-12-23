@@ -3,8 +3,8 @@
 > **Historical.** The API this spike proposed (an opt-in retained session with private storage, explicit
 > close and transactional commit) was not built. Task 06 was implemented as passing the program's runtime
 > values by reference (ABI 3 on the TypeScript profiles): see the
-> [plan](../../docs/plans/platform-retained-value-bindings.md) and its
-> [measurements](../../docs/plans/platform-retained-value-bindings-stage6.md). The spike's observations
+> [plan](../../docs/done/platform-retained-value-bindings.md) and its
+> [measurements](../../docs/done/platform-retained-value-bindings-stage6.md). The spike's observations
 > (module state persists across entries, rendering dominates) remain accurate; its measurements compare with
 > a snapshot loop that no longer exists, and its recommendation is superseded. The spike script copies tea-ui
 > and was written against the structural ABI, so it is not expected to run against the shipped platform.
