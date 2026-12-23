@@ -408,7 +408,7 @@ fn area(mut s) {
 fn total(mut t) {
     match t {
         mut Tree.Two(a, b) -> total(a) + total(b)
-        ...r -> match r {
+        ...r -> match dup(r) {
             mut One(n) -> n
             Leaf -> 0
         }
@@ -423,7 +423,7 @@ total(Tree.Two(Tree.One(4), Tree.Two(Tree.Leaf, Tree.One(5))))`,
 all :: (mut AB) => mut String
 fn all(mut x) {
     match x {
-        ...r -> match r {
+        ...r -> match dup(r) {
             mut A(s) -> s
             B -> "b"
         }
@@ -445,7 +445,7 @@ fn none(mut x) {
 fn finish(mut s) {
     match s {
         mut Step.Run(f) -> f()
-        ...r -> match r {
+        ...r -> match dup(r) {
             mut Done(v) -> v
             mut More(n) -> n
         }

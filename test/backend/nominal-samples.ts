@@ -13,7 +13,7 @@ export const nominalSamples = [
     { name: 'none arm', source: 'match None {mut Some(x) -> x; None -> 0}', expected: 0 },
     {
         name: 'recursive tree sum',
-        source: `${tree}fn sum(t) {match t {Tree.Leaf -> 0; Node(l, x, r) -> sum(l) + x + sum(r)}}\nsum(Node(Node(Leaf, 1, Leaf), 2, Node(Leaf, 3, Leaf)))`,
+        source: `${tree}fn sum(mut t) {match t {Tree.Leaf -> 0; mut Node(l, x, r) -> sum(l) + x + sum(r)}}\nsum(Node(Node(Leaf, 1, Leaf), 2, Node(Leaf, 3, Leaf)))`,
         expected: 6,
     },
     {

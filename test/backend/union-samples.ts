@@ -328,7 +328,7 @@ fn make(mut n) {
         source: `fn upgrade(mut x) {
     match x {
         mut Old(v) -> New(v)
-        ...others -> others
+        ...others -> dup(others)
     }
 }
 fn make(mut n) {
@@ -355,8 +355,9 @@ fn f(mut x) {
     match x {
         A -> 1
         ...r -> {
+            let mut held = dup(r)
             let mut g = fn (mut n) {
-                n + none(dup(r))
+                n + none(held)
             }
             apply(g, 2)
         }
@@ -374,7 +375,7 @@ fn amount(mut x) {
             [] -> 0
             mut [y, ..._] -> y
         }
-        ...r -> match r {
+        ...r -> match dup(r) {
             mut Held(b) -> match b {
                 mut Box(n) -> n
             }

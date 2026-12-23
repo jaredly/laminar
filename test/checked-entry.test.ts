@@ -1,6 +1,7 @@
 import { expect, it } from 'bun:test';
 import { checkedEntry, returned } from './backend/checked-entry.ts';
-import { checkSource } from './backend/checked-source.ts';
+import { runJs } from '../src/backends/js/emit.ts';
+import { checkSource, compileLinear } from './backend/checked-source.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 
 it('reports checked failures distinctly from every successful corpus value', () => {
@@ -13,6 +14,14 @@ it('reports checked failures distinctly from every successful corpus value', () 
     });
     expect(failed).not.toEqual(returned(0));
     expect(() => checkSource('1 / 0')).toThrow('Nothing catches DivisionByZero');
+});
+
+it('moves the caught error into the linear result in both syntaxes', () => {
+    for (const pure of [false, true]) {
+        const source = checkedEntry('1 / 0', { pure });
+        const reference = executeTypedProgram(checkSource(source, { pure }));
+        expect(runJs(compileLinear(source, { pure }))).toEqual(reference);
+    }
 });
 
 it('keeps declarations, integer pragmas, and trailing comments intact', () => {

@@ -1022,7 +1022,7 @@ describe('printed linear IR', () => {
     ];
     for (const { name, source, wrap } of groups)
         it(name, () => {
-            const checked = wrap ? checkedEntry(source) : source;
+            const checked = wrap ? checkedEntry(source, pureOptions) : source;
             const program = compileLinear(checked, pureOptions);
             expect(`\n${source}\n---\n${printLinearProgram(program)}\n`).toMatchSnapshot();
             let output = '';

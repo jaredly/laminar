@@ -179,7 +179,7 @@ export const vectorSamples = [
     },
     {
         name: 'vector of functions',
-        source: '{let mut v = [:print:]\n let f = ~v[0]\n let mut g = f\n f := fn (s) print(s)\n g("hi")}',
+        source: '{let mut v = [:print:]\n let f = ~v[0]\n let mut g = f\n f := fn (_) print("replacement")\n g("hi")}',
         expected: null,
         output: 'hi\n',
     },

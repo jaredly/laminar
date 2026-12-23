@@ -23,7 +23,7 @@ type Job := () ={![]}> Vector(Int)
 `;
 const code = (source: string, pure = false) => {
     try {
-        checkSource(checkedEntry(source), { pure });
+        checkSource(checkedEntry(source, { pure }), { pure });
     } catch (e) {
         if (e instanceof CompileError) return e.code;
         throw e;
@@ -172,7 +172,7 @@ describe('pure mode: the only functions a dependency holds are top-level ones', 
         ],
         ['data from a call', 'inject n = inc(1)\n (#n, #n)', [2, 2]],
     ])('accepts %s', (_, statements, result) => {
-        const checked = checkSource(checkedEntry(body(statements)), { pure: true });
+        const checked = checkSource(checkedEntry(body(statements), { pure: true }), { pure: true });
         expect(successfulValue(executeTypedProgram(checked, { stdout: () => {} }))).toEqual(
             result as never,
         );
