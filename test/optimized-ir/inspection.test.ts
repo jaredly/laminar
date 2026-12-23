@@ -10,6 +10,7 @@ import { verifyTypedProgram } from '@/src/typed-ir/verify-ir.ts';
 import { graphNodes, walkProgram } from '@/src/optimized-ir/walk.ts';
 import type { Instruction } from '@/src/typed-ir/typed-ir.ts';
 import { inspectSource } from '@/web/inspect.ts';
+import { checkPlaygroundSource } from '@/web/platform.ts';
 import { corpus } from '../backend/accepted-corpus.ts';
 import { checkedEntry } from '../backend/checked-entry.ts';
 import { captureReviewArtifacts, reviewMetrics } from './capture-stage7.ts';
@@ -24,9 +25,10 @@ for (const [name, source] of [
     ],
 ] as const) {
     test(`${name}: optimized print fixture agrees across inspection backends`, () => {
-        const checked = checkSource(source);
+        expect(printOptimizedProgram(optimizeTypedProgram(checkSource(source)))).toMatchSnapshot();
+        // The playground checks the source under its own path, which its ids start with.
+        const checked = checkPlaygroundSource(source, {}, false).program;
         const output = printOptimizedProgram(optimizeTypedProgram(checked));
-        expect(output).toMatchSnapshot();
         for (const backend of ['ts', 'c', 'go', 'wasm'] as const) {
             const view = inspectSource(source, backend, false);
             expect(view.error).toBeUndefined();

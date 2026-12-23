@@ -1,0 +1,2 @@
+f :: (a) => String
+fn f(x) x.show()

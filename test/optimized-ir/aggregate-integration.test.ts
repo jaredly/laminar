@@ -18,6 +18,7 @@ import { prepareProgram } from '@/src/optimized-ir/optimize.ts';
 import { verifyOptimizedProgram } from '@/src/optimized-ir/verify.ts';
 import { printOptimizedProgram } from '@/src/optimized-ir/print.ts';
 import { inspectSource } from '@/web/inspect.ts';
+import { checkPlaygroundSource } from '@/web/platform.ts';
 import { aggregateNames, exampleSource } from './aggregate-fixtures.ts';
 import { decomposedMetrics } from './aggregate-metrics.ts';
 import { formatted } from './capture-aggregate.ts';
@@ -158,13 +159,16 @@ for (const name of ['bump', 'deep-update', 'errors'])
         // `errors` is a platform application now; the playground reports that (Stage 3), while
         // this fixture is the pre-migration platformless body. The compiler paths above still
         // exercise its IR, and the other aggregate examples exercise the web inspection path.
-        if (name !== 'errors')
+        if (name !== 'errors') {
+            const checked = checkPlaygroundSource(source, {}, false).program;
+            const optimized = printOptimizedProgram(prepareProgram(checked));
             for (const target of ['ts', 'c'] as const) {
                 const inspected = inspectSource(source, target, false);
                 expect(inspected.error).toBeUndefined();
-                expect(inspected.optimized).toBe(printOptimizedProgram(prepareProgram(program)));
+                expect(inspected.optimized).toBe(optimized);
                 expect(inspected.linear).toBe('');
             }
+        }
         expect(program).toEqual(original);
     }, 120_000);
 

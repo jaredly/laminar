@@ -1,0 +1,5 @@
+type error [changing-specialization-recursion]: Method requirements do not terminate: Box(N).show -> Box(N).show
+  --> codes/changing-specialization-recursion.lm:10:1
+     |
+  10 | render(Box.(N.(1)))
+     | ^^^^^^^^^^^^^^^^^^^

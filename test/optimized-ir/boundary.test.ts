@@ -27,6 +27,7 @@ import { graphNodes, walkProgram } from '@/src/optimized-ir/walk.ts';
 import type { OptimizedProgram } from '@/src/optimized-ir/optimized-ir.ts';
 import { printTypedProgram } from '@/src/typed-ir/print-typed.ts';
 import { inspectSource } from '@/web/inspect.ts';
+import { checkPlaygroundSource } from '@/web/platform.ts';
 import { differential } from './observations.ts';
 import { witnesses } from './fixtures.ts';
 
@@ -199,11 +200,12 @@ test('native/concrete/library paths and root metadata survive the same boundary'
 });
 
 test('inspection adds optimized IR while retaining typed/linear/concrete views', () => {
+    const checked = checkPlaygroundSource('42', {}, false).program;
     for (const backend of ['ts', 'c'] as const) {
         const inspection = inspectSource('42', backend, false);
         expect(inspection.error).toBeUndefined();
-        expect(inspection.typed).toBe(printTypedProgram(checkSource('42')));
-        expect(inspection.optimized).toBe(printOptimizedProgram(prepareProgram(checkSource('42'))));
+        expect(inspection.typed).toBe(printTypedProgram(checked));
+        expect(inspection.optimized).toBe(printOptimizedProgram(prepareProgram(checked)));
         expect(inspection.linear).toBe('');
         if (backend === 'c') expect(inspection.concrete).not.toBe('');
     }

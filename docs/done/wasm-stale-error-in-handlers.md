@@ -1,6 +1,6 @@
 # Direct Wasm runs handlers and cleanups with a stale error
 
-**Status:** open. Difficulty: simple.
+**Status:** done (2026-12-22). Difficulty: simple.
 
 Found by the [architecture review](../spikes/architecture-review.md#1-wasm-runs-handlers-and-cleanups-with-a-stale-error).
 Land it together with [random differential tests for Wasm and TypeScript](wasm-ts-random-differential-tests.md),
@@ -79,6 +79,14 @@ Both are in `src/backends/wasm/lower.ts`.
 A trial of 1 and 2 made both reproducers and seeds 0–159 of `throwsProgram` agree with the reference; the
 current code fails 97 of those 160. Fix 1 alone is not enough. The trial was reverted, and did not cover
 item 3 or the platform-boundary tests.
+
+## Outcome
+
+Fixes 1 and 2 landed as described, with regression tests in `test/wasm/pending-error.test.ts`.
+
+Item 3 needed no change. The entry thunks encode and dispose an error with the global still set, but no
+user code can run there: a boundary error is a `WasmWireType`, which is plain data and cannot hold a
+closure or a lens. Standalone `main` traps without running anything.
 
 ## Done when
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { throwProvenancePaths } from './backend/checked-source.ts';
+import { rootDefinition as definitionIn } from './root-identity.ts';
 import { siteLabel } from '../web/throw-labels.ts';
 import { inspectSource as inspectApplication } from '../web/inspect.ts';
 import { checkPlaygroundSource } from '../web/platform.ts';
@@ -7,7 +8,7 @@ import { compileWebWasm } from '../web/wasm-program.ts';
 import { backends, defaultBackend, replEngine } from '../web/backends.ts';
 import type { ReplCellEngine } from '../web/repl-protocol.ts';
 import { runWasm, runWasmValue } from '../src/backends/wasm/run.ts';
-import { playgroundSourcePath } from '../web/bundled-platforms.ts';
+import { playgroundMainPath, playgroundSourcePath } from '../web/bundled-platforms.ts';
 import { starterExamples } from '../web/starter-examples.ts';
 import '../web/bundled-platform-files.ts';
 import { readFileSync } from 'node:fs';
@@ -15,6 +16,9 @@ import { readFileSync } from 'node:fs';
 // These compiler fixtures inspect raw result expressions, not application entry points.
 const inspectSource = (source: string, backend: Parameters<typeof inspectApplication>[1]) =>
     inspectApplication(source, backend, false);
+
+/** The identity of a definition in custom source, which has the playground's own path. */
+const rootDefinition = (name: string) => definitionIn(name, playgroundMainPath);
 
 const inspectPure = (source: string, backend: Parameters<typeof inspectApplication>[1]) =>
     inspectApplication(source, backend, false, undefined, { pure: true });
@@ -80,7 +84,6 @@ it('retains checked IR when a backend has no entry to emit', () => {
 });
 
 import { starterExamples as playgroundExamples } from '../web/starter-examples.ts';
-import { rootDefinition } from './root-identity.ts';
 for (const [name, sample] of Object.entries(playgroundExamples)) {
     it(`checks the ${name} playground example under every backend`, () => {
         for (const backend of ['reference', 'c', 'go', 'wasm', 'ts'] as const) {

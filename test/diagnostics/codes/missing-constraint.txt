@@ -1,0 +1,5 @@
+type error [missing-constraint]: Add where [a.show : (a) => result] to the signature to call .show on its type variable
+  --> codes/missing-constraint.lm:2:11
+    |
+  2 | fn f(x) x.show()
+    |           ^^^^

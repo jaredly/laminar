@@ -148,6 +148,22 @@ impl Token {
         expect(executeTypedProgram(p)).toBe('secret');
     });
 
+    it('hides the opaque values that a constant holds when the constant is reported', () => {
+        const source = (result: string) => `type opaque Token := String
+type Holder(a) := {held: a}
+impl Token {
+ const value = Token.("secret")
+ const holder = Holder.({held: [value]})
+}
+const pair = (Token.value, [Token.value], {token: Token.value}, Has(Token.value), Token.holder)
+${result}`;
+        const reported = (result: string) =>
+            JSON.stringify(executeTypedProgram(checkProgram(root(source(result)))));
+        expect(reported('Token.value')).toBe('"<Token>"');
+        expect(reported('pair').match(/<Token>/g)).toHaveLength(5);
+        expect(reported('pair')).not.toContain('secret');
+    });
+
     it('resolves exported aliases in their defining file while hiding backing dependencies', () => {
         const files = {
             '/app/Token.lm': `${token.replace('impl Token {', 'impl Token {\ntype Alias(a) = Private(a)\n')}\ntype Private(a) = Token`,

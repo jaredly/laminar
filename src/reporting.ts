@@ -44,7 +44,13 @@ export function layoutReportingDescriptor(
 
 /** Metadata follows copies, never replaces the live payload or affects comparison. */
 export function markReported<T>(value: T, descriptor?: ReportingDescriptor): T {
-    if (descriptor && value && typeof value === 'object')
+    // A constant is marked before it is frozen, so what already has the marker is left alone.
+    if (
+        descriptor &&
+        value &&
+        typeof value === 'object' &&
+        reportedMarker(value) !== descriptor.opaque
+    )
         Object.assign(value, { $opaque: descriptor.opaque });
     return value;
 }
