@@ -1,6 +1,7 @@
 # Read-only lenses
 
 Status: proposed. This changes dual-mode lens syntax and adds a read-only lens capability.
+Follow-up task (not in this work): [lens mode polymorphism](../tasks/lens-mode-polymorphism.md).
 
 ## Is this a good idea?
 
@@ -133,7 +134,10 @@ A read-only lens has the read side of its source lens and no write side:
    separate writable version. Quantifying lens mode would touch solver generalization, function
    variance, and diagnostic defaults, and would recreate the ownership-polymorphism problem that
    owned lenses deliberately avoided; the benefit is only avoiding duplicated helpers and two
-   builtin signatures. Revisit only if read-only lens-returning helpers prove common.
+   builtin signatures. Revisit only if read-only lens-returning helpers prove common; the
+   follow-up [task](../tasks/lens-mode-polymorphism.md) tracks that work. To keep that future path
+   open, `lensMode` stays a solver `Ty` and the compatibility helper must accept unresolved mode
+   metas by unifying them before applying the concrete directional check.
 5. **IR carries the mode; lowering erases it for mut-backed lenses.** The mode belongs in
    `SemanticFlow`/typed IR so the verifier can reject `swap` and `give` through a read-only lens.
    A mut-backed read-only lens lowers as the existing borrowed lens pair with the same
@@ -228,6 +232,10 @@ Make read-only lenses compose across function boundaries, with concrete modes on
   read-only lenses, while `fst`, `Vector.slice`, and `Vector.swapElements` stay writable.
   Document that read-only code uses direct field/index projection and destructuring instead of
   `fst`/`slice`.
+- Keep the compatibility helper written against `lensMode` as a `Ty`: if either side is an
+  unresolved meta, unify it; apply the one-way writable-to-read-only rule only to concrete modes.
+  This keeps the follow-up [mode-polymorphism task](../tasks/lens-mode-polymorphism.md) additive,
+  without exposing a mode variable in source yet.
 - Add call-boundary tests: `step`/`draw` game loop, read-only forwarding, writable weakening at a
   call, higher-order callback compatibility, branch joins, and rejection of read-only-to-writable
   calls and returns.
@@ -294,6 +302,6 @@ These are deliberate follow-ups, not missing pieces of the plan:
 - owned read-only lenses or capturing a read-only lens in a closure (including shared-backed
   views, which could safely retain a shared reference, but are kept non-escaping for now);
 - capability-polymorphic lens functions, including mode-preserving `fst`/`Vector.slice` (see
-  design decision 4);
+  design decision 4 and the [follow-up task](../tasks/lens-mode-polymorphism.md));
 - a pure-mode read-only syntax or default change;
 - runtime capability tags or optimizations unique to read-only lenses.
