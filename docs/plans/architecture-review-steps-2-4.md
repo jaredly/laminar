@@ -26,7 +26,7 @@ an updated snapshot or golden file is a sign of a mistake, unless the phase call
 Decision: required, not optional, so that a new producer cannot forget it. `effectsErased` stays:
 it is a separate fact, true part of the way through specialization.
 
-## Phase 2: internal errors keep their cause (simple) (step 2, finding 4)
+## Phase 2: internal errors keep their cause (simple) (step 2, finding 4) — done
 
 - `CompileError`'s `detail` takes a `cause`, passed to `Error` as the standard `cause` option.
 - One helper builds the internal diagnostic for both `internalDiagnostic` and the

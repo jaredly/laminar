@@ -3,7 +3,15 @@
 // `module-check.ts` can all depend on it without importing one another.
 import { BackendDiagnostic, CompileError } from '../core/errors.ts';
 import type { DocIndex } from './doc-comments.ts';
-import { excerpt, locate, spanAt, type Diagnostic, type SourceLocation } from '../diagnostics.ts';
+import {
+    excerpt,
+    locate,
+    spanAt,
+    type CompileStage,
+    type Diagnostic,
+    type SourceLocation,
+    type Span,
+} from '../diagnostics.ts';
 import type { SourceRegistry, SourceUnit } from '../sources.ts';
 import { Failed } from './recovery.ts';
 import { helpFor } from './help.ts';
@@ -44,20 +52,44 @@ import { TypeDiagnostic, type Scheme } from './types.ts';
 import { parseSource } from '../parse.ts';
 import { isUnrecoverable } from './policy.ts';
 
-/** A fault in the compiler, met while checking the item at `loc`. */
-function internalDiagnostic(source: string, loc: number, error: unknown): Diagnostic {
-    const { message, stack } = error as Error;
+/** A thrown value, as text and, when it is an `Error`, its stack. Anything may be thrown. */
+function thrown(error: unknown): { message: string; stack?: string } {
+    if (typeof error === 'object' && error !== null && 'message' in error) {
+        const { message, stack } = error as { message: unknown; stack?: unknown };
+        return {
+            message: typeof message === 'string' ? message : String(message),
+            ...(typeof stack === 'string' ? { stack } : {}),
+        };
+    }
+    try {
+        return { message: String(error) };
+    } catch {
+        return { message: 'a value that has no text' };
+    }
+}
+
+/**
+ * A fault in the compiler, which is a bug in it, met `where` (for example "while checking this
+ * item"). Its stack is the help under `LAMINAR_DEBUG`; otherwise the help says how to see it.
+ */
+export function internalFault(
+    stage: CompileStage,
+    where: string,
+    error: unknown,
+    span?: Span,
+): Diagnostic {
+    const { message, stack } = thrown(error);
     const environment = (globalThis as { process?: { env?: Record<string, string> } }).process?.env;
-    const span = spanAt(source, loc);
+    const debug = !!environment?.LAMINAR_DEBUG;
     return {
-        stage: 'type',
+        stage,
         code: 'internal',
-        message: `the compiler failed while checking this item. This is a bug in the compiler: ${message}`,
+        message: `the compiler failed ${where}. This is a bug in the compiler: ${message}`,
         ...(span ? { primary: { span } } : {}),
         related: [],
         help: [
-            environment?.LAMINAR_DEBUG && stack
-                ? stack
+            debug
+                ? (stack ?? 'no stack was recorded for the thrown value')
                 : 'set `LAMINAR_DEBUG=1` to see where the compiler failed',
         ],
     };
@@ -540,7 +572,7 @@ export function analyze(source: string, options: UnitCheckOptions) {
         const diagnostic =
             error instanceof TypeDiagnostic
                 ? typeDiagnostic(source, error)
-                : internalDiagnostic(source, loc, error);
+                : internalFault('type', 'while checking this item', error, spanAt(source, loc));
         problems.push(diagnostic);
         return diagnostic;
     };
@@ -1213,8 +1245,12 @@ export function backendError(
     program?: TypedProgram,
 ): CompileError {
     if (error instanceof CompileError) return error;
-    if (!(error instanceof BackendDiagnostic))
-        return new CompileError('backend', 'internal', (error as Error).message);
+    if (!(error instanceof BackendDiagnostic)) {
+        const fault = internalFault('backend', 'while compiling this program', error);
+        return typeof source === 'string'
+            ? CompileError.of(source, [fault], error)
+            : CompileError.inSources(source, [fault], 0, error);
+    }
     const origin = error.node
         ? program?.units.flatMap((u) => u.origins).find((o) => o.id === error.node)
         : undefined;
@@ -1261,6 +1297,6 @@ export function backendError(
         },
     ];
     return typeof source === 'string'
-        ? CompileError.of(source, diagnostics)
-        : CompileError.inSources(source, diagnostics);
+        ? CompileError.of(source, diagnostics, error)
+        : CompileError.inSources(source, diagnostics, 0, error);
 }
