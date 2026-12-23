@@ -164,6 +164,7 @@ function openFocus(
     const { written } = arm.focus!;
     const at = arm.body as Spot;
     const view = ctx.ownership.freshBinding(viewType(ctx, arm.pat));
+    view.root.readOnly = owner.root.readOnly;
     view.root.owners = [owner];
     view.root.protectedOwners = [owner];
     const loan: Borrow = { path: [], id: ctx.builder.borrow() };
@@ -238,7 +239,7 @@ export function lensCase(ctx: InferVisitContext, n: Lens & { type: 'case' }, env
             n.loc,
             'Matching a lens requires scoped restoration checking',
         );
-    const scrutinee = ctx.linear(n.value, env);
+    const scrutinee = scrutinize(ctx, n, env);
     if (!n.cases.length) ctx.error('empty-case', n.loc, 'Case requires at least one branch');
     ctx.nominal.hintPatterns(n.cases.map((arm) => arm.pat));
     const roots = [...new Set([...env.values()].map((b) => b.root))];
@@ -490,6 +491,15 @@ export function lensCase(ctx: InferVisitContext, n: Lens & { type: 'case' }, env
         },
     };
 }
+/** The value a match looks at; a borrowed match names its owner, which it only lends out. */
+function scrutinize(ctx: InferVisitContext, n: (Linear | Lens) & { type: 'case' }, env: Env): Ty {
+    const value = n.value as Linear;
+    // `normalizeBorrowed` makes the value of a borrowed match a bare copy of its owner's name,
+    // and only that is lent: anything else in the scrutinee is checked as it is written.
+    return n.cases.some((arm) => arm.focus) && value.type === 'id'
+        ? ctx.ownership.focused(() => ctx.linear(value, env))
+        : ctx.linear(value, env);
+}
 export function caseBody(
     ctx: InferVisitContext,
     n: Linear & { type: 'case' },
@@ -502,7 +512,7 @@ export function caseBody(
             n.loc,
             'Matching a lens requires scoped restoration checking',
         );
-    const scrutinee = ctx.linear(n.value, env),
+    const scrutinee = scrutinize(ctx, n, env),
         result = ctx.solver.fresh();
     if (!n.cases.length) ctx.error('empty-case', n.loc, 'Case requires at least one branch');
     ctx.nominal.hintPatterns(n.cases.map((arm) => arm.pat));

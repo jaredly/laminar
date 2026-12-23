@@ -39,6 +39,7 @@ import type {
     InferContext,
     OnceParameters,
     PathState,
+    ReadOnly,
     Root,
     RootEnds,
 } from './context.ts';
@@ -388,7 +389,51 @@ export class PlaceEnvironment implements RootEnds {
             b.root.type = this.closeWrappers(b.root.type, b.root.empty, loc);
         if (record) this.transition('write', b, before);
     }
+    /** The read-only place that any of `bindings` stands on, if one does. */
+    readOnlyOf(bindings: readonly Binding[]): ReadOnly | undefined {
+        return bindings.find((b) => b.root.readOnly)?.root.readOnly;
+    }
+    /**
+     * Writing through a read-only place, or moving out of it, which would empty it: refused
+     * where a body does it. `written` is how the body names the place, when that is not the
+     * lens parameter it is a part of.
+     */
+    refuseWrite(
+        readOnly: ReadOnly,
+        loc: number,
+        action: 'write' | 'move',
+        written?: string,
+    ): never {
+        const lens = `\`${readOnly.name}\``;
+        const place = `\`${written ?? readOnly.name}\``;
+        const source = readOnly.derived ? 'the lens it comes from' : lens;
+        const fix =
+            action === 'move'
+                ? `copy it with \`dup(~...)\`, or declare ${source} \`mut ~\``
+                : `declare ${source} \`mut ~\` to write through it`;
+        return this.context.error(
+            'readonly-lens-write',
+            loc,
+            `Cannot ${action === 'move' ? 'move out of' : 'write through'} ${place}: ${lens} is a read-only lens (\`~\`); ${fix}`,
+        );
+    }
+    /**
+     * Where the match of a borrowed lens names its owner as a value, which empties the owner
+     * only until the focus ends and puts back what it found. Nothing is moved, so that is
+     * allowed of a read-only owner too.
+     */
+    focused<T>(check: () => T): T {
+        const was = this.focusing;
+        this.focusing = true;
+        try {
+            return check();
+        } finally {
+            this.focusing = was;
+        }
+    }
+    private focusing = false;
     consume(b: Binding, loc: number): Ty {
+        if (b.root.readOnly && !this.focusing) this.refuseWrite(b.root.readOnly, loc, 'move');
         if (!b.path.length && b.replaceable)
             this.host.requireFlag(b.replaceable, loc, 'move it out');
         const type = this.get(b, loc);
@@ -403,6 +448,7 @@ export class PlaceEnvironment implements RootEnds {
         return type;
     }
     vacate(b: Binding, type: Ty, loc: number): void {
+        if (b.root.readOnly && !this.focusing) this.refuseWrite(b.root.readOnly, loc, 'move');
         const before = this.state(b.root);
         this.put(b, tuple(), loc, false, true);
         b.root.empty.push(b.path);

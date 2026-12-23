@@ -21,7 +21,27 @@ export type Borrow = {
     focus?: boolean;
 };
 export type OnceParameters = readonly number[] | undefined;
+/**
+ * What a read-only lens borrows from. A lens parameter written `~A` takes either, so its body
+ * knows `either`, and so does any view it makes. `mut` and `shared` are for the places a view
+ * is made over directly; nothing makes one yet, because a lens of a shared value is refused.
+ */
+export type LensSource = 'mut' | 'shared' | 'either';
+/** A place that may be read but not written or moved out of, and what says so. */
+export type ReadOnly = {
+    /** What names it in a message: the lens parameter it is, or an ancestor of it. */
+    name: string;
+    source: LensSource;
+    /** `name` is what a function result is, not a lens parameter that can be declared `mut ~`. */
+    derived?: true;
+};
 export type Root = {
+    /**
+     * Set when this place is the focus of a read-only lens, or a view of one. Every binding on
+     * the root, so every alias, projection and pattern name, reads it and cannot write it, move
+     * out of it or pass it on as a writable lens.
+     */
+    readOnly?: ReadOnly;
     /** Evidence for the function value currently occupying this whole place. */
     callsOnce?: OnceParameters;
     /** Provenance retained while this computed focus owns deferred restoration. */
@@ -96,6 +116,11 @@ export type View = {
     replaceable?: Ty;
     /** The lens mode: whether this lens may move to another holder; absent means writable borrowed. */
     lensMode?: Ty;
+    /**
+     * Set when the lens is read-only: its places cannot be written or moved out of. A view of
+     * a read-only lens is one, whatever builds it; there is no way to a writable lens from it.
+     */
+    readOnly?: ReadOnly;
     /** The binding that loses the lens if it moves; absent for a temporary. */
     holder?: Binding;
 };

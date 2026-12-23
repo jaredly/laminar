@@ -209,7 +209,7 @@ Implementation notes:
   go to a writable or owned parameter, and reads of a read-only parameter are unchecked in the
   body (Phase 3); returns, branch joins and function values are exact (Phase 4).
 
-### Phase 3: Read-only view checking for mutable storage (complex)
+### Phase 3: Read-only view checking for mutable storage (complex) ✅ complete
 
 Enforce read-only mode inside a body.
 
@@ -227,6 +227,22 @@ Enforce read-only mode inside a body.
 
 Exit: new `test/readonly-lenses.test.ts` covers accepted reads, projections, patterns, and copies,
 and rejects writes, moves, computed lenses, and closure capture.
+
+Implementation notes:
+
+- Read-only is a property of the `Root` (`Root.readOnly`, set by `lensParameter` for a `~A`
+  parameter), so every alias, projection, destructured name and borrowed-match view of it is
+  read-only without being tracked one by one. `View.readOnly` says the same of a view, and
+  `lens()` derives it from the targets or from a call result of read mode. Its `source` is
+  `'either'` for a parameter; `'mut'`/`'shared'` are for Phase 5.
+- Moves are refused in `PlaceEnvironment.consume`/`vacate`; `:=` in `assign`; a read-only lens
+  to a writable or owned parameter in `call.ts` (`lens-access-mismatch`); a writable result from
+  a read-only parameter in `checkLensBody`. A closure that captures one is `borrowed-capture`.
+- `dup`, `Vector.size` and `v[i]` keep their writable signatures (flipping `size`/`dup` would
+  break callbacks of unknown mode such as `apply(Vector.size, ~s)` before Phase 4's function-value
+  rule). `call.ts` lets a read-only lens through to those three native imports instead (`readers`),
+  and the view `v[i]` gives is read-only because its target is. Phase 4 should flip the signatures
+  and delete `readers`.
 
 ### Phase 4: Calls, returns, and function types (complex)
 

@@ -21,6 +21,7 @@ import {
     WRITE_LENS,
     OWNED,
     OWN_LENS,
+    READ_LENS,
     SHARED,
     endingAt,
     fn,
@@ -304,6 +305,13 @@ function captureValues(
         );
         const b = ctx.lookup(env, name, n.loc);
         if (!b.scheme) {
+            if (b.root.readOnly)
+                ctx.error(
+                    'borrowed-capture',
+                    (firstUses.get(name) as Spot | undefined)?.loc ?? n.loc,
+                    `Closure cannot borrow outer binding ${name}, which is part of the read-only lens \`${b.root.readOnly.name}\``,
+                    ctx.labelled(n as Spot, 'in this closure'),
+                );
             const once = !b.path.length ? b.root.callsOnce : undefined;
             const type = ctx.ownership.consume(b, n.loc),
                 captured = ctx.ownership.freshBinding(type);
@@ -447,6 +455,8 @@ function lensParameter(
     root.replaceable = permission;
     const effects = freshEffect();
     if (a.lensMode === 'own') root.root.ownedLens = { effects };
+    // A read-only parameter takes mutable or shared storage, so its body knows neither.
+    if (a.lensMode === 'read') root.root.readOnly = { name: parameterName(a), source: 'either' };
     ctx.effects.trace.lens(effects, {
         kind: 'parameter',
         name: names(a.pat)[0] ?? 'a lens',
@@ -460,6 +470,16 @@ function lensParameter(
     ctx.nominal.closeMatch([a.pat], n.loc);
     params.exits.push({ root, read, write });
     return flow(read, write, permission, parameterLensMode(a), effects);
+}
+
+/** How a message names a lens parameter: by its name, or by the names its pattern binds. */
+function parameterName(a: (Linear & { type: 'fn' })['args'][number]): string {
+    const bound = names(a.pat);
+    return a.pat.type === 'lens' && a.pat.inner.type === 'id'
+        ? bound[0]!
+        : bound.length
+          ? `(${bound.join(', ')})`
+          : 'a lens parameter';
 }
 
 /** A plain parameter, which is bound by its pattern. */
@@ -537,10 +557,20 @@ function checkLensBody(
             .some((t) => !exits.some((e) => e.root.root === t.root))
     )
         ctx.error('escaping-lens', n.loc, 'Returned lens must refer to a lens parameter');
+    // Only a function whose borrowed lenses are all read-only gives a read-only result, so a
+    // writable result cannot be a way to write through what some parameter only reads.
+    if (view.readOnly && ctx.ownership.resultOwnership(n) !== READ_LENS)
+        ctx.error(
+            'lens-access-mismatch',
+            n.loc,
+            `This function returns a lens of \`${view.readOnly.name}\`, which is read-only, as a writable one; every lens parameter it borrows must be read-only (\`~\`) for its result to be`,
+        );
     const read = view.read;
     // What ending the returned lens does is the caller's, not this body's.
     const returned = (ofResult = freshEffect());
     mayEndHere = hasBranch(lens);
+    // A read-only lens writes back what it read, so the result's write type is its read type.
+    if (ctx.ownership.resultOwnership(n) === READ_LENS) ctx.solver.unify(write, read, n.loc);
     ctx.effects.under(returned, () => view.put(write));
     const rests = new Set((view.provenance ?? view.targets).flatMap(owners).map((t) => t.root));
     const used = new Set(view.targets.flatMap(owners).map((t) => t.root));

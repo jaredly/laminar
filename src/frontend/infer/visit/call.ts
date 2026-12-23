@@ -36,7 +36,8 @@ import {
     type View,
 } from '../context.ts';
 import type { GroupMember, InferVisitContext } from './context.ts';
-import { lensArgument } from '../lens-mode.ts';
+import { lensArgument, lensName } from '../lens-mode.ts';
+import { vectorImports } from '../../normalize-vectors.ts';
 
 /** A call with the wrong number of arguments, said in terms of the call. */
 const miscounted = (
@@ -362,12 +363,14 @@ function checkArguments(
             // What the callee takes there: its signature, else what its type already says.
             const shape = resolved.parameters ?? ctx.solver.prune(callee.signature);
             const expected = shape.tag === 'fn' ? shape.args[i] : undefined;
+            if (view.readOnly) refuseWritableParameter(ctx, site, resolved, a.lens, view, expected);
             return lensArgument(ctx.solver, expected, {
                 read: view.read,
                 replacement,
                 replaceable: view.replaceable,
                 lensMode,
                 effects: passed,
+                readOnly: !!view.readOnly,
                 loc: a.lens.loc,
             });
         }
@@ -377,6 +380,49 @@ function checkArguments(
         return plain(passed, ctx.solver.freshMode());
     });
     return { args, passedTypes };
+}
+
+/**
+ * The runtime imports that take a lens and do not write through it. `dup` and `Vector.size`
+ * only read it, and `v[i]` only picks a part, which the view the call gives keeps read-only.
+ * Their signatures stay writable until function values weaken (a callback of unknown mode, as
+ * in `apply(Vector.size, ~s)`, is called with a writable lens), so the checker lets a
+ * read-only lens through to them instead.
+ */
+const readers: ReadonlySet<string> = new Set([
+    'native/dup',
+    'native/size',
+    `native/${vectorImports.index}`,
+]);
+
+/** A read-only lens cannot go where the callee may write through it, or take it over. */
+function refuseWritableParameter(
+    ctx: InferVisitContext,
+    site: Site,
+    resolved: Resolved,
+    source: Lens,
+    view: View,
+    expected: FlowTy | undefined,
+): void {
+    const mode = expected?.tag === 'flow' ? ctx.solver.lensMode(expected.lensMode) : 'unknown';
+    if (mode !== 'write' && mode !== 'own') return;
+    const { definition } = calleeIdentity(ctx, site, resolved);
+    if (definition !== undefined && readers.has(definition)) return;
+    const { node } = site;
+    const callee = node.type === 'id' || node.type === 'op' ? `\`${node.text}\`` : 'this function';
+    const written = lensName(source);
+    const parameter = view.readOnly!.derived
+        ? 'the lens it comes from'
+        : `\`${view.readOnly!.name}\``;
+    ctx.error(
+        'lens-access-mismatch',
+        source.loc,
+        `\`${written}\` is read-only (\`~\`), but ${callee} takes this lens as ${
+            mode === 'own' ? 'an `own ~`' : 'a `mut ~`'
+        } one, which it may ${mode === 'own' ? 'end or write' : 'write'} through. Declare ${parameter} \`mut ~\`${
+            mode === 'own' ? '' : ', or take a read-only lens (`~`) in the callee'
+        }`,
+    );
 }
 
 /** What the plain argument `a`, at `i` and of type `value`, is passed as. */

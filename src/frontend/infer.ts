@@ -1,4 +1,4 @@
-import { parameterLensMode } from './infer/lens-mode.ts';
+import { lensName, parameterLensMode } from './infer/lens-mode.ts';
 import { isHostService } from '../host-services.ts';
 import type { Diagnostic } from '../diagnostics.ts';
 import { movedBuiltinNames } from './builtin-table.ts';
@@ -8,6 +8,7 @@ import type {
     Env,
     InferOptions,
     PathState,
+    ReadOnly,
     Root,
     TypeDefinitions,
     View,
@@ -95,6 +96,7 @@ import {
     OWNED,
     WRITE_LENS,
     OWN_LENS,
+    READ_LENS,
     REPLACEABLE,
     SHARED,
     mapType,
@@ -2235,6 +2237,8 @@ export class Inferencer implements InferVisitContext {
                 return call(this, n, env, false).read;
             case 'assign': {
                 const view = this.lens(n.lens, env);
+                if (view.readOnly)
+                    this.ownership.refuseWrite(view.readOnly, n.loc, 'write', lensName(n.lens));
                 this.requireReplaceable(view, n.loc, 'assign to it');
                 const states = view.targets.map((b) => this.ownership.revision(b));
                 const value = this.linear(
@@ -2777,12 +2781,15 @@ export class Inferencer implements InferVisitContext {
         // A lens occurrence has its own replacement metavariable for tooling.
         const write = this.solver.fresh();
         this.record(n, flow(v.read, write, v.replaceable));
+        // A view of read-only places is read-only, however it is made.
+        const readOnly = this.readOnlyView(n, v);
         return {
             get read() {
                 return v.read;
             },
             replaceable: v.replaceable,
-            lensMode: v.lensMode,
+            lensMode: readOnly ? READ_LENS : v.lensMode,
+            readOnly,
             holder: v.holder,
             get empty() {
                 return v.empty;
@@ -2795,6 +2802,19 @@ export class Inferencer implements InferVisitContext {
                 v.put(t);
             },
         };
+    }
+    /**
+     * Whether the lens `n`, viewed as `v`, is read-only: it stands on a place that is, or the
+     * function that gave it says it is.
+     */
+    private readOnlyView(n: Lens, v: View): ReadOnly | undefined {
+        return (
+            v.readOnly ??
+            this.ownership.readOnlyOf([...v.targets, ...(v.provenance ?? [])]) ??
+            (v.lensMode && this.solver.lensMode(v.lensMode) === 'read'
+                ? { name: lensName(n), source: 'either' as const, derived: true as const }
+                : undefined)
+        );
     }
     private lensInner(n: Lens, env: Env): View {
         switch (n.type) {
@@ -3118,6 +3138,14 @@ export class Inferencer implements InferVisitContext {
                 const b = this.lookup(env, name, n.loc);
                 return b.scheme ? [] : [b];
             });
+        // Its cleanup runs wherever the lens ends, and may write through what it names.
+        const readOnly = this.ownership.readOnlyOf(dependencies);
+        if (readOnly)
+            this.error(
+                'readonly-lens-write',
+                n.loc,
+                `A computed lens (\`~{ ... }\`) cleans up through what it uses, so it cannot use \`${readOnly.name}\`, which is a read-only lens (\`~\`); declare it \`mut ~\` or copy it with \`dup(~${readOnly.name})\``,
+            );
         const record: (typeof this.builder.temporaryLenses)[number] = {
             node: this.builder.node(n),
             initial: this.builder.node(n.value),
