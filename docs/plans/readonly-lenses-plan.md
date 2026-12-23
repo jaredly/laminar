@@ -35,8 +35,8 @@ What is **not** worth doing now:
 - **Capability-polymorphic lens functions.** Do not infer or quantify lens modes (`fst` returning
   writable for writable input and read-only for read-only input). The cost and the reason to defer
   are in design decision 4.
-- **Promising zero-copy reads everywhere.** `dup(~x)` and scalar reads stay the explicit way to
-  obtain values; read-only lenses avoid copying the owner, not every element read.
+- **Promising zero-copy reads everywhere.** `dup(~x)` stays the explicit way to obtain values,
+  scalars included; read-only lenses avoid copying the owner, not every element read.
 
 The alternatives are weaker: mutable lens discipline has no enforcement, `dup` copies and lets
 values escape, and getter records are indirect and do not compose with lens projection or pattern
@@ -83,7 +83,9 @@ are dual-only errors. Existing owned-lens spelling in dual mode moves from `mut 
 
 A read-only lens has the read side of its source lens and no write side:
 
-- Reading a scalar, `dup(~x)`, or copying a copyable focus is allowed.
+- Reading is explicit: `dup(~x)` copies the focus, scalars included. A bare `x` or `x.n` is a
+  move, as it is through a writable lens, so it is rejected (decided after Phase 3; allowing
+  bare scalar reads would be a wider change to both kinds of lens).
 - `x := value`, replacing the whole focus, and moving out of the focus are rejected.
 - Field, index, and borrowed-pattern views of a read-only lens are themselves read-only.
 - Passing a read-only lens to another read-only parameter is allowed. Passing a writable lens to a
@@ -219,7 +221,7 @@ Enforce read-only mode inside a body.
   refinement.
 - Reject assignment through a read-only view (`assign` in `infer.ts`), whole-value movement or
   replacement (`visit/update.ts`), moving an aggregate focus out, and passing a read-only focus as
-  an owned or writable argument. Allow `dup(~x)`, scalar reads, and copies of copyable data.
+  an owned or writable argument. Allow `dup(~x)`, including of scalars.
 - Reject constructing a computed lens (`aslens`) over a read-only source and reject read-only
   type-changing lens annotations.
 - Add `readonly-lens-write` and `lens-access-mismatch` diagnostics in the checker's error table
