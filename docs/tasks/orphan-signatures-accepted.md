@@ -1,7 +1,7 @@
 # Some signatures with no implementation are accepted
 
 **Status:** open. Found while removing the second checking path
-([phase 7](../plans/architecture-review-steps-2-4.md)).
+([phase 7](../done/architecture-review-steps-2-4.md)).
 
 A signature that nothing implements is reported only when a test or an expression comes right after it.
 At the end of a file, or before another signature, `checkSource` accepts it without a diagnostic:

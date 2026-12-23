@@ -359,6 +359,9 @@ since that is true now and easy to lose.
 | 8    | Break up `lowerWasm`, then `emitOptimizedTs`, then the C and Go contexts (7)              | complex    |
 | 9    | One record per native operation (9)                                                       | complex    |
 
+Steps 1 to 4 are done (2026-12-23): see the [Wasm error fix](../done/wasm-stale-error-in-handlers.md)
+and the [plan for steps 2 to 4](../done/architecture-review-steps-2-4.md).
+
 Steps 1 to 4 are independent of each other. Step 5 before 6 makes the change to environments easier
 to see.
 

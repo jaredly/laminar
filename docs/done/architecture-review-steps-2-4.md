@@ -1,6 +1,6 @@
 # Architecture review, steps 2 to 4
 
-Status: in progress
+Status: done
 Source: [architecture review](../spikes/architecture-review.md#suggested-order), findings 3, 4, 6, 10, 11 and 12
 
 Step 1 of the review is separate work on another branch. These phases do not depend on it, and avoid
