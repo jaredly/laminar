@@ -1,7 +1,7 @@
 # Plan: generate the tree-sitter grammar and queries from `.cst` grammars
 
 Status: proposed 2026-12-01, revised 2026-12-22 for grammar-owned layouts. Phases 0 to 9 are done
-(phase 0 with a conditional go). Phase 10 is prepared, awaiting approval and a trial in Zed.
+(phase 0 with a conditional go). Phase 10 is applied locally and awaits a trial in Zed.
 
 ## Goal
 
@@ -358,7 +358,7 @@ Each phase ends with something that can be checked. Phase 0 decides whether phas
   parity. See [Phase 8 results](#phase-8-results).
 - **Phase 9: other queries (simple). Done 2026-12-23.** Generate brackets, indents, locals, outline, tags and
   runnables, each with a few fixtures. See [Phase 9 results](#phase-9-results).
-- **Phase 10: switch over (simple). Prepared 2026-12-23, awaiting approval and a trial in Zed.** Write
+- **Phase 10: switch over (simple). Applied 2026-12-23, awaiting a trial in Zed.** Write
   into the Zed directories and fix `tasks.json`. Remove `grammar-gleam.js`, the Gleam corpus tests, the
   old scanner and stale metadata. Document the workflow. Nothing in the real repositories has changed;
   see [Phase 10 results](#phase-10-results). Someone has to try the result in Zed.
@@ -1054,9 +1054,10 @@ expression, which is not a declaration, and the outline does not list it either.
 
 ## Phase 10 results
 
-Status: **prepared, awaiting approval and a trial in Zed.** Nothing in the real repositories has
-changed. Every change was made in clones, and the patch sets below apply to the real repositories as
-local commits. Nothing has been pushed, and both `origin` remotes still point to the Gleam upstreams.
+Status: **applied locally, awaiting a trial in Zed.** On 2026-12-23, after approval, the patches were
+applied on a local `tree-sitter-generated` branch in each repository: `b923b32` in
+`tree-sitter-laminar` and `bdb0a12` in `zed-gleam`, which pins it. `--check` passes against both and
+all 68 corpus cases pass. Nothing was pushed. The rest of this section records the rehearsal.
 
 **What is in this repo.**
 
