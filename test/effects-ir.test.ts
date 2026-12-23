@@ -14,7 +14,7 @@ const check = (text: string, files: Record<string, string> = {}) =>
         {
             host: new MemoryModuleHost(files),
             ...(needsLegacyTaskBindings(text) || Object.values(files).some(needsLegacyTaskBindings)
-                ? { platformSelection: legacyTaskSelection(true) }
+                ? { platformSelection: legacyTaskSelection() }
                 : {}),
         },
     );

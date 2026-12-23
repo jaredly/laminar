@@ -116,8 +116,6 @@ export type LensArgument = {
 export type InferOptions = Pick<PlatformAuthority, 'effectAliases' | 'selected'> & {
     /** Coordinator-certified task operations, independent of effect names. */
     spawnOperations?: ReadonlySet<string>;
-    /** Linear types exist, so a closure may take an owned lens or become linear. */
-    linearTypes?: boolean;
     /** Canonical defining-scope metadata used only while expanding a checked alias body. */
     aliasDefinitions?: TypeDefinitions;
     plainBinders?: ReadonlySet<number>;

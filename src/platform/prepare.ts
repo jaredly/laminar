@@ -64,7 +64,6 @@ export function preparePlatformProject(input: PlatformProjectInput) {
     const { resolvedServices, slots, compilerBindings } = resolveRuntimeServices(
         input.config,
         adapter.runtimeServices,
-        true,
         modules,
         extras,
     );

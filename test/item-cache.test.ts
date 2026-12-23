@@ -365,7 +365,7 @@ describe('the cache itself', () => {
 });
 
 describe('options fingerprint', () => {
-    const graph = { policy: { linearTypes: false }, ints: 'default' };
+    const graph = { ints: 'default' };
     const binding = (definition: string) => ({ scheme: { vars: [], type: 'Int' }, definition });
     const fingerprint = (options: SourceOptions, g = graph) => {
         const split = splitOptions(options);
@@ -389,7 +389,6 @@ describe('options fingerprint', () => {
             fingerprint({ serviceBindings: new Map([['spawn', binding('a')]]) as never }),
         ).not.toBe(fingerprint({ serviceBindings: new Map([['spawn', binding('b')]]) as never }));
         expect(fingerprint({}, { ...graph, ints: 'exact' })).not.toBe(base);
-        expect(fingerprint({}, { ...graph, policy: { linearTypes: true } })).not.toBe(base);
     });
 
     it('does not depend on the numbers the process-global counters gave effect sets', () => {

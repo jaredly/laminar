@@ -159,11 +159,7 @@ export function update(ctx: InferVisitContext, n: Linear & { type: 'update' }, e
                     ctx.error(
                         'type-mismatch',
                         item.loc,
-                        `Only a record can be spread, found ${printType(
-                            ctx.solver.resolve(row),
-                            undefined,
-                            ctx.options.linearTypes,
-                        )}`,
+                        `Only a record can be spread, found ${printType(ctx.solver.resolve(row))}`,
                     );
                 ctx.solver.markRow(row as Ty & { tag: 'meta' | 'rigid' });
                 for (const name of fields.keys()) ctx.solver.requireLacks(row, name, item.loc);

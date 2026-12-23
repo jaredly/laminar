@@ -123,7 +123,6 @@ export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedPr
         groupMemo,
         check,
         authority,
-        policy: graph.policy,
         ints: graph.ints,
     });
     for (const unit of graph.order) {
@@ -489,7 +488,6 @@ export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedPr
         try {
             const checked = analyzeUnit(unit.source, {
                 sources: graph.sources,
-                policy: graph.policy,
                 ...check,
                 ...authority,
                 items: unit.items,
@@ -561,7 +559,6 @@ export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedPr
                 ...checked.interface.types,
             ]);
             const aliases = new Inferencer(undefined, undefined, undefined, allTypes, {
-                linearTypes: graph.policy.linearTypes,
                 aliasDefinitions: metadata.implementation!.types,
             });
             const leaks: Diagnostic[] = [];
@@ -650,7 +647,6 @@ export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedPr
                     publicName: (path) => (path ? `${unit.typeName}.${path}` : unit.typeName!),
                     values: checked.interface.values,
                     types: new Map([...metadata.implementation!.types, ...allTypes]),
-                    marks: graph.policy.linearTypes,
                     named: new Set(types.values()),
                 });
                 if (unspecified.length && !defer)

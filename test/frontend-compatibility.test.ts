@@ -17,14 +17,13 @@ function verdict(
 ): string {
     const checked = analyzeProgram(
         { id: '/app/main.lm', path: '/app/main.lm', text },
-        { platformSelection: legacySelection(true) },
+        { platformSelection: legacySelection() },
     );
     const id = checked.rootScope.values.get(name)!;
     const entry = [...checked.root.interface.values.values()].find((v) => v.definition === id)!;
     try {
         const required = checked.root.elaborateSignature(signature);
         const result = isCompatible(entry.scheme, required, {
-            linearTypes: true,
             types: checked.root.interface.types,
             ...options,
         });
@@ -52,7 +51,7 @@ describe('isCompatible: shapes', () => {
         const result = isCompatible(entry.scheme, checked.root.elaborateSignature('() => Int'));
         if (result.compatible) throw new Error('expected a mismatch');
         expect(result.error.message).toBe(
-            'the definition must be `() => Int`, but it is `() => String`. They differ in the result, where `Int` is expected and `String` is found',
+            'the definition must be `() => Int`, but it is `() => mut String`. They differ in the result, where `Int` is expected and `String` is found',
         );
         expect(result.mismatch?.path.map((s) => s.kind)).toEqual(['parameter', 'result']);
     });

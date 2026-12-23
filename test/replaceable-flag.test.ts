@@ -119,7 +119,7 @@ describe('replaceable flag', () => {
             '(~Float) => ~Float',
         );
         expect(printType(fn([plain(number)], flow(number, con('Bool'), FIXED)))).toBe(
-            '(Float) => Float/=Bool',
+            '(mut Float) => Float/=Bool',
         );
     });
     it('cannot collide with a user-declared type name', () => {

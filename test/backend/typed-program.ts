@@ -54,9 +54,8 @@ export function typedProgram(
     const checker = new Checker(
         opts?.environment,
         undefined,
-        undefined,
         opts?.serviceBindings,
-        needsLegacyBindings(source) ? legacySelection(true) : undefined,
+        needsLegacyBindings(source) ? legacySelection() : undefined,
     );
     const elaborations = elaborateSource(source, checker);
     // As every compilation path gives it: the constants of the program evaluated.

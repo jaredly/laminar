@@ -17,7 +17,7 @@ import {
     type TopItem,
 } from './frontend/ast.ts';
 import { rewritePure } from './frontend/pure.ts';
-import { dualMode, declaredInts } from './frontend/mode.ts';
+import { declaredInts } from './frontend/mode.ts';
 import {
     schemaLibrarySource,
     schemaModuleId,
@@ -150,7 +150,6 @@ export function loadModuleGraph(
             help: [],
         });
     };
-    const policy = dualMode;
     const rootInts = declaredInts(rootSource.text);
     if (rootInts && typeof rootInts === 'object')
         fail('unknown-ints', `Unknown integer policy "${rootInts.invalid}"`, rootSource, 0);
@@ -498,7 +497,6 @@ export function loadModuleGraph(
         order,
         units,
         sources,
-        policy,
         ints,
         declaredInts: declaredIntegers,
         sourceRoot,

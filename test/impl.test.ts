@@ -10,7 +10,6 @@ import { ItemCache, sessionOf } from '../src/item-cache.ts';
 import { runTests, checkSource, CompileError } from './backend/checked-source.ts';
 import { captureUses } from '../src/frontend/captures.ts';
 import { prepareFile } from '../src/frontend/dependencies.ts';
-import { dualMode } from '../src/frontend/mode.ts';
 import { TypeDiagnostic } from '../src/frontend/types.ts';
 import type { Linear, TopItem } from '../src/frontend/ast.ts';
 
@@ -57,7 +56,7 @@ const only = (source: string) => {
 /** What `checkTypedFile` throws, which is the first thing it finds. */
 const fileCode = (source: string) => {
     try {
-        checkTypedFile(items(source), undefined, undefined, dualMode);
+        checkTypedFile(items(source));
     } catch (error) {
         if (error instanceof TypeDiagnostic) return error.code;
         throw error;

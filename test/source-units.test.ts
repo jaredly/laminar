@@ -6,7 +6,6 @@ import { backendError } from '../src/frontend/unit-check.ts';
 import { analyzeText } from './unit-items.ts';
 import { lowerTypedProgram } from '../src/typed-ir/lower-typed.ts';
 import { BackendDiagnostic } from '../src/backend/target.ts';
-import { pureMode } from '../src/frontend/mode.ts';
 import { rootDefinition } from './root-identity.ts';
 
 const a = { id: 'canonical/a', path: 'A.lm', text: 'fn a() { missingA }' };
@@ -34,7 +33,7 @@ it('keeps equal offsets and related marks in their own sources', () => {
 it('attributes analyzer failures to the explicit source identity', () => {
     for (const source of [a, b]) {
         try {
-            analyzeText(source, { sources: new SourceRegistry([a, b]), policy: pureMode });
+            analyzeText(source, { sources: new SourceRegistry([a, b]) });
         } catch (error) {
             expect(error).toBeInstanceOf(CompileError);
             expect((error as CompileError).render()).toContain(source.path);
@@ -48,7 +47,7 @@ it('attributes analyzer failures to the explicit source identity', () => {
 it('maps backend origins to the unit that supplied them', () => {
     const source = { ...b, text: 'fn b() { 42 }\nb()' };
     const sources = new SourceRegistry([a, source]);
-    const checked = analyzeText(source, { sources, policy: pureMode });
+    const checked = analyzeText(source, { sources });
     const program = lowerTypedProgram(
         checked.elaborations,
         checked.imports,
@@ -77,15 +76,11 @@ it('encodes declaration paths and source identities injectively', () => {
 
 it('returns checked metadata and keeps imported definitions out of native imports', () => {
     const sources = new SourceRegistry();
-    const first = analyzeText(
-        { id: 'a', path: 'A.lm', text: 'fn helper(x) { x }' },
-        { sources, policy: pureMode },
-    );
+    const first = analyzeText({ id: 'a', path: 'A.lm', text: 'fn helper(x) { x }' }, { sources });
     const second = analyzeText(
         { id: 'b', path: 'B.lm', text: 'helper(1)' },
         {
             sources,
-            policy: pureMode,
             interfaces: [first.interface],
         },
     );
@@ -116,13 +111,10 @@ it('does not silently replace an already registered source with different conten
 
 it('maps equal backend offsets in a combined program without mixing excerpts', () => {
     const sources = new SourceRegistry();
-    const left = analyzeText(
-        { id: 'left', path: 'Left.lm', text: 'fn f() { 41 }' },
-        { sources, policy: pureMode },
-    );
+    const left = analyzeText({ id: 'left', path: 'Left.lm', text: 'fn f() { 41 }' }, { sources });
     const right = analyzeText(
         { id: 'right', path: 'Right.lm', text: 'fn f() { 42 }' },
-        { sources, policy: pureMode },
+        { sources },
     );
     const program = lowerTypedProgram(
         [...left.elaborations, ...right.elaborations],
@@ -149,11 +141,11 @@ it('keeps checked snapshots independent and does not re-export imported metadata
     const sources = new SourceRegistry();
     const first = analyzeText(
         { id: 'first', path: 'First.lm', text: 'type First := Int\nfn f(x) { x }' },
-        { sources, policy: pureMode },
+        { sources },
     );
     const second = analyzeText(
         { id: 'second', path: 'Second.lm', text: 'f(1)' },
-        { sources, policy: pureMode, interfaces: [first.interface] },
+        { sources, interfaces: [first.interface] },
     );
     expect(second.interface.values.size).toBe(0);
     expect(second.interface.types.size).toBe(0);

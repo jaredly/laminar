@@ -13,7 +13,7 @@ import { legacySelection } from '../platforms/legacy-host.ts';
 /** Check and lower a program that has owned lenses and no shared reads, and verify it. */
 export function lowerOwned(source: string): LinearProgram {
     const program = lowerLinearProgram(
-        checkSource(source, { platformSelection: legacySelection(true) }),
+        checkSource(source, { platformSelection: legacySelection() }),
     );
     verifyLinearProgram(program);
     return program;

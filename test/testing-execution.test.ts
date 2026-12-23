@@ -19,7 +19,7 @@ const withOutput = <T extends { platform?: unknown; platformSelection?: unknown 
     needsInternalOutput(source) && !options.platform && !options.platformSelection
         ? {
               ...options,
-              platformSelection: legacySelection(true),
+              platformSelection: legacySelection(),
           }
         : options.platform || options.platformSelection
           ? options

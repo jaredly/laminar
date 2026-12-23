@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'bun:test';
 import { Checker } from '../src/frontend/check.ts';
-import { dualMode, pureMode } from '../src/frontend/mode.ts';
 import { prepareFile } from '../src/frontend/dependencies.ts';
 import { TypeDiagnostic, printScheme } from '../src/frontend/types.ts';
 import { highlightSource } from '../src/highlight.ts';
@@ -13,13 +12,12 @@ import {
 } from './platforms/test-host.ts';
 
 /** The printed scheme of every function, checked group by group. */
-const schemes = (source: string, mode: 'pure' | 'dual' = 'pure') => {
+const schemes = (source: string) => {
     const checker = new Checker(
         undefined,
         undefined,
-        mode === 'pure' ? pureMode : dualMode,
         undefined,
-        needsLegacyBindings(source) ? legacySelection(mode === 'dual') : undefined,
+        needsLegacyBindings(source) ? legacySelection() : undefined,
     );
     const prepared = prepareFile(
         parseSource(source).items.map((item) => {
@@ -34,15 +32,14 @@ const schemes = (source: string, mode: 'pure' | 'dual' = 'pure') => {
             group.map((f) => ({ ast: f.item, declaration: f.declaration })),
         );
         checker.publishGroup(members);
-        members.forEach((m, i) => (found[group[i]!.name] = printScheme(m.scheme, mode === 'dual')));
+        members.forEach((m, i) => (found[group[i]!.name] = printScheme(m.scheme)));
     }
     return found;
 };
-const scheme = (source: string, mode?: 'pure' | 'dual') =>
-    Object.values(schemes(source, mode)).at(-1)!;
-const code = (source: string, mode?: 'pure' | 'dual') => {
+const scheme = (source: string) => Object.values(schemes(source)).at(-1)!;
+const code = (source: string) => {
     try {
-        schemes(source, mode);
+        schemes(source);
     } catch (error) {
         if (error instanceof TypeDiagnostic) return error.code;
         throw error;
@@ -52,38 +49,38 @@ const code = (source: string, mode?: 'pure' | 'dual') => {
 
 describe('inferred effects', () => {
     it.each([
-        ['fn f() 1', '() ={![]}> Int'],
-        ['fn f() sleep(1)', '() ={!Sleep}> ()'],
-        ['fn f() sleep(1)\nfn g() f()', '() ={!Sleep}> ()'],
-        ['fn apply(g) g()', '(() ={a, !e}> b) ={a, !e}> b'],
-        ['fn apply(g) g()\nfn h() apply(fn () sleep(1))', '() ={!Sleep}> ()'],
-        ['fn apply(g) g()\nfn h() apply(fn () 1)', '() ={![]}> Int'],
+        ['fn f() 1', '() ={![]}> mut Int'],
+        ['fn f() sleep(1)', '() ={!Sleep}> mut ()'],
+        ['fn f() sleep(1)\nfn g() f()', '() ={!Sleep}> mut ()'],
+        ['fn apply(g) g()', '(() ={a, !e}> mut b) ={a, !e}> mut b'],
+        ['fn apply(g) g()\nfn h() apply(fn () sleep(1))', '() ={!Sleep}> mut ()'],
+        ['fn apply(g) g()\nfn h() apply(fn () 1)', '() ={![]}> mut Int'],
         // A variable a caller fills is still printed beside a callee limited to none.
         [
             'u :: (() ={![]}> (() ={!e}> ())) ={!e}> ()\nfn u(p) { p()() }',
             '(() ={![]}> () ={!e}> ()) ={!e}> ()',
         ],
         // A builtin used as a value keeps what it does.
-        ['fn h() sleep', '() ={![]}> (Int) ={!Sleep}> ()'],
+        ['fn h() sleep', '() ={![]}> mut (Int) ={!Sleep}> mut ()'],
     ])('%s', (source, expected) => expect(scheme(source).split(' where ')[0]).toBe(expected));
 
     it('shares what a recursion group does', () => {
         const found = schemes(
-            'fn a(n) { if !n == 0 then sleep(1) else b(n - 1) }\nfn b(n) { a(n) }',
+            'fn a(n) { if n == 0 then sleep(1) else b(n - 1) }\nfn b(n) { a(n) }',
         );
-        expect(found.a).toBe('(Int) ={!Sleep}> ()');
-        expect(found.b).toBe('(Int) ={!Sleep}> ()');
+        expect(found.a).toBe('(Int) ={!Sleep}> mut ()');
+        expect(found.b).toBe('(Int) ={!Sleep}> mut ()');
     });
     it('follows a dependency to what is injected for it', () => {
         expect(
-            scheme('fn go() #log(1)\nfn run() {\n inject log = fn (n) sleep(n)\n go()\n }', 'dual'),
+            scheme('fn go() #log(1)\nfn run() {\n inject log = fn (n) sleep(n)\n go()\n }'),
         ).toBe('() ={!Sleep}> mut ()');
     });
-    it.each(['dual', 'pure'] as const)('counts `spawn` in %s mode', (mode) => {
-        const found = scheme('fn f() { spawn(fn () sleep(1)) }', mode);
+    it('counts `spawn`', () => {
+        const found = scheme('fn f() { spawn(fn () sleep(1)) }');
         expect(found).toContain('Sleep');
         expect(found).toContain('Spawn');
-        expect(scheme('fn f() spawn', mode)).toContain('Spawn');
+        expect(scheme('fn f() spawn')).toContain('Spawn');
     });
 });
 
@@ -133,13 +130,12 @@ describe('written effects', () => {
 describe('constants', () => {
     // Mark a parsed function as the one that stands for a constant, which the checker takes
     // strictly: no error may escape it.
-    const constant = (source: string, mode: 'pure' | 'dual') => {
+    const constant = (source: string) => {
         const checker = new Checker(
             undefined,
             undefined,
-            mode === 'pure' ? pureMode : dualMode,
             undefined,
-            needsLegacyBindings(source) ? legacySelection(mode === 'dual') : undefined,
+            needsLegacyBindings(source) ? legacySelection() : undefined,
         );
         const items = parseSource(source).items.map((item) => {
             if (item.kind !== 'valid') throw new Error(`Parse failed: ${source}`);
@@ -166,7 +162,7 @@ describe('constants', () => {
         return 'accepted';
     };
 
-    describe.each(['dual'] as const)('in %s mode', (mode) => {
+    describe('constant effects', () => {
         it.each([
             ['fn c() 1', 'accepted'],
             // Using a function as a value, or making one, performs nothing.
@@ -193,7 +189,7 @@ describe('constants', () => {
                 'uncaught-error',
             ],
             ['c :: () => Int\nfn c() { throw Boom }', 'uncaught-error'],
-        ])('%s', (source, expected) => expect(constant(source, mode)).toBe(expected));
+        ])('%s', (source, expected) => expect(constant(source)).toBe(expected));
     });
 });
 
@@ -240,7 +236,7 @@ fn end(mut ~c) { peek(~c) }
 fn boom() { throw Boom }
 fn defer(mut ~c) { fn () end(~c) }
 `;
-    const last = (source: string) => scheme(lenses + source, 'dual').split(' where ')[0];
+    const last = (source: string) => scheme(lenses + source).split(' where ')[0];
 
     it.each([
         // Creating a lens performs its setup, and not its cleanup.
@@ -317,7 +313,7 @@ fn defer(mut ~c) { fn () end(~c) }
             'undeclared-effect',
         ],
         ['type Io = [Sleep]\nf :: (mut ~Int!Io) ={!Io}> ()\nfn f(mut ~c) ()', 'accepted'],
-    ])('%s', (source, expected) => expect(code(lenses + source, 'dual')).toBe(expected));
+    ])('%s', (source, expected) => expect(code(lenses + source)).toBe(expected));
 
     it.each([
         'fn f(mut ~c) end(~c)',
@@ -327,9 +323,9 @@ fn defer(mut ~c) { fn () end(~c) }
         'fn f(mut ~c) ~{ lens v <- dup(~c)\n c := v\n sleep(1) }',
         'fn f(mut ~a, mut ~b) ~(a, b)',
     ])('reads back the printed type of %s', (definition) => {
-        const printed = scheme(lenses + definition, 'dual');
+        const printed = scheme(lenses + definition);
         const signature = printed.split(' where ')[0];
-        expect(scheme(`${lenses}f :: ${signature}\n${definition}`, 'dual')).toBe(printed);
+        expect(scheme(`${lenses}f :: ${signature}\n${definition}`)).toBe(printed);
     });
 
     it.each([
@@ -372,7 +368,7 @@ impl Lib {
             { id: '/app/main.lm', path: '/app/main.lm', text: main },
             {
                 host: new MemoryModuleHost({ '/app/Lib.lm': lib }),
-                platformSelection: legacyTaskSelection(true),
+                platformSelection: legacyTaskSelection(),
             },
         );
     expect(check('import Lib\n{ let c = ~Lib.noisy()\n () }')).not.toThrow();

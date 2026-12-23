@@ -318,8 +318,6 @@ export class Inferencer implements InferVisitContext {
         );
         this.silenced = group.silenced;
         this.declarations = new Map(options.declarations);
-        this.solver.plainEntries = !!options.linearTypes;
-        this.solver.singleUseFunctions = !options.linearTypes;
         this.solver.declaredConstructors = [...new Set([...constructors.keys()].map(tagOf))];
         this.solver.nominalTypes = new Map(
             [...typeDefinitions].flatMap(([name, d]) =>
@@ -1776,8 +1774,7 @@ export class Inferencer implements InferVisitContext {
     }
     /** A value of this type is discarded here. */
     dropped(type: Ty, loc: number, message: string): void {
-        if (this.options.linearTypes)
-            this.solver.require('Droppable', type, loc, ['linear-unconsumed', message]);
+        this.solver.require('Droppable', type, loc, ['linear-unconsumed', message]);
     }
     /** The pattern of arm `at` of a match on a value of type `scrutinee`. */
     armPattern(arms: { pat: Pat }[], at: number, scrutinee: Ty, env: Env): void {
@@ -1836,8 +1833,6 @@ export class Inferencer implements InferVisitContext {
                 loc,
                 `Only a structural union has other cases to bind with \`...\`, and this is ${printType(
                     this.solver.resolve(t),
-                    undefined,
-                    this.options.linearTypes,
                 )}`,
             );
         const row = this.solver.prune(t.row);
@@ -1888,7 +1883,7 @@ export class Inferencer implements InferVisitContext {
                 return this.ownership.modeOf(n.body);
             case 'need':
                 // A plain binding's reads are shared; a dependency is read the same way.
-                return this.options.linearTypes ? SHARED : OWNED;
+                return SHARED;
             case 'case':
                 return join(n.cases.map((c) => c.body).filter((b) => !this.divergent.has(b)));
             case 'try':
@@ -2139,8 +2134,7 @@ export class Inferencer implements InferVisitContext {
             case 'inject': {
                 const entry = this.bindNeeds(this.linear(n.value, env), n.value.loc);
                 this.solver.selfContained(entry, n.value.loc);
-                if (this.options.linearTypes) this.copyableDependency(entry, n.value.loc);
-                else this.onlyTopLevelFunctions(n.value, entry, env);
+                this.copyableDependency(entry, n.value.loc);
                 const outer = this.ambient;
                 // In front of any outer entry of the same name, which it hides.
                 this.ambient = needs([{ name: n.name, type: entry }], outer);
@@ -2219,9 +2213,7 @@ export class Inferencer implements InferVisitContext {
                         `An element cannot be read straight from the constant \`${constant}\``,
                     );
                     error.help.push(
-                        this.options.linearTypes
-                            ? `copy it with \`let mut v = dup(${constant})\` first, then read it through a lens, as in \`!v[i]\``
-                            : 'bind it with `let` first, then read it through a lens, as in `!v[i]`',
+                        `copy it with \`let mut v = dup(${constant})\` first, then read it through a lens, as in \`!v[i]\``,
                     );
                     throw error;
                 }
@@ -2337,38 +2329,11 @@ export class Inferencer implements InferVisitContext {
         const free = (types: Ty[]) => types.some((t) => this.solver.free(t).has(id));
         return free(results) && !free(given);
     }
-    /**
-     * Pure mode: `#name` copies an entry each time, and a function value is never copied. A
-     * top-level function is the exception, since it can always be used again. So the only
-     * functions in an entry are ones named at the `inject`, alone or in data built there;
-     * whatever else goes in must hold no function.
-     */
-    private onlyTopLevelFunctions(n: Linear, type: Ty, env: Env): void {
-        if ((n.type === 'id' || n.type === 'op') && this.lookup(env, n.text, n.loc).scheme) return;
-        const parts =
-            n.type === 'tuple' || n.type === 'vector'
-                ? n.items
-                : n.type === 'record'
-                  ? n.fields.map((f) => f.value)
-                  : n.type === 'constructor'
-                    ? n.args
-                    : undefined;
-        if (parts) {
-            for (const part of parts)
-                this.onlyTopLevelFunctions(part, this.valueTypes.get(part)!, env);
-            return;
-        }
-        this.solver.require('Copyable', type, n.loc, [
-            'local-function-dependency',
-            'In pure mode the only functions a dependency can hold are top-level ones, named at the `inject`',
-        ]);
-    }
     private copyableDependency(type: Ty, loc: number): void {
-        if (this.options.linearTypes)
-            this.solver.require('Copyable', type, loc, [
-                'linear-dependency',
-                'A dependency is read any number of times, so it cannot be linear',
-            ]);
+        this.solver.require('Copyable', type, loc, [
+            'linear-dependency',
+            'A dependency is read any number of times, so it cannot be linear',
+        ]);
     }
     /**
      * `inject` supplies what an injected function needs, there and then: the function stored
@@ -2513,7 +2478,7 @@ export class Inferencer implements InferVisitContext {
     private settleConversions(): void {
         this.solver.settleOpenModes();
         for (const { mode, from, parameter, value, loc } of this.conversions) {
-            if (!this.options.linearTypes || this.solver.modeOf(mode) === from) continue;
+            if (this.solver.modeOf(mode) === from) continue;
             if (!parameter) this.annotations.sharedResult(value, loc);
             else {
                 // Whoever receives it may only read it, so may neither consume it nor object
@@ -2586,7 +2551,6 @@ export class Inferencer implements InferVisitContext {
             written = this.solver.prune(said),
             own = this.solver.prune(body);
         if (
-            !this.options.linearTypes ||
             found.tag !== 'fn' ||
             written.tag !== 'fn' ||
             own.tag !== 'fn' ||
@@ -2749,8 +2713,6 @@ export class Inferencer implements InferVisitContext {
                 loc,
                 `Cannot access field ${name} on ${printType(
                     this.solver.resolve(t),
-                    undefined,
-                    this.options.linearTypes,
                 )}, which is not a record`,
             );
         if (t.fields.some((f) => f.name === name)) return;

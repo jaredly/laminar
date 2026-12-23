@@ -12,7 +12,6 @@ import { buildCompiled, checkSource, compileSource } from './backend/checked-sou
 import { detectTarget } from '../src/backend/host.ts';
 import { cTestTarget } from './backend/test-target.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
-import { dualMode, pureMode } from '../src/frontend/mode.ts';
 import { specializeProgram } from '../src/specialize/specialize.ts';
 import { TypeDiagnostic, printScheme } from '../src/frontend/types.ts';
 
@@ -23,8 +22,8 @@ const items = (source: string): FlatItem[] =>
         return parsed.value;
     });
 /** The scheme of the last definition or expression. */
-const scheme = (source: string, mode: 'pure' | 'dual' = 'dual') => {
-    const checker = new Checker(undefined, undefined, mode === 'pure' ? pureMode : dualMode);
+const scheme = (source: string) => {
+    const checker = new Checker();
     let declaration: Decl | undefined,
         last = '';
     for (const item of items(source)) {
@@ -33,15 +32,15 @@ const scheme = (source: string, mode: 'pure' | 'dual' = 'dual') => {
         else {
             const checked = checker.check(item, declaration);
             declaration = undefined;
-            last = printScheme(checked.scheme, mode === 'dual');
+            last = printScheme(checked.scheme);
             if (item.type === 'fn' && item.name) checker.publish(checked);
         }
     }
     return last;
 };
-const code = (source: string, mode: 'pure' | 'dual' = 'dual') => {
+const code = (source: string) => {
     try {
-        scheme(source, mode);
+        scheme(source);
     } catch (e) {
         if (e instanceof TypeDiagnostic) return e.code;
         throw e;
@@ -206,7 +205,7 @@ describe('row records: functions hidden in a row', () => {
     });
 });
 
-describe('row records: linear fields in dual mode', () => {
+describe('row records: linear fields', () => {
     it.each([
         ['fn f(mut r) { {...r, -h} }', 'linear-unconsumed'],
         ['fn f(mut r) { {...r, -h = 1} }', 'linear-unconsumed'],
@@ -219,7 +218,7 @@ describe('row records: linear fields in dual mode', () => {
         ['fn f(mut m) { m.a }', 'linear-unconsumed'],
         ['fn f(m) { m.a }', 'dup-linear'],
     ])('%s', (source, expected) => {
-        expect(code(`${closeH}${source}\n${holder}`, 'dual')).toBe(expected);
+        expect(code(`${closeH}${source}\n${holder}`)).toBe(expected);
     });
     it('leaves the other fields of a lens pattern in place', () => {
         const source = `${closeH}fn f(~{a}) { a := a + 1 }
@@ -228,7 +227,7 @@ fn go() {
     f(~r)
     close(r.h)
 }`;
-        expect(code(source, 'dual')).toBe('accepted');
+        expect(code(source)).toBe('accepted');
     });
 });
 

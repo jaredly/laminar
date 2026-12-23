@@ -5,18 +5,16 @@ import { grammar } from '../src/frontend/laminar-parser.ts';
 import type { Decl, FlatItem } from '../src/frontend/ast.ts';
 import { Checker } from '../src/frontend/check.ts';
 import { checkSource } from './backend/checked-source.ts';
-import { dualMode, pureMode } from '../src/frontend/mode.ts';
 import { TypeDiagnostic, printScheme } from '../src/frontend/types.ts';
 import { legacyTaskSelection, needsLegacyTaskBindings } from './platforms/test-host.ts';
 
 /** `accepted`, or the code of the first diagnostic. */
-const code = (source: string, mode: 'pure' | 'dual' = 'dual') => {
+const code = (source: string) => {
     const checker = new Checker(
         undefined,
         undefined,
-        mode === 'pure' ? pureMode : dualMode,
         undefined,
-        needsLegacyTaskBindings(source) ? legacyTaskSelection(mode === 'dual') : undefined,
+        needsLegacyTaskBindings(source) ? legacyTaskSelection() : undefined,
     );
     let declaration: Decl | undefined;
     try {
@@ -30,7 +28,7 @@ const code = (source: string, mode: 'pure' | 'dual' = 'dual') => {
                 const checked = checker.check(item, declaration);
                 declaration = undefined;
                 if (item.type === 'fn' && item.name) checker.publish(checked);
-                printScheme(checked.scheme, mode === 'dual');
+                printScheme(checked.scheme);
             }
         }
     } catch (e) {
@@ -47,13 +45,12 @@ const owned = 'fn make(s) { "x ${s}" }\n';
 const keeps = (value: string) => `fn main() { let mut k = ${value}\n  k := "y"\n  () }`;
 
 /** The printed scheme of each definition, in order. */
-const schemes = (source: string, mode: 'pure' | 'dual') => {
+const schemes = (source: string) => {
     const checker = new Checker(
         undefined,
         undefined,
-        mode === 'pure' ? pureMode : dualMode,
         undefined,
-        needsLegacyTaskBindings(source) ? legacyTaskSelection(mode === 'dual') : undefined,
+        needsLegacyTaskBindings(source) ? legacyTaskSelection() : undefined,
     );
     let declaration: Decl | undefined;
     const printed: string[] = [];
@@ -67,29 +64,27 @@ const schemes = (source: string, mode: 'pure' | 'dual') => {
             const checked = checker.check(item, declaration);
             declaration = undefined;
             if (item.type === 'fn' && item.name) checker.publish(checked);
-            printed.push(printScheme(checked.scheme, mode === 'dual'));
+            printed.push(printScheme(checked.scheme));
         }
     }
     return printed;
 };
 
 describe('printed types', () => {
-    it.each<['pure' | 'dual', string, string]>([
-        ['dual', 'fn f(n) { n + 1 }', '(Int) ={![]}> mut Int'],
-        ['dual', 'fn f(mut s) { s }', '(mut a) ={![]}> mut a'],
-        ['dual', 'fn f(g) { g("a") }', '((mut String) ={a, !e}> mut b) ={a, !e}> mut b'],
-        ['dual', 'fn f() { [:"a":] }', '() ={![]}> mut Vector(String)'],
-        ['dual', 'fn f(~x) {x := x + 1}', '(~Int) ={![]}> mut ()'],
-        ['dual', 'fn f(mut ~x) ~x', '(mut a/b!e) ={![]}> mut a/b!e'],
-        ['dual', 'fn f(~x) ~x', '(a/b) ={![]}> a/b![]'],
-        ['dual', 'fn f(~(x, y)) ~x', '((a, b)/(c, b)) ={![]}> a/c![]'],
-        ['pure', 'fn f(~x) {x := x + 1}', '(~Int) ={![]}> ()'],
-        ['pure', 'fn f(g, x) { g(x) }', '((a) ={b, !e}> c, a) ={b, !e}> c'],
-    ])('%s: %s', (mode, definition, expected) => {
-        const printed = schemes(definition, mode)[0]!;
+    it.each<[string, string]>([
+        ['fn f(n) { n + 1 }', '(Int) ={![]}> mut Int'],
+        ['fn f(mut s) { s }', '(mut a) ={![]}> mut a'],
+        ['fn f(g) { g("a") }', '((mut String) ={a, !e}> mut b) ={a, !e}> mut b'],
+        ['fn f() { [:"a":] }', '() ={![]}> mut Vector(String)'],
+        ['fn f(~x) {x := x + 1}', '(~Int) ={![]}> mut ()'],
+        ['fn f(mut ~x) ~x', '(mut a/b!e) ={![]}> mut a/b!e'],
+        ['fn f(~x) ~x', '(a/b) ={![]}> a/b![]'],
+        ['fn f(~(x, y)) ~x', '((a, b)/(c, b)) ={![]}> a/c![]'],
+    ])('%s', (definition, expected) => {
+        const printed = schemes(definition)[0]!;
         expect(printed).toBe(expected);
         // Written as the signature, it names the same type.
-        expect(schemes(`f :: ${printed}\n${definition}`, mode)[0]).toBe(printed);
+        expect(schemes(`f :: ${printed}\n${definition}`)[0]).toBe(printed);
     });
 });
 
@@ -169,11 +164,6 @@ describe('written results', () => {
             `ap :: ((String) => ${result}) => ()\nfn ap(f) { let mut k = f("a")\n  k := "y"\n  () }\n0`;
         expect(code(ap('mut String'))).toBe('accepted');
         expect(code(ap('String'))).toBe('shared-into-mut');
-    });
-
-    it('is dual-only in pure mode', () => {
-        expect(code('f :: (Int) => mut Int\nfn f(n) { n }\n0', 'pure')).toBe('dual-only');
-        expect(code('f :: (Int) => Int\nfn f(n) { n }\n0', 'pure')).toBe('accepted');
     });
 });
 
@@ -328,14 +318,8 @@ fn two() { 2 }
             'k :: (mut Vector(once () => Int)) => mut Vector(once () => Int)\nfn k(mut v) { v }\n0',
             'accepted',
         ],
-        ['pure mode', 'o :: (once () => Int) => Int\nfn o(f) { f() }\n0', 'dual-only'],
     ])('%s', (name, source, expected) => {
-        expect(
-            code(
-                name === 'pure mode' ? source : `${fns}${source}`,
-                name === 'pure mode' ? 'pure' : 'dual',
-            ),
-        ).toBe(expected);
+        expect(code(`${fns}${source}`)).toBe(expected);
     });
 
     it.each([
@@ -343,15 +327,15 @@ fn two() { 2 }
         ['(linear () => Int) => linear () => Int', 'fn k(mut f) { f }'],
         ['(mut Vector(once () => Int)) => mut Vector(once () => Int)', 'fn k(mut v) { v }'],
     ])('prints %s as written', (written, definition) => {
-        const printed = schemes(`k :: ${written}\n${definition}`, 'dual')[0]!;
-        expect(schemes(`k :: ${printed}\n${definition}`, 'dual')[0]).toBe(printed);
+        const printed = schemes(`k :: ${written}\n${definition}`)[0]!;
+        expect(schemes(`k :: ${printed}\n${definition}`)[0]).toBe(printed);
         expect(printed).not.toContain('mut once');
         expect(printed).not.toContain('mut linear');
     });
 });
 
 describe('the kind of function a channel carries', () => {
-    const inferred = (body: string) => schemes(`fn w(c) { ${body} }`, 'dual')[0]!;
+    const inferred = (body: string) => schemes(`fn w(c) { ${body} }`)[0]!;
     // Where nothing says, it is what accepts the most senders among what the body allows.
     it.each([
         ['calls it on every path', 'let mut f = chanRecv(c)\n f()', 'Chan(linear ()'],
@@ -424,7 +408,6 @@ describe('annotating a parameter with a function type', () => {
         'fn ap(mut f: (mut String) => mut String) { f("a") }\nfn same(mut s) { s }\nap(same)',
     ])('checks %s', (source) => {
         expect(code(source)).toBe('accepted');
-        expect(code(source.replace(/mut /g, ''), 'pure')).toBe('accepted');
     });
 });
 
@@ -469,9 +452,5 @@ describe('calling a plain binding', () => {
         ],
     ])('is still once for %s', (_, source, expected) => {
         expect(code(source)).toBe(expected);
-    });
-
-    it('does not change pure mode, where every binding is used once', () => {
-        expect(code(main('let g = two\n (g(), g())'), 'pure')).toBe('use-after-move');
     });
 });

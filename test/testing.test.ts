@@ -13,7 +13,7 @@ const runTests: typeof baseRunTests = (source, options = {}) =>
             ? {}
             : needsLegacyBindings(source)
               ? {
-                    platformSelection: legacySelection(true),
+                    platformSelection: legacySelection(),
                 }
               : { platform: testPlatformSelection() }),
     });

@@ -217,7 +217,7 @@ it('reserves builtin and prelude type names against import aliases', () => {
 
 {
     it(`every agreed member reference lowers to its original native target`, () => {
-        for (const [name, { definition }] of builtinMemberBindings(true)) {
+        for (const [name, { definition }] of builtinMemberBindings()) {
             const program = checkSource(name);
             expect(program.units).toHaveLength(1);
             const unit = program.units[0]!;

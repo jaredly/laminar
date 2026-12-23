@@ -36,7 +36,7 @@ function optionsFor<
     merged.platform =
         given ??
         (needsLegacyBindings(source) || options?.serviceBindings
-            ? legacySelection(true)
+            ? legacySelection()
             : testPlatformSelection());
     merged.platformSelection = merged.platform;
     return merged as T;

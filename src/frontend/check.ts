@@ -62,7 +62,6 @@ import {
     type TypedProgram,
 } from '../typed-ir/typed-ir.ts';
 import { verifyTypedProgram } from '../typed-ir/verify-ir.ts';
-import { dualMode, type Policy } from './mode.ts';
 import { isLinear } from './linear.ts';
 import { desugarPlain } from './desugar-plain.ts';
 import { normalizeNeeds } from './normalize-needs.ts';
@@ -125,23 +124,6 @@ export type GroupDelta =
     | { kind: 'test' };
 
 /**
- * Why a constant is refused in pure mode. A constant is a value that every read shares, and
- * pure mode has none: each value there has one owner.
- */
-function pureConstant(ast: Linear & { type: 'fn' }): TypeDiagnostic {
-    const error = new TypeDiagnostic(
-        'pure-constant',
-        ast.loc,
-        `The constant \`${ast.name}\` is not available in pure mode, which has no shared values and so no top-level constants`,
-    );
-    error.end = (ast as { end?: number }).end;
-    error.help.push(
-        'write a function of no arguments and call it (`fn name() { ... }`), or start the file with `// laminar: dual`',
-    );
-    return error;
-}
-
-/**
  * A copy of what another file declared, where its effect bounds were written no longer
  * meaning anything: offsets belong to their own file.
  */
@@ -196,8 +178,6 @@ export class Checker {
     constructor(
         environment: TypeEnvironment | undefined = undefined,
         private unitId = 'unit',
-        /** Where the pure and dual languages differ; the checker consults it in later phases. */
-        readonly policy: Policy = dualMode,
         readonly serviceBindings: import('../runtime-services.ts').CompilerServiceBindings = new Map(),
         selection?: ResolvedPlatformSelection,
         /** Defer mode: a top-level expression may throw beyond the entry's empty row. */
@@ -211,7 +191,7 @@ export class Checker {
         // is its native name. Only the default prelude installs public aliases with targets.
         const bindings: Map<string, { scheme: Scheme; definition: string }> =
             environment === undefined
-                ? builtinSourceBindings(policy.linearTypes)
+                ? builtinSourceBindings()
                 : new Map(
                       // Effectful services are never custom natives; they exist only as
                       // checked platform operations.
@@ -610,8 +590,6 @@ export class Checker {
                     node.loc,
                     'An opaque type must be a type of its own, declared with `:=`: an alias exposes its representation',
                 );
-            if (node.linear && !this.policy.linearTypes)
-                throw new TypeDiagnostic('dual-only', node.loc, '`type linear` needs dual mode');
             if (node.linear && node.type === 'type-alias')
                 throw new TypeDiagnostic(
                     'linear-alias',
@@ -625,7 +603,6 @@ export class Checker {
             undefined,
             this.types,
             {
-                linearTypes: this.policy.linearTypes,
                 effectAliases: this.effectAliases,
                 selected: this.platformSelected,
                 spawnOperations: this.spawnOperations,
@@ -636,23 +613,21 @@ export class Checker {
         );
         const { definitions, constructors } = inferencer.nominal.typeDeclarations(nodes);
         this.refuseCaseNamedTypes(nodes, definitions, constructors, inferencer.declarations);
-        if (this.policy.linearTypes) {
-            // A member of the group may hold one declared after it, so all flags count.
-            const linear = (name: string) =>
-                this.declaredLinear(name) || !!nodes.find((n) => n.name.text === name)?.linear;
-            for (const [key, scheme] of constructors) {
-                const node = nodes.find((n) => n.name.text === typeOf(key))!;
-                if (
-                    !node.linear &&
-                    scheme.body.tag === 'fn' &&
-                    scheme.body.args.some((a) => a.tag === 'plain' && isLinear(a.value, linear))
-                )
-                    throw new TypeDiagnostic(
-                        'linear-field',
-                        node.loc,
-                        `Type ${node.name.text} holds a linear value, so it must be declared \`type linear ${node.name.text}\``,
-                    );
-            }
+        // A member of the group may hold one declared after it, so all flags count.
+        const linear = (name: string) =>
+            this.declaredLinear(name) || !!nodes.find((n) => n.name.text === name)?.linear;
+        for (const [key, scheme] of constructors) {
+            const node = nodes.find((n) => n.name.text === typeOf(key))!;
+            if (
+                !node.linear &&
+                scheme.body.tag === 'fn' &&
+                scheme.body.args.some((a) => a.tag === 'plain' && isLinear(a.value, linear))
+            )
+                throw new TypeDiagnostic(
+                    'linear-field',
+                    node.loc,
+                    `Type ${node.name.text} holds a linear value, so it must be declared \`type linear ${node.name.text}\``,
+                );
         }
         const declarations = [...inferencer.declarations].filter(
             ([key, spot]) => this.declaredAt.get(key) !== spot,
@@ -848,7 +823,6 @@ export class Checker {
         const copy = new Checker(
             this.environment,
             unitId,
-            this.policy,
             this.serviceBindings,
             this.platformSelection,
             overrides?.allowEntryThrows ?? this.allowEntryThrows,
@@ -971,7 +945,6 @@ export class Checker {
                     throw new Error('Only named definitions can be checked as a group');
                 continue;
             }
-            if (ast.constant && this.policy.mode === 'pure') throw pureConstant(ast);
             const first = names.get(ast.name) ?? this.definedAt.get(ast.name);
             if (names.has(ast.name) || this.environment.has(ast.name)) {
                 const error = this.duplicate(ast.name, ast.loc);
@@ -1003,27 +976,19 @@ export class Checker {
             }
             ast = normalizeAssignments(
                 normalizeNeeds(ast),
-                this.policy.plainBindings,
                 new Set(
                     [...this.definitionIds].flatMap(([name, definition]) =>
                         definition === 'native/dup' || definition === 'native/size' ? [name] : [],
                     ),
                 ),
             );
-            let plainBinders = new Set<number>();
-            if (this.policy.plainBindings) ({ ast, plainBinders } = desugarPlain(ast));
-            else {
-                const mut = findMut(ast);
-                if (mut !== undefined)
-                    throw new TypeDiagnostic('dual-only', mut, '`mut` needs dual mode');
-            }
+            const { ast: rewritten, plainBinders } = desugarPlain(ast);
             const inferencer = new Inferencer(
                 this.environment,
                 this.constructors,
                 { id, definitions: this.definitionIds },
                 this.types,
                 {
-                    linearTypes: this.policy.linearTypes,
                     effectAliases: this.effectAliases,
                     selected: this.platformSelected,
                     spawnOperations: this.spawnOperations,
@@ -1037,21 +1002,19 @@ export class Checker {
                 },
                 group,
             );
-            return { inferencer, ast, declaration };
+            return { inferencer, ast: rewritten, declaration };
         });
         const inference = Inferencer.inferGroup(group, prepared);
-        let lost: Set<string>[], droppable: number[][] | undefined;
+        let lost: Set<string>[], droppable: number[][];
         try {
             inference.members.forEach(({ scheme }, i) =>
                 this.refuseLinearConstant(bodies[i]!.ast, scheme),
             );
             lost = inference.members.map(({ elaboration }) => {
                 if (verifyIR) verifyElaboration(elaboration);
-                return this.policy.linearTypes
-                    ? this.dropRequirements(elaboration)
-                    : new Set<string>();
+                return this.dropRequirements(elaboration);
             });
-            droppable = this.policy.linearTypes ? inference.droppable(lost) : undefined;
+            droppable = inference.droppable(lost);
         } catch (error) {
             if (error instanceof TypeDiagnostic)
                 error.regions = Inferencer.regionsFor(group, error);
@@ -1061,7 +1024,7 @@ export class Checker {
         const checked: CheckedExpression[] = [];
         inference.members.forEach((member, i) => {
             const bounds: Bound[] = [...(member.scheme.bounds ?? [])];
-            for (const parameter of droppable?.[i] ?? [])
+            for (const parameter of droppable[i]!)
                 if (!bounds.some((b) => b.parameter === parameter && b.predicate === 'Droppable'))
                     bounds.unshift({ predicate: 'Droppable', parameter });
             const scheme = bounds.length ? { ...member.scheme, bounds } : member.scheme;
@@ -1114,8 +1077,6 @@ export class Checker {
             ast.loc,
             `The constant \`${ast.name}\` has the linear type \`${printType(
                 value,
-                undefined,
-                true,
             )}\`. ${CONSTANT_NOT_LINEAR}`,
         );
         error.help.push('declare it as a function instead, with `fn`, and call that');
@@ -1210,7 +1171,6 @@ export class Checker {
             undefined,
             this.types,
             {
-                linearTypes: this.policy.linearTypes,
                 effectAliases: this.effectAliases,
                 selected: this.platformSelected,
                 spawnOperations: this.spawnOperations,
@@ -1328,9 +1288,8 @@ export function checkTypedFile(
     file: File,
     environment: TypeEnvironment | undefined = undefined,
     unitId = 'unit',
-    policy: Policy = dualMode,
 ): { program: TypedProgram; definitions: TypeEnvironment } {
-    const { checker, expressions } = checkItems(file, environment, unitId, policy);
+    const { checker, expressions } = checkItems(file, environment, unitId);
     return {
         program: finalizeConstants(
             lowerTypedProgram(
@@ -1348,12 +1307,11 @@ function checkItems(
     file: File,
     environment: TypeEnvironment | undefined,
     unitId: string,
-    policy: Policy,
 ): {
     checker: Checker;
     expressions: CheckedExpression[];
 } {
-    const checker = new Checker(environment, unitId, policy);
+    const checker = new Checker(environment, unitId);
     const orphaned = (declaration: Decl) =>
         new TypeDiagnostic(
             'orphan-declaration',
@@ -1389,17 +1347,6 @@ function checkItems(
         // Holes are the items that give no expression.
         expressions: checked.filter(() => true),
     };
-}
-
-/** The offset of the first `mut` in a tree, which only dual mode accepts. */
-function findMut(tree: unknown): number | undefined {
-    if (!tree || typeof tree !== 'object') return undefined;
-    if (Array.isArray(tree)) return tree.map(findMut).find((loc) => loc !== undefined);
-    const node = tree as { mut?: boolean; loc?: number; pat?: { loc?: number } };
-    if (node.mut === true) return node.loc ?? node.pat?.loc ?? NOWHERE;
-    return Object.values(node)
-        .map(findMut)
-        .find((loc) => loc !== undefined);
 }
 
 function project(

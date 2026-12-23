@@ -25,7 +25,7 @@ function differential(program: LinearProgram, source: string, pure = false): str
     let output = '';
     const result = runJs(program, { stdout: (text) => (output += text) });
     const reference = referenceRun(
-        checkSource(source, { pure, serviceBindings: internalOutputBindings(true) }),
+        checkSource(source, { pure, serviceBindings: internalOutputBindings() }),
     );
     expect(output).toBe(reference.output);
     expect(normalize(result)).toEqual(normalize(reference.result));

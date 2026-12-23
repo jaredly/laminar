@@ -112,14 +112,14 @@ function writable(type: Ty): Ty {
 const borrowed = (BORROWED_LENS as Ty & { tag: 'con' }).name;
 
 /** The signature that states what was inferred, as it is written before the definition. */
-function inferred(name: string, scheme: Scheme, constant: boolean, marks: boolean): string[] {
+function inferred(name: string, scheme: Scheme, constant: boolean): string[] {
     // A constant's signature is the type of its value.
     const body =
         constant && scheme.body.tag === 'fn' && scheme.body.result.tag === 'plain'
             ? scheme.body.result.value
             : scheme.body;
     // `where` clauses cannot be written yet: a body's requirements are always inferred.
-    const [type, where] = printType(writable(body), scheme, marks).split(' where ');
+    const [type, where] = printType(writable(body), scheme).split(' where ');
     return [
         `write the signature \`${name} :: ${type}\``,
         ...(where
@@ -143,7 +143,6 @@ export function inferredExports(options: {
     publicName: (path: string) => string;
     values: ReadonlyMap<string, { scheme: Scheme }>;
     types: TypeDefinitions;
-    marks: boolean;
     /** The identities of the types that this file has a name for. */
     named: ReadonlySet<string>;
 }): Diagnostic[] {
@@ -189,7 +188,7 @@ export function inferredExports(options: {
             return undefined;
         });
         report(missing.join('; '), signature?.name.loc ?? exported.loc, [
-            ...inferred(path.split('.').at(-1)!, value.scheme, exported.constant, options.marks),
+            ...inferred(path.split('.').at(-1)!, value.scheme, exported.constant),
             ...[...unnamed].map(
                 (name) =>
                     `\`${name}\` has no name in this file: import the module that declares it, and write the name the import gives`,

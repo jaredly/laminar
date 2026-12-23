@@ -84,7 +84,7 @@ describe('dependency rows', () => {
             row = s.fresh();
         const entry = s.requireEntry(row, 'log', 0);
         s.unify(entry, fn([plain(int)], plain(int), undefined, s.fresh()), 0);
-        expect(printType(s.resolve(entry))).toBe('(Float) => Float');
+        expect(printType(s.resolve(entry))).toBe('(mut Float) => mut Float');
         const other = s.requireEntry(row, 'now', 0);
         expect(
             code(() => s.unify(other, fn([], plain(int), undefined, needs([need('clock')])), 0)),

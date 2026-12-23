@@ -487,23 +487,8 @@ export class Solver {
             const resolved = mapType(this.resolve(type), (t) =>
                 t.tag === 'meta' ? bodyVariables.get(t.id) : undefined,
             );
-            const copiesNoFunction = this.singleUseFunctions && predicate === 'Copyable';
-            const remaining = requirements<number>(
-                predicate,
-                resolved,
-                unions,
-                linear,
-                copiesNoFunction,
-            );
+            const remaining = requirements<number>(predicate, resolved, unions, linear);
             if (!remaining) {
-                if (copiesNoFunction) {
-                    // A caller with a more particular reason to refuse says so.
-                    const [code, message] = diagnostic ?? [
-                        'function-copy',
-                        'In pure mode a function value is used once, so it cannot be copied, and neither can a value that holds one',
-                    ];
-                    throw new TypeDiagnostic(code, loc, message);
-                }
                 // Such a closure may be dropped: if dropping is fine, copying it is what failed.
                 if (
                     predicate === 'Copyable' &&
@@ -621,10 +606,6 @@ export class Solver {
             ? `\`${tag}(...)\` is a structural tag, not a \`${named.name}\`; to build one write \`${named.name}.(...)\``
             : `a structural union is not a \`${named.name}\`; where \`${tag}\` is written, write \`${named.name}.${tag}\``;
     }
-    /** Pure mode: a function value is used once, so nothing that holds one can be copied. */
-    singleUseFunctions = false;
-    /** Dual mode: a function stored as a dependency reads its plain arguments. */
-    plainEntries = false;
     /** Variables standing for what a channel carries: any function they turn out to be is one-use. */
     private carriedMetas = new Set<number>();
     fresh(): Ty {
@@ -672,10 +653,9 @@ export class Solver {
                         this.selfContained(a.read, loc, ownedArgs);
                         this.selfContained(a.write, loc, ownedArgs);
                     }
-                if (this.plainEntries)
-                    for (const a of p.args)
-                        if (a.tag === 'plain' && this.isUndecided(a.mode))
-                            this.unifyMode(a.mode, ownedArgs ? OWNED : SHARED, loc);
+                for (const a of p.args)
+                    if (a.tag === 'plain' && this.isUndecided(a.mode))
+                        this.unifyMode(a.mode, ownedArgs ? OWNED : SHARED, loc);
                 return;
             case 'tuple':
                 p.items.forEach((v) => this.selfContained(v, loc, ownedArgs));
@@ -1366,7 +1346,7 @@ export class Solver {
                     ? con('Int')
                     : undefined,
         );
-        return printType(settled, undefined, !this.singleUseFunctions, names);
+        return printType(settled, undefined, names);
     }
     private unifyThrows(a: Ty, b: Ty, loc: number): void {
         const shown = [a, b].map((t) => this.printed(union(this.prune(t))));
@@ -1581,12 +1561,8 @@ const printNeeds = (row: Ty): string =>
     row.tag === 'needs'
         ? `{${[...row.entries.map((e) => e.name), ...(row.rest ? ['...'] : [])].join(', ')}}`
         : '{...}';
-/**
- * Types print as they are written. `marks` is dual mode's, where `mut` says a position is
- * owned and an unmarked one is shared; pure mode writes no marks, every position being owned.
- */
-export function printScheme(scheme: Scheme, marks = false): string {
-    return printType(scheme.body, scheme, marks);
+export function printScheme(scheme: Scheme): string {
+    return printType(scheme.body, scheme);
 }
 
 /** Where in a printed function type its own arrow lists errors and effects. */
@@ -1596,10 +1572,10 @@ export type PrintedSpans = {
     effects?: { span: [number, number]; terms: string[] };
 };
 
-export function printSchemeSpans(scheme: Scheme, marks = false): PrintedSpans {
+export function printSchemeSpans(scheme: Scheme): PrintedSpans {
     let terms: string[] | undefined;
     // The printer marks what it writes, and the marks are then taken out.
-    const marked = printType(scheme.body, scheme, marks, undefined, (found) => (terms = found));
+    const marked = printType(scheme.body, scheme, undefined, (found) => (terms = found));
     let type = '';
     const at: number[] = [];
     for (const c of marked) {
@@ -1621,7 +1597,6 @@ const spanMarks = '\u0001\u0002\u0003\u0004';
 export function printType(
     t: Ty,
     scheme?: Scheme,
-    marks = false,
     /** The names given to variables so far, which types printed together share. */
     names = new Map<number, string>(),
     /** Mark where `t`'s own arrow lists errors and effects, and report the effect terms. */
@@ -1783,7 +1758,7 @@ export function printType(
             // A kind that cannot be shared says the position is owned by itself.
             const kinded = t.value.tag === 'fn' && !!t.value.capture;
             const owned = t.mode.tag === 'con' && t.mode.name === OWNED_NAME;
-            return (marks && owned && !kinded ? 'mut ' : '') + show(t.value);
+            return (owned && !kinded ? 'mut ' : '') + show(t.value);
         }
         const fixed = t.replaceable.tag === 'con' && t.replaceable.name === FIXED_NAME;
         const owned = t.owned.tag === 'con' && t.owned.name === OWNED_LENS_NAME;

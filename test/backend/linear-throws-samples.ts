@@ -21,9 +21,7 @@ function withoutSharing(node: unknown): void {
 
 /** Check, lower and verify a dual-mode program. */
 export function lowerDual(source: string): LinearProgram {
-    const typed = structuredClone(
-        checkSource(source, { platformSelection: legacySelection(true) }),
-    );
+    const typed = structuredClone(checkSource(source, { platformSelection: legacySelection() }));
     withoutSharing(typed);
     const program = lowerLinearProgram(typed);
     verifyLinearProgram(program);

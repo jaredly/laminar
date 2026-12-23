@@ -135,12 +135,7 @@ export function summarize(checked: CheckedProgram, source: string) {
         values: root.interface.values,
     };
     return {
-        items: topLevelItems(
-            root.executable.filter(authored),
-            root.interface,
-            checked.graph.policy.linearTypes,
-            root.docs,
-        ),
+        items: topLevelItems(root.executable.filter(authored), root.interface, root.docs),
         throwProvenance: buildThrowProvenance({ ...input, sightings: root.throwSightings }),
         effectProvenance: buildEffectProvenance({ ...input, sightings: root.effectSightings }),
     };
@@ -167,7 +162,6 @@ const spelledText = (text: string) =>
 function topLevelItems(
     definitions: readonly AnalysisDefinition[],
     iface: CheckedInterface,
-    marks: boolean,
     docs?: DocIndex,
 ): TopLevelItem[] {
     // A trapped expression has no type to describe.
@@ -209,10 +203,10 @@ function topLevelItems(
         )
             // A constant is checked as a function of no arguments; its value is what it names.
             shown = {
-                type: printType(scheme.body.result.value, scheme, marks),
+                type: printType(scheme.body.result.value, scheme),
                 throws: [],
             };
-        else shown = abbreviate(scheme, marks);
+        else shown = abbreviate(scheme);
         return {
             name: decodeDeclarationIdentity(ast.name)?.path.join('.') ?? ast.name,
             kind: constant ? 'constant' : 'function',
@@ -242,8 +236,8 @@ const counted = (count: number, what: string) => `[${count} ${what}${count === 1
  * A printed type with its own arrow's closed row of thrown errors and its effect names
  * abbreviated. Both are also returned, so a view can list them when one is opened.
  */
-function abbreviate(scheme: Scheme, marks: boolean): Abbreviated {
-    const printed = printSchemeSpans(scheme, marks);
+function abbreviate(scheme: Scheme): Abbreviated {
+    const printed = printSchemeSpans(scheme);
     const body = scheme.body;
     const result: Abbreviated = { type: printed.type, throws: [] };
     /** How far what is already replaced has moved what follows it. */
@@ -259,11 +253,7 @@ function abbreviate(scheme: Scheme, marks: boolean): Abbreviated {
         // Print each case on its own: the scheme's bounds belong to the whole type, not one case.
         result.throws = body.throws.fields.map((field) => ({
             name: field.name,
-            type: printType(
-                { tag: 'union', row: { tag: 'record', fields: [field] } },
-                undefined,
-                marks,
-            ).slice(1, -1),
+            type: printType({ tag: 'union', row: { tag: 'record', fields: [field] } }).slice(1, -1),
         }));
         result.throwsSpan = replace(printed.throws, counted(result.throws.length, 'Exception'));
     }

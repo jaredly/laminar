@@ -153,7 +153,7 @@ now includes ownership. Refresh the cache-key snapshots after removing mode opti
 - Strip every `// laminar: dual` line and delete `scripts/migrate-pure.ts`.
 - Keep `declaredInts` and update its comment.
 
-### Phase 8: remove policy branches from the checker (complex)
+### Phase 8: remove policy branches from the checker (complex, complete)
 - Remove the `Policy` type. Delete `pureMode`, and the `linearTypes`/`plainBindings` options in
   `infer`, `check`, `builtins`, `builtin-modules`, `module-check`, `runtime-services` and
   `compatibility`, keeping only the dual branches.

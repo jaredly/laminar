@@ -143,7 +143,7 @@ test "threads" {
     chanSend(channel, 1)
 }
 test "after" { assert(false) }`,
-            { target: detectTarget('native'), platformSelection: legacyTaskSelection(true) },
+            { target: detectTarget('native'), platformSelection: legacyTaskSelection() },
         );
         expect(reports.map((r) => r.failure?.code)).toEqual([
             undefined,

@@ -16,7 +16,7 @@ import { legacyTaskSelection } from './platforms/test-host.ts';
         const [report] = runCompiledTests(source, {
             target: detectTarget('go'),
             timeout: 3000,
-            platformSelection: legacyTaskSelection(true),
+            platformSelection: legacyTaskSelection(),
             writeFileSync: () => {
                 replayed++;
             },

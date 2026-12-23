@@ -9,7 +9,7 @@ import { parseSource } from '@/src/parse.ts';
 import { legacySelection } from './platforms/legacy-host.ts';
 
 function check(text: string) {
-    return checkSource(text, { platform: legacySelection(true), pure: true });
+    return checkSource(text, { platform: legacySelection(), pure: true });
 }
 
 it('reports insertion points for written binders and owned types, excluding borrowed lenses and generated patterns', () => {
@@ -86,7 +86,7 @@ it('points at both reads in the original source after rewriting binders', () => 
 });
 
 it('checks test bodies using the requested syntax', () => {
-    const options = { platform: legacySelection(true), pure: true };
+    const options = { platform: legacySelection(), pure: true };
     expect(() => runTests('test "bad" { let mut n = 3\n () }', options)).toThrow(/pure syntax/);
     expect(runTests('test "ok" { let n = 3\n let result = !n + n\n () }', options)).toMatchObject([
         { name: 'ok', output: '' },

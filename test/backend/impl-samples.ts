@@ -333,7 +333,7 @@ impl Box {
 }
 {
     let mut a = dup(Box.start)
-    Box.bump(~a)
+    try { Box.bump(~a) } catch { _ -> () }
     let mut b = dup(Box.start)
     let w = Box.wrapped
     (a, b, Box.word, w, Box.wrapped)
@@ -392,7 +392,7 @@ impl Store {
             Vector.size(~held)
         }
     }
-    (Store.spin(20), caught, Store.names)
+    (try { Store.spin(20) } catch { _ -> 0 }, caught, Store.names)
 }`,
             [80, 2, ['x', 'y']],
         ],
@@ -475,12 +475,15 @@ fn scribble(n) {
 {
     let before = (grid, rec, cells, word)
     let mut a = dup(grid)
-    a[0][1] := 9
+    try { a[0][1] := 9
+        () } catch { _ -> () }
     let mut r = dup(rec)
-    r.cells[0][0] := 0
+    try { r.cells[0][0] := 0
+        () } catch { _ -> () }
     let mut c = dup(cells)
-    c[0] := Cell.{name: "gone", tags: [::]}
-    (scribble(25), a, r, c, before, grid, rec, cells, word)
+    try { c[0] := Cell.{name: "gone", tags: [::]}
+        () } catch { _ -> () }
+    (try { scribble(25) } catch { _ -> 0 }, a, r, c, before, grid, rec, cells, word)
 }`,
             (() => {
                 // A record is in the order of its field names.

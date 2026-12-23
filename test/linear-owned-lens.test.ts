@@ -25,7 +25,7 @@ function differential(program: LinearProgram, source: string): string {
     let output = '';
     const result = runJs(program, { stdout: (text) => (output += text) });
     const reference = referenceRun(
-        checkSource(source, { serviceBindings: internalOutputBindings(true) }),
+        checkSource(source, { serviceBindings: internalOutputBindings() }),
     );
     expect(output).toBe(reference.output);
     expect(normalize(result)).toEqual(normalize(reference.result));
@@ -152,7 +152,7 @@ describe('printed linear IR of owned lenses', () => {
 it('compiles owned lenses directly from source', () => {
     expect(() =>
         compileLinear(`${header}end(~connection(1))`, {
-            serviceBindings: internalOutputBindings(true),
+            serviceBindings: internalOutputBindings(),
         }),
     ).not.toThrow();
 });

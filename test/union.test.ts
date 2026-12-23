@@ -7,7 +7,6 @@ import type { Decl, FlatItem } from '../src/frontend/ast.ts';
 import { Checker, checkTypedFile } from '../src/frontend/check.ts';
 import { TypeDiagnostic, printScheme } from '../src/frontend/types.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
-import { dualMode } from '../src/frontend/mode.ts';
 
 const parseFile = (source: string): FlatItem[] =>
     readLines(source).nodes.map((node) => {
@@ -15,7 +14,8 @@ const parseFile = (source: string): FlatItem[] =>
         if (parsed.type === 'failure') throw new Error(`Parse failed: ${source}`);
         return parsed.value;
     });
-const checkAll = (source: string, checker = new Checker()) => {
+const typeOf = (source: string) => {
+    const checker = new Checker();
     let last = '',
         declaration: Decl | undefined;
     for (const item of parseFile(source)) {
@@ -24,26 +24,23 @@ const checkAll = (source: string, checker = new Checker()) => {
         else {
             const checked = checker.check(item, declaration);
             declaration = undefined;
-            last = printScheme(checked.scheme, checker.policy.linearTypes);
+            last = printScheme(checked.scheme);
             if (item.type === 'fn' && item.name) checker.publish(checked);
         }
     }
     return last;
 };
-const typeOf = (source: string) => checkAll(source);
-const dualTypeOf = (source: string) =>
-    checkAll(source, new Checker(undefined, undefined, dualMode));
 const run = (source: string) => executeTypedProgram(checkTypedFile(parseFile(source)).program);
-const failure = (source: string, check: (source: string) => unknown = typeOf) => {
+const failure = (source: string) => {
     try {
-        check(source);
+        typeOf(source);
     } catch (e) {
         if (e instanceof TypeDiagnostic) return e;
         throw e;
     }
     throw new Error('Expected a diagnostic');
 };
-const code = (source: string, check?: (source: string) => unknown) => failure(source, check).code;
+const code = (source: string) => failure(source).code;
 
 const area = `fn area(mut s) {
     match s {
@@ -198,9 +195,7 @@ describe('unions: ownership', () => {
     });
     it('bounds the unknown cases when a union is dropped', () => {
         expect(
-            dualTypeOf(
-                'fn ignore(mut x) {\n    match x {\n        A -> 1\n        _ -> 2\n    }\n}',
-            ),
+            typeOf('fn ignore(mut x) {\n    match x {\n        A -> 1\n        _ -> 2\n    }\n}'),
         ).toContain('Droppable');
     });
 });
@@ -335,14 +330,14 @@ ${arms}
         }`;
         it('joins two kinds of function in one structural case, in either order', () => {
             for (const arms of [`${plainArm}\n${onceArm}`, `${onceArm}\n${plainArm}`])
-                expect(dualTypeOf(kinds(arms))).toBe(
+                expect(typeOf(kinds(arms))).toBe(
                     '(Bool) ={![]}> mut [Run(once () ={![]}> Int), Skip]',
                 );
         });
         it('still refuses to join them without one', () => {
-            expect(
-                code(kinds(`${plainArm}\n${onceArm}`).replace(/^f ::.*\n/, ''), dualTypeOf),
-            ).toBe('stateful-closure-mismatch');
+            expect(code(kinds(`${plainArm}\n${onceArm}`).replace(/^f ::.*\n/, ''))).toBe(
+                'stateful-closure-mismatch',
+            );
         });
         it('shows a field of a parameter it states', () => {
             expect(code('f :: (mut {a: Int}) => mut Int\nfn f(mut x) {\n    x.b\n}')).toBe(

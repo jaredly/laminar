@@ -72,7 +72,7 @@ describe('constructor lens types', () => {
     });
     it('infers the recursive search through branches and a self-call', () => {
         expect(typeOf(find)).toBe(
-            '(a, ~List(a)) => =Option(a)', // `==` compares any type
+            '(mut a, ~List(a)) => =Option(a)', // `==` compares any type
         );
     });
     it('leaves a single-constructor type replaceable', () => {
@@ -217,7 +217,7 @@ ${inner}
         }
     }
 }`),
-        ).toBe('(Bool, ~a) => =Option(a)');
+        ).toBe('(mut Bool, ~a) => =Option(a)');
     });
 });
 

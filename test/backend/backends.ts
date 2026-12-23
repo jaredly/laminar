@@ -178,7 +178,7 @@ async function expectRunOutput(name: BackendName, source: string, e: Expectation
     const output = e.output ?? '';
     source = checkedEntry(source);
     const expected = returned(e.expected);
-    const bindings = internalOutputBindings(true);
+    const bindings = internalOutputBindings();
     if (name === 'reference') {
         const run = referenceRun(checkSource(source, { serviceBindings: bindings }), e.stdin);
         const actual = JSON.stringify(normalize(run.result));

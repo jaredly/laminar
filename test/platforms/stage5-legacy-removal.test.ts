@@ -53,21 +53,18 @@ test('no fixed global effect-name authority or builtin effect table remains', ()
 });
 
 test('every retained and ambient native signature introduces zero effects', () => {
-    for (const dual of [false, true])
-        for (const [name, scheme] of builtinTypes(dual)) {
-            const own = (scheme.effects ?? []).flatMap((entry) => entry.names);
-            expect([name, own]).toEqual([name, []]);
-        }
+    for (const [name, scheme] of builtinTypes()) {
+        const own = (scheme.effects ?? []).flatMap((entry) => entry.names);
+        expect([name, own]).toEqual([name, []]);
+    }
 });
 
 test('no effectful host service is an ambient source binding', () => {
     for (const entry of builtinSourceInventory)
         if (isHostService(entry.native)) expect(entry.visibility).toBe('service');
-    for (const dual of [false, true]) {
-        const bindings = builtinSourceBindings(dual);
-        for (const name of Object.keys(hostServiceEffectSlots))
-            expect([name, bindings.has(name)]).toEqual([name, false]);
-    }
+    const bindings = builtinSourceBindings();
+    for (const name of Object.keys(hostServiceEffectSlots))
+        expect([name, bindings.has(name)]).toEqual([name, false]);
 });
 
 test('service descriptors and runtime imports agree exactly', () => {

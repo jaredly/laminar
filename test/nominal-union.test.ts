@@ -15,7 +15,6 @@ import { isTypeDecl, type Decl, type FlatItem } from '../src/frontend/ast.ts';
 
 import { Checker } from '../src/frontend/check.ts';
 import { TypeDiagnostic, printScheme } from '../src/frontend/types.ts';
-import { dualMode } from '../src/frontend/mode.ts';
 import { deriveNominalLayoutDefinitions } from '../src/concrete-ir/layout-definitions.ts';
 import { typedProgram } from './backend/typed-program.ts';
 import {
@@ -38,7 +37,8 @@ const parseFile = (source: string): FlatItem[] =>
         if (parsed.type === 'failure') throw new Error(`Parse failed: ${source}`);
         return parsed.value;
     });
-const checkAll = (source: string, checker = new Checker()) => {
+const typeOf = (source: string) => {
+    const checker = new Checker();
     let last = '',
         declaration: Decl | undefined;
     for (const item of parseFile(source)) {
@@ -47,25 +47,22 @@ const checkAll = (source: string, checker = new Checker()) => {
         else {
             const checked = checker.check(item, declaration);
             declaration = undefined;
-            last = printScheme(checked.scheme, checker.policy.linearTypes);
+            last = printScheme(checked.scheme);
             if (item.type === 'fn' && item.name) checker.publish(checked);
         }
     }
     return last;
 };
-const typeOf = (source: string) => checkAll(source);
-const dualTypeOf = (source: string) =>
-    checkAll(source, new Checker(undefined, undefined, dualMode));
-const failure = (source: string, check: (source: string) => unknown = typeOf) => {
+const failure = (source: string) => {
     try {
-        check(source);
+        typeOf(source);
     } catch (e) {
         if (e instanceof TypeDiagnostic) return e;
         throw e;
     }
     throw new Error(`Expected a diagnostic for\n${source}`);
 };
-const code = (source: string, check?: (source: string) => unknown) => failure(source, check).code;
+const code = (source: string) => failure(source).code;
 
 const tree = 'type Tree := [Leaf, Node(Tree, Int, Tree)]\n';
 const total = `fn total(mut t) {
@@ -83,7 +80,6 @@ describe('declaring', () => {
     });
     it('infers the type of a function over a recursive type from a qualified pattern', () => {
         expect(typeOf(`${tree}${total}`)).toBe('(mut Tree) ={![]}> mut Int');
-        expect(dualTypeOf(`${tree}${total}`)).toBe('(mut Tree) ={![]}> mut Int');
     });
     it('keeps recursion to nominal types', () => {
         expect(code('type Loop = [End, Next(Loop)]')).toBe('recursive-alias');
@@ -352,15 +348,12 @@ fn f(mut v) {
     });
     it('may be linear over any backing type', () => {
         const conn = 'type linear Conn := Int\n';
-        expect(code(`${conn}type Pool := Vector(Conn)`, dualTypeOf)).toBe('linear-field');
-        expect(code(`${conn}f :: (mut Conn) => mut Int\nfn f(mut c) { 0 }`, dualTypeOf)).toBe(
+        expect(code(`${conn}type Pool := Vector(Conn)`)).toBe('linear-field');
+        expect(code(`${conn}f :: (mut Conn) => mut Int\nfn f(mut c) { 0 }`)).toBe(
             'linear-unconsumed',
         );
         expect(
-            code(
-                `${conn}f :: (mut Conn) => mut Int\nfn f(mut c) { let mut d = dup(~c)\n 0 }`,
-                dualTypeOf,
-            ),
+            code(`${conn}f :: (mut Conn) => mut Int\nfn f(mut c) { let mut d = dup(~c)\n 0 }`),
         ).toBe('dup-linear');
     });
     it('is not comparable where what it wraps is not', () => {
@@ -376,18 +369,17 @@ type Line := {from: Point, to: Point}
 `;
     const taking = (body: string, result = 'Float', param = 'Line') =>
         `${types}f :: (mut ${param}) => mut ${result}\nfn f(mut l) {\n    ${body}\n}`;
-    it('fills defaults when constructing in dual mode too', () => {
+    it('fills defaults when constructing', () => {
         expect(
-            dualTypeOf(`type P := {x: Int = 1, y: Int}
+            typeOf(`type P := {x: Int = 1, y: Int}
 fn f() {
     let mut p = P.{y: 2}
     (p.x, p.y)
 }`),
         ).toBe('() ={![]}> mut (Int, Int)');
     });
-    it('reads, assigns and lenses them where the type is known, in both modes', () => {
-        for (const check of [typeOf, dualTypeOf])
-            expect(() => check(taking('l.from.x + l.to.y'))).not.toThrow();
+    it('reads, assigns and lenses them where the type is known', () => {
+        expect(() => typeOf(taking('l.from.x + l.to.y'))).not.toThrow();
         expect(typeOf(`${types}fn f() {\n    let mut p = Point.{x: 1.0, y: 2.0}\n    p.x\n}`)).toBe(
             '() ={![]}> mut Float',
         );
@@ -487,7 +479,7 @@ type linear Session := {conn: Conn, id: Int}
             `${session}f :: (mut Session) => ()\nfn f(mut s) {\n    ${body}\n}`;
         it('may be moved out and refilled, or spread', () => {
             expect(() =>
-                dualTypeOf(
+                typeOf(
                     f(`let mut old = s.conn
     close(old)
     s.conn := Conn.(1)
@@ -497,14 +489,12 @@ type linear Session := {conn: Conn, id: Int}
             ).not.toThrow();
         });
         it('is still to be consumed after a field is moved out', () => {
-            expect(code(f('let mut c = s.conn\n    close(c)'), dualTypeOf)).toBe(
-                'linear-unconsumed',
-            );
+            expect(code(f('let mut c = s.conn\n    close(c)'))).toBe('linear-unconsumed');
         });
         it('may not have a linear field dropped by a spread or an assignment', () => {
-            expect(
-                code(f('let mut r = {...s, -conn}\n    let mut {id: _} = r\n    ()'), dualTypeOf),
-            ).toBe('linear-unconsumed');
+            expect(code(f('let mut r = {...s, -conn}\n    let mut {id: _} = r\n    ()'))).toBe(
+                'linear-unconsumed',
+            );
             // What is left of the old value goes with the assignment over it.
             expect(
                 code(
@@ -514,7 +504,6 @@ type linear Session := {conn: Conn, id: Int}
     s := Session.{conn: Conn.(x), id: 0}
     let mut {conn, id: _} = {...s}
     close(conn)`),
-                    dualTypeOf,
                 ),
             ).toBe('linear-unconsumed');
         });
@@ -532,7 +521,6 @@ fn f(mut s) {
     let mut {conn, id: _} = {...s}
     close(conn)
 }`,
-                    dualTypeOf,
                 ),
             ).toBe('linear-live-at-throw');
         });
@@ -735,27 +723,23 @@ fn go(mut n) {
 describe('linear', () => {
     const conn = 'type linear Conn := [Conn(Int)]\n';
     it('cannot declare a record field default', () => {
-        expect(code('type linear X := {a: Int = 5}', dualTypeOf)).toBe('default-linear');
-        expect(() => dualTypeOf('type X := {a: Int = 5}')).not.toThrow();
+        expect(code('type linear X := {a: Int = 5}')).toBe('default-linear');
+        expect(() => typeOf('type X := {a: Int = 5}')).not.toThrow();
         // A literal that would build a linear value is not literal data either.
-        expect(code('type linear T := {a: Int}\ntype X := {t: T = T.{a: 1}}', dualTypeOf)).toBe(
+        expect(code('type linear T := {a: Int}\ntype X := {t: T = T.{a: 1}}')).toBe(
             'default-literal',
         );
     });
     it('is declared on the type', () => {
-        expect(code(`${conn}type Pool := [Empty, Held(Conn, Pool)]`, dualTypeOf)).toBe(
-            'linear-field',
-        );
-        expect(() =>
-            dualTypeOf(`${conn}type linear Pool := [Empty, Held(Conn, Pool)]`),
-        ).not.toThrow();
+        expect(code(`${conn}type Pool := [Empty, Held(Conn, Pool)]`)).toBe('linear-field');
+        expect(() => typeOf(`${conn}type linear Pool := [Empty, Held(Conn, Pool)]`)).not.toThrow();
     });
     it('may not be dropped or copied, however deep it is', () => {
         const pool = 'type linear Pool := [Empty, Held(Int, Pool)]\n';
         const f = (body: string) =>
             `${pool}f :: (mut Pool) => mut Int\nfn f(mut p) {\n    ${body}\n}`;
-        expect(code(f('0'), dualTypeOf)).toBe('linear-unconsumed');
-        expect(code(f('let mut q = dup(~p)\n    0'), dualTypeOf)).toBe('dup-linear');
+        expect(code(f('0'))).toBe('linear-unconsumed');
+        expect(code(f('let mut q = dup(~p)\n    0'))).toBe('dup-linear');
     });
 });
 
@@ -995,7 +979,7 @@ describe('borrowing one field of a record', () => {
     for (const kind of ['structural', 'nominal'] as const) {
         it(`leaves the fields beside it free in a ${kind} record`, () => {
             for (const use of ['r.b := "B"', 'r.a.d := "D"', 'let y = dup(~r.b)', 'let y = ~r.a.d'])
-                expect(dualTypeOf(during(kind, use))).toBe('()');
+                expect(typeOf(during(kind, use))).toBe('()');
         });
         it(`keeps the field, what holds it and what it holds from a ${kind} record`, () => {
             for (const use of [
@@ -1007,7 +991,7 @@ describe('borrowing one field of a record', () => {
                 'let y = {...r.a}',
             ]) {
                 const source = during(kind, use),
-                    found = failure(source, dualTypeOf);
+                    found = failure(source);
                 expect(found.code).toBe('use-while-borrowed');
                 // Reported where the field is used.
                 // Reported in what uses the field, not somewhere without a position.

@@ -12,11 +12,9 @@ const checkSource = (source: string, options: SourceOptions = {}) =>
     rawCheckSource(source, { platform: testPlatformSelection(), ...options });
 
 it('keeps the display operations out of every source binding map', () => {
-    for (const linearTypes of [false, true]) {
-        const bindings = builtinSourceBindings(linearTypes);
-        expect(bindings.has('print')).toBe(false);
-        expect(bindings.has('write')).toBe(false);
-    }
+    const bindings = builtinSourceBindings();
+    expect(bindings.has('print')).toBe(false);
+    expect(bindings.has('write')).toBe(false);
 });
 
 const removedHostServices = [
@@ -35,8 +33,7 @@ const removedHostServices = [
 it('keeps the task, channel and network operations out of every source binding map', () => {
     for (const [name] of removedHostServices) {
         expect(movedHostServiceNames.get(name)?.platform).toBe('demo-net');
-        for (const linearTypes of [false, true])
-            expect(builtinSourceBindings(linearTypes).has(name)).toBe(false);
+        expect(builtinSourceBindings().has(name)).toBe(false);
     }
     for (const [name, operation] of removedHostServices)
         expect(movedHostServiceNames.get(name)?.operation).toBe(operation);

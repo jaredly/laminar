@@ -19,19 +19,13 @@ import {
 import { detectTarget } from '../src/backend/host.ts';
 import { cTestTarget } from './backend/test-target.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
-import { dualMode, pureMode } from '../src/frontend/mode.ts';
 import { specializeProgram } from '../src/specialize/specialize.ts';
 import { TypeDiagnostic, printScheme } from '../src/frontend/types.ts';
 import { internalOutputBindings } from './backend/internal-output.ts';
 
 /** The scheme of the last definition or expression. */
-const scheme = (source: string, mode: 'pure' | 'dual' = 'pure') => {
-    const checker = new Checker(
-        undefined,
-        undefined,
-        mode === 'pure' ? pureMode : dualMode,
-        internalOutputBindings(mode === 'dual'),
-    );
+const scheme = (source: string) => {
+    const checker = new Checker(undefined, undefined, internalOutputBindings());
     let declaration: Decl | undefined,
         last = '';
     for (const node of readLines(source).nodes) {
@@ -43,15 +37,15 @@ const scheme = (source: string, mode: 'pure' | 'dual' = 'pure') => {
         else {
             const checked = checker.check(item, declaration);
             declaration = undefined;
-            last = printScheme(checked.scheme, mode === 'dual');
+            last = printScheme(checked.scheme);
             if (item.type === 'fn' && item.name) checker.publish(checked);
         }
     }
     return last;
 };
-const code = (source: string, mode: 'pure' | 'dual' = 'pure') => {
+const code = (source: string) => {
     try {
-        scheme(source, mode);
+        scheme(source);
     } catch (e) {
         if (e instanceof TypeDiagnostic) return e.code;
         throw e;
@@ -76,15 +70,21 @@ describe('dependencies: inferred needs', () => {
         ['fn f() { (#a, #b) }', '() ={a: a, b: b, ...c, ![]}> (a, b)'],
         ['fn f() { (#b, #a) }', '() ={a: a, b: b, ...c, ![]}> (b, a)'],
         // A function that needs nothing says nothing.
-        ['fn inc(x) { x + 1 }', '(Int) ={![]}> Int'],
+        ['fn inc(x) { x + 1 }', '(Int) ={![]}> mut Int'],
         // Callbacks share the caller's needs.
-        ['fn f(g, h) { g()\n h() }', '(() ={a, !e}> b, () ={a, !f}> c) ={a, ![...e, ...f]}> c'],
         [
-            'fn a() { #a }\nfn b() { #b }\nfn f(g, h) { g()\n h() }\nfn go() { f(a, b) }',
-            '() ={a: a, b: b, ...c, ![]}> b',
+            'fn f(g, h) { g()\n h() }',
+            '(() ={a, !e}> mut b, () ={a, !f}> mut c) ={a, ![...e, ...f]}> mut c',
         ],
-        ['fn go() { #log("x") }', '() ={log: (String) ={!e}> a, ...b, !e}> a'],
-        ['fn go() { #http.get("x") }', '() ={http: {get: (String) ={!e}> a, ...b}, ...c, !e}> a'],
+        [
+            'fn a() { dup(#a) }\nfn b() { dup(#b) }\nfn f(g, h) { g()\n h() }\nfn go() { f(a, b) }',
+            '() ={a: a, b: b, ...c, ![]}> mut b',
+        ],
+        ['fn go() { #log("x") }', '() ={log: (String) ={!e}> mut a, ...b, !e}> mut a'],
+        [
+            'fn go() { #http.get("x") }',
+            '() ={http: {get: (String) ={!e}> mut a, ...b}, ...c, !e}> mut a',
+        ],
         [
             'fn f() {\n let before = #a + 1\n let inner = {\n inject a = "s"\n #a\n }\n (before, inner, #a + 2)\n }',
             '() ={a: Int, ...a, ![]}> (Int, String, Int)',
@@ -92,16 +92,16 @@ describe('dependencies: inferred needs', () => {
         // A callback under `inject` needs the injected entry in front of the outer one.
         [
             'fn quiet(m) { 0 }\nfn quietly(job) {\n let loud = #log\n inject log = quiet\n (loud, job())\n }',
-            '(() ={log: (a) ={![]}> Int, log: b, ...c, !e}> d) ={log: b, ...c, !e}> (b, d)',
+            '(() ={log: (a) ={![]}> mut Int, log: b, ...c, !e}> mut d) ={log: b, ...c, !e}> (b, d)',
         ],
         // An injected function's needs are supplied there, so they become the injector's.
         [
             'fn stamp(m) { "${#now()} ${m}" }\nfn go() {\n inject log = stamp\n #log("x")\n }',
-            '() ={now: () ={!e}> a, ...b, !e}> String where Display(a), Display(String)',
+            '() ={now: () ={!e}> mut a, ...b, !e}> mut String where Display(a), Display(String)',
         ],
         [
-            'fn loop(n) { if !n > 0 then loop(n - #step) else 0 }',
-            '(Int) ={step: Int, ...a, ![]}> Int',
+            'fn loop(n) { if n > 0 then loop(n - #step) else 0 }',
+            '(Int) ={step: Int, ...a, ![]}> mut Int',
         ],
     ])('%s', (source, expected) => {
         const found = scheme(source);
@@ -111,23 +111,22 @@ describe('dependencies: inferred needs', () => {
 });
 
 describe('dependencies: rejections', () => {
-    it.each<[string, string, 'pure' | 'dual']>([
-        ['#x', 'missing-dependency', 'pure'],
-        ['fn f() { #a }\nf()', 'missing-dependency', 'pure'],
-        ['fn f() { #x := 1 }', 'dependency-assignment', 'pure'],
-        ['fn go() {\n inject r = {f: (fn () { #a })}\n 1\n }', 'needy-dependency', 'pure'],
-        ['fn a() { #k + 1 }\nfn f() { (a(), #k == "s") }', 'type-mismatch', 'pure'],
-        ['fn loop(n) {\n inject depth = n\n loop(1)\n }', 'infinite-type', 'pure'],
-        ['fn c() ~{\n lens x <- 1\n print("${#a}")\n }', 'dependency-in-cleanup', 'pure'],
+    it.each<[string, string]>([
+        ['#x', 'missing-dependency'],
+        ['fn f() { #a }\nf()', 'missing-dependency'],
+        ['fn f() { #x := 1 }', 'dependency-assignment'],
+        ['fn go() {\n inject r = {f: (fn () { #a })}\n 1\n }', 'needy-dependency'],
+        ['fn a() { #k + 1 }\nfn f() { (a(), #k == "s") }', 'type-mismatch'],
+        ['fn loop(n) {\n inject depth = n\n loop(1)\n }', 'infinite-type'],
+        ['fn c() ~{\n lens x <- 1\n print("${#a}")\n }', 'dependency-in-cleanup'],
         [
             'fn bump(~x) { x := x + #k }\n{\n inject k = 1\n inject f = bump\n 1\n }',
             'unsupported-dependency',
-            'dual',
         ],
-        ['type linear H := Int\nfn go() {\n inject h = H.(1)\n 1\n }', 'linear-dependency', 'dual'],
-        ['fn go() {\n let mut v = #v\n v\n }', 'shared-into-mut', 'dual'],
-    ])('%s', (source, expected, mode) => {
-        expect(code(source, mode)).toBe(expected);
+        ['type linear H := Int\nfn go() {\n inject h = H.(1)\n 1\n }', 'linear-dependency'],
+        ['fn go() {\n let mut v = #v\n v\n }', 'shared-into-mut'],
+    ])('%s', (source, expected) => {
+        expect(code(source)).toBe(expected);
     });
     it('points at the `#name` that needs what is missing', () => {
         let found: CompileError | undefined;
@@ -153,7 +152,7 @@ describe('dependencies: signatures', () => {
             'missing-dependency',
         );
         expect(scheme('f :: () ={a: Int}> Int\nfn f() { #a }\nfn g() { (f(), #b) }')).toBe(
-            '() ={a: Int, b: a, ...b, ![]}> (Int, a)',
+            '() ={a: Int, b: a, ...b, ![]}> (Int, a) where Copyable(a)',
         );
     });
     it('merges record aliases', () => {
@@ -172,7 +171,7 @@ describe('dependencies: signatures', () => {
     });
     it('takes a row variable as the row itself', () => {
         expect(scheme('f :: (() ={e}> a) ={e}> a\nfn f(g) { g() }')).toBe(
-            '(() ={a, !e}> b) ={a, !e}> b',
+            '(() ={a, !e}> b) ={a, !e}> b where Copyable(b)',
         );
     });
     it('holds a closed list against callbacks the body calls', () => {
@@ -190,20 +189,18 @@ describe('dependencies: signatures', () => {
             ),
         ).toBe('() ={a: Int, ...a, ![]}> Int');
     });
-    it('declares dependencies in dual mode, where entry parameters are plain', () => {
+    it('declares dependencies with plain entry parameters', () => {
         expect(
             code(
                 `${aliases}f :: (String) ={Http}> String\nfn f(u) { #get(u) }\nfn get(u) { "g \${u}" }\nfn put(a, b) { "p" }\nfn go() {\n inject get = get\n inject put = put\n f("x")\n }\ngo()`,
-                'dual',
             ),
         ).toBe('accepted');
         // An annotation says nothing about who owns a definition's own parameters.
-        expect(code('f :: (String) => String\nfn f(u) { u }', 'dual')).toBe('accepted');
+        expect(code('f :: (String) => String\nfn f(u) { u }')).toBe('accepted');
     });
 });
 
 describe('`mut` in written function types', () => {
-    const dual = (source: string) => code(source, 'dual');
     const reads = 'fn show(s) { "x ${s}" }\n';
     const takes = 'fn take(mut s) { "x ${s}" }\n';
     const ap = (type: string) => `ap :: (${type}) => String\nfn ap(f) { f("a") }\n`;
@@ -231,13 +228,10 @@ describe('`mut` in written function types', () => {
             'accepted',
         ],
     ])('%s', (source, expected) => {
-        expect(dual(source)).toBe(expected);
-    });
-    it('needs dual mode', () => {
-        expect(code('f :: (mut Int) => Int\nfn f(x) { x }\n1')).toBe('dual-only');
+        expect(code(source)).toBe(expected);
     });
     it('is only for the parameters of a function type', () => {
-        expect(dual('f :: (Chan(mut Int)) => ()\nfn f(c) { () }\n1')).toBe('invalid-mut');
+        expect(code('f :: (Chan(mut Int)) => ()\nfn f(c) { () }\n1')).toBe('invalid-mut');
     });
 });
 

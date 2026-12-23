@@ -6,13 +6,9 @@ import { prepareFile } from '../src/frontend/dependencies.ts';
 import { MemoryModuleHost } from '../src/modules.ts';
 import { highlightSource } from '../src/highlight.ts';
 import { SourceRegistry } from '../src/sources.ts';
-import { dualMode } from '../src/frontend/mode.ts';
 
 const analyze = (text: string) =>
-    analyzeText(
-        { id: 'test', path: 'test.lm', text },
-        { sources: new SourceRegistry(), policy: dualMode },
-    );
+    analyzeText({ id: 'test', path: 'test.lm', text }, { sources: new SourceRegistry() });
 
 function items(source: string) {
     const parsed = parseSource(source);

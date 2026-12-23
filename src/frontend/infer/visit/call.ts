@@ -703,7 +703,6 @@ function constrainModes(
     // What a member's signature publishes as shared, its callers in the group get so too.
     const published =
         other?.signature?.result.tag === 'plain' &&
-        ctx.options.linearTypes &&
         ctx.solver.modeOf(other.signature.result.mode) === 'shared';
     ctx.ownership.resultModes.set(
         n,
@@ -1027,7 +1026,7 @@ function methodCallee(
 }
 /** A temporary receiver whose type is not nominal: there is no field call to fall back to. */
 function methodReceiver(ctx: InferVisitContext, type: Ty, name: string, loc: number): never {
-    const shown = printType(ctx.solver.resolve(type), undefined, ctx.options.linearTypes);
+    const shown = printType(ctx.solver.resolve(type));
     const error = new TypeDiagnostic(
         'method-receiver',
         loc,
