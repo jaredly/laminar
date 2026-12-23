@@ -288,6 +288,11 @@ the entry. Everything else is identical to the code before phase 1, in diagnosti
 over 548 checks of the examples, 1,632 of mutated examples and the 14,266 of programs in the tests.
 Snapshots changed only in place numbers, in `print-concrete` and `optimized-ir/inspection`.
 
+The fingerprints in `boundary/emit-golden`, `boundary/assembly-golden` and `boundary/contracts` are hashes of the
+checked program, ids and bindings included. They had failed since phase 1, which left unused globals
+out of it, and are updated here. With the fingerprint held constant, every emitted file is the same as before
+phase 1, and the 42 programs hashed are equal once unused globals are dropped and ids renumbered.
+
 Still proportional to the environment for each group: `comparableUnions`, with the constructor list and
 the lists of type definitions it reads (phase 5). Nothing walks the values, except to suggest a spelling, or to
 order locals when a scope shadows two globals.
