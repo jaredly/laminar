@@ -93,7 +93,7 @@ is not a layout key.
 
 ## Part A: the gate
 
-### Phase 1: compare emitted code for all four targets (simple)
+### Phase 1: compare emitted code for all four targets (simple) — complete
 
 `scripts/emit-backend-snapshot.ts` already writes C and Go for 814 programs. It takes 41 s in one process.
 
