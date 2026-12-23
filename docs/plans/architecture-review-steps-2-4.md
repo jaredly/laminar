@@ -11,7 +11,7 @@ Every phase ends with `bun run typecheck`, `bun run format:check` and its own ta
 and with one commit. Never run the full test suite. No phase may change what the compiler emits:
 an updated snapshot or golden file is a sign of a mistake, unless the phase calls for it.
 
-## Phase 1: explicit phase on `TypedProgram` (simple) (step 2, finding 3)
+## Phase 1: explicit phase on `TypedProgram` (simple) (step 2, finding 3) — done
 
 - Add a **required** `phase: 'checked' | 'specialized'` to `TypedProgram` in
   `src/typed-ir/typed-ir.ts`, with a comment saying what each promises. `lowerTypedProgram` sets

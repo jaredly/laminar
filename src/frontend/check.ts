@@ -1147,6 +1147,7 @@ export class Checker {
         if (verifyIR)
             verifyTypedProgram({
                 schemaVersion: 1,
+                phase: 'checked',
                 imports: stored.imports,
                 units,
                 nominalTypes: this.nominalTypes,

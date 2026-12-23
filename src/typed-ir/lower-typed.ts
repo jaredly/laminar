@@ -1732,6 +1732,7 @@ export function lowerTypedProgram(
     const lower = lowering?.lowerer(imports);
     const program: TypedProgram = {
         schemaVersion: 1,
+        phase: 'checked',
         ...(nominalTypes ? { nominalTypes: structuredClone(nominalTypes) } : {}),
         imports: structuredClone(imports),
         // Units are frozen and share only frozen (elaboration) or freshly built data, so they
