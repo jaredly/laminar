@@ -19,6 +19,13 @@ Adding a profile or backend means implementing one `BoundaryTarget` and one `Ass
 
 Checking is one graph-first pipeline. `checkSource`, `checkSourceWithItems`, `checkTests` and `checkProgram` all end in `analyzeProgram` (`src/module-check.ts`) on a module graph: a single source is a one-unit graph with no host, and a program is a graph loaded from its root through the host. Each unit is checked by `analyzeUnit` (`src/frontend/unit-check.ts`) from its items, with its imports' interfaces; imports and the platform header are the loader's business, not the checker's. The result is one `CheckedProgram`. `summarize` in `src/frontend.ts` derives the `items` and throw and effect provenance that `checkSourceWithItems` returns from the root unit, and `checkProgramTests` runs the root unit's tests.
 
+`analyzeProgram` takes the units in dependency order. `checkModule` reads the program state and returns one outcome for a unit: `skipped` when a dependency has no interface, `failed` with its diagnostics, or `checked` with its interface, bindings and named definitions. Only `addOutcome` and `addSupplied` (for a unit whose interface the host supplied) write to the state, and `finishProgram` adds import chains to the diagnostics and either throws them or returns the program. The steps of `checkModule` are in `src/module-check/`, which no other source file imports:
+
+1. `imports.ts` binds what the unit imports, and refuses or poisons what it cannot.
+2. `names.ts` rewrites the unit's names to identities, when `analyzeUnit` calls it. `report.ts` shows identities as source names again.
+3. `exports.ts` collects the exports, withdraws those that leak a private type, and checks that a published library states every type.
+4. `publish.ts` builds the interface and the bindings. `metadata.ts` holds the definitions of every unit so far, which later units resolve transitive types against.
+
 [Typed IR](done/typed-ir.md), [optimized IR](optimized-ir.md), [representations](done/representations.md), [concrete IR](done/concrete-ir.md), and the [backend contract](done/backend-contract.md) describe the phase boundaries. The older pointer evaluator and legacy decomposition have been removed; the path above is the only checking and lowering path in `src/frontend/` and `cli/`. The interactive hot-reload runtime is separate from this compile pipeline: `src/hot/` holds the session, which `session-core.ts` shares between a reference engine (`session.ts`) and a compiled TypeScript engine (`ts-session.ts`), and the CLI adapters, and `web/hot.worker.ts` with `web/hot-driver.ts` is the browser side (see [hot reload and the live REPL](hot-reload.md)).
 
 ## Phase-owned caches

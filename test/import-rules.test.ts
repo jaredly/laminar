@@ -37,8 +37,8 @@ const ORDER: string[][] = [
     ['platform'],
     ['hot'],
     ['cli', 'web', 'examples'],
-    // Metadata of checked modules, and the merging of their IR imports. Only the loose
-    // `module-check.ts` may import it, since it is above every other layer.
+    // The steps of checking one module. Only the loose `module-check.ts` may import them, since
+    // they are above every other layer.
     ['module-check'],
 ];
 

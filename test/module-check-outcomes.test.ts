@@ -7,6 +7,7 @@ import { settleRejection } from '../src/frontend/unit-check.ts';
 import { declarationIdentity } from '../src/frontend/identity.ts';
 import type { SourceOptions } from '../src/check-options.ts';
 import type { Diagnostic } from '../src/diagnostics.ts';
+import { ItemCache, sessionOf } from '../src/item-cache.ts';
 
 const root = (text: string) => ({ id: '/app/main.lm', path: '/app/main.lm', text });
 
@@ -325,6 +326,102 @@ fn wrap(text) { Token.(Hidden.(text)) }
         expect(leak.related.map((r) => [r.sourceId, r.label])).toEqual([
             ['/app/Use.lm', 'private nominal type declared here'],
             ['/app/main.lm', 'imported here'],
+        ]);
+    });
+});
+
+describe('a module with more errors than one report shows', () => {
+    const leaking = (name: string, count: number) =>
+        [
+            `type ${name} := Int`,
+            'type Hidden := Int',
+            `impl ${name} {`,
+            ...Array.from({ length: count }, (_, i) => `    fn f${i}(h: Hidden) { h }`),
+            '}\n',
+        ].join('\n');
+    const leaks = (name: string, count: number) =>
+        Array.from(
+            { length: count },
+            (_, i) => `Public \`${name}.f${i}\` exposes private nominal type \`Hidden\``,
+        );
+    const two = (a: number, b: number) => ({
+        '/app/A.lm': leaking('A', a),
+        '/app/B.lm': leaking('B', b),
+    });
+
+    it.each([
+        [25, 3, leaks('A', 20)],
+        [3, 25, [...leaks('A', 3), ...leaks('B', 17)]],
+    ])('strict: %i and %i leaks keep the first 20, and count the other 8', (a, b, kept) => {
+        const error = thrown(() => run('import A\nimport B\n1', two(a, b)));
+        expect(error.diagnostics.map((d) => d.message)).toEqual(kept);
+        expect(error.omitted).toBe(8);
+        expect(error.message).toBe(kept[0]!);
+    });
+
+    it('deferred: every leak is a diagnostic of the program, and one report counts the rest', () => {
+        const reports: CompileError[] = [];
+        const checked = run('import A\nimport B\n1', two(25, 3), {
+            typeErrors: 'defer',
+            onTypeErrors: (error) => reports.push(error),
+        });
+        expect(checked.diagnostics.map((d) => d.message)).toEqual([
+            ...leaks('A', 25),
+            ...leaks('B', 3),
+        ]);
+        expect(reports.map((error) => [error.diagnostics.length, error.omitted])).toEqual([
+            [20, 8],
+        ]);
+    });
+
+    it('strict: inferred exports are counted the same way, and name types as the file does', () => {
+        const lib = [
+            'import Dep as D',
+            'type Lib := D',
+            'impl Lib {',
+            ...Array.from({ length: 21 }, (_, i) => `    fn g${i}(x: D) { x }`),
+            '}\n',
+        ].join('\n');
+        const error = thrown(() =>
+            run(
+                'import Lib\n1',
+                { '/app/Dep.lm': 'type Dep := Int\n', '/app/Lib.lm': lib },
+                { published: true },
+            ),
+        );
+        expect(error.diagnostics).toHaveLength(20);
+        expect(error.omitted).toBe(1);
+        expect(error.diagnostics[0]).toMatchObject({
+            code: 'inferred-export',
+            message: 'Published `Lib.g0` is not fully specified: it has no signature',
+            help: ['write the signature `g0 :: (D) ={![]}> D`'],
+        });
+    });
+});
+
+describe('a unit that cannot be keyed', () => {
+    it('leaves the units that import it unkeyed, and no other', () => {
+        const checked = run(
+            'import Mid\nimport Other\nMid.get()',
+            {
+                '/app/Other.lm': other,
+                // The import conflict leaves `Bad` without a key.
+                '/app/Bad.lm':
+                    'import Other\ntype Bad := Int\ntype Other := Bool\nimpl Bad { fn get() { 1 } }\n',
+                '/app/Mid.lm': 'import Bad\ntype Mid := Int\nimpl Mid { fn get() { Bad.get() } }\n',
+            },
+            { typeErrors: 'defer', session: sessionOf(new ItemCache()) },
+        );
+        expect(
+            [...checked.analyses].map(([unit, analysis]) => [
+                unit.source.path,
+                analysis.published !== undefined,
+            ]),
+        ).toEqual([
+            ['/app/Other.lm', true],
+            ['/app/Bad.lm', false],
+            ['/app/Mid.lm', false],
+            ['/app/main.lm', false],
         ]);
     });
 });

@@ -94,7 +94,8 @@ export class CheckKeyer {
     /**
      * The checking context of a unit, when it is checked group by group: the salt of its scope
      * and what the units before it publish. A unit that imports an unkeyed unit, or has errors or
-     * poisoned names, is itself unkeyed and gets no context.
+     * poisoned names, is itself unkeyed and gets no context. Nothing is recorded here:
+     * `publishChecked` is told whether the unit was keyed.
      */
     keyUnit(unit: ModuleUnit, scope: UnitKeyScope): ItemChecking | undefined {
         const groupMemo = this.#groupMemo;
@@ -103,10 +104,8 @@ export class CheckKeyer {
             scope.errors.length ||
             scope.poisoned.size ||
             unit.imports.some((edge) => this.#unkeyed.has(edge.target))
-        ) {
-            this.#unkeyed.add(unit);
+        )
             return undefined;
-        }
         /** What each member name of the imports means, by the name written after its dot. */
         let shorts: Map<string, string[]> | undefined;
         const hashes = new Map<string, string | undefined>();
@@ -147,10 +146,19 @@ export class CheckKeyer {
         };
     }
 
-    /** Record what a checked unit's definitions publish, by `refId`. */
-    publishChecked(published: ReadonlyMap<string, string> | undefined): void {
-        if (!this.#groupMemo || !published) return;
-        for (const [ref, hash] of published) this.#published.set(ref, hash);
+    /**
+     * Record what a checked unit's definitions publish, by `refId`. A unit that `keyUnit` gave no
+     * context is recorded as unkeyed, and so are then those that import it. A unit that failed is
+     * not recorded: the units that import it are skipped, and never keyed.
+     */
+    publishChecked(
+        unit: ModuleUnit,
+        keyed: boolean,
+        published: ReadonlyMap<string, string> | undefined,
+    ): void {
+        if (!this.#groupMemo) return;
+        if (!keyed) this.#unkeyed.add(unit);
+        for (const [ref, hash] of published ?? []) this.#published.set(ref, hash);
     }
 
     /** Hand `from`'s definition key to `to`, a copy that differs only in display names. */

@@ -266,6 +266,8 @@ Status: complete.
 Run both gates and the comparison script. Then compare `bun run bench:edits` with the starting commit. The
 check should be no slower, beyond the noise between two runs of the same commit.
 
+Status: complete.
+
 ## Done when
 
 - `analyzeProgram` is under 40 lines, and no function in `module-check.ts` or `module-check/` is over 100.

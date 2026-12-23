@@ -1,6 +1,6 @@
 // The metadata of every module checked or supplied so far. It gives no source spelling to the types
 // it holds: a dependency's private implementation never enters an importer scope. It is built with
-// mutable maps, and handed on as a read-only `CheckedInterface`.
+// mutable maps, and handed on as read-only ones.
 import type { IRScheme } from '../core/ir-scheme.ts';
 import type { CheckedInterface } from '../frontend/check.ts';
 import type { TypeDefinition } from '../frontend/infer.ts';
@@ -14,6 +14,14 @@ export type ProgramMetadata = {
         types: Map<string, TypeDefinition>;
         constructors: Map<string, Scheme>;
     };
+};
+
+/** The same metadata, for what only reads it. */
+export type KnownMetadata = {
+    readonly values: CheckedInterface['values'];
+    readonly types: CheckedInterface['types'];
+    readonly constructors: CheckedInterface['constructors'];
+    readonly implementation: Readonly<NonNullable<CheckedInterface['implementation']>>;
 };
 
 /** Adds the type and constructor tables of one interface, public and compiler-only. */

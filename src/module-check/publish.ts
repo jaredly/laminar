@@ -18,12 +18,18 @@ import type { ImportScope } from './imports.ts';
 type UnitAnalysis = ReturnType<typeof analyzeUnit>;
 type NominalDefinition = Extract<TypeDefinition, { kind: 'nominal' }>;
 
+/** The names visible in a unit's file, each with the definition or the type identity it means. */
+export type UnitScope = {
+    values: ReadonlyMap<string, string>;
+    types: ReadonlyMap<string, string>;
+};
+
 export type PublishInput = {
     unit: ModuleUnit;
     checked: UnitAnalysis;
     /** The exports after leaks are withdrawn. */
     exports: ReadonlyMap<string, ModuleExport>;
-    /** The values exported before withdrawal. A withdrawn value stays in `checked.values`. */
+    /** The values exported before leaks are withdrawn, which stay in `checked.values`. */
     publicValues: ReadonlySet<string>;
     unpublished: ReadonlyMap<string, Diagnostic>;
     /** The interfaces of the units checked or supplied before this one. */
@@ -284,7 +290,7 @@ export function unitScope(input: {
     poisoned: UnitAnalysis['poisoned'];
     metadataTypes: ReadonlyMap<string, TypeDefinition>;
     bindings: UnitBindings;
-}): { values: ReadonlyMap<string, string>; types: ReadonlyMap<string, string> } {
+}): UnitScope {
     const { unit, values, types, importedValues, poisoned, metadataTypes, bindings } = input;
     const compilerNames = unit.imports
         .filter((edge) => edge.item.compilerOnly)

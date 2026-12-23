@@ -9,32 +9,35 @@ import type { SplitOptions } from './check-options.ts';
 import type { SourceUnit } from './sources.ts';
 import type { Diagnostic } from './diagnostics.ts';
 import type { ModuleInterface, UnitBindings } from './module-interface.ts';
-import { addInterface, mergeImports, type ProgramMetadata } from './module-check/metadata.ts';
-import { poisonRefused, resolveImports } from './module-check/imports.ts';
-import { publishInterface, unitBindings, unitScope } from './module-check/publish.ts';
-import { UnitNames } from './module-check/names.ts';
 import {
-    checkPublished,
-    collectExports,
-    findLeaks,
-    withdrawLeaks,
-} from './module-check/exports.ts';
+    addInterface,
+    mergeImports,
+    type KnownMetadata,
+    type ProgramMetadata,
+} from './module-check/metadata.ts';
+import { poisonRefused, resolveImports, type ImportScope } from './module-check/imports.ts';
+import {
+    publishInterface,
+    unitBindings,
+    unitScope,
+    type UnitScope,
+} from './module-check/publish.ts';
+import { UnitNames, type WrittenNames } from './module-check/names.ts';
+import { checkPublished, knownTypes, leakScope, settleExports } from './module-check/exports.ts';
 import {
     displayNames,
     importChains,
     nameDefinition,
-    showNames,
-    type NameTable,
+    reporter,
+    type Reporter,
 } from './module-check/report.ts';
 import { decodeDeclarationIdentity } from './frontend/identity.ts';
-import { preludeTypes } from './frontend/builtins.ts';
 import { importScheme } from './core/ir-scheme.ts';
 import { lowerTypedProgram } from './typed-ir/lower-typed.ts';
 import { finalizeConstants } from './finalize-constants.ts';
 import { resolveMethodEvidence } from './specialize/method-evidence.ts';
 import { constantPool, type ConstantPool } from './constants.ts';
 import type { AnalysisDefinition } from './frontend/elaborated.ts';
-import { Inferencer } from './frontend/infer.ts';
 import type { IRScheme } from './typed-ir/typed-ir.ts';
 import type { ItemChecking } from './frontend/item-graph.ts';
 import type { LoweringMemo, OptimizationMemo } from './cache-types.ts';
@@ -42,6 +45,7 @@ import { CheckKeyer } from './frontend/check-keyer.ts';
 import { isUnrecoverable } from './frontend/policy.ts';
 
 type UnitAnalysis = ReturnType<typeof analyzeUnit>;
+type Graph = ReturnType<typeof loadModuleGraph>;
 
 /**
  * What checking a graph produces, and the one input to everything after it: lowering, test
@@ -50,12 +54,12 @@ type UnitAnalysis = ReturnType<typeof analyzeUnit>;
 export type CheckedProgram = {
     runtimeAuthority: UnitAnalysis['runtimeAuthority'];
     diagnostics: Diagnostic[];
-    graph: ReturnType<typeof loadModuleGraph>;
+    graph: Graph;
     interfaces: Map<ModuleUnit, ModuleInterface>;
     analyses: Map<ModuleUnit, UnitAnalysis>;
     bindings: Map<ModuleUnit, UnitBindings>;
     rootBindings: UnitBindings;
-    rootScope: { values: ReadonlyMap<string, string>; types: ReadonlyMap<string, string> };
+    rootScope: UnitScope;
     elaborations: AnalysisDefinition[];
     /** Lowered units to reuse and keep when lowering this program, from the host's cache. */
     lowering: LoweringMemo | undefined;
@@ -67,26 +71,108 @@ export type CheckedProgram = {
     root: UnitAnalysis;
 };
 
-/** What a supplied interface is added to. Phase 8 replaces this with the program state. */
-type SuppliedTarget = {
-    root: ModuleUnit;
-    interfaces: Map<ModuleUnit, ModuleInterface>;
-    bindings: Map<ModuleUnit, UnitBindings>;
-    imports: Map<string, IRScheme>;
-    metadata: ProgramMetadata;
-    keyer: CheckKeyer;
+/**
+ * What checking a graph has found so far. Only `addSupplied` and `addOutcome` change it, once for
+ * each unit.
+ */
+type ProgramState = {
+    readonly graph: Graph;
+    readonly split: SplitOptions;
+    readonly defer: boolean;
+    readonly keyer: CheckKeyer;
+    readonly interfaces: Map<ModuleUnit, ModuleInterface>;
+    /** Resolved metadata is needed for transitive types, but gives no source spelling to them. */
+    readonly metadata: ProgramMetadata;
+    readonly analyses: Map<ModuleUnit, UnitAnalysis>;
+    readonly bindings: Map<ModuleUnit, UnitBindings>;
+    readonly scopes: Map<ModuleUnit, UnitScope>;
+    readonly elaborations: AnalysisDefinition[];
+    readonly imports: Map<string, IRScheme>;
+    readonly diagnostics: Diagnostic[];
+    /** Diagnostics a unit's own report dropped for being past the limit. */
+    omitted: number;
+    /** Whether a unit has no interface, so that there is no program even when deferring. */
+    blocking: boolean;
 };
+
+/** What checking a unit reads of the program state, none of which it can change. */
+type KnownProgram = {
+    readonly graph: Graph;
+    readonly split: Readonly<SplitOptions>;
+    readonly defer: boolean;
+    /** It keys a unit, and tells the host's cache of copies. Neither changes what it remembers. */
+    readonly keyer: Pick<CheckKeyer, 'keyUnit' | 'derive'>;
+    readonly interfaces: ReadonlyMap<ModuleUnit, ModuleInterface>;
+    readonly metadata: KnownMetadata;
+};
+
+/** What checking one unit came to. Its diagnostics are in the order they are reported. */
+type ModuleOutcome =
+    /** A dependency has no interface. Nothing is reported, as the dependency already was. */
+    | { kind: 'skipped' }
+    /** `omitted` counts the errors that the unit's own report dropped for being past the limit. */
+    | { kind: 'failed'; diagnostics: readonly Diagnostic[]; omitted: number }
+    | {
+          kind: 'checked';
+          /** The deferred ones, if any. */
+          diagnostics: readonly Diagnostic[];
+          analysis: UnitAnalysis;
+          elaborations: readonly AnalysisDefinition[];
+          bindings: UnitBindings;
+          scope: UnitScope;
+          interface: ModuleInterface;
+          /** Whether the unit was checked with a keying context. */
+          keyed: boolean;
+      };
+
+/** Check each file in its own scope, publishing successful interfaces only. */
+export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedProgram {
+    const program = startProgram(root, split);
+    for (const unit of program.graph.order) {
+        const supplied = split.graph.moduleInterfaces?.get(unit.source.id);
+        if (supplied) addSupplied(program, unit, supplied);
+        else addOutcome(program, unit, checkModule(program, unit));
+    }
+    return finishProgram(program);
+}
+
+/** Loads the graph of `root`, with nothing in it checked yet. */
+function startProgram(root: SourceUnit, split: SplitOptions): ProgramState {
+    const { check, authority, groupMemo } = split;
+    const graph = loadModuleGraph(root, { ...split.graph, ints: check.ints });
+    return {
+        graph,
+        split,
+        defer: check.typeErrors === 'defer',
+        keyer: new CheckKeyer({ groupMemo, check, authority, ints: graph.ints }),
+        interfaces: new Map(),
+        metadata: {
+            values: new Map(),
+            types: new Map(),
+            constructors: new Map(),
+            implementation: { types: new Map(), constructors: new Map() },
+        },
+        analyses: new Map(),
+        bindings: new Map(),
+        scopes: new Map(),
+        elaborations: [],
+        imports: new Map(),
+        diagnostics: [],
+        omitted: 0,
+        blocking: false,
+    };
+}
 
 /**
  * Adds a unit whose checked interface was supplied, without checking it. Its IR imports and
  * metadata overwrite any earlier entry of the same identity; they are not merged.
  */
-function addSupplied(target: SuppliedTarget, unit: ModuleUnit, supplied: ModuleInterface): void {
+function addSupplied(program: ProgramState, unit: ModuleUnit, supplied: ModuleInterface): void {
     if (supplied.effectInterfaceVersion !== EFFECT_INTERFACE_VERSION)
         throw Error('Unsupported effect interface version');
-    if (unit === target.root || supplied.source.id !== unit.source.id)
+    if (unit === program.graph.root || supplied.source.id !== unit.source.id)
         throw Error('A checked interface must belong to its dependency module');
-    target.interfaces.set(unit, supplied);
+    program.interfaces.set(unit, supplied);
     const values = new Map<string, string>(),
         types = new Map<string, string>();
     const constants = new Set<string>();
@@ -97,240 +183,214 @@ function addSupplied(target: SuppliedTarget, unit: ModuleUnit, supplied: ModuleI
         (entry.kind === 'value' ? values : types).set(name, entry.identity);
         if (entry.constant) constants.add(name);
     }
-    target.bindings.set(unit, { values, types, constants });
+    program.bindings.set(unit, { values, types, constants });
     for (const value of supplied.checked.values.values()) {
         const entry = importScheme(value.definition, value.scheme);
-        target.imports.set(entry.definition, entry);
+        program.imports.set(entry.definition, entry);
     }
-    addInterface(target.metadata, supplied.checked);
-    target.keyer.publishSupplied(unit, supplied);
+    addInterface(program.metadata, supplied.checked);
+    program.keyer.publishSupplied(unit, supplied);
 }
 
-/** Check each file in its own scope, publishing successful interfaces only. */
-export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedProgram {
-    const { graph: graphOptions, check, authority, groupMemo, lowering, optimization } = split;
-    const graph = loadModuleGraph(root, { ...graphOptions, ints: check.ints });
-    const interfaces = new Map<ModuleUnit, ModuleInterface>();
-    const analyses = new Map<ModuleUnit, UnitAnalysis>();
-    const diagnostics: Diagnostic[] = [];
-    let blocking = false;
-    /** Diagnostics a unit's own report dropped for being past the limit. */
-    let omitted = 0;
-    const defer = check.typeErrors === 'defer';
-    const bindings = new Map<ModuleUnit, UnitBindings>();
-    const scopeBindings = new Map<
-        ModuleUnit,
-        { values: ReadonlyMap<string, string>; types: ReadonlyMap<string, string> }
-    >();
-    const elaborations: AnalysisDefinition[] = [];
-    const imports = new Map<string, IRScheme>();
-    // Resolved metadata is needed for transitive types, but gives no source spelling to them.
-    const metadata: ProgramMetadata = {
-        values: new Map(),
-        types: new Map(),
-        constructors: new Map(),
-        implementation: { types: new Map(), constructors: new Map() },
-    };
-    const keyer = new CheckKeyer({
-        groupMemo,
-        check,
-        authority,
-        ints: graph.ints,
+/** Adds what checking a unit came to. Only a unit that checked is seen by the units after it. */
+function addOutcome(program: ProgramState, unit: ModuleUnit, outcome: ModuleOutcome): void {
+    if (outcome.kind === 'skipped') {
+        program.blocking = true;
+        return;
+    }
+    program.diagnostics.push(...outcome.diagnostics);
+    if (outcome.kind === 'failed') {
+        program.blocking = true;
+        program.omitted += outcome.omitted;
+        return;
+    }
+    const { analysis } = outcome;
+    program.keyer.publishChecked(unit, outcome.keyed, analysis.published);
+    program.bindings.set(unit, outcome.bindings);
+    program.scopes.set(unit, outcome.scope);
+    program.elaborations.push(...outcome.elaborations);
+    program.analyses.set(unit, analysis);
+    mergeImports(program.imports, analysis.imports, 'IR');
+    addInterface(program.metadata, outcome.interface.checked);
+    program.interfaces.set(unit, outcome.interface);
+}
+
+/** Checks one unit against the interfaces of the units before it. */
+function checkModule(program: KnownProgram, unit: ModuleUnit): ModuleOutcome {
+    const imported = resolveImports(unit, program.interfaces);
+    if (!imported) return { kind: 'skipped' };
+    if (imported.errors.length && !program.defer) return failed(imported.errors);
+    const imports = imported.errors.length ? poisonRefused(imported) : imported;
+    const names = new UnitNames(imports, program.defer);
+    // Every report comes after the file is expanded, if it is at all, and before this unit is
+    // added to the metadata, so the one table is the one each report would build.
+    const report = reporter(() =>
+        displayNames(program.graph, {
+            unit,
+            imported: imports,
+            written: names.written,
+            metadata: program.metadata.types,
+        }),
+    );
+    // Check the unit group by group, when what it imports can be keyed, and nothing about
+    // how it was imported is wrong.
+    const itemChecking = program.keyer.keyUnit(unit, {
+        errors: imports.errors,
+        poisoned: imports.poisoned,
+        values: imports.values,
+        types: imports.types,
+        constants: imports.outer.constants,
+        schemaImports: imports.schemaImports,
+        importedValues: imports.importedValues,
     });
-    const suppliedTarget: SuppliedTarget = {
-        root: graph.root,
-        interfaces,
+    let analysis: UnitAnalysis;
+    try {
+        analysis = analyzeFile(program, unit, imports, names, itemChecking);
+    } catch (e) {
+        if (!(e instanceof CompileError)) throw e;
+        return failed([...imports.errors, ...report(e.diagnostics)], e.omitted);
+    }
+    const written = names.written!;
+    const keyed = itemChecking !== undefined;
+    return publishModule(program, { unit, imports, written, analysis, keyed, report });
+}
+
+function failed(diagnostics: readonly Diagnostic[], omitted = 0): ModuleOutcome {
+    return { kind: 'failed', diagnostics, omitted };
+}
+
+/** Checks the unit's file. This is the one step of `checkModule` that throws a `CompileError`. */
+function analyzeFile(
+    program: KnownProgram,
+    unit: ModuleUnit,
+    imports: ImportScope,
+    names: UnitNames,
+    itemChecking: ItemChecking | undefined,
+): UnitAnalysis {
+    const { check, authority, groupMemo } = program.split;
+    const { values, types, outer, poisoned, importedValues, schemaImports } = imports;
+    return analyzeUnit(unit.source, {
+        sources: program.graph.sources,
+        ...check,
+        ...authority,
+        items: unit.items,
+        interfaces: [
+            program.metadata,
+            { values: importedValues, types: new Map(), constructors: new Map() },
+        ],
+        outer,
+        scope: { values, types },
+        transform: (expanded) => names.transform(expanded),
+        rejection: () => names.rejection(),
+        poisoned,
+        schemaImports,
+        docs: unit.docs,
+        itemChecking,
+        groupMemo,
+    });
+}
+
+/** A unit whose file has been checked, and what is needed to publish it. */
+type AnalyzedModule = {
+    unit: ModuleUnit;
+    imports: ImportScope;
+    written: WrittenNames;
+    analysis: UnitAnalysis;
+    keyed: boolean;
+    report: Reporter;
+};
+
+/**
+ * Settles what a checked unit exports, and what it publishes. A leaked private type, or an export
+ * that a published library leaves to inference, fails the unit unless deferring.
+ */
+function publishModule(program: KnownProgram, module: AnalyzedModule): ModuleOutcome {
+    const { metadata, defer } = program;
+    const { unit, imports, written, analysis, keyed, report } = module;
+    const { values, types, importedValues } = imports;
+    const { poisoned, interface: own } = analysis;
+    const diagnostics = [...imports.errors, ...report(analysis.diagnostics)];
+    const known = knownTypes(metadata, own);
+    const { exports, publicValues, unpublished, leaks } = settleExports({
+        unit,
+        names: written.names,
+        poisoned,
+        dependencies: program.interfaces.values(),
+        scope: leakScope(metadata, own, known),
+        defer,
+        report,
+    });
+    diagnostics.push(...report(leaks));
+    if (leaks.length && !defer) return failed(diagnostics);
+    if (program.split.check.published) {
+        const unspecified = checkPublished(unit, {
+            items: written.items,
+            exports,
+            values: own.values,
+            types: new Map([...metadata.implementation.types, ...known]),
+            named: new Set(types.values()),
+        });
+        diagnostics.push(...report(unspecified));
+        if (unspecified.length && !defer) return failed(diagnostics);
+    }
+    const bindings = unitBindings({
+        sourceId: unit.source.id,
+        names: written.names,
+        values: own.values,
+        poisoned,
+    });
+    return {
+        kind: 'checked',
+        diagnostics,
+        ...nameDefinitions(program, analysis, report),
         bindings,
-        imports,
-        metadata,
-        keyer,
-    };
-    for (const unit of graph.order) {
-        const supplied = graphOptions.moduleInterfaces?.get(unit.source.id);
-        if (supplied) {
-            addSupplied(suppliedTarget, unit, supplied);
-            continue;
-        }
-        const imported = resolveImports(unit, interfaces);
-        if (!imported) {
-            blocking = true;
-            continue;
-        }
-        diagnostics.push(...imported.errors);
-        if (imported.errors.length && !defer) {
-            blocking = true;
-            continue;
-        }
-        const usable = imported.errors.length ? poisonRefused(imported) : imported;
-        const { values, types, outer, poisoned, importedValues, schemaImports } = usable;
-        const names = new UnitNames(usable, defer);
-        // Built by the first report. Every report comes after the file is expanded, if it is at
-        // all, and before this unit is added to `metadata`, so the table is the one each would build.
-        let table: NameTable | undefined;
-        const report = (found: readonly Diagnostic[]) =>
-            showNames(
-                (table ??= displayNames(graph, {
-                    unit,
-                    imported: usable,
-                    written: names.written,
-                    metadata: metadata.types,
-                })),
-                found,
-            );
-        // Check the unit group by group, when what it imports can be keyed, and nothing about
-        // how it was imported is wrong.
-        const itemChecking: ItemChecking | undefined = keyer.keyUnit(unit, {
-            errors: imported.errors,
-            poisoned,
+        scope: unitScope({
+            unit,
             values,
             types,
-            constants: outer.constants,
-            schemaImports,
             importedValues,
-        });
-        try {
-            const checked = analyzeUnit(unit.source, {
-                sources: graph.sources,
-                ...check,
-                ...authority,
-                items: unit.items,
-                interfaces: [
-                    metadata,
-                    { values: importedValues, types: new Map(), constructors: new Map() },
-                ],
-                outer,
-                scope: { values, types },
-                transform: (expanded) => names.transform(expanded),
-                rejection: () => names.rejection(),
-                poisoned,
-                schemaImports,
-                docs: unit.docs,
-                itemChecking,
-                groupMemo,
-            });
-            const { names: originalNames, items: ownItems } = names.written!;
-            keyer.publishChecked(checked.published);
-            diagnostics.push(...report(checked.diagnostics));
-            /** The public path of an identity this file declares, if it has one. */
-            const publicPath = (name: string): string | undefined => {
-                const declaration = decodeDeclarationIdentity(name);
-                if (declaration?.sourceId !== unit.source.id) return undefined;
-                return declaration.path[0] === unit.typeName
-                    ? declaration.path.slice(1).join('.')
-                    : undefined;
-            };
-            let unpublished = new Map<string, Diagnostic>();
-            for (const [name, cause] of checked.poisoned) {
-                const path = publicPath(name);
-                if (path !== undefined) unpublished.set(path, report([cause])[0]!);
-            }
-            let exports = collectExports(unit, originalNames);
-            unpublished.forEach((_, path) => exports.delete(path));
-            const publicValues = new Set(
-                [...exports.values()].filter((e) => e.kind === 'value').map((e) => e.identity),
-            );
-            // A public alias does not make its private target public. Only nominal declarations
-            // reachable by their declaring module's exported paths may occur after expansion.
-            const reachable = new Set([
-                ...[...interfaces.values()].flatMap((iface) =>
-                    [...iface.exports.values()]
-                        .filter((exp) => exp.kind === 'type')
-                        .map((exp) => exp.identity),
-                ),
-                ...[...exports.values()]
-                    .filter((exp) => exp.kind === 'type')
-                    .map((exp) => exp.identity),
-            ]);
-            const allTypes = new Map([
-                ...preludeTypes(),
-                ...metadata.types,
-                ...checked.interface.types,
-            ]);
-            const aliases = new Inferencer(undefined, undefined, undefined, allTypes, {
-                aliasDefinitions: metadata.implementation.types,
-            });
-            const scope = {
-                values: checked.interface.values,
-                types: checked.interface.types,
-                aliases,
-            };
-            const { leaks, leaking } = findLeaks(unit, originalNames, exports, reachable, scope);
-            if (leaks.length && !defer) throw CompileError.inSources(graph.sources, leaks);
-            if (leaks.length) {
-                diagnostics.push(...report(leaks));
-                const withdrawn = withdrawLeaks(
-                    exports,
-                    reachable,
-                    unpublished,
-                    leaking,
-                    scope,
-                    report,
-                );
-                exports = withdrawn.exports;
-                unpublished = withdrawn.unpublished;
-            }
-            if (check.published) {
-                const unspecified = checkPublished(unit, {
-                    items: ownItems,
-                    exports,
-                    values: checked.interface.values,
-                    types: new Map([...metadata.implementation.types, ...allTypes]),
-                    named: new Set(types.values()),
-                });
-                if (unspecified.length && !defer)
-                    throw CompileError.inSources(graph.sources, report(unspecified));
-                diagnostics.push(...report(unspecified));
-            }
-            const unitBound = unitBindings({
-                sourceId: unit.source.id,
-                names: originalNames,
-                values: checked.interface.values,
-                poisoned: checked.poisoned,
-            });
-            bindings.set(unit, unitBound);
-            scopeBindings.set(
-                unit,
-                unitScope({
-                    unit,
-                    values,
-                    types,
-                    importedValues,
-                    poisoned: checked.poisoned,
-                    metadataTypes: metadata.types,
-                    bindings: unitBound,
-                }),
-            );
-            const named = (definition: AnalysisDefinition) =>
-                nameDefinition(definition, report, graph.sources, keyer);
-            elaborations.push(...checked.executable.map(named));
-            analyses.set(unit, {
-                ...checked,
-                tests: checked.tests.map((test) =>
-                    'rejects' in test
-                        ? test
-                        : { ...test, elaborations: test.elaborations.map(named) },
-                ),
-            });
-            mergeImports(imports, checked.imports, 'IR');
-            // Published last: the exports are those after withdrawal, and the metadata does not
-            // yet hold this unit.
-            const iface = publishInterface({
-                unit,
-                checked,
-                exports,
-                publicValues,
-                unpublished,
-                dependencies: interfaces.values(),
-            });
-            addInterface(metadata, iface.checked);
-            interfaces.set(unit, iface);
-        } catch (e) {
-            if (!(e instanceof CompileError)) throw e;
-            blocking = true;
-            diagnostics.push(...report(e.diagnostics));
-            omitted += e.omitted;
-        }
-    }
+            poisoned,
+            metadataTypes: metadata.types,
+            bindings,
+        }),
+        interface: publishInterface({
+            unit,
+            checked: analysis,
+            exports,
+            publicValues,
+            unpublished,
+            dependencies: program.interfaces.values(),
+        }),
+        keyed,
+    };
+}
+
+/** The unit's definitions, and those of its tests, shown by source name. */
+function nameDefinitions(
+    program: KnownProgram,
+    analysis: UnitAnalysis,
+    report: Reporter,
+): { elaborations: AnalysisDefinition[]; analysis: UnitAnalysis } {
+    const named = (definition: AnalysisDefinition) =>
+        nameDefinition(definition, report, program.graph.sources, program.keyer);
+    return {
+        elaborations: analysis.executable.map(named),
+        analysis: {
+            ...analysis,
+            tests: analysis.tests.map((test) =>
+                'rejects' in test ? test : { ...test, elaborations: test.elaborations.map(named) },
+            ),
+        },
+    };
+}
+
+/**
+ * The checked program, or the error for everything that is wrong with it. When deferring, errors
+ * that a trap can stand in for are given to `onTypeErrors` in place of being thrown.
+ */
+function finishProgram(program: ProgramState): CheckedProgram {
+    const { graph, split, analyses, bindings, diagnostics } = program;
+    const { check, authority, lowering, optimization } = split;
     // The chains are needed only when there are diagnostics to add them to.
     const chains = diagnostics.length ? importChains(graph) : undefined;
     const reported = diagnostics.map((d) => ({
@@ -340,24 +400,25 @@ export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedPr
             ...(chains?.get(graph.units.get(d.primary?.sourceId ?? '')!) ?? []),
         ],
     }));
-    if (reported.some((d) => isUnrecoverable(d.code))) blocking = true;
-    if (reported.length && (!defer || blocking))
-        throw CompileError.inSources(graph.sources, reported, omitted);
-    if (reported.length)
-        check.onTypeErrors?.(CompileError.inSources(graph.sources, reported, omitted));
+    if (reported.length) {
+        const error = CompileError.inSources(graph.sources, reported, program.omitted);
+        const blocking = program.blocking || reported.some((d) => isUnrecoverable(d.code));
+        if (!program.defer || blocking) throw error;
+        check.onTypeErrors?.(error);
+    }
     return {
         runtimeAuthority: authority.selection?.authority,
         diagnostics: reported,
         graph,
-        interfaces,
+        interfaces: program.interfaces,
         analyses,
         bindings,
         rootBindings: bindings.get(graph.root)!,
-        rootScope: scopeBindings.get(graph.root)!,
-        elaborations,
+        rootScope: program.scopes.get(graph.root)!,
+        elaborations: program.elaborations,
         lowering,
         optimization,
-        imports: [...imports.values()],
+        imports: [...program.imports.values()],
         hostedDeclarations: [...analyses.values()].flatMap((a) => a.hostedDeclarations),
         root: analyses.get(graph.root)!,
     };

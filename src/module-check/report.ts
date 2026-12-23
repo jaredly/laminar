@@ -18,6 +18,16 @@ export type Reporter = (found: readonly Diagnostic[]) => Diagnostic[];
 /** Each identity a report shows, with the name it shows as, longest identity first. */
 export type NameTable = readonly (readonly [identity: string, name: string])[];
 
+/**
+ * The reporter of one unit. `names` builds its table, and is called at most once, by the first
+ * report that has something to show. The unit's file must have been expanded by then, if it is at
+ * all, and the unit must not yet be in the program's metadata.
+ */
+export function reporter(names: () => NameTable): Reporter {
+    let table: NameTable | undefined;
+    return (found) => (found.length ? showNames((table ??= names()), found) : []);
+}
+
 /** The inputs a unit's names are read from, all of them fixed while the unit is reported. */
 export type NameInputs = {
     unit: ModuleUnit;
@@ -85,7 +95,7 @@ export function nameDefinition(
     definition: AnalysisDefinition,
     report: Reporter,
     sources: Graph['sources'],
-    keyer: CheckKeyer,
+    keyer: Pick<CheckKeyer, 'derive'>,
 ): AnalysisDefinition {
     const display = (): AnalysisDefinition => {
         if (isElaboration(definition))

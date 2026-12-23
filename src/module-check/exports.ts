@@ -5,17 +5,118 @@
 import type { Diagnostic } from '../diagnostics.ts';
 import type { CheckedInterface } from '../frontend/check.ts';
 import { decodeDeclarationIdentity, declarationIdentity } from '../frontend/identity.ts';
-import type { Inferencer } from '../frontend/infer.ts';
+import { preludeTypes } from '../frontend/builtins.ts';
+import { Inferencer, type TypeDefinition } from '../frontend/infer.ts';
 import type { Names } from '../frontend/impls.ts';
 import { schemaModuleId } from '../frontend/schema-library.ts';
 import { mapFlow, mapType, type Ty } from '../frontend/types.ts';
-import type { ModuleExport } from '../module-interface.ts';
+import type { ModuleExport, ModuleInterface } from '../module-interface.ts';
 import type { ModuleUnit } from '../module-graph.ts';
 import { inferredExports } from '../published.ts';
+import type { KnownMetadata } from './metadata.ts';
 import type { Reporter } from './report.ts';
 
 /** What a leak is judged against: the declarations of the unit and the aliases they may expand. */
 export type LeakScope = Pick<CheckedInterface, 'values' | 'types'> & { aliases: Inferencer };
+
+/** What a unit exports once each path that cannot be published is withdrawn. */
+export type SettledExports = {
+    exports: ReadonlyMap<string, ModuleExport>;
+    /** The values exported before leaks are withdrawn. */
+    publicValues: ReadonlySet<string>;
+    /** The paths that are withdrawn, with why. */
+    unpublished: ReadonlyMap<string, Diagnostic>;
+    /** Every leak found, not yet shown by source name. */
+    leaks: readonly Diagnostic[];
+};
+
+/** Every type an export may mention: the built-in ones, those of earlier modules, and the unit's. */
+export function knownTypes(
+    metadata: KnownMetadata,
+    own: CheckedInterface,
+): Map<string, TypeDefinition> {
+    return new Map<string, TypeDefinition>([...preludeTypes(), ...metadata.types, ...own.types]);
+}
+
+/** What the exports of the unit whose interface is `own` are judged against. */
+export function leakScope(
+    metadata: KnownMetadata,
+    own: CheckedInterface,
+    types: ReadonlyMap<string, TypeDefinition>,
+): LeakScope {
+    const aliases = new Inferencer(undefined, undefined, undefined, types, {
+        aliasDefinitions: metadata.implementation.types,
+    });
+    return { values: own.values, types: own.types, aliases };
+}
+
+/**
+ * The exports of a unit, without those that are poisoned. Those that leak a private type are
+ * withdrawn as well when deferring. Otherwise a leak fails the unit, so none is.
+ */
+export function settleExports(input: {
+    unit: ModuleUnit;
+    names: Names;
+    /** The unit's own and imported names that mean nothing, by identity. */
+    poisoned: ReadonlyMap<string, Diagnostic>;
+    /** The interfaces of the units before this one. */
+    dependencies: Iterable<ModuleInterface>;
+    scope: LeakScope;
+    defer: boolean;
+    report: Reporter;
+}): SettledExports {
+    const { unit, names, poisoned, dependencies, scope, defer, report } = input;
+    const unpublished = poisonedPaths(unit, poisoned, report);
+    const exports = collectExports(unit, names);
+    unpublished.forEach((_, path) => exports.delete(path));
+    const publicValues = new Set(
+        [...exports.values()].filter((e) => e.kind === 'value').map((e) => e.identity),
+    );
+    const reachable = reachableTypes(dependencies, exports);
+    const { leaks, leaking } = findLeaks(unit, names, exports, reachable, scope);
+    if (!leaks.length || !defer) return { exports, publicValues, unpublished, leaks };
+    const withdrawn = withdrawLeaks(exports, reachable, unpublished, leaking, scope, report);
+    return { ...withdrawn, publicValues, leaks };
+}
+
+/** The public path of each poisoned name that the unit declares, with why it is poisoned. */
+function poisonedPaths(
+    unit: ModuleUnit,
+    poisoned: ReadonlyMap<string, Diagnostic>,
+    report: Reporter,
+): Map<string, Diagnostic> {
+    /** The public path of an identity this file declares, if it has one. */
+    const publicPath = (name: string): string | undefined => {
+        const declaration = decodeDeclarationIdentity(name);
+        if (declaration?.sourceId !== unit.source.id) return undefined;
+        return declaration.path[0] === unit.typeName
+            ? declaration.path.slice(1).join('.')
+            : undefined;
+    };
+    const paths = new Map<string, Diagnostic>();
+    for (const [name, cause] of poisoned) {
+        const path = publicPath(name);
+        if (path !== undefined) paths.set(path, report([cause])[0]!);
+    }
+    return paths;
+}
+
+/**
+ * The types that may occur in an export after expansion. A public alias does not make its private
+ * target public. Only nominal declarations reachable by their declaring module's exported paths
+ * are.
+ */
+function reachableTypes(
+    dependencies: Iterable<ModuleInterface>,
+    exports: ReadonlyMap<string, ModuleExport>,
+): Set<string> {
+    const exported = (from: ReadonlyMap<string, ModuleExport>) =>
+        [...from.values()].filter((exp) => exp.kind === 'type').map((exp) => exp.identity);
+    return new Set([
+        ...[...dependencies].flatMap((iface) => exported(iface.exports)),
+        ...exported(exports),
+    ]);
+}
 
 /** The exports of a unit, before any is withdrawn: its type and its members, by path from the type. */
 export function collectExports(unit: ModuleUnit, names: Names): Map<string, ModuleExport> {
@@ -110,7 +211,7 @@ export function leakDiagnostic(
 
 /**
  * Every leak of the exports, and the first leak of each path that leaks. A leak is not withdrawn
- * here: the caller decides whether to throw it or to withdraw.
+ * here: the caller decides whether it fails the unit or is withdrawn.
  */
 export function findLeaks(
     unit: ModuleUnit,
