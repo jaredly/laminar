@@ -249,6 +249,8 @@ Status: complete.
 
 Run the slow gate, since schemas and platform resources depend on this.
 
+Status: complete.
+
 ## Phase 8: put it together (complex)
 
 - Add `ProgramState`, `ModuleOutcome`, `checkModule`, `addOutcome` and `finishProgram` as in the target.
