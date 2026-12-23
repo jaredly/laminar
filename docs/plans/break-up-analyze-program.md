@@ -189,6 +189,8 @@ Status: complete.
 - `fail`, `bind` and `poison` become functions over an `ImportScope` that is being built. The type that
   leaves the file is read-only.
 
+Status: complete.
+
 ## Phase 4: names (complex)
 
 - Create `names.ts` with `UnitNames`. `transform(expanded)` rewrites the file and records its first

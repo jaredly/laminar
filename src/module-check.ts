@@ -11,6 +11,7 @@ import type { Diagnostic } from './diagnostics.ts';
 import type { CheckedInterface } from './frontend/check.ts';
 import type { ModuleExport, ModuleInterface, UnitBindings } from './module-interface.ts';
 import { addInterface, mergeImports, type ProgramMetadata } from './module-check/metadata.ts';
+import { poisonRefused, resolveImports } from './module-check/imports.ts';
 import { isTypeDecl, type Linear, type FlatTopItem } from './frontend/ast.ts';
 import {
     resolveDecl,
@@ -155,164 +156,18 @@ export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedPr
             addSupplied(suppliedTarget, unit, supplied);
             continue;
         }
-        const errors: Diagnostic[] = [];
-        const values = new Map<string, string>(),
-            types = new Map<string, string>();
-        const outer = {
-            values: new Map<string, number>(),
-            types: new Map<string, number>(),
-            members: new Map<string, number>(),
-            constants: new Set<string>(),
-        };
-        const bound = new Map<string, number>();
-        const declarations = new Map<string, number>();
-        for (const item of unit.items) {
-            if (isTypeDecl(item)) declarations.set(item.name.text, item.name.loc);
-            else if (item.type === 'const' || item.type === 'decl')
-                declarations.set(item.name.text, item.name.loc);
-            else if (item.type === 'fn' && item.name) declarations.set(item.name, item.loc);
-        }
-        const fail = (
-            code: string,
-            message: string,
-            loc: number,
-            previous?: number,
-        ): Diagnostic => {
-            const diagnostic: Diagnostic = {
-                stage: 'type',
-                code,
-                message,
-                primary: { sourceId: unit.source.id, span: { start: loc, end: loc + 1 } },
-                related:
-                    previous === undefined
-                        ? []
-                        : [
-                              {
-                                  sourceId: unit.source.id,
-                                  span: { start: previous, end: previous + 1 },
-                                  label: 'the other binding is here',
-                              },
-                          ],
-                help: [],
-            };
-            errors.push(diagnostic);
-            return diagnostic;
-        };
-        /** Names this file imports that mean nothing, by their identities. */
-        const poisoned = new Map<string, Diagnostic>();
-        /** Names whose import was refused, so that neither meaning is taken. */
-        const refused: { name: string; plain: boolean; cause: Diagnostic }[] = [];
-        const poison = (name: string, identity: string, cause: Diagnostic, loc: number) => {
-            values.set(name, identity);
-            types.set(name, identity);
-            outer.values.set(name, loc);
-            outer.types.set(name, loc);
-            poisoned.set(identity, cause);
-        };
-        const bind = (name: string, exp: ModuleExport, loc: number) => {
-            const previous = bound.get(name) ?? declarations.get(name);
-            if (
-                previous !== undefined ||
-                isBuiltinTypeName(name) ||
-                isPreludeTypeName(name) ||
-                builtinNames.has(name)
-            ) {
-                const cause = fail(
-                    'import-conflict',
-                    `Imported name \`${name}\` conflicts with another file binding`,
-                    loc,
-                    previous,
-                );
-                // A built-in keeps its meaning; only the qualified imports are in doubt.
-                const plain = !isBuiltinTypeName(name) && !isPreludeTypeName(name);
-                refused.push({ name, plain: plain && !builtinNames.has(name), cause });
-                return;
-            }
-            bound.set(name, loc);
-            (exp.kind === 'type' ? types : values).set(name, exp.identity);
-            (exp.kind === 'type' ? outer.types : outer.values).set(name, loc);
-            if (exp.constant) outer.constants.add(exp.identity);
-        };
-        let unavailable = false;
-        const importedValues = new Map<
-            string,
-            { scheme: import('./frontend/types.ts').Scheme; definition: string }
-        >();
-        /** Imported types whose owner published a schema, by identity, with its member. */
-        const schemaImports = new Map<string, string>();
-        for (const edge of unit.imports) {
-            const dependency = interfaces.get(edge.target);
-            if (!dependency) {
-                unavailable = true;
-                continue;
-            }
-            for (const [identity, member] of dependency.schemaMembers)
-                schemaImports.set(identity, member);
-            const name = edge.item.alias?.text ?? edge.target.typeName!;
-            const nameLoc = edge.item.alias?.loc ?? edge.item.loc;
-            const rootExport = dependency.exports.get('');
-            if (rootExport) bind(name, rootExport, nameLoc);
-            for (const [path, exp] of dependency.exports) {
-                if (path === '') continue;
-                (exp.kind === 'type' ? types : values).set(`${name}.${path}`, exp.identity);
-                if (exp.constant) outer.constants.add(exp.identity);
-            }
-            const target = (path: string) =>
-                declarationIdentity(edge.target.source.id, [
-                    edge.target.typeName!,
-                    ...(path ? path.split('.') : []),
-                ]);
-            for (const [path, cause] of dependency.poisoned)
-                poison(path ? `${name}.${path}` : name, target(path), cause, nameLoc);
-            for (const exposed of edge.item.exposing ?? []) {
-                const exp = dependency.exports.get(exposed.text);
-                const cause = dependency.poisoned.get(exposed.text);
-                if (cause && !exposed.text.includes('.'))
-                    poison(exposed.text, target(exposed.text), cause, exposed.loc);
-                else if (!exp || exposed.text.includes('.')) {
-                    const unknown = fail(
-                        'unknown-exposure',
-                        `No direct public member \`${exposed.text}\``,
-                        exposed.loc,
-                    );
-                    refused.push({ name: exposed.text, plain: true, cause: unknown });
-                } else bind(exposed.text, exp, exposed.loc);
-            }
-            for (const [key, value] of dependency.checked.values) {
-                importedValues.set(key, value);
-                outer.members.set(key, edge.item.loc);
-            }
-        }
-        // A failed dependency publishes no interface. Continue independent graph branches.
-        if (unavailable) {
+        const imported = resolveImports(unit, interfaces);
+        if (!imported) {
             blocking = true;
             continue;
         }
-        if (errors.length) {
-            diagnostics.push(...errors);
-            if (!defer) {
-                blocking = true;
-                continue;
-            }
-            for (const { name, plain, cause } of refused) {
-                const doubted = [...values.keys(), ...types.keys()].filter((key) =>
-                    key.startsWith(`${name}.`),
-                );
-                for (const key of new Set([...(plain ? [name] : []), ...doubted])) {
-                    const local = declarations.get(key);
-                    // A local declaration of the name resolves to its own identity.
-                    if (local !== undefined)
-                        poisoned.set(declarationIdentity(unit.source.id, key.split('.')), cause);
-                    else
-                        poison(
-                            key,
-                            declarationIdentity(unit.source.id, ['$refused', ...key.split('.')]),
-                            cause,
-                            cause.primary!.span.start,
-                        );
-                }
-            }
+        diagnostics.push(...imported.errors);
+        if (imported.errors.length && !defer) {
+            blocking = true;
+            continue;
         }
+        const usable = imported.errors.length ? poisonRefused(imported) : imported;
+        const { values, types, outer, poisoned, importedValues, schemaImports } = usable;
         const scope: Scope = { values, types };
         let originalNames: Names | undefined;
         let ownItems: readonly FlatTopItem[] = [];
@@ -471,7 +326,7 @@ export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedPr
         // Check the unit group by group, when what it imports can be keyed, and nothing about
         // how it was imported is wrong.
         const itemChecking: ItemChecking | undefined = keyer.keyUnit(unit, {
-            errors,
+            errors: imported.errors,
             poisoned,
             values,
             types,

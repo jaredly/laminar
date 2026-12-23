@@ -61,6 +61,7 @@ const files = [
     'src/frontend.ts',
     'src/modules.ts',
     'src/module-check.ts',
+    'src/module-check/imports.ts',
     'src/module-path.ts',
     'src/module-filesystem.ts',
     'src/throws.ts',
