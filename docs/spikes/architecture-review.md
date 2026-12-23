@@ -262,6 +262,8 @@ named intermediate values. In order of value:
 4. **The C and Go contexts**, split into four or five cohesive objects (naming, layout queries,
    expression building, helper registry) so each family states what it needs.
 
+Plan for 2 to 4: [Layout facts, and breaking up the backend lowerers](../plans/architecture-review-steps-7-8.md).
+
 `verifyTypedProgram` is best left until last. It is long, but it is stable and self-contained.
 
 ### 8. Layout keys are parsed as data
@@ -280,6 +282,9 @@ backends, and TypeScript cannot see it. Put the facts on the layout (`origin: { 
 The same applies, less urgently, to definition identities. About 30 places test or slice prefixes
 such as `native/` and `constructor/`. One module with `nativeName(id)` and `isConstructor(id)`
 would do. `importName` in `runtime-imports.ts` is already most of it.
+
+Plan: [Layout facts, and breaking up the backend lowerers](../plans/architecture-review-steps-7-8.md),
+part B.
 
 ### 9. Native operations are declared in many places
 
