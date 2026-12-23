@@ -1,5 +1,4 @@
 import React from 'react';
-import { declaredMode } from '../src/frontend/mode.ts';
 import { CompilerPane, type CompilerView } from './CompilerPane.tsx';
 import { ReplPane, ReplStatus } from './ReplPane.tsx';
 import { SourceEditor, type SourceEditorHandle } from './SourceEditor.tsx';
@@ -46,30 +45,25 @@ export function App() {
     // The example (or `new`) the editor started from; edits never change it.
     const [sample, setSample] = React.useState(initial.base);
     // Relative platform headers resolve against the selected example's path, which an edit keeps.
-    const [path, setPath] = React.useState(basePath(initial.base));
+    const path = basePath(sample);
+    const [pure, setPure] = React.useState(samples[initial.base]?.pure ?? false);
     const edited = code !== baseSource(sample);
     const [backend, setBackend] = React.useState<Backend>(defaultBackend);
     const [preferredView, setPreferredView] = React.useState<View>('repl');
     const [formatError, setFormatError] = React.useState('');
-    const mode = declaredMode(code) ?? 'pure';
     React.useEffect(() => setFormatError(''), [code]);
     const engine = replEngine(backend);
     const disabledReason = engine === undefined ? missingRunner(backend) : undefined;
     // A forced fallback keeps the REPL preference until the user explicitly chooses a tab.
     const view = preferredView === 'repl' && disabledReason ? 'code' : preferredView;
 
-    const repl = useRepl();
-    /** Feed the newest editor revision to the session only when its backend can run. */
-    const changeCode = (source: string) => {
-        setCode(source);
-        if (engine !== undefined) repl.setEditorSource(source, engine);
-    };
-    // Restore a persisted base's path and source into the session once.
+    const repl = useRepl(pure);
+    // A new mode starts a fresh session, even when the editor text is unchanged.
     React.useEffect(() => {
         repl.setDocumentPath(path);
         if (engine !== undefined) repl.setEditorSource(code, engine);
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []);
+    }, [pure, sample, code]);
     // Keep the URL on the base and at most one scratchpad of edits in localStorage.
     React.useEffect(() => {
         writeQueryBase(sample);
@@ -79,13 +73,12 @@ export function App() {
     const switchBase = (key: string) => {
         repl.reset();
         setSample(key);
-        setPath(basePath(key));
-        repl.setDocumentPath(basePath(key));
-        changeCode(baseSource(key));
+        setPure(samples[key]?.pure ?? false);
+        setCode(baseSource(key));
     };
     const autoformat = () => {
         try {
-            changeCode(formatSource(code));
+            setCode(formatSource(code));
             setFormatError('');
         } catch (error) {
             setFormatError(error instanceof Error ? error.message : String(error));
@@ -98,7 +91,7 @@ export function App() {
         if (!busy && engine !== undefined && hostMessage === undefined)
             void repl.runDocument(code, { engine });
     };
-    const inspection = useInspection(code, backend, path, sample);
+    const inspection = useInspection(code, backend, pure, path, sample);
     const editor = React.useRef<SourceEditorHandle>(null);
     return (
         <main className="workspace">
@@ -166,6 +159,17 @@ export function App() {
                         </label>
                     </div>
                     <div className="source-actions">
+                        <div className="mode-buttons" role="group" aria-label="Language mode">
+                            {['Pure', 'Dual'].map((label) => (
+                                <button
+                                    key={label}
+                                    aria-pressed={pure === (label === 'Pure')}
+                                    onClick={() => setPure(label === 'Pure')}
+                                >
+                                    {label}
+                                </button>
+                            ))}
+                        </div>
                         <button onClick={autoformat}>Autoformat</button>
                         <button onClick={() => switchBase(NEW_KEY)}>New</button>
                         <button onClick={() => switchBase(sample)} disabled={!edited}>
@@ -177,11 +181,9 @@ export function App() {
                             {formatError}
                         </div>
                     )}
-                    <SourceEditor ref={editor} value={code} onChange={changeCode} />
+                    <SourceEditor ref={editor} value={code} onChange={setCode} />
                     <footer className="panel-footer">
-                        <span>
-                            Laminar · {typeof mode === 'string' ? `${mode} mode` : 'Unknown mode'}
-                        </span>
+                        <span>Laminar · {pure ? 'pure syntax' : 'dual'}</span>
                         <span>{code.split('\n').length} lines</span>
                     </footer>
                 </section>
@@ -261,7 +263,7 @@ export function App() {
                         view={view === 'repl' ? undefined : view}
                         backend={backend}
                         {...inspection}
-                        dualMode={mode === 'dual'}
+                        pure={pure}
                         scope={repl.state.scope}
                         onJump={(loc) => editor.current?.focusAt(loc)}
                     />

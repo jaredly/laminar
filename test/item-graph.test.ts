@@ -1,7 +1,7 @@
 // Item graph and keys (docs/done/aggressive-caching.md, Phase 1): a key must change exactly
 // when the check of its item could.
 import { describe, expect, it } from 'bun:test';
-import { parseSource, resolvePolicy } from '../src/frontend.ts';
+import { parseSource } from '../src/frontend.ts';
 import { analyzeText } from './unit-items.ts';
 import { prepareFile } from '../src/frontend/dependencies.ts';
 import { indexDocComments } from '../src/frontend/doc-comments.ts';
@@ -86,7 +86,6 @@ function checkedKeys(text: string): Map<string, string> {
     const result = analyzeText(unit, {
         sources: new SourceRegistry(),
         // The program has a constant, so it is dual.
-        policy: resolvePolicy(text, 'dual'),
         unitId: UNIT,
     });
     const definitions = new Map<string, AnalysisDefinition>(
@@ -113,7 +112,7 @@ impl Pt {
 const limit = 10
 add :: (Int, Int) => Int
 fn add(a, b) { a + b }
-fn double(x: Int) { add(!x, x) }
+fn double(x: Int) { add(x, x) }
 fn quad(x: Int) { double(double(x)) }
 fn scaled(x: Int) { x * limit }
 fn tag(x: Int) { x }
@@ -122,7 +121,7 @@ fn direct(x: Int) {
     7
 }
 fn indirect(x: Int) { direct(x) }
-fn build(x: Int) { Pt.make(!x, x) }
+fn build(x: Int) { Pt.make(x, x) }
 fn viaBuild(x: Int) { build(x).sum() }
 fn unrelated(x: Int) { x - 1 }
 quad(1)
@@ -148,8 +147,8 @@ describe('item graph', () => {
     });
 
     it('keeps a recursive group together under one key', () => {
-        const text = `fn isEven(n: Int): Bool { if (!n == 0) { true } else { isOdd(!n - 1) } }
-fn isOdd(n: Int): Bool { if (!n == 0) { false } else { isEven(!n - 1) } }
+        const text = `fn isEven(n: Int): Bool { if (n == 0) { true } else { isOdd(n - 1) } }
+fn isOdd(n: Int): Bool { if (n == 0) { false } else { isEven(n - 1) } }
 fn user(n: Int) { isEven(n) }
 fn other(n: Int) { n }
 `;
@@ -179,8 +178,8 @@ describe('item keys', () => {
                 const edited = program
                     .replace(/\n/g, '\n\n   // a comment between items\n')
                     .replace(
-                        'fn double(x: Int) { add(!x, x) }',
-                        'fn double(x: Int) {\n    add( !x,\n x ) /* block */\n}',
+                        'fn double(x: Int) { add(x, x) }',
+                        'fn double(x: Int) {\n    add( x,\n x ) /* block */\n}',
                     )
                     .replace(
                         'fn tag(x: Int) { x }',
@@ -213,8 +212,8 @@ describe('item keys', () => {
 
             it('changes the item whose body changed', () => {
                 const edited = program.replace(
-                    'fn double(x: Int) { add(!x, x) }',
-                    'fn double(x: Int) { add(add(!x, 1), x) }',
+                    'fn double(x: Int) { add(x, x) }',
+                    'fn double(x: Int) { add(add(x, 1), x) }',
                 );
                 const differing = changed(base, keys(edited));
                 expect(differing).toContain('value:double');
@@ -273,8 +272,8 @@ describe('early cutoff', () => {
 
     it('stops a body edit at the item, so callers keep their keys', () => {
         const edited = program.replace(
-            'fn double(x: Int) { add(!x, x) }',
-            'fn double(x: Int) { add(add(!x, 1), x) }',
+            'fn double(x: Int) { add(x, x) }',
+            'fn double(x: Int) { add(add(x, 1), x) }',
         );
         expect(changed(base, checkedKeys(edited))).toEqual(['value:double']);
     });
@@ -309,14 +308,14 @@ fn fourth(x: Int) { x }
     });
 
     it('does not cut a group off from a member whose body it observes', () => {
-        const text = `fn isEven(n: Int): Bool { if (!n == 0) { true } else { isOdd(!n - 1) } }
-fn isOdd(n: Int): Bool { if (!n == 0) { false } else { isEven(!n - 1) } }
+        const text = `fn isEven(n: Int): Bool { if (n == 0) { true } else { isOdd(n - 1) } }
+fn isOdd(n: Int): Bool { if (n == 0) { false } else { isEven(n - 1) } }
 fn user(n: Int) { isEven(n) }
 `;
         const keys = checkedKeys(text);
         // The group is one entry; `user` follows its interface, which did not change.
         expect(keys.get('value:isEven')).toBe(keys.get('value:isOdd'));
-        expect(changed(keys, checkedKeys(text.replace('isOdd(!n - 1)', 'isOdd(!n - 2)')))).toEqual([
+        expect(changed(keys, checkedKeys(text.replace('isOdd(n - 1)', 'isOdd(n - 2)')))).toEqual([
             'value:isEven',
             'value:isOdd',
         ]);
@@ -389,7 +388,7 @@ describe('interface hashes', () => {
     const signatures = (text: string) => {
         const result = analyzeText(
             { id: '/a.lm', path: '/a.lm', text },
-            { sources: new SourceRegistry(), policy: resolvePolicy(text), unitId: UNIT },
+            { sources: new SourceRegistry(), unitId: UNIT },
         );
         return new Map(
             result.elaborations.map((e) => [e.id.slice(`${UNIT}/definition/`.length), e.signature]),
@@ -410,6 +409,13 @@ describe('interface hashes', () => {
         );
         const hashes = new Set([...found.values()].map((s) => interfaceFingerprint(s)));
         expect(hashes.size).toBe(found.size);
+    });
+
+    it('distinguishes shared and owned results of the same type', () => {
+        const found = signatures('a :: () => Int\nfn a() { 1 }\nb :: () => mut Int\nfn b() { 1 }');
+        expect(interfaceFingerprint(found.get('a')!)).not.toBe(
+            interfaceFingerprint(found.get('b')!),
+        );
     });
 
     it('includes what the types it names are now', () => {

@@ -89,11 +89,11 @@ for (const witness of witnesses)
 
 test('typed storage permissions reject type changes, projections, retained aliases and generic roots', () => {
     for (const source of [
-        '{let x = 4\nx := true\nx}',
-        '{let x = {a:1,b:2}\nx.a := 9\nx}',
-        '{let x = 4\n{let f = ~x\nf := 5}\nx}',
-        'fn replace(~x,y) {x := y}\n{let x = 4\nreplace(~x,true)\nx}',
-        'fn duplicate(x) {(dup(~x),x)}\nduplicate(4)',
+        '{let mut x = 4\nx := true\nx}',
+        '{let mut x = {a:1,b:2}\nx.a := 9\nx}',
+        '{let mut x = 4\n{let f = ~x\nf := 5}\nx}',
+        'fn replace(mut ~x,mut y) {x := y}\n{let mut x = 4\nreplace(~x,true)\nx}',
+        'fn duplicate(mut x) {(dup(~x),x)}\nduplicate(4)',
     ]) {
         const optimized = prepareProgram(checkSource(source));
         expect(optimized.facts.storage.flatMap((s) => s.releaseTypedPlaces)).toHaveLength(0);
@@ -181,28 +181,31 @@ test('Stage 5 strict TypeScript runs on Bun and Node with real cleanup and old-v
     gate(
         [
             ...witnesses,
-            { name: 'old swap result', source: '{let x = 2\nlet old = x := 3\n(old,x)}' },
-            { name: 'RHS consumes root', source: '{let x = 2\nlet old = x := x + 1\n(old,x)}' },
-            { name: 'type change', source: '{let x = 2\nx := true\nx}' },
+            { name: 'old swap result', source: '{let mut x = 2\nlet mut old = x := 3\n(old,x)}' },
+            {
+                name: 'RHS consumes root',
+                source: '{let mut x = 2\nlet mut old = x := x + 1\n(old,x)}',
+            },
+            { name: 'type change', source: '{let mut x = 2\nx := true\nx}' },
             {
                 name: 'read snapshot',
-                source: 'fn inc(~x) {x := x + 1}\n{let x = 2\nlet before = !x\ninc(~x)\n(before,x)}',
+                source: 'fn inc(mut ~x) {x := x + 1}\n{let mut x = 2\nlet mut before = !x\ninc(~x)\n(before,x)}',
             },
             {
                 name: 'checked cleanup',
-                source: 'fn fail() {1 / 0}\ntry {let x = 4\nfail()\nx} catch {DivisionByZero -> 9}',
+                source: 'fn fail() {1 / 0}\ntry {let mut x = 4\nfail()\nx} catch {DivisionByZero -> 9}',
             },
             {
                 name: 'incoming restoration',
-                source: 'fn inc(~x) {x := x + 1}\ninc(~{lens y <- 2\ntry {print("restore")} catch {IoError(_) -> ()}\ny})',
+                source: 'fn inc(mut ~x) {x := x + 1}\ninc(~{lens y <- 2\ntry {print("restore")} catch {IoError(_) -> ()}\ny})',
             },
             {
                 name: 'owned incoming lens',
-                source: '// laminar: dual\nfn temp() ~{lens v <- 2\ntry {print("owned restore")} catch {IoError(_) -> ()}}\nfn bump(own ~x) {x := x + 1}\nbump(~temp())',
+                source: 'fn temp() ~{lens v <- 2\ntry {print("owned restore")} catch {IoError(_) -> ()}}\nfn bump(own ~x) {x := x + 1}\nbump(~temp())',
             },
             {
                 name: 'returned lens',
-                source: 'fn first(~x) ~{let (a,b) = ~x\na}\n{let x = (1,2)\nfirst(~x) := 9\nx}',
+                source: 'fn first(mut ~x) ~{let (a,b) = ~x\na}\n{let mut x = (1,2)\nfirst(~x) := 9\nx}',
             },
         ],
         'representation_stage5',
@@ -212,7 +215,7 @@ test('Stage 5 strict TypeScript runs on Bun and Node with real cleanup and old-v
 
 test('moving an incoming lens empties it before a trap and preserves restoration ownership', () => {
     const source =
-        'fn inc(~x) {x := x + 1}\n{let seen = 0\ninc(~{lens v <- 9007199254740991\nseen := 1\nv})\nseen}';
+        'fn inc(mut ~x) {x := x + 1}\n{let mut seen = 0\ninc(~{lens v <- 9007199254740991\nseen := 1\nv})\nseen}';
     for (const optimize of [false, true])
         for (const debug of [false, true])
             for (const suspending of [false, true]) {
@@ -235,10 +238,12 @@ test('moving an incoming lens empties it before a trap and preserves restoration
                 ).toThrow('Int exceeds the safe range');
                 expect(output).toBe('');
             }
-    const code = lowerTs(checkSource('fn neg(x) {-x}\n(neg(-1),neg(-0.0))')).code;
+    const code = lowerTs(checkSource('fn neg(mut x) {-x}\n(neg(-1),neg(-0.0))')).code;
     expect(code).not.toContain('--1');
     expect(
-        compileTsJavaScript(checkSource('fn neg(x) {-x}\n(neg(-1),neg(-0.0))')).program.main({}),
+        compileTsJavaScript(checkSource('fn neg(mut x) {-x}\n(neg(-1),neg(-0.0))')).program.main(
+            {},
+        ),
     ).toEqual([1, 0]);
 });
 
@@ -247,7 +252,7 @@ test('incoming lens ABI stays empty after overflow without finishing its owner',
         const build = buildTsPackage({
             packageName: 'move-trap-owner',
             moduleSource:
-                compileTs(checkSource('fn inc(~x) {x := x + 1}\n{let x = 0\ninc(~x)\nx}'), {
+                compileTs(checkSource('fn inc(mut ~x) {x := x + 1}\n{let mut x = 0\ninc(~x)\nx}'), {
                     debug,
                 }).code + '\nexport {inc};',
             consumerSource: `import { inc, EMPTY, LaminarTrap } from 'move-trap-owner';

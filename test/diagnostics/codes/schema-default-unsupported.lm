@@ -1,4 +1,3 @@
-// laminar: dual
 type Settings := {enabled: Bool = 5}
 
 impl Settings {

@@ -65,7 +65,6 @@ export type { BoundaryProfile } from '../abi-profiles.ts';
 /** Deferred-type-error policy is carried through; `check` remains strict elsewhere. */
 export type BoundaryLanguagePolicy = {
     typeErrors: 'strict' | 'defer';
-    mode?: 'pure' | 'dual';
 };
 
 /**

@@ -98,7 +98,7 @@ export type CheckedProgram = {
 /** Check each file in its own scope, publishing successful interfaces only. */
 export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedProgram {
     const { graph: graphOptions, check, authority, groupMemo, lowering, optimization } = split;
-    const graph = loadModuleGraph(root, { ...graphOptions, mode: check.mode, ints: check.ints });
+    const graph = loadModuleGraph(root, { ...graphOptions, ints: check.ints });
     const builtinNames = builtinSourceNames();
     const interfaces = new Map<ModuleUnit, ModuleInterface>();
     const analyses = new Map<ModuleUnit, UnitAnalysis>();
@@ -125,7 +125,6 @@ export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedPr
         groupMemo,
         check,
         authority,
-        policy: graph.policy,
         ints: graph.ints,
     });
     for (const unit of graph.order) {
@@ -492,7 +491,6 @@ export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedPr
         try {
             const checked = analyzeUnit(unit.source, {
                 sources: graph.sources,
-                policy: graph.policy,
                 ...check,
                 ...authority,
                 items: unit.items,
@@ -564,7 +562,6 @@ export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedPr
                 ...checked.interface.types,
             ]);
             const aliases = new Inferencer(undefined, undefined, undefined, allTypes, {
-                linearTypes: graph.policy.linearTypes,
                 aliasDefinitions: metadata.implementation!.types,
             });
             const leaks: Diagnostic[] = [];
@@ -655,7 +652,6 @@ export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedPr
                     publicName: (path) => (path ? `${unit.typeName}.${path}` : unit.typeName!),
                     values: checked.interface.values,
                     types: new Map([...metadata.implementation!.types, ...allTypes]),
-                    marks: graph.policy.linearTypes,
                     named: new Set(types.values()),
                 });
                 if (unspecified.length && !defer)

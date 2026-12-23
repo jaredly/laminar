@@ -81,14 +81,8 @@ const operations: readonly Operation[] = [
     { name: 'sleep', owner: 'Clock', service: 'clock.sleep', effects: ['Sleep'], slot: 'sleep' },
 ];
 
-const selections = new Map<boolean, ResolvedPlatformSelection>();
-
-/**
- * The legacy fixture selection. `linearTypes` selects the dual-mode service signatures, as the
- * compiler's own runtime templates do. Fresh per language mode, immutable per caller.
- */
-export function legacySelection(linearTypes = false): ResolvedPlatformSelection {
-    const cached = selections.get(linearTypes);
+let cached: ResolvedPlatformSelection | undefined;
+export function legacySelection(): ResolvedPlatformSelection {
     if (cached) return cached;
     const bindings = new Map<
         string,
@@ -111,7 +105,7 @@ export function legacySelection(linearTypes = false): ResolvedPlatformSelection 
         const service = operation.slot ? serviceForSlot(operation.slot) : operation.service;
         if (operation.slot && !taskServiceSlots.includes(operation.slot))
             throw Error(`Unknown task service slot ${operation.slot}`);
-        const scheme = serviceScheme(service, effects, linearTypes);
+        const scheme = serviceScheme(service, effects);
         bindings.set(operation.name, { scheme, definition, validated: true });
         authorityBindings.push(
             createServiceBinding(importScheme(definition, scheme), ownerId, {
@@ -135,7 +129,7 @@ export function legacySelection(linearTypes = false): ResolvedPlatformSelection 
         bindings: bindings as CompilerServiceBindings,
         effectAliases: legacyEffectAliases,
     });
-    selections.set(linearTypes, selected);
+    cached = selected;
     return selected;
 }
 

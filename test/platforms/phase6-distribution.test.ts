@@ -269,7 +269,6 @@ function prepare(directory: string, target: Target, toolchainFree = true) {
         text,
         target,
         typeErrors: 'strict',
-        mode: 'dual',
         ...(toolchainFree || target === 'ts'
             ? { resolveTarget: fixedTarget[target] }
             : { resolveTarget: () => detectTarget(target) }),
@@ -884,7 +883,6 @@ describe('identity and build keys', () => {
                     sourceId: portable ? 'app:main.lm' : file,
                     target: 'ts',
                     typeErrors: 'strict',
-                    mode: 'dual',
                     resolveTarget: fixedTarget.ts,
                 });
                 const emitted = emitProject(project);

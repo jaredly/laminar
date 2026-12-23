@@ -25,18 +25,18 @@ function written(source: string): { types: (string | undefined)[]; args: string[
     return { types, args };
 }
 
-const typesOf = (source: string, backend: 'c' = 'c') => {
-    const result = inspectSource(source, backend, false);
+const typesOf = (source: string, mode: 'dual' | 'pure' = 'dual') => {
+    const result = inspectSource(source, 'c', false, undefined, { pure: mode === 'pure' });
     expect(result.error).toBeUndefined();
     return Object.fromEntries(result.items.map((item) => [item.name, item.type]));
 };
 
 const run = (source: string, mode: 'dual' | 'pure' = 'dual') =>
-    executeTypedProgram(checkSource(source, { mode })) as unknown;
+    executeTypedProgram(checkSource(source, { pure: mode === 'pure' })) as unknown;
 
 const codeOf = (source: string, mode: 'dual' | 'pure' = 'dual'): string => {
     try {
-        checkSource(source, { mode });
+        checkSource(source, { pure: mode === 'pure' });
         return 'ok';
     } catch (error) {
         return (error as { diagnostics?: { code: string }[] }).diagnostics?.[0]?.code ?? 'throw';
@@ -63,7 +63,6 @@ describe('lens syntax', () => {
 
     it('leaves `own` an ordinary name everywhere else', () => {
         const source = [
-            '// laminar: dual',
             'fn own(x) { x + 1 }',
             'fn keep(own, other) { (own, other) }',
             '{ let mine = 2\n (own(mine), keep(1, 3)) }',
@@ -76,7 +75,6 @@ describe('lens modes in dual mode', () => {
     it('says what a lens may do in each spelling', () => {
         const types = typesOf(
             [
-                '// laminar: dual',
                 'fn step(mut ~state) { state := state + 1 }',
                 'fn draw(~state) { dup(~state) }',
                 'fn take(own ~c) { 0 }',
@@ -95,7 +93,6 @@ describe('lens modes in dual mode', () => {
     it('writes the same spellings in a signature', () => {
         const types = typesOf(
             [
-                '// laminar: dual',
                 'step :: (mut ~Int) => ()',
                 'fn step(mut ~x) { x := 1\n () }',
                 'read :: (~Int) => Int',
@@ -112,7 +109,6 @@ describe('lens modes in dual mode', () => {
 
     it('passes a writable place to a read-only parameter', () => {
         const source = [
-            '// laminar: dual',
             'fn step(mut ~state) { state := state + 1 }',
             'fn draw(~state) { dup(~state) }',
             'fn loop() {',
@@ -129,7 +125,6 @@ describe('lens modes in dual mode', () => {
 
     it('forwards a read-only lens, through a field and into a recursive call', () => {
         const source = [
-            '// laminar: dual',
             'fn total(~xs) {',
             '    match ~xs {',
             '        [] -> 0',
@@ -149,7 +144,6 @@ describe('lens modes in dual mode', () => {
 
     it('takes a read-only lens in a closure parameter', () => {
         const source = [
-            '// laminar: dual',
             '{',
             '    let mut x = 7',
             '    let peek = fn (~y) { dup(~y) }',
@@ -160,37 +154,37 @@ describe('lens modes in dual mode', () => {
     });
 
     it('refuses a read-only lens that would change its type', () => {
-        expect(codeOf('// laminar: dual\nf :: (Int/Bool) => ()\nfn f(~x) { () }\n{0}')).toBe(
-            'lens-access-mismatch',
+        expect(codeOf('f :: (Int/Bool) => ()\nfn f(~x) { () }\n{0}')).toBe('lens-access-mismatch');
+        expect(codeOf('f :: (mut Int/Bool) => ()\nfn f(mut ~x) { x := true\n () }\n{0}')).toBe(
+            'ok',
         );
-        expect(
-            codeOf(
-                '// laminar: dual\nf :: (mut Int/Bool) => ()\nfn f(mut ~x) { x := true\n () }\n{0}',
-            ),
-        ).toBe('ok');
     });
 });
 
-describe('lens modes in pure mode', () => {
-    it('keeps `~A` writable and `mut ~A` owned', () => {
+describe('lens modes in pure syntax', () => {
+    it('borrows with `~A` to write, and owns the lens of a function that borrows none', () => {
         const types = typesOf(
             [
-                'makeunit :: (()) => mut ~()',
+                'makeunit :: (()) => ~()',
                 'fn makeunit(()) ~()',
                 'fn inc(~x) { x := x + 1 }',
                 '{0}',
             ].join('\n'),
+            'pure',
         );
-        expect(types.inc).toBe('(~Int) ={![]}> ()');
-        expect(types.makeunit).toBe('(()) ={![]}> mut ~()![]');
+        expect(types.inc).toBe('(mut ~Int) ={![]}> mut ()');
+        expect(types.makeunit).toBe('(mut ()) ={![]}> own ~()![]');
     });
 
-    it('refuses `mut` and `own` on a lens parameter as dual-only', () => {
-        expect(codeOf('fn f(mut ~x) { () }\n{0}', 'pure')).toBe('dual-only');
-        expect(codeOf('fn f(own ~x) { () }\n{0}', 'pure')).toBe('dual-only');
+    it('refuses `mut` and `own` on a lens parameter', () => {
+        expect(codeOf('fn f(mut ~x) { () }\n{0}', 'pure')).toBe('pure-syntax');
+        expect(codeOf('fn f(own ~x) { () }\n{0}', 'pure')).toBe('pure-syntax');
     });
 
-    it('refuses `own` on a lens type as dual-only', () => {
-        expect(codeOf('f :: (own ~Int![]) => ()\nfn f(~x) { () }\n{0}', 'pure')).toBe('dual-only');
+    it('refuses `mut` and `own` on a lens type', () => {
+        for (const word of ['mut', 'own'])
+            expect(codeOf(`f :: (${word} ~Int![]) => ()\nfn f(~x) { () }\n{0}`, 'pure')).toBe(
+                'pure-syntax',
+            );
     });
 });

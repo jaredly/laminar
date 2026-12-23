@@ -21,7 +21,7 @@ it('uses primitives directly and prunes unused helpers, layouts and imports', ()
 });
 it('names nominal types, union tags, tuple and lens layouts', () => {
     const code = compile(
-        'type Choice := [A, B]\nfn inspect(~x) {dup(~x)}\n{let x = Choice.A\n (inspect(~x), 1)}',
+        'type Choice := [A, B]\nfn inspect(mut ~x) {dup(~x)}\n{let mut x = Choice.A\n (inspect(~x), 1)}',
     ).code;
     expect(code).toContain('type Choice struct');
     expect(code).toContain('Choice_A');
@@ -31,7 +31,7 @@ it('names nominal types, union tags, tuple and lens layouts', () => {
 });
 it('deduplicates equivalent backing definitions without sharing cells', () => {
     const code = compile(
-        'fn pass(~x) ~x\n{let x = 1\n let y = 2\n pass(~x) := 3\n pass(~y) := 4\n (x, y)}',
+        'fn pass(mut ~x) ~x\n{let mut x = 1\n let mut y = 2\n pass(~x) := 3\n pass(~y) := 4\n (x, y)}',
     ).code;
     expect(code.match(/type Backing_\w+ struct/g)).toHaveLength(1);
     expect(code.match(/new\(Backing_\w+\)/g)).toHaveLength(2);
@@ -44,8 +44,8 @@ it('does not retain helpers named only in string literals', () => {
     expect(code).not.toContain('"math"');
 });
 it('keeps names stable when unrelated types and ABI declarations are added', () => {
-    const a = compile('fn id(x) x\nid((1, true))').concrete;
-    const b = compile('fn id(x) x\n(id((1, true)), id("unrelated"))').concrete;
+    const a = compile('fn id(mut x) x\nid((1, true))').concrete;
+    const b = compile('fn id(mut x) x\n(id((1, true)), id("unrelated"))').concrete;
     const an = goTypes(a, []),
         bn = goTypes(b, []);
     for (const l of a.layouts) {
@@ -191,15 +191,15 @@ for (const [name, source, expected] of [
     ['recursive nominal data', '[1, 2, 3]', [1, 2, 3]],
     [
         'nominal tags',
-        'type Choice := [A, B]\nfn pick(x) {match x {Choice.A -> 1; B -> 2}}\n(pick(A), pick(B))',
+        'type Choice := [A, B]\nfn pick(mut x) {match x {Choice.A -> 1; B -> 2}}\n(pick(A), pick(B))',
         [1, 2],
     ],
     [
         'distinct cells sharing backing type',
-        'fn pass(~x) ~x\n{let x = 1\n let y = 2\n pass(~x) := 3\n pass(~y) := 4\n (x, y)}',
+        'fn pass(mut ~x) ~x\n{let mut x = 1\n let mut y = 2\n pass(~x) := 3\n pass(~y) := 4\n (x, y)}',
         [3, 4],
     ],
-    ['captured callable ABI', 'fn maker(n) {fn (x) {n + x}}\nmaker(2)(3)', 5],
+    ['captured callable ABI', 'fn maker(mut n) {fn (mut x) {n + x}}\nmaker(2)(3)', 5],
     [
         'unit nominal name collision',
         'type Unit := [A, B]\n(Unit.A, ())',
@@ -210,7 +210,7 @@ for (const [name, source, expected] of [
         'type Tuple_Float_Float := [A, B]\n(Tuple_Float_Float.A, (1, 2))',
         [{ kind: 'variant', name: 'A', items: [] }, [1, 2]],
     ],
-    ['runtime helper source names', 'fn print_Choice(x) {x + 1}\nprint_Choice(2)', 3],
+    ['runtime helper source names', 'fn print_Choice(mut x) {x + 1}\nprint_Choice(2)', 3],
 ] as const)
     execute(
         `type presentation Go: ${name}`,

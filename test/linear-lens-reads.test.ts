@@ -84,7 +84,7 @@ const allowed: Record<string, string> = {
 
 const rejection = (source: string): string | undefined => {
     try {
-        checkSource(source);
+        checkSource(source, { pure: true });
     } catch (error) {
         return (error as CompileError).code;
     }
@@ -97,8 +97,8 @@ describe('what may happen before a lens is used', () => {
 
     for (const [name, source] of Object.entries(allowed))
         it(`allows ${name}`, () => {
-            expect(normalize(runJs(compileLinear(source)))).toEqual(
-                normalize(executeTypedProgram(checkSource(source))),
+            expect(normalize(runJs(compileLinear(source, { pure: true })))).toEqual(
+                normalize(executeTypedProgram(checkSource(source, { pure: true }))),
             );
         });
 
@@ -107,7 +107,7 @@ describe('what may happen before a lens is used', () => {
     it('has a typed verifier that guards the owners of a joined lens', () => {
         const source =
             '{let x = 1\n let y = 2\n {match true {true -> x; false -> y}} := 5\n let c = dup(~y)\n (c, x, y)}';
-        const program = structuredClone(checkSource(source)) as TypedProgram;
+        const program = structuredClone(checkSource(source, { pure: true })) as TypedProgram;
         const blocks = (b: IRBlock): IRBlock[] => [
             b,
             ...b.instructions.flatMap((i) => nestedBlocks(i).flatMap(blocks)),
@@ -174,8 +174,8 @@ describe('storage held only by a loan that an arm of a joined lens leaves open',
         'a direct loan': program('a', '5'),
     }))
         it(`runs when nothing uses it early: ${name}`, () => {
-            expect(normalize(runJs(compileLinear(source)))).toEqual(
-                normalize(executeTypedProgram(checkSource(source))),
+            expect(normalize(runJs(compileLinear(source, { pure: true })))).toEqual(
+                normalize(executeTypedProgram(checkSource(source, { pure: true }))),
             );
         });
 });
@@ -194,9 +194,11 @@ describe('a temporary lens whose cleanup prints', () => {
     for (const [name, source] of Object.entries(programs))
         it(`prints as the reference does: ${name}`, () => {
             const bindings = internalOutputBindings();
-            const reference = referenceRun(checkSource(source, { serviceBindings: bindings }));
+            const reference = referenceRun(
+                checkSource(source, { pure: true, serviceBindings: bindings }),
+            );
             let output = '';
-            const result = runJs(compileLinear(source, { serviceBindings: bindings }), {
+            const result = runJs(compileLinear(source, { pure: true, serviceBindings: bindings }), {
                 stdout: (text) => (output += text),
             });
             expect(reference.output).toContain('done');

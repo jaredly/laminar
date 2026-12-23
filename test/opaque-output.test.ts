@@ -65,7 +65,7 @@ it('redacts test failure messages and report output', () => {
     expect(formatReports(reports, 'main.lm')).not.toContain(opaqueSentinel);
 });
 it('retains redaction after whole-value borrowing and private borrowed pattern restoration', () => {
-    const body = `{ let t = T.make("${opaqueSentinel}")\n T.touch(~t)\n t }`;
+    const body = `{ let mut t = T.make("${opaqueSentinel}")\n T.touch(~t)\n t }`;
     expect(run(body)).toBe('<Token>');
     expect(runJs(compileLinear(source(body), options))).toBe('<Token>');
 });
@@ -85,7 +85,6 @@ it('redacts nested public names', () => {
 });
 const resourceOptions = {
     ...moduleOptions({ '/app/Resource.lm': resourceModule }),
-    mode: 'dual' as const,
 };
 for (const [name, body, code] of [
     ['destructure', '{ let mut R.{payload} = R.make()\npayload }', 'opaque-representation'],

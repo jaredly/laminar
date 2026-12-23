@@ -191,7 +191,6 @@ describe('requirement shapes: type requirements with derivations', () => {
                 exports: ['platformRun'],
                 profile: 'c-native',
                 target: cNativeTarget,
-                mode: 'dual',
                 typeErrors: 'strict',
             });
         } catch (error) {

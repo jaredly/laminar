@@ -208,85 +208,85 @@ const PAIR = '[Pair(String, Int), None]';
 const HOST_MODULE = `type HostError = [Broken(String), Listed(Vector(String)), Plain]
 type Lookup := {}
 impl Lookup {
-    echoRow :: (${ROW}) => ${ROW}
-    fn echoRow(value) { value }
-    ints :: (Int) => Vector(Int)
-    fn ints(n) { [::] }
-    sum :: (Vector(Int)) => Int
-    fn sum(values) { 0 }
-    pick :: (${PICK}) => ${PICK}
-    fn pick(value) { value }
-    pair :: (${PAIR}) => ${PAIR}
-    fn pair(value) { value }
-    bytes :: (Vector(U8)) => Vector(U8)
-    fn bytes(value) { value }
-    failing :: (Int) ={HostError}> Int
-    fn failing(n) { n }
+    echoRow :: (mut ${ROW}) => mut ${ROW}
+    fn echoRow(mut value) { value }
+    ints :: (mut Int) => mut Vector(Int)
+    fn ints(mut n) { [::] }
+    sum :: (mut Vector(Int)) => mut Int
+    fn sum(mut values) { 0 }
+    pick :: (mut ${PICK}) => mut ${PICK}
+    fn pick(mut value) { value }
+    pair :: (mut ${PAIR}) => mut ${PAIR}
+    fn pair(mut value) { value }
+    bytes :: (mut Vector(U8)) => mut Vector(U8)
+    fn bytes(mut value) { value }
+    failing :: (mut Int) ={HostError}> mut Int
+    fn failing(mut n) { n }
 }
 
-echo_row :: (${ROW}) => ${ROW}
-fn echo_row(value) { value }
-echo_pick :: (${PICK}) => ${PICK}
-fn echo_pick(value) { value }
-echo_pair :: (${PAIR}) => ${PAIR}
-fn echo_pair(value) { value }
-echo_bytes :: (Vector(U8)) => Vector(U8)
-fn echo_bytes(value) { value }
-echo_ints :: (Vector(Int)) => Vector(Int)
-fn echo_ints(value) { value }
+echo_row :: (mut ${ROW}) => mut ${ROW}
+fn echo_row(mut value) { value }
+echo_pick :: (mut ${PICK}) => mut ${PICK}
+fn echo_pick(mut value) { value }
+echo_pair :: (mut ${PAIR}) => mut ${PAIR}
+fn echo_pair(mut value) { value }
+echo_bytes :: (mut Vector(U8)) => mut Vector(U8)
+fn echo_bytes(mut value) { value }
+echo_ints :: (mut Vector(Int)) => mut Vector(Int)
+fn echo_ints(mut value) { value }
 
-make_bytes :: (Int) => Vector(U8)
-fn make_bytes(n) { Vector.array(n, U8.fromInteger(7)) }
-make_ints :: (Int) => Vector(Int)
-fn make_ints(n) { Vector.array(n, 1) }
+make_bytes :: (mut Int) => mut Vector(U8)
+fn make_bytes(mut n) { Vector.array(n, U8.fromInteger(7)) }
+make_ints :: (mut Int) => mut Vector(Int)
+fn make_ints(mut n) { Vector.array(n, 1) }
 
-run_row :: (${ROW}) => ${ROW}
-fn run_row(value) { Lookup.echoRow(value) }
-run_ints :: (Int) => Int
-fn run_ints(n) {
-    let values = Lookup.ints(n)
+run_row :: (mut ${ROW}) => mut ${ROW}
+fn run_row(mut value) { Lookup.echoRow(value) }
+run_ints :: (mut Int) => mut Int
+fn run_ints(mut n) {
+    let mut values = Lookup.ints(n)
     Vector.size(~values)
 }
-run_sum :: (Vector(Int)) => Int
-fn run_sum(values) { Lookup.sum(values) }
-run_pick :: (${PICK}) => ${PICK}
-fn run_pick(value) { Lookup.pick(value) }
-run_pair :: (${PAIR}) => ${PAIR}
-fn run_pair(value) { Lookup.pair(value) }
-run_bytes :: (Vector(U8)) => Vector(U8)
-fn run_bytes(value) { Lookup.bytes(value) }
-run_indirect :: (Int) ={HostError}> Int
-fn run_indirect(n) {
-    let operation = Lookup.failing
+run_sum :: (mut Vector(Int)) => mut Int
+fn run_sum(mut values) { Lookup.sum(values) }
+run_pick :: (mut ${PICK}) => mut ${PICK}
+fn run_pick(mut value) { Lookup.pick(value) }
+run_pair :: (mut ${PAIR}) => mut ${PAIR}
+fn run_pair(mut value) { Lookup.pair(value) }
+run_bytes :: (mut Vector(U8)) => mut Vector(U8)
+fn run_bytes(mut value) { Lookup.bytes(value) }
+run_indirect :: (mut Int) ={HostError}> mut Int
+fn run_indirect(mut n) {
+    let mut operation = Lookup.failing
     operation(n)
 }
-run_caught :: (Int) => String
-fn run_caught(n) {
+run_caught :: (mut Int) => mut String
+fn run_caught(mut n) {
     try {
-        let value = Lookup.failing(n)
+        let mut value = Lookup.failing(n)
         "fine"
     } catch {
-        Broken(message) -> message
+        mut Broken(message) -> message
         Listed(_) -> "listed"
         Plain -> "plain"
     }
 }
-run_propagate :: (Int) ={HostError}> Int
-fn run_propagate(n) { Lookup.failing(n) }
-bump :: (~Int) ={HostError}> ()
-fn bump(~x) {
-    let next = Lookup.failing(dup(~x))
+run_propagate :: (mut Int) ={HostError}> mut Int
+fn run_propagate(mut n) { Lookup.failing(n) }
+bump :: (mut ~Int) ={HostError}> mut ()
+fn bump(mut ~x) {
+    let mut next = Lookup.failing(dup(~x))
     x := next
     ()
 }
-run_cleanup :: (Int) => Int
-fn run_cleanup(n) {
-    let first = try {
-        let m = n
+run_cleanup :: (mut Int) => mut Int
+fn run_cleanup(mut n) {
+    let mut first = try {
+        let mut m = n
         bump(~m)
         m
     } catch { _ -> 0 - 1 }
-    let second = try { Lookup.failing(10) } catch { _ -> 0 - 2 }
+    let mut second = try { Lookup.failing(10) } catch { _ -> 0 - 2 }
     first + second
 }
 `;
@@ -587,53 +587,53 @@ const LIST_EXPORTS = [
 const LIST_MODULE = `type HostError = [Broken(String), Listed(Vector(String))]
 type Lookup := {}
 impl Lookup {
-    rows :: (Int) => List(${LIST_ROW})
-    fn rows(n) { [] }
-    total :: (List(Int)) => Int
-    fn total(values) { 0 }
-    found :: (${LIST_FOUND}) => ${LIST_FOUND}
-    fn found(value) { value }
-    failing :: (Int) ={HostError}> List(Int)
-    fn failing(n) { [] }
+    rows :: (mut Int) => mut List(${LIST_ROW})
+    fn rows(mut n) { [] }
+    total :: (mut List(Int)) => mut Int
+    fn total(mut values) { 0 }
+    found :: (mut ${LIST_FOUND}) => mut ${LIST_FOUND}
+    fn found(mut value) { value }
+    failing :: (mut Int) ={HostError}> mut List(Int)
+    fn failing(mut n) { [] }
 }
 
-echo_ints :: (List(Int)) => List(Int)
-fn echo_ints(values) { values }
-echo_rows :: (List(${LIST_ROW})) => List(${LIST_ROW})
-fn echo_rows(values) { values }
-echo_grid :: (List(List(Int))) => List(List(Int))
-fn echo_grid(values) { values }
-echo_found :: (List(${LIST_FOUND})) => List(${LIST_FOUND})
-fn echo_found(values) { values }
-echo_mixed :: (List(Vector(U8)), List(U8)) => List(Vector(U8))
-fn echo_mixed(a, b) { a }
-echo_units :: (List(())) => List(())
-fn echo_units(values) { values }
+echo_ints :: (mut List(Int)) => mut List(Int)
+fn echo_ints(mut values) { values }
+echo_rows :: (mut List(${LIST_ROW})) => mut List(${LIST_ROW})
+fn echo_rows(mut values) { values }
+echo_grid :: (mut List(List(Int))) => mut List(List(Int))
+fn echo_grid(mut values) { values }
+echo_found :: (mut List(${LIST_FOUND})) => mut List(${LIST_FOUND})
+fn echo_found(mut values) { values }
+echo_mixed :: (mut List(Vector(U8)), mut List(U8)) => mut List(Vector(U8))
+fn echo_mixed(mut a, mut b) { a }
+echo_units :: (mut List(())) => mut List(())
+fn echo_units(mut values) { values }
 
-build :: (Int, List(Int)) => List(Int)
-fn build(n, acc) {
+build :: (mut Int, mut List(Int)) => mut List(Int)
+fn build(mut n, mut acc) {
     if (!n == 0) { acc } else { build(!n - 1, [!n, ...acc]) }
 }
-make_list :: (Int) => List(Int)
-fn make_list(n) { build(n, []) }
-sum_acc :: (List(Int), Int) => Int
-fn sum_acc(xs, acc) {
+make_list :: (mut Int) => mut List(Int)
+fn make_list(mut n) { build(n, []) }
+sum_acc :: (mut List(Int), mut Int) => mut Int
+fn sum_acc(mut xs, mut acc) {
     match xs {
         [] -> acc
-        [head, ...tail] -> sum_acc(tail, acc + head)
+        mut [head, ...tail] -> sum_acc(tail, acc + head)
     }
 }
-sum_list :: (List(Int)) => Int
-fn sum_list(values) { sum_acc(values, 0) }
+sum_list :: (mut List(Int)) => mut Int
+fn sum_list(mut values) { sum_acc(values, 0) }
 
-run_rows :: (Int) => List(${LIST_ROW})
-fn run_rows(n) { Lookup.rows(n) }
-run_total :: (List(Int)) => Int
-fn run_total(values) { Lookup.total(values) }
-run_found :: (${LIST_FOUND}) => ${LIST_FOUND}
-fn run_found(value) { Lookup.found(value) }
-run_failing :: (Int) ={HostError}> List(Int)
-fn run_failing(n) { Lookup.failing(n) }
+run_rows :: (mut Int) => mut List(${LIST_ROW})
+fn run_rows(mut n) { Lookup.rows(n) }
+run_total :: (mut List(Int)) => mut Int
+fn run_total(mut values) { Lookup.total(values) }
+run_found :: (mut ${LIST_FOUND}) => mut ${LIST_FOUND}
+fn run_found(mut value) { Lookup.found(value) }
+run_failing :: (mut Int) ={HostError}> mut List(Int)
+fn run_failing(mut n) { Lookup.failing(n) }
 `;
 
 const listPlanFor = (optimize: boolean): WasmPlan =>
@@ -849,30 +849,30 @@ impl Lookup {
     type Shape := [Circle(Int), Rect(Point, Point), Empty]
     type Solo := [Only(Int)]
     type Boxed := {point: Point, shape: Shape, names: List(One), unit: Unit, solo: Solo}
-    reflect :: (Boxed) => Boxed
-    fn reflect(value) { value }
-    failing :: (Int) ={HostError}> Point
-    fn failing(n) { Point.{x: dup(~n), y: n} }
+    reflect :: (mut Boxed) => mut Boxed
+    fn reflect(mut value) { value }
+    failing :: (mut Int) ={HostError}> mut Point
+    fn failing(mut n) { Point.{x: dup(~n), y: n} }
 }
 
-echo_point :: (Lookup.Point) => Lookup.Point
-fn echo_point(value) { value }
-echo_one :: (Lookup.One) => Lookup.One
-fn echo_one(value) { value }
-echo_unit :: (Lookup.Unit) => Lookup.Unit
-fn echo_unit(value) { value }
-echo_shape :: (Lookup.Shape) => Lookup.Shape
-fn echo_shape(value) { value }
-echo_boxed :: (Lookup.Boxed) => Lookup.Boxed
-fn echo_boxed(value) { value }
-echo_solo :: (Lookup.Solo) => Lookup.Solo
-fn echo_solo(value) { value }
-echo_pair_in_list :: (List(Lookup.Point)) => List(Lookup.Point)
-fn echo_pair_in_list(values) { values }
-shift :: (Lookup.Point) => Lookup.Point
-fn shift(p) { Lookup.Point.{x: p.x + 1, y: p.y + 2} }
-make_boxed :: (Int) => Lookup.Boxed
-fn make_boxed(n) {
+echo_point :: (mut Lookup.Point) => mut Lookup.Point
+fn echo_point(mut value) { value }
+echo_one :: (mut Lookup.One) => mut Lookup.One
+fn echo_one(mut value) { value }
+echo_unit :: (mut Lookup.Unit) => mut Lookup.Unit
+fn echo_unit(mut value) { value }
+echo_shape :: (mut Lookup.Shape) => mut Lookup.Shape
+fn echo_shape(mut value) { value }
+echo_boxed :: (mut Lookup.Boxed) => mut Lookup.Boxed
+fn echo_boxed(mut value) { value }
+echo_solo :: (mut Lookup.Solo) => mut Lookup.Solo
+fn echo_solo(mut value) { value }
+echo_pair_in_list :: (mut List(Lookup.Point)) => mut List(Lookup.Point)
+fn echo_pair_in_list(mut values) { values }
+shift :: (mut Lookup.Point) => mut Lookup.Point
+fn shift(mut p) { Lookup.Point.{x: p.x + 1, y: p.y + 2} }
+make_boxed :: (mut Int) => mut Lookup.Boxed
+fn make_boxed(mut n) {
     Lookup.Boxed.{
         point: Lookup.Point.{x: dup(~n), y: 0 - dup(~n)},
         shape: Lookup.Shape.Rect(Lookup.Point.{x: 1, y: 2}, Lookup.Point.{x: 3, y: 4}),
@@ -881,10 +881,10 @@ fn make_boxed(n) {
         solo: Lookup.Solo.Only(n),
     }
 }
-run_reflect :: (Lookup.Boxed) => Lookup.Boxed
-fn run_reflect(value) { Lookup.reflect(value) }
-run_failing :: (Int) ={HostError}> Lookup.Point
-fn run_failing(n) { Lookup.failing(n) }
+run_reflect :: (mut Lookup.Boxed) => mut Lookup.Boxed
+fn run_reflect(mut value) { Lookup.reflect(value) }
+run_failing :: (mut Int) ={HostError}> mut Lookup.Point
+fn run_failing(mut n) { Lookup.failing(n) }
 `;
 
 const nominalPlanFor = (optimize: boolean): WasmPlan =>
@@ -1052,46 +1052,46 @@ impl Lookup {
     type Msg := [Add(String), Done, Remove(Int)]
     type Node(m) := [Text(String), Column(List(Node(m))), Button(String, m)]
     type Rose := {value: Int, kids: List(Rose)}
-    reflect :: (Tree) => Tree
-    fn reflect(t) { t }
-    failing :: (Int) ={HostError}> Tree
-    fn failing(n) { Leaf(n) }
+    reflect :: (mut Tree) => mut Tree
+    fn reflect(mut t) { t }
+    failing :: (mut Int) ={HostError}> mut Tree
+    fn failing(mut n) { Leaf(n) }
 }
 
-echo_tree :: (Lookup.Tree) => Lookup.Tree
-fn echo_tree(t) { t }
-echo_chain :: (Lookup.Chain) => Lookup.Chain
-fn echo_chain(c) { c }
-echo_mutual :: (Lookup.A) => Lookup.A
-fn echo_mutual(a) { a }
-echo_side :: (Lookup.B) => Lookup.B
-fn echo_side(b) { b }
-echo_msg :: (Lookup.Msg) => Lookup.Msg
-fn echo_msg(m) { m }
-echo_view :: (Lookup.Node(Lookup.Msg)) => Lookup.Node(Lookup.Msg)
-fn echo_view(n) { n }
-echo_rose :: (Lookup.Rose) => Lookup.Rose
-fn echo_rose(r) { r }
-grow :: (Lookup.Chain) => Lookup.Chain
-fn grow(c) { Lookup.Chain.Link(0, c) }
+echo_tree :: (mut Lookup.Tree) => mut Lookup.Tree
+fn echo_tree(mut t) { t }
+echo_chain :: (mut Lookup.Chain) => mut Lookup.Chain
+fn echo_chain(mut c) { c }
+echo_mutual :: (mut Lookup.A) => mut Lookup.A
+fn echo_mutual(mut a) { a }
+echo_side :: (mut Lookup.B) => mut Lookup.B
+fn echo_side(mut b) { b }
+echo_msg :: (mut Lookup.Msg) => mut Lookup.Msg
+fn echo_msg(mut m) { m }
+echo_view :: (mut Lookup.Node(Lookup.Msg)) => mut Lookup.Node(Lookup.Msg)
+fn echo_view(mut n) { n }
+echo_rose :: (mut Lookup.Rose) => mut Lookup.Rose
+fn echo_rose(mut r) { r }
+grow :: (mut Lookup.Chain) => mut Lookup.Chain
+fn grow(mut c) { Lookup.Chain.Link(0, c) }
 
-build_chain :: (Int, Lookup.Chain) => Lookup.Chain
-fn build_chain(n, acc) {
+build_chain :: (mut Int, mut Lookup.Chain) => mut Lookup.Chain
+fn build_chain(mut n, mut acc) {
     if (!n == 0) { acc } else { build_chain(!n - 1, Lookup.Chain.Link(!n, acc)) }
 }
-make_chain :: (Int) => Lookup.Chain
-fn make_chain(n) { build_chain(n, Lookup.Chain.End) }
-build_tree :: (Int, Lookup.Tree) => Lookup.Tree
-fn build_tree(n, acc) {
+make_chain :: (mut Int) => mut Lookup.Chain
+fn make_chain(mut n) { build_chain(n, Lookup.Chain.End) }
+build_tree :: (mut Int, mut Lookup.Tree) => mut Lookup.Tree
+fn build_tree(mut n, mut acc) {
     if (!n == 0) { acc } else { build_tree(!n - 1, Lookup.Tree.Branch([acc])) }
 }
-make_tree :: (Int) => Lookup.Tree
-fn make_tree(n) { build_tree(n, Lookup.Tree.Leaf(7)) }
+make_tree :: (mut Int) => mut Lookup.Tree
+fn make_tree(mut n) { build_tree(n, Lookup.Tree.Leaf(7)) }
 
-run_reflect :: (Lookup.Tree) => Lookup.Tree
-fn run_reflect(t) { Lookup.reflect(t) }
-run_failing :: (Int) ={HostError}> Lookup.Tree
-fn run_failing(n) { Lookup.failing(n) }
+run_reflect :: (mut Lookup.Tree) => mut Lookup.Tree
+fn run_reflect(mut t) { Lookup.reflect(t) }
+run_failing :: (mut Int) ={HostError}> mut Lookup.Tree
+fn run_failing(mut n) { Lookup.failing(n) }
 `;
 
 const recursivePlanFor = (optimize: boolean, maxDepth?: number): WasmPlan =>
@@ -1533,7 +1533,6 @@ fn main() {
             sourceId: file,
             target: 'wasm',
             typeErrors: 'strict',
-            mode: 'dual',
             resolveTarget: () => wasmTarget(),
         });
         const artifact = buildArtifact(project, {

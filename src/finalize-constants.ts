@@ -9,7 +9,7 @@
  * - A read of a scalar, boolean or `()` constant is a literal of the value read.
  * - A read of anything with backing storage (a string, an aggregate) stays a call of its
  *   definition, marked with it (`call.constant`). Every read is a shared, immutable value (only
- *   dual mode has constants), and nothing here copies it on a read. The builder is what gives
+ *   shared bindings can be constants), and nothing here copies it on a read. The builder is what gives
  *   the value its storage, and each target runs it once per loaded program image, keeps the
  *   result for as long as the program is loaded, and has a read give that storage itself.
  * - The program carries the values (`TypedProgram.constants`), and the units rewritten here are

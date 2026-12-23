@@ -112,7 +112,6 @@ function measureIteration(
     const [, graphMs] = timed(() =>
         loadModuleGraph(root, {
             ...options.graph,
-            mode: options.check.mode,
             ints: options.check.ints,
         }),
     );

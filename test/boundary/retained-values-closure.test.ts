@@ -36,7 +36,6 @@ const request = (file: string, target: Target): PlatformProjectRequest =>
         sourceId: file,
         target,
         typeErrors: 'strict',
-        mode: 'dual',
         resolveTarget: () =>
             tsTarget('retained-closure', target === 'ts-browser' ? { features: ['browser'] } : {}),
     }) as PlatformProjectRequest;

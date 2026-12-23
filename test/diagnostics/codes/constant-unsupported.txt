@@ -1,5 +1,5 @@
 backend error [constant-unsupported]: The constant `f` cannot be kept as data: its value is a function
-  --> codes/constant-unsupported.lm:3:11
+  --> codes/constant-unsupported.lm:2:11
     |
-  3 | const f = double
+  2 | const f = double
     |           ^^^^^^

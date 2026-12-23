@@ -345,7 +345,10 @@ const lowered = [
     ...owned.map((c) => ({ name: c.name, program: lowerOwned(c.source) })),
     ...Object.entries(throwingPrograms).map(([name, body]) => ({
         name,
-        program: compileLinear(throwingHeader + body, { serviceBindings: outputBindings }),
+        program: compileLinear(throwingHeader + body, {
+            pure: true,
+            serviceBindings: outputBindings,
+        }),
     })),
     // The two that use dependencies are not lowered.
     ...throwsSamples
@@ -357,7 +360,10 @@ const lowered = [
     })),
     ...Array.from({ length: 40 }, (_, seed) => ({
         name: `throws through computed lenses, seed ${seed}`,
-        program: compileLinear(linearThrowsProgram(seed), { serviceBindings: outputBindings }),
+        program: compileLinear(linearThrowsProgram(seed), {
+            pure: true,
+            serviceBindings: outputBindings,
+        }),
     })),
 ];
 

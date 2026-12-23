@@ -9,7 +9,7 @@ const emit = (source: string) => compileSource(source, { target: goTarget('test'
 const execute = executionEnabled('go') ? it : it.skip;
 
 it('does not materialize unused pure values or their dependencies', () => {
-    const code = emit('{let dead = (12345, 6.0 * 2.0)\n 7}');
+    const code = emit('{let mut dead = (12345, 6.0 * 2.0)\n 7}');
     expect(code).not.toContain('12345');
     expect(code).not.toContain(' / ');
     expect(code).not.toMatch(/(?:\bvar v\d+\b|\bv\d+ :=)/);
@@ -26,7 +26,9 @@ it('does not demand a discarded match scrutinee or constructor payload', () => {
 
 it('keeps unused calls as statements without result locals, including unit entries', () => {
     const code = emit(
-        checkedEntry('fn effect() {print("before")\n 8}\n{let unused = effect()\n print("after")}'),
+        checkedEntry(
+            'fn effect() {print("before")\n 8}\n{let mut unused = effect()\n print("after")}',
+        ),
     );
     expect(code).toMatch(/if raised\d+_failed/);
     expect(code).not.toMatch(/\bunused(?:_\d+)? (?:=|:=) effect\(/);
@@ -36,7 +38,7 @@ it('keeps unused calls as statements without result locals, including unit entri
 });
 
 const forwarding =
-    'fn inc(~x) {x := dup(~x) + 1}\nfn twice(~x) {inc(~x)\n inc(~x)}\n{let x = 1\n twice(~x)\n x}';
+    'fn inc(mut ~x) {x := dup(~x) + 1}\nfn twice(mut ~x) {inc(~x)\n inc(~x)}\n{let mut x = 1\n twice(~x)\n x}';
 it('reborrows compatible incoming storage without private backing or copy-back cells', () => {
     const code = emit(forwarding);
     // Only the owned entry value needs call backing. Both calls inside twice
@@ -46,10 +48,10 @@ it('reborrows compatible incoming storage without private backing or copy-back c
 });
 
 for (const [name, source, expected, output] of [
-    ['discarded division', '{let dead = 1.0 / 0.0\n 7}', 7, ''],
+    ['discarded division', '{let mut dead = 1.0 / 0.0\n 7}', 7, ''],
     [
         'effect order',
-        'fn effect() {print("before")\n 8}\n{let unused = effect()\n print("after")\n 7}',
+        'fn effect() {print("before")\n 8}\n{let mut unused = effect()\n print("after")\n 7}',
         7,
         'before\nafter\n',
     ],
@@ -57,18 +59,23 @@ for (const [name, source, expected, output] of [
     ['tuple of units', '((), ())', [null, null], ''],
     [
         'load before mutation',
-        'fn change(~x) {x := 2}\n{let x = 1\n let saved = dup(~x)\n change(~x)\n (saved, x)}',
+        'fn change(mut ~x) {x := 2}\n{let mut x = 1\n let mut saved = dup(~x)\n change(~x)\n (saved, x)}',
         [1, 2],
         '',
     ],
     [
         'load before branch writes',
-        'fn choose(b, ~x) {match b {true -> x := 2; false -> x := 3}}\n{let x = 1\n let old = choose(true, ~x)\n (old, x)}',
+        'fn choose(mut b, mut ~x) {match b {true -> x := 2; false -> x := 3}}\n{let mut x = 1\n let mut old = choose(true, ~x)\n (old, x)}',
         [1, 2],
         '',
     ],
     ['forwarded writes', forwarding, 3, ''],
-    ['type-changing backing', 'fn change(~x) {x := true}\n{let x = 1\n change(~x)\n x}', true, ''],
+    [
+        'type-changing backing',
+        'fn change(mut ~x) {x := true}\n{let mut x = 1\n change(~x)\n x}',
+        true,
+        '',
+    ],
     [
         'runtime floating arithmetic',
         '(1.0 / 0.0, 0.0 / 0.0, 0.0 / (0.0 - 1.0))',
@@ -91,7 +98,7 @@ for (const [name, source, expected, output] of [
 execute(
     'preserves a checked error in a call whose result is discarded',
     async () => {
-        const source = 'fn fail(x) {1 / x}\n{let unused = fail(0)\n 7}';
+        const source = 'fn fail(mut x) {1 / x}\n{let mut unused = fail(0)\n 7}';
         expect(await buildAndRunGo(emit(caughtEntry(source, 'DivisionByZero')))).toEqual([true]);
     },
     60000,
@@ -101,7 +108,7 @@ execute(
     'drops a checked success component after its only pure consumer disappears',
     async () => {
         const source = caughtEntry(
-            '{let v = Vector.array(-1, 0)\n Vector.size(~v)}',
+            '{let mut v = Vector.array(-1, 0)\n Vector.size(~v)}',
             'InvalidArrayLength(_)',
         );
         const code = emit(source);

@@ -190,12 +190,8 @@ export class DiagnosticExplainer {
             case 'retyped':
                 return `${hazard.name} is ${printType(
                     this.solver.resolve(hazard.found),
-                    undefined,
-                    this.options.linearTypes,
                 )} where ${throws}, but a throw must leave it ${printType(
                     this.solver.resolve(hazard.expected),
-                    undefined,
-                    this.options.linearTypes,
                 )}`;
         }
     }

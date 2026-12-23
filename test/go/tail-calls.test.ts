@@ -5,7 +5,7 @@ import { goTarget } from '@/src/backend/target.ts';
 import type { GoFunction } from '@/src/backends/go/syntax.ts';
 import { loopSelfTailCalls } from '@/src/backends/go/tail-calls.ts';
 import { expectRun, executionEnabled } from '../backend/backends.ts';
-const dual = (source: string) => `// laminar: dual\n${source}`;
+const dual = (source: string) => `${source}`;
 const emit = (source: string) => compileSource(dual(source), { target: goTarget('test') }).code;
 const execute = executionEnabled('go') ? it : it.skip;
 

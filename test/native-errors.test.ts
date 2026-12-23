@@ -33,7 +33,7 @@ const sources = [
     'try { panic("boom") } catch { Panic(message) -> message }',
     'fn apply(f) { f("boom") }\ntry { apply(panic) } catch { Panic(message) -> message }',
     'try { let f = panic\n f("boom") } catch { Panic(message) -> message }',
-    '// laminar: dual\nfn hold(mut n) ~{ lens x <- n\n () }\ntry { let x = ~hold(1)\n panic("boom") } catch { Panic(message) -> message }',
+    'fn hold(mut n) ~{ lens x <- n\n () }\ntry { let x = ~hold(1)\n panic("boom") } catch { Panic(message) -> message }',
 ];
 
 for (const [index, source] of sources.entries()) {

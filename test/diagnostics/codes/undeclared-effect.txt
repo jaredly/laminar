@@ -1,7 +1,7 @@
 type error [undeclared-effect]: This can perform `Sleep`, which is not among the effects allowed here: `![]`
   --> codes/undeclared-effect.lm:4:13
     |
-  1 | each :: (() => ()) ={![]}> ()
+  1 | each :: (mut () => mut ()) ={![]}> mut ()
     |         - the limit is written here
   ...
   4 | fn main() { each(fn () sleep(1)) }

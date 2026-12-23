@@ -58,9 +58,9 @@ for (const name of ['native', 'go'] as const)
     );
 
 it('treats `not` as a prefix over the whole infix expression, in both modes', () => {
-    for (const mode of ['pure', 'dual'] as const) {
-        expect(() => checkSource('{not 1 == 2}', { mode })).not.toThrow();
-        expect(() => checkSource('{let not = 1\n not}', { mode })).toThrow();
-        expect(() => checkSource('{not 1}', { mode })).toThrow();
+    for (const pure of [false, true]) {
+        expect(() => checkSource('{not 1 == 2}', { pure })).not.toThrow();
+        expect(() => checkSource('{let not = 1\n not}', { pure })).toThrow();
+        expect(() => checkSource('{not 1}', { pure })).toThrow();
     }
 });

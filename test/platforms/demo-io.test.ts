@@ -49,7 +49,6 @@ function runFile(
         sourceId: file,
         target,
         typeErrors: options.typeErrors ?? 'strict',
-        mode: 'dual',
         resolveTarget:
             target === 'ts'
                 ? () => tsTarget('demo-io')

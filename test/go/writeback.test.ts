@@ -10,10 +10,10 @@ import { expression, type Data } from '@/src/backends/go/storage.ts';
 const emit = (source: string) => compileSource(source, { target: goTarget('test') }).code;
 const execute = executionEnabled('go') ? it : it.skip;
 const update =
-    'fn update(flag, ~(a, b)) {match flag {true -> {a := 3\n b := 4\n ()}; false -> {a := 5\n b := 6\n ()}}}\n';
+    'fn update(mut flag, mut ~(a, b)) {match flag {true -> {a := 3\n b := 4\n ()}; false -> {a := 5\n b := 6\n ()}}}\n';
 
 it('writes terminal joins in the arms without scalar phi locals', () => {
-    const code = emit(update + '{let p = (1, 2)\n update(true, ~p)\n p}');
+    const code = emit(update + '{let mut p = (1, 2)\n update(true, ~p)\n p}');
     expect(code).not.toMatch(/var v\d+ int64/);
     expect(code).toContain('= int64(3), int64(4)');
     expect(code).toContain('= int64(5), int64(6)');
@@ -21,14 +21,14 @@ it('writes terminal joins in the arms without scalar phi locals', () => {
 it('retains ordinary joins when a later effect intervenes', () => {
     const code = emit(
         checkedEntry(
-            'fn update(flag, ~x) {match flag {true -> {x := 3\n ()}; false -> {x := 5\n ()}}\n print("after")}\n{let x = 1\n update(true, ~x)\n x}',
+            'fn update(mut flag, mut ~x) {match flag {true -> {x := 3\n ()}; false -> {x := 5\n ()}}\n print("after")}\n{let mut x = 1\n update(true, ~x)\n x}',
         ),
     );
     expect(code).toMatch(/var v\d+ int64/);
 });
 it('retains ordinary joins when their value is read after the branch', () => {
     const code = emit(
-        'fn update(flag, ~x) {match flag {true -> {x := 3\n ()}; false -> {x := 5\n ()}}\n dup(~x)}\n{let x = 1\n (update(true, ~x), x)}',
+        'fn update(mut flag, mut ~x) {match flag {true -> {x := 3\n ()}; false -> {x := 5\n ()}}\n dup(~x)}\n{let mut x = 1\n (update(true, ~x), x)}',
     );
     expect(code).toMatch(/var v\d+ int64/);
 });
@@ -87,59 +87,59 @@ execute(
 );
 
 for (const [name, source, expected, output] of [
-    ['thin true', update + '{let p = (1, 2)\n update(true, ~p)\n p}', [3, 4], ''],
-    ['thin false', update + '{let p = (1, 2)\n update(false, ~p)\n p}', [5, 6], ''],
+    ['thin true', update + '{let mut p = (1, 2)\n update(true, ~p)\n p}', [3, 4], ''],
+    ['thin false', update + '{let mut p = (1, 2)\n update(false, ~p)\n p}', [5, 6], ''],
     [
         'scattered true',
-        update + '{let a = 1\n let b = 2\n update(true, ~(a, b))\n (a, b)}',
+        update + '{let mut a = 1\n let mut b = 2\n update(true, ~(a, b))\n (a, b)}',
         [3, 4],
         '',
     ],
     [
         'scattered false',
-        update + '{let a = 1\n let b = 2\n update(false, ~(a, b))\n (a, b)}',
+        update + '{let mut a = 1\n let mut b = 2\n update(false, ~(a, b))\n (a, b)}',
         [5, 6],
         '',
     ],
     [
         'swap',
-        'fn swap(flag, ~(a, b)) {match flag {true -> {let old = dup(~a)\n a := dup(~b)\n b := old\n ()}; false -> ()}}\n{let p = (1, 2)\n swap(true, ~p)\n p}',
+        'fn swap(mut flag, mut ~(a, b)) {match flag {true -> {let mut old = dup(~a)\n a := dup(~b)\n b := old\n ()}; false -> ()}}\n{let mut p = (1, 2)\n swap(true, ~p)\n p}',
         [2, 1],
         '',
     ],
     [
         'unchanged arm',
-        'fn update(flag, ~x) {match flag {true -> {x := 3\n ()}; false -> ()}}\n{let x = 1\n update(false, ~x)\n x}',
+        'fn update(mut flag, mut ~x) {match flag {true -> {x := 3\n ()}; false -> ()}}\n{let mut x = 1\n update(false, ~x)\n x}',
         1,
         '',
     ],
     [
         'read after join',
-        'fn update(flag, ~x) {match flag {true -> {x := 3\n ()}; false -> {x := 5\n ()}}\n dup(~x)}\n{let x = 1\n (update(true, ~x), x)}',
+        'fn update(mut flag, mut ~x) {match flag {true -> {x := 3\n ()}; false -> {x := 5\n ()}}\n dup(~x)}\n{let mut x = 1\n (update(true, ~x), x)}',
         [3, 3],
         '',
     ],
     [
         'effect barrier',
-        'fn update(flag, ~x) {match flag {true -> {x := 3\n ()}; false -> {x := 5\n ()}}\n print("after")}\n{let x = 1\n update(true, ~x)\n x}',
+        'fn update(mut flag, mut ~x) {match flag {true -> {x := 3\n ()}; false -> {x := 5\n ()}}\n print("after")}\n{let mut x = 1\n update(true, ~x)\n x}',
         3,
         'after\n',
     ],
     [
         'nested branches',
-        'fn update(a, b, ~x) {match a {true -> match b {true -> {x := 3\n ()}; false -> {x := 4\n ()}}; false -> {x := 5\n ()}}}\n{let x = 1\n update(true, false, ~x)\n x}',
+        'fn update(mut a, mut b, mut ~x) {match a {true -> match b {true -> {x := 3\n ()}; false -> {x := 4\n ()}}; false -> {x := 5\n ()}}}\n{let mut x = 1\n update(true, false, ~x)\n x}',
         4,
         '',
     ],
     [
         'type change',
-        'fn update(flag, ~x) {match flag {true -> {x := true\n ()}; false -> {x := false\n ()}}}\n{let x = 1\n update(true, ~x)\n x}',
+        'fn update(mut flag, mut ~x) {match flag {true -> {x := true\n ()}; false -> {x := false\n ()}}}\n{let mut x = 1\n update(true, ~x)\n x}',
         true,
         '',
     ],
     [
         'cleanup reads joined owner',
-        'fn update(flag, ~x) {let cleanup = ~{{lens finalFocus <- x\nx := finalFocus\n{try {print("${dup(~x)}")} catch {IoError(_) -> ()}}}}\n match flag {true -> {cleanup := 3\n ()}; false -> {cleanup := 5\n ()}}}\n{let x = 1\n update(true, ~x)\n x}',
+        'fn update(mut flag, mut ~x) {let cleanup = ~{{lens finalFocus <- x\nx := finalFocus\n{try {print("${dup(~x)}")} catch {IoError(_) -> ()}}}}\n match flag {true -> {cleanup := 3\n ()}; false -> {cleanup := 5\n ()}}}\n{let mut x = 1\n update(true, ~x)\n x}',
         3,
         '3\n',
     ],

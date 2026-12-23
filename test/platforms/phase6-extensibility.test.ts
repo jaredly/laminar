@@ -139,7 +139,6 @@ function workspace(
                 sourceId: file,
                 target,
                 typeErrors: 'strict',
-                mode: 'dual',
                 resolveTarget: target === 'ts' ? fixedTarget.ts : () => detectTarget(target),
                 ...extra,
             }) as PlatformProjectRequest,

@@ -61,7 +61,7 @@ it('retains final constructor pattern elaboration without changing caller syntax
 it('restores borrowed lexical storage from owned constructor fields', () => {
     const source =
         rowType +
-        'fn tail(~r) ~{lens Row.Row(h, t) <- r\n r := t}\n {let r = Row.Row(1, [2])\n tail(~r) := Row.Row(2, [3])\n r}';
+        'fn tail(mut ~r) ~{lens Row.Row(h, t) <- r\n r := t}\n {let mut r = Row.Row(1, [2])\n tail(~r) := Row.Row(2, [3])\n r}';
     const p = JSON.parse(JSON.stringify(typedProgram(source)));
     expect<unknown>(executeTypedProgram(p)).toEqual([3]);
 });
@@ -83,7 +83,7 @@ for (const [source, code, message] of [
         'this pattern matches `Bool`, but the value matched is `Int`',
     ],
     [
-        rowType + 'fn bad(~xs) ~{lens Row.Row(h, t) <- xs\n h}',
+        rowType + 'fn bad(mut ~xs) ~{lens Row.Row(h, t) <- xs\n h}',
         'unrestored-lens',
         'Lens must contain a value at the end of its lifetime',
     ],
@@ -101,7 +101,9 @@ for (const [source, code, message] of [
 
 it('rejects refutable cleanup patterns before any effects execute', () => {
     expect(() =>
-        typedProgram('{let seen = 0\n {let f = ~{lens 4 <- 1\n seen := true}\n f := 3}\n seen}'),
+        typedProgram(
+            '{let mut seen = 0\n {let f = ~{lens 4 <- 1\n seen := true}\n f := 3}\n seen}',
+        ),
     ).toThrow('These patterns do not cover every value');
 });
 

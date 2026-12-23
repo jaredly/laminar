@@ -15,7 +15,7 @@ import { referenceRun } from '../backend/reference-run.ts';
  * The programs run with a count small enough that the engine's call stack would hold, and
  * again with one far past it, so a call that stayed a call would overflow.
  */
-const dual = (source: string) => `// laminar: dual\n${source}`;
+const dual = (source: string) => `${source}`;
 const small = 30;
 const large = 200_000;
 

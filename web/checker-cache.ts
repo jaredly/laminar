@@ -8,6 +8,7 @@ import type { CheckOptions } from '../src/check-options.ts';
 
 /** The options the cache understands. Anything else is passed through, uncached keys aside. */
 export type CachedCheckOptions = Pick<CheckOptions, 'typeErrors' | 'onTypeErrors'> & {
+    pure?: boolean;
     path?: string;
     args?: unknown;
     /** Whether a main-less document's expressions are split out as cells. */
@@ -83,6 +84,7 @@ function keyFor(
         args,
         defaultPlatform,
         options.cells === true,
+        options.pure === true,
     ]);
 }
 

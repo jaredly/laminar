@@ -4,7 +4,6 @@ import { describe, expect, it } from 'bun:test';
 import { readLines } from '../parser-generator/lexer.ts';
 import { grammar } from '../src/frontend/laminar-parser.ts';
 import type { FlatItem, Linear } from '../src/frontend/ast.ts';
-import { dualMode } from '../src/frontend/mode.ts';
 import { Checker, checkTypedFile } from '../src/frontend/check.ts';
 import {
     Solver,
@@ -87,18 +86,18 @@ describe('AST inference', () => {
     it('keeps first-class functions affine while top-level schemes remain reusable', () => {
         rejects(
             `{
-            let id = fn (x) x
+            let mut id = fn (mut x) x
             (id(1), id(true))
         }`,
             'use-after-move',
         );
-        rejects('fn (f) (f(1), f(true))', 'use-after-move');
+        rejects('fn (mut f) (f(1), f(true))', 'use-after-move');
         const checker = new Checker();
-        checker.define(expression('fn id(x) x') as Linear & { type: 'fn' });
+        checker.define(expression('fn id(mut x) x') as Linear & { type: 'fn' });
         expect(type('(id(1), id(true))', checker)).toBe('(Int, Bool)');
         rejects(
             `{
-            let id = id
+            let mut id = id
             (id(1), id(true))
         }`,
             'use-after-move',
@@ -108,40 +107,40 @@ describe('AST inference', () => {
     it('moves closure captures at definition time and allows unused local values', () => {
         expect(
             type(`{
-            let x = 1
-            let unused = true
-            let f = fn (()) x
+            let mut x = 1
+            let mut unused = true
+            let mut f = fn (()) x
             f(())
         }`),
         ).toBe('Int');
         rejects(
             `{
-            let x = 1
-            let f = fn (()) x
+            let mut x = 1
+            let mut f = fn (()) x
             x
         }`,
             'use-after-move',
         );
         rejects(
             `{
-            let x = 1
-            let f = fn (()) {x := 2}
+            let mut x = 1
+            let mut f = fn (()) {x := 2}
             f(())
         }`,
             'borrowed-capture',
         );
         rejects(
             `{
-            let x = (1, 2)
-            let f = fn (()) {fst(~x) := true}
+            let mut x = (1, 2)
+            let mut f = fn (()) {fst(~x) := true}
             f(())
         }`,
             'borrowed-capture',
         );
         rejects(
             `{
-            let x = 1
-            let f = fn (()) dup(~x)
+            let mut x = 1
+            let mut f = fn (()) dup(~x)
             f(())
         }`,
             'borrowed-capture',
@@ -150,8 +149,8 @@ describe('AST inference', () => {
     it('allows replacing a local function but keeps its use affine', () => {
         expect(
             type(`{
-            let id = fn (x) x
-            id := fn (x) {x + 1}
+            let mut id = fn (mut x) x
+            id := fn (mut x) {x + 1}
             id(2)
         }`),
         ).toBe('Int');
@@ -159,32 +158,34 @@ describe('AST inference', () => {
     it('requires moved lens contents to be restored before scope exit', () => {
         rejects(
             `{
-            let x = 1
+            let mut x = 1
             let y = ~x
-            let f = fn (()) y
+            let mut f = fn (()) y
             f
         }`,
             'unrestored-lens',
         );
         expect(
             type(`{
-            let x = 1
+            let mut x = 1
             let y = ~x
-            let f = fn (()) y
+            let mut f = fn (()) y
             y := 2
             f(())
         }`),
         ).toBe('Int');
-        rejects('fn (~x) x', 'unrestored-lens');
-        expect(type('fn (~x) {let old = x\n x := true\n old}')).toBe('(a/Bool) => a');
+        rejects('fn (mut ~x) x', 'unrestored-lens');
+        expect(type('fn (mut ~x) {let mut old = x\n x := true\n old}')).toBe(
+            '(mut a/Bool) => mut a',
+        );
     });
     it('tracks independent tuple components and nested exclusive borrows', () => {
         expect(
             type(`{
-            let x = (1, 2)
+            let mut x = (1, 2)
             {
                 let (a, b) = ~x
-                let old = a
+                let mut old = a
                 b := true
                 a := old
             }
@@ -193,7 +194,7 @@ describe('AST inference', () => {
         ).toBe('(Int, Bool)');
         rejects(
             `{
-            let x = 1
+            let mut x = 1
             let y = ~x
             let z = ~y
             y := 2
@@ -202,7 +203,7 @@ describe('AST inference', () => {
         );
         expect(
             type(`{
-            let x = 1
+            let mut x = 1
             {
                 let y = ~x
                 {
@@ -216,7 +217,7 @@ describe('AST inference', () => {
         ).toBe('String');
         rejects(
             `{
-            let x = (1, 2)
+            let mut x = (1, 2)
             let (a, b) = ~x
             a
         }`,
@@ -226,7 +227,7 @@ describe('AST inference', () => {
     it('joins affine availability conservatively across branches', () => {
         rejects(
             `{
-            let x = 1
+            let mut x = 1
             match true {true -> {x\n ()}; false -> ()}
             x
         }`,
@@ -234,13 +235,13 @@ describe('AST inference', () => {
         );
         expect(
             type(`{
-            let x = 1
+            let mut x = 1
             match true {true -> x; false -> x}
         }`),
         ).toBe('Int');
         rejects(
             `{
-            let x = 1
+            let mut x = 1
             let y = ~x
             match true {true -> {y\n ()}; false -> ()}
         }`,
@@ -248,7 +249,7 @@ describe('AST inference', () => {
         );
         expect(
             type(`{
-            let x = 1
+            let mut x = 1
             {
                 let y = ~x
                 match true {true -> {y\n ()}; false -> ()}
@@ -259,11 +260,11 @@ describe('AST inference', () => {
         ).toBe('Bool');
     });
     it('rejects invalid patterns and infinite types', () => {
-        rejects('fn (x, x) x', 'duplicate-pattern');
-        rejects('fn (x) x(x)', 'use-after-move');
+        rejects('fn (mut x, mut x) x', 'duplicate-pattern');
+        rejects('fn (mut x) x(x)', 'use-after-move');
         rejects(
             `{
-            let (x, y) = 1
+            let mut (x, y) = 1
             x
         }`,
             'type-mismatch',
@@ -272,14 +273,14 @@ describe('AST inference', () => {
     it('tracks swap results and subsequent storage types', () => {
         expect(
             type(`{
-            let x = 1
-            let old = x := true
+            let mut x = 1
+            let mut old = x := true
             (old, x)
         }`),
         ).toBe('(Int, Bool)');
         expect(
             type(`{
-            let x = 1
+            let mut x = 1
             x := x := true
         }`),
         ).toBe('Bool');
@@ -287,7 +288,7 @@ describe('AST inference', () => {
     it('prevents owner access until all persistent aliases leave scope', () => {
         rejects(
             `{
-            let x = (1, 2)
+            let mut x = (1, 2)
             let (a, b) = ~x
             a := true
             (x, b)
@@ -296,7 +297,7 @@ describe('AST inference', () => {
         );
         rejects(
             `{
-            let x = 1
+            let mut x = 1
             let y = ~x
             y := true
             x
@@ -305,7 +306,7 @@ describe('AST inference', () => {
         );
         expect(
             type(`{
-            let x = (1, 2)
+            let mut x = (1, 2)
             {
                 let (a, b) = ~x
                 a := true
@@ -317,7 +318,7 @@ describe('AST inference', () => {
     it('rejects overlapping tuple lenses', () => {
         rejects(
             `{
-            let x = 1
+            let mut x = 1
             (x, x) := (true, false)
         }`,
             'alias-conflict',
@@ -326,9 +327,9 @@ describe('AST inference', () => {
     it('resolves shadowed aliases without changing the outer owner', () => {
         expect(
             type(`{
-            let x = 1
+            let mut x = 1
             {
-                let x = true
+                let mut x = true
                 x := "new"
             }
             x
@@ -336,20 +337,22 @@ describe('AST inference', () => {
         ).toBe('Int');
     });
     it('infers flow endpoints for swaps and returned tuple lenses', () => {
-        expect(type('fn (~x) {x := ()}')).toBe('(a/()) => a');
-        expect(type('fn (~(x, y)) ~x')).toBe('((a, b)/(c, b)) => a/c');
-        expect(type('fn (f, ~x) {x := f(x)}')).toBe('((a) ={b, []}> c, a/c) ={b}> ()');
-        expect(type('fn (~x, y) y')).toBe('(~a, b) => b');
-        expect(type('fn (~x, ~y) ()')).toBe('(~a, ~b) => ()');
+        expect(type('fn (mut ~x) {x := ()}')).toBe('(mut a/()) => mut a');
+        expect(type('fn (mut ~(x, y)) ~x')).toBe('(mut (a, b)/(c, b)) => mut a/c');
+        expect(type('fn (mut f, mut ~x) {x := f(x)}')).toBe(
+            '(mut (mut a) ={b, []}> mut c, mut a/c) ={b}> mut ()',
+        );
+        expect(type('fn (mut ~x, mut y) y')).toBe('(mut ~a, mut b) => mut b');
+        expect(type('fn (mut ~x, mut ~y) ()')).toBe('(mut ~a, mut ~b) => mut ()');
         rejects('Float.round(~x)', 'unbound-name');
     });
     it('instantiates higher-order flow functions and updates their arguments', () => {
         const checker = new Checker();
-        checker.define(expression('fn take(~x) {x := ()}') as Linear & { type: 'fn' });
+        checker.define(expression('fn take(mut ~x) {x := ()}') as Linear & { type: 'fn' });
         expect(
             type(
                 `{
-            let x = 1
+            let mut x = 1
             (take(~x), x)
         }`,
                 checker,
@@ -357,18 +360,18 @@ describe('AST inference', () => {
         ).toBe('(Int, ())');
         expect(
             type(`{
-            let x = (1, 2)
+            let mut x = (1, 2)
             fst(~x) := true
             x
         }`),
         ).toBe('(Bool, Int)');
         rejects('take(1)', 'mode-mismatch', checker);
-        rejects('fn (x) ~x', 'escaping-lens');
+        rejects('fn (mut x) ~x', 'escaping-lens');
     });
     it('unifies branch results and outer states, preserving aliases', () => {
         expect(
             type(`{
-            let x = 1
+            let mut x = 1
             match true { true -> x := true; false -> x := false }
             x
         }`),
@@ -376,7 +379,7 @@ describe('AST inference', () => {
         rejects('match true { true -> 1; false -> false }', 'type-mismatch');
         rejects(
             `{
-            let x = 1
+            let mut x = 1
             match true { true -> {x := true\n ()}; false -> () }
             x
         }`,
@@ -387,12 +390,12 @@ describe('AST inference', () => {
 
 describe('checked compilation', () => {
     it('publishes the constraints of the chosen checked handle', () => {
-        const checker = new Checker(undefined, 'test', dualMode);
+        const checker = new Checker(undefined, 'test');
         const drops = checker.check(expression('fn f(mut x) { () }'));
         checker.check(expression('fn f(mut x) { x }'));
         checker.publish(drops);
         expect(printScheme(checker.definitions.get('f')!)).toBe(
-            '(a) ={![]}> () where Droppable(a)',
+            '(mut a) ={![]}> mut () where Droppable(a)',
         );
         const decl = parse('type linear Fd := Float')[0]!;
         if (decl.type !== 'nominal') throw Error('Expected a type');
@@ -401,7 +404,7 @@ describe('checked compilation', () => {
     });
     it('exports the declared contract when it is narrower than the implementation', () => {
         const checker = new Checker();
-        const [decl, ast] = parse('id :: (Float) => Float\nfn id(x) x');
+        const [decl, ast] = parse('id :: (mut Float) => mut Float\nfn id(mut x) x');
         checker.define(
             ast as Linear & { type: 'fn' },
             decl as import('../src/frontend/ast.ts').Decl,
@@ -411,11 +414,11 @@ describe('checked compilation', () => {
     });
     it('keeps lens setup ahead of ordinary argument evaluation', () => {
         const checker = new Checker();
-        checker.define(expression('fn update(n, ~x) {x := n}') as Linear & { type: 'fn' });
+        checker.define(expression('fn update(mut n, mut ~x) {x := n}') as Linear & { type: 'fn' });
         expect(
             type(
                 `{
-            let x = 1
+            let mut x = 1
             update(x := true, ~x)
         }`,
                 checker,
@@ -423,17 +426,17 @@ describe('checked compilation', () => {
         ).toBe('Bool');
         rejects(
             `{
-            let x = (1, 2)
+            let mut x = (1, 2)
             fst(~x) := { x := true\n 1 }
         }`,
             'alias-conflict',
         );
     });
     it('rejects value/lens result mismatches and invalidated tuple aliases', () => {
-        rejects('fn (~x) fst(~x)', 'mode-mismatch');
+        rejects('fn (mut ~x) fst(~x)', 'mode-mismatch');
         rejects(
             `{
-            let x = (1, 2)
+            let mut x = (1, 2)
             let (a, b) = ~x
             x := true
             a
@@ -443,40 +446,44 @@ describe('checked compilation', () => {
     });
     it('does not permit replacing globally resolved definitions', () => {
         const checker = new Checker();
-        checker.define(expression('fn id(x) x') as Linear & { type: 'fn' });
-        rejects('fn id(x) true', 'duplicate-definition', checker);
+        checker.define(expression('fn id(mut x) x') as Linear & { type: 'fn' });
+        rejects('fn id(mut x) true', 'duplicate-definition', checker);
     });
     it('checks generic signatures rigidly and accepts valid flow signatures', () => {
         const checked = (source: string) => checkTypedFile(parse(source)).program.units;
-        expect(checked('id :: (a) => a\nfn id(x) x')).toHaveLength(1);
-        expect(() => checked('bad :: (a) => a\nfn bad(x) {x + 1}')).toThrow(TypeDiagnostic);
-        expect(checked('take :: (a/()) => a\nfn take(~x) {x := ()}')).toHaveLength(1);
-        expect(checked('inc :: (~Float) => ()\nfn inc(~x) {x := x + 1}')).toHaveLength(1);
+        expect(checked('id :: (mut a) => mut a\nfn id(mut x) x')).toHaveLength(1);
+        expect(() => checked('bad :: (mut a) => mut a\nfn bad(mut x) {x + 1}')).toThrow(
+            TypeDiagnostic,
+        );
+        expect(checked('take :: (mut a/()) => mut a\nfn take(mut ~x) {x := ()}')).toHaveLength(1);
+        expect(checked('inc :: (mut ~Float) => mut ()\nfn inc(mut ~x) {x := x + 1}')).toHaveLength(
+            1,
+        );
     });
     it('diagnoses mismatched and orphan declarations without publishing failures', () => {
-        expect(() => checkTypedFile(parse('other :: (a) => a\nfn id(x) x'))).toThrow(
+        expect(() => checkTypedFile(parse('other :: (mut a) => mut a\nfn id(mut x) x'))).toThrow(
             TypeDiagnostic,
         );
         expect(() => checkTypedFile(parse('other :: Float'))).toThrow(TypeDiagnostic);
         const checker = new Checker();
         expect(() =>
-            checker.define(expression('fn bad(x) x(x)') as Linear & { type: 'fn' }),
+            checker.define(expression('fn bad(mut x) x(x)') as Linear & { type: 'fn' }),
         ).toThrow(TypeDiagnostic);
         expect(checker.definitions.has('bad')).toBe(false);
     });
     it('accepts monomorphic recursion but rejects polymorphic recursion', () => {
         const checker = new Checker();
         expect(() =>
-            checker.define(expression('fn loop(x) loop(x)') as Linear & { type: 'fn' }),
+            checker.define(expression('fn loop(mut x) loop(x)') as Linear & { type: 'fn' }),
         ).not.toThrow();
-        rejects('fn loop(x) loop([x])', 'infinite-type');
+        rejects('fn loop(mut x) loop([x])', 'infinite-type');
     });
     it('executes checked type-changing tuple aliases and computed lenses', () => {
         const checked = (source: string, expected: unknown) =>
             expect(executeTypedProgram(typedProgram(source)) as unknown).toEqual(expected);
         checked(
             `{
-    let x = (1, 2)
+    let mut x = (1, 2)
     {
         let (a, b) = ~x
         a := true
@@ -487,7 +494,7 @@ describe('checked compilation', () => {
         );
         checked(
             `{
-    let x = (1, 2)
+    let mut x = (1, 2)
     fst(~x) := true
     x
 }`,
@@ -499,10 +506,10 @@ describe('checked compilation', () => {
             expect(executeTypedProgram(typedProgram(source)) as unknown).toEqual(expected);
         checked(
             `{
-    let x = 1
-    let f = {
+    let mut x = 1
+    let mut f = {
         let y = ~x
-        let f = fn (()) y
+        let mut f = fn (()) y
         y := 2
         f
     }
@@ -512,8 +519,8 @@ describe('checked compilation', () => {
         );
         checked(
             `{
-    let x = 1
-    let f = fn (()) x
+    let mut x = 1
+    let mut f = fn (()) x
     f(())
 }`,
             1,
@@ -521,11 +528,11 @@ describe('checked compilation', () => {
     });
     it('captures first-class callees used inside lens expressions by value', () => {
         const source = `{
-    let g = {
-        let f = fn (~x) ~x
-        fn (~y) ~f(~y)
+    let mut g = {
+        let mut f = fn (mut ~x) ~x
+        fn (mut ~y) ~f(~y)
     }
-    let x = 1
+    let mut x = 1
     g(~x) := true
     x
 }`;
@@ -550,7 +557,7 @@ describe('type declarations', () => {
         expect(
             definition(
                 `${direction}
-fn flip(d) {
+fn flip(mut d) {
     match d {
         Direction.Higher -> Direction.Lower
         Lower -> Higher
@@ -558,21 +565,21 @@ fn flip(d) {
 }`,
                 'flip',
             ),
-        ).toBe('(Direction) => Direction');
+        ).toBe('(mut Direction) => mut Direction');
     });
     it('resolves declared union names in annotations, ahead of type variables', () => {
         expect(
             definition(
                 `${direction}
-pick :: (Direction) => Float
-fn pick(d) 1`,
+pick :: (mut Direction) => mut Float
+fn pick(mut d) 1`,
                 'pick',
             ),
-        ).toBe('(Direction) => Float');
+        ).toBe('(mut Direction) => mut Float');
         rejectsFile(
             `${direction}
-pick :: (Direction) => Float
-fn pick(d) 1
+pick :: (mut Direction) => mut Float
+fn pick(mut d) 1
 pick(2)`,
             'type-mismatch',
         );
@@ -588,19 +595,19 @@ pick(2)`,
         expect(
             definition(
                 `type pair(a, b) = (a, b)
-swap :: (pair(a, b)) => pair(b, a)
-fn swap((a, b)) (b, a)`,
+swap :: (mut pair(a, b)) => mut pair(b, a)
+fn swap(mut (a, b)) (b, a)`,
                 'swap',
             ),
-        ).toBe('((a, b)) => (b, a)');
+        ).toBe('(mut (a, b)) => mut (b, a)');
         expect(
             definition(
-                `type counter = ~Float
-inc :: (counter) => ()
-fn inc(~x) {x := x + 1}`,
+                `type counter = mut ~Float
+inc :: (counter) => mut ()
+fn inc(mut ~x) {x := x + 1}`,
                 'inc',
             ),
-        ).toBe('(~Float) => ()');
+        ).toBe('(mut ~Float) => mut ()');
     });
     it('rejects malformed declarations and uses', () => {
         rejectsFile('type t = (a, Float)', 'unknown-type');
@@ -610,10 +617,10 @@ fn inc(~x) {x := x + 1}`,
         rejectsFile('type Float = Bool', 'duplicate-type');
         rejectsFile('type Other := [Higher, Higher]', 'duplicate-case');
         rejectsFile(
-            'type pair(a, b) = (a, b)\nf :: (pair(Float)) => Float\nfn f(x) 1',
+            'type pair(a, b) = (a, b)\nf :: (mut pair(Float)) => mut Float\nfn f(mut x) 1',
             'type-arity',
         );
-        rejectsFile('f :: (Missing) => Float\nfn f(x) 1', 'unknown-type');
+        rejectsFile('f :: (mut Missing) => mut Float\nfn f(mut x) 1', 'unknown-type');
     });
 });
 
@@ -625,41 +632,41 @@ describe('vectors', () => {
         rejects('[:1, true:]', 'type-mismatch');
     });
     it('focuses elements through index lenses', () => {
-        expect(type('fn (~v) dup(~v[0])')).toBe(
-            '(~Vector(a)) ={[IndexOutOfBounds({index: Int, length: Int})]}> a',
+        expect(type('fn (mut ~v) dup(~v[0])')).toBe(
+            '(mut ~Vector(a)) ={[IndexOutOfBounds({index: Int, length: Int})]}> mut a',
         );
-        expect(type('fn (i, ~v) {v[i] := true}')).toBe(
-            '(Int, ~Vector(Bool)) ={[IndexOutOfBounds({index: Int, length: Int})]}> Bool',
+        expect(type('fn (mut i, mut ~v) {v[i] := true}')).toBe(
+            '(mut Int, mut ~Vector(Bool)) ={[IndexOutOfBounds({index: Int, length: Int})]}> mut Bool',
         );
-        expect(type('fn (~v) dup(~v[0][1])')).toBe(
-            '(~Vector(Vector(a))) ={[IndexOutOfBounds({index: Int, length: Int})]}> a',
+        expect(type('fn (mut ~v) dup(~v[0][1])')).toBe(
+            '(mut ~Vector(Vector(a))) ={[IndexOutOfBounds({index: Int, length: Int})]}> mut a',
         );
         expect(
-            type(`fn (~v) {
+            type(`fn (mut ~v) {
             let x = ~v[1]
             x := 3
         }`),
-        ).toBe('(~Vector(Int)) ={[IndexOutOfBounds({index: Int, length: Int})]}> Int');
-        rejects('{let v = [:1:]\nlet x = ~v[0]\nv}', 'use-while-borrowed');
+        ).toBe('(mut ~Vector(Int)) ={[IndexOutOfBounds({index: Int, length: Int})]}> mut Int');
+        rejects('{let mut v = [:1:]\nlet x = ~v[0]\nv}', 'use-while-borrowed');
         expect(type('fn () {Vector.array(3, "x")}')).toBe(
-            '() ={[InvalidArrayLength(Int), ResourceLimit(String)]}> Vector(String)',
+            '() ={[InvalidArrayLength(Int), ResourceLimit(String)]}> mut Vector(String)',
         );
-        expect(type('fn (~v) {v[dup(~v[0])] := 1}')).toBe(
-            '(~Vector(Int)) ={[IndexOutOfBounds({index: Int, length: Int})]}> Int',
+        expect(type('fn (mut ~v) {v[dup(~v[0])] := 1}')).toBe(
+            '(mut ~Vector(Int)) ={[IndexOutOfBounds({index: Int, length: Int})]}> mut Int',
         );
-        expect(type('fn (~v) Vector.size(~v)')).toBe('(~Vector(a)) => Int');
+        expect(type('fn (mut ~v) Vector.size(~v)')).toBe('(mut ~Vector(a)) => mut Int');
     });
     it('keeps elements full and of the element type', () => {
-        rejects('fn (v) v[0]', 'index-value');
-        rejects('fn (~v) {v[0] := 1\nv[1] := true}', 'type-mismatch');
-        rejects('fn (~v) {let x = ~v[0]\nlet y = x\n()}', 'unrestored-lens');
-        rejects('fn (~v) {v[~v] := 1}', 'alias-conflict');
-        rejects('fn (~v) {v[true] := 1}', 'type-mismatch');
-        rejects('{let v = [:1:]\nlet w = v\nv[0] := 2}', 'type-mismatch');
+        rejects('fn (mut v) v[0]', 'index-value');
+        rejects('fn (mut ~v) {v[0] := 1\nv[1] := true}', 'type-mismatch');
+        rejects('fn (mut ~v) {let x = ~v[0]\nlet mut y = x\n()}', 'unrestored-lens');
+        rejects('fn (mut ~v) {v[~v] := 1}', 'alias-conflict');
+        rejects('fn (mut ~v) {v[true] := 1}', 'type-mismatch');
+        rejects('{let mut v = [:1:]\nlet mut w = v\nv[0] := 2}', 'type-mismatch');
     });
     it('checks the snake range example', () => {
         const checker = new Checker();
-        const [fill, range, call] = parse(`fn fillRange(n, end, ~arr) {
+        const [fill, range, call] = parse(`fn fillRange(mut n, mut end, mut ~arr) {
     match (dup(~n) >= dup(~end)) {
         true -> ()
         false -> {
@@ -668,8 +675,8 @@ describe('vectors', () => {
         }
     }
 }
-fn range(n) {
-    let arr = Vector.array(dup(~n), 0)
+fn range(mut n) {
+    let mut arr = Vector.array(dup(~n), 0)
     fillRange(0, n, ~arr)
     arr
 }
@@ -680,8 +687,8 @@ try {range(10)} catch {_ -> [::]}`) as Linear[];
             return printType(checked.type);
         });
         expect(types).toEqual([
-            '(Int, Int, ~Vector(Int)) ={[IndexOutOfBounds({index: Int, length: Int})]}> ()',
-            '(Int) ={[IndexOutOfBounds({index: Int, length: Int}), InvalidArrayLength(Int), ResourceLimit(String)]}> Vector(Int)',
+            '(mut Int, mut Int, mut ~Vector(Int)) ={[IndexOutOfBounds({index: Int, length: Int})]}> mut ()',
+            '(mut Int) ={[IndexOutOfBounds({index: Int, length: Int}), InvalidArrayLength(Int), ResourceLimit(String)]}> mut Vector(Int)',
         ]);
         expect(printType(checker.check(call).type)).toBe('Vector(Int)');
     });

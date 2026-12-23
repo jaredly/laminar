@@ -74,7 +74,6 @@ function request(
         sourceId: file,
         target,
         typeErrors: 'strict',
-        mode: 'dual',
         resolveTarget: () => goNativeTarget,
         ...extra,
     } as PlatformProjectRequest;
@@ -132,8 +131,7 @@ function workspace(): Workspace {
     };
 }
 
-const HEADER = `// laminar: dual
-app { pf: platform "../platform" }
+const HEADER = `app { pf: platform "../platform" }
 import pf.Http
 import pf.Log
 

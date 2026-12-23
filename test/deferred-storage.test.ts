@@ -52,12 +52,12 @@ function selectedCase(c: any): any {
     return c.code.map((code: any) => find(code.body)).find(Boolean);
 }
 it('normalizes deferred replacement of divergent storage', () => {
-    const source = `{let x = 1
- let v = 3
- let f = fn () v
- let y = 5
- {let focus = ~{match true {true -> {let old = f := fn () y
- {lens finalFocus <- dup(~x)\nx := finalFocus\n{let old = f := fn () 9
+    const source = `{let mut x = 1
+ let mut v = 3
+ let mut f = fn () v
+ let mut y = 5
+ {let focus = ~{match true {true -> {let mut old = f := fn () y
+ {lens finalFocus <- dup(~x)\nx := finalFocus\n{let mut old = f := fn () 9
  old()
  ()}}}; false -> x}}
  focus := 2}
@@ -78,11 +78,11 @@ it('does not mistake deferred consumption for a descriptor transition', () => {
 for (const condition of ['true', 'false'])
     it(`normalizes divergent post-cleanup descriptors ${condition}`, () => {
         const source = `fn replacement() 9
-{let x = 1
- let v = 3
- let f = fn () v
+{let mut x = 1
+ let mut v = 3
+ let mut f = fn () v
  {let focus = ~{match ${condition} {
- true -> {lens finalFocus <- dup(~x)\nx := finalFocus\n{let old = f := replacement
+ true -> {lens finalFocus <- dup(~x)\nx := finalFocus\n{let mut old = f := replacement
  old()
  ()}}; false -> x}}
  focus := true}
@@ -96,14 +96,14 @@ for (const condition of ['true', 'false'])
         ).not.toThrow();
     });
 it('normalizes distinct cleanup callable provenance with matching result types', () => {
-    const source = `{let x = 1
- let v = 3
- let f = fn () v
+    const source = `{let mut x = 1
+ let mut v = 3
+ let mut f = fn () v
  {let focus = ~{match true {
- true -> {lens finalFocus <- dup(~x)\nx := finalFocus\n{let old = f := fn () 9
+ true -> {lens finalFocus <- dup(~x)\nx := finalFocus\n{let mut old = f := fn () 9
  old()
  ()}};
- false -> {lens finalFocus <- dup(~x)\nx := finalFocus\n{let old = f := fn () 8
+ false -> {lens finalFocus <- dup(~x)\nx := finalFocus\n{let mut old = f := fn () 8
  old()
  ()}}}}
  focus := true}
@@ -139,15 +139,15 @@ const retainedReplacementSource = (suffix = 'true') =>
     deferredStorageSamples.find((s) => s.name === `deferred retained replacement ${suffix}`)!
         .source;
 it('completes callee-local replacement restoration before escape', () => {
-    const source = `fn select(flag, first, second, ~x) ~{let f = first
- match flag {true -> {let old = f := second
- {lens finalFocus <- dup(~x)\nx := finalFocus\n{let old = f := fn () 9
+    const source = `fn select(mut flag, mut first, mut second, mut ~x) ~{let mut f = first
+ match flag {true -> {let mut old = f := second
+ {lens finalFocus <- dup(~x)\nx := finalFocus\n{let mut old = f := fn () 9
  old()
  ()}}}; false -> x}}
-{let a = 3
- let b = 5
- let x = 1
- let old = select(true, fn () a, fn () b, ~x) := true
+{let mut a = 3
+ let mut b = 5
+ let mut x = 1
+ let mut old = select(true, fn () a, fn () b, ~x) := true
  (old, x)}`;
     const p = typedProgram(source);
     expect(executeTypedProgram(p)).toEqual([1, true]);

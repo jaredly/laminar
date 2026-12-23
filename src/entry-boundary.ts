@@ -16,7 +16,7 @@ const fileItems = (source: string) =>
  * as data so any failure differs from every expected successful result. Ordinary
  * source checking, rejection tests, and production entry points remain unchanged unless their caller requests this adapter.
  */
-export function checkedEntry(source: string): string {
+export function checkedEntry(source: string, { pure = false }: { pure?: boolean } = {}): string {
     const items = fileItems(source);
     // The entry is the last expression, which definitions may follow.
     for (let index = items.length - 1; index >= 0; index--) {
@@ -33,7 +33,9 @@ export function checkedEntry(source: string): string {
             continue;
         const start = locOf(items[index]!);
         const end = index + 1 < items.length ? locOf(items[index + 1]!) : source.length;
-        return `${source.slice(0, start)}\ntry {CorpusReturned(${source.slice(start, end)}\n)} catch {error -> CorpusFailed(error)}\n${source.slice(end)}`;
+        // Move the error into the result. Pure syntax adds the ownership marker during rewriting.
+        const binder = pure ? 'error' : 'mut error';
+        return `${source.slice(0, start)}\ntry {CorpusReturned(${source.slice(start, end)}\n)} catch {${binder} -> CorpusFailed(error)}\n${source.slice(end)}`;
     }
     return source; // A definition-only input has no expression to adapt.
 }

@@ -1,5 +1,5 @@
 /**
- * Linear types (dual mode): values that cannot be copied. A type is linear when it is declared
+ * Linear types: values that cannot be copied. A type is linear when it is declared
  * `type linear`, or when it contains a linear type as a type argument, tuple item, record field or constructor argument.
  * A closure is linear when it captured a linear value or an owned lens (docs/owned-lenses.md).
  */

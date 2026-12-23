@@ -18,18 +18,18 @@ const body = (code: string, name: string) => {
     return code.slice(start, code.indexOf('\n}\n', start));
 };
 
-const catchAll = 'fn pick(x) {match x {1 -> 10; 2 -> 20; _ -> 30}}\npick(2)';
-const leadingCatchAll = 'fn only(x) {match x {_ -> 7; 1 -> 8}}\nonly(1)';
-const partial = 'fn pick(x) {match x {1 -> 10; 2 -> 20}}\npick(2)';
-const bool = 'fn flip(b) {match b {true -> 1; false -> 0}}\nflip(true)';
-const boolFirstFalse = 'fn flip(b) {match b {false -> 0; true -> 1}}\nflip(false)';
-const complete = 'fn t(o) {match o {Some(x) -> x; None -> 0}}\nt(Some(1))';
+const catchAll = 'fn pick(mut x) {match x {1 -> 10; 2 -> 20; _ -> 30}}\npick(2)';
+const leadingCatchAll = 'fn only(mut x) {match x {_ -> 7; 1 -> 8}}\nonly(1)';
+const partial = 'fn pick(mut x) {match x {1 -> 10; 2 -> 20}}\npick(2)';
+const bool = 'fn flip(mut b) {match b {true -> 1; false -> 0}}\nflip(true)';
+const boolFirstFalse = 'fn flip(mut b) {match b {false -> 0; true -> 1}}\nflip(false)';
+const complete = 'fn t(mut o) {match o {mut Some(x) -> x; None -> 0}}\nt(Some(1))';
 // Every case is named, and a literal still leaves a way to miss.
-const incomplete = 'fn t(o) {match o {Some(1) -> 1; None -> 0}}\nt(Some(1))';
+const incomplete = 'fn t(mut o) {match o {Some(1) -> 1; None -> 0}}\nt(Some(1))';
 const discarded = '{print("hi")\n 1}';
-const unread = '{let (a, _) = (1, 2)\n a}';
-const direct = 'fn inc(n) {n + 1}\ninc(1)';
-const captured = 'fn maker(n) {let add = fn (x) {n + x}\n add}\nmaker(1)(2)';
+const unread = '{let mut (a, _) = (1, 2)\n a}';
+const direct = 'fn inc(mut n) {n + 1}\ninc(1)';
+const captured = 'fn maker(mut n) {let mut add = fn (mut x) {n + x}\n add}\nmaker(1)(2)';
 
 it('makes a catch-all the else, with no trap after it', () => {
     const code = body(compile(catchAll), 'pick');

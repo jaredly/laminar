@@ -22,9 +22,7 @@ describe('impl on the backends', () => {
             expect(() => compileSource(source, { target: goTarget('test') })).not.toThrow();
         });
         for (const backend of corpusBackends()) {
-            const dual = sample.source.startsWith('// laminar: dual');
-            // The value-passing backend takes no dual-mode programs.
-            const rejected = backend === 'linear' && (dual || linearRejection(sample.source));
+            const rejected = backend === 'linear' && linearRejection(sample.source);
             (backendAvailable(backend) && !rejected ? it : it.skip)(
                 `${backend}: ${sample.name}`,
                 () => expectRun(backend, sample.source, { expected: sample.expected }),

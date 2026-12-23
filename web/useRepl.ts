@@ -25,14 +25,18 @@ const createHotWorker = () =>
  * and history recall. The session owns the draft and is independent of React; this hook only
  * subscribes to it and adapts the recall history to the component.
  */
-export function useRepl() {
-    const [session] = React.useState(
-        () => new ReplSession({ createWorker, createPreparer, createHotWorker }),
+export function useRepl(pure: boolean) {
+    const session = React.useMemo(
+        () => new ReplSession({ createWorker, createPreparer, createHotWorker, pure }),
+        [pure],
     );
     const state = React.useSyncExternalStore(session.subscribe, session.getState);
     /** Index into the transcript while recalling with the keyboard; undefined when not. */
     const recalling = React.useRef<number | undefined>(undefined);
-    React.useEffect(() => () => session.dispose(), [session]);
+    React.useEffect(() => {
+        recalling.current = undefined;
+        return () => session.dispose();
+    }, [session]);
 
     const edit = (text: string) => {
         recalling.current = undefined;

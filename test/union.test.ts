@@ -7,7 +7,6 @@ import type { Decl, FlatItem } from '../src/frontend/ast.ts';
 import { Checker, checkTypedFile } from '../src/frontend/check.ts';
 import { TypeDiagnostic, printScheme } from '../src/frontend/types.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
-import { dualMode } from '../src/frontend/mode.ts';
 
 const parseFile = (source: string): FlatItem[] =>
     readLines(source).nodes.map((node) => {
@@ -15,7 +14,8 @@ const parseFile = (source: string): FlatItem[] =>
         if (parsed.type === 'failure') throw new Error(`Parse failed: ${source}`);
         return parsed.value;
     });
-const checkAll = (source: string, checker = new Checker()) => {
+const typeOf = (source: string) => {
+    const checker = new Checker();
     let last = '',
         declaration: Decl | undefined;
     for (const item of parseFile(source)) {
@@ -24,31 +24,28 @@ const checkAll = (source: string, checker = new Checker()) => {
         else {
             const checked = checker.check(item, declaration);
             declaration = undefined;
-            last = printScheme(checked.scheme, checker.policy.linearTypes);
+            last = printScheme(checked.scheme);
             if (item.type === 'fn' && item.name) checker.publish(checked);
         }
     }
     return last;
 };
-const typeOf = (source: string) => checkAll(source);
-const dualTypeOf = (source: string) =>
-    checkAll(source, new Checker(undefined, undefined, dualMode));
 const run = (source: string) => executeTypedProgram(checkTypedFile(parseFile(source)).program);
-const failure = (source: string, check: (source: string) => unknown = typeOf) => {
+const failure = (source: string) => {
     try {
-        check(source);
+        typeOf(source);
     } catch (e) {
         if (e instanceof TypeDiagnostic) return e;
         throw e;
     }
     throw new Error('Expected a diagnostic');
 };
-const code = (source: string, check?: (source: string) => unknown) => failure(source, check).code;
+const code = (source: string) => failure(source).code;
 
-const area = `fn area(s) {
+const area = `fn area(mut s) {
     match s {
-        Circle(r) -> 3 * r
-        Square(w) -> 4 * w
+        mut Circle(r) -> 3 * r
+        mut Square(w) -> 4 * w
     }
 }`;
 
@@ -56,14 +53,16 @@ describe('unions: construction', () => {
     it('needs no declaration', () => {
         expect(typeOf('Foo')).toBe('[Foo, ...a]');
         expect(typeOf('Foo(1, true)')).toBe('[Foo(Int, Bool), ...a]');
-        expect(typeOf('fn circle(r) {\n    Circle(r)\n}')).toBe('(a) ={![]}> [Circle(a), ...b]');
+        expect(typeOf('fn circle(mut r) {\n    Circle(r)\n}')).toBe(
+            '(mut a) ={![]}> mut [Circle(a), ...b]',
+        );
     });
     it('joins branches that build different constructors', () => {
         expect(
             typeOf(
-                'fn pick(c) {\n    match c {\n        true -> A(1)\n        false -> B\n    }\n}',
+                'fn pick(mut c) {\n    match c {\n        true -> A(1)\n        false -> B\n    }\n}',
             ),
-        ).toBe('(Bool) ={![]}> [A(Int), B, ...a]');
+        ).toBe('(mut Bool) ={![]}> mut [A(Int), B, ...a]');
     });
     it('lets unrelated unions share a label', () => {
         expect(typeOf('(Box(1), Box(true))')).toBe('([Box(Int), ...a], [Box(Bool), ...b])');
@@ -73,7 +72,7 @@ describe('unions: construction', () => {
         expect(code('[A(1), A(true)]')).toBe('type-mismatch');
     });
     it('still rejects an unknown lowercase constructor', () => {
-        expect(code('fn f(x) {\n    match x {\n        cnos(a, b) -> a\n    }\n}')).toBe(
+        expect(code('fn f(mut x) {\n    match x {\n        mut cnos(a, b) -> a\n    }\n}')).toBe(
             'unknown-constructor',
         );
     });
@@ -89,15 +88,15 @@ describe('unions: construction', () => {
 
 describe('unions: matching', () => {
     it('closes a match without a catch-all', () => {
-        expect(typeOf(area)).toBe('([Circle(Int), Square(Int)]) ={![]}> Int');
+        expect(typeOf(area)).toBe('(mut [Circle(Int), Square(Int)]) ={![]}> mut Int');
     });
     it('rejects a caller with a case the match does not handle', () => {
         expect(code(`${area}\narea(Triangle(1))`)).toBe('type-mismatch');
         expect(typeOf(`${area}\narea(Circle(1))`)).toBe('Int');
     });
     it('rejects a match that misses a case the value is known to have', () => {
-        const error = failure(`fn f(b) {
-    let v = match b {
+        const error = failure(`fn f(mut b) {
+    let mut v = match b {
         true -> A
         false -> B
     }
@@ -109,27 +108,29 @@ describe('unions: matching', () => {
         expect(error.message).toContain('does not handle B');
     });
     it('stays open with a catch-all', () => {
-        const source = `fn isEmpty(s) {
+        const source = `fn isEmpty(mut s) {
     match s {
         Empty -> true
         _ -> false
     }
 }`;
-        expect(typeOf(source)).toBe('([Empty, ...a]) ={![]}> Bool');
+        expect(typeOf(source)).toBe('(mut [Empty, ...a]) ={![]}> mut Bool where Droppable(a)');
         expect(typeOf(`${source}\nisEmpty(Full(1))`)).toBe('Bool');
     });
     it('checks whole nested patterns', () => {
         expect(
-            typeOf(`fn f(p) {
+            typeOf(`fn f(mut p) {
     match p {
         Pair(A, _) -> 1
         Pair(_, B) -> 2
         Pair(_, _) -> 3
     }
 }`),
-        ).toBe('([Pair([A, ...a], [B, ...b])]) ={![]}> Int');
+        ).toBe(
+            '(mut [Pair([A, ...a], [B, ...b])]) ={![]}> mut Int where Droppable(b), Droppable(a)',
+        );
         expect(
-            code(`fn f(p) {
+            code(`fn f(mut p) {
     match p {
         (A, C) -> 1
         (B, D) -> 2
@@ -137,48 +138,52 @@ describe('unions: matching', () => {
 }`),
         ).toBe('non-exhaustive-match');
         expect(
-            typeOf(`fn f(p) {
+            typeOf(`fn f(mut p) {
     match p {
         Wrap(A) -> 1
         _ -> 2
     }
 }`),
-        ).toBe('([Wrap([A, ...a]), ...b]) ={![]}> Int');
+        ).toBe('(mut [Wrap([A, ...a]), ...b]) ={![]}> mut Int where Droppable(b), Droppable(a)');
     });
     it('treats a field a record pattern leaves out as a catch-all', () => {
         expect(
-            typeOf(`fn f(p) {
+            typeOf(`fn f(mut p) {
     match p {
         {x: A} -> 1
         {x: B, y: C} -> 2
         {x: B} -> 3
     }
 }`),
-        ).toBe('({x: [A, B], y: [C, ...a], ...b}) ={![]}> Int');
+        ).toBe(
+            '(mut {x: [A, B], y: [C, ...a], ...b}) ={![]}> mut Int where Droppable(a), Droppable(b)',
+        );
     });
     it('rejects a constructor with only a literal payload', () => {
-        expect(code('fn f(x) {\n    match x {\n        A(1) -> 1\n    }\n}')).toBe(
+        expect(code('fn f(mut x) {\n    match x {\n        A(1) -> 1\n    }\n}')).toBe(
             'non-exhaustive-match',
         );
     });
     it('closes a destructuring binding and parameter', () => {
-        expect(typeOf('fn f(v) {\n    let A(x) = v\n    x\n}')).toBe('([A(a)]) ={![]}> a');
-        expect(typeOf('fn f(A(x)) {\n    x\n}')).toBe('([A(a)]) ={![]}> a');
+        expect(typeOf('fn f(mut v) {\n    let mut A(x) = v\n    x\n}')).toBe(
+            '(mut [A(a)]) ={![]}> mut a',
+        );
+        expect(typeOf('fn f(mut A(x)) {\n    x\n}')).toBe('(mut [A(a)]) ={![]}> mut a');
     });
     it('does not close what a signature leaves open', () => {
-        expect(code('fn f(x) {\n    match x {\n        A -> 1\n    }\n}\nf(B)')).toBe(
+        expect(code('fn f(mut x) {\n    match x {\n        A -> 1\n    }\n}\nf(B)')).toBe(
             'type-mismatch',
         );
     });
     it('passes a value on at its full type through a named catch-all', () => {
         expect(
-            typeOf(`fn f(x) {
+            typeOf(`fn f(mut x) {
     match x {
         A -> B
-        other -> other
+        mut other -> other
     }
 }`),
-        ).toBe('([A, B, ...a]) ={![]}> [A, B, ...a]');
+        ).toBe('(mut [A, B, ...a]) ={![]}> mut [A, B, ...a]');
     });
 });
 
@@ -190,9 +195,7 @@ describe('unions: ownership', () => {
     });
     it('bounds the unknown cases when a union is dropped', () => {
         expect(
-            dualTypeOf(
-                'fn ignore(mut x) {\n    match x {\n        A -> 1\n        _ -> 2\n    }\n}',
-            ),
+            typeOf('fn ignore(mut x) {\n    match x {\n        A -> 1\n        _ -> 2\n    }\n}'),
         ).toContain('Droppable');
     });
 });
@@ -203,10 +206,10 @@ describe('unions: reference evaluator', () => {
     });
     it('passes cases through a catch-all', () => {
         expect(
-            run(`fn swap(x) {
+            run(`fn swap(mut x) {
     match x {
         A -> B
-        other -> other
+        mut other -> other
     }
 }
 (swap(A), swap(C(1)))`),
@@ -220,9 +223,9 @@ describe('unions: reference evaluator', () => {
     });
     it('keeps records inside a case', () => {
         expect(
-            run(`fn name(v) {
+            run(`fn name(mut v) {
     match v {
-        User(r) -> r.name
+        mut User(r) -> r.name
     }
 }
 name(User({name: "x", age: 1}))`),
@@ -240,8 +243,8 @@ describe('unions: signatures', () => {
         return result.value;
     };
     const signature = (written: string, body: string) => typeOf(`f :: ${written}\n${body}`);
-    const constant = 'fn f(x) {\n    1\n}';
-    const identity = 'fn f(x) {\n    x\n}';
+    const constant = 'fn f(mut x) {\n    1\n}';
+    const identity = 'fn f(mut x) {\n    x\n}';
 
     it('parses every shape of union type', () => {
         expect(parsed('type S = []')).toMatchObject({ alias: { type: 'union', cases: [] } });
@@ -261,48 +264,50 @@ describe('unions: signatures', () => {
     });
     it('accepts what it prints', () => {
         for (const written of [
-            '([A, B(Int)]) ={![]}> Int',
-            '([]) ={![]}> Int',
-            '([A(a), ...b]) ={![]}> Int',
-            '([...a]) ={![]}> Int',
-            '({x: [A, ...a]}) ={![]}> Int',
+            '(mut [A, B(Int)]) ={![]}> mut Int',
+            '(mut []) ={![]}> mut Int',
+            '(mut [A(a), ...b]) ={![]}> mut Int',
+            '(mut [...a]) ={![]}> mut Int',
+            '(mut {x: [A, ...a]}) ={![]}> mut Int',
         ])
-            expect(signature(written, constant)).toBe(written);
-        expect(signature('([A((Int, Bool))]) ={![]}> Int', constant)).toBe(
-            '([A((Int, Bool))]) ={![]}> Int',
+            expect(signature(written, constant).split(' where ')[0]).toBe(written);
+        expect(signature('(mut [A((Int, Bool))]) ={![]}> mut Int', constant)).toBe(
+            '(mut [A((Int, Bool))]) ={![]}> mut Int',
         );
     });
     it('keeps what a declared row must lack', () => {
-        expect(signature('([...a]) ={![]}> [...a]', identity)).toBe('([...a]) ={![]}> [...a]');
+        expect(signature('(mut [...a]) ={![]}> mut [...a]', identity)).toBe(
+            '(mut [...a]) ={![]}> mut [...a]',
+        );
         expect(
             signature(
-                '([...a]) ={![]}> [...a]',
-                'fn f(x) {\n    match x {\n        other -> other\n    }\n}',
+                '(mut [...a]) ={![]}> mut [...a]',
+                'fn f(mut x) {\n    match x {\n        mut other -> other\n    }\n}',
             ),
-        ).toBe('([...a]) ={![]}> [...a]');
+        ).toBe('(mut [...a]) ={![]}> mut [...a]');
     });
     it('holds the body to a rigid remainder', () => {
         // The match closes the row before the signature is applied, which then disagrees.
         const error = failure(
-            `f :: ([A, ...r]) => Int\nfn f(x) {\n    match x {\n        A -> 1\n    }\n}`,
+            `f :: (mut [A, ...r]) => mut Int\nfn f(mut x) {\n    match x {\n        A -> 1\n    }\n}`,
         );
         expect(error.code).toBe('type-mismatch');
         expect(error.message).toContain("must be `[A, ...'a]`, but it is `[A]`");
         expect(
             signature(
-                '([A, ...r]) => Int',
-                'fn f(x) {\n    match x {\n        A -> 1\n        _ -> 2\n    }\n}',
+                '(mut [A, ...r]) => mut Int',
+                'fn f(mut x) {\n    match x {\n        A -> 1\n        _ -> 2\n    }\n}',
             ),
-        ).toBe('([A, ...a]) ={![]}> Int');
+        ).toBe('(mut [A, ...a]) ={![]}> mut Int where Droppable(a)');
         expect(
             code(
-                `f :: ([A, ...r]) => Int\nfn f(x) {\n    match x {\n        B -> 1\n        _ -> 2\n    }\n}`,
+                `f :: (mut [A, ...r]) => mut Int\nfn f(mut x) {\n    match x {\n        B -> 1\n        _ -> 2\n    }\n}`,
             ),
         ).toBe('type-mismatch');
     });
     it('says which case a signature has that the body cannot take', () => {
         const error = failure(
-            `f :: ([A, B]) => Int\nfn f(x) {\n    match x {\n        A -> 1\n    }\n}`,
+            `f :: (mut [A, B]) => mut Int\nfn f(mut x) {\n    match x {\n        A -> 1\n    }\n}`,
         );
         expect(error.code).toBe('non-exhaustive-match');
         expect(error.message).toContain('does not handle B of [A, B]');
@@ -325,39 +330,49 @@ ${arms}
         }`;
         it('joins two kinds of function in one structural case, in either order', () => {
             for (const arms of [`${plainArm}\n${onceArm}`, `${onceArm}\n${plainArm}`])
-                expect(dualTypeOf(kinds(arms))).toBe(
+                expect(typeOf(kinds(arms))).toBe(
                     '(Bool) ={![]}> mut [Run(once () ={![]}> Int), Skip]',
                 );
         });
         it('still refuses to join them without one', () => {
-            expect(
-                code(kinds(`${plainArm}\n${onceArm}`).replace(/^f ::.*\n/, ''), dualTypeOf),
-            ).toBe('stateful-closure-mismatch');
+            expect(code(kinds(`${plainArm}\n${onceArm}`).replace(/^f ::.*\n/, ''))).toBe(
+                'stateful-closure-mismatch',
+            );
         });
         it('shows a field of a parameter it states', () => {
-            expect(code('f :: ({a: Int}) => Int\nfn f(x) {\n    x.b\n}')).toBe('unknown-field');
+            expect(code('f :: (mut {a: Int}) => mut Int\nfn f(mut x) {\n    x.b\n}')).toBe(
+                'unknown-field',
+            );
         });
     });
     it('narrows an exported type to the signature', () => {
-        expect(typeOf('f :: () => [A, B]\nfn f() {\n    A\n}\nf()')).toBe('[A, B]');
+        expect(typeOf('f :: () => mut [A, B]\nfn f() {\n    A\n}\nf()')).toBe('[A, B]');
     });
     it('splices an alias parameter', () => {
         const shapes = 'type Shape(r) = [Circle(Int), ...r]\n';
-        expect(typeOf(`${shapes}f :: (Shape([Square])) => Int\n${constant}`)).toBe(
-            '([Circle(Int), Square]) ={![]}> Int',
+        expect(typeOf(`${shapes}f :: (mut Shape([Square])) => mut Int\n${constant}`)).toBe(
+            '(mut [Circle(Int), Square]) ={![]}> mut Int',
         );
-        expect(typeOf(`${shapes}f :: (Shape([])) => Int\n${constant}`)).toBe(
-            '([Circle(Int)]) ={![]}> Int',
+        expect(typeOf(`${shapes}f :: (mut Shape([])) => mut Int\n${constant}`)).toBe(
+            '(mut [Circle(Int)]) ={![]}> mut Int',
         );
-        expect(code(`${shapes}f :: (Shape(Int)) => Int\n${constant}`)).toBe('type-mismatch');
-        expect(code(`${shapes}f :: (Shape([Circle])) => Int\n${constant}`)).toBe('row-lacks');
+        expect(code(`${shapes}f :: (mut Shape(Int)) => mut Int\n${constant}`)).toBe(
+            'type-mismatch',
+        );
+        expect(code(`${shapes}f :: (mut Shape([Circle])) => mut Int\n${constant}`)).toBe(
+            'row-lacks',
+        );
     });
     it('does not mix a record remainder with a union one', () => {
         expect(['row-kind', 'type-mismatch']).toContain(
-            code(`f :: ({x: Int, ...r}, [A, ...r]) => Int\nfn f(x, y) {\n    1\n}`),
+            code(
+                `f :: (mut {x: Int, ...r}, mut [A, ...r]) => mut Int\nfn f(mut x, mut y) {\n    1\n}`,
+            ),
         );
         expect(['row-kind', 'type-mismatch']).toContain(
-            code(`f :: ([A, ...r], {x: Int, ...r}) => Int\nfn f(x, y) {\n    1\n}`),
+            code(
+                `f :: (mut [A, ...r], mut {x: Int, ...r}) => mut Int\nfn f(mut x, mut y) {\n    1\n}`,
+            ),
         );
     });
     it('lets a declared union hold a closed one, or take one as a parameter', () => {
@@ -376,7 +391,7 @@ ${arms}
 });
 
 describe('unions: borrowed matches', () => {
-    const bump = `fn bump(~s) {
+    const bump = `fn bump(mut ~s) {
     match ~s {
         Count(n) -> {
             n := dup(~n) + 1
@@ -386,17 +401,17 @@ describe('unions: borrowed matches', () => {
     }
 }`;
     it('keeps the type of what it borrows, the unknown cases included', () => {
-        expect(typeOf(bump)).toBe('(~[Count(Int), ...a]) ={![]}> ()');
+        expect(typeOf(bump)).toBe('(mut ~[Count(Int), ...a]) ={![]}> mut () where Droppable(a)');
         expect(
             typeOf(`${bump}
 {
-    let x = match true {
+    let mut x = match true {
         true -> Count(1)
         false -> Other("s")
     }
     bump(~x)
     match x {
-        Count(n) -> n
+        mut Count(n) -> n
         Other(_) -> 0
     }
 }`),
@@ -404,7 +419,7 @@ describe('unions: borrowed matches', () => {
     });
     it('closes a borrowed match without a catch-all', () => {
         expect(
-            typeOf(`fn reset(~s) {
+            typeOf(`fn reset(mut ~s) {
     match ~s {
         A(n) -> {
             n := 0
@@ -413,10 +428,10 @@ describe('unions: borrowed matches', () => {
         B -> ()
     }
 }`),
-        ).toBe('(~[A(Int), B]) ={![]}> ()');
+        ).toBe('(mut ~[A(Int), B]) ={![]}> mut ()');
     });
     it('does not change what a case holds', () => {
-        const error = failure(`fn f(~s) {
+        const error = failure(`fn f(mut ~s) {
     match ~s {
         A(n) -> {
             n := dup(~n) == 0
@@ -430,7 +445,7 @@ describe('unions: borrowed matches', () => {
     });
     it('requires a moved payload to be put back', () => {
         expect(
-            code(`fn f(~s) {
+            code(`fn f(mut ~s) {
     match ~s {
         A(n) -> n
         _ -> 0
@@ -441,7 +456,7 @@ describe('unions: borrowed matches', () => {
 });
 
 describe('unions: constructor lenses', () => {
-    const find = `fn find(needle, ~l) ~{
+    const find = `fn find(mut needle, mut ~l) ~{
     match ~l {
         [x, ...rest] -> {
             match (dup(~x) == dup(~needle)) {
@@ -459,20 +474,20 @@ describe('unions: constructor lenses', () => {
     }
 }`;
     it('shares the other cases between what is read and what is written', () => {
-        expect(typeOf('fn pick(~a) ~{\n    Picked(a)\n}')).toBe(
-            '(a/b) ={![]}> [Picked(a), ...c]/=[Picked(b), ...c]![]',
+        expect(typeOf('fn pick(mut ~a) ~{\n    Picked(a)\n}')).toBe(
+            '(mut a/b) ={![]}> mut [Picked(a), ...c]/=[Picked(b), ...c]![]',
         );
     });
     it('joins the cases of its branches', () => {
         expect(typeOf(find)).toBe(
-            '(a, ~List(a)) ={![]}> =[Found(a), Missing, ...b]![] where Comparable(a), Copyable(a)',
+            '(mut a, mut ~List(a)) ={![]}> mut =[Found(a), Missing, ...b]![] where Droppable(a), Comparable(a), Copyable(a)',
         );
     });
     it('is not replaceable, even with one case', () => {
-        const wrap = 'fn wrap(~a) ~{\n    Wrapped(a)\n}\n';
+        const wrap = 'fn wrap(mut ~a) ~{\n    Wrapped(a)\n}\n';
         expect(
             code(`${wrap}{
-    let x = 1
+    let mut x = 1
     wrap(~x) := Wrapped(2)
     x
 }`),
@@ -482,7 +497,7 @@ describe('unions: constructor lenses', () => {
         expect(
             typeOf(`${find}
 {
-    let x = [1, 2, 3]
+    let mut x = [1, 2, 3]
     match ~find(2, ~x) {
         Found(y) -> {
             y := 20
@@ -497,37 +512,41 @@ describe('unions: constructor lenses', () => {
 });
 
 describe('unions: narrowing', () => {
-    const areaOr = `fn areaOr(s, other) {
+    const areaOr = `fn areaOr(mut s, mut other) {
     match s {
-        Circle(r) -> 3 * r
+        mut Circle(r) -> 3 * r
         ...rest -> other(rest)
     }
 }`;
-    const upgrade = `fn upgrade(x) {
+    const upgrade = `fn upgrade(mut x) {
     match x {
-        Old(v) -> New(v)
+        mut Old(v) -> New(v)
         ...others -> others
     }
 }`;
     it('binds the cases the earlier arms leave', () => {
-        expect(typeOf(areaOr)).toBe('([Circle(Int), ...a], ([...a]) ={b, !e}> Int) ={b, !e}> Int');
+        expect(typeOf(areaOr)).toBe(
+            '(mut [Circle(Int), ...a], mut ([...a]) ={b, !e}> mut Int) ={b, !e}> mut Int where Droppable(a), Copyable(a)',
+        );
     });
     it('lets a rewrite say which case is gone', () => {
-        expect(typeOf(upgrade)).toBe('([New(a), Old(a), ...b]) ={![]}> [New(a), ...b]');
+        expect(typeOf(upgrade)).toBe(
+            '(mut [New(a), Old(a), ...b]) ={![]}> [New(a), ...b] where Droppable(b), Droppable(a), Copyable(a), Copyable(b)',
+        );
     });
     it('leaves a plain name at the full type, so a case can be updated', () => {
         expect(
-            typeOf(`fn tick(c) {
+            typeOf(`fn tick(mut c) {
     match c {
-        Count(n) -> Count(n + 1)
-        other -> other
+        mut Count(n) -> Count(n + 1)
+        mut other -> other
     }
 }`),
-        ).toBe('([Count(Int), ...a]) ={![]}> [Count(Int), ...a]');
+        ).toBe('(mut [Count(Int), ...a]) ={![]}> mut [Count(Int), ...a]');
         expect(
-            code(`fn tick(c) {
+            code(`fn tick(mut c) {
     match c {
-        Count(n) -> Count(n + 1)
+        mut Count(n) -> Count(n + 1)
         ...other -> other
     }
 }`),
@@ -536,59 +555,59 @@ describe('unions: narrowing', () => {
     it('keeps a case an earlier arm only takes sometimes', () => {
         // `A(1)` can leave another `A`; `B` cannot leave a `B`.
         expect(
-            typeOf(`fn f(x) {
+            typeOf(`fn f(mut x) {
     match x {
         A(1) -> A(2)
         B -> A(3)
         ...r -> r
     }
 }`),
-        ).toBe('([A(Int), B, ...a]) ={![]}> [A(Int), ...a]');
+        ).toBe('(mut [A(Int), B, ...a]) ={![]}> [A(Int), ...a] where Droppable(a), Copyable(a)');
     });
     it('hands the rest to a match that need not handle what is gone', () => {
-        const source = `fn one(x) {
+        const source = `fn one(mut x) {
     match x {
         A -> 1
-        ...r -> two(r)
+        ...r -> two(dup(r))
     }
 }`;
-        const two = 'fn two(x) {\n    match x {\n        B -> 2\n        C -> 3\n    }\n}\n';
-        expect(typeOf(two + source)).toBe('([A, B, C]) ={![]}> Int');
+        const two = 'fn two(mut x) {\n    match x {\n        B -> 2\n        C -> 3\n    }\n}\n';
+        expect(typeOf(two + source)).toBe('(mut [A, B, C]) ={![]}> mut Int');
     });
     it('can leave nothing over', () => {
         expect(
-            typeOf(`fn none(x) {
+            typeOf(`fn none(mut x) {
     match x {
         ...r -> 0
     }
 }
-fn f(x) {
+fn f(mut x) {
     match x {
         A -> 1
-        ...r -> none(r)
+        ...r -> none(dup(r))
     }
 }
 f(A)`),
         ).toBe('Int');
     });
     it('is only the last arm of a match on a structural union', () => {
-        expect(code('fn f(x) {\n    match x {\n        ...r -> 1\n        A -> 2\n    }\n}')).toBe(
-            'invalid-rest',
-        );
-        expect(code('fn f(x) {\n    match x {\n        1 -> 1\n        ...r -> 2\n    }\n}')).toBe(
-            'invalid-rest',
-        );
         expect(
-            code('fn f(~x) {\n    match ~x {\n        A -> ()\n        ...r -> ()\n    }\n}'),
+            code('fn f(mut x) {\n    match x {\n        ...r -> 1\n        A -> 2\n    }\n}'),
+        ).toBe('invalid-rest');
+        expect(
+            code('fn f(mut x) {\n    match x {\n        1 -> 1\n        ...r -> 2\n    }\n}'),
+        ).toBe('invalid-rest');
+        expect(
+            code('fn f(mut ~x) {\n    match ~x {\n        A -> ()\n        ...r -> ()\n    }\n}'),
         ).toBe('unsupported-lens-rest');
     });
 });
 
 describe('unions: diagnostics', () => {
     it('suggests the declared constructor a new one is close to', () => {
-        const error = failure(`fn f(o) {
+        const error = failure(`fn f(mut o) {
     match o {
-        Soem(x) -> x
+        mut Soem(x) -> x
         None -> 0
     }
 }`);
@@ -604,10 +623,10 @@ describe('unions: diagnostics', () => {
         expect(failure(`${area}\narea(Triangle(1))`).message).not.toContain('Did you mean');
     });
     it('says to declare a recursive type', () => {
-        const error = failure(`fn depth(t) {
+        const error = failure(`fn depth(mut t) {
     match t {
         Leaf -> 1
-        Node(l, r) -> depth(l) + depth(r)
+        mut Node(l, r) -> depth(l) + depth(r)
     }
 }`);
         expect(error.code).toBe('infinite-type');

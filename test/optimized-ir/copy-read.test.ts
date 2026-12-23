@@ -26,7 +26,7 @@ const instructions = (p: TypedProgram) => {
 };
 
 test('generic copy reads retain language copying and have verified linear expansion', () => {
-    const source = 'fn copy(~x) {dup(~x)}\n{let x = (1,2)\n(copy(~x),x)}';
+    const source = 'fn copy(mut ~x) {dup(~x)}\n{let mut x = (1,2)\n(copy(~x),x)}';
     const p = checkSource(source),
         optimized = prepareProgram(p);
     const copies = instructions(optimized.body).filter((i) => i.op === 'copy-read');
@@ -71,7 +71,7 @@ test('digits retires native cleanup-only references and preserves both checked a
 const samples = [
     {
         name: 'generic vector copy isolation',
-        source: 'fn copy(~x) {dup(~x)}\n{let x = [:1,2:]\nlet y = copy(~x)\ntry {y[0] := 9} catch {IndexOutOfBounds(_) -> 0}\n(x,y)}',
+        source: 'fn copy(mut ~x) {dup(~x)}\n{let mut x = [:1,2:]\nlet mut y = copy(~x)\ntry {y[0] := 9} catch {IndexOutOfBounds(_) -> 0}\n(x,y)}',
         expected: [
             [1, 2],
             [9, 2],
@@ -80,13 +80,13 @@ const samples = [
     },
     {
         name: 'generic closure copy isolation',
-        source: '// laminar: dual\nfn copy(mut ~x) {dup(~x)}\n{let n = 7\nlet mut f = fn (x) {n + x}\nlet g = copy(~f)\n(g(1),f(2))}',
+        source: 'fn copy(mut ~x) {dup(~x)}\n{let n = 7\nlet mut f = fn (x) {n + x}\nlet g = copy(~f)\n(g(1),f(2))}',
         expected: [8, 9],
         output: '',
     },
     {
         name: 'direct dup retains scoped completion',
-        source: '{let n = 0\nlet x = dup(~{lens v <- (1,2)\nn := 9})\n(x,n)}',
+        source: '{let mut n = 0\nlet mut x = dup(~{lens v <- (1,2)\nn := 9})\n(x,n)}',
         expected: [[1, 2], 9],
         output: '',
     },
@@ -98,7 +98,7 @@ const samples = [
     },
     {
         name: 'direct element checked failure',
-        source: '{let x = [:1:]\ntry {dup(~x[3])} catch {IndexOutOfBounds(_) -> 9}}',
+        source: '{let mut x = [:1:]\ntry {dup(~x[3])} catch {IndexOutOfBounds(_) -> 9}}',
         expected: 9,
         output: '',
     },
@@ -144,7 +144,7 @@ for (const sample of samples)
     }, 180_000);
 
 test('copy reads preserve opaque incoming lens preparation and parent completion', () => {
-    const source = 'fn copy(~x) {dup(~x)}\n{let x = (1,2)\ncopy(~x)}';
+    const source = 'fn copy(mut ~x) {dup(~x)}\n{let mut x = (1,2)\ncopy(~x)}';
     for (const debug of [false, true]) {
         const run = (optimize: boolean) => {
             const code = lowerTs(checkSource(source), {

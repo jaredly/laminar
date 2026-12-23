@@ -10,8 +10,8 @@ import { normalize } from './backend/backends.ts';
 import { referenceRun } from './backend/reference-run.ts';
 
 const header = `type Pair := [Pair(Int, Int)]
-fn say(text) {try {print(text)} catch {_ -> ()}}
-fn check(n) { if n > 5 then throw Big(1) else () }
+fn say(mut text) {try {print(text)} catch {_ -> ()}}
+fn check(mut n) { if n > 5 then throw Big(1) else () }
 `;
 
 function runs(body: string, output: string): void {
@@ -59,14 +59,14 @@ try { run() } catch { _ -> say("caught") }`;
 // never empties it, so nothing may drop it on the way to a `catch`.
 describe('a `try` while a borrowed match has its owner', () => {
     const matched = (arm: string) => `{
-    let p = Pair(1, 2)
+    let mut p = Pair(1, 2)
     match ~p {
         Pair(a, b) -> {
             ${arm}
         }
     }
     match p {
-        Pair(a, b) -> say("\${a} \${b}")
+        mut Pair(a, b) -> say("\${a} \${b}")
     }
 }`;
 
@@ -91,8 +91,8 @@ describe('a `try` while a borrowed match has its owner', () => {
     it('comes after the match has given its lens away', () =>
         runs(
             `{
-    let p = Pair(1, 2)
-    let w = 3
+    let mut p = Pair(1, 2)
+    let mut w = 3
     {
         let k = ~{match ~p {
             Pair(a, b) -> w
@@ -101,7 +101,7 @@ describe('a `try` while a borrowed match has its owner', () => {
         k := 4
     }
     match p {
-        Pair(a, b) -> say("\${a} \${b} \${w}")
+        mut Pair(a, b) -> say("\${a} \${b} \${w}")
     }
 }`,
             'caught\n1 2 4\n',
@@ -113,9 +113,9 @@ describe('a `try` while a borrowed match has its owner', () => {
 describe('a `try` that refills a place that was already empty', () => {
     it('drops it where a throw finds it full', () =>
         runs(
-            `fn eat(v) { () }
-fn run(a, b) {
-    let v = [:1:]
+            `fn eat(mut v) { () }
+fn run(mut a, mut b) {
+    let mut v = [:1:]
     eat(v)
     try {
         check(a)

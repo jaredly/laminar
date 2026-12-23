@@ -236,85 +236,83 @@ func main(){
     // concerns (C threads, Go dispatch); `list-conformance.test.ts` and
     // `recursive-conformance.test.ts` omit it until stage 3 (`List` and recursive nominals).
     for (const profile of ['c-native', 'go-native', 'wasm-direct-node'] as const)
-        for (const mode of ['pure', 'dual'] as const)
-            for (const optimize of [false, true])
-                it(`${profile} ${mode} optimized=${optimize}: traps deferred failures and rejects strict checking`, async () => {
-                    if (
-                        profile !== 'wasm-direct-node' &&
-                        !backendAvailable(profile === 'c-native' ? 'native' : 'go')
-                    )
-                        return;
-                    const input: BuildBoundaryFixtureInput = {
-                        root: '/main.lm',
-                        modules: { '/main.lm': `run :: () => Int\nfn run() { "wrong" }\n()` },
-                        operations: [],
-                        exports: [{ name: 'run' }],
-                        profile,
-                        target:
-                            profile === 'c-native'
-                                ? cNativeTarget
-                                : profile === 'go-native'
-                                  ? goNativeTarget
-                                  : wasmTarget(),
-                        mode,
-                        typeErrors: 'defer',
-                        languagePolicy: { typeErrors: 'defer' },
-                    };
-                    expect(() =>
-                        buildBoundaryFixture({
-                            ...input,
-                            typeErrors: 'strict',
-                            languagePolicy: { typeErrors: 'strict' },
-                        }),
-                    ).toThrow();
-                    const root = stage(emit(input, optimize));
-                    if (profile === 'wasm-direct-node') {
-                        const { createProgram } = await import(
-                            join(root, 'laminar_generated/loader.mjs')
-                        );
-                        const wasm = readFileSync(join(root, 'laminar_generated/program.wasm'));
-                        for (let n = 0; n < 20; n++) {
-                            const program = createProgram(wasm, {});
-                            let failure: any;
-                            try {
-                                program.run();
-                            } catch (error) {
-                                failure = error;
-                            }
-                            // The deferred failure is a guest trap: a fatal outcome, not a value.
-                            expect(failure?.status).toBe('fatal');
-                            expect(String(failure?.message)).toContain('type-mismatch');
+        for (const optimize of [false, true])
+            it(`${profile} optimized=${optimize}: traps deferred failures and rejects strict checking`, async () => {
+                if (
+                    profile !== 'wasm-direct-node' &&
+                    !backendAvailable(profile === 'c-native' ? 'native' : 'go')
+                )
+                    return;
+                const input: BuildBoundaryFixtureInput = {
+                    root: '/main.lm',
+                    modules: { '/main.lm': `run :: () => Int\nfn run() { "wrong" }\n()` },
+                    operations: [],
+                    exports: [{ name: 'run' }],
+                    profile,
+                    target:
+                        profile === 'c-native'
+                            ? cNativeTarget
+                            : profile === 'go-native'
+                              ? goNativeTarget
+                              : wasmTarget(),
+                    typeErrors: 'defer',
+                    languagePolicy: { typeErrors: 'defer' },
+                };
+                expect(() =>
+                    buildBoundaryFixture({
+                        ...input,
+                        typeErrors: 'strict',
+                        languagePolicy: { typeErrors: 'strict' },
+                    }),
+                ).toThrow();
+                const root = stage(emit(input, optimize));
+                if (profile === 'wasm-direct-node') {
+                    const { createProgram } = await import(
+                        join(root, 'laminar_generated/loader.mjs')
+                    );
+                    const wasm = readFileSync(join(root, 'laminar_generated/program.wasm'));
+                    for (let n = 0; n < 20; n++) {
+                        const program = createProgram(wasm, {});
+                        let failure: any;
+                        try {
+                            program.run();
+                        } catch (error) {
+                            failure = error;
                         }
-                        return;
+                        // The deferred failure is a guest trap: a fatal outcome, not a value.
+                        expect(failure?.status).toBe('fatal');
+                        expect(String(failure?.message)).toContain('type-mismatch');
                     }
-                    if (profile === 'c-native') {
-                        writeFileSync(
-                            join(root, 'main.c'),
-                            `#include "bindings.h"\n#include <assert.h>\n#include <string.h>\nint main(void){for(int n=0;n<100;n++){lm_host host={0};lm_instance *i=NULL;lm_failure failure={0};assert(lm_create(&host,&i,&failure)==LM_STATUS_OK);lm_run_outcome out={0};assert(app_run(i,&out)==LM_STATUS_FATAL);assert(strcmp(out.as.failure.code,"deferred-type-error")==0);assert(lm_destroy(i)==LM_STATUS_OK);if(out.owner.release)out.owner.release(out.owner.context);}return 0;}\n`,
-                        );
-                        run(
-                            'clang',
-                            [
-                                ...cFlags,
-                                optimize ? '-O2' : '-O0',
-                                '-Igenerated',
-                                'generated/program.c',
-                                'generated/bindings.c',
-                                'main.c',
-                                '-lm',
-                                '-o',
-                                join(root, 'program'),
-                            ],
-                            root,
-                        );
-                    } else {
-                        writeFileSync(join(root, 'go.mod'), 'module host\n\ngo 1.24\n');
-                        writeFileSync(
-                            join(root, 'main.go'),
-                            `package main\nimport "host/laminar_generated/bindings"\ntype host struct{}\nfunc main(){for n:=0;n<100;n++{i,f:=bindings.New(&host{});if f!=nil{panic(f)};out:=i.Run();if out.Status!=bindings.StatusFatal||out.Failure.Code!="deferred-type-error"{panic("deferred failure lost")};if i.Destroy()!=nil{panic("destroy")}}}\n`,
-                        );
-                        run('go', ['build', '-o', join(root, 'program'), '.'], root, goEnv());
-                    }
-                    run(join(root, 'program'), [], root);
-                }, 120000);
+                    return;
+                }
+                if (profile === 'c-native') {
+                    writeFileSync(
+                        join(root, 'main.c'),
+                        `#include "bindings.h"\n#include <assert.h>\n#include <string.h>\nint main(void){for(int n=0;n<100;n++){lm_host host={0};lm_instance *i=NULL;lm_failure failure={0};assert(lm_create(&host,&i,&failure)==LM_STATUS_OK);lm_run_outcome out={0};assert(app_run(i,&out)==LM_STATUS_FATAL);assert(strcmp(out.as.failure.code,"deferred-type-error")==0);assert(lm_destroy(i)==LM_STATUS_OK);if(out.owner.release)out.owner.release(out.owner.context);}return 0;}\n`,
+                    );
+                    run(
+                        'clang',
+                        [
+                            ...cFlags,
+                            optimize ? '-O2' : '-O0',
+                            '-Igenerated',
+                            'generated/program.c',
+                            'generated/bindings.c',
+                            'main.c',
+                            '-lm',
+                            '-o',
+                            join(root, 'program'),
+                        ],
+                        root,
+                    );
+                } else {
+                    writeFileSync(join(root, 'go.mod'), 'module host\n\ngo 1.24\n');
+                    writeFileSync(
+                        join(root, 'main.go'),
+                        `package main\nimport "host/laminar_generated/bindings"\ntype host struct{}\nfunc main(){for n:=0;n<100;n++{i,f:=bindings.New(&host{});if f!=nil{panic(f)};out:=i.Run();if out.Status!=bindings.StatusFatal||out.Failure.Code!="deferred-type-error"{panic("deferred failure lost")};if i.Destroy()!=nil{panic("destroy")}}}\n`,
+                    );
+                    run('go', ['build', '-o', join(root, 'program'), '.'], root, goEnv());
+                }
+                run(join(root, 'program'), [], root);
+            }, 120000);
 });

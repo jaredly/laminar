@@ -23,10 +23,7 @@ const moduleDiagnostics = new Set([
     'module-type',
     'module-expression',
     'integer-policy-mismatch',
-    'unknown-mode',
     'unknown-ints',
-    // `derive schema` needs the injected Schema module, which only a program host provides.
-    'schema-mode',
 ]);
 const unreachable: Record<string, string> = {
     'alias-shape': 'guards an invariant of aliases that other checks keep first',

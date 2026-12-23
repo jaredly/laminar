@@ -78,6 +78,7 @@ const documentField = (summary: unknown): { document?: HotDocumentSummary } => {
 type Loaded = { ok: true; info: HotProgramInfo } | { ok: false; message: string };
 
 type Precheck = {
+    pure: boolean;
     source: string;
     path: string | undefined;
     /** A cheap content key for the load arguments, so a check built with them is never reused. */
@@ -186,8 +187,8 @@ function programInfo(checked: RunnableCheck, summary: PlaygroundDocumentSummary)
 }
 
 /**
- * Take a check the checker already made for this (source, path, arguments), as `checkProgram`'s
- * cached answer. The session's loader asks for the same triple, so nothing is checked again. The
+ * Take a check the checker already made for this (source, path, mode, arguments), as `checkProgram`'s
+ * cached answer. The session's loader asks for the same inputs, so nothing is checked again. The
  * checker's check was strict, so it has no deferred type errors to report.
  */
 function adoptChecked(
@@ -195,9 +196,11 @@ function adoptChecked(
     path: string | undefined,
     args: unknown,
     run: CheckedRun,
+    pure = false,
 ): void {
     const checked = restoreChecked(run);
     precheck = {
+        pure,
         source,
         path,
         argsKey: argsKeyOf(args),
@@ -209,15 +212,21 @@ function adoptChecked(
 }
 
 /**
- * Check a document into a hot program, caching the last (source, path, arguments) so a load and
+ * Check a document into a hot program, caching the last (source, path, mode, arguments) so a load and
  * its session start check once. The arguments reach the platform's entry call, so they are part
  * of the cache key.
  */
-function checkProgram(source: string, path: string | undefined, args?: unknown): Precheck {
+function checkProgram(
+    source: string,
+    path: string | undefined,
+    args?: unknown,
+    pure = false,
+): Precheck {
     const argsKey = argsKeyOf(args);
     if (
         precheck &&
         precheck.source === source &&
+        precheck.pure === pure &&
         precheck.path === path &&
         precheck.argsKey === argsKey
     )
@@ -235,6 +244,7 @@ function checkProgram(source: string, path: string | undefined, args?: unknown):
                 args,
                 // Both engines run a document's expressions as REPL cells.
                 cells: true,
+                pure,
                 onTypeErrors: (errors: CompileError) => {
                     captured = errors.render();
                 },
@@ -258,6 +268,7 @@ function checkProgram(source: string, path: string | undefined, args?: unknown):
         };
     }
     precheck = {
+        pure,
         source,
         path,
         argsKey,
@@ -427,13 +438,19 @@ function handleLoad(request: HotLoadRequest): void {
     if (request.checked !== undefined) {
         // A document checked here rather than adopted still reads and writes the same tiers.
         if (!splitDocumentCells(request.source))
-            adoptChecked(request.source, request.path, request.args, request.checked as CheckedRun);
+            adoptChecked(
+                request.source,
+                request.path,
+                request.args,
+                request.checked as CheckedRun,
+                request.pure,
+            );
         // In the background: a swap that comes before it arrives just checks more.
         void tiers?.then((opened) =>
             prepareTiers(opened, scopeOf('inspect', request.path), undefined),
         );
     }
-    const checked = checkProgram(request.source, request.path, request.args);
+    const checked = checkProgram(request.source, request.path, request.args, request.pure);
     typeErrors = checked.typeErrors;
     platformDocument = checked.platform;
     if (!checked.outcome.ok) {
@@ -474,9 +491,9 @@ function handleLoad(request: HotLoadRequest): void {
         // Every later check in this session is the same document with the same view input, so
         // the session's loader keeps the load request's arguments.
         const loadDocument: HotDocumentLoader = (source, path) =>
-            checkProgram(source, path, request.args).outcome;
+            checkProgram(source, path, request.args, request.pure).outcome;
         const makeCellChecker = (source: string, path?: string) =>
-            playgroundPromptChecker(source, { typeErrors: 'defer', path });
+            playgroundPromptChecker(source, { typeErrors: 'defer', path, pure: request.pure });
         // Both engines expose the same control surface; only the implementation differs.
         // A load starts a new session, so its adapter binds the operations to this document's checked
         // signatures and program (`Int` representation and nominals), for both engines.

@@ -81,7 +81,6 @@ import {
     type TargetName,
 } from '../src/backend/host.ts';
 import { BackendDiagnostic } from '../src/backend/target.ts';
-import { modes, type Mode } from '../src/frontend/mode.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { readLine } from '../src/hot/node-terminal.ts';
 import { nodeHost } from '../src/node-host.ts';
@@ -143,7 +142,7 @@ const usage = `usage: laminar check <file> [--published]
        --target ts: [--ints default|exact]
        all: [--source-root <directory>] (default: entry directory)
             [--error-format full|short] (default: full)
-            [--mode pure|dual] (default: pure, or the file's \`// laminar: <mode>\` pragma)
+            [--pure] (single-file teaching syntax)
        emit/build/run/test: [--type-errors strict|defer] (default: defer)
            defer: report type errors and compile anyway; invalid code traps if reached, and
              no \`try\` catches that. Success then does not mean that the program type checks.
@@ -164,7 +163,7 @@ function parseArgs(argv: string[]) {
         optimize: false,
         sanitize: false,
         specializeLenses: [] as string[],
-        mode: undefined as Mode | undefined,
+        pure: false,
         filter: undefined as string | undefined,
         sourceRoot: undefined as string | undefined,
         dependencies: false,
@@ -211,16 +210,8 @@ function parseArgs(argv: string[]) {
         else if (arg === '--concrete') flags.concrete = true;
         else if (arg === '--export')
             flags.exports.push(...(rest[++i] ?? '').split(',').filter(Boolean));
-        else if (arg === '--mode') {
-            const mode = rest[++i] ?? '';
-            if (!(modes as readonly string[]).includes(mode))
-                throw new CompileError(
-                    'usage',
-                    'usage',
-                    `Unknown mode ${mode}; expected ${modes.join(', ')}`,
-                );
-            flags.mode = mode as Mode;
-        } else if (arg === '--error-format') {
+        else if (arg === '--pure') flags.pure = true;
+        else if (arg === '--error-format') {
             const format = rest[++i] ?? '';
             if (format !== 'full' && format !== 'short')
                 throw new CompileError(
@@ -497,7 +488,7 @@ async function main(argv: string[]): Promise<number> {
                 file,
                 source,
                 repl: args.repl,
-                mode: args.mode,
+                pure: args.pure,
             });
         }
         // Type modules are named by their file, not by a header. Published checks and C
@@ -507,11 +498,9 @@ async function main(argv: string[]): Promise<number> {
             args.exports.length > 0 ||
             typeIdentifier.test(basename(canonical, '.lm'));
         const compilerPlatform =
-            args.platform !== undefined
-                ? args.platform === 'laminar:default'
-                    ? defaultPlatformSelection(args.mode)
-                    : localPlatformSelection(args.platform)
-                : defaultPlatformSelection(args.mode);
+            args.platform !== undefined && args.platform !== 'laminar:default'
+                ? localPlatformSelection(args.platform)
+                : defaultPlatformSelection();
         const bundled = usesDefaultPlatform(source, !standalone && args.platform === undefined);
         const platformApp = bundled || isPlatformApplication(source);
         if (args.adapter && !platformApp)
@@ -523,7 +512,7 @@ async function main(argv: string[]): Promise<number> {
         const programOptions = {
             typeErrors,
             onTypeErrors,
-            mode: args.mode,
+            pure: args.pure,
             source: { id: canonical, path: resolve(file) },
             host: createFilesystemModuleHost(),
             sourceRoot: args.sourceRoot,
@@ -599,7 +588,7 @@ async function main(argv: string[]): Promise<number> {
                     source,
                     repl: false,
                     watch: false,
-                    mode: args.mode,
+                    pure: args.pure,
                 });
             }
             const plainRequest: PlatformProjectRequest = {
@@ -616,7 +605,7 @@ async function main(argv: string[]): Promise<number> {
                 sourceRoot: args.sourceRoot,
                 ints: args.ints,
                 typeErrors,
-                mode: args.mode,
+                pure: args.pure,
                 optimize: args.optimize,
                 onTypeErrors,
                 session: programOptions.session,
@@ -700,7 +689,6 @@ async function main(argv: string[]): Promise<number> {
                     project.program,
                     project.checked.graph.sources,
                     {
-                        mode: project.checked.graph.policy.mode,
                         optimizationMemo: project.moduleOptions.optimization,
                         onInvalid: (invalid) => console.error(printLinearProgram(invalid)),
                     },

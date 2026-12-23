@@ -1,5 +1,5 @@
-broken :: (Int) => Int
-fn broken(x) {
+broken :: (mut Int) => mut Int
+fn broken(mut x) {
     x + missing
 }
 

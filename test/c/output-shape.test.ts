@@ -13,11 +13,11 @@ import { expectRun, executionEnabled } from '../backend/backends.ts';
 const compile = (source: string) => compileSource(source, { target: cTestTarget('test') }).code;
 const execute = executionEnabled('native') ? it : it.skip;
 
-const bump = 'fn bump(~x) {x := dup(~x) + 1}\n';
-const twoCells = bump + '{let x = 0\n let y = 5\n bump(~x)\n bump(~y)\n (x, y)}';
-const branches = 'fn pick(b) {match b {true -> 1; false -> 2}}\npick(true)';
-const bools = 'fn both(a, b) {match a {true -> b; false -> false}}\nboth(true, true)';
-const returned = 'fn pass(~x) ~x\n{let x = 1\n pass(~x) := 9\n x}';
+const bump = 'fn bump(mut ~x) {x := dup(~x) + 1}\n';
+const twoCells = bump + '{let mut x = 0\n let mut y = 5\n bump(~x)\n bump(~y)\n (x, y)}';
+const branches = 'fn pick(mut b) {match b {true -> 1; false -> 2}}\npick(true)';
+const bools = 'fn both(mut a, mut b) {match a {true -> b; false -> false}}\nboth(true, true)';
+const returned = 'fn pass(mut ~x) ~x\n{let mut x = 1\n pass(~x) := 9\n x}';
 
 it('spells a zero initializer for its type', () => {
     const code = compile(branches);
@@ -59,7 +59,7 @@ it('keeps a restoration context beside the other types', () => {
 
 const vector = '[:1, 2:]';
 const fill =
-    'fn fillRange(n, end, ~arr) {match (dup(~n) >= dup(~end)) {true -> (); false -> {arr[dup(~n)] := dup(~n)\n fillRange(n + 1, end, ~arr)}}}\n{let arr = Vector.array(3, 0)\n fillRange(0, 3, ~arr)\n arr}';
+    'fn fillRange(mut n, mut end, mut ~arr) {match (dup(~n) >= dup(~end)) {true -> (); false -> {arr[dup(~n)] := dup(~n)\n fillRange(n + 1, end, ~arr)}}}\n{let mut arr = Vector.array(3, 0)\n fillRange(0, 3, ~arr)\n arr}';
 
 it('attaches the * of a pointer declarator to its name', () => {
     const code = compile(checkedEntry(fill));

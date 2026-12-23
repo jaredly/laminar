@@ -1,3 +1,3 @@
 fn f() { 1 }
 type X := {a: Int = f()}
-fn use(x: X) { x }
+fn use(mut x: X) { x }

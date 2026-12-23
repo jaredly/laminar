@@ -1,4 +1,3 @@
-// laminar: dual
 // Smoke app for the text-game platform: a counter that ends after three keys.
 // It is event-driven: `fps = 0` waits for keys and never steps.
 // Used by test/platforms/text-game.test.ts.

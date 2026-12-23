@@ -26,7 +26,7 @@ import { throwsSamples } from './backend/throws-samples.ts';
 export const reference = (source: string) => {
     let output = '';
     const value = successfulValue(
-        executeTypedProgram(checkSource(checkedEntry(source), { mode: 'dual' }), {
+        executeTypedProgram(checkSource(checkedEntry(source)), {
             stdout: (text) => (output += text),
         }),
     );
@@ -258,16 +258,14 @@ describe('what cannot be compiled yet', () => {
         }
         return 'accepted';
     };
-    const throwing = '// laminar: dual\nfn f(n) { if n > 5 then throw Big else n * 1 }';
+    const throwing = 'fn f(n) { if n > 5 then throw Big else n * 1 }';
     const library = (source: string) => () =>
         compileLibrary(source, { target: cTestTarget('test'), exports: [{ name: 'f' }] });
 
     it('a host export that can throw', () => {
         expect(rejection(library(throwing))).toBe('unsupported-export');
-        expect(rejection(library('// laminar: dual\nfn f() { fn () { throw Big } }'))).toBe(
-            'unsupported-export',
-        );
-        expect(rejection(library('// laminar: dual\nfn f(n) { n + 1 }'))).toBe('accepted');
+        expect(rejection(library('fn f() { fn () { throw Big } }'))).toBe('unsupported-export');
+        expect(rejection(library('fn f(n) { n + 1 }'))).toBe('accepted');
     });
 });
 
@@ -275,7 +273,7 @@ describe('throwing programs in the IR verifier', () => {
     /** The first instruction that unwinds through something, in a copy of the program. */
     const tampered = (name: string, change: (steps: UnwindStep[]) => void) => {
         const sample = throwsSamples.find((s) => s.name === name)!;
-        const program = structuredClone(checkSource(checkedEntry(sample.source), { mode: 'dual' }));
+        const program = structuredClone(checkSource(checkedEntry(sample.source)));
         const found: UnwindStep[][] = [];
         const visit = (b: IRBlock): void =>
             b.instructions.forEach((i) => {

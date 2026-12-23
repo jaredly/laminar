@@ -164,7 +164,9 @@ test('returned fields transfer reconstruction once and keep incoming completion 
 });
 
 test('ordered call edges reverse arguments while aggregate completion follows source order', () => {
-    const p = prepared('fn both(~a,~b) {(!a,!b)}\nboth(~{lens v <- 1\nv},~{lens v <- 2\nv})');
+    const p = prepared(
+        'fn both(mut ~a,mut ~b) {(!a,!b)}\nboth(~{lens v <- 1\nv},~{lens v <- 2\nv})',
+    );
     const users = p.facts.instructions
         .filter((f) => f.instruction.op === 'aslens')
         .map((f) => f.ownership!);
@@ -176,7 +178,7 @@ test('ordered call edges reverse arguments while aggregate completion follows so
     );
     expect(call.completionEdges!.checkedThrow).toEqual(call.completionEdges!.normal);
     expect(call.completionEdges!.trap).toBe('bypass-cleanup');
-    const tuple = prepared('fn both(~x) {dup(~x)}\nboth(~({lens v <- 1\nv},{lens v <- 2\nv}))');
+    const tuple = prepared('fn both(mut ~x) {dup(~x)}\nboth(~({lens v <- 1\nv},{lens v <- 2\nv}))');
     const aggregate = tuple.facts.instructions.find((f) => f.instruction.op === 'lens-tuple')!;
     expect(aggregate.ownership!.completion).toEqual(
         tuple.facts.instructions

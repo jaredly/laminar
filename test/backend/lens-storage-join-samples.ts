@@ -2,11 +2,11 @@
 export const lensStorageJoinSamples = (['true', 'false'] as const).flatMap((condition) => [
     {
         name: `lens storage join selected ${condition}`,
-        source: `{let x = 1
- let v = 3
- let f = fn () v
- let y = 5
- {let focus = ~{match ${condition} {true -> {let old = f := fn () y
+        source: `{let mut x = 1
+ let mut v = 3
+ let mut f = fn () v
+ let mut y = 5
+ {let focus = ~{match ${condition} {true -> {let mut old = f := fn () y
  x}; false -> x}}
  focus := true}
  (f(), x)}`,
@@ -14,26 +14,26 @@ export const lensStorageJoinSamples = (['true', 'false'] as const).flatMap((cond
     },
     {
         name: `lens storage join aggregate ${condition}`,
-        source: `{let x = 1
- let v = 3
- let packed = (fn () v, 4)
- let y = 5
- {let focus = ~{match ${condition} {true -> {let old = packed := (fn () y, 6)
+        source: `{let mut x = 1
+ let mut v = 3
+ let mut packed = (fn () v, 4)
+ let mut y = 5
+ {let focus = ~{match ${condition} {true -> {let mut old = packed := (fn () y, 6)
  x}; false -> x}}
  focus := true}
- let (f, n) = packed
+ let mut (f, n) = packed
  (f(), n, x)}`,
         expected: [condition === 'true' ? 5 : 3, condition === 'true' ? 6 : 4, true],
     },
     {
         name: `lens storage join intervening replacement ${condition}`,
-        source: `{let x = 1
- let v = 3
- let f = fn () v
- let y = 5
- {let focus = ~{match ${condition} {true -> {let old = f := fn () y
+        source: `{let mut x = 1
+ let mut v = 3
+ let mut f = fn () v
+ let mut y = 5
+ {let focus = ~{match ${condition} {true -> {let mut old = f := fn () y
  x}; false -> x}}
- let old = f := fn () 9
+ let mut old = f := fn () 9
  old()
  focus := true}
  (f(), x)}`,
@@ -41,12 +41,12 @@ export const lensStorageJoinSamples = (['true', 'false'] as const).flatMap((cond
     },
     {
         name: `lens storage join selected cleanup ${condition}`,
-        source: `{let x = 1
- let count = 0
- let v = 3
- let f = fn () v
- let y = 5
- {let focus = ~{match ${condition} {true -> {let old = f := fn () y
+        source: `{let mut x = 1
+ let mut count = 0
+ let mut v = 3
+ let mut f = fn () v
+ let mut y = 5
+ {let focus = ~{match ${condition} {true -> {let mut old = f := fn () y
  {lens finalFocus <- dup(~x)\nx := finalFocus\n{count := count + 1}}}; false -> {lens finalFocus <- dup(~x)\nx := finalFocus\n{count := count + 10}}}}
  focus := true}
  (f(), x, count)}`,
@@ -54,23 +54,23 @@ export const lensStorageJoinSamples = (['true', 'false'] as const).flatMap((cond
     },
     {
         name: `lens storage join returned backing ${condition}`,
-        source: `fn choose(flag, first, second, ~x) ~{let f = first
- match flag {true -> {let old = f := second
+        source: `fn choose(mut flag, mut first, mut second, mut ~x) ~{let mut f = first
+ match flag {true -> {let mut old = f := second
  x}; false -> x}}
-{let a = 3
- let b = 5
- let x = 1
- let old = choose(${condition}, fn () a, fn () b, ~x) := true
+{let mut a = 3
+ let mut b = 5
+ let mut x = 1
+ let mut old = choose(${condition}, fn () a, fn () b, ~x) := true
  (old, x)}`,
         expected: [1, true],
     },
     {
         name: `lens storage join unused focus ${condition}`,
-        source: `{let x = 1
- let v = 3
- let f = fn () v
- let y = 5
- {let focus = ~{match ${condition} {true -> {let old = f := fn () y
+        source: `{let mut x = 1
+ let mut v = 3
+ let mut f = fn () v
+ let mut y = 5
+ {let focus = ~{match ${condition} {true -> {let mut old = f := fn () y
  x}; false -> x}}
  ()}
  (f(), x)}`,
@@ -78,13 +78,13 @@ export const lensStorageJoinSamples = (['true', 'false'] as const).flatMap((cond
     },
     {
         name: `lens storage join mixed focus ${condition}`,
-        source: `{let pair = (1, 2)
- let a = 3
- let b = 4
- let v = 3
- let f = fn () v
- let y = 5
- {let focus = ~{match ${condition} {true -> {let old = f := fn () y
+        source: `{let mut pair = (1, 2)
+ let mut a = 3
+ let mut b = 4
+ let mut v = 3
+ let mut f = fn () v
+ let mut y = 5
+ {let focus = ~{match ${condition} {true -> {let mut old = f := fn () y
  pair}; false -> (a, b)}}
  focus := (9, 10)}
  (f(), pair, (a, b))}`,
@@ -92,13 +92,13 @@ export const lensStorageJoinSamples = (['true', 'false'] as const).flatMap((cond
     },
     {
         name: `lens storage join nested selection ${condition}`,
-        source: `{let x = 1
- let v = 3
- let f = fn () v
- let y = 5
- let z = 7
- {let focus = ~{match ${condition} {true -> {match false {true -> {let old = f := fn () y
- x}; false -> {let old = f := fn () z
+        source: `{let mut x = 1
+ let mut v = 3
+ let mut f = fn () v
+ let mut y = 5
+ let mut z = 7
+ {let focus = ~{match ${condition} {true -> {match false {true -> {let mut old = f := fn () y
+ x}; false -> {let mut old = f := fn () z
  x}}}; false -> x}}
  focus := true}
  (f(), x)}`,

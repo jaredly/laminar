@@ -4,7 +4,7 @@
  * still uses. The native build checks every case under ASan and fails on a leaked environment.
  */
 const apply = 'fn apply(f) { f() }\n';
-const dual = (body: string) => `// laminar: dual\n${body}`;
+const dual = (body: string) => `${body}`;
 export const sharedClosureSamples = [
     {
         name: 'a copied closure called twice',

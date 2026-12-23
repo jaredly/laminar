@@ -115,11 +115,11 @@ describe('throws rows: function types', () => {
         expect(code(() => solver.unify(thunk(), thunk(row(['A'])), 0))).toBe('throws-mismatch');
         const open = solver.fresh();
         solver.unify(thunk(open), thunk(row(['A'])), 0);
-        expect(printType(solver.resolve(thunk(open)))).toBe('() ={[A]}> Float');
+        expect(printType(solver.resolve(thunk(open)))).toBe('() ={[A]}> mut Float');
     });
     it('omits a row that throws nothing', () => {
         expect(thunk(record([]))).not.toHaveProperty('throws');
-        expect(printType(thunk())).toBe('() => Float');
+        expect(printType(thunk())).toBe('() => mut Float');
     });
     it('generalizes and instantiates a throws row with what it lacks', () => {
         const { solver, row } = setup(),

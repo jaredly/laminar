@@ -19,7 +19,7 @@ const shapes = (text: string) =>
     collectSchemaShapes(
         analyzeProgram(
             { id: '/app/main.lm', path: '/app/main.lm', text: 'import Msg as M\n1' },
-            { host: new MemoryModuleHost({ '/app/Msg.lm': text }), mode: 'dual' },
+            { host: new MemoryModuleHost({ '/app/Msg.lm': text }) },
         ).interfaces.values(),
     );
 const identity = declarationIdentity('/app/Msg.lm', ['Msg']);
@@ -133,7 +133,7 @@ impl Tree { derive schema }
             collectSchemaShapes(
                 analyzeProgram(
                     { id: '/app/main.lm', path: '/app/main.lm', text: `import ${name}\n1` },
-                    { host: new MemoryModuleHost({ [`/app/${name}.lm`]: text }), mode: 'dual' },
+                    { host: new MemoryModuleHost({ [`/app/${name}.lm`]: text }) },
                 ).interfaces.values(),
             ),
         );
@@ -142,7 +142,7 @@ impl Tree { derive schema }
         const published = collectSchemaShapes(
             analyzeProgram(
                 { id: '/app/main.lm', path: '/app/main.lm', text: 'import Tree\n1' },
-                { host: new MemoryModuleHost({ '/app/Tree.lm': tree }), mode: 'dual' },
+                { host: new MemoryModuleHost({ '/app/Tree.lm': tree }) },
             ).interfaces.values(),
         ).get(declarationIdentity('/app/Tree.lm', ['Tree']));
         expect(published?.shape).toEqual({
@@ -202,7 +202,7 @@ impl Tree { derive schema }
             collectSchemaShapes(
                 analyzeProgram(
                     { id: '/app/main.lm', path: '/app/main.lm', text: 'import A\n1' },
-                    { host: new MemoryModuleHost({ '/app/A.lm': pair(order) }), mode: 'dual' },
+                    { host: new MemoryModuleHost({ '/app/A.lm': pair(order) }) },
                 ).interfaces.values(),
             );
         const a = declarationIdentity('/app/A.lm', ['A']);
@@ -218,7 +218,7 @@ impl Tree { derive schema }
         const published = collectSchemaShapes(
             analyzeProgram(
                 { id: '/app/main.lm', path: '/app/main.lm', text: 'import Tree\n1' },
-                { host: new MemoryModuleHost({ '/app/Tree.lm': tree }), mode: 'dual' },
+                { host: new MemoryModuleHost({ '/app/Tree.lm': tree }) },
             ).interfaces.values(),
         );
         const identityOfTree = declarationIdentity('/app/Tree.lm', ['Tree']);

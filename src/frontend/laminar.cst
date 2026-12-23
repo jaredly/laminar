@@ -292,8 +292,7 @@ function tunion(items: UnionPart[], loc: number): Type {
     return {type: "union", cases: cases as Extract<UnionPart, {name: string}>[], ...(rest ? {rest} : {}), loc}
 }
 
-// `mut ~A` and `mut A/B` are writable borrowed lenses in dual mode; `mut` on anything else says who
-// owns a value.
+// `mut ~A` and `mut A/B` are writable borrowed lenses; `mut` on anything else says who owns a value.
 function mutType(value: Type, loc: number): Type {
     return value.type === "lens" && !value.access ? {...value, access: "mut"} : {type: "mut", value, loc}
 }

@@ -7,8 +7,8 @@ import { fail, type LocalPlatform } from './manifest.ts';
 /** Link text for an application root: where compiler-injected imports go and the wrapper source. */
 /**
  * Where an app root receives compiler-injected imports: after its headers, before its own
- * imports and definitions. Without a header it is after any leading policy pragma, so a
- * `// laminar:` line still selects the file's mode and integer representation.
+ * imports and definitions. Without a header it is after a leading integer pragma, so a
+ * `// laminar: ints` line still selects the file's integer representation.
  */
 export function importInsertionPoint(source: SourceUnit): {
     at: number;
@@ -25,7 +25,7 @@ export function importInsertionPoint(source: SourceUnit): {
     let at = 0;
     for (const line of source.text.split('\n')) {
         const trimmed = line.trim();
-        if (trimmed && !/^\/\/\s*laminar:/.test(trimmed)) break;
+        if (trimmed && !/^\/\/\s*laminar:\s*ints\b/.test(trimmed)) break;
         at += line.length + 1;
     }
     at = Math.min(at, source.text.length);

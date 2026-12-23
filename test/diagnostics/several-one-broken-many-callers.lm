@@ -1,4 +1,4 @@
-fn broken(x) {
+fn broken(mut x) {
     x + missing
 }
 

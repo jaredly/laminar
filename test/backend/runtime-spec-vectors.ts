@@ -126,7 +126,7 @@ export async function runVectorOn(
     pin?: PinnedDifference,
 ): Promise<void> {
     const source = checkedEntry(vector.source);
-    const bindings = internalOutputBindings(false);
+    const bindings = internalOutputBindings();
     if (backend === 'wasm') {
         const program = typedProgram(source, { serviceBindings: bindings });
         const bytes = emitWasm(

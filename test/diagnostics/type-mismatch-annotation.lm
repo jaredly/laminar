@@ -1,4 +1,4 @@
-fn f(x): String {
+fn f(mut x): String {
     x + 1
 }
 

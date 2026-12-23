@@ -103,7 +103,6 @@ function workspace(
             sourceId: file,
             target,
             typeErrors: extra.typeErrors ?? 'strict',
-            mode: 'dual' as const,
             resolveTarget: extra.resolveTarget ?? (() => detectTarget(target as 'native' | 'go')),
         }),
     };

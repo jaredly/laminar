@@ -3,7 +3,6 @@
 import type { TargetConfig } from './backend/target.ts';
 import { tsTarget } from './backend/target.ts';
 import type { BoundaryProfile } from './boundary/types.ts';
-import type { Mode } from './frontend/mode.ts';
 import type { CheckOptions, GraphOptions } from './check-options.ts';
 import { MemoryModuleHost } from './modules.ts';
 import { parseSource } from './parse.ts';
@@ -109,8 +108,8 @@ const driverModule = `import Console
 
 type Driver := {}
 impl Driver {
-    run :: (() ={Console.Error, !Console.Stdout}> ()) ={!Console.Stdout}> Int
-    fn run(entry) {
+    run :: (mut () ={Console.Error, !Console.Stdout}> ()) ={!Console.Stdout}> Int
+    fn run(mut entry) {
         try {
             entry()
             0
@@ -159,8 +158,8 @@ const source = (name: string, text: string): SourceUnit => {
 
 export function prepareDefaultPlatform(
     application: SourceUnit,
-    options: Pick<GraphOptions, 'host' | 'sourceRoot'> &
-        Pick<CheckOptions, 'ints' | 'mode' | 'typeErrors' | 'onTypeErrors'> & {
+    options: Pick<GraphOptions, 'host' | 'sourceRoot' | 'pure'> &
+        Pick<CheckOptions, 'ints' | 'typeErrors' | 'onTypeErrors'> & {
             profile?: BoundaryProfile;
             target?: TargetConfig;
             resolveTarget?: (profile: BoundaryProfile) => TargetConfig;
@@ -220,7 +219,7 @@ ${entry}()
         adapterId: options.adapterId,
         sourceRoot: options.sourceRoot,
         ints: options.ints,
-        mode: options.mode,
+        pure: options.pure,
         typeErrors: options.typeErrors,
         onTypeErrors: options.onTypeErrors,
         session: options.session,
@@ -246,19 +245,15 @@ ${entry}()
     };
 }
 
-const selections = new Map<Mode | undefined, ResolvedPlatformSelection>();
+let selection: ResolvedPlatformSelection | undefined;
 
 /**
  * The bundled platform's compiler authority, for compiler APIs that compile a source outside an
  * application project (`check --published`, library exports, concrete IR, external-runtime TS).
  */
-export function defaultPlatformSelection(mode?: Mode): ResolvedPlatformSelection {
-    const cached = selections.get(mode);
-    if (cached) return cached;
-    const prepared = prepareDefaultPlatform(
+export function defaultPlatformSelection(): ResolvedPlatformSelection {
+    return (selection ??= prepareDefaultPlatform(
         { id: '/default-selection/main.lm', path: '/default-selection/main.lm', text: '' },
-        { profile: 'ts-node', mode },
-    );
-    selections.set(mode, prepared.selection);
-    return prepared.selection;
+        { profile: 'ts-node' },
+    ).selection);
 }

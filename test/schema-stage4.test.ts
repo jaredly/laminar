@@ -17,7 +17,6 @@ const root = (text: string) => ({ id: '/app/main.lm', path: '/app/main.lm', text
 const check = (text: string, files: Record<string, string>, ints?: 'default' | 'exact') =>
     checkProgram(root(text), {
         host: new MemoryModuleHost(files),
-        mode: 'dual',
         ...(ints ? { ints } : {}),
     });
 
@@ -135,7 +134,6 @@ const intSource = (cases: readonly string[]) => `import Num
 const artifact = () => {
     const analysis = analyzeProgram(root('import Settings\n1'), {
         host: new MemoryModuleHost({ '/app/Settings.lm': settingsModule }),
-        mode: 'dual',
     });
     return generateSchemaArtifact(
         analysis.interfaces.values(),
@@ -273,7 +271,6 @@ impl Proto { derive schema }
     it('keeps __proto__ as data and never mutates the decoder prototype', () => {
         const analysis = analyzeProgram(root('import Proto\n1'), {
             host: new MemoryModuleHost({ '/app/Proto.lm': protoModule }),
-            mode: 'dual',
         });
         const a = generateSchemaArtifact(
             analysis.interfaces.values(),

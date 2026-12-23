@@ -18,21 +18,20 @@ for (const sample of backendCorpus)
         expect(Object.isFrozen(result.generic)).toBe(true);
     });
 it('shares equivalent calls and separates numeric/boolean instances', () => {
-    const r = run('fn id(x) x\n(id(1), id(2), id(true))');
+    const r = run('fn id(mut x) x\n(id(1), id(2), id(true))');
     const ids = r.instances.filter((s) => s.source.endsWith('/id'));
     expect(ids).toHaveLength(2);
     expect(r.program.units).toHaveLength(3);
     expect(executeTypedProgram(r.program)).toEqual([1, 2, true]);
 });
 it('omits unused definitions and imports', () => {
-    const r = run('fn unused(x) x\n1');
+    const r = run('fn unused(mut x) x\n1');
     expect(r.instances).toHaveLength(1);
     expect(r.program.imports).toHaveLength(0);
     expect(r.generic.units).toHaveLength(2);
 });
 it('retains nested nominal wrappers needed only by a field projection', () => {
-    const r = run(`// laminar: dual
-        type Timing := {dt: Float, valid: Bool}
+    const r = run(`        type Timing := {dt: Float, valid: Bool}
         type Input := {timing: Timing}
         type Unused := {unused: Bool}
         fn read(input: Input): Float { input.timing.dt }
@@ -50,18 +49,18 @@ it('retains nested nominal wrappers needed only by a field projection', () => {
     );
 });
 it('reserves a recursive instance before following its references', () => {
-    const r = run('fn count(n) (match dup(~n) {0 -> 0; _ -> count(n - 1)})\ncount(3)');
+    const r = run('fn count(mut n) (match dup(~n) {0 -> 0; _ -> count(n - 1)})\ncount(3)');
     const count = r.instances.filter((s) => s.source.endsWith('/count'));
     expect(count).toHaveLength(1);
     expect(count[0]!.dependencies).toContain(count[0]!.id);
 });
 it('specializes reified functions passed through places', () => {
-    const r = run('fn id(x) x\n{let f = id\n f(3)}');
+    const r = run('fn id(mut x) x\n{let mut f = id\n f(3)}');
     expect(executeTypedProgram(r.program)).toBe(3);
     expect(r.program.units[1]!.entry.instructions.length).toBeGreaterThan(0);
 });
 it('has deterministic target-specific identities and retains detached generic input', () => {
-    const p = parse('fn id(x) x\nid(1)'),
+    const p = parse('fn id(mut x) x\nid(1)'),
         roots = [{ unit: p.units.at(-1)!.id, arguments: [] }];
     const a = specializeProgram(p, target, roots),
         b = specializeProgram(JSON.parse(JSON.stringify(p)), target, roots);
@@ -75,7 +74,7 @@ it('has deterministic target-specific identities and retains detached generic in
     expect(a.generic).not.toBe(p);
 });
 it('requires explicit concrete roots and validates budgets', () => {
-    const p = parse('fn id(x) x'),
+    const p = parse('fn id(mut x) x'),
         unit = p.units[0]!.id;
     expect(() => specializeProgram(p, target, [])).toThrow('Explicit entry');
     expect(() => specializeProgram(p, target, [{ unit: 'missing', arguments: [] }])).toThrow(
@@ -96,7 +95,7 @@ it('requires explicit concrete roots and validates budgets', () => {
     expect(root.program.units[0]!.signature.quantified).toEqual([]);
 });
 it('fails with the definition chain instead of returning a partial graph', () => {
-    const p = parse('fn id(x) x\nid(1)');
+    const p = parse('fn id(mut x) x\nid(1)');
     expect(() =>
         specializeProgram(p, target, [{ unit: p.units.at(-1)!.id, arguments: [] }], {
             maxInstances: 1,
@@ -104,7 +103,9 @@ it('fails with the definition chain instead of returning a partial graph', () =>
     ).toThrow(/budget 1 exceeded: .* -> .*id/);
 });
 it('diagnoses changing-specialization recursion in verified generic IR', () => {
-    const p = structuredClone(parse('loop :: (a) => Float\nfn loop(x) loop(x)\nloop(1)'));
+    const p = structuredClone(
+        parse('loop :: (mut a) => mut Float\nfn loop(mut x) loop(x)\nloop(1)'),
+    );
     const body = p.units[0]!.functions[0]!.body;
     const global = body.instructions.find((i) => i.op === 'global')!;
     const call = body.instructions.find((i) => i.op === 'call')!;
@@ -139,7 +140,7 @@ it('diagnoses changing-specialization recursion in verified generic IR', () => {
     ).toThrow('Changing-specialization recursion');
 });
 it('defaults unconstrained local types to unit without erasing unused local callables', () => {
-    const r = run('fn outer(x) {let f = fn (y) y\n x}\nouter(1)');
+    const r = run('fn outer(mut x) {let mut f = fn (mut y) y\n x}\nouter(1)');
     expect(executeTypedProgram(r.program)).toEqual(1);
     // The platform's polymorphic service contracts are not executable program types.
     const text = JSON.stringify({ ...r.program, runtimeAuthority: undefined });
@@ -150,7 +151,7 @@ it('defaults unconstrained local types to unit without erasing unused local call
     );
 });
 it('defaults unconstrained types consistently across dependent instances', () => {
-    const r = run('fn keep(g, x) x\nfn outer(x) keep(fn (y) y, x)\nouter(1)');
+    const r = run('fn keep(mut g, mut x) x\nfn outer(mut x) keep(fn (mut y) y, x)\nouter(1)');
     expect(executeTypedProgram(r.program)).toEqual(1);
     expect(JSON.stringify({ ...r.program, runtimeAuthority: undefined })).not.toContain(
         '"tag":"variable"',
@@ -159,7 +160,7 @@ it('defaults unconstrained types consistently across dependent instances', () =>
     expect(keep).toHaveLength(1);
 });
 it('still rejects unresolved explicit root type arguments', () => {
-    const p = parse('fn id(x) x\nid(1)');
+    const p = parse('fn id(mut x) x\nid(1)');
     const id = p.units.find((u) => u.definition?.endsWith('/id'))!;
     expect(() =>
         specializeProgram(p, target, [

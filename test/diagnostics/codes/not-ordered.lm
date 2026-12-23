@@ -1,2 +1,2 @@
-fn less(x, y) { x < y }
+fn less(mut x, mut y) { x < y }
 {less(true, false)}

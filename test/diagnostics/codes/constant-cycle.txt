@@ -1,7 +1,7 @@
 backend error [constant-cycle]: The constant `first` is read while it is being evaluated: first -> first
-  --> codes/constant-cycle.lm:3:15
+  --> codes/constant-cycle.lm:2:15
     |
-  2 | fn through() { first }
+  1 | fn through() { first }
     |                ----- `first` is read here
-  3 | const first = through() + 1
+  2 | const first = through() + 1
     |               ^^^^^^^

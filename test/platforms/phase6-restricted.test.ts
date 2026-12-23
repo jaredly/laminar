@@ -101,7 +101,6 @@ function check(file: string, target: Target = 'ts'): Outcome {
         sourceId: file,
         target,
         typeErrors: 'strict',
-        mode: 'dual',
         resolveTarget: fixedTarget[target],
     };
     try {
@@ -534,7 +533,6 @@ function runApp(file: string, target: Target, text = readFileSync(file, 'utf8'))
         sourceId: file,
         target,
         typeErrors: 'strict',
-        mode: 'dual',
         resolveTarget: target === 'ts' ? fixedTarget.ts : () => detectTarget(target),
     };
     const out = tmp('laminar-phase6-restricted-out-');

@@ -104,7 +104,6 @@ function build(
         sourceId: file,
         target: 'native',
         typeErrors: options.typeErrors ?? 'strict',
-        mode: 'dual',
         resolveTarget: () => detectTarget('native'),
     });
     return buildArtifact(project, {
@@ -171,7 +170,6 @@ function diagnostic(name: string, text: string): string {
             sourceId: file,
             target: 'native',
             typeErrors: 'strict',
-            mode: 'dual',
             resolveTarget: () => detectTarget('native'),
         });
     } catch (error) {
@@ -233,7 +231,6 @@ describe('game-2d platform contract diagnostics', () => {
                 sourceId: file,
                 target: 'native',
                 typeErrors: 'strict',
-                mode: 'dual',
                 resolveTarget: () => detectTarget('native'),
             }),
         ).not.toThrow();
@@ -251,8 +248,7 @@ const INPUT_STEP = `fn step(mut ~state: mut ~State, input: Input) {
 }`;
 const inputApp = (step: string) => emptyText.replace(/^fn step\(.*?^}/ms, () => step);
 
-const TRACE_APP = `// laminar: dual
-app { pf: platform "../platform" }
+const TRACE_APP = `app { pf: platform "../platform" }
 
 type State := {
     heldA: Bool,
@@ -343,8 +339,7 @@ fn draw(state: State) {
 fn done(state: State): Bool { state.ticks >= 100 }
 `;
 
-const DRAWLOG_APP = `// laminar: dual
-app { pf: platform "../platform" }
+const DRAWLOG_APP = `app { pf: platform "../platform" }
 
 type State := {ticks: Int}
 
@@ -393,8 +388,7 @@ fn draw(_state: State) {
 fn done(state: State): Bool { state.ticks >= 1 }
 `;
 
-const TEXT_METRICS_APP = `// laminar: dual
-app { pf: platform "../platform" }
+const TEXT_METRICS_APP = `app { pf: platform "../platform" }
 
 type State := {ticks: Int}
 
@@ -434,8 +428,7 @@ fn draw(_state: State) {
 fn done(state: State): Bool { state.ticks >= 1 }
 `;
 
-const TRAP_APP = `// laminar: dual
-app { pf: platform "../platform" }
+const TRAP_APP = `app { pf: platform "../platform" }
 
 type State := {ticks: Int}
 

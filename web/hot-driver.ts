@@ -111,6 +111,7 @@ export type HotReloadResult =
     | { ok: false; message: string };
 
 export type HotDriverOptions = {
+    pure?: boolean;
     /** A persistent worker per running document; Stop, Reset and reload release it. */
     createWorker: () => HotDriverWorker;
     /** Pure reducers; defaults to the built-in platform reducers. */
@@ -324,6 +325,7 @@ export class HotDriver {
         try {
             worker.postMessage({
                 kind: 'load',
+                ...(this.#options.pure ? { pure: true } : {}),
                 request: operation,
                 source,
                 engine: this.#engine,
@@ -444,6 +446,7 @@ export class HotDriver {
         try {
             worker.postMessage({
                 kind: 'load',
+                ...(this.#options.pure ? { pure: true } : {}),
                 request,
                 source,
                 full: true,

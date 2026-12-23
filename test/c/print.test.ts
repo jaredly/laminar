@@ -57,7 +57,8 @@ int main(void) {
 });
 
 it('prints complete thin-update C', () => {
-    expect(compile('fn inc(~x) {x := x + 1}\n{let x = 1\n inc(~x)\n x}')).toBe(`#include <stdio.h>
+    expect(compile('fn inc(mut ~x) {x := x + 1}\n{let mut x = 1\n inc(~x)\n x}'))
+        .toBe(`#include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
 #include <stdint.h>
@@ -109,8 +110,11 @@ int main(void) {
 });
 
 it('prints complete scattered-update C', () => {
-    expect(compile('fn inc(~(x, y)) {x := x + 1}\n{let a = 1\n let b = 2\n inc(~(a, b))\n (a, b)}'))
-        .toBe(`#include <stdio.h>
+    expect(
+        compile(
+            'fn inc(mut ~(x, y)) {x := x + 1}\n{let mut a = 1\n let mut b = 2\n inc(~(a, b))\n (a, b)}',
+        ),
+    ).toBe(`#include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
 #include <stdint.h>
@@ -176,7 +180,7 @@ int main(void) {
 it('prints complete returned-scattered C', () => {
     expect(
         compile(
-            'fn both(~(x, y)) ~(x, y)\n{let x = 1\n let y = 2\n both(~(x, y)) := (true, (3, 4))\n (x, y)}',
+            'fn both(mut ~(x, y)) ~(x, y)\n{let mut x = 1\n let mut y = 2\n both(~(x, y)) := (true, (3, 4))\n (x, y)}',
         ),
     ).toBe(`#include <stdio.h>
 #include <stdlib.h>
@@ -306,8 +310,11 @@ int main(void) {
 });
 
 it('prints complete user-focus-thin C', () => {
-    expect(compile('fn first(~(x, y)) ~x\n{let x = (1, 2)\n first(~x) := true\n x}', ['first']))
-        .toBe(`#include <stdio.h>
+    expect(
+        compile('fn first(mut ~(x, y)) ~x\n{let mut x = (1, 2)\n first(~x) := true\n x}', [
+            'first',
+        ]),
+    ).toBe(`#include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
 #include <stdint.h>
@@ -420,7 +427,7 @@ int main(void) {
 });
 
 it('prints complete branch-change C', () => {
-    expect(compile('{let x = 1\n match true {true -> {x := true}; false -> {x := false}}\n x}'))
+    expect(compile('{let mut x = 1\n match true {true -> {x := true}; false -> {x := false}}\n x}'))
         .toBe(`#include <stdio.h>
 #include <stdlib.h>
 #include <math.h>

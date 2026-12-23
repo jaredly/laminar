@@ -17,7 +17,6 @@ import { runTests, checkSource, CompileError } from './backend/checked-source.ts
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { plain, con, type Scheme } from '../src/frontend/types.ts';
 import type { Linear, TopItem } from '../src/frontend/ast.ts';
-import { dualMode } from '../src/frontend/mode.ts';
 import { rootDefinition, rootId } from './root-identity.ts';
 
 const items = (source: string): TopItem[] => {
@@ -32,17 +31,17 @@ const definition = (source: string) => (items(source)[0] as Linear & { type: 'fn
 const prepared = (source: string) => prepareFile(items(source));
 const functionNamed = (source: string, name: string) =>
     [...prepared(source).functions.values()].find((f) => f.name === name)!.item;
-const errors = (source: string) => {
+const errors = (source: string, pure = false) => {
     try {
-        checkSource(source);
+        checkSource(source, { pure });
     } catch (error) {
         if (error instanceof CompileError) return error.diagnostics;
         throw error;
     }
     return [];
 };
-const only = (source: string) => {
-    const found = errors(source);
+const only = (source: string, pure = false) => {
+    const found = errors(source, pure);
     expect(found.map((d) => d.code)).toHaveLength(1);
     return found[0]!;
 };
@@ -62,7 +61,7 @@ const candidates = (tree: unknown): { name: string; loc: number; resolved?: stri
 /** A checker with its local types and functions published, for method lookup. */
 const loaded = (source: string) => {
     // Dual, for the constant of one of the sources.
-    const checker = new Checker(undefined, 'unit', dualMode);
+    const checker = new Checker(undefined, 'unit');
     const file = prepared(source);
     expect(file.errors).toEqual([]);
     checker.noteNames(file.names);
@@ -371,16 +370,13 @@ impl Counter {
     fn add(Counter.(c), n) { Counter.(c + n) }
     fn value(Counter.(c)) { c }
 }`;
-    const run = (source: string, mode: 'pure' | 'dual' = 'pure') =>
-        executeTypedProgram(checkSource(source, { mode }));
+    const run = (source: string, mode: 'pure' | 'dual' = 'dual') =>
+        executeTypedProgram(checkSource(source, { pure: mode === 'pure' }));
 
     it.each(['pure', 'dual'] as const)('%s: resolves chains as direct calls', (mode) => {
         expect(run(`${counter}\nCounter.make(4).add(3).add(2).value()`, mode)).toBe(9);
         expect(
-            run(
-                `${counter}\nfn bump(c: Counter) { c.add(1).value() }\nbump(Counter.make(4))`,
-                mode,
-            ),
+            run(`${counter}\nfn bump(c: Counter) { c.add(1).value() }\nbump(Counter.make(4))`),
         ).toBe(5);
     });
 
@@ -431,28 +427,23 @@ Point.{x: 3, y: 4}.sum()`),
         ).toBe(7);
     });
 
-    it.each(['pure', 'dual'] as const)(
-        '%s: keeps structural and record function fields as field calls',
-        (mode) => {
-            expect(run('fn f(r) { r.f(1) }\nf({f: (fn (x) { x + 1 })})', mode)).toBe(2);
-            expect(
-                run(
-                    `type R := {f: (Int) ={![]}> Int}
+    it('keeps structural and record function fields as field calls', () => {
+        expect(run('fn f(r) { r.f(1) }\nf({f: (fn (x) { x + 1 })})')).toBe(2);
+        expect(
+            run(
+                `type R := {f: (Int) ={![]}> Int}
 fn call(r: R) { r.f(1) }
 call(R.{ f: (fn (x) { x + 1 }) })`,
-                    mode,
-                ),
-            ).toBe(2);
-            expect(
-                run(
-                    `type R := {f: (Int) ={![]}> Int}
+            ),
+        ).toBe(2);
+        expect(
+            run(
+                `type R := {f: (Int) ={![]}> Int}
 fn call(r: R) { (r.f)(1) }
 call(R.{ f: (fn (x) { x + 1 }) })`,
-                    mode,
-                ),
-            ).toBe(2);
-        },
-    );
+            ),
+        ).toBe(2);
+    });
 
     it('carries throws, dependencies and callbacks through the ordinary call path', () => {
         expect(
@@ -490,13 +481,16 @@ fn choose(f: Flag, mut ~a, mut ~b) ~{ f.pick(~a, ~b) }
 
     it('consumes a plain receiver in pure mode, as a direct call does', () => {
         expect(
-            only(`type Cell := Int
+            only(
+                `type Cell := Int
 impl Cell { fn take(Cell.(n)) { n } }
 fn f() {
     let c = Cell.(4)
     let a = c.take()
     c.take()
-}`).code,
+}`,
+                true,
+            ).code,
         ).toBe('use-after-move');
     });
 
@@ -548,7 +542,7 @@ fn f(c: Counter) { c.zero() }`).code,
         ).toBe('method-not-callable');
         expect(
             only(`type Counter := Int
-impl Counter { fn bump(~c) { c := !c + 1 } }
+impl Counter { fn bump(mut ~c) { c := !c + 1 } }
 fn f(c: Counter) { c.bump() }`).code,
         ).toBe('method-not-callable');
         expect(only('fn pair() { (1, 2) }\nfn f() { pair().m() }').code).toBe('method-receiver');
@@ -664,27 +658,19 @@ impl P {
 
 describe('method calls across modules', () => {
     const root = (text: string) => ({ id: '/app/main.lm', path: '/app/main.lm', text });
-    const run = (text: string, files: Record<string, string>, mode: 'pure' | 'dual' = 'pure') =>
-        executeTypedProgram(checkProgram(root(text), { host: new MemoryModuleHost(files), mode }));
-    const moduleErrors = (
-        text: string,
-        files: Record<string, string>,
-        mode: 'pure' | 'dual' = 'pure',
-    ) => {
+    const run = (text: string, files: Record<string, string>) =>
+        executeTypedProgram(checkProgram(root(text), { host: new MemoryModuleHost(files) }));
+    const moduleErrors = (text: string, files: Record<string, string>) => {
         try {
-            checkProgram(root(text), { host: new MemoryModuleHost(files), mode });
+            checkProgram(root(text), { host: new MemoryModuleHost(files) });
         } catch (error) {
             if (error instanceof CompileError) return error.diagnostics;
             throw error;
         }
         return [];
     };
-    const onlyModule = (
-        text: string,
-        files: Record<string, string>,
-        mode: 'pure' | 'dual' = 'pure',
-    ) => {
-        const found = moduleErrors(text, files, mode);
+    const onlyModule = (text: string, files: Record<string, string>) => {
+        const found = moduleErrors(text, files);
         expect(found.map((d) => d.code)).toHaveLength(1);
         return found[0]!;
     };
@@ -697,28 +683,17 @@ impl Counter {
     fn value(Counter.(c)) { c }
 }`;
 
-    it.each(['pure', 'dual'] as const)(
-        '%s: calls members through an alias, exposure or the alias as a type',
-        (mode) => {
-            const files = { '/app/Counter.lm': counter };
-            expect(run('import Counter as C\nC.make(4).add(3).value()', files, mode)).toBe(7);
-            expect(
-                run(
-                    'import Counter exposing [make, add, value]\nmake(4).add(3).value()',
-                    files,
-                    mode,
-                ),
-            ).toBe(7);
-            // The alias binds the root type, so it can also annotate a receiver.
-            expect(
-                run(
-                    'import Counter as C\nfn f(c: C) { c.add(1).value() }\nf(C.make(4))',
-                    files,
-                    mode,
-                ),
-            ).toBe(5);
-        },
-    );
+    it('calls members through an alias, exposure or the alias as a type', () => {
+        const files = { '/app/Counter.lm': counter };
+        expect(run('import Counter as C\nC.make(4).add(3).value()', files)).toBe(7);
+        expect(
+            run('import Counter exposing [make, add, value]\nmake(4).add(3).value()', files),
+        ).toBe(7);
+        // The alias binds the root type, so it can also annotate a receiver.
+        expect(
+            run('import Counter as C\nfn f(c: C) { c.add(1).value() }\nf(C.make(4))', files),
+        ).toBe(5);
+    });
 
     it('reaches nested types through an imported alias or exposure', () => {
         const files = {
@@ -735,26 +710,22 @@ impl Outer {
         expect(run('import Outer exposing [Inner]\nInner.make(7).get()', files)).toBe(7);
     });
 
-    it.each(['pure', 'dual'] as const)(
-        '%s: instantiates imported generic members independently',
-        (mode) => {
-            const files = {
-                '/app/Box.lm': `type Box(a) := {value: a}
+    it('instantiates imported generic members independently', () => {
+        const files = {
+            '/app/Box.lm': `type Box(a) := {value: a}
 impl Box {
     fn make(value) { Box.{ value: value } }
     fn get(Box.{value}) { value }
     fn map(Box.{value}, f) { Box.{ value: f(value) } }
 }`,
-            };
-            expect(
-                run(
-                    'import Box\n(Box.make(3).map(fn (n) { n * 2 }).get(), Box.make("x").get())',
-                    files,
-                    mode,
-                ),
-            ).toEqual([6, 'x']);
-        },
-    );
+        };
+        expect(
+            run(
+                'import Box\n(Box.make(3).map(fn (n) { n * 2 }).get(), Box.make("x").get())',
+                files,
+            ),
+        ).toEqual([6, 'x']);
+    });
 
     it('reaches one canonical type through transitive and diamond imports', () => {
         const files = {
@@ -787,37 +758,29 @@ impl Facade {
         expect(found.message).toContain('`Inner` has no member `value`');
     });
 
-    it.each(['pure', 'dual'] as const)(
-        '%s: selects public methods on an opaque type and hides its representation',
-        (mode) => {
-            const files = {
-                '/app/Token.lm': `type opaque Token := {secret: Int}
+    it('selects public methods on an opaque type and hides its representation', () => {
+        const files = {
+            '/app/Token.lm': `type opaque Token := {secret: Int}
 impl Token {
     fn make(n) { Token.{ secret: n } }
     fn get(Token.{secret}) { secret }
     fn add(Token.{secret}, n) { Token.{ secret: (secret + n) } }
 }`,
-            };
-            expect(run('import Token\nToken.make(3).add(4).get()', files, mode)).toBe(7);
-            expect(
-                run(
-                    'import Token\nfn f(t: Token) { t.add(1).get() }\nf(Token.make(3))',
-                    files,
-                    mode,
-                ),
-            ).toBe(4);
-            expect(onlyModule('import Token\nToken.{ secret: 1 }', files, mode).code).toBe(
-                'opaque-representation',
-            );
-            expect(
-                onlyModule(
-                    'import Token\nfn f(t: Token) { match t { Token.{ secret } -> secret } }\nf(Token.make(1))',
-                    files,
-                    mode,
-                ).code,
-            ).toBe('opaque-representation');
-        },
-    );
+        };
+        expect(run('import Token\nToken.make(3).add(4).get()', files)).toBe(7);
+        expect(
+            run('import Token\nfn f(t: Token) { t.add(1).get() }\nf(Token.make(3))', files),
+        ).toBe(4);
+        expect(onlyModule('import Token\nToken.{ secret: 1 }', files).code).toBe(
+            'opaque-representation',
+        );
+        expect(
+            onlyModule(
+                'import Token\nfn f(t: Token) { match t { Token.{ secret } -> secret } }\nf(Token.make(1))',
+                files,
+            ).code,
+        ).toBe('opaque-representation');
+    });
 
     it('transfers a whole linear opaque value across a module boundary', () => {
         const files = {
@@ -827,31 +790,19 @@ impl Ticket {
     fn consume(mut Ticket.(s)) { s }
 }`,
         };
-        expect(run('import Ticket\nTicket.make().consume()', files, 'dual')).toBe('t');
+        expect(run('import Ticket\nTicket.make().consume()', files)).toBe('t');
         expect(
-            run(
-                'import Ticket\nfn handoff(mut t) { t }\nhandoff(Ticket.make()).consume()',
-                files,
-                'dual',
-            ),
+            run('import Ticket\nfn handoff(mut t) { t }\nhandoff(Ticket.make()).consume()', files),
         ).toBe('t');
         expect(
             onlyModule(
                 'import Ticket\nfn f() { let mut t = Ticket.make()\n (t.consume(), t.consume()) }\nf()',
                 files,
-                'dual',
             ).code,
         ).toBe('use-after-move');
         expect(
-            onlyModule(
-                'import Ticket\nfn f() { let mut t = Ticket.make()\n 0 }\nf()',
-                files,
-                'dual',
-            ).code,
+            onlyModule('import Ticket\nfn f() { let mut t = Ticket.make()\n 0 }\nf()', files).code,
         ).toBe('linear-unconsumed');
-        expect(onlyModule('import Ticket\nTicket.make().consume()', files, 'pure').code).toBe(
-            'dual-only',
-        );
     });
 
     it('does not select a private top-level helper among public methods', () => {
@@ -965,7 +916,7 @@ describe('builtin and prelude receivers', () => {
         expect(
             executeTypedProgram(
                 checkSource(
-                    'fn size(~v) { Vector.size(~v) }\ntry { let v = [:1, 2, 3:]\n size(~v) } catch { _ -> 0 }',
+                    'fn size(mut ~v) { Vector.size(~v) }\ntry { let mut v = [:1, 2, 3:]\n size(~v) } catch { _ -> 0 }',
                 ),
             ),
         ).toBe(3);

@@ -14,15 +14,14 @@ const record =
 const union =
     'type opaque Token := [Secret(Int), Hidden]\nimpl Token { fn make() { Token.Secret(7) }\n fn read(t: Token) { match t { Secret(n) -> n; Hidden -> 0 } } }';
 const source = (text: string) => ({ id: '/app/main.lm', path: '/app/main.lm', text });
-function check(body: string, module = scalar, mode: 'pure' | 'dual' = 'pure') {
+function check(body: string, module = scalar) {
     return checkProgram(source(`import Token as T\n${body}`), {
         host: new MemoryModuleHost({ '/app/Token.lm': module }),
-        mode,
     });
 }
-function refused(body: string, module = scalar, mode: 'pure' | 'dual' = 'pure') {
+function refused(body: string, module = scalar) {
     try {
-        check(body, module, mode);
+        check(body, module);
     } catch (error) {
         expect(error).toBeInstanceOf(CompileError);
         const diagnostics = (error as CompileError).diagnostics;
@@ -76,11 +75,14 @@ describe('opaque representation operation audit', () => {
         it(`refuses owned ${name} match inspection`, () =>
             refused(`match T.make() { ${pattern} -> 0; _ -> 1 }`, module));
         it(`refuses borrowed ${name} parameter inspection`, () =>
-            refused(`fn inspect(~${pattern}) { 0 }`, module));
+            refused(`fn inspect(mut ~${pattern}) { 0 }`, module));
         it(`refuses borrowed ${name} let inspection`, () =>
-            refused(`{ let t = T.make()\nlet ${pattern} = ~t\n0 }`, module));
+            refused(`{ let mut t = dup(T.make())\nlet ${pattern} = ~t\n0 }`, module));
         it(`refuses borrowed ${name} match inspection`, () =>
-            refused(`{ let t = T.make()\nmatch ~t { ${pattern} -> (); _ -> () }\nt }`, module));
+            refused(
+                `{ let mut t = dup(T.make())\nmatch ~t { ${pattern} -> (); _ -> () }\nt }`,
+                module,
+            ));
     }
     for (const body of [
         'T.Hidden',
@@ -89,28 +91,28 @@ describe('opaque representation operation audit', () => {
         'fn inspect(t: T) { match t { Secret(n) -> n; _ -> 0 } }',
         'fn inspect(t: T) { match t { Hidden -> 0; T.Secret(n) -> n } }',
         'fn inspect(t: T) { match t { ...rest -> rest } }',
-        'fn inspect(t: T) { match ~t { ...rest -> () } }',
+        'fn inspect(mut t: T) { match ~t { ...rest -> () } }',
     ])
         it(`refuses union context: ${body}`, () => refused(body, union));
     for (const body of [
         'fn take(x: T) { x }\ntake({ secret: 1, extra: 2 })',
         'fn inspect(t: T) { let {} = t\n0 }',
         'fn inspect(t: T) { let { secret } = t\nsecret }',
-        '{ let t = T.make()\nt.secret }',
-        '{ let t = T.make()\nt.misspelled }',
-        '{ let t = T.make()\nt.secret := 1\nt }',
-        '{ let t = T.make()\nlet s = ~t.secret\n!s }',
-        '{ let t = T.make()\n{ ...t } }',
+        '{ let mut t = dup(T.make())\nt.secret }',
+        '{ let mut t = dup(T.make())\nt.misspelled }',
+        '{ let mut t = dup(T.make())\nt.secret := 1\nt }',
+        '{ let mut t = dup(T.make())\nlet s = ~t.secret\n!s }',
+        '{ let mut t = dup(T.make())\n{ ...t } }',
         '{ ...T.make() }',
-        '{ let t = T.make()\n{ ...t, secret = 1 } }',
+        '{ let mut t = dup(T.make())\n{ ...t, secret = 1 } }',
         '{ let t = { token: T.make() }\nt.token.secret }',
         'type Parent := { token: T }\n{ let t = Parent.{ token: T.make() }\nt.token.secret }',
         'type Parent := { token: T }\nfn inspect(Parent.{ token: {secret} }) { secret }',
     ])
         it(`refuses record context: ${body}`, () => refused(body, record));
     it('refuses constructor lenses before checking restoration of their arguments', () => {
-        refused('{ let a = 1\nlet b = ~T.(a)\n!b }');
-        refused('{ let a = 1\nlet b = ~T.Secret(a)\n!b }', union);
+        refused('{ let mut a = 1\nlet b = ~T.(a)\n!b }');
+        refused('{ let mut a = 1\nlet b = ~T.Secret(a)\n!b }', union);
     });
     it('refuses raw scalar/tuple/list patterns without treating an opaque value as structural', () => {
         refused('fn inspect(t: T) { match t { 7 -> 1; _ -> 0 } }');
@@ -121,8 +123,8 @@ describe('opaque representation operation audit', () => {
         for (const module of [scalar, record, union]) {
             const p = check(
                 `fn pass(t: T) { match t { whole -> whole } }
-fn replace(~t) { t := T.make() }
-{ let t = pass(T.make())
+fn replace(mut ~t) { t := dup(T.make()) }
+{ let mut t = dup(pass(T.make()))
 { let whole = ~t
 replace(~whole) }
 T.read(t) }`,
@@ -147,13 +149,13 @@ impl Sibling {
  secret }
 }
 fn helper(n) { Token.{secret: n} }
-borrow :: (~Token) => ()
-fn borrow(~t) { match ~t { Token.{secret} -> { secret := 9
+borrow :: (mut ~Token) => ()
+fn borrow(mut ~t) { match ~t { Token.{secret} -> { secret := 9
  () } } }
 fn spread(t: Token) { {...t} }
-rejects "same file sees fields" { let t = Token.make()
+rejects "same file sees fields" { let mut t = dup(Token.make())
  t.secret + true }
-test "same file borrows representation" { let t = Token.make()
+test "same file borrows representation" { let mut t = dup(Token.make())
  borrow(~t)
  assertEqual(Token.read(t), 9) }`;
         const p = check('(T.read(T.make()), T.nestedRead(T.nested()))', module);
@@ -165,8 +167,8 @@ test "same file borrows representation" { let t = Token.make()
             'inspect :: (mut T) => mut Int\nfn inspect(mut t) { let mut T.(n) = t\nn }',
             '{ let mut t = dup(T.make())\nmatch ~t { T.(n) -> () }\nt }',
         ])
-            refused(body, scalar, 'dual');
-        const p = check('fn pass(t: T) { t }\nT.read(pass(T.make()))', scalar, 'dual');
+            refused(body, scalar);
+        const p = check('fn pass(t: T) { t }\nT.read(pass(T.make()))', scalar);
         verifyTypedProgram(p);
         expect(executeTypedProgram(p)).toBe(7);
     });

@@ -24,11 +24,11 @@ const instructions = (program: ReturnType<typeof focused>): Instruction[] => {
 };
 
 const bump =
-    'fn bump(~xs) {\n match ~xs {\n [] -> ()\n [h, ...t] -> {\n h := h + 1\n bump(~t)\n }\n }\n}\n';
+    'fn bump(mut ~xs) {\n match ~xs {\n [] -> ()\n [h, ...t] -> {\n h := h + 1\n bump(~t)\n }\n }\n}\n';
 
 describe('lowering', () => {
     it('focuses the owner instead of moving it out and rebuilding it', () => {
-        const ops = instructions(focused(`${bump}{let x = [1, 2]\n bump(~x)\n x}`)).map(
+        const ops = instructions(focused(`${bump}{let mut x = [1, 2]\n bump(~x)\n x}`)).map(
             (i) => i.op,
         );
         expect(ops).toContain('case-focus');
@@ -39,7 +39,7 @@ describe('lowering', () => {
 
     it('leaves a user `lens` temporary alone', () => {
         const ops = instructions(
-            focused('fn record(x) ()\n{let f = ~{lens v <- 1\n record(v)}\n f := 3}'),
+            focused('fn record(mut x) ()\n{let f = ~{lens v <- 1\n record(v)}\n f := 3}'),
         ).map((i) => i.op);
         expect(ops).toContain('aslens');
     });
@@ -56,8 +56,7 @@ describe('reference semantics', () => {
         });
 
     it('writes the owner back when an arm throws', () => {
-        const source = `// laminar: dual
-fn fail(mut ~xs) {
+        const source = `fn fail(mut ~xs) {
     match ~xs {
         [] -> ()
         [h, ...t] -> {
@@ -82,7 +81,8 @@ fn fail(mut ~xs) {
 });
 
 describe('verification', () => {
-    const program = () => structuredClone(focused(`${bump}{let x = [1, 2]\n bump(~x)\n x}`)) as any;
+    const program = () =>
+        structuredClone(focused(`${bump}{let mut x = [1, 2]\n bump(~x)\n x}`)) as any;
     const focus = (p: any): any => instructions(p).find((i) => i.op === 'case-focus');
     const unit = (p: any): any =>
         p.units.find((u: any) => u.functions.some((f: any) => f.id.includes('bump')));
@@ -139,7 +139,7 @@ describe('verification', () => {
     });
     it('rejects a lens returned from a focus on local storage', () => {
         const source =
-            'type Row(a) := [Row(a, a)]\nfn pick(~xs) ~{match ~xs {Row.Row(h, t) -> h}}\n{let x = Row.Row(1, 2)\n pick(~x) := 5\n x}';
+            'type Row(a) := [Row(a, a)]\nfn pick(mut ~xs) ~{match ~xs {Row.Row(h, t) -> h}}\n{let mut x = Row.Row(1, 2)\n pick(~x) := 5\n x}';
         expect(executeTypedProgram(focused(source))).toEqual({
             kind: 'variant',
             name: 'Row',
@@ -156,7 +156,7 @@ describe('concrete form', () => {
         ]);
     };
     const program = () =>
-        JSON.parse(JSON.stringify(concrete(`${bump}{let x = [1]\n bump(~x)\n x}`)));
+        JSON.parse(JSON.stringify(concrete(`${bump}{let mut x = [1]\n bump(~x)\n x}`)));
     const focus = (p: any): any => {
         const walk = (b: any): any[] =>
             b.instructions.flatMap((i: any) => [i, ...concreteBlocks(i).flatMap(walk)]);
@@ -202,7 +202,7 @@ describe('generated code', () => {
     };
 
     it('updates a list where it is, in C and Go', () => {
-        const concrete = compile(`${bump}{let x = [1, 2]\n bump(~x)\n x}`);
+        const concrete = compile(`${bump}{let mut x = [1, 2]\n bump(~x)\n x}`);
         expect(printConcreteProgram(concrete)).toMatch(/in-place/);
         const c = fn(emitC(concrete), 'Unit bump(void *environment, Lens_List_Int xs) {');
         const go = fn(emitGo(concrete), 'func bump(');
@@ -226,7 +226,7 @@ describe('generated code', () => {
 
     it('returns a lens into a list with no restoration to run', () => {
         const concrete = compile(
-            'fn find(needle, ~lst) ~{\n match ~lst {\n [one, ...rest] -> {\n match (dup(~one) == dup(~needle)) {\n true -> Some(one)\n false -> find(needle, ~rest)\n }\n }\n [] -> None\n }\n}\n{let x = [1, 2, 3]\n match ~find(2, ~x) {Some(n) -> {n := 5\n ()}\n None -> ()}\n x}',
+            'fn find(mut needle, mut ~lst) ~{\n match ~lst {\n [one, ...rest] -> {\n match (dup(~one) == dup(~needle)) {\n true -> Some(one)\n false -> find(needle, ~rest)\n }\n }\n [] -> None\n }\n}\n{let mut x = [1, 2, 3]\n match ~find(2, ~x) {Some(n) -> {n := 5\n ()}\n None -> ()}\n x}',
         );
         const c = fn(
             emitC(concrete),
@@ -243,7 +243,7 @@ describe('generated code', () => {
 
     it('rebuilds only when a field changes type', () => {
         const concrete = compile(
-            '{let pair = (1, 2)\n match ~pair {(h, rest) -> {h := true}}\n pair}',
+            '{let mut pair = (1, 2)\n match ~pair {(h, rest) -> {h := true}}\n pair}',
         );
         expect(printConcreteProgram(concrete)).toMatch(/rebuild/);
     });
@@ -251,7 +251,7 @@ describe('generated code', () => {
     it('verifier rejects an in-place focus that changes a layout', () => {
         const concrete = JSON.parse(
             JSON.stringify(
-                compile('{let pair = (1, 2)\n match ~pair {(h, rest) -> {h := true}}\n pair}'),
+                compile('{let mut pair = (1, 2)\n match ~pair {(h, rest) -> {h := true}}\n pair}'),
             ),
         );
         const walk = (b: any): any[] =>

@@ -18,7 +18,7 @@ export function throwValue(ctx: InferVisitContext, n: Linear & { type: 'throw' }
         t = ctx.solver.prune(value);
     }
     if (t.tag !== 'union') {
-        const shown = printType(ctx.solver.resolve(t), undefined, ctx.options.linearTypes);
+        const shown = printType(ctx.solver.resolve(t));
         return ctx.error(
             'throw-not-union',
             n.loc,

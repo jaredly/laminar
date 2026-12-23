@@ -557,7 +557,7 @@
             "a union with an unused needs row",
             "a union with a needy function",
             "inferred recursion",
-            "pure: mutate a copy of an entry",
+            "mutate a copy of an entry",
             "closure escapes to another layout",
             "generic over types and layouts",
             "callbacks in a list",

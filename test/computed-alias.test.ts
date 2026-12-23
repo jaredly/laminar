@@ -6,7 +6,7 @@ import { BackendDiagnostic } from '../src/backend/target.ts';
 import { TypeDiagnostic } from '../src/frontend/types.ts';
 
 import { computedAliases } from './backend/computed-alias-samples.ts';
-const first = 'fn first(~(x, y)) ~x\n';
+const first = 'fn first(mut ~(x, y)) ~x\n';
 for (const sample of computedAliases)
     it(`computed alias: ${sample.name}`, () => {
         const artifact = JSON.parse(JSON.stringify(typedProgram(sample.source)));
@@ -21,7 +21,7 @@ for (const [body, code] of [
     it(`computed alias rejects ${code}: ${body}`, () => {
         try {
             typedProgram(
-                first + `{let pair = (1, 2)\n {let focus = ~first(~pair)\n ${body}}\n ()}`,
+                first + `{let mut pair = (1, 2)\n {let focus = ~first(~pair)\n ${body}}\n ()}`,
             );
             throw new Error('Expected rejection');
         } catch (e) {
@@ -50,10 +50,12 @@ it('rejects removed or forged computed owner protection before execution', () =>
 
 it('preserves empty slots when a tuple lens becomes a persistent alias', () => {
     expect(() =>
-        typedProgram('{let a = 1\n let b = 2\n let old = a\n {let f = ~(a, b)\n ()}\n ()}'),
+        typedProgram(
+            '{let mut a = 1\n let mut b = 2\n let mut old = a\n {let f = ~(a, b)\n ()}\n ()}',
+        ),
     ).toThrow(TypeDiagnostic);
     const source =
-        '{let a = 1\n let b = 2\n let old = a\n {let (x, y) = ~(a, b)\n x := true}\n (a, b)}';
+        '{let mut a = 1\n let mut b = 2\n let mut old = a\n {let (x, y) = ~(a, b)\n x := true}\n (a, b)}';
     expect(executeTypedProgram(JSON.parse(JSON.stringify(typedProgram(source))))).toEqual([
         true,
         2,
@@ -103,7 +105,7 @@ it('requires computed alias restoration and rejects premature release', () => {
 
 it('retains one active loan identity for multiple projections of the same owner', () => {
     const source =
-        '{let pair = (1, 2)\n {let (a, b) = ~pair\n {let f = ~(a, b)\n match true {true -> {f := (true, false)\n ()}; false -> {f := (false, true)\n ()}}}}\n pair}';
+        '{let mut pair = (1, 2)\n {let (a, b) = ~pair\n {let f = ~(a, b)\n match true {true -> {f := (true, false)\n ()}; false -> {f := (false, true)\n ()}}}}\n pair}';
     expect(executeTypedProgram(JSON.parse(JSON.stringify(typedProgram(source))))).toEqual([
         true,
         false,
@@ -112,7 +114,7 @@ it('retains one active loan identity for multiple projections of the same owner'
 
 it('rejects an overlapping move and refill even when the final owner type is unchanged', () => {
     const p = JSON.parse(
-        JSON.stringify(typedProgram(first + '{let pair = (1, 2)\n first(~pair) := 4\n pair}')),
+        JSON.stringify(typedProgram(first + '{let mut pair = (1, 2)\n first(~pair) := 4\n pair}')),
     );
     const visit = (b: import('../src/typed-ir/typed-ir.ts').IRBlock): boolean => {
         const callIndex = b.instructions.findIndex(
@@ -175,19 +177,19 @@ it('rejects an overlapping move and refill even when the final owner type is unc
 for (const [name, source, message] of [
     [
         'RHS overlap',
-        first + '{let pair = (1, 2)\n first(~pair) := {pair := (3, 4)\n 5}\n pair}',
+        first + '{let mut pair = (1, 2)\n first(~pair) := {pair := (3, 4)\n 5}\n pair}',
         'Assignment RHS changes the owner of an active computed lens',
     ],
     [
         'argument overlap',
         first +
-            'fn replace(v, ~x) {x := v}\n{let pair = (1, 2)\n replace({pair := (3, 4)\n 5}, ~first(~pair))\n pair}',
+            'fn replace(mut v, mut ~x) {x := v}\n{let mut pair = (1, 2)\n replace({pair := (3, 4)\n 5}, ~first(~pair))\n pair}',
         'Arguments change the owner of an active computed lens',
     ],
     [
         'branch overlap',
         first +
-            '{let pair = (1, 2)\n first(~pair) := {match true {true -> {pair := (3, 4)\n ()}; false -> ()}\n 5}\n pair}',
+            '{let mut pair = (1, 2)\n first(~pair) := {match true {true -> {pair := (3, 4)\n ()}; false -> ()}\n 5}\n pair}',
         'Assignment RHS changes the owner of an active computed lens',
     ],
 ])

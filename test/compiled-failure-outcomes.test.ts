@@ -8,8 +8,7 @@ import { legacyTaskSelection } from './platforms/test-host.ts';
     'reports a failed compiled process without replaying it on the reference',
     () => {
         let replayed = 0;
-        const source = `// laminar: dual
-test "blocked" {
+        const source = `test "blocked" {
     let channel = chanNew()
     let _ = chanRecv(channel)
     ()
@@ -17,7 +16,7 @@ test "blocked" {
         const [report] = runCompiledTests(source, {
             target: detectTarget('go'),
             timeout: 3000,
-            platformSelection: legacyTaskSelection(true),
+            platformSelection: legacyTaskSelection(),
             writeFileSync: () => {
                 replayed++;
             },

@@ -58,7 +58,7 @@ it('rejects corrupted captured invocation and disposal contracts before C loweri
 });
 
 it('prints the complete captured callable environment lifecycle', () => {
-    const p = typedProgram('{let resource = 2\n let cleanup = fn () resource\n cleanup()}');
+    const p = typedProgram('{let mut resource = 2\n let mut cleanup = fn () resource\n cleanup()}');
     const c = compileConcreteProgram(p, cTestTarget('test'), [
         { unit: p.units.at(-1)!.id, arguments: [] },
     ]);

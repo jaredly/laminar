@@ -17,14 +17,9 @@ import type { Lens, Linear } from './ast.ts';
  * borrows. Any other use of the destination's root leaves the assignment as written, for the
  * borrow rules to refuse.
  *
- * `mutableTemporaries` is dual mode, where the value could not be assigned from a plain
- * binding. An index is only read, so its binding can be plain.
+ * The assigned value needs a mutable binding. An index is only read.
  */
-export function normalizeAssignments(
-    source: Linear,
-    mutableTemporaries: boolean,
-    readers: ReadonlySet<string>,
-): Linear {
+export function normalizeAssignments(source: Linear, readers: ReadonlySet<string>): Linear {
     // A local that hides a native reader gets no rewriting.
     if (binds(source, readers)) return source;
     let next = 0;
@@ -58,7 +53,7 @@ export function normalizeAssignments(
                 : { ...lens, target };
         };
         const lens = indexes(n.lens) as Lens;
-        const value = temporary(n.value, 'value', mutableTemporaries);
+        const value = temporary(n.value, 'value', true);
         return bindings.reduceRight<Linear>(
             (body, b) => ({
                 type: 'let',

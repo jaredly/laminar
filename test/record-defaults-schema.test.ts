@@ -14,11 +14,11 @@ import { collectSchemaShapes, schemaFingerprint } from '../src/schema-shapes.ts'
 
 const root = (text: string) => ({ id: '/app/main.lm', path: '/app/main.lm', text });
 const program = (text: string, files: Record<string, string> = {}) =>
-    checkProgram(root(text), { host: new MemoryModuleHost(files), mode: 'dual' });
+    checkProgram(root(text), { host: new MemoryModuleHost(files) });
 const execute = (text: string, files: Record<string, string> = {}) =>
     executeTypedProgram(program(text, files));
 const analyze = (text: string, files: Record<string, string> = {}) =>
-    analyzeProgram(root(text), { host: new MemoryModuleHost(files), mode: 'dual' });
+    analyzeProgram(root(text), { host: new MemoryModuleHost(files) });
 const codes = (text: string, files: Record<string, string> = {}) => {
     try {
         program(text, files);

@@ -625,11 +625,9 @@ export class PlaceEnvironment implements RootEnds {
         limit: Ty | undefined,
         selfThrows: Ty,
     ): void {
-        // Pure mode has no read-only lens, so only an owned one is not what a call assumes. In
-        // dual mode every mode is said, so that no order of checking has to guess one.
-        const dual = this.context.options.linearTypes;
-        const lenses = n.args.some((a) => a.pat.type === 'lens' && (dual || a.lensMode === 'own'));
-        const produces = n.body.type === 'lens' && (dual || this.resultOwnership(n) === OWN_LENS);
+        // Every lens mode is said, so that no order of checking has to guess one.
+        const lenses = n.args.some((a) => a.pat.type === 'lens');
+        const produces = n.body.type === 'lens';
         if (!lenses && !produces) return;
         const lens = (owned: Ty) =>
             flow(this.solver.fresh(), this.solver.fresh(), this.solver.fresh(), owned);
@@ -656,7 +654,7 @@ export class PlaceEnvironment implements RootEnds {
         const signature = this.host.statedResult(n);
         const stated =
             n.ann?.type === 'lens'
-                ? annotatedLensMode(this.context.options.linearTypes, n.ann.access)
+                ? annotatedLensMode(n.ann.access)
                 : signature?.tag === 'flow'
                   ? signature.lensMode
                   : undefined;

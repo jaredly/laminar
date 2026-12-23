@@ -59,7 +59,7 @@ const aliasSource = callableFocusSamples.find(
 )!.source;
 it('keeps persistent aliases exclusive over callable owners', () => {
     expect(() =>
-        typedProgram('{let x = 3\n let f = fn () x\n let a = ~f\n f()\n a := fn () 5}'),
+        typedProgram('{let mut x = 3\n let mut f = fn () x\n let a = ~f\n f()\n a := fn () 5}'),
     ).toThrow('Binding is exclusively borrowed until its aliases leave scope');
 });
 it('rejects a projected callable lens with its whole owner shape', () => {
@@ -77,7 +77,7 @@ it('rejects a projected callable lens with its whole owner shape', () => {
 it('keeps computed callable aliases exclusive over frontend owners', () => {
     expect(() =>
         typedProgram(
-            '{let v = 3\n let f = fn () v\n let a = ~{{lens finalFocus <- f\nf := finalFocus\n()}}\n f()\n a := fn () 7}',
+            '{let mut v = 3\n let mut f = fn () v\n let a = ~{{lens finalFocus <- f\nf := finalFocus\n()}}\n f()\n a := fn () 7}',
         ),
     ).toThrow('Binding is exclusively borrowed until its aliases leave scope');
 });
@@ -131,6 +131,8 @@ it('rejects missing scattered alias owner protection', () => {
 });
 it('keeps scattered callable alias owners exclusive', () => {
     expect(() =>
-        typedProgram('{let f = fn () 3\n let n = 4\n let (a, b) = ~(f, n)\n f()\n a := fn () 7}'),
+        typedProgram(
+            '{let mut f = fn () 3\n let mut n = 4\n let (a, b) = ~(f, n)\n f()\n a := fn () 7}',
+        ),
     ).toThrow('Binding is exclusively borrowed until its aliases leave scope');
 });

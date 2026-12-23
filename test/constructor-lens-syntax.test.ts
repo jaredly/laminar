@@ -27,32 +27,32 @@ const annotation = (source: string): Type => {
 
 describe('constructor lens syntax', () => {
     it('parses a constructor of lenses in lens position', () => {
-        expect(strip(lensBody('fn pick(~a) ~{Some(a)}'))).toEqual({
+        expect(strip(lensBody('fn pick(mut ~a) ~{Some(a)}'))).toEqual({
             type: 'constructor',
             name: 'Some',
             args: [{ type: 'id', text: 'a' }],
         });
     });
     it('parses a nullary constructor in lens position', () => {
-        expect(strip(lensBody('fn pick(~a) ~{None}'))).toEqual({
+        expect(strip(lensBody('fn pick(mut ~a) ~{None}'))).toEqual({
             type: 'constructor',
             name: 'None',
             args: [],
         });
     });
     it('parses multiple and nested constructor arguments', () => {
-        expect(strip(lensBody('fn pick(~(a, b)) ~{Pair(a, b)}'))).toMatchObject({
+        expect(strip(lensBody('fn pick(mut ~(a, b)) ~{Pair(a, b)}'))).toMatchObject({
             type: 'constructor',
             name: 'Pair',
             args: [{ text: 'a' }, { text: 'b' }],
         });
-        expect(strip(lensBody('fn pick(~a) ~{Some(Some(a))}'))).toMatchObject({
+        expect(strip(lensBody('fn pick(mut ~a) ~{Some(Some(a))}'))).toMatchObject({
             type: 'constructor',
             args: [{ type: 'constructor', name: 'Some', args: [{ text: 'a' }] }],
         });
     });
     it('parses constructor lenses as match arm bodies', () => {
-        const [item] = parse(`fn find(needle, ~lst) ~{
+        const [item] = parse(`fn find(needle, mut ~lst) ~{
     match ~lst {
         [x, ...rest] -> {
             match (dup(~x) == dup(~needle)) {
@@ -74,7 +74,7 @@ describe('constructor lens syntax', () => {
         expect(text).toContain('"type":"constructor","name":"None"');
     });
     it('does not change lowercase applications in lens position', () => {
-        expect(strip(lensBody('fn f(~a) ~{g(a)}'))).toMatchObject({ type: 'apply' });
+        expect(strip(lensBody('fn f(mut ~a) ~{g(a)}'))).toMatchObject({ type: 'apply' });
     });
 });
 

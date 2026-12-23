@@ -74,14 +74,14 @@ Console.print("\${A.get(make(4)) + 3}")`,
         expect(cli('test', file, '--dependencies', '--type-errors', 'strict')).toContain(
             '4 passed',
         );
-        for (const target of ['reference', 'js', 'ts'])
+        for (const target of ['reference', 'ts'])
             expect(cli('run', file, '--target', target, '--type-errors', 'strict')).toBe('7\n');
-        for (const target of ['native', 'go', 'js', 'ts'] as const) {
-            if (target !== 'js' && target !== 'ts' && !executionEnabled(target)) continue;
+        for (const target of ['native', 'go', 'ts'] as const) {
+            if (target !== 'ts' && !executionEnabled(target)) continue;
             const destination = join(directory, `emit-${target}`);
             const args = ['emit', file, '--target', target, '--type-errors', 'strict'];
-            const emitted = cli(...args, ...(target === 'js' ? [] : ['-o', destination]));
-            expect(emitted).toContain(target === 'js' ? 'export default' : `emit-${target}`);
+            const emitted = cli(...args, '-o', destination);
+            expect(emitted).toContain(`emit-${target}`);
         }
     } finally {
         rmSync(directory, { recursive: true, force: true });

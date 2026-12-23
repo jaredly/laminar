@@ -1,7 +1,7 @@
 backend error [constant-budget]: The constant `forever` cannot be evaluated: the initializer runs more than 5000000 steps without finishing
-  --> codes/constant-budget.lm:3:17
+  --> codes/constant-budget.lm:2:17
     |
-  2 | fn spin(n: Int) { spin(n + 1) }
+  1 | fn spin(n: Int) { spin(n + 1) }
     |                            - it stops here
-  3 | const forever = spin(0)
+  2 | const forever = spin(0)
     |                 ^^^^

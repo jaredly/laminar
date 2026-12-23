@@ -1,11 +1,6 @@
 /**
- * Owned lenses for the linear backend. Only dual mode can write one: `own ~x` needs it, and a
- * closure captures no lens in pure mode. `compileLinear` rejects dual mode, since a read of a
- * plain binding there makes shared storage. So these give the lowering dual-mode typed IR
- * that has no such read, and skip that one check.
- *
- * To have none, every parameter of the shared fixtures is made `mut` and copied where it is
- * read twice.
+ * Owned lenses (`own ~x`) require dual syntax. Linear lowering accepts them when there are no
+ * shared reads or read-only lenses, so the fixtures use owned parameters and copy repeated reads explicitly.
  */
 import { checkSource } from '@/src/compiler.ts';
 import { lowerLinearProgram } from '@/src/linear-ir/lower-linear.ts';
@@ -18,7 +13,7 @@ import { legacySelection } from '../platforms/legacy-host.ts';
 /** Check and lower a program that has owned lenses and no shared reads, and verify it. */
 export function lowerOwned(source: string): LinearProgram {
     const program = lowerLinearProgram(
-        checkSource(source, { platformSelection: legacySelection(true) }),
+        checkSource(source, { platformSelection: legacySelection() }),
     );
     verifyLinearProgram(program);
     return program;

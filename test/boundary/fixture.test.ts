@@ -160,8 +160,8 @@ describe('boundary fixture', () => {
         const console = `type ReadError = [NotFound(Int), Bad({msg: String}), Empty]
 type Console := {}
 impl Console {
-    read :: (Int) ={ReadError, !Stdout}> String
-    fn read(n) { "" }
+    read :: (mut Int) ={ReadError, !Stdout}> mut String
+    fn read(mut n) { "" }
 }`;
         const fixture = buildFixture({
             modules: {
@@ -200,10 +200,10 @@ impl Console {
     type Inner := { s: String }
     type Outer := { n: U32, i: Inner }
     type Alias = Outer
-    echo :: (Outer) => Outer
-    fn echo(o) { o }
-    alias :: (Alias) => Alias
-    fn alias(a) { a }
+    echo :: (mut Outer) => mut Outer
+    fn echo(mut o) { o }
+    alias :: (mut Alias) => mut Alias
+    fn alias(mut a) { a }
 }`;
         const fixture = buildFixture({
             modules: {
@@ -272,10 +272,10 @@ fn main() {
 impl Console {
     type A := { x: Int }
     type B := { x: Int }
-    a :: (A) => A
-    fn a(value) { value }
-    b :: (B) => B
-    fn b(value) { value }
+    a :: (mut A) => mut A
+    fn a(mut value) { value }
+    b :: (mut B) => mut B
+    fn b(mut value) { value }
 }`,
                 '/app/main.lm': `import Console
 fn main() { () }
@@ -377,8 +377,8 @@ fn main() { () }
                 '/app/Console.lm': `type Console := {}
 impl Console {
     type Node := { next: Node }
-    node :: (Node) => Node
-    fn node(n) { n }
+    node :: (mut Node) => mut Node
+    fn node(mut n) { n }
 }`,
                 '/app/main.lm': `import Console
 fn main() { () }
@@ -401,8 +401,8 @@ fn main() { () }
                 '/app/Console.lm': `type Console := {}
 impl Console {
     type opaque Secret := { x: Int }
-    id :: (Secret) => Secret
-    fn id(s) { s }
+    id :: (mut Secret) => mut Secret
+    fn id(mut s) { s }
 }`,
                 '/app/main.lm': `import Console
 fn main() { () }
@@ -526,9 +526,9 @@ fn main() { () }
             modules: {
                 '/app/Console.lm': `type Console := {}
 impl Console {
-    line :: (String) ={!Stdout}> ()
-    fn line(text) { () }
-    unused :: () => ()
+    line :: (mut String) ={!Stdout}> mut ()
+    fn line(mut text) { () }
+    unused :: () => mut ()
     fn unused() { () }
 }`,
                 '/app/main.lm': `import Console
@@ -679,7 +679,7 @@ fn main() { Console.line("hi") }
             modules: {
                 '/app/Console.lm': `type Console := {}
 impl Console {
-    wait :: () ={!Sleep}> ()
+    wait :: () ={!Sleep}> mut ()
     fn wait() { () }
 }`,
                 '/app/main.lm': `import Console

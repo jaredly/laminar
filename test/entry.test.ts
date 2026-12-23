@@ -13,7 +13,6 @@ import { checkingOrder, prepareFile } from '../src/frontend/dependencies.ts';
 import { analyzeUnit } from '../src/frontend/unit-check.ts';
 import { analyzeText } from './unit-items.ts';
 import { SourceRegistry } from '../src/sources.ts';
-import { pureMode } from '../src/frontend/mode.ts';
 
 /** Parse a file, failing the test if it does not parse cleanly. */
 function parse(text: string): TopItem[] {
@@ -292,7 +291,6 @@ double(21)
         const source = { id: 'roundtrip', path: 'Roundtrip.lm', text: script };
         const checked = analyzeUnit(source, {
             sources: new SourceRegistry([source]),
-            policy: pureMode,
             items: wrapped.items as readonly Exclude<TopItem, ImportItem | HeaderItem>[],
         });
         expect(checked.diagnostics).toEqual([]);
@@ -305,7 +303,7 @@ double(21)
                 path: 'Handwritten.lm',
                 text: 'fn double(x) { x * 2 }\nfn main() { double(21) }',
             },
-            { sources: new SourceRegistry(), policy: pureMode },
+            { sources: new SourceRegistry() },
         );
         expect([...handwritten.interface.values.keys()].sort()).toEqual(['double', 'main']);
     });

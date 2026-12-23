@@ -21,8 +21,8 @@ const platformless = (source: string) =>
         .replace(/\bRandom\.below\(/g, 'random(');
 /** The platformless file these IR fixtures stand for; the CLI capture uses it directly. */
 export const examplePath = (name: string) =>
-    name === 'errors'
-        ? join(import.meta.dir, 'fixtures/errors.lm')
+    ['errors', '1-plain-fns', '2-little-lens'].includes(name)
+        ? join(import.meta.dir, 'fixtures', name + '.lm')
         : join(import.meta.dir, '../../examples', name + '.lm');
 export const exampleSource = (name: string) =>
     platformless(readFileSync(examplePath(name), 'utf8'));
