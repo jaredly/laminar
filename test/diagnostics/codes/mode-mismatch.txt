@@ -1,5 +1,5 @@
-type error [mode-mismatch]: ((a, b)/(c, b)) => a/c and ((a, b)/(c, b)) => mut d differ in who owns the result: it is `mut` in one and shared in the other, and neither fits where the other is expected
-  --> codes/mode-mismatch.lm:1:9
+type error [mode-mismatch]: (mut (a, b)/(c, b)) => mut a/c and (mut (a, b)/(c, b)) => mut d differ in who owns the result: it is `mut` in one and shared in the other, and neither fits where the other is expected
+  --> codes/mode-mismatch.lm:1:13
     |
-  1 | fn (~x) fst(~x)
-    |         ^^^^^^^
+  1 | fn (mut ~x) fst(~x)
+    |             ^^^^^^^

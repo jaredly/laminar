@@ -1,4 +1,4 @@
-mapInPlace :: (~a, mut (mut a) ={e}> mut a) ={e}> mut ()
-fn mapInPlace(~x, mut f) {
+mapInPlace :: (mut ~a, mut (mut a) ={e}> mut a) ={e}> mut ()
+fn mapInPlace(mut ~x, mut f) {
  x := f(x)
  () }

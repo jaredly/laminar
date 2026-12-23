@@ -25,7 +25,7 @@ fn grow(mut shape) {
 }
 
 // A borrowed match writes through to the value, whatever else it might be.
-fn double(~shape) {
+fn double(mut ~shape) {
     match ~shape {
         Square(w) -> {
             w := dup(~w) * 2

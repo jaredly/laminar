@@ -1,2 +1,2 @@
-f :: ~Int
+f :: mut ~Int
 fn f(mut x) { x }

@@ -1,4 +1,4 @@
-fn bump(~xs) {
+fn bump(mut ~xs) {
     match ~xs {
         [] -> ()
         [head, ...tail] -> {

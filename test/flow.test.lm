@@ -4,8 +4,8 @@
  */
 // ~a means the same as a/a,
 // so this has type `Float/Int -> ()`, modifying the integer it was passed in place.
-inc :: (~Float) => mut ()
-fn inc(~x) {x := x + 1}
+inc :: (mut ~Float) => mut ()
+fn inc(mut ~x) {x := x + 1}
 
 {
     let mut x = 5
@@ -15,10 +15,10 @@ fn inc(~x) {x := x + 1}
 
 6
 
-fst :: ((a, b)/(a', b)) => a/a'
-fn fst(~(x, y)) ~x
+fst :: (mut (a, b)/(a', b)) => mut a/a'
+fn fst(mut ~(x, y)) ~x
 
-fn snd(~(x, y)) ~y
+fn snd(mut ~(x, y)) ~y
 
 {
     let mut x = (1, 2)
@@ -31,8 +31,8 @@ fn snd(~(x, y)) ~y
 
 (1, (5, 2))
 
-incFst :: (~(Float, a)) => mut ()
-fn incFst(~x) inc(~fst(~x))
+incFst :: (mut ~(Float, a)) => mut ()
+fn incFst(mut ~x) inc(~fst(~x))
 
 {
     let mut x = (1, 4)
@@ -42,8 +42,8 @@ fn incFst(~x) inc(~fst(~x))
 
 (2, 4)
 
-idf :: (~a) => mut ()
-fn idf(~x) ()
+idf :: (mut ~a) => mut ()
+fn idf(mut ~x) ()
 
 {
     let mut x = 2
@@ -53,8 +53,8 @@ fn idf(~x) ()
 
 2
 
-idl :: (a/b) => a/b
-fn idl(~x) ~x
+idl :: (mut a/b) => mut a/b
+fn idl(mut ~x) ~x
 
 {
     let mut x = 2
@@ -67,8 +67,8 @@ fn idl(~x) ~x
 
 (2, 4)
 
-united :: (~a) => ~()
-fn united(~x) ~()
+united :: (mut ~a) => mut ~()
+fn united(mut ~x) ~()
 
 {
     let mut x = 2
@@ -128,8 +128,8 @@ but right now I don't.
 
 (10, 5)
 
-swap :: ((a, b)/(c, d)) => (b, a)/(d, c)
-fn swap(~(x, y)) ~(y, x)
+swap :: (mut (a, b)/(c, d)) => mut (b, a)/(d, c)
+fn swap(mut ~(x, y)) ~(y, x)
 
 {
     let mut x = (1, 2)
@@ -150,8 +150,8 @@ fn swap(~(x, y)) ~(y, x)
 
 (1, 3)
 
-united' :: (~a) => mut ()
-fn united'(~x) ()
+united' :: (mut ~a) => mut ()
+fn united'(mut ~x) ()
 
 {
     let mut x = 1
@@ -161,7 +161,7 @@ fn united'(~x) ()
 
 1
 
-makeunit :: (()) => mut ~()
+makeunit :: (()) => own ~()
 fn makeunit(()) ~()
 
 {
@@ -172,8 +172,8 @@ fn makeunit(()) ~()
 
 1
 
-take :: (a/()) => mut a
-fn take(~a) {a := ()}
+take :: (mut a/()) => mut a
+fn take(mut ~a) {a := ()}
 
 {
     let mut x = 1
@@ -183,8 +183,8 @@ fn take(~a) {a := ()}
 
 ()
 
-map :: (mut (mut a) => mut b, a/b) => mut ()
-fn map(mut f, ~x) {x := f(x)}
+map :: (mut (mut a) => mut b, mut a/b) => mut ()
+fn map(mut f, mut ~x) {x := f(x)}
 
 fn double(mut x) {(x * 2)}
 
@@ -210,7 +210,7 @@ fn double(mut x) {(x * 2)}
 
 (2, 7)
 
-unmap :: (mut (a/b) => mut (), mut a) => mut b
+unmap :: (mut (mut a/b) => mut (), mut a) => mut b
 fn unmap(mut f, mut x) {
     f(~x)
     x
@@ -231,7 +231,7 @@ fn unmap(mut f, mut x) {
 
 (5, (1, 2))
 
-fn swap2(~v) ~swap(~v)
+fn swap2(mut ~v) ~swap(~v)
 
 {
     let mut x = (1, 2)
@@ -241,8 +241,8 @@ fn swap2(~v) ~swap(~v)
 
 (1, 3)
 
-fcomp :: (mut (b/b') => c/c', mut (a/a') => b/b', a/a') => c/c'
-fn fcomp(mut g, mut f, ~x) {~g(~f(~x))}
+fcomp :: (mut (mut b/b') => mut c/c', mut (mut a/a') => mut b/b', mut a/a') => mut c/c'
+fn fcomp(mut g, mut f, mut ~x) {~g(~f(~x))}
 
 {
     let mut x = ((1, 2), 3)
@@ -252,7 +252,7 @@ fn fcomp(mut g, mut f, ~x) {~g(~f(~x))}
 
 ((5, 2), 3)
 
-over :: ((mut (mut a) => mut b), (mut (c/d) => a/b), mut c) => mut d
+over :: ((mut (mut a) => mut b), (mut (mut c/d) => mut a/b), mut c) => mut d
 fn over(mut f, mut g, mut x) {
     map(f, ~g(~x))
     x
@@ -266,14 +266,14 @@ fn over(mut f, mut g, mut x) {
 (10, 2)
 
 // join :: ((a/a' => b/b'), (c/c' => d/d'), (a,c)/(a',c')) => (b,d)/(b',d')
-fn join(mut f, mut g, ~(x, y)) ~(f(~x), g(~y))
+fn join(mut f, mut g, mut ~(x, y)) ~(f(~x), g(~y))
 
 // funcurry :: (a/a' -> b/b' -> c/c') -> (a, b)/(a', b') -> c/c'
 // fn funcurry(f, ~(x, y)) ~f(~(x, y))
 // This isn't actually interesting in my setup
 //
 // swapPair :: (a, b)/(b, a) -> ()
-fn swapPair(~(x, y)) {y := x := y}
+fn swapPair(mut ~(x, y)) {y := x := y}
 
 {
     let mut x = (1, 2)
@@ -315,7 +315,7 @@ closeFile :: Handle -> ~World -> ()
 // --------------------
 // Pop an element from a list in-place.
 // pop :: ~(List Float) -> Float
-fn pop(~xs) (
+fn pop(mut ~xs) (
     match xs {
         mut [y, ...ys] -> {
             xs := ys
@@ -334,7 +334,7 @@ fn pop(~xs) (
 
 // Push an element onto a list in-place.
 // push :: Float -> ~(List Float) -> ()
-fn push(mut x, ~xs) {xs := [x, ...xs]}
+fn push(mut x, mut ~xs) {xs := [x, ...xs]}
 
 {
     let mut x = [1, 2]
@@ -357,7 +357,7 @@ fn push(mut x, ~xs) {xs := [x, ...xs]}
 10
 
 // exec :: List (Either Float Char) -> ~(List Float, World) -> ()
-fn exec(mut is, ~(stk, w)) (
+fn exec(mut is, mut ~(stk, w)) (
     match is {
         [] -> ()
         mut [Left(n), ...is] -> {
@@ -452,7 +452,7 @@ fn length'(mut xs) (
 3
 
 // length :: ~List a -> Float
-fn length(~xs) (
+fn length(mut ~xs) (
     match ~xs {
         [] -> 0
         [y, ...ys] -> 1 + length(~ys)
@@ -519,13 +519,13 @@ fn words(mut text) splitMany(" ", text)
 fn lines(mut text) splitMany("\n", text)
 
 // fileWords :: ~(World, Handle) -> Float
-fn fileWords(~(w, f)) length'(words(String.charList(readFile(~(w, f)))))
+fn fileWords(mut ~(w, f)) length'(words(String.charList(readFile(~(w, f)))))
 
 // fileLines :: ~(World, Handle) -> Float
-fn fileLines(~(w, f)) length'(lines(String.charList(readFile(~(w, f)))))
+fn fileLines(mut ~(w, f)) length'(lines(String.charList(readFile(~(w, f)))))
 
 // avg :: ~World -> ()
-fn avg(mut fileName, ~w) {
+fn avg(mut fileName, mut ~w) {
     let mut f = openFile(fileName, ~w)
     putStrLn(
         "This source file has the following average number of words per line:", ~w
@@ -552,12 +552,12 @@ fn avg(mut fileName, ~w) {
 
 4.6
 
-fn aside(~(a, b)) ~{
+fn aside(mut ~(a, b)) ~{
     lens c <- (a + b)
     c
 }
 
-fn useFile(mut name, ~w) ~{
+fn useFile(mut name, mut ~w) ~{
     lens (fd, w2) <- (openFile(name, ~w), w)
     closeFile(fd)
     w := w2

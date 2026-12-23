@@ -4,7 +4,7 @@
 //     None
 // }
 
-fn replace(mut needle, mut repl, ~lst) {
+fn replace(mut needle, mut repl, mut ~lst) {
     match ~lst {
         [one, ...rest] -> {
             match (dup(~one) == dup(~needle)) {
@@ -21,7 +21,7 @@ fn replace(mut needle, mut repl, ~lst) {
     }
 }
 
-fn find(mut needle, ~lst) ~{
+fn find(mut needle, mut ~lst) ~{
     match ~lst {
         [one, ...rest] -> {
             match (dup(~one) == dup(~needle)) {

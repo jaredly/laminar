@@ -1,4 +1,4 @@
-fn f(~v) {
+fn f(mut ~v) {
     match ~v {
         {x, ...r} -> ()
     }

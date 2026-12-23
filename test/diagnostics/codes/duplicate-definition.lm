@@ -1,4 +1,4 @@
-inc :: (~Float) => mut ()
-fn inc(~x) {x := x + 1}
-fst :: ((a, b)/(a', b)) => a/a'
-fn fst(~(x, y)) ~x
+inc :: (mut ~Float) => mut ()
+fn inc(mut ~x) {x := x + 1}
+fst :: (mut (a, b)/(a', b)) => mut a/a'
+fn fst(mut ~(x, y)) ~x

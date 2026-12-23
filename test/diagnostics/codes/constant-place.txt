@@ -1,5 +1,5 @@
 type error [constant-place]: `scores` is a constant, not a place, so it can be lent only to be read, not written
-  --> codes/constant-place.lm:5:5
+  --> codes/constant-place.lm:4:5
     |
   4 |     scores[0] := 10
     |     ^^^^^^

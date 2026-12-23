@@ -1,5 +1,5 @@
 type error [readonly-lens-write]: Cannot write through `state`: `state` is a read-only lens (`~`); declare `state` `mut ~` to write through it
-  --> codes/readonly-lens-write.lm:2:25
+  --> codes/readonly-lens-write.lm:1:25
     |
-  2 | fn step(~state: ~Int) { state := state + 1 }
+  1 | fn step(~state: ~Int) { state := state + 1 }
     |                         ^^^^^^^^^^^^^^^^^^

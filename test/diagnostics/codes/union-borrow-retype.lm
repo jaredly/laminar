@@ -1,4 +1,4 @@
-fn f(~s) {
+fn f(mut ~s) {
     match ~s {
         A(n) -> {
             n := dup(~n) == 0

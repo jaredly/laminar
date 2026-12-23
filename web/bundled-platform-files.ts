@@ -9,15 +9,15 @@ export const bundledPlaygroundFiles: Readonly<Record<string, string>> = {
     '/playground/bench/algorithms/platform/platform.lm':
         '// The algorithm benchmark corpus reads its input with a checked platform operation. The\n// harness compiles the workload as a platform application; `main` is the last expression the\n// harness wraps, so the contract requires nothing of the application itself.\nplatform "local:bench-algorithms"\nrequires { }\nexposes [Console]\n',
     '/playground/platforms/async-cli/Channel.lm':
-        'type Channel := {}\nimpl Channel {\n    effect Transfer\n\n    hosted make :: () ={!Transfer}> Chan(a)\n    hosted put :: (Chan(a), a) ={!Transfer}> ()\n    hosted take :: (Chan(a)) ={!Transfer}> a\n}\n',
+        'type Channel := {}\nimpl Channel {\n    effect Transfer\n\n    hosted make :: () ={!Transfer}> Chan(a)\n    hosted put :: (Chan(a), mut a) ={!Transfer}> mut ()\n    hosted take :: (Chan(a)) ={!Transfer}> mut a\n}\n',
     '/playground/platforms/async-cli/Clock.lm':
-        'type Clock := {}\nimpl Clock {\n    effect Pause\n\n    hosted pause :: (Int) ={!Pause}> ()\n}\n',
+        'type Clock := {}\nimpl Clock {\n    effect Pause\n\n    hosted pause :: (Int) ={!Pause}> mut ()\n}\n',
     '/playground/platforms/async-cli/Console.lm':
         'type Console := {}\nimpl Console {\n    effect Stdout\n    type OutputError = [OutputFailed]\n\n    hosted line :: (String) ={OutputError, !Stdout}> ()\n}\n',
     '/playground/platforms/async-cli/Driver.lm':
         'import Console\nimport Task\nimport Channel\nimport Clock\n\ntype Driver := {}\nimpl Driver {\n    // The application callback is supplied by the linking wrapper, so the platform never\n    // imports the application. Only the concrete wrapper crosses the host boundary.\n    run :: (() ={Console.OutputError, !Console.Stdout, !Task.Fork, !Channel.Transfer, !Clock.Pause}> ()) ={!Console.Stdout, !Task.Fork, !Channel.Transfer, !Clock.Pause}> Int\n    fn run(entry) {\n        try {\n            entry()\n            0\n        } catch {\n            OutputFailed -> 74\n        }\n    }\n}\n',
     '/playground/platforms/async-cli/Task.lm':
-        "type Task := {}\nimpl Task {\n    effect Fork\n\n    // The compiler's spawn slot; the callback's effects join the spawn effect row.\n    hosted launch :: (() ={!e}> ()) ={![Fork, ...e]}> ()\n}\n",
+        "type Task := {}\nimpl Task {\n    effect Fork\n\n    // The compiler's spawn slot; the callback's effects join the spawn effect row.\n    hosted launch :: (mut () ={!e}> ()) ={![Fork, ...e]}> ()\n}\n",
     '/playground/platforms/async-cli/entry.lm':
         '// Appended to the application root by the platform linker.\nplatformRun :: () ={!Console.Stdout, !Task.Fork, !Channel.Transfer, !Clock.Pause}> Int\nfn platformRun() { Driver.run(main) }\n\n// Foreign startup roots platformRun explicitly; final-expression execution is unused.\n()\n',
     '/playground/platforms/async-cli/platform.json':

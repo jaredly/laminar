@@ -1,4 +1,4 @@
-through :: (~Int) => mut ~Int
-fn through(~x) ~{lens v <- dup(~x)
+through :: (mut ~Int) => own ~Int
+fn through(mut ~x) ~{lens v <- dup(~x)
  x := v}
 0
