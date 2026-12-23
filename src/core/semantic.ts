@@ -189,8 +189,9 @@ export type SemanticFlow =
     /**
      * `lensMode` marks a lens position in a function type, where the calling convention depends
      * on it: `'own'` is an owned lens, whose callee takes the lens and ends it; `'read'` is a
-     * read-only lens, which cannot write; absent is a writable borrowed lens. Part of a function
-     * type's identity. A lens value itself carries no mode.
+     * read-only lens, which cannot write; absent is a writable borrowed lens. Only `'own'` is part
+     * of a function type's identity (`typeKey`); `ownershipFits` says where a function whose
+     * lenses may do less or more can go. A lens value itself carries no mode.
      */
     | {
           tag: 'flow';
@@ -408,6 +409,15 @@ export const REPLACEABLE: Ty = con(REPLACEABLE_NAME);
 export const FIXED: Ty = con(FIXED_NAME);
 export const OWNED: Ty = con(OWNED_NAME);
 export const SHARED: Ty = con(SHARED_NAME);
+/** What a lens may do and who ends it, as a word: see `FlowTy`. */
+export type LensAccess = 'read' | 'write' | 'own';
+/**
+ * Whether a lens that is `from` may go where one that is `into` is expected. A writable lens
+ * weakens to a read-only one, since whoever gets it only reads. Nothing makes a read-only lens
+ * writable, and who ends a lens has to agree.
+ */
+export const lensFits = (from: LensAccess, into: LensAccess): boolean =>
+    from === into || (from === 'write' && into === 'read');
 /**
  * A lens mode as the serialized `SemanticFlow` says it: `own` and `read` are marked, and a
  * writable borrow, or a mode no constraint has decided, is absent.

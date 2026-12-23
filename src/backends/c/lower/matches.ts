@@ -516,7 +516,7 @@ export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
                         normalize(arm.setup, nested);
                         const lens = lenses.get(arm.body.result)!;
                         const forward = returned.has(i.out.id)
-                            ? forwardable(lens, arm, outputLayouts.get(arm.body.result)!)
+                            ? forwardable(lens, arm, outputLayouts.get(arm.body.result)!, id)
                             : undefined;
                         // Setup storage used by deferred cleanup is declared in the arm;
                         // declaration placement lifts it out of the conditional.

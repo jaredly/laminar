@@ -1179,7 +1179,7 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
                 const f =
                     e.functions.find((f) => f.node === id(n)) ??
                     fail('Missing function metadata', n);
-                const t = plainType(n);
+                const t = f.type ?? plainType(n);
                 if (t.tag !== 'fn') return fail('Function has a non-function type', n);
                 const captures = e.captures
                     .filter((c) => c.node === id(n))

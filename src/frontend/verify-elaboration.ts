@@ -265,6 +265,7 @@ export function verifyElaboration(e: Elaboration): void {
         f.parameters.flat().forEach(binding);
         f.entry.forEach(state);
         f.exit.forEach(state);
+        if (f.type) type(f.type);
     });
     e.branches.forEach((b) => {
         node(b.node);

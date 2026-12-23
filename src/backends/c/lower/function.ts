@@ -137,7 +137,12 @@ export type FunctionContext = {
     enclosingFinishes: ((body: Statement[]) => void)[];
     /** Enclosing cleanup a forwarding join already ran inside each arm's restoration. */
     consumed: Set<(body: Statement[]) => void>;
-    forwardable: (lens: Lens, arm: { restored?: unknown[] }, id: string) => ForwardPlan | undefined;
+    forwardable: (
+        lens: Lens,
+        arm: { restored?: unknown[] },
+        id: string,
+        whole: string,
+    ) => ForwardPlan | undefined;
     adapt: (
         lens: Lens,
         id: string,

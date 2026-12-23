@@ -13,13 +13,14 @@ import {
     plain,
     record,
     tuple,
+    type FlowTy,
     type RecordTy,
     type Scheme,
     type Solver,
     type Ty,
 } from '../types.ts';
 import type { Linear } from '../ast.ts';
-import { parameterLensMode } from './lens-mode.ts';
+import { annotatedLensMode, parameterLensMode } from './lens-mode.ts';
 import type { NominalDefinition } from '../nominal.ts';
 import {
     OPENED,
@@ -51,6 +52,8 @@ export interface PlaceHost {
     /** Whether the pattern being bound is a shared one, whose names nothing may take from. */
     sharedPattern(): boolean;
     nominalRecord(name: string): NominalDefinition | undefined;
+    /** The result that the signature of the definition being checked states, if `n` is it. */
+    statedResult(n: object): FlowTy | undefined;
     /** The whole value of a lens may be replaced: say so, or why not. */
     requireFlag(flag: Ty | undefined, loc: number, what: string): void;
 }
@@ -588,10 +591,12 @@ export class PlaceEnvironment implements RootEnds {
         limit: Ty | undefined,
         selfThrows: Ty,
     ): void {
-        // A callee that says nothing borrows writably, so a read-only lens has to be said too.
-        const owns = n.args.some((a) => a.lensMode === 'own' || a.lensMode === 'read');
-        const produces = n.body.type === 'lens' && this.resultOwnership(n) === OWN_LENS;
-        if (!owns && !produces) return;
+        // Pure mode has no read-only lens, so only an owned one is not what a call assumes. In
+        // dual mode every mode is said, so that no order of checking has to guess one.
+        const dual = this.context.options.linearTypes;
+        const lenses = n.args.some((a) => a.pat.type === 'lens' && (dual || a.lensMode === 'own'));
+        const produces = n.body.type === 'lens' && (dual || this.resultOwnership(n) === OWN_LENS);
+        if (!lenses && !produces) return;
         const lens = (owned: Ty) =>
             flow(this.solver.fresh(), this.solver.fresh(), this.solver.fresh(), owned);
         const value = () => plain(this.solver.fresh(), this.solver.freshMode());
@@ -607,10 +612,22 @@ export class PlaceEnvironment implements RootEnds {
             n.loc,
         );
     }
-    /** A lens a function returns is owned exactly when the function borrows no lens. */
+    /**
+     * A lens a function returns is owned exactly when the function borrows no lens. A borrowed
+     * one is as the function says, in its result annotation or its signature.
+     */
     resultOwnership(n: Linear & { type: 'fn' }): Ty {
         const borrowed = n.args.filter((a) => a.pat.type === 'lens' && a.lensMode !== 'own');
         if (!borrowed.length) return OWN_LENS;
+        const signature = this.host.statedResult(n);
+        const stated =
+            n.ann?.type === 'lens'
+                ? annotatedLensMode(this.context.options.linearTypes, n.ann.access)
+                : signature?.tag === 'flow'
+                  ? signature.lensMode
+                  : undefined;
+        // Whether an owned one is right is not for this to say: annotations are checked.
+        if (stated && this.solver.lensMode(stated) !== 'own') return stated;
         // Only read-only lenses to borrow from: the result can be no more than read-only.
         return borrowed.every((a) => a.lensMode === 'read') ? READ_LENS : WRITE_LENS;
     }

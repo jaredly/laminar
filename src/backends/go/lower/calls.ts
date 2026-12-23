@@ -251,7 +251,9 @@ export function callFamily(ctx: LowerContext, fn: FunctionContext) {
         lens: Lens,
         arm: { restored?: unknown[] },
         id: string,
-    ): ForwardPlan | undefined => forwardLens(forwarding.deps, forwarding.dialect, lens, arm, id);
+        whole: string,
+    ): ForwardPlan | undefined =>
+        forwardLens(forwarding.deps, forwarding.dialect, lens, arm, id, whole);
     const forwardsQuietly = (rest: (body: Statement[]) => void): boolean =>
         quiet(forwarding.deps, forwarding.dialect, rest);
     const lowerCall = (

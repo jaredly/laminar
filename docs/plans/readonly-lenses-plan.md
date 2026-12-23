@@ -246,7 +246,7 @@ Implementation notes:
   and the view `v[i]` gives is read-only because its target is. Phase 4 should flip the signatures
   and delete `readers`.
 
-### Phase 4: Calls, returns, and function types (complex)
+### Phase 4: Calls, returns, and function types (complex) ✅ complete
 
 Make read-only lenses compose across function boundaries, with concrete modes only.
 
@@ -275,6 +275,29 @@ Make read-only lenses compose across function boundaries, with concrete modes on
   calls and returns.
 
 Exit: the dual-mode checker behavior in the semantics section is covered by tests.
+
+Implementation notes:
+
+- The rule is `lensFits` in `src/core/semantic.ts`. The checker applies it in `lens-mode.ts`
+  (`lensArgument` for a direct call, `openLens` for a function value) and in `checkLensBody`; the
+  verifier applies it in `ownershipFits`.
+- Function values follow the plain-ownership conversion: `Inferencer.convert` leaves a lens
+  position that may weaken open, with what it was as its default, and settles it when the item is
+  done. A call settles the callee first, so a function is called as what it is. Containers of
+  functions still match exactly, and a type-changing lens never becomes read-only. An owned mode
+  cannot fill an open one.
+- An unknown callee takes a read-only argument read-only, and a writable one writably. What it
+  gives is read-only if all it borrows is. So `h(~w) + h(~r)` with an unannotated `h` is refused,
+  though `h(~r) + h(~w)` checks; annotating `h` as `(~A) => B` allows both.
+- A borrowed result has the mode its annotation or signature says, and otherwise the old default.
+  In dual mode a lens annotation has to agree with the parameter or result it is on.
+- `v[i]` is the one import that takes a read-only lens by exception (`picksPart`); `dup` and
+  `Vector.size` have read-only signatures, in pure mode too, where nothing prints or checks
+  differently.
+- `typeKey` no longer tells function types apart by lens access or replaceability, since compiled
+  code does not depend on them; `ownershipKey` does. A read-only lens of a union may be scattered
+  or thin, so where both can reach one place (a branch, an indirect call) it is made thin.
+- Hosted operations still cannot take a `~A` parameter (`referenceBorrow` wants a replaceable lens).
 
 ### Phase 5: Shared values as read-only lens sources (complex)
 

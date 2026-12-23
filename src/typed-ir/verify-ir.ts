@@ -498,14 +498,24 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
     // Specialization works on a program whose effects are gone.
     const checksEffects = checksOwnership && !program.effectsErased;
     /**
-     * A value against the position it fills. A read-only lens position only reads, so a lens of
-     * the same read type fills it whatever it could write; any other position needs the same
-     * type in both directions.
+     * A value against the position it fills. A read-only lens position puts back what it read,
+     * whether or not the whole of the lens that fills it could be replaced. So that lens writes
+     * the type it reads, and any other position needs the same type in both directions.
      */
     const fillsPosition = (value: SemanticFlow, position: SemanticFlow): boolean =>
         value.tag === 'flow' && position.tag === 'flow' && position.lensMode === 'read'
-            ? typeKey(value.read) === typeKey(position.read)
+            ? typeKey(value.read) === typeKey(position.read) &&
+              typeKey(value.write) === typeKey(position.read)
             : valueKey(value) === valueKey(position);
+    /**
+     * A lens of an arm against the lens of the whole `match`. Where some arm is read-only the
+     * whole is, and says that it cannot be replaced, whatever the other arms could do.
+     */
+    const joinsAs = (arm: SemanticFlow, whole: SemanticFlow): boolean =>
+        arm.tag === 'flow' && whole.tag === 'flow' && whole.replaceable === false
+            ? typeKey(arm.read) === typeKey(whole.read) &&
+              typeKey(arm.write) === typeKey(whole.write)
+            : fillsPosition(arm, whole);
     const eq = (a: SemanticType, b: SemanticType, origin?: string) => {
         validType(a);
         validType(b);
@@ -2290,7 +2300,9 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                                     restored: [],
                                     diverges: true,
                                 };
-                            feq(v.type, i.out.type);
+                            if (v.type.tag === 'plain') feq(v.type, i.out.type);
+                            else if (!joinsAs(v.type, i.out.type))
+                                fail('Value/lens type mismatch', c.body.origin);
                             cleanup(branch, c.setup ?? []);
                             if (v.type.tag === 'plain') {
                                 cleanup(branch, c.restored ?? []);

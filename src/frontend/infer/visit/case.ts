@@ -5,6 +5,7 @@ import { either, valueOf, type Hint } from '../../hints.ts';
 import { typeOf } from '../../identity.ts';
 import type { Spot } from '../../mismatch.ts';
 import {
+    FIXED,
     TypeDiagnostic,
     REPLACEABLE,
     con,
@@ -15,6 +16,7 @@ import {
     type Ty,
 } from '../../types.ts';
 import type { Binding, Borrow, Env, OnceParameters, Root, View } from '../context.ts';
+import { readOnlyPart } from '../lens-mode.ts';
 import { commonOnceParameters } from '../places.ts';
 import type { InferVisitContext } from './context.ts';
 
@@ -337,7 +339,9 @@ export function lensCase(ctx: InferVisitContext, n: Lens & { type: 'case' }, env
             subject: 'this arm of the `match`',
             expected: 0,
         }));
-        ctx.solver.unifyReplaceable(replaceable, view.replaceable ?? REPLACEABLE, arm.body.loc);
+        // Nothing replaces the focus of a read-only arm, so it need not agree with the others.
+        if (!view.readOnly)
+            ctx.solver.unifyReplaceable(replaceable, view.replaceable ?? REPLACEABLE, arm.body.loc);
         const state = snapshot();
         record.arms.push({
             node: ctx.builder.node(arm.body),
@@ -436,9 +440,19 @@ export function lensCase(ctx: InferVisitContext, n: Lens & { type: 'case' }, env
                         (other.path.length < b.path.length || j < i),
                 ),
         );
+    // Where an arm is read-only the whole is. It then has storage for the whole value, as a
+    // tuple item needs, only if every arm does.
+    const readOnly = readOnlyPart(arms.map((a) => a.view));
+    const permissions = arms.map((a) => a.view.replaceable ?? REPLACEABLE);
+    const fixed =
+        !!readOnly &&
+        permissions.some((p) => ctx.solver.replaceability({ replaceable: p }) === 'fixed');
+    if (readOnly && !fixed)
+        for (const p of permissions) ctx.solver.unifyReplaceable(replaceable, p, n.loc);
     return {
         read,
-        replaceable,
+        replaceable: fixed ? FIXED : replaceable,
+        readOnly,
         targets,
         empty: arms.flatMap((a) => a.empty),
         provenance: arms.flatMap((a) => a.view.provenance ?? a.view.targets),

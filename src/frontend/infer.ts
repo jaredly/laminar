@@ -1,4 +1,4 @@
-import { lensName, parameterLensMode } from './infer/lens-mode.ts';
+import { lensName, openLens, parameterLensMode, readOnlyPart } from './infer/lens-mode.ts';
 import { isHostService } from '../host-services.ts';
 import type { Diagnostic } from '../diagnostics.ts';
 import { movedBuiltinNames } from './builtin-table.ts';
@@ -294,6 +294,7 @@ export class Inferencer implements InferVisitContext {
         this.ownership = new PlaceEnvironment(this, this.builder, this.explain, {
             current: () => this.current,
             sharedPattern: () => this.sharedPattern,
+            statedResult: (n) => (n === this.rootFunction ? this.signature?.result : undefined),
             nominalRecord: (name) => this.nominal.nominalRecord(name),
             requireFlag: (flag, loc, what) => this.requireFlag(flag, loc, what),
         });
@@ -611,6 +612,8 @@ export class Inferencer implements InferVisitContext {
     ambient: Ty = NO_NEEDS;
     /** A closed list the definition declares for its body, and the open row of its type. */
     limit?: { body: Ty; type: Ty };
+    /** The lens positions that `openOwnership` opened, with what follows once they are known. */
+    private lensConversions: (() => void)[] = [];
     private conversions: {
         mode: Ty;
         from: 'owned' | 'shared';
@@ -1920,6 +1923,10 @@ export class Inferencer implements InferVisitContext {
                 !called && n !== this.rootFunction && makesFunctionValue(n, !!this.memberAt(n))
                     ? this.convert(found, n.loc)
                     : found;
+            // The body is still that of the function that was written.
+            if (n.type === 'fn' && converted !== found)
+                this.builder.functions.findLast((f) => f.node === this.builder.node(n))!.type =
+                    found;
             // What is read or returned may go where a function that does more is expected.
             const t =
                 !called && /^(id|op|field|need|apply|index)$/.test(n.type)
@@ -2480,9 +2487,9 @@ export class Inferencer implements InferVisitContext {
     /**
      * A function value may be used where a function of other ownership is expected: one that
      * only reads a parameter takes ownership of it just as well, and an owned result can be
-     * shared. So each position that may change gets a mode that is open until the item is
-     * checked, and is what it was unless the use says otherwise. Only a type already known
-     * here converts.
+     * shared. The same goes for lenses that are only read: see `openLens`. So each position
+     * that may change gets a mode that is open until the item is checked, and is what it was
+     * unless the use says otherwise. Only a type already known here converts.
      */
     private convert(type: Ty, loc: number): Ty {
         const t = this.solver.prune(type);
@@ -2492,7 +2499,13 @@ export class Inferencer implements InferVisitContext {
     private openOwnership(t: Ty & { tag: 'fn' }, supplied: boolean, loc: number): Ty {
         let changed = false;
         const position = (p: FlowTy, parameter: boolean): FlowTy => {
-            if (p.tag !== 'plain') return p;
+            if (p.tag !== 'plain') {
+                const lens = openLens(this.solver, p, parameter !== supplied, loc);
+                if (!lens) return p;
+                changed = true;
+                this.lensConversions.push(lens.settle);
+                return lens.opened;
+            }
             const held = this.solver.prune(p.value);
             const value =
                 held.tag === 'fn'
@@ -2515,6 +2528,9 @@ export class Inferencer implements InferVisitContext {
     }
     /** What a conversion that happened requires of the values it passes. */
     private settleConversions(): void {
+        // What a lens position turned out to be decides its permission, so it comes first.
+        for (const settle of this.lensConversions) settle();
+        this.lensConversions = [];
         this.solver.settleOpenModes();
         for (const { mode, from, parameter, value, loc } of this.conversions) {
             if (!this.options.linearTypes || this.solver.modeOf(mode) === from) continue;
@@ -2563,6 +2579,15 @@ export class Inferencer implements InferVisitContext {
         if (a.tag === 'fn' && b.tag === 'fn') {
             if (b.open) this.solver.stateKind(b.open, a.capture);
             const position = (x: FlowTy, y: FlowTy | undefined) => {
+                if (x.tag === 'flow' && y?.tag === 'flow') {
+                    const mode = this.solver.lensMode(x.lensMode);
+                    if (this.solver.lensMode(y.lensMode) !== 'unknown' || mode === 'own') return;
+                    this.solver.unifyLensMode(y.lensMode, x.lensMode, NOWHERE);
+                    // `settleConversions` says what follows if it is read-only.
+                    if (mode === 'write')
+                        this.solver.unifyReplaceable(y.replaceable, x.replaceable, NOWHERE);
+                    return;
+                }
                 if (x.tag !== 'plain' || y?.tag !== 'plain') return;
                 if (this.solver.modeOf(y.mode) === 'unknown')
                     this.solver.unifyMode(y.mode, x.mode, NOWHERE);
@@ -2807,13 +2832,13 @@ export class Inferencer implements InferVisitContext {
      * Whether the lens `n`, viewed as `v`, is read-only: it stands on a place that is, or the
      * function that gave it says it is.
      */
-    private readOnlyView(n: Lens, v: View): ReadOnly | undefined {
+    private readOnlyView(n: Lens, v: View): ReadOnly | null {
+        if (v.readOnly !== undefined) return v.readOnly;
         return (
-            v.readOnly ??
             this.ownership.readOnlyOf([...v.targets, ...(v.provenance ?? [])]) ??
             (v.lensMode && this.solver.lensMode(v.lensMode) === 'read'
                 ? { name: lensName(n), source: 'either' as const, derived: true as const }
-                : undefined)
+                : null)
         );
     }
     private lensInner(n: Lens, env: Env): View {
@@ -2855,6 +2880,7 @@ export class Inferencer implements InferVisitContext {
                     },
                     targets,
                     provenance: views.flatMap((v) => v.provenance ?? v.targets),
+                    readOnly: readOnlyPart(views),
                     put: (t) =>
                         this.annotations
                             .components(t, views.length, n.loc)
@@ -2891,6 +2917,7 @@ export class Inferencer implements InferVisitContext {
                     },
                     targets,
                     provenance: views.flatMap((v) => v.provenance ?? v.targets),
+                    readOnly: readOnlyPart(views),
                     // The cases of a structural union are not all known here, so it is
                     // treated as having more than one.
                     replaceable: this.constructorCount(key) === 1 ? REPLACEABLE : FIXED,
@@ -2947,6 +2974,14 @@ export class Inferencer implements InferVisitContext {
     }
     /** Operations on the whole value of a lens (`:=`, aliasing, nesting) need it replaceable. */
     private requireReplaceable(view: View, loc: number, what: string): void {
+        const { replaceable } = view;
+        const fixed = replaceable && this.solver.replaceability({ replaceable }) === 'fixed';
+        if (view.readOnly?.derived && fixed)
+            this.error(
+                'not-replaceable',
+                loc,
+                `Cannot ${what}: a function gives this read-only lens (\`~\`), which may be built from a constructor of borrowed fields; use it by itself`,
+            );
         this.requireFlag(view.replaceable, loc, what);
     }
     requireFlag(flag: Ty | undefined, loc: number, what: string): void {

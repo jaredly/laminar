@@ -506,8 +506,11 @@ try {
 Use `Vector.array(length, initializer)` for repeated initialization; the initializer must be
 copyable. Other builtin members are `Vector.swapElements(i, j, ~v)` and
 `Vector.slice(start, end, ~v)`. A slice is a fixed lens: its elements can be updated but its whole
-vector cannot be replaced. In dual mode, bind an editable vector with `let mut`, even if only
-copying elements; shared vectors cannot be borrowed for indexed access.
+vector cannot be replaced. `Vector.slice`, `fst` and `Vector.swapElements` take a writable lens, so
+code that only has a read-only one (`~A` in dual mode) projects a field or an element, or
+destructures a pair, instead: `~v[i]`, `~r.x`, `let (a, b) = ~pair`. In dual mode, bind an editable
+vector with `let mut`, even if only copying elements; shared vectors cannot be borrowed for indexed
+access.
 
 ## Records
 

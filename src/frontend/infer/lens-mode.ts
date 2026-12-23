@@ -1,11 +1,13 @@
 import type { FnArg, Lens, Term, Type } from '../ast.ts';
 import { vectorImports } from '../normalize-vectors.ts';
+import type { ReadOnly, View } from './context.ts';
 import {
     FIXED,
     OWN_LENS,
     READ_LENS,
     WRITE_LENS,
     flow,
+    lensFits,
     type FlowTy,
     type Solver,
     type Ty,
@@ -36,6 +38,12 @@ export const writesOwnedLens = (dual: boolean | undefined, t: Type & { type: 'le
 export const parameterLensMode = (a: FnArg): Ty =>
     a.lensMode === 'own' ? OWN_LENS : a.lensMode === 'read' ? READ_LENS : WRITE_LENS;
 
+/*
+ * Where a lens of one mode may go where another is expected. The rule itself is `lensFits`; it
+ * is applied in the places below and nowhere else, and only to modes that are known. A mode that
+ * is not is unified, and unifying two known modes is exact.
+ */
+
 /** A lens argument of a direct call, as the call sets it up before the callee is matched. */
 export type LensActual = {
     read: Ty;
@@ -45,37 +53,37 @@ export type LensActual = {
     /** The mode the argument is passed as; fresh until the callee says. */
     lensMode: Ty;
     effects: number;
-    /** Set when the argument is a read-only lens, which no callee may write through. */
-    readOnly?: boolean;
+    /** Whether the argument is a read-only lens, which no callee may write through. */
+    readOnly: boolean;
     loc: number;
+    /** The parameter needs more than a read-only argument gives; returns if it is allowed. */
+    refuse: (parameter: 'write' | 'own') => void;
 };
 
 /**
- * The compatibility of a lens argument with the parameter it goes to, as far as a direct call
- * needs it: a writable lens may go where a read-only one is expected, and weakens there. The
- * callee reads through it and cannot write, so the argument is passed as the read-only lens
- * the parameter says, whatever the caller's place is, and the caller's place is left as the
- * call found it.
+ * A lens argument as the parameter it goes to takes it. A writable lens that goes to a
+ * read-only parameter is passed as a read-only one, whatever the caller's place is, and the
+ * caller's place is left as the call found it.
  *
  * A read-only argument is read-only wherever it goes. Where the parameter is not known yet,
  * the call is what says so: it takes the lens read-only, and a callee that writes cannot fit.
- * That it may not go to a writable or owned parameter is the call's to refuse, which it does
- * before this, because it can say where.
- *
- * Only a parameter that is already known to be read-only weakens. Nothing weakens a lens
- * in a return, a branch join or a function value. The full directional rule belongs here.
+ * Whether a writable argument may move into an owned parameter is not a question of modes, so
+ * the call decides it.
  */
 export function lensArgument(
     solver: Solver,
     expected: FlowTy | undefined,
     actual: LensActual,
 ): FlowTy {
-    const mode = expected?.tag === 'flow' ? solver.lensMode(expected.lensMode) : 'unknown';
-    if (mode === 'read' || (actual.readOnly && mode === 'unknown')) {
+    const known = expected?.tag === 'flow' ? solver.lensMode(expected.lensMode) : 'unknown';
+    const parameter = known === 'unknown' && actual.readOnly ? 'read' : known;
+    if (parameter === 'read') {
         solver.unify(actual.lensMode, READ_LENS, actual.loc);
         solver.unify(actual.replacement, actual.read, actual.loc);
         return flow(actual.read, actual.read, FIXED, READ_LENS, actual.effects);
     }
+    if (actual.readOnly && parameter !== 'unknown' && !lensFits('read', parameter))
+        actual.refuse(parameter);
     return flow(
         actual.read,
         actual.replacement,
@@ -84,6 +92,66 @@ export function lensArgument(
         actual.effects,
     );
 }
+
+/**
+ * A lens position of a function value that is about to be used, left open to become what the
+ * use expects where the rule allows it. A function that takes `~A` may be given a writable
+ * lens, and the lens of one that gives `mut ~A` may only be read. `takes` is whether lenses go
+ * into the function here: its parameters, and the results of the functions it is given.
+ *
+ * Either way the position is what it was unless the use says otherwise. `settle` checks what
+ * follows once it is known: a lens that changes what it focuses on cannot be read-only.
+ */
+export function openLens(
+    solver: Solver,
+    t: FlowTy & { tag: 'flow' },
+    takes: boolean,
+    loc: number,
+): { opened: FlowTy; settle: () => void } | undefined {
+    solver.settleOpenLens(t, loc);
+    const mode = solver.lensMode(t.lensMode);
+    if (mode === 'unknown') return undefined;
+    const other = takes ? 'write' : 'read';
+    if (mode === other || !(takes ? lensFits(other, mode) : lensFits(mode, other)))
+        return undefined;
+    const opened = flow(
+        t.read,
+        t.write,
+        // A read-only lens is fixed, but a use that writes says for itself what it replaces.
+        takes ? solver.fresh() : solver.openMode(t.replaceable),
+        solver.openMode(t.lensMode),
+        t.effects,
+    ) as FlowTy & { tag: 'flow' };
+    return {
+        opened,
+        settle: () => {
+            solver.settleOpenLens(opened, loc);
+            // One that writes, as it did, is as replaceable as it was.
+            if (!takes && solver.lensMode(opened.lensMode) === mode)
+                solver.unifyReplaceable(opened.replaceable, t.replaceable, loc);
+        },
+    };
+}
+
+/**
+ * The mode of the lens a call gives, where the callee does not say. As in a definition, only
+ * a function whose borrowed lenses are all read-only gives a read-only one.
+ */
+export const calledResultMode = (borrowed: readonly Ty[], solver: Solver): Ty =>
+    borrowed.length && borrowed.every((mode) => solver.lensMode(mode) === 'read')
+        ? READ_LENS
+        : WRITE_LENS;
+
+/**
+ * Whether `definition` is `v[i]`, which takes a writable lens and gives one, but only picks a
+ * part. The lens it gives may do what the vector's may, so it takes a read-only one too.
+ */
+export const picksPart = (definition: string | undefined): boolean =>
+    definition === `native/${vectorImports.index}`;
+
+/** What says that a lens built from `views` is read-only: any part of it that is. */
+export const readOnlyPart = (views: readonly View[]): ReadOnly | null =>
+    views.find((v) => v.readOnly)?.readOnly ?? null;
 
 /** How a message names the place a lens focuses: `x`, `x.f`, `x[...]`, `f(...)`. */
 export function lensName(n: Lens | Term): string {

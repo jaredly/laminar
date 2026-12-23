@@ -41,6 +41,8 @@ export function wrapperFamily(ctx: LowerContext) {
         returns,
         simpleNative,
         storage,
+        sumParts,
+        sumWriteBack,
         swapElements,
         tagOf,
         tagValue,
@@ -586,12 +588,15 @@ export function wrapperFamily(ctx: LowerContext) {
                 const restoreSignature = cText`${type(unit.id)} ${restore}(void *environment, ${type(replacement)} replacement)`;
                 declarations.push(new Declaration(restore, restoreSignature + ';'));
                 const fallback: Statement[] = [];
-                flush(
-                    'ctx->source',
-                    raw.result,
-                    { expression: 'replacement', layout: replacement },
-                    fallback,
-                );
+                if (sumParts(raw.result))
+                    sumWriteBack('ctx->source', raw.result, 'replacement', fallback);
+                else
+                    flush(
+                        'ctx->source',
+                        raw.result,
+                        { expression: 'replacement', layout: replacement },
+                        fallback,
+                    );
                 helpers.push({
                     name: restore,
                     signature: restoreSignature,

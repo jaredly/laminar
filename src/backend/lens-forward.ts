@@ -99,7 +99,10 @@ export const forwardable = <L extends { layout: string; address?: Expr; heap?: b
     dialect: ForwardDialect,
     lens: Lens<L>,
     arm: { restored?: unknown[] },
+    /** The layout of the arm's lens. */
     id: string,
+    /** The layout of the case's lens, which can be another where one of its arms is scattered. */
+    whole: string = id,
 ): ForwardPlan<L> | undefined => {
     const { storage, layout, parameters, enclosingFinishes, incoming, count } = deps;
     if (arm.restored?.length) return undefined;
@@ -135,7 +138,8 @@ export const forwardable = <L extends { layout: string; address?: Expr; heap?: b
         unmark();
     }
     const d = lens.forwarded ? undefined : storage.get(lens.view);
-    if (silent) {
+    // A lens laid out another way than the case's has to be built again, in the case's layout.
+    if (silent && id === whole) {
         if (lens.forwarded)
             return { kind: 'struct', expression: lens.forwarded.expression, after: afterEnclosing };
         if (

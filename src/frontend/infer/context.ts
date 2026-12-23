@@ -119,8 +119,9 @@ export type View = {
     /**
      * Set when the lens is read-only: its places cannot be written or moved out of. A view of
      * a read-only lens is one, whatever builds it; there is no way to a writable lens from it.
+     * `null` is a lens known to be writable, and absent leaves it to the places it targets.
      */
-    readOnly?: ReadOnly;
+    readOnly?: ReadOnly | null;
     /** The binding that loses the lens if it moves; absent for a temporary. */
     holder?: Binding;
 };

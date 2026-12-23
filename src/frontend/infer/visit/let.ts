@@ -162,7 +162,7 @@ function computedAlias(
     // alias keeps the flag, so every whole-value use of it is checked.
     if (!n.borrowedOwner && view.replaceable) focus.replaceable = view.replaceable;
     // What reads through the focus reads through the places it stands on.
-    focus.root.readOnly = view.readOnly;
+    focus.root.readOnly = view.readOnly ?? undefined;
     focus.root.owners = view.provenance ?? view.targets;
     focus.root.protectedOwners = view.targets;
     focus.root.empty = view.empty?.map((p) => [...p]) ?? [];

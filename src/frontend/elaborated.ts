@@ -178,6 +178,11 @@ export type Elaboration = {
         transitions: [number, number];
         entry: PlaceState[];
         exit: PlaceState[];
+        /**
+         * The type its parameters and body have, where the closure is used as another: `node`
+         * then has the type it is used at.
+         */
+        type?: SemanticType;
     }[];
     /**
      * Expressions that were not checked, each of which is a fatal trap. `node` has no
@@ -324,6 +329,8 @@ export class ElaborationBuilder {
         transitions: [number, number];
         entry: RawState[];
         exit: RawState[];
+        /** Set where the closure was converted (`Inferencer.convert`): what it was before. */
+        type?: Ty;
     }[] = [];
     constructor(readonly context: ElaborationContext) {}
     node(value: object): NodeId {
@@ -579,11 +586,20 @@ export class ElaborationBuilder {
             })),
             ...(this.supplies.size ? { supplies: [...this.supplies] } : {}),
             scopes: this.scopes.map((s) => ({ ...s, exit: s.exit.map(state) })),
-            functions: this.functions.map((f) => ({
-                ...f,
-                entry: f.entry.map(state),
-                exit: f.exit.map(state),
-            })),
+            functions: this.functions.map(({ type: made, ...f }) => {
+                const own = made && type(made);
+                const used = this.records.get(f.node)?.type;
+                const differs =
+                    own &&
+                    used?.tag === 'plain' &&
+                    JSON.stringify(own) !== JSON.stringify(type(used.value));
+                return {
+                    ...f,
+                    entry: f.entry.map(state),
+                    exit: f.exit.map(state),
+                    ...(differs ? { type: own } : {}),
+                };
+            }),
             signature: {
                 quantified,
                 ...(scheme.bounds && { bounds: scheme.bounds }),

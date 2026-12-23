@@ -40,6 +40,8 @@ export function wrapperFamily(ctx: LowerContext) {
         returns,
         simpleNative,
         storage,
+        sumParts,
+        sumWriteBack,
         swapElements,
         table,
         tagOf,
@@ -512,12 +514,15 @@ export function wrapperFamily(ctx: LowerContext) {
                     replacement = endpoint(abi.result, 'replacement');
                 const separate = layout(abi.result).fields.some((f) => f.name === 'replacement');
                 const fallback: Statement[] = [];
-                flush(
-                    'result',
-                    raw.result,
-                    { expression: 'replacement', layout: replacement },
-                    fallback,
-                );
+                if (sumParts(raw.result))
+                    sumWriteBack('result', raw.result, 'replacement', fallback);
+                else
+                    flush(
+                        'result',
+                        raw.result,
+                        { expression: 'replacement', layout: replacement },
+                        fallback,
+                    );
                 helpers.push({
                     signature,
                     body: [

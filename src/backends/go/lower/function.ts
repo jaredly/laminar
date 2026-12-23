@@ -180,7 +180,12 @@ export type FunctionContext = {
         body: Statement[],
         flushIncoming: boolean,
     ) => string;
-    forwardable: (lens: Lens, arm: { restored?: unknown[] }, id: string) => ForwardPlan | undefined;
+    forwardable: (
+        lens: Lens,
+        arm: { restored?: unknown[] },
+        id: string,
+        whole: string,
+    ) => ForwardPlan | undefined;
     leave: (
         error: Expr,
         from: string,
