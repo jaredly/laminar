@@ -465,9 +465,7 @@ describe('checked compilation', () => {
         expect(() => checkSource('other :: (mut a) => mut a\nfn id(mut x) x')).toThrow(
             CompileError,
         );
-        // Production accepts a signature with no definition after it, so this one case reads the
-        // orphan check that the deleted file path applied. It is found by preparing the file.
-        expect(prepareFile(parse('other :: Float')).orphan).toBeDefined();
+        expect(() => checkSource('other :: Float')).toThrow(CompileError);
         const checker = new Checker();
         expect(() =>
             checker.define(expression('fn bad(mut x) x(x)') as Linear & { type: 'fn' }),

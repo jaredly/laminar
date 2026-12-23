@@ -9,7 +9,7 @@ import { ItemCache, sessionOf } from '../src/item-cache.ts';
 import { runTests, checkSource, CompileError } from './backend/checked-source.ts';
 import { captureUses } from '../src/frontend/captures.ts';
 import { prepareFile } from '../src/frontend/dependencies.ts';
-import { isTypeDecl, type Linear, type TopItem } from '../src/frontend/ast.ts';
+import type { Linear, TopItem } from '../src/frontend/ast.ts';
 
 const items = (source: string): TopItem[] => {
     const report = parseSource(source);
@@ -2523,16 +2523,9 @@ describe('the signature of a constant', () => {
         expect(codes('type P := Int\nimpl P {\n const x = 1\n y :: Int\n }')).toEqual([
             'orphan-declaration',
         ]);
-        // Production accepts a signature that a later signature or type leaves unimplemented (see
-        // docs/tasks/orphan-signatures-accepted.md). These two cases keep the refusal that the deleted file path
-        // made, as preparation finds it: an item that a pending signature is waiting for.
-        const refusesSignature = (source: string) =>
-            prepare(source).items.some(
-                ({ item, pending }) =>
-                    pending !== undefined && (item.type === 'decl' || isTypeDecl(item)),
-            );
-        expect(refusesSignature('a :: Int\nb :: Int\nconst b = 1')).toBe(true);
-        expect(refusesSignature('x :: Int\ntype T := Int\nconst x = 1')).toBe(true);
+        expect(codes('a :: Int\nb :: Int\nconst b = 1')).toEqual(['orphan-declaration']);
+        expect(codes('a :: Int\nb :: Int')).toEqual(['orphan-declaration', 'orphan-declaration']);
+        expect(codes('x :: Int\ntype T := Int\nconst x = 1')).toEqual([]);
     });
 
     it('goes with a constant that is refused', () => {

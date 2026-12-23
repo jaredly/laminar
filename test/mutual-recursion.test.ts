@@ -241,9 +241,12 @@ fn f() { 1 }`);
 });
 
 describe('orphan signatures', () => {
-    it('keep their handling in source checking', () => {
-        expect(sourceCode('f :: () => Int')).toBe('accepted');
-        expect(sourceCode('f :: () => Int\ng :: () => Int\nfn g() { 1 }')).toBe('accepted');
+    it('are refused wherever they are left', () => {
+        expect(sourceCode('f :: () => Int')).toBe('orphan-declaration');
+        expect(sourceCode('f :: () => Int\ng :: () => Int\nfn g() { 1 }')).toBe(
+            'orphan-declaration',
+        );
+        // A type between a signature and its function does not part them.
         expect(sourceCode('f :: () => Int\ntype T := Int\nfn f() { 1 }')).toBe('accepted');
         expect(sourceCode('f :: () => Int\ntest "t" { () }')).toBe('orphan-declaration');
         expect(sourceCode('f :: () => Int\n1')).toBe('declaration-name');
