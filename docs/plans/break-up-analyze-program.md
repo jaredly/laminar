@@ -227,6 +227,8 @@ Status: complete.
   the same name, the mark is wrong. Try to reproduce it when deferring. If it is real, fix it in a
   second commit with a test, by adding the mark only when the current file declares the type.
 
+Status: complete.
+
 ## Phase 7: publishing (simple)
 
 - Create `publish.ts` with one function for each part of the interface: `sourceTypes` (with

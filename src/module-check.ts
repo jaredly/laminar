@@ -9,10 +9,16 @@ import type { SplitOptions } from './check-options.ts';
 import type { SourceUnit } from './sources.ts';
 import type { Diagnostic } from './diagnostics.ts';
 import type { CheckedInterface } from './frontend/check.ts';
-import type { ModuleExport, ModuleInterface, UnitBindings } from './module-interface.ts';
+import type { ModuleInterface, UnitBindings } from './module-interface.ts';
 import { addInterface, mergeImports, type ProgramMetadata } from './module-check/metadata.ts';
 import { poisonRefused, resolveImports } from './module-check/imports.ts';
 import { UnitNames } from './module-check/names.ts';
+import {
+    checkPublished,
+    collectExports,
+    findLeaks,
+    withdrawLeaks,
+} from './module-check/exports.ts';
 import {
     displayNames,
     importChains,
@@ -22,19 +28,16 @@ import {
 } from './module-check/report.ts';
 import { declarationIdentity, decodeDeclarationIdentity } from './frontend/identity.ts';
 import { preludeTypes } from './frontend/builtins.ts';
-import { schemaModuleId } from './frontend/schema-library.ts';
 import { importScheme } from './core/ir-scheme.ts';
 import { lowerTypedProgram } from './typed-ir/lower-typed.ts';
 import { finalizeConstants } from './finalize-constants.ts';
 import { resolveMethodEvidence } from './specialize/method-evidence.ts';
 import { constantPool, type ConstantPool } from './constants.ts';
 import type { AnalysisDefinition } from './frontend/elaborated.ts';
-import { mapFlow, mapType, type Ty } from './frontend/types.ts';
 import { Inferencer, type TypeDefinition } from './frontend/infer.ts';
 import type { IRScheme } from './typed-ir/typed-ir.ts';
 import { comparableUnions } from './frontend/constraints.ts';
 import { typeOf } from './frontend/identity.ts';
-import { inferredExports } from './published.ts';
 import type { ItemChecking } from './frontend/item-graph.ts';
 import type { LoweringMemo, OptimizationMemo } from './cache-types.ts';
 import { CheckKeyer } from './frontend/check-keyer.ts';
@@ -220,27 +223,12 @@ export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedPr
                     ? declaration.path.slice(1).join('.')
                     : undefined;
             };
-            const unpublished = new Map<string, Diagnostic>();
+            let unpublished = new Map<string, Diagnostic>();
             for (const [name, cause] of checked.poisoned) {
                 const path = publicPath(name);
                 if (path !== undefined) unpublished.set(path, report([cause])[0]!);
             }
-            const exports = new Map<string, ModuleExport>();
-            if (unit.typeName) {
-                const add = (name: string, kind: ModuleExport['kind'], loc: number) => {
-                    if (name !== unit.typeName && !name.startsWith(`${unit.typeName}.`)) return;
-                    const path =
-                        name === unit.typeName ? '' : name.slice(unit.typeName!.length + 1);
-                    exports.set(path, {
-                        identity: identity(name),
-                        kind,
-                        loc,
-                        constant: originalNames.constants.has(name),
-                    });
-                };
-                originalNames.types.forEach((loc, name) => add(name, 'type', loc));
-                originalNames.members.forEach((loc, name) => add(name, 'value', loc));
-            }
+            let exports = collectExports(unit, originalNames);
             unpublished.forEach((_, path) => exports.delete(path));
             const publicValues = new Set(
                 [...exports.values()].filter((e) => e.kind === 'value').map((e) => e.identity),
@@ -265,100 +253,36 @@ export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedPr
             const aliases = new Inferencer(undefined, undefined, undefined, allTypes, {
                 aliasDefinitions: metadata.implementation.types,
             });
-            const leaks: Diagnostic[] = [];
-            /** The private types each public path exposes. */
-            const exposes = (exp: ModuleExport) => {
-                const hidden = new Set<string>();
-                const inspect = (type: Ty) =>
-                    mapType(type, (t) => {
-                        if (
-                            t.tag === 'con' &&
-                            decodeDeclarationIdentity(t.name) &&
-                            !reachable.has(t.name)
-                        )
-                            hidden.add(t.name);
-                        return undefined;
-                    });
-                if (exp.kind === 'value') {
-                    const scheme = checked.interface.values.get(exp.identity)!.scheme;
-                    inspect(scheme.body);
-                    scheme.constraints?.forEach((constraint) => inspect(constraint.type));
-                } else {
-                    const definition = checked.interface.types.get(exp.identity)!;
-                    if (definition.kind === 'nominal') {
-                        if (!definition.opaque) inspect(definition.backing);
-                    } else if (definition.kind === 'alias')
-                        mapFlow(aliases.nominal.aliasBody(exp.identity), inspect);
-                }
-                return hidden;
+            const scope = {
+                values: checked.interface.values,
+                types: checked.interface.types,
+                aliases,
             };
-            const leaking = new Map<string, Diagnostic>();
-            for (const [path, exp] of exports) {
-                for (const name of exposes(exp)) {
-                    const declaration = decodeDeclarationIdentity(name)!;
-                    const privateName = declaration.path.join('.');
-                    const loc = originalNames.types.get(privateName);
-                    const leak: Diagnostic = {
-                        stage: 'type',
-                        code: 'private-type-leak',
-                        message: `Public \`${unit.typeName}${path ? '.' + path : ''}\` exposes private nominal type \`${privateName}\``,
-                        primary: {
-                            sourceId: unit.source.id,
-                            span: { start: exp.loc, end: exp.loc + 1 },
-                        },
-                        related:
-                            loc === undefined
-                                ? []
-                                : [
-                                      {
-                                          sourceId: declaration.sourceId,
-                                          span: {
-                                              start: loc,
-                                              end: loc + privateName.split('.').at(-1)!.length,
-                                          },
-                                          label: 'private nominal type declared here',
-                                      },
-                                  ],
-                        help: [
-                            'Expose the nominal declaration through its declaring module’s impl, or use a public type in this interface',
-                        ],
-                    };
-                    leaks.push(leak);
-                    if (!leaking.has(path)) leaking.set(path, leak);
-                }
-            }
+            const { leaks, leaking } = findLeaks(unit, originalNames, exports, reachable, scope);
             if (leaks.length && !defer) throw CompileError.inSources(graph.sources, leaks);
             if (leaks.length) {
                 diagnostics.push(...report(leaks));
-                // Withdrawing a type can leave others exposing it, which are withdrawn too.
-                while (leaking.size) {
-                    for (const [path, leak] of leaking) {
-                        const exp = exports.get(path)!;
-                        if (exp.kind === 'type') reachable.delete(exp.identity);
-                        exports.delete(path);
-                        unpublished.set(path, report([leak])[0]!);
-                    }
-                    const [cause] = leaking.values();
-                    leaking.clear();
-                    for (const [path, exp] of exports)
-                        if (exposes(exp).size) leaking.set(path, cause!);
-                }
-            }
-            // The compiler-supplied Schema module is trusted; it is not a user library.
-            if (check.published && unit.typeName && unit.source.id !== schemaModuleId) {
-                const unspecified = inferredExports({
-                    sourceId: unit.source.id,
-                    items: ownItems,
+                const withdrawn = withdrawLeaks(
                     exports,
-                    publicName: (path) => (path ? `${unit.typeName}.${path}` : unit.typeName!),
-                    values: checked.interface.values,
-                    types: new Map([...metadata.implementation.types, ...allTypes]),
-                    named: new Set(types.values()),
-                });
-                if (unspecified.length && !defer)
-                    throw CompileError.inSources(graph.sources, report(unspecified));
-                diagnostics.push(...report(unspecified));
+                    reachable,
+                    unpublished,
+                    leaking,
+                    scope,
+                    report,
+                );
+                exports = withdrawn.exports;
+                unpublished = withdrawn.unpublished;
             }
+            const unspecified = checkPublished(unit, !!check.published, {
+                items: ownItems,
+                exports,
+                values: checked.interface.values,
+                types: new Map([...metadata.implementation.types, ...allTypes]),
+                named: new Set(types.values()),
+            });
+            if (unspecified.length && !defer)
+                throw CompileError.inSources(graph.sources, report(unspecified));
+            diagnostics.push(...report(unspecified));
             bindings.set(unit, {
                 // A poisoned name has no definition to export to a host.
                 values: new Map(
