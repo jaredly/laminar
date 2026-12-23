@@ -252,6 +252,7 @@ named intermediate values. In order of value:
    exports, finds private-type leaks, builds schemas and publishes an interface. These steps are
    nearly independent, and it sits on every compile path. It also casts `ReadonlyMap` to `Map` in
    eight places to update `metadata`, whose declared type is wrong while it is being built.
+   Plan: [Break up `analyzeProgram`](../plans/break-up-analyze-program.md).
 2. **`lowerWasm`**, one function per instruction, alongside the fix for finding 1.
 3. **`emitOptimizedTs`**, separating the decision about how each function is emitted from printing.
 4. **The C and Go contexts**, split into four or five cohesive objects (naming, layout queries,
