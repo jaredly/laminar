@@ -1,21 +1,17 @@
-import { verifyIR } from '@/src/verification.ts';
 import {
     maxCollectionBytes,
     maxCollectionLength,
     arrayResourceMessage,
 } from '@/src/resource-limits.ts';
+import { reportingName } from '@/src/reporting.ts';
 import { runtimeDefinition } from '@/src/runtime-services.ts';
 import { requireImport } from '@/src/runtime-imports.ts';
-import { targetConfig, wasmEncoderVersion, BackendDiagnostic } from '@/src/backend/target.ts';
-import { verifyConcreteProgram } from '@/src/concrete-ir/verify-concrete.ts';
 import {
     concreteBlocks,
-    type ConcreteABI,
     type ConcreteBlock,
     type ConcreteCode,
     type ConcreteInstruction,
     type ConcreteProgram,
-    type ConcreteWrapper,
 } from '@/src/concrete-ir/concrete-ir.ts';
 import {
     positions,
@@ -24,7 +20,7 @@ import {
     type Cleanup,
     type UnwindStep,
 } from '@/src/typed-ir/typed-ir.ts';
-import { reportingName, reportingDescriptors } from '@/src/reporting.ts';
+
 import {
     call,
     f64,
@@ -36,46 +32,17 @@ import {
     ins,
     set,
     type Instruction as I,
-    type ValueType,
     type WasmFunction,
     type WasmModule,
 } from './syntax.ts';
+import { load, store, op, at, add, global, globalSet, drop, ret } from './runtime.ts';
 import {
-    BRIDGE_VERSION,
-    TRAP_WIRE_DEPTH,
-    HEADER_BYTES,
-    HOST_IMPORT_MODULE,
-    HOST_IMPORT_NAME,
-    MAX_BRIDGE_FRAME_BYTES,
-    STATUS_DECLARED_ERROR,
-    STATUS_OK,
-    fixedWidth,
-    type WasmWireRecord,
-    type WasmWireValue,
-    DEFAULT_MAX_MEMORY_PAGES,
-} from './bridge.ts';
-import { LM_WIRE_MAX_DEPTH } from '@/src/backend/boundary-wire.ts';
-import {
-    runtime,
-    load,
-    store,
-    op,
-    at,
-    add,
-    global,
-    globalSet,
-    drop,
-    ret,
-    trap,
-    reborrowTarget,
-    reborrowTargetName,
-} from './runtime.ts';
-import { Builder, blockLoop, each, eachCons } from './lower/builder.ts';
-import {
+    checkOptions,
+    finishModule,
+    startModule,
     type WasmLowering,
     type WasmOptions,
     children,
-    constructorTag,
     layout,
     lensLayout,
     literal,
@@ -88,119 +55,34 @@ import {
     unsupported,
     variantLayout,
 } from './lower/module.ts';
-import { clone, disposer, display, equality, printer } from './lower/values.ts';
+
+/**
+ * Direct concrete-IR lowering. Values use an execution-scoped, boxed wasm32 representation.
+ * All computation and control flow execute in Wasm; the host only formats scalar output.
+ */ import { Builder, blockLoop, each } from './lower/builder.ts';
+import { clone, disposer, display, equality } from './lower/values.ts';
+import { addEntries } from './lower/entries.ts';
+import { lowerHostWrapper } from './lower/wire.ts';
 
 /**
  * Direct concrete-IR lowering. Values use an execution-scoped, boxed wasm32 representation.
  * All computation and control flow execute in Wasm; the host only formats scalar output.
  */
 export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): WasmModule {
-    targetConfig(program.target);
-    if (program.target.abi !== 'wasm' || program.target.toolchain.version !== wasmEncoderVersion)
-        throw new BackendDiagnostic(
-            'invalid-target',
-            'Direct Wasm requires the current wasmTarget() profile',
-        );
-    if (verifyIR) verifyConcreteProgram(program);
-    const max = options.maxMemoryPages ?? DEFAULT_MAX_MEMORY_PAGES;
-    if (!Number.isInteger(max) || max < 1 || max > 32767)
-        throw new BackendDiagnostic('invalid-wasm-memory', 'maxMemoryPages must be in [1, 32767]');
-    const boundary = options.boundary;
-    if (options.singleValue && (options.dispatch || options.exitCode || boundary))
-        throw new BackendDiagnostic(
-            'invalid-wasm-options',
-            'A single result value is incompatible with dispatch, an exit status and a platform boundary',
-        );
-    if (options.singleValue && program.entries.length !== 1)
-        throw new BackendDiagnostic(
-            'invalid-wasm-options',
-            'A single result value requires exactly one entry',
-        );
-    const module: WasmModule = {
-        imports: [
-            { name: 'print_number', params: ['f64'], results: [] },
-            { name: 'print_int', params: ['i64'], results: [] },
-            { name: 'print_word', params: ['i64', 'i32'], results: [] },
-            { name: 'print_char', params: ['i32'], results: [] },
-            { name: 'print_string', params: ['i32', 'i32'], results: [] },
-            { name: 'write_string', params: ['i32', 'i32'], results: [] },
-            { name: 'string_equal', params: ['i32', 'i32', 'i32', 'i32'], results: ['i32'] },
-            { name: 'format_number', params: ['f64'], results: ['i32'] },
-            { name: 'format_int', params: ['i64'], results: ['i32'] },
-            { name: 'format_word', params: ['i64'], results: ['i32'] },
-            { name: 'format_char', params: ['i32'], results: ['i32'] },
-            { name: 'quote_string', params: ['i32', 'i32'], results: ['i32'] },
-            { name: 'remainder', params: ['f64', 'f64'], results: ['f64'] },
-            { name: 'putchar', params: ['i32'], results: [] },
-            { name: 'trap', params: ['i32'], results: [] },
-            ...(options.singleValue
-                ? [
-                      { name: 'result_begin', params: [], results: [] },
-                      { name: 'result_end', params: [], results: [] },
-                  ]
-                : []),
-        ].map((i) => ({ ...i, module: 'laminar' })) as WasmModule['imports'],
-        functions: [],
-        globals: [
-            { name: 'heap', value: 16, mutable: true },
-            { name: 'error', value: 0, mutable: true },
-            { name: 'rng', value: -1831433054, mutable: true },
-        ],
-        memory: { min: 1, max },
-        table: [],
-        data: [],
-        exports: [
-            { name: 'allocate', kind: 'function', value: 'allocate' },
-            { name: 'memory', kind: 'memory', value: '' },
-            { name: 'main', kind: 'function', value: 'main' },
-            { name: 'heap', kind: 'global', value: 'heap' },
-            { name: 'rng', kind: 'global', value: 'rng' },
-        ],
-    };
-    if (boundary) {
-        // Boundary mode replaces standalone `main` with private bridge exports.
-        module.exports = module.exports.filter((entry) => entry.name !== 'main');
-        module.globals.push(
-            { name: 'bridge_version', value: BRIDGE_VERSION, mutable: false },
-            { name: 'bridge_cursor', value: 0, mutable: true },
-            { name: 'bridge_end', value: 0, mutable: true },
-        );
-        module.exports.push(
-            { name: 'bridge_version', kind: 'global', value: 'bridge_version' },
-            { name: 'reset', kind: 'function', value: 'reset' },
-        );
-        if (boundary.hosts.length)
-            module.imports.push({
-                module: HOST_IMPORT_MODULE,
-                name: HOST_IMPORT_NAME,
-                params: ['i32', 'i32', 'i32'],
-                results: ['i32'],
-            });
-    }
-    runtime(module);
-    const low: WasmLowering = {
-        program,
-        options,
-        module,
-        layouts: new Map(program.layouts.map((l) => [l.id, l])),
-        abis: new Map(program.abis.map((a) => [a.id, a])),
-        codes: new Map(program.code.map((c, n) => [c.id, `code${n}`])),
-        wrappers: new Map(program.wrappers.map((w, n) => [w.id, `wrapper${n}`])),
-        tagNames: [
-            ...new Set(
-                program.layouts
-                    .filter((l) => l.kind === 'union')
-                    .flatMap((l) => l.fields.map((f) => f.name)),
-            ),
-        ].sort(),
-        descriptors: reportingDescriptors(program.semantic.program.nominalTypes),
-        dataEnd: 16,
-        printerNames: new Map(),
-        cloneNames: new Map(),
-        equalityNames: new Map(),
-        displayNames: new Map(),
-        disposeNames: new Map(),
-    };
+    const maxPages = checkOptions(program, options);
+    const low = startModule(program, options, maxPages);
+    lowerFunctions(low);
+    addEntries(low);
+    return finishModule(low);
+}
+
+/**
+ * Lowers the concrete code and the wrappers into `low.module`. The closures here share one scope
+ * (`native` and `block` take the function context), so they stay together until their phases move
+ * them out.
+ */
+function lowerFunctions(low: WasmLowering): void {
+    const program = low.program;
     function raise(b: Builder, name: string, payload = unit): void {
         const spelling = low.tagNames.find((n) => reportingName(n) === name) ?? name;
         b.emit(globalSet('error', call('make_union', i32(tag(low, spelling)), payload)));
@@ -564,554 +446,6 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
             return box(value);
         }
         return unsupported(`Native import ${definition}`);
-    }
-
-    // ---- Private bridge (boundary mode) -------------------------------------------------------
-    // Every distinct wire type (structure plus concrete layout ids) gets a lazily generated trio
-    // of helpers `bridge_size_N`, `bridge_write_N` and `bridge_read_N`. The frame cursor and end
-    // live in two private mutable globals so the helpers recurse without multi-value returns.
-    // Encoding is size-then-write into one arena frame.
-    /** A vector of zero-width elements is capped at this many elements (mirrors `bridge.ts`). */
-    const ZERO_WIDTH_ELEMENT_CAP = 2 ** 24;
-    const frameCap = i64(BigInt(MAX_BRIDGE_FRAME_BYTES));
-    const bridgeCursor = () => global('bridge_cursor');
-    const bridgeEnd = () => global('bridge_end');
-    const bridgeAdvance = (bytes: I) => globalSet('bridge_cursor', add(bridgeCursor(), bytes));
-    const u32Wide = (value: I): I => op('i64.extend_i32_u', value);
-    type BridgeHelpers = { id: number; size?: string; write?: string; read?: string };
-    const bridgeTypes = new Map<string, BridgeHelpers>();
-    // Recursive nominals (`ref` wires) are named definitions: one helper trio per definition, called
-    // by every position of it with the level one deeper. The level is an argument (`p1` of the
-    // size and write helpers, `p0` of the read helper), never state, so nothing needs unwinding;
-    // a definition's helper traps 9 when the level passes the cap.
-    const wireDefinitions = boundary?.definitions ?? [];
-    const wireMaxDepth = boundary?.maxDepth ?? LM_WIRE_MAX_DEPTH;
-    const resolveWire = (wire: WasmWireValue): WasmWireValue =>
-        wire.tag === 'ref'
-            ? (wireDefinitions[wire.id] ?? unsupported(`Unknown wire definition ${wire.id}`))
-            : wire;
-    /** The level a helper of `wire` runs at when its caller is at `depth`. */
-    const nextDepth = (wire: WasmWireValue, depth: I): I =>
-        wire.tag === 'ref' ? add(depth, i32(1)) : depth;
-    const requireWireDepth = (b: Builder, wire: WasmWireValue, depth: I): void => {
-        if (wire.tag === 'ref')
-            b.emit(iff(op('i32.gt_u', depth, i32(wireMaxDepth)), trap(TRAP_WIRE_DEPTH)));
-    };
-    const bridgeHelpers = (wire: WasmWireValue): BridgeHelpers => {
-        const key = wire.tag === 'ref' ? `ref:${wire.id}` : JSON.stringify(wire);
-        let entry = bridgeTypes.get(key);
-        if (!entry) bridgeTypes.set(key, (entry = { id: bridgeTypes.size }));
-        return entry;
-    };
-
-    /** The smallest encoded width of one value; mirrors `minimumWidth` in `bridge.ts`. */
-    function bridgeMinWidth(wire: WasmWireValue, open: readonly number[] = []): number {
-        switch (wire.tag) {
-            case 'scalar':
-                return fixedWidth(wire)!;
-            case 'string':
-            case 'bytes':
-            case 'vector':
-                return 4;
-            case 'record':
-                return wire.fields.reduce(
-                    (sum, field) => sum + bridgeMinWidth(field.type, open),
-                    0,
-                );
-            case 'union':
-                return Math.min(
-                    ...wire.cases.map(
-                        (c) => 4 + c.payload.reduce((s, p) => s + bridgeMinWidth(p, open), 0),
-                    ),
-                );
-            case 'ref':
-                // Mirrors `minimumWidth` in `bridge.ts`: nothing while its own definition is open.
-                return open.includes(wire.id)
-                    ? 0
-                    : bridgeMinWidth(resolveWire(wire), [...open, wire.id]);
-        }
-    }
-
-    /** Trap 7 unless `bytes` bytes remain between the cursor and the frame end. */
-    function requireBridgeBytes(b: Builder, bytes: I): void {
-        b.emit(
-            iff(
-                op(
-                    'i32.or',
-                    op('i32.gt_u', bridgeCursor(), bridgeEnd()),
-                    op('i32.lt_u', op('i32.sub', bridgeEnd(), bridgeCursor()), bytes),
-                ),
-                trap(7),
-            ),
-        );
-    }
-
-    /** The positional payload references of a union box `p`, for a case with `count` payloads. */
-    const unionItems = (p: I, count: number): I[] =>
-        count === 0
-            ? []
-            : count === 1
-              ? [load(p, 4)]
-              : Array.from({ length: count }, (_, n) => load(load(p, 4), n * 4));
-
-    /**
-     * The field tuple of a record value. A nominal record is a one-case union box `[tag, tuple]`
-     * (its concrete constructor is `wire.nominal`); any other record is the tuple itself.
-     */
-    const recordFields = (wire: WasmWireRecord, p: I): I =>
-        wire.nominal !== undefined ? load(p, 4) : p;
-
-    /** Encoded size (an i64 expression) of one boxed value. */
-    const bridgeSizeOf = (wire: WasmWireValue, value: I, depth: I): I => {
-        const width = fixedWidth(wire);
-        return width === undefined
-            ? call(bridgeSize(wire), value, nextDepth(wire, depth))
-            : i64(BigInt(width));
-    };
-
-    function bridgeSize(reference: WasmWireValue): string {
-        const entry = bridgeHelpers(reference);
-        if (entry.size) return entry.size;
-        const name = (entry.size = `bridge_size_${entry.id}`);
-        const wire = resolveWire(reference);
-        const fn = func(name, 2, ['i64']),
-            b = new Builder(fn),
-            p = get('p0'),
-            d = get('p1');
-        low.module.functions.push(fn);
-        requireWireDepth(b, reference, d);
-        const total = b.local('i64');
-        const grow = (amount: I) => {
-            b.emit(set(total, op('i64.add', get(total), amount)));
-            b.emit(iff(op('i64.gt_u', get(total), frameCap), trap(8)));
-        };
-        switch (wire.tag) {
-            case 'scalar':
-                b.emit(i64(BigInt(fixedWidth(wire)!)));
-                return name;
-            case 'string':
-            case 'bytes':
-                b.emit(op('i64.add', u32Wide(load(p, 4)), i64(4n)));
-                return name;
-            case 'vector':
-                b.emit(set(total, i64(4n)));
-                if (wire.container === 'list')
-                    eachCons(b, tag(low, 'cons'), p, (pair) =>
-                        grow(bridgeSizeOf(wire.element, load(pair), d)),
-                    );
-                else
-                    each(b, load(p, 4), (k) =>
-                        grow(
-                            bridgeSizeOf(
-                                wire.element,
-                                load(add(load(p), op('i32.mul', k, i32(4)))),
-                                d,
-                            ),
-                        ),
-                    );
-                break;
-            case 'record':
-                b.emit(set(total, i64(0n)));
-                wire.fields.forEach((field, n) =>
-                    grow(bridgeSizeOf(field.type, load(recordFields(wire, p), n * 4), d)),
-                );
-                break;
-            case 'union':
-                for (const entry of wire.cases) {
-                    const side = b.into(() => {
-                        b.emit(set(total, i64(4n)));
-                        unionItems(p, entry.payload.length).forEach((item, n) =>
-                            grow(bridgeSizeOf(entry.payload[n]!, item, d)),
-                        );
-                        b.emit(ret(get(total)));
-                    });
-                    b.emit(iff(op('i32.eq', load(p), i32(constructorTag(low, entry.name))), side));
-                }
-                // A tag outside the declared cases is unreachable after type checking.
-                b.trap(4);
-                return name;
-        }
-        b.emit(get(total));
-        return name;
-    }
-
-    /** Write one boxed value of `wire`, which is `depth` levels deep, at the cursor. */
-    const bridgeWriteOf = (wire: WasmWireValue, value: I, depth: I): I =>
-        call(bridgeWrite(wire), value, nextDepth(wire, depth));
-
-    function bridgeWrite(reference: WasmWireValue): string {
-        const entry = bridgeHelpers(reference);
-        if (entry.write) return entry.write;
-        const name = (entry.write = `bridge_write_${entry.id}`);
-        const wire = resolveWire(reference);
-        const fn = func(name, 2, []),
-            b = new Builder(fn),
-            p = get('p0'),
-            d = get('p1');
-        low.module.functions.push(fn);
-        requireWireDepth(b, reference, d);
-        const put = (store: string, value: I, width: number) => {
-            b.emit(ins(store, [bridgeCursor(), value]));
-            b.emit(bridgeAdvance(i32(width)));
-        };
-        switch (wire.tag) {
-            case 'scalar':
-                switch (wire.scalar) {
-                    case 'unit':
-                        break;
-                    case 'bool':
-                    case 'u8':
-                        put('i32.store8', load(p), 1);
-                        break;
-                    case 'u32':
-                        put('i32.store', load(p), 4);
-                        break;
-                    case 'int':
-                    case 'u64':
-                        put('i64.store', ins('i64.load', [p]), 8);
-                        break;
-                    case 'float':
-                        put('f64.store', ins('f64.load', [p]), 8);
-                        break;
-                }
-                break;
-            case 'string': {
-                const length = b.save(load(p, 4));
-                b.emit(store(bridgeCursor(), length));
-                b.emit(ins('memory.copy', [add(bridgeCursor(), i32(4)), load(p), length]));
-                b.emit(bridgeAdvance(add(i32(4), length)));
-                break;
-            }
-            case 'bytes': {
-                const count = b.save(load(p, 4));
-                b.emit(store(bridgeCursor(), count));
-                b.emit(bridgeAdvance(i32(4)));
-                each(b, count, (k) =>
-                    b.emit(
-                        ins('i32.store8', [
-                            add(bridgeCursor(), k),
-                            load(load(add(load(p), op('i32.mul', k, i32(4))))),
-                        ]),
-                    ),
-                );
-                b.emit(bridgeAdvance(count));
-                break;
-            }
-            case 'vector': {
-                if (wire.container === 'list') {
-                    // The count prefix comes first on the wire, so count the chain, then write it.
-                    const count = b.local();
-                    b.emit(set(count, i32(0)));
-                    eachCons(b, tag(low, 'cons'), p, () =>
-                        b.emit(set(count, add(get(count), i32(1)))),
-                    );
-                    b.emit(store(bridgeCursor(), get(count)));
-                    b.emit(bridgeAdvance(i32(4)));
-                    eachCons(b, tag(low, 'cons'), p, (pair) =>
-                        b.emit(bridgeWriteOf(wire.element, load(pair), d)),
-                    );
-                    break;
-                }
-                const count = b.save(load(p, 4));
-                b.emit(store(bridgeCursor(), count));
-                b.emit(bridgeAdvance(i32(4)));
-                each(b, count, (k) =>
-                    b.emit(
-                        bridgeWriteOf(
-                            wire.element,
-                            load(add(load(p), op('i32.mul', k, i32(4)))),
-                            d,
-                        ),
-                    ),
-                );
-                break;
-            }
-            case 'record':
-                wire.fields.forEach((field, n) =>
-                    b.emit(bridgeWriteOf(field.type, load(recordFields(wire, p), n * 4), d)),
-                );
-                break;
-            case 'union':
-                for (const entry of wire.cases) {
-                    const side = b.into(() => {
-                        b.emit(store(bridgeCursor(), i32(entry.discriminator)));
-                        b.emit(bridgeAdvance(i32(4)));
-                        unionItems(p, entry.payload.length).forEach((item, n) =>
-                            b.emit(bridgeWriteOf(entry.payload[n]!, item, d)),
-                        );
-                        b.emit(ins('return'));
-                    });
-                    b.emit(iff(op('i32.eq', load(p), i32(constructorTag(low, entry.name))), side));
-                }
-                b.trap(4);
-                break;
-        }
-        return name;
-    }
-
-    /** Read one boxed value of `wire` at the cursor; unit needs no helper call. */
-    const bridgeReadOf = (b: Builder, wire: WasmWireValue, depth: I): I =>
-        (wire.tag === 'scalar' && wire.scalar === 'unit') ||
-        // An empty record lowers to the unit layout and encodes as nothing.
-        (wire.tag === 'record' && wire.fields.length === 0 && wire.nominal === undefined)
-            ? unit
-            : b.save(call(bridgeRead(wire), nextDepth(wire, depth)));
-
-    function bridgeRead(reference: WasmWireValue): string {
-        const entry = bridgeHelpers(reference);
-        if (entry.read) return entry.read;
-        const name = (entry.read = `bridge_read_${entry.id}`);
-        const wire = resolveWire(reference);
-        const fn = func(name, 1),
-            b = new Builder(fn),
-            d = get('p0');
-        low.module.functions.push(fn);
-        requireWireDepth(b, reference, d);
-        const fixed = (type: ValueType, loadOp: string, width: number) => {
-            requireBridgeBytes(b, i32(width));
-            const value = b.scalar(ins(loadOp, [bridgeCursor()]), type);
-            b.emit(bridgeAdvance(i32(width)));
-            b.emit(value);
-        };
-        switch (wire.tag) {
-            case 'scalar':
-                switch (wire.scalar) {
-                    case 'unit':
-                        b.emit(unit);
-                        break;
-                    case 'bool':
-                    case 'u8':
-                        fixed('i32', 'i32.load8_u', 1);
-                        break;
-                    case 'u32':
-                        fixed('i32', 'i32.load', 4);
-                        break;
-                    case 'int':
-                    case 'u64':
-                        fixed('i64', 'i64.load', 8);
-                        break;
-                    case 'float':
-                        fixed('f64', 'f64.load', 8);
-                        break;
-                }
-                break;
-            case 'string': {
-                requireBridgeBytes(b, i32(4));
-                const length = b.save(load(bridgeCursor()));
-                b.emit(bridgeAdvance(i32(4)));
-                requireBridgeBytes(b, length);
-                const bytes = b.save(call('allocate', length));
-                // The result is built first: its words come out before the copy and the advance.
-                const packed = b.words([bytes, length]);
-                b.emit(ins('memory.copy', [bytes, bridgeCursor(), length]));
-                b.emit(bridgeAdvance(length));
-                b.emit(packed);
-                break;
-            }
-            case 'bytes': {
-                requireBridgeBytes(b, i32(4));
-                const count = b.save(load(bridgeCursor()));
-                b.emit(bridgeAdvance(i32(4)));
-                requireBridgeBytes(b, count);
-                // Guest Vector(U8) is unpacked: one boxed slot per byte.
-                const data = b.save(call('allocate', op('i32.mul', count, i32(4))));
-                each(b, count, (k) => {
-                    const box = b.scalar(ins('i32.load8_u', [add(bridgeCursor(), k)]), 'i32');
-                    b.emit(store(add(data, op('i32.mul', k, i32(4))), box));
-                });
-                // As for a string, the result is built before the advance.
-                const packed = b.words([data, count]);
-                b.emit(bridgeAdvance(count));
-                b.emit(packed);
-                break;
-            }
-            case 'vector': {
-                requireBridgeBytes(b, i32(4));
-                const count = b.save(load(bridgeCursor()));
-                b.emit(bridgeAdvance(i32(4)));
-                const minimum = bridgeMinWidth(wire.element);
-                // A claimed count must fit the remaining bytes; zero-width elements get a cap.
-                b.emit(
-                    iff(
-                        minimum > 0
-                            ? op(
-                                  'i64.gt_u',
-                                  op('i64.mul', u32Wide(count), i64(BigInt(minimum))),
-                                  u32Wide(op('i32.sub', bridgeEnd(), bridgeCursor())),
-                              )
-                            : op('i32.gt_u', count, i32(ZERO_WIDTH_ELEMENT_CAP)),
-                        trap(7),
-                    ),
-                );
-                if (wire.container === 'list') {
-                    // Build the chain front to back: each new cell is linked through the previous
-                    // cell's tail slot, so a list of any length decodes in O(1) stack. The tail
-                    // slot starts at the root and ends holding a fresh `nil`.
-                    const root = b.words([i32(0)]);
-                    const tail = b.local();
-                    b.emit(set(tail, root));
-                    each(b, count, () => {
-                        const head = bridgeReadOf(b, wire.element, d);
-                        const pair = b.words([head, i32(0)]);
-                        const cell = b.save(call('make_union', i32(tag(low, 'cons')), pair));
-                        b.emit(store(get(tail), cell));
-                        b.emit(set(tail, add(pair, i32(4))));
-                    });
-                    b.emit(store(get(tail), call('make_union', i32(tag(low, 'nil')), unit)));
-                    b.emit(load(root));
-                    break;
-                }
-                const data = b.save(call('allocate', op('i32.mul', count, i32(4))));
-                each(b, count, (k) => {
-                    const item = bridgeReadOf(b, wire.element, d);
-                    b.emit(store(add(data, op('i32.mul', k, i32(4))), item));
-                });
-                b.emit(b.words([data, count]));
-                break;
-            }
-            case 'record': {
-                const fields = wire.fields.map((field) => bridgeReadOf(b, field.type, d));
-                const tuple = fields.length ? b.words(fields) : unit;
-                // A nominal record wraps its tuple in the one-case union box.
-                b.emit(
-                    wire.nominal !== undefined
-                        ? call('make_union', i32(tag(low, wire.nominal)), tuple)
-                        : tuple,
-                );
-                break;
-            }
-            case 'union': {
-                requireBridgeBytes(b, i32(4));
-                const discriminator = b.save(load(bridgeCursor()));
-                b.emit(bridgeAdvance(i32(4)));
-                for (const entry of wire.cases) {
-                    const side = b.into(() => {
-                        const items = entry.payload.map((payload) => bridgeReadOf(b, payload, d));
-                        const reference =
-                            items.length === 0
-                                ? unit
-                                : items.length === 1
-                                  ? items[0]!
-                                  : b.words(items);
-                        const made = b.save(
-                            call('make_union', i32(constructorTag(low, entry.name)), reference),
-                        );
-                        b.emit(ret(made));
-                    });
-                    b.emit(iff(op('i32.eq', discriminator, i32(entry.discriminator)), side));
-                }
-                // An unknown discriminator is a malformed frame.
-                b.trap(7);
-                break;
-            }
-        }
-        return name;
-    }
-
-    /**
-     * The encoded size of a top-level bridge payload as an i32, trapping 8 past the frame cap.
-     * Nested helpers check as they accumulate; this covers fixed-width, string and bytes values.
-     */
-    function bridgeFrameSize(b: Builder, sizes: I[]): I {
-        const total = b.save(
-            sizes.reduce((sum, size) => op('i64.add', sum, size), i64(0n)),
-            'i64',
-        );
-        b.emit(iff(op('i64.gt_u', total, frameCap), trap(8)));
-        return b.save(op('i32.wrap_i64', total));
-    }
-
-    /** Trap 7 unless `[start, start + length)` lies inside linear memory and starts past zero. */
-    function guardBridgeFrame(b: Builder, start: I, length: I): void {
-        const memoryBytes = () => op('i32.shl', ins('memory.size'), i32(16));
-        b.emit(
-            iff(
-                op(
-                    'i32.or',
-                    op('i32.lt_u', start, i32(8)),
-                    op(
-                        'i32.or',
-                        op('i32.gt_u', start, memoryBytes()),
-                        op('i32.gt_u', length, op('i32.sub', memoryBytes(), start)),
-                    ),
-                ),
-                trap(7),
-            ),
-        );
-    }
-
-    /** Point the decoder at `[start, start + length)`. */
-    const bridgeFrame = (b: Builder, start: I, length: I): void => {
-        b.emit(globalSet('bridge_cursor', start));
-        b.emit(globalSet('bridge_end', add(start, length)));
-    };
-    /** Trap 7 unless the decoder consumed its frame exactly. */
-    const requireBridgeConsumed = (b: Builder): void => {
-        b.emit(iff(op('i32.ne', bridgeCursor(), bridgeEnd()), trap(7)));
-    };
-    /** Trap 8 when a frame length exceeds the cap (the loader enforces the same limit). */
-    const requireBridgeCap = (b: Builder, length: I): void => {
-        b.emit(iff(op('i32.gt_u', length, i32(MAX_BRIDGE_FRAME_BYTES)), trap(8)));
-    };
-
-    /**
-     * A hosted wrapper: encode the boxed arguments into an arena argument frame, call the private
-     * import, then decode its outcome. Status 0 returns a fresh boxed result; status 1 maps the
-     * one-based canonical discriminator to the concrete union tag by case name and sets `error`.
-     * The caller owns the wrapper's arguments, so they are not disposed here.
-     */
-    function lowerHostWrapper(
-        b: Builder,
-        wrapper: Extract<ConcreteWrapper, { kind: 'host' }>,
-        abi: ConcreteABI,
-        args: I[],
-    ): I {
-        const host = boundary?.hosts.find((entry) => entry.definition === wrapper.definition);
-        if (!host)
-            return unsupported(`Missing bridge plan for hosted operation ${wrapper.definition}`);
-        if (host.parameters.length !== args.length || abi.arguments.length !== args.length)
-            return unsupported(`Hosted operation ${wrapper.definition} lost a parameter`);
-
-        const frameLength = bridgeFrameSize(
-            b,
-            host.parameters.map((wire, index) => bridgeSizeOf(wire, args[index]!, i32(0))),
-        );
-        const frame = b.save(call('allocate', frameLength));
-        b.emit(globalSet('bridge_cursor', frame));
-        host.parameters.forEach((wire, index) => b.emit(bridgeWriteOf(wire, args[index]!, i32(0))));
-
-        const response = b.save(call(HOST_IMPORT_NAME, i32(host.operationId), frame, frameLength));
-        guardBridgeFrame(b, response, i32(HEADER_BYTES));
-        const payloadLength = b.save(load(response));
-        const status = b.save(load(response, 4));
-        const payload = add(response, i32(HEADER_BYTES));
-        requireBridgeCap(b, payloadLength);
-        guardBridgeFrame(b, payload, payloadLength);
-
-        const ok = b.into(() => {
-            bridgeFrame(b, payload, payloadLength);
-            const result = b.save(bridgeReadOf(b, host.result, i32(0)));
-            requireBridgeConsumed(b);
-            b.emit(ret(result));
-        });
-        b.emit(iff(op('i32.eq', status, i32(STATUS_OK)), ok));
-
-        // A declared error's payload is a union value over the operation's error row; decoding
-        // it builds the same union box a program's own `raise` would, so unwinding is unchanged.
-        const declared = b.into(() => {
-            if (host.errors) {
-                bridgeFrame(b, payload, payloadLength);
-                const error = b.save(bridgeReadOf(b, host.errors, i32(0)));
-                requireBridgeConsumed(b);
-                b.emit(globalSet('error', error));
-                b.emit(ret(unit));
-            } else b.trap(7);
-        });
-        b.emit(iff(op('i32.eq', status, i32(STATUS_DECLARED_ERROR)), declared));
-
-        // Any other status is malformed.
-        b.trap(7);
-        return unit;
     }
 
     type Context = {
@@ -1675,12 +1009,11 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
     const constantUnits = new Set(
         program.semantic.program.units.filter((u) => u.constant).map((u) => u.id),
     );
-    const kept: { reader: string; build: string; pool: string }[] = [];
     for (const c of program.code) {
         const reader = low.codes.get(c.id)!;
         const permanent = c.function !== undefined && constantUnits.has(c.unit);
         if (permanent && c.parameters.length === 0)
-            kept.push({ reader, build: `${reader}_build`, pool: `${reader}_pool` });
+            low.constants.push({ reader, build: `${reader}_build`, pool: `${reader}_pool` });
         const fn = func(
                 permanent && c.parameters.length === 0 ? `${reader}_build` : reader,
                 c.parameters.length + 1,
@@ -1752,149 +1085,8 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
         } else if (w.kind === 'adapt-lens-result')
             b.emit(call(low.wrappers.get(w.source)!, get('p0'), ...args));
         else if (w.kind === 'host') {
-            if (!boundary) unsupported('Hosted platform operations');
-            b.emit(lowerHostWrapper(b, w, abi, args));
+            if (!low.options.boundary) unsupported('Hosted platform operations');
+            b.emit(lowerHostWrapper(low, b, w, abi, args));
         } else unsupported('Hosted platform operations');
     }
-    for (const { reader, pool } of kept) {
-        const read = func(reader, 1);
-        read.body = [global(pool)];
-        low.module.functions.push(read);
-        low.module.globals.push({ name: pool, value: 0, mutable: true });
-    }
-    const arenaStart = Math.ceil(low.dataEnd / 8) * 8;
-    if (arenaStart >= max * 65536)
-        throw new BackendDiagnostic(
-            'wasm-static-data-too-large',
-            'Static data exceeds the memory limit',
-        );
-    low.module.memory.min = Math.max(1, Math.ceil(arenaStart / 65536));
-    low.module.globals.find((g) => g.name === 'heap')!.value = arenaStart;
-    // Where a run starts allocating: past the constants, which are made before any run.
-    let arenaBase: I = i32(arenaStart);
-    if (kept.length) {
-        low.module.globals.push({ name: 'base', value: arenaStart, mutable: true });
-        arenaBase = global('base');
-        const start = func('constants_start', 0, []);
-        start.body = [
-            ...kept.map(({ build, pool }) => globalSet(pool, call(build, i32(0)))),
-            globalSet('base', global('heap')),
-        ];
-        low.module.functions.push(start);
-        low.module.start = 'constants_start';
-    }
-    if (boundary) {
-        for (const [n, entry] of boundary.entries.entries()) {
-            const thunk = func(`entry_${n}`, 2, ['i32']),
-                tb = new Builder(thunk);
-            low.module.functions.push(thunk);
-            low.module.exports.push({ name: thunk.name, kind: 'function', value: thunk.name });
-            const code = low.codes.get(program.entries[entry.entry] ?? '');
-            if (!code) return unsupported(`Entry ${entry.symbol} has no concrete code`);
-            // The loader has already called reset; the thunk must not reset the arena. It does own
-            // the per-entry guest state, so a repeatable instance starts every entry from the same
-            // state: no pending error and no stale decoder window from an earlier entry. (`heap` is
-            // the loader's reset; `rng` deliberately continues, as a stream of draws should.)
-            tb.emit(globalSet('error', i32(0)));
-            tb.emit(globalSet('bridge_cursor', i32(0)));
-            tb.emit(globalSet('bridge_end', i32(0)));
-            guardBridgeFrame(tb, get('p0'), get('p1'));
-            requireBridgeCap(tb, get('p1'));
-            bridgeFrame(tb, get('p0'), get('p1'));
-            const values = entry.parameters.map((wire) => bridgeReadOf(tb, wire, i32(0)));
-            requireBridgeConsumed(tb);
-            const value = tb.save(call(code, i32(0), ...values));
-            // Encode before disposing, and before the loader's reset: the outcome lives in the arena.
-            const outcomeOf = (status: number, size: I, write: () => void): I => {
-                const length = bridgeFrameSize(tb, [size]);
-                const outcome = tb.save(call('allocate', add(i32(HEADER_BYTES), length)));
-                tb.emit(store(outcome, length));
-                tb.emit(store(outcome, i32(status), 4));
-                tb.emit(globalSet('bridge_cursor', add(outcome, i32(HEADER_BYTES))));
-                write();
-                return outcome;
-            };
-            if (entry.errors) {
-                const errors = entry.errors;
-                if (!errors.layout)
-                    return unsupported(`Entry ${entry.symbol} has no concrete error layout`);
-                // The declared row's union: the helpers find the case by tag (trap 4 if the tag
-                // is not in the row), write its discriminator and payloads, and the box is
-                // disposed and `error` cleared once the outcome is complete. No user code can see
-                // the pending error here: wire types are plain data, so neither encoding nor
-                // disposing one reaches a closure or a lens cleanup.
-                const failure = tb.into(() => {
-                    const outcome = outcomeOf(
-                        STATUS_DECLARED_ERROR,
-                        bridgeSizeOf(errors, global('error'), i32(0)),
-                        () => tb.emit(bridgeWriteOf(errors, global('error'), i32(0))),
-                    );
-                    tb.emit(drop(call(disposer(low, errors.layout), global('error'))));
-                    tb.emit(globalSet('error', i32(0)));
-                    tb.emit(ret(outcome));
-                });
-                tb.emit(iff(global('error'), failure));
-            } else tb.emit(iff(global('error'), trap(4)));
-            if (!entry.result.layout)
-                return unsupported(`Entry ${entry.symbol} has no concrete result layout`);
-            const outcome = outcomeOf(STATUS_OK, bridgeSizeOf(entry.result, value, i32(0)), () =>
-                tb.emit(bridgeWriteOf(entry.result, value, i32(0))),
-            );
-            tb.emit(drop(call(disposer(low, entry.result.layout), value)));
-            tb.emit(outcome);
-        }
-    } else {
-        if (options.exitCode && (options.dispatch || program.entries.length !== 1))
-            unsupported('An exit status requires exactly one entry');
-        const main = func('main', options.dispatch ? 1 : 0, options.exitCode ? ['i32'] : []),
-            b = new Builder(main);
-        low.module.functions.push(main);
-        if (options.dispatch)
-            b.emit(iff(op('i32.ge_u', get('p0'), i32(program.entries.length)), trap(6)));
-        for (const [n, entry] of program.entries.entries()) {
-            const c = program.code.find((c) => c.id === entry)!;
-            if (c.parameters.length) unsupported('Entry parameters need an explicit host adapter');
-            const body = b.into(() => {
-                const value = b.save(call(low.codes.get(entry)!, i32(0)));
-                b.emit(iff(global('error'), trap(4)));
-                if (options.exitCode) {
-                    if (layout(low, c.body.layout).kind !== 'i64')
-                        unsupported('An exit status requires Int');
-                    const status = b.save(op('i32.wrap_i64', ins('i64.load', [value])));
-                    b.emit(drop(call(disposer(low, c.body.layout), value)));
-                    b.emit(status);
-                } else {
-                    b.emit(options.singleValue ? call('result_begin') : call('putchar', i32(30)));
-                    b.emit(call(printer(low, c.body.layout), value));
-                    b.emit(options.singleValue ? call('result_end') : call('putchar', i32(10)));
-                    b.emit(drop(call(disposer(low, c.body.layout), value)));
-                }
-            });
-            if (options.dispatch) b.emit(iff(op('i32.eq', get('p0'), i32(n)), body));
-            else body.forEach((one) => b.emit(one));
-        }
-        main.body.unshift(globalSet('heap', arenaBase), globalSet('error', i32(0)));
-        main.body.push(globalSet('heap', arenaBase));
-    }
-    if (boundary) {
-        // The loader calls reset before it allocates the argument frame, and again after copying
-        // an outcome. It is the only place the arena is rewound in boundary mode.
-        const reset = func('reset', 0, []);
-        reset.body = [globalSet('heap', arenaBase), globalSet('error', i32(0))];
-        low.module.functions.push(reset);
-    }
-    // The canonicalizing helper is private and needs no import, export, table entry or
-    // allocation. Emit it only when a lowered body calls it, so programs without reborrows do
-    // not grow. The encoder resolves calls by name, so appending it last is fine.
-    const references = (body: I[]): boolean =>
-        body.some(
-            (i) =>
-                (i.op === 'call' && i.immediate === reborrowTargetName) ||
-                references(i.args) ||
-                references(i.then ?? []) ||
-                references(i.else ?? []),
-        );
-    if (low.module.functions.some((f) => references(f.body)))
-        low.module.functions.push(reborrowTarget());
-    return module;
 }

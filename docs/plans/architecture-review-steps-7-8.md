@@ -196,7 +196,7 @@ Target layout, in `src/backends/wasm/lower/`:
   list disposer. Keep the label names, which the snapshot text contains.
 - Add `WasmLowering`. Move `values.ts` out.
 
-### Phase 5: the bridge and the entries (simple)
+### Phase 5: the bridge and the entries (simple) — complete
 
 - Move `wire.ts` out, with one function per wire kind for size, write and read. The memo per wire type stays.
 - Move `entries.ts` out, with `main`, the entry thunks, `reset` and constants as separate functions.

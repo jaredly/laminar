@@ -5,7 +5,9 @@ import type {
 } from '@/src/concrete-ir/concrete-ir.ts';
 import { reportingDescriptors, reportingName } from '@/src/reporting.ts';
 import { decodeLiteral } from '@/src/typed-ir/typed-ir.ts';
-import { BackendDiagnostic } from '@/src/backend/target.ts';
+import { BackendDiagnostic, targetConfig, wasmEncoderVersion } from '@/src/backend/target.ts';
+import { verifyIR } from '@/src/verification.ts';
+import { verifyConcreteProgram } from '@/src/concrete-ir/verify-concrete.ts';
 import {
     f64,
     i32,
@@ -15,7 +17,14 @@ import {
     type ValueType,
     type WasmModule,
 } from '../syntax.ts';
-import type { WasmBoundary } from '../bridge.ts';
+import {
+    BRIDGE_VERSION,
+    DEFAULT_MAX_MEMORY_PAGES,
+    HOST_IMPORT_MODULE,
+    HOST_IMPORT_NAME,
+    type WasmBoundary,
+} from '../bridge.ts';
+import { reborrowTarget, reborrowTargetName, runtime } from '../runtime.ts';
 import type { Builder } from './builder.ts';
 
 export type WasmOptions = {
@@ -63,7 +72,16 @@ export type WasmLowering = {
     readonly equalityNames: Map<string, string>;
     readonly displayNames: Map<string, string>;
     readonly disposeNames: Map<string, string>;
+    /** The memory bound, in pages. */
+    readonly maxPages: number;
+    /** Bridge helpers by wire type. Only boundary mode fills it. */
+    readonly bridges: Map<string, BridgeHelpers>;
+    /** Each constant's reader, the function that builds it, and the global that keeps its value. */
+    readonly constants: { reader: string; build: string; pool: string }[];
 };
+
+/** The helpers for one wire type. A missing name is made the first time the helper is needed. */
+export type BridgeHelpers = { id: number; size?: string; write?: string; read?: string };
 
 export const unit = i32(8);
 
@@ -149,3 +167,150 @@ export const scalarType = (low: WasmLowering, id: string): ValueType =>
 
 export const scalarRead = (low: WasmLowering, id: string, p: I): I =>
     ins(`${scalarType(low, id)}.load`, [p]);
+
+/**
+ * Rejects what cannot be lowered, and returns the memory bound in pages. Each check says what
+ * it refuses, so an invalid combination of options is an error before any code is made.
+ */
+export function checkOptions(program: ConcreteProgram, options: WasmOptions): number {
+    targetConfig(program.target);
+    if (program.target.abi !== 'wasm' || program.target.toolchain.version !== wasmEncoderVersion)
+        throw new BackendDiagnostic(
+            'invalid-target',
+            'Direct Wasm requires the current wasmTarget() profile',
+        );
+    if (verifyIR) verifyConcreteProgram(program);
+    const max = options.maxMemoryPages ?? DEFAULT_MAX_MEMORY_PAGES;
+    if (!Number.isInteger(max) || max < 1 || max > 32767)
+        throw new BackendDiagnostic('invalid-wasm-memory', 'maxMemoryPages must be in [1, 32767]');
+    const boundary = options.boundary;
+    if (options.singleValue && (options.dispatch || options.exitCode || boundary))
+        throw new BackendDiagnostic(
+            'invalid-wasm-options',
+            'A single result value is incompatible with dispatch, an exit status and a platform boundary',
+        );
+    if (options.singleValue && program.entries.length !== 1)
+        throw new BackendDiagnostic(
+            'invalid-wasm-options',
+            'A single result value requires exactly one entry',
+        );
+    return max;
+}
+
+/**
+ * The module before any code: its imports, memory, globals and exports, the additions a platform
+ * boundary makes, and the runtime.
+ */
+export function startModule(
+    program: ConcreteProgram,
+    options: WasmOptions,
+    maxPages: number,
+): WasmLowering {
+    const boundary = options.boundary;
+    const module: WasmModule = {
+        imports: [
+            { name: 'print_number', params: ['f64'], results: [] },
+            { name: 'print_int', params: ['i64'], results: [] },
+            { name: 'print_word', params: ['i64', 'i32'], results: [] },
+            { name: 'print_char', params: ['i32'], results: [] },
+            { name: 'print_string', params: ['i32', 'i32'], results: [] },
+            { name: 'write_string', params: ['i32', 'i32'], results: [] },
+            { name: 'string_equal', params: ['i32', 'i32', 'i32', 'i32'], results: ['i32'] },
+            { name: 'format_number', params: ['f64'], results: ['i32'] },
+            { name: 'format_int', params: ['i64'], results: ['i32'] },
+            { name: 'format_word', params: ['i64'], results: ['i32'] },
+            { name: 'format_char', params: ['i32'], results: ['i32'] },
+            { name: 'quote_string', params: ['i32', 'i32'], results: ['i32'] },
+            { name: 'remainder', params: ['f64', 'f64'], results: ['f64'] },
+            { name: 'putchar', params: ['i32'], results: [] },
+            { name: 'trap', params: ['i32'], results: [] },
+            ...(options.singleValue
+                ? [
+                      { name: 'result_begin', params: [], results: [] },
+                      { name: 'result_end', params: [], results: [] },
+                  ]
+                : []),
+        ].map((i) => ({ ...i, module: 'laminar' })) as WasmModule['imports'],
+        functions: [],
+        globals: [
+            { name: 'heap', value: 16, mutable: true },
+            { name: 'error', value: 0, mutable: true },
+            { name: 'rng', value: -1831433054, mutable: true },
+        ],
+        memory: { min: 1, max: maxPages },
+        table: [],
+        data: [],
+        exports: [
+            { name: 'allocate', kind: 'function', value: 'allocate' },
+            { name: 'memory', kind: 'memory', value: '' },
+            { name: 'main', kind: 'function', value: 'main' },
+            { name: 'heap', kind: 'global', value: 'heap' },
+            { name: 'rng', kind: 'global', value: 'rng' },
+        ],
+    };
+    if (boundary) {
+        // Boundary mode replaces standalone `main` with private bridge exports.
+        module.exports = module.exports.filter((entry) => entry.name !== 'main');
+        module.globals.push(
+            { name: 'bridge_version', value: BRIDGE_VERSION, mutable: false },
+            { name: 'bridge_cursor', value: 0, mutable: true },
+            { name: 'bridge_end', value: 0, mutable: true },
+        );
+        module.exports.push(
+            { name: 'bridge_version', kind: 'global', value: 'bridge_version' },
+            { name: 'reset', kind: 'function', value: 'reset' },
+        );
+        if (boundary.hosts.length)
+            module.imports.push({
+                module: HOST_IMPORT_MODULE,
+                name: HOST_IMPORT_NAME,
+                params: ['i32', 'i32', 'i32'],
+                results: ['i32'],
+            });
+    }
+    runtime(module);
+    return {
+        program,
+        options,
+        module,
+        layouts: new Map(program.layouts.map((l) => [l.id, l])),
+        abis: new Map(program.abis.map((a) => [a.id, a])),
+        codes: new Map(program.code.map((c, n) => [c.id, `code${n}`])),
+        wrappers: new Map(program.wrappers.map((w, n) => [w.id, `wrapper${n}`])),
+        tagNames: [
+            ...new Set(
+                program.layouts
+                    .filter((l) => l.kind === 'union')
+                    .flatMap((l) => l.fields.map((f) => f.name)),
+            ),
+        ].sort(),
+        descriptors: reportingDescriptors(program.semantic.program.nominalTypes),
+        dataEnd: 16,
+        printerNames: new Map(),
+        cloneNames: new Map(),
+        equalityNames: new Map(),
+        displayNames: new Map(),
+        disposeNames: new Map(),
+        maxPages,
+        bridges: new Map(),
+        constants: [],
+    };
+}
+
+/** The canonicalizing helper, last, if a lowered body calls it. */
+export function finishModule(low: WasmLowering): WasmModule {
+    // The canonicalizing helper is private and needs no import, export, table entry or
+    // allocation. Emit it only when a lowered body calls it, so programs without reborrows do
+    // not grow. The encoder resolves calls by name, so appending it last is fine.
+    const references = (body: I[]): boolean =>
+        body.some(
+            (i) =>
+                (i.op === 'call' && i.immediate === reborrowTargetName) ||
+                references(i.args) ||
+                references(i.then ?? []) ||
+                references(i.else ?? []),
+        );
+    if (low.module.functions.some((f) => references(f.body)))
+        low.module.functions.push(reborrowTarget());
+    return low.module;
+}
