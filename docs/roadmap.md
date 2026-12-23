@@ -71,6 +71,8 @@ duplicate logs/handoffs are not separate tasks.
 
 - [ ] [Direct Wasm runs handlers with a stale error](tasks/wasm-stale-error-in-handlers.md) — A miscompile: a `try` reached from a `catch` or a cleanup can run its own handler when nothing threw. Fix this first.
 
+- [ ] [Fix the tests that already fail](tasks/existing-test-failures.md) — 24 known failures with eight causes. Two are bugs: an opaque constant that throws when read through an alias, and an incremental tree-sitter parse that differs from a fresh one.
+
 - [ ] [Random differential tests for Wasm and TypeScript](tasks/wasm-ts-random-differential-tests.md) — The generators that find the bug above run only on C and Go. Land it with the fix.
 
 - [ ] [Hot reload: natural next steps](tasks/hot-reload-next-steps.md) — TypeScript hot reload in the CLI first, then a compiled-backend control channel and a native C (or Wasm instead of Go) target. Step 1 is not implemented; [docs/hot-reload.md](hot-reload.md) still lists compiled TypeScript as not hot-reloadable from the CLI.
