@@ -2524,7 +2524,7 @@ describe('the signature of a constant', () => {
             'orphan-declaration',
         ]);
         // Production accepts a signature that a later signature or type leaves unimplemented (see
-        // the report of this phase). These two cases keep the refusal that the deleted file path
+        // docs/tasks/orphan-signatures-accepted.md). These two cases keep the refusal that the deleted file path
         // made, as preparation finds it: an item that a pending signature is waiting for.
         const refusesSignature = (source: string) =>
             prepare(source).items.some(

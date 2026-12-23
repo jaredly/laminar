@@ -21,7 +21,6 @@ import { TypeDiagnostic, printScheme } from '../src/frontend/types.ts';
 import { checkSource, CompileError } from './backend/checked-source.ts';
 import type { Linear, TopItem } from '../src/frontend/ast.ts';
 import { rootDefinition } from './root-identity.ts';
-import { typedProgram } from './backend/typed-program.ts';
 
 const items = (source: string): TopItem[] => {
     const report = parseSource(source);
@@ -334,11 +333,15 @@ sum(Link.To(Node.{value: 1, next: To(Node.{value: 2, next: End})}))`,
             'type Children(a) = List(Node(a))',
             'type Node(a) := {value: a, children: Children(a)}',
         ];
-        // Production checking reports an internal error for an alias of a prelude type such as
-        // `List` (see the report of this phase), though it accepted this family before. So these
-        // two cases check through the `Checker` until that is fixed.
         for (const source of bothOrders(family, 'Node.{value: 1, children: []}'))
-            expect(() => typedProgram(source)).not.toThrow();
+            expect(() => run(source)).not.toThrow();
+        // An alias of a prelude type is expanded again to be kept for presentation.
+        for (const alias of [
+            'type L = List(Int)',
+            'type L(a) = Option(a)',
+            'type L = Option(List(Int))',
+        ])
+            expect(() => run(`${alias}\n1`)).not.toThrow();
         expect(() => run('type A = B\ntype B = (Int, C)\ntype C = Int\n1')).not.toThrow();
     });
 
