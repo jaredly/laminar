@@ -186,7 +186,7 @@ Target layout, in `src/backends/wasm/lower/`:
 | `instructions.ts`, `calls.ts`, `branches.ts` | one function per instruction |
 | `functions.ts`, `entries.ts` | code and wrappers; `main`, entry thunks, `reset` and constants |
 
-### Phase 4: the builder and shared state (simple)
+### Phase 4: the builder and shared state (simple) — complete
 
 - Make `Builder.body` private. Add `emit(one)`, `trap(code)` and `into(() => ...)`, which returns what was
   emitted inside it. `into` replaces the 28 places that swap `b.body` by hand, and most `new Builder(fn, [])`.

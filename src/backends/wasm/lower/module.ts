@@ -1,0 +1,151 @@
+import type {
+    ConcreteABI,
+    ConcreteLayout,
+    ConcreteProgram,
+} from '@/src/concrete-ir/concrete-ir.ts';
+import { reportingDescriptors, reportingName } from '@/src/reporting.ts';
+import { decodeLiteral } from '@/src/typed-ir/typed-ir.ts';
+import { BackendDiagnostic } from '@/src/backend/target.ts';
+import {
+    f64,
+    i32,
+    i64,
+    ins,
+    type Instruction as I,
+    type ValueType,
+    type WasmModule,
+} from '../syntax.ts';
+import type { WasmBoundary } from '../bridge.ts';
+import type { Builder } from './builder.ts';
+
+export type WasmOptions = {
+    /** Hard bound on the execution arena, in 64KiB pages. */ maxMemoryPages?: number;
+    dispatch?: boolean;
+    /** Return a single Int entry as an i32 status instead of writing the result protocol. */
+    exitCode?: boolean;
+    /**
+     * Report the single entry's value through bracketed `result_begin`/`result_end` imports
+     * instead of the U+001E/newline text protocol, so the host can keep program stdout and the
+     * result apart. The printer's structure is unchanged; the host tags its numeric imports and
+     * the callable placeholder is the object `{"$":"function"}`. Incompatible with `dispatch`,
+     * `exitCode` and `boundary`, and it needs exactly one entry.
+     */
+    singleValue?: boolean;
+    /**
+     * An explicit platform boundary. When present, the module exports entry thunks and the private
+     * bridge instead of standalone `main`; hosted operations lower through `laminar_host.host_call`.
+     */
+    boundary?: WasmBoundary;
+};
+
+/**
+ * What lowering reads and grows for one module. The helpers that work on it are top-level
+ * functions that take it first, so this type holds state only.
+ */
+export type WasmLowering = {
+    readonly program: ConcreteProgram;
+    readonly options: WasmOptions;
+    readonly module: WasmModule;
+    /** Layouts by id. `endpoint` adds the `read:` layouts it invents. */
+    readonly layouts: Map<string, ConcreteLayout>;
+    readonly abis: Map<string, ConcreteABI>;
+    /** The function name of each concrete code (`code${n}`) and wrapper (`wrapper${n}`). */
+    readonly codes: Map<string, string>;
+    readonly wrappers: Map<string, string>;
+    /** Union case names, sorted. A name's tag is its index here plus one. */
+    readonly tagNames: string[];
+    readonly descriptors: ReturnType<typeof reportingDescriptors>;
+    /** The first free byte of static data. */
+    dataEnd: number;
+    /** One helper per layout, named by how many were made before it. */
+    readonly printerNames: Map<string, string>;
+    readonly cloneNames: Map<string, string>;
+    readonly equalityNames: Map<string, string>;
+    readonly displayNames: Map<string, string>;
+    readonly disposeNames: Map<string, string>;
+};
+
+export const unit = i32(8);
+
+export const unsupported = (message: string): never => {
+    throw new BackendDiagnostic('unsupported-wasm', message);
+};
+
+export const layout = (low: WasmLowering, id: string): ConcreteLayout =>
+    low.layouts.get(id) ?? unsupported(`Unknown layout ${id}`);
+
+export const tag = (low: WasmLowering, name: string): number => {
+    const n = low.tagNames.indexOf(name);
+    return n < 0 ? unsupported(`Unknown constructor ${name}`) : n + 1;
+};
+
+/**
+ * The concrete tag for a checked-error case name. The canonical case name is the host-facing
+ * identity; the concrete union's tag numbering is independent, so resolve it exactly as
+ * `raise` does (through the reporting name).
+ */
+export const constructorTag = (low: WasmLowering, name: string): number =>
+    tag(low, low.tagNames.find((n) => reportingName(n) === name) ?? name);
+
+/** The index of a static function in the table, from one. Slot zero is null. */
+export const table = (low: WasmLowering, name: string): number => {
+    const names = low.module.table;
+    let n = names.indexOf(name);
+    if (n < 0) {
+        n = names.length;
+        names.push(name);
+    }
+    return n + 1;
+};
+
+/** Static bytes for a string, and the boxed string that points at them. */
+export const text = (low: WasmLowering, b: Builder, value: string): I => {
+    const bytes = new TextEncoder().encode(value),
+        offset = low.dataEnd;
+    low.module.data.push({ offset, bytes });
+    low.dataEnd += bytes.length;
+    return b.words([i32(offset), i32(bytes.length)]);
+};
+
+export const literal = (b: Builder, v: Parameters<typeof decodeLiteral>[0] | boolean | null): I => {
+    if (v === null) return unit;
+    if (typeof v === 'boolean') return b.scalar(i32(Number(v)), 'i32');
+    const decoded = decodeLiteral(v);
+    if (typeof decoded === 'number') return b.scalar(f64(decoded), 'f64');
+    if (typeof decoded === 'bigint') return b.scalar(i64(decoded), 'i64');
+    if (decoded.kind === 'char') return b.scalar(i32(decoded.code), 'i32');
+    return b.scalar(
+        decoded.type === 'U64' ? i64(BigInt.asIntN(64, decoded.value)) : i32(Number(decoded.value)),
+        decoded.type === 'U64' ? 'i64' : 'i32',
+    );
+};
+
+export const variant = (low: WasmLowering, id: string, name: string) =>
+    layout(low, id).fields.find((f) => f.name === name) ?? unsupported(`No variant ${name}`);
+
+export const variantLayout = (low: WasmLowering, id: string, name: string): string => {
+    const f = variant(low, id, name);
+    return 'layout' in f && f.layout ? f.layout : unsupported('Missing payload');
+};
+
+export const children = (low: WasmLowering, id: string): string[] =>
+    layout(low, id).fields.map((f) =>
+        'layout' in f && f.layout ? f.layout : unsupported('Not a data field'),
+    );
+
+/** The layout of a vector's or a `read:` box's element, which is its only field. */
+export const element = (low: WasmLowering, id: string): string =>
+    (layout(low, id).fields[0] as { layout: string }).layout;
+
+export const lensLayout = (low: WasmLowering, id: string): boolean =>
+    layout(low, id).origin.kind === 'lens';
+
+export const scalarType = (low: WasmLowering, id: string): ValueType =>
+    ['i64', 'u64'].includes(layout(low, id).kind)
+        ? 'i64'
+        : layout(low, id).kind === 'f64'
+          ? 'f64'
+          : 'i32';
+
+export const scalarRead = (low: WasmLowering, id: string, p: I): I =>
+    ins(`${scalarType(low, id)}.load`, [p]);
