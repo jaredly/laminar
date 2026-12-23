@@ -120,7 +120,7 @@ is not a layout key.
 
 ## Part B: step 7
 
-### Phase 2: say what a layout is (simple)
+### Phase 2: say what a layout is (simple) — complete
 
 ```ts
 export type LayoutOrigin =
@@ -339,3 +339,14 @@ Tests for phases 11 to 13: `test/c/` or `test/go/`, `backend-reachable`, `backen
   directories is over 150. A flat switch or table may be longer.
 - `LowerContext`, `FunctionContext` and their forwarding arrows are gone.
 - The comparison finds no difference in any target or variant.
+
+## Found on the way
+
+- The Wasm `read:` layouts from `endpoint` take origin `aggregate`, as the plan says, but keep their made-up
+  key `[null,null,"data"]`, because keys keep their text. They are not in `program.layouts`, so the verifier
+  never checks the pair. Giving them a key derived from the origin needs the target identity in the Wasm
+  lowering; left for later.
+- `layoutReportingDescriptor` used to throw on a `read:` layout (`JSON.parse` of the missing type). It now
+  returns no descriptor. Nothing is known to reach that path.
+- `test/backend-lens-storage.test.ts` and `test/boundary/union-plan.test.ts` cast hand-made layouts to
+  `ConcreteLayout` without an origin. They type-check and do not read the origin, so they were left alone.

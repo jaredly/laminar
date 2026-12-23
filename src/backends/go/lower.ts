@@ -174,7 +174,7 @@ export function lowerGo(
     const layout = (id: string): ConcreteLayout =>
         boxedUnion(id) !== undefined
             ? // A pointer, which nothing looks inside of: see `boxLayout`.
-              { id, key: id, kind: 'bool', fields: [] }
+              { id, key: id, origin: { kind: 'synthetic' }, kind: 'bool', fields: [] }
             : layouts.get(id)!;
     /** The one case of a union with a single case, which a wrapper is. */
     const onlyCase = (id: string) =>
@@ -1013,7 +1013,7 @@ export function lowerGo(
     // storage. Execute the entry for its effects without introducing a local.
     const printedValue = (id: string): boolean => {
         const l = layout(id);
-        if (layoutReportingDescriptor(l.key, descriptors)) return false;
+        if (layoutReportingDescriptor(l, descriptors)) return false;
         return l.kind === 'unit'
             ? false
             : l.kind === 'record'

@@ -9,7 +9,7 @@ import {
 } from './layout-definitions.ts';
 import { mapSemantic } from '../typed-ir/typed-ir.ts';
 import { BackendDiagnostic, targetKey } from '../backend/target.ts';
-import { concreteName, sumLensFields } from './concrete-layouts.ts';
+import { concreteName, physicalLayoutKey, sumLensFields } from './concrete-layouts.ts';
 import { memberKey, representationKey } from '../representations/representation-key.ts';
 import { verifyRepresentations } from '../representations/verify-representations.ts';
 import { nestedBlocks, typeKey, type IRBlock } from '../typed-ir/typed-ir.ts';
@@ -62,6 +62,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
     const target = targetKey(p.target);
     if (target !== targetKey(p.semantic.target))
         fail('Concrete target differs from semantic target');
+    const nominalSchemas = p.analysis.layoutDefinitions ?? [];
     const ls = unique(p.layouts, (l) => l.id, 'layout'),
         abis = unique(p.abis, (a) => a.id, 'ABI'),
         ws = unique(p.wrappers, (w) => w.id, 'wrapper'),
@@ -90,15 +91,17 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
         eq(l.fields, fields, 'Incorrect concrete storage fields');
     };
     for (const l of ls.values()) {
-        if (l.id !== concreteName('layout', l.key)) fail('Noncanonical physical layout ID');
-        let parts: unknown[];
+        if (!l.origin || l.origin.kind === 'synthetic') fail('Physical layout without an origin');
+        // The origin is the fact. Rebuilding its key also checks the target and the data type's
+        // identity, since both are part of the key.
+        let key: string;
         try {
-            parts = JSON.parse(l.key);
+            key = physicalLayoutKey(target, l.origin, nominalSchemas);
         } catch {
-            return fail('Malformed physical layout key');
+            return fail('Malformed physical layout origin');
         }
-        if (parts[0] !== 'physical-layout' || parts[1] !== target)
-            fail('Wrong-target physical layout');
+        if (l.key !== key || l.id !== concreteName('layout', key))
+            fail('Physical layout key does not match its origin');
         if (!isScalarStorage(l.kind) && !['unit', 'record', 'union', 'vector'].includes(l.kind))
             fail('Unknown concrete storage kind');
         unique(l.fields, (f) => f.name, 'layout field');
@@ -145,7 +148,6 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
         if (a.key !== key || a.id !== concreteName('abi', key)) fail('Noncanonical call ABI');
     }
     const unitType: SemanticType = { tag: 'tuple', items: [] };
-    const nominalSchemas = p.analysis.layoutDefinitions ?? [];
     const seenData = new Set<string>();
     function data(t: SemanticType): string {
         if (t.tag === 'fn') return typeRecord(typeKey(t)).layout;

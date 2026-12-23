@@ -132,6 +132,13 @@ reject('changed body operation', (p) => {
 reject('changed capture environment', (p) => {
     p.callables[0]!.environment = 'missing';
 });
+reject('layout origin that does not match its key', (p) => {
+    const data = p.layouts.find((l) => l.origin.kind === 'data')!;
+    data.origin = { kind: 'data', type: { tag: 'con', name: 'Float', args: [] } };
+});
+reject('synthetic layout origin', (p) => {
+    p.layouts[0]!.origin = { kind: 'synthetic' };
+});
 reject('changed physical target', (p) => {
     p.target = { ...p.target, toolchain: { ...p.target.toolchain, version: 'other' } };
 });

@@ -19,7 +19,7 @@ import {
     type ConcreteLayout,
     type ConcreteWrapper,
 } from '@/src/concrete-ir/concrete-ir.ts';
-import { constructorArity } from '@/src/concrete-ir/layout-definitions.ts';
+import { constructorArity, layoutTypeName } from '@/src/concrete-ir/layout-definitions.ts';
 import {
     decodeLiteral,
     positions,
@@ -287,7 +287,7 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
         return n + 1;
     };
     const unit = i32(8);
-    const lensLayout = (id: string) => JSON.parse(layout(id).key)[2] === 'lens';
+    const lensLayout = (id: string) => layout(id).origin.kind === 'lens';
     const scalarType = (id: string): ValueType =>
         ['i64', 'u64'].includes(layout(id).kind)
             ? 'i64'
@@ -391,7 +391,7 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
             l = layout(id),
             p = get('p0');
         module.functions.push(fn);
-        const opaque = layoutReportingDescriptor(l.key, descriptors);
+        const opaque = layoutReportingDescriptor(l, descriptors);
         if (opaque) {
             emitText(b.body, JSON.stringify(opaque.opaque));
             return name;
@@ -476,8 +476,11 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
                         `{"kind":"variant","name":${JSON.stringify(reportingName(f.name))},"items":[`,
                     );
                     const arity =
-                        constructorArity(program.semantic.program.imports, l.key, f.name) ??
-                        (layout(v).kind === 'unit' ? 0 : 1);
+                        constructorArity(
+                            program.semantic.program.imports,
+                            layoutTypeName(l),
+                            f.name,
+                        ) ?? (layout(v).kind === 'unit' ? 0 : 1);
                     if (arity === 1) side.push(call(printer(v), load(p, 4)));
                     else if (arity > 1)
                         children(v).forEach((c, n) => {
@@ -1815,6 +1818,7 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
         layouts.set(name, {
             id: name,
             key: '[null,null,"data"]',
+            origin: { kind: 'aggregate', items: parts },
             kind: parts.length ? 'record' : 'unit',
             fields: parts.map((layout, n) => ({ kind: 'value', layout, name: `item${n}` })),
         });

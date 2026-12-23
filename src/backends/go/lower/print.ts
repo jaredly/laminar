@@ -1,6 +1,6 @@
 import type { LowerContext } from './context.ts';
 import { isWordStorage } from '@/src/scalars.ts';
-import { constructorArity } from '@/src/concrete-ir/layout-definitions.ts';
+import { constructorArity, layoutTypeName } from '@/src/concrete-ir/layout-definitions.ts';
 import { reportingDescriptors, layoutReportingDescriptor } from '@/src/reporting.ts';
 import type { Expr } from '@/src/backend/imperative/code.ts';
 import type { Statement } from '../syntax.ts';
@@ -34,7 +34,7 @@ export function printFamily(ctx: LowerContext) {
     const print = (expr: Expr, id: string, body: Statement[]) => {
         const l = layout(id);
         pkg('fmt');
-        const descriptor = layoutReportingDescriptor(l.key, descriptors);
+        const descriptor = layoutReportingDescriptor(l, descriptors);
         if (descriptor) {
             body.push(`fmt.Print(${JSON.stringify(JSON.stringify(descriptor.opaque))})`);
             return;
@@ -104,7 +104,7 @@ export function printFamily(ctx: LowerContext) {
                             ];
                             const arity = constructorArity(
                                 program.semantic.generic.imports,
-                                l.key,
+                                layoutTypeName(l),
                                 f.name,
                             );
                             if (arity === undefined)

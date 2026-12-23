@@ -16,7 +16,7 @@ import type {
     ConcreteBlock,
     ConcreteLayout,
 } from '@/src/concrete-ir/concrete-ir.ts';
-import type { SemanticFlow } from '@/src/frontend/elaborated.ts';
+import type { SemanticFlow, SemanticType } from '@/src/frontend/elaborated.ts';
 import { type Cell, type Data, type View } from './storage.ts';
 import { boxedUnion } from '@/src/backend/storage.ts';
 import { type SlotRef, positions } from '@/src/typed-ir/typed-ir.ts';
@@ -146,7 +146,7 @@ export function lowerC(
     const layout = (id: string): ConcreteLayout =>
         boxedUnion(id) !== undefined
             ? // A pointer, which nothing looks inside of: see `boxLayout`.
-              { id, key: id, kind: 'bool', fields: [] }
+              { id, key: id, origin: { kind: 'synthetic' }, kind: 'bool', fields: [] }
             : layouts.get(id)!;
     /** The one case of a union with a single case, which a wrapper is. */
     const onlyCase = (id: string) =>
@@ -1175,13 +1175,10 @@ export function lowerC(
         const handle = (id: string): string => {
             const existing = handles.get(id);
             if (existing) return existing;
-            // A data layout key is ['physical-layout', target, 'data', typeKey, ...].
-            const key = JSON.parse(layout(id).key) as unknown[];
-            const describe = (k: string): string => {
-                const [tag, ...rest] = JSON.parse(k) as [string, ...unknown[]];
-                if (tag === 'con') {
-                    const args = (rest[1] as string[]).map(describe);
-                    const nominal = rest[0] as string;
+            const describe = (t: SemanticType): string => {
+                if (t.tag === 'con') {
+                    const args = t.args.map(describe);
+                    const nominal = t.name;
                     const declaration = decodeDeclarationIdentity(nominal);
                     let name = nominal;
                     if (declaration?.sourceId === defaultSourceId)
@@ -1200,12 +1197,11 @@ export function lowerC(
                     }
                     return spellNominal(name, args).join('_');
                 }
-                if (tag === 'tuple')
-                    return ['Tuple', ...(rest[0] as string[]).map(describe)].join('_');
+                if (t.tag === 'tuple') return ['Tuple', ...t.items.map(describe)].join('_');
                 return type(id);
             };
-            const readable =
-                key[2] === 'data' && typeof key[3] === 'string' ? describe(key[3]) : type(id);
+            const origin = layout(id).origin;
+            const readable = origin.kind === 'data' ? describe(origin.type) : type(id);
             // A nested type has dots in its name, as in `G.R`.
             const spelled = readable.replace(/[^A-Za-z0-9_]/g, '_');
             const name = claim(`laminar_${spelled}`);

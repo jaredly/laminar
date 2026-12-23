@@ -235,7 +235,7 @@ export function lowerConcreteProgram(
         if (v.kind === 'aggregate') {
             const items = v.items.map(layout);
             return table.record(
-                ['aggregate', items],
+                { kind: 'aggregate', items },
                 'record',
                 items.map((id, i) => ({ name: `item${i}`, kind: 'value', layout: id })),
             );
@@ -278,7 +278,7 @@ export function lowerConcreteProgram(
             { name: 'restore', kind: 'code', abi: restore },
             { name: 'context', kind: 'pointer' },
         );
-        const id = table.record(['lens', v.shape], 'record', fields);
+        const id = table.record({ kind: 'lens', shape: v.shape }, 'record', fields);
         shapeLayouts.set(v.shape, id);
         return id;
     };
@@ -368,7 +368,7 @@ export function lowerConcreteProgram(
         const captures = g.descriptor.kind === 'closure' ? g.descriptor.captures : [];
         const environment = table.record(
             // Environments are keyed by capture layouts, like callable storage.
-            ['environment', captures.map(layout)],
+            { kind: 'environment', captures: captures.map(layout) },
             'record',
             captures.map((v, i) => ({ name: `capture${i}`, kind: 'value', layout: layout(v) })),
         );
@@ -403,7 +403,7 @@ export function lowerConcreteProgram(
         const prior = typeLayouts.get(g.key);
         if (prior) return prior;
         const abis = sortedContracts(g).map((c) => contractAbi(g, c));
-        const physical = table.record(['callable', abis], 'record', [
+        const physical = table.record({ kind: 'callable', abis }, 'record', [
             { name: 'environment', kind: 'pointer' },
             { name: 'dispose', kind: 'code', abi: table.abi([], unitLayout) },
             ...abis.map((abi, n) => ({ name: `invoke${n}`, kind: 'code' as const, abi })),
