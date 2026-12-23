@@ -235,7 +235,7 @@ export const runtimeHelpers: readonly HelperSpec[] = [
             ),
             ok(
                 'writes through the view',
-                'fn bump(~w) {w[0] := 9\n ()}\n{let mut v = [:1, 2, 3:]\n bump(~Vector.slice(1, 3, ~v))\n v}',
+                'fn bump(mut ~w) {w[0] := 9\n ()}\n{let mut v = [:1, 2, 3:]\n bump(~Vector.slice(1, 3, ~v))\n v}',
                 [1, 9, 3],
             ),
             fails(
