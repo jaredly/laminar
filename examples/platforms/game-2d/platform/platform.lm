@@ -8,7 +8,7 @@ requires {
     title :: String
     fps :: U32
     init :: () ={![]}> State
-    step :: (~State, Input) ={![]}> ()
+    step :: (mut ~State, Input) ={![]}> ()
     draw :: (State) ={!Draw.Draw}> ()
     done :: (State) ={![]}> Bool
 }

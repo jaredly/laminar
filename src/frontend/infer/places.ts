@@ -3,6 +3,7 @@ import {
     NOWHERE,
     OWNED,
     OWN_LENS,
+    READ_LENS,
     TypeDiagnostic,
     con,
     flow,
@@ -18,6 +19,7 @@ import {
     type Ty,
 } from '../types.ts';
 import type { Linear } from '../ast.ts';
+import { parameterLensMode } from './lens-mode.ts';
 import type { NominalDefinition } from '../nominal.ts';
 import {
     OPENED,
@@ -540,7 +542,8 @@ export class PlaceEnvironment implements RootEnds {
         limit: Ty | undefined,
         selfThrows: Ty,
     ): void {
-        const owns = n.args.some((a) => a.ownedLens);
+        // A callee that says nothing borrows writably, so a read-only lens has to be said too.
+        const owns = n.args.some((a) => a.lensMode === 'own' || a.lensMode === 'read');
         const produces = n.body.type === 'lens' && this.resultOwnership(n) === OWN_LENS;
         if (!owns && !produces) return;
         const lens = (owned: Ty) =>
@@ -549,9 +552,7 @@ export class PlaceEnvironment implements RootEnds {
         this.solver.unify(
             self,
             fn(
-                n.args.map((a) =>
-                    a.pat.type === 'lens' ? lens(a.ownedLens ? OWN_LENS : WRITE_LENS) : value(),
-                ),
+                n.args.map((a) => (a.pat.type === 'lens' ? lens(parameterLensMode(a)) : value())),
                 n.body.type === 'lens' ? lens(this.resultOwnership(n)) : value(),
                 undefined,
                 limit ?? this.solver.fresh(),
@@ -562,6 +563,9 @@ export class PlaceEnvironment implements RootEnds {
     }
     /** A lens a function returns is owned exactly when the function borrows no lens. */
     resultOwnership(n: Linear & { type: 'fn' }): Ty {
-        return n.args.some((a) => a.pat.type === 'lens' && !a.ownedLens) ? WRITE_LENS : OWN_LENS;
+        const borrowed = n.args.filter((a) => a.pat.type === 'lens' && a.lensMode !== 'own');
+        if (!borrowed.length) return OWN_LENS;
+        // Only read-only lenses to borrow from: the result can be no more than read-only.
+        return borrowed.every((a) => a.lensMode === 'read') ? READ_LENS : WRITE_LENS;
     }
 }

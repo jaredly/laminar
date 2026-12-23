@@ -24,7 +24,7 @@ const dual = (source: string) => `// laminar: dual\n${source}`;
 // Every byte value, so zero, the high bytes and bytes that are no UTF-8 are all there.
 const everyByte = Array.from({ length: 256 }, (_, i) => i);
 // The file round trip runs on the in-repo test platform, whose host keeps files in memory.
-const roundTrip = `fn fill(i, ~b) {
+const roundTrip = `fn fill(i, mut ~b) {
     if i == Vector.size(~b) then () else {
         b[i] := U8.fromInteger(i)
         fill(i + 1, ~b)
@@ -42,14 +42,14 @@ const roundTrip = `fn fill(i, ~b) {
 const roundTripOutput = [true, 0, everyByte];
 
 // Views at both ends and of nothing, views of views, writes through a view, and copies.
-const views = dual(`fn increment(i, ~s) {
+const views = dual(`fn increment(i, mut ~s) {
     if i == Vector.size(~s) then () else {
         let x = dup(~s[i])
         s[i] := x + U8.fromInteger(1)
         increment(i + 1, ~s)
     }
 }
-fn middle(~b) { ~Vector.slice(1, 4, ~b) }
+fn middle(mut ~b) { ~Vector.slice(1, 4, ~b) }
 {
     let mut b = [:U8.fromInteger(0), U8.fromInteger(1), U8.fromInteger(255), U8.fromInteger(128), U8.fromInteger(7):]
     increment(0, ~Vector.slice(1, 4, ~b))
@@ -74,9 +74,9 @@ fn middle(~b) { ~Vector.slice(1, 4, ~b) }
 const viewsOutput = [[0, 2, 0, 129, 7], [0, 0, 5], [2, 0], 2, 3, 0, [0, 2, 99, 42, 7]];
 
 // Views that outlive the call that made them: returned, passed on, and built in a loop.
-const outliving = dual(`fn middle(~b) { ~Vector.slice(1, 4, ~b) }
-fn twice(~b) { ~Vector.slice(1, 3, ~middle(~b)) }
-fn mark(i, ~b) {
+const outliving = dual(`fn middle(mut ~b) { ~Vector.slice(1, 4, ~b) }
+fn twice(mut ~b) { ~Vector.slice(1, 3, ~middle(~b)) }
+fn mark(i, mut ~b) {
     if i == 100 then () else {
         // A scope of its own ends the view before the owner is passed on.
         {
@@ -121,14 +121,14 @@ const aggregatesOutput = [
 // Endian loads and stores need nothing built in.
 const endian =
     dual(`// Infer fixed/storage permissions and checked errors so these also accept slices.
-fn load32LE(at, ~b) {
+fn load32LE(at, mut ~b) {
     let b0 = U32.fromInteger(dup(~b[at]))
     let b1 = bitShiftLeft(U32.fromInteger(dup(~b[at + 1])), 8)
     let b2 = bitShiftLeft(U32.fromInteger(dup(~b[at + 2])), 16)
     let b3 = bitShiftLeft(U32.fromInteger(dup(~b[at + 3])), 24)
     bitOr(bitOr(b0, b1), bitOr(b2, b3))
 }
-fn store32BE(at, value, ~b) {
+fn store32BE(at, value, mut ~b) {
     b[at] := U8.fromInteger(bitShiftRight(value, 24))
     b[at + 1] := U8.fromInteger(bitShiftRight(value, 16))
     b[at + 2] := U8.fromInteger(bitShiftRight(value, 8))
@@ -156,7 +156,7 @@ const bounds = (start: number, end: number) =>
 }
 {at(${start}, ${end})}`);
 const replaced = (length: number, start: number, end: number) =>
-    dual(`fn reset(~s) { s := Vector.array(${length}, U8.fromInteger(0)) }
+    dual(`fn reset(mut ~s) { s := Vector.array(${length}, U8.fromInteger(0)) }
 {
     let mut b = Vector.array(8, U8.fromInteger(1))
     reset(~Vector.slice(${start}, ${end}, ~b))
@@ -255,7 +255,7 @@ describe('view borrowing', () => {
         ).toBe('use-while-borrowed');
         expect(
             code(
-                dual(`fn f(~s, ~b) { b := Vector.array(20, U8.fromInteger(0)) }
+                dual(`fn f(mut ~s, mut ~b) { b := Vector.array(20, U8.fromInteger(0)) }
 {
     let mut b = Vector.array(8, U8.fromInteger(1))
     f(~Vector.slice(1, 4, ~b), ~b)
@@ -270,8 +270,8 @@ describe('view borrowing', () => {
     let mut b = Vector.array(4, U8.fromInteger(1))
     f(~Vector.slice(1, 3, ~b))
 }`);
-        expect(code(caller('fn f(~s) { let moved = s\n    moved }'))).toBe('unrestored-lens');
-        expect(code(caller('fn f(~s) { let g = fn () { Vector.size(~s) }\n    g() }'))).toBe(
+        expect(code(caller('fn f(mut ~s) { let moved = s\n    moved }'))).toBe('unrestored-lens');
+        expect(code(caller('fn f(mut ~s) { let g = fn () { Vector.size(~s) }\n    g() }'))).toBe(
             'borrowed-capture',
         );
     });

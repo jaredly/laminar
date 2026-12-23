@@ -1014,8 +1014,12 @@ export class Checker {
             if (this.policy.plainBindings) ({ ast, plainBinders } = desugarPlain(ast));
             else {
                 const mut = findMut(ast);
-                if (mut !== undefined)
-                    throw new TypeDiagnostic('dual-only', mut, '`mut` needs dual mode');
+                if (mut)
+                    throw new TypeDiagnostic(
+                        'dual-only',
+                        mut.loc,
+                        `\`${mut.word}\` needs dual mode`,
+                    );
             }
             const inferencer = new Inferencer(
                 this.environment,
@@ -1391,15 +1395,16 @@ function checkItems(
     };
 }
 
-/** The offset of the first `mut` in a tree, which only dual mode accepts. */
-function findMut(tree: unknown): number | undefined {
+/** The first `mut` or `own` in a tree, which only dual mode accepts, and the word it is. */
+function findMut(tree: unknown): { loc: number; word: 'mut' | 'own' } | undefined {
     if (!tree || typeof tree !== 'object') return undefined;
-    if (Array.isArray(tree)) return tree.map(findMut).find((loc) => loc !== undefined);
-    const node = tree as { mut?: boolean; loc?: number; pat?: { loc?: number } };
-    if (node.mut === true) return node.loc ?? node.pat?.loc ?? NOWHERE;
+    if (Array.isArray(tree)) return tree.map(findMut).find((found) => found !== undefined);
+    const node = tree as { mut?: boolean; own?: boolean; loc?: number; pat?: { loc?: number } };
+    const word = node.mut === true ? 'mut' : node.own === true ? 'own' : undefined;
+    if (word) return { loc: node.loc ?? node.pat?.loc ?? NOWHERE, word };
     return Object.values(node)
         .map(findMut)
-        .find((loc) => loc !== undefined);
+        .find((found) => found !== undefined);
 }
 
 function project(

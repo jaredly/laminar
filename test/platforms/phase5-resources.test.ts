@@ -18,7 +18,7 @@ const CANVAS = `type resource Canvas
 
 impl Canvas {
     hosted create   :: (Int) => mut Canvas
-    hosted read     :: (~Canvas) => Int
+    hosted read     :: (mut ~Canvas) => Int
     hosted release  :: (mut Canvas) => ()
 }
 `;
@@ -257,7 +257,7 @@ fn platformRun() { 0 }
 
 impl Canvas {
     hosted create   :: (Int) => mut Canvas
-    hosted read     :: (~Canvas) => Int
+    hosted read     :: (mut ~Canvas) => Int
     hosted release  :: (mut Canvas) => ()
     derive schema
 }
@@ -281,9 +281,9 @@ impl Canvas {
 
 impl Canvas {
     hosted create   :: (Int) => mut Canvas
-    hosted read     :: (~Canvas) => Int
+    hosted read     :: (mut ~Canvas) => Int
     hosted release  :: (mut Canvas) => ()
-    hosted borrowIt :: (mut Canvas) => ~Canvas
+    hosted borrowIt :: (mut Canvas) => mut ~Canvas
 }
 `,
                 },

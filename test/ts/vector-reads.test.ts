@@ -97,9 +97,9 @@ const pairCopy: Fixture = {
 // valid read. The catch reports the original index and the typed length, so a fast read that
 // changed either payload would change the result.
 const errorReads = `// laminar: dual
-fn key(i, ~nodes) { let (k, _, _, _) = ~nodes[i]
+fn key(i, mut ~nodes) { let (k, _, _, _) = ~nodes[i]
  dup(~k) }
-fn outcome(i, ~nodes) {
+fn outcome(i, mut ~nodes) {
   try { key(i, ~nodes) } catch { IndexOutOfBounds({index, length}) -> index * 100 + length }
 }
 { let mut empty = Vector.array(0, (0, -1, -1, 1))
@@ -118,11 +118,11 @@ const errorFixture: Fixture = {
 // Two consecutive reads of sibling fields across an update: the second read of `left` observes
 // the new storage and `key` stays intact.
 const siblingUpdate = `// laminar: dual
-fn key(i, ~nodes) { let (k, _, _, _) = ~nodes[i]
+fn key(i, mut ~nodes) { let (k, _, _, _) = ~nodes[i]
  dup(~k) }
-fn left(i, ~nodes) { let (_, l, _, _) = ~nodes[i]
+fn left(i, mut ~nodes) { let (_, l, _, _) = ~nodes[i]
  dup(~l) }
-fn setLeft(i, v, ~nodes) { let (_, l, _, _) = ~nodes[i]
+fn setLeft(i, v, mut ~nodes) { let (_, l, _, _) = ~nodes[i]
  l := dup(v)
  () }
 { let mut nodes = Vector.array(1, (0, -1, -1, 1))
@@ -144,9 +144,9 @@ const siblingFixture: Fixture = {
 // The same reader body reached through an injected dependency: no compiler-created array root,
 // so it must keep the generic element lens and copy.
 const opaqueReader = `// laminar: dual
-fn key(i, ~nodes) { let (k, _, _, _) = ~nodes[i]
+fn key(i, mut ~nodes) { let (k, _, _, _) = ~nodes[i]
  dup(~k) }
-fn useKey(i, ~nodes) { key(i, ~nodes) }
+fn useKey(i, mut ~nodes) { key(i, ~nodes) }
 fn run() { let mut v = dup(#nodes)
   useKey(0, ~v) }
 { inject nodes = Vector.array(1, (0, -1, -1, 1))
@@ -162,7 +162,7 @@ const opaqueFixture: Fixture = {
 // A first-class use is not a direct call, so the reader stays generic. It returns a closure,
 // so only the emitted body is asserted below; it does not join the evaluator gate.
 const firstClassReader = `// laminar: dual
-fn key(i, ~nodes) { let (k, _, _, _) = ~nodes[i]
+fn key(i, mut ~nodes) { let (k, _, _, _) = ~nodes[i]
  dup(~k) }
 { let mut nodes = Vector.array(1, (0, -1, -1, 1))
   let f = key

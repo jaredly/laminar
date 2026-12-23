@@ -55,7 +55,7 @@ for (const witness of witnesses.filter((w) => w.name.startsWith('plain'))) {
 const cases = [
     [
         'snapshots around mutation and calls',
-        '// laminar: dual\nfn inc(~x) {x := x + 1}\n{let mut x = 3\nlet before = dup(~x)\ninc(~x)\nlet middle = dup(~x)\nx := 9\n(before,middle,x)}',
+        '// laminar: dual\nfn inc(mut ~x) {x := x + 1}\n{let mut x = 3\nlet before = dup(~x)\ninc(~x)\nlet middle = dup(~x)\nx := 9\n(before,middle,x)}',
     ],
     ['capture snapshot', '// laminar: dual\n{let mut x = 3\nlet f = fn () x\nx := 9\n(f(),x)}'],
     [

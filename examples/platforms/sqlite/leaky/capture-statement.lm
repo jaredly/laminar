@@ -5,12 +5,12 @@ import pf.Db
 import pf.Stmt
 import pf.Sql
 
-main :: (~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
-fn capture(~outer) {
+main :: (mut ~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
+fn capture(mut ~outer) {
     let body = fn () { Stmt.step(~outer) }
     body()
 }
-fn main(~db) {
+fn main(mut ~db) {
     let outer = ~Stmt.scoped(Stmt.prepare(~db, "SELECT 1"))
     capture(~outer)
 }

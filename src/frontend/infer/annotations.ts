@@ -14,8 +14,6 @@ import {
     printType,
     FIXED,
     OWNED,
-    WRITE_LENS,
-    OWN_LENS,
     REPLACEABLE,
     SHARED,
     needs,
@@ -26,6 +24,7 @@ import {
 } from '../types.ts';
 import type { Capture } from '../constraints.ts';
 import { freshEffect } from '../../effects.ts';
+import { annotatedLensMode } from './lens-mode.ts';
 import type { InferContext, InferOptions, TypeDefinition, TypeHeader } from './context.ts';
 
 /** A function whose kind cannot be shared or copied, so every position of it is owned. */
@@ -140,11 +139,25 @@ export class AnnotationResolver {
             }
             case 'lens': {
                 const a = this.valueAnnotation(t.left, vars, closed);
+                const dual = this.options.linearTypes;
+                if (t.access === 'own' && !dual)
+                    this.context.error(
+                        'dual-only',
+                        t.loc ?? NOWHERE,
+                        '`own ~` needs dual mode; in pure mode an owned lens is written `mut ~A`',
+                    );
+                const mode = annotatedLensMode(dual, t.access);
+                if (t.right && this.solver.lensMode(mode) === 'read')
+                    this.context.error(
+                        'lens-access-mismatch',
+                        t.loc ?? NOWHERE,
+                        'A read-only lens has one type; write `mut A/B` for a lens that changes it',
+                    );
                 const lens = flow(
                     a,
                     t.right ? this.valueAnnotation(t.right, vars, closed) : a,
                     t.replaceable === false ? FIXED : REPLACEABLE,
-                    t.owned ? OWN_LENS : WRITE_LENS,
+                    mode,
                     t.effects ? this.effectSet(t.effects, t.loc ?? NOWHERE, vars) : freshEffect(),
                 );
                 if (t.effects) this.statedLensEffects.add(lens);
@@ -382,7 +395,7 @@ export class AnnotationResolver {
                 this.context.error(
                     'invalid-effects',
                     t.loc ?? NOWHERE,
-                    'A borrowed lens parameter is never ended by the function that takes it, so it has no effects; remove the `!` suffix, or write `mut ~A` if the function takes the lens',
+                    `A borrowed lens parameter is never ended by the function that takes it, so it has no effects; remove the \`!\` suffix, or write \`${dual ? 'own' : 'mut'} ~A\` if the function takes the lens`,
                 );
             if (owned) this.requireLensEffects(a, t.loc ?? NOWHERE);
         }
@@ -413,8 +426,12 @@ export class AnnotationResolver {
                     'lens-ownership-mismatch',
                     loc,
                     borrows
-                        ? 'This function borrows a lens, so the lens it returns is borrowed: write it without `mut`'
-                        : 'This function borrows no lens, so the lens it returns is owned: write it `mut ~A`',
+                        ? `This function borrows a lens, so the lens it returns is borrowed: write it ${
+                              dual ? 'as `~A` or `mut ~A`, not `own ~A`' : 'without `mut`'
+                          }`
+                        : `This function borrows no lens, so the lens it returns is owned: write it \`${
+                              dual ? 'own' : 'mut'
+                          } ~A\``,
                 );
             return result;
         }

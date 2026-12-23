@@ -123,13 +123,13 @@ fn report(error) {
 type linear Conn := Int
 
 // these borrow the connection. A lens argument comes last.
-fn recvFrom(~conn) {
+fn recvFrom(mut ~conn) {
     match ~conn {
         Conn.(fd) -> Network.recv(dup(~fd))
     }
 }
 
-fn sendTo(text, ~conn) {
+fn sendTo(text, mut ~conn) {
     match ~conn {
         Conn.(fd) -> Network.send(dup(~fd), text)
     }
@@ -144,7 +144,7 @@ fn connection(listener) ~{
 }
 
 // `mut ~` takes the lens: this function reads, answers, and the connection closes with it
-fn handle(requests, mut ~conn) {
+fn handle(requests, own ~conn) {
     let (status, body) = page(pathOf(recvFrom(~conn)), requests)
     sendTo("HTTP/1.1 ${status}\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\n${body}", ~conn)
 }

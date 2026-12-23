@@ -82,7 +82,7 @@ const execute = (program: string, maxSteps = 2_000_000_000) =>
 const helpers = `import Model
 import Shape
 import Snapshot
-fn listOf(i: Int, ~bytes: ~Vector(U8), acc: List(Int)): List(Int) {
+fn listOf(i: Int, mut ~bytes: mut ~Vector(U8), acc: List(Int)): List(Int) {
     if i < 0 then { acc } else {
         let byte = try { Int.fromInteger(dup(~bytes[i])) } catch { _ -> 0 - 3 }
         listOf(i - 1, ~bytes, [byte, ...acc])
@@ -272,7 +272,7 @@ fn shapes(items: List(Int), acc: List(Schema.Input)): List(Schema.Input) {
         }
     }
 }
-fn checksum(i: Int, ~bytes: ~Vector(U8), sum: Int): Int {
+fn checksum(i: Int, mut ~bytes: mut ~Vector(U8), sum: Int): Int {
     if i == Vector.size(~bytes) then { sum } else {
         let byte = try { Int.fromInteger(dup(~bytes[i])) } catch { _ -> 0 }
         let next = try { (sum * 31 + byte) % 1000003 } catch { _ -> 0 }

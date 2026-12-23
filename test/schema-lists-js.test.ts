@@ -300,7 +300,7 @@ const laminarRoundTrip = (name: string, inputs: string[], bytes: number[][]) =>
         `import Model
 import Shape
 ${prelude}
-fn viaBytes(~bytes: ~Vector(U8)): String {
+fn viaBytes(mut ~bytes: mut ~Vector(U8)): String {
     match Schema.decodeBytes(${name}.schema(), ~bytes) {
         Schema.Result.Ok(value) -> match Schema.encode(${name}.schema(), value) {
             Schema.Result.Ok(encoded) -> "\${${summaryOf(name)}(value)}#\${showInput(encoded)}"
@@ -1120,7 +1120,7 @@ export const c: ChainInput = { tag: 'Link', items: ['1'] };
         const chain64 = chainArtifact.encodeInput(chainValue(64));
         expect(chain64.ok).toBe(true);
         const got = executeRecursive(`${recursiveImports}${prelude}
-fn back(schema: Schema(t), ~bytes: ~Vector(U8)): String {
+fn back(schema: Schema(t), mut ~bytes: mut ~Vector(U8)): String {
     match Schema.decodeBytes(schema, ~bytes) {
         Schema.Result.Ok(value) -> match Schema.encode(schema, value) {
             Schema.Result.Ok(again) -> showInput(again)

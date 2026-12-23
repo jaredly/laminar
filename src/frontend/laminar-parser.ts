@@ -1559,9 +1559,22 @@ function tunion(items: UnionPart[], loc: number): Type {
 }
 
 function mutType(value: Type, loc: number): Type {
-    return value.type === 'lens' && !value.owned
-        ? { ...value, owned: true }
+    return value.type === 'lens' && !value.access
+        ? { ...value, access: 'mut' }
         : { type: 'mut', value, loc };
+}
+
+function ownType(value: Type, loc: number): Type {
+    if (value.type !== 'lens' || value.access)
+        fault('`own` marks a lens type, as in `own ~A`', {
+            loc: (value as { loc?: number }).loc ?? loc,
+        });
+    return { ...value, access: 'own' };
+}
+
+function ownArg(pat: Pat, typ?: Type): FnArg {
+    if (pat.type !== 'lens') fault('`own` marks a lens parameter, as in `own ~x`', pat);
+    return { pat, ...(typ ? { typ } : {}), own: true };
 }
 
 function kinded(value: Type, kind: 'once' | 'linear'): Type {
@@ -1993,15 +2006,20 @@ grammar.add('Type', [
     ),
     // Type:27
     option(
+        list(' ', lit('own'), rest('value', 'Type', false)),
+        ({ value, node }: { value: Type; node: Node }): Type => ownType(value, node.loc),
+    ),
+    // Type:28
+    option(
         list(' ', lit('once'), rest('value', 'Type', false)),
         ({ value, node }: { value: Type; node: Node }): Type => kinded(value, 'once'),
     ),
-    // Type:28
+    // Type:29
     option(
         list(' ', lit('linear'), rest('value', 'Type', false)),
         ({ value, node }: { value: Type; node: Node }): Type => kinded(value, 'linear'),
     ),
-    // Type:29
+    // Type:30
     option(
         list(
             ' ',
@@ -2016,7 +2034,7 @@ grammar.add('Type', [
             loc: node.loc,
         }),
     ),
-    // Type:30
+    // Type:31
     option(
         list(
             ' ',
@@ -2036,7 +2054,7 @@ grammar.add('Type', [
             node: Node;
         }): Type => ({ type: 'fn', args, needs, body, loc: node.loc }),
     ),
-    // Type:31
+    // Type:32
     option(list(' ', b('one', 'Type')), ({ one, node }: { one: Type; node: Node }): Type => one),
 ]);
 
@@ -3546,6 +3564,16 @@ grammar.add(
         ),
         // FnArg:5
         option(
+            list(' ', lit('own'), b('pat', 'Pat')),
+            ({ pat, node }: { pat: Pat; node: Node }): FnArg => ownArg(pat),
+        ),
+        // FnArg:6
+        option(
+            list(':', list(' ', lit('own'), b('pat', 'Pat')), b('typ', 'Type')),
+            ({ pat, typ, node }: { pat: Pat; typ: Type; node: Node }): FnArg => ownArg(pat, typ),
+        ),
+        // FnArg:7
+        option(
             list(
                 ' ',
                 list(':', b('pat', 'Pat'), wrapper('(', list(',', many('args', 'Type')))),
@@ -3564,7 +3592,7 @@ grammar.add(
                 node: Node;
             }): FnArg => ({ pat, typ: { type: 'fn', args, body } as Type }),
         ),
-        // FnArg:6
+        // FnArg:8
         option(
             list(
                 ' ',
@@ -3586,7 +3614,7 @@ grammar.add(
                 node: Node;
             }): FnArg => ({ pat, typ: { type: 'fn', args, needs, body } as Type }),
         ),
-        // FnArg:7
+        // FnArg:9
         option(
             list(
                 ' ',
@@ -3611,7 +3639,7 @@ grammar.add(
                 mut: true,
             }),
         ),
-        // FnArg:8
+        // FnArg:10
         option(
             list(
                 ' ',

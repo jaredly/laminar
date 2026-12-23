@@ -745,10 +745,10 @@ type Bag := {name: String, nums: Vector(Int)}
     }
 
     const wrappers: [string, string, string][] = [
-        ['an owned lens parameter', 'f :: (mut ~Pt) => ()\nfn f(mut ~p) { () }', 'boundary/lens'],
+        ['an owned lens parameter', 'f :: (own ~Pt) => ()\nfn f(own ~p) { () }', 'boundary/lens'],
         [
             'an escaping lens result',
-            'f :: (~Bag) => ~String\nfn f(~b) { ~b.name }',
+            'f :: (mut ~Bag) => mut ~String\nfn f(mut ~b) { ~b.name }',
             'boundary/lens',
         ],
         [
@@ -780,7 +780,7 @@ type Bag := {name: String, nums: Vector(Int)}
         });
 
     it('ABI 3 admits a call-scoped borrow of storage (stage 3) and ABI 1/2 still refuse it', () => {
-        const borrow = 'f :: (~Pt) => ()\nfn f(~p) { p.x := 1\n () }';
+        const borrow = 'f :: (mut ~Pt) => ()\nfn f(mut ~p) { p.x := 1\n () }';
         expect(outcome(borrow, false, 3)).not.toContain('boundary/lens');
         expect(outcome(borrow, true, 3)).not.toContain('boundary/lens');
         for (const abi of [1, 2]) {
@@ -790,10 +790,10 @@ type Bag := {name: String, nums: Vector(Int)}
     });
 
     it('ABI 3 hosted operation: owned lenses and lens results stay rejected', () => {
-        expect(outcome('f :: (~Bag) => ~String\nfn f(~b) { ~b.name }', true, 3)).toContain(
-            'boundary/lens',
-        );
-        expect(outcome('f :: (mut ~Pt) => ()\nfn f(mut ~p) { () }', true, 3)).toContain(
+        expect(
+            outcome('f :: (mut ~Bag) => mut ~String\nfn f(mut ~b) { ~b.name }', true, 3),
+        ).toContain('boundary/lens');
+        expect(outcome('f :: (own ~Pt) => ()\nfn f(own ~p) { () }', true, 3)).toContain(
             'boundary/lens',
         );
     });
@@ -907,7 +907,7 @@ const CANVAS = `type resource Canvas
 
 impl Canvas {
     hosted create   :: (Int) => mut Canvas
-    hosted read     :: (~Canvas) => Int
+    hosted read     :: (mut ~Canvas) => Int
     hosted release  :: (mut Canvas) => ()
 }
 `;
@@ -923,8 +923,8 @@ function resourceValidation(options: ResourceOptions) {
     const exports = options.exports ?? ['look', 'platformRun'];
     const app = `import pf.Canvas
 
-look :: (~Canvas) => Int
-fn look(~c) { Canvas.read(~c) }
+look :: (mut ~Canvas) => Int
+fn look(mut ~c) { Canvas.read(~c) }
 ${options.extra ?? ''}
 
 fn main() {

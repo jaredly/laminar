@@ -143,7 +143,9 @@ it('cannot copy a connection or hand a borrowed one to a task', () => {
         ),
     ).toBe('dup-linear');
     // a lens argument is borrowed from the caller, so it stays where it is
-    expect(rejection('fn f(~n) {spawn(fn () {print("${dup(~n)}")})}\n0')).toBe('borrowed-capture');
+    expect(rejection('fn f(mut ~n) {spawn(fn () {print("${dup(~n)}")})}\n0')).toBe(
+        'borrowed-capture',
+    );
 });
 
 it('routes pure-mode spawn through the same authorized operation', () => {

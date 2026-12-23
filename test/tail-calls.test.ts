@@ -74,7 +74,7 @@ const programs: Program[] = [
     {
         name: 'a lens parameter passed along',
         loops: 'fill',
-        source: (n) => `fn fill(i, ~v) {
+        source: (n) => `fn fill(i, mut ~v) {
     if i == Vector.size(~v) then () else {
         v[i] := dup(i)
         fill(i + 1, ~v)
@@ -143,7 +143,7 @@ const calls: {
         targets: ['native', 'go'],
         name: 'it has a view to end afterwards',
         function: 'shrink',
-        source: dual(`fn shrink(~v) {
+        source: dual(`fn shrink(mut ~v) {
     if Vector.size(~v) == 1 then dup(~v[0]) else shrink(~Vector.slice(1, Vector.size(~v), ~v))
 }
 {
@@ -157,7 +157,7 @@ const calls: {
  * A lens on a local points into the frame in C, which a loop would reuse. Go's local
  * outlives its pass, so there the call is a jump.
  */
-const frameLens = dual(`fn chain(n, ~last) {
+const frameLens = dual(`fn chain(n, mut ~last) {
     if n == 0 then dup(~last) else {
         let mut next = dup(n) * 10 + dup(~last)
         chain(n - 1, ~next)
@@ -312,7 +312,7 @@ for (const backend of ['native', 'go'] as const)
     execution(backend)(
         `keeps checked unit recursion in a bounded stack on ${backend}`,
         async () => {
-            const source = dual(`fn fill(i, ~v) {
+            const source = dual(`fn fill(i, mut ~v) {
     if i == Vector.size(~v) then () else {v[i] := dup(i)\n fill(i + 1, ~v)}
 }
 fn countdown(n) {

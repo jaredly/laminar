@@ -497,6 +497,15 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
     const checksOwnership = !program.units.some((u) => u.id.startsWith('spec_'));
     // Specialization works on a program whose effects are gone.
     const checksEffects = checksOwnership && !program.effectsErased;
+    /**
+     * A value against the position it fills. A read-only lens position only reads, so a lens of
+     * the same read type fills it whatever it could write; any other position needs the same
+     * type in both directions.
+     */
+    const fillsPosition = (value: SemanticFlow, position: SemanticFlow): boolean =>
+        value.tag === 'flow' && position.tag === 'flow' && position.lensMode === 'read'
+            ? typeKey(value.read) === typeKey(position.read)
+            : valueKey(value) === valueKey(position);
     const eq = (a: SemanticType, b: SemanticType, origin?: string) => {
         validType(a);
         validType(b);
@@ -511,14 +520,14 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
     const feq = (a: SemanticFlow, b: SemanticFlow, origin?: string) => {
         validFlow(a);
         validFlow(b);
-        if (valueKey(a) !== valueKey(b)) fail('Value/lens type mismatch', origin);
+        if (!fillsPosition(a, b)) fail('Value/lens type mismatch', origin);
         if (checksOwnership && a.tag === 'plain' && b.tag === 'plain') eq(a.value, b.value, origin);
     };
     /** A value of type `from` goes where `into` is expected: see `ownershipFits`. */
     const fits = (from: SemanticFlow, into: SemanticFlow, origin?: string) => {
         validFlow(from);
         validFlow(into);
-        if (valueKey(from) !== valueKey(into))
+        if (!fillsPosition(from, into))
             fail(`Value/lens type mismatch: ${valueKey(from)} versus ${valueKey(into)}`, origin);
         if (
             checksOwnership &&

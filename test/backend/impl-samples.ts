@@ -330,7 +330,7 @@ impl Box {
     const start = [:1, 2:]
     const word = "shared"
     const wrapped = Box.([:5:])
-    fn bump(~v) {
+    fn bump(mut ~v) {
         v[0] := 9
         ()
     }
@@ -421,7 +421,7 @@ const cells = [:Cell.{name: "a", score: dup(size)}, Cell.{name: "b", score: dup(
 const maybe = Some((dup(table), dup(flag)))
 const nothing = []
 const summed = total(table)
-fn rename(~v) {
+fn rename(mut ~v) {
     v[0] := Cell.{name: "changed", score: 0}
     ()
 }

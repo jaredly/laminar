@@ -3,7 +3,7 @@
 // call. The wrapper catches every checked error itself (the driver returns it as data), so the
 // same signature works on every adapter. Effects are inferred, so extending the contract never
 // edits this file.
-fn platformHandle(~db, request) { Driver.respond(handle, ~db, request) }
+fn platformHandle(mut ~db, request) { Driver.respond(handle, ~db, request) }
 
 // Foreign startup explicitly roots platformHandle; final-expression execution is unused.
 ()

@@ -11,7 +11,7 @@ impl Canvas {
     type BoundsError = [OutOfBounds({x: Int, y: Int})]
 
     hosted create   :: (Int, Int) => mut Canvas
-    hosted putPixel :: (~Canvas, Int, Int, Rgb) ={BoundsError, !Draw}> ()
-    hosted present  :: (~Canvas) ={!Draw}> ()
+    hosted putPixel :: (mut ~Canvas, Int, Int, Rgb) ={BoundsError, !Draw}> ()
+    hosted present  :: (mut ~Canvas) ={!Draw}> ()
     hosted release  :: (mut Canvas) => ()
 }

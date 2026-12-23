@@ -11,11 +11,11 @@ fn connection(listener) ~{
     lens fd <- accept(listener)
     closeHandle(fd)
 }
-fn peek(~conn) { recv(dup(~conn)) }
-fn handle(text, mut ~conn) {
+fn peek(mut ~conn) { recv(dup(~conn)) }
+fn handle(text, own ~conn) {
     let request = peek(~conn)
     let _ = request
     send(dup(~conn), text)
 }
-fn f(~c) { handle("a", ~c) }
+fn f(mut ~c) { handle("a", ~c) }
 0

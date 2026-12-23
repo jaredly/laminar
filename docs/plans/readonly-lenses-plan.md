@@ -172,7 +172,7 @@ behavior.
 
 Exit: existing tests and dual examples pass; no source syntax has changed.
 
-### Phase 2: Dual-mode lens syntax and corpus migration (complex)
+### Phase 2: Dual-mode lens syntax and corpus migration (complex) ✅ complete
 
 Implement the final spellings and keep the two languages separate.
 
@@ -192,6 +192,22 @@ Implement the final spellings and keep the two languages separate.
 
 Exit: all targeted lens, dual-mode, diagnostics, and example tests pass with the new syntax and
 no semantic behavior beyond spelling changed.
+
+Implementation notes:
+
+- The AST keeps the spelling: a lens `Type` has `access?: 'mut' | 'own'` and a lens `FnArg` has
+  `mut`/`own`. The dual-mode desugar turns a lens parameter into `lensMode?: 'read' | 'own'`
+  (absent is a writable borrow); `src/frontend/infer/lens-mode.ts` maps spellings to modes.
+- `own` is not a reserved word: it is a keyword only where a type or a parameter starts with it
+  and a lens follows, so identifiers named `own` still work.
+- Pure mode keeps its older spelling exactly, because pure programs must not change: `~A` is
+  writable and a type written `mut ~A` is still an owned lens (`examples/flow.lm` uses it).
+  Only `own` is a dual-only error there, as is `mut ~x` on a parameter, which already was.
+- Interim compatibility is `lensArgument` in `lens-mode.ts`, used by direct calls: a lens
+  argument passed to a parameter that is already known to be read-only weakens to read-only.
+  Phase 4 replaces it with the directional rule. Not yet enforced: a read-only lens may still
+  go to a writable or owned parameter, and reads of a read-only parameter are unchecked in the
+  body (Phase 3); returns, branch joins and function values are exact (Phase 4).
 
 ### Phase 3: Read-only view checking for mutable storage (complex)
 

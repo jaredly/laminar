@@ -135,8 +135,8 @@ describe('contract acceptance is adapter independent', () => {
     it('defers an unrelated type error and rejects it under strict checking, per adapter', () => {
         const workspace = createWorkspace({
             main: MAIN.replace(
-                'fn main(config, ~canvas) {',
-                'fn unused() { 1 + "x" }\n\nfn main(config, ~canvas) {',
+                'fn main(config, mut ~canvas) {',
+                'fn unused() { 1 + "x" }\n\nfn main(config, mut ~canvas) {',
             ),
         });
         workspaces.push(workspace.root);

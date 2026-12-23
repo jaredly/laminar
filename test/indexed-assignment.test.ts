@@ -18,7 +18,7 @@ const dual = (source: string) => `// laminar: dual\n${source}`;
 
 /** A heap's exchange, as written and with its read held in a temporary of its own. */
 const exchange = (second: string) =>
-    dual(`fn exchange(i, j, ~buf) {
+    dual(`fn exchange(i, j, mut ~buf) {
     let x = dup(~buf[i])
     ${second}
     buf[j] := dup(x)
@@ -78,7 +78,7 @@ const pure = `{
 }`;
 
 // An index runs before anything borrows the vector, so it may even replace it.
-const replacing = dual(`fn replace(~w) { w := [:5, 6, 7:]
+const replacing = dual(`fn replace(mut ~w) { w := [:5, 6, 7:]
     2 }
 {
     let mut v = [:1:]
@@ -96,7 +96,7 @@ const programs = [
 ] as const;
 
 const trapping = (destination: number, source: number) =>
-    dual(`fn copy(i, j, ~v) { v[i] := dup(~v[j]) }
+    dual(`fn copy(i, j, mut ~v) { v[i] := dup(~v[j]) }
 {
     let mut v = [:1, 2:]
     copy(${destination}, ${source}, ~v)
@@ -168,20 +168,20 @@ describe('indexed assignment checking', () => {
 }`),
         );
     it('keeps refusing a value that might replace, move or change the owner', () => {
-        expect(body('v[0] := f(~v)', 'fn f(~w) { w := [::]\n    1 }')).toBe('alias-conflict');
-        expect(body('v[0] := first(~v)', 'fn first(~w) { dup(~w[0]) }')).toBe('alias-conflict');
+        expect(body('v[0] := f(~v)', 'fn f(mut ~w) { w := [::]\n    1 }')).toBe('alias-conflict');
+        expect(body('v[0] := first(~v)', 'fn first(mut ~w) { dup(~w[0]) }')).toBe('alias-conflict');
         expect(body('v[0] := { v := [:3:]\n        4 }')).toBe('alias-conflict');
         expect(body('v[0] := { v[1] := 5\n        4 }')).toBe('alias-conflict');
     });
     it('does not rewrite when `dup` or `size` means something else', () => {
         expect(
-            body('v[0] := { let size = fn (~w) { w := [::]\n        1 }\n        size(~v) }'),
+            body('v[0] := { let size = fn (mut ~w) { w := [::]\n        1 }\n        size(~v) }'),
         ).toBe('alias-conflict');
     });
     it('still refuses a plain value in `mut` storage', () => {
         expect(
             code(
-                dual(`fn put(x, ~v) { v[0] := if dup(~v[1]) > 0 then x else x }
+                dual(`fn put(x, mut ~v) { v[0] := if dup(~v[1]) > 0 then x else x }
 {
     let mut v = [:1, 2:]
     put(3, ~v)

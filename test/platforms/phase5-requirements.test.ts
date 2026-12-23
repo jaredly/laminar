@@ -275,7 +275,7 @@ describe('phase 5 stage 1: requirement diagnostics', () => {
 
 describe('phase 5 stage 1: value requirements remain linked', () => {
     const canvas = `type Canvas := {width: U8}\n`;
-    const lensContract = `platform "local:stage-one"\nrequires {\n    type Config derives schema\n    main :: (Config, ~Canvas) => ()\n}\nexposes [Canvas]\n`;
+    const lensContract = `platform "local:stage-one"\nrequires {\n    type Config derives schema\n    main :: (Config, mut ~Canvas) => ()\n}\nexposes [Canvas]\n`;
 
     it('reports entry-needs-main at the first expression when the contract takes arguments', () => {
         const text = 'import Settings as Config\nimport pf.Canvas\n\n()\n';
@@ -291,7 +291,7 @@ describe('phase 5 stage 1: value requirements remain linked', () => {
         expect(error.diagnostics.map((d) => d.code)).toEqual(['platform/entry-needs-main']);
         const diagnostic = error.diagnostics[0]!;
         expect(diagnostic.message).toContain('Define `fn main(...)`');
-        expect(diagnostic.message).toContain('(Config, ~Canvas) => ()');
+        expect(diagnostic.message).toContain('(Config, mut ~Canvas) => ()');
         expect(diagnostic.primary?.sourceId).toBe(ROOT);
         expect(diagnostic.primary?.span.start).toBe(error.sources!.get(ROOT).text.indexOf('()'));
     });
@@ -350,7 +350,7 @@ exposes []
             contract: lensContract,
             modules: ['Canvas'],
             files: { ...files(settings), '/app/pf/Canvas.lm': canvas },
-            app: `import Settings as Config\nimport pf.Canvas\n\nfn main(config, ~canvas) { () }\nfn platformRun() { 0 }\n`,
+            app: `import Settings as Config\nimport pf.Canvas\n\nfn main(config, mut ~canvas) { () }\nfn platformRun() { 0 }\n`,
         });
         expect(prepared.resolvedSchemas[0]!.identity).toBe(
             declarationIdentity('/app/Settings.lm', ['Settings']),

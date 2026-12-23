@@ -37,8 +37,8 @@ fn showRows(rows) {
     }
 }
 
-main :: (~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
-fn main(~db) {
+main :: (mut ~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
+fn main(mut ~db) {
     Console.line("every class:")
     showRows(Query.query(~db, "SELECT 7, 0.25, 'héllo', x'00ff', NULL", []))
 

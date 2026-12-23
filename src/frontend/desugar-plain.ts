@@ -325,10 +325,13 @@ export function desugarPlain(source: Linear): PlainResult {
         const bound = new Set(n.args.flatMap((a) => names(a.pat)));
         const { values } = captureUses(n.body, bound);
         const captured = [...values].filter((name) => scope.get(name) === 'plain');
-        const args = n.args.map(({ mut, ...a }, i) => ({
+        // A lens parameter is read-only as `~x`, writable as `mut ~x` and owned as `own ~x`.
+        const args = n.args.map(({ mut, own, ...a }, i) => ({
             ...a,
             shared: argMode(n.args[i]) === 'plain',
-            ...(mut && a.pat.type === 'lens' ? { ownedLens: true } : {}),
+            ...(a.pat.type === 'lens'
+                ? { lensMode: own ? ('own' as const) : mut ? undefined : ('read' as const) }
+                : {}),
         }));
         let body = term(n.body, inner);
         const loc = n.loc;

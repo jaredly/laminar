@@ -28,7 +28,7 @@ it('consumes a mut binding on read, as in pure mode', () => {
 });
 
 it('borrows and assigns only mut bindings', () => {
-    const inc = 'fn inc(~x) {x := x + 1}\n';
+    const inc = 'fn inc(mut ~x) {x := x + 1}\n';
     expect(code(`${inc}{let n = 1\n inc(~n)\n n}`)).toBe('plain-lens');
     expect(run(`${inc}{let mut n = 1\n inc(~n)\n n}`)).toBe(2);
     expect(code('{let n = 1\n n := 2\n n}')).toBe('plain-lens');
@@ -88,7 +88,7 @@ it('rejects a linear value in a plain binding', () => {
 });
 
 it('runs a borrowed match over a mut owner', () => {
-    const bump = `fn bump(~xs) {
+    const bump = `fn bump(mut ~xs) {
     match ~xs {
         [] -> ()
         [head, ...tail] -> {

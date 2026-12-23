@@ -61,8 +61,8 @@ fn shared(p) { Probe.echo(p) }
 moved :: (mut Probe.Bag) => mut Probe.Bag
 fn moved(mut b) { b.name := "moved"
  b }
-rename :: (~Probe.Bag) => ()
-fn rename(~b) { b.name := "lens"
+rename :: (mut ~Probe.Bag) => ()
+fn rename(mut ~b) { b.name := "lens"
  () }
 viaLens :: (Probe.Bag) => Probe.Bag
 fn viaLens(b) {
@@ -374,14 +374,14 @@ const CANVAS = `type resource Canvas
 
 impl Canvas {
     hosted create   :: (Int) => mut Canvas
-    hosted read     :: (~Canvas) => Int
+    hosted read     :: (mut ~Canvas) => Int
     hosted release  :: (mut Canvas) => ()
 }
 `;
 const RESOURCE_APP = `import pf.Canvas
 
-look :: (~Canvas) => Int
-fn look(~c) { Canvas.read(~c) }
+look :: (mut ~Canvas) => Int
+fn look(mut ~c) { Canvas.read(~c) }
 
 fn main() {
     let mut canvas = Canvas.create(7)
@@ -555,13 +555,13 @@ describe('signatures the boundary keeps rejecting', () => {
     const wrappers: [string, string, string][] = [
         [
             'a borrowed lens parameter',
-            'f :: (~Pt) => ()\nfn f(~p) { p.x := 1\n () }',
+            'f :: (mut ~Pt) => ()\nfn f(mut ~p) { p.x := 1\n () }',
             'boundary/lens',
         ],
-        ['an owned lens parameter', 'f :: (mut ~Pt) => ()\nfn f(mut ~p) { () }', 'boundary/lens'],
+        ['an owned lens parameter', 'f :: (own ~Pt) => ()\nfn f(own ~p) { () }', 'boundary/lens'],
         [
             'an escaping lens result',
-            'f :: (~Bag) => ~String\nfn f(~b) { ~b.name }',
+            'f :: (mut ~Bag) => mut ~String\nfn f(mut ~b) { ~b.name }',
             'boundary/lens',
         ],
         [
@@ -595,13 +595,13 @@ describe('signatures the boundary keeps rejecting', () => {
         });
 
     it('hosted operation: a borrowed lens parameter -> boundary/lens', () => {
-        expect(wrapperOutcome('f :: (~Pt) => ()\nfn f(~p) { p.x := 1\n () }', true)).toContain(
-            'boundary/lens',
-        );
+        expect(
+            wrapperOutcome('f :: (mut ~Pt) => ()\nfn f(mut ~p) { p.x := 1\n () }', true),
+        ).toContain('boundary/lens');
     });
     it('hosted operation: a borrowed lens result -> boundary/lens', () => {
-        expect(wrapperOutcome('f :: (~Bag) => ~String\nfn f(~b) { ~b.name }', true)).toContain(
-            'boundary/lens',
-        );
+        expect(
+            wrapperOutcome('f :: (mut ~Bag) => mut ~String\nfn f(mut ~b) { ~b.name }', true),
+        ).toContain('boundary/lens');
     });
 });

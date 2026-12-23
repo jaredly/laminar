@@ -41,7 +41,7 @@ for (const mode of ['pure', 'dual'] as const) {
     });
 
     it(`${mode}: resolves qualified lens callees, lens results and first-class slice values`, () => {
-        const source = `fn part(~v) ~Vector.slice(1, 3, ~v)
+        const source = `fn part(${mutable}~v) ~Vector.slice(1, 3, ~v)
         try { let ${mutable}v = [:1, 2, 3:]
           { let cut = Vector.slice
             let s = ~cut(0, 1, ~part(~v))
@@ -89,7 +89,7 @@ for (const mode of ['pure', 'dual'] as const) {
             '/app/Right.lm': `import Base
             type Right := []
             impl Right {
-                fn read(~v) { Vector.size(~v) }
+                fn read(${mutable}~v) { Vector.size(~v) }
                 fn letters(s) { Base.letters(s) }
                 fn optional(n) { Base.optional(n) }
             }`,

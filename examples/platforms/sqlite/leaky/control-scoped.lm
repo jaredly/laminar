@@ -6,8 +6,8 @@ import pf.Db
 import pf.Stmt
 import pf.Sql
 
-main :: (~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
-fn main(~db) {
+main :: (mut ~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
+fn main(mut ~db) {
     {
         let s = ~Stmt.scoped(Stmt.prepare(~db, "SELECT 1"))
         Stmt.step(~s)
@@ -18,5 +18,5 @@ fn main(~db) {
         Stmt.step(~a)
         Stmt.step(~b)
     }
-    Db.withSecond(~db, ":memory:", fn (~mine, ~other) { Db.exec(~other, "SELECT 1") })
+    Db.withSecond(~db, ":memory:", fn (mut ~mine, mut ~other) { Db.exec(~other, "SELECT 1") })
 }

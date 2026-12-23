@@ -16,6 +16,7 @@ import {
     type Hint,
 } from '../../hints.ts';
 import type { Spot } from '../../mismatch.ts';
+import { parameterLensMode, writesOwnedLens } from '../lens-mode.ts';
 import {
     WRITE_LENS,
     OWNED,
@@ -445,7 +446,7 @@ function lensParameter(
         permission = ctx.solver.fresh();
     root.replaceable = permission;
     const effects = freshEffect();
-    if (a.ownedLens) root.root.ownedLens = { effects };
+    if (a.lensMode === 'own') root.root.ownedLens = { effects };
     ctx.effects.trace.lens(effects, {
         kind: 'parameter',
         name: names(a.pat)[0] ?? 'a lens',
@@ -458,7 +459,7 @@ function lensParameter(
     ctx.pattern(pat.inner, read, sub, root, seen);
     ctx.nominal.closeMatch([a.pat], n.loc);
     params.exits.push({ root, read, write });
-    return flow(read, write, permission, a.ownedLens ? OWN_LENS : WRITE_LENS, effects);
+    return flow(read, write, permission, parameterLensMode(a), effects);
 }
 
 /** A plain parameter, which is bound by its pattern. */
@@ -505,7 +506,11 @@ function restateParameter(
         declared &&
         ((ctx.options.linearTypes && writesFunction(declared)) ||
             (declared.type === 'fn' &&
-                (declared.args.some((t) => t.type === 'mut' || (t.type === 'lens' && t.owned)) ||
+                (declared.args.some(
+                    (t) =>
+                        t.type === 'mut' ||
+                        (t.type === 'lens' && writesOwnedLens(ctx.options.linearTypes, t)),
+                ) ||
                     statesNeeds(declared))))
     )
         ctx.solver.unifyFlow(type, ctx.annotations.annotation(declared, vars), a.pat.loc, false);

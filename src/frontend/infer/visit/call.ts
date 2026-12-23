@@ -36,6 +36,7 @@ import {
     type View,
 } from '../context.ts';
 import type { GroupMember, InferVisitContext } from './context.ts';
+import { lensArgument } from '../lens-mode.ts';
 
 /** A call with the wrong number of arguments, said in terms of the call. */
 const miscounted = (
@@ -279,7 +280,7 @@ function readCallee(ctx: InferVisitContext, site: Site): Callee {
     return { type, held, signature, own, carries, needNames, performsOwn, performsThrough };
 }
 
-/** A lens that the callee takes by `mut ~` leaves its holder. */
+/** A lens that the callee takes owned (`own ~`) leaves its holder. */
 function markMovableLenses(ctx: InferVisitContext, site: Site, signature: Ty): void {
     for (const [i, { view }] of site.lenses) {
         const parameter = signature.tag === 'fn' ? signature.args[i] : undefined;
@@ -358,7 +359,17 @@ function checkArguments(
             // A lens that does less fits where one that may do more is expected.
             const passed = freshEffect();
             ctx.solver.effects.include(effects, passed, a.lens.loc);
-            return flow(view.read, replacement, view.replaceable, lensMode, passed);
+            // What the callee takes there: its signature, else what its type already says.
+            const shape = resolved.parameters ?? ctx.solver.prune(callee.signature);
+            const expected = shape.tag === 'fn' ? shape.args[i] : undefined;
+            return lensArgument(ctx.solver, expected, {
+                read: view.read,
+                replacement,
+                replaceable: view.replaceable,
+                lensMode,
+                effects: passed,
+                loc: a.lens.loc,
+            });
         }
         // A temporary receiver was inferred once already, where a first argument goes.
         const value = i === 0 && site.receiver ? site.receiver : ctx.linear(a, site.env, wanted(i));
@@ -795,11 +806,12 @@ function moveLens(
     { source, view, replacement, effects }: LensArgument,
 ): void {
     const loc = (n as { loc: number }).loc;
+    const owned = ctx.options.linearTypes ? 'an `own ~` parameter' : 'a `mut ~` parameter';
     if (!view.lensMode || ctx.solver.lensMode(view.lensMode) !== 'own')
         ctx.error(
             'borrowed-lens-move',
             loc,
-            'This lens is borrowed, so it cannot move into a `mut ~` parameter. A lens is owned when it comes from a function that borrows no lens, or is itself a `mut ~` parameter',
+            `This lens is borrowed, so it cannot move into ${owned}. A lens is owned when it comes from a function that borrows no lens, or is itself ${owned}`,
         );
     if (view.holder) ctx.ownership.movable(view.holder, loc);
     // Its new holder ends it, so nothing here performs what that does.

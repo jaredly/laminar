@@ -100,7 +100,7 @@ describe('isCompatible: polymorphism', () => {
 describe('isCompatible: ownership modes', () => {
     it('rejects a parameter that is shared where an owned one is required, and the reverse', () => {
         expect(verdict('fn main(x) { () }', '(~Int) => ()', 'pure')).toBe('mode-mismatch');
-        expect(verdict('fn main(x) { () }', '(~Int) => ()', 'dual')).toBe('mode-mismatch');
+        expect(verdict('fn main(x) { () }', '(mut ~Int) => ()', 'dual')).toBe('mode-mismatch');
         expect(verdict('fn main(x: Int) { x }', '(~Int) => Int')).toBe('mode-mismatch');
     });
 
@@ -124,7 +124,7 @@ describe('isCompatible: resource types', () => {
         expect(
             verdict(
                 `${token}fn main(mut t) { match t { mut Token.(n) -> () } }`,
-                '(~Token) => ()',
+                '(mut ~Token) => ()',
                 'dual',
             ),
         ).toBe('mode-mismatch');

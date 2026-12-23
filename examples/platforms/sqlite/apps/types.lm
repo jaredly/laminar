@@ -29,34 +29,34 @@ fn kind(code) {
     }
 }
 
-fn readInt(~s, i) {
+fn readInt(mut ~s, i) {
     try { "${Stmt.columnInt(~s, i)}" } catch { err -> describe(err) }
 }
 
-fn readFloat(~s, i) {
+fn readFloat(mut ~s, i) {
     try { "${Stmt.columnFloat(~s, i)}" } catch { err -> describe(err) }
 }
 
-fn readText(~s, i) {
+fn readText(mut ~s, i) {
     try { "'${Stmt.columnText(~s, i)}'" } catch { err -> describe(err) }
 }
 
-fn readBlobSize(~s, i) {
+fn readBlobSize(mut ~s, i) {
     try {
         let mut bytes = Stmt.columnBlob(~s, i)
         "blob of ${Vector.size(~bytes)}"
     } catch { err -> describe(err) }
 }
 
-fn columns(~s, i, count) {
+fn columns(mut ~s, i, count) {
     if i >= count then { () } else {
         Console.line("  ${i} ${Stmt.columnName(~s, i)}: ${kind(Stmt.columnType(~s, i))}")
         columns(~s, i + 1, count)
     }
 }
 
-main :: (~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
-fn main(~db) {
+main :: (mut ~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
+fn main(mut ~db) {
     {
         let s = ~Stmt.scoped(Stmt.prepare(~db, "SELECT 42 AS answer, 2.5 AS ratio, 'héllo 😀' AS greeting, x'00ff10' AS bytes, NULL AS absent, 9007199254740991 AS safe, -9007199254740991 AS safeNegative, x'' AS emptyBlob, '' AS emptyText"))
         Console.line("count ${Stmt.columnCount(~s)}")

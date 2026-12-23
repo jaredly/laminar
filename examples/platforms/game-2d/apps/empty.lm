@@ -15,7 +15,7 @@ const fps = 60
 
 fn init(): State { State.{ticks: 0} }
 
-fn step(~state: ~State, _input: Input) {
+fn step(mut ~state: mut ~State, _input: Input) {
     state.ticks := state.ticks + 1
     ()
 }

@@ -1417,7 +1417,7 @@ export class Solver {
                 throw new TypeDiagnostic(
                     'lens-ownership-mismatch',
                     loc,
-                    'An owned lens position does not match a borrowed one; a callee that is not yet known borrows, so annotate it `mut ~A` if it takes ownership',
+                    'An owned lens position does not match a borrowed one; a callee that is not yet known borrows, so annotate it `own ~A` (in pure mode, `mut ~A`) if it takes ownership',
                 );
             throw e;
         }
@@ -1803,15 +1803,18 @@ export function printType(
         const side = (v: Ty) => (v.tag === 'fn' ? `(${show(v)})` : show(v));
         const read = side(t.read),
             write = side(t.write);
-        // A read-only lens is canonical (write is read, fixed), so it prints as `read ~A` alone.
+        // A read-only lens is canonical (write is read, fixed), so it is `~A` alone.
         const lens = readOnly
-            ? `read ~${read}`
+            ? `~${read}`
             : read === write
               ? `${fixed ? '=' : '~'}${read}`
               : `${read}${fixed ? '/=' : '/'}${write}`;
         // A borrowed parameter's lens is never ended by who has it, so says nothing.
         const ends = effects && (owned || result) ? writeEffects(effects(t.effects)) : '';
-        return (owned ? 'mut ' : '') + lens + ends;
+        // Dual mode says what a lens may do: `~A` reads, `mut ~A` writes, `own ~A` is owned. The
+        // pure language has no read-only lens, so `~A` writes and `mut ~A` is owned.
+        const word = marks ? (owned ? 'own ' : readOnly ? '' : 'mut ') : owned ? 'mut ' : '';
+        return word + lens + ends;
     };
     const body = show(t);
     const parameter = (id: number) => show({ tag: 'meta', id }, true);

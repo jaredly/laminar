@@ -453,7 +453,7 @@ describe('wasm-direct-node: reproducibility and validation', () => {
 type resource Socket
 
 impl Socket {
-    hosted use :: (~Socket) ={!Console.Stdout}> ()
+    hosted use :: (mut ~Socket) ={!Console.Stdout}> ()
 }
 `,
         );

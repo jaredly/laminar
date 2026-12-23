@@ -1,3 +1,4 @@
+import { parameterLensMode } from './infer/lens-mode.ts';
 import { isHostService } from '../host-services.ts';
 import type { Diagnostic } from '../diagnostics.ts';
 import { movedBuiltinNames } from './builtin-table.ts';
@@ -1075,7 +1076,7 @@ export class Inferencer implements InferVisitContext {
             flow(this.solver.fresh(), this.solver.fresh(), this.solver.fresh(), owned);
         const args = n.args.map((a): FlowTy =>
             a.pat.type === 'lens'
-                ? lens(a.ownedLens ? OWN_LENS : WRITE_LENS)
+                ? lens(parameterLensMode(a))
                 : plain(
                       this.solver.fresh(),
                       a.shared === undefined ? this.solver.freshMode() : a.shared ? SHARED : OWNED,

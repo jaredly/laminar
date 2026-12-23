@@ -205,7 +205,7 @@ describe('row records: linear fields in dual mode', () => {
         expect(code(`${closeH}${source}\n${holder}`, 'dual')).toBe(expected);
     });
     it('leaves the other fields of a lens pattern in place', () => {
-        const source = `${closeH}fn f(~{a}) { a := a + 1 }
+        const source = `${closeH}fn f(mut ~{a}) { a := a + 1 }
 fn go() {
     let mut r = {h: H.(1), a: 2}
     f(~r)

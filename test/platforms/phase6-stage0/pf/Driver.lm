@@ -5,7 +5,7 @@ import Sql
 type Driver := []
 
 impl Driver {
-    run :: ((~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()) ={!Sql.Open, !Sql.Read, !Sql.Write, !Console.Stdout}> Int
+    run :: ((mut ~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()) ={!Sql.Open, !Sql.Read, !Sql.Write, !Console.Stdout}> Int
     fn run(entry) {
         try {
             let mut db = Db.open(":memory:")

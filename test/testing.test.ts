@@ -152,7 +152,7 @@ test "b" {
         const source = `// laminar: dual
 type linear Conn := Int
 fn close(mut c) { match c { Conn.(_) -> () } }
-fn replace(~x, f) {
+fn replace(mut ~x, f) {
     panic("first")
     x := f(x)
 }

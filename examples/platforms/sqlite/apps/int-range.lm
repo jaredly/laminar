@@ -9,22 +9,22 @@ import pf.Stmt
 // and a value outside +/-(2^53 - 1) is a checked `Range` error that carries the exact digits.
 // Exact values cross every adapter as text (`types.lm` and `notes.lm`).
 
-fn readInt(~s, i) {
+fn readInt(mut ~s, i) {
     try { "${Stmt.columnInt(~s, i)}" } catch {
         Range(m) -> "Range: ${m}"
         err -> "unexpected"
     }
 }
 
-fn rowid(~db) {
+fn rowid(mut ~db) {
     try { "${Db.lastInsertId(~db)}" } catch {
         Range(m) -> "Range: ${m}"
         err -> "unexpected"
     }
 }
 
-main :: (~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
-fn main(~db) {
+main :: (mut ~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
+fn main(mut ~db) {
     {
         let s = ~Stmt.scoped(Stmt.prepare(~db, "SELECT 9007199254740991, 9007199254740992, -9007199254740991, -9007199254740992, 9223372036854775807, -9223372036854775808"))
         Stmt.step(~s)

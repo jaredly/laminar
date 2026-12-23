@@ -19,21 +19,21 @@ fn describe(err) {
     }
 }
 
-fn attempt(~db, sql) {
+fn attempt(mut ~db, sql) {
     try {
         Db.exec(~db, sql)
         "ok"
     } catch { err -> describe(err) }
 }
 
-fn prepared(~db, sql) {
+fn prepared(mut ~db, sql) {
     try {
         let s = ~Stmt.scoped(Stmt.prepare(~db, sql))
         "prepared ${Stmt.columnCount(~s)} columns"
     } catch { err -> describe(err) }
 }
 
-fn bindInt(~db, sql, index) {
+fn bindInt(mut ~db, sql, index) {
     try {
         let s = ~Stmt.scoped(Stmt.prepare(~db, sql))
         Stmt.bindInt(~s, index, 7)
@@ -41,8 +41,8 @@ fn bindInt(~db, sql, index) {
     } catch { err -> describe(err) }
 }
 
-main :: (~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
-fn main(~db) {
+main :: (mut ~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
+fn main(mut ~db) {
     Db.exec(~db, "CREATE TABLE parent(id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, qty INTEGER CHECK (qty >= 0))")
     Db.exec(~db, "CREATE TABLE child(id INTEGER PRIMARY KEY, parent_id INTEGER NOT NULL REFERENCES parent(id))")
     Db.exec(~db, "INSERT INTO parent VALUES (1, 'one', 5)")

@@ -21,13 +21,13 @@ export type BenchmarkWorkload = 'avl-tree' | 'mergesort';
  */
 export const vectorReadSources = {
     avlReaders: `// laminar: dual
-fn key(i, ~nodes) { let (k, _, _, _) = ~nodes[i]
+fn key(i, mut ~nodes) { let (k, _, _, _) = ~nodes[i]
  dup(~k) }
-fn left(i, ~nodes) { let (_, l, _, _) = ~nodes[i]
+fn left(i, mut ~nodes) { let (_, l, _, _) = ~nodes[i]
  dup(~l) }
-fn right(i, ~nodes) { let (_, _, r, _) = ~nodes[i]
+fn right(i, mut ~nodes) { let (_, _, r, _) = ~nodes[i]
  dup(~r) }
-fn height(i, ~nodes) { if i < 0 then 0 else { let (_, _, _, h) = ~nodes[i]
+fn height(i, mut ~nodes) { if i < 0 then 0 else { let (_, _, _, h) = ~nodes[i]
  dup(~h) } }
 { let mut nodes = Vector.array(4, (0, -1, -1, 1))
   nodes[0] := (10, 1, 2, 3)
@@ -36,7 +36,7 @@ fn height(i, ~nodes) { if i < 0 then 0 else { let (_, _, _, h) = ~nodes[i]
   nodes[3] := (7, -1, -1, 1)
   (key(0, ~nodes), left(0, ~nodes), right(0, ~nodes), height(0, ~nodes), height(-1, ~nodes), key(2, ~nodes)) }`,
     pairKey: `// laminar: dual
-fn key(~item) { let (k, _) = ~item
+fn key(mut ~item) { let (k, _) = ~item
  dup(~k) }
 { let mut items = Vector.array(3, (0, 0))
   items[0] := (9, 5)
@@ -44,9 +44,9 @@ fn key(~item) { let (k, _) = ~item
   items[2] := (7, 1)
   (key(~items[0]), key(~items[1]), key(~items[2])) }`,
     comparisons: `// laminar: dual
-fn key(~item) { let (k, _) = ~item
+fn key(mut ~item) { let (k, _) = ~item
  dup(~k) }
-fn compareBoth(i, j, k, ~a) {
+fn compareBoth(i, j, k, mut ~a) {
   let first = key(~a[i]) <= key(~a[j])
   let second = key(~a[j]) <= key(~a[k])
   (first, second)
@@ -57,9 +57,9 @@ fn compareBoth(i, j, k, ~a) {
   a[2] := (2, 2)
   compareBoth(0, 1, 2, ~a) }`,
     loopForwarding: `// laminar: dual
-fn key(i, ~nodes) { let (k, _, _, _) = ~nodes[i]
+fn key(i, mut ~nodes) { let (k, _, _, _) = ~nodes[i]
  dup(~k) }
-fn sumKeys(i, end, acc, ~nodes) {
+fn sumKeys(i, end, acc, mut ~nodes) {
   if i == end then acc else {
     sumKeys(i + 1, end, acc + key(i % 4, ~nodes), ~nodes)
   }
@@ -71,7 +71,7 @@ fn sumKeys(i, end, acc, ~nodes) {
   nodes[3] := (7, -1, -1, 1)
   sumKeys(0, 8, 0, ~nodes) }`,
     pairCopy: `// laminar: dual
-fn copy(i, end, ~a, ~scratch) {
+fn copy(i, end, mut ~a, mut ~scratch) {
   if i == end then () else {
     scratch[i] := dup(~a[i])
     copy(i + 1, end, ~a, ~scratch)
@@ -97,9 +97,9 @@ fn copy(i, end, ~a, ~scratch) {
  * reader root while measuring the same read loop.
  */
 export const pureReadSource = (iterations: number) => `// laminar: dual
-fn key(i, ~nodes) { let (k, _, _, _) = ~nodes[i]
+fn key(i, mut ~nodes) { let (k, _, _, _) = ~nodes[i]
  dup(~k) }
-fn exercise(i, end, acc, ~nodes) {
+fn exercise(i, end, acc, mut ~nodes) {
   if i == end then acc else { exercise(i + 1, end, acc + key(i % 4, ~nodes), ~nodes) }
 }
 { let mut nodes = Vector.array(4, (0, -1, -1, 1))
@@ -117,36 +117,36 @@ fn exercise(i, end, acc, ~nodes) {
  */
 export const transparentSources = {
     laterArgumentThrows: `// laminar: dual
-fn key(i, ~nodes) { let (k, _, _, _) = ~nodes[i]
+fn key(i, mut ~nodes) { let (k, _, _, _) = ~nodes[i]
  dup(~k) }
-fn first(~nodes, x) { () }
-fn run(i, ~nodes) { let _ = first(~nodes, key(i, ~nodes))
+fn first(mut ~nodes, x) { () }
+fn run(i, mut ~nodes) { let _ = first(~nodes, key(i, ~nodes))
   0 }
 { let mut nodes = Vector.array(1, (5, -1, -1, 1))
   try { run(7, ~nodes) } catch { IndexOutOfBounds({index, length}) -> index * 100 + length } }`,
     permutedLoans: `// laminar: dual
-fn key(i, ~nodes) { let (k, _, _, _) = ~nodes[i]
+fn key(i, mut ~nodes) { let (k, _, _, _) = ~nodes[i]
  dup(~k) }
-fn swappass(i, end, acc, ~a, ~b) {
+fn swappass(i, end, acc, mut ~a, mut ~b) {
   if i == end then acc else { swappass(i + 1, end, acc + key(0, ~a), ~b, ~a) }
 }
 { let mut a = Vector.array(1, (10, -1, -1, 1))
   let mut b = Vector.array(1, (20, -1, -1, 1))
   swappass(0, 4, 0, ~a, ~b) }`,
     opaqueFirstClass: `// laminar: dual
-fn key(i, ~nodes) { let (k, _) = ~nodes[i]
+fn key(i, mut ~nodes) { let (k, _) = ~nodes[i]
  dup(~k) }
-fn forward(i, ~nodes) { key(i, ~nodes) }
+fn forward(i, mut ~nodes) { key(i, ~nodes) }
 { let mut nodes = Vector.array(1, (5, 1))
   let f = forward
   (nodes, f) }`,
     // A tuple read makes the identity preparation observable: materialization rebuilds the
     // value, so the adapter and preparation must remain even though the callee only writes.
     tupleForward: `// laminar: dual
-fn bump(~pair) { let (a, b) = ~pair
+fn bump(mut ~pair) { let (a, b) = ~pair
  a := a + 1
  () }
-fn caller(~pair) { bump(~pair) }
+fn caller(mut ~pair) { bump(~pair) }
 { let mut pair = (1, 2)
   caller(~pair)
   pair }`,

@@ -43,6 +43,7 @@ import { BackendDiagnostic, tsTarget } from '@/src/backend/target.ts';
 import { CompileError } from '@/src/frontend.ts';
 import { backendAvailable } from '../backend/backends.ts';
 import { cNativeTarget } from '../boundary/helpers.ts';
+import { openingSpelling } from './opening-spelling.ts';
 
 setDefaultTimeout(900_000);
 
@@ -167,7 +168,7 @@ import pf.Sql
 import pf.Stmt
 import pf.Query
 
-handle :: (~Db, String) ={Db.Error, !Sql.Read, !Sql.Write, !Log.Write}> String
+handle :: (mut ~Db, String) ={Db.Error, !Sql.Read, !Sql.Write, !Log.Write}> String
 `;
 
 // ---------------------------------------------------------------------------------------------
@@ -279,7 +280,7 @@ describe('the sqlite-repl platform: layout and contract', () => {
                 manifest: (json) => change(json.adapters.find((a: any) => a.profile === 'ts-node')),
             });
         const app = (w: Workspace) =>
-            w.app('main', `${HEADER}fn handle(~db, request) { request }\n`);
+            w.app('main', `${HEADER}fn handle(mut ~db, request) { request }\n`);
 
         it('accepts the manifest as shipped', () => {
             const w = edit(() => {});
@@ -331,23 +332,26 @@ describe('the sqlite-repl platform: layout and contract', () => {
             expect(
                 attempt(
                     'open',
-                    'fn handle(~db, request) { let mut other = Db.open(":memory:")\n request }\n',
+                    'fn handle(mut ~db, request) { let mut other = Db.open(":memory:")\n request }\n',
                 ),
             ).toBe('unknown-member');
-            expect(attempt('close', 'fn handle(~db, request) { Db.close(db)\n request }\n')).toBe(
-                'unknown-member',
-            );
+            expect(
+                attempt('close', 'fn handle(mut ~db, request) { Db.close(db)\n request }\n'),
+            ).toBe('unknown-member');
         });
 
         it('cannot keep the borrow in a closure, duplicate it or hand it back', () => {
             expect(
                 attempt(
                     'capture',
-                    'fn handle(~db, request) {\n let f = fn () { Db.liveStatements(~db) }\n "${f()}"\n}\n',
+                    'fn handle(mut ~db, request) {\n let f = fn () { Db.liveStatements(~db) }\n "${f()}"\n}\n',
                 ),
             ).toBe('borrowed-capture');
             expect(
-                attempt('dup', 'fn handle(~db, request) {\n let copy = dup(~db)\n request\n}\n'),
+                attempt(
+                    'dup',
+                    'fn handle(mut ~db, request) {\n let copy = dup(~db)\n request\n}\n',
+                ),
             ).toBe('dup-linear');
         });
 
@@ -355,7 +359,7 @@ describe('the sqlite-repl platform: layout and contract', () => {
             expect(
                 attempt(
                     'wrapper',
-                    'fn handle(~db, request) { platformHandle(~db, request).body }\n',
+                    'fn handle(mut ~db, request) { platformHandle(~db, request).body }\n',
                 ),
             ).not.toBe('ok');
         });
@@ -421,12 +425,16 @@ describe.skipIf(!baseAvailable)(
         for (const target of targets)
             it(`rejects the lent handle on ${adapterName[target]} with boundary/lens`, () => {
                 const out = tmp('laminar-phase6-repl-pristine-');
+                // The opening commit reads the lens spellings of that time.
+                const old = join(out, 'sqlite-repl');
+                cpSync(replRoot, old, { recursive: true });
+                openingSpelling(old);
                 const result = spawnSync(
                     process.execPath,
                     [
                         join(pristine(), 'cli/laminar.ts'),
                         'emit',
-                        join(appsDir, 'repl.lm'),
+                        join(old, 'apps', 'repl.lm'),
                         '--mode',
                         'dual',
                         '--type-errors',

@@ -37,14 +37,14 @@ fn showRows(rows) {
     }
 }
 
-fn migrate(~db) {
-    Db.transaction(~db, fn (~d) {
+fn migrate(mut ~db) {
+    Db.transaction(~db, fn (mut ~d) {
         Db.exec(~d, "CREATE TABLE notes(id INTEGER PRIMARY KEY, title TEXT NOT NULL UNIQUE, body TEXT, pinned INTEGER NOT NULL DEFAULT 0, score REAL, big INTEGER)")
         Db.exec(~d, "PRAGMA user_version = 1")
     })
 }
 
-fn version(~db) {
+fn version(mut ~db) {
     let rows = Query.query(~db, "PRAGMA user_version", [])
     match rows {
         [[Value.Integer(n)]] -> n
@@ -52,8 +52,8 @@ fn version(~db) {
     }
 }
 
-main :: (~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
-fn main(~db) {
+main :: (mut ~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
+fn main(mut ~db) {
     migrate(~db)
     Console.line("schema version ${version(~db)}")
 

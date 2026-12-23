@@ -153,11 +153,11 @@ fn connection(mut n) ~{
     lens fd <- n
     say("close \${dup(~fd)}")
 }
-fn end(mut ~c) { say("end \${dup(~c)}") }
+fn end(own ~c) { say("end \${dup(~c)}") }
 fn check(mut now) { if now then throw Bad else () }
 `;
     const programs: Record<string, string> = {
-        'an owned parameter is ended on the way out': `fn use(mut ~c, mut now) {
+        'an owned parameter is ended on the way out': `fn use(own ~c, mut now) {
     check(now)
     end(~c)
 }

@@ -13,7 +13,7 @@ type Driver := []
 // `Driver` is exposed because the linking wrapper calls it, so everything public here is
 // callable by an application: keep privileged operations out of it (they live in `Diag`).
 impl Driver {
-    run :: ((~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> (), String) ={!Sql.Open, !Sql.Read, !Sql.Write, !Console.Stdout}> Int
+    run :: ((mut ~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> (), String) ={!Sql.Open, !Sql.Read, !Sql.Write, !Console.Stdout}> Int
     fn run(entry, target) {
         try {
             let mut db = Db.open(target)

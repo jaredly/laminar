@@ -247,7 +247,6 @@ NeedsItem {
     type:Type -> ({include: type, loc: node.loc})
 }
 
-// `mut ~A` and `mut A/B` are owned lenses; `mut` on anything else says who owns a value.
 // A case of a union type, or the `...r` that ends one.
 UnionPart {
     ["" "..." "_"] -> ({rest: {type: "id", text: "_", loc: node.loc} as Id, loc: node.loc})
@@ -269,8 +268,23 @@ function tunion(items: UnionPart[], loc: number): Type {
     return {type: "union", cases: cases as Extract<UnionPart, {name: string}>[], ...(rest ? {rest} : {}), loc}
 }
 
+// `mut ~A` and `mut A/B` are writable borrowed lenses in dual mode; `mut` on anything else says who
+// owns a value.
 function mutType(value: Type, loc: number): Type {
-    return value.type === "lens" && !value.owned ? {...value, owned: true} : {type: "mut", value, loc}
+    return value.type === "lens" && !value.access ? {...value, access: "mut"} : {type: "mut", value, loc}
+}
+
+// `own ~A` and `own A/B` are owned lenses. `own` is only a word where a type starts with it and
+// something follows, so it stays an ordinary name everywhere else.
+function ownType(value: Type, loc: number): Type {
+    if (value.type !== "lens" || value.access) fault("`own` marks a lens type, as in `own ~A`", {loc: (value as {loc?: number}).loc ?? loc})
+    return {...value, access: "own"}
+}
+
+// `own ~x` takes the lens parameter `~x`.
+function ownArg(pat: Pat, typ?: Type): FnArg {
+    if (pat.type !== "lens") fault("`own` marks a lens parameter, as in `own ~x`", pat)
+    return {pat, ...(typ ? {typ} : {}), own: true}
 }
 
 function kinded(value: Type, kind: "once" | "linear"): Type {
@@ -362,6 +376,7 @@ Type {
     ["("] -> ({type: "tuple", items: [], loc: node.loc})
     // Spaced types lex as one flat list, so each of these takes the rest of it.
     [" " "mut" ...value:*Type] -> mutType(value, node.loc)
+    [" " "own" ...value:*Type] -> ownType(value, node.loc)
     [" " "once" ...value:*Type] -> kinded(value, "once")
     [" " "linear" ...value:*Type] -> kinded(value, "linear")
     [" " ["(," ...args:Type] "=>" ...body:*Type] -> ({type: "fn", args, body, loc: node.loc})
@@ -775,6 +790,8 @@ FnArg @layout(value) {
     [":" pat:Pat typ:Type] -> ({pat, typ, ...(typ.type === "fn" && typ.kind ? {mut: true} : {})})
     [" " "mut" pat:Pat] -> ({pat, mut: true})
     [":" [" " "mut" pat:Pat] typ:Type] -> ({pat, typ, mut: true})
+    [" " "own" pat:Pat] -> ownArg(pat)
+    [":" [" " "own" pat:Pat] typ:Type] -> ownArg(pat, typ)
     // A function type holds the parameter it annotates, as in a record field.
     [" " [":" pat:Pat ["(," ...args:Type]] "=>" ...body:*Type] -> ({pat, typ: {type: "fn", args, body} as Type})
     [" " [":" pat:Pat ["(," ...args:Type]] ["" "=" needs:Needs ">"] ...body:*Type] -> ({pat, typ: {type: "fn", args, needs, body} as Type})

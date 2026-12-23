@@ -199,7 +199,7 @@ describe('game-2d platform contract diagnostics', () => {
 
     it('rejects a step without a state lens parameter', () => {
         const text = emptyText.replace(
-            'fn step(~state: ~State, _input: Input) {\n    state.ticks := state.ticks + 1\n    ()\n}',
+            'fn step(mut ~state: mut ~State, _input: Input) {\n    state.ticks := state.ticks + 1\n    ()\n}',
             'fn step(state: State, _input: Input) { () }',
         );
         expect(diagnostic('no-lens-step', text)).toContain('step');
@@ -244,7 +244,7 @@ describe('game-2d platform contract diagnostics', () => {
 // Headless execution.
 // ---------------------------------------------------------------------------------------------
 
-const INPUT_STEP = `fn step(~state: ~State, input: Input) {
+const INPUT_STEP = `fn step(mut ~state: mut ~State, input: Input) {
     let advance = if input.quit then 3 else if input.dt > 0.0 then 1 else 0
     state.ticks := state.ticks + advance
     ()
@@ -306,7 +306,7 @@ fn init(): State {
     }
 }
 
-fn step(~state: ~State, input: Input) {
+fn step(mut ~state: mut ~State, input: Input) {
     let {wheel, dt, time, width, height, mouseX, mouseY, quit} = input
     state.heldA := Input.held(input, "a")
     state.pressedA := Input.pressed(input, "a")
@@ -361,7 +361,7 @@ fn init(): State { State.{ticks: 0} }
 
 fn pow2(n: Int): Float { if n == 0 then 1.0 else pow2(n - 1) * 2.0 }
 
-fn step(~state: ~State, _input: Input) {
+fn step(mut ~state: mut ~State, _input: Input) {
     state.ticks := dup(~state.ticks) + 1
     ()
 }
@@ -411,7 +411,7 @@ fn init(): State { State.{ticks: 0} }
 
 fn pow2(n: Int): Float { if n == 0 then 1.0 else pow2(n - 1) * 2.0 }
 
-fn step(~state: ~State, _input: Input) {
+fn step(mut ~state: mut ~State, _input: Input) {
     state.ticks := dup(~state.ticks) + 1
     ()
 }
@@ -450,7 +450,7 @@ const fps = 20
 
 fn init(): State { State.{ticks: 0} }
 
-fn step(~state: ~State, _input: Input) {
+fn step(mut ~state: mut ~State, _input: Input) {
     let bad = dup(~state.ticks) + "oops"
     state.ticks := dup(~state.ticks) + 1
     ()
@@ -495,7 +495,7 @@ suite(suiteName, () => {
         )
             .replace('input.quit', 'dup(~frame.quit)')
             .replace('input.dt', 'dup(~frame.dt)');
-        const text = inputApp(`fn markQuit(~frame: ~Input) {
+        const text = inputApp(`fn markQuit(mut ~frame: mut ~Input) {
     frame.quit := true
     ()
 }

@@ -25,8 +25,10 @@ import type { Diagnostic } from './diagnostics.ts';
 type Position = 'parameter' | 'result' | 'other';
 
 /** What a written type leaves to inference, each said once. */
-function omissions(written: Type, types: TypeDefinitions): string[] {
+function omissions(written: Type, types: TypeDefinitions, dual: boolean): string[] {
     const found = new Set<string>();
+    /** An owned lens is written `own ~A` in dual mode, `mut ~A` in the pure language. */
+    const owned = (t: Type & { type: 'lens' }) => t.access === (dual ? 'own' : 'mut');
     const walk = (t: Type, position: Position, via: string, seen: ReadonlySet<string>): void => {
         const missing = (what: string) => found.add(`${what}${via}`);
         const each = (items: readonly Type[]) =>
@@ -63,9 +65,9 @@ function omissions(written: Type, types: TypeDefinitions): string[] {
                 return each(t.cases.flatMap((c) => c.args));
             case 'lens':
                 // A borrowed parameter is never ended by who has it, so has no effects.
-                if (!t.effects && (position === 'result' || (position === 'parameter' && t.owned)))
+                if (!t.effects && (position === 'result' || (position === 'parameter' && owned(t))))
                     missing(
-                        `a ${position === 'result' ? 'lens result' : '`mut ~` parameter'} has no \`!\` suffix`,
+                        `${position === 'result' ? 'a lens result' : dual ? 'an `own ~` parameter' : 'a `mut ~` parameter'} has no \`!\` suffix`,
                     );
                 return each([t.left, ...(t.right ? [t.right] : [])]);
             case 'fn':
@@ -165,7 +167,7 @@ export function inferredExports(options: {
         if (exported.kind === 'type') {
             const definition = options.types.get(exported.identity);
             if (definition?.kind !== 'alias') continue;
-            const missing = omissions(definition.body, options.types);
+            const missing = omissions(definition.body, options.types, options.marks);
             if (missing.length)
                 report(missing.join('; '), exported.loc, [
                     'give every arrow `={...}>` with a `!` term, as in `() ={![]}> ()`',
@@ -179,7 +181,9 @@ export function inferredExports(options: {
         // own arrow is not something anyone wrote.
         const written =
             exported.constant && signature?.ann.type === 'fn' ? signature.ann.body : signature?.ann;
-        const missing = written ? omissions(written, options.types) : ['it has no signature'];
+        const missing = written
+            ? omissions(written, options.types, options.marks)
+            : ['it has no signature'];
         if (!missing.length) continue;
         const unnamed = new Set<string>();
         mapType(value.scheme.body, (t) => {

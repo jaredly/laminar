@@ -8,12 +8,12 @@ impl Db {
     hosted open           :: (String)      ={Error, !Sql.Open}> mut Db
     hosted close          :: (mut Db)      ={Error, !Sql.Open}> ()
     hosted closeForce     :: (mut Db)      => Int
-    hosted exec           :: (~Db, String) ={Error, !Sql.Write}> ()
-    hosted log            :: (~Db)         ={!Sql.Read}> String
-    hosted liveStatements :: (~Db)         ={!Sql.Read}> Int
-    hosted echoInt        :: (~Db, Int)    ={!Sql.Read}> Int
-    hosted echoU64        :: (~Db, U64)    ={!Sql.Read}> U64
-    hosted maxInt         :: (~Db)         ={!Sql.Read}> Int
-    hosted minInt         :: (~Db)         ={!Sql.Read}> Int
-    hosted echoText       :: (~Db, String) ={!Sql.Read}> String
+    hosted exec           :: (mut ~Db, String) ={Error, !Sql.Write}> ()
+    hosted log            :: (mut ~Db)         ={!Sql.Read}> String
+    hosted liveStatements :: (mut ~Db)         ={!Sql.Read}> Int
+    hosted echoInt        :: (mut ~Db, Int)    ={!Sql.Read}> Int
+    hosted echoU64        :: (mut ~Db, U64)    ={!Sql.Read}> U64
+    hosted maxInt         :: (mut ~Db)         ={!Sql.Read}> Int
+    hosted minInt         :: (mut ~Db)         ={!Sql.Read}> Int
+    hosted echoText       :: (mut ~Db, String) ={!Sql.Read}> String
 }

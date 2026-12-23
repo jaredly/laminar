@@ -119,7 +119,7 @@ it('preserves transparent record operations, generic bounds, copying and droppin
             {
                 '/app/Cell.lm': `type Cell(a) := { value: a }
 impl Cell {
- fn get(~Cell.{ value }) ~value
+ fn get(${mode === 'dual' ? 'mut ' : ''}~Cell.{ value }) ~value
  fn equal(a, b) { a == b }
 }`,
             },

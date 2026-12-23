@@ -126,7 +126,7 @@ it('resolves qualified and exposed lens callees in both modes', () => {
  let (a, _) = pair
  a }`,
             {
-                '/app/Cell.lm': 'type Cell := Int\nimpl Cell { fn first(~(a, b)) ~a }',
+                '/app/Cell.lm': `type Cell := Int\nimpl Cell { fn first(${mode === 'dual' ? 'mut ' : ''}~(a, b)) ~a }`,
             },
             mode,
         );
