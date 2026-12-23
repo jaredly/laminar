@@ -41,6 +41,7 @@ export type InspectRequest = {
     backend: Backend;
     /** The document's authored virtual path; omitted for custom source (`/playground/main.lm`). */
     path?: string;
+    pure?: boolean;
 };
 export type InspectResponse = Inspection & { id: number };
 
@@ -50,8 +51,10 @@ export function inspectSource(
     backend: Backend,
     defaultPlatform = true,
     path?: string,
-    /** The checker to use; the checker worker passes its caching one. */
-    check: typeof checkPlaygroundSource = checkPlaygroundSource,
+    {
+        pure = false,
+        check = checkPlaygroundSource,
+    }: { pure?: boolean; check?: typeof checkPlaygroundSource } = {},
 ): Inspection {
     const result: Inspection = {
         typed: '',
@@ -65,7 +68,6 @@ export function inspectSource(
     };
     try {
         // Deferred errors are still errors here: they are shown beside what compiled anyway.
-        const pure = path?.includes('/pure/') ?? false;
         const checked = check(
             source,
             {
@@ -157,7 +159,7 @@ export function inspectSource(
     } catch (error) {
         // A missing module or platform is not in the playground's tree; say so instead of
         // repeating the compiler's module-host diagnostic.
-        const missing = missingImportMessage(source, path);
+        const missing = !pure && missingImportMessage(source, path);
         if (missing) {
             result.error = missing;
             return result;

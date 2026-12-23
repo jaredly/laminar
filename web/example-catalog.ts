@@ -14,6 +14,7 @@ export type PlaygroundExample = {
     name: string;
     source: string;
     filename: string;
+    pure: boolean;
     path: string;
     group: (typeof exampleGroups)[number];
 };
@@ -113,6 +114,7 @@ export function createExampleCatalog(
         catalog[id] = {
             ...example,
             filename: 'main.lm',
+            pure: false,
             path: '/playground/main.lm',
             group: 'Getting started',
         };
@@ -128,6 +130,7 @@ export function createExampleCatalog(
             catalog[`${group.toLowerCase()}/${filename}`] = {
                 name: filename,
                 filename,
+                pure: group === 'Examples' && filename.startsWith('pure/'),
                 path: `/playground/${group === 'Benchmarks' ? 'bench/algorithms/laminar/' : ''}${filename}`,
                 source,
                 group,

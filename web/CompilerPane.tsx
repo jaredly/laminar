@@ -28,7 +28,7 @@ export function CompilerPane({
     backend,
     result,
     pending,
-    dualMode,
+    pure,
     scope,
     onJump,
 }: {
@@ -36,14 +36,15 @@ export function CompilerPane({
     backend: Backend;
     result?: Inspection;
     pending: boolean;
-    dualMode: boolean;
+    pure: boolean;
     /** The active REPL scope, for the Types tab's Imports, REPL and Prelude sections. */
     scope: ReplScope;
     onJump: (offset: number) => void;
 }) {
     const [ir, setIr] = React.useState<IrView>('typed');
     const [expanded, setExpanded] = React.useState<ReadonlySet<string>>(new Set());
-    const output = view === 'ir' ? ir : view;
+    const selected = ir === 'linear' && !pure ? 'typed' : ir;
+    const output = view === 'ir' ? selected : view;
     const text = output && output !== 'types' ? result?.[output] : undefined;
     // Deferred type errors come with output, so the linear view shows them beside its own.
     const diagnostic =
@@ -67,14 +68,16 @@ export function CompilerPane({
                             <label className="select-label">
                                 IR
                                 <select
-                                    value={ir}
+                                    value={selected}
                                     onChange={(event) => setIr(event.target.value as IrView)}
                                 >
-                                    {irViews.map((option) => (
-                                        <option key={option.id} value={option.id}>
-                                            {option.label}
-                                        </option>
-                                    ))}
+                                    {irViews
+                                        .filter((option) => pure || option.id !== 'linear')
+                                        .map((option) => (
+                                            <option key={option.id} value={option.id}>
+                                                {option.label}
+                                            </option>
+                                        ))}
                                 </select>
                             </label>
                         </div>
@@ -117,9 +120,7 @@ export function CompilerPane({
                                             {output === 'concrete' &&
                                             (backend === 'ts' || backend === 'reference')
                                                 ? 'This backend does not lower to concrete IR.'
-                                                : output === 'linear' && dualMode
-                                                  ? 'Linear IR is available for pure mode programs.'
-                                                  : 'Add an expression to inspect its output.'}
+                                                : 'Add an expression to inspect its output.'}
                                         </div>
                                     )
                                 )}

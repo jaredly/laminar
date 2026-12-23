@@ -100,6 +100,7 @@ export type ReplDriverState = {
 };
 
 export type ReplDriverOptions = {
+    pure?: boolean;
     /** A fresh worker per operation: Stop and timeouts terminate it. */
     createWorker: () => ReplDriverWorker;
     /**
@@ -238,6 +239,7 @@ export class ReplDriver {
         this.#begin('document', engine, settle, (worker, operation) =>
             worker.postMessage({
                 kind: 'document',
+                ...(this.#options.pure ? { pure: true } : {}),
                 engine,
                 operation,
                 source,
@@ -254,6 +256,7 @@ export class ReplDriver {
         this.#begin('cell', request.engine, settle, (worker, operation) =>
             worker.postMessage({
                 kind: 'cell',
+                ...(this.#options.pure ? { pure: true } : {}),
                 engine: request.engine,
                 operation,
                 accepted: [...request.accepted],
@@ -275,6 +278,7 @@ export class ReplDriver {
         this.#begin('prepare', undefined, settle, (worker, operation) =>
             worker.postMessage({
                 kind: 'prepare',
+                ...(this.#options.pure ? { pure: true } : {}),
                 operation,
                 source: request.source,
                 ...(request.path !== undefined ? { path: request.path } : {}),

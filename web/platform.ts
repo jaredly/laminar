@@ -290,6 +290,7 @@ export function checkPlaygroundDocument(
     check: typeof checkPlaygroundSource = checkPlaygroundSource,
     /** The view's input for a run. It reaches the entry call, so it is part of what is checked. */
     args?: unknown,
+    pure = false,
 ):
     | {
           ok: true;
@@ -301,6 +302,7 @@ export function checkPlaygroundDocument(
     try {
         const strict = {
             typeErrors: 'strict',
+            pure,
             path,
             ...(args !== undefined ? { args } : {}),
         } as const;
@@ -408,7 +410,7 @@ function preparePromptProject(
     document: string,
     bundled: string | undefined,
     prompt: PromptSource,
-    options: Pick<CheckOptions, 'typeErrors' | 'onTypeErrors'>,
+    options: PlaygroundCheckOptions,
     defaultPlatform: boolean,
     path: string,
 ): PromptProject {

@@ -17,7 +17,7 @@ it('starts the browser checker worker and inspects a program without native depe
     expect(worker.onmessage).toBeFunction();
     // The default platform's contract is unit-returning, so the document prints and returns ().
     worker.onmessage!({
-        data: { id: 1, kind: 'inspect', source: 'Console.print("a")', backend: 'c' },
+        data: { id: 1, kind: 'inspect', pure: true, source: 'Console.print("a")', backend: 'c' },
     });
     expect(responses).toHaveLength(1);
     const reply = responses[0]!;
@@ -33,10 +33,33 @@ it('starts the browser checker worker and inspects a program without native depe
 
     // A check of the same document is answered by the same worker, with its own request ID.
     worker.onmessage!({
-        data: { id: 2, kind: 'check', source: 'Console.print("a")', accepted: [] },
+        data: { id: 2, kind: 'check', pure: true, source: 'Console.print("a")', accepted: [] },
     });
     expect(responses).toHaveLength(2);
     expect(responses[1]).toMatchObject({ id: 2, kind: 'prepared' });
+
+    const source = 'fn twice(x) { x + x }';
+    const path = '/playground/pure/demo.lm';
+    for (const pure of [false, true, false]) {
+        worker.onmessage!({
+            data: {
+                id: responses.length + 1,
+                kind: 'inspect',
+                source,
+                path,
+                backend: 'reference',
+                pure,
+            },
+        });
+        const result = responses.at(-1)!;
+        if (result.kind !== 'inspected') throw new Error(result.kind);
+        if (pure) expect(result.inspection.error).toContain('use-after-move');
+        else expect(result.inspection.error).toBeUndefined();
+        worker.onmessage!({
+            data: { id: responses.length + 1, kind: 'check', accepted: [], source, path, pure },
+        });
+        expect(responses.at(-1)?.kind).toBe(pure ? 'prepare-rejected' : 'prepared');
+    }
 });
 
 it('fetches the precompiled items of an example before it inspects it', async () => {

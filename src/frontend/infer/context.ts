@@ -245,9 +245,10 @@ export const resultOf = (body: Term): Spot => {
 /** `#log` or `#r.log`: what a dependency is, or holds. */
 export function dependencyRoot(n: Linear): { name: string; written: string } | undefined {
     if (n.type === 'need') return { name: n.name, written: `#${n.name}` };
-    // Pure mode reads a field of a dependency out of a temporary copy of it.
+    // Reading a field of a dependency introduces a temporary and a shared read.
     if (n.type === 'let' && n.value.type === 'need' && n.pat.type === 'id') {
-        let at = n.body;
+        let at: Linear | Lens = n.body;
+        if (at.type === 'apply' && at.share && at.args[0]?.type === 'lens') at = at.args[0].lens;
         const path: string[] = [];
         while (at.type === 'field') {
             path.unshift(at.name);

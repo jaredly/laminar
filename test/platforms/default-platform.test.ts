@@ -53,7 +53,7 @@ for (const [target, available] of [
         `runs the implicit default platform on ${target}`,
         () => {
             const file = app(`smoke-${target}`, smoke);
-            const result = cli('run', file, '--target', target, ...strict);
+            const result = cli('run', file, '--pure', '--target', target, ...strict);
             expect(result.stderr).toBe('');
             expect(result.status).toBe(0);
             expect(result.stdout).toBe(expected);
@@ -70,7 +70,16 @@ for (const [target, entry, available] of [
         () => {
             const file = app(target, smoke);
             const destination = join(root, target);
-            const built = cli('build', file, '--target', target, '-o', destination, ...strict);
+            const built = cli(
+                'build',
+                file,
+                '--pure',
+                '--target',
+                target,
+                '-o',
+                destination,
+                ...strict,
+            );
             expect(built.stderr).toBe('');
             expect(built.status).toBe(0);
             const result = spawnSync(
@@ -113,7 +122,7 @@ it('emits linear IR and produces executable JS and direct Wasm modules', async (
     expect(output).toBe(expected);
 
     const wasm = join(root, 'app.wasm');
-    const wasmBuild = cli('build', file, '--target', 'wasm', '-o', wasm, ...strict);
+    const wasmBuild = cli('build', file, '--pure', '--target', 'wasm', '-o', wasm, ...strict);
     expect(wasmBuild.stderr).toBe('');
     expect(wasmBuild.status).toBe(0);
     expect(runWasm(Uint8Array.from(readFileSync(wasm)))).toMatchObject({
@@ -121,7 +130,7 @@ it('emits linear IR and produces executable JS and direct Wasm modules', async (
         text: expected,
         results: [],
     });
-    const concrete = cli('emit', file, '--target', 'wasm', '--concrete', ...strict);
+    const concrete = cli('emit', file, '--pure', '--target', 'wasm', '--concrete', ...strict);
     expect([concrete.status, concrete.stderr]).toEqual([0, '']);
     expect(concrete.stdout).toContain('wasm32-unknown-unknown');
 });
@@ -192,10 +201,18 @@ test "output before failure" {
 it('discards the final value of a synthesized entry on every target', () => {
     const file = app('unselected', plainFunctions);
     expect(
-        cli('run', file, '--platform', testPlatformDirectory, '--target', 'reference', ...strict)
-            .stdout,
+        cli(
+            'run',
+            file,
+            '--pure',
+            '--platform',
+            testPlatformDirectory,
+            '--target',
+            'reference',
+            ...strict,
+        ).stdout,
     ).toBe('');
-    const checked = cli('check', file, '--target', 'ts');
+    const checked = cli('check', file, '--pure', '--target', 'ts');
     expect(checked.status).toBe(0);
     expect(checked.stderr).toBe('');
     const unbound = cli('check', app('unbound', 'print("not ambient")'), '--target', 'ts');

@@ -39,7 +39,10 @@ export function createChecker(
     const check = cachedChecker(checkSource, checkerCacheEntries);
     const inspect = (request: CheckerInspectRequest): CheckerReplyBody => ({
         kind: 'inspected',
-        inspection: inspectSource(request.source, request.backend, true, request.path, check),
+        inspection: inspectSource(request.source, request.backend, true, request.path, {
+            check,
+            pure: request.pure,
+        }),
     });
     /**
      * Check the candidate strictly on its own, then replay the retained fragments on top of it.
@@ -53,6 +56,7 @@ export function createChecker(
             request.path,
             check,
             request.args,
+            request.pure,
         );
         if (!candidate.ok) return { kind: 'prepare-rejected', message: candidate.message };
         // The same deferred mode under which cells were accepted; the document's own strict
@@ -60,6 +64,7 @@ export function createChecker(
         const checker = playgroundPromptChecker(request.source, {
             typeErrors: 'defer',
             path: request.path,
+            pure: request.pure,
         });
         const replay = replayReplLedger(request.accepted, checker);
         if (replay.kind === 'aborted') return { kind: 'failed', message: replay.message };

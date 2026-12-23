@@ -57,6 +57,7 @@ export type HotDisagreement = {
 export type HotLoadRequest = {
     request: number;
     kind: 'load';
+    pure?: boolean;
     source: string;
     path?: string;
     /** True when this replaces a running document and discards its state. */

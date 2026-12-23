@@ -162,7 +162,7 @@ now includes ownership. Refresh the cache-key snapshots after removing mode opti
 - Delete the pure-only diagnostics, the `builtin-modules.test.ts` loop over both modes, and
   similar tests.
 
-### Phase 9: playground toggle (simple)
+### Phase 9: playground toggle (simple, complete)
 - In `web/App.tsx`, replace the pragma lookup with a Pure/Dual button group. Examples under
   `examples/pure/` default to Pure.
 - Pass the setting through the worker to `inspect.ts`. Show the Linear IR tab only in Pure.
