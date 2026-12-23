@@ -153,3 +153,12 @@ it('indexes a native name by its definition, and only by it, in forks and in the
     expect([...natives(checker).get('native/dup')!]).toEqual(['dup']);
     expect(checker.definitions.has('shadowed')).toBe(true);
 });
+
+it('keeps a hidden prelude type hidden in a fork of the fork that hides it', () => {
+    const hidden = { values: new Set<string>(), types: new Set(['Option']) };
+    const fork = new Checker().fork('unit/rejects', hidden);
+    const nested = fork.fork('unit/rejects/test');
+    expect(fork.typeDefinitions.has('Option')).toBe(false);
+    expect([...nested.typeDefinitions.keys()]).toEqual([...fork.typeDefinitions.keys()]);
+    expect([...nested.definitions.keys()]).toEqual([...fork.definitions.keys()]);
+});

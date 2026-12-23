@@ -923,10 +923,14 @@ export class Checker {
         return copy;
     }
     /**
-     * Installs everything `from` publishes, in its order, so that this checker sees what `from`
-     * sees. The shared objects are the same, and nothing is copied.
+     * Replaces what this checker publishes with everything `from` does, in its order, so that it
+     * sees exactly what `from` sees: a prelude name hidden from `from` stays hidden. The shared
+     * objects are the same, and nothing is copied.
      */
     private inherit(from: Checker): void {
+        for (const name of [...this.environment.keys()]) this.uninstall(name);
+        this.types.clear();
+        this.constructors.clear();
         for (const [name, scheme] of from.environment)
             this.install(name, scheme, from.definitionIds.get(name)!);
         for (const [name, definition] of from.types) this.installType(name, definition);
