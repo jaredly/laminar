@@ -37,6 +37,7 @@
         "bench:schema-runtime": "bun scripts/bench-schema-runtime.ts",
         "bench:item-cache": "bun scripts/bench-item-cache.ts",
         "bench:edits": "bun scripts/bench-edit-checks.ts",
+        "bench:check-scaling": "bun scripts/bench-check-scaling.ts",
         "web:check": "bun scripts/check-web-build.ts",
         "test:wasm": "bun test test/wasm",
         "test:random": "bun test --parallel=4 ./test/extended -t 'agrees with the reference'"

@@ -84,7 +84,14 @@ remove the rest.
 
 Each phase lands alone, with the tests in [Verification](#verification) passing.
 
-### Phase 1: Stop producing what nobody reads (simple)
+### Phase 1: Stop producing what nobody reads (simple) — complete
+
+Deviations: `canonicalElaboration` no longer drops globals at all, since `finish` now leaves them out with
+the same rule (`referenceCounts` and `isNumberedId` in `elaborated.ts` are shared). The test
+`freshens only quantified variables` in `test/infer.test.ts` tested the removed environment argument, so
+it now checks that `generalize` quantifies every free variable and that each instance is fresh. Tests that
+called `generalize(t, [])` lost the empty argument. `lowerTyped` lists its imports when it is called, so
+they can include definitions published after the check.
 
 - Add `scripts/bench-check-scaling.ts` and a `bench:check-scaling` script. It prints ms per declaration
   for the four shapes above at 100, 200, 400 and 800 (tests stop at 200). Record the baseline here.
@@ -95,6 +102,33 @@ Each phase lands alone, with the tests in [Verification](#verification) passing.
 - Remove `names` and `imports` from the `checked` record in `src/frontend/check.ts`. `lowerTyped`, which
   only tests call, builds its import list when called.
 - Update the test in `test/canonical-elaboration.test.ts` that expects a raw elaboration to be larger.
+
+Baseline, before any compiler change (`bun run bench:check-scaling`, 33 s, cold check through
+`analyzeProgram` with no cache, `LAMINAR_VERIFY_IR` unset; ms per declaration, best of two runs; a
+function-and-test pair is one declaration). The shapes differ slightly from the table above: the
+two-case type here is `[A, B(Int)]`, and the sizes are 100 to 800 for the first three shapes and 50 to 200
+for tests:
+
+| Shape       | 50   | 100  | 200   | 400  | 800  |
+| ----------- | ---- | ---- | ----- | ---- | ---- |
+| one-line    | -    | 1.66 | 2.11  | 3.01 | 4.94 |
+| five-line   | -    | 2.01 | 2.53  | 3.61 | 5.72 |
+| two-case    | -    | 0.20 | 0.19  | 0.21 | 0.26 |
+| test        | 4.09 | 6.28 | 13.04 | -    | -    |
+
+Every generated program checked without diagnostics.
+
+After phase 1 (same command, same machine, 18 s wall time):
+
+| Shape       | 50   | 100  | 200   | 400  | 800  |
+| ----------- | ---- | ---- | ----- | ---- | ---- |
+| one-line    | -    | 1.05 | 1.12  | 1.56 | 2.56 |
+| five-line   | -    | 1.65 | 1.79  | 2.30 | 3.16 |
+| two-case    | -    | 0.19 | 0.19  | 0.21 | 0.25 |
+| test        | 2.45 | 3.10 | 4.63  | -    | -    |
+
+At 800 the one-line shape went from 4.94 to 2.56 ms per declaration, and five-line from 5.72 to 3.16. Tests at
+200 went from 13.04 to 4.63. The two-case shape did not change, as expected, since it has no globals to drop.
 
 ### Phase 2: Publish schemes frozen, through one door (simple)
 

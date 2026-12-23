@@ -624,7 +624,7 @@ export class NominalResolver implements TypeScope {
     ): NominalDefinition {
         const name = node.name.text;
         // Reading the backing type takes fresh effect variables that say what these do.
-        const held = this.solver.generalize(backing, []);
+        const held = this.solver.generalize(backing);
         const definition: NominalDefinition = {
             kind: 'nominal',
             ...(held.effects ? { effects: held.effects } : {}),
@@ -643,7 +643,7 @@ export class NominalResolver implements TypeScope {
         const declare = (tag: string, args: Ty[]) =>
             constructors.set(
                 constructorKey(name, tag),
-                this.solver.generalize(fn(args.map(reads), result), []),
+                this.solver.generalize(fn(args.map(reads), result)),
             );
         if (found.tag !== 'union') {
             definition.wraps = true;

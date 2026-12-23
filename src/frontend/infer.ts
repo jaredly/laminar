@@ -973,7 +973,7 @@ export class Inferencer implements InferVisitContext {
                 ...signature,
                 needs: needs(stated.entries, this.solver.fresh()),
             };
-        const scheme = this.solver.generalize(signature, [], constraints);
+        const scheme = this.solver.generalize(signature, constraints);
         // What writing the signature requires of its variables, such as a shared result.
         this.solver.finishBounds(
             scheme,
@@ -1439,8 +1439,7 @@ export class Inferencer implements InferVisitContext {
         const waiting = new Set(signed.flatMap((m) => [...solver.free(m.type!)]));
         for (const m of members) m.literals.defaultLiterals(signed.length ? waiting : undefined);
         if (!signed.length) for (const m of members) m.literals.checkLiterals();
-        for (const m of members)
-            m.scheme = solver.generalize(m.type!, [...m.globals.values()], m.bodyConstraints);
+        for (const m of members) m.scheme = solver.generalize(m.type!, m.bodyConstraints);
         const contracts = members.map((m, i) => {
             const { declared, omitted, constraints } = stated[i]!;
             return declared && m.checkContract(declared, omitted, constraints);
@@ -1597,7 +1596,7 @@ export class Inferencer implements InferVisitContext {
                 ? { ...signature, needs: this.limit.type }
                 : signature;
         const inferredInstance = this.solver.instantiateWithArguments(this.scheme);
-        const written = this.solver.generalize(stated, [], constraints);
+        const written = this.solver.generalize(stated, constraints);
         // Needs the signature does not state are inferred, so they stay open.
         const contractInstance = this.solver.instantiateWithArguments(
             written,
@@ -1647,7 +1646,6 @@ export class Inferencer implements InferVisitContext {
             finish: () => {
                 const contract = this.solver.generalize(
                     named(contractInstance.type),
-                    [],
                     contractInstance.constraints.map((c) => ({
                         ...c,
                         receiver: named(c.receiver),
@@ -1703,7 +1701,7 @@ export class Inferencer implements InferVisitContext {
                     // An ownership mode nothing decided takes its default here too, and
                     // is then no parameter.
                     for (const argument of member.argumentsOf(target))
-                        for (const id of group.solver.generalize(argument, []).quantified)
+                        for (const id of group.solver.generalize(argument).quantified)
                             if (!member.scheme.quantified.includes(id)) {
                                 member.scheme.quantified.push(id);
                                 changed = true;

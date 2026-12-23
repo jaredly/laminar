@@ -1226,19 +1226,14 @@ export class Solver {
         const { body, constraints = [] } = splitMethods(type, s.constraints);
         return { type: body, constraints, arguments: vars };
     }
-    generalize(t: Ty, environment: Scheme[], methods: readonly MethodRequirement[] = []): Scheme {
+    generalize(t: Ty, methods: readonly MethodRequirement[] = []): Scheme {
         t = withMethods(t, methods);
-        const excluded = new Set(
-            environment.flatMap((s) =>
-                [...this.free(s.body)].filter((id) => !s.quantified.includes(id)),
-            ),
-        );
         // A mode nothing decided is owned, unless it says otherwise, and it is not a type
         // parameter.
         for (const id of this.free(t))
-            if (this.modeMetas.has(id) && !excluded.has(id))
+            if (this.modeMetas.has(id))
                 this.substitutions.set(id, this.modeDefaults.get(id) ?? OWNED);
-        const quantified = [...this.free(t)].filter((id) => !excluded.has(id));
+        const quantified = [...this.free(t)];
         const rows = this.rowConstraints(quantified);
         let body = this.resolve(t);
         const arrows: number[] = [];

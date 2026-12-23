@@ -115,7 +115,7 @@ describe('lens modes through generalization and instantiation', () => {
     it('keeps each mode through generalize and instantiate', () => {
         for (const mode of [READ_LENS, WRITE_LENS, OWN_LENS]) {
             const s = new Solver();
-            const scheme = s.generalize(takes(mode), []);
+            const scheme = s.generalize(takes(mode));
             const instance = s.instantiate(scheme);
             const arg = instance.tag === 'fn' ? instance.args[0] : undefined;
             expect(arg?.tag === 'flow' && s.lensMode(arg.lensMode)).toBe(s.lensMode(mode));
@@ -128,7 +128,7 @@ describe('lens modes through generalization and instantiation', () => {
         const parameter = s.fresh();
         const other = s.fresh();
         const generic = fn([flow(parameter, other, REPLACEABLE, mode)], plain(parameter));
-        const instance = s.instantiate(s.generalize(generic, []));
+        const instance = s.instantiate(s.generalize(generic));
         const arg = instance.tag === 'fn' ? instance.args[0] : undefined;
         if (arg?.tag !== 'flow') throw new Error('expected a lens parameter');
         expect(s.lensMode(arg.lensMode)).toBe('unknown');

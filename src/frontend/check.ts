@@ -152,11 +152,9 @@ export class Checker {
         CheckedExpression,
         {
             ast: Linear;
-            names: string[];
             scheme: Scheme;
             definitionId: string;
             elaboration: Elaboration;
-            imports: IRScheme[];
             /** Everything checked together with this, which is published together. */
             group: CheckedExpression[];
         }
@@ -1017,7 +1015,6 @@ export class Checker {
                 error.regions = Inferencer.regionsFor(group, error);
             throw error;
         }
-        const imports = [...this.valueImports(), ...this.constructorImports()];
         const checked: CheckedExpression[] = [];
         inference.members.forEach((member, i) => {
             const bounds: Bound[] = [...(member.scheme.bounds ?? [])];
@@ -1043,11 +1040,9 @@ export class Checker {
             checked.push(result);
             this.checked.set(result, {
                 ast: member.elaboration.source,
-                names: [...this.environment.keys()],
                 scheme: structuredClone(scheme),
                 definitionId: member.elaboration.id,
                 elaboration,
-                imports,
                 group: checked,
             });
         });
@@ -1085,15 +1080,17 @@ export class Checker {
     lowerTyped(expression: CheckedExpression): IRUnit {
         const stored = this.checked.get(expression);
         if (!stored) throw new Error('Expression was not checked by this checker');
-        // The members of a group refer to each other, so they are verified as one.
+        // The members of a group refer to each other, so they are verified as one. Only lowering
+        // reads the imports, so they are listed here rather than kept for every definition.
+        const imports = [...this.valueImports(), ...this.constructorImports()];
         const units = stored.group.map((member) =>
-            lowerTypedUnit(this.checked.get(member)!.elaboration, stored.imports),
+            lowerTypedUnit(this.checked.get(member)!.elaboration, imports),
         );
         if (verifyIR)
             verifyTypedProgram({
                 schemaVersion: 1,
                 phase: 'checked',
-                imports: stored.imports,
+                imports,
                 units,
                 nominalTypes: this.nominalTypes,
             });
