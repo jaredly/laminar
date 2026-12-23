@@ -33,7 +33,7 @@ export const callableResultSamples = [
     })),
     ...(['true', 'false'] as const).map((condition) => ({
         name: `native dynamic callable result ${condition}`,
-        source: `{let mut f = match ${condition} {true -> fn () dup; false -> fn () {fn (~x) (dup(~x) + 3)}}
+        source: `{let mut f = match ${condition} {true -> fn () dup; false -> fn () {fn (mut ~x) (dup(~x) + 3)}}
  let mut g = f()
  let mut x = 2
  (g(~x), x)}`,
@@ -43,7 +43,7 @@ export const callableResultSamples = [
         (['~pair', '~(a, b)'] as const).map((arg) => ({
             name: `lens dynamic callable result ${condition} ${arg}`,
             source: `{let mut offset = 3
- let mut f = match ${condition} {true -> fn () {fn (~(x, y)) ~{x := x + offset
+ let mut f = match ${condition} {true -> fn () {fn (mut ~(x, y)) ~{x := x + offset
  x}}; false -> fn () fst}
  let mut g = f()
  let mut pair = (1, 2)
@@ -67,7 +67,7 @@ export const callableResultSamples = [
     ),
     {
         name: 'dynamic callable result with both lens ABIs',
-        source: `fn make(mut condition) {match condition {true -> fn () {fn (~(x, y)) ~x}; false -> fn () fst}}
+        source: `fn make(mut condition) {match condition {true -> fn () {fn (mut ~(x, y)) ~x}; false -> fn () fst}}
 {let mut f = make(true)
  let mut g = make(false)
  let mut left = f()

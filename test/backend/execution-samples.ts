@@ -39,37 +39,37 @@ export type ExecutionSample = {
 export const samples: ExecutionSample[] = [
     {
         name: 'focus: literal field of a constructor lens',
-        source: 'fn pick(~a) ~{Some(a)}\n{\n    let mut x = 1\n    let mut r = match ~pick(~x) {\n        Some(1) -> 10\n        Some(y) -> {\n            y := 5\n            20\n        }\n        None -> 30\n    }\n    (r, x)\n}\n',
+        source: 'fn pick(mut ~a) ~{Some(a)}\n{\n    let mut x = 1\n    let mut r = match ~pick(~x) {\n        Some(1) -> 10\n        Some(y) -> {\n            y := 5\n            20\n        }\n        None -> 30\n    }\n    (r, x)\n}\n',
         expected: [10, 1],
     },
     {
         name: 'focus: tuple inside a constructor lens',
-        source: 'fn pick(~a) ~{Some(a)}\n{\n    let mut x = (1, 2)\n    match ~pick(~x) {\n        Some((a, b)) -> {\n            a := a + 40\n            b := b + 1\n        }\n        None -> ()\n    }\n    x\n}\n',
+        source: 'fn pick(mut ~a) ~{Some(a)}\n{\n    let mut x = (1, 2)\n    match ~pick(~x) {\n        Some((a, b)) -> {\n            a := a + 40\n            b := b + 1\n        }\n        None -> ()\n    }\n    x\n}\n',
         expected: [41, 3],
     },
     {
         name: 'focus: nested constructor under a constructor lens',
-        source: 'fn pick(~a) ~{Some(a)}\n{\n    let mut x = Some(1)\n    let mut r = match ~pick(~x) {\n        Some(Some(y)) -> {\n            y := 7\n            1\n        }\n        Some(None) -> 2\n        None -> 3\n    }\n    (r, x)\n}\n',
+        source: 'fn pick(mut ~a) ~{Some(a)}\n{\n    let mut x = Some(1)\n    let mut r = match ~pick(~x) {\n        Some(Some(y)) -> {\n            y := 7\n            1\n        }\n        Some(None) -> 2\n        None -> 3\n    }\n    (r, x)\n}\n',
         expected: [1, { kind: 'variant', name: 'Some', items: [7] }],
     },
     {
         name: 'focus: nested list pattern under a constructor lens',
-        source: 'type Row(a) := [Row(a, a)]\nfn pick(~a) ~{Some(a)}\n{\n    let mut x = Row.Row([1, 2], [3])\n    let mut r = match ~pick(~x) {\n        Some(Row.Row([h, ...t], other)) -> {\n            h := h + 100\n            other := [9]\n            1\n        }\n        Some(Row.Row([], other)) -> 2\n        None -> 3\n    }\n    (r, x)\n}\n',
+        source: 'type Row(a) := [Row(a, a)]\nfn pick(mut ~a) ~{Some(a)}\n{\n    let mut x = Row.Row([1, 2], [3])\n    let mut r = match ~pick(~x) {\n        Some(Row.Row([h, ...t], other)) -> {\n            h := h + 100\n            other := [9]\n            1\n        }\n        Some(Row.Row([], other)) -> 2\n        None -> 3\n    }\n    (r, x)\n}\n',
         expected: [1, { kind: 'variant', name: 'Row', items: [[101, 2], [9]] }],
     },
     {
         name: 'focus: literal test over a two-field constructor lens',
-        source: 'type Two(a) := [Both(a, a), One(a)]\nfn view(~a, ~b) ~{Two.Both(a, b)}\n{\n    let mut x = 1\n    let mut y = 2\n    match ~view(~x, ~y) {\n        Two.Both(7, b) -> {\n            b := 0\n            ()\n        }\n        Two.Both(1, b) -> {\n            b := b + 20\n            ()\n        }\n        _ -> ()\n    }\n    (x, y)\n}\n',
+        source: 'type Two(a) := [Both(a, a), One(a)]\nfn view(mut ~a, mut ~b) ~{Two.Both(a, b)}\n{\n    let mut x = 1\n    let mut y = 2\n    match ~view(~x, ~y) {\n        Two.Both(7, b) -> {\n            b := 0\n            ()\n        }\n        Two.Both(1, b) -> {\n            b := b + 20\n            ()\n        }\n        _ -> ()\n    }\n    (x, y)\n}\n',
         expected: [1, 22],
     },
     {
         name: 'focus: nested borrows of a list',
-        source: 'fn second(~xs) {\n    match ~xs {\n        [a, ...rest] -> {\n            match ~rest {\n                [b, ...more] -> {\n                    b := b + a * 10\n                    a := 0\n                }\n                [] -> {\n                    a := 99\n                    ()\n                }\n            }\n        }\n        [] -> ()\n    }\n}\n{\n    let mut x = [1, 2, 3]\n    let mut y = [7]\n    second(~x)\n    second(~y)\n    (x, y)\n}\n',
+        source: 'fn second(mut ~xs) {\n    match ~xs {\n        [a, ...rest] -> {\n            match ~rest {\n                [b, ...more] -> {\n                    b := b + a * 10\n                    a := 0\n                }\n                [] -> {\n                    a := 99\n                    ()\n                }\n            }\n        }\n        [] -> ()\n    }\n}\n{\n    let mut x = [1, 2, 3]\n    let mut y = [7]\n    second(~x)\n    second(~y)\n    (x, y)\n}\n',
         expected: [[0, 12, 3], [99]],
     },
     {
         name: 'focus: record fields in a boxed case',
-        source: 'type Box(a) := [Full({items: List(a), name: String}), Empty]\nfn push(~b, mut v) {\n    match ~b {\n        Box.Full({name, items}) -> {\n            let mut old = items\n            items := [v, ...old]\n        }\n        Box.Empty -> ()\n    }\n}\n{\n    let mut b = Box.Full({name: "n", items: [1]})\n    push(~b, 2)\n    push(~b, 3)\n    b\n}\n',
+        source: 'type Box(a) := [Full({items: List(a), name: String}), Empty]\nfn push(mut ~b, mut v) {\n    match ~b {\n        Box.Full({name, items}) -> {\n            let mut old = items\n            items := [v, ...old]\n        }\n        Box.Empty -> ()\n    }\n}\n{\n    let mut b = Box.Full({name: "n", items: [1]})\n    push(~b, 2)\n    push(~b, 3)\n    b\n}\n',
         expected: { kind: 'variant', name: 'Full', items: [[[3, 2, 1], 'n']] },
     },
     {
@@ -83,7 +83,7 @@ export const samples: ExecutionSample[] = [
     },
     {
         name: 'focus: a boxed field that grows needs a larger box',
-        source: 'fn widen(~xs) {\n    match ~xs {\n        [] -> ()\n        [h, ...t] -> {\n            h := (dup(~h), dup(~h), h)\n            widen(~t)\n        }\n    }\n}\n{\n    let mut x = [1, 2]\n    widen(~x)\n    x\n}\n',
+        source: 'fn widen(mut ~xs) {\n    match ~xs {\n        [] -> ()\n        [h, ...t] -> {\n            h := (dup(~h), dup(~h), h)\n            widen(~t)\n        }\n    }\n}\n{\n    let mut x = [1, 2]\n    widen(~x)\n    x\n}\n',
         expected: [
             [1, 1, 1],
             [2, 2, 2],
@@ -91,7 +91,7 @@ export const samples: ExecutionSample[] = [
     },
     {
         name: 'focus: a boxed field that shrinks keeps its box',
-        source: 'fn flags(~xs) {\n    match ~xs {\n        [] -> ()\n        [h, ...t] -> {\n            h := true\n            flags(~t)\n        }\n    }\n}\n{\n    let mut x = [(1, 2, 3), (0, 5, 6)]\n    flags(~x)\n    x\n}\n',
+        source: 'fn flags(mut ~xs) {\n    match ~xs {\n        [] -> ()\n        [h, ...t] -> {\n            h := true\n            flags(~t)\n        }\n    }\n}\n{\n    let mut x = [(1, 2, 3), (0, 5, 6)]\n    flags(~x)\n    x\n}\n',
         expected: [true, true],
     },
     ...enabledMigrationSamples,

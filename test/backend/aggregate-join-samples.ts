@@ -51,7 +51,7 @@ export const aggregateJoinSamples = (['true', 'false'] as const).flatMap((condit
     {
         name: `aggregate join native lens member ${condition}`,
         source: `{let mut offset = 3
- let mut packed = match ${condition} {true -> (dup, 1); false -> (fn (~x) {dup(~x) + offset}, 2)}
+ let mut packed = match ${condition} {true -> (dup, 1); false -> (fn (mut ~x) {dup(~x) + offset}, 2)}
  let mut (f, n) = packed
  let mut x = 4
  (f(~x), x, n)}`,

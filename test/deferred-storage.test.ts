@@ -139,7 +139,7 @@ const retainedReplacementSource = (suffix = 'true') =>
     deferredStorageSamples.find((s) => s.name === `deferred retained replacement ${suffix}`)!
         .source;
 it('completes callee-local replacement restoration before escape', () => {
-    const source = `fn select(mut flag, mut first, mut second, ~x) ~{let mut f = first
+    const source = `fn select(mut flag, mut first, mut second, mut ~x) ~{let mut f = first
  match flag {true -> {let mut old = f := second
  {lens finalFocus <- dup(~x)\nx := finalFocus\n{let mut old = f := fn () 9
  old()

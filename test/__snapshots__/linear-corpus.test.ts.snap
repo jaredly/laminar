@@ -3,19 +3,10 @@
 exports[`linear corpus rejects only what the snapshot lists 1`] = `
 {
   "reasons": {
-    "constants": 8,
     "shared reads": 7,
     "the native \`heapsize\`": 1,
   },
   "rejected": [
-    "impl: constants of each kind that allocates: constants",
-    "impl: constants that are used and dropped: constants",
-    "impl: constants held by closures, and passed to a throw: constants",
-    "impl: constants in dual mode, shared by each use and copied to change: constants",
-    "impl: copies of constants dropped, matched and thrown in dual mode: constants",
-    "impl: computed constants are the values their initializers made, shared by each use: constants",
-    "impl: a copy of a constant is its own, however deep, and the constant stays as it was: constants",
-    "impl: a constant taken apart by patterns, closures and throws is whole for the next read: constants",
     "import: heapsize: the native \`heapsize\`",
     "shared closure: a copied closure called twice: shared reads",
     "shared closure: a string capture shared by two calls: shared reads",
@@ -26,7 +17,7 @@ exports[`linear corpus rejects only what the snapshot lists 1`] = `
     "returned captured cleanup: shared reads",
   ],
   "running": 805,
-  "samples": 821,
+  "samples": 813,
 }
 `;
 

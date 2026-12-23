@@ -18,33 +18,33 @@ impl Lookup {
     type B := [Z, W(A)]
     type Msg := [Add(String), Done, Remove(Int)]
     type Node(m) := [Text(String), Column(List(Node(m))), Button(String, m)]
-    tree :: (Tree) => Tree
-    fn tree(t) { t }
-    view :: (Node(Msg)) => Node(Msg)
-    fn view(n) { n }
-    failing :: (Int) ={HostError}> Tree
-    fn failing(n) { Leaf(n) }
+    tree :: (mut Tree) => mut Tree
+    fn tree(mut t) { t }
+    view :: (mut Node(Msg)) => mut Node(Msg)
+    fn view(mut n) { n }
+    failing :: (mut Int) ={HostError}> mut Tree
+    fn failing(mut n) { Leaf(n) }
 }
 
-appTree :: (Lookup.Tree) => Lookup.Tree
-fn appTree(t) { Lookup.tree(t) }
-appChain :: (Lookup.Chain) => Lookup.Chain
-fn appChain(c) { c }
-appGrow :: (Lookup.Chain) => Lookup.Chain
-fn appGrow(c) { Lookup.Chain.Link(0, c) }
-appMutual :: (Lookup.A) => Lookup.A
-fn appMutual(a) { a }
-appSide :: (Lookup.B) => Lookup.B
-fn appSide(b) { b }
-appMsg :: (Lookup.Msg) => Lookup.Msg
-fn appMsg(m) { m }
-appView :: (Lookup.Node(Lookup.Msg)) => Lookup.Node(Lookup.Msg)
-fn appView(n) { Lookup.view(n) }
-appFailing :: (Int) => [Fine(Lookup.Tree), Bad(Lookup.Tree), Broke(String)]
-fn appFailing(n) {
+appTree :: (mut Lookup.Tree) => mut Lookup.Tree
+fn appTree(mut t) { Lookup.tree(t) }
+appChain :: (mut Lookup.Chain) => mut Lookup.Chain
+fn appChain(mut c) { c }
+appGrow :: (mut Lookup.Chain) => mut Lookup.Chain
+fn appGrow(mut c) { Lookup.Chain.Link(0, c) }
+appMutual :: (mut Lookup.A) => mut Lookup.A
+fn appMutual(mut a) { a }
+appSide :: (mut Lookup.B) => mut Lookup.B
+fn appSide(mut b) { b }
+appMsg :: (mut Lookup.Msg) => mut Lookup.Msg
+fn appMsg(mut m) { m }
+appView :: (mut Lookup.Node(Lookup.Msg)) => mut Lookup.Node(Lookup.Msg)
+fn appView(mut n) { Lookup.view(n) }
+appFailing :: (mut Int) => mut [Fine(Lookup.Tree), Bad(Lookup.Tree), Broke(String)]
+fn appFailing(mut n) {
     try { Fine(Lookup.failing(n)) } catch {
-        Bad(t) -> Bad(t)
-        Broken(m) -> Broke(m)
+        mut Bad(t) -> Bad(t)
+        mut Broken(m) -> Broke(m)
     }
 }
 `;

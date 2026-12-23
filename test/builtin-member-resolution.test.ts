@@ -138,7 +138,7 @@ it('uses builtin members without a loader and never loads a synthetic builtin fi
 });
 
 it('installs source aliases separately from native contracts and local dependency groups', () => {
-    const source = 'fn count(~v) { Vector.size(~v) }';
+    const source = 'fn count(mut ~v) { Vector.size(~v) }';
     const prepared = prepareFile(file(source));
     expect(prepared.functionGroups.flat().map((node) => node.name)).toEqual(['count']);
     expect([...prepared.names.members]).toEqual([]);

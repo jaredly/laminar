@@ -124,7 +124,7 @@ test('aliases, projections, incoming restoration and captures block terminal per
     for (const source of [
         '{let mut x = {a:3,b:4}\n(x.a,x.b)}',
         '{let mut x = 4\n{let f = ~x\nf := 5}\nx}',
-        'fn inc(~x) {x := x + 1}\n{let mut x = 3\ninc(~x)\nx}',
+        'fn inc(mut ~x) {x := x + 1}\n{let mut x = 3\ninc(~x)\nx}',
         '{let mut x = 3\nlet f = fn () x\nx := 9\n(f(),x)}',
     ]) {
         const optimized = prepared(source);
@@ -154,7 +154,7 @@ test('aliases, projections, incoming restoration and captures block terminal per
 });
 
 test('call preparation and normal/checked completion keep reverse argument and source aggregate order', () => {
-    const source = 'fn both(~a,~b) {(!a,!b)}\nboth(~{lens v <- 1\nv},~{lens v <- 2\nv})';
+    const source = 'fn both(mut ~a,mut ~b) {(!a,!b)}\nboth(~{lens v <- 1\nv},~{lens v <- 2\nv})';
     const optimized = prepared(source);
     const scopes = optimized.facts.instructions.filter((f) => f.instruction.op === 'aslens');
     const call = optimized.facts.instructions.find(
@@ -173,7 +173,7 @@ test('call preparation and normal/checked completion keep reverse argument and s
 
 test('returned and incoming lenses stay conservative and checked unwind lists stay identity bound', () => {
     const returned = prepared(
-        'fn first(~x) ~{let (a,b) = ~x\na}\n{let mut x = (1,2)\nfirst(~x) := 9\nx}',
+        'fn first(mut ~x) ~{let (a,b) = ~x\na}\n{let mut x = (1,2)\nfirst(~x) := 9\nx}',
     );
     expect(
         returned.facts.instructions.some(
@@ -184,7 +184,7 @@ test('returned and incoming lenses stay conservative and checked unwind lists st
         '{let mut x = 4\ntry {{let y = ~x\ny := 5\n1 / 0}} catch {DivisionByZero -> x}}',
     );
     expect(checked.facts.instructions.some((f) => f.call?.checkedThrow.unwind.length)).toBe(true);
-    const incoming = prepared('fn read(~x) {dup(~x)}\nread(~{lens v <- 4\nv})');
+    const incoming = prepared('fn read(mut ~x) {dup(~x)}\nread(~{lens v <- 4\nv})');
     const fn = incoming.body.units
         .flatMap((u) => u.functions)
         .find((f) => f.parameters.some((p) => p.lensPlace))!;

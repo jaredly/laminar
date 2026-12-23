@@ -17,7 +17,7 @@ import { checkedEntry, returned } from './backend/checked-entry.ts';
 
 import { lensBranchSamples as samples } from './backend/lens-branch-samples.ts';
 import { verifyConcreteProgram } from '../src/concrete-ir/verify-concrete.ts';
-const first = 'fn first(~(x, y)) ~x\n';
+const first = 'fn first(mut ~(x, y)) ~x\n';
 for (const sample of samples)
     it(`lens branch: ${sample.name}`, () => {
         const p = JSON.parse(JSON.stringify(typedProgram(sample.source)));
@@ -53,7 +53,7 @@ for (const [source, code] of [
     });
 /** `body` runs while the lens of a `case`, one arm of which opens `loan`, is still open. */
 const whileOpen = (loan: string, body: string) =>
-    `fn neg(~n) ~{lens v <- 0 - dup(~n)\n n := 0 - v}\n{let mut a = 1\n let mut w = 3\n {match true {true -> {let m = ${loan}\n w}; false -> w}} := {${body}\n 5}\n (a, w)}`;
+    `fn neg(mut ~n) ~{lens v <- 0 - dup(~n)\n n := 0 - v}\n{let mut a = 1\n let mut w = 3\n {match true {true -> {let m = ${loan}\n w}; false -> w}} := {${body}\n 5}\n (a, w)}`;
 for (const [name, source] of [
     ['a write under a lens call', whileOpen('~neg(~a)', 'a := 100')],
     ['a read under a lens call', whileOpen('~neg(~a)', 'let q = dup(~a)')],
@@ -132,7 +132,7 @@ for (const [condition, count] of [
     it(`executes only selected setup: ${condition}`, () => {
         const source =
             first +
-            `fn counted(~(p, count)) ~{count := count + 1\n first(~p)}\n{let mut p = (1, 2)\n let mut count = 0\n {let f = ~{match ${condition} {true -> counted(~(p, count)); false -> {count := count + 10\n first(~p)}}}\n f := true}\n (p, count)}`;
+            `fn counted(mut ~(p, count)) ~{count := count + 1\n first(~p)}\n{let mut p = (1, 2)\n let mut count = 0\n {let f = ~{match ${condition} {true -> counted(~(p, count)); false -> {count := count + 10\n first(~p)}}}\n f := true}\n (p, count)}`;
         const p = JSON.parse(JSON.stringify(typedProgram(source)));
         expect(executeTypedProgram(p)).toEqual([[true, 2], count]);
     });

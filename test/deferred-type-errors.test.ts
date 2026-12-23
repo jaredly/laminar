@@ -157,8 +157,8 @@ go()`,
         linear: false,
     },
     'lens argument': {
-        source: `bad :: (~String) => mut Int
-fn bad(~x) { "no" }
+        source: `bad :: (mut ~String) => mut Int
+fn bad(mut ~x) { "no" }
 fn go() {
     let mut a = "a"
     bad(~a)
@@ -168,8 +168,8 @@ go()`,
         trap: 'type-mismatch',
     },
     'lens result': {
-        source: `bad :: (~String) => ~String
-fn bad(~x) { ~{ let mut y = 1 + true
+        source: `bad :: (mut ~String) => mut ~String
+fn bad(mut ~x) { ~{ let mut y = 1 + true
     x } }
 fn go() {
     let mut a = "a"
@@ -598,7 +598,7 @@ fn f(mut b) { if b { 1 + "x" } else { 2 + true } }
         linear: false,
     },
     'restore body of a temporary lens': {
-        source: `${say}fn use(~x) {
+        source: `${say}fn use(mut ~x) {
     say("use")
     x := 3
 }

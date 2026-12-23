@@ -11,7 +11,7 @@ import { cTestTarget } from './backend/test-target.ts';
 // (`lens-construct`), the reference evaluator runs them, and the independent verifier
 // checks them. Concrete (C/Go/Wasm) representations are later work.
 
-const find = `fn find(mut needle, ~lst) ~{
+const find = `fn find(mut needle, mut ~lst) ~{
     match ~lst {
         [x, ...rest] -> {
             match (dup(~x) == dup(~needle)) {
@@ -82,7 +82,7 @@ describe('executing constructor lenses', () => {
     });
     it('returns a constructor lens from a non-recursive function', () => {
         expect(
-            run(`fn pick(mut c, ~a) ~{
+            run(`fn pick(mut c, mut ~a) ~{
     match c {
         true -> {
             Some(a)
@@ -108,7 +108,7 @@ describe('executing constructor lenses', () => {
     it('keeps a single-constructor lens replaceable', () => {
         expect(
             run(`type Box(a) := [Box(a)]
-fn bx(~a) ~{Box.Box(a)}
+fn bx(mut ~a) ~{Box.Box(a)}
 {
     let mut x = 1
     bx(~x) := Box.Box(5)
@@ -178,7 +178,7 @@ describe('verifying constructor lenses independently', () => {
     });
     it('rejects a non-replaceable lens as a tuple lens item', () => {
         const p = JSON.parse(
-            JSON.stringify(typedProgram('fn f(~(a, b)) ~(a, b)\n{ let mut p = (1, 2)\n 1 }')),
+            JSON.stringify(typedProgram('fn f(mut ~(a, b)) ~(a, b)\n{ let mut p = (1, 2)\n 1 }')),
         );
         const tuple = find1(p, 'lens-tuple') as Extract<Instruction, { op: 'lens-tuple' }>;
         const item = everything(p).find((i) => 'out' in i && i.out.id === tuple.items[0])!;

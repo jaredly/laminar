@@ -257,7 +257,7 @@ describe('rejects', () => {
         [
             'setup before the last item',
             `rejects "unrestored-lens-on-throw" {
-    fn update(~x) { x := bad(x) }
+    fn update(mut ~x) { x := bad(x) }
 }`,
         ],
         [

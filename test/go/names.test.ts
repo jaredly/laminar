@@ -10,17 +10,18 @@ const compile = (source: string, specializeLenses?: readonly string[]) =>
     compileSource(source, { target: goTarget('test'), specializeLenses });
 const execute = executionEnabled('go') ? it : it.skip;
 const scalar =
-    'fn nextGuess(lastGuess) {let next = lastGuess + 1\n (dup(~next), next)}\nnextGuess(3)';
-const generic = 'fn id(value) value\n(id(3), id(true))';
+    'fn nextGuess(mut lastGuess) {let mut next = lastGuess + 1\n (dup(~next), next)}\nnextGuess(3)';
+const generic = 'fn id(mut value) value\n(id(3), id(true))';
 const forwarding =
-    'fn bump(~x) {x := dup(~x) + 1}\nfn run(~(a, b)) {bump(~a)}\n{let x = 1\n let y = 2\n run(~(x, y))\n let pair = (3, 4)\n run(~pair)\n (x, y, pair)}';
-const shadow = 'fn tick(n) {n + 1}\nfn pair(x) {(x, {let x = tick(1)\n x})}\npair(1)';
-const closure = 'fn maker(n) {let add = fn (x) {n + x}\n add}\nmaker(1)(2)';
-const keyword = 'fn func(range) {let var = range + 1\n var}\nfunc(2)';
-const collision = 'fn main(fmt, environment) {let back0 = fmt + environment\n back0}\nmain(2, 3)';
+    'fn bump(mut ~x) {x := dup(~x) + 1}\nfn run(mut ~(a, b)) {bump(~a)}\n{let mut x = 1\n let mut y = 2\n run(~(x, y))\n let mut pair = (3, 4)\n run(~pair)\n (x, y, pair)}';
+const shadow = 'fn tick(mut n) {n + 1}\nfn pair(mut x) {(x, {let mut x = tick(1)\n x})}\npair(1)';
+const closure = 'fn maker(mut n) {let mut add = fn (mut x) {n + x}\n add}\nmaker(1)(2)';
+const keyword = 'fn func(mut range) {let mut var = range + 1\n var}\nfunc(2)';
+const collision =
+    'fn main(mut fmt, mut environment) {let mut back0 = fmt + environment\n back0}\nmain(2, 3)';
 const recursive =
-    'fn environment(n) {match dup(~n) {0 -> 0; _ -> environment(n - 1)}}\nenvironment(3)';
-const interpolation = '{let strconv = true\n "${strconv}"}';
+    'fn environment(mut n) {match dup(~n) {0 -> 0; _ -> environment(n - 1)}}\nenvironment(3)';
+const interpolation = '{let mut strconv = true\n "${strconv}"}';
 
 it('preserves source function, parameter and local names', () => {
     const { code } = compile(scalar);

@@ -114,7 +114,7 @@ test('reject foreign/stale facts, invalid versions, mutable envelopes and fabric
 
 test('full index retains cleanup, captures, arm metadata and exceptional edges', () => {
     const body = checkSource(
-        'fn first(~x) ~{let (a,b) = ~x\na}\n{let mut x = (1,2)\ntry {first(~x) := 9\nthrow Boom(1)} catch {Boom(_) -> ()}\nx}',
+        'fn first(mut ~x) ~{let (a,b) = ~x\na}\n{let mut x = (1,2)\ntry {first(~x) := 9\nthrow Boom(1)} catch {Boom(_) -> ()}\nx}',
     );
     const optimized = prepareProgram(body);
     const walked: unknown[] = [];
@@ -268,7 +268,7 @@ test('cleanup bodies, captures, arm setup/restoration and unwind references are 
     for (const source of [
         '{let mut seen = 0\n {let f = ~{lens v <- 1\n seen := v}\n f := 4}\n seen}',
         '{let x = 3\nlet f = fn () x\n()}',
-        'fn bump(~xs) {match ~xs {[] -> (); [h, ...t] -> {h := h + 1\nbump(~t)}}}\n{let mut x = [1, 2]\nbump(~x)\nx}',
+        'fn bump(mut ~xs) {match ~xs {[] -> (); [h, ...t] -> {h := h + 1\nbump(~t)}}}\n{let mut x = [1, 2]\nbump(~x)\nx}',
     ]) {
         const original = checkSource(source);
         const output = prepareProgram(original);

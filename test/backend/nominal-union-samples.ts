@@ -125,7 +125,7 @@ fn total(mut j) {
     {
         name: 'a borrowed match changes a recursive payload in place',
         source: `type Chain := [End, Link(Int, Chain)]
-fn bump(~c) {
+fn bump(mut ~c) {
     match ~c {
         Chain.End -> ()
         Chain.Link(n, rest) -> {
@@ -152,7 +152,7 @@ go(0)`,
         name: 'a payload type changes through a borrowed match',
         source: `type Cell(a) := [Full(a), Void(Int)]
 type Pick := [Full(Bool)]
-fn show(~c) {
+fn show(mut ~c) {
     match ~c {
         Cell.Full(v) -> {
             v := "seen"
@@ -175,7 +175,7 @@ fn go(mut n) {
     {
         name: 'a one-case type replaced through its constructor lens',
         source: `type Wrap := [Wrap(Int, Int)]
-fn reset(~w) {
+fn reset(mut ~w) {
     w := Wrap.Wrap(0, 0)
 }
 fn go(mut n) {
@@ -285,7 +285,7 @@ total(Chain.{value: 1, next: More({value: 2, next: End})})`,
     {
         name: 'a lens through a wrapper is replaceable',
         source: `type Count := Int
-fn reset(~c) {
+fn reset(mut ~c) {
     c := Count.(0)
 }
 fn go(mut n) {
@@ -300,7 +300,7 @@ go(5)`,
         name: 'a borrowed match changes what a wrapper and a wrapped record hold',
         source: `type Id(a) := a
 type Named(a) := {name: a, uses: Int}
-fn stamp(~i) {
+fn stamp(mut ~i) {
     match ~i {
         Id.(v) -> {
             v := "stamped"
@@ -308,7 +308,7 @@ fn stamp(~i) {
         }
     }
 }
-fn rename(~n) {
+fn rename(mut ~n) {
     match ~n {
         Named.{name, uses} -> {
             name := "renamed"
@@ -546,9 +546,9 @@ f(${aLine})`,
     },
     {
         name: 'a lens on a field, and on a whole wrapper that is a field',
-        source: `${points}fn bump(~v) { v := v + 1.0 }
-zero :: (~Point) => mut ()
-fn zero(~p) {
+        source: `${points}fn bump(mut ~v) { v := v + 1.0 }
+zero :: (mut ~Point) => mut ()
+fn zero(mut ~p) {
     p.x := 0.0
     ()
 }
@@ -562,8 +562,8 @@ fn zero(~p) {
     },
     {
         name: "a lens parameter writes its caller's fields",
-        source: `${points}step :: (~Line) => mut ()
-fn step(~l) { l.from.x := l.from.x + dup(~l.to.y) }
+        source: `${points}step :: (mut ~Line) => mut ()
+fn step(mut ~l) { l.from.x := l.from.x + dup(~l.to.y) }
 {
     let mut l = ${aLine}
     step(~l)
@@ -573,8 +573,8 @@ fn step(~l) { l.from.x := l.from.x + dup(~l.to.y) }
     },
     {
         name: 'a returned lens on a field keeps writes made on both sides of it',
-        source: `${points}ex :: (~Line) => ~Float
-fn ex(~l) ~{
+        source: `${points}ex :: (mut ~Line) => mut ~Float
+fn ex(mut ~l) ~{
  l.from.y := 8.0
  l.from.x}
 {
@@ -741,8 +741,8 @@ go()`,
     },
     {
         name: 'fields rewritten through a recursive lens parameter',
-        source: `${chain}deepen :: (~Node, mut Int) => mut ()
-fn deepen(~n, mut i) {
+        source: `${chain}deepen :: (mut ~Node, mut Int) => mut ()
+fn deepen(mut ~n, mut i) {
     if dup(~i) < 1 then () else {
         let mut name = n.name
         n.name := "\${name}+"
@@ -759,7 +759,7 @@ fn deepen(~n, mut i) {
     {
         name: 'a borrowed match and a vector item under a field',
         source: `type Bag := {items: Vector(String), counts: List(Int)}
-fn bump(~xs) {
+fn bump(mut ~xs) {
     match ~xs {
         [] -> ()
         [h, ...rest] -> {
@@ -784,7 +784,7 @@ fn bump(~xs) {
         name: 'a borrowed match of a union of records reaches their fields',
         source: `type P := {s: String, n: Int}
 type Shape := [Dot(P), Pair(P, P)]
-fn rename(~s) {
+fn rename(mut ~s) {
     match ~s {
         Shape.Dot(p) -> p.s := "\${p.s}!"
         Shape.Pair(a, b) -> {
@@ -811,15 +811,15 @@ fn rename(~s) {
         source: `type Box(a) := {v: a, w: [Some(a), Nope]}
 type S = Box([Fast(String)])
 type V = Box(Vector(String))
-turn :: (~S) => mut ()
-fn turn(~b) {
+turn :: (mut ~S) => mut ()
+fn turn(mut ~b) {
     let mut v = b.v
     let mut w = b.w
     b.v := v
     b.w := w
 }
-turnV :: (~V) => mut ()
-fn turnV(~b) {
+turnV :: (mut ~V) => mut ()
+fn turnV(mut ~b) {
     let mut v = b.v
     let mut w = b.w
     b.v := v

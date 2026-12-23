@@ -245,7 +245,7 @@ it('keys concrete caches by explicit target data rather than the build host', ()
 });
 
 it('retains a wildcard lens parameter place even when no name is declared', () => {
-    const e = elaborate('fn ignore(~_) ()').results[0];
+    const e = elaborate('fn ignore(mut ~_) ()').results[0];
     expect(e.functions[0].parameters).toEqual([[]]);
     expect(e.functions[0].parameterPlaces[0]).toHaveLength(1);
     expect(e.functions[0].entry[0].place).toBe(e.functions[0].parameterPlaces[0][0]);

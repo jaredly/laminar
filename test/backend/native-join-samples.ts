@@ -3,7 +3,7 @@ export const nativeJoinSamples = [
     ...(['true', 'false'] as const).map((condition) => ({
         name: `native joined dup ${condition}`,
         source: `fn choose(mut condition) {let mut offset = 3
- match condition {true -> fn (~x) (dup(~x) + offset); false -> dup}}
+ match condition {true -> fn (mut ~x) (dup(~x) + offset); false -> dup}}
 {let mut x = 2
  let mut f = choose(${condition})
  (f(~x), x)}`,
@@ -12,7 +12,7 @@ export const nativeJoinSamples = [
     ...(['true', 'false'] as const).flatMap((condition) =>
         (['~pair', '~(a, b)'] as const).map((argument) => ({
             name: `native joined fst ${condition} ${argument}`,
-            source: `fn first(~(x, y)) ~x
+            source: `fn first(mut ~(x, y)) ~x
 fn choose(mut condition) {match condition {true -> first; false -> fst}}
 {let mut pair = (1, (2, 3))
  let mut a = 1
@@ -29,8 +29,8 @@ fn choose(mut condition) {match condition {true -> first; false -> fst}}
     ...(['true', 'false'] as const).map((condition) => ({
         name: `native joined captured callee ${condition}`,
         source: `{let mut resource = 3
- let mut f = match ${condition} {true -> fn (~x) (dup(~x) + resource); false -> dup}
- let mut g = fn (~p) f(~p)
+ let mut f = match ${condition} {true -> fn (mut ~x) (dup(~x) + resource); false -> dup}
+ let mut g = fn (mut ~p) f(~p)
  let mut x = 2
  (g(~x), x)}`,
         expected: [condition === 'true' ? 5 : 2, 2],
@@ -38,7 +38,7 @@ fn choose(mut condition) {match condition {true -> first; false -> fst}}
     ...(['true', 'false'] as const).map((condition) => ({
         name: `native joined unused callee ${condition}`,
         source: `{let mut resource = 3
- let mut f = match ${condition} {true -> fn (~x) (dup(~x) + resource); false -> dup}
+ let mut f = match ${condition} {true -> fn (mut ~x) (dup(~x) + resource); false -> dup}
  let mut x = 2
  let mut unused = fn () {let mut x = x
  f(~x)}
@@ -47,7 +47,7 @@ fn choose(mut condition) {match condition {true -> first; false -> fst}}
     })),
     {
         name: 'native joined both lens ABIs',
-        source: `fn first(~(x, y)) ~x
+        source: `fn first(mut ~(x, y)) ~x
 fn choose(mut condition) {match condition {true -> first; false -> fst}}
 {let mut f = choose(false)
  let mut g = choose(false)
@@ -62,7 +62,7 @@ fn choose(mut condition) {match condition {true -> first; false -> fst}}
     ...(['true', 'false'] as const).map((condition) => ({
         name: `native joined nested subsets ${condition}`,
         source: `fn choose(mut outer, mut inner) {let mut offset = 3
- match outer {true -> match inner {true -> dup; false -> fn (~x) (dup(~x) + offset)}; false -> fn (~x) (dup(~x) + 7)}}
+ match outer {true -> match inner {true -> dup; false -> fn (mut ~x) (dup(~x) + offset)}; false -> fn (mut ~x) (dup(~x) + 7)}}
 {let mut f = choose(true, ${condition})
  let mut x = 2
  (f(~x), x)}`,
@@ -70,7 +70,7 @@ fn choose(mut condition) {match condition {true -> first; false -> fst}}
     })),
     ...(['true', 'false'] as const).map((condition) => ({
         name: `native joined scattered dup ${condition}`,
-        source: `fn copy(~(x, y)) (dup(~x), dup(~y))
+        source: `fn copy(mut ~(x, y)) (dup(~x), dup(~y))
 {let mut f = match ${condition} {true -> copy; false -> dup}
  let mut x = 1
  let mut y = (2, 3)
@@ -79,7 +79,7 @@ fn choose(mut condition) {match condition {true -> first; false -> fst}}
     })),
     {
         name: 'native joined nested returned focus',
-        source: `fn first(~(x, y)) ~x
+        source: `fn first(mut ~(x, y)) ~x
 fn choose(mut condition) {match condition {true -> first; false -> fst}}
 {let mut f = choose(false)
  let mut g = choose(false)
@@ -96,7 +96,7 @@ fn choose(mut condition) {match condition {true -> first; false -> fst}}
     },
     ...(['true', 'false'] as const).map((condition) => ({
         name: `native joined empty dup ${condition}`,
-        source: `fn copy(~x) dup(~x)
+        source: `fn copy(mut ~x) dup(~x)
 {let mut f = match ${condition} {true -> copy; false -> dup}
  let mut x = ()
  (f(~x), x)}`,

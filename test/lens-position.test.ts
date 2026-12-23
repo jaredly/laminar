@@ -3,7 +3,7 @@ import { checkSource } from './backend/checked-source.ts';
 import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
 import { backendAvailable, expectRun, selectedBackends } from './backend/backends.ts';
 
-const add = 'fn add(~x, mut n) {x := dup(~x) + n}\n';
+const add = 'fn add(mut ~x, mut n) {x := dup(~x) + n}\n';
 
 const samples: { name: string; source: string; expected: unknown }[] = [
     {
@@ -13,38 +13,38 @@ const samples: { name: string; source: string; expected: unknown }[] = [
     },
     {
         name: 'middle parameter',
-        source: 'fn mix(mut a, ~x, mut b) {x := 100 * a + 10 * dup(~x) + b}\n{let mut v = 2\n mix(1, ~v, 3)\n v}',
+        source: 'fn mix(mut a, mut ~x, mut b) {x := 100 * a + 10 * dup(~x) + b}\n{let mut v = 2\n mix(1, ~v, 3)\n v}',
         expected: 123,
     },
     {
         name: 'function literal and first-class call',
-        source: '{let mut f = fn (~x, mut n) {x := n}\n let mut a = 1\n f(~a, 7)\n a}',
+        source: '{let mut f = fn (mut ~x, mut n) {x := n}\n let mut a = 1\n f(~a, 7)\n a}',
         expected: 7,
     },
     {
         name: 'returned lens',
-        source: 'fn pick(~(a, b), mut left) ~{match left {true -> a; false -> b}}\n{let mut p = (1, 2)\n pick(~p, false) := 9\n p}',
+        source: 'fn pick(mut ~(a, b), mut left) ~{match left {true -> a; false -> b}}\n{let mut p = (1, 2)\n pick(~p, false) := 9\n p}',
         expected: [1, 9],
     },
     {
         name: 'producer with a later argument',
-        source: 'fn shifted(~x, mut n) ~{lens v <- dup(~x) + n\n x := v}\n{let mut a = 1\n {let f = ~shifted(~a, 10)\n f := dup(~f) + 100\n ()}\n a}',
+        source: 'fn shifted(mut ~x, mut n) ~{lens v <- dup(~x) + n\n x := v}\n{let mut a = 1\n {let f = ~shifted(~a, 10)\n f := dup(~f) + 100\n ()}\n a}',
         expected: 111,
     },
     {
         name: 'constructor pattern before another parameter',
-        source: 'type Box := Float\nfn set(~(Box.(n)), mut v) {n := v}\n{let mut b = Box.(1)\n set(~b, 5)\n match b {mut Box.(n) -> n}}',
+        source: 'type Box := Float\nfn set(mut ~(Box.(n)), mut v) {n := v}\n{let mut b = Box.(1)\n set(~b, 5)\n match b {mut Box.(n) -> n}}',
         expected: 5,
     },
     {
         name: 'recursion',
-        source: 'fn count(~(total, n), mut done) {if dup(~n) == 0 then done else {total := dup(~total) + dup(~n)\n n := dup(~n) - 1\n count(~(total, n), done)}}\n{let mut s = (0, 4)\n count(~s, ())\n s}',
+        source: 'fn count(mut ~(total, n), mut done) {if dup(~n) == 0 then done else {total := dup(~total) + dup(~n)\n n := dup(~n) - 1\n count(~(total, n), done)}}\n{let mut s = (0, 4)\n count(~s, ())\n s}',
         expected: [10, 0],
     },
     {
         // The lens is set up first wherever it is written, so the argument sees the same place.
         name: 'setup precedes earlier arguments',
-        source: 'fn keep(mut n, ~x) {(n, dup(~x))}\n{let mut x = 1\n keep({x := 5\n 0}, ~x)}',
+        source: 'fn keep(mut n, mut ~x) {(n, dup(~x))}\n{let mut x = 1\n keep({x := 5\n 0}, ~x)}',
         expected: [0, 5],
     },
 ];
@@ -75,7 +75,7 @@ fn end(own ~c, extra) { match ~c { Conn.(n) -> dup(~n) + extra } }
     expect(() => checkSource(source)).not.toThrow();
 });
 
-const swap = 'fn swap(~a, ~b) {let mut t = dup(~a)\n a := dup(~b)\n b := t}\n';
+const swap = 'fn swap(mut ~a, mut ~b) {let mut t = dup(~a)\n a := dup(~b)\n b := t}\n';
 
 const several: typeof samples = [
     {
@@ -87,12 +87,12 @@ const several: typeof samples = [
         name: 'forwarded through another function',
         source:
             swap +
-            'fn again(~a, ~b) {swap(~a, ~b)}\n{let mut x = 1\n let mut y = 2\n again(~x, ~y)\n (x, y)}',
+            'fn again(mut ~a, mut ~b) {swap(~a, ~b)}\n{let mut x = 1\n let mut y = 2\n again(~x, ~y)\n (x, y)}',
         expected: [2, 1],
     },
     {
         name: 'around an ordinary argument',
-        source: 'fn mix(~a, mut n, ~b) {a := dup(~b) + n\n b := 0}\n{let mut x = 1\n let mut y = 2\n mix(~x, 10, ~y)\n (x, y)}',
+        source: 'fn mix(mut ~a, mut n, mut ~b) {a := dup(~b) + n\n b := 0}\n{let mut x = 1\n let mut y = 2\n mix(~x, 10, ~y)\n (x, y)}',
         expected: [12, 0],
     },
     {
@@ -102,17 +102,17 @@ const several: typeof samples = [
     },
     {
         name: 'returned lens from either',
-        source: 'fn pick(mut left, ~a, ~b) ~{match left {true -> a; false -> b}}\n{let mut x = 1\n let mut y = 2\n pick(false, ~x, ~y) := 9\n (x, y)}',
+        source: 'fn pick(mut left, mut ~a, mut ~b) ~{match left {true -> a; false -> b}}\n{let mut x = 1\n let mut y = 2\n pick(false, ~x, ~y) := 9\n (x, y)}',
         expected: [1, 9],
     },
     {
         name: 'function literal',
-        source: '{let mut f = fn (~a, ~b) {a := dup(~b)}\n let mut x = 1\n let mut y = 2\n f(~x, ~y)\n (x, y)}',
+        source: '{let mut f = fn (mut ~a, mut ~b) {a := dup(~b)}\n let mut x = 1\n let mut y = 2\n f(~x, ~y)\n (x, y)}',
         expected: [2, 2],
     },
     {
         name: 'two constructor patterns',
-        source: 'type Box := Float\nfn move(~(Box.(a)), ~(Box.(b))) {a := dup(~b)\n b := 0}\n{let mut x = Box.(1)\n let mut y = Box.(2)\n move(~x, ~y)\n (match x {mut Box.(n) -> n}, match y {mut Box.(n) -> n})}',
+        source: 'type Box := Float\nfn move(mut ~(Box.(a)), mut ~(Box.(b))) {a := dup(~b)\n b := 0}\n{let mut x = Box.(1)\n let mut y = Box.(2)\n move(~x, ~y)\n (match x {mut Box.(n) -> n}, match y {mut Box.(n) -> n})}',
         expected: [2, 0],
     },
 ];

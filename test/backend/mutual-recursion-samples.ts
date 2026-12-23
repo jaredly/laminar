@@ -117,8 +117,8 @@ fn b(mut xs, mut n) {
         ],
         [
             'a pair that returns lenses',
-            `fn first(~(x, y), mut go) ~{match go {true -> x; false -> again(~(x, y), true)}}
-fn again(~pair, mut go) ~{first(~pair, go)}
+            `fn first(mut ~(x, y), mut go) ~{match go {true -> x; false -> again(~(x, y), true)}}
+fn again(mut ~pair, mut go) ~{first(~pair, go)}
 {
     let mut v = (1, 2)
     {
@@ -171,12 +171,12 @@ run()`,
         ],
         [
             'a lens restored when a member throws',
-            `fn bump(~v, mut n) {
+            `fn bump(mut ~v, mut n) {
     v := dup(~v) + 1
     check(dup(~n))
     again(~v, n - 1)
 }
-fn again(~v, mut n) { if dup(~n) == 0 then () else bump(~v, n) }
+fn again(mut ~v, mut n) { if dup(~n) == 0 then () else bump(~v, n) }
 fn check(mut n) { if dup(~n) == 2 then throw Low([:"two":]) else () }
 {
     let mut count = 0

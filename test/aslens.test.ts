@@ -66,7 +66,7 @@ for (const [source, code, message] of [
     ],
     ['{let f = ~{lens v <- 1\n ()}\n f := true\n v}', 'unbound-name', 'Unbound name v'],
     [
-        'fn bad(~x) ~{lens v <- x\n v}',
+        'fn bad(mut ~x) ~{lens v <- x\n v}',
         'unrestored-lens',
         'Lens must contain a value at the end of its lifetime',
     ],

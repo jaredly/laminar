@@ -50,7 +50,7 @@ export const callableStorageSamples = [
     ...(['~pair', '~(a, b)'] as const).map((arg) => ({
         name: `callable storage lens callee ${arg}`,
         source: `{let mut offset = 3
- let mut packed = (fn (~(x, y)) ~{x := x + offset
+ let mut packed = (fn (mut ~(x, y)) ~{x := x + offset
  x}, 4)
  let mut (f, n) = packed
  let mut pair = (1, 2)

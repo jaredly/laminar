@@ -174,8 +174,10 @@ describe('AST inference', () => {
             f(())
         }`),
         ).toBe('Int');
-        rejects('fn (~x) x', 'unrestored-lens');
-        expect(type('fn (~x) {let mut old = x\n x := true\n old}')).toBe('(a/Bool) => mut a');
+        rejects('fn (mut ~x) x', 'unrestored-lens');
+        expect(type('fn (mut ~x) {let mut old = x\n x := true\n old}')).toBe(
+            '(mut a/Bool) => mut a',
+        );
     });
     it('tracks independent tuple components and nested exclusive borrows', () => {
         expect(
@@ -335,18 +337,18 @@ describe('AST inference', () => {
         ).toBe('Int');
     });
     it('infers flow endpoints for swaps and returned tuple lenses', () => {
-        expect(type('fn (~x) {x := ()}')).toBe('(a/()) => mut a');
-        expect(type('fn (~(x, y)) ~x')).toBe('((a, b)/(c, b)) => a/c');
-        expect(type('fn (mut f, ~x) {x := f(x)}')).toBe(
-            '(mut (mut a) ={b, []}> mut c, a/c) ={b}> mut ()',
+        expect(type('fn (mut ~x) {x := ()}')).toBe('(mut a/()) => mut a');
+        expect(type('fn (mut ~(x, y)) ~x')).toBe('(mut (a, b)/(c, b)) => mut a/c');
+        expect(type('fn (mut f, mut ~x) {x := f(x)}')).toBe(
+            '(mut (mut a) ={b, []}> mut c, mut a/c) ={b}> mut ()',
         );
-        expect(type('fn (~x, mut y) y')).toBe('(~a, mut b) => mut b');
-        expect(type('fn (~x, ~y) ()')).toBe('(~a, ~b) => mut ()');
+        expect(type('fn (mut ~x, mut y) y')).toBe('(mut ~a, mut b) => mut b');
+        expect(type('fn (mut ~x, mut ~y) ()')).toBe('(mut ~a, mut ~b) => mut ()');
         rejects('Float.round(~x)', 'unbound-name');
     });
     it('instantiates higher-order flow functions and updates their arguments', () => {
         const checker = new Checker();
-        checker.define(expression('fn take(~x) {x := ()}') as Linear & { type: 'fn' });
+        checker.define(expression('fn take(mut ~x) {x := ()}') as Linear & { type: 'fn' });
         expect(
             type(
                 `{
@@ -412,7 +414,7 @@ describe('checked compilation', () => {
     });
     it('keeps lens setup ahead of ordinary argument evaluation', () => {
         const checker = new Checker();
-        checker.define(expression('fn update(mut n, ~x) {x := n}') as Linear & { type: 'fn' });
+        checker.define(expression('fn update(mut n, mut ~x) {x := n}') as Linear & { type: 'fn' });
         expect(
             type(
                 `{
@@ -431,7 +433,7 @@ describe('checked compilation', () => {
         );
     });
     it('rejects value/lens result mismatches and invalidated tuple aliases', () => {
-        rejects('fn (~x) fst(~x)', 'mode-mismatch');
+        rejects('fn (mut ~x) fst(~x)', 'mode-mismatch');
         rejects(
             `{
             let mut x = (1, 2)
@@ -453,8 +455,10 @@ describe('checked compilation', () => {
         expect(() => checked('bad :: (mut a) => mut a\nfn bad(mut x) {x + 1}')).toThrow(
             TypeDiagnostic,
         );
-        expect(checked('take :: (a/()) => mut a\nfn take(~x) {x := ()}')).toHaveLength(1);
-        expect(checked('inc :: (~Float) => mut ()\nfn inc(~x) {x := x + 1}')).toHaveLength(1);
+        expect(checked('take :: (mut a/()) => mut a\nfn take(mut ~x) {x := ()}')).toHaveLength(1);
+        expect(checked('inc :: (mut ~Float) => mut ()\nfn inc(mut ~x) {x := x + 1}')).toHaveLength(
+            1,
+        );
     });
     it('diagnoses mismatched and orphan declarations without publishing failures', () => {
         expect(() => checkTypedFile(parse('other :: (mut a) => mut a\nfn id(mut x) x'))).toThrow(
@@ -525,8 +529,8 @@ describe('checked compilation', () => {
     it('captures first-class callees used inside lens expressions by value', () => {
         const source = `{
     let mut g = {
-        let mut f = fn (~x) ~x
-        fn (~y) ~f(~y)
+        let mut f = fn (mut ~x) ~x
+        fn (mut ~y) ~f(~y)
     }
     let mut x = 1
     g(~x) := true
@@ -598,12 +602,12 @@ fn swap(mut (a, b)) (b, a)`,
         ).toBe('(mut (a, b)) => mut (b, a)');
         expect(
             definition(
-                `type counter = ~Float
+                `type counter = mut ~Float
 inc :: (counter) => mut ()
-fn inc(~x) {x := x + 1}`,
+fn inc(mut ~x) {x := x + 1}`,
                 'inc',
             ),
-        ).toBe('(~Float) => mut ()');
+        ).toBe('(mut ~Float) => mut ()');
     });
     it('rejects malformed declarations and uses', () => {
         rejectsFile('type t = (a, Float)', 'unknown-type');
@@ -628,41 +632,41 @@ describe('vectors', () => {
         rejects('[:1, true:]', 'type-mismatch');
     });
     it('focuses elements through index lenses', () => {
-        expect(type('fn (~v) dup(~v[0])')).toBe(
-            '(~Vector(a)) ={[IndexOutOfBounds({index: Int, length: Int})]}> mut a',
+        expect(type('fn (mut ~v) dup(~v[0])')).toBe(
+            '(mut ~Vector(a)) ={[IndexOutOfBounds({index: Int, length: Int})]}> mut a',
         );
-        expect(type('fn (mut i, ~v) {v[i] := true}')).toBe(
-            '(mut Int, ~Vector(Bool)) ={[IndexOutOfBounds({index: Int, length: Int})]}> mut Bool',
+        expect(type('fn (mut i, mut ~v) {v[i] := true}')).toBe(
+            '(mut Int, mut ~Vector(Bool)) ={[IndexOutOfBounds({index: Int, length: Int})]}> mut Bool',
         );
-        expect(type('fn (~v) dup(~v[0][1])')).toBe(
-            '(~Vector(Vector(a))) ={[IndexOutOfBounds({index: Int, length: Int})]}> mut a',
+        expect(type('fn (mut ~v) dup(~v[0][1])')).toBe(
+            '(mut ~Vector(Vector(a))) ={[IndexOutOfBounds({index: Int, length: Int})]}> mut a',
         );
         expect(
-            type(`fn (~v) {
+            type(`fn (mut ~v) {
             let x = ~v[1]
             x := 3
         }`),
-        ).toBe('(~Vector(Int)) ={[IndexOutOfBounds({index: Int, length: Int})]}> mut Int');
+        ).toBe('(mut ~Vector(Int)) ={[IndexOutOfBounds({index: Int, length: Int})]}> mut Int');
         rejects('{let mut v = [:1:]\nlet x = ~v[0]\nv}', 'use-while-borrowed');
         expect(type('fn () {Vector.array(3, "x")}')).toBe(
             '() ={[InvalidArrayLength(Int), ResourceLimit(String)]}> mut Vector(String)',
         );
-        expect(type('fn (~v) {v[dup(~v[0])] := 1}')).toBe(
-            '(~Vector(Int)) ={[IndexOutOfBounds({index: Int, length: Int})]}> mut Int',
+        expect(type('fn (mut ~v) {v[dup(~v[0])] := 1}')).toBe(
+            '(mut ~Vector(Int)) ={[IndexOutOfBounds({index: Int, length: Int})]}> mut Int',
         );
-        expect(type('fn (~v) Vector.size(~v)')).toBe('(~Vector(a)) => mut Int');
+        expect(type('fn (mut ~v) Vector.size(~v)')).toBe('(mut ~Vector(a)) => mut Int');
     });
     it('keeps elements full and of the element type', () => {
         rejects('fn (mut v) v[0]', 'index-value');
-        rejects('fn (~v) {v[0] := 1\nv[1] := true}', 'type-mismatch');
-        rejects('fn (~v) {let x = ~v[0]\nlet mut y = x\n()}', 'unrestored-lens');
-        rejects('fn (~v) {v[~v] := 1}', 'alias-conflict');
-        rejects('fn (~v) {v[true] := 1}', 'type-mismatch');
+        rejects('fn (mut ~v) {v[0] := 1\nv[1] := true}', 'type-mismatch');
+        rejects('fn (mut ~v) {let x = ~v[0]\nlet mut y = x\n()}', 'unrestored-lens');
+        rejects('fn (mut ~v) {v[~v] := 1}', 'alias-conflict');
+        rejects('fn (mut ~v) {v[true] := 1}', 'type-mismatch');
         rejects('{let mut v = [:1:]\nlet mut w = v\nv[0] := 2}', 'type-mismatch');
     });
     it('checks the snake range example', () => {
         const checker = new Checker();
-        const [fill, range, call] = parse(`fn fillRange(mut n, mut end, ~arr) {
+        const [fill, range, call] = parse(`fn fillRange(mut n, mut end, mut ~arr) {
     match (dup(~n) >= dup(~end)) {
         true -> ()
         false -> {
@@ -683,7 +687,7 @@ try {range(10)} catch {_ -> [::]}`) as Linear[];
             return printType(checked.type);
         });
         expect(types).toEqual([
-            '(mut Int, mut Int, ~Vector(Int)) ={[IndexOutOfBounds({index: Int, length: Int})]}> mut ()',
+            '(mut Int, mut Int, mut ~Vector(Int)) ={[IndexOutOfBounds({index: Int, length: Int})]}> mut ()',
             '(mut Int) ={[IndexOutOfBounds({index: Int, length: Int}), InvalidArrayLength(Int), ResourceLimit(String)]}> mut Vector(Int)',
         ]);
         expect(printType(checker.check(call).type)).toBe('Vector(Int)');

@@ -49,66 +49,66 @@ impl Lookup {
     type Msg := [Add(String), Done, Remove(Int)]
     type Node(m) := [Text(String), Column(List(Node(m))), Button(String, m)]
     type Cell := {value: Int, next: [Nothing, Next(Cell)]}
-    tree :: (Tree) => Tree
-    fn tree(t) { t }
-    chain :: (Chain) => Chain
-    fn chain(c) { c }
-    dir :: (Dir) => Dir
-    fn dir(d) { d }
-    mutual :: (A) => B
-    fn mutual(a) { Z }
-    view :: (Node(Msg)) => Node(Msg)
-    fn view(n) { n }
-    cell :: (Cell) => Cell
-    fn cell(c) { c }
-    msg :: (Msg) => Msg
-    fn msg(m) { m }
-    failing :: (Int) ={HostError}> Tree
-    fn failing(n) { Leaf(n) }
-    plain :: (Int) => Int
-    fn plain(n) { n }
+    tree :: (mut Tree) => mut Tree
+    fn tree(mut t) { t }
+    chain :: (mut Chain) => mut Chain
+    fn chain(mut c) { c }
+    dir :: (mut Dir) => mut Dir
+    fn dir(mut d) { d }
+    mutual :: (mut A) => mut B
+    fn mutual(mut a) { Z }
+    view :: (mut Node(Msg)) => mut Node(Msg)
+    fn view(mut n) { n }
+    cell :: (mut Cell) => mut Cell
+    fn cell(mut c) { c }
+    msg :: (mut Msg) => mut Msg
+    fn msg(mut m) { m }
+    failing :: (mut Int) ={HostError}> mut Tree
+    fn failing(mut n) { Leaf(n) }
+    plain :: (mut Int) => mut Int
+    fn plain(mut n) { n }
     type Spot := {x: Int, y: Int}
     type Figure := {at: Spot, label: Option(String)}
 }
 
-appTree :: (Lookup.Tree) => Lookup.Tree
-fn appTree(t) { Lookup.tree(t) }
-appChain :: (Lookup.Chain) => Lookup.Chain
-fn appChain(c) { Lookup.chain(c) }
-appDir :: (Lookup.Dir) => Lookup.Dir
-fn appDir(d) { Lookup.dir(d) }
-appMutual :: (Lookup.A) => Lookup.B
-fn appMutual(a) { Lookup.mutual(a) }
-appView :: (Lookup.Node(Lookup.Msg)) => Lookup.Node(Lookup.Msg)
-fn appView(n) { Lookup.view(n) }
-appCell :: (Lookup.Cell) => Lookup.Cell
-fn appCell(c) { Lookup.cell(c) }
-appMsg :: (Lookup.Msg) => Lookup.Msg
-fn appMsg(m) { Lookup.msg(m) }
-appFailing :: (Int) => [Ok(Lookup.Tree), Broke(String), Bad(Lookup.Tree)]
-fn appFailing(n) {
+appTree :: (mut Lookup.Tree) => mut Lookup.Tree
+fn appTree(mut t) { Lookup.tree(t) }
+appChain :: (mut Lookup.Chain) => mut Lookup.Chain
+fn appChain(mut c) { Lookup.chain(c) }
+appDir :: (mut Lookup.Dir) => mut Lookup.Dir
+fn appDir(mut d) { Lookup.dir(d) }
+appMutual :: (mut Lookup.A) => mut Lookup.B
+fn appMutual(mut a) { Lookup.mutual(a) }
+appView :: (mut Lookup.Node(Lookup.Msg)) => mut Lookup.Node(Lookup.Msg)
+fn appView(mut n) { Lookup.view(n) }
+appCell :: (mut Lookup.Cell) => mut Lookup.Cell
+fn appCell(mut c) { Lookup.cell(c) }
+appMsg :: (mut Lookup.Msg) => mut Lookup.Msg
+fn appMsg(mut m) { Lookup.msg(m) }
+appFailing :: (mut Int) => mut [Ok(Lookup.Tree), Broke(String), Bad(Lookup.Tree)]
+fn appFailing(mut n) {
     try { Ok(Lookup.failing(n)) } catch {
-        Broken(message) -> Broke(message)
-        Bad(tree) -> Bad(tree)
+        mut Broken(message) -> Broke(message)
+        mut Bad(tree) -> Bad(tree)
     }
 }
-appPlain :: (Int) => Int
-fn appPlain(n) { Lookup.plain(n) }
-appShape :: (Lookup.Figure) => Lookup.Figure
-fn appShape(s) { Lookup.Figure.{at: Lookup.Spot.{x: s.at.x + 1, y: s.at.y}, label: s.label} }
-appOption :: (Option(Int)) => Option(Int)
-fn appOption(o) {
+appPlain :: (mut Int) => mut Int
+fn appPlain(mut n) { Lookup.plain(n) }
+appShape :: (mut Lookup.Figure) => mut Lookup.Figure
+fn appShape(mut s) { Lookup.Figure.{at: Lookup.Spot.{x: s.at.x + 1, y: s.at.y}, label: s.label} }
+appOption :: (mut Option(Int)) => mut Option(Int)
+fn appOption(mut o) {
     match o {
-        Some(n) -> Some(n + 1)
+        mut Some(n) -> Some(n + 1)
         None -> None
     }
 }
-echoTree :: (Lookup.Tree) => Lookup.Tree
-fn echoTree(t) { t }
-echoChain :: (Lookup.Chain) => Lookup.Chain
-fn echoChain(c) { c }
-echoDir :: (Lookup.Dir) => Lookup.Dir
-fn echoDir(d) { d }
+echoTree :: (mut Lookup.Tree) => mut Lookup.Tree
+fn echoTree(mut t) { t }
+echoChain :: (mut Lookup.Chain) => mut Lookup.Chain
+fn echoChain(mut c) { c }
+echoDir :: (mut Lookup.Dir) => mut Lookup.Dir
+fn echoDir(mut d) { d }
 `;
 
 const HOSTED = ['tree', 'chain', 'dir', 'mutual', 'view', 'cell', 'msg', 'failing', 'plain'];
@@ -915,9 +915,10 @@ describe('ts-node recursive types: generated program and staging', () => {
             'ts-node',
             true,
             HOST_MODULE.replace(
-                'appChain :: (Lookup.Chain) => Lookup.Chain\nfn appChain(c) { Lookup.chain(c) }\n',
+                'appChain :: (mut Lookup.Chain) => mut Lookup.Chain\nfn appChain(mut c) { Lookup.chain(c) }\n',
                 '',
-            ) + 'appChain :: (Lookup.Chain) => Lookup.Chain\nfn appChain(c) { Lookup.chain(c) }\n',
+            ) +
+                'appChain :: (mut Lookup.Chain) => mut Lookup.Chain\nfn appChain(mut c) { Lookup.chain(c) }\n',
         );
         // Same boundary content, so the same recursive adapters (modulo position in the file).
         const names = (text: string) =>
@@ -942,11 +943,11 @@ describe('ts-node recursive types: generated program and staging', () => {
             `type Lookup := {}
 impl Lookup {
     type Msg := [Add(String), Done, Remove(Int)]
-    msg :: (Msg) => Msg
-    fn msg(m) { m }
+    msg :: (mut Msg) => mut Msg
+    fn msg(mut m) { m }
 }
-echoMsg :: (Lookup.Msg) => Lookup.Msg
-fn echoMsg(m) { Lookup.msg(m) }
+echoMsg :: (mut Lookup.Msg) => mut Lookup.Msg
+fn echoMsg(mut m) { Lookup.msg(m) }
 `,
             ['msg'],
             ['echoMsg'],
@@ -965,8 +966,8 @@ describe('recursive types: the C and Go profiles accept them', () => {
                 '/app/Lookup.lm': `type Lookup := {}
 impl Lookup {
     type Tree := [Leaf(Int), Branch(List(Tree))]
-    tree :: (Tree) => Tree
-    fn tree(t) { t }
+    tree :: (mut Tree) => mut Tree
+    fn tree(mut t) { t }
 }
 `,
                 '/app/main.lm': 'import Lookup\nfn main() { () }\n()',

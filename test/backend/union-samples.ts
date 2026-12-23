@@ -204,7 +204,7 @@ fn advance(mut l) {
     },
     {
         name: 'a borrowed match updates a payload in place',
-        source: `fn bump(~s) {
+        source: `fn bump(mut ~s) {
     match ~s {
         Count(n) -> {
             n := dup(~n) + 1
@@ -246,7 +246,7 @@ fn start(mut c) {
     },
     {
         name: 'destructuring a borrowed single case, in a binding and a parameter',
-        source: `fn double(~(Boxed(n))) {
+        source: `fn double(mut ~(Boxed(n))) {
     n := dup(~n) * 2
     ()
 }
@@ -264,7 +264,7 @@ fn start(mut c) {
     },
     {
         name: 'a lens-valued search into a list',
-        source: `fn find(mut needle, ~l) ~{
+        source: `fn find(mut needle, mut ~l) ~{
     match ~l {
         [x, ...rest] -> {
             match (dup(~x) == dup(~needle)) {
@@ -281,7 +281,7 @@ fn start(mut c) {
         }
     }
 }
-fn set(mut needle, mut value, ~l) {
+fn set(mut needle, mut value, mut ~l) {
     match ~find(needle, ~l) {
         Found(y) -> {
             y := value

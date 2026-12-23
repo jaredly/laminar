@@ -542,7 +542,7 @@ fn f(c: Counter) { c.zero() }`).code,
         ).toBe('method-not-callable');
         expect(
             only(`type Counter := Int
-impl Counter { fn bump(~c) { c := !c + 1 } }
+impl Counter { fn bump(mut ~c) { c := !c + 1 } }
 fn f(c: Counter) { c.bump() }`).code,
         ).toBe('method-not-callable');
         expect(only('fn pair() { (1, 2) }\nfn f() { pair().m() }').code).toBe('method-receiver');
@@ -916,7 +916,7 @@ describe('builtin and prelude receivers', () => {
         expect(
             executeTypedProgram(
                 checkSource(
-                    'fn size(~v) { Vector.size(~v) }\ntry { let mut v = [:1, 2, 3:]\n size(~v) } catch { _ -> 0 }',
+                    'fn size(mut ~v) { Vector.size(~v) }\ntry { let mut v = [:1, 2, 3:]\n size(~v) } catch { _ -> 0 }',
                 ),
             ),
         ).toBe(3);

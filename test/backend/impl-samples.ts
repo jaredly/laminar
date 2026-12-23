@@ -144,10 +144,10 @@ impl Math {
             'a member that returns a lens',
             `type Cell := {name: String, count: Int}
 impl Cell {
-    fn first(~(a, b)) ~a
-    fn pick(~(a, b), mut left) ~{match left {true -> a; false -> b}}
-    fn again(~pair, mut left) ~pick(~pair, left)
-    fn rename(~c) { c := "renamed \${!c}" }
+    fn first(mut ~(a, b)) ~a
+    fn pick(mut ~(a, b), mut left) ~{match left {true -> a; false -> b}}
+    fn again(mut ~pair, mut left) ~pick(~pair, left)
+    fn rename(mut ~c) { c := "renamed \${!c}" }
 }
 {
     let mut pair = ("one", "two")

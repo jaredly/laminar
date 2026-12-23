@@ -180,20 +180,23 @@ console.log(JSON.stringify(main({})));`,
 test('readability witnesses preserve leaf, calls, recursion, lenses, dependencies, throws and tasks', () => {
     gate(
         [
-            { name: 'leaf', source: 'fn leaf(x) {x}\nleaf(7)' },
+            { name: 'leaf', source: 'fn leaf(mut x) {x}\nleaf(7)' },
             { name: 'direct generic calls', source: genericSource },
             {
                 name: 'tail recursion',
-                source: 'fn count(n, acc) {if !n == 0 then acc else count(n - 1, acc + 1)}\ncount(100, 0)',
+                source: 'fn count(mut n, mut acc) {if !n == 0 then acc else count(n - 1, acc + 1)}\ncount(100, 0)',
             },
-            { name: 'borrowed lens', source: 'fn inc(~x) {x := x + 1}\n{let x = 3\ninc(~x)\nx}' },
+            {
+                name: 'borrowed lens',
+                source: 'fn inc(mut ~x) {x := x + 1}\n{let mut x = 3\ninc(~x)\nx}',
+            },
             {
                 name: 'dependency restoration',
-                source: 'fn read() {#x}\n{inject x = 1\nlet inner = {inject x = 2\nread()}\n(inner, read())}',
+                source: 'fn read() {dup(#x)}\n{inject x = 1\nlet mut inner = {inject x = 2\nread()}\n(inner, read())}',
             },
             {
                 name: 'checked throw',
-                source: 'fn fail() {throw Boom(7)}\ntry {fail()} catch {Boom(n) -> n}',
+                source: 'fn fail() {throw Boom(7)}\ntry {fail()} catch {mut Boom(n) -> n}',
             },
             {
                 name: 'task channel',
@@ -227,7 +230,7 @@ console.log(JSON.stringify([main({}), first.done, first.value, disposalCount()])
 test('library API exposes a generic function through strict declarations', () => {
     const build = buildTsPackage({
         packageName: 'readable-library',
-        moduleSource: compileTs(checkSource('fn identity(x) {x}'), {
+        moduleSource: compileTs(checkSource('fn identity(mut x) {x}'), {
             exports: [{ name: 'identity' }],
         }).code,
         consumerSource: `import {identity} from 'readable-library';
@@ -268,25 +271,25 @@ test('Stage 1 independently selects tail, continuation, context and ownership ma
     // Use the runtime boundary explicitly: these observations concern program code only.
     const programOnly = (source: string, debug = false) =>
         lowerTs(checkSource(source), { debug }).code;
-    const leaf = programOnly('fn leaf(x) {x}\nleaf(7)', true);
+    const leaf = programOnly('fn leaf(mut x) {x}\nleaf(7)', true);
     for (const token of ['tail:', 'pending', 'drain', 'settle', 'entryContext', 'ownedState'])
         expect(leaf).not.toContain(token);
     const recursive = programOnly(
-        'fn loop(n) {if dup(~n) == 0 then 0 else loop(n - 1)}\nloop(100000)',
+        'fn loop(mut n) {if dup(~n) == 0 then 0 else loop(n - 1)}\nloop(100000)',
     );
     expect(recursive).toContain('tail: while');
     for (const token of ['pending', 'drain', 'settle', 'entryContext', 'ownedState'])
         expect(recursive).not.toContain(token);
-    const checked = programOnly('fn fail() {throw Boom(7)}\ntry {fail()} catch {Boom(n) -> n}');
+    const checked = programOnly('fn fail() {throw Boom(7)}\ntry {fail()} catch {mut Boom(n) -> n}');
     expect(checked).not.toContain('tail:');
     expect(checked).not.toContain('pending');
     const injected = programOnly('fn read() {inject x = 2\n#x}\nread()');
     expect(injected).toContain('entryContext');
     expect(injected).toContain('pending');
     expect(injected).not.toContain('tail:');
-    const borrowed = programOnly('fn inc(~x) {x := x + 1}\n{let x = 3\ninc(~x)\nx}');
+    const borrowed = programOnly('fn inc(mut ~x) {x := x + 1}\n{let mut x = 3\ninc(~x)\nx}');
     expect(borrowed).not.toContain('ownedState');
-    const dropped = '{let x = (1,2)\n()}';
+    const dropped = '{let mut x = (1,2)\n()}';
     expect(programOnly(dropped)).not.toContain('.replace(EMPTY)');
     expect(programOnly(dropped, true)).toContain('.replace(EMPTY)');
 });
@@ -297,13 +300,19 @@ test('Stage 2 uses instantiated named globals and keeps dictionary and local clo
     expect(direct).toContain('identity<boolean>(');
     expect(direct).not.toMatch(/const tmp\b/);
     expect(direct).not.toContain('=> identity');
-    const firstClass = lowerTs(checkSource('fn identity(x) {x}\n{let f = identity\nf(42)}')).code;
+    const firstClass = lowerTs(
+        checkSource('fn identity(mut x) {x}\n{let mut f = identity\nf(42)}'),
+    ).code;
     expect(firstClass).toContain('identity<number>(42)');
-    const numeric = lowerTs(checkSource('fn add(x, y) {x + y}\n{let f = add\nf(1,2)}')).code;
+    const numeric = lowerTs(
+        checkSource('fn add(mut x, mut y) {x + y}\n{let mut f = add\nf(1,2)}'),
+    ).code;
     expect(numeric).toContain('dict0');
     expect(numeric).toContain('numInt');
     for (const debug of [false, true]) {
-        const closure = lowerTs(checkSource('{let x = 3\nlet f = fn () x\nf()}'), { debug }).code;
+        const closure = lowerTs(checkSource('{let mut x = 3\nlet mut f = fn () x\nf()}'), {
+            debug,
+        }).code;
         expect(closure).toContain('rt.closure(');
     }
     const suspended = lowerTs(checkSource(genericSource), { suspending: true }).code;
@@ -315,24 +324,24 @@ test('Stage 2 first-class instantiations, indirect calls and dictionary captures
         [
             {
                 name: 'first-class generic values',
-                source: 'fn identity(x) {x}\n{let f = identity\nlet g = identity\n(f(42), g(true))}',
+                source: 'fn identity(mut x) {x}\n{let mut f = identity\nlet mut g = identity\n(f(42), g(true))}',
             },
             {
                 name: 'indirect named calls',
-                source: 'fn identity(x) {x}\nfn apply(f,x) {f(x)}\n(apply(identity,42),apply(identity,true))',
+                source: 'fn identity(mut x) {x}\nfn apply(mut f,mut x) {f(x)}\n(apply(identity,42),apply(identity,true))',
             },
             {
                 name: 'numeric dictionary capture',
-                source: 'fn add(x, y) {x + y}\nfn twice(x) {let f = add\nf(dup(~x),x)}\n(twice(2),twice(1.5),twice(U8.fromInteger(200)))',
+                source: 'fn add(mut x, mut y) {x + y}\nfn twice(mut x) {let mut f = add\nf(dup(~x),x)}\n(twice(2),twice(1.5),twice(U8.fromInteger(200)))',
             },
-            { name: 'native first-class reference', source: "{let f = Char.code\nf('a')}" },
+            { name: 'native first-class reference', source: "{let mut f = Char.code\nf('a')}" },
             {
                 name: 'local capture snapshot',
                 source: '{let mut x = 3\nlet f = fn () x\nx := 9\n(f(),x)}',
             },
             {
                 name: 'returned borrowed lens',
-                source: 'fn first(~x) ~{let (a,b) = ~x\na}\n{let x = (1,2)\nfirst(~x) := 9\nx}',
+                source: 'fn first(mut ~x) ~{let (a,b) = ~x\na}\n{let mut x = (1,2)\nfirst(~x) := 9\nx}',
             },
         ],
         'readability_stage2',
@@ -354,11 +363,11 @@ test('Stage 3 simplifies immutable values, terminal moves and statement scopes',
     const debug = lowerTs(checkSource(genericSource), { debug: true }).code;
     expect(debug).toContain('=EMPTY');
     expect(debug).toContain('rt.restored(value)');
-    const branch = lowerTs(checkSource('fn choose(x) {if x then 1 else 2}\nchoose(true)')).code;
+    const branch = lowerTs(checkSource('fn choose(mut x) {if x then 1 else 2}\nchoose(true)')).code;
     expect(branch).toContain('if (x)');
     expect(branch).not.toContain('const matched');
     expect(branch).not.toContain('=>v)');
-    const scope = lowerTs(checkSource('{let a = {let b = 1\nb}\n(a,2)}')).code;
+    const scope = lowerTs(checkSource('{let mut a = {let mut b = 1\nb}\n(a,2)}')).code;
     expect(scope).not.toContain('(()=>');
 });
 
@@ -367,40 +376,43 @@ test('Stage 3 preserves effects, traps, snapshots, partial moves, restoration an
         [
             {
                 name: 'effectful direct arguments',
-                source: 'fn tick(x) {try {print(x)} catch {IoError(_) -> ()}\n()}\n(tick("first"),tick("second"))',
+                source: 'fn tick(mut x) {try {print(x)} catch {IoError(_) -> ()}\n()}\n(tick("first"),tick("second"))',
             },
             {
                 name: 'checked trap ordering',
-                source: 'fn fail(x) {try {print(x)} catch {IoError(_) -> ()}\n1 / 0}\n(fail("first"),fail("second"))',
+                source: 'fn fail(mut x) {try {print(x)} catch {IoError(_) -> ()}\n1 / 0}\n(fail("first"),fail("second"))',
             },
             {
                 name: 'mutable reads across writes and calls',
                 source: 'fn inc(mut ~x) {x := x + 1}\n{let mut x = 3\nlet before = dup(~x)\ninc(~x)\nlet middle = dup(~x)\nx := 9\n(before,middle,x)}',
             },
-            { name: 'constant tuple and record', source: '{let x = (1,true)\n{pair:x,empty:()}}' },
+            {
+                name: 'constant tuple and record',
+                source: '{let mut x = (1,true)\n{pair:x,empty:()}}',
+            },
             {
                 name: 'capture snapshot across write',
                 source: '{let mut x = 3\nlet f = fn () x\nx := 9\n(f(),x)}',
             },
             {
                 name: 'partial move and restore',
-                source: '{let x = {a:1,b:2}\nlet a = x.a\nx.a := 9\n(a,x)}',
+                source: '{let mut x = {a:1,b:2}\nlet mut a = x.a\nx.a := 9\n(a,x)}',
             },
             {
                 name: 'swap rhs consumption',
-                source: '{let x = {a:1,b:2}\nlet y = 9\nlet old = x.a := y\n(old,x)}',
+                source: '{let mut x = {a:1,b:2}\nlet mut y = 9\nlet mut old = x.a := y\n(old,x)}',
             },
             {
                 name: 'branch values',
-                source: 'fn choose(x) {if x then (1,2) else (3,4)}\n(choose(true),choose(false))',
+                source: 'fn choose(mut x) {if x then (1,2) else (3,4)}\n(choose(true),choose(false))',
             },
             {
                 name: 'try keeps recursive catch destinations',
-                source: 'fn loop(n) {try {if dup(~n) == 0 then 1 / 0 else loop(n - 1)} catch {DivisionByZero -> 9}}\nloop(10)',
+                source: 'fn loop(mut n) {try {if dup(~n) == 0 then 1 / 0 else loop(n - 1)} catch {DivisionByZero -> 9}}\nloop(10)',
             },
             {
                 name: 'deferred lens result',
-                source: 'fn first(~x) ~{let (a,b) = ~x\na}\n{let x = (1,2)\nfirst(~x) := 9\nx}',
+                source: 'fn first(mut ~x) ~{let (a,b) = ~x\na}\n{let mut x = (1,2)\nfirst(~x) := 9\nx}',
             },
             {
                 name: 'yielded argument ordering',

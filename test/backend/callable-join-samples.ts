@@ -30,9 +30,9 @@ export const callableJoinSamples = [
     ...(['true', 'false'] as const).flatMap((condition) =>
         (['~pair', '~(a, b)'] as const).map((argument) => ({
             name: `joined lens callee ${condition} ${argument}`,
-            source: `fn apply(mut f, ~p) f(~p)
+            source: `fn apply(mut f, mut ~p) f(~p)
 {let mut offset = 3
- let mut f = match ${condition} {true -> fn (~(x, y)) {x := x + offset}; false -> fn (~(x, y)) {x := x + 7}}
+ let mut f = match ${condition} {true -> fn (mut ~(x, y)) {x := x + offset}; false -> fn (mut ~(x, y)) {x := x + 7}}
  let mut pair = (1, 2)
  let mut a = 1
  let mut b = 2
@@ -44,10 +44,10 @@ export const callableJoinSamples = [
     ...(['true', 'false'] as const).flatMap((condition) =>
         (['~pair', '~(a, b)'] as const).map((argument) => ({
             name: `joined returned lens ${condition} ${argument}`,
-            source: `fn apply(mut f, ~p) ~f(~p)
+            source: `fn apply(mut f, mut ~p) ~f(~p)
 {let mut offset = 3
- let mut f = match ${condition} {true -> fn (~(x, y)) ~{x := x + offset
- x}; false -> fn (~(x, y)) ~{x := x + 7
+ let mut f = match ${condition} {true -> fn (mut ~(x, y)) ~{x := x + offset
+ x}; false -> fn (mut ~(x, y)) ~{x := x + 7
  x}}
  let mut pair = (1, 2)
  let mut a = 1
@@ -83,7 +83,7 @@ export const callableJoinSamples = [
     })),
     ...(['true', 'false'] as const).map((condition) => ({
         name: `joined deferred cleanup ${condition}`,
-        source: `fn restore(mut f, ~x) ~{{lens finalFocus <- x\nx := finalFocus\n(f)()}}
+        source: `fn restore(mut f, mut ~x) ~{{lens finalFocus <- x\nx := finalFocus\n(f)()}}
 {let mut resource = 2
  let mut f = match ${condition} {true -> fn () resource; false -> fn () 3}
  let mut x = 1
@@ -94,7 +94,7 @@ export const callableJoinSamples = [
     {
         name: 'joined callable with both lens ABIs',
         source: `fn choose(mut condition) {let mut offset = 3
- match condition {true -> fn (~(x, y)) {x := x + offset}; false -> fn (~(x, y)) {x := x + 7}}}
+ match condition {true -> fn (mut ~(x, y)) {x := x + offset}; false -> fn (mut ~(x, y)) {x := x + 7}}}
 {let mut pair = (1, 2)
  let mut a = 1
  let mut b = 2

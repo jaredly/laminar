@@ -144,8 +144,8 @@ const cases = [
         (condition) =>
             [
                 `returned type-changing lens ${condition}`,
-                `fn pass(~x) ~x
-fn choose(b, ~x) ~{match b {true -> pass(~x); false -> pass(~x)}}
+                `fn pass(mut ~x) ~x
+fn choose(b, mut ~x) ~{match b {true -> pass(~x); false -> pass(~x)}}
 {let x = 1
  choose(${condition}, ~x) := true
  x}`,
@@ -164,7 +164,7 @@ fn choose(b, ~x) ~{match b {true -> pass(~x); false -> pass(~x)}}
     ],
     [
         'load before mutation',
-        'fn change(~x) {x := 2}\n{let x = 1\n let saved = dup(~x)\n change(~x)\n (saved, x)}',
+        'fn change(mut ~x) {x := 2}\n{let x = 1\n let saved = dup(~x)\n change(~x)\n (saved, x)}',
         [1, 2],
     ],
 ] as const;

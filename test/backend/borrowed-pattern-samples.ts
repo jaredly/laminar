@@ -17,7 +17,7 @@ export const borrowedPatternSamples = [
     })),
     {
         name: 'returned tuple sublens',
-        source: 'fn first(~pair) ~{match ~pair {(h, rest) -> h}}\n {let mut pair = (1, 2)\n first(~pair) := true\n pair}',
+        source: 'fn first(mut ~pair) ~{match ~pair {(h, rest) -> h}}\n {let mut pair = (1, 2)\n first(~pair) := true\n pair}',
         expected: [true, 2],
     },
 ];

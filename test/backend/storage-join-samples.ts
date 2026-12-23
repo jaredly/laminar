@@ -118,7 +118,7 @@ export const storageJoinSamples = (['true', 'false'] as const).flatMap((conditio
         name: `storage join lens callee ${condition} ${argument}`,
         source: `{let mut f = fst
  let mut offset = 3
- match ${condition} {true -> {let mut old = f := fn (~(x, y)) ~{x := x + offset
+ match ${condition} {true -> {let mut old = f := fn (mut ~(x, y)) ~{x := x + offset
  x}
  ()}; false -> ()}
  let mut pair = (1, 2)

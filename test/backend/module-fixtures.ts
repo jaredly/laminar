@@ -2,12 +2,12 @@ import { MemoryModuleHost } from '@/src/modules.ts';
 export const stackModule = `type Stack(a) := List(a)
 impl Stack {
  fn empty() { Stack.([]) }
- fn push(stack, item) { let Stack.(items) = stack
+ fn push(mut stack, mut item) { let mut Stack.(items) = stack
  Stack.([item, ...items]) }
- fn of(items) { fill(empty(), items) }
+ fn of(mut items) { fill(empty(), items) }
 }
-fn fill(stack, items) { match items { [] -> stack
- [item, ...rest] -> fill(Stack.push(stack, item), rest) } }
+fn fill(mut stack, mut items) { match items { [] -> stack
+ mut [item, ...rest] -> fill(Stack.push(stack, item), rest) } }
 test "same" { assertEqual(fill(Stack.empty(), []), Stack.empty()) }
 rejects "type-mismatch" { 1 + true }`;
 export const moduleOptions = (files: Record<string, string> = {}) => ({
@@ -138,11 +138,11 @@ moduleSamples.push({
 export const opaqueSentinel = 'opaque-fixture-backing-7341';
 export const tokenModule = `type opaque Token(a) := a
 impl Token { derive eq
- fn make(value) { Token.(value) }
- fn reveal(Token.(value)) { value }
- fn sameFile(value) { Token.(value) }
+ fn make(mut value) { Token.(value) }
+ fn reveal(mut Token.(value)) { value }
+ fn sameFile(mut value) { Token.(value) }
  fn secret() { Token.("${opaqueSentinel}") }
- fn touch(~Token.(value)) { () }
+ fn touch(mut ~Token.(value)) { () }
 }`;
 export const resourceModule = `type linear opaque Resource := { payload: Int }
 impl Resource {
@@ -214,7 +214,6 @@ try { throw Wrapped(Token.make("${opaqueSentinel}")) } catch { Wrapped(t) -> [t]
 moduleSamples.push(
     {
         name: 'opaque containers, borrowed restoration and same-name disambiguation',
-        linearError: 'shared reads',
         files: { '/app/left/Token.lm': tokenModule, '/app/right/Token.lm': tokenModule },
         source: `import left/Token as A
 import right/Token as B
@@ -238,7 +237,6 @@ import right/Token as B
 moduleSamples.push(
     {
         name: 'opaque direct entry result',
-        linearError: 'shared reads',
         files: { '/app/Token.lm': tokenModule },
         source: 'import Token\nToken.secret()',
         expected: '<Token>',
@@ -268,7 +266,6 @@ moduleSamples.push(
     },
     {
         name: 'opaque node inside transparent nominal output',
-        linearError: 'shared reads',
         files: { '/app/Token.lm': tokenModule },
         source: 'import Token as T\ntype Holder := List(T(String))\nHolder.([T.secret()])',
         expected: { kind: 'variant', name: 'Holder', items: [['<Token>']] },

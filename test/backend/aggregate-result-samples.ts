@@ -53,7 +53,7 @@ export const aggregateResultSamples = (['true', 'false'] as const).flatMap((cond
     {
         name: `aggregate result native lens ${condition}`,
         source: `{let mut offset = 3
- let mut make = match ${condition} {true -> fn () (dup, 1); false -> fn () (fn (~x) {dup(~x) + offset}, 2)}
+ let mut make = match ${condition} {true -> fn () (dup, 1); false -> fn () (fn (mut ~x) {dup(~x) + offset}, 2)}
  let mut (f, n) = make()
  let mut x = 4
  (f(~x), x, n)}`,
@@ -62,7 +62,7 @@ export const aggregateResultSamples = (['true', 'false'] as const).flatMap((cond
     ...(['~pair', '~(a, b)'] as const).map((argument) => ({
         name: `aggregate result returned lens ${condition} ${argument}`,
         source: `{let mut offset = 3
- let mut make = match ${condition} {true -> fn () (fst, 1); false -> fn () (fn (~(x, y)) ~{x := x + offset
+ let mut make = match ${condition} {true -> fn () (fst, 1); false -> fn () (fn (mut ~(x, y)) ~{x := x + offset
  x}, 2)}
  let mut (f, n) = make()
  let mut pair = (1, 2)

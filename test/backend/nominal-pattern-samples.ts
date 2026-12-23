@@ -57,13 +57,13 @@ export const borrowedNominalSamples = [
         // The case is stored by value, so a copy of its owner would not share the write.
         'returned borrowed match',
         rowType +
-            'fn first(~xs) ~{match ~xs {Row.Row(h, rest) -> h}}\n{let mut xs = Row.Row(1, [2])\n first(~xs) := 3\n xs}',
+            'fn first(mut ~xs) ~{match ~xs {Row.Row(h, rest) -> h}}\n{let mut xs = Row.Row(1, [2])\n first(~xs) := 3\n xs}',
         row(3, [2]),
     ],
     [
         // Holding a list, the case is boxed, as a list's cell is.
         'returned borrowed match of a boxed case',
-        'type Held := [Held(Int, List(Int))]\nfn first(~xs) ~{match ~xs {Held.Held(h, rest) -> h}}\n {let mut xs = Held.Held(1, [2])\n first(~xs) := 3\n xs}',
+        'type Held := [Held(Int, List(Int))]\nfn first(mut ~xs) ~{match ~xs {Held.Held(h, rest) -> h}}\n {let mut xs = Held.Held(1, [2])\n first(~xs) := 3\n xs}',
         { kind: 'variant', name: 'Held', items: [3, [2]] },
     ],
     ...(['true', 'false'] as const).map(

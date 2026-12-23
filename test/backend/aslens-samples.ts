@@ -32,12 +32,12 @@ export const aslensSamples = [
     },
     {
         name: 'restores emptied lens parameter',
-        source: 'fn shift(~x) ~{lens v <- x + 2\n x := v - 2}\n {let mut x = 1\n shift(~x) := 10\n x}',
+        source: 'fn shift(mut ~x) ~{lens v <- x + 2\n x := v - 2}\n {let mut x = 1\n shift(~x) := 10\n x}',
         expected: 8,
     },
     {
         name: 'tuple cleanup restores lexical storage',
-        source: 'fn split(~x) ~{lens (a, b) <- x\n x := (b, a)}\n {let mut x = (1, 2)\n split(~x) := (true, 4)\n x}',
+        source: 'fn split(mut ~x) ~{lens (a, b) <- x\n x := (b, a)}\n {let mut x = (1, 2)\n split(~x) := (true, 4)\n x}',
         expected: [4, true],
     },
     {

@@ -33,9 +33,9 @@ test('Phase 6 dependency snapshots, checked cleanup and deep injected tail conti
             // frame still owns checked-error/borrowed continuation work.
             {
                 name: 'deep tail throw closes outer temporary once',
-                source: 'fn noisy() ~{lens x <- 7\ntry {print("close ${x}")} catch {IoError(_) -> ()}}\nfn loop(n,~x) {if !n == 0 then throw Stop else loop(n - 1,~x)}\ntry {loop(30000,~noisy())} catch {Stop -> 9}',
+                source: 'fn noisy() ~{lens x <- 7\ntry {print("close ${x}")} catch {IoError(_) -> ()}}\nfn loop(n,mut ~x) {if !n == 0 then throw Stop else loop(n - 1,~x)}\ntry {loop(30000,~noisy())} catch {Stop -> 9}',
                 oracleSource:
-                    'fn noisy() ~{lens x <- 7\ntry {print("close ${x}")} catch {IoError(_) -> ()}}\nfn loop(n,~x) {if !n == 0 then throw Stop else loop(n - 1,~x)}\ntry {loop(30,~noisy())} catch {Stop -> 9}',
+                    'fn noisy() ~{lens x <- 7\ntry {print("close ${x}")} catch {IoError(_) -> ()}}\nfn loop(n,mut ~x) {if !n == 0 then throw Stop else loop(n - 1,~x)}\ntry {loop(30,~noisy())} catch {Stop -> 9}',
             },
         ],
         'witness',
@@ -89,7 +89,7 @@ test('Phase 6 call invocation catch excludes throwing normal cleanup; traps skip
             // raising during finish: a second finish would trap restoration-twice.
             const p = checkSource(
                 checkedEntry(
-                    'fn temp() ~{lens x <- 7\n()}\nfn ignore(n,~x) {10 / n}\ntry {ignore(2,~temp())} catch {DivisionByZero -> 9}',
+                    'fn temp() ~{lens x <- 7\n()}\nfn ignore(n,mut ~x) {10 / n}\ntry {ignore(2,~temp())} catch {DivisionByZero -> 9}',
                 ),
             );
             samples.push({
@@ -107,7 +107,7 @@ test('Phase 6 call invocation catch excludes throwing normal cleanup; traps skip
             });
             const trap = checkSource(
                 checkedEntry(
-                    'fn temp() ~{lens x <- 7\ntry {print("cleanup")} catch {IoError(_) -> ()}}\nfn stop(~x) {if true then panic("witness") else print("unreachable")}\ntry {stop(~temp())} catch {IoError(_) -> ()}',
+                    'fn temp() ~{lens x <- 7\ntry {print("cleanup")} catch {IoError(_) -> ()}}\nfn stop(mut ~x) {if true then panic("witness") else print("unreachable")}\ntry {stop(~temp())} catch {IoError(_) -> ()}',
                 ),
             );
             samples.push({
@@ -144,7 +144,7 @@ test('Phase 6 verified IR injected tail lens result keeps iterative restoration'
         const p = structuredClone(
             checkSource(
                 checkedEntry(
-                    `fn pick(n,~x) ~{match (!n == 0) {true -> x; false -> pick(n - 1,~x)}}\n{let x = 7\npick(${count},~x) := 9\nx}`,
+                    `fn pick(mut n,mut ~x) ~{match (!n == 0) {true -> x; false -> pick(n - 1,~x)}}\n{let mut x = 7\npick(${count},~x) := 9\nx}`,
                 ),
             ),
         );

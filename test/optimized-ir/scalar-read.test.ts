@@ -79,7 +79,7 @@ const cases = [
     ['computed alias retains owning restoration', '{let f = ~{lens v <- 4\nv}\n!f}'],
     [
         'incoming reborrow preserves restoration',
-        'fn read(~x) {dup(~x) + 1}\nread(~{lens v <- 4\ntry {print("end")} catch {IoError(_) -> ()}\nv})',
+        'fn read(mut ~x) {dup(~x) + 1}\nread(~{lens v <- 4\ntry {print("end")} catch {IoError(_) -> ()}\nv})',
     ],
     [
         'reads in deferred cleanup',
@@ -87,7 +87,7 @@ const cases = [
     ],
     [
         'returned lens defers completion',
-        'fn first(~x) ~{let (a,b) = ~x\na}\n{let mut x = (1,2)\nfirst(~x) := 9\n(!x,x)}',
+        'fn first(mut ~x) ~{let (a,b) = ~x\na}\n{let mut x = (1,2)\nfirst(~x) := 9\n(!x,x)}',
     ],
 ] as const;
 for (const [name, source] of cases) {
@@ -138,7 +138,7 @@ test('non-scalar, opaque and unconstrained generic copies retain their original 
         '{let mut x = (1,2)\n(!x,x)}',
         '{let mut x = [:1,2:]\n(!x,x)}',
         'type opaque Box := Int\n{let mut x = Box.(4)\n(!x,x)}',
-        'fn copy(~x) {dup(~x)}\n{let mut x = 4\ncopy(~x)}',
+        'fn copy(mut ~x) {dup(~x)}\n{let mut x = 4\ncopy(~x)}',
     ]) {
         const original = checkSource(source);
         expect(reads(prepareProgram(original).body)).toHaveLength(0);
@@ -245,7 +245,7 @@ test('verified expansion feeds linear while canonical reads feed concrete and se
 
 test('a scalar reborrow cannot finish incoming restoration when arithmetic traps', () => {
     const source =
-        'fn read(~x) {dup(~x) + 1}\nread(~{lens v <- 9007199254740991\ntry {print("end")} catch {IoError(_) -> ()}\nv})';
+        'fn read(mut ~x) {dup(~x) + 1}\nread(~{lens v <- 9007199254740991\ntry {print("end")} catch {IoError(_) -> ()}\nv})';
     const original = checkSource(source);
     expect(reads(prepareProgram(original).body).length).toBeGreaterThan(0);
     for (const optimize of [false, true])
@@ -282,7 +282,7 @@ test('aggregate completion is ordered; incoming and joined restoration stay unkn
         (scoped[1]!.instruction as Instruction & { op: 'aslens' }).cleanup,
     );
     const incoming = prepareProgram(
-        checkSource('fn read(~x) {dup(~x) + 1}\n{let mut x = 4\nread(~x)}'),
+        checkSource('fn read(mut ~x) {dup(~x) + 1}\n{let mut x = 4\nread(~x)}'),
         { optimize: false },
     );
     expect(
@@ -300,7 +300,7 @@ test('aggregate completion is ordered; incoming and joined restoration stay unkn
     ).toBe(true);
     const joined = prepareProgram(
         checkSource(
-            'fn choose(mut b, ~(x,y)) ~{match b {true -> x; false -> y}}\n{let mut p = (1,2)\nchoose(true,~p) := 3\np}',
+            'fn choose(mut b, mut ~(x,y)) ~{match b {true -> x; false -> y}}\n{let mut p = (1,2)\nchoose(true,~p) := 3\np}',
         ),
     );
     expect(
@@ -312,7 +312,7 @@ test('aggregate completion is ordered; incoming and joined restoration stay unkn
 
 test('an acquired reference is read at the copy call, after intervening mutation', () => {
     const original = structuredClone(
-        checkSource('fn inc(~x) {x := x + 1}\n{let mut x = 3\n(inc(~x),!x)}'),
+        checkSource('fn inc(mut ~x) {x := x + 1}\n{let mut x = 3\n(inc(~x),!x)}'),
     );
     let changed = false;
     walkProgram(original, (i, block) => {

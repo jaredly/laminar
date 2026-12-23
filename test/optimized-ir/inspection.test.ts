@@ -16,11 +16,11 @@ import { captureReviewArtifacts, reviewMetrics } from './capture-stage7.ts';
 
 for (const [name, source] of [
     ['scalar-native', 'fn plus(mut x) {!x + 1}\nplus(2)'],
-    ['incoming-lens', 'fn inc(~x) {x := x + 1}\n{let mut x = 2\ninc(~x)\nx}'],
+    ['incoming-lens', 'fn inc(mut ~x) {x := x + 1}\n{let mut x = 2\ninc(~x)\nx}'],
     ['checked-cleanup', 'try {throw Boom(7)} catch {mut Boom(n) -> n}'],
     [
         'scoped-restoration',
-        'fn shifted(~x) ~{lens v <- x + 2\n x := v - 2}\n{let mut x = 1\nshifted(~x) := 5\nx}',
+        'fn shifted(mut ~x) ~{lens v <- x + 2\n x := v - 2}\n{let mut x = 1\nshifted(~x) := 5\nx}',
     ],
 ] as const) {
     test(`${name}: optimized print fixture agrees across inspection backends`, () => {
@@ -64,7 +64,7 @@ test('compatibility expansion resolves fresh-ID collisions deterministically wit
 });
 
 test('printed facts ignore DTO property insertion order throughout the graph', () => {
-    const source = 'fn inc(~x) {x := x + 1}\n{let mut x = 2\ninc(~x)\nx}';
+    const source = 'fn inc(mut ~x) {x := x + 1}\n{let mut x = 2\ninc(~x)\nx}';
     const original = checkSource(source);
     const reordered = structuredClone(original);
     for (const node of graphNodes(reordered)) {

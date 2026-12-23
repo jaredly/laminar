@@ -3,7 +3,7 @@ export const lensResultSamples = [
     ...(['true', 'false'] as const).flatMap((condition) =>
         (['~pair', '~(a, b)'] as const).map((arg) => ({
             name: `dynamic lens result ${condition} ${arg}`,
-            source: `{let mut f = match ${condition} {true -> fn (~p) ~{match true {true -> p; false -> p}}; false -> fn (~(x, y)) ~(x, y)}
+            source: `{let mut f = match ${condition} {true -> fn (mut ~p) ~{match true {true -> p; false -> p}}; false -> fn (mut ~(x, y)) ~(x, y)}
  let mut pair = (1, 2)
  let mut a = 1
  let mut b = 2
@@ -14,7 +14,7 @@ export const lensResultSamples = [
     ),
     ...(['true', 'false'] as const).map((condition) => ({
         name: `native dynamic lens result ${condition}`,
-        source: `{let mut f = match ${condition} {true -> fn (~(p, z)) ~{match true {true -> p; false -> p}}; false -> fst}
+        source: `{let mut f = match ${condition} {true -> fn (mut ~(p, z)) ~{match true {true -> p; false -> p}}; false -> fst}
  let mut a = 1
  let mut b = 2
  let mut z = 3
@@ -24,7 +24,7 @@ export const lensResultSamples = [
     })),
     ...(['true', 'false'] as const).map((condition) => ({
         name: `homogeneous dynamic lens result ${condition}`,
-        source: `{let mut f = match ${condition} {true -> fn (~p) ~p; false -> fn (~(x, y)) ~(x, y)}
+        source: `{let mut f = match ${condition} {true -> fn (mut ~p) ~p; false -> fn (mut ~(x, y)) ~(x, y)}
  let mut pair = (1, 2)
  let mut old = f(~pair) := (3, 4)
  (old, pair)}`,
@@ -35,7 +35,7 @@ export const lensResultSamples = [
     })),
     ...(['true', 'false'] as const).map((condition) => ({
         name: `empty dynamic lens result ${condition}`,
-        source: `{let mut f = match ${condition} {true -> fn (~p) ~p; false -> fn (~()) ~()}
+        source: `{let mut f = match ${condition} {true -> fn (mut ~p) ~p; false -> fn (mut ~()) ~()}
  let mut x = ()
  f(~x) := ()
  x}`,
@@ -44,9 +44,9 @@ export const lensResultSamples = [
     ...(['true', 'false'] as const).map((condition) => ({
         name: `captured dynamic lens result ${condition}`,
         source: `fn choose(mut condition) {let mut offset = 3
- match condition {true -> fn (~p) ~p; false -> fn (~(x, y)) ~{x := x + offset
+ match condition {true -> fn (mut ~p) ~p; false -> fn (mut ~(x, y)) ~{x := x + offset
  (x, y)}}}
-fn relay(mut f, ~p) ~f(~p)
+fn relay(mut f, mut ~p) ~f(~p)
 {let mut f = choose(${condition})
  let mut pair = (1, 2)
  let mut old = relay(f, ~pair) := (true, (3, 4))
@@ -58,7 +58,7 @@ fn relay(mut f, ~p) ~f(~p)
     })),
     ...(['true', 'false'] as const).map((condition) => ({
         name: `cleanup dynamic lens result ${condition}`,
-        source: `{let mut f = match ${condition} {true -> fn (~p) ~p; false -> fn (~(x, y)) ~({lens finalFocus <- x\nx := finalFocus\n{x := x + 7}}, y)}
+        source: `{let mut f = match ${condition} {true -> fn (mut ~p) ~p; false -> fn (mut ~(x, y)) ~({lens finalFocus <- x\nx := finalFocus\n{x := x + 7}}, y)}
  let mut pair = (1, 2)
  f(~pair) := (3, 4)
  pair}`,
@@ -66,7 +66,7 @@ fn relay(mut f, ~p) ~f(~p)
     })),
     ...(['true', 'false'] as const).map((condition) => ({
         name: `nested dynamic lens result ${condition}`,
-        source: `fn choose(mut condition) {match condition {true -> fn (~p) ~p; false -> fn (~(x, y)) ~(x, y)}}
+        source: `fn choose(mut condition) {match condition {true -> fn (mut ~p) ~p; false -> fn (mut ~(x, y)) ~(x, y)}}
 {let mut f = choose(${condition})
  let mut g = choose(${condition})
  let mut pair = ((1, 2), (3, 4))
@@ -76,7 +76,7 @@ fn relay(mut f, ~p) ~f(~p)
     })),
     ...(['true', 'false'] as const).map((condition) => ({
         name: `alias release dynamic lens result ${condition}`,
-        source: `{let mut f = match ${condition} {true -> fn (~p) ~p; false -> fn (~(x, y)) ~({lens finalFocus <- x\nx := finalFocus\n{x := x + 7}}, y)}
+        source: `{let mut f = match ${condition} {true -> fn (mut ~p) ~p; false -> fn (mut ~(x, y)) ~({lens finalFocus <- x\nx := finalFocus\n{x := x + 7}}, y)}
  let mut pair = (1, 2)
  {let focus = ~f(~pair)
  ()}

@@ -12,9 +12,9 @@ import { buildAndRunGo } from '../src/backends/go/build.ts';
 import { buildAndRun } from '../src/backends/c/build.ts';
 import { verifyConcreteProgram } from '../src/concrete-ir/verify-concrete.ts';
 import { rootDefinition, rootType } from './root-identity.ts';
-const source = `fn step(~(a, b)) {a := dup(~a) + 1
+const source = `fn step(mut ~(a, b)) {a := dup(~a) + 1
  ()}
-fn other(~(a, b)) {b := dup(~b) + 2
+fn other(mut ~(a, b)) {b := dup(~b) + 2
  ()}
 {let mut p = (1, 2)
  let mut a = 3
@@ -129,7 +129,7 @@ for (const policy of [[], ['step'], ['*']]) {
 }
 
 const reconstruction =
-    'fn first(~pair) ~{match ~pair {(h, rest) -> h}}\n{let mut a = 1\n let mut b = 2\n first(~(a, b)) := true\n (a, b)}';
+    'fn first(mut ~pair) ~{match ~pair {(h, rest) -> h}}\n{let mut a = 1\n let mut b = 2\n first(~(a, b)) := true\n (a, b)}';
 for (const policy of [[], ['first'], ['*']])
     for (const backend of ['native', 'go'] as const)
         execute(backend)(

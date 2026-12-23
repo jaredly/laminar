@@ -7,7 +7,7 @@ import { Checker } from '../src/frontend/check.ts';
 import { lowerTypedProgram } from '../src/typed-ir/lower-typed.ts';
 
 it('prints generic functions, lens parameters and cleanup as readable typed IR', () => {
-    const program = checkSource('fn bump(~x) {x := dup(~x) + 1}\n{let mut x = 1\nbump(~x)\nx}');
+    const program = checkSource('fn bump(mut ~x) {x := dup(~x) + 1}\n{let mut x = 1\nbump(~x)\nx}');
     const before = JSON.stringify(program);
     expect(printTypedProgram(program)).toMatchSnapshot();
     expect(JSON.stringify(program)).toBe(before);

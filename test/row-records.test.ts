@@ -117,7 +117,7 @@ describe('row records: rejections', () => {
         ['{...{a: 1}, ...{a: 2}}', 'duplicate-field'],
         ['fn f(mut a, mut b) { {...a, ...b} }', 'unknown-spread'],
         ['fn f(mut m) { {...{x: 1}, ...m, ...{x: 2}} }', 'duplicate-field'],
-        ['fn f(~{x, ...r}) { 1 }', 'unsupported-lens-rest'],
+        ['fn f(mut ~{x, ...r}) { 1 }', 'unsupported-lens-rest'],
         ['type U(r) := [U({a: Int, ...r})]', 'open-record-in-union'],
         // A moved field must be removed or replaced, and `=` keeps the type it had.
         ['fn f(mut m) { {...m, copy: m.name} }', 'use-after-move'],
@@ -274,7 +274,7 @@ const programs: [name: string, source: string, result: unknown][] = [
     ],
     [
         'field lens on open records',
-        'fn inc(~c) { c := c + 1 }\nfn bump(~m) { inc(~m.count) }\n{\n let mut a = {count: 1, z: "z"}\n let mut b = {a: "a", count: 10}\n bump(~a)\n bump(~b)\n (a, b)\n}',
+        'fn inc(mut ~c) { c := c + 1 }\nfn bump(mut ~m) { inc(~m.count) }\n{\n let mut a = {count: 1, z: "z"}\n let mut b = {a: "a", count: 10}\n bump(~a)\n bump(~b)\n (a, b)\n}',
         [
             [2, 'z'],
             ['a', 11],
@@ -282,7 +282,7 @@ const programs: [name: string, source: string, result: unknown][] = [
     ],
     [
         'subset lens pattern',
-        'fn inc(~c) { c := c + 1 }\nfn bump(~{count}) { inc(~count) }\n{\n let mut b = {a: "a", count: 10, z: true}\n bump(~b)\n b\n}',
+        'fn inc(mut ~c) { c := c + 1 }\nfn bump(mut ~{count}) { inc(~count) }\n{\n let mut b = {a: "a", count: 10, z: true}\n bump(~b)\n b\n}',
         ['a', 11, true],
     ],
     [

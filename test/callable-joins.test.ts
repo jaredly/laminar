@@ -136,7 +136,7 @@ it('reifies registered natives such as round through runtime joins', () => {
 
 it('normalizes differing dynamic lens result shapes', () => {
     const p = typedProgram(
-        '{let mut f = match true {true -> fn (~p) ~p; false -> fn (~(x, y)) ~(x, y)}\n let mut p = (1, 2)\n f(~p) := (true, 3)\n p}',
+        '{let mut f = match true {true -> fn (mut ~p) ~p; false -> fn (mut ~(x, y)) ~(x, y)}\n let mut p = (1, 2)\n f(~p) := (true, 3)\n p}',
     );
     expect(() =>
         compileConcreteProgram(p, cTestTarget('test'), [

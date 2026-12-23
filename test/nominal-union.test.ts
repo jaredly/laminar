@@ -384,12 +384,12 @@ fn f() {
             '() ={![]}> mut Float',
         );
         expect(
-            typeOf(`${types}f :: (~Line) => mut ()
-fn f(~l) {
+            typeOf(`${types}f :: (mut ~Line) => mut ()
+fn f(mut ~l) {
     l.from.x := l.to.x
     l.to.x := 1.0
 }`),
-        ).toBe('(~Line) ={![]}> mut ()');
+        ).toBe('(mut ~Line) ={![]}> mut ()');
     });
     it('still takes a value of unknown type for a structural record', () => {
         expect(typeOf('fn get(mut p) { p.x }')).toBe(
@@ -409,8 +409,8 @@ fn f(~l) {
     it('gives a refilled field its declared type, bare tags included', () => {
         const chain = 'type N := {next: Option(N), name: String}\n';
         expect(() =>
-            typeOf(`${chain}f :: (~N) => mut ()
-fn f(~n) {
+            typeOf(`${chain}f :: (mut ~N) => mut ()
+fn f(mut ~n) {
     let mut old = n.next
     n.next := Some(N.{next: old, name: "x"})
     ()
@@ -436,12 +436,14 @@ fn f() {
     p
 }`),
         ).toBe('use-after-move');
-        expect(code(`${pair}f :: (~P) => mut String\nfn f(~p) { p.a }`)).toBe('unrestored-lens');
+        expect(code(`${pair}f :: (mut ~P) => mut String\nfn f(mut ~p) { p.a }`)).toBe(
+            'unrestored-lens',
+        );
         expect(
             code(`${pair}boom :: () ={[Bad]}> mut String
 fn boom() { throw Bad }
-f :: (~P) => mut ()
-fn f(~p) {
+f :: (mut ~P) => mut ()
+fn f(mut ~p) {
     let mut a = p.a
     p.a := boom()
 }`),
@@ -696,7 +698,7 @@ fn f(mut b) {
 describe('lenses', () => {
     const wrap = 'type W := [W(Int)]\n';
     const two = 'type W := [W(Int), Other]\n';
-    const reset = `fn reset(~w) {
+    const reset = `fn reset(mut ~w) {
     w := W.W(0)
 }
 fn go(mut n) {
@@ -709,7 +711,7 @@ fn go(mut n) {
         expect(code(`${two}${reset}`)).toBe('replaceable-mismatch');
     });
     it('changes a payload type through a borrowed match only through a parameter', () => {
-        const source = `fn set(~c) {
+        const source = `fn set(mut ~c) {
     match ~c {
         C.Full(v) -> v := "x"
         C.Void(n) -> ()

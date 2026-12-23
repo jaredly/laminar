@@ -154,7 +154,7 @@ describe('editing one item of a large file', () => {
         change(cache, largeFile());
         const text = largeFile().replace(
             'fn user1(x: Int) { base(x) }',
-            'fn user1(x: Int) {\n    let y = base(x)\n    y\n}',
+            'fn user1(x: Int) {\n    let mut y = base(x)\n    y\n}',
         );
         const edited = change(cache, text);
         expect(edited.lowered).toBe(1);

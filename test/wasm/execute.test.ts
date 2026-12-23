@@ -50,9 +50,9 @@ for (const [name, source, expected] of [
 
 it('clears a caught error before the handler runs, whose own calls may throw', () => {
     // The handler's calls check the same flag, so one left set would look like theirs.
-    const source = `fn at(~v, i) { !v[i] }
-fn first(~v) { try { at(~v, 9) } catch { IndexOutOfBounds(_) -> at(~v, 1) } }
-{ let v = [:4, 5:]
+    const source = `fn at(mut ~v, mut i) { !v[i] }
+fn first(mut ~v) { try { at(~v, 9) } catch { IndexOutOfBounds(_) -> at(~v, 1) } }
+{ let mut v = [:4, 5:]
   first(~v) }`;
     const bytes = emitWasm(compile(checkedEntry(source)));
     expect(runWasm(bytes).results).toEqual([returned(5)]);

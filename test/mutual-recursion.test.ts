@@ -629,16 +629,16 @@ fn b(y, n) { a(y, n - 1) }`,
             {},
         );
         bothGive(
-            'fn a(~x, n) { if n == 0 then {\n x := dup(~x) + 1\n () } else b(~x, n - 1) }',
-            'fn b(~y, n) { a(~y, n - 1) }',
-            { a: '(~Int, Int) ={![]}> mut ()', b: '(~Int, Int) ={![]}> mut ()' },
+            'fn a(mut ~x, n) { if n == 0 then {\n x := dup(~x) + 1\n () } else b(~x, n - 1) }',
+            'fn b(mut ~y, n) { a(~y, n - 1) }',
+            { a: '(mut ~Int, Int) ={![]}> mut ()', b: '(mut ~Int, Int) ={![]}> mut ()' },
         );
     });
 
     it('returns borrowed and owned lenses through a group', () => {
         for (const source of orders(
-            'fn a(~(x, y), go) ~{match go {true -> x; false -> b(~(x, y), true)}}',
-            'fn b(~q, go) ~{a(~q, go)}',
+            'fn a(mut ~(x, y), go) ~{match go {true -> x; false -> b(~(x, y), true)}}',
+            'fn b(mut ~q, go) ~{a(~q, go)}',
         )) {
             const { checker } = schedule(source);
             const use = checker.check(

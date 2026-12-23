@@ -1,4 +1,4 @@
-const first = 'fn first(~(x, y)) ~x\n';
+const first = 'fn first(mut ~(x, y)) ~x\n';
 export const computedAliases = [
     {
         name: 'returned',
@@ -50,7 +50,7 @@ export const computedAliases = [
         name: 'deferred-computed-alias',
         source:
             first +
-            'fn scoped(~p) ~{let f = ~first(~p)\n f}\n{let mut pair = (1, 2)\n {let f = ~scoped(~pair)\n f := true}\n pair}',
+            'fn scoped(mut ~p) ~{let f = ~first(~p)\n f}\n{let mut pair = (1, 2)\n {let f = ~scoped(~pair)\n f := true}\n pair}',
         expected: [true, 2],
     },
     {
@@ -85,7 +85,7 @@ export const computedAliases = [
         name: 'computed-alias-setup-once',
         source:
             first +
-            'fn counted(~(pair, count)) ~{count := count + 1\n first(~pair)}\n{let mut pair = (1, 2)\n let mut count = 0\n {let f = ~counted(~(pair, count))\n let mut copy = dup(~f)\n f := true}\n (pair, count)}',
+            'fn counted(mut ~(pair, count)) ~{count := count + 1\n first(~pair)}\n{let mut pair = (1, 2)\n let mut count = 0\n {let f = ~counted(~(pair, count))\n let mut copy = dup(~f)\n f := true}\n (pair, count)}',
         expected: [[true, 2], 1],
     },
     {
@@ -103,7 +103,7 @@ export const computedAliases = [
         name: 'disjoint-ordinary-argument',
         source:
             first +
-            `fn replace(mut v, ~x) {x := v}
+            `fn replace(mut v, mut ~x) {x := v}
 {let mut pair = ((1, 2), 3)
  {let (a, b) = ~pair
  replace({b := b + 1
@@ -126,7 +126,7 @@ export const computedAliases = [
         name: 'disjoint-argument-type-change',
         source:
             first +
-            `fn replace(mut v, ~x) {x := v}
+            `fn replace(mut v, mut ~x) {x := v}
 {let mut pair = ((1, 2), 3)
  {let (a, b) = ~pair
  replace({b := true
@@ -138,7 +138,7 @@ export const computedAliases = [
         name: 'disjoint-callee-evaluation',
         source:
             first +
-            `fn replace(mut v, ~x) {x := v}
+            `fn replace(mut v, mut ~x) {x := v}
 {let mut pair = ((1, 2), 3)
  {let (a, b) = ~pair
  ({b := b + 1

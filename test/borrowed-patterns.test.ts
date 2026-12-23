@@ -156,8 +156,8 @@ it('retains and independently checks the elaboration of a focus', () => {
     expect(() => verifyElaboration(e)).toThrow();
 });
 for (const source of [
-    'fn update(~Row.Row(h, rest)) {h := h + 1}\n {let mut xs = Row.Row(1, 2)\n update(~xs)\n xs}',
-    'fn first(~Row.Row(h, rest)) ~h\n {let mut xs = Row.Row(1, 2)\n first(~xs) := 2\n xs}',
+    'fn update(mut ~Row.Row(h, rest)) {h := h + 1}\n {let mut xs = Row.Row(1, 2)\n update(~xs)\n xs}',
+    'fn first(mut ~Row.Row(h, rest)) ~h\n {let mut xs = Row.Row(1, 2)\n first(~xs) := 2\n xs}',
 ])
     it('focuses constructor-pattern lens parameters', () => {
         const p = JSON.parse(JSON.stringify(typedProgram(rowType + source)));
@@ -168,7 +168,7 @@ for (const source of [
 it('preserves selected reconstruction identities inside constructor-pattern parameters', () => {
     const source =
         rowType +
-        'fn update(~Row.Row(h, rest)) {match ~rest {[a, ...tail] -> {a := 3\n ()}; [] -> ()}}\n {let mut xs = Row.Row(1, [2])\n update(~xs)\n xs}';
+        'fn update(mut ~Row.Row(h, rest)) {match ~rest {[a, ...tail] -> {a := 3\n ()}; [] -> ()}}\n {let mut xs = Row.Row(1, [2])\n update(~xs)\n xs}';
     const p = JSON.parse(JSON.stringify(typedProgram(source)));
     const expected = { kind: 'variant', name: 'Row', items: [1, [3]] };
     expect<unknown>(executeTypedProgram(p)).toEqual(expected);
@@ -183,7 +183,7 @@ for (const source of [
     });
 
 it('independently rejects a reconstructed field escaping an owned parameter', () => {
-    const p = structuredClone(typedProgram('fn first(~pair) ~{match ~pair {(a, b) -> a}}'));
+    const p = structuredClone(typedProgram('fn first(mut ~pair) ~{match ~pair {(a, b) -> a}}'));
     const unit = p.units[0]!;
     const fn = unit.functions[0]!;
     const argument = fn.type.args[0]!;

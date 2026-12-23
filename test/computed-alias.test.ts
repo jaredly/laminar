@@ -6,7 +6,7 @@ import { BackendDiagnostic } from '../src/backend/target.ts';
 import { TypeDiagnostic } from '../src/frontend/types.ts';
 
 import { computedAliases } from './backend/computed-alias-samples.ts';
-const first = 'fn first(~(x, y)) ~x\n';
+const first = 'fn first(mut ~(x, y)) ~x\n';
 for (const sample of computedAliases)
     it(`computed alias: ${sample.name}`, () => {
         const artifact = JSON.parse(JSON.stringify(typedProgram(sample.source)));
@@ -183,7 +183,7 @@ for (const [name, source, message] of [
     [
         'argument overlap',
         first +
-            'fn replace(mut v, ~x) {x := v}\n{let mut pair = (1, 2)\n replace({pair := (3, 4)\n 5}, ~first(~pair))\n pair}',
+            'fn replace(mut v, mut ~x) {x := v}\n{let mut pair = (1, 2)\n replace({pair := (3, 4)\n 5}, ~first(~pair))\n pair}',
         'Arguments change the owner of an active computed lens',
     ],
     [

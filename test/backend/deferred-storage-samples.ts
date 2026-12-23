@@ -97,7 +97,7 @@ export const deferredStorageSamples = (['true', 'false'] as const).flatMap((cond
     },
     {
         name: `deferred storage returned backing ${condition}`,
-        source: `fn select(mut flag, mut first, mut second, ~x) ~{let mut f = first
+        source: `fn select(mut flag, mut first, mut second, mut ~x) ~{let mut f = first
  match flag {true -> {let mut old = f := second
  {lens finalFocus <- dup(~x)\nx := finalFocus\n{f()
  ()}}}; false -> x}}
@@ -263,7 +263,7 @@ export const deferredStorageSamples = (['true', 'false'] as const).flatMap((cond
     },
     {
         name: `deferred plain call continuation ${condition}`,
-        source: `fn read(~x) dup(~x)
+        source: `fn read(mut ~x) dup(~x)
 {let mut x = 1
  let mut v = 3
  let mut f = fn () v
@@ -275,7 +275,7 @@ export const deferredStorageSamples = (['true', 'false'] as const).flatMap((cond
     },
     {
         name: `deferred returned call continuation ${condition}`,
-        source: `fn pass(~x) ~x
+        source: `fn pass(mut ~x) ~x
 {let mut x = 1
  let mut v = 3
  let mut f = fn () v
@@ -312,7 +312,7 @@ export const deferredStorageSamples = (['true', 'false'] as const).flatMap((cond
     },
     {
         name: `deferred plain scattered call continuation ${condition}`,
-        source: `fn read(~p) dup(~p)
+        source: `fn read(mut ~p) dup(~p)
 {let mut x = 1
  let mut y = 2
  let mut v = 3
@@ -325,7 +325,7 @@ export const deferredStorageSamples = (['true', 'false'] as const).flatMap((cond
     },
     {
         name: `deferred returned scattered call continuation ${condition}`,
-        source: `fn pass(~p) ~p
+        source: `fn pass(mut ~p) ~p
 {let mut x = 1
  let mut y = 2
  let mut v = 3
@@ -339,7 +339,7 @@ export const deferredStorageSamples = (['true', 'false'] as const).flatMap((cond
     },
     {
         name: `deferred forwarded call continuation ${condition}`,
-        source: `fn pass(~x) ~x
+        source: `fn pass(mut ~x) ~x
 {let mut x = 1
  let mut v = 3
  let mut f = fn () v
@@ -352,7 +352,7 @@ export const deferredStorageSamples = (['true', 'false'] as const).flatMap((cond
     },
     {
         name: `deferred unused returned call continuation ${condition}`,
-        source: `fn pass(~x) ~x
+        source: `fn pass(mut ~x) ~x
 {let mut x = 1
  let mut v = 3
  let mut f = fn () v
@@ -365,8 +365,8 @@ export const deferredStorageSamples = (['true', 'false'] as const).flatMap((cond
     },
     {
         name: `deferred dynamic plain call continuation ${condition}`,
-        source: `fn first(~x) dup(~x)
-fn second(~x) {dup(~x) + 1}
+        source: `fn first(mut ~x) dup(~x)
+fn second(mut ~x) {dup(~x) + 1}
 {let mut x = 1
  let mut v = 3
  let mut f = fn () v
@@ -379,8 +379,8 @@ fn second(~x) {dup(~x) + 1}
     },
     {
         name: `deferred dynamic returned call continuation ${condition}`,
-        source: `fn first(~x) ~x
-fn second(~x) ~x
+        source: `fn first(mut ~x) ~x
+fn second(mut ~x) ~x
 {let mut x = 1
  let mut v = 3
  let mut f = fn () v
@@ -394,7 +394,7 @@ fn second(~x) ~x
     },
     {
         name: `deferred returned aggregate call continuation ${condition}`,
-        source: `fn pass(~x) ~x
+        source: `fn pass(mut ~x) ~x
 {let mut x = 1
  let mut v = 3
  let mut packed = (fn () v, 4)
@@ -482,7 +482,7 @@ fn second(~x) ~x
     {
         name: `deferred selected returned continuation ${condition}`,
         source: `fn replacement() 9
-fn pass(~x) ~x
+fn pass(mut ~x) ~x
 {let mut x = 1
  let mut v = 3
  let mut f = fn () v
@@ -574,7 +574,7 @@ fn pass(~x) ~x
     },
     {
         name: `deferred selected divergent returned ${condition}`,
-        source: `fn pass(~x) ~x
+        source: `fn pass(mut ~x) ~x
 {let mut x = 1
  let mut v = 3
  let mut f = fn () v
@@ -664,7 +664,7 @@ fn pass(~x) ~x
     },
     {
         name: `deferred retained replacement returned ${condition}`,
-        source: `fn pass(~x) ~x
+        source: `fn pass(mut ~x) ~x
 {let mut x = 1
  let mut v = 3
  let mut f = fn () v
@@ -726,7 +726,7 @@ fn pass(~x) ~x
     },
     {
         name: `returned local replacement ${condition}`,
-        source: `fn select(mut flag, mut first, mut second, ~x) ~{let mut f = first
+        source: `fn select(mut flag, mut first, mut second, mut ~x) ~{let mut f = first
  match flag {true -> {let mut old = f := second
  {lens finalFocus <- dup(~x)\nx := finalFocus\n{let mut old = f := fn () 9
  old()
@@ -740,7 +740,7 @@ fn pass(~x) ~x
     },
     {
         name: `returned local replacement unused ${condition}`,
-        source: `fn select(mut flag, mut first, mut second, ~x) ~{let mut f = first
+        source: `fn select(mut flag, mut first, mut second, mut ~x) ~{let mut f = first
  match flag {true -> {let mut old = f := second
  {lens finalFocus <- dup(~x)\nx := finalFocus\n{let mut old = f := fn () 9
  old()
@@ -755,12 +755,12 @@ fn pass(~x) ~x
     },
     {
         name: `returned local replacement forwarded ${condition}`,
-        source: `fn select(mut flag, mut first, mut second, ~x) ~{let mut f = first
+        source: `fn select(mut flag, mut first, mut second, mut ~x) ~{let mut f = first
  match flag {true -> {let mut old = f := second
  {lens finalFocus <- dup(~x)\nx := finalFocus\n{let mut old = f := fn () 9
  old()
  ()}}}; false -> x}}
-fn forward(mut flag, mut first, mut second, ~x) ~{select(flag, first, second, ~x)}
+fn forward(mut flag, mut first, mut second, mut ~x) ~{select(flag, first, second, ~x)}
 {let mut a = 3
  let mut b = 5
  let mut x = 1
@@ -770,7 +770,7 @@ fn forward(mut flag, mut first, mut second, ~x) ~{select(flag, first, second, ~x
     },
     {
         name: `returned local replacement aggregate ${condition}`,
-        source: `fn select(mut flag, mut first, mut second, ~x) ~{let mut packed = (first, 4)
+        source: `fn select(mut flag, mut first, mut second, mut ~x) ~{let mut packed = (first, 4)
  match flag {true -> {let mut old = packed := (second, 6)
  {lens finalFocus <- dup(~x)\nx := finalFocus\n{let mut (old, n) = packed := (fn () 9, 7)
  old() + n
@@ -785,7 +785,7 @@ fn forward(mut flag, mut first, mut second, ~x) ~{select(flag, first, second, ~x
     {
         name: `returned local replacement convergent ${condition}`,
         source: `fn replacement() 9
-fn select(mut flag, mut first, mut second, ~x) ~{let mut f = first
+fn select(mut flag, mut first, mut second, mut ~x) ~{let mut f = first
  match flag {true -> {let mut old = f := second
  {lens finalFocus <- dup(~x)\nx := finalFocus\n{let mut old = f := replacement
  old()
@@ -801,7 +801,7 @@ fn select(mut flag, mut first, mut second, ~x) ~{let mut f = first
     },
     {
         name: `returned local replacement owned result ${condition}`,
-        source: `fn select(mut flag, mut first, mut second, ~x) ~{let mut f = first
+        source: `fn select(mut flag, mut first, mut second, mut ~x) ~{let mut f = first
  match flag {true -> {let mut old = f := second
  {lens finalFocus <- dup(~x)\nx := finalFocus\n({let mut old = f := fn () 9
  fn () old})()}}; false -> x}}
@@ -814,7 +814,7 @@ fn select(mut flag, mut first, mut second, ~x) ~{let mut f = first
     },
     {
         name: `returned local replacement late capture ${condition}`,
-        source: `fn select(mut flag, mut first, mut second, ~x) ~{let mut f = first
+        source: `fn select(mut flag, mut first, mut second, mut ~x) ~{let mut f = first
  {let mut z = 9
  match flag {true -> {let mut old = f := second
  {lens finalFocus <- dup(~x)\nx := finalFocus\n{let mut old = f := fn () z
@@ -924,7 +924,7 @@ fn select(mut flag, mut first, mut second, ~x) ~{let mut f = first
     {
         name: `selected arm local alias returned ${condition}`,
         source: `fn replacement() 9
-fn select(mut flag, mut first, ~x) ~{let mut f = first
+fn select(mut flag, mut first, mut ~x) ~{let mut f = first
  match flag {
  true -> {let inner = ~{{lens finalFocus <- dup(~x)\nx := finalFocus\n{let mut old = f := replacement
  old()

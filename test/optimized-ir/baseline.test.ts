@@ -32,7 +32,10 @@ for (const [name, source] of [
         'division after an effect',
         'try {print("before")} catch {IoError(_) -> ()}\ntry {1 / 0} catch {DivisionByZero -> 9}',
     ],
-    ['restoration', 'fn first(~x) ~{let (a,b) = ~x\na}\n{let mut x = (1,2)\nfirst(~x) := 9\nx}'],
+    [
+        'restoration',
+        'fn first(mut ~x) ~{let (a,b) = ~x\na}\n{let mut x = (1,2)\nfirst(~x) := 9\nx}',
+    ],
     ['dual capture disposal', '{let x = 3\nlet f = fn () x\n()}'],
 ]) {
     test(`${name}: no-op differential compares effects, errors and diagnostic origins`, () => {

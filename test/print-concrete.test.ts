@@ -92,7 +92,7 @@ it('prints generic variants with compact cross-references through lexer nodes', 
 });
 it('prints nested lens topology, loans, and deferred restoration cleanup', () => {
     const p = compile(
-        'fn first(~(x, y)) ~x\n{let mut pair = ((1, 2), 3)\n first(~pair) := true\n pair}',
+        'fn first(mut ~(x, y)) ~x\n{let mut pair = ((1, 2), 3)\n first(~pair) := true\n pair}',
     );
     const text = printConcreteProgram(p);
     expect(text).toMatchInlineSnapshot(`
@@ -567,7 +567,7 @@ it('prints all concrete instructions: narrow-contract', () => {
     expect(JSON.stringify(p)).toBe(before);
 });
 it('prints all concrete instructions: thin-update', () => {
-    const p = compile('fn inc(~x) {x := x + 1}\n{let mut x = 1\n inc(~x)\n x}'),
+    const p = compile('fn inc(mut ~x) {x := x + 1}\n{let mut x = 1\n inc(~x)\n x}'),
         before = JSON.stringify(p);
     expect(printConcreteProgram(p)).toMatchInlineSnapshot(`
       "concrete-ir 1
@@ -651,7 +651,7 @@ it('prints all concrete instructions: thin-update', () => {
 });
 it('prints all concrete instructions: scattered-update', () => {
     const p = compile(
-            'fn inc(~(x, y)) {x := x + 1}\n{let mut a = 1\n let mut b = 2\n inc(~(a, b))\n (a, b)}',
+            'fn inc(mut ~(x, y)) {x := x + 1}\n{let mut a = 1\n let mut b = 2\n inc(~(a, b))\n (a, b)}',
         ),
         before = JSON.stringify(p);
     expect(printConcreteProgram(p)).toMatchInlineSnapshot(`
@@ -756,7 +756,7 @@ it('prints all concrete instructions: scattered-update', () => {
     expect(JSON.stringify(p)).toBe(before);
 });
 it('prints all concrete instructions: thin-pair-update', () => {
-    const p = compile('fn inc(~(x, y)) {x := x + 1}\n{let mut x = (1, 2)\n inc(~x)\n x}'),
+    const p = compile('fn inc(mut ~(x, y)) {x := x + 1}\n{let mut x = (1, 2)\n inc(~x)\n x}'),
         before = JSON.stringify(p);
     expect(printConcreteProgram(p)).toMatchInlineSnapshot(`
       "concrete-ir 1
@@ -1098,7 +1098,7 @@ it('prints all concrete instructions: returned-focus', () => {
 });
 it('prints all concrete instructions: nested-shape', () => {
     const p = compile(
-            'fn set(~(x, y)) {x := true}\n{let mut a = (1, 2)\n let mut b = 3\n set(~(a, b))\n (a, b)}',
+            'fn set(mut ~(x, y)) {x := true}\n{let mut a = (1, 2)\n let mut b = 3\n set(~(a, b))\n (a, b)}',
         ),
         before = JSON.stringify(p);
     expect(printConcreteProgram(p)).toMatchInlineSnapshot(`

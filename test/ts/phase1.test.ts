@@ -35,27 +35,27 @@ const canonical = (v: unknown): unknown => {
 const numeric = [
     [
         'all numeric instantiations',
-        'fn add(x, y) {x + y}\n(add(1, 2), add(1.5, 2.5), add(U8.fromInteger(255), U8.fromInteger(1)), add(U32.fromInteger(-1), U32.fromInteger(2)), add(U64.fromInteger(-1), U64.fromInteger(3)))',
+        'fn add(mut x, mut y) {x + y}\n(add(1, 2), add(1.5, 2.5), add(U8.fromInteger(255), U8.fromInteger(1)), add(U32.fromInteger(-1), U32.fromInteger(2)), add(U64.fromInteger(-1), U64.fromInteger(3)))',
     ],
     [
         'dictionary propagation and first-class reference',
-        'fn add(x, y) {x + y}\nfn twice(x) {let f = add\n f(dup(~x), x)}\n(twice(2), twice(1.5), twice(U8.fromInteger(200)), twice(U64.fromInteger(-1)))',
+        'fn add(mut x, mut y) {x + y}\nfn twice(mut x) {let mut f = add\n f(dup(~x), x)}\n(twice(2), twice(1.5), twice(U8.fromInteger(200)), twice(U64.fromInteger(-1)))',
     ],
     [
         'generic word dictionaries',
-        'fn bits(x, y) {bitXor(x, y)}\n(bits(U8.fromInteger(255), U8.fromInteger(17)), bits(U32.fromInteger(-1), U32.fromInteger(17)), bits(U64.fromInteger(-1), U64.fromInteger(17)))',
+        'fn bits(mut x, mut y) {bitXor(x, y)}\n(bits(U8.fromInteger(255), U8.fromInteger(17)), bits(U32.fromInteger(-1), U32.fromInteger(17)), bits(U64.fromInteger(-1), U64.fromInteger(17)))',
     ],
     [
         'generic shifts',
-        'fn shift(x, n) {bitRotateRight(x, n)}\n(shift(U8.fromInteger(1), 1), shift(U32.fromInteger(1), -1), shift(U64.fromInteger(1), 63))',
+        'fn shift(mut x, mut n) {bitRotateRight(x, n)}\n(shift(U8.fromInteger(1), 1), shift(U32.fromInteger(1), -1), shift(U64.fromInteger(1), 63))',
     ],
     [
         'generic integral conversions',
-        'fn small(x) {U8.fromInteger(x)}\n(small(-1), small(U32.fromInteger(257)), small(U64.fromInteger(-1)))',
+        'fn small(mut x) {U8.fromInteger(x)}\n(small(-1), small(U32.fromInteger(257)), small(U64.fromInteger(-1)))',
     ],
     [
         'generic ordered chars',
-        "fn less(x, y) {x < y}\n(less('a', '😀'), less(2, 1), less(1.0, 2.0))",
+        "fn less(mut x, mut y) {x < y}\n(less('a', '😀'), less(2, 1), less(1.0, 2.0))",
     ],
     [
         'char conversions',
@@ -86,40 +86,40 @@ const numeric = [
     ['checked zero division', 'try { 1 / 0 } catch { DivisionByZero -> 7 }'],
     [
         'checked negative shift',
-        'try { bitShiftLeft(U8.fromInteger(1), -1) } catch { NegativeShift(n) -> U8.fromInteger(n) }',
+        'try { bitShiftLeft(U8.fromInteger(1), -1) } catch { mut NegativeShift(n) -> U8.fromInteger(n) }',
     ],
     [
         'checked char code',
-        'try { Char.fromCode(55296) } catch { InvalidCharCode(n) -> Char.fromCode(n - 55231) }',
+        'try { Char.fromCode(55296) } catch { mut InvalidCharCode(n) -> Char.fromCode(n - 55231) }',
     ],
     [
         'scalar natives',
         'try { assert(true)\nassertEqual(1, 1)\n(not false, heapsize()) } catch { _ -> (false, 99) }',
     ],
     ['aggregate interpolation', '"${("a", 1)} ${Char.fromCode(120)}"'],
-    ['assert payload', 'try {assert(false)\n "ok"} catch {AssertionFailed(s) -> s}'],
+    ['assert payload', 'try {assert(false)\n "ok"} catch {mut AssertionFailed(s) -> s}'],
     [
         'assertEqual scalar payload',
-        'try {assertEqual(1.0, 2.0)\n "ok"} catch {AssertionFailed(s) -> s}',
+        'try {assertEqual(1.0, 2.0)\n "ok"} catch {mut AssertionFailed(s) -> s}',
     ],
     [
         'assertEqual record payload',
-        'try {assertEqual({x: "a"}, {x: "b"})\n "ok"} catch {AssertionFailed(s) -> s}',
+        'try {assertEqual({x: "a"}, {x: "b"})\n "ok"} catch {mut AssertionFailed(s) -> s}',
     ],
-    ['panic payload', 'try {panic("message")} catch {Panic(s) -> s}'],
-    ['record rest', 'fn rest({x, ...r}) {r}\nrest({x: 1, y: true, z: "s"})'],
-    ['record immutable update', '{let r = {x: 1, y: true}\n {...r, x = 2, -y, z: "s"}}'],
-    ['generic record update', 'fn rename(r) {{...r, -x, label: "x"}}\nrename({x: 1, y: true})'],
+    ['panic payload', 'try {panic("message")} catch {mut Panic(s) -> s}'],
+    ['record rest', 'fn rest(mut {x, ...r}) {r}\nrest({x: 1, y: true, z: "s"})'],
+    ['record immutable update', '{let mut r = {x: 1, y: true}\n {...r, x = 2, -y, z: "s"}}'],
+    ['generic record update', 'fn rename(mut r) {{...r, -x, label: "x"}}\nrename({x: 1, y: true})'],
     [
         'deep tail recursion',
-        'fn count(n) {if dup(~n) == 0 then 0 else count(n - 1)}\ncount(100000)',
+        'fn count(mut n) {if dup(~n) == 0 then 0 else count(n - 1)}\ncount(100000)',
     ],
 ] as const;
 
 function changingProgram(): TypedProgram {
     const p = structuredClone(
         checkSource(
-            'loop :: (a, Int) => Int\nfn loop(x, n) {if dup(~n) == 0 then 7 else loop(x, n - 1)}\nloop(true, 12)',
+            'loop :: (mut a, mut Int) => mut Int\nfn loop(mut x, mut n) {if dup(~n) == 0 then 7 else loop(x, n - 1)}\nloop(true, 12)',
         ),
     );
     const f = p.units[0]!.functions[0]!;
@@ -173,7 +173,7 @@ function changingProgram(): TypedProgram {
 function swappingProgram(): TypedProgram {
     const p = structuredClone(
         checkSource(
-            'fn loop(x, y, n) {let a = dup(~x) + dup(~x)\nlet b = dup(~y) + dup(~y)\nif dup(~n) == 0 then "${a} ${b}" else loop(x, y, n - 1)}\nloop(2, 1.5, 5)',
+            'fn loop(mut x, mut y, mut n) {let mut a = dup(~x) + dup(~x)\nlet mut b = dup(~y) + dup(~y)\nif dup(~n) == 0 then "${a} ${b}" else loop(x, y, n - 1)}\nloop(2, 1.5, 5)',
         ),
     );
     const visit = (b: import('@/src/typed-ir/typed-ir.ts').IRBlock): void => {
@@ -320,7 +320,7 @@ test('verifier runs before lowering, and integer pragmas/options persist', () =>
     expect(compileTs(p).code).toContain('9007199254740992n');
     expect(() => compileTs(p, { ints: 'default' })).toThrow('disagrees');
     expect(() => checkSource('// laminar: ints bad\n1')).toThrow('Unknown integer policy');
-    const id = compileTs(checkSource('fn id(x) x\nid(true)'));
+    const id = compileTs(checkSource('fn id(mut x) x\nid(true)'));
     expect(id.code).not.toContain('num_T');
     expect(id.castCount).toBeGreaterThanOrEqual(0);
 });

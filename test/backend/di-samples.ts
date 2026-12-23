@@ -318,7 +318,7 @@ go()`,
     ],
     [
         'a lens function with needs',
-        `fn bump(~c) { c := c + #step }
+        `fn bump(mut ~c) { c := c + #step }
 {
     inject step = 5
     let mut n = 1

@@ -6,7 +6,7 @@ import { emitC } from '@/src/backends/c/emit.ts';
 import { printConcreteProgram } from '@/src/concrete-ir/print-concrete.ts';
 function program() {
     const p = typedProgram(
-        '{let x = 1\n let spare = 2\n {let f = ~{match false {true -> {spare\n x}; false -> x}}\n f := true}\n spare := 3\n (x, spare)}',
+        '{let mut x = 1\n let mut spare = 2\n {let f = ~{match false {true -> {spare\n x}; false -> x}}\n f := true}\n spare := 3\n (x, spare)}',
     );
     return compileConcreteProgram(p, cTestTarget('test'), [
         { unit: p.units.at(-1)!.id, arguments: [] },

@@ -53,7 +53,7 @@ it('emits wrappers for first-class and higher-order function values', () => {
 });
 it('gives identical semantic types distinct thin/scattered call ABIs', () => {
     const p = compile(
-        'fn inc(~(x, y)) {x := x + 1}\n{let mut pair = (1, 2)\n let mut a = 1\n let mut b = 2\n inc(~pair)\n inc(~(a, b))\n (pair, a, b)}',
+        'fn inc(mut ~(x, y)) {x := x + 1}\n{let mut pair = (1, 2)\n let mut a = 1\n let mut b = 2\n inc(~pair)\n inc(~(a, b))\n (pair, a, b)}',
         ['inc'],
     );
     const invokes = p.wrappers.filter((w) => w.kind === 'invoke');
@@ -223,7 +223,7 @@ it('diagnoses unbounded generic layout expansion', () => {
     ).toThrow('Unbounded layout expansion');
 });
 it('compiles explicit generic function entries with concrete incoming lens topology', () => {
-    const generic = typedProgram('fn inc(~(x, y)) {x := x + 1}');
+    const generic = typedProgram('fn inc(mut ~(x, y)) {x := x + 1}');
     const semantic = specializeProgram(generic, target, [
         {
             unit: generic.units[0]!.id,
@@ -364,7 +364,7 @@ it('canonicalizes concrete callable keys independently of property order', () =>
     expect(r).toEqual(p);
 });
 it('keeps cache identities independent of source-local place IDs', () => {
-    const generic = typedProgram('fn inc(~x) {x := x + 1}\n{let mut a = 1\n inc(~a)\n a}');
+    const generic = typedProgram('fn inc(mut ~x) {x := x + 1}\n{let mut a = 1\n inc(~a)\n a}');
     const rename = (v: any): any =>
         Array.isArray(v)
             ? v.map(rename)
@@ -399,7 +399,7 @@ it('omits unused generic definitions from concrete code', () => {
 });
 it('propagates returned lens representation contracts into concrete call results', () => {
     const p = compile(
-        'fn first(~(x, y)) ~x\n{let mut pair = ((1, 2), 3)\n first(~pair) := true\n pair}',
+        'fn first(mut ~(x, y)) ~x\n{let mut pair = ((1, 2), 3)\n first(~pair) := true\n pair}',
     );
     const c = p.code.find((c) => c.function)!;
     const abi = p.abis.find((a) => a.id === c.abi)!;
@@ -421,7 +421,7 @@ it('keeps semantic and dynamic result diagnostics in the concrete API', () => {
 });
 
 it('compiles two explicit shape variants of the same generic function entry', () => {
-    const generic = typedProgram('fn inc(~(x, y)) {x := x + 1}');
+    const generic = typedProgram('fn inc(mut ~(x, y)) {x := x + 1}');
     const base = {
         unit: generic.units[0]!.id,
         arguments: generic.units[0]!.signature.quantified.map((_, i) => ({

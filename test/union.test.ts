@@ -391,7 +391,7 @@ ${arms}
 });
 
 describe('unions: borrowed matches', () => {
-    const bump = `fn bump(~s) {
+    const bump = `fn bump(mut ~s) {
     match ~s {
         Count(n) -> {
             n := dup(~n) + 1
@@ -401,7 +401,7 @@ describe('unions: borrowed matches', () => {
     }
 }`;
     it('keeps the type of what it borrows, the unknown cases included', () => {
-        expect(typeOf(bump)).toBe('(~[Count(Int), ...a]) ={![]}> mut () where Droppable(a)');
+        expect(typeOf(bump)).toBe('(mut ~[Count(Int), ...a]) ={![]}> mut () where Droppable(a)');
         expect(
             typeOf(`${bump}
 {
@@ -419,7 +419,7 @@ describe('unions: borrowed matches', () => {
     });
     it('closes a borrowed match without a catch-all', () => {
         expect(
-            typeOf(`fn reset(~s) {
+            typeOf(`fn reset(mut ~s) {
     match ~s {
         A(n) -> {
             n := 0
@@ -428,10 +428,10 @@ describe('unions: borrowed matches', () => {
         B -> ()
     }
 }`),
-        ).toBe('(~[A(Int), B]) ={![]}> mut ()');
+        ).toBe('(mut ~[A(Int), B]) ={![]}> mut ()');
     });
     it('does not change what a case holds', () => {
-        const error = failure(`fn f(~s) {
+        const error = failure(`fn f(mut ~s) {
     match ~s {
         A(n) -> {
             n := dup(~n) == 0
@@ -445,7 +445,7 @@ describe('unions: borrowed matches', () => {
     });
     it('requires a moved payload to be put back', () => {
         expect(
-            code(`fn f(~s) {
+            code(`fn f(mut ~s) {
     match ~s {
         A(n) -> n
         _ -> 0
@@ -456,7 +456,7 @@ describe('unions: borrowed matches', () => {
 });
 
 describe('unions: constructor lenses', () => {
-    const find = `fn find(mut needle, ~l) ~{
+    const find = `fn find(mut needle, mut ~l) ~{
     match ~l {
         [x, ...rest] -> {
             match (dup(~x) == dup(~needle)) {
@@ -474,17 +474,17 @@ describe('unions: constructor lenses', () => {
     }
 }`;
     it('shares the other cases between what is read and what is written', () => {
-        expect(typeOf('fn pick(~a) ~{\n    Picked(a)\n}')).toBe(
-            '(a/b) ={![]}> [Picked(a), ...c]/=[Picked(b), ...c]![]',
+        expect(typeOf('fn pick(mut ~a) ~{\n    Picked(a)\n}')).toBe(
+            '(mut a/b) ={![]}> mut [Picked(a), ...c]/=[Picked(b), ...c]![]',
         );
     });
     it('joins the cases of its branches', () => {
         expect(typeOf(find)).toBe(
-            '(mut a, ~List(a)) ={![]}> =[Found(a), Missing, ...b]![] where Droppable(a), Comparable(a), Copyable(a)',
+            '(mut a, mut ~List(a)) ={![]}> mut =[Found(a), Missing, ...b]![] where Droppable(a), Comparable(a), Copyable(a)',
         );
     });
     it('is not replaceable, even with one case', () => {
-        const wrap = 'fn wrap(~a) ~{\n    Wrapped(a)\n}\n';
+        const wrap = 'fn wrap(mut ~a) ~{\n    Wrapped(a)\n}\n';
         expect(
             code(`${wrap}{
     let mut x = 1
@@ -598,7 +598,7 @@ f(A)`),
             code('fn f(mut x) {\n    match x {\n        1 -> 1\n        ...r -> 2\n    }\n}'),
         ).toBe('invalid-rest');
         expect(
-            code('fn f(~x) {\n    match ~x {\n        A -> ()\n        ...r -> ()\n    }\n}'),
+            code('fn f(mut ~x) {\n    match ~x {\n        A -> ()\n        ...r -> ()\n    }\n}'),
         ).toBe('unsupported-lens-rest');
     });
 });

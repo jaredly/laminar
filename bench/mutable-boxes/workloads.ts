@@ -1,4 +1,4 @@
-/** Pure mode keeps every list/tree owned; scalar reads explicitly use dup. */
+/** Every binding is `mut`, so each list/tree stays owned; scalar reads explicitly use dup. */
 export function workload(
     kind: 'list' | 'tree',
     style: 'owned' | 'borrowed',
@@ -6,22 +6,22 @@ export function workload(
     rounds: number,
 ) {
     const list = `
-fn build(i, n, acc) {
+fn build(mut i, mut n, mut acc) {
     if dup(~i) == dup(~n) then acc else build(dup(~i) + 1, n, [i, ...acc])
 }
-fn total(xs, acc) {
+fn total(mut xs, mut acc) {
     match xs {
         [] -> acc
-        [h, ...t] -> total(t, acc + h)
+        mut [h, ...t] -> total(t, acc + h)
     }
 }
-fn incr(xs) {
+fn incr(mut xs) {
     match xs {
         [] -> []
-        [h, ...t] -> [h + 1, ...incr(t)]
+        mut [h, ...t] -> [h + 1, ...incr(t)]
     }
 }
-fn bump(~xs) {
+fn bump(mut ~xs) {
     match ~xs {
         [] -> ()
         [h, ...t] -> {
@@ -33,22 +33,22 @@ fn bump(~xs) {
 `;
     const tree = `
 type Tree := [Leaf, Node(Int, Tree, Tree)]
-fn build(d) {
+fn build(mut d) {
     if dup(~d) == 0 then Tree.Leaf else Tree.Node(0, build(dup(~d) - 1), build(d - 1))
 }
-fn total(xs) {
+fn total(mut xs) {
     match xs {
         Tree.Leaf -> 0
-        Tree.Node(h, l, r) -> h + total(l) + total(r)
+        mut Tree.Node(h, l, r) -> h + total(l) + total(r)
     }
 }
-fn incr(xs) {
+fn incr(mut xs) {
     match xs {
         Tree.Leaf -> Tree.Leaf
-        Tree.Node(h, l, r) -> Tree.Node(h + 1, incr(l), r)
+        mut Tree.Node(h, l, r) -> Tree.Node(h + 1, incr(l), r)
     }
 }
-fn bump(~xs) {
+fn bump(mut ~xs) {
     match ~xs {
         Tree.Leaf -> ()
         Tree.Node(h, l, r) -> {
@@ -61,12 +61,12 @@ fn bump(~xs) {
     const update =
         style === 'owned'
             ? `
-fn updates(r, xs) {
+fn updates(mut r, mut xs) {
     if dup(~r) == 0 then xs else updates(r - 1, incr(xs))
 }
 `
             : `
-fn updates(r, ~xs) {
+fn updates(mut r, mut ~xs) {
     if dup(~r) == 0 then () else {
         bump(~xs)
         updates(r - 1, ~xs)
@@ -76,7 +76,7 @@ fn updates(r, ~xs) {
     const built = kind === 'list' ? `build(0, ${size}, [])` : `build(${size})`;
     const total = kind === 'list' ? 'total(xs, 0)' : 'total(xs)';
     const source = `${kind === 'list' ? list : tree}\n${update}\n{
-    let xs = ${style === 'owned' ? `updates(${rounds}, ${built})` : built}
+    let mut xs = ${style === 'owned' ? `updates(${rounds}, ${built})` : built}
     ${style === 'borrowed' ? `updates(${rounds}, ~xs)` : ''}
     ${total}
 }

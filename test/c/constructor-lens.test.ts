@@ -17,7 +17,7 @@ const body = (code: string, name: string) => {
     return code.slice(start, code.indexOf('\n}\n', start));
 };
 
-const find = `fn find(needle, ~lst) ~{
+const find = `fn find(mut needle, mut ~lst) ~{
     match ~lst {
         [x, ...rest] -> {
             match (dup(~x) == dup(~needle)) {
@@ -37,7 +37,7 @@ const find = `fn find(needle, ~lst) ~{
 `;
 const update = (list: string, needle: number, to: number) =>
     `${find}{
-    let x = ${list}
+    let mut x = ${list}
     match ~find(${needle}, ~x) {
         Some(y) -> {
             y := ${to}
@@ -47,9 +47,9 @@ const update = (list: string, needle: number, to: number) =>
     }
     x
 }`;
-const pick = (body: string) => `fn pick(~a) ~{Some(a)}
+const pick = (body: string) => `fn pick(mut ~a) ~{Some(a)}
 {
-    let x = 1
+    let mut x = 1
 ${body}
     x
 }`;
@@ -130,9 +130,9 @@ executeGo('runs a constructor lens in Go', async () => {
 });
 
 const choice = `type Choice(a, b) := [Both(a, b), Neither]
-fn both(~(a, b)) ~{Choice.Both(a, b)}
+fn both(mut ~(a, b)) ~{Choice.Both(a, b)}
 {
-    let p = (1, 2)
+    let mut p = (1, 2)
     match ~both(~p) {
         Both(x, y) -> {
             x := dup(~y) + 10
@@ -145,9 +145,9 @@ fn both(~(a, b)) ~{Choice.Both(a, b)}
 }`;
 // A union with a boxed variant cannot be scattered; the temporary form does not support it either.
 const tree = `type Tree(a) := [Leaf, Node(a, Tree(a))]
-fn node(~(v, t)) ~{Tree.Node(v, t)}
+fn node(mut ~(v, t)) ~{Tree.Node(v, t)}
 {
-    let p = (1, Tree.Leaf)
+    let mut p = (1, Tree.Leaf)
     match ~node(~p) {
         Node(v, rest) -> {
             v := 5

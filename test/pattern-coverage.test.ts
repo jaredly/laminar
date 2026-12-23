@@ -18,7 +18,7 @@ const rejected = [
     '{ let true = false\n () }',
     'fn f(true) { () }',
     'fn f(mut Some(x)) { x }',
-    'fn f(~true) { () }',
+    'fn f(mut ~true) { () }',
     '{ let mut x = false\n let true = ~x\n () }',
     '{let f = ~{lens 4 <- 1\n ()}\n f := 3}',
     'match "a" { "a" -> 1 }',

@@ -1,13 +1,13 @@
-const first = 'fn first(~(x, y)) ~x\n';
+const first = 'fn first(mut ~(x, y)) ~x\n';
 export const lensBranchSamples = [
     {
         name: 'true selection',
-        source: 'fn choose(mut b, ~(x, y)) ~{match b {true -> x; false -> y}}\n{let mut pair = (1, 2)\n choose(true, ~pair) := 3\n pair}',
+        source: 'fn choose(mut b, mut ~(x, y)) ~{match b {true -> x; false -> y}}\n{let mut pair = (1, 2)\n choose(true, ~pair) := 3\n pair}',
         expected: [3, 2],
     },
     {
         name: 'false selection',
-        source: 'fn choose(mut b, ~(x, y)) ~{match b {true -> x; false -> y}}\n{let mut pair = (1, 2)\n choose(false, ~pair) := 3\n pair}',
+        source: 'fn choose(mut b, mut ~(x, y)) ~{match b {true -> x; false -> y}}\n{let mut pair = (1, 2)\n choose(false, ~pair) := 3\n pair}',
         expected: [1, 3],
     },
     {
@@ -36,12 +36,12 @@ export const lensBranchSamples = [
         name: `selected setup ${condition}`,
         source:
             first +
-            `fn counted(~(p, count)) ~{count := count + 1\n first(~p)}\n{let mut p = (1, 2)\n let mut count = 0\n {let f = ~{match ${condition} {true -> counted(~(p, count)); false -> {count := count + 10\n first(~p)}}}\n f := true}\n (p, count)}`,
+            `fn counted(mut ~(p, count)) ~{count := count + 1\n first(~p)}\n{let mut p = (1, 2)\n let mut count = 0\n {let f = ~{match ${condition} {true -> counted(~(p, count)); false -> {count := count + 10\n first(~p)}}}\n f := true}\n (p, count)}`,
         expected: [[true, 2], condition === 'true' ? 1 : 10],
     })),
     ...(['true', 'false'] as const).map((condition) => ({
         name: `mixed topology ${condition}`,
-        source: `fn pick(mut b, ~p) ~{match b {true -> p; false -> {let (x, y) = ~p\n (x, y)}}}\n{let mut pair = ((1, 2), 3)\n pick(${condition}, ~pair) := ((true, 4, 5), false)\n pair}`,
+        source: `fn pick(mut b, mut ~p) ~{match b {true -> p; false -> {let (x, y) = ~p\n (x, y)}}}\n{let mut pair = ((1, 2), 3)\n pick(${condition}, ~pair) := ((true, 4, 5), false)\n pair}`,
         expected: [[true, 4, 5], false],
     })),
     {
@@ -51,7 +51,7 @@ export const lensBranchSamples = [
     },
     {
         name: 'scattered branch owners',
-        source: 'fn choose(mut b, ~(x, y)) ~{match b {true -> x; false -> y}}\n{let mut x = 1\n let mut y = 2\n choose(false, ~(x, y)) := 3\n (x, y)}',
+        source: 'fn choose(mut b, mut ~(x, y)) ~{match b {true -> x; false -> y}}\n{let mut x = 1\n let mut y = 2\n choose(false, ~(x, y)) := 3\n (x, y)}',
         expected: [1, 3],
     },
 ];

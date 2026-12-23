@@ -63,13 +63,13 @@ for (const [name, source, expected, output] of [
     ],
     [
         'lens ABI thunk',
-        'fn change(~x) {x := true}\nfn apply(f, ~x) {f(~x)}\n{let x = 1\n apply(change, ~x)\n x}',
+        'fn change(mut ~x) {x := true}\nfn apply(f, mut ~x) {f(~x)}\n{let x = 1\n apply(change, ~x)\n x}',
         true,
         '',
     ],
     [
         'returned lens adapter',
-        'fn pass(~x) ~x\nfn choose(flag) {match flag {true -> pass; false -> fn (~x) ~x}}\n{let x = 1\n let selected = choose(true)\n selected(~x) := 9\n x}',
+        'fn pass(mut ~x) ~x\nfn choose(flag) {match flag {true -> pass; false -> fn (mut ~x) ~x}}\n{let x = 1\n let selected = choose(true)\n selected(~x) := 9\n x}',
         9,
         '',
     ],

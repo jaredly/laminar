@@ -24,7 +24,7 @@ const instructions = (program: ReturnType<typeof focused>): Instruction[] => {
 };
 
 const bump =
-    'fn bump(~xs) {\n match ~xs {\n [] -> ()\n [h, ...t] -> {\n h := h + 1\n bump(~t)\n }\n }\n}\n';
+    'fn bump(mut ~xs) {\n match ~xs {\n [] -> ()\n [h, ...t] -> {\n h := h + 1\n bump(~t)\n }\n }\n}\n';
 
 describe('lowering', () => {
     it('focuses the owner instead of moving it out and rebuilding it', () => {
@@ -139,7 +139,7 @@ describe('verification', () => {
     });
     it('rejects a lens returned from a focus on local storage', () => {
         const source =
-            'type Row(a) := [Row(a, a)]\nfn pick(~xs) ~{match ~xs {Row.Row(h, t) -> h}}\n{let mut x = Row.Row(1, 2)\n pick(~x) := 5\n x}';
+            'type Row(a) := [Row(a, a)]\nfn pick(mut ~xs) ~{match ~xs {Row.Row(h, t) -> h}}\n{let mut x = Row.Row(1, 2)\n pick(~x) := 5\n x}';
         expect(executeTypedProgram(focused(source))).toEqual({
             kind: 'variant',
             name: 'Row',
@@ -226,7 +226,7 @@ describe('generated code', () => {
 
     it('returns a lens into a list with no restoration to run', () => {
         const concrete = compile(
-            'fn find(mut needle, ~lst) ~{\n match ~lst {\n [one, ...rest] -> {\n match (dup(~one) == dup(~needle)) {\n true -> Some(one)\n false -> find(needle, ~rest)\n }\n }\n [] -> None\n }\n}\n{let mut x = [1, 2, 3]\n match ~find(2, ~x) {Some(n) -> {n := 5\n ()}\n None -> ()}\n x}',
+            'fn find(mut needle, mut ~lst) ~{\n match ~lst {\n [one, ...rest] -> {\n match (dup(~one) == dup(~needle)) {\n true -> Some(one)\n false -> find(needle, ~rest)\n }\n }\n [] -> None\n }\n}\n{let mut x = [1, 2, 3]\n match ~find(2, ~x) {Some(n) -> {n := 5\n ()}\n None -> ()}\n x}',
         );
         const c = fn(
             emitC(concrete),

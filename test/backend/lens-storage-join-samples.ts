@@ -54,7 +54,7 @@ export const lensStorageJoinSamples = (['true', 'false'] as const).flatMap((cond
     },
     {
         name: `lens storage join returned backing ${condition}`,
-        source: `fn choose(mut flag, mut first, mut second, ~x) ~{let mut f = first
+        source: `fn choose(mut flag, mut first, mut second, mut ~x) ~{let mut f = first
  match flag {true -> {let mut old = f := second
  x}; false -> x}}
 {let mut a = 3

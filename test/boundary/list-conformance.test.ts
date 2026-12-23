@@ -87,37 +87,37 @@ const FOUND = '[Found(String), Missing]';
 const CORPUS = `type HostError = [Broken(String), Listed(Vector(String))]
 type Lookup := {}
 impl Lookup {
-    search :: (String) ={HostError}> List(${ROW})
-    fn search(key) { [] }
-    score :: (Vector(Float)) => [Found(List(String)), Missing]
-    fn score(values) { Missing }
-    step :: (List(${ROW})) => List(${ROW})
-    fn step(rows) { rows }
-    found :: (List(${FOUND})) => List(${FOUND})
-    fn found(values) { values }
-    grid :: (List(List(Int))) => List(List(Int))
-    fn grid(values) { values }
-    mixed :: (List(Vector(U8)), List(U8)) => List(Vector(U8))
-    fn mixed(a, b) { [] }
+    search :: (mut String) ={HostError}> mut List(${ROW})
+    fn search(mut key) { [] }
+    score :: (mut Vector(Float)) => mut [Found(List(String)), Missing]
+    fn score(mut values) { Missing }
+    step :: (mut List(${ROW})) => mut List(${ROW})
+    fn step(mut rows) { rows }
+    found :: (mut List(${FOUND})) => mut List(${FOUND})
+    fn found(mut values) { values }
+    grid :: (mut List(List(Int))) => mut List(List(Int))
+    fn grid(mut values) { values }
+    mixed :: (mut List(Vector(U8)), mut List(U8)) => mut List(Vector(U8))
+    fn mixed(mut a, mut b) { [] }
 }
 
-appSearch :: (String) => [Hits(List(${ROW})), Broke(String), Names(Vector(String))]
-fn appSearch(key) {
+appSearch :: (mut String) => mut [Hits(List(${ROW})), Broke(String), Names(Vector(String))]
+fn appSearch(mut key) {
     try { Hits(Lookup.search(key)) } catch {
-        Broken(message) -> Broke(message)
-        Listed(names) -> Names(names)
+        mut Broken(message) -> Broke(message)
+        mut Listed(names) -> Names(names)
     }
 }
-appScore :: (Vector(Float)) => [Found(List(String)), Missing]
-fn appScore(values) { Lookup.score(values) }
-appStep :: (List(${ROW})) => List(${ROW})
-fn appStep(rows) { Lookup.step(rows) }
-appFound :: (List(${FOUND})) => List(${FOUND})
-fn appFound(values) { Lookup.found(values) }
-appGrid :: (List(List(Int))) => List(List(Int))
-fn appGrid(values) { Lookup.grid(values) }
-appMixed :: (List(Vector(U8)), List(U8)) => List(Vector(U8))
-fn appMixed(a, b) { Lookup.mixed(a, b) }
+appScore :: (mut Vector(Float)) => mut [Found(List(String)), Missing]
+fn appScore(mut values) { Lookup.score(values) }
+appStep :: (mut List(${ROW})) => mut List(${ROW})
+fn appStep(mut rows) { Lookup.step(rows) }
+appFound :: (mut List(${FOUND})) => mut List(${FOUND})
+fn appFound(mut values) { Lookup.found(values) }
+appGrid :: (mut List(List(Int))) => mut List(List(Int))
+fn appGrid(mut values) { Lookup.grid(values) }
+appMixed :: (mut List(Vector(U8)), mut List(U8)) => mut List(Vector(U8))
+fn appMixed(mut a, mut b) { Lookup.mixed(a, b) }
 `;
 
 const NAMES = ['search', 'score', 'step', 'found', 'grid', 'mixed'];

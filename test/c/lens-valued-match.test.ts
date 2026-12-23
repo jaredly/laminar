@@ -17,7 +17,7 @@ const body = (code: string, name: string) => {
     return code.slice(start, code.indexOf('\n}\n', start));
 };
 
-const findLens = `fn find_(needle, ~lst) ~{
+const findLens = `fn find_(mut needle, mut ~lst) ~{
     match ~lst {
         [one, ...rest] -> {
             match (dup(~one) == dup(~needle)) {
@@ -38,7 +38,7 @@ const findLens = `fn find_(needle, ~lst) ~{
 `;
 const update = (list: string, needle: number, to: number) =>
     `${findLens}{
-    let x = ${list}
+    let mut x = ${list}
     find_(${needle}, ~x) := ${to}
     x
 }`;

@@ -23,7 +23,7 @@ import { highlightSource } from '../src/highlight.ts';
 import { stackModule as stack, moduleOptions } from './backend/module-fixtures.ts';
 import { legacyTaskSelection } from './platforms/test-host.ts';
 const options = moduleOptions();
-const source = 'import Stack as S\n{ let S.(xs) = S.push(S.of([1, 2]), 3)\n xs }';
+const source = 'import Stack as S\n{ let mut S.(xs) = S.push(S.of([1, 2]), 3)\n xs }';
 it('routes source checking and both emitters through the same explicit host', () => {
     expect(executeTypedProgram(checkSource(source, options))).toEqual([3, 2, 1]);
     for (const target of [cTestTarget('test'), goTarget('test')])
@@ -49,7 +49,7 @@ it('selects root tests by default and dependency tests once in dependency order'
 });
 it('rejects blocks inherit imports and local private definitions', () => {
     const text = `import Stack as S exposing [empty]
- fn privateHelper(x) { S.push(empty(), x) }
+ fn privateHelper(mut x) { S.push(empty(), x) }
  rejects "type-mismatch" { privateHelper(1) == S.of([true]) }
  rejects "unknown-member" { S.fill(empty(), []) }
  rejects "type-mismatch" { S.push(empty(), 1) == S.of([true]) }`;
@@ -58,9 +58,9 @@ it('rejects blocks inherit imports and local private definitions', () => {
 });
 it('keeps rejects last-item grouping and later-definition hiding with imports', () => {
     const text = `import Stack as S
- rejects "type-mismatch" { fn helper(x) { S.push(S.empty(), x) }
+ rejects "type-mismatch" { fn helper(mut x) { S.push(S.empty(), x) }
  helper(1) == S.of([true]) }
- fn helper(x) { x + 1 }
+ fn helper(mut x) { x + 1 }
  test "later helper" { assertEqual(helper(1), 2) }
  rejects "not-numeric" { fn a() { b() }
  fn b() { a() + true } }`;
@@ -86,7 +86,7 @@ it('attributes failures raised in dependency helpers to their own file and sourc
 });
 it('host exports select root private functions and members using root bindings', () => {
     const text =
-        'import Stack as S\nfn privateHelper(x) { S.push(S.empty(), x) }\nfn take(x) { let S.(xs) = x\n xs }';
+        'import Stack as S\nfn privateHelper(mut x) { S.push(S.empty(), x) }\nfn take(mut x) { let mut S.(xs) = x\n xs }';
     const target = cTestTarget('test');
     const lib = compileLibrary(text, {
         ...options,
@@ -121,7 +121,7 @@ it('CLI supplies canonical filesystem identity, source root, tests and diagnosti
         const main = join(dir, 'app', 'main.lm');
         writeFileSync(
             main,
-            'import collections/Stack as S\n{ let S.(xs) = S.push(S.empty(), 4)\n match xs { [n] -> Console.print("${n}")\n _ -> () } }',
+            'import collections/Stack as S\n{ let mut S.(xs) = S.push(S.empty(), 4)\n match xs { mut [n] -> Console.print("${n}")\n _ -> () } }',
         );
         for (const target of ['reference', 'js']) {
             const result = cli(['run', main, '--source-root', dir, '--target', target]);
@@ -134,7 +134,7 @@ it('CLI supplies canonical filesystem identity, source root, tests and diagnosti
         );
         writeFileSync(
             main,
-            'import ../collections/Stack as S\n{ let S.(xs) = S.push(S.empty(), 4)\n match xs { [n] -> Console.print("${n}")\n _ -> () } }',
+            'import ../collections/Stack as S\n{ let mut S.(xs) = S.push(S.empty(), 4)\n match xs { mut [n] -> Console.print("${n}")\n _ -> () } }',
         );
         expect(cli(['run', main, '--target', 'reference']).stdout).toBe('4\n');
         writeFileSync(main, 'import collections/STACK\n1');

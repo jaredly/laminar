@@ -183,7 +183,8 @@ describe('a TypeScript platform with tasks', () => {
     let ch = chanNew()
     spawn(fn () {
         let _ = chanRecv(ch)
-        try { Console.line("never") } catch { OutputFailed -> () }
+        let _ = try { Console.line("never") } catch { OutputFailed -> () }
+        ()
     })
     sleep(5)
     Console.line("main finished")`),

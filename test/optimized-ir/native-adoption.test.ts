@@ -77,7 +77,7 @@ for (const target of [goTarget('test'), cTestTarget('test')]) {
 
 test('substitution reruns scalar recognition without treating generic T as scalar', () => {
     const source =
-        'fn copy(~x) {dup(~x)}\n{let mut n = 3\nlet mut pair = (4,5)\n(copy(~n),copy(~pair))}';
+        'fn copy(mut ~x) {dup(~x)}\n{let mut n = 3\nlet mut pair = (4,5)\n(copy(~n),copy(~pair))}';
     const original = checkSource(source),
         optimized = prepareProgram(original);
     expect(instructions(optimized.body).some((i) => i.op === 'scalar-read')).toBe(false);
@@ -132,12 +132,12 @@ const cases = [
     },
     {
         name: 'substituted scalar and aggregate',
-        source: 'fn copy(~x) {dup(~x)}\n{let mut n = 3\nlet mut pair = (4,5)\n(copy(~n),copy(~pair))}',
+        source: 'fn copy(mut ~x) {dup(~x)}\n{let mut n = 3\nlet mut pair = (4,5)\n(copy(~n),copy(~pair))}',
         expected: [3, [4, 5]],
     },
     {
         name: 'incoming scalar snapshot before write',
-        source: 'fn update(~x) {let mut old = !x\nx := 9\n(old,!x)}\n{let mut x = 3\n(update(~x),x)}',
+        source: 'fn update(mut ~x) {let mut old = !x\nx := 9\n(old,!x)}\n{let mut x = 3\n(update(~x),x)}',
         expected: [[3, 9], 9],
     },
     {

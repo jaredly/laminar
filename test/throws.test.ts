@@ -302,15 +302,15 @@ describe('throws: lenses that end are ended', () => {
     it('lets a signature leave such a callback open to throwing nothing only', () => {
         const signed = (arrow: string) =>
             code(
-                `mapInPlace :: (~a, (mut a) ${arrow} mut a) ={e}> ()\nfn mapInPlace(~x, f) {\n x := f(x)\n () }`,
+                `mapInPlace :: (mut ~a, (mut a) ${arrow} mut a) ={e}> ()\nfn mapInPlace(mut ~x, f) {\n x := f(x)\n () }`,
             );
         expect(signed('={e}>')).toBe('unrestored-lens-on-throw');
         expect(signed('={e, []}>')).toBe('accepted');
     });
     it('lets a callback signed to throw nothing use any dependency', () => {
         const source = `type Clock = {now: () => Int}
-m :: (~Int, (mut Int) ={e, []}> mut Int) ={e}> ()
-fn m(~x, f) {
+m :: (mut ~Int, (mut Int) ={e, []}> mut Int) ={e}> ()
+fn m(mut ~x, f) {
     x := f(x)
     ()
 }

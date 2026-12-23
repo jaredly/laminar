@@ -75,7 +75,7 @@ describe('opaque representation operation audit', () => {
         it(`refuses owned ${name} match inspection`, () =>
             refused(`match T.make() { ${pattern} -> 0; _ -> 1 }`, module));
         it(`refuses borrowed ${name} parameter inspection`, () =>
-            refused(`fn inspect(~${pattern}) { 0 }`, module));
+            refused(`fn inspect(mut ~${pattern}) { 0 }`, module));
         it(`refuses borrowed ${name} let inspection`, () =>
             refused(`{ let mut t = dup(T.make())\nlet ${pattern} = ~t\n0 }`, module));
         it(`refuses borrowed ${name} match inspection`, () =>
@@ -123,7 +123,7 @@ describe('opaque representation operation audit', () => {
         for (const module of [scalar, record, union]) {
             const p = check(
                 `fn pass(t: T) { match t { whole -> whole } }
-fn replace(~t) { t := dup(T.make()) }
+fn replace(mut ~t) { t := dup(T.make()) }
 { let mut t = dup(pass(T.make()))
 { let whole = ~t
 replace(~whole) }
@@ -149,8 +149,8 @@ impl Sibling {
  secret }
 }
 fn helper(n) { Token.{secret: n} }
-borrow :: (~Token) => ()
-fn borrow(~t) { match ~t { Token.{secret} -> { secret := 9
+borrow :: (mut ~Token) => ()
+fn borrow(mut ~t) { match ~t { Token.{secret} -> { secret := 9
  () } } }
 fn spread(t: Token) { {...t} }
 rejects "same file sees fields" { let mut t = dup(Token.make())

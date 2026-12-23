@@ -138,7 +138,7 @@ for (const [name, source, expected, output] of [
     ],
     [
         'load before call',
-        'fn change(~x) {x := 2}\nfn observe(~x) {let old = dup(~x)\n change(~x)\n old}\n{let x = 7\n let old = observe(~x)\n (old, x)}',
+        'fn change(mut ~x) {x := 2}\nfn observe(mut ~x) {let old = dup(~x)\n change(~x)\n old}\n{let x = 7\n let old = observe(~x)\n (old, x)}',
         [7, 2],
         '',
     ],

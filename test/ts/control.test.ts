@@ -6,14 +6,14 @@ import { gate } from './phase6-gate.ts';
 
 const code = (source: string) => lowerTs(checkSource(source)).code;
 const tagged =
-    'type Choice := [Left(Int), Right(Int)]\nfn choose(x) {match x {Left(n) -> n; Right(n) -> n}}\n(choose(Left(1)),choose(Right(2)))';
+    'type Choice := [Left(Int), Right(Int)]\nfn choose(mut x) {match x {mut Left(n) -> n; mut Right(n) -> n}}\n(choose(Left(1)),choose(Right(2)))';
 const strings =
-    'fn choose(x) {match x {"a" -> 1; "b" -> 2; _ -> 3}}\n(choose("a"),choose("b"),choose("c"))';
+    'fn choose(mut x) {match x {"a" -> 1; "b" -> 2; _ -> 3}}\n(choose("a"),choose("b"),choose("c"))';
 const guarded =
-    'type Choice := [Left(Int), Right(Int)]\nfn choose(x) {match x {Left(1) -> 10; Left(n) -> n; Right(n) -> n}}\n(choose(Left(1)),choose(Left(2)),choose(Right(3)))';
+    'type Choice := [Left(Int), Right(Int)]\nfn choose(mut x) {match x {Left(1) -> 10; mut Left(n) -> n; mut Right(n) -> n}}\n(choose(Left(1)),choose(Left(2)),choose(Right(3)))';
 
 test('Boolean and exhaustive tag/string matches have source-shaped control flow', () => {
-    const boolean = code('fn choose(x) {if x then 1 else 2}\n(choose(true),choose(false))');
+    const boolean = code('fn choose(mut x) {if x then 1 else 2}\n(choose(true),choose(false))');
     expect(boolean).toContain('if (x)');
     expect(boolean).toContain('else');
     expect(boolean).toContain('return 1;');
@@ -26,13 +26,13 @@ test('Boolean and exhaustive tag/string matches have source-shaped control flow'
         expect(emitted).not.toContain('const result=');
     }
     expect(code('match true {_ -> 1}')).not.toContain('switch');
-    expect(code('match (1,2) {(a,b) -> (a,b)}')).not.toContain('switch');
+    expect(code('match (1,2) {mut (a,b) -> (a,b)}')).not.toContain('switch');
     const ordered = code(guarded);
     expect(ordered).not.toContain('switch');
     expect(ordered).toContain('else if');
     expect(ordered).toContain('unmatched-case');
     // A non-tail branch assigns its destination without an expression IIFE.
-    const assigned = code('fn choose(x) {let a = if x then 1 else 2\n(a,3)}\nchoose(true)');
+    const assigned = code('fn choose(mut x) {let mut a = if x then 1 else 2\n(a,3)}\nchoose(true)');
     expect(assigned).toContain('if (matched)');
     expect(assigned).not.toContain('(()=>');
     expect(assigned.indexOf('function program')).toBeLessThan(
@@ -48,15 +48,15 @@ test('structured matches preserve guarded order, branch effects and deferred len
             { name: 'ordered payload guards', source: guarded },
             {
                 name: 'branch effect',
-                source: 'fn tick(x) {try {print(x)} catch {IoError(_) -> ()}\n()}\nfn choose(x) {if x then tick("yes") else tick("no")}\n(choose(false),choose(true))',
+                source: 'fn tick(mut x) {try {print(x)} catch {IoError(_) -> ()}\n()}\nfn choose(mut x) {if x then tick("yes") else tick("no")}\n(choose(false),choose(true))',
             },
             {
                 name: 'non-tail branch tuple',
-                source: 'fn choose(x) {let a = if x then (1,2) else (3,4)\n(a,5)}\n(choose(true),choose(false))',
+                source: 'fn choose(mut x) {let mut a = if x then (1,2) else (3,4)\n(a,5)}\n(choose(true),choose(false))',
             },
             {
                 name: 'deferred focus lens',
-                source: 'type Box(a) := [Box(a)]\nfn first(~x) ~{match ~x {Box((a,b)) -> a}}\n{let x = Box((1,2))\nfirst(~x) := 9\nx}',
+                source: 'type Box(a) := [Box(a)]\nfn first(mut ~x) ~{match ~x {Box((a,b)) -> a}}\n{let mut x = Box((1,2))\nfirst(~x) := 9\nx}',
             },
         ],
         'readability_stage5',
@@ -98,11 +98,11 @@ test('expression parentheses preserve member, call and binary binding', () => {
         }),
     ).toBe('(-1)["toString"]');
     // Stage 2 spells a supported native directly, so the binary is not behind an arrow.
-    const native = code('fn add(x: Float, y: Float) {x + y}\nadd(1.5,2.5)');
+    const native = code('fn add(mut x: Float, mut y: Float) {x + y}\nadd(1.5,2.5)');
     expect(native).toContain('x + y');
     expect(native).not.toContain('=>');
     // A native outside the direct-call set keeps its first-class wrapper.
-    const wrapped = code('fn widen(x: Int) {Float.fromInt(x)}\nwiden(3)');
+    const wrapped = code('fn widen(mut x: Int) {Float.fromInt(x)}\nwiden(3)');
     expect(wrapped).toContain('=> Number(a0)');
     expect(
         new Function(

@@ -25,7 +25,7 @@ it('reuses variants for equivalent calls', () => {
 });
 it('separates thin and scattered variants at identical semantic types', () => {
     const r = analyze(
-        'fn inc(~(x, y)) {x := x + 1}\n{let mut pair = (1, 2)\n let mut a = 1\n let mut b = 2\n inc(~pair)\n inc(~(a, b))\n (pair, a, b)}',
+        'fn inc(mut ~(x, y)) {x := x + 1}\n{let mut pair = (1, 2)\n let mut a = 1\n let mut b = 2\n inc(~pair)\n inc(~(a, b))\n (pair, a, b)}',
         ['inc'],
     );
     expect(r.variants).toHaveLength(2);
@@ -101,7 +101,7 @@ it('records every target of a runtime callable join', () => {
 });
 it('records nested mixed topology and projection without flattening', () => {
     const r = analyze(
-        'fn set(~(x, y)) {x := true}\n{let mut a = (1, 2)\n let mut b = 3\n set(~(a, b))\n (a, b)}',
+        'fn set(mut ~(x, y)) {x := true}\n{let mut a = (1, 2)\n let mut b = 3\n set(~(a, b))\n (a, b)}',
     );
     const arg = r.variants[0]!.arguments[0]!;
     if (arg.kind !== 'lens') throw Error('Expected lens');
@@ -126,7 +126,7 @@ it('records nested mixed topology and projection without flattening', () => {
 });
 it('propagates user returned-lens representations to callers', () => {
     const r = analyze(
-        'fn first(~(x, y)) ~x\n{let mut pair = ((1, 2), 3)\n first(~pair) := true\n pair}',
+        'fn first(mut ~(x, y)) ~x\n{let mut pair = ((1, 2), 3)\n first(~pair) := true\n pair}',
     );
     expect(r.variants).toHaveLength(1);
     expect(r.variants[0]!.result?.kind).toBe('lens');
@@ -136,17 +136,20 @@ it('propagates user returned-lens representations to callers', () => {
 it('specializes recursive changes from thin to scattered arguments', () => {
     expect(() =>
         analyze(
-            'fn rec(mut n, ~(x, y)) (match dup(~n) {0 -> (); _ -> rec(n - 1, ~(x, y))})\n{let mut pair = (1, 2)\n rec(2, ~pair)}',
+            'fn rec(mut n, mut ~(x, y)) (match dup(~n) {0 -> (); _ -> rec(n - 1, ~(x, y))})\n{let mut pair = (1, 2)\n rec(2, ~pair)}',
             ['rec'],
         ),
     ).not.toThrow();
 });
 
 it('propagates scattered results through more than 64 dependent bodies', () => {
-    const definitions = Array.from({ length: 80 }, (_, n) => `fn step${n}(~p) ~{step${n + 1}(~p)}`);
+    const definitions = Array.from(
+        { length: 80 },
+        (_, n) => `fn step${n}(mut ~p) ~{step${n + 1}(~p)}`,
+    );
     const r = analyze(
         [
-            'fn step80(~(x, y)) ~(x, y)',
+            'fn step80(mut ~(x, y)) ~(x, y)',
             ...definitions.reverse(),
             '{let mut p = (1, 2)\n step0(~p) := (3, 4)\n p}',
         ].join('\n'),

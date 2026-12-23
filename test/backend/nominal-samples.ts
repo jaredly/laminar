@@ -103,7 +103,7 @@ export const nominalSamples = [
     },
     {
         name: 'union inside a lens tuple',
-        source: 'fn set(~p) {p := (Some(2), 3)}\n{let mut p = (Some(1), 1)\n set(~p)\n p}',
+        source: 'fn set(mut ~p) {p := (Some(2), 3)}\n{let mut p = (Some(1), 1)\n set(~p)\n p}',
         expected: [{ kind: 'variant', name: 'Some', items: [2] }, 3],
     },
     {

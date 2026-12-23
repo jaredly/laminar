@@ -22,7 +22,7 @@ const dependencies = () => ({
     dependencies: true,
 });
 const importing = `import Stack as S
-fn size(n) { S.of([n]) }
+fn size(mut n) { S.of([n]) }
 test "same" { assertEqual(size(1), S.push(S.empty(), 1)) }
 test "again" { assertEqual(S.of([2]), size(2)) }`;
 

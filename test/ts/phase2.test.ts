@@ -70,21 +70,21 @@ test('Phase 2 named gates: strict batch and evaluator agreement in both Int mode
     for (const [label, source] of [
         [
             'deep borrowed tail scalar',
-            'fn loop(n, ~x) {if dup(~n) == 0 then dup(~x) else loop(n - 1, ~x)}\n{let x = 7\n(loop(100000, ~x), x)}',
+            'fn loop(mut n, mut ~x) {if dup(~n) == 0 then dup(~x) else loop(n - 1, ~x)}\n{let mut x = 7\n(loop(100000, ~x), x)}',
         ],
         [
             'deep borrowed tail lens',
-            'fn loop(n, ~x) ~{let f = ~x\nmatch (dup(~n) == 0) {true -> f; false -> loop(n - 1, ~f)}}\n{let x = 7\nloop(20000, ~x) := true\nx}',
+            'fn loop(mut n, mut ~x) ~{let f = ~x\nmatch (dup(~n) == 0) {true -> f; false -> loop(n - 1, ~f)}}\n{let mut x = 7\nloop(20000, ~x) := true\nx}',
         ],
         [
             'borrowed tail checked throw',
-            'fn loop(n, ~x) {if dup(~n) == 0 then 1 / 0 else loop(n - 1, ~x)}\n{let x = 7\nlet answer = try {loop(100, ~x)} catch {DivisionByZero -> dup(~x)}\n(answer,x)}',
+            'fn loop(mut n, mut ~x) {if dup(~n) == 0 then 1 / 0 else loop(n - 1, ~x)}\n{let mut x = 7\nlet mut answer = try {loop(100, ~x)} catch {DivisionByZero -> dup(~x)}\n(answer,x)}',
         ],
-        ['materialize unit', 'fn fill(~x) {x := 9}\n{let x = ()\nfill(~x)\nx}'],
-        ['moved RHS', '{let x = 1\nlet y = x\nlet old = x := y\n(old, x)}'],
+        ['materialize unit', 'fn fill(mut ~x) {x := 9}\n{let mut x = ()\nfill(~x)\nx}'],
+        ['moved RHS', '{let mut x = 1\nlet mut y = x\nlet mut old = x := y\n(old, x)}'],
         [
             'nested empty unit',
-            'fn fill(~(x,y)) {x := true\ny := false}\n{let x = ()\nlet y = ()\nfill(~(x,y))\n(x,y)}',
+            'fn fill(mut ~(x,y)) {x := true\ny := false}\n{let mut x = ()\nlet mut y = ()\nfill(~(x,y))\n(x,y)}',
         ],
     ] as const) {
         const p = checkSource(checkedEntry(source));
@@ -123,7 +123,7 @@ test('Phase 2 named gates: strict batch and evaluator agreement in both Int mode
 test('borrowed tail-loop traps bypass pending language cleanup', () => {
     const p = checkSource(
         checkedEntry(
-            'fn loop(n, ~x) {if dup(~n) == 0 then 9007199254740991 + 1 else loop(n - 1, ~x)}\n{let x = 7\nloop(100, ~x)}',
+            'fn loop(mut n, mut ~x) {if dup(~n) == 0 then 9007199254740991 + 1 else loop(n - 1, ~x)}\n{let mut x = 7\nloop(100, ~x)}',
         ),
     );
     const build = buildTs(

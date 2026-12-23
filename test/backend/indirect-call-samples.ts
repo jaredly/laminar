@@ -7,9 +7,9 @@ export const indirectCallSamples = [
     },
     ...(['~pair', '~(a, b)'] as const).map((argument) => ({
         name: `captured indirect lens call ${argument}`,
-        source: `fn apply(mut f, ~p) f(~p)
+        source: `fn apply(mut f, mut ~p) f(~p)
 {let mut offset = 3
- let mut f = fn (~(x, y)) {x := x + offset}
+ let mut f = fn (mut ~(x, y)) {x := x + offset}
  let mut pair = (1, 2)
  let mut a = 1
  let mut b = 2
@@ -19,7 +19,7 @@ export const indirectCallSamples = [
     })),
     {
         name: 'indirect returned lens',
-        source: 'fn apply(mut f, ~p) ~f(~p)\n{let mut f = fn (~(x, y)) ~x\n let mut pair = (1, 2)\n apply(f, ~pair) := true\n pair}',
+        source: 'fn apply(mut f, mut ~p) ~f(~p)\n{let mut f = fn (mut ~(x, y)) ~x\n let mut pair = (1, 2)\n apply(f, ~pair) := true\n pair}',
         expected: [true, 2],
     },
 ];
@@ -37,7 +37,7 @@ export const unconstrainedClosureSamples = [
     },
     {
         name: 'unused lens closure with unconstrained component',
-        source: 'fn apply(mut f, mut g, ~p) {f(~p)}\n{let mut pair = (1, 2)\n let mut f = fn (~(x, y)) {x := 9}\n let mut g = fn (~(x, y)) {y := 8}\n apply(f, g, ~pair)\n pair}',
+        source: 'fn apply(mut f, mut g, mut ~p) {f(~p)}\n{let mut pair = (1, 2)\n let mut f = fn (mut ~(x, y)) {x := 9}\n let mut g = fn (mut ~(x, y)) {y := 8}\n apply(f, g, ~pair)\n pair}',
         expected: [9, 2],
     },
     {
