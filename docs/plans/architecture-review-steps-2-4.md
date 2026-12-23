@@ -37,6 +37,9 @@ it is a separate fact, true part of the way through specialization.
 - `BackendDiagnostic` is also kept as the `cause` of the `CompileError` made from it.
 - Test both paths, with and without `LAMINAR_DEBUG`, and that `cause` is the original error.
 
+Decision: only backend errors carry a `cause`. A fault met while checking becomes a `Diagnostic`, which
+is plain data that workers post to each other, so it reports the stack as text and not the error.
+
 Not included: verifying IR in `laminar build`. The review offers it as a related idea, not as part of
 the step.
 
