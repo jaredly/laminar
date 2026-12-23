@@ -61,7 +61,7 @@ Decision: `Channel` in the emitted TypeScript runtime has a type parameter that 
 now `_T`, which the flag ignores. This is the one change to emitted code here, and the reason that the
 hashes of the TypeScript boundary golden files changed.
 
-## Phase 4: import rules (simple) (step 3, finding 11)
+## Phase 4: import rules (simple) (step 3, finding 11) — done
 
 - Add `test/import-rules.test.ts` with a table giving, for each directory of `src/` plus `cli`, `web`
   and `examples`, the directories it may import. The files directly in `src/` are one layer, `src/*`,
