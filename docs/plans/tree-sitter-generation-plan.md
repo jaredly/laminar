@@ -416,9 +416,13 @@ errors. Parses took under 2 ms.
 - Damage that does not touch delimiters stays local, and the items after it are intact in about
   nine cases out of ten. Missing `)` or `}` is not local: tree-sitter inserts `MISSING "}"` at the
   end of the file, so everything after the opener nests inside it, and a missing `)` in a `fn`
-  head can make the root an `ERROR`. This is what any delimiter grammar does without indentation
-  knowledge, but there was no comparable control to prove that. The hand-written grammar in
-  `../zed` does not parse its own example file, so it could not serve.
+  head can make the root an `ERROR`. The control below shows the same for JavaScript.
+- **Control.** The same edit generator was run on an equivalent eight-item JavaScript file with
+  `tree-sitter-javascript` 0.25.0. Items intact, JavaScript against ours: closer 35% / 33%, opener
+  100% / 57%, word 100% / 88%, mark 100% / 90%, half-typed line 72% / 59%, stray token 90% / 82%,
+  truncation 100% / 77%. So the lost-closer result is normal for tree-sitter, but **openers,
+  half-typed lines and truncation are weaker than they should be** and are targets for phases 5
+  and 7. The files differ in syntax, so small differences mean little.
 - Zero-width tokens are not the cause. Gap tokens that consume the gap gained 3 to 7 points on the
   delimiter cases and nothing elsewhere. That does not justify the cost: comments and separators
   inside a gap stop being nodes, and a `>` token then includes the gap before it. The default
@@ -432,9 +436,9 @@ errors. Parses took under 2 ms.
 
 Conditional go. The scanner design and the lowering both work, and generation is fast and small.
 The two things not shown to work are exact ordered choice (needs per-case work in phase 5) and
-local recovery from a lost delimiter (a limit of the approach, maybe fixable with a recovery
-token). Neither blocks phases 3 and 4. Decide in phase 5 whether lost-delimiter recovery needs the
-column-0 token before phases 8 to 10.
+local recovery from a lost opener or an unfinished line. Neither blocks phases 3 and 4. A lost closer is no worse than in JavaScript, so the column-0 token
+is optional. Phase 5 should instead rerun the recovery measurements on the full grammar and try to
+close the opener, half-typed-line and truncation gaps before phases 8 to 10.
 
 ### Corrections to the design
 
