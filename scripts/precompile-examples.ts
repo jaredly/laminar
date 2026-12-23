@@ -115,6 +115,7 @@ export function precompileExamples({ version, catalog, include }: PrecompileOpti
             checkPlaygroundSource(example.source, {
                 typeErrors: 'defer',
                 path: example.path,
+                pure: example.pure,
                 session: sessionOf(itemCache),
             });
         } catch (error) {

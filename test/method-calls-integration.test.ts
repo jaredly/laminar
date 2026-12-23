@@ -35,9 +35,9 @@ it('CLI check/test/run/emit supports imported opaque and builtin receiver calls'
         join(directory, 'Counter.lm'),
         `type opaque Counter := Int
 impl Counter {
- fn make(n) { Counter.(n) }
- fn add(Counter.(n), amount) { Counter.(n + amount) }
- fn value(Counter.(n)) { n }
+ fn make(mut n) { Counter.(n) }
+ fn add(mut Counter.(n), mut amount) { Counter.(n + amount) }
+ fn value(mut Counter.(n)) { n }
 }
 test "dependency method" { assertEqual(Counter.make(2).value(), 2) }`,
     );
@@ -49,7 +49,7 @@ rejects "unknown-member" { make(1).missing() }
 rejects "opaque-representation" { C.(1) }
 Console.print("\${make(4).add(3).value()}")
 match "abc".charList() {
- [a, b, c] -> Console.print("\${a}\${b}\${c}")
+ mut [a, b, c] -> Console.print("\${a}\${b}\${c}")
  _ -> ()
 }`,
     );

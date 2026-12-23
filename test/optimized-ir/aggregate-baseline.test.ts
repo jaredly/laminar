@@ -13,7 +13,12 @@ import { goTarget } from '@/src/backend/target.ts';
 import { buildAndRun } from '@/src/backends/c/build.ts';
 import { buildAndRunGo } from '@/src/backends/go/build.ts';
 import { expectRun, executionEnabled } from '../backend/backends.ts';
-import { aggregateSamples, aggregateNames, exampleSource } from './aggregate-fixtures.ts';
+import {
+    examplePath,
+    aggregateSamples,
+    aggregateNames,
+    exampleSource,
+} from './aggregate-fixtures.ts';
 import { captureAggregate, run } from './capture-aggregate.ts';
 import { observe } from './observations.ts';
 
@@ -54,7 +59,7 @@ test('aggregate capture is deterministic, exact CLI assembly and decomposed byte
             const code = run([
                 'cli/laminar.ts',
                 'emit',
-                `examples/${item.name}.lm`,
+                examplePath(item.name),
                 '--platform',
                 testPlatformDirectory,
                 '--target',

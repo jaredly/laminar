@@ -22,7 +22,7 @@ test('names are injective and disambiguate source spellings that resemble suffix
 
 test('source names, generic order, module reservations and anonymous closures are deterministic', () => {
     const source =
-        'fn rt(x) {x}\nfn program(x) {rt(x)}\nfn pair(x,y) {(x,y)}\n(pair(program(1),true),{let f = fn (x) x\nf(2)})';
+        'fn rt(mut x) {x}\nfn program(mut x) {rt(x)}\nfn pair(mut x,mut y) {(x,y)}\n(pair(program(1),true),{let mut f = fn (mut x) x\nf(2)})';
     const p = checkSource(source);
     const code = lowerTs(p).code;
     expect(code).toBe(lowerTs(p).code);
@@ -44,9 +44,9 @@ test('module functions use readable names while preserving identity across colli
             {
                 host: new MemoryModuleHost({
                     [`${root}/Left.lm`]:
-                        'type Left := Int\nfn offset(x) {x + 10}\nimpl Left {fn make(x) {offset(x)}}',
+                        'type Left := Int\nfn offset(mut x) {x + 10}\nimpl Left {fn make(mut x) {offset(x)}}',
                     [`${root}/Right.lm`]:
-                        'type Right := Int\nfn offset(x) {x + 20}\nimpl Right {fn make(x) {offset(x)}}',
+                        'type Right := Int\nfn offset(mut x) {x + 20}\nimpl Right {fn make(mut x) {offset(x)}}',
                 }),
             },
         );
@@ -63,24 +63,30 @@ test('module functions use readable names while preserving identity across colli
 test('shadowing, duplicate bindings, keywords and runtime/helper collisions preserve identity', () => {
     gate(
         [
-            { name: 'shadowing and closure', source: '{let x = 1\nlet f = fn (x) x\n(f(2),x)}' },
+            {
+                name: 'shadowing and closure',
+                source: '{let mut x = 1\nlet mut f = fn (mut x) x\n(f(2),x)}',
+            },
             {
                 name: 'duplicate nested names',
-                source: '{let x = 1\nlet y = {let x = 2\nx}\n(x,y)}',
+                source: '{let mut x = 1\nlet mut y = {let mut x = 2\nx}\n(x,y)}',
             },
             {
                 name: 'keywords and helper parameters',
-                source: 'fn class(matched, rt, pending) {(matched,rt,pending)}\nclass(1,2,3)',
+                source: 'fn class(mut matched, mut rt, mut pending) {(matched,rt,pending)}\nclass(1,2,3)',
             },
             {
                 name: 'module and runtime collisions',
-                source: 'fn rt(x) {x}\nfn program(x) {rt(x)}\nprogram(7)',
+                source: 'fn rt(mut x) {x}\nfn program(mut x) {rt(x)}\nprogram(7)',
             },
             {
                 name: 'setter callback cannot shadow a source place',
-                source: 'fn first(~(x, y), go) ~{match go {true -> x; false -> again(~(x, y), true)}}\nfn again(~pair, go) ~{first(~pair, go)}\n{let v = (1,2)\n{let l = ~again(~v,false)\nl := 10\n()}\nv}',
+                source: 'fn first(mut ~(x, y), mut go) ~{match go {true -> x; false -> again(~(x, y), true)}}\nfn again(mut ~pair, mut go) ~{first(~pair, go)}\n{let mut v = (1,2)\n{let l = ~again(~v,false)\nl := 10\n()}\nv}',
             },
-            { name: 'escaped source names', source: 'fn f(a_b, a_u5f_b) {(a_b,a_u5f_b)}\nf(1,2)' },
+            {
+                name: 'escaped source names',
+                source: 'fn f(mut a_b, mut a_u5f_b) {(a_b,a_u5f_b)}\nf(1,2)',
+            },
         ],
         'names_stage4',
         [false, true],
@@ -93,11 +99,11 @@ type A := [StopA, MoreA(B)]
 type B := [StopB, MoreB(A)]
 type T(a) := [Wrap(a)]
 type Unused := [Ignore]
-fn identity(x) {x}
-fn keepTree(x: Tree(Int)) {x}
-fn keepA(x: A) {x}
-fn option(x) {Some(x)}
-fn keepT(x: T(Int)) {x}
+fn identity(mut x) {x}
+fn keepTree(mut x: Tree(Int)) {x}
+fn keepA(mut x: A) {x}
+fn option(mut x) {Some(x)}
+fn keepT(mut x: T(Int)) {x}
 `;
     const options = {
         exports: ['identity', 'keepTree', 'keepA', 'option', 'keepT'].map((name) => ({ name })),

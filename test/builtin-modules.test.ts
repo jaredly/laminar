@@ -6,7 +6,6 @@ import {
     type BuiltinSourceEntry,
 } from '../src/frontend/builtin-modules.ts';
 import { builtinTypes } from '../src/frontend/builtins.ts';
-import { pureMode, dualMode } from '../src/frontend/mode.ts';
 import {
     checkConventions,
     checkReads,
@@ -87,39 +86,37 @@ for (const [name, inventory, error] of [
     });
 }
 
-for (const policy of [pureMode, dualMode]) {
-    it(`${policy.mode}: member contracts and native IDs match the legacy environment`, () => {
-        const legacy = builtinTypes(policy.linearTypes);
-        const bindings = builtinMemberBindings(policy.linearTypes);
-        for (const entry of builtinSourceInventory) {
-            if (entry.visibility !== 'member') continue;
-            const binding = bindings.get(`${entry.owner}.${entry.member}`)!;
-            expect(binding.scheme).toEqual(legacy.get(entry.native)!);
-            expect(binding.definition).toBe(`native/${entry.native}`);
-            // The alias selects an existing contract; no new backend/capability claims exist.
-            const contract = runtimeImports.find(
-                (native) => binding.definition === `native/${native.name}`,
-            )!;
-            expect(contract).toBeDefined();
-            for (const backend of contract.backends)
-                expect(requireImport(binding.definition, backend)).toBe(contract);
-            checkConventions(contract, binding.scheme.body);
-            checkReads(contract, binding.scheme.body);
-        }
-        expect(bindings.get('Vector.array')!.scheme.bounds).toContainEqual({
-            predicate: 'Copyable',
-            parameter: 0,
-        });
-        for (const owner of ['Int', 'U8', 'U32', 'U64'])
-            expect(bindings.get(`${owner}.fromInteger`)!.scheme.bounds).toEqual([
-                { predicate: 'Integer', parameter: 0 },
-            ]);
-        // Phase 1 supplies metadata only. Existing source environments are unchanged.
-        expect(legacy.has('size')).toBe(true);
-        expect(legacy.has('Vector.size')).toBe(false);
-        expect(legacy.get('assertEqual')!.bounds).toEqual([
-            { predicate: 'Comparable', parameter: 0 },
-            ...(policy.linearTypes ? [{ predicate: 'Copyable' as const, parameter: 0 }] : []),
-        ]);
+it('member contracts and native IDs match the legacy environment', () => {
+    const legacy = builtinTypes();
+    const bindings = builtinMemberBindings();
+    for (const entry of builtinSourceInventory) {
+        if (entry.visibility !== 'member') continue;
+        const binding = bindings.get(`${entry.owner}.${entry.member}`)!;
+        expect(binding.scheme).toEqual(legacy.get(entry.native)!);
+        expect(binding.definition).toBe(`native/${entry.native}`);
+        // The alias selects an existing contract; no new backend/capability claims exist.
+        const contract = runtimeImports.find(
+            (native) => binding.definition === `native/${native.name}`,
+        )!;
+        expect(contract).toBeDefined();
+        for (const backend of contract.backends)
+            expect(requireImport(binding.definition, backend)).toBe(contract);
+        checkConventions(contract, binding.scheme.body);
+        checkReads(contract, binding.scheme.body);
+    }
+    expect(bindings.get('Vector.array')!.scheme.bounds).toContainEqual({
+        predicate: 'Copyable',
+        parameter: 0,
     });
-}
+    for (const owner of ['Int', 'U8', 'U32', 'U64'])
+        expect(bindings.get(`${owner}.fromInteger`)!.scheme.bounds).toEqual([
+            { predicate: 'Integer', parameter: 0 },
+        ]);
+    // Phase 1 supplies metadata only. Existing source environments are unchanged.
+    expect(legacy.has('size')).toBe(true);
+    expect(legacy.has('Vector.size')).toBe(false);
+    expect(legacy.get('assertEqual')!.bounds).toEqual([
+        { predicate: 'Comparable', parameter: 0 },
+        { predicate: 'Copyable', parameter: 0 },
+    ]);
+});

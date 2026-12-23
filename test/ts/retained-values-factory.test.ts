@@ -24,8 +24,7 @@ afterAll(() => {
     for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-const MODULE = `// laminar: dual
-type Probe := {}
+const MODULE = `type Probe := {}
 impl Probe {
     type Pt := {x: Int, y: Int}
     type Bag := {name: String, nums: Vector(Int), tags: List(String)}
@@ -68,7 +67,6 @@ function validated(options: { abi?: number; operations?: string | undefined } = 
             '/main.lm': 'import Probe\n()',
             '/Probe.lm': abi === 3 ? MODULE : MODULE_WITHOUT_BORROW,
         },
-        mode: 'dual',
         operations: hosted.map((name) => ({
             module: '/Probe.lm',
             name: `Probe.${name}`,

@@ -23,12 +23,12 @@ import { checkProgram, MemoryModuleHost } from './module-check.ts';
 import { backendAvailable, expectRun, selectedBackends } from './backend/backends.ts';
 import { referenceRun } from './backend/reference-run.ts';
 
-const dual = (body: string) => `// laminar: dual\n${body}\n`;
+const dual = (body: string) => `${body}\n`;
 
 /** The first diagnostic a program gets, or `ok`. */
 function outcome(source: string, mode: 'dual' | 'pure' = 'dual') {
     try {
-        checkSource(source, { mode });
+        checkSource(source, { pure: mode === 'pure' });
         return { code: 'ok', message: '' };
     } catch (error) {
         const found = (error as { diagnostics?: { code: string; message: string }[] }).diagnostics;
@@ -646,8 +646,7 @@ fn fails(~s: ~State): Int { draw(~s) + dup(~s.v[9]) }
 });
 
 describe('the typed IR', () => {
-    const program = (source: string) =>
-        structuredClone(checkSource(dual(state + source), { mode: 'dual' }));
+    const program = (source: string) => structuredClone(checkSource(dual(state + source)));
     const instructions = (b: IRBlock): Instruction[] =>
         b.instructions.flatMap((i) => [i, ...nestedBlocks(i).flatMap(instructions)]);
     const body = (p: ReturnType<typeof program>, name: string) =>
@@ -807,8 +806,7 @@ fn handle(text, own ~conn) {
 describe('a constant of another module', () => {
     it('is lent as one of this file is', () => {
         const files = {
-            '/app/Lib.lm': `// laminar: dual
-type Lib := [Lib]
+            '/app/Lib.lm': `type Lib := [Lib]
 impl Lib {
   const table = [:4, 5:]
   fn size(~v: ~Vector(Int)): Int { Vector.size(~v) }
@@ -818,7 +816,7 @@ impl Lib {
         const check = (source: string) =>
             checkProgram(
                 { id: '/app/main.lm', path: '/app/main.lm', text: dual(`import Lib\n${source}`) },
-                { host: new MemoryModuleHost(files), mode: 'dual' },
+                { host: new MemoryModuleHost(files) },
             );
         const program = check('{ let v = ~Lib.table\n  (Lib.size(~Lib.table), Lib.size(~v)) }');
         expect(executeTypedProgram(program) as unknown).toEqual([2, 2]);
@@ -833,7 +831,7 @@ describe('pure mode', () => {
   { let a = ~s
     a := a + 1 }
   s }`;
-        expect(executeTypedProgram(checkSource(source, { mode: 'pure' })) as unknown).toBe(3);
+        expect(executeTypedProgram(checkSource(source, { pure: true })) as unknown).toBe(3);
     });
 
     it('keeps the exclusive borrow of all of them', () => {

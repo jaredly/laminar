@@ -13,7 +13,7 @@ import { detectTarget } from '@/src/backend/host.ts';
 import { type SemanticType } from '@/src/frontend/elaborated.ts';
 import { exampleSource } from './aggregate-fixtures.ts';
 
-const dual = (source: string) => `// laminar: dual\n${source}`;
+const dual = (source: string) => `${source}`;
 const variable = (id: string): SemanticType => ({ tag: 'variable', id, rigid: false });
 const row = (payload: SemanticType, rest?: SemanticType): SemanticType => ({
     tag: 'union',

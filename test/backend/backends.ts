@@ -13,10 +13,6 @@ import { runJs } from '@/src/backends/js/emit.ts';
 import { writeFileSync } from 'node:fs';
 import { internalOutputBindings } from './internal-output.ts';
 
-/** The output fixtures predate the removal of the ambient `print`; keep their oracle. */
-const outputBindings = (source: string) =>
-    internalOutputBindings(/^\s*\/\/\s*laminar: dual/m.test(source));
-
 /**
  * Execution backends for the shared corpus. Select them explicitly with
  * `LAMINAR_BACKENDS=reference,native,go,linear`. Without it, the typed-IR reference
@@ -41,7 +37,7 @@ export function selectedBackends(env = process.env): BackendName[] {
 
 /**
  * What corpus.test.ts runs: `linear` too, unless backends are chosen explicitly. Other
- * tests have programs it cannot take, such as dual-mode ones, so they do not default to it.
+ * tests have programs it cannot take, such as those with shared reads, so they do not default to it.
  */
 export function corpusBackends(env = process.env): BackendName[] {
     const selected = selectedBackends(env);
@@ -182,7 +178,7 @@ async function expectRunOutput(name: BackendName, source: string, e: Expectation
     const output = e.output ?? '';
     source = checkedEntry(source);
     const expected = returned(e.expected);
-    const bindings = outputBindings(source);
+    const bindings = internalOutputBindings();
     if (name === 'reference') {
         const run = referenceRun(checkSource(source, { serviceBindings: bindings }), e.stdin);
         const actual = JSON.stringify(normalize(run.result));

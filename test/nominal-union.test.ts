@@ -15,7 +15,6 @@ import { isTypeDecl, type Decl, type FlatItem } from '../src/frontend/ast.ts';
 
 import { Checker } from '../src/frontend/check.ts';
 import { TypeDiagnostic, printScheme } from '../src/frontend/types.ts';
-import { dualMode } from '../src/frontend/mode.ts';
 import { deriveNominalLayoutDefinitions } from '../src/concrete-ir/layout-definitions.ts';
 import { typedProgram } from './backend/typed-program.ts';
 import {
@@ -38,7 +37,8 @@ const parseFile = (source: string): FlatItem[] =>
         if (parsed.type === 'failure') throw new Error(`Parse failed: ${source}`);
         return parsed.value;
     });
-const checkAll = (source: string, checker = new Checker()) => {
+const typeOf = (source: string) => {
+    const checker = new Checker();
     let last = '',
         declaration: Decl | undefined;
     for (const item of parseFile(source)) {
@@ -47,31 +47,28 @@ const checkAll = (source: string, checker = new Checker()) => {
         else {
             const checked = checker.check(item, declaration);
             declaration = undefined;
-            last = printScheme(checked.scheme, checker.policy.linearTypes);
+            last = printScheme(checked.scheme);
             if (item.type === 'fn' && item.name) checker.publish(checked);
         }
     }
     return last;
 };
-const typeOf = (source: string) => checkAll(source);
-const dualTypeOf = (source: string) =>
-    checkAll(source, new Checker(undefined, undefined, dualMode));
-const failure = (source: string, check: (source: string) => unknown = typeOf) => {
+const failure = (source: string) => {
     try {
-        check(source);
+        typeOf(source);
     } catch (e) {
         if (e instanceof TypeDiagnostic) return e;
         throw e;
     }
     throw new Error(`Expected a diagnostic for\n${source}`);
 };
-const code = (source: string, check?: (source: string) => unknown) => failure(source, check).code;
+const code = (source: string) => failure(source).code;
 
 const tree = 'type Tree := [Leaf, Node(Tree, Int, Tree)]\n';
-const total = `fn total(t) {
+const total = `fn total(mut t) {
     match t {
         Tree.Leaf -> 0
-        Tree.Node(l, n, r) -> total(l) + n + total(r)
+        mut Tree.Node(l, n, r) -> total(l) + n + total(r)
     }
 }`;
 const color = 'type Color := [Red, Green, Blue]\n';
@@ -82,15 +79,14 @@ describe('declaring', () => {
             expect(typeOf(`type T := ${backing}\nT.B(1)`)).toBe('T');
     });
     it('infers the type of a function over a recursive type from a qualified pattern', () => {
-        expect(typeOf(`${tree}${total}`)).toBe('(Tree) ={![]}> Int');
-        expect(dualTypeOf(`${tree}${total}`)).toBe('(Tree) ={![]}> mut Int');
+        expect(typeOf(`${tree}${total}`)).toBe('(mut Tree) ={![]}> mut Int');
     });
     it('keeps recursion to nominal types', () => {
         expect(code('type Loop = [End, Next(Loop)]')).toBe('recursive-alias');
         expect(
-            code(`fn f(x) {
+            code(`fn f(mut x) {
     match x {
-        Next(inner) -> f(inner)
+        mut Next(inner) -> f(inner)
         End -> 0
     }
 }`),
@@ -158,7 +154,7 @@ describe('building and matching', () => {
     });
     it('compares and prints as itself', () => {
         expect(typeOf(`${color}Color.Red == Color.Green`)).toBe('Bool');
-        expect(code('type F := [F(() ={![]}> Int)]\nF.F(fn () 1) == F.F(fn () 2)')).toBe(
+        expect(code('type F := [F(() ={![]}> mut Int)]\nF.F(fn () 1) == F.F(fn () 2)')).toBe(
             'not-comparable',
         );
         // Deep in a recursive type too.
@@ -170,8 +166,8 @@ F.Done == F.Done`),
 });
 
 describe('bare tags', () => {
-    const paint = `paint :: (Color) => Int
-fn paint(c) {
+    const paint = `paint :: (mut Color) => mut Int
+fn paint(mut c) {
     match c {
         Red -> 1
         Green -> 2
@@ -180,34 +176,36 @@ fn paint(c) {
 }
 `;
     it('means the type a signature states, in patterns and in results', () => {
-        expect(typeOf(`${color}${paint}`)).toBe('(Color) ={![]}> Int');
+        expect(typeOf(`${color}${paint}`)).toBe('(mut Color) ={![]}> mut Int');
         expect(
-            typeOf(`${color}pick :: (Bool) => Color\nfn pick(b) { if b then Red else Blue }`),
-        ).toBe('(Bool) ={![]}> Color');
+            typeOf(
+                `${color}pick :: (mut Bool) => mut Color\nfn pick(mut b) { if b then Red else Blue }`,
+            ),
+        ).toBe('(mut Bool) ={![]}> mut Color');
         expect(
-            typeOf(`${color}f :: () => (Color, List(Color), {c: Color})
+            typeOf(`${color}f :: () => mut (Color, List(Color), {c: Color})
 fn f() { (Red, [Green, Blue], {c: Red}) }`),
-        ).toBe('() ={![]}> (Color, List(Color), {c: Color})');
+        ).toBe('() ={![]}> mut (Color, List(Color), {c: Color})');
     });
     it('means the type a backing type states', () => {
         expect(typeOf(`${tree}Tree.Node(Leaf, 1, Node(Leaf, 2, Leaf))`)).toBe('Tree');
         expect(
-            typeOf(`${tree}fn f(t) {
+            typeOf(`${tree}fn f(mut t) {
     match t {
-        Tree.Node(Node(Leaf, n, _), _, _) -> n
+        mut Tree.Node(Node(Leaf, n, _), _, _) -> n
         _ -> 0
     }
 }`),
-        ).toBe('(Tree) ={![]}> Int');
+        ).toBe('(mut Tree) ={![]}> mut Int');
     });
     it('means the type a known parameter has', () => {
         for (const use of ['paint(Red)', 'paint(if true then Red else Blue)'])
             expect(typeOf(`${color}${paint}${use}`)).toBe('Int');
         expect(typeOf(`${color}Color.Red == Blue`)).toBe('Bool');
         expect(
-            typeOf(`${color}apply :: ((Color) => Int) => Int
-fn apply(f) { f(Green) }
-apply(fn (c) {
+            typeOf(`${color}apply :: (mut (mut Color) => mut Int) => mut Int
+fn apply(mut f) { f(Green) }
+apply(fn (mut c) {
     match c {
         Red -> 1
         _ -> 2
@@ -218,23 +216,23 @@ apply(fn (c) {
     it('means the type another arm of the match names, whichever comes first', () => {
         const source = total.replace('Tree.Leaf', 'Leaf').replace('Tree.Node', 'Node');
         for (const arms of [total.replace('Tree.Node', 'Node'), total.replace('Tree.Leaf', 'Leaf')])
-            expect(typeOf(`${tree}${arms}`)).toBe('(Tree) ={![]}> Int');
+            expect(typeOf(`${tree}${arms}`)).toBe('(mut Tree) ={![]}> mut Int');
         expect(source).not.toContain('Tree.');
     });
     it('judges each position of a match on its own', () => {
         expect(
             typeOf(`${color}type Size := [Small, Big]
-fn f(a, b) {
+fn f(mut a, mut b) {
     match (a, b) {
         (Color.Red, Small) -> 1
         (Blue, Size.Big) -> 2
         (_, _) -> 3
     }
 }`),
-        ).toBe('(Color, Size) ={![]}> Int');
+        ).toBe('(mut Color, mut Size) ={![]}> mut Int');
         expect(
             code(`${color}type Size := [Small, Big]
-fn f(a) {
+fn f(mut a) {
     match a {
         Color.Red -> 1
         Size.Big -> 2
@@ -248,24 +246,24 @@ fn f(a) {
         expect(typeOf(`${color}[:Color.Red, Blue:]`)).toBe('Vector(Color)');
         expect(code(`${color}[Blue, Color.Red]`)).toBe('type-mismatch');
         expect(
-            typeOf(`${color}fn f(b) {
+            typeOf(`${color}fn f(mut b) {
     match b {
         true -> Color.Red
         false -> Blue
     }
 }`),
-        ).toBe('(Bool) ={![]}> Color');
+        ).toBe('(mut Bool) ={![]}> mut Color');
     });
     it('stays structural with nothing to say what it is', () => {
         expect(typeOf(`${color}Red`)).toBe('[Red, ...a]');
         expect(
-            typeOf(`${color}fn f(c) {
+            typeOf(`${color}fn f(mut c) {
     match c {
         Red -> 1
         _ -> 2
     }
 }`),
-        ).toBe('([Red, ...a]) ={![]}> Int');
+        ).toBe('(mut [Red, ...a]) ={![]}> mut Int where Droppable(a)');
     });
     it('does not convert a variable that is already structural', () => {
         const error = failure(`${color}${paint}fn f() {
@@ -282,8 +280,8 @@ fn f(a) {
     });
     it('gives way to an expected structural union', () => {
         expect(
-            typeOf(`${color}f :: ([Red, Other]) => Int
-fn f(c) {
+            typeOf(`${color}f :: (mut [Red, Other]) => mut Int
+fn f(mut c) {
     match c {
         Red -> 1
         Other -> 2
@@ -293,7 +291,7 @@ f(Red)`),
         ).toBe('Int');
     });
     it('stays structural where it is thrown', () => {
-        expect(typeOf(`${color}fn f() { throw Red }`)).toBe('() ={[Red], ![]}> a');
+        expect(typeOf(`${color}fn f() { throw Red }`)).toBe('() ={[Red], ![]}> mut a');
     });
 });
 
@@ -311,37 +309,37 @@ describe('wrappers', () => {
         expect(code('type A = Int\nA.(1)')).toBe('not-nominal');
     });
     it('says how to build one where a tag of its name is left over', () => {
-        const error = failure(`${id}f :: (UserId) => Int
-fn f(u) { 1 }
+        const error = failure(`${id}f :: (mut UserId) => mut Int
+fn f(mut u) { 1 }
 f(UserId(7))`);
         expect(error.code).toBe('type-mismatch');
         expect(error.message).toContain('write `UserId.(...)`');
     });
     it('leaves a bare scalar alone', () => {
-        expect(code(`${id}f :: () => UserId\nfn f() { 7 }`)).toBe('type-mismatch');
+        expect(code(`${id}f :: () => mut UserId\nfn f() { 7 }`)).toBe('type-mismatch');
     });
     it('takes a bare record where it is expected, or another arm is qualified', () => {
-        expect(typeOf(`${point}f :: () => Point\nfn f() { {x: 1.0, y: 2.0} }`)).toBe(
-            '() ={![]}> Point',
+        expect(typeOf(`${point}f :: () => mut Point\nfn f() { {x: 1.0, y: 2.0} }`)).toBe(
+            '() ={![]}> mut Point',
         );
         expect(typeOf(`${point}fn f() { {x: 1.0, y: 2.0} }`)).toBe(
-            '() ={![]}> {x: Float, y: Float}',
+            '() ={![]}> mut {x: Float, y: Float}',
         );
-        expect(code(`${point}f :: () => Point\nfn f() { {x: 1.0} }`)).toBe('type-mismatch');
+        expect(code(`${point}f :: () => mut Point\nfn f() { {x: 1.0} }`)).toBe('type-mismatch');
         expect(
-            typeOf(`${point}fn f(p) {
+            typeOf(`${point}fn f(mut p) {
     match p {
-        Point.{x: 0.0, y} -> y
-        {x, y: _} -> x
+        mut Point.{x: 0.0, y} -> y
+        mut {x, y: _} -> x
     }
 }`),
-        ).toBe('(Point) ={![]}> Float');
+        ).toBe('(mut Point) ={![]}> mut Float');
     });
     it('closes a structural union it wraps', () => {
         expect(
             code(`type W := [A, B]
 type V := {of: [C, D]}
-fn f(v) {
+fn f(mut v) {
     match v {
         V.{of: C} -> 1
     }
@@ -350,19 +348,18 @@ fn f(v) {
     });
     it('may be linear over any backing type', () => {
         const conn = 'type linear Conn := Int\n';
-        expect(code(`${conn}type Pool := Vector(Conn)`, dualTypeOf)).toBe('linear-field');
-        expect(code(`${conn}f :: (mut Conn) => mut Int\nfn f(mut c) { 0 }`, dualTypeOf)).toBe(
+        expect(code(`${conn}type Pool := Vector(Conn)`)).toBe('linear-field');
+        expect(code(`${conn}f :: (mut Conn) => mut Int\nfn f(mut c) { 0 }`)).toBe(
             'linear-unconsumed',
         );
         expect(
-            code(
-                `${conn}f :: (mut Conn) => mut Int\nfn f(mut c) { let mut d = dup(~c)\n 0 }`,
-                dualTypeOf,
-            ),
+            code(`${conn}f :: (mut Conn) => mut Int\nfn f(mut c) { let mut d = dup(~c)\n 0 }`),
         ).toBe('dup-linear');
     });
     it('is not comparable where what it wraps is not', () => {
-        expect(code('type F := () ={![]}> Int\nF.(fn () 1) == F.(fn () 1)')).toBe('not-comparable');
+        expect(code('type F := () ={![]}> mut Int\nF.(fn () 1) == F.(fn () 1)')).toBe(
+            'not-comparable',
+        );
     });
 });
 
@@ -371,96 +368,101 @@ describe('fields of a nominal record', () => {
 type Line := {from: Point, to: Point}
 `;
     const taking = (body: string, result = 'Float', param = 'Line') =>
-        `${types}f :: (${param}) => ${result}\nfn f(l) {\n    ${body}\n}`;
-    it('fills defaults when constructing in dual mode too', () => {
+        `${types}f :: (mut ${param}) => mut ${result}\nfn f(mut l) {\n    ${body}\n}`;
+    it('fills defaults when constructing', () => {
         expect(
-            dualTypeOf(`type P := {x: Int = 1, y: Int}
+            typeOf(`type P := {x: Int = 1, y: Int}
 fn f() {
-    let p = P.{y: 2}
+    let mut p = P.{y: 2}
     (p.x, p.y)
 }`),
-        ).toBe('() ={![]}> (Int, Int)');
+        ).toBe('() ={![]}> mut (Int, Int)');
     });
-    it('reads, assigns and lenses them where the type is known, in both modes', () => {
-        for (const check of [typeOf, dualTypeOf])
-            expect(() => check(taking('l.from.x + l.to.y'))).not.toThrow();
-        expect(typeOf(`${types}fn f() {\n    let p = Point.{x: 1.0, y: 2.0}\n    p.x\n}`)).toBe(
-            '() ={![]}> Float',
+    it('reads, assigns and lenses them where the type is known', () => {
+        expect(() => typeOf(taking('l.from.x + l.to.y'))).not.toThrow();
+        expect(typeOf(`${types}fn f() {\n    let mut p = Point.{x: 1.0, y: 2.0}\n    p.x\n}`)).toBe(
+            '() ={![]}> mut Float',
         );
         expect(
-            typeOf(`${types}f :: (~Line) => ()
-fn f(~l) {
+            typeOf(`${types}f :: (mut ~Line) => mut ()
+fn f(mut ~l) {
     l.from.x := l.to.x
     l.to.x := 1.0
 }`),
-        ).toBe('(~Line) ={![]}> ()');
+        ).toBe('(mut ~Line) ={![]}> mut ()');
     });
     it('still takes a value of unknown type for a structural record', () => {
-        expect(typeOf('fn get(p) { p.x }')).toBe('({x: a, ...b}) ={![]}> a');
-        const error = failure(`${types}fn get(p) { p.x }\nget(Point.{x: 1.0, y: 2.0})`);
+        expect(typeOf('fn get(mut p) { p.x }')).toBe(
+            '(mut {x: a, ...b}) ={![]}> mut a where Droppable(b)',
+        );
+        const error = failure(`${types}fn get(mut p) { p.x }\nget(Point.{x: 1.0, y: 2.0})`);
         expect(error.code).toBe('type-mismatch');
     });
     it('names the type where it has no such field', () => {
         const error = failure(taking('l.fro'));
         expect(error.code).toBe('unknown-field');
         expect(error.message).toBe('Line has no field fro (it has from, to). Did you mean from?');
-        expect(code('type U := Int\nf :: (U) => Int\nfn f(u) { u.x }')).toBe('unknown-record');
+        expect(code('type U := Int\nf :: (mut U) => mut Int\nfn f(mut u) { u.x }')).toBe(
+            'unknown-record',
+        );
     });
     it('gives a refilled field its declared type, bare tags included', () => {
         const chain = 'type N := {next: Option(N), name: String}\n';
         expect(() =>
-            typeOf(`${chain}f :: (~N) => ()
-fn f(~n) {
-    let old = n.next
+            typeOf(`${chain}f :: (mut ~N) => mut ()
+fn f(mut ~n) {
+    let mut old = n.next
     n.next := Some(N.{next: old, name: "x"})
     ()
 }`),
         ).not.toThrow();
     });
     it('lets no field change type, whole or after it is moved out', () => {
-        const box = 'type Box(a) := {v: a}\nfn f() {\n    let b = Box.{v: 1}\n';
+        const box = 'type Box(a) := {v: a}\nfn f() {\n    let mut b = Box.{v: 1}\n';
         expect(code(`${box}    b.v := "s"\n    b\n}`)).toBe('type-mismatch');
-        expect(code(`${box}    let v = b.v\n    b.v := "s"\n    b\n}`)).toBe('type-mismatch');
+        expect(code(`${box}    let mut v = b.v\n    b.v := "s"\n    b\n}`)).toBe('type-mismatch');
         // A new value of the whole may be another instance.
         expect(typeOf(`${box}    let v = b.v\n    b := Box.{v: "s"}\n    b\n}`)).toBe(
-            '() ={![]}> Box(String)',
+            '() ={![]}> mut Box(String)',
         );
     });
     it('keeps a record whole where it is used whole', () => {
         const pair = 'type P := {a: String, b: String}\n';
         expect(
-            code(`${pair}f :: () => P
+            code(`${pair}f :: () => mut P
 fn f() {
-    let p = P.{a: "a", b: "b"}
-    let a = p.a
+    let mut p = P.{a: "a", b: "b"}
+    let mut a = p.a
     p
 }`),
         ).toBe('use-after-move');
-        expect(code(`${pair}f :: (~P) => String\nfn f(~p) { p.a }`)).toBe('unrestored-lens');
+        expect(code(`${pair}f :: (mut ~P) => mut String\nfn f(mut ~p) { p.a }`)).toBe(
+            'unrestored-lens',
+        );
         expect(
-            code(`${pair}boom :: () ={[Bad]}> String
+            code(`${pair}boom :: () ={[Bad]}> mut String
 fn boom() { throw Bad }
-f :: (~P) => ()
-fn f(~p) {
-    let a = p.a
+f :: (mut ~P) => mut ()
+fn f(mut ~p) {
+    let mut a = p.a
     p.a := boom()
 }`),
         ).toBe('unrestored-lens-on-throw');
         expect(
             code(`${pair}fn f() {
-    let p = P.{a: "a", b: "b"}
-    let r = {...p}
+    let mut p = P.{a: "a", b: "b"}
+    let mut r = {...p}
     p.a
 }`),
         ).toBe('unknown-record');
     });
     it('spreads to a structural record', () => {
         expect(
-            typeOf(`${types}f :: (Point) => {x: Float, y: Float, z: Int}
-fn f(p) { {...p, z: 1} }`),
-        ).toBe('(Point) ={![]}> {x: Float, y: Float, z: Int}');
+            typeOf(`${types}f :: (mut Point) => mut {x: Float, y: Float, z: Int}
+fn f(mut p) { {...p, z: 1} }`),
+        ).toBe('(mut Point) ={![]}> mut {x: Float, y: Float, z: Int}');
         expect(typeOf(`${types}fn f() { {...Point.{x: 1.0, y: 2.0}, -y} }`)).toBe(
-            '() ={![]}> {x: Float}',
+            '() ={![]}> mut {x: Float}',
         );
         expect(code(taking('{...l.from, x = 1.0}', 'Point'))).toBe('type-mismatch');
         expect(() => typeOf(taking('Point.{...l.from, x = 1.0}', 'Point'))).not.toThrow();
@@ -479,7 +481,7 @@ type linear Session := {conn: Conn, id: Int}
             `${session}f :: (mut Session) => ()\nfn f(mut s) {\n    ${body}\n}`;
         it('may be moved out and refilled, or spread', () => {
             expect(() =>
-                dualTypeOf(
+                typeOf(
                     f(`let mut old = s.conn
     close(old)
     s.conn := Conn.(1)
@@ -489,14 +491,12 @@ type linear Session := {conn: Conn, id: Int}
             ).not.toThrow();
         });
         it('is still to be consumed after a field is moved out', () => {
-            expect(code(f('let mut c = s.conn\n    close(c)'), dualTypeOf)).toBe(
-                'linear-unconsumed',
-            );
+            expect(code(f('let mut c = s.conn\n    close(c)'))).toBe('linear-unconsumed');
         });
         it('may not have a linear field dropped by a spread or an assignment', () => {
-            expect(
-                code(f('let mut r = {...s, -conn}\n    let mut {id: _} = r\n    ()'), dualTypeOf),
-            ).toBe('linear-unconsumed');
+            expect(code(f('let mut r = {...s, -conn}\n    let mut {id: _} = r\n    ()'))).toBe(
+                'linear-unconsumed',
+            );
             // What is left of the old value goes with the assignment over it.
             expect(
                 code(
@@ -506,7 +506,6 @@ type linear Session := {conn: Conn, id: Int}
     s := Session.{conn: Conn.(x), id: 0}
     let mut {conn, id: _} = {...s}
     close(conn)`),
-                    dualTypeOf,
                 ),
             ).toBe('linear-unconsumed');
         });
@@ -524,14 +523,13 @@ fn f(mut s) {
     let mut {conn, id: _} = {...s}
     close(conn)
 }`,
-                    dualTypeOf,
                 ),
             ).toBe('linear-live-at-throw');
         });
     });
     it('reaches the IR as a step into what the wrapper holds', () => {
-        const program = typedProgram(`${types}f :: (Line) => Float
-fn f(l) { l.to.y }`);
+        const program = typedProgram(`${types}f :: (mut Line) => mut Float
+fn f(mut l) { l.to.y }`);
         const paths: unknown[] = [];
         const visit = (v: unknown): void => {
             if (!v || typeof v !== 'object') return;
@@ -547,28 +545,28 @@ fn f(l) { l.to.y }`);
 describe('`...rest`', () => {
     it('binds a structural union of the cases earlier arms leave', () => {
         expect(
-            typeOf(`${color}fn f(c) {
+            typeOf(`${color}fn f(mut c) {
     match c {
         Color.Red -> Blue
         ...rest -> rest
     }
 }`),
-        ).toBe('(Color) ={![]}> [Blue, Green]');
+        ).toBe('(mut Color) ={![]}> [Blue, Green]');
     });
     it('leaves out only a case that an arm always takes', () => {
         expect(
             typeOf(`type N := [Num(Int), Nothing]
-fn f(n) {
+fn f(mut n) {
     match n {
         N.Num(0) -> Nothing
         ...rest -> rest
     }
 }`),
-        ).toBe('(N) ={![]}> [Nothing, Num(Int)]');
+        ).toBe('(mut N) ={![]}> [Nothing, Num(Int)]');
     });
     it('is exhaustive over what it binds', () => {
         expect(
-            code(`${color}fn f(c) {
+            code(`${color}fn f(mut c) {
     match c {
         Color.Red -> 1
         ...rest -> match rest {
@@ -583,33 +581,33 @@ fn f(n) {
 describe('`List` and `Option`', () => {
     it('identify an `Option` by `Some` and `None` with no signature', () => {
         expect(
-            typeOf(`fn first(xs) {
+            typeOf(`fn first(mut xs) {
     match xs {
         [] -> None
-        [x, ...rest] -> Some(x)
+        mut [x, ...rest] -> Some(x)
     }
 }`),
-        ).toBe('(List(a)) ={![]}> Option(a)');
+        ).toBe('(mut List(a)) ={![]}> mut Option(a) where Droppable(a)');
         expect(typeOf('Some(1)')).toBe('Option(Int)');
         expect(
-            typeOf('fn f(o) {\n    match o {\n        None -> 0\n        _ -> 1\n    }\n}'),
-        ).toBe('(Option(a)) ={![]}> Int');
+            typeOf('fn f(mut o) {\n    match o {\n        None -> 0\n        _ -> 1\n    }\n}'),
+        ).toBe('(mut Option(a)) ={![]}> mut Int where Droppable(a)');
     });
     it('give way to a signature or a qualified arm naming another type', () => {
         const mode = 'type Mode := [None, Fast]\n';
-        expect(typeOf(`${mode}m :: () => Mode\nfn m() { None }`)).toBe('() ={![]}> Mode');
+        expect(typeOf(`${mode}m :: () => mut Mode\nfn m() { None }`)).toBe('() ={![]}> mut Mode');
         expect(
-            typeOf(`${mode}fn f(m) {
+            typeOf(`${mode}fn f(mut m) {
     match m {
         None -> 0
         Mode.Fast -> 1
     }
 }`),
-        ).toBe('(Mode) ={![]}> Int');
+        ).toBe('(mut Mode) ={![]}> mut Int');
     });
     it('give way to an expected structural union', () => {
-        expect(typeOf('f :: () => [None, Many(Int)]\nfn f() { None }')).toBe(
-            '() ={![]}> [Many(Int), None]',
+        expect(typeOf('f :: () => mut [None, Many(Int)]\nfn f() { None }')).toBe(
+            '() ={![]}> mut [Many(Int), None]',
         );
     });
     it('take a `None` arm for an `Option`, whichever arm comes first', () => {
@@ -620,42 +618,48 @@ describe('`List` and `Option`', () => {
         }
     });
     it('keep what is thrown structural', () => {
-        expect(typeOf('fn f() { throw None }')).toBe('() ={[None], ![]}> a');
+        expect(typeOf('fn f() { throw None }')).toBe('() ={[None], ![]}> mut a');
         expect(typeOf('fn f() { try { throw None } catch {\n    None -> 1\n} }')).toBe(
-            '() ={![]}> Int',
+            '() ={![]}> mut Int',
         );
     });
     it('print as themselves in signatures', () => {
-        expect(typeOf('f :: (List(Int)) => Option(Int)\nfn f(x) { None }')).toBe(
-            '(List(Int)) ={![]}> Option(Int)',
+        expect(typeOf('f :: (mut List(Int)) => mut Option(Int)\nfn f(mut x) { None }')).toBe(
+            '(mut List(Int)) ={![]}> mut Option(Int)',
         );
         expect(code('type Option := [A]')).toBe('duplicate-type');
         expect(code('type List(a) := [A(a)]')).toBe('duplicate-type');
     });
     it('are no reservation of their tags', () => {
         expect(typeOf('type Maybe := [Some(Int), Nothing]\nMaybe.Some(1)')).toBe('Maybe');
-        expect(typeOf('f :: ([Some(Int), Other]) => Int\nfn f(x) { 1 }\nf(Some(2))')).toBe('Int');
+        expect(
+            typeOf('f :: (mut [Some(Int), Other]) => mut Int\nfn f(mut x) { 1 }\nf(Some(2))'),
+        ).toBe('Int');
     });
     it('need every case matched', () => {
-        expect(code('fn f(o) {\n    match o {\n        Some(x) -> x\n    }\n}')).toBe(
+        expect(code('fn f(mut o) {\n    match o {\n        mut Some(x) -> x\n    }\n}')).toBe(
             'non-exhaustive-match',
         );
-        expect(code('fn f(xs) {\n    match xs {\n        [x, ...rest] -> x\n    }\n}')).toBe(
-            'non-exhaustive-match',
-        );
+        expect(
+            code('fn f(mut xs) {\n    match xs {\n        mut [x, ...rest] -> x\n    }\n}'),
+        ).toBe('non-exhaustive-match');
         // A list of one length leaves the others to a catch-all.
         expect(
-            code('fn f(xs) {\n    match xs {\n        [] -> 0\n        [a, b] -> a\n    }\n}'),
+            code(
+                'fn f(mut xs) {\n    match xs {\n        [] -> 0\n        mut [a, b] -> a\n    }\n}',
+            ),
         ).toBe('non-exhaustive-match');
         expect(
-            typeOf('fn f(xs) {\n    match xs {\n        [a, b] -> a\n        _ -> 0\n    }\n}'),
-        ).toBe('(List(Int)) ={![]}> Int');
+            typeOf(
+                'fn f(mut xs) {\n    match xs {\n        mut [a, b] -> a\n        _ -> 0\n    }\n}',
+            ),
+        ).toBe('(mut List(Int)) ={![]}> mut Int');
     });
 });
 
 describe('exhaustiveness', () => {
     it('needs every case', () => {
-        const error = failure(`${color}fn f(c) {
+        const error = failure(`${color}fn f(mut c) {
     match c {
         Color.Red -> 1
         Color.Green -> 2
@@ -667,7 +671,7 @@ describe('exhaustiveness', () => {
     it('judges each position on its own', () => {
         expect(
             code(`${color}type Box := [Box(Color)]
-fn f(b) {
+fn f(mut b) {
     match b {
         Box.Box(Color.Red) -> 1
     }
@@ -675,39 +679,39 @@ fn f(b) {
         ).toBe('non-exhaustive-match');
     });
     it('needs it of a `let` too', () => {
-        expect(code(`${color}fn f(c) {\n    let Color.Red = c\n    1\n}`)).toBe(
+        expect(code(`${color}fn f(mut c) {\n    let Color.Red = c\n    1\n}`)).toBe(
             'non-exhaustive-match',
         );
     });
     it('keeps the type under a plain catch-all', () => {
         expect(
-            typeOf(`${color}fn f(c) {
+            typeOf(`${color}fn f(mut c) {
     match c {
         Color.Red -> Color.Green
-        other -> other
+        mut other -> other
     }
 }`),
-        ).toBe('(Color) ={![]}> Color');
+        ).toBe('(mut Color) ={![]}> mut Color');
     });
 });
 
 describe('lenses', () => {
     const wrap = 'type W := [W(Int)]\n';
     const two = 'type W := [W(Int), Other]\n';
-    const reset = `fn reset(~w) {
+    const reset = `fn reset(mut ~w) {
     w := W.W(0)
 }
-fn go(n) {
-    let a = n
+fn go(mut n) {
+    let mut a = n
     reset(~W.W(a))
     a
 }`;
     it('replaces the whole value only where there is one case', () => {
-        expect(typeOf(`${wrap}${reset}`)).toBe('(Int) ={![]}> Int');
+        expect(typeOf(`${wrap}${reset}`)).toBe('(mut Int) ={![]}> mut Int');
         expect(code(`${two}${reset}`)).toBe('replaceable-mismatch');
     });
     it('changes a payload type through a borrowed match only through a parameter', () => {
-        const source = `fn set(~c) {
+        const source = `fn set(mut ~c) {
     match ~c {
         C.Full(v) -> v := "x"
         C.Void(n) -> ()
@@ -721,27 +725,23 @@ fn go(n) {
 describe('linear', () => {
     const conn = 'type linear Conn := [Conn(Int)]\n';
     it('cannot declare a record field default', () => {
-        expect(code('type linear X := {a: Int = 5}', dualTypeOf)).toBe('default-linear');
-        expect(() => dualTypeOf('type X := {a: Int = 5}')).not.toThrow();
+        expect(code('type linear X := {a: Int = 5}')).toBe('default-linear');
+        expect(() => typeOf('type X := {a: Int = 5}')).not.toThrow();
         // A literal that would build a linear value is not literal data either.
-        expect(code('type linear T := {a: Int}\ntype X := {t: T = T.{a: 1}}', dualTypeOf)).toBe(
+        expect(code('type linear T := {a: Int}\ntype X := {t: T = T.{a: 1}}')).toBe(
             'default-literal',
         );
     });
     it('is declared on the type', () => {
-        expect(code(`${conn}type Pool := [Empty, Held(Conn, Pool)]`, dualTypeOf)).toBe(
-            'linear-field',
-        );
-        expect(() =>
-            dualTypeOf(`${conn}type linear Pool := [Empty, Held(Conn, Pool)]`),
-        ).not.toThrow();
+        expect(code(`${conn}type Pool := [Empty, Held(Conn, Pool)]`)).toBe('linear-field');
+        expect(() => typeOf(`${conn}type linear Pool := [Empty, Held(Conn, Pool)]`)).not.toThrow();
     });
     it('may not be dropped or copied, however deep it is', () => {
         const pool = 'type linear Pool := [Empty, Held(Int, Pool)]\n';
         const f = (body: string) =>
             `${pool}f :: (mut Pool) => mut Int\nfn f(mut p) {\n    ${body}\n}`;
-        expect(code(f('0'), dualTypeOf)).toBe('linear-unconsumed');
-        expect(code(f('let mut q = dup(~p)\n    0'), dualTypeOf)).toBe('dup-linear');
+        expect(code(f('0'))).toBe('linear-unconsumed');
+        expect(code(f('let mut q = dup(~p)\n    0'))).toBe('dup-linear');
     });
 });
 
@@ -757,8 +757,7 @@ describe('IR identity', () => {
 
 describe('recursive values', () => {
     // Built, narrowed through `...rest`, half built when an error is thrown, and wrapped.
-    const source = `// laminar: dual
-type Tree := [Leaf, Node(Tree, String, Tree)]
+    const source = `type Tree := [Leaf, Node(Tree, String, Tree)]
 type Named := {name: String, tree: Tree}
 build :: (Int) => mut Tree
 fn build(n) {
@@ -826,8 +825,7 @@ int main(void) {
 
 describe('records partly moved out of', () => {
     // Each way something is left behind in, or taken out of, a boxed record.
-    const source = `// laminar: dual
-type Node := {name: String, tags: Vector(String), next: Option(Node)}
+    const source = `type Node := {name: String, tags: Vector(String), next: Option(Node)}
 build :: (Int) => mut Node
 fn build(i) {
     if i < 1 then {
@@ -983,7 +981,7 @@ describe('borrowing one field of a record', () => {
     for (const kind of ['structural', 'nominal'] as const) {
         it(`leaves the fields beside it free in a ${kind} record`, () => {
             for (const use of ['r.b := "B"', 'r.a.d := "D"', 'let y = dup(~r.b)', 'let y = ~r.a.d'])
-                expect(dualTypeOf(during(kind, use))).toBe('()');
+                expect(typeOf(during(kind, use))).toBe('()');
         });
         it(`keeps the field, what holds it and what it holds from a ${kind} record`, () => {
             for (const use of [
@@ -995,7 +993,7 @@ describe('borrowing one field of a record', () => {
                 'let y = {...r.a}',
             ]) {
                 const source = during(kind, use),
-                    found = failure(source, dualTypeOf);
+                    found = failure(source);
                 expect(found.code).toBe('use-while-borrowed');
                 // Reported where the field is used.
                 // Reported in what uses the field, not somewhere without a position.

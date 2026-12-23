@@ -154,7 +154,7 @@ describe('editing one item of a large file', () => {
         change(cache, largeFile());
         const text = largeFile().replace(
             'fn user1(x: Int) { base(x) }',
-            'fn user1(x: Int) {\n    let y = base(x)\n    y\n}',
+            'fn user1(x: Int) {\n    let mut y = base(x)\n    y\n}',
         );
         const edited = change(cache, text);
         expect(edited.lowered).toBe(1);
@@ -207,7 +207,7 @@ describe('editing one item of a large file', () => {
     it('keeps frozen constant results per session and evicts the least recently used', () => {
         const small = new ItemCache({ maxUnits: 2 });
         const memo = sessionOf(small).lowering.constants!;
-        const checked = analyzeProgram(root('const x = 42'), { mode: 'dual' });
+        const checked = analyzeProgram(root('const x = 42'));
         const entry = lowerCheckedProgram(checked).constants![0]!;
         const result = { entry, reads: [] };
         memo.put('a', result);

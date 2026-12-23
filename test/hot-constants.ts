@@ -4,14 +4,12 @@ import { registerPlaygroundFiles } from '../web/bundled-platforms.ts';
 
 export function mountNumbers(value: number) {
     registerPlaygroundFiles({
-        '/playground/HotNumbers.lm': `// laminar: dual
-type HotNumbers := []
+        '/playground/HotNumbers.lm': `type HotNumbers := []
 impl HotNumbers { fn value() { ${value} } }`,
     });
 }
 
-export const hotConstants = (other: number) => `// laminar: dual
-app { pf: platform "./platforms/demo-io" }
+export const hotConstants = (other: number) => `app { pf: platform "./platforms/demo-io" }
 import HotNumbers
 const pair = (HotNumbers.value(), 6)
 const sibling = 3

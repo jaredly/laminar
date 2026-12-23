@@ -58,7 +58,6 @@ const host = () =>
     });
 const interfaces = analyzeProgram(root('import Model\nimport Shape\nimport Snapshot\n1'), {
     host: host(),
-    mode: 'dual',
 }).interfaces;
 
 type JsResult = { ok: boolean; bytes?: Uint8Array };
@@ -76,7 +75,7 @@ const encodeModel = encoderOf('Model');
 const encodeShape = encoderOf('Shape');
 
 const execute = (program: string, maxSteps = 2_000_000_000) =>
-    executeTypedProgram(checkProgram(root(program), { host: host(), mode: 'dual' }), { maxSteps });
+    executeTypedProgram(checkProgram(root(program), { host: host() }), { maxSteps });
 
 // The bytes of a vector as a list, built back to front so the helper itself is tail recursive.
 const helpers = `import Model
@@ -326,7 +325,7 @@ describe('Snapshot.lm writer: long lists', () => {
 
     it('saves 20000 integers and 20000 cases like the generated encoder (compiled TypeScript)', () => {
         const count = 20000;
-        const program = checkProgram(root(bigProgram(count)), { host: host(), mode: 'dual' });
+        const program = checkProgram(root(bigProgram(count)), { host: host() });
         const compiled = compileTs(program);
         const build = buildTs([{ name: 'snapshot_big', source: compiled.code, stdin: '' }]);
         try {
@@ -364,7 +363,6 @@ describe('other Schema.Descriptor / Schema.Input consumers still compile', () =>
                 '/app/Cli.lm': readFileSync(join(dir, 'Cli.lm'), 'utf8'),
                 '/app/Text.lm': readFileSync(join(dir, 'Text.lm'), 'utf8'),
             }),
-            mode: 'dual',
         });
         expect(checked).toBeDefined();
     });
@@ -409,7 +407,6 @@ const recursiveHost = () =>
 const recursiveImports = 'import Tree\nimport Chain\nimport A\nimport Doc\nimport Snapshot\n';
 const recursiveInterfaces = analyzeProgram(root(`${recursiveImports}1`), {
     host: recursiveHost(),
-    mode: 'dual',
 }).interfaces;
 const recursiveEncoder = (file: string, name: string) => {
     const artifact = generateSchemaArtifact(
@@ -427,7 +424,7 @@ const encodeA = recursiveEncoder('A', 'A');
 const encodeDoc = recursiveEncoder('Doc', 'Doc');
 
 const executeRecursive = (program: string, maxSteps = 2_000_000_000) =>
-    executeTypedProgram(checkProgram(root(program), { host: recursiveHost(), mode: 'dual' }), {
+    executeTypedProgram(checkProgram(root(program), { host: recursiveHost() }), {
         maxSteps,
     });
 
@@ -677,7 +674,7 @@ fn bytesLength(schema: Schema(t), input: Schema.Input): Int {
     bytesLength(Chain.schema(), chainInput(64)),
     bytesLength(Tree.schema(), treeInput(31)),
 )`),
-            { host: recursiveHost(), mode: 'dual' },
+            { host: recursiveHost() },
         );
         const compiled = compileTs(program);
         const build = buildTs([{ name: 'snapshot_recursive', source: compiled.code, stdin: '' }]);

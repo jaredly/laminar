@@ -5,9 +5,8 @@ import { executeTypedProgram } from '../src/eval-typed.ts';
 import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
 
 const root = (text: string) => ({ id: '/app/main.lm', path: '/app/main.lm', text });
-const options = (files: Record<string, string>, mode: 'pure' | 'dual' = 'pure') => ({
+const options = (files: Record<string, string>) => ({
     host: new MemoryModuleHost(files),
-    mode,
 });
 const token = `type Hidden := String
 type opaque Token := Hidden
@@ -17,14 +16,9 @@ impl Token {
  text }
 }
 fn wrap(text) { Token.(Hidden.(text)) }`;
-function rejects(
-    text: string,
-    files: Record<string, string>,
-    expected: string,
-    mode: 'pure' | 'dual' = 'pure',
-) {
+function rejects(text: string, files: Record<string, string>, expected: string) {
     try {
-        checkProgram(root(text), options(files, mode));
+        checkProgram(root(text), options(files));
         throw Error('unexpectedly accepted');
     } catch (e) {
         expect(e).toBeInstanceOf(CompileError);
@@ -143,16 +137,13 @@ impl Api {
     it('carries opaque constants through imported and exposed constant aliases', () => {
         const p = checkProgram(
             root('import Token as T exposing [value]\nconst alias = value\nT.read(alias)'),
-            options(
-                {
-                    '/app/Token.lm': `type opaque Token := String
+            options({
+                '/app/Token.lm': `type opaque Token := String
 impl Token {
  const value = Token.("secret")
  fn read(Token.(text)) { text }
 }`,
-                },
-                'dual',
-            ),
+            }),
         );
         expect(executeTypedProgram(p)).toBe('secret');
     });
@@ -231,7 +222,7 @@ impl Token {
 
     it('retains unused empty opaque linear declarations in abstract and linked registries', () => {
         const files = { '/app/Void.lm': 'type linear opaque Void(a) := []' };
-        const checked = analyzeProgram(root('import Void\n1'), options(files, 'dual'));
+        const checked = analyzeProgram(root('import Void\n1'), options(files));
         const iface = [...checked.interfaces.values()].find(
             (i) => i.source.path === '/app/Void.lm',
         )!;
@@ -242,7 +233,7 @@ impl Token {
             linear: true,
             params: ['a'],
         });
-        const p = checkProgram(root('import Void\n1'), options(files, 'dual'));
+        const p = checkProgram(root('import Void\n1'), options(files));
         expect(p.nominalTypes?.find((t) => t.name === id)).toMatchObject({
             opaque: true,
             linear: true,
@@ -265,7 +256,7 @@ impl Token {
             kind: 'abstract',
             capabilities: { impossible: true, required: [] },
         });
-        rejects('import Callback\n{ let c = Callback.make()\n!c }', files, 'function-copy');
+        checkProgram(root('import Callback\n{ let mut c = Callback.make()\n!c }'), options(files));
     });
 
     it('preserves generic capability obligations and propagation through transparent holders', () => {
@@ -290,20 +281,16 @@ impl Box {
                 equalityRequired: [0],
             },
         });
-        rejects(
-            'import Box\n{ let a = Box.make(fn () { 1 })\na == a }',
-            files,
-            'not-comparable',
-            'dual',
-        );
+        rejects('import Box\n{ let a = Box.make(fn () { 1 })\na == a }', files, 'not-comparable');
         const callbacks = {
             '/app/Callback.lm':
                 'type opaque Callback := () ={![]}> Int\nimpl Callback { fn make() { Callback.(fn () { 1 }) } }',
         };
-        rejects(
-            'import Callback\ntype Holder := Callback\n{ let h = Holder.(Callback.make())\n!h }',
-            callbacks,
-            'function-copy',
+        checkProgram(
+            root(
+                'import Callback\ntype Holder := Callback\n{ let mut h = Holder.(Callback.make())\n!h }',
+            ),
+            options(callbacks),
         );
     });
 
@@ -318,21 +305,13 @@ impl Ticket {
  n }
 }`,
         };
-        const p = checkProgram(
-            root('import Ticket\nTicket.take(Ticket.make())'),
-            options(files, 'dual'),
-        );
+        const p = checkProgram(root('import Ticket\nTicket.take(Ticket.make())'), options(files));
         verifyTypedProgram(p);
         expect(executeTypedProgram(p)).toBe(5);
         expect(
             p.imports.filter((i) => i.definition.startsWith('constructor/') && i.linearResult),
         ).toHaveLength(2);
-        rejects('import Ticket\n{ let mut t = Ticket.make()\n!t }', files, 'dup-linear', 'dual');
-        rejects(
-            'import Ticket\n{ let mut t = Ticket.make()\n0 }',
-            files,
-            'linear-unconsumed',
-            'dual',
-        );
+        rejects('import Ticket\n{ let mut t = Ticket.make()\n!t }', files, 'dup-linear');
+        rejects('import Ticket\n{ let mut t = Ticket.make()\n0 }', files, 'linear-unconsumed');
     });
 });

@@ -8,7 +8,7 @@ const emit = (source: string) => compileSource(source, { target: goTarget('test'
 const execute = executionEnabled('go') ? it : it.skip;
 
 it('gives capture-free bodies ordinary signatures and direct calls', () => {
-    const code = emit('fn add(a, b) {a + b}\nadd(1, 2)');
+    const code = emit('fn add(mut a, mut b) {a + b}\nadd(1, 2)');
     expect(code).toContain('func add(a int64, b int64) int64');
     expect(code).toContain('return add(int64(1), int64(2))');
     expect(code).toContain('func entry() int64');
@@ -16,14 +16,14 @@ it('gives capture-free bodies ordinary signatures and direct calls', () => {
     expect(code).not.toContain('.environment');
 });
 it('uses a typed ABI thunk when a capture-free function becomes a value', () => {
-    const code = emit('fn inc(n) {n + 1}\nfn apply(f, x) {f(x)}\napply(inc, 2)');
+    const code = emit('fn inc(mut n) {n + 1}\nfn apply(mut f, mut x) {f(x)}\napply(inc, 2)');
     expect(code).toContain('func inc(n int64) int64');
     expect(code).toContain('func inc_callable(_ any, arg0 int64) int64');
     expect(code).toContain('return inc(arg0)');
     expect(code).toMatch(/invoke\d+: inc_callable/);
 });
 it('preserves opaque environments on captured closure bodies', () => {
-    const code = emit('fn maker(n) {let add = fn (x) {n + x}\n add}\nmaker(2)(3)');
+    const code = emit('fn maker(mut n) {let mut add = fn (mut x) {n + x}\n add}\nmaker(2)(3)');
     expect(code).toContain('func maker(n int64)');
     expect(code).toContain('func maker_add(environment any, x int64) int64');
     expect(code).not.toContain('func maker_add_callable');
@@ -31,57 +31,67 @@ it('preserves opaque environments on captured closure bodies', () => {
 });
 it('keeps wrapper names distinct from source functions', () => {
     const code = emit(
-        'fn inc(n) {n + 1}\nfn inc_callable(n) {n + 2}\nfn apply(f, x) {f(x)}\n(apply(inc, 2), inc_callable(2))',
+        'fn inc(mut n) {n + 1}\nfn inc_callable(mut n) {n + 2}\nfn apply(mut f, mut x) {f(x)}\n(apply(inc, 2), inc_callable(2))',
     );
     expect(code).toContain('func inc_callable(n int64) int64');
     expect(code).toContain('func inc_callable_2(_ any, arg0 int64) int64');
 });
 
 for (const [name, source, expected, output] of [
-    ['ordinary call', 'fn add(a, b) {a + b}\nadd(1, 2)', 3, ''],
+    ['ordinary call', 'fn add(mut a, mut b) {a + b}\nadd(1, 2)', 3, ''],
     ['zero arguments', 'fn value() 7\nvalue()', 7, ''],
-    ['generic specialization', 'fn id(x) x\n(id(1), id(true))', [1, true], ''],
+    ['generic specialization', 'fn id(mut x) x\n(id(1), id(true))', [1, true], ''],
     [
         'recursive ordinary calls',
-        'fn down(n) {match dup(~n) {0 -> 0; _ -> down(n - 1)}}\ndown(3)',
+        'fn down(mut n) {match dup(~n) {0 -> 0; _ -> down(n - 1)}}\ndown(3)',
         0,
         '',
     ],
-    ['first-class function', 'fn inc(n) {n + 1}\nfn apply(f, x) {f(x)}\napply(inc, 2)', 3, ''],
+    [
+        'first-class function',
+        'fn inc(mut n) {n + 1}\nfn apply(mut f, mut x) {f(x)}\napply(inc, 2)',
+        3,
+        '',
+    ],
     [
         'joined callable entries',
-        'fn inc(n) {n + 1}\nfn twice(n) {n * 2}\nfn pick(flag) {match flag {true -> inc; false -> twice}}\n(pick(true)(3), pick(false)(3))',
+        'fn inc(mut n) {n + 1}\nfn twice(mut n) {n * 2}\nfn pick(mut flag) {match flag {true -> inc; false -> twice}}\n(pick(true)(3), pick(false)(3))',
         [4, 6],
         '',
     ],
-    ['captured function', 'fn maker(n) {let add = fn (x) {n + x}\n add}\nmaker(2)(3)', 5, ''],
+    [
+        'captured function',
+        'fn maker(mut n) {let mut add = fn (mut x) {n + x}\n add}\nmaker(2)(3)',
+        5,
+        '',
+    ],
     [
         'mixed captured and ordinary entries',
-        'fn inc(n) {n + 1}\nfn pick(flag, n) {match flag {true -> inc; false -> fn (x) {n + x}}}\n(pick(true, 10)(3), pick(false, 10)(3))',
+        'fn inc(mut n) {n + 1}\nfn pick(mut flag, mut n) {match flag {true -> inc; false -> fn (mut x) {n + x}}}\n(pick(true, 10)(3), pick(false, 10)(3))',
         [4, 13],
         '',
     ],
     [
         'lens ABI thunk',
-        'fn change(~x) {x := true}\nfn apply(f, ~x) {f(~x)}\n{let x = 1\n apply(change, ~x)\n x}',
+        'fn change(mut ~x) {x := true}\nfn apply(mut f, mut ~x) {f(~x)}\n{let mut x = 1\n apply(change, ~x)\n x}',
         true,
         '',
     ],
     [
         'returned lens adapter',
-        'fn pass(~x) ~x\nfn choose(flag) {match flag {true -> pass; false -> fn (~x) ~x}}\n{let x = 1\n let selected = choose(true)\n selected(~x) := 9\n x}',
+        'fn pass(mut ~x) ~x\nfn choose(mut flag) {match flag {true -> pass; false -> fn (mut ~x) ~x}}\n{let mut x = 1\n let mut selected = choose(true)\n selected(~x) := 9\n x}',
         9,
         '',
     ],
     [
         'effect order',
-        'fn first() {print("first")\n 1}\nfn second() {print("second")\n 2}\nfn add(a, b) {a + b}\nadd(first(), second())',
+        'fn first() {print("first")\n 1}\nfn second() {print("second")\n 2}\nfn add(mut a, mut b) {a + b}\nadd(first(), second())',
         3,
         'first\nsecond\n',
     ],
     [
         'wrapper name collision',
-        'fn inc(n) {n + 1}\nfn inc_callable(n) {n + 2}\nfn apply(f, x) {f(x)}\n(apply(inc, 2), inc_callable(2))',
+        'fn inc(mut n) {n + 1}\nfn inc_callable(mut n) {n + 2}\nfn apply(mut f, mut x) {f(x)}\n(apply(inc, 2), inc_callable(2))',
         [3, 4],
         '',
     ],

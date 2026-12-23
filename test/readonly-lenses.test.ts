@@ -7,7 +7,7 @@ import { describe, expect, it } from 'bun:test';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { checkSource } from './backend/checked-source.ts';
 
-const dual = (body: string) => `// laminar: dual\n${body}\n`;
+const dual = (body: string) => `${body}\n`;
 
 /** The first diagnostic a program gets, or `ok`. */
 function outcome(
@@ -15,7 +15,7 @@ function outcome(
     mode: 'dual' | 'pure' = 'dual',
 ): { code: string; message: string } {
     try {
-        checkSource(source, { mode });
+        checkSource(source, { pure: mode === 'pure' });
         return { code: 'ok', message: '' };
     } catch (error) {
         const found = (error as { diagnostics?: { code: string; message: string }[] }).diagnostics;
@@ -24,8 +24,7 @@ function outcome(
     }
 }
 
-const run = (source: string) =>
-    executeTypedProgram(checkSource(source, { mode: 'dual' })) as unknown;
+const run = (source: string) => executeTypedProgram(checkSource(source)) as unknown;
 
 describe('what a read-only lens may do', () => {
     const accepted: [string, string][] = [

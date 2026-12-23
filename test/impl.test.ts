@@ -10,7 +10,6 @@ import { ItemCache, sessionOf } from '../src/item-cache.ts';
 import { runTests, checkSource, CompileError } from './backend/checked-source.ts';
 import { captureUses } from '../src/frontend/captures.ts';
 import { prepareFile } from '../src/frontend/dependencies.ts';
-import { modes, policyFor, type Mode } from '../src/frontend/mode.ts';
 import { TypeDiagnostic } from '../src/frontend/types.ts';
 import type { Linear, TopItem } from '../src/frontend/ast.ts';
 
@@ -27,26 +26,27 @@ const prepare = (source: string) => prepareFile(items(source));
 // Pure mode has no top-level constants, so these programs are checked as dual unless a test says
 // otherwise.
 /** Each test's name, with the code and message of its failure if it failed. */
-const outcomes = (source: string, mode: Mode = 'dual') =>
-    runTests(source, { mode }).map(({ name, failure }) =>
+const outcomes = (source: string, mode: 'pure' | 'dual' = 'dual') =>
+    runTests(source, { pure: mode === 'pure' }).map(({ name, failure }) =>
         failure ? `${name}: ${failure.code}: ${failure.message}` : `${name}: ok`,
     );
 /** Every test of `source` passes, and there is at least one. */
-const passes = (source: string, mode: Mode) => {
+const passes = (source: string, mode: 'pure' | 'dual' = 'dual') => {
     const found = outcomes(source, mode);
     expect(found.length).toBeGreaterThan(0);
     expect(found).toEqual(found.map((line) => line.replace(/: (?!ok$).*$/s, ': ok')));
 };
-const errors = (source: string, mode: Mode = 'dual') => {
+const errors = (source: string, mode: 'pure' | 'dual' = 'dual') => {
     try {
-        checkSource(source, { mode });
+        checkSource(source, { pure: mode === 'pure' });
     } catch (error) {
         if (error instanceof CompileError) return error.diagnostics;
         throw error;
     }
     return [];
 };
-const codes = (source: string, mode: Mode = 'dual') => errors(source, mode).map((d) => d.code);
+const codes = (source: string, mode: 'pure' | 'dual' = 'dual') =>
+    errors(source, mode).map((d) => d.code);
 /** The only thing wrong with `source`. */
 const only = (source: string) => {
     const found = errors(source);
@@ -56,7 +56,7 @@ const only = (source: string) => {
 /** What `checkTypedFile` throws, which is the first thing it finds. */
 const fileCode = (source: string) => {
     try {
-        checkTypedFile(items(source), undefined, undefined, policyFor('dual'));
+        checkTypedFile(items(source));
     } catch (error) {
         if (error instanceof TypeDiagnostic) return error.code;
         throw error;
@@ -73,11 +73,12 @@ const marked = (source: string) => {
     ];
 };
 
-describe.each([...modes])('impl in %s mode', (mode) => {
+describe('impl', () => {
+    const mode = 'dual';
     /** What a binding or parameter that is borrowed is declared with. */
-    const mut = mode === 'dual' ? 'mut ' : '';
+    const mut = 'mut ';
     /** A use of `n` that leaves it to be used again; a dual parameter is shared already. */
-    const again = mode === 'dual' ? 'n' : '!n';
+    const again = 'n';
     it('calls members by plain and qualified name inside, and by qualified name outside', () => {
         passes(
             `type Point := {x: Int, y: Int}
@@ -100,7 +101,6 @@ impl Point {
 }
 
 test "outside" { assertEqual(Point.total(Point.twice(Point.origin())), 4) }`,
-            mode,
         );
     });
 
@@ -116,7 +116,6 @@ test "values" {
     let f = N.double
     assertEqual((N.inside(3), f(4), N.apply(N.double, 5)), (8, 8, 10))
 }`,
-            mode,
         );
     });
 
@@ -130,7 +129,6 @@ impl N {
 type N := Int
 fn after(n) { n * 10 }
 test "forward" { assertEqual(before(2), 22) }`,
-            mode,
         );
     });
 
@@ -182,7 +180,6 @@ test "in parentheses" {
     C.inc(~(C.first(~c)))
     assertEqual(c, (2, 2))
 }`,
-            mode,
         );
     });
 
@@ -198,7 +195,6 @@ test "builtins" {
     let ${mut}v = [:1, 2:]
     assertEqual((Vector.size(~v), Stack.size(1), Stack.both(1)), (2, 101, 102))
 }`,
-            mode,
         );
     });
 
@@ -219,7 +215,6 @@ test "copy" {
     assertEqual(D.copies([:3:]), ([:3:], [:3:], [:1:], {a: [:1:]}))
     assertEqual(D.written(1), 1001)
 }`,
-            mode,
         );
     });
 
@@ -768,9 +763,10 @@ impl G {
 }
 `;
 
-describe.each([...modes])('nested types in %s mode', (mode) => {
+describe('nested types', () => {
+    const mode = 'dual';
     /** What a binding or parameter that is borrowed is declared with. */
-    const mut = mode === 'dual' ? 'mut ' : '';
+    const mut = 'mut ';
 
     it('builds and matches their cases at depths two and three', () => {
         passes(
@@ -793,7 +789,6 @@ test "cases" {
     assertEqual((colour(G.Color.Red), colour(G.Color.Rgb(1, 2))), (0, 3))
     assertEqual((full(G.R.S.Empty), full(G.R.S.Full(4))), (0, 4))
 }`,
-            mode,
         );
     });
 
@@ -833,7 +828,6 @@ test "wrappers" {
     let more = 1
     assertEqual(G.Point.{x: more}, G.Point.{x: 1})
 }`,
-            mode,
         );
     });
 
@@ -852,7 +846,6 @@ fn take(n: G.R.Nothing) {
     1
 }
 test "unit" { assertEqual((take(G.R.Nothing.()), take(G.R.none())), (1, 1)) }`,
-            mode,
         );
     });
 
@@ -904,7 +897,6 @@ test "member calls" {
     }
     assertEqual(c, (15, 27))
 }`,
-            mode,
         );
     });
 
@@ -992,7 +984,6 @@ test "applied" {
     assertEqual(listed({f: make(4)}, None), 4)
     assertEqual(held(G.Box.Tag.{value: G.Item.(5), tag: make("t")}), 5)
 }`,
-            mode,
         );
     });
 
@@ -1036,7 +1027,6 @@ impl G {
 test "plain names" {
     assertEqual((G.B.first(G.B.pair()), G.B.local()), (1, 1))
 }`,
-            mode,
         );
     });
 
@@ -1060,7 +1050,6 @@ impl G {
     }
 }
 test "siblings" { assertEqual((G.A.mine(), G.B.mine()), (("a", 1), ("b", "s"))) }`,
-            mode,
         );
     });
 
@@ -1148,7 +1137,6 @@ fn wide(r) {
 test "aliases" {
     assertEqual((G.sum({both: (1, 2)}), both((3, 4)), pick(Blue), wide({x: 1, y: 2})), (3, 7, 1, 3))
 }`,
-            mode,
         );
     });
 });
@@ -1179,7 +1167,7 @@ impl G {
 
     it('need dual mode', () => {
         expect(codes('type G := Int\nimpl G { type linear H := Int }', 'pure')).toEqual([
-            'dual-only',
+            'pure-syntax',
         ]);
     });
 
@@ -1963,42 +1951,17 @@ describe('the dotted grammar', () => {
 });
 
 describe('constants in pure mode', () => {
-    // Pure mode has no shared values, so it has no top-level constants either.
     it.each([
-        ['at the top of a file', 'const limit = 10\nfn f() { limit }', 'limit'],
-        ['with a signature', 'limit :: Int\nconst limit = 10', 'limit'],
-        ['in an impl', 'type P := Int\nimpl P { const limit = 10 }', 'P.limit'],
-        [
-            'in a nested impl',
-            'type P := Int\nimpl P { type R := Int\n impl R { const limit = 10 } }',
-            'P.R.limit',
-        ],
-        ['that is computed', 'fn two() 2\nconst four = two() + two()', 'four'],
-    ])('refuses a constant %s', (_, source, name) => {
+        'const limit = 10\nfn f() { limit }',
+        'limit :: Int\nconst limit = 10',
+        'type P := Int\nimpl P { const limit = 10 }',
+        'type P := Int\nimpl P { type R := Int\n impl R { const limit = 10 } }',
+        'fn two() 2\nconst four = two() + two()',
+        'rejects "pure-syntax" { const a = 1 }',
+    ])('refuses a constant in %s', (source) => {
         const found = errors(source, 'pure');
-        expect(found.map((d) => d.code)).toEqual(['pure-constant']);
-        expect(found[0]!.message).toContain(`\`${name}\``);
-        expect(found[0]!.help.join(' ')).toContain('fn name()');
-        expect(found[0]!.help.join(' ')).toContain('laminar: dual');
-    });
-
-    it('marks the declaration', () => {
-        const source = 'fn f() 1\nconst limit = 10\n';
-        const [found] = errors(source, 'pure');
-        expect(source.slice(found!.primary!.span.start, found!.primary!.span.end)).toBe(
-            'const limit = 10',
-        );
-    });
-
-    it('says nothing more of what reads the constant', () => {
-        expect(
-            codes('const limit = 10\nfn over(n) { n > limit }\ntest "t" { over(1) }', 'pure'),
-        ).toEqual(['pure-constant']);
-    });
-
-    it('is no different in a rejects block', () => {
-        const found = outcomes('rejects "pure-constant" { const a = 1 }', 'pure');
-        expect(found[0]!.split(': ')[1]).toBe('ok');
+        expect(found.map((d) => d.code)).toEqual(['pure-syntax']);
+        expect(found[0]!.primary!.span.start).toBe(source.indexOf('const'));
     });
 
     it('leaves a function of no arguments, which is how pure mode names a value', () => {
@@ -2052,7 +2015,6 @@ test "forms" {
     assertEqual((green, bare), (Color.Green(2), Red))
     assertEqual((wrapper, point), (Id.(7), Point.{x: -1, y: 2}))
 }`,
-            mode,
         );
     });
 
@@ -2087,7 +2049,6 @@ test "ahead" {
     assertEqual((a, b, d), (c, Point.Bounds.unit, 1))
     assertEqual(Point.zeroes(), (0, Point.origin))
 }`,
-            mode,
         );
     });
 
@@ -2106,7 +2067,6 @@ test "generic" {
     let (a, b) = (Some(1) == none, Some("s") == none)
     assertEqual((a, b), (false, false))
 }`,
-            mode,
         );
     });
 
@@ -2118,7 +2078,6 @@ test "twice" {
     assertEqual(both(items, items), ([1, 2], [1, 2]))
     assertEqual((items, items), ([1, 2], [1, 2]))
 }`,
-            mode,
         );
     });
 
@@ -2135,7 +2094,6 @@ test "copies" {
     assertEqual(vector, [:1, 2:])
     assertEqual(record, {a: [:1:]})
 }`,
-            mode,
         );
     });
 
@@ -2159,7 +2117,6 @@ fn u8(n: U8) n
 test "signed" {
     assertEqual((float(half), int(whole), u8(byte), float(P.ratio)), (1.0, 1, u8(200), 2.0))
 }`,
-            mode,
         );
         expect(codes('const half = 1\nfn f() { half + 1.5 }', mode)).toEqual(['type-mismatch']);
     });
@@ -2184,7 +2141,6 @@ test "locals" {
     P.lensed(~n)
     assertEqual(n, 2)
 }`,
-            mode,
         );
     });
 
@@ -2254,7 +2210,6 @@ test "computed" {
     assertEqual((chosen, matched, block, text, lazy), (1, 2, 2, "a 3 b", false))
     assertEqual(nested, (1, Some({a: [:2:]})))
 }`,
-            mode,
         );
     });
 
@@ -2271,7 +2226,6 @@ impl P {
 const other = P.two + later
 const later = P.four()
 test "members" { assertEqual((other, P.pair, later), (6, (2, 2), 4)) }`,
-            mode,
         );
     });
 
@@ -2281,7 +2235,6 @@ test "members" { assertEqual((other, P.pair, later), (6, (2, 2), 4)) }`,
 fn fn_answer() { helper() * 2 }
 fn helper() 21
 test "ahead" { assertEqual(answer, 42) }`,
-            mode,
         );
     });
 
@@ -2323,7 +2276,7 @@ describe('what a computed constant may do', () => {
     /** The codes of what checking finds, under the policy `typeErrors` for type errors. */
     const found = (source: string, typeErrors: 'strict' | 'defer') => {
         try {
-            checkSource(source, { mode, typeErrors });
+            checkSource(source, { typeErrors });
         } catch (error) {
             if (error instanceof CompileError) return error.diagnostics.map((d) => d.code);
             throw error;
@@ -2413,7 +2366,7 @@ test "t" { assertEqual((a, b, d), (1, 2, 1)) }`,
         const session = sessionOf(new ItemCache());
         const check = (typeErrors: 'strict' | 'defer') => {
             try {
-                checkSource(source, { mode, typeErrors, session });
+                checkSource(source, { typeErrors, session });
                 return 'accepted';
             } catch (error) {
                 if (error instanceof CompileError) return error.diagnostics.map((d) => d.code);
@@ -2434,7 +2387,7 @@ test "t" { assertEqual((a, b, d), (1, 2, 1)) }`,
 test "completes" { assertEqual(ok, 1) }`;
         expect(found(source, 'strict')).toEqual(['uncaught-error']);
         expect(found(source, 'defer')).toEqual([]);
-        const reports = runTests(source, { mode, typeErrors: 'defer' }).map(
+        const reports = runTests(source, { typeErrors: 'defer' }).map(
             ({ name, failure }) => `${name}: ${failure?.code ?? 'ok'}`,
         );
         expect(reports).toEqual(['completes: ok']);
@@ -2444,9 +2397,7 @@ test "completes" { assertEqual(ok, 1) }`;
 
     it('is no escape for a rejects block, which is strict whatever the run is', () => {
         const source = `${fail}rejects "uncaught-error" { const c = f() }`;
-        const reports = runTests(source, { mode, typeErrors: 'defer' }).map(
-            ({ failure }) => failure,
-        );
+        const reports = runTests(source, { typeErrors: 'defer' }).map(({ failure }) => failure);
         expect(reports).toEqual([undefined]);
     });
 
@@ -3029,7 +2980,7 @@ describe('linear values inside the data of a constant', () => {
 });
 
 describe('what a diagnostic about an impl or a constant marks', () => {
-    const underlined = (source: string, mode?: Mode) =>
+    const underlined = (source: string, mode?: 'pure' | 'dual') =>
         errors(source, mode).map((d) => source.slice(d.primary!.span.start, d.primary!.span.end));
 
     it('takes the name of an `impl` with its keyword', () => {
@@ -3168,17 +3119,14 @@ describe('the examples in the documentation', () => {
             for (const source of examples(file, heading)) {
                 // A block of tests alone has nothing to give, but each of them has to pass.
                 if (/^(test|rejects) /m.test(source)) passes(source, 'dual');
-                else
-                    expect(() =>
-                        executeTypedProgram(checkSource(source, { mode: 'dual' })),
-                    ).not.toThrow();
+                else expect(() => executeTypedProgram(checkSource(source))).not.toThrow();
             }
         });
 
     it('give what the plan says they do', () => {
         const [source] = examples('done/impl-blocks-plan.md', '## Goal');
         // The point at `(1, 1)` and the origin.
-        expect(executeTypedProgram(checkSource(source!, { mode: 'dual' })) as unknown).toEqual({
+        expect(executeTypedProgram(checkSource(source!)) as unknown).toEqual({
             kind: 'variant',
             name: 'Point.Bounds',
             items: [

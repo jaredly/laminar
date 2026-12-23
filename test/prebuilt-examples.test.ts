@@ -56,6 +56,7 @@ suite('the prebuilt cache answers every picker example', () => {
                 diagnostics = checkPlaygroundSource(example.source, {
                     typeErrors: 'defer',
                     path: example.path,
+                    pure: example.pure,
                     session: sessionOf(itemCache),
                 }).diagnostics.length;
             } catch {

@@ -46,7 +46,9 @@ it('reports type errors with stage, code and source position', () => {
     expect(error.format()).toBe(
         'a.lm:3:6: type error [type-mismatch]: the right side of `+` must be `Int`, but it is `Bool`',
     );
-    expect(failure(() => checkSource('{let x = 1\n (x, x)}')).code).toBe('use-after-move');
+    expect(failure(() => checkSource('{let x = 1\n (x, x)}', { pure: true })).code).toBe(
+        'use-after-move',
+    );
 });
 
 it('reports parse errors', () => {

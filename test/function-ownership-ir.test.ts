@@ -5,7 +5,7 @@ import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
 import type { SemanticType } from '../src/frontend/elaborated.ts';
 import type { TypedProgram } from '../src/typed-ir/typed-ir.ts';
 
-const check = (source: string) => checkSource(`// laminar: dual\n${source}`);
+const check = (source: string) => checkSource(`${source}`);
 
 /** A copy of the program with the signature of `definition`'s function edited. */
 const claiming = (

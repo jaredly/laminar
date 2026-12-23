@@ -15,15 +15,13 @@ import { stableHash } from '../stable-hash.ts';
 import type { AnalysisDefinition } from './elaborated.ts';
 import { decodeDeclarationIdentity } from './identity.ts';
 import type { ExternalInterfaces, ItemChecking } from './item-graph.ts';
-import type { Policy } from './mode.ts';
 
 /** The inputs that decide the options part of every key. */
 export type CheckKeyerInput = {
     groupMemo: GroupMemo | undefined;
     check: CheckOptions;
     authority: PlatformAuthority;
-    /** The policy and integer mode the module graph resolved from the program's root. */
-    policy: Policy;
+    /** The integer mode the module graph resolved from the program's root. */
     ints: 'default' | 'exact';
 };
 
@@ -59,7 +57,6 @@ export class CheckKeyer {
         this.#groupMemo = input.groupMemo;
         this.#optionsKey = input.groupMemo
             ? optionsFingerprint(input.check, input.authority, {
-                  policy: input.policy,
                   ints: input.ints,
               })
             : '';

@@ -84,7 +84,6 @@ function build(file: string, target: Target): Built {
         sourceId: file,
         target,
         typeErrors: 'strict',
-        mode: 'dual',
         resolveTarget: () => resolveTarget(target),
     });
     const root = realpathSync(mkdtempSync(join(tmpdir(), 'laminar-text-game-native-build-')));
@@ -224,7 +223,6 @@ const snakeStepFrame = [
 function randomApp(expression: string, name: string): string {
     return createApp(
         [
-            '// laminar: dual',
             'app { pf: platform "../" }',
             'import pf.Random',
             'type State = {value: Int}',
@@ -243,7 +241,6 @@ function randomApp(expression: string, name: string): string {
 function pacingApp(): string {
     return createApp(
         [
-            '// laminar: dual',
             'app { pf: platform "../" }',
             'type State = {count: Int}',
             'fps :: U32',
@@ -261,7 +258,6 @@ function pacingApp(): string {
 function keyProbeApp(): string {
     return createApp(
         [
-            '// laminar: dual',
             'app { pf: platform "../" }',
             'type State := {keys: List(String), count: Int}',
             'fps :: U32',

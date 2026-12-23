@@ -9,7 +9,7 @@ import { analyzeProgram } from './backend/checked-source.ts';
 
 function lower(text: string) {
     const session = sessionOf(new ItemCache());
-    const options = { mode: 'dual' as const, session };
+    const options = { session };
     const program = lowerCheckedUnits(analyzeProgram(programSource(text, options), options));
     return { program, memo: session.lowering.constants! };
 }

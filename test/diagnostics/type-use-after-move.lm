@@ -1,5 +1,5 @@
-fn f(x) {
-    let y = x
+fn f(mut x) {
+    let mut y = x
     (x, y)
 }
 

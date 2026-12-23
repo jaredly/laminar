@@ -12,8 +12,7 @@ import '@/web/bundled-platform-files.ts';
 
 setDefaultTimeout(60_000);
 
-const demo = `// laminar: dual
-app { pf: platform "./platforms/demo-io" }
+const demo = `app { pf: platform "./platforms/demo-io" }
 import pf.Console
 
 fn main() {
@@ -58,7 +57,7 @@ describe('hosted operation signatures', () => {
             '/playground/apps/image-draw/Settings.lm': SETTINGS,
             '/playground/apps/image-draw/Mode.lm': MODE,
         });
-        const source = `// laminar: dual\n${MAIN.replace(
+        const source = `${MAIN.replace(
             'app { pf: platform "../pf" }',
             'app { pf: platform "../../platforms/image-draw" }',
         )}`;

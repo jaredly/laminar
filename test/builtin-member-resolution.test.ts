@@ -18,19 +18,18 @@ function file(source: string): File {
     return report.items.flatMap((item) => (item.kind === 'valid' ? [item.value] : []));
 }
 
-for (const mode of ['pure', 'dual'] as const) {
-    const mutable = mode === 'dual' ? 'mut ' : '';
-    it(`${mode}: qualifies natives and independently instantiates first-class generic members`, () => {
+{
+    it(`qualifies natives and independently instantiates first-class generic members`, () => {
         const source = `try {
             let make = Vector.array
-            let ${mutable}numbers = make(2, 7)
+            let mut numbers = make(2, 7)
             let makeWords = Vector.array
-            let ${mutable}words = makeWords(3, "hello")
+            let mut words = makeWords(3, "hello")
             let measure = Vector.size
             let measureWords = Vector.size
             (measure(~numbers), measureWords(~words), Float.fromInt(4), Bool.not(false))
         } catch { _ -> (0, 0, 0.0, false) }`;
-        const program = checkSource(source, { mode });
+        const program = checkSource(source);
         expect(executeTypedProgram(program)).toEqual([2, 3, 4, true]);
         const imports = program.imports.map((entry) => entry.definition);
         expect(new Set(imports).size).toBe(imports.length);
@@ -40,23 +39,23 @@ for (const mode of ['pure', 'dual'] as const) {
         expect(program.units).toHaveLength(1);
     });
 
-    it(`${mode}: resolves qualified lens callees, lens results and first-class slice values`, () => {
-        const source = `fn part(${mutable}~v) ~Vector.slice(1, 3, ~v)
-        try { let ${mutable}v = [:1, 2, 3:]
+    it(`resolves qualified lens callees, lens results and first-class slice values`, () => {
+        const source = `fn part(mut ~v) ~Vector.slice(1, 3, ~v)
+        try { let mut v = [:1, 2, 3:]
           { let cut = Vector.slice
             let s = ~cut(0, 1, ~part(~v))
             s[0] := 8
             Vector.swapElements(0, 0, ~s)
             () }
           dup(~v[1]) } catch { _ -> 0 }`;
-        expect(executeTypedProgram(checkSource(source, { mode }))).toBe(8);
+        expect(executeTypedProgram(checkSource(source))).toBe(8);
     });
 
-    it(`${mode}: keeps member scopes, lexical bindings, tests and rejects on the common path`, () => {
+    it(`keeps member scopes, lexical bindings, tests and rejects on the common path`, () => {
         const source = `type Local := Int
         impl Local {
             fn size() { 4 }
-            fn read() { try { let ${mutable}v = Vector.array(size(), 2)
+            fn read() { try { let mut v = Vector.array(size(), 2)
                 Vector.size(~v) } catch { _ -> 0 } }
         }
         test "builtin members" { assertEqual(Local.read(), 4) }
@@ -66,13 +65,13 @@ for (const mode of ['pure', 'dual'] as const) {
         rejects "unknown-member" { Vector.szie }
         rejects "valid builtin use still checks" { Bool.not(false) }
         `;
-        const reports = runTests(source, { mode });
+        const reports = runTests(source);
         expect(reports.slice(0, 4).every((report) => !report.failure)).toBe(true);
         // A valid builtin use must not accidentally satisfy a rejects block.
         expect(reports[4]!.failure?.code).toBe('accepted');
     });
 
-    it(`${mode}: links transitive and diamond clients without changing builtin type identities`, () => {
+    it(`links transitive and diamond clients without changing builtin type identities`, () => {
         const files = {
             '/app/Base.lm': `type Base := []
             impl Base {
@@ -89,7 +88,7 @@ for (const mode of ['pure', 'dual'] as const) {
             '/app/Right.lm': `import Base
             type Right := []
             impl Right {
-                fn read(${mutable}~v) { Vector.size(~v) }
+                fn read(mut ~v) { Vector.size(~v) }
                 fn letters(s) { Base.letters(s) }
                 fn optional(n) { Base.optional(n) }
             }`,
@@ -98,15 +97,15 @@ for (const mode of ['pure', 'dual'] as const) {
         import Right
         fn letters(xs: List(Char)) { xs }
         fn optional(x: Option(Int)) { x }
-        try { let ${mutable}v = Left.make()
+        try { let mut v = Left.make()
           let _ = letters(Right.letters("abc"))
           let _ = optional(Right.optional(2))
           Right.read(~v) } catch { _ -> 0 }`;
         const host = new MemoryModuleHost(files);
         const root = { id: '/app/main.lm', path: '/app/main.lm', text: source };
-        const checked = analyzeProgram(root, { host, mode });
+        const checked = analyzeProgram(root, { host });
         expect(checked.graph.order).toHaveLength(4);
-        expect(executeTypedProgram(checkProgram(root, { host, mode }))).toBe(3);
+        expect(executeTypedProgram(checkProgram(root, { host }))).toBe(3);
         for (const iface of checked.interfaces.values()) {
             expect(
                 [...iface.checked.values.keys()].some((name) => name.startsWith('Vector.')),
@@ -117,7 +116,7 @@ for (const mode of ['pure', 'dual'] as const) {
                 ),
             ).toBe(false);
         }
-        const reports = runTests(source, { host, mode, source: root, dependencies: true });
+        const reports = runTests(source, { host, source: root, dependencies: true });
         expect(reports).toHaveLength(2);
         expect(reports.every((report) => !report.failure)).toBe(true);
     });
@@ -139,7 +138,7 @@ it('uses builtin members without a loader and never loads a synthetic builtin fi
 });
 
 it('installs source aliases separately from native contracts and local dependency groups', () => {
-    const source = 'fn count(~v) { Vector.size(~v) }';
+    const source = 'fn count(mut ~v) { Vector.size(~v) }';
     const prepared = prepareFile(file(source));
     expect(prepared.functionGroups.flat().map((node) => node.name)).toEqual(['count']);
     expect([...prepared.names.members]).toEqual([]);
@@ -216,10 +215,10 @@ it('reserves builtin and prelude type names against import aliases', () => {
     }
 });
 
-for (const mode of ['pure', 'dual'] as const) {
-    it(`${mode}: every agreed member reference lowers to its original native target`, () => {
-        for (const [name, { definition }] of builtinMemberBindings(mode === 'dual')) {
-            const program = checkSource(name, { mode });
+{
+    it(`every agreed member reference lowers to its original native target`, () => {
+        for (const [name, { definition }] of builtinMemberBindings()) {
+            const program = checkSource(name);
             expect(program.units).toHaveLength(1);
             const unit = program.units[0]!;
             expect(unit.functions).toHaveLength(0);
@@ -228,8 +227,8 @@ for (const mode of ['pure', 'dual'] as const) {
             );
             expect(JSON.stringify(unit.entry)).toContain(`"definition":"${definition}"`);
         }
-        expect(
-            executeTypedProgram(checkSource('{ let negate = Bool.not\n negate(false) }', { mode })),
-        ).toBe(true);
+        expect(executeTypedProgram(checkSource('{ let negate = Bool.not\n negate(false) }'))).toBe(
+            true,
+        );
     });
 }

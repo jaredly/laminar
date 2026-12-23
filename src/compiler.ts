@@ -5,7 +5,7 @@ import { lowerTs } from './backends/ts/lower.ts';
 import { runtimeSource, runtimeSupportFiles } from './backends/ts/build.ts';
 import { runtimeExportNames } from './backends/ts/runtimeExportNames.ts';
 import type { TypedProgram } from './typed-ir/typed-ir.ts';
-export { CompileError, checkSource, resolvePolicy } from './frontend.ts';
+export { CompileError, checkSource } from './frontend.ts';
 export type { CompileStage, SourceLocation } from './frontend.ts';
 export type { TsExport, TsOptions } from './backends/ts/lower.ts';
 

@@ -85,18 +85,14 @@ export function runtimeServiceName(service: string): string | undefined {
 export function serviceForSlot(slot: TaskServiceSlot): string {
     return taskNames[slot];
 }
-export function serviceScheme(
-    service: string,
-    effects: readonly string[],
-    linearTypes = false,
-): Scheme {
+export function serviceScheme(service: string, effects: readonly string[]): Scheme {
     const name = services.get(service);
     if (!name) throw Error(`Unsupported runtime service ${service}`);
     const slots = hostServiceEffectSlots[name] ?? 0;
     if (effects.length !== slots || new Set(effects).size !== effects.length)
         throw Error(`Runtime service ${service} requires ${slots} distinct declared effect slots`);
     const entry = runtimeImports.find((e) => e.name === name)!;
-    const scheme = nativeScheme(entry, new Solver(), linearTypes, effects);
+    const scheme = nativeScheme(entry, new Solver(), effects);
     if (name === 'spawn') scheme.callsOnce = [0];
     return scheme;
 }

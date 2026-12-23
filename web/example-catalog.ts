@@ -14,6 +14,7 @@ export type PlaygroundExample = {
     name: string;
     source: string;
     filename: string;
+    pure: boolean;
     path: string;
     group: (typeof exampleGroups)[number];
 };
@@ -113,6 +114,7 @@ export function createExampleCatalog(
         catalog[id] = {
             ...example,
             filename: 'main.lm',
+            pure: false,
             path: '/playground/main.lm',
             group: 'Getting started',
         };
@@ -123,11 +125,12 @@ export function createExampleCatalog(
             const filename = path.slice(root.length);
             const source =
                 group === 'Benchmarks'
-                    ? `// laminar: dual\n// Benchmark: ${filename}\n// Input: length, batches (at least 1), then values; one integer per line.\n${checkedEntry(`${benchmarks[`${root}io.lm`]}\n${files[path]}`)}`
+                    ? `// Benchmark: ${filename}\n// Input: length, batches (at least 1), then values; one integer per line.\n${checkedEntry(`${benchmarks[`${root}io.lm`]}\n${files[path]}`)}`
                     : files[path];
             catalog[`${group.toLowerCase()}/${filename}`] = {
                 name: filename,
                 filename,
+                pure: group === 'Examples' && filename.startsWith('pure/'),
                 path: `/playground/${group === 'Benchmarks' ? 'bench/algorithms/laminar/' : ''}${filename}`,
                 source,
                 group,

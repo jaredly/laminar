@@ -89,7 +89,6 @@ function workspace(
                 sourceId: file,
                 target,
                 typeErrors: 'strict',
-                mode: 'dual',
                 resolveTarget:
                     toolchainFree || target === 'ts'
                         ? fixedTarget[target]

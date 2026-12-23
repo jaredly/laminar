@@ -15,8 +15,6 @@ export type Compatibility =
       };
 
 export type CompatibilityOptions = {
-    /** The checker was told that linear types exist (dual mode). */
-    linearTypes?: boolean;
     /** Defer mode: a function value may throw cases its parameter's row does not list. */
     allowEntryThrows?: boolean;
     /** The type definitions that the schemes' type names refer to. */
@@ -48,7 +46,7 @@ export function isCompatible(
         new Map(),
         undefined,
         options.types,
-        { linearTypes: options.linearTypes, allowEntryThrows: options.allowEntryThrows },
+        { allowEntryThrows: options.allowEntryThrows },
     );
     try {
         inferencer.acceptsAsArgument('actual', 'required');

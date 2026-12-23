@@ -1,8 +1,8 @@
 type Shape := [Square(Sise)]
 
-fn area(s) {
+fn area(mut s) {
     match s {
-        Square(n) -> n
+        mut Square(n) -> n
     }
 }
 

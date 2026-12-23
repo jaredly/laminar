@@ -119,7 +119,7 @@ for (const name of ['bump', 'deep-update', 'errors'])
             verifyTypedProgram(expandNativeProgram(prepared.body));
             if (name === 'errors')
                 expect(() => compileLinear(source, { optimization: { optimize } })).toThrow(
-                    'does not support dual mode',
+                    'does not support shared reads',
                 );
             else expect(compileLinear(source, { optimization: { optimize } })).toBeDefined();
             const run = (suspending: boolean) => {
@@ -163,14 +163,14 @@ for (const name of ['bump', 'deep-update', 'errors'])
                 const inspected = inspectSource(source, target, false);
                 expect(inspected.error).toBeUndefined();
                 expect(inspected.optimized).toBe(printOptimizedProgram(prepareProgram(program)));
-                expect(inspected.linear).not.toBe('');
+                expect(inspected.linear).toBe('');
             }
         expect(program).toEqual(original);
     }, 120_000);
 
 test('C host library boundary accepts optimized copy/error bodies; Go preserves its explicit host ABI limitation', () => {
     const source =
-        '// laminar: dual\nfn guarded(x: Int) {try {if x == 0 then throw Empty else x + 1} catch {Empty -> 9}}';
+        'fn guarded(x: Int) {try {if x == 0 then throw Empty else x + 1} catch {Empty -> 9}}';
     for (const optimize of [false, true]) {
         const options = { exports: [{ name: 'guarded' }], optimization: { optimize } };
         const library = compileLibrary(source, { ...options, target: detectTarget('native') });

@@ -3,7 +3,7 @@ import { testPlatformDirectory } from '../platforms/test-platform.ts';
 // Preserve Stage 0; refresh current review modules and record the same decomposition.
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { aggregateNames } from './aggregate-fixtures.ts';
+import { examplePath, aggregateNames } from './aggregate-fixtures.ts';
 import { captureAggregate, run } from './capture-aggregate.ts';
 
 const root = join(import.meta.dir, '../..');
@@ -24,7 +24,7 @@ if (import.meta.main) {
             run([
                 'cli/laminar.ts',
                 'emit',
-                `examples/${name}.lm`,
+                examplePath(name),
                 '--platform',
                 testPlatformDirectory,
                 '--target',

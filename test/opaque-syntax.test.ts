@@ -6,13 +6,9 @@ import { prepareFile } from '../src/frontend/dependencies.ts';
 import { MemoryModuleHost } from '../src/modules.ts';
 import { highlightSource } from '../src/highlight.ts';
 import { SourceRegistry } from '../src/sources.ts';
-import { policyFor } from '../src/frontend/mode.ts';
 
-const analyze = (text: string, options: { mode?: 'pure' | 'dual' } = {}) =>
-    analyzeText(
-        { id: 'test', path: 'test.lm', text },
-        { sources: new SourceRegistry(), policy: policyFor(options.mode ?? 'pure') },
-    );
+const analyze = (text: string) =>
+    analyzeText({ id: 'test', path: 'test.lm', text }, { sources: new SourceRegistry() });
 
 function items(source: string) {
     const parsed = parseSource(source);
@@ -22,9 +18,9 @@ function items(source: string) {
         return item.value;
     });
 }
-function diagnostics(source: string, mode: 'pure' | 'dual' = 'pure') {
+function diagnostics(source: string, pure = false) {
     try {
-        checkSource(source, { mode });
+        checkSource(source, { pure });
     } catch (error) {
         if (error instanceof CompileError) return error.diagnostics;
         throw error;
@@ -44,7 +40,7 @@ describe('opaque declaration syntax and metadata', () => {
             ],
         ] as const) {
             expect(items(source)[0]).toMatchObject({ type: 'nominal', ...flags });
-            expect(diagnostics(source, 'dual')).toEqual([]);
+            expect(diagnostics(source)).toEqual([]);
         }
     });
     it('preserves ordinary identifiers and transparent declarations', () => {
@@ -61,11 +57,11 @@ describe('opaque declaration syntax and metadata', () => {
             'type opaque T(a) = a',
             'type linear opaque T = Int',
         ])
-            expect(diagnostics(source, 'dual').map((d) => d.code)).toEqual(['opaque-alias']);
+            expect(diagnostics(source).map((d) => d.code)).toEqual(['opaque-alias']);
         expect(parseSource('type opaque linear T := Int').diagnostics[0]?.message).toContain(
             'linear opaque',
         );
-        expect(diagnostics('type linear opaque T := Int')[0]?.code).toBe('dual-only');
+        expect(diagnostics('type linear opaque T := Int', true)[0]?.code).toBe('pure-syntax');
     });
     it('attaches derive to its resolved nested target and retains its item location', () => {
         const source = `impl Outer {
@@ -103,7 +99,7 @@ type opaque Peer := [Next(Outer)]`;
     it('retains flags for recursive groups and unused empty opaque types', () => {
         const source =
             'type opaque A := [Next(B)]\ntype opaque B := [Next(A)]\nimpl B { derive eq }\nimpl A { derive eq }\ntype linear opaque Empty := []';
-        const checked = analyze(source, { mode: 'dual' });
+        const checked = analyze(source);
         expect(checked.nominalTypes.filter((t) => t.opaque)).toHaveLength(3);
         for (const name of ['A', 'B']) {
             expect(checked.interface.types.get(name)).toMatchObject({

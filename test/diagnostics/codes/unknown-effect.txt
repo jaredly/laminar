@@ -1,6 +1,6 @@
 type error [unknown-effect]: Unknown effect Stdot
   --> codes/unknown-effect.lm:1:11
     |
-  1 | f :: () ={!Stdot}> ()
+  1 | f :: () ={!Stdot}> mut ()
     |           ^
   = help: import the module that declares the effect (for example `import pf.Console`), or remove the `!` entry

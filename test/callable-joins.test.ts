@@ -20,7 +20,7 @@ import { emitC } from '../src/backends/c/emit.ts';
 
 // Keep runtime joins observable even when literal branch optimization is enabled.
 const dynamicCondition = (source: string) =>
-    'fn branchCondition(b) {b}\n' +
+    'fn branchCondition(mut b) {b}\n' +
     source.replace(/match (true|false)/, 'match branchCondition($1)');
 
 for (const sample of [
@@ -56,7 +56,7 @@ function compile(source = callableJoinSamples[0]!.source): ConcreteProgram {
 it('normalizes differing callable result representations', () => {
     expect(() =>
         compile(
-            '{let f = match true {true -> fn () {fn (x) x}; false -> fn () {fn (x) x}}\n let g = f()\n g(1)}',
+            '{let mut f = match true {true -> fn () {fn (mut x) x}; false -> fn () {fn (mut x) x}}\n let mut g = f()\n g(1)}',
         ),
     ).not.toThrow();
 });
@@ -124,7 +124,7 @@ it('reifies registered natives such as round through runtime joins', () => {
     const p = typedProgram(
         checkedEntry(
             dynamicCondition(
-                '{let f = match false {true -> fn (x) {Float.floor(x) + 1}; false -> Float.round}\n f(2.5)}',
+                '{let mut f = match false {true -> fn (mut x) {Float.floor(x) + 1}; false -> Float.round}\n f(2.5)}',
             ),
         ),
     );
@@ -136,7 +136,7 @@ it('reifies registered natives such as round through runtime joins', () => {
 
 it('normalizes differing dynamic lens result shapes', () => {
     const p = typedProgram(
-        '{let f = match true {true -> fn (~p) ~p; false -> fn (~(x, y)) ~(x, y)}\n let p = (1, 2)\n f(~p) := (true, 3)\n p}',
+        '{let mut f = match true {true -> fn (mut ~p) ~p; false -> fn (mut ~(x, y)) ~(x, y)}\n let mut p = (1, 2)\n f(~p) := (true, 3)\n p}',
     );
     expect(() =>
         compileConcreteProgram(p, cTestTarget('test'), [

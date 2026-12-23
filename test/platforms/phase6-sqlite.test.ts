@@ -116,7 +116,6 @@ function request(
         sourceId: file,
         target,
         typeErrors: 'strict',
-        mode: 'dual',
         resolveTarget: target === 'ts' ? fixedTarget.ts : () => detectTarget(target as 'native'),
         ...extra,
     } as PlatformProjectRequest;
@@ -435,7 +434,7 @@ describe('the type checker rejects the leaky variants', () => {
     });
     for (const name of cases) {
         const file = join(leakyDir, name);
-        const expected = /^\/\/ rejected: ([a-z-]+)\./.exec(readFileSync(file, 'utf8'))![1]!;
+        const expected = /^\/\/ rejected: ([a-z-]+)\./m.exec(readFileSync(file, 'utf8'))![1]!;
         it(`rejects ${name} with ${expected} on both adapters`, () => {
             for (const target of targets) expect(codeOf(file, target)).toBe(expected);
         });

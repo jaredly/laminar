@@ -44,12 +44,12 @@ const bytes = (text: string): Uint8Array => encoder.encode(text);
 
 const SCALAR_MODULE = `type Lookup := {}
 impl Lookup {
-    plain :: (Int) => Int
-    fn plain(n) { n }
+    plain :: (mut Int) => mut Int
+    fn plain(mut n) { n }
 }
 
-appPlain :: (Int) => Int
-fn appPlain(n) { Lookup.plain(n) }
+appPlain :: (mut Int) => mut Int
+fn appPlain(mut n) { Lookup.plain(n) }
 `;
 
 const ALL_PROFILES: readonly BoundaryProfile[] = [

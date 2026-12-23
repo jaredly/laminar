@@ -24,35 +24,35 @@ const structuralRecords = (source: string): string =>
 
 const SCALAR_MODULE = `type Lookup := {}
 impl Lookup {
-    plain :: (Int) => Int
-    fn plain(n) { n }
+    plain :: (mut Int) => mut Int
+    fn plain(mut n) { n }
 }
 
-appPlain :: (Int) => Int
-fn appPlain(n) { Lookup.plain(n) }
+appPlain :: (mut Int) => mut Int
+fn appPlain(mut n) { Lookup.plain(n) }
 `;
 
 const UNION_LIST_MODULE = `type HostError = [Broken(String), Rejected([Found(String), Missing])]
 type Lookup := {}
 impl Lookup {
-    bytes :: ([Bytes(Vector(U8)), Empty]) => [Bytes(Vector(U8)), Empty]
-    fn bytes(value) { value }
-    pair :: ([Pair(String, String, Int), None]) => [Pair(String, String, Int), None]
-    fn pair(value) { value }
-    record :: ({first: String, id: Int, hit: [Found(String), Missing]}) => {first: String, id: Int, hit: [Found(String), Missing]}
-    fn record(value) { value }
-    nested :: ([Outer([Inner(String, Int), Nothing]), Bare(String)]) => [Outer([Inner(String, Int), Nothing]), Bare(String)]
-    fn nested(value) { value }
+    bytes :: (mut [Bytes(Vector(U8)), Empty]) => mut [Bytes(Vector(U8)), Empty]
+    fn bytes(mut value) { value }
+    pair :: (mut [Pair(String, String, Int), None]) => mut [Pair(String, String, Int), None]
+    fn pair(mut value) { value }
+    record :: (mut {first: String, id: Int, hit: [Found(String), Missing]}) => mut {first: String, id: Int, hit: [Found(String), Missing]}
+    fn record(mut value) { value }
+    nested :: (mut [Outer([Inner(String, Int), Nothing]), Bare(String)]) => mut [Outer([Inner(String, Int), Nothing]), Bare(String)]
+    fn nested(mut value) { value }
 }
 
-appBytes :: ([Bytes(Vector(U8)), Empty]) => [Bytes(Vector(U8)), Empty]
-fn appBytes(value) { Lookup.bytes(value) }
-appPair :: ([Pair(String, String, Int), None]) => [Pair(String, String, Int), None]
-fn appPair(value) { Lookup.pair(value) }
-appRecord :: ({first: String, id: Int, hit: [Found(String), Missing]}) => {first: String, id: Int, hit: [Found(String), Missing]}
-fn appRecord(value) { Lookup.record(value) }
-appNested :: ([Outer([Inner(String, Int), Nothing]), Bare(String)]) => [Outer([Inner(String, Int), Nothing]), Bare(String)]
-fn appNested(value) { Lookup.nested(value) }
+appBytes :: (mut [Bytes(Vector(U8)), Empty]) => mut [Bytes(Vector(U8)), Empty]
+fn appBytes(mut value) { Lookup.bytes(value) }
+appPair :: (mut [Pair(String, String, Int), None]) => mut [Pair(String, String, Int), None]
+fn appPair(mut value) { Lookup.pair(value) }
+appRecord :: (mut {first: String, id: Int, hit: [Found(String), Missing]}) => mut {first: String, id: Int, hit: [Found(String), Missing]}
+fn appRecord(mut value) { Lookup.record(value) }
+appNested :: (mut [Outer([Inner(String, Int), Nothing]), Bare(String)]) => mut [Outer([Inner(String, Int), Nothing]), Bare(String)]
+fn appNested(mut value) { Lookup.nested(value) }
 `;
 
 const RECURSIVE_MODULE = `type HostError = [Broken(String), Bad(Lookup.Tree)]
@@ -60,27 +60,27 @@ type Lookup := {}
 impl Lookup {
     type Tree := [Leaf(Int), Branch(List(Tree))]
     type Chain := [End, Link(Int, Chain)]
-    tree :: (Tree) => Tree
-    fn tree(t) { t }
-    chain :: (Chain) => Chain
-    fn chain(c) { c }
-    failing :: (Int) ={HostError}> Tree
-    fn failing(n) { Leaf(n) }
+    tree :: (mut Tree) => mut Tree
+    fn tree(mut t) { t }
+    chain :: (mut Chain) => mut Chain
+    fn chain(mut c) { c }
+    failing :: (mut Int) ={HostError}> mut Tree
+    fn failing(mut n) { Leaf(n) }
 }
 
-appTree :: (Lookup.Tree) => Lookup.Tree
-fn appTree(t) { Lookup.tree(t) }
-appChain :: (Lookup.Chain) => Lookup.Chain
-fn appChain(c) { Lookup.chain(c) }
-appFailing :: (Int) => [Ok(Lookup.Tree), Broken(String)]
-fn appFailing(n) {
+appTree :: (mut Lookup.Tree) => mut Lookup.Tree
+fn appTree(mut t) { Lookup.tree(t) }
+appChain :: (mut Lookup.Chain) => mut Lookup.Chain
+fn appChain(mut c) { Lookup.chain(c) }
+appFailing :: (mut Int) => mut [Ok(Lookup.Tree), Broken(String)]
+fn appFailing(mut n) {
     try { Ok(Lookup.failing(n)) } catch {
-        Broken(message) -> Broken(message)
-        Bad(tree) -> Ok(tree)
+        mut Broken(message) -> Broken(message)
+        mut Bad(tree) -> Ok(tree)
     }
 }
-echoTree :: (Lookup.Tree) => Lookup.Tree
-fn echoTree(t) { t }
+echoTree :: (mut Lookup.Tree) => mut Lookup.Tree
+fn echoTree(mut t) { t }
 `;
 
 const HOSTED_MODULE = `
@@ -101,24 +101,24 @@ impl Host {
         inner: Inner,
         empty: Empty
     }
-    transform :: (Payload) ={HostError, !Stdout}> Payload
-    fn transform(value) { value }
-    failWith :: (U32) ={HostError}> ()
-    fn failWith(n) { () }
-    noop :: () => ()
+    transform :: (mut Payload) ={HostError, !Stdout}> mut Payload
+    fn transform(mut value) { value }
+    failWith :: (mut U32) ={HostError}> mut ()
+    fn failWith(mut n) { () }
+    noop :: () => mut ()
     fn noop() { () }
 }
 
-run :: (Host.Payload) ={HostError}> Host.Payload
-fn run(value) { Host.transform(value) }
+run :: (mut Host.Payload) ={HostError}> mut Host.Payload
+fn run(mut value) { Host.transform(value) }
 
-recover :: (U32) => {ok: Bool, code: Int, message: String}
-fn recover(n) {
+recover :: (mut U32) => mut {ok: Bool, code: Int, message: String}
+fn recover(mut n) {
     try {
         Host.failWith(n)
         {ok: true, code: 0, message: ""}
     } catch {
-        BadRecord(e) -> {ok: false, code: Int.fromInteger(e.code), message: e.message}
+        mut BadRecord(e) -> {ok: false, code: Int.fromInteger(e.code), message: e.message}
         Empty -> {ok: false, code: 999, message: "empty"}
     }
 }

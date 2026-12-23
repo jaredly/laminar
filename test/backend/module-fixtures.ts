@@ -2,12 +2,12 @@ import { MemoryModuleHost } from '@/src/modules.ts';
 export const stackModule = `type Stack(a) := List(a)
 impl Stack {
  fn empty() { Stack.([]) }
- fn push(stack, item) { let Stack.(items) = stack
+ fn push(mut stack, mut item) { let mut Stack.(items) = stack
  Stack.([item, ...items]) }
- fn of(items) { fill(empty(), items) }
+ fn of(mut items) { fill(empty(), items) }
 }
-fn fill(stack, items) { match items { [] -> stack
- [item, ...rest] -> fill(Stack.push(stack, item), rest) } }
+fn fill(mut stack, mut items) { match items { [] -> stack
+ mut [item, ...rest] -> fill(Stack.push(stack, item), rest) } }
 test "same" { assertEqual(fill(Stack.empty(), []), Stack.empty()) }
 rejects "type-mismatch" { 1 + true }`;
 export const moduleOptions = (files: Record<string, string> = {}) => ({
@@ -16,18 +16,17 @@ export const moduleOptions = (files: Record<string, string> = {}) => ({
 });
 export const moduleSamples: {
     name: string;
-    mode: 'pure' | 'dual';
     files: Record<string, string>;
     source: string;
     expected: unknown;
     /** Equivalent qualification, checked for identical direct targets and execution. */
     qualifiedSource?: string;
-    linearError?: string;
+    linearError?: 'dependencies' | 'shared reads';
     compiledExpected?: unknown;
 }[] = [
     {
         name: 'generic recursion, nested records/unions and equal basenames',
-        mode: 'pure' as const,
+        linearError: 'shared reads',
         files: {
             '/app/left/Cell.lm': `type Cell := []
 impl Cell { type Box := { value: Int }
@@ -46,8 +45,7 @@ import right/Cell as B
     },
     {
         name: 'structural needs and throws across modules',
-        mode: 'pure' as const,
-        linearError: 'does not support dependencies yet',
+        linearError: 'dependencies',
         files: {
             '/app/Config.lm': 'type Config := []\nimpl Config { fn read() { #setting + 1 } }',
             '/app/Failure.lm': 'type Failure := []\nimpl Failure { fn fail(n) { throw Oops(n) } }',
@@ -60,7 +58,6 @@ import Failure
     },
     {
         name: 'transparent linear resource through a transitive interface',
-        mode: 'dual' as const,
         files: {
             '/app/Ticket.lm': 'type linear Ticket := Int',
             '/app/Facade.lm': `import Ticket
@@ -78,16 +75,15 @@ import Failure
 ];
 
 // Both policies use the same public bindings and native contracts.
-for (const mode of ['pure', 'dual'] as const) {
-    const mutable = mode === 'dual' ? 'mut ' : '';
+{
     moduleSamples.push({
-        name: `${mode}: qualified builtin members across a diamond import`,
-        mode,
+        name: `qualified builtin members across a diamond import`,
+        linearError: 'shared reads',
         files: {
             '/app/Builtins.lm': `type Builtins := []
 impl Builtins {
- fn make(n, item) { Vector.array(n, ${mode === 'dual' ? 'dup(item)' : 'dup(~item)'}) }
- fn count(${mutable}~v) { Vector.size(~v) }
+ fn make(n, item) { Vector.array(n, dup(item)) }
+ fn count(mut ~v) { Vector.size(~v) }
  fn letters(s) { String.charList(s) }
 }`,
             '/app/Left.lm': `import Builtins
@@ -95,16 +91,16 @@ impl Builtins {
  impl Left { fn make(n, item) { Builtins.make(n, item) } }`,
             '/app/Right.lm': `import Builtins
  type Right := []
- impl Right { fn count(${mutable}~v) { Builtins.count(~v) }
+ impl Right { fn count(mut ~v) { Builtins.count(~v) }
  fn letters(s) { Builtins.letters(s) } }`,
         },
         source: `import Left
 import Right
 try {
  let make = Left.make
- let ${mutable}v = make(3, 7)
+ let mut v = make(3, 7)
  let makeWords = Vector.array
- let ${mutable}words = makeWords(2, "word")
+ let mut words = makeWords(2, "word")
  let measure = Vector.size
  let n = { let cut = Vector.slice
    let s = ~cut(1, 3, ~v)
@@ -123,7 +119,6 @@ try {
 }
 moduleSamples.push({
     name: 'dual: qualified vector views preserve linear elements after failure',
-    mode: 'dual',
     files: { '/app/Ticket.lm': 'type linear Ticket := Int' },
     source: `import Ticket
 { let mut v = [:Ticket.(1), Ticket.(2):]
@@ -143,11 +138,11 @@ moduleSamples.push({
 export const opaqueSentinel = 'opaque-fixture-backing-7341';
 export const tokenModule = `type opaque Token(a) := a
 impl Token { derive eq
- fn make(value) { Token.(value) }
- fn reveal(Token.(value)) { value }
- fn sameFile(value) { Token.(value) }
+ fn make(mut value) { Token.(value) }
+ fn reveal(mut Token.(value)) { value }
+ fn sameFile(mut value) { Token.(value) }
  fn secret() { Token.("${opaqueSentinel}") }
- fn touch(~Token.(value)) { () }
+ fn touch(mut ~Token.(value)) { () }
 }`;
 export const resourceModule = `type linear opaque Resource := { payload: Int }
 impl Resource {
@@ -165,7 +160,7 @@ impl Resource {
 moduleSamples.push(
     {
         name: 'opaque optimized wrappers, generic imported helpers and nested results',
-        mode: 'pure',
+        linearError: 'shared reads',
         files: {
             '/app/Token.lm': tokenModule,
             '/app/Helper.lm':
@@ -178,7 +173,6 @@ import Helper
     },
     {
         name: 'opaque equal case names retain distinct nominal identities',
-        mode: 'pure',
         files: {
             '/app/Token.lm': `type opaque Token := [Same(String)]
 impl Token { fn make() { Token.Same("${opaqueSentinel}") } }`,
@@ -190,8 +184,7 @@ impl Visible { fn make() { Visible.Same(3) } }`,
     },
     {
         name: 'opaque caught assertion strings and errors redact before becoming strings',
-        mode: 'pure',
-        linearError: 'native `assertEqual`',
+        linearError: 'shared reads',
         files: {
             '/app/Token.lm': tokenModule,
             '/app/Helper.lm': `type Helper := []
@@ -207,7 +200,7 @@ try { throw Wrapped(Token.make("${opaqueSentinel}")) } catch { Wrapped(t) -> [t]
     },
     {
         name: 'linear opaque resource whole borrowing, transfer and close',
-        mode: 'dual',
+        linearError: 'shared reads',
         files: { '/app/Resource.lm': resourceModule },
         source: `import Resource as R
 { let mut resource = R.make()
@@ -221,18 +214,17 @@ try { throw Wrapped(Token.make("${opaqueSentinel}")) } catch { Wrapped(t) -> [t]
 moduleSamples.push(
     {
         name: 'opaque containers, borrowed restoration and same-name disambiguation',
-        mode: 'pure',
         files: { '/app/left/Token.lm': tokenModule, '/app/right/Token.lm': tokenModule },
         source: `import left/Token as A
 import right/Token as B
-{ let t = A.make("${opaqueSentinel}")
+{ let mut t = dup(A.make("${opaqueSentinel}"))
  A.touch(~t)
  ([:!t,!t:], B.make("${opaqueSentinel}"), [t]) }`,
         expected: [['<Token#1>', '<Token#1>'], '<Token#2>', ['<Token#1>']],
     },
     {
         name: 'linear opaque captured resource consumed before checked throw',
-        mode: 'dual',
+        linearError: 'shared reads',
         files: { '/app/Resource.lm': resourceModule },
         source: `import Resource as R
 { let mut r = R.make()
@@ -245,14 +237,12 @@ import right/Token as B
 moduleSamples.push(
     {
         name: 'opaque direct entry result',
-        mode: 'pure',
         files: { '/app/Token.lm': tokenModule },
         source: 'import Token\nToken.secret()',
         expected: '<Token>',
     },
     {
         name: 'opaque zero-payload single-case entry',
-        mode: 'pure',
         files: {
             '/app/Token.lm':
                 'type opaque Token := [Ready]\nimpl Token { fn make() { Token.Ready } }',
@@ -265,7 +255,6 @@ moduleSamples.push(
 moduleSamples.push(
     {
         name: 'linear opaque resource closes on checked-error unwind',
-        mode: 'dual',
         files: { '/app/Resource.lm': resourceModule },
         source: `import Resource as R
 { let mut closed = 0
@@ -277,7 +266,6 @@ moduleSamples.push(
     },
     {
         name: 'opaque node inside transparent nominal output',
-        mode: 'pure',
         files: { '/app/Token.lm': tokenModule },
         source: 'import Token as T\ntype Holder := List(T(String))\nHolder.([T.secret()])',
         expected: { kind: 'variant', name: 'Holder', items: [['<Token>']] },
@@ -285,16 +273,15 @@ moduleSamples.push(
 );
 
 // Receiver spelling must reach the same direct definitions and backend contracts as qualification.
-for (const mode of ['pure', 'dual'] as const) {
-    const mutable = mode === 'dual' ? 'mut ' : '';
+{
     const prefix = `import Box as B
-fn counted(${mutable}~count, n) { count := !count + 1
+fn counted(mut ~count, n) { count := !count + 1
  B.make(n) }
 `;
     moduleSamples.push(
         {
-            name: `${mode}: method chains, opaque generics, native receivers and single evaluation`,
-            mode,
+            name: `method chains, opaque generics, native receivers and single evaluation`,
+            linearError: 'shared reads',
             files: {
                 '/app/Box.lm': `type opaque Box(a) := a
 impl Box {
@@ -303,13 +290,13 @@ impl Box {
  fn get(Box.(value)) { value }
 }`,
             },
-            source: `${prefix}{ let ${mutable}count = 0
+            source: `${prefix}{ let mut count = 0
  let n = counted(~count, 3).map(fn (n) { n * 2 }).get()
  let text = B.make("word").get()
  let rounded = try { let x = 2.6
  x.round() } catch { IntConversion(_) -> 0 }
  (n, text, count, "abc".charList(), rounded) }`,
-            qualifiedSource: `${prefix}{ let ${mutable}count = 0
+            qualifiedSource: `${prefix}{ let mut count = 0
  let n = B.get(B.map(counted(~count, 3), fn (n) { n * 2 }))
  let text = B.get(B.make("word"))
  let rounded = try { let x = 2.6
@@ -318,8 +305,8 @@ impl Box {
             expected: [6, 'word', 1, ['a', 'b', 'c'], 3],
         },
         {
-            name: `${mode}: recursive same-name receiver methods`,
-            mode,
+            name: `recursive same-name receiver methods`,
+            linearError: 'shared reads',
             files: {},
             source: `type Tree := [Leaf, Node(Forest)]
 type Forest := [Empty, Cons(Tree, Forest)]
@@ -333,22 +320,21 @@ Tree.Node(Forest.Cons(Tree.Leaf, Forest.Cons(Tree.Node(Forest.Cons(Tree.Leaf, Fo
             expected: 2,
         },
         {
-            name: `${mode}: methods preserve needs, checked-error restoration and lens results`,
-            mode,
+            name: `methods preserve needs, checked-error restoration and lens results`,
+            linearError: 'dependencies',
             files: {},
-            linearError: 'does not support dependencies yet',
             source: `type Flag := Bool
 impl Flag {
- fn pick(Flag.(f), ${mutable}~a, ${mutable}~b) ~{ match f { true -> a; false -> b } }
+ fn pick(Flag.(f), mut ~a, mut ~b) ~{ match f { true -> a; false -> b } }
 }
 type Counter := Int
 impl Counter {
  fn read(Counter.(n)) { #setting + n }
- fn fail(Counter.(n), ${mutable}~x) { x := !x + n
+ fn fail(Counter.(n), mut ~x) { x := !x + n
  throw Oops }
 }
-{ let ${mutable}x = 1
- let ${mutable}y = 2
+{ let mut x = 1
+ let mut y = 2
  let flag = Flag.(true)
  flag.pick(~x, ~y) := 9
  try { Counter.(3).fail(~y) } catch { Oops -> () }
@@ -360,7 +346,7 @@ impl Counter {
 }
 moduleSamples.push({
     name: 'dual: methods transfer linear opaque ownership before a checked throw',
-    mode: 'dual',
+    linearError: 'shared reads',
     files: { '/app/Resource.lm': resourceModule },
     source: `import Resource as R
 { let mut r = R.make()
@@ -371,58 +357,53 @@ moduleSamples.push({
 });
 
 // Evidence must link members in a third module and disappear before each backend.
-for (const mode of ['pure', 'dual'] as const) {
-    /** Pure mode writes through every lens; dual mode says which. */
-    const lens = mode === 'dual' ? 'mut ' : '';
-    moduleSamples.push({
-        name: `${mode}: where evidence, forwarding, function values and determined results`,
-        mode,
-        files: {
-            '/app/Access.lm': `type Access := []
+moduleSamples.push({
+    name: 'where evidence, forwarding, function values and determined results',
+    linearError: 'shared reads',
+    files: {
+        '/app/Access.lm': `type Access := []
 impl Access {
  get :: (c) => item where [c.get : (c) => item]
  fn get(c) c.get()
  forward :: (c) => item where [c.get : (c) => item]
  fn forward(c) get(c)
 }`,
-            '/app/Box.lm': `type opaque Box(a) := a
+        '/app/Box.lm': `type opaque Box(a) := a
 impl Box { fn make(x) Box.(x)
  fn get(Box.(x)) x }`,
-        },
-        source: `import Access as A
+    },
+    source: `import Access as A
 import Box as B
 { let get = A.forward
  (get(B.make(7)) + 2, A.get(B.make(true)), A.get(B.make("linked"))) }`,
-        expected: [9, true, 'linked'],
-    });
-    moduleSamples.push({
-        name: `${mode}: where shared dependency and checked throws restore lenses`,
-        mode,
-        linearError: 'does not support dependencies yet',
-        files: {
-            '/app/Visit.lm': `type Visit := []
+    expected: [9, true, 'linked'],
+});
+moduleSamples.push({
+    name: 'where shared dependency and checked throws restore lenses',
+    linearError: 'dependencies',
+    files: {
+        '/app/Visit.lm': `type Visit := []
 impl Visit {
- run :: (a, ${lens}~Int) ={e}> Int where [a.visit : (a, ${lens}~Int) ={e}> Int]
- fn run(x, ${lens}~n) x.visit(~n)
+ run :: (a, mut ~Int) ={e}> Int where [a.visit : (a, mut ~Int) ={e}> Int]
+ fn run(x, mut ~n) x.visit(~n)
 }`,
-            '/app/Counter.lm': `type Counter := Int
-impl Counter { fn visit(Counter.(n), ${lens}~x) {
- x := !x + ${mode === 'pure' ? '!n' : 'dup(n)'}
+        '/app/Counter.lm': `type Counter := Int
+impl Counter { fn visit(Counter.(n), mut ~x) {
+ x := !x + dup(n)
  if #fail then { throw Failed(n) } else !x
 } }`,
-        },
-        source: `import Visit
+    },
+    source: `import Visit
 import Counter
-{ let ${mode === 'dual' ? 'mut ' : ''}x = 1
+{ let mut x = 1
  inject fail = true
  let result = try Visit.run(Counter.(4), ~x) catch { Failed(n) -> n }
  (x, result) }`,
-        expected: [5, 4],
-    });
-}
+    expected: [5, 4],
+});
 moduleSamples.push({
-    name: 'dual: where owned argument transfers a linear opaque resource',
-    mode: 'dual',
+    name: 'where owned argument transfers a linear opaque resource',
+    linearError: 'shared reads',
     files: {
         '/app/Apply.lm': `import Resource
 type Apply := []

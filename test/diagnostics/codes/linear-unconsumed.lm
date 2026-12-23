@@ -1,4 +1,3 @@
-// laminar: dual
 type linear Fd := Float
 {let mut f = Fd.(1)
  2}

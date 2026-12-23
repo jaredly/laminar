@@ -5,7 +5,6 @@
 import { CompileError } from './core/errors.ts';
 import type { SourceUnit } from './sources.ts';
 import type { HeaderItem } from './frontend/ast.ts';
-import type { Mode } from './frontend/mode.ts';
 import type { TypeErrorMode } from './frontend/policy.ts';
 import type { SynthesizeEntryOptions } from './document-cells.ts';
 import type { ImportRequest, ModuleHost } from './module-graph.ts';
@@ -19,6 +18,8 @@ import type { CompilerServiceBindings, ResolvedPlatformSelection } from './runti
  * changes how a unit is checked once loaded, so it is not part of the check's fingerprint.
  */
 export type GraphOptions = {
+    /** Rewrite the single-file teaching syntax in the application root before checking. */
+    pure?: boolean;
     host?: ModuleHost;
     /** Directory that slash-path imports resolve against. */
     sourceRoot?: string;
@@ -43,9 +44,8 @@ export type GraphOptions = {
     moduleInterfaces?: ReadonlyMap<string, ModuleInterface>;
 };
 
-/** How a checked program is read: its language mode, integer policy and error handling. */
+/** How a checked program is read: its integer policy and error handling. */
 export type CheckOptions = {
-    mode?: Mode;
     ints?: 'default' | 'exact';
     /** Strict is the default; deferral only recovers regions with a declared executable interface. */
     typeErrors?: TypeErrorMode;
@@ -132,6 +132,7 @@ export function splitOptions(options: SourceOptions, requiredFor?: string): Spli
         );
     return {
         graph: {
+            pure: options.pure,
             host: options.host,
             sourceRoot: options.sourceRoot,
             resolveImport: options.resolveImport,
@@ -143,7 +144,6 @@ export function splitOptions(options: SourceOptions, requiredFor?: string): Spli
             moduleInterfaces: options.moduleInterfaces,
         },
         check: {
-            mode: options.mode,
             ints: options.ints,
             typeErrors: options.typeErrors,
             published: options.published,

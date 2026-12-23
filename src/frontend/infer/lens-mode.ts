@@ -15,26 +15,15 @@ import {
 } from '../types.ts';
 
 /**
- * The mode a written lens type has. In dual mode a bare `~A` is read-only, `mut ~A` is a
- * writable borrow and `own ~A` is owned. The pure language keeps its older spelling, which
- * has no read-only lens: `~A` is a writable borrow and `mut ~A` is owned. (`own` is dual-only,
- * which the annotation reports.)
+ * The mode a written lens type has: a bare `~A` is read-only, `mut ~A` is a writable borrow
+ * and `own ~A` is owned.
  */
-export function annotatedLensMode(
-    dual: boolean | undefined,
-    access: (Type & { type: 'lens' })['access'],
-): Ty {
-    if (!dual) return access === 'mut' ? OWN_LENS : WRITE_LENS;
-    return access === 'own' ? OWN_LENS : access === 'mut' ? WRITE_LENS : READ_LENS;
-}
-
-/** Whether a written lens type is an owned one: `own ~A` in dual mode, `mut ~A` in pure. */
-export const writesOwnedLens = (dual: boolean | undefined, t: Type & { type: 'lens' }): boolean =>
-    t.access === (dual ? 'own' : 'mut');
+export const annotatedLensMode = (access: (Type & { type: 'lens' })['access']): Ty =>
+    access === 'own' ? OWN_LENS : access === 'mut' ? WRITE_LENS : READ_LENS;
 
 /**
- * The mode a lens parameter written `~x`, `mut ~x` or `own ~x` has. The dual-mode desugar
- * decides it, so a parameter of the pure language has no mark and is a writable borrow.
+ * The mode a lens parameter written `~x`, `mut ~x` or `own ~x` has. `desugarPlain`
+ * decides it.
  */
 export const parameterLensMode = (a: FnArg): Ty =>
     a.lensMode === 'own' ? OWN_LENS : a.lensMode === 'read' ? READ_LENS : WRITE_LENS;

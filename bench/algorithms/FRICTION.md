@@ -1,6 +1,6 @@
 # Capability audit and backlog
 
-Baseline: the worktree's parent revision (recorded by each run); dual source mode for workloads (pure integer probe),
+Baseline: the worktree's parent revision (recorded by each run); ordinary source for workloads (integer probe),
 no lens specialization; downstream C uses explicit `-O2`. `compileSource` does not
 accept an emitter `optimize` switch. Do not infer emitter settings from build flags.
 
@@ -29,7 +29,7 @@ Queue borrowing example: `{ let (buf, _, count) = ~q; if full then grow(~q) }`
 (where statements are newline separated) gets `use-while-borrowed`: the aliases
 keep q exclusively borrowed. Workaround: `full(~q)` returns a Bool and releases
 its aliases before `grow(~q)`. This helper is a language-rule workaround, not
-evidence of copying. In dual mode, shared scalar results also need explicit
+evidence of copying. Shared scalar results also need explicit
 `dup(...)` on assignment into owned vector slots.
 
 F8 (resolved since this audit by [read-before-write assignment](../../docs/compiler.md#assigning-from-the-vector-being-assigned-to); the original sources keep the workaround so the measurements stay comparable; heap-indexed measures the direct assignment). As audited, an awkward language rule: `buf[i] := dup(~buf[j])` is rejected with

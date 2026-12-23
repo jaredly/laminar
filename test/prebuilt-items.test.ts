@@ -313,7 +313,7 @@ describe('the precompiled examples', () => {
                 try {
                     return checkPlaygroundSource(
                         example.source,
-                        { typeErrors: 'defer', path: example.path, session },
+                        { typeErrors: 'defer', path: example.path, session, pure: example.pure },
                         true,
                     );
                 } catch (error) {

@@ -1,4 +1,3 @@
-// laminar: dual
 // a small concurrent web server: every connection is served by its own task, and at most
 // eight are open at once.
 // run it with `bun cli/laminar.ts run examples/server-bounded.lm --target go`, then try

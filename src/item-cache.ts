@@ -272,8 +272,8 @@ const remembered = (value: object, render: () => string): string => {
  * Without these a hit can be wrong: `preparePlatformProject` checks twice, first with
  * provisional and then with validated service bindings, and those change the platform modules'
  * elaborations (found with `demo-net`, a platform with `runtime.slots`). `typeErrors` decides
- * whether a top-level expression may throw beyond the entry's empty row, the policy decides
- * what `mut` and linear types mean, and `ints` how an integer literal is read.
+ * whether a top-level expression may throw beyond the entry's empty row. The integer policy
+ * determines how literals are read.
  *
  * Service bindings and the platform selection are immutable once built, so each object is
  * rendered once and remembered.
@@ -281,14 +281,13 @@ const remembered = (value: object, render: () => string): string => {
 export function optionsFingerprint(
     check: CheckOptions,
     authority: PlatformAuthority,
-    graph: { policy: unknown; ints: unknown },
+    graph: { ints: unknown },
 ): string {
     const { serviceBindings, selection, effectAliases } = authority;
     return stringify([
         check.typeErrors ?? null,
         authority.selected ?? null,
         check.published ?? null,
-        graph.policy,
         graph.ints,
         serviceBindings
             ? remembered(serviceBindings, () => stringify(withoutCounters([...serviceBindings])))

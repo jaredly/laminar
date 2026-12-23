@@ -123,6 +123,7 @@ export class CheckerClient {
         source: string;
         backend: Backend;
         path?: string;
+        pure?: boolean;
         example?: string;
     }): Promise<Inspection | undefined> {
         const outcome = await this.#queue.submit({ kind: 'inspect', ...request });
@@ -140,12 +141,14 @@ export class CheckerClient {
     async check(request: {
         source: string;
         path?: string;
+        pure?: boolean;
         accepted: readonly ReplFragment[];
         args?: unknown;
     }): Promise<CheckOutcome | undefined> {
         const outcome: RequestOutcome<CheckerReply> = await this.#queue.submit({
             kind: 'check',
             source: request.source,
+            ...(request.pure ? { pure: true } : {}),
             ...(request.path !== undefined ? { path: request.path } : {}),
             accepted: [...request.accepted],
             ...(request.args !== undefined ? { args: request.args } : {}),

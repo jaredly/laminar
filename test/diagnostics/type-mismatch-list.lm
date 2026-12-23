@@ -1,4 +1,4 @@
 {
-    let xs = [1, "a"]
+    let mut xs = [1, "a"]
     xs
 }

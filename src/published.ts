@@ -25,10 +25,8 @@ import type { Diagnostic } from './diagnostics.ts';
 type Position = 'parameter' | 'result' | 'other';
 
 /** What a written type leaves to inference, each said once. */
-function omissions(written: Type, types: TypeDefinitions, dual: boolean): string[] {
+function omissions(written: Type, types: TypeDefinitions): string[] {
     const found = new Set<string>();
-    /** An owned lens is written `own ~A` in dual mode, `mut ~A` in the pure language. */
-    const owned = (t: Type & { type: 'lens' }) => t.access === (dual ? 'own' : 'mut');
     const walk = (t: Type, position: Position, via: string, seen: ReadonlySet<string>): void => {
         const missing = (what: string) => found.add(`${what}${via}`);
         const each = (items: readonly Type[]) =>
@@ -65,9 +63,12 @@ function omissions(written: Type, types: TypeDefinitions, dual: boolean): string
                 return each(t.cases.flatMap((c) => c.args));
             case 'lens':
                 // A borrowed parameter is never ended by who has it, so has no effects.
-                if (!t.effects && (position === 'result' || (position === 'parameter' && owned(t))))
+                if (
+                    !t.effects &&
+                    (position === 'result' || (position === 'parameter' && t.access === 'own'))
+                )
                     missing(
-                        `${position === 'result' ? 'a lens result' : dual ? 'an `own ~` parameter' : 'a `mut ~` parameter'} has no \`!\` suffix`,
+                        `${position === 'result' ? 'a lens result' : 'an `own ~` parameter'} has no \`!\` suffix`,
                     );
                 return each([t.left, ...(t.right ? [t.right] : [])]);
             case 'fn':
@@ -114,14 +115,14 @@ const isBorrowed = (mode: Ty): boolean =>
     mode.tag === 'con' && (mode.name === WRITE_LENS_NAME || mode.name === READ_LENS_NAME);
 
 /** The signature that states what was inferred, as it is written before the definition. */
-function inferred(name: string, scheme: Scheme, constant: boolean, marks: boolean): string[] {
+function inferred(name: string, scheme: Scheme, constant: boolean): string[] {
     // A constant's signature is the type of its value.
     const body =
         constant && scheme.body.tag === 'fn' && scheme.body.result.tag === 'plain'
             ? scheme.body.result.value
             : scheme.body;
     // `where` clauses cannot be written yet: a body's requirements are always inferred.
-    const [type, where] = printType(writable(body), scheme, marks).split(' where ');
+    const [type, where] = printType(writable(body), scheme).split(' where ');
     return [
         `write the signature \`${name} :: ${type}\``,
         ...(where
@@ -145,7 +146,6 @@ export function inferredExports(options: {
     publicName: (path: string) => string;
     values: ReadonlyMap<string, { scheme: Scheme }>;
     types: TypeDefinitions;
-    marks: boolean;
     /** The identities of the types that this file has a name for. */
     named: ReadonlySet<string>;
 }): Diagnostic[] {
@@ -167,7 +167,7 @@ export function inferredExports(options: {
         if (exported.kind === 'type') {
             const definition = options.types.get(exported.identity);
             if (definition?.kind !== 'alias') continue;
-            const missing = omissions(definition.body, options.types, options.marks);
+            const missing = omissions(definition.body, options.types);
             if (missing.length)
                 report(missing.join('; '), exported.loc, [
                     'give every arrow `={...}>` with a `!` term, as in `() ={![]}> ()`',
@@ -181,9 +181,7 @@ export function inferredExports(options: {
         // own arrow is not something anyone wrote.
         const written =
             exported.constant && signature?.ann.type === 'fn' ? signature.ann.body : signature?.ann;
-        const missing = written
-            ? omissions(written, options.types, options.marks)
-            : ['it has no signature'];
+        const missing = written ? omissions(written, options.types) : ['it has no signature'];
         if (!missing.length) continue;
         const unnamed = new Set<string>();
         mapType(value.scheme.body, (t) => {
@@ -193,7 +191,7 @@ export function inferredExports(options: {
             return undefined;
         });
         report(missing.join('; '), signature?.name.loc ?? exported.loc, [
-            ...inferred(path.split('.').at(-1)!, value.scheme, exported.constant, options.marks),
+            ...inferred(path.split('.').at(-1)!, value.scheme, exported.constant),
             ...[...unnamed].map(
                 (name) =>
                     `\`${name}\` has no name in this file: import the module that declares it, and write the name the import gives`,

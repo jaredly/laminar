@@ -189,7 +189,6 @@ export function checkPlatformApplication(
 export function resolveRuntimeServices(
     config: SourceUnit,
     runtimeTable: PlatformAdapter['runtimeServices'],
-    dual: boolean,
     modules: readonly string[],
     extras: readonly SourceUnit[],
 ): {
@@ -233,7 +232,7 @@ export function resolveRuntimeServices(
             return id;
         });
         try {
-            serviceScheme(binding.service, effects, dual);
+            serviceScheme(binding.service, effects);
         } catch (error) {
             fail(config, 'runtime-services', String(error));
         }
@@ -249,14 +248,14 @@ export function resolveRuntimeServices(
         slots[slot as TaskServiceSlot] = operation;
         compilerBindings.set(slot, {
             definition: operation,
-            scheme: serviceScheme(binding.service, binding.effects, dual),
+            scheme: serviceScheme(binding.service, binding.effects),
             service: binding.service,
         });
     }
     for (const [operation, binding] of resolvedServices)
         compilerBindings.set(`#runtime/${operation}`, {
             definition: operation,
-            scheme: serviceScheme(binding.service, binding.effects, dual),
+            scheme: serviceScheme(binding.service, binding.effects),
             service: binding.service,
         });
     return { resolvedServices, slots, compilerBindings };

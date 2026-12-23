@@ -8,14 +8,13 @@ import type { TypedProgram } from '../src/typed-ir/typed-ir.ts';
 import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
 import { legacyTaskSelection, needsLegacyTaskBindings } from './platforms/test-host.ts';
 
-const check = (text: string, mode: 'pure' | 'dual' = 'pure', files: Record<string, string> = {}) =>
+const check = (text: string, files: Record<string, string> = {}) =>
     checkProgram(
         { id: '/app/main.lm', path: '/app/main.lm', text },
         {
             host: new MemoryModuleHost(files),
-            mode,
             ...(needsLegacyTaskBindings(text) || Object.values(files).some(needsLegacyTaskBindings)
-                ? { platformSelection: legacyTaskSelection(mode === 'dual') }
+                ? { platformSelection: legacyTaskSelection() }
                 : {}),
         },
     );
@@ -63,7 +62,7 @@ describe('effects in typed IR', () => {
     it.each([
         'fn apply(g) g()\nfn h() apply(fn () sleep(1))\n{ h()\n apply(fn () 1) }',
         'fn later(g) { fn () g() }\nlater(fn () sleep(1))()',
-        'fn a(n, g) { if !n == 0 then g() else b(n - 1, g) }\nfn b(n, g) a(n, g)\na(1, fn () sleep(1))',
+        'fn a(n, g) { if n == 0 then g() else b(n - 1, g) }\nfn b(n, g) a(n, g)\na(1, fn () sleep(1))',
         'fn f() { spawn(fn () sleep(1)) }\nf()',
         'fn f() { let s = sleep\n s(1) }\nf()',
         'type T := [A(() ={!Sleep}> ())]\nfn y(t) { match t { T.A(f) -> f() } }\ny(T.A(fn () sleep(1)))',
@@ -82,7 +81,7 @@ describe('effects in typed IR', () => {
         'fn k(own ~c, x) end(~c)\ntry k(~noisy(), boom()) catch {_ -> ()}',
         'fn f(b) ~{ match b { true -> noisy()\n false -> noisy() } }\nend(~f(true))',
     ])('verifies lens ends in %s', (source) => {
-        expect(() => verifyTypedProgram(check(lenses + source, 'dual'))).not.toThrow();
+        expect(() => verifyTypedProgram(check(lenses + source))).not.toThrow();
     });
 });
 
@@ -105,7 +104,7 @@ describe('the effect verifier', () => {
         expect(() => verifyTypedProgram(silence(program(), 'f', 'signature'))).toThrow('effects');
     });
     it('puts a cleanup on whoever ends the lens', () => {
-        const checked = check(`${lenses}fn f() { let c = ~noisy()\n () }\n1`, 'dual');
+        const checked = check(`${lenses}fn f() { let c = ~noisy()\n () }\n1`);
         // The producer's own arrow does not list what its cleanup does.
         expect(signature(checked, 'noisy').effects).toBeUndefined();
         expect(() => verifyTypedProgram(silence(checked, 'f', 'functions'))).toThrow('listed');
@@ -130,7 +129,7 @@ impl Lib {
 }`,
     };
     it('carries sets and limits into the importer’s IR', () => {
-        const program = check('import Lib\n{ Lib.noisy()\n Lib.quiet(fn () ()) }', 'pure', files);
+        const program = check('import Lib\n{ Lib.noisy()\n Lib.quiet(fn () ()) }', files);
         expect(() => verifyTypedProgram(program)).not.toThrow();
         expect(signature(program, 'noisy').effects?.names).toEqual([
             compatibilityEffectAliases.get('Sleep')!,
@@ -141,9 +140,7 @@ impl Lib {
         );
     });
     it('keeps the limit of an imported declared type', () => {
-        expect(() => check('import Lib\nLib.Box.Quiet(fn () sleep(1))', 'pure', files)).toThrow(
-            'Sleep',
-        );
+        expect(() => check('import Lib\nLib.Box.Quiet(fn () sleep(1))', files)).toThrow('Sleep');
     });
 });
 

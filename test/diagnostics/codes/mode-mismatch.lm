@@ -1,1 +1,1 @@
-fn (~x) fst(~x)
+fn (mut ~x) fst(~x)

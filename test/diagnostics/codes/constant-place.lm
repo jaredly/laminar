@@ -1,4 +1,3 @@
-// laminar: dual
 const scores = [:1, 2:]
 
 fn raise() {

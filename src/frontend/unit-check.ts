@@ -42,8 +42,7 @@ import { decodeDeclarationIdentity, unitIdentity } from './identity.ts';
 import type { TypedProgram } from '../typed-ir/typed-ir.ts';
 import { TypeDiagnostic, type Scheme } from './types.ts';
 import { parseSource } from '../parse.ts';
-import type { Policy } from './mode.ts';
-import { isUnrecoverable, resolvePolicy } from './policy.ts';
+import { isUnrecoverable } from './policy.ts';
 
 /** A fault in the compiler, met while checking the item at `loc`. */
 function internalDiagnostic(source: string, loc: number, error: unknown): Diagnostic {
@@ -388,7 +387,6 @@ function checkUnit(
  */
 export type UnitCheckOptions = CheckOptions &
     PlatformAuthority & {
-        policy?: Policy;
         unitId?: string;
         interfaces?: readonly CheckedInterface[];
         outer?: Names;
@@ -415,7 +413,7 @@ export type UnitCheckOptions = CheckOptions &
  */
 export function analyzeUnit(
     source: SourceUnit,
-    options: UnitCheckOptions & { sources: SourceRegistry; policy: Policy },
+    options: UnitCheckOptions & { sources: SourceRegistry },
 ) {
     options.sources.add(source);
     try {
@@ -501,13 +499,11 @@ export function analyzeUnit(
 }
 
 export function analyze(source: string, options: UnitCheckOptions) {
-    const policy = options.policy ?? resolvePolicy(source, options.mode);
     const { items, docs } = options;
     const defer = options.typeErrors === 'defer';
     const checker = new Checker(
         undefined,
         options.unitId,
-        policy,
         options.serviceBindings,
         options.selection,
         defer,

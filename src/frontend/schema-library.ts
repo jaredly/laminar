@@ -78,8 +78,7 @@ export function schemaLibrarySource(ints: 'default' | 'exact' = 'default'): stri
             Result.Err(errors) -> Result.Err(errors)
         }
     }`;
-    return `// laminar: dual
-// The schema capability: descriptor algebra, portable Input algebra, structured validation
+    return `// The schema capability: descriptor algebra, portable Input algebra, structured validation
 // errors and the typed decode/encode bridge.
 
 type Schema(a) := {

@@ -15,7 +15,6 @@ import {
 import { BackendDiagnostic } from './backend/target.ts';
 import { splitOptions, type SplitOptions } from './check-options.ts';
 import { checkProgramTests } from './modules.ts';
-import type { Mode } from './frontend/mode.ts';
 import type { SourceOptions } from './frontend.ts';
 import type { SourceUnit } from './sources.ts';
 import { isHeader } from './frontend/ast.ts';
@@ -86,8 +85,8 @@ export function selectTestsSplit(
     ).filter((test) => test.name.includes(options.filter ?? ''));
 }
 
-export function selectTests(source: string, mode?: Mode, filter = '', options: TestOptions = {}) {
-    const split = splitOptions({ ...options, mode }, 'test checking');
+export function selectTests(source: string, filter = '', options: TestOptions = {}) {
+    const split = splitOptions(options, 'test checking');
     const { source: identity, linkStart, dependencies } = options;
     return selectTestsSplit(source, split, { source: identity, linkStart, filter, dependencies });
 }

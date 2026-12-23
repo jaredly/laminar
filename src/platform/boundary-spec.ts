@@ -41,7 +41,6 @@ export function boundarySpec(input: {
     authorizedResources: readonly string[];
     bindings: BindingFileInput | undefined;
     assembly: AssemblyInput | undefined;
-    mode: CheckOptions['mode'];
     typeErrors: CheckOptions['typeErrors'];
 }): BoundarySpec {
     const { adapter, platform } = input;
@@ -58,7 +57,7 @@ export function boundarySpec(input: {
         exports: input.exports,
         authorizedResources: [...input.authorizedResources],
         sources: input.checked.graph.sources,
-        languagePolicy: { mode: input.mode ?? 'pure', typeErrors: input.typeErrors ?? 'strict' },
+        languagePolicy: { typeErrors: input.typeErrors ?? 'strict' },
         ...(input.bindings ? { bindings: input.bindings } : {}),
         ...(input.assembly ? { assembly: input.assembly } : {}),
     };

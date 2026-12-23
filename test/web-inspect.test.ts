@@ -16,6 +16,9 @@ import { readFileSync } from 'node:fs';
 const inspectSource = (source: string, backend: Parameters<typeof inspectApplication>[1]) =>
     inspectApplication(source, backend, false);
 
+const inspectPure = (source: string, backend: Parameters<typeof inspectApplication>[1]) =>
+    inspectApplication(source, backend, false, undefined, { pure: true });
+
 it('selects TypeScript by default and runs only the REPL-capable backends', () => {
     expect(defaultBackend).toBe('ts');
     expect(Object.keys(backends)).toEqual(['reference', 'c', 'ts', 'go', 'wasm']);
@@ -30,7 +33,7 @@ it('selects TypeScript by default and runs only the REPL-capable backends', () =
 
 it('inspects on the reference backend without lowering or generated code', () => {
     const source = 'fn identity(x) {x}\n(identity(42), identity(true))';
-    const result = inspectSource(source, 'reference');
+    const result = inspectPure(source, 'reference');
     expect(result.error).toBeUndefined();
     expect(result.typed).toStartWith('typed-ir 1');
     expect(result.typed).toContain(`unit ${rootDefinition('identity')}`);
@@ -44,8 +47,8 @@ it('inspects on the reference backend without lowering or generated code', () =>
 
 it('inspects the same source across C and Go emission profiles', () => {
     const source = 'fn identity(x) {x}\n(identity(42), identity(true))';
-    const c = inspectSource(source, 'c');
-    const go = inspectSource(source, 'go');
+    const c = inspectPure(source, 'c');
+    const go = inspectPure(source, 'go');
     for (const result of [c, go]) {
         expect(result.error).toBeUndefined();
         expect(result.typed).toStartWith('typed-ir 1');
@@ -69,7 +72,7 @@ it('reports invalid source without retaining compiled output', () => {
 });
 
 it('retains checked IR when a backend has no entry to emit', () => {
-    const result = inspectSource('fn identity(x) {x}', 'go');
+    const result = inspectPure('fn identity(x) {x}', 'go');
     expect(result.error).toContain('No top-level expression');
     expect(result.typed).toContain(`unit ${rootDefinition('identity')}`);
     expect(result.linear).toContain('identity');
@@ -106,7 +109,7 @@ it('summarizes each top-level item with its inferred type and source position', 
         {
             name: 'identity',
             kind: 'function',
-            type: '(a) ={![]}> a',
+            type: '(a) ={![]}> a where Copyable(a)',
             loc: 0,
             id: rootDefinition('identity'),
         },
@@ -118,7 +121,7 @@ it('summarizes each top-level item with its inferred type and source position', 
         },
     ]);
     // A constant is for dual mode.
-    const dual = '// laminar: dual\nconst answer = 42\n{answer}';
+    const dual = 'const answer = 42\n{answer}';
     const constant = inspectSource(dual, 'c');
     expect(constant.items[0]).toEqual({
         name: 'answer',
@@ -134,11 +137,11 @@ it('summarizes each top-level item with its inferred type and source position', 
 it('abbreviates a closed row of thrown errors and keeps its cases', () => {
     const result = inspectSource('fn fail() { throw Boom }\n{0}', 'c');
     const item = result.items[0]!;
-    expect(item.type).toBe('() ={[1 Exception], ![]}> a');
+    expect(item.type).toBe('() ={[1 Exception], ![]}> mut a');
     expect(item.throws).toEqual([{ name: 'Boom', type: 'Boom' }]);
     expect(item.type.slice(item.throwsSpan![0], item.throwsSpan![1])).toBe('[1 Exception]');
     const many = inspectSource('fn fail() { throw Boom }\nfn again() { fail() }\n{0}', 'c');
-    expect(many.items[1]!.type).toBe('() ={[1 Exception], ![]}> a');
+    expect(many.items[1]!.type).toBe('() ={[1 Exception], ![]}> mut a');
 });
 
 it('traces a directly thrown case to its throw line', () => {
@@ -221,18 +224,13 @@ it('follows an uncaught `try` back to the original throw', () => {
     expect(paths[0]!.end).toEqual({ kind: 'throw', definition: rootDefinition('two') });
 });
 
-it('honors pure, dual and default-pure source modes', () => {
-    const pure = 'fn bump(~x) {x := dup(~x) + 1}\n{let x = 1\nbump(~x)\nx}';
-    for (const source of [pure, `// laminar: pure\n${pure}`]) {
-        expect(inspectSource(source, 'c').error).toBeUndefined();
-    }
-    const dual = '// laminar: dual\n{let mut x = 1\nx := 2\nx}';
+it('checks dual source by default', () => {
+    const dual = '{let mut x = 1\nx := 2\nx}';
     const dualResult = inspectSource(dual, 'go');
     expect(dualResult.error).toBeUndefined();
     expect(dualResult.linear).toBe('');
     expect(dualResult.linearError).toBeUndefined();
     expect(dualResult.typed).toContain('typed-ir 1');
-    expect(inspectSource('// laminar: unknown\n42', 'c').error).toContain('unknown-mode');
 });
 
 describe('thrown errors that arrive through a function a call is given', () => {
@@ -296,7 +294,7 @@ describe('thrown errors that arrive through a function a call is given', () => {
         ],
         [
             'a local function, which is not followed',
-            `${boom}${apply}fn h() { let g = boom\n apply(g) }`,
+            `${boom}${apply}fn h() { let mut g = boom\n apply(g) }`,
             [['`h` passes `g` to `apply`', 'unknown']],
         ],
         [
@@ -319,7 +317,7 @@ describe('thrown errors that arrive through a function a call is given', () => {
         ],
         [
             'an inline closure as a dependency',
-            '// laminar: dual\nfn h() { inject log = fn () { throw Boom }\n #log() }',
+            'fn h() { inject log = fn () { throw Boom }\n #log() }',
             [['`h` calls dependency `log`, injected as a closure', '`h` throws here', 'throw']],
         ],
     ])('%s', (_, source, expected) => expect(routes(source)).toEqual(expected));
@@ -387,7 +385,7 @@ describe('Direct Wasm inspection', () => {
     });
 
     it('reports a missing entry and keeps the checked views', () => {
-        const result = inspectApplication('fn identity(x) {x}', 'wasm', false);
+        const result = inspectPure('fn identity(x) {x}', 'wasm');
         expect(result.error).toContain('missing-entry');
         expect(result.typed).toContain(`unit ${rootDefinition('identity')}`);
         expect(result.linear).toContain('identity');
@@ -395,7 +393,7 @@ describe('Direct Wasm inspection', () => {
     });
 
     it('keeps checked and optimized IR when lowering rejects the entry', () => {
-        const result = inspectSource('fn f(x) {x}\nf', 'wasm');
+        const result = inspectPure('fn f(x) {x}\nf', 'wasm');
         expect(result.error).toContain('unsupported-representation');
         expect(result.typed).toContain(`unit ${rootDefinition('f')}`);
         expect(result.linear).toContain('f');

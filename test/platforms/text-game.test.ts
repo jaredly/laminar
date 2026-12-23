@@ -55,7 +55,6 @@ function check(file: string, text = readFileSync(file, 'utf8')) {
         sourceId: file,
         target: 'ts',
         typeErrors: 'strict',
-        mode: 'dual',
         resolveTarget: () => tsTarget('text-game'),
     });
 }
@@ -273,7 +272,6 @@ describe('text-game platform', () => {
     it('Random.below is exposed to apps and seeded by LAMINAR_SEED', () => {
         const file = tempApp(
             [
-                '// laminar: dual',
                 'app { pf: platform "../" }',
                 'import pf.Random',
                 'type State = {value: Int}',
@@ -297,7 +295,6 @@ describe('text-game platform', () => {
     it('an out-of-range random bound ends the run with the driver status 64', () => {
         const file = tempApp(
             [
-                '// laminar: dual',
                 'app { pf: platform "../" }',
                 'import pf.Random',
                 'type State = {value: Int}',
@@ -320,7 +317,6 @@ describe('text-game platform', () => {
     it('paces frames: two frames at 20 fps take at least 80 ms', async () => {
         const file = tempApp(
             [
-                '// laminar: dual',
                 'app { pf: platform "../" }',
                 'type State = {count: Int}',
                 'fps :: U32',

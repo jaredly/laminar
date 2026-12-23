@@ -170,7 +170,7 @@ Use a worker-local virtual document store; no backend service is required. The p
 
 Running programs already happens in separate workers. Keep it that way.
 
-[Simpler pure mode](simpler-pure-mode-plan.md) removes the mode pragma and the per-file mode. Do not build mode settings into the server. If pure files need support, pass the compiler's `pure` option for them.
+[Simpler pure mode](../done/simpler-pure-mode-plan.md) removes the mode pragma and the per-file mode. Do not build mode settings into the server. If pure files need support, pass the compiler's `pure` option for them.
 
 ## Delivery sequence and exit criteria
 

@@ -150,8 +150,8 @@ test('selected views preserve generic copies, returned find restoration and chec
                 source:
                     definitions +
                     `\n{
-                let x = [1,2,3]
-                let saved = dup(~x)
+                let mut x = [1,2,3]
+                let mut saved = dup(~x)
                 replace(1,8,~x)
                 replace(10,8,~x)
                 match ~find(2,~x) {
@@ -175,7 +175,7 @@ test('selected views preserve generic copies, returned find restoration and chec
             { name: 'singleton', source: exampleSource('bump').replace('[1,2,3]', '[1]') },
             {
                 name: 'checked-failure-during-focus-traversal',
-                source: `fn step(~xs) {
+                source: `fn step(mut ~xs) {
                     match ~xs {
                         [] -> ()
                         [head, ...tail] -> {
@@ -186,8 +186,8 @@ test('selected views preserve generic copies, returned find restoration and chec
                     }
                 }
                 {
-                    let x = [1,2,3,4,5]
-                    let stopped = try {
+                    let mut x = [1,2,3,4,5]
+                    let mut stopped = try {
                         step(~x)
                         false
                     } catch {Stopped -> true}

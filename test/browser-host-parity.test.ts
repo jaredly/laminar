@@ -206,7 +206,6 @@ describe('demo-io', () => {
 
 const exactPath = playground('demo-io/apps/exact.lm');
 const exactApp = (body: string) => `// laminar: ints exact
-// laminar: dual
 app { pf: platform "../" }
 import pf.Console
 import pf.Random
@@ -325,7 +324,7 @@ registerPlaygroundFiles({
     '/playground/apps/image-draw/Settings.lm': SETTINGS,
     '/playground/apps/image-draw/Mode.lm': MODE,
 });
-const imageDrawSource = `// laminar: dual\n${MAIN.replace(
+const imageDrawSource = `${MAIN.replace(
     'app { pf: platform "../pf" }',
     'app { pf: platform "../../platforms/image-draw" }',
 )}`;

@@ -1,3 +1,3 @@
-f :: (Chan(mut Int)) => ()
-fn f(c) { () }
+f :: (mut Chan(mut Int)) => mut ()
+fn f(mut c) { () }
 1

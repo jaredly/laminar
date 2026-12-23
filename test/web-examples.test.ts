@@ -105,6 +105,12 @@ it('classifies picker sources by parsed headers and entries, imports, and manife
     ]);
 });
 
+it('defaults only the pure teaching examples to Pure', () => {
+    expect(catalog['examples/pure/1-plain-fns.lm'].pure).toBe(true);
+    expect(catalog.hello.pure).toBe(false);
+    expect(catalog['benchmarks/mergesort.lm'].pure).toBe(false);
+});
+
 it('discovers new nested examples and keeps duplicate basenames distinct in sorted order', () => {
     const result = createExampleCatalog(
         {

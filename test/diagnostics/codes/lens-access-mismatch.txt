@@ -1,5 +1,5 @@
 type error [lens-access-mismatch]: `state` is read-only (`~`), but `step` takes this lens as a `mut ~` one, which it may write through. Declare `state` `mut ~`, or take a read-only lens (`~`) in the callee
-  --> codes/lens-access-mismatch.lm:3:31
+  --> codes/lens-access-mismatch.lm:2:31
     |
-  3 | fn draw(~state: ~Int) { step(~state) }
+  2 | fn draw(~state: ~Int) { step(~state) }
     |                               ^^^^^

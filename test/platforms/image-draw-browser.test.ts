@@ -30,7 +30,7 @@ registerPlaygroundFiles({
     '/playground/apps/image-draw/Settings.lm': SETTINGS,
     '/playground/apps/image-draw/Mode.lm': MODE,
 });
-const appSource = `// laminar: dual\n${MAIN.replace(
+const appSource = `${MAIN.replace(
     'app { pf: platform "../pf" }',
     'app { pf: platform "../../platforms/image-draw" }',
 )}`;

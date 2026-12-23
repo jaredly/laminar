@@ -1,4 +1,4 @@
-type Http = {get: (String) => String, put: (String, String) => String}
-type Clock = {now: () => String}
-f :: () ={Clock, Clock}> String
+type Http = {get: (mut String) => mut String, put: (mut String, mut String) => mut String}
+type Clock = {now: () => mut String}
+f :: () ={Clock, Clock}> mut String
 fn f() { #now() }

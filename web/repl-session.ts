@@ -195,6 +195,7 @@ export type ReplState = {
 };
 
 export type ReplSessionOptions = {
+    pure?: boolean;
     createWorker: () => ReplWorkerLike;
     /** What checks a candidate document for a run or reload; see `ReplDriverOptions`. */
     createPreparer: () => ReplWorkerLike;
@@ -387,6 +388,7 @@ export class ReplSession {
 
     constructor(options: ReplSessionOptions) {
         this.#options = {
+            pure: false,
             maxOutputChars: 1_000_000,
             maxEntries: defaultMaxTranscriptEntries,
             maxTranscriptChars: defaultMaxTranscriptChars,
@@ -401,6 +403,7 @@ export class ReplSession {
             platformReducer: options.platformReducer,
             timeoutMs: options.timeoutMs,
             maxOutputChars: this.#options.maxOutputChars,
+            pure: this.#options.pure,
         });
         this.#state = this.#snapshot();
         this.#unsubscribe = this.#driver.subscribe(() => this.#publish());
@@ -438,6 +441,7 @@ export class ReplSession {
                     ? { platformReducer: this.#platformReducer }
                     : {}),
                 maxOutputChars: this.#options.maxOutputChars,
+                pure: this.#options.pure,
             });
         }
         // A stopped session keeps its last screen but drops its subscription; a new Run

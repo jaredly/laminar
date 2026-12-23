@@ -203,7 +203,7 @@ describe('the command', () => {
 
 describe('the playground', () => {
     it('shows deferred errors beside what compiled', () => {
-        const result = inspectSource(`${bad}bad(1)\n()`, 'c');
+        const result = inspectSource(`${bad}bad(1)\n()`, 'c', true, undefined, { pure: true });
         expect(result.error).toContain('type-mismatch');
         expect(result.typed).toContain('trap');
         expect(result.code).toContain('laminar_trap');

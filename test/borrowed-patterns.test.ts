@@ -17,28 +17,31 @@ import { cTestTarget } from './backend/test-target.ts';
 
 for (const [source, code] of [
     [
-        '{let xs = Row.Row(1, [2])\n {let Row(h, rest) = ~xs\n {let f = ~{match true {true -> h; false -> h}}\n h := 3}}\n xs}',
+        '{let mut xs = Row.Row(1, [2])\n {let Row(h, rest) = ~xs\n {let f = ~{match true {true -> h; false -> h}}\n h := 3}}\n xs}',
         'use-while-borrowed',
     ],
     [
-        '{let xs = Row.Row(1, [2])\n {let Row(h, rest) = ~xs\n {let f = ~{match true {true -> h; false -> h}}\n f}}\n xs}',
+        '{let mut xs = Row.Row(1, [2])\n {let Row(h, rest) = ~xs\n {let f = ~{match true {true -> h; false -> h}}\n f}}\n xs}',
         'unrestored-lens',
     ],
-    ['{let xs = Row.Row(1, [2])\n {let Row(h, rest) = ~xs\n xs := []}\n xs}', 'use-while-borrowed'],
-    ['{let xs = Row.Row(1, [2])\n {let Row(h, rest) = ~xs\n h}\n xs}', 'unrestored-lens'],
-    ['{let xs = Row.Row(1, [2])\n match ~xs {Row.Row(h, rest) -> h}\n xs}', 'unrestored-lens'],
     [
-        '{let xs = [1, 2]\n match ~xs {[h, ...rest] -> {h := true\n ()}; [] -> ()}\n xs}',
+        '{let mut xs = Row.Row(1, [2])\n {let Row(h, rest) = ~xs\n xs := []}\n xs}',
+        'use-while-borrowed',
+    ],
+    ['{let mut xs = Row.Row(1, [2])\n {let Row(h, rest) = ~xs\n h}\n xs}', 'unrestored-lens'],
+    ['{let mut xs = Row.Row(1, [2])\n match ~xs {Row.Row(h, rest) -> h}\n xs}', 'unrestored-lens'],
+    [
+        '{let mut xs = [1, 2]\n match ~xs {[h, ...rest] -> {h := true\n ()}; [] -> ()}\n xs}',
         'type-mismatch',
     ],
-    ['{let xs = Row.Row(1, [2])\n {let Row(h, rest) = ~xs\n (h, h)}\n xs}', 'use-after-move'],
+    ['{let mut xs = Row.Row(1, [2])\n {let Row(h, rest) = ~xs\n (h, h)}\n xs}', 'use-after-move'],
     [
-        '{let xs = Row.Row(1, [2])\n {let Row(h, rest) = ~xs\n let f = fn () {h := 4}\n ()}\n xs}',
+        '{let mut xs = Row.Row(1, [2])\n {let Row(h, rest) = ~xs\n let mut f = fn () {h := 4}\n ()}\n xs}',
         'borrowed-capture',
     ],
-    ['{let xs = Row.Row(1, [2])\n {let Row(h, rest) = ~xs\n ()}\n h}', 'unbound-name'],
+    ['{let mut xs = Row.Row(1, [2])\n {let Row(h, rest) = ~xs\n ()}\n h}', 'unbound-name'],
     [
-        '{let xs = [1, 2]\n match ~xs {[h, ...rest] -> {h := true\n rest := []\n ()}; other -> ()}\n xs}',
+        '{let mut xs = [1, 2]\n match ~xs {[h, ...rest] -> {h := true\n rest := []\n ()}; other -> ()}\n xs}',
         'branch-state',
     ],
 ] as const)
@@ -87,8 +90,8 @@ for (const [name, source, expected] of samples)
 it('rejects a refutable borrowed pattern before running its body', () => {
     // Literal payloads cannot establish total coverage.
     for (const source of [
-        rowType + '{let r = Row.Row(1, 2)\n {let Row(9, b) = ~r\n b := 3}\n r}',
-        rowType + '{let r = Row.Row(1, 2)\n match ~r {Row.Row(9, b) -> {b := 3\n ()}}}',
+        rowType + '{let mut r = Row.Row(1, 2)\n {let Row(9, b) = ~r\n b := 3}\n r}',
+        rowType + '{let mut r = Row.Row(1, 2)\n match ~r {Row.Row(9, b) -> {b := 3\n ()}}}',
     ]) {
         expect(() => typedProgram(source)).toThrow('These patterns do not cover every value');
     }
@@ -121,7 +124,7 @@ it('lowers a borrowed match over derived nominal storage', () => {
     verifyConcreteProgram(JSON.parse(JSON.stringify(concrete)));
 });
 it('lowers borrowed string literal patterns', () => {
-    const p = typedProgram('{let s = "a"\n match ~s {"a" -> (); _ -> ()}\n s}');
+    const p = typedProgram('{let mut s = "a"\n match ~s {"a" -> (); _ -> ()}\n s}');
     const concrete = compileConcreteProgram(p, cTestTarget('test'), [
         { unit: p.units.at(-1)!.id, arguments: [] },
     ]);
@@ -153,8 +156,8 @@ it('retains and independently checks the elaboration of a focus', () => {
     expect(() => verifyElaboration(e)).toThrow();
 });
 for (const source of [
-    'fn update(~Row.Row(h, rest)) {h := h + 1}\n {let xs = Row.Row(1, 2)\n update(~xs)\n xs}',
-    'fn first(~Row.Row(h, rest)) ~h\n {let xs = Row.Row(1, 2)\n first(~xs) := 2\n xs}',
+    'fn update(mut ~Row.Row(h, rest)) {h := h + 1}\n {let mut xs = Row.Row(1, 2)\n update(~xs)\n xs}',
+    'fn first(mut ~Row.Row(h, rest)) ~h\n {let mut xs = Row.Row(1, 2)\n first(~xs) := 2\n xs}',
 ])
     it('focuses constructor-pattern lens parameters', () => {
         const p = JSON.parse(JSON.stringify(typedProgram(rowType + source)));
@@ -165,22 +168,22 @@ for (const source of [
 it('preserves selected reconstruction identities inside constructor-pattern parameters', () => {
     const source =
         rowType +
-        'fn update(~Row.Row(h, rest)) {match ~rest {[a, ...tail] -> {a := 3\n ()}; [] -> ()}}\n {let xs = Row.Row(1, [2])\n update(~xs)\n xs}';
+        'fn update(mut ~Row.Row(h, rest)) {match ~rest {[a, ...tail] -> {a := 3\n ()}; [] -> ()}}\n {let mut xs = Row.Row(1, [2])\n update(~xs)\n xs}';
     const p = JSON.parse(JSON.stringify(typedProgram(source)));
     const expected = { kind: 'variant', name: 'Row', items: [1, [3]] };
     expect<unknown>(executeTypedProgram(p)).toEqual(expected);
 });
 
 for (const source of [
-    rowType + 'fn raw() ~{let xs = Row.Row(1, [2])\n {let Row(h, rest) = ~xs\n h}}',
-    'fn raw() ~{let pair = (1, 2)\n match ~pair {(a, b) -> a}}',
+    rowType + 'fn raw() ~{let mut xs = Row.Row(1, [2])\n {let Row(h, rest) = ~xs\n h}}',
+    'fn raw() ~{let mut pair = (1, 2)\n match ~pair {(a, b) -> a}}',
 ])
     it('keeps raw local sublens escapes rejected', () => {
         expect(() => typedProgram(source)).toThrow('Returned lens must refer to a lens parameter');
     });
 
 it('independently rejects a reconstructed field escaping an owned parameter', () => {
-    const p = structuredClone(typedProgram('fn first(~pair) ~{match ~pair {(a, b) -> a}}'));
+    const p = structuredClone(typedProgram('fn first(mut ~pair) ~{match ~pair {(a, b) -> a}}'));
     const unit = p.units[0]!;
     const fn = unit.functions[0]!;
     const argument = fn.type.args[0]!;

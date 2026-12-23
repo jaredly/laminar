@@ -21,7 +21,6 @@ import { checkConventions, checkReads, runtimeImports } from '../runtime-imports
 export function nativeScheme(
     entry: (typeof runtimeImports)[number],
     solver: Solver,
-    linearTypes = false,
     declaredEffects: readonly string[] = [],
 ): Scheme {
     const type = entry.signature(solver);
@@ -34,17 +33,16 @@ export function nativeScheme(
     if (entry.bound) scheme.bounds = [{ predicate: entry.bound, parameter: 0 }];
     const compares = ['==', '!=', 'assertEqual'].includes(entry.name);
     if (compares) scheme.bounds = [{ predicate: 'Comparable', parameter: 0 }];
-    // `dup` and `array` copy in either language. Pure comparison consumes its operands.
-    if (['dup', 'array'].includes(entry.name) || (linearTypes && compares))
+    if (['dup', 'array'].includes(entry.name) || compares)
         (scheme.bounds ??= []).push({ predicate: 'Copyable', parameter: 0 });
     return scheme;
 }
 
 /** Native contracts keyed by runtime name, independent of public source spellings. */
-export function builtinTypes(linearTypes = false): Map<string, Scheme> {
+export function builtinTypes(): Map<string, Scheme> {
     const s = new Solver(),
         result = new Map<string, Scheme>();
-    for (const entry of runtimeImports) result.set(entry.name, nativeScheme(entry, s, linearTypes));
+    for (const entry of runtimeImports) result.set(entry.name, nativeScheme(entry, s));
     return result;
 }
 

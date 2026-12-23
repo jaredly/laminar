@@ -161,6 +161,7 @@ export function prepareBundledPlatform(
     application: SourceUnit,
     name: string,
     options: Pick<CheckOptions, 'typeErrors' | 'onTypeErrors'> & {
+        pure?: boolean;
         /** Prompt source checked on top of the document, but not part of its runnable program. */
         prompt?: PromptSource;
         /**
@@ -227,6 +228,7 @@ export function prepareBundledPlatform(
             profile,
             adapterId: adapter.id,
             target: inProcess ? tsTarget(name) : contractCheckTarget(profile),
+            pure: options.pure,
             typeErrors: options.typeErrors,
             onTypeErrors: options.onTypeErrors,
             session: options.session,

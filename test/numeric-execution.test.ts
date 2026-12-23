@@ -51,8 +51,7 @@ const arithmeticOutput = `[${[...arithmetic.map((c) => c[3]), ...comparisons.map
 
 // Negation, both zeros, conversions with their halves, generics at both types, vectors,
 // interpolation, literal patterns and equality.
-const mixed = `// laminar: dual
-fn flip(x) { -x }
+const mixed = `fn flip(x) { -x }
 fn twice(x) { x + x }
 fn name(n) {
     match n {

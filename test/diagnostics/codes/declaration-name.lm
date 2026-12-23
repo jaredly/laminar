@@ -1,2 +1,2 @@
-other :: (a) => a
-fn id(x) x
+other :: (mut a) => mut a
+fn id(mut x) x

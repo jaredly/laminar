@@ -19,7 +19,7 @@ const code = (source: string) => {
     }
     return 'ok';
 };
-const dual = (source: string) => `// laminar: dual\n${source}`;
+const dual = (source: string) => `${source}`;
 
 // Every byte value, so zero, the high bytes and bytes that are no UTF-8 are all there.
 const everyByte = Array.from({ length: 256 }, (_, i) => i);
@@ -177,7 +177,7 @@ describe('byte buffer execution', () => {
             );
     }
     it('round-trips every byte through the test platform file host', () => {
-        const { result, files } = runTestHost(roundTrip, { mode: 'dual' });
+        const { result, files } = runTestHost(roundTrip);
         expect(successfulValue(result)).toEqual(roundTripOutput as never);
         expect([...files.all!]).toEqual(everyByte);
         expect([...files.empty!]).toEqual([]);
@@ -188,7 +188,7 @@ describe('byte buffer execution', () => {
     let mut b = [:U8.fromInteger(9), U8.fromInteger(0), U8.fromInteger(255), U8.fromInteger(9):]
     File.writeBytes("viewed", dup(~Vector.slice(1, 3, ~b)))
 }`,
-            { mode: 'dual' },
+            {},
         );
         expect([...files.viewed!]).toEqual([0, 255]);
     });

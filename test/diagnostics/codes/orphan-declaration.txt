@@ -1,6 +1,6 @@
 type error [orphan-declaration]: Declaration has no implementation
   --> codes/orphan-declaration.lm:1:1
     |
-  1 | f :: () => ()
+  1 | f :: () => mut ()
     | ^
   = help: put the function it names right after the signature

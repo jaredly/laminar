@@ -78,7 +78,7 @@ it('diagnoses exports without a host contract', () => {
     ).not.toThrow();
     expect(
         failure(() =>
-            compileLibrary('fn inc(~x) {x := x + 1}', { target, exports: [{ name: 'inc' }] }),
+            compileLibrary('fn inc(mut ~x) {x := x + 1}', { target, exports: [{ name: 'inc' }] }),
         ).message,
     ).toBe('Lens parameters need a host borrow contract');
     expect(failure(() => compileLibrary(source, { target: goTarget('test'), exports })).code).toBe(
@@ -226,7 +226,7 @@ const memberExports = [
     'Point.Names.count',
 ].map((name) => ({ name }));
 const memberLibrary = () =>
-    compileLibrary(members, { target: cTestTarget('test'), exports: memberExports, mode: 'dual' });
+    compileLibrary(members, { target: cTestTarget('test'), exports: memberExports });
 
 it('exports members and constants under symbols without dots', () => {
     const { header, code } = memberLibrary();

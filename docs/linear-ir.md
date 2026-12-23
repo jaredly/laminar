@@ -4,7 +4,7 @@ The IR of the value-passing backend ([plan](plans/value-passing-backend-plan.md)
 first-order-looking functional language in A-normal form, with no assignment, borrow, scope,
 cleanup or lens form. It exists to be read and to check the compiler.
 
-This is the contract: the types, the printer, the verifier, the lowering of pure mode and the
+This is the contract: the types, the printer, the verifier, the lowering and the
 JavaScript backend that runs what is lowered. All the plan's phases have landed. What it
 leaves out is listed under [what is supported](#what-is-supported).
 
@@ -287,9 +287,9 @@ A closure is a `lambda`. It moves what it captures in, so a capture is simply a 
 body names, and what the body does not use it drops. A named local function is the same.
 Every function value has one calling convention, which its type alone decides: lens
 parameters, a lens result, owned lens parameters. So a call of a variable is lowered as a
-call of a global is, and a native may be used as a value too. In pure mode every function
-value is called at most once, and the checker refuses to copy one, which is why the
-JavaScript runtime can share a function where `dup` copies the data around it.
+call of a global is, and a native may be used as a value too. In pure syntax every
+local function is called at most once, and the checker refuses to copy one. The JavaScript
+runtime shares a function where `dup` copies the data around it.
 
 ```
 fn twice(f, g, x) =
@@ -328,11 +328,9 @@ Such a closure is marked where the `lambda` makes it. Where a call or a `match` 
 it, the variable bound there is not marked, since without types nothing says that it holds a
 put-back.
 
-**No pure-mode program has an owned parameter.** `own ~` needs dual mode, and in pure mode a
-closure captures no lens (`borrowed-capture`). `compileLinear` rejects dual mode, so no
-source reaches `give`, `end` or an owned parameter through it. The tests lower dual-mode
-typed IR that has no shared read, which is what the dual-mode rejection is there for; a
-`call` marked `share` is still rejected.
+**No program in pure syntax has an owned parameter**, since `own ~` cannot be written there.
+An ordinary program can have one, and lowers when it has no shared read and no read-only lens;
+either is `unsupported-linear`.
 
 ## Errors
 
@@ -436,8 +434,8 @@ function value, owned lenses (in the typed IR; see above), and these natives: th
 that these natives throw.
 
 Anything else raises `unsupported-linear`, naming the construct. Nothing falls back to another
-evaluator. The plan leaves out dual mode, which is rejected before checking, dependencies,
-and tasks and channels. Also not supported are every other native (`heapsize`, those that
+evaluator. Shared reads, read-only lenses, dependencies, and tasks
+and channels are left out. Also not supported are every other native (`heapsize`, those that
 read input, `random`, files and the network), the early access described under joined
 lenses, a `try` that gives a lens, a `match` of a value of no cases, and widening what a
 function with lenses throws. No program in the tests reaches the last three; the checker
@@ -473,7 +471,7 @@ no corpus sample that lowers exceeds it.
 - `linear` is a default backend of [`corpus.test.ts`](../test/corpus.test.ts), which skips
   what it rejects; it needs no toolchain. `LAMINAR_BACKENDS` replaces the defaults. Other
   tests that run on selected backends have it only when `LAMINAR_BACKENDS` names it, since
-  many of their programs use dual mode or tasks.
+  many of their programs read shared values or use tasks.
 - [`linear-corpus.test.ts`](../test/linear-corpus.test.ts) runs the whole corpus on it. Its
   snapshot is the coverage ratchet: the samples rejected as `unsupported-linear`, and why.
   Any other failure fails the test. It holds a second set to the same, with its own
@@ -485,12 +483,11 @@ no corpus sample that lowers exceeds it.
   them so that they have no shared read.
 - [`linear-throws.test.ts`](../test/linear-throws.test.ts) is about errors. It holds
   snapshots of printed IR, with the output that shows the order of the cleanups on the way
-  out; runs the dual-mode fixtures of `throws-samples.ts`, all but the two that use
+  out; runs the fixtures of `throws-samples.ts`, all but the two that use
   dependencies; and runs random programs that throw through owned lenses (those of
-  `throws-programs.ts`) and, in pure mode, through computed lenses
-  ([`linear-throws-random.ts`](../test/backend/linear-throws-random.ts)). Owned lenses need
-  dual mode, so [`linear-throws-samples.ts`](../test/backend/linear-throws-samples.ts)
-  lowers dual-mode typed IR with each shared read as the `dup` that it still is.
+  `throws-programs.ts`) and through computed lenses
+  ([`linear-throws-random.ts`](../test/backend/linear-throws-random.ts)). [`linear-throws-samples.ts`](../test/backend/linear-throws-samples.ts)
+  lowers typed IR with each shared read as the `dup` that it still is.
 - [`linear-lens-reads.test.ts`](../test/linear-lens-reads.test.ts) says what may happen
   between making a lens and using it, and that a cleanup which prints prints as the
   reference's does.

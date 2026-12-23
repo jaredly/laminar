@@ -18,7 +18,7 @@ default timing run. Unknown flags, invalid counts, compilation failures, timeout
 incorrect results and unexpected generated allocation behavior fail the command.
 The output records completion only after every fixture succeeds.
 
-Both source styles use **pure mode**, with exclusively owned lists/trees and no
+Both source styles use owned `mut` bindings, with exclusively owned lists/trees and no
 heap `dup`. This avoids introducing shared reads or an extra deep copy into either
 control. Explicit `dup` only reads scalar loop counters and depths. Each executable
 constructs one structure, updates it repeatedly, computes a consuming checksum,

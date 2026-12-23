@@ -2,7 +2,7 @@ import { expect, it } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { Glob } from 'bun';
 import { formatSource } from '../web/format-source.ts';
-import { declaredMode } from '../src/frontend/mode.ts';
+import { declaredInts } from '../src/frontend/mode.ts';
 import { defaultConfig, readFile } from '../parser-generator/lexer.ts';
 import { parseSource } from '../src/parse.ts';
 import { indexDocComments } from '../src/frontend/doc-comments.ts';
@@ -17,11 +17,11 @@ it('normalizes source using the lexer stringifier', () => {
     expect(formatSource('fn  id(x)   {x}\n id(  2 )')).toBe('fn id(x) {x}\nid(2)\n');
 });
 
-it('preserves mode pragmas, inline and trailing comments, and literal escapes', () => {
+it('preserves integer pragmas, inline and trailing comments, and literal escapes', () => {
     const source =
-        '// laminar: dual\nfn f(x /* value */) {\n// inside\n"hello ${x}\\e" // end\n}\nf(1)\n// tail';
+        '// laminar: ints exact\nfn f(x /* value */) {\n// inside\n"hello ${x}\\e" // end\n}\nf(1)\n// tail';
     const formatted = formatSource(source);
-    expect(declaredMode(formatted)).toBe('dual');
+    expect(declaredInts(formatted)).toBe('exact');
     for (const text of ['/* value */', '// inside', '// end', '// tail', '"hello ${x}\\e"']) {
         expect(formatted).toContain(text);
     }
@@ -91,7 +91,7 @@ it('formats every repository example without losing its lexer structure or comme
         const source = readFileSync(`examples/${path}`, 'utf8');
         const formatted = formatSource(source);
         expect(formatSource(formatted)).toBe(formatted);
-        expect(declaredMode(formatted)).toEqual(declaredMode(source));
+        expect(declaredInts(formatted)).toEqual(declaredInts(source));
         expect(commentsOf(formatted)).toEqual(commentsOf(source));
     }
 });

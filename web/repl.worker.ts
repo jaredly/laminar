@@ -318,6 +318,7 @@ function startDocument(request: ReplDocumentRequest) {
                           state.typeErrors = errors.render();
                       },
                       path: request.path,
+                      pure: request.pure,
                       // The platform's browser host turns the view's input into the entry call.
                       args: request.args,
                   });
@@ -516,8 +517,9 @@ function startCell(request: ReplCellRequest) {
     let prepared;
     try {
         const check =
-            request.document !== undefined
-                ? playgroundPromptChecker(request.document, {
+            request.document !== undefined || request.pure
+                ? playgroundPromptChecker(request.document ?? '', {
+                      pure: request.pure,
                       typeErrors: 'defer',
                       path: request.documentPath,
                   })

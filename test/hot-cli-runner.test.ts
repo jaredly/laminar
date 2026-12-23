@@ -6,7 +6,7 @@ import { join } from 'node:path';
 
 const cli = join(import.meta.dir, '../cli/laminar.ts');
 const root = join(import.meta.dir, '..');
-const example = join(root, 'examples/1-plain-fns.lm');
+const example = join(root, 'examples/pure/1-plain-fns.lm');
 
 /** The real CLI, so flag parsing and the Node wiring are both exercised. */
 const laminar = (args: string[], input?: string) =>
@@ -44,7 +44,7 @@ describe('hot reload CLI flags', () => {
 
     it('runs a definitions-only document in the prompt loop', () => {
         const file = join(directory, 'functions.lm');
-        writeFileSync(file, 'fn f(n) { n + 1 }\n');
+        writeFileSync(file, 'fn f(mut n) { n + 1 }\n');
         const result = laminar(['run', file, '--repl'], 'f(41)\n:quit\n');
         expect(result.status).toBe(0);
         expect(result.stdout).toContain('42 : Int');

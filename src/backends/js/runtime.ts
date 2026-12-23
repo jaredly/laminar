@@ -43,7 +43,7 @@ const vectorOf = (items: unknown[]): Vector => ({ kind: 'vector', items });
 
 /**
  * A deep copy of data. A function is shared, which is sound only because the checker, in
- * pure mode, refuses to copy a value that holds one.
+ * single-owner checker, refuses to copy a value that holds one.
  */
 const copy = (value: unknown): unknown => {
     if (Array.isArray(value)) return mapItems(value, copy);

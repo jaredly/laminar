@@ -4,18 +4,16 @@ import { readLines } from '../parser-generator/lexer.ts';
 import { grammar } from '../src/frontend/laminar-parser.ts';
 import type { Decl, FlatItem } from '../src/frontend/ast.ts';
 import { Checker } from '../src/frontend/check.ts';
-import { policyFor, type Mode } from '../src/frontend/mode.ts';
 import { TypeDiagnostic, printScheme } from '../src/frontend/types.ts';
 import { legacyTaskSelection, needsLegacyTaskBindings } from './platforms/test-host.ts';
 
 /** The scheme of the last definition or expression. */
-const scheme = (source: string, mode: Mode = 'dual') => {
+const scheme = (source: string) => {
     const checker = new Checker(
         undefined,
         undefined,
-        policyFor(mode),
         undefined,
-        needsLegacyTaskBindings(source) ? legacyTaskSelection(mode === 'dual') : undefined,
+        needsLegacyTaskBindings(source) ? legacyTaskSelection() : undefined,
     );
     let declaration: Decl | undefined,
         last = '';
@@ -28,15 +26,15 @@ const scheme = (source: string, mode: Mode = 'dual') => {
         else {
             const checked = checker.check(item, declaration);
             declaration = undefined;
-            last = printScheme(checked.scheme, mode === 'dual');
+            last = printScheme(checked.scheme);
             if (item.type === 'fn' && item.name) checker.publish(checked);
         }
     }
     return last;
 };
-const code = (source: string, mode: Mode = 'dual') => {
+const code = (source: string) => {
     try {
-        scheme(source, mode);
+        scheme(source);
     } catch (e) {
         if (e instanceof TypeDiagnostic) return e.code;
         throw e;
@@ -144,21 +142,26 @@ const two = `fn two(n) {
 
 describe('throws: throw', () => {
     it.each([
-        ['fn f() { throw A }', '() ={[A], ![]}> a'],
-        ['fn f(x) { if x then throw NotFound(23) else 1 }', '(Bool) ={[NotFound(Int)], ![]}> Int'],
+        ['fn f() { throw A }', '() ={[A], ![]}> mut a'],
+        [
+            'fn f(x) { if x then throw NotFound(23) else 1 }',
+            '(Bool) ={[NotFound(Int)], ![]}> mut Int',
+        ],
         [
             'fn f(x, y) {\n if x then throw A else ()\n if y then throw B("no") else 2\n }',
-            '(Bool, Bool) ={[A, B(String)], ![]}> Int',
+            '(Bool, Bool) ={[A, B(String)], ![]}> mut Int',
         ],
         // Creating a closure throws nothing: calling it does.
-        ['fn f() { fn () { throw A } }', '() ={![]}> () ={[A], ![]}> a'],
-        ['fn f(g) { g() }\nfn go() { f(fn () { throw A }) }', '() ={[A], ![]}> a'],
-    ])('%s', (source, expected) => expect(scheme(source, 'pure')).toBe(expected));
+        ['fn f() { fn () { throw A } }', '() ={![]}> mut () ={[A], ![]}> mut a'],
+        ['fn f(g) { g() }\nfn go() { f(fn () { throw A }) }', '() ={[A], ![]}> mut a'],
+    ])('%s', (source, expected) => expect(scheme(source)).toBe(expected));
 
     it('takes a union held in a variable', () => {
         const source = 'f :: ([A, B]) => Int\nfn f(e) { throw e }';
         expect(code(source)).toBe('accepted');
-        expect(scheme('fn f(e) { throw e }', 'pure')).toBe('([...a]) ={[...a], ![]}> b');
+        expect(scheme('fn f(e) { throw e }')).toBe(
+            '([...a]) ={[...a], ![]}> mut b where Copyable(a)',
+        );
     });
     it('takes only structural unions', () => {
         expect(code('fn f() { throw 1 }')).toBe('throw-not-union');
@@ -200,7 +203,7 @@ describe('throws: try and catch', () => {
         A -> 0
     }
 }`;
-        expect(scheme(source, 'pure')).toBe('(Int) ={[B], ![]}> Int');
+        expect(scheme(source)).toBe('(Int) ={[B], ![]}> mut Int');
     });
     it('keeps a case that an arm only takes sometimes', () => {
         const source = `fn f(x) {
@@ -210,7 +213,7 @@ describe('throws: try and catch', () => {
         A(1) -> 0
     }
 }`;
-        expect(scheme(source, 'pure')).toBe('(Bool) ={[A(Int)], ![]}> Int');
+        expect(scheme(source)).toBe('(Bool) ={[A(Int)], ![]}> mut Int');
     });
     it('narrows a `...rest` arm and rethrows it', () => {
         const source = `${two}fn f(n) {
@@ -221,11 +224,11 @@ describe('throws: try and catch', () => {
         ...rest -> throw rest
     }
 }`;
-        expect(scheme(source, 'pure')).toBe('(Int) ={[B], ![]}> Int');
+        expect(scheme(source)).toBe('(Int) ={[B], ![]}> mut Int');
     });
     it('catches everything with a catch-all', () => {
-        expect(scheme(`${two}fn f(n) {\n try { two(n) } catch {\n _ -> 0\n }\n }`, 'pure')).toBe(
-            '(Int) ={![]}> Int',
+        expect(scheme(`${two}fn f(n) {\n try { two(n) } catch {\n _ -> 0\n }\n }`)).toBe(
+            '(Int) ={![]}> mut Int',
         );
     });
     it('sends a throw in an arm outward', () => {
@@ -236,7 +239,7 @@ describe('throws: try and catch', () => {
         A -> throw B
     }
 }`;
-        expect(scheme(source, 'pure')).toBe('() ={[B], ![]}> a');
+        expect(scheme(source)).toBe('() ={[B], ![]}> mut a');
     });
     it('catches what a callback throws, and passes on the rest', () => {
         const source = `fn safe(g) {
@@ -247,11 +250,11 @@ describe('throws: try and catch', () => {
     }
 }
 `;
-        expect(scheme(source, 'pure')).toBe('(() ={a, [A, ...b], !e}> Int) ={a, [...b], !e}> Int');
-        expect(scheme(`${source}fn go() { safe(fn () { throw B }) }`, 'pure')).toBe(
-            '() ={[B], ![]}> Int',
+        expect(scheme(source)).toBe('(() ={a, [A, ...b], !e}> mut Int) ={a, [...b], !e}> mut Int');
+        expect(scheme(`${source}fn go() { safe(fn () { throw B }) }`)).toBe(
+            '() ={[B], ![]}> mut Int',
         );
-        expect(scheme(`${source}safe(fn () { 1 })`, 'pure')).toBe('Int');
+        expect(scheme(`${source}safe(fn () { 1 })`)).toBe('Int');
     });
     it('joins the types of the body and the arms', () => {
         expect(code('try { if true then throw A else 1 } catch {\n A -> "no"\n }')).toBe(
@@ -299,27 +302,26 @@ describe('throws: lenses that end are ended', () => {
     it('lets a signature leave such a callback open to throwing nothing only', () => {
         const signed = (arrow: string) =>
             code(
-                `mapInPlace :: (~a, (a) ${arrow} a) ={e}> ()\nfn mapInPlace(~x, f) {\n x := f(x)\n () }`,
-                'pure',
+                `mapInPlace :: (mut ~a, (mut a) ${arrow} mut a) ={e}> ()\nfn mapInPlace(mut ~x, f) {\n x := f(x)\n () }`,
             );
         expect(signed('={e}>')).toBe('unrestored-lens-on-throw');
         expect(signed('={e, []}>')).toBe('accepted');
     });
     it('lets a callback signed to throw nothing use any dependency', () => {
         const source = `type Clock = {now: () => Int}
-m :: (~Int, (Int) ={e, []}> Int) ={e}> ()
-fn m(~x, f) {
+m :: (mut ~Int, (mut Int) ={e, []}> mut Int) ={e}> ()
+fn m(mut ~x, f) {
     x := f(x)
     ()
 }
 fn go() {
-    let n = 1
+    let mut n = 1
     m(~n, CALLBACK)
     n
 }`;
-        const passing = (callback: string) => code(source.replace('CALLBACK', callback), 'pure');
-        expect(passing('fn (v) { v + #now() }')).toBe('accepted');
-        expect(passing('fn (v) { throw Bad }')).toBe('throws-mismatch');
+        const passing = (callback: string) => code(source.replace('CALLBACK', callback));
+        expect(passing('fn (mut v) { v + #now() }')).toBe('accepted');
+        expect(passing('fn (mut v) { throw Bad }')).toBe('throws-mismatch');
     });
     it('checks the same hole inside a `try` that catches everything', () => {
         // `x` outlives the `try`, so the arm may fill it.

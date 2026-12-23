@@ -9,20 +9,13 @@ import { CompileError } from './backend/checked-source.ts';
 import { declarationIdentity } from '../src/frontend/identity.ts';
 
 const root = (text: string) => ({ id: '/app/main.lm', path: '/app/main.lm', text });
-const program = (
-    text: string,
-    files: Record<string, string> = {},
-    mode: 'dual' | 'pure' = 'dual',
-) => checkProgram(root(text), { host: new MemoryModuleHost(files), mode });
+const program = (text: string, files: Record<string, string> = {}, pure = false) =>
+    checkProgram(root(text), { host: new MemoryModuleHost(files), pure });
 const execute = (text: string, files: Record<string, string> = {}) =>
     executeTypedProgram(program(text, files));
-const codes = (
-    text: string,
-    files: Record<string, string> = {},
-    mode: 'dual' | 'pure' = 'dual',
-) => {
+const codes = (text: string, files: Record<string, string> = {}, pure = false) => {
     try {
-        program(text, files, mode);
+        program(text, files, pure);
         return [];
     } catch (error) {
         if (!(error instanceof CompileError)) throw error;
@@ -361,7 +354,6 @@ impl Settings {
 `;
         const analysis = analyzeProgram(root('import Settings\n1'), {
             host: new MemoryModuleHost({ '/app/Settings.lm': settings }),
-            mode: 'dual',
         });
         const iface = [...analysis.interfaces].find(
             ([unit]) => unit.source.path === '/app/Settings.lm',
@@ -477,9 +469,9 @@ describe('derive schema stage 2: rejected shapes and modes', () => {
         );
     });
 
-    it('requires dual mode', () => {
-        expect(codes('type S := Int\nimpl S { derive schema }\n1', {}, 'pure')).toContain(
-            'schema-mode',
+    it('rejects derive in pure syntax', () => {
+        expect(codes('type S := Int\nimpl S { derive schema }\n1', {}, true)).toContain(
+            'pure-syntax',
         );
     });
 

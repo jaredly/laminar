@@ -21,7 +21,7 @@ const walk = (b: ConcreteBlock): ConcreteInstruction[] =>
               : []),
     ]);
 it('prints generic variants with compact cross-references through lexer nodes', () => {
-    const p = compile('fn id(x) x\n(id(1), id(true))');
+    const p = compile('fn id(mut x) x\n(id(1), id(true))');
     const text = stringify(lconcrete(p));
     expect(printConcreteProgram(p)).toBe(text);
     expect(text).toMatchInlineSnapshot(`
@@ -92,7 +92,7 @@ it('prints generic variants with compact cross-references through lexer nodes', 
 });
 it('prints nested lens topology, loans, and deferred restoration cleanup', () => {
     const p = compile(
-        'fn first(~(x, y)) ~x\n{let pair = ((1, 2), 3)\n first(~pair) := true\n pair}',
+        'fn first(mut ~(x, y)) ~x\n{let mut pair = ((1, 2), 3)\n first(~pair) := true\n pair}',
     );
     const text = printConcreteProgram(p);
     expect(text).toMatchInlineSnapshot(`
@@ -196,7 +196,7 @@ it('prints nested lens topology, loans, and deferred restoration cleanup', () =>
           return %5 : L10
       }"
     `);
-    const alias = printConcreteProgram(compile('{let x = 1\n {let y = ~x\n y := 2}\n x}'));
+    const alias = printConcreteProgram(compile('{let mut x = 1\n {let y = ~x\n y := 2}\n x}'));
     expect(alias).toMatchInlineSnapshot(`
       "concrete-ir 1
       target "i686-unknown-linux-gnu" 32bit little c11 native
@@ -248,7 +248,7 @@ it('prints nested lens topology, loans, and deferred restoration cleanup', () =>
     `);
 });
 it('prints captures and disposer contracts for affine closures', () => {
-    const text = printConcreteProgram(compile('{let x = 1\n let f = fn (()) x\n f(())}'));
+    const text = printConcreteProgram(compile('{let mut x = 1\n let mut f = fn (()) x\n f(())}'));
     expect(text).toMatchInlineSnapshot(`
       "concrete-ir 1
       target "i686-unknown-linux-gnu" 32bit little c11 native
@@ -310,7 +310,7 @@ it('prints captures and disposer contracts for affine closures', () => {
     `);
 });
 it('prints all concrete instructions: scalar', () => {
-    const p = compile('{let x = 1\n x + 2}'),
+    const p = compile('{let mut x = 1\n x + 2}'),
         before = JSON.stringify(p);
     expect(printConcreteProgram(p)).toMatchInlineSnapshot(`
       "concrete-ir 1
@@ -397,7 +397,7 @@ it('prints all concrete instructions: tuple', () => {
     expect(JSON.stringify(p)).toBe(before);
 });
 it('prints all concrete instructions: generic-calls', () => {
-    const p = compile('fn id(x) x\n(id(1), id(true))'),
+    const p = compile('fn id(mut x) x\n(id(1), id(true))'),
         before = JSON.stringify(p);
     expect(printConcreteProgram(p)).toMatchInlineSnapshot(`
       "concrete-ir 1
@@ -467,7 +467,7 @@ it('prints all concrete instructions: generic-calls', () => {
     expect(JSON.stringify(p)).toBe(before);
 });
 it('prints all concrete instructions: annotated-generic', () => {
-    const p = compile('id :: (a) => a\nfn id(x) x\nid(2)'),
+    const p = compile('id :: (mut a) => mut a\nfn id(mut x) x\nid(2)'),
         before = JSON.stringify(p);
     expect(printConcreteProgram(p)).toMatchInlineSnapshot(`
       "concrete-ir 1
@@ -517,7 +517,7 @@ it('prints all concrete instructions: annotated-generic', () => {
     expect(JSON.stringify(p)).toBe(before);
 });
 it('prints all concrete instructions: narrow-contract', () => {
-    const p = compile('id :: (Float) => Float\nfn id(x) x\nid(2)'),
+    const p = compile('id :: (mut Float) => mut Float\nfn id(mut x) x\nid(2)'),
         before = JSON.stringify(p);
     expect(printConcreteProgram(p)).toMatchInlineSnapshot(`
       "concrete-ir 1
@@ -567,7 +567,7 @@ it('prints all concrete instructions: narrow-contract', () => {
     expect(JSON.stringify(p)).toBe(before);
 });
 it('prints all concrete instructions: thin-update', () => {
-    const p = compile('fn inc(~x) {x := x + 1}\n{let x = 1\n inc(~x)\n x}'),
+    const p = compile('fn inc(mut ~x) {x := x + 1}\n{let mut x = 1\n inc(~x)\n x}'),
         before = JSON.stringify(p);
     expect(printConcreteProgram(p)).toMatchInlineSnapshot(`
       "concrete-ir 1
@@ -651,7 +651,7 @@ it('prints all concrete instructions: thin-update', () => {
 });
 it('prints all concrete instructions: scattered-update', () => {
     const p = compile(
-            'fn inc(~(x, y)) {x := x + 1}\n{let a = 1\n let b = 2\n inc(~(a, b))\n (a, b)}',
+            'fn inc(mut ~(x, y)) {x := x + 1}\n{let mut a = 1\n let mut b = 2\n inc(~(a, b))\n (a, b)}',
         ),
         before = JSON.stringify(p);
     expect(printConcreteProgram(p)).toMatchInlineSnapshot(`
@@ -756,7 +756,7 @@ it('prints all concrete instructions: scattered-update', () => {
     expect(JSON.stringify(p)).toBe(before);
 });
 it('prints all concrete instructions: thin-pair-update', () => {
-    const p = compile('fn inc(~(x, y)) {x := x + 1}\n{let x = (1, 2)\n inc(~x)\n x}'),
+    const p = compile('fn inc(mut ~(x, y)) {x := x + 1}\n{let mut x = (1, 2)\n inc(~x)\n x}'),
         before = JSON.stringify(p);
     expect(printConcreteProgram(p)).toMatchInlineSnapshot(`
       "concrete-ir 1
@@ -857,7 +857,7 @@ it('prints all concrete instructions: thin-pair-update', () => {
     expect(JSON.stringify(p)).toBe(before);
 });
 it('prints all concrete instructions: branch', () => {
-    const p = compile('{let x = 1\n match true {true -> x; false -> 2}}'),
+    const p = compile('{let mut x = 1\n match true {true -> x; false -> 2}}'),
         before = JSON.stringify(p);
     expect(printConcreteProgram(p)).toMatchInlineSnapshot(`
       "concrete-ir 1
@@ -893,7 +893,7 @@ it('prints all concrete instructions: branch', () => {
     expect(JSON.stringify(p)).toBe(before);
 });
 it('prints all concrete instructions: recursion', () => {
-    const p = compile('fn count(n) (match dup(~n) {0 -> 0; _ -> count(n - 1)})\ncount(3)'),
+    const p = compile('fn count(mut n) (match dup(~n) {0 -> 0; _ -> count(n - 1)})\ncount(3)'),
         before = JSON.stringify(p);
     expect(printConcreteProgram(p)).toMatchInlineSnapshot(`
       "concrete-ir 1
@@ -964,7 +964,7 @@ it('prints all concrete instructions: recursion', () => {
     expect(JSON.stringify(p)).toBe(before);
 });
 it('prints all concrete instructions: type-changing-slot', () => {
-    const p = compile('{let x = 1\n x := true\n x}'),
+    const p = compile('{let mut x = 1\n x := true\n x}'),
         before = JSON.stringify(p);
     expect(printConcreteProgram(p)).toMatchInlineSnapshot(`
       "concrete-ir 1
@@ -1014,7 +1014,7 @@ it('prints all concrete instructions: type-changing-slot', () => {
     expect(JSON.stringify(p)).toBe(before);
 });
 it('prints all concrete instructions: returned-focus', () => {
-    const p = compile('{let x = (1, 2)\n fst(~x) := true\n x}'),
+    const p = compile('{let mut x = (1, 2)\n fst(~x) := true\n x}'),
         before = JSON.stringify(p);
     expect(printConcreteProgram(p)).toMatchInlineSnapshot(`
       "concrete-ir 1
@@ -1098,7 +1098,7 @@ it('prints all concrete instructions: returned-focus', () => {
 });
 it('prints all concrete instructions: nested-shape', () => {
     const p = compile(
-            'fn set(~(x, y)) {x := true}\n{let a = (1, 2)\n let b = 3\n set(~(a, b))\n (a, b)}',
+            'fn set(mut ~(x, y)) {x := true}\n{let mut a = (1, 2)\n let mut b = 3\n set(~(a, b))\n (a, b)}',
         ),
         before = JSON.stringify(p);
     expect(printConcreteProgram(p)).toMatchInlineSnapshot(`
@@ -1203,7 +1203,7 @@ it('prints all concrete instructions: nested-shape', () => {
     expect(JSON.stringify(p)).toBe(before);
 });
 it('prints all concrete instructions: closure', () => {
-    const p = compile('{let x = 1\n let f = fn (()) x\n f(())}'),
+    const p = compile('{let mut x = 1\n let mut f = fn (()) x\n f(())}'),
         before = JSON.stringify(p);
     expect(printConcreteProgram(p)).toMatchInlineSnapshot(`
       "concrete-ir 1
@@ -1268,7 +1268,7 @@ it('prints all concrete instructions: closure', () => {
 });
 it('prints all concrete instructions: capture-restore', () => {
     const p = compile(
-            '{let x = 1\n let f = {let y = ~x\n let f = fn (()) y\n y := 2\n f}\n (f(()), x)}',
+            '{let mut x = 1\n let mut f = {let y = ~x\n let mut f = fn (()) y\n y := 2\n f}\n (f(()), x)}',
         ),
         before = JSON.stringify(p);
     expect(printConcreteProgram(p)).toMatchInlineSnapshot(`
@@ -1377,7 +1377,7 @@ it('prints all concrete instructions: capture-restore', () => {
     expect(JSON.stringify(p)).toBe(before);
 });
 it('can show original identities and source origins for debugging', () => {
-    const p = compile('fn id(x) x\nid(1)');
+    const p = compile('fn id(mut x) x\nid(1)');
     const text = printConcreteProgram(p, { ids: 'full', origins: true });
     for (const code of p.code) expect(text).toContain(`fn ${code.id}(`);
     expect(text).toContain('@ "unit/expression/0/n0"');
@@ -1488,7 +1488,7 @@ it('preserves special numeric payloads', () => {
     `);
 });
 it('prints stable aliases after a JSON round trip', () => {
-    const p = compile('fn count(n) (match dup(~n) {0 -> 0; _ -> count(n - 1)})\ncount(3)');
+    const p = compile('fn count(mut n) (match dup(~n) {0 -> 0; _ -> count(n - 1)})\ncount(3)');
     const text = printConcreteProgram(p);
     expect(text).toMatchInlineSnapshot(`
       "concrete-ir 1
@@ -1560,7 +1560,7 @@ it('prints stable aliases after a JSON round trip', () => {
 });
 it('keeps shadowed and already suffixed source place names distinct', () => {
     const text = printConcreteProgram(
-        compile('{let x = 1\n let x_1 = 2\n {let x = 3\n (x, x_1)}}'),
+        compile('{let mut x = 1\n let mut x_1 = 2\n {let mut x = 3\n (x, x_1)}}'),
     );
     const bindings = [...text.matchAll(/bind (\$[a-zA-Z0-9_]+)/g)].map((m) => m[1]);
     expect(bindings).toHaveLength(3);
@@ -1614,7 +1614,7 @@ it('keeps shadowed and already suffixed source place names distinct', () => {
 });
 
 it('prints checked-error ABIs, handlers, and unwind edges', () => {
-    const program = compile('fn fail(n) {throw Bad(n)}\ntry {fail(1)} catch {Bad(n) -> n}');
+    const program = compile('fn fail(mut n) {throw Bad(n)}\ntry {fail(1)} catch {mut Bad(n) -> n}');
     expect(program.abis.some((a) => a.error)).toBe(true);
     const text = printConcreteProgram(program);
     expect(text).toMatch(/throws L[0-9]+/);

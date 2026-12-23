@@ -81,7 +81,6 @@ function build(name: string, teaUi: string): string {
             sourceId: appFile,
             target: 'ts-browser',
             typeErrors: 'strict',
-            mode: 'dual',
             optimize: true,
             resolveTarget: () => tsTarget(`tea-ui-${name}`, { features: ['browser'] }),
         } as never),

@@ -1,11 +1,11 @@
 type Box(a) := [Box(a)]
-type Job := [Job((Int) ={![]}> Int)]
+type Job := [Job((mut Int) ={![]}> mut Int)]
 type Wrap := [Wrap(Job)]
 fn mk() {
- let v = [:0:]
+ let mut v = [:0:]
  fn () { v }
 }
-fn inc(x) { x + 1 }
+fn inc(mut x) { x + 1 }
 {
  inject f = mk()
  0

@@ -35,7 +35,6 @@ application root, so the app does not write `import pf.*` for them. `apps/pong.l
 annotated example; a minimal app looks like this:
 
 ```lm
-// laminar: dual
 app { pf: platform "../platform" }
 
 type State := {x: Float}

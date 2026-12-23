@@ -4,10 +4,10 @@ const variant = (name: string, ...items: unknown[]) => ({ kind: 'variant', name,
 export const unionSamples = [
     {
         name: 'closed match',
-        source: `fn area(s) {
+        source: `fn area(mut s) {
     match s {
-        Circle(r) -> 3 * r
-        Square(w) -> 4 * w
+        mut Circle(r) -> 3 * r
+        mut Square(w) -> 4 * w
     }
 }
 (area(Circle(2)), area(Square(5)))`,
@@ -15,7 +15,7 @@ export const unionSamples = [
     },
     {
         name: 'payload-free result',
-        source: 'fn flip(b) {\n    match b {\n        true -> Yes\n        false -> No\n    }\n}\nflip(false)',
+        source: 'fn flip(mut b) {\n    match b {\n        true -> Yes\n        false -> No\n    }\n}\nflip(false)',
         expected: variant('No'),
     },
     {
@@ -30,19 +30,19 @@ export const unionSamples = [
     {
         // `B` is the second case of one shape and the first of the other.
         name: 'one definition at two shapes with different tags',
-        source: `fn isB(x) {
+        source: `fn isB(mut x) {
     match x {
-        B(n) -> n
+        mut B(n) -> n
         _ -> 0
     }
 }
-fn low(c) {
+fn low(mut c) {
     match c {
         true -> A
         false -> B(1)
     }
 }
-fn high(c) {
+fn high(mut c) {
     match c {
         true -> B(2)
         false -> C
@@ -53,9 +53,9 @@ fn high(c) {
     },
     {
         name: 'one label at two payload types',
-        source: `fn show(x) {
+        source: `fn show(mut x) {
     match x {
-        Is(v) -> "\${v}"
+        mut Is(v) -> "\${v}"
     }
 }
 (show(Is(1)), show(Is(true)), show(Is("s")))`,
@@ -63,7 +63,7 @@ fn high(c) {
     },
     {
         name: 'a match on only the catch-all case of an unconstrained row',
-        source: `fn isA(x) {
+        source: `fn isA(mut x) {
     match x {
         A -> true
         _ -> false
@@ -74,9 +74,9 @@ isA(A)`,
     },
     {
         name: 'records inside cases and cases inside records',
-        source: `fn name(v) {
+        source: `fn name(mut v) {
     match v {
-        User(r) -> r.name
+        mut User(r) -> r.name
         Anonymous -> "?"
     }
 }
@@ -85,16 +85,16 @@ isA(A)`,
     },
     {
         name: 'cases in a list',
-        source: `fn value(x) {
+        source: `fn value(mut x) {
     match x {
-        Num(n) -> n
+        mut Num(n) -> n
         Zero -> 0
     }
 }
-fn total(l) {
+fn total(mut l) {
     match l {
         [] -> 0
-        [x, ...rest] -> value(x) + total(rest)
+        mut [x, ...rest] -> value(x) + total(rest)
     }
 }
 total([Num(1), Zero, Num(2)])`,
@@ -102,13 +102,13 @@ total([Num(1), Zero, Num(2)])`,
     },
     {
         name: 'a list inside a case',
-        source: `fn first(v) {
+        source: `fn first(mut v) {
     match v {
-        Many(l) -> match l {
+        mut Many(l) -> match l {
             [] -> 0
-            [x, ..._] -> x
+            mut [x, ..._] -> x
         }
-        Single(x) -> x
+        mut Single(x) -> x
     }
 }
 (first(Many([7, 8])), first(Single(2)), Many([1]))`,
@@ -116,7 +116,7 @@ total([Num(1), Zero, Num(2)])`,
     },
     {
         name: 'nested cases',
-        source: `fn f(p) {
+        source: `fn f(mut p) {
     match p {
         Pair(A, B) -> 1
         Pair(A, _) -> 2
@@ -128,23 +128,23 @@ total([Num(1), Zero, Num(2)])`,
     },
     {
         name: 'a dropped union holding a string',
-        source: 'fn f(x) {\n    match x {\n        Keep(s) -> s\n        _ -> "none"\n    }\n}\n(f(Keep("a" )), f(Drop("b")))',
+        source: 'fn f(mut x) {\n    match x {\n        mut Keep(s) -> s\n        _ -> "none"\n    }\n}\n(f(Keep("a" )), f(Drop("b")))',
         expected: ['a', 'none'],
     },
     {
         name: 'a declared union instantiated at a structural one',
-        source: 'type Wrapped(a) := [Box(a)]\nfn open(b) {\n    match b {\n        Box(v) -> match v {\n            L(n) -> n\n            R(n) -> n + 1\n        }\n    }\n}\n(open(Box(L(1))), open(Box(R(1))), Box(L(2)))',
+        source: 'type Wrapped(a) := [Box(a)]\nfn open(mut b) {\n    match b {\n        mut Box(v) -> match v {\n            mut L(n) -> n\n            mut R(n) -> n + 1\n        }\n    }\n}\n(open(Box(L(1))), open(Box(R(1))), Box(L(2)))',
         expected: [1, 2, variant('Box', variant('L', 2))],
     },
     {
         name: 'a function inside a case',
-        source: `fn apply(c) {
+        source: `fn apply(mut c) {
     match c {
-        With(f) -> f(1)
+        mut With(f) -> f(1)
         Without -> 0
     }
 }
-fn add(n) {
+fn add(mut n) {
     n + 1
 }
 (apply(With(add)), apply(Without))`,
@@ -152,8 +152,7 @@ fn add(n) {
     },
     {
         name: 'dual mode: reading and rebuilding strings in a case',
-        source: `// laminar: dual
-fn label(x) {
+        source: `fn label(x) {
     match x {
         Name(s) -> "\${s}!"
         Id(n) -> "\${n}"
@@ -172,15 +171,15 @@ fn both(x) {
         // Recursion has to pass through a declared union.
         name: 'a declared union recursing through a structural one',
         source: `type Tree := [Tree([Leaf(Int), Node(Tree, Tree)])]
-fn sum(t) {
+fn sum(mut t) {
     match t {
-        Tree.Tree(v) -> match v {
-            Leaf(n) -> n
-            Node(l, r) -> sum(l) + sum(r)
+        mut Tree.Tree(v) -> match v {
+            mut Leaf(n) -> n
+            mut Node(l, r) -> sum(l) + sum(r)
         }
     }
 }
-fn leaf(n) {
+fn leaf(mut n) {
     Tree.Tree(Leaf(n))
 }
 (sum(Tree.Tree(Node(leaf(1), Tree(Node(leaf(2), leaf(3)))))), leaf(4))`,
@@ -189,11 +188,11 @@ fn leaf(n) {
     {
         name: 'a signature closing a union wider than the body builds',
         source: `type Light = [Red, Amber, Green]
-start :: () => Light
+start :: () => mut Light
 fn start() {
     Red
 }
-fn advance(l) {
+fn advance(mut l) {
     match l {
         Red -> Green
         Amber -> Red
@@ -205,7 +204,7 @@ fn advance(l) {
     },
     {
         name: 'a borrowed match updates a payload in place',
-        source: `fn bump(~s) {
+        source: `fn bump(mut ~s) {
     match ~s {
         Count(n) -> {
             n := dup(~n) + 1
@@ -214,15 +213,15 @@ fn advance(l) {
         _ -> ()
     }
 }
-fn start(c) {
+fn start(mut c) {
     match c {
         true -> Count(1)
         false -> Other("s")
     }
 }
 {
-    let x = start(true)
-    let y = start(false)
+    let mut x = start(true)
+    let mut y = start(false)
     bump(~x)
     bump(~x)
     bump(~y)
@@ -233,7 +232,7 @@ fn start(c) {
     {
         name: 'a nested borrowed match, with a string payload',
         source: `{
-    let x = Keep(User("a", 1))
+    let mut x = Keep(User("a", 1))
     match ~x {
         Keep(User(name, age)) -> {
             name := "b"
@@ -247,12 +246,12 @@ fn start(c) {
     },
     {
         name: 'destructuring a borrowed single case, in a binding and a parameter',
-        source: `fn double(~(Boxed(n))) {
+        source: `fn double(mut ~(Boxed(n))) {
     n := dup(~n) * 2
     ()
 }
 {
-    let x = Boxed(2)
+    let mut x = Boxed(2)
     double(~x)
     {
         let Boxed(m) = ~x
@@ -265,7 +264,7 @@ fn start(c) {
     },
     {
         name: 'a lens-valued search into a list',
-        source: `fn find(needle, ~l) ~{
+        source: `fn find(mut needle, mut ~l) ~{
     match ~l {
         [x, ...rest] -> {
             match (dup(~x) == dup(~needle)) {
@@ -282,7 +281,7 @@ fn start(c) {
         }
     }
 }
-fn set(needle, value, ~l) {
+fn set(mut needle, mut value, mut ~l) {
     match ~find(needle, ~l) {
         Found(y) -> {
             y := value
@@ -292,9 +291,9 @@ fn set(needle, value, ~l) {
     }
 }
 {
-    let x = [1, 2, 3]
-    let a = set(2, 20, ~x)
-    let b = set(9, 90, ~x)
+    let mut x = [1, 2, 3]
+    let mut a = set(2, 20, ~x)
+    let mut b = set(9, 90, ~x)
     (a, b, x)
 }`,
         expected: [true, false, [1, 20, 3]],
@@ -302,19 +301,19 @@ fn set(needle, value, ~l) {
     {
         // `B` and `C` have other tags once `A` is gone.
         name: 'the rest of a union, handed on in a smaller one',
-        source: `fn two(x) {
+        source: `fn two(mut x) {
     match x {
-        B(s) -> s
-        C(a, b) -> "\${a}\${b}"
+        mut B(s) -> s
+        mut C(a, b) -> "\${a}\${b}"
     }
 }
-fn one(x) {
+fn one(mut x) {
     match x {
-        A(n) -> "\${n}"
-        ...r -> two(r)
+        mut A(n) -> "\${n}"
+        ...r -> two(dup(r))
     }
 }
-fn make(n) {
+fn make(mut n) {
     match n {
         0 -> A(1)
         1 -> B("b")
@@ -326,13 +325,13 @@ fn make(n) {
     },
     {
         name: 'rewriting one case and keeping the rest',
-        source: `fn upgrade(x) {
+        source: `fn upgrade(mut x) {
     match x {
-        Old(v) -> New(v)
-        ...others -> others
+        mut Old(v) -> New(v)
+        ...others -> dup(others)
     }
 }
-fn make(n) {
+fn make(mut n) {
     match n {
         0 -> Old("a")
         1 -> New("b")
@@ -344,20 +343,21 @@ fn make(n) {
     },
     {
         name: 'a rest that no value reaches, with a closure in it',
-        source: `fn apply(f, n) {
+        source: `fn apply(mut f, mut n) {
     f(n)
 }
-fn none(x) {
+fn none(mut x) {
     match x {
         ...r -> 0
     }
 }
-fn f(x) {
+fn f(mut x) {
     match x {
         A -> 1
         ...r -> {
-            let g = fn (n) {
-                n + none(r)
+            let mut held = dup(r)
+            let mut g = fn (mut n) {
+                n + none(held)
             }
             apply(g, 2)
         }
@@ -369,15 +369,15 @@ f(A)`,
     {
         name: 'a rest of one case from a recursive payload',
         source: `type Box(a) := [Box(a)]
-fn amount(x) {
+fn amount(mut x) {
     match x {
-        Items(l) -> match l {
+        mut Items(l) -> match l {
             [] -> 0
-            [y, ..._] -> y
+            mut [y, ..._] -> y
         }
-        ...r -> match r {
-            Held(b) -> match b {
-                Box(n) -> n
+        ...r -> match dup(r) {
+            mut Held(b) -> match b {
+                mut Box(n) -> n
             }
         }
     }
@@ -387,8 +387,7 @@ fn amount(x) {
     },
     {
         name: 'dual mode: the rest of a plain value',
-        source: `// laminar: dual
-fn name(x) {
+        source: `fn name(x) {
     match x {
         Named(s) -> "\${s}"
         _ -> "?"

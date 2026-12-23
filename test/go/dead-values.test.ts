@@ -7,32 +7,38 @@ import { caughtEntry, checkedEntry, returned } from '../backend/checked-entry.ts
 const emit = (source: string) =>
     compileSource(checkedEntry(source), { target: goTarget('test') }).code;
 const execute = executionEnabled('go') ? it : it.skip;
-const effect = 'fn effect(n) {print("${dup(~n)}")\n n}\n';
+const effect = 'fn effect(mut n) {print("${dup(~n)}")\n n}\n';
 const pure = [
-    ['tuple binding', '{let (a, _) = (1, String.charList("discarded"))\n a}'],
+    ['tuple binding', '{let mut (a, _) = (1, String.charList("discarded"))\n a}'],
     [
         'nested tuple binding',
-        '{let ((a, _), _) = ((1, String.charList("discarded")), String.charList("discarded"))\n a}',
+        '{let mut ((a, _), _) = ((1, String.charList("discarded")), String.charList("discarded"))\n a}',
     ],
-    ['whole tuple move', '{let p = (1, String.charList("discarded"))\n let (a, _) = p\n a}'],
-    ['tuple duplication', '{let p = (1, String.charList("discarded"))\n let (a, _) = dup(~p)\n a}'],
-    ['tuple pattern', 'match (1, String.charList("discarded")) {(a, _) -> a}'],
+    [
+        'whole tuple move',
+        '{let mut p = (1, String.charList("discarded"))\n let mut (a, _) = p\n a}',
+    ],
+    [
+        'tuple duplication',
+        '{let mut p = (1, String.charList("discarded"))\n let mut (a, _) = dup(~p)\n a}',
+    ],
+    ['tuple pattern', 'match (1, String.charList("discarded")) {mut (a, _) -> a}'],
     ['tuple literal guard', 'match (1, String.charList("discarded")) {(1, _) -> 1; _ -> 0}'],
     [
         'constructor payload',
-        'match Some((1, String.charList("discarded"))) {Some((a, _)) -> a; None -> 0}',
+        'match Some((1, String.charList("discarded"))) {mut Some((a, _)) -> a; None -> 0}',
     ],
     [
         'constructor move',
-        '{let box = Some((1, String.charList("discarded")))\n match box {Some((a, _)) -> a; None -> 0}}',
+        '{let mut box = Some((1, String.charList("discarded")))\n match box {mut Some((a, _)) -> a; None -> 0}}',
     ],
     [
         'tuple join',
-        '{let (a, _) = match true {true -> (1, String.charList("discarded")); false -> (2, String.charList("discarded"))}\n a}',
+        '{let mut (a, _) = match true {true -> (1, String.charList("discarded")); false -> (2, String.charList("discarded"))}\n a}',
     ],
     [
         'unused replacement field',
-        '{let p = (0, [])\n p := (1, String.charList("discarded"))\n let (a, _) = p\n a}',
+        '{let mut p = (0, [])\n p := (1, String.charList("discarded"))\n let mut (a, _) = p\n a}',
     ],
 ] as const;
 for (const [name, source] of pure)
@@ -46,43 +52,43 @@ for (const [name, source] of pure)
 
 for (const [name, source, expected, output] of [
     ...pure.map(([name, source]) => [name, source, 1, ''] as const),
-    ['tuple call order', effect + '{let (a, _) = (effect(1), effect(2))\n a}', 1, '1\n2\n'],
+    ['tuple call order', effect + '{let mut (a, _) = (effect(1), effect(2))\n a}', 1, '1\n2\n'],
     [
         'constructor call order',
-        effect + 'match Some((effect(1), effect(2))) {Some((a, _)) -> a; None -> 0}',
+        effect + 'match Some((effect(1), effect(2))) {mut Some((a, _)) -> a; None -> 0}',
         1,
         '1\n2\n',
     ],
     [
         'selected effects',
         effect +
-            '{let (a, _) = match true {true -> (effect(1), effect(2)); false -> (effect(3), effect(4))}\n a}',
+            '{let mut (a, _) = match true {true -> (effect(1), effect(2)); false -> (effect(3), effect(4))}\n a}',
         1,
         '1\n2\n',
     ],
-    ['unit effects', '{let (a, _) = (1, print("unit"))\n a}', 1, 'unit\n'],
-    ['unused host result', '{let (a, _) = (1, write("prompt"))\n a}', 1, 'prompt'],
+    ['unit effects', '{let mut (a, _) = (1, print("unit"))\n a}', 1, 'unit\n'],
+    ['unused host result', '{let mut (a, _) = (1, write("prompt"))\n a}', 1, 'prompt'],
     [
         'unused closure capture',
-        'fn capture() {print("capture")\n "owned"}\n{let s = capture()\n let (a, _) = (1, fn () s)\n a}',
+        'fn capture() {print("capture")\n "owned"}\n{let mut s = capture()\n let mut (a, _) = (1, fn () s)\n a}',
         1,
         'capture\n',
     ],
     [
         'restoration of discarded dup',
-        '{let x = 1\n let (a, _) = (1, dup(~{{lens finalFocus <- x\nx := finalFocus\n{try {print("cleanup")} catch {IoError(_) -> ()}}}}))\n a}',
+        '{let mut x = 1\n let mut (a, _) = (1, dup(~{{lens finalFocus <- x\nx := finalFocus\n{try {print("cleanup")} catch {IoError(_) -> ()}}}}))\n a}',
         1,
         'cleanup\n',
     ],
     [
         'thin snapshot before write',
-        'fn change(~(a, b)) {a := 9\n b := 8}\nfn observe(~p) {let old = dup(~p)\n change(~p)\n let (a, _) = old\n a}\n{let p = (1, 2)\n let old = observe(~p)\n (old, p)}',
+        'fn change(mut ~(a, b)) {a := 9\n b := 8}\nfn observe(mut ~p) {let mut old = dup(~p)\n change(~p)\n let mut (a, _) = old\n a}\n{let mut p = (1, 2)\n let mut old = observe(~p)\n (old, p)}',
         [1, [9, 8]],
         '',
     ],
     [
         'scattered snapshot before write',
-        'fn change(~(a, b)) {a := 9\n b := 8}\nfn observe(~p) {let old = dup(~p)\n change(~p)\n let (a, _) = old\n a}\n{let a = 1\n let b = 2\n let old = observe(~(a, b))\n (old, (a, b))}',
+        'fn change(mut ~(a, b)) {a := 9\n b := 8}\nfn observe(mut ~p) {let mut old = dup(~p)\n change(~p)\n let mut (a, _) = old\n a}\n{let mut a = 1\n let mut b = 2\n let mut old = observe(~(a, b))\n (old, (a, b))}',
         [1, [9, 8]],
         '',
     ],
@@ -101,7 +107,7 @@ for (const [name, source, expected, output] of [
 execute(
     'preserves a checked error in a discarded call result',
     async () => {
-        const source = 'fn fail(x) {1 / x}\n{let (a, _) = (1, fail(0))\n a}';
+        const source = 'fn fail(mut x) {1 / x}\n{let mut (a, _) = (1, fail(0))\n a}';
         expect(
             await buildAndRunGo(
                 compileSource(caughtEntry(source, 'DivisionByZero'), { target: goTarget('test') })

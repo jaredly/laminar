@@ -25,37 +25,37 @@ The bundled platform provides stdout only; use an explicit platform for other ho
 ## What it looks like
 
 ```
-fn inc(~c) { c := c + 1 }
-fn fst(~(a, b)) { ~a }
+fn inc(mut ~c) { c := c + 1 }
+fn first(mut ~(a, b)) { ~a }
 
 {
-    let x = (1, 10)
-    inc(~fst(~x))
+    let mut x = (1, 10)
+    inc(~first(~x))
     x
 }
 
 (2, 10)
 
-fn incfst(~x) {
+fn incfst(mut ~x) {
     let (a, b) = ~x
     inc(~a)
     2
 }
 
 {
-    let m = (4, 10)
+    let mut m = (4, 10)
     (incfst(~m), m)
 }
 
 (2, (5, 10))
 
-fn alias(~x) {
+fn alias(mut ~x) {
     let y = ~x
     y := 5
 }
 
 {
-    let x = 2
+    let mut x = 2
     (alias(~x), x)
 }
 

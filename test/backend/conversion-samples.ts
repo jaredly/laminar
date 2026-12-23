@@ -3,8 +3,7 @@
  * so only the checker keeps a backend from writing a value something else still holds: each
  * of these must run the same compiled as in the reference evaluator, which copies.
  */
-export const conversionPrelude = `// laminar: dual
-fn show(s) { "x \${s}" }
+export const conversionPrelude = `fn show(s) { "x \${s}" }
 fn take(mut s) { "x \${s}" }
 fn same(s) { s }
 fn make(s) { "m \${s}" }

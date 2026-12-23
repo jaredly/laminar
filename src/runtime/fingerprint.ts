@@ -24,6 +24,7 @@ import {
     mapSemantic,
     mapSemanticFlow,
     nestedBlocks,
+    ownershipKey,
     typeKey,
     type Cleanup,
     type IRBlock,
@@ -134,9 +135,9 @@ export type InterfaceShape = SchemeShape &
 
 /**
  * The hash of what other definitions can see of one: its scheme, with the constraints on its
- * parameters and the methods its `where` clause requires, what it needs, throws and performs, and which of its parameters it calls exactly
- * once. A body that changes none of these leaves it unchanged, which is what lets a callee's
- * edit stop at the callee.
+ * parameters and the methods its `where` clause requires, argument and result ownership, what
+ * it needs, throws and performs, and which parameters it calls exactly once. A body that changes
+ * none of these leaves it unchanged, which is what lets a callee's edit stop at the callee.
  *
  * A type name in the scheme stands for that type's declaration too: a caller that never names
  * the type is still checked against its fields. So `typeInterface` says what each named type
@@ -156,6 +157,7 @@ export function interfaceFingerprint(
     return stableHash(
         JSON.stringify([
             schemeFingerprint({ ...signature, type }),
+            ownershipKey(type),
             effectsFingerprint(type),
             signature.quantified?.length ?? 0,
             signature.bounds ?? [],

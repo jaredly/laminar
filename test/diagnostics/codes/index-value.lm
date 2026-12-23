@@ -1,1 +1,1 @@
-fn (v) v[0]
+fn (mut v) v[0]

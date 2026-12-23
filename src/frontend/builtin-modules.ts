@@ -39,14 +39,12 @@ export function validateBuiltinSourceInventory(
 }
 
 /**
- * Qualified source bindings, with contracts derived from the same policy-aware authority as
+ * Qualified source bindings, with contracts derived from the same authority as
  * legacy globals. Definition IDs remain native IDs, even when a public spelling changes.
  */
-export function builtinMemberBindings(
-    linearTypes = false,
-): Map<string, { scheme: Scheme; definition: string }> {
+export function builtinMemberBindings(): Map<string, { scheme: Scheme; definition: string }> {
     validateBuiltinSourceInventory();
-    const schemes = builtinTypes(linearTypes);
+    const schemes = builtinTypes();
     return new Map(
         builtinSourceInventory.flatMap((entry) =>
             entry.visibility === 'member'
@@ -65,10 +63,8 @@ export function builtinMemberBindings(
 }
 
 /** Source prelude: retained globals, protected syntax natives and qualified members. */
-export function builtinSourceBindings(
-    linearTypes = false,
-): Map<string, { scheme: Scheme; definition: string }> {
-    const schemes = builtinTypes(linearTypes);
+export function builtinSourceBindings(): Map<string, { scheme: Scheme; definition: string }> {
+    const schemes = builtinTypes();
     return new Map([
         ...builtinSourceInventory.flatMap((entry) =>
             entry.visibility === 'member' ||
@@ -85,7 +81,7 @@ export function builtinSourceBindings(
                       ] as const,
                   ],
         ),
-        ...builtinMemberBindings(linearTypes),
+        ...builtinMemberBindings(),
     ]);
 }
 

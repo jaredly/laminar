@@ -68,12 +68,12 @@ it('keys layouts only on the schemas they reach', () => {
     expect(list).not.toContain('Tree');
     // Scalar layouts are identical with or without unrelated unions.
     const plain = compile('1').layouts.map((l) => l.id);
-    const withUnion = compile(`${tree}{let t = Leaf\n 1}`).layouts.map((l) => l.id);
+    const withUnion = compile(`${tree}{let mut t = Leaf\n 1}`).layouts.map((l) => l.id);
     expect(withUnion).toEqual(expect.arrayContaining(plain));
 });
 
 it('lowers boxed recursive variants to tagged C with owned drops and deep copies', () => {
-    const concrete = compile('{let l = [1, 2]\n (dup(~l), l)}');
+    const concrete = compile('{let mut l = [1, 2]\n (dup(~l), l)}');
     verifyConcreteProgram(JSON.parse(JSON.stringify(concrete)));
     const c = emitC(concrete);
     expect(c).toMatch(
@@ -88,7 +88,7 @@ it('lowers boxed recursive variants to tagged C with owned drops and deep copies
 
 it('reconstructs borrowed constructor patterns without a pattern-specific runtime', () => {
     const concrete = compile(
-        `${tree}{let t = Node(Leaf, 1, Leaf)\n match ~t {Leaf -> (); Node(l, x, r) -> {x := 9\n ()}}\n t}`,
+        `${tree}{let mut t = Node(Leaf, 1, Leaf)\n match ~t {Leaf -> (); Node(l, x, r) -> {x := 9\n ()}}\n t}`,
     );
     verifyConcreteProgram(JSON.parse(JSON.stringify(concrete)));
     expect(emitC(concrete)).toMatch(/\.tag == \w+_Node\b/);

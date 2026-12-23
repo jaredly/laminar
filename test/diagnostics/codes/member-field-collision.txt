@@ -4,6 +4,6 @@ type error [member-field-collision]: The method `Point.x` has the same name as t
   1 | type Point := {x: Int, y: Int}
     |                - the field `x` is here
   2 | impl Point {
-  3 |     fn x(p) p
+  3 |     fn x(mut p) p
     |     ^^^^
   = help: rename the method or the field

@@ -17,22 +17,22 @@ const body = (code: string, name: string) => {
 };
 
 const swapped =
-    'fn swap(~(x, y)) {let t = dup(~x)\n x := dup(~y)\n y := t}\n{let a = 1\n let b = 2\n swap(~(a, b))\n (a, b)}';
+    'fn swap(mut ~(x, y)) {let mut t = dup(~x)\n x := dup(~y)\n y := t}\n{let mut a = 1\n let mut b = 2\n swap(~(a, b))\n (a, b)}';
 const unchanged =
-    'fn peek(~(x, y)) {dup(~x) + dup(~y)}\n{let a = 1\n let b = 2\n (peek(~(a, b)), a, b)}';
+    'fn peek(mut ~(x, y)) {dup(~x) + dup(~y)}\n{let mut a = 1\n let mut b = 2\n (peek(~(a, b)), a, b)}';
 const bumped =
-    'fn bump(~(x, y)) {x := dup(~x) + 1}\n{let a = 1\n let b = 2\n bump(~(a, b))\n (a, b)}';
+    'fn bump(mut ~(x, y)) {x := dup(~x) + 1}\n{let mut a = 1\n let mut b = 2\n bump(~(a, b))\n (a, b)}';
 // Frame locals named like C fields (`read`, `tag`), captured by a returned lens's
 // restoration helper, which spells those fields too.
 const fields =
-    'fn both(~(read, tag)) ~(read, tag)\n{let read = 1\n let tag = 2\n both(~(read, tag)) := (true, (3, 4))\n (read, tag)}';
+    'fn both(mut ~(read, tag)) ~(read, tag)\n{let mut read = 1\n let mut tag = 2\n both(~(read, tag)) := (true, (3, 4))\n (read, tag)}';
 // Cleanup both reads a captured string named `read` and prints that word in a
 // literal. Its lens parameter also has a member named `read`.
 const interpolation =
-    'fn restore(read, ~x) ~{{lens finalFocus <- dup(~x)\nx := finalFocus\n"read ${read}"}}\n{let x = 1\n restore("data", ~x) := true\n x}';
+    'fn restore(mut read, mut ~x) ~{{lens finalFocus <- dup(~x)\nx := finalFocus\n"read ${read}"}}\n{let mut x = 1\n restore("data", ~x) := true\n x}';
 // A local declared after a call to the function it is named after.
 const shadow =
-    'fn inc(n) {n + 1}\nfn twice(n) {let m = inc(n)\n let inc = m + 1\n dup(~inc) + inc}\ntwice(1)';
+    'fn inc(mut n) {n + 1}\nfn twice(mut n) {let mut m = inc(n)\n let mut inc = m + 1\n dup(~inc) + inc}\ntwice(1)';
 
 it('names locals after their source bindings and suppresses only unread ones', () => {
     const code = body(compile(swapped).code, 'swap');

@@ -40,7 +40,6 @@ buildArtifact(
         sourceId: file,
         target: 'ts-browser',
         typeErrors: 'strict',
-        mode: 'dual',
         optimize: true,
         resolveTarget: () => tsTarget('tea-ui-bench', { features: ['browser'] }),
     } as never),

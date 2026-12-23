@@ -1,4 +1,4 @@
-fn bump(~x) { x := x + #k }
+fn bump(mut ~x) { x := x + #k }
 {
  inject k = 1
  inject f = bump

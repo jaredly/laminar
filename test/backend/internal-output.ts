@@ -13,10 +13,8 @@ export function needsInternalOutput(source: string): boolean {
     return /(?<![A-Za-z0-9_.])(?:print|write)(?![A-Za-z0-9_])/.test(source);
 }
 
-export function internalOutputBindings(linearTypes = false): CompilerServiceBindings {
+export function internalOutputBindings(): CompilerServiceBindings {
     return new Map(
-        [...legacySelection(linearTypes).bindings].filter(
-            ([name]) => name === 'print' || name === 'write',
-        ),
+        [...legacySelection().bindings].filter(([name]) => name === 'print' || name === 'write'),
     );
 }

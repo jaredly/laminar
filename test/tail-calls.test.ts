@@ -15,7 +15,7 @@ import { expectRun, executionEnabled } from './backend/backends.ts';
 import { referenceRun } from './backend/reference-run.ts';
 
 const execution = (name: 'native' | 'go') => (executionEnabled(name) ? it : it.skip);
-const dual = (source: string) => `// laminar: dual\n${source}`;
+const dual = (source: string) => `${source}`;
 const small = 30;
 const large = 30_000_000;
 

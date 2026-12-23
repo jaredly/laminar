@@ -61,7 +61,6 @@ function request(
         sourceId: file,
         target,
         typeErrors: 'strict',
-        mode: 'dual',
         resolveTarget: () => goNativeTarget,
         ...extra,
     } as PlatformProjectRequest;

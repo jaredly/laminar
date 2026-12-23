@@ -2,7 +2,7 @@ type Shape := [Square(Int)]
 
 fn f() {
     match 1 {
-        Shape.Square(n) -> n
+        mut Shape.Square(n) -> n
     }
 }
 

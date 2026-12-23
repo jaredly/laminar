@@ -62,7 +62,7 @@ because one case name may not appear twice in a function's error list. A program
   sends. A function sent over a channel must be called exactly once.
 - `sleep(milliseconds)` blocks the current task while other tasks keep running.
 
-In dual-mode sources, `Channel.send` takes its value as `mut`. A shared value (including a
+`Channel.send` takes its value as `mut`. A shared value (including a
 channel handle returned by `Channel.new`, or a value captured by a task) must be `dup`ed before it
 is sent; the server examples do this when they send a reply channel or return a recycled slot. A
 task closure that ends in a `try`/`catch` returns a shared `()`; the `server-workers` job adds a

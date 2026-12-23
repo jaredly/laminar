@@ -83,11 +83,7 @@ export class IntegerLiterals {
                 this.context.error(
                     'type-mismatch',
                     loc,
-                    `Cannot use the number ${digits} as ${printType(
-                        this.solver.resolve(found),
-                        undefined,
-                        this.options.linearTypes,
-                    )}`,
+                    `Cannot use the number ${digits} as ${printType(this.solver.resolve(found))}`,
                 );
         }
     }

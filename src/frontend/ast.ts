@@ -7,7 +7,7 @@ export type Id = {
     /** A name the grammar wrote, such as the `dup` of `!x`, which always means the builtin. */
     invented?: true;
     /**
-     * A lens names a shared value here, so it is read-only and borrows nothing. The dual-mode
+     * A lens names a shared value here, so it is read-only and borrows nothing. The binding-mode
      * desugar says so, with how a message names the value.
      */
     shared?: string;
@@ -67,8 +67,7 @@ export type Type =
           replaceable?: boolean;
           /**
            * How the lens was spelled: `mut ~A` is `'mut'` and `own ~A` is `'own'`; a bare `~A`
-           * has none. What a bare `~A` means depends on the language: in dual mode it is
-           * read-only, in pure mode writable.
+           * has none and is read-only. `rewritePure` gives every lens of pure syntax a word.
            */
           access?: 'mut' | 'own';
           /** The `!` suffix: what ending it may perform. Absent means inferred. */
@@ -302,10 +301,10 @@ export type LensOp = { loc: Loc; end?: Loc } & (
 );
 
 export type Op = { type: 'op'; text: string; loc: Loc };
-/** `mut` (dual mode) makes the parameter exclusive and lensable; otherwise it is plain. */
+/** `mut` makes the parameter exclusive and lensable; otherwise it is plain. */
 /**
- * `shared` is set by the dual-mode desugar on a plain parameter, whose value is shared and
- * immutable. A pure parameter is never shared.
+ * `shared` is set by the binding-mode desugar on a plain parameter, whose value is shared and
+ * immutable. A `mut` parameter is never shared.
  */
 export type FnArg = {
     pat: Pat;
@@ -315,9 +314,9 @@ export type FnArg = {
     own?: boolean;
     shared?: boolean;
     /**
-     * What a lens parameter may do, as the dual-mode desugar decides from how it was written:
-     * `~x` is `'read'`, `own ~x` is `'own'`, and `mut ~x` (and any lens of the pure language) has
-     * none and is a writable borrow. The same words as the serialized `lensMode`.
+     * What a lens parameter may do, as the binding-mode desugar decides from how it was written:
+     * `~x` is `'read'`, `own ~x` is `'own'`, and `mut ~x` has none and is a writable borrow. The
+     * same words as the serialized `lensMode`.
      */
     lensMode?: 'read' | 'own';
 };
@@ -373,6 +372,8 @@ export type Linear =
           loc: Loc;
           /** A constant, checked as a function of no arguments that gives its value. */
           constant?: true;
+          /** Force at least a once closure, even without captures. */
+          once?: true;
           /** Compiler-authorized bodyless platform operation. */
           hosted?: true;
       }
@@ -397,7 +398,7 @@ export type Linear =
     | { type: 'vector'; items: Linear[]; loc: Loc }
     | { type: 'record'; fields: { name: string; value: Linear; loc: Loc }[]; loc: Loc }
     /** `#name`: the entry `name` of what the enclosing function needs. */
-    | { type: 'need'; name: string; loc: Loc }
+    | { type: 'need'; name: string; ownedArgs?: true; loc: Loc }
     /** `inject name = value`: `body` runs with that entry added or replaced. */
     | { type: 'inject'; name: string; value: Linear; body: Linear; loc: Loc }
     /** A record built from spreads and field operations, applied left to right. */
