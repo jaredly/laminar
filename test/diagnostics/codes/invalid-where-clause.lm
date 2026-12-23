@@ -1,0 +1,2 @@
+f :: (a) => a where [b.show : (b) => String]
+fn f(a) a

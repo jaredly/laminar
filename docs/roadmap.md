@@ -69,7 +69,7 @@ duplicate logs/handoffs are not separate tasks.
 
 - [ ] [Direct Wasm runs handlers with a stale error](tasks/wasm-stale-error-in-handlers.md) — A miscompile: a `try` reached from a `catch` or a cleanup can run its own handler when nothing threw. Fix this first.
 
-- [ ] [Fix the tests that already fail](tasks/existing-test-failures.md) — 25 known failures with nine causes. Two are bugs: an opaque constant that throws when read through an alias, and an incremental tree-sitter parse that differs from a fresh one.
+- [x] [Fix the tests that already fail](tasks/existing-test-failures.md) — 25 failures with nine causes. One gap is left: after an edit, tree-sitter can name an ambiguous type differently than a fresh parse does.
 
 - [ ] [Random differential tests for Wasm and TypeScript](tasks/wasm-ts-random-differential-tests.md) — The generators that find the bug above run only on C and Go. Land it with the fix.
 

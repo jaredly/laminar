@@ -10,6 +10,13 @@ import { parseSource } from '@/src/parse.ts';
 
 type Edit = { pos: number; delete: number; insert: string };
 
+const apply = (text: string, edits: Edit[]): string => {
+    let out = text;
+    for (const e of edits.sort((a, b) => b.pos - a.pos))
+        out = out.slice(0, e.pos) + e.insert + out.slice(e.pos + e.delete);
+    return out;
+};
+
 /** The old spelling of every lens in `text`: `mut ~A` loses its `mut`, and `own ~A` is `mut ~A`. */
 export function inOpeningSpelling(text: string): string {
     const edits: Edit[] = [];
@@ -36,10 +43,36 @@ export function inOpeningSpelling(text: string): string {
         Object.values(n).forEach(walk);
     };
     for (const item of parseSource(text).items) if (item.kind === 'valid') walk(item.value);
-    let out = text;
-    for (const e of edits.sort((a, b) => b.pos - a.pos))
-        out = out.slice(0, e.pos) + e.insert + out.slice(e.pos + e.delete);
-    return out;
+    return apply(text, edits);
+}
+
+/**
+ * The other way: sources from before the dual-mode spellings, written the way today's compiler
+ * reads them. Every `~A` was writable, so it is `mut ~A`, and `mut ~A` was owned, so it is `own ~A`.
+ */
+export function fromOpeningSpelling(text: string): string {
+    const edits: Edit[] = [];
+    const change = (loc: number) => {
+        // `A/B` is a lens without a `~`, and has the same spelling in both.
+        if (text[loc] !== '~') return;
+        const word = /mut(\s+)$/.exec(text.slice(0, loc));
+        edits.push(
+            word
+                ? { pos: loc - word[0].length, delete: 3, insert: 'own' }
+                : { pos: loc, delete: 0, insert: 'mut ' },
+        );
+    };
+    const walk = (node: unknown): void => {
+        if (!node || typeof node !== 'object') return;
+        if (Array.isArray(node)) return node.forEach(walk);
+        const n = node as Record<string, any>;
+        if (n.type === 'lens' && 'left' in n) change(n.loc);
+        if (n.type === 'fn' && Array.isArray(n.args))
+            for (const a of n.args) if (a?.pat?.type === 'lens') change(a.pat.loc);
+        Object.values(n).forEach(walk);
+    };
+    for (const item of parseSource(text).items) if (item.kind === 'valid') walk(item.value);
+    return apply(text, edits);
 }
 
 const done = new Set<string>();
@@ -48,14 +81,19 @@ const done = new Set<string>();
 export function openingSpelling(root: string): void {
     if (done.has(root)) return;
     done.add(root);
+    respell(root, inOpeningSpelling);
+}
+
+/** Rewrites every `.lm` file under `root`. */
+export function respell(root: string, spelling: (text: string) => string): void {
     const visit = (dir: string): void => {
         for (const name of readdirSync(dir)) {
             const path = join(dir, name);
             if (statSync(path).isDirectory()) visit(path);
             else if (name.endsWith('.lm')) {
                 const text = readFileSync(path, 'utf8');
-                const old = inOpeningSpelling(text);
-                if (old !== text) writeFileSync(path, old);
+                const respelled = spelling(text);
+                if (respelled !== text) writeFileSync(path, respelled);
             }
         }
     };

@@ -20,6 +20,7 @@ import { freezeTree } from './frontend/elaborated.ts';
 import {
     decodeLiteral,
     nestedBlocks,
+    nominalCase,
     subpatterns,
     type CharValue,
     type WordValue,
@@ -465,15 +466,48 @@ function* runTypedProgram(
     const pool =
         constants || link
             ? undefined
-            : program.constants && new Map(program.constants.map((e) => [e.definition, e.value]));
+            : program.constants && new Map(program.constants.map((e) => [e.definition, e]));
     const permanent = new Map<string, Data>();
+    /**
+     * Mark each opaque value in a decoded constant. A value that runs is marked as the instruction
+     * that made it finishes, but no instruction made these, and once frozen they cannot be marked.
+     */
+    const markConstant = (value: Data, type: SemanticType): void => {
+        const each = (items: readonly Data[], typeAt: (n: number) => SemanticType | undefined) =>
+            items.forEach((item, n) => {
+                const held = typeAt(n);
+                if (held) markConstant(item, held);
+            });
+        if (!value || typeof value !== 'object') return;
+        mark(value, type);
+        if (Array.isArray(value)) {
+            if (type.tag === 'tuple') each(value, (n) => type.items[n]);
+            else if (type.tag === 'con') each(value, () => type.args[0]);
+            else if (type.tag === 'record') {
+                const names = fieldNames.get(value) ?? [];
+                each(value, (n) => type.fields.find((f) => f.name === names[n])?.type);
+            }
+        } else if (value.kind === 'vector') {
+            if (type.tag === 'con') each(value.items, () => type.args[0]);
+        } else if (value.kind === 'variant') {
+            if (type.tag === 'con') {
+                const payload = nominalCase(program.imports, type, value.name);
+                each(value.items, (n) => payload?.[n]);
+            } else if (type.tag === 'union' && type.row.tag === 'record') {
+                const payload = type.row.fields.find((f) => f.name === value.name)?.type;
+                if (payload?.tag === 'tuple') each(value.items, (n) => payload.items[n]);
+            }
+        }
+    };
     const permanentValue = (definition: string): Data | undefined => {
         let value = permanent.get(definition);
         if (value === undefined) {
             const kept = pool?.get(definition);
             if (!kept) return undefined;
             // Frozen, so a write through any alias is a fault here rather than a changed constant.
-            value = freezeTree(decodeConstant(kept));
+            value = decodeConstant(kept.value);
+            if (descriptors.size) markConstant(value, kept.type);
+            freezeTree(value);
             permanent.set(definition, value);
         }
         return value;
@@ -499,11 +533,21 @@ function* runTypedProgram(
         !!v && typeof v === 'object' && !Array.isArray(v) && 'kind' in v && v.kind === 'lens';
     const data = (v: Argument): Data => (isLens(v) ? error('Expected an owned value') : v);
     const lens = (v: Argument): Lens => (isLens(v) ? v : error('Expected a lens'));
-    const full = (v: Data): boolean =>
-        v !== EMPTY &&
-        (!Array.isArray(v) || v.every(full)) &&
-        (!(v && typeof v === 'object' && !Array.isArray(v) && v.kind === 'variant') ||
-            v.items.every(full));
+    /**
+     * Values found to have no empty place in them. Emptying a place copies what holds it
+     * (`setPath`), so they stay that way, and a value built up in steps is not walked again at
+     * each one.
+     */
+    const known = new WeakSet<object>();
+    const full = (v: Data): boolean => {
+        if (v === EMPTY) return false;
+        if (!v || typeof v !== 'object') return true;
+        const items = Array.isArray(v) ? v : v.kind === 'variant' ? v.items : undefined;
+        if (!items || known.has(v)) return true;
+        if (!items.every(full)) return false;
+        known.add(v);
+        return true;
+    };
     const owned = (v: Data): Data => (full(v) ? v : error('Read from an empty place'));
     const logical = (v: Data): Data =>
         v === EMPTY

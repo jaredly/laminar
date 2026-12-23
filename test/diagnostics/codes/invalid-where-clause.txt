@@ -1,0 +1,5 @@
+type error [invalid-where-clause]: The receiver must be a type variable in the signature or determined by an earlier constraint
+  --> codes/invalid-where-clause.lm:1:22
+    |
+  1 | f :: (a) => a where [b.show : (b) => String]
+    |                      ^

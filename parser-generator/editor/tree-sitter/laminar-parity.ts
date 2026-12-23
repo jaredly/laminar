@@ -189,5 +189,8 @@ export function parseIncrementally(
         oldEndPosition: point(text, start + del),
         newEndPosition: point(next, start + ins.length),
     } as Parameters<Tree['edit']>[0]);
-    return { text: next, tree: parser.parse(next, old)! };
+    const tree = parser.parse(next, old)!;
+    // Trees are in the parser's own memory, which thousands of edits would fill.
+    old.delete();
+    return { text: next, tree };
 }

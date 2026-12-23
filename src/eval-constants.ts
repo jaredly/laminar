@@ -76,6 +76,9 @@ export function evaluateConstants(
     return constantPool([...reused, ...entries]);
 }
 
+/** Where a part of a constant is, from the part outwards, so that going deeper copies nothing. */
+type Path = { parent: Path; step: string } | undefined;
+
 function encodeEntry(
     program: TypedProgram,
     nominal: ReadonlyMap<string, IRNominalType>,
@@ -104,19 +107,22 @@ function encodeEntry(
             `The constant \`${name}\` needs a type known only at its uses, which a value cannot hold`,
         );
     let size = 0;
-    const fail = (path: string[], what: string): never =>
-        refuse(
+    const fail = (path: Path, what: string): never => {
+        const steps: string[] = [];
+        for (let at = path; at; at = at.parent) steps.unshift(at.step);
+        return refuse(
             'constant-unsupported',
-            `The constant \`${name}\` cannot be kept as data: ${path.length ? `its value at ${path.join('')} ` : 'its value '}${what}`,
+            `The constant \`${name}\` cannot be kept as data: ${steps.length ? `its value at ${steps.join('')} ` : 'its value '}${what}`,
         );
-    const encode = (v: Data, t: SemanticType, path: string[]): ConstantValue => {
+    };
+    const encode = (v: Data, t: SemanticType, path: Path): ConstantValue => {
         if (++size > maxValues)
             return refuse(
                 'constant-budget',
                 `The constant \`${name}\` has more than ${maxValues} values`,
             );
-        const items = (types: readonly SemanticType[], parts: Data[], at: string[]) =>
-            parts.map((part, n) => encode(part, types[n]!, [...at, `.${n}`]));
+        const items = (types: readonly SemanticType[], parts: Data[], at: Path) =>
+            parts.map((part, n) => encode(part, types[n]!, { parent: at, step: `.${n}` }));
         const shape = (message: string): never => fail(path, message);
         switch (t.tag) {
             case 'variable':
@@ -143,7 +149,10 @@ function encodeEntry(
                         if (!field) shape(`has the field \`${names[n]}\`, whose type is not known`);
                         return {
                             name: names[n]!,
-                            value: encode(part, field!.type, [...path, `.${names[n]}`]),
+                            value: encode(part, field!.type, {
+                                parent: path,
+                                step: `.${names[n]}`,
+                            }),
                         };
                     }),
                 };
@@ -157,18 +166,14 @@ function encodeEntry(
                 return {
                     tag: 'variant',
                     name: v.name,
-                    items: items(payload.items, v.items, [...path, `.${v.name}`]),
+                    items: items(payload.items, v.items, { parent: path, step: `.${v.name}` }),
                 };
             }
             case 'con':
                 return encodeCon(v, t, path);
         }
     };
-    const encodeCon = (
-        v: Data,
-        t: SemanticType & { tag: 'con' },
-        path: string[],
-    ): ConstantValue => {
+    const encodeCon = (v: Data, t: SemanticType & { tag: 'con' }, path: Path): ConstantValue => {
         const mismatch = (): never => fail(path, `is not a ${t.name}`);
         switch (t.name) {
             case 'Int':
@@ -189,13 +194,17 @@ function encodeEntry(
                 if (!Array.isArray(v)) return mismatch();
                 return {
                     tag: 'list',
-                    items: v.map((item, n) => encode(item, t.args[0]!, [...path, `[${n}]`])),
+                    items: v.map((item, n) =>
+                        encode(item, t.args[0]!, { parent: path, step: `[${n}]` }),
+                    ),
                 };
             case 'Vector':
                 if (!isKind(v, 'vector')) return mismatch();
                 return {
                     tag: 'vector',
-                    items: v.items.map((item, n) => encode(item, t.args[0]!, [...path, `[${n}]`])),
+                    items: v.items.map((item, n) =>
+                        encode(item, t.args[0]!, { parent: path, step: `[${n}]` }),
+                    ),
                 };
         }
         if (isWordType(t.name))
@@ -220,11 +229,11 @@ function encodeEntry(
             tag: 'construct',
             name: v.name,
             items: payload.map((type, n) =>
-                encode(v.items[n]!, type, [...path, `.${v.name}.${n}`]),
+                encode(v.items[n]!, type, { parent: path, step: `.${v.name}.${n}` }),
             ),
         };
     };
-    const encoded = freezeTree(encode(value, result.value, []));
+    const encoded = freezeTree(encode(value, result.value, undefined));
     return freezeTree({
         definition,
         type: result.value,

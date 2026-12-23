@@ -1,0 +1,5 @@
+type error [ambiguous-constraint]: Cannot satisfy a.show: the receiver is not determined; add an annotation or a where clause
+  --> codes/ambiguous-constraint.lm:4:15
+    |
+  4 | fn forward(x) render(x)
+    |               ^^^^^^

@@ -1,0 +1,4 @@
+render :: (a) => String where [a.show : (a) => String]
+fn render(x) x.show()
+forward :: (b) => String
+fn forward(x) render(x)

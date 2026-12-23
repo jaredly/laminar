@@ -1,0 +1,10 @@
+render :: (a) => String where [a.show : (a) => String]
+fn render(x) x.show()
+type Box(a) := a
+impl Box {
+    show :: (Box(a)) => String where [a.get : (a) => item, item.show : (item) => String]
+    fn show(Box.(x)) x.get().show()
+}
+type N := Int
+impl N { fn get(n: N) Box.(n) }
+render(Box.(N.(1)))

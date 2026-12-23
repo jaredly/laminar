@@ -1,0 +1,3 @@
+render :: (a) => String where [a.show : (a) => String]
+fn render(x) x.show()
+render(1)

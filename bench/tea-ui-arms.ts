@@ -10,6 +10,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fromOpeningSpelling, respell } from '../test/platforms/opening-spelling.ts';
 
 /** The last commit whose tea-ui is on the structural ABI (ABI 1): stage 4, before the stage 5 migration. */
 export const BASELINE_COMMIT = '1eee99e';
@@ -30,7 +31,10 @@ export function extractTeaUi(commit: string, into: string): string {
         maxBuffer: 64 * 1024 * 1024,
     });
     execFileSync('tar', ['-x', '-C', into], { input: archive });
-    return join(into, 'examples/platforms/tea-ui');
+    const teaUi = join(into, 'examples/platforms/tea-ui');
+    // Any commit on the structural ABI predates read-only lenses, when `~A` was writable.
+    respell(teaUi, fromOpeningSpelling);
+    return teaUi;
 }
 
 /** The few entries added to a measurement copy (they reuse the unmodified `init`, `update` and `view`). */

@@ -61,6 +61,7 @@ export const snippets: readonly string[] = [
     'type x = () ={![A.B\n...e\n...f]}> []/=()/{}',
     // Patterns
     'fn x(1.5) ~A',
+    'fn x(own ~A: ~A) ()',
     '{fn x(0x1) !x}',
     'fn (~A.B) ()',
     '{let A.B.() = {~()}\nA}',
