@@ -11,5 +11,5 @@ export {
     checkProgramTests,
     lowerCheckedProgram,
     type CheckedProgram,
-    type ModuleInterface,
 } from './module-check.ts';
+export type { ModuleInterface } from './module-interface.ts';

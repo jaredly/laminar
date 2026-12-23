@@ -44,7 +44,6 @@ import { buildBoundaryFixture } from './fixture.ts';
 import { detectTarget, detectTsBrowserTarget, detectTsTarget } from '@/src/backend/host.ts';
 import { wasmTarget } from '@/src/backend/target.ts';
 import { backendAvailable } from '../backend/backends.ts';
-import { spawnSync } from 'node:child_process';
 
 setDefaultTimeout(600_000);
 

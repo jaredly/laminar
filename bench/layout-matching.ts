@@ -441,7 +441,7 @@ function generated(): { name: string; description: string; inputs: Input[]; phas
 // Running
 // ---------------------------------------------------------------------------------------------
 
-let sink: unknown;
+export let sink: unknown;
 const settle = (value: unknown) => (sink = value);
 
 type Operation = (input: Input) => () => unknown;

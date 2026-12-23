@@ -1,7 +1,6 @@
 /** How Go spells a self tail call: see `backend/imperative/tail-calls.ts`. */
 import { isExpr } from '@/src/backend/imperative/code.ts';
 import {
-    callArguments,
     flatten,
     loopTailCalls,
     splitTop,

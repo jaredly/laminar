@@ -599,7 +599,6 @@ describe('verification', () => {
             record = v('r'),
             taken = v('x'),
             others = v('rest'),
-            one = v('t'),
             out = v('t'),
             pair = v('t');
         return entry(

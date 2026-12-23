@@ -4,7 +4,7 @@
   // Platform TypeScript host modules import the generated artifact, which only exists after
   // emission; the assembler type-checks them in their staged layout. In-source mirrors written
   // by emit/build (`**/laminar_generated/**`) are derived output and are excluded as well.
-  "exclude": ["**/laminar_generated/**", "bench/algorithms/results/**", "examples/generic.ts", "examples/platforms/**/host/ts/**", "examples/platforms/**/host/ts-browser/**", "examples/platforms/**/host/ts-node/**", "test/platforms/phase6-stage0/pf/host/ts/**", "test/ts/results/**"],
+  "exclude": ["**/laminar_generated/**", "bench/algorithms/results/**", "examples/**/*.lm.ts", "examples/generic.ts", "examples/platforms/**/host/ts/**", "examples/platforms/**/host/ts-browser/**", "examples/platforms/**/host/ts-node/**", "test/platforms/phase6-stage0/pf/host/ts/**", "test/ts/results/**"],
   "compilerOptions": {
     // File Layout
     // "rootDir": "./src",
@@ -38,8 +38,8 @@
     // Style Options
     // "noImplicitReturns": true,
     // "noImplicitOverride": true,
-    // "noUnusedLocals": true,
-    // "noUnusedParameters": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
     // "noFallthroughCasesInSwitch": true,
     // "noPropertyAccessFromIndexSignature": true,
 

@@ -1,7 +1,6 @@
 // Test support for the stage 2+ differential tests: the logical grouping an archived projection
 // (the oracle, 5589c38, loaded from git by archived-baseline.ts) produced, and the same grouping
 // derived only from the direct cursor operations. Test-only: no production path builds either.
-import type { Node } from './lexer.ts';
 import type { CompiledLayout } from './layout.ts';
 import {
     LayoutSession,

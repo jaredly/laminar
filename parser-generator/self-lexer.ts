@@ -28,12 +28,11 @@ export const grammar = new Grammar({});
 
 grammar.add('File', [
     // File:1
-    option(
-        list('\n', many('items', 'FileItem')),
-        ({ items, node }: { items: FileItem[]; node: Node }): File => Grammar.validateFile(items),
+    option(list('\n', many('items', 'FileItem')), ({ items }: { items: FileItem[] }): File =>
+        Grammar.validateFile(items),
     ),
     // File:2
-    option(b('item', 'FileItem'), ({ item, node }: { item: FileItem; node: Node }): File =>
+    option(b('item', 'FileItem'), ({ item }: { item: FileItem }): File =>
         Grammar.validateFile([item]),
     ),
 ]);
@@ -42,30 +41,30 @@ grammar.add('FileItem', [
     // FileItem:1
     option(
         b('declaration', 'LayoutDeclaration'),
-        ({ declaration, node }: { declaration: LayoutDeclaration; node: Node }): FileItem => ({
+        ({ declaration }: { declaration: LayoutDeclaration }): FileItem => ({
             type: 'layout',
             declaration,
         }),
     ),
     // FileItem:2
-    option(b('rule', 'RawRule'), ({ rule, node }: { rule: RawRule; node: Node }): FileItem => ({
+    option(b('rule', 'RawRule'), ({ rule }: { rule: RawRule }): FileItem => ({
         type: 'rule',
         rule,
     })),
     // FileItem:3
     option(
         list(' ', lit('function'), rest('rest', 'any', false)),
-        ({ rest, node }: { rest: Node; node: Node }): FileItem => ({ type: 'function', rest }),
+        ({ rest }: { rest: Node }): FileItem => ({ type: 'function', rest }),
     ),
     // FileItem:4
     option(
         list(' ', lit('const'), rest('rest', 'any', false)),
-        ({ rest, node }: { rest: Node; node: Node }): FileItem => ({ type: 'const', rest }),
+        ({ rest }: { rest: Node }): FileItem => ({ type: 'const', rest }),
     ),
     // FileItem:5
     option(
         list(' ', lit('import'), rest('rest', 'any', false)),
-        ({ rest, node }: { rest: Node; node: Node }): FileItem => ({ type: 'import', rest }),
+        ({ rest }: { rest: Node }): FileItem => ({ type: 'import', rest }),
     ),
     // FileItem:6
     option(
@@ -97,15 +96,10 @@ grammar.add('ConfigItem', [
     // ConfigItem:1
     option(
         list(':', b('name', 'id'), b('value', 'ConfigValue')),
-        ({
-            name,
+        ({ name, value }: { name: Id; value: ConfigValue }): [string, ConfigValue] => [
+            name.text,
             value,
-            node,
-        }: {
-            name: Id;
-            value: ConfigValue;
-            node: Node;
-        }): [string, ConfigValue] => [name.text, value],
+        ],
     ),
 ]);
 
@@ -113,22 +107,16 @@ grammar.add('ConfigValue', [
     // ConfigValue:1
     option(
         wrapper('[', list(' ', many('values', 'ConfigValue'))),
-        ({ values, node }: { values: ConfigValue[]; node: Node }): ConfigValue => values,
+        ({ values }: { values: ConfigValue[] }): ConfigValue => values,
     ),
     // ConfigValue:2
-    option(b('id', 'id'), ({ id, node }: { id: Id; node: Node }): ConfigValue => id.text),
+    option(b('id', 'id'), ({ id }: { id: Id }): ConfigValue => id.text),
     // ConfigValue:3
-    option(b('op', 'op'), ({ op, node }: { op: Op; node: Node }): ConfigValue => op.text),
+    option(b('op', 'op'), ({ op }: { op: Op }): ConfigValue => op.text),
     // ConfigValue:4
-    option(
-        b('num', /^[0-9]+$/),
-        ({ num, node }: { num: Id; node: Node }): ConfigValue => +num.text,
-    ),
+    option(b('num', /^[0-9]+$/), ({ num }: { num: Id }): ConfigValue => +num.text),
     // ConfigValue:5
-    option(
-        list('"', b('text', 'id')),
-        ({ text, node }: { text: Id; node: Node }): ConfigValue => text.text,
-    ),
+    option(list('"', b('text', 'id')), ({ text }: { text: Id }): ConfigValue => text.text),
 ]);
 
 grammar.add('LayoutDeclaration', [
@@ -162,8 +150,7 @@ grammar.add('LayoutDeclaration', [
     // LayoutDeclaration:2
     option(
         list(' ', list('', lit('@'), lit('layout')), rest('rest', 'any', false)),
-        ({ rest, node }: { rest: Node; node: Node }): LayoutDeclaration =>
-            Grammar.malformedLayout(node),
+        ({ node }: { node: Node }): LayoutDeclaration => Grammar.malformedLayout(node),
     ),
 ]);
 
@@ -214,21 +201,21 @@ grammar.add('RawLayoutLevel', [
         }),
     ),
     // RawLayoutLevel:4
-    option(b('bad', 'any'), ({ bad, node }: { bad: Node; node: Node }): RawLayoutLevel =>
+    option(b('bad', 'any'), ({ bad }: { bad: Node }): RawLayoutLevel =>
         Grammar.malformedLayout(bad),
     ),
 ]);
 
 grammar.add('LayoutSeparator', [
     // LayoutSeparator:1
-    option(list('"', b('kind', 'id')), ({ kind, node }: { kind: Id; node: Node }): Id => kind),
+    option(list('"', b('kind', 'id')), ({ kind }: { kind: Id }): Id => kind),
 ]);
 
 grammar.add('LayoutAnnotation', [
     // LayoutAnnotation:1
     option(
         list('', lit('@'), lit('layout'), wrapper('(', b('name', 'id'))),
-        ({ name, node }: { name: Id; node: Node }): Id => name,
+        ({ name }: { name: Id }): Id => name,
     ),
 ]);
 
@@ -245,12 +232,10 @@ grammar.add('RawRule', [
             name,
             layout,
             options,
-            node,
         }: {
             name: { name: Id; ann?: Node };
             layout: Id;
             options: RawOption[];
-            node: Node;
         }): RawRule => ({ name, layout, options }),
     ),
     // RawRule:2
@@ -265,55 +250,37 @@ grammar.add('RawRule', [
             name,
             layout,
             option,
-            node,
         }: {
             name: { name: Id; ann?: Node };
             layout: Id;
             option: RawOption;
-            node: Node;
         }): RawRule => ({ name, layout, options: [option] }),
     ),
     // RawRule:3
     option(
         list(' ', b('name', 'RuleName'), wrapper('{', list('\n', many('options', 'RawOption')))),
-        ({
+        ({ name, options }: { name: { name: Id; ann?: Node }; options: RawOption[] }): RawRule => ({
             name,
             options,
-            node,
-        }: {
-            name: { name: Id; ann?: Node };
-            options: RawOption[];
-            node: Node;
-        }): RawRule => ({ name, options }),
+        }),
     ),
     // RawRule:4
     option(
         list(' ', b('name', 'RuleName'), wrapper('{', b('option', 'RawOption'))),
-        ({
+        ({ name, option }: { name: { name: Id; ann?: Node }; option: RawOption }): RawRule => ({
             name,
-            option,
-            node,
-        }: {
-            name: { name: Id; ann?: Node };
-            option: RawOption;
-            node: Node;
-        }): RawRule => ({ name, options: [option] }),
+            options: [option],
+        }),
     ),
 ]);
 
 grammar.add('RuleName', [
     // RuleName:1
-    option(
-        b('name', 'id'),
-        ({ name, node }: { name: Id; node: Node }): { name: Id; ann?: Node } => ({ name }),
-    ),
+    option(b('name', 'id'), ({ name }: { name: Id }): { name: Id; ann?: Node } => ({ name })),
     // RuleName:2
     option(
         list(':', b('name', 'id'), b('ann', 'any')),
-        ({ name, ann, node }: { name: Id; ann: Node; node: Node }): { name: Id; ann?: Node } => ({
-            name,
-            ann,
-        }),
+        ({ name, ann }: { name: Id; ann: Node }): { name: Id; ann?: Node } => ({ name, ann }),
     ),
 ]);
 
@@ -321,23 +288,20 @@ grammar.add('RawOption', [
     // RawOption:1
     option(
         list(' ', b('pat', 'Pat'), lit('->'), rest('res', 'any', false)),
-        ({ pat, res, node }: { pat: Pat; res: Node; node: Node }): RawOption => ({ pat, res }),
+        ({ pat, res }: { pat: Pat; res: Node }): RawOption => ({ pat, res }),
     ),
     // RawOption:2
-    option(list('"', b('text', 'id')), ({ text, node }: { text: Id; node: Node }): RawOption => ({
+    option(list('"', b('text', 'id')), ({ text }: { text: Id }): RawOption => ({
         pat: { type: 'literal', text },
     })),
     // RawOption:3
-    option(
-        list('', lit('re'), list('"', b('raw', 'id'))),
-        ({ raw, node }: { raw: Id; node: Node }): RawOption => ({
-            pat: { type: 'regexp', regexp: new RegExp(raw.text) },
-        }),
-    ),
+    option(list('', lit('re'), list('"', b('raw', 'id'))), ({ raw }: { raw: Id }): RawOption => ({
+        pat: { type: 'regexp', regexp: new RegExp(raw.text) },
+    })),
     // RawOption:4
     option(
         list(' ', b('label', 'Label'), b('pat', 'Pat'), lit('->'), rest('res', 'any', false)),
-        ({ label, pat, res, node }: { label: Id; pat: Pat; res: Node; node: Node }): RawOption => ({
+        ({ label, pat, res }: { label: Id; pat: Pat; res: Node }): RawOption => ({
             label,
             pat,
             res,
@@ -346,7 +310,7 @@ grammar.add('RawOption', [
     // RawOption:5
     option(
         list(' ', b('label', 'Label'), list('"', b('text', 'id'))),
-        ({ label, text, node }: { label: Id; text: Id; node: Node }): RawOption => ({
+        ({ label, text }: { label: Id; text: Id }): RawOption => ({
             label,
             pat: { type: 'literal', text },
         }),
@@ -354,7 +318,7 @@ grammar.add('RawOption', [
     // RawOption:6
     option(
         list(' ', b('label', 'Label'), list('', lit('re'), list('"', b('raw', 'id')))),
-        ({ label, raw, node }: { label: Id; raw: Id; node: Node }): RawOption => ({
+        ({ label, raw }: { label: Id; raw: Id }): RawOption => ({
             label,
             pat: { type: 'regexp', regexp: new RegExp(raw.text) },
         }),
@@ -363,10 +327,7 @@ grammar.add('RawOption', [
 
 grammar.add('Label', [
     // Label:1
-    option(
-        list('', lit('@'), b('name', 'id')),
-        ({ name, node }: { name: Id; node: Node }): Id => name,
-    ),
+    option(list('', lit('@'), b('name', 'id')), ({ name }: { name: Id }): Id => name),
 ]);
 
 function parseList(kind: Id, items: Pat[]): Pat {
@@ -391,23 +352,19 @@ function parseList(kind: Id, items: Pat[]): Pat {
 
 grammar.add('Pat', [
     // Pat:1
-    option(list('"', b('text', 'id')), ({ text, node }: { text: Id; node: Node }): Pat => ({
+    option(list('"', b('text', 'id')), ({ text }: { text: Id }): Pat => ({
         type: 'literal',
         text,
     })),
     // Pat:2
     option(
         list(':', b('name', 'id'), b('rule', 'id')),
-        ({ name, rule, node }: { name: Id; rule: Id; node: Node }): Pat => ({
-            type: 'rule',
-            name,
-            rule,
-        }),
+        ({ name, rule }: { name: Id; rule: Id }): Pat => ({ type: 'rule', name, rule }),
     ),
     // Pat:3
     option(
         list(':', b('name', 'id'), list('', lit('re'), list('"', b('raw', 'id')))),
-        ({ name, raw, node }: { name: Id; raw: Id; node: Node }): Pat => ({
+        ({ name, raw }: { name: Id; raw: Id }): Pat => ({
             type: 'rule',
             name,
             rule: { type: 'regex', rx: new RegExp(raw.text) },
@@ -416,23 +373,18 @@ grammar.add('Pat', [
     // Pat:4
     option(
         wrapper('[', list(' ', list('"', b('kind', 'WrapperKind')), b('child', 'Pat'))),
-        ({ kind, child, node }: { kind: Id; child: Pat; node: Node }): Pat => ({
-            type: 'wrapper',
-            kind,
-            child,
-        }),
+        ({ kind, child }: { kind: Id; child: Pat }): Pat => ({ type: 'wrapper', kind, child }),
     ),
     // Pat:5
     option(
         wrapper('[', list(' ', list('"', b('kind', 'ListKind')), many('items', 'Pat'))),
-        ({ kind, items, node }: { kind: Id; items: Pat[]; node: Node }): Pat =>
-            parseList(kind, items),
+        ({ kind, items }: { kind: Id; items: Pat[] }): Pat => parseList(kind, items),
     ),
     // Pat:6
-    option(
-        wrapper('[', list('"', b('kind', 'WrapperKind'))),
-        ({ kind, node }: { kind: Id; node: Node }): Pat => ({ type: 'wrapper', kind }),
-    ),
+    option(wrapper('[', list('"', b('kind', 'WrapperKind'))), ({ kind }: { kind: Id }): Pat => ({
+        type: 'wrapper',
+        kind,
+    })),
     // Pat:7
     option(wrapper('[', list('"', lit('"'))), ({ node }: { node: Node }): Pat => ({
         type: 'list',
@@ -442,31 +394,17 @@ grammar.add('Pat', [
     // Pat:8
     option(
         list(':', list('', lit('...'), b('name', 'id')), list('', lit('*'), b('rule', 'id'))),
-        ({ name, rule, node }: { name: Id; rule: Id; node: Node }): Pat => ({
-            type: 'rest',
-            name,
-            rule,
-            multi: !1,
-        }),
+        ({ name, rule }: { name: Id; rule: Id }): Pat => ({ type: 'rest', name, rule, multi: !1 }),
     ),
     // Pat:9
     option(
         list(':', list('', lit('...'), b('name', 'id')), list('', lit('**'), b('rule', 'id'))),
-        ({ name, rule, node }: { name: Id; rule: Id; node: Node }): Pat => ({
-            type: 'rest',
-            name,
-            rule,
-            multi: !0,
-        }),
+        ({ name, rule }: { name: Id; rule: Id }): Pat => ({ type: 'rest', name, rule, multi: !0 }),
     ),
     // Pat:10
     option(
         list(':', list('', lit('...'), b('name', 'id')), b('rule', 'id')),
-        ({ name, rule, node }: { name: Id; rule: Id; node: Node }): Pat => ({
-            type: 'many',
-            name,
-            rule,
-        }),
+        ({ name, rule }: { name: Id; rule: Id }): Pat => ({ type: 'many', name, rule }),
     ),
     // Pat:11
     option(
@@ -475,20 +413,13 @@ grammar.add('Pat', [
             list('', lit('...'), b('name', 'id')),
             wrapper('(', list(' ', many('items', 'Pat'))),
         ),
-        ({ name, items, node }: { name: Id; items: Pat[]; node: Node }): Pat => ({
-            type: 'many-items',
-            name,
-            items,
-        }),
+        ({ name, items }: { name: Id; items: Pat[] }): Pat => ({ type: 'many-items', name, items }),
     ),
     // Pat:12
-    option(
-        list('', lit('re'), list('"', b('raw', 'id'))),
-        ({ raw, node }: { raw: Id; node: Node }): Pat => ({
-            type: 'regexp',
-            regexp: new RegExp(raw.text),
-        }),
-    ),
+    option(list('', lit('re'), list('"', b('raw', 'id'))), ({ raw }: { raw: Id }): Pat => ({
+        type: 'regexp',
+        regexp: new RegExp(raw.text),
+    })),
 ]);
 
 grammar.add('WrapperKind', [

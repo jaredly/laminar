@@ -1,6 +1,6 @@
 # Break up `analyzeProgram`
 
-Status: proposed
+Status: done
 Date: 2026-12-23
 Source: [architecture review](../spikes/architecture-review.md#suggested-order), step 5 (finding 7)
 
@@ -141,7 +141,26 @@ that file alone before treating a timeout there as a failure.
   tests' graphs, both strict and deferred, and compares interfaces, bindings, scopes, elaborations,
   imports and diagnostics. Use `canonical` and `difference` from `test/cache-equivalence.ts`. Key maps by
   source id, and leave out functions and checkers. Aim for under a minute.
-- Later phases run this script as well. Put its path in this document while the work is in progress.
+- Later phases run this script as well.
+
+The script was not kept. It ran 162 graphs, each strict and deferred: 38 in memory, and 124 examples, with
+applications checked through `prepareProject` so that they had their real platform. It compared each phase with
+`02e73168`, and from phase 8 with that commit merged with the finished `arch-review-steps-2-4` (`2440e480`).
+No phase differed.
+
+Pinned behavior that looks wrong (kept, for phase 4 and phase 6 to decide):
+
+- A `rejects` block that defines a built-in name, such as `fn fst(x)`, fails with `duplicate-definition`
+  from the checker. The phase 4 text says a block "may redefine a built-in, which then keeps its plain name".
+  The plain name is kept for uses (`{ fst(1) }` is refused with `mode-mismatch`), but the definition is refused.
+- When a leak withdraws `Mod.Mid`, the other withdrawn export `get` is recorded with `Mid`'s diagnostic, whose
+  primary span is at `Mid`'s declaration, not at `get`. `onTypeErrors` gets one `private-type-leak`.
+- Calling `elaborateSignature` leaves no visible trace in `rejects` settlement. The made-up `signatureOf` name
+  (fact 3) stays unbound in a `rejects` block that uses it. This is not a bug today, but phase 4 must keep it so.
+- When deferring, a method withdrawn for a leak can still be called on a value of its type from another module,
+  since `checked.values` is taken before withdrawal. Found in phase 6, and not changed.
+
+Status: complete.
 
 If a test shows behavior that looks wrong, record it here and keep it. Fixes are separate commits.
 
@@ -154,6 +173,8 @@ If a test shows behavior that looks wrong, record it here and keep it. Fixes are
   `checkProgramTests`, which has a copy. Supplied interfaces overwrite instead of merging; keep that.
 - Extract the supplied-interface branch as `addSupplied`.
 
+Status: complete.
+
 ## Phase 3: imports (simple)
 
 - Create `imports.ts` with `resolveImports`, which returns the unit's `ImportScope`, or `undefined` when a
@@ -163,6 +184,8 @@ If a test shows behavior that looks wrong, record it here and keep it. Fixes are
   import was refused.
 - `fail`, `bind` and `poison` become functions over an `ImportScope` that is being built. The type that
   leaves the file is read-only.
+
+Status: complete.
 
 ## Phase 4: names (complex)
 
@@ -176,6 +199,8 @@ If a test shows behavior that looks wrong, record it here and keep it. Fixes are
 
 This phase is complex because of facts 1 to 3. Run the slow gate.
 
+Status: complete.
+
 ## Phase 5: reporting (simple)
 
 - Create `report.ts` with `displayNames(...)`, which builds the table from identity to source name, and
@@ -184,6 +209,8 @@ This phase is complex because of facts 1 to 3. Run the slow gate.
   and `metadata` does not change until the unit is added (fact 4). Sort the names once as well.
 - Move `display` and `named` out as `nameDefinition`. It must still call `keyer.derive` for each copy.
 - Move the import-chain code here as `importChains(graph)`.
+
+Status: complete.
 
 ## Phase 6: exports and leaks (simple)
 
@@ -196,6 +223,19 @@ This phase is complex because of facts 1 to 3. Run the slow gate.
   the same name, the mark is wrong. Try to reproduce it when deferring. If it is real, fix it in a
   second commit with a test, by adding the mark only when the current file declares the type.
 
+Outcome: real, and fixed. `Token` is `type Hidden := String` with `type opaque Token := Hidden` and
+`impl Token { fn leak(token) { let Token.(Hidden.(text)) = token; Hidden.(text) } }`. `Use` declares its own
+`type Hidden := Int` and `impl Use { fn go(t: T) { t.leak() } }`, with `import Token as T`. Withdrawn exports
+are not bound by name, but `checked.values` still holds them (`publicValues` is taken before withdrawal), so
+`t.leak()` type-checks in `Use` and `Use.go` exposes `Token`'s `Hidden`. When deferring, the leak's
+"declared here" mark was taken from `Use`'s own `Hidden` at offset 18, so it named `Token.lm` at 18..24. The
+fix (`leakDiagnostic`) marks only a type whose declaring sourceId is this unit. Output that changes: only the
+`private-type-leak` on `Use.go`, whose related list drops the wrong `Token.lm` entry. Its message and primary
+span stay the same. Test: `test/module-check-outcomes.test.ts`, "a leak marks only a type that the leaking
+file declares". A case where the file declares the leaking type keeps its mark.
+
+Status: complete.
+
 ## Phase 7: publishing (simple)
 
 - Create `publish.ts` with one function for each part of the interface: `sourceTypes` (with
@@ -204,6 +244,8 @@ This phase is complex because of facts 1 to 3. Run the slow gate.
 - `memberOf` becomes a top-level function that takes the exports and types it searches.
 
 Run the slow gate, since schemas and platform resources depend on this.
+
+Status: complete.
 
 ## Phase 8: put it together (complex)
 
@@ -219,6 +261,8 @@ Run the slow gate, since schemas and platform resources depend on this.
 
 Run both gates and the comparison script. Then compare `bun run bench:edits` with the starting commit. The
 check should be no slower, beyond the noise between two runs of the same commit.
+
+Status: complete.
 
 ## Done when
 

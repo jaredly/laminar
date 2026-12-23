@@ -157,8 +157,6 @@ export function lowerGo(
         const union = boxedUnion(id);
         return union === undefined ? use(names.get(id)!) : `*${type(variant(union, 0).layout)}`;
     };
-    /** The package-level ABI type name, mentioned. */
-    const abiName = (id: string): string => use(abiNames.get(id)!);
     /** A generated function's name, mentioned. */
     const codeName = (id: string): string => use(codes.get(id)!);
     const codeById = new Map(program.code.map((c) => [c.id, c]));

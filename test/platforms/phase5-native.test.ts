@@ -30,7 +30,7 @@ import { runArtifact } from '@/src/boundary/index.ts';
 import { detectTarget } from '@/src/backend/host.ts';
 import { CompileError } from '@/src/frontend.ts';
 import { backendAvailable } from '../backend/backends.ts';
-import { cNativeTarget, goNativeTarget } from '../boundary/helpers.ts';
+import { cNativeTarget } from '../boundary/helpers.ts';
 
 setDefaultTimeout(600_000);
 

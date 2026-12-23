@@ -15,7 +15,7 @@ const samples = [
 
 for (const [name, source, expected] of samples) {
     it(`unit environment optimization: ${name}`, async () => {
-        const { concrete } = compileSource(source, { target: cTestTarget('test') });
+        const concrete = compileSource(source, { target: cTestTarget('test') }).concrete();
         const before = JSON.stringify(concrete);
         const baseline = emitC(concrete);
         const optimized = emitC(concrete, { optimize: true });

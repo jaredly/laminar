@@ -344,7 +344,12 @@ export function checkPlaygroundDocument(
     }
 }
 
-const emptyProgram: TypedProgram = { schemaVersion: 1, imports: [], units: [] };
+const emptyProgram: TypedProgram = {
+    schemaVersion: 1,
+    phase: 'checked',
+    imports: [],
+    units: [],
+};
 
 type PromptImport = {
     /** Range within the concatenated prompt imports. */

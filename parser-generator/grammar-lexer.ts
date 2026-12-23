@@ -4,7 +4,6 @@ import {
     compileLayout,
     defaultLayout as fallbackLayout,
     type CompiledLayout,
-    type LayoutKind,
     type LayoutLevel,
     type PatternKind,
 } from './layout.ts';
@@ -621,7 +620,7 @@ export class Grammar {
         return parsePatInput(pat, input, ctx);
     }
     private matchEntry(pat: Pat, input: MatchInput, ctx: Context): PatResult {
-        if (!hasMatchable(ctx, input)) return emptyFailure(ctx, input);
+        if (!hasMatchable(ctx, input)) return emptyFailure(input);
         return parsePatInput(pat, input, ctx);
     }
     /** Match a range or fixed list the matcher reads directly (diagnostic walks hold these). */
@@ -715,7 +714,7 @@ export const parse = <T>(rule: string, node: Node, set: RuleSet): ParseResult<T>
 export const parsePat = (pat: Pat, node: Node, set: RuleSet): PatResult => {
     const ctx = ruleSetContext(set);
     const input = adaptInput(node, ctx.work);
-    return hasMatchable(ctx, input) ? parsePatInput(pat, input, ctx) : emptyFailure(ctx, input);
+    return hasMatchable(ctx, input) ? parsePatInput(pat, input, ctx) : emptyFailure(input);
 };
 
 type Rules = Record<string, Option[]>;
@@ -774,7 +773,7 @@ const slotOf = (ctx: Context, input: MatchInput): Slot => {
     return slot;
 };
 
-const emptyFailure = (ctx: Context, input: MatchInput): Refusal => {
+const emptyFailure = (input: MatchInput): Refusal => {
     let loc: number, end: number;
     if ('owner' in input) ({ loc, end } = rangeSpan(input));
     else if (input.type === 'empty') ({ loc, end } = { loc: input.gap.loc, end: input.gap.end });
@@ -1298,7 +1297,7 @@ const parseRule = <T>(
         console.log(ctx.rules);
         throw new ParseError(nodeOfShape(ctx, shape)!, 'Unknown rule: ' + rule);
     }
-    if (shape.t === 'none') return emptyFailure(ctx, input);
+    if (shape.t === 'none') return emptyFailure(input);
     // A single token is cheap to try again.
     const keeps = shape.t === 'list' || shape.t === 'wrapper';
     const cacheKey = selectedOption === undefined ? rule : optionKey(rule, selectedOption);

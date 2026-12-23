@@ -137,7 +137,8 @@ export function renderDiagnostic(
 export function renderSourceDiagnostic(
     diagnostic: Diagnostic,
     sources: SourceRegistry,
-    options: { color?: boolean } = {},
+    /** `file` names the program for a diagnostic that is about no one source. */
+    options: { file?: string; color?: boolean } = {},
 ): string {
     const ids = [
         ...new Set([
@@ -154,8 +155,8 @@ export function renderSourceDiagnostic(
     });
     const out = [
         renderDiagnostic({ ...local(first.id), help: [] }, first.text, {
-            file: first.path,
             ...options,
+            file: first.path,
         }),
     ];
     for (const id of ids.slice(1)) {

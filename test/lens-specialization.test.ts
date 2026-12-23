@@ -27,7 +27,7 @@ fn other(mut ~(a, b)) {b := dup(~b) + 2
 const compile = (specializeLenses?: readonly string[]) =>
     compileSource(source, { target: goTarget('test'), specializeLenses });
 const bodies = (compiled: ReturnType<typeof compile>, name: string) =>
-    compiled.concrete.code.filter((c) => c.function?.startsWith(`${rootDefinition(name)}/`));
+    compiled.concrete().code.filter((c) => c.function?.startsWith(`${rootDefinition(name)}/`));
 const execute = (backend: 'native' | 'go') => (executionEnabled(backend) ? it : it.skip);
 
 it('uses one body per semantic instance by default, while retaining local lens shapes', () => {
@@ -36,9 +36,9 @@ it('uses one body per semantic instance by default, while retaining local lens s
     expect(bodies(c, 'other')).toHaveLength(1);
     expect(c.code).toContain('func step(');
     expect(c.code).not.toContain('func step_thin(');
-    expect(c.concrete.analysis.shapes.some((s) => s.kind === 'thin')).toBe(true);
-    expect(c.concrete.analysis.shapes.some((s) => s.kind === 'tuple')).toBe(true);
-    expect(() => verifyConcreteProgram(JSON.parse(JSON.stringify(c.concrete)))).not.toThrow();
+    expect(c.concrete().analysis.shapes.some((s) => s.kind === 'thin')).toBe(true);
+    expect(c.concrete().analysis.shapes.some((s) => s.kind === 'tuple')).toBe(true);
+    expect(() => verifyConcreteProgram(JSON.parse(JSON.stringify(c.concrete())))).not.toThrow();
 });
 it('specializes only the selected source definition', () => {
     const c = compile(['step']);
@@ -47,8 +47,8 @@ it('specializes only the selected source definition', () => {
     expect(c.code).toContain('func step_thin(');
     expect(c.code).toContain('func step_scattered(');
     // A selector is canonicalized to the definition's binding name, its declaration identity.
-    expect(c.concrete.analysis.specializeLenses).toEqual([rootType('step')]);
-    expect(() => verifyConcreteProgram(JSON.parse(JSON.stringify(c.concrete)))).not.toThrow();
+    expect(c.concrete().analysis.specializeLenses).toEqual([rootType('step')]);
+    expect(() => verifyConcreteProgram(JSON.parse(JSON.stringify(c.concrete())))).not.toThrow();
 });
 it('supports exact function IDs and a global opt-in', () => {
     const id = compile().program.units.find((u) => u.definition === rootDefinition('step'))!
@@ -63,7 +63,7 @@ it('canonicalizes selectors and rejects unknown selectors', () => {
     expect(() => compile(['missing'])).toThrow('Lens specialization selectors');
 });
 it('validates the serialized policy instead of accepting a changed call ABI', () => {
-    const c = JSON.parse(JSON.stringify(compile(['step']).concrete));
+    const c = JSON.parse(JSON.stringify(compile(['step']).concrete()));
     c.analysis.specializeLenses = [];
     expect(() => verifyConcreteProgram(c)).toThrow('Call argument representations changed');
 });

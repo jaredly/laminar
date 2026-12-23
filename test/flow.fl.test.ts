@@ -443,7 +443,7 @@ it('Item 13 at /Users/jared/clone/exploration/laminar/ts/test/flow.fl:213:4', ()
             $.recv(
                 gamma1,
                 () =>
-                    $.wrap((gamma2) => {
+                    $.wrap((_gamma2) => {
                         return 4;
                     }, []),
                 'nothing',

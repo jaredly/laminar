@@ -47,7 +47,6 @@ import { implSamples } from './backend/impl-samples.ts';
 import { typedProgram } from './backend/typed-program.ts';
 import { compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
 import { wasmTarget } from '../src/backend/target.ts';
-import { emitWasm } from '../src/backends/wasm/emit.ts';
 import { runWasm } from '../src/backends/wasm/run.ts';
 import { backendError } from '../src/frontend/unit-check.ts';
 import type { IRBlock, IRUnit, Instruction, TypedProgram } from '../src/typed-ir/typed-ir.ts';
@@ -701,6 +700,18 @@ use()`;
         const [a, b] = tests.map((t) => ('program' in t ? t.program?.constants?.[0] : undefined));
         expect(a!.value).toEqual(int(42));
         expect(b).toBe(a);
+    });
+
+    it('gives a test program the type aliases and hosted declarations of its program', () => {
+        const text =
+            'type Failure = [Empty, Bad(Int)]\nconst size = 21 * 2\ntest "a" { assertEqual(size, 42) }';
+        const production = lowerCheckedUnits(analyzeProgram(programSource(text, {}), {}));
+        const [test] = checkProgramTests(programSource(text, {}), {});
+        expect(test && 'program' in test).toBe(true);
+        const program = (test as { program: NonNullable<typeof test>['program'] }).program!;
+        expect(production.typeAliases.length).toBeGreaterThan(0);
+        expect(program.typeAliases).toEqual(production.typeAliases);
+        expect(program.hostedDeclarations).toEqual(production.hostedDeclarations);
     });
 
     it('stops a compilation at a constant that cannot be evaluated, where its source is', () => {

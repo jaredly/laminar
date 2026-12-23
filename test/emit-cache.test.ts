@@ -2,14 +2,15 @@
 // is the same from the cache as without it, an edit that changes the program is emitted again
 // and one that does not is not, and a program's key says what it should. Bun tests set
 // LAMINAR_VERIFY_IR, so every program here is verified as well.
-import { beforeEach, describe, expect, it } from 'bun:test';
+import { beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { checkedExamples } from '../scripts/checked-examples.ts';
 import { goTarget } from '../src/backend/target.ts';
 import { cTestTarget } from './backend/test-target.ts';
 import { lowerOptimizedTs, type TsOptions } from '../src/backends/ts/lower.ts';
 import { runtimeExportNames } from '../src/backends/ts/runtimeExportNames.ts';
 import { emitOptimizedWasm } from '../src/compiler-core.ts';
-import { compileSource } from './backend/checked-source.ts';
+import { compileSource, compileWasmSource } from './backend/checked-source.ts';
+import * as concreteLowering from '../src/concrete-ir/lower-concrete.ts';
 import { printConcreteProgram } from '../src/concrete-ir/print-concrete.ts';
 import { canonicalText, EmitCache, optimizedProgramKey } from '../src/emit-cache.ts';
 import { sessionOf, ItemCache } from '../src/item-cache.ts';
@@ -296,8 +297,8 @@ describe('over every example', () => {
                 // A binary that is handed out is a copy the caller owns.
                 expect(run.value.bytes).not.toBe(wanted.value.bytes);
                 // The concrete program, made only when asked, is the program it was lowered to.
-                expect(printConcreteProgram(run.value.concrete)).toBe(
-                    printConcreteProgram(wanted.value.concrete),
+                expect(printConcreteProgram(run.value.concrete())).toBe(
+                    printConcreteProgram(wanted.value.concrete()),
                 );
             }
             expect(first.value.bytes).not.toBe(second.value.bytes);
@@ -321,12 +322,49 @@ describe('over every example', () => {
             expect(first.code).toBe(wanted.code);
             expect(second.code).toBe(wanted.code);
             expect(first.language).toBe(wanted.language);
-            expect(printConcreteProgram(second.concrete)).toBe(
-                printConcreteProgram(wanted.concrete),
+            expect(printConcreteProgram(second.concrete())).toBe(
+                printConcreteProgram(wanted.concrete()),
             );
         }
         // A target is part of the key.
         expect(cache.emitted.size).toBe(2);
+    });
+
+    it('lowers a hit only when its concrete program is first read', () => {
+        const source = largeFile();
+        const target = cTestTarget('test');
+        // What each compile should make, from no cache, before any lowering is counted.
+        const wanted = {
+            c: printConcreteProgram(compileSource(source, { target }).concrete()),
+            wasm: printConcreteProgram(compileWasmSource(source).concrete()),
+        };
+        const lowerings = spyOn(concreteLowering, 'compileOptimizedConcreteProgram');
+        try {
+            const compiles = {
+                c: () => compileSource(source, { target, emitCache: cache.emitted }),
+                wasm: () => compileWasmSource(source, { emitCache: cache.emitted }),
+            };
+            for (const kind of ['c', 'wasm'] as const) {
+                const miss = compiles[kind]();
+                // A miss lowers the program to print or encode it, and `concrete()` returns that.
+                const missed = lowerings.mock.calls.length;
+                expect(missed).toBeGreaterThan(0);
+                expect(printConcreteProgram(miss.concrete())).toBe(wanted[kind]);
+                expect(lowerings.mock.calls.length).toBe(missed);
+
+                const hits = cache.emitted.stats.hits;
+                const hit = compiles[kind]();
+                expect(cache.emitted.stats.hits).toBe(hits + 1);
+                // A hit lowers nothing until its concrete program is read, and then only once.
+                expect(lowerings.mock.calls.length).toBe(missed);
+                expect(printConcreteProgram(hit.concrete())).toBe(wanted[kind]);
+                expect(lowerings.mock.calls.length).toBe(missed + 1);
+                expect(hit.concrete()).toBe(hit.concrete());
+                expect(lowerings.mock.calls.length).toBe(missed + 1);
+            }
+        } finally {
+            lowerings.mockRestore();
+        }
     });
 
     it('is not asked for what a caller that looks at the way needs', () => {

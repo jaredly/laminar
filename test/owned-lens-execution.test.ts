@@ -1,10 +1,5 @@
 import { expect, it } from 'bun:test';
-import {
-    CompileError,
-    checkSource,
-    compileLibrary,
-    compileSource,
-} from './backend/checked-source.ts';
+import { CompileError, compileLibrary, compileSource } from './backend/checked-source.ts';
 import { cTestTarget } from './backend/test-target.ts';
 import { backendAvailable, expectRun, selectedBackends } from './backend/backends.ts';
 import { net, ownedLensSamples } from './backend/owned-lens-samples.ts';

@@ -33,9 +33,11 @@ export class CompileError extends Error {
             source?: string;
             sources?: SourceRegistry;
             omitted?: number;
+            /** The error this one reports, such as a compiler fault or a `BackendDiagnostic`. */
+            cause?: unknown;
         } = {},
     ) {
-        super(message);
+        super(message, detail.cause === undefined ? undefined : { cause: detail.cause });
         this.name = 'CompileError';
         this.diagnostics = detail.diagnostics ?? [{ stage, code, message, related: [], help: [] }];
         this.source = detail.source;
@@ -43,7 +45,7 @@ export class CompileError extends Error {
         this.omitted = detail.omitted ?? 0;
     }
     /** The error for `diagnostics`, which are about `source` and in its order. */
-    static of(source: string, found: readonly Diagnostic[]): CompileError {
+    static of(source: string, found: readonly Diagnostic[], cause?: unknown): CompileError {
         const diagnostics = found.slice(0, mostErrors);
         if (found[mostErrors]?.code === 'diagnostic-limit') diagnostics.push(found[mostErrors]!);
         const first = diagnostics[0]!;
@@ -52,7 +54,7 @@ export class CompileError extends Error {
             first.code,
             first.message,
             first.primary && locate(source, first.primary.span.start),
-            { diagnostics, source, omitted: found.length - diagnostics.length },
+            { diagnostics, source, omitted: found.length - diagnostics.length, cause },
         );
     }
     /** Multi-source counterpart to `of`; every positioned mark must carry its source ID. */
@@ -61,6 +63,7 @@ export class CompileError extends Error {
         found: readonly Diagnostic[],
         /** Diagnostics already dropped from `found` by an earlier, narrower report. */
         alreadyOmitted = 0,
+        cause?: unknown,
     ): CompileError {
         const diagnostics = found.slice(0, mostErrors);
         if (found[mostErrors]?.code === 'diagnostic-limit') diagnostics.push(found[mostErrors]!);
@@ -73,7 +76,12 @@ export class CompileError extends Error {
             first.code,
             first.message,
             primary && source !== undefined ? locate(source, primary.span.start) : undefined,
-            { diagnostics, sources, omitted: found.length - diagnostics.length + alreadyOmitted },
+            {
+                diagnostics,
+                sources,
+                omitted: found.length - diagnostics.length + alreadyOmitted,
+                cause,
+            },
         );
     }
     /**
@@ -111,7 +119,9 @@ export class CompileError extends Error {
     render(file = '<source>', options: { color?: boolean } = {}): string {
         if (this.sources)
             return [
-                ...this.diagnostics.map((d) => renderSourceDiagnostic(d, this.sources!, options)),
+                ...this.diagnostics.map((d) =>
+                    renderSourceDiagnostic(d, this.sources!, { file, ...options }),
+                ),
                 ...this.more(),
             ].join('\n\n');
         if (this.source === undefined) return this.format(file);

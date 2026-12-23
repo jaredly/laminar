@@ -12,7 +12,6 @@ import { reportingName } from './reporting.ts';
 export { parseSource } from './parse.ts';
 export type { ParseReport, ParsedItem, Recovery } from './parse.ts';
 import type { Diagnostic } from './diagnostics.ts';
-import { CompileError } from './core/errors.ts';
 import type { CheckedRejection, CheckedTest } from './frontend/unit-check.ts';
 import { descriptionAt, type DocIndex } from './frontend/doc-comments.ts';
 import type { CheckedInterface } from './frontend/check.ts';

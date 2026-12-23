@@ -3,14 +3,15 @@ import { checkSource, CompileError, runTests } from './backend/checked-source.ts
 import { isHostService } from '../src/host-services.ts';
 import { expect, it } from 'bun:test';
 
-import { Checker, checkTypedFile } from '../src/frontend/check.ts';
+import { Checker } from '../src/frontend/check.ts';
 import { builtinTypes } from '../src/frontend/builtins.ts';
 import { builtinMemberBindings, builtinSourceBindings } from '../src/frontend/builtin-modules.ts';
 import { prepareFile } from '../src/frontend/dependencies.ts';
 import { analyzeProgram, checkProgram, MemoryModuleHost } from './module-check.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
+import { lowerTypedProgram } from '../src/typed-ir/lower-typed.ts';
 
-import type { File } from '../src/frontend/ast.ts';
+import type { File, Linear } from '../src/frontend/ast.ts';
 
 function file(source: string): File {
     const report = parseSource(source);
@@ -152,11 +153,9 @@ it('installs source aliases separately from native contracts and local dependenc
     expect(new Set(checker.imports.map((entry) => entry.definition)).size).toBe(
         checker.imports.length,
     );
-    expect(executeTypedProgram(checkTypedFile(file('Bool.not(false)')).program)).toBe(true);
+    expect(executeTypedProgram(checkSource('Bool.not(false)'))).toBe(true);
     // The lowered call imports the existing native spelling, not the qualified name.
-    const lowered = JSON.stringify(
-        checkTypedFile(file('Bool.not(false)')).program.units.at(-1)!.entry,
-    );
+    const lowered = JSON.stringify(checkSource('Bool.not(false)').units.at(-1)!.entry);
     expect(lowered).toContain('"native/not"');
     expect(lowered).not.toContain('Bool.not');
 });
@@ -168,12 +167,20 @@ it('preserves explicit custom environments without inventing targets from qualif
     expect(checker.imports.map((entry) => entry.definition)).toContain('native/Custom.not');
     expect(checker.imports.some((entry) => entry.definition === 'native/not')).toBe(false);
     expect(new Checker(new Map()).definitions.size).toBe(0);
+    // Only `Checker` takes a custom environment, so this case checks its one expression with it
+    // directly. Production checking has no environment argument to test.
+    const custom = new Checker(
+        new Map([...builtinTypes()].filter(([name]) => !isHostService(name))),
+    );
+    const checked = custom.check(file('not false')[0] as Linear);
     expect(
         executeTypedProgram(
-            checkTypedFile(
-                file('not false'),
-                new Map([...builtinTypes()].filter(([name]) => !isHostService(name))),
-            ).program,
+            lowerTypedProgram(
+                [checked.elaboration],
+                custom.imports,
+                undefined,
+                custom.platformSelection?.authority,
+            ),
         ),
     ).toBe(true);
 });

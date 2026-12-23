@@ -104,7 +104,6 @@ import {
     printType,
     FIXED,
     OWNED,
-    WRITE_LENS,
     OWN_LENS,
     READ_LENS,
     REPLACEABLE,
@@ -300,7 +299,7 @@ export class Inferencer implements InferVisitContext {
         readonly group: Group = new Group(),
     ) {
         this.solver = group.solver;
-        this.explain = new DiagnosticExplainer(this.solver, this.options, {
+        this.explain = new DiagnosticExplainer(this.solver, {
             valueType: (node) => this.valueTypes.get(node),
         });
         this.literals = new IntegerLiterals(this);

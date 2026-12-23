@@ -75,24 +75,6 @@ fn exchange(mut ~a, mut ~b) {
 }`);
 const replacingOutput = [[[7], [9, 2]], [3], [], [5, 6], [4], 2, 1];
 
-// Linear elements, which cannot be copied at all, can still be moved both ways.
-const linear = dual(`type linear Token := [Token(Int)]
-fn replace(mut ~place, mut value) { place := value }
-fn spend(mut token) {
-    match token {
-        Token.Token(n) -> n
-    }
-}
-{
-    let mut tokens = [:Token.Token(1), Token.Token(2):]
-    Vector.swapElements(0, 1, ~tokens)
-    let mut old = replace(~tokens[0], Token.Token(3))
-    let spent = spend(old)
-    let mut second = replace(~tokens[0], Token.Token(4))
-    let mut third = replace(~tokens[1], Token.Token(5))
-    (spent, spend(second), spend(third))
-}`);
-
 const programs = [
     ['swaps of owned elements', swaps, swapsOutput],
     ['replacement of owned values', replacing, replacingOutput],

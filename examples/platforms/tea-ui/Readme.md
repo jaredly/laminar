@@ -1,14 +1,14 @@
 # `tea-ui`: model, update, view with native values
 
-Platforms phase 6, stage 6 ([plan](../../../docs/plans/platforms-plan-phase6.md)), moved to native values by stage 6 of
-the [platform unions 04 plan](../../../docs/plans/platform-unions-04-boundary-recursive-types.md). The platform
+Platforms phase 6, stage 6 ([plan](../../../docs/done/platforms-plan-phase6.md)), moved to native values by stage 6 of
+the [platform unions 04 plan](../../../docs/done/platform-unions-04-boundary-recursive-types.md). The platform
 `local:tea-ui` runs the model/update/view loop. The application supplies its own `Model` and `Msg` types (with derived
 schemas) and the three functions; the host holds the current model between calls as the program's own **`Model`
 value** (a plain object, handed back with each message), and the view crosses as a real **`Node(Msg)` tree**.
 There is no JSON view string, no hex and no snapshot on the hot path; snapshots survive as the persistence entries
 `platformSave` and `platformLoad`.
 
-Both adapters select the **reference interface (ABI 3)** of the [retained-value bindings plan](../../../docs/plans/platform-retained-value-bindings.md)
+Both adapters select the **reference interface (ABI 3)** of the [retained-value bindings plan](../../../docs/done/platform-retained-value-bindings.md)
 (stage 5 migrated them from the structural ABI 1): the host builds the program with `createProgram({})`, and `Model`,
 `Msg` and `Node` values cross unchanged, so the host holds the program's own objects, reads the view in place and sends
 back the very `Msg` object a button holds. Where this file says "plain object" for a model, a message or a view below, read
@@ -158,7 +158,7 @@ Optimized todo application, no tracing, ts-browser adapter, 0/10/100/1000 items,
 the structural ABI 1 version (extracted from git history, `1eee99e`), the shipped ABI 3 version read in place, and the ABI 3
 program driven with explicit `toHost`/`fromHost` of the whole model, message and view every frame. Medians of 25 samples
 (5 warmups); spreads, the program-call/traversal/persistence split and the memory evidence are in
-[the stage 6 note](../../../docs/plans/platform-retained-value-bindings-stage6.md), raw results in `bench/results/`.
+[the stage 6 note](../../../docs/done/platform-retained-value-bindings-stage6.md), raw results in `bench/results/`.
 
 | At 1000 items, microseconds | structural | reference (shipped) | materialized |
 | --- | ---: | ---: | ---: |

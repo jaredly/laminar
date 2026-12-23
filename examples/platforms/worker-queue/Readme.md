@@ -1,7 +1,7 @@
 # `worker-queue`: host-triggered callbacks
 
-Platforms phase 6, stage 7 ([plan](../../../docs/plans/platforms-plan-phase6.md),
-[concurrency contract](../../../docs/plans/platforms-phase6-concurrency-contract.md)). The platform
+Platforms phase 6, stage 7 ([plan](../../../docs/done/platforms-plan-phase6.md),
+[concurrency contract](../../../docs/done/platforms-phase6-concurrency-contract.md)). The platform
 `local:worker-queue` runs an application's handlers for **events the host decides on**: queue
 messages, timers and signals. The host calls an exported wrapper once per event with the event as
 data. Nothing in the program waits for the host, and nothing the host holds is lent to it.

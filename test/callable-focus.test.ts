@@ -54,9 +54,6 @@ for (const source of [
         expect(() => emitC(c)).toThrow('Missing or foreign lens shape');
     });
 
-const aliasSource = callableFocusSamples.find(
-    (s) => s.name === 'callable alias replacement and owner continuation',
-)!.source;
 it('keeps persistent aliases exclusive over callable owners', () => {
     expect(() =>
         typedProgram('{let mut x = 3\n let mut f = fn () x\n let a = ~f\n f()\n a := fn () 5}'),

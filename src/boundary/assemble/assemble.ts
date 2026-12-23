@@ -28,12 +28,8 @@ import {
     type AssemblyDriver,
     type AssemblyDrivers,
     type AssemblyMode,
-    type AssemblyOptimization,
-    type AssemblySanitizer,
     type AssemblyStageState,
     type BuildOptions,
-    type CachePolicy,
-    type KnownToolchain,
     type StagedEntry,
 } from '@/src/backend/boundary-assemble.ts';
 import { compareCodePoints } from '../../core/text.ts';

@@ -184,7 +184,7 @@ below that. Building them for readability is a separate decision.
 
 ### What the language prevents today
 
-- A lens is exclusive. [Read-only lenses](readonly-lenses-plan.md) will allow overlapping views of a
+- A lens is exclusive. [Read-only lenses](../done/readonly-lenses-plan.md) will allow overlapping views of a
   shared value, but borrows of mutable storage stay exclusive.
 - Two views of one vector cannot be live together, even if their ranges are disjoint. So a
   merge cannot hold a view of each run in `a`.

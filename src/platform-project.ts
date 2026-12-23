@@ -47,11 +47,7 @@ import type { ModuleHost } from './modules.ts';
 import { parseSource } from './parse.ts';
 import { generatedSourceFiles, writeGeneratedSources } from './platform-generated.ts';
 import { profileForTarget } from './platform-target.ts';
-import {
-    loadPlatformConfig,
-    selectPlatformAdapter,
-    type LocalPlatform,
-} from './platform/manifest.ts';
+import { loadPlatformConfig, selectPlatformAdapter } from './platform/manifest.ts';
 import { preparePlatformProject } from './platform/prepare.ts';
 import { headerItems, linkApplication } from './platform/link.ts';
 import { freezePlatformSelection, type ResolvedPlatformSelection } from './runtime-services.ts';

@@ -9,7 +9,7 @@ import { CompileError } from '../frontend.ts';
 import { parseSource } from '../parse.ts';
 import { helpFor } from '../frontend/help.ts';
 import { isElaboration } from '../frontend/elaborated.ts';
-import type { FileItem, TopItem } from '../frontend/ast.ts';
+import type { TopItem } from '../frontend/ast.ts';
 import type { Scheme } from '../frontend/types.ts';
 import {
     declarationIdentity,

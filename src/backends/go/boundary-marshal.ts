@@ -1,4 +1,3 @@
-import type { Expr } from '@/src/backend/imperative/code.ts';
 import { Declaration } from '@/src/backend/reachable.ts';
 import type { GoBoundaryExportPlan, WireValuePlan } from '@/src/backend/boundary-plan.ts';
 import type { ConcreteProgram } from '@/src/concrete-ir/concrete-ir.ts';
@@ -23,10 +22,7 @@ export function boundaryMarshalFamily(ctx: LowerContext) {
         pkg,
         addHelper,
         goText,
-        field,
         layout,
-        variant,
-        payload,
         tagValue,
         type,
         element,

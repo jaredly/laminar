@@ -1,6 +1,6 @@
 import { con, printType, type Solver, type Ty } from '../types.ts';
 import { isWordType, maxInt, maxWord, minInt } from '../../scalars.ts';
-import type { InferContext, InferOptions } from './context.ts';
+import type { InferContext } from './context.ts';
 
 /**
  * The integer literals of one body: written without a point, so each is whichever number type
@@ -8,12 +8,10 @@ import type { InferContext, InferOptions } from './context.ts';
  */
 export class IntegerLiterals {
     private readonly solver: Solver;
-    private readonly options: InferOptions;
     /** The literals written without a point, whose types are checked once they are settled. */
     private literals: { digits: string; type: Ty; loc: number }[] = [];
     constructor(private readonly context: InferContext) {
         this.solver = context.solver;
-        this.options = context.options;
     }
     /** `1.0` is a `Float`; `1` is whichever number its surroundings make it. */
     numberLiteral(n: { int?: string; loc: number }): Ty {

@@ -7,7 +7,6 @@ import {
 } from '../scalars.ts';
 import {
     OPENED,
-    type Bound,
     type Capture,
     type NumberPredicate,
     type Predicate,

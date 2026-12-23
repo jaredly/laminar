@@ -1,7 +1,7 @@
 # Return borrow annotations
 
 Status: draft. This proposes language and compiler work; the syntax below is not implemented.
-Signatures use the spellings from the [read-only lenses plan](readonly-lenses-plan.md), which should
+Signatures use the spellings from the [read-only lenses plan](../done/readonly-lenses-plan.md), which should
 land first: `~T` is a read-only borrow, `mut ~T` a writable borrow and `own ~T` an owned lens.
 
 ## Goal

@@ -599,7 +599,7 @@ export class ReplSession {
                     this.#drainAuto();
                     return;
                 }
-                this.#adoptReload(hot, source, document, path, result);
+                this.#adoptReload(source, document, path, result);
                 this.#publish('Reloaded and restarted');
                 this.#drainAuto();
             });
@@ -607,7 +607,6 @@ export class ReplSession {
 
     /** Take a full reload's replayed ledger and refreshed scope after its worker replies. */
     #adoptReload(
-        hot: HotDriver,
         source: string,
         document: PlaygroundDocumentSummary,
         path: string | undefined,
@@ -1620,7 +1619,7 @@ export class ReplSession {
                     this.#drainAuto();
                     return;
                 }
-                this.#adoptReload(hot, proposal.source, proposal.document, proposal.path, result);
+                this.#adoptReload(proposal.source, proposal.document, proposal.path, result);
                 this.#publish('Reloaded and restarted');
                 this.#drainAuto();
             });

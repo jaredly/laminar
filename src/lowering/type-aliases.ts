@@ -1,5 +1,6 @@
 import { Inferencer } from '../frontend/infer.ts';
 import type { CheckedInterface } from '../frontend/check.ts';
+import { preludeTypes } from '../frontend/builtins.ts';
 import { mapType } from '../frontend/types.ts';
 import { decodeDeclarationIdentity } from '../frontend/identity.ts';
 import { importScheme } from '../core/ir-scheme.ts';
@@ -11,6 +12,7 @@ export function retainedTypeAliases(
     availableTypes: CheckedInterface['types'] = new Map(),
 ): NonNullable<TypedProgram['typeAliases']> {
     const definitions = new Map([
+        ...preludeTypes(),
         ...availableTypes,
         ...(iface.implementation?.types ?? []),
         ...iface.types,

@@ -25,7 +25,7 @@ import {
 } from '@/examples/platforms/text-game/host/browser/host.ts';
 import { createBrowserHostAdapter } from '../browser-host-adapter.ts';
 import { runHotCli, type HotCliHost } from './cli.ts';
-import type { HotDocumentLoader, HotProgramInfo } from './session.ts';
+import type { HotDocumentLoader, HotProgramInfo } from './session-core.ts';
 import { readKeyOrUndefined, readLineOrUndefined } from './node-terminal.ts';
 import { openTimedInput, parseSeedText, type TimedInput } from './timed-input.ts';
 

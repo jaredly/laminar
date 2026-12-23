@@ -7,11 +7,9 @@ import type {
     ValueRepresentation,
 } from '../representations/infer-representations.ts';
 import type {
-    IRBlock,
     Instruction,
     IRPattern,
     Cleanup,
-    SlotRef,
     UnwindStep,
     FocusArm,
 } from '../typed-ir/typed-ir.ts';

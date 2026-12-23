@@ -1,5 +1,7 @@
 import { readFileSync } from 'node:fs';
 type Result = number | number[] | number[][] | Uint8Array;
+// Appended with a call to run() by bench/algorithms/build.ts, which tsc never sees.
+// @ts-ignore
 function run(kernel: (input: number[] | Uint8Array) => Result, packed: boolean) {
     const [n, batches, ...values] = readFileSync(0, 'utf8').trim().split('\n').map(Number);
     if (values.length !== n || !(batches > 0)) throw Error('invalid input');

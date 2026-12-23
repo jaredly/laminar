@@ -20,7 +20,6 @@ import { decodeDeclarationIdentity } from './frontend/identity.ts';
 import { freezeTree } from './frontend/elaborated.ts';
 import {
     taskServiceSlots,
-    type RuntimeServiceTable,
     type ServiceBindingInput,
     type TaskServiceSlot,
 } from './runtime-service-table.ts';

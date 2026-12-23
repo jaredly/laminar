@@ -50,7 +50,7 @@ export function conversionFamily(ctx: LowerContext) {
             addHelper(helper, () => ({
                 signature: goText`func ${helper}(from ${type(from)}) ${type(to)}`,
                 body: [
-                    ...layout(from).fields.map((f, n): Statement => {
+                    ...layout(from).fields.map((_, n): Statement => {
                         const at = mapping.cases[n]!.to;
                         if (at < 0) return unsupported('An error its handler does not expect');
                         return {

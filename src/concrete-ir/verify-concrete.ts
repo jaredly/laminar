@@ -25,7 +25,6 @@ import type {
     ConcreteLayout,
     ConcreteField,
     ConcreteBlock,
-    ConcreteCode,
     CallableLayout,
     ConcreteWrapper,
     ConcreteInstruction,

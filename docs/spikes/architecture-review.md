@@ -252,7 +252,7 @@ named intermediate values. In order of value:
    exports, finds private-type leaks, builds schemas and publishes an interface. These steps are
    nearly independent, and it sits on every compile path. It also casts `ReadonlyMap` to `Map` in
    eight places to update `metadata`, whose declared type is wrong while it is being built.
-   Plan: [Break up `analyzeProgram`](../plans/break-up-analyze-program.md).
+   Plan: [Break up `analyzeProgram`](../done/break-up-analyze-program.md) (done).
 2. **`lowerWasm`**, one function per instruction, alongside the fix for finding 1.
 3. **`emitOptimizedTs`**, separating the decision about how each function is emitted from printing.
 4. **The C and Go contexts**, split into four or five cohesive objects (naming, layout queries,
@@ -358,6 +358,10 @@ since that is true now and easy to lose.
 | 7    | Facts on layouts instead of parsed keys (8)                                               | simple     |
 | 8    | Break up `lowerWasm`, then `emitOptimizedTs`, then the C and Go contexts (7)              | complex    |
 | 9    | One record per native operation (9)                                                       | complex    |
+
+Steps 1 to 5 are done (2026-12-23): see the [Wasm error fix](../done/wasm-stale-error-in-handlers.md),
+the [plan for steps 2 to 4](../done/architecture-review-steps-2-4.md) and the
+[plan for step 5](../done/break-up-analyze-program.md).
 
 Steps 1 to 4 are independent of each other. Step 5 before 6 makes the change to environments easier
 to see.

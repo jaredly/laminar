@@ -18,9 +18,7 @@ import {
 import type { Spot } from '../../mismatch.ts';
 import { parameterLensMode } from '../lens-mode.ts';
 import {
-    WRITE_LENS,
     OWNED,
-    OWN_LENS,
     SHARED,
     endingAt,
     fn,

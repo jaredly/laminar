@@ -107,7 +107,7 @@ it('reports encoding, validation and result failures with retained artifacts', a
         }
     }
     try {
-        await buildAndRunWasm(compileWasmSource('1').concrete, { expected: [2] });
+        await buildAndRunWasm(compileWasmSource('1').concrete(), { expected: [2] });
     } catch (error) {
         const directory = String(error).match(/Artifacts: (.+)/)![1];
         expect(await readFile(join(directory, 'module.wat'), 'utf8')).toContain('(module');

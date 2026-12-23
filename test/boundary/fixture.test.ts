@@ -15,7 +15,6 @@ import {
     bindingFile,
     boundaryEffectAliases,
     buildFixture,
-    cNativeTarget,
     goNativeTarget,
     validateFixture,
 } from './helpers.ts';

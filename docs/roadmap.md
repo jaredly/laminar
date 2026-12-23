@@ -21,7 +21,7 @@ duplicate logs/handoffs are not separate tasks.
 
 ## In progress
 
-- [ ] [Read-only lenses](plans/readonly-lenses-plan.md) (1/7) — Being implemented on `worktree-readonly-lenses`: phase 1 is committed there and phase 2, the new dual-mode lens syntax, is under way. `~A` becomes read-only, `mut ~A` writable and `own ~A` owned. Follow-up: [lens mode polymorphism](tasks/lens-mode-polymorphism.md).
+- [ ] [Read-only lenses](done/readonly-lenses-plan.md) (1/7) — Being implemented on `worktree-readonly-lenses`: phase 1 is committed there and phase 2, the new dual-mode lens syntax, is under way. `~A` becomes read-only, `mut ~A` writable and `own ~A` owned. Follow-up: [lens mode polymorphism](tasks/lens-mode-polymorphism.md).
 
 - [ ] [Tree-sitter generation from `.cst` grammars](plans/tree-sitter-generation-plan.md) — Revised 2026-12-22 for grammar-owned layouts. The phase 0 spike is being worked on in `worktree-tree-sitter-generation`; nothing is in `main`. Phase 1 fixes a live parser bug (`untrue` reads as `false`) and can be done independently. A TextMate grammar is a documented next step that reuses phase 2's token table.
 
@@ -67,11 +67,11 @@ duplicate logs/handoffs are not separate tasks.
 
 ## Open tasks
 
-- [ ] [Direct Wasm runs handlers with a stale error](tasks/wasm-stale-error-in-handlers.md) — A miscompile: a `try` reached from a `catch` or a cleanup can run its own handler when nothing threw. Fix this first.
+- [ ] [Direct Wasm runs handlers with a stale error](done/wasm-stale-error-in-handlers.md) — A miscompile: a `try` reached from a `catch` or a cleanup can run its own handler when nothing threw. Fix this first.
 
 - [x] [Fix the tests that already fail](tasks/existing-test-failures.md) — 25 failures with nine causes. One gap is left: after an edit, tree-sitter can name an ambiguous type differently than a fresh parse does.
 
-- [ ] [Random differential tests for Wasm and TypeScript](tasks/wasm-ts-random-differential-tests.md) — The generators that find the bug above run only on C and Go. Land it with the fix.
+- [ ] [Random differential tests for Wasm and TypeScript](done/wasm-ts-random-differential-tests.md) — The generators that find the bug above run only on C and Go. Land it with the fix.
 
 - [ ] [Hot reload: natural next steps](tasks/hot-reload-next-steps.md) — TypeScript hot reload in the CLI first, then a compiled-backend control channel and a native C (or Wasm instead of Go) target. Step 1 is not implemented; [docs/hot-reload.md](hot-reload.md) still lists compiled TypeScript as not hot-reloadable from the CLI.
 

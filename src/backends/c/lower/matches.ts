@@ -511,7 +511,6 @@ export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
                         });
                     const arms = i.cases.map((arm, n) => {
                         storage.reset(before);
-                        const start = variables.length;
                         const nested: Statement[] = [];
                         select(arm, nested);
                         block(arm.body, nested);
@@ -623,7 +622,7 @@ export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
                 // Each arm starts with the same lenses, and ends or moves on its own.
                 const lensesBefore = lensMaps.snapshot(),
                     gone = lensesBefore.map(() => new Set<string>());
-                const arms = i.cases.map((arm, armIndex) => {
+                const arms = i.cases.map((arm) => {
                     storage.reset(before);
                     lensMaps.restore(lensesBefore);
                     const nested: Statement[] = [];
