@@ -43,11 +43,15 @@ reported, and aborts the run (not a trap), and no `try` catches it.
 
 **Dual (`// laminar: dual` on FIRST nonblank line, or `--mode dual`):**
 
-- `let x = ...`, `fn f(x)` = shared immutable, reusable. Cannot borrow/assign `x`.
+- `let x = ...`, `fn f(x)` = shared immutable, reusable. Cannot assign `x`; a read-only lens `~x` views it.
 - `let mut x = ...`, `fn f(mut x)` = owned. Aggregates move on use; scalar reads can copy.
 - Fresh values are owned. Ordinary `let` freezes them as shared. Top-level `const` (shared) is dual-only.
-- Shared → owned copy: `dup(sharedValue)`. Owned → copy: `dup(~ownedPlace)` / `!ownedPlace`.
-- NEVER `dup(ownedValue)` or `dup(~sharedValue)`.
+- Lens spellings: `fn f(~x)` read-only (`dup(~x)`/`!x` only; writes and bare reads rejected);
+  `fn f(mut ~x)` writable borrow of `mut` storage; `fn f(own ~x)` owned, always writable.
+  Pass `~y` to `~` params freely; writable weakens to read-only. No lens may be captured or stored.
+  Two lenses of one `mut` place in a call conflict even if both are read-only; shared views do not.
+- Copies: `dup(sharedValue)` or `dup(~sharedValue)` → owned; `dup(~ownedPlace)` / `!ownedPlace` → owned copy.
+- NEVER `dup(ownedValue)`. Writing to a shared value is `plain-lens`; to a constant, `constant-place`.
 - `let mut ys = dup(xs)` to edit shared `xs`.
 - Written function types: `(A) => B` shared positions; `(mut A) => mut B` owned positions.
 - `type linear T := Backing`: owned, exactly-once consumption; no copy/drop; `let mut`, `mut`
@@ -77,7 +81,8 @@ outer binding from inside a closure. Borrowed aliases cannot escape into tasks.
 - Raw returned lenses must come from lens parameters, not ordinary local storage.
 - Computed lens: `fn shifted(~x) ~{ lens final <- x + 2` then newline `x := final - 2 }`.
   `<-` sets up once; remaining body cleans up later using FINAL contents; cleanup cannot throw.
-- Dual `mut ~x` takes OWNERSHIP of an owned lens. A borrowed lens/reborrow cannot be moved there.
+- Dual `own ~x` takes OWNERSHIP of an owned lens; `mut ~x` is a writable borrow. A borrowed
+  lens/reborrow cannot move into `own ~x`. Pure mode has no `mut`/`own` lens parameters.
 
 ## Data and control
 
@@ -123,7 +128,8 @@ qualify to avoid order dependence. Existing structural variables never auto-wrap
   `%` binds LESS tightly than `+`. Parenthesize. `not a == b` = `not (a == b)`.
 - Bit ops: `bitAnd`, `bitOr`, `bitXor`, `bitNot`, `bitShiftLeft/Right`, `bitRotateLeft/Right`.
 - `Vector.array(n, init)`, `Vector.size(~v)`, `Vector.swapElements(i, j, ~v)`,
-  `Vector.slice(start, end, ~v)`; initializer copyable; slice fixed.
+  `Vector.slice(start, end, ~v)`; initializer copyable; slice fixed. Dual: swap/slice need `mut ~v`;
+  read-only code uses `~v[i]` or destructuring. `fst` also needs `mut ~`.
 - `String.charList(s)`, `Char.code(c)`, `Char.fromCode(i)`.
 - `Float.fromInt(i)`, `Float.round/floor/ceil/trunc(f)` → Int.
 - `Int.fromInteger(n)`, `U8/U32/U64.fromInteger(n)` truncate to width.
@@ -147,7 +153,7 @@ qualify to avoid order dependence. Existing structural variables never auto-wrap
 - `const name = expression`: DUAL MODE ONLY (pure mode: error `pure-constant`, also for imported files;
   use `fn name() { ... }` and call it). File/impl only. Computed once at compile time by the reference
   evaluator: may call functions, no effects/dependencies, errors must be caught in strict checking;
-  functions/linear values are refused. A shared read, not a place: `dup(name)` to get a `let mut` copy.
+  functions/linear values are refused. A shared read, not a place: `~name` views it read-only; `dup(name)` gives a `let mut` copy.
 - Namespace: `type Math := []` plus `impl Math { ... }`.
 - Nominal record defaults: `type Settings := {width: Int = 800, title: String}`;
   `Settings.{title: "Hi"}` fills width. Only nongeneric, nonlinear nominal records; closed

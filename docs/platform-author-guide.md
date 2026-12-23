@@ -1002,11 +1002,11 @@ hosted operation), and the generated declarations repeat the mode on each parame
 | `(Pt) => Pt` shared | Pass and keep freely; the same object may come back |
 | `(mut Bag) => Int` owned argument | The callee takes the very object and may mutate it. **Ownership transfers: do not use `bag` again** unless the call returns it. ABI 1/2 copied on entry; ABI 3 does not |
 | `=> mut Bag` owned result | The host is its sole owner |
-| `(~Pt) => ()` borrowed argument | Lend a place, then end it. See below |
+| `(mut ~Pt) => ()` borrowed argument | Lend a place, then end it. See below |
 | `(~Canvas)` borrowed resource | The bare `bigint` handle, call-scoped, exactly as under ABI 2 |
-| `mut ~x` owned lens, `=> ~T` lens result, function values, open generics, dependency rows | Still rejected with a `boundary/*` code that names the alternative |
+| `own ~x` owned lens, `=> ~T` lens result, a read-only `~T` argument, function values, open generics, dependency rows | Still rejected with a `boundary/*` code that names the alternative |
 
-A borrowed non-resource argument (`~T`, `T` with equal read and write types and a replaceable place) is a
+A borrowed non-resource argument (`mut ~T`, `T` with equal read and write types and a replaceable place) is a
 call-scoped place of storage. The host lends one with `values.borrow(value)`, which holds the very value (no copy),
 and ends it with `values.finish(place)`, which returns the restored owner: the lent value or the whole replacement
 the callee wrote. Record updates rebuild the path, so use the result of `finish`, not the object you lent. A place can
@@ -1025,7 +1025,7 @@ const moved = program.values.finish(place);    // the restored owner; use this, 
 // values.move(place) instead takes the value out and leaves the place empty (do not finish it afterwards)
 ```
 
-A hosted operation that takes `~T` receives the program's lens as `LmBorrow<T>` and uses `peek()` and `replace(v)`.
+A hosted operation that takes `mut ~T` receives the program's lens as `LmBorrow<T>` and uses `peek()` and `replace(v)`.
 It must not keep the place past the call or finish it: the program ends it, as for any call, so a scoped lens's
 cleanup (a producer's closing action) runs after the host returns, on success and on a checked or fatal failure.
 Call `finish` for a borrow on success and on failure alike, so the lender is restored. Checked errors keep today's
@@ -1406,8 +1406,8 @@ exposes [Draw, Input, Driver]
 - **`step` mutates through a lens; `draw` and `done` read a value.** `step :: (~State, Input)` takes
   a borrowed lens and returns `()`, so an application changes fields in place (`state.leftY := ...`,
   `dup(~state.field)` for repeated reads) without rebuilding the record each frame. `draw` and
-  `done` take an ordinary `State` because drawing must not mutate it (a read-only lens mode is a
-  follow-up). The driver holds an owned mutable local (`dup(init())` / `dup(model)`), lends `~state`
+  `done` take an ordinary `State`, so the driver copies it with `dup(~state)`; a read-only `~State`
+  parameter would let them read the lens instead, and is the cleaner signature for a renderer. The driver holds an owned mutable local (`dup(init())` / `dup(model)`), lends `~state`
   to `step`, then duplicates the value for `draw` and `done`; the lens borrow ends before those
   reads. The lens is entirely inside the program: the exported wrappers still take and return
   `State` by value, so the boundary is unchanged. Applications are dual-mode (`// laminar: dual`)

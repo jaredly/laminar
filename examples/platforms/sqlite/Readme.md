@@ -116,7 +116,7 @@ error. Nested calls nest as savepoints, so an inner failure the caller catches u
 work. The signature carries the callback's errors and effects through:
 
 ```text
-transaction :: (~Db, (~Db) ={Error, [...x], !e}> a) ={Error, [...x], ![Sql.Write, ...e]}> a
+transaction :: (mut ~Db, (mut ~Db) ={Error, [...x], !e}> a) ={Error, [...x], ![Sql.Write, ...e]}> a
 ```
 
 ## 64-bit integers

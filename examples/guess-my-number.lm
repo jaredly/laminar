@@ -5,7 +5,7 @@ import pf.Console
 
 type Direction := [Higher, Lower]
 
-fn nextGuess(direction, mut ~(min, max, lastGuess)) {
+fn nextGuess(direction, ~(min, max, lastGuess)) {
     // halfway, rounding up
     match direction {
         Higher -> {(!max + !lastGuess + 1) / 2}

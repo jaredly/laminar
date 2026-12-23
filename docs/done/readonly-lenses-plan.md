@@ -1,6 +1,6 @@
 # Read-only lenses
 
-Status: proposed. This changes dual-mode lens syntax and adds a read-only lens capability.
+Status: implemented. This changed dual-mode lens syntax and added a read-only lens capability.
 Follow-up task (not in this work): [lens mode polymorphism](../tasks/lens-mode-polymorphism.md).
 
 ## Is this a good idea?
@@ -76,8 +76,10 @@ fn loop() {
 }
 ```
 
-Pure mode keeps its current meaning: `~A` is the writable borrowed lens, and `mut`/`own` on lenses
-are dual-only errors. Existing owned-lens spelling in dual mode moves from `mut ~` to `own ~`.
+Pure mode keeps its current meaning: `~A` is the writable borrowed lens, and `own` on lenses is a
+dual-only error. A pure-mode type annotation `mut ~A` still means an owned lens (`examples/flow.lm`
+uses it), and `mut` on a lens parameter is a dual-only error. Existing owned-lens spelling in dual
+mode moves from `mut ~` to `own ~`.
 
 ## Semantics
 
@@ -387,7 +389,7 @@ Implementation notes:
   that check owners are unchanged and copies match on reference, TS, direct Wasm, C and Go.
   `test/readonly-lens-functions.test.ts` covers function boundaries on the same backends.
 
-### Phase 7: Documentation and examples (simple)
+### Phase 7: Documentation and examples (simple) ✅ complete
 
 - Update `docs/language-guide.md`, `docs/language-cheatsheet.md`, and platform/boundary notes that
   mention `mut ~` owned lenses. Document the three dual spellings, the exclusive-borrow limit,
@@ -398,6 +400,25 @@ Implementation notes:
 - Mark this plan's status and move it to `docs/done/` when implemented.
 
 Exit: docs describe the implemented syntax and all examples check with strict mode.
+
+Implementation notes:
+
+- The docs that changed are the language guide and cheatsheet, the platform author guide (hosted
+  borrows are `mut ~T`, owned lenses `own ~x`), the linear IR and backend matrix, `host-bindings-api`,
+  and the built-in module notes. `docs/owned-lenses.md` does not exist; the owned-lens reference is
+  the language guide. Historical notes and `docs/done/` were not rewritten.
+- `examples/readonly-lenses.lm` is the dual example. It names `laminar:default` in its header
+  (explicit, so the reference target accepts it, and the test helpers can run it), and prints
+  through `Console.print`. It prints the same lines on reference, TypeScript, C, Go and Wasm.
+  `test/examples.test.ts` checks its TypeScript output.
+- Dual examples: `guess-my-number`'s `nextGuess` takes `~` now, since it only reads. The
+  `server*` examples say `own ~` in the comment on their owned lens. The other `mut ~` parameters
+  write, or are hosted-operation borrows, which must stay writable.
+- Hosted operations cannot take a read-only `~T`: `referenceBorrow` admits only a replaceable
+  call-scoped borrow, so `mut ~T` is the spelling. The platform examples already use `mut ~`. A read-only resource borrow (`~Canvas`) still
+  emits.
+- `~pair.0` on a tuple is not a projection in either mode, so read-only code destructures a pair.
+  This is not a change from before this plan.
 
 ## Not in this work
 

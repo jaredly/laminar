@@ -186,7 +186,7 @@ is printed, only when the lens leaves its function body or joins the lenses of o
 | Source form | Linear IR |
 | --- | --- |
 | borrowed lens parameter `~x` | takes the value; returns its final value next to the result |
-| owned lens parameter `mut ~x` | takes the pair `(focus, back)` as one argument; see below |
+| owned lens parameter `own ~x` | takes the pair `(focus, back)` as one argument; see below |
 | several lens parameters | returns `(result, x', y', ...)`, in parameter order |
 | `x := v` | the old `x` is the result (unit if empty); `v` is the new `x` |
 | `dup(~x)` | a native with a lens parameter: `let (r, x1) = dup(x)` |
@@ -301,7 +301,7 @@ fn twice(f, g, x) =
 ### Owned lenses
 
 An owned lens is the pair `(focus, back)`, where `back` ends it: it takes what the lens holds
-at the end, and gives unit, since the lens borrows nothing. A `mut ~x` parameter takes the
+at the end, and gives unit, since the lens borrows nothing. An `own ~x` parameter takes the
 pair as one argument, `let (x, !back) = p`. While a function or closure holds one, `x` is
 a place holding the focus, and `back` is held beside it, so arms and put-back functions track
 both. Ending it, the typed `end` cleanup, is `let () = back(x)`.
@@ -328,7 +328,7 @@ Such a closure is marked where the `lambda` makes it. Where a call or a `match` 
 it, the variable bound there is not marked, since without types nothing says that it holds a
 put-back.
 
-**No pure-mode program has an owned lens.** `mut ~` needs dual mode, and in pure mode a
+**No pure-mode program has an owned parameter.** `own ~` needs dual mode, and in pure mode a
 closure captures no lens (`borrowed-capture`). `compileLinear` rejects dual mode, so no
 source reaches `give`, `end` or an owned parameter through it. The tests lower dual-mode
 typed IR that has no shared read, which is what the dual-mode rejection is there for; a

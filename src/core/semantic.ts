@@ -307,7 +307,7 @@ export type Need = { name: string; type: Ty; from?: number };
  * docs/done/scattered-constructor-lenses.md). Every lens built before constructor lenses
  * exist is `REPLACEABLE`.
  *
- * `lensMode` says what a lens may do and who ends it (docs/plans/readonly-lenses-plan.md):
+ * `lensMode` says what a lens may do and who ends it (docs/done/readonly-lenses-plan.md):
  * `READ_LENS` cannot write, `WRITE_LENS` is a writable borrow that stays with the caller, and
  * `OWN_LENS` is owned, moving with its holder and ended by whoever has it. It only means
  * something on a function's parameters and result. Also a `Ty`, so that a call to a callee not

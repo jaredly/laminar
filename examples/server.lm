@@ -130,7 +130,7 @@ fn connection(listener) ~{
     }
 }
 
-// `mut ~` takes the lens: this function reads, answers, and the connection closes with it
+// `own ~` takes the lens: this function reads, answers, and the connection closes with it
 fn handle(requests, own ~conn) {
     let (status, body) = page(pathOf(recvFrom(~conn)), requests)
     sendTo("HTTP/1.1 ${status}\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\n${body}", ~conn)

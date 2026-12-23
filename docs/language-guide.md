@@ -235,12 +235,14 @@ too. A literal condition does not excuse inconsistent ownership paths.
 | --- | --- |
 | `let x = value` / `fn f(x)` | Shared, immutable binding / parameter |
 | `let mut x = value` / `fn f(mut x)` | Owned binding / parameter |
-| `fn f(~x)` | Borrowed lens parameter |
-| `fn f(mut ~x)` | Takes ownership of an owned lens |
+| `fn f(~x)` | Read-only lens parameter |
+| `fn f(mut ~x)` | Writable borrowed lens parameter |
+| `fn f(own ~x)` | Owned lens parameter (always writable) |
 
-Shared bindings may be read repeatedly. They cannot be assigned or borrowed as source lenses.
-Owned aggregates move when consumed; owned scalar reads have copying behavior, so code should
-not generalize scalar convenience to lists, records, vectors, or closures.
+Shared bindings may be read repeatedly and viewed by a read-only lens (`~x`), but they cannot be
+assigned, or lent to a writable lens. Owned aggregates move when consumed; owned scalar reads
+have copying behavior, so code should not generalize scalar convenience to lists, records,
+vectors, or closures. The lens spellings are described in [Dual-mode lenses](#dual-mode-lenses).
 
 ```laminar
 // laminar: dual
@@ -250,7 +252,7 @@ fn sum(xs) {
         [head, ...tail] -> head + sum(tail)
     }
 }
-fn bump(~xs) {
+fn bump(mut ~xs) {
     match ~xs {
         [] -> ()
         [head, ...tail] -> {
@@ -267,15 +269,15 @@ fn bump(~xs) {
 }
 ```
 
-Use `dup(sharedValue)` to obtain an owned copy of shared data. Use `dup(~ownedPlace)` or
-`!ownedPlace` to preserve owned storage. `dup(ownedValue)` is rejected: it would move the very
-value being copied. `dup(~sharedValue)` is rejected because shared bindings cannot be lensed.
-A shared aggregate cannot initialize `mut` storage, fill an owned slot, or be passed to a
-`mut` parameter without copying. A fresh constructed value is owned and can be used directly.
-Binding an owned value to an ordinary shared binding freezes it.
+Use `dup(sharedValue)` or `dup(~sharedValue)` to obtain an owned copy of shared data. Use
+`dup(~ownedPlace)` or `!ownedPlace` to preserve owned storage. `dup(ownedValue)` is rejected: it
+would move the very value being copied. A shared aggregate cannot initialize `mut` storage, fill
+an owned slot, or be passed to a `mut` parameter without copying. A fresh constructed value is
+owned and can be used directly. Binding an owned value to an ordinary shared binding freezes it.
 
 In written dual-mode function types, unmarked positions are shared and `mut` marks owned ones:
-`(String) => String`, `(mut String) => mut String`, `(mut ~a) => mut ~a`.
+`(String) => String`, `(mut String) => mut String`. Lens positions follow their spelling:
+`(~a) => B` takes a read-only lens and `(mut ~a) => B` a writable one.
 A signature must agree with parameter ownership. A result can be published as shared by freezing
 an owned result; a shared result cannot be promised as owned.
 
@@ -303,7 +305,8 @@ shared values; keep ownership explicit when a pattern extracts linear payloads.
 
 Closures capture values when created. Pure-mode captures move; dual-mode shared captures stay
 shared and owned captures transfer ownership. Borrowing an outer variable inside a closure is
-rejected; a closure cannot outlive or secretly retain someone else's borrowed storage.
+rejected, read-only lenses included; a closure cannot outlive or secretly retain someone else's
+borrowed storage. A closure may use `~s` of a shared value `s`, because it captures `s` itself.
 
 Dual-mode function kinds describe what their holder may do:
 
@@ -345,7 +348,8 @@ Do not treat `:=` as a statement-only operation or assume it always returns unit
 ### Borrow storage with `~`
 
 A lens gives a function temporary access to storage, with an obligation to put a value back.
-Use `~` at the parameter and at the call. A lens is a distinct mode, not an ordinary reference
+In pure mode, use `~` at the parameter and at the call (dual mode has three spellings, see
+[Dual-mode lenses](#dual-mode-lenses)). A lens is a distinct mode, not an ordinary reference
 value you can freely store in records or lists.
 
 ```laminar
@@ -402,6 +406,63 @@ assembled constructor as a whole. Fixed types use `=A` (same endpoints) or `A/=B
 endpoints). Do not assume every lens accepts whole-value assignment. Structural constructor
 lenses and vector slices have this restriction.
 
+### Dual-mode lenses
+
+Dual mode has three lens kinds, spelled as a prefix on a lens type or parameter. Pure mode keeps
+`~` as its only borrow, which is writable.
+
+| Spelling | Meaning |
+| --- | --- |
+| `~A` | Read-only: reads and copies through it, but cannot write, replace, or move out of it |
+| `mut ~A` | Writable borrow from `mut` storage; the caller gets it back when the call ends |
+| `own ~A` | Owned: the callee ends it, and it is always writable |
+
+`mut A/B` and `mut =A` are writable borrows with differing or fixed endpoints, and `own A/B` is
+the owned form with differing endpoints. The same prefixes go on parameters: `fn draw(~s)`,
+`fn step(mut ~s)`, `fn take(own ~s)`.
+
+```laminar
+// laminar: dual
+fn step(mut ~state) {
+    state.ticks := dup(~state.ticks) + 1
+}
+fn draw(~state) {
+    "ticks: ${dup(~state.ticks)}"
+}
+{
+    let mut state = {ticks: 0}
+    step(~state)
+    let snapshot = {ticks: 9}
+    (draw(~state), draw(~snapshot))
+}
+```
+
+The result is `("ticks: 1", "ticks: 9")`. Reads through any lens are explicit. `dup(~x)` or `!x`
+copies the focus, scalars included. A bare `x` or `x.n` through a read-only lens would move the
+value out, so it is rejected (`readonly-lens-write`).
+
+- **Weakening.** A writable lens may be passed to a read-only parameter, returned as `~A`, joined
+  in a branch with a read-only one, or used as a function value of a read-only type. `draw(~state)`
+  above takes `mut` storage this way.
+  The reverse is rejected (`lens-access-mismatch`): a read-only lens cannot go to a `mut ~` or
+  `own ~` parameter, nor be returned as writable.
+- **Sources.** A read-only lens can view `mut` storage or a shared value: a plain `let`, a plain
+  parameter, a constant, or a part of one. A view of mutable storage takes the exclusive borrow
+  described above, so two lenses of one `mut` place in one call are rejected even if both are
+  read-only (`alias-conflict`). Views of a shared value take no loan and may overlap, so
+  `draw(~s, ~s)` is accepted when `s` is shared. Inside a `~` parameter's body the source is
+  unknown, so two of its views are still exclusive.
+- **Writing to shared values.** A shared value cannot be lent to a writable lens (`plain-lens`),
+  and a constant cannot either (`constant-place`). Copy it first with `let mut editable = dup(s)`.
+- **No escape.** A lens cannot be captured by a closure (`borrowed-capture`) or stored in data.
+- **Projection.** `fst`, `Vector.slice` and `Vector.swapElements` need a writable lens. Read-only
+  code gets a part by projecting it (`~r.x`, `~v[i]`) or by destructuring a pair
+  (`let (a, _) = ~pair`), since `~pair.0` is not a tuple projection.
+- **Limits.** A hosted operation cannot take a `~A` parameter; use `mut ~A` (see the
+  [platform author guide](platform-author-guide.md#ownership-and-borrows)). A computed lens
+  (`~{ ... }`) cannot be made over a read-only lens. An unannotated callback that is called with
+  a writable lens and then with a read-only one must be annotated, as `(~A) => B`.
+
 ### Computed lenses and cleanup
 
 A computed lens can expose a temporary value and run restoration code later:
@@ -427,7 +488,7 @@ Cleanup cannot throw a checked error. This is specialized lens syntax inside `~{
 general replacement for `let`.
 
 In dual mode a producer borrowing caller storage returns a borrowed lens. A producer managing
-its own temporary can return an owned lens. Such a lens may be transferred to a `mut ~x`
+its own temporary can return an owned lens. Such a lens may be transferred to an `own ~x`
 parameter or an owning closure, and its eventual holder is responsible for ending it. A reborrow
 of someone else's lens cannot be transferred this way.
 
@@ -508,9 +569,10 @@ copyable. Other builtin members are `Vector.swapElements(i, j, ~v)` and
 `Vector.slice(start, end, ~v)`. A slice is a fixed lens: its elements can be updated but its whole
 vector cannot be replaced. `Vector.slice`, `fst` and `Vector.swapElements` take a writable lens, so
 code that only has a read-only one (`~A` in dual mode) projects a field or an element, or
-destructures a pair, instead: `~v[i]`, `~r.x`, `let (a, b) = ~pair`. In dual mode, bind an editable
-vector with `let mut`, even if only copying elements; shared vectors cannot be borrowed for indexed
-access.
+destructures a pair, instead: `~v[i]`, `~r.x`, `let (a, b) = ~pair`. In dual mode, bind a vector
+you will update with `let mut`; a shared vector can be read through `~v[i]` or `dup(~v[i])`, but
+`v[i] := value` needs `mut` storage. In dual mode, `Vector.slice` and `Vector.swapElements` take
+`mut ~v`.
 
 ## Records
 
@@ -905,10 +967,11 @@ A constant is refused or stops the compilation when:
 - Its value is a function, which cannot be kept as data: `constant-unsupported`.
 
 A constant is a shared value, like any shared binding, and its value never changes. Its storage
-lives as long as the program does, and a read does not make a copy. It is not a place, so it
-cannot be borrowed, assigned, or projected as storage: `let mut x = total`, `x[0] := 1` on a plain
-binding of a constant, and `table[0] := 9` are rejected. `let mut editable = dup(table)` makes a
-copy that can be changed, and the constant is unchanged. A generic empty collection can be used at
+lives as long as the program does, and a read does not make a copy. It is not a place: `~table`
+and `~table[i]` view it through a read-only lens, but writing to it is rejected (`constant-place`,
+as is `table[0] := 9`), and so is `let mut x = total`, since a shared value cannot initialize
+`mut` storage. `let mut editable = dup(table)` makes a copy that can be changed, and the constant
+is unchanged. A generic empty collection can be used at
 different types. Linear constants are rejected.
 
 Tests are file-level items:
@@ -1022,8 +1085,10 @@ beyond opaque equality.
 
 - **Mixing modes:** default pure code cannot reuse locals freely; dual-mode shared bindings cannot
   be mutated. Select a mode first and apply its rules consistently.
-- **Confusing copying forms:** pure or owned storage uses `dup(~place)` / `!place`; dual shared
-  data uses `dup(value)`. A lens into shared data is invalid.
+- **Confusing copying forms:** `dup(~place)` / `!place` copies any place, shared or owned, through a
+  lens; `dup(value)` copies a shared value without a lens, and `dup(ownedValue)` is rejected.
+- **Writing with a read-only lens:** `~x` only reads. Use `mut ~x` to write through a parameter, and
+  `own ~x` when the callee ends the lens.
 - **Assuming assignment returns unit:** `:=` returns the old contents still present at the swap.
 - **Keeping aliases live too long:** finish their nested block before accessing the owner.
 - **Reading a vector as `v[i]`:** use a copying or borrowing lens form and handle checked errors.
