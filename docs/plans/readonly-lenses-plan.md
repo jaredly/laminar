@@ -299,7 +299,7 @@ Implementation notes:
   or thin, so where both can reach one place (a branch, an indirect call) it is made thin.
 - Hosted operations still cannot take a `~A` parameter (`referenceBorrow` wants a replaceable lens).
 
-### Phase 5: Shared values as read-only lens sources (complex)
+### Phase 5: Shared values as read-only lens sources (complex) ✅ complete
 
 Let a read-only lens view immutable shared storage, with no exclusive loan.
 
@@ -320,6 +320,36 @@ Let a read-only lens view immutable shared storage, with no exclusive loan.
 
 Exit: shared-backed read-only lenses check and execute on the backends that support shared values,
 with multiple views allowed and no mutation.
+
+Implementation notes:
+
+- **One layout, and no write-back.** A shared-backed lens is passed exactly as a `mut`-backed one,
+  so `typeKey` stays as it is and a `~` function called as `mut ~` needs no adapter. What makes
+  that safe is that nothing is put back through any read-only lens, whatever it is of: not by a
+  `~A` parameter, a lens result, a choice of lenses, a borrowed match or an adapter between lens
+  layouts. A lens producer's own restoration still runs. Telling the two apart in the layout would
+  have needed a second copy of every reader, or a wrapper wherever one is weakened.
+- **What is only read** is worked out by `readOnlyLenses` (`src/typed-ir/read-only.ts`) from two
+  facts: which parameters are `~A`, and `IRUnit.shared` (from `Elaboration.shared`), the places of
+  shared values that a lens was written of. C, Go and TypeScript ask it; direct Wasm never wrote
+  back. The reference evaluator does not: there, replacing through a read-only lens is an error,
+  so running a program checks the rule. `shared` is absent where no lens of a shared value is
+  written, so what other programs compile to changes only in the bodies of `~A` functions.
+- **Nothing is borrowed.** The desugar marks a lens of a plain binding (`Id.shared`), and the
+  checker then sets `Root.shared`. Such a place opens no loan, its lenses may overlap, and a
+  borrowed match does not empty it. `let view = ~s` is another name for the place, with no `borrow`
+  in the IR. A focus that stands only on shared places is shared too. A lens that may be of `mut`
+  storage is not, nor is a `~A` parameter, so both keep the exclusive rule.
+- **Constants** are sources. `~config` is a lens of a plain binding of its value, made by name
+  resolution (`impls.ts`). Reading a field by value straight from one (`config.a`) is still refused.
+- **Diagnostics.** A writable use of a shared value stays `plain-lens`, and of a constant
+  `constant-place`, through an alias or a match too, since the fix is at that binding.
+  `lens-access-mismatch` would say to change a parameter. Moving out of a view is
+  `readonly-lens-write`, and capturing one `borrowed-capture`.
+- `dup(~s)` and `!s` of a plain binding are now allowed, and mean `dup(s)`.
+- Top-level fields are lent by a pointer into the holder's own copy of the record's header, as for
+  `mut` storage; elements, boxes and strings are not copied and no reference count changes.
+- Direct Wasm took an error it had caught for one thrown by the handler's first call; fixed here.
 
 ### Phase 6: IR verification and execution (simple)
 

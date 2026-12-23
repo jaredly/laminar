@@ -76,6 +76,7 @@ export function callFamily(ctx: LowerContext, fn: FunctionContext) {
         outputTypes,
         parameters,
         physicalLenses,
+        reading,
         runtimeLens,
         sameStorage,
         values,
@@ -220,6 +221,8 @@ export function callFamily(ctx: LowerContext, fn: FunctionContext) {
         return {
             expression: arg,
             finish: (body) => {
+                // The backing was only lent; the owner holds what it did.
+                if (lens.readOnly) return lens.finish(body);
                 const result = defer(
                     endpoint(id, 'replacement'),
                     () => read(outputs(arg, id), endpoint(id, 'replacement')),
@@ -243,7 +246,9 @@ export function callFamily(ctx: LowerContext, fn: FunctionContext) {
             directLens: (id: string, address: Expr) => go`${type(id)}{read: ${address}}`,
             // Go's own flushParameters queues a deferred write-back, which a trial must not.
             flushTrial: (body: Statement[]) =>
-                parameters.forEach((p) => flush(p.expression, p.layout, storage.get(p.view), body)),
+                parameters.forEach(
+                    (p) => p.readOnly || flush(p.expression, p.layout, storage.get(p.view), body),
+                ),
             mark: () => () => {},
         },
     };
@@ -468,10 +473,14 @@ export function callFamily(ctx: LowerContext, fn: FunctionContext) {
                     });
                     lenses.set(i.out.id, {
                         view,
+                        readOnly: reading.lenses.has(i.out.id),
                         finish: (body) => {
                             const d = storage.get(view);
                             // Restoring the element's own live contents changes nothing.
-                            if (Array.isArray(d) || !same(d.address, at))
+                            if (
+                                !reading.lenses.has(i.out.id) &&
+                                (Array.isArray(d) || !same(d.address, at))
+                            )
                                 body.push(go`*${at} = ${read(d, item)}`);
                             parent.finish(body);
                         },
@@ -642,7 +651,7 @@ export function callFamily(ctx: LowerContext, fn: FunctionContext) {
                 if (isLens) {
                     const rest = (body: Statement[]) => finishAdapters(body);
                     lenses.set(i.out.id, {
-                        ...runtimeLens(name, id, rest),
+                        ...runtimeLens(name, id, rest, reading.lenses.has(i.out.id)),
                         forwarded: { expression: name, rest },
                     });
                 } else {

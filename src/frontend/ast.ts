@@ -6,6 +6,11 @@ export type Id = {
     loc: Loc;
     /** A name the grammar wrote, such as the `dup` of `!x`, which always means the builtin. */
     invented?: true;
+    /**
+     * A lens names a shared value here, so it is read-only and borrows nothing. The dual-mode
+     * desugar says so, with how a message names the value.
+     */
+    shared?: string;
 };
 
 export type Pat =
@@ -231,6 +236,8 @@ export type Lens =
           loc: Loc;
           borrowedOwner?: boolean;
           mut?: boolean;
+          /** The binding of a constant's value that name resolution makes a lens of it from. */
+          constant?: true;
       }
     | {
           type: 'apply';

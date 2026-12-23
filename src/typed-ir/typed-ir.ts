@@ -398,6 +398,12 @@ export type IRUnit = {
     origins: { id: string; loc?: number; sourceId?: string }[];
     bindings: BindingRecord[];
     loans: { id: string; place: string; path: Step[]; parent?: string; owners?: SlotRef[] }[];
+    /**
+     * Places of shared values that some lens is of (`Elaboration.shared`). Other holders may
+     * see what they hold, so nothing writes them or moves out of them, a loan does not lock
+     * them, and ending a lens of one puts nothing back: see `readOnlyLenses`.
+     */
+    shared?: readonly string[];
     functions: IRFunction[];
     entry: IRBlock;
 };

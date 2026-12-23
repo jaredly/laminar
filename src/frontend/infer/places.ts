@@ -19,8 +19,8 @@ import {
     type Solver,
     type Ty,
 } from '../types.ts';
-import type { Linear } from '../ast.ts';
-import { annotatedLensMode, parameterLensMode } from './lens-mode.ts';
+import type { Id, Linear } from '../ast.ts';
+import { annotatedLensMode, parameterLensMode, unwritable, viewsConstant } from './lens-mode.ts';
 import type { NominalDefinition } from '../nominal.ts';
 import {
     OPENED,
@@ -376,6 +376,8 @@ export class PlaceEnvironment implements RootEnds {
     put(b: Binding, value: Ty, loc: number, record = true, vacating = false): void {
         const before = this.state(b.root);
         this.accessible(b, loc);
+        // Nothing writes a shared value, so ending a lens of it leaves it as it was.
+        if (b.root.shared) return this.solver.unify(this.get(b, loc), value, loc);
         if (b.scheme)
             this.context.error(
                 'immutable-definition',
@@ -396,6 +398,28 @@ export class PlaceEnvironment implements RootEnds {
     readOnlyOf(bindings: readonly Binding[]): ReadOnly | undefined {
         return bindings.find((b) => b.root.readOnly)?.root.readOnly;
     }
+    /** A lens names `id`, at `root`: a plain binding is from here on storage that is lent. */
+    lend(root: Root, id: Id): void {
+        if (id.shared === undefined) return;
+        this.markShared(root, {
+            name: id.shared,
+            source: viewsConstant(id.text) ? 'constant' : 'shared',
+        });
+    }
+    /**
+     * `root` stands on `owners`, of a lens that is `readOnly` if it is so. Where all of them are
+     * shared, so is what it views.
+     */
+    viewOf(root: Root, readOnly: ReadOnly | null | undefined, owners: readonly Binding[]): void {
+        root.readOnly = readOnly ?? undefined;
+        if (readOnly && owners.length && owners.every((b) => b.root.shared))
+            this.markShared(root, readOnly);
+    }
+    private markShared(root: Root, readOnly: ReadOnly): void {
+        root.shared = true;
+        root.readOnly = readOnly;
+        this.builder.shared.add(root.place!);
+    }
     /**
      * Writing through a read-only place, or moving out of it, which would empty it: refused
      * where a body does it. `written` is how the body names the place, when that is not the
@@ -407,12 +431,21 @@ export class PlaceEnvironment implements RootEnds {
         action: 'write' | 'move',
         written?: string,
     ): never {
+        const shared = action === 'write' && unwritable(readOnly, loc);
+        if (shared) throw shared;
         const lens = `\`${readOnly.name}\``;
         const place = `\`${written ?? readOnly.name}\``;
         const source = readOnly.derived ? 'the lens it comes from' : lens;
+        const copy = 'copy it with `dup(~...)`';
+        if (readOnly.source !== 'either')
+            return this.context.error(
+                'readonly-lens-write',
+                loc,
+                `Cannot move out of a read-only lens (\`~\`) of ${lens}, which is shared; ${copy}`,
+            );
         const fix =
             action === 'move'
-                ? `copy it with \`dup(~...)\`, or declare ${source} \`mut ~\``
+                ? `${copy}, or declare ${source} \`mut ~\``
                 : `declare ${source} \`mut ~\` to write through it`;
         return this.context.error(
             'readonly-lens-write',
@@ -447,7 +480,8 @@ export class PlaceEnvironment implements RootEnds {
                 'Value has already been consumed',
                 this.movedAt(b.root, b.path),
             );
-        this.vacate(b, type, loc);
+        // The match lends a shared owner without emptying it, so others can go on reading it.
+        if (!(this.focusing && b.root.shared)) this.vacate(b, type, loc);
         return type;
     }
     vacate(b: Binding, type: Ty, loc: number): void {

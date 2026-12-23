@@ -22,14 +22,14 @@ export type Borrow = {
 };
 export type OnceParameters = readonly number[] | undefined;
 /**
- * What a read-only lens borrows from. A lens parameter written `~A` takes either, so its body
- * knows `either`, and so does any view it makes. `mut` and `shared` are for the places a view
- * is made over directly; nothing makes one yet, because a lens of a shared value is refused.
+ * What makes a lens read-only: that it is of a shared value, or that it comes from a lens
+ * parameter written `~A`. The parameter takes mutable or shared storage alike, so its body
+ * knows `either`. This is what a message says to change; `Root.shared` is what it allows.
  */
-export type LensSource = 'mut' | 'shared' | 'either';
+export type LensSource = 'shared' | 'constant' | 'either';
 /** A place that may be read but not written or moved out of, and what says so. */
 export type ReadOnly = {
-    /** What names it in a message: the lens parameter it is, or an ancestor of it. */
+    /** What names it in a message: the lens parameter or shared binding it is, or an ancestor. */
     name: string;
     source: LensSource;
     /** `name` is what a function result is, not a lens parameter that can be declared `mut ~`. */
@@ -42,6 +42,13 @@ export type Root = {
      * out of it or pass it on as a writable lens.
      */
     readOnly?: ReadOnly;
+    /**
+     * Set, with `readOnly`, when all that a lens of this place reaches is shared, so nothing
+     * ever writes it. Its lenses borrow nothing: any number of them may overlap, and the value
+     * can still be read by name. A parameter written `~A` may stand on `mut` storage, so it is
+     * never this.
+     */
+    shared?: true;
     /** Evidence for the function value currently occupying this whole place. */
     callsOnce?: OnceParameters;
     /** Provenance retained while this computed focus owns deferred restoration. */

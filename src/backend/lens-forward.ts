@@ -17,6 +17,11 @@ export type Completion = (body: Statement[]) => void;
 export type Lens<L, E extends Expr = Expr> = {
     view: View<L>;
     finish: Completion;
+    /**
+     * It is only read (`readOnlyLenses`), and may be of a shared value. Its `finish` runs what
+     * its producer left to run, and never writes what it focuses.
+     */
+    readOnly?: boolean;
     forwarded?: { expression: E; rest: Completion };
 };
 

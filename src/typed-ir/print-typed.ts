@@ -449,6 +449,7 @@ export function ltyped(program: TypedProgram): Node {
                     ),
                 ),
                 words('entry', block(u.entry)),
+                ...(u.shared ? [words('shared', tuple(u.shared.map(place)))] : []),
             ]),
         );
     };

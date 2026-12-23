@@ -756,9 +756,17 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
     ): IRValue => {
         const nested = block(n);
         if (n.value.type === 'lens') {
+            const loan = e.borrows.find((loan) => loan.node === id(n));
+            if (!loan) {
+                // Another name for a shared value: it borrows nothing, so nothing has to end.
+                if (!e.shared?.includes(binding(n.value.lens).place))
+                    return fail('Missing lexical borrow', n);
+                nested.result = (
+                    lensBody ? lens(n.body as Lens, nested) : linear(n.body as Linear, nested)
+                ).id;
+                return emit(b, n, { op: 'scope', body: nested });
+            }
             const view = lens(n.value.lens, b);
-            const loan =
-                e.borrows.find((loan) => loan.node === id(n)) ?? fail('Missing lexical borrow', n);
             nested.instructions.push({ op: 'borrow', origin: id(n), loan: loan.id, lens: view.id });
             nested.result = (
                 lensBody ? lens(n.body as Lens, nested) : linear(n.body as Linear, nested)
@@ -1705,6 +1713,7 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
         origins: unitOrigins(e),
         bindings: e.bindings,
         loans: e.borrows,
+        ...(e.shared ? { shared: e.shared } : {}),
         functions,
         entry,
     });

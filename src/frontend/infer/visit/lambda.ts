@@ -309,7 +309,9 @@ function captureValues(
                 ctx.error(
                     'borrowed-capture',
                     (firstUses.get(name) as Spot | undefined)?.loc ?? n.loc,
-                    `Closure cannot borrow outer binding ${name}, which is part of the read-only lens \`${b.root.readOnly.name}\``,
+                    `Closure cannot borrow outer binding ${name}, which is part of ${
+                        b.root.shared ? 'a read-only lens of' : 'the read-only lens'
+                    } \`${b.root.readOnly.name}\``,
                     ctx.labelled(n as Spot, 'in this closure'),
                 );
             const once = !b.path.length ? b.root.callsOnce : undefined;

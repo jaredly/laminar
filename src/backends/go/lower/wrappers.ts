@@ -1,3 +1,4 @@
+import { givesReadOnly } from '@/src/backend/lowering-frame.ts';
 import { runtimeDefinition } from '@/src/runtime-services.ts';
 import { requireImport } from '@/src/runtime-imports.ts';
 import { printGoStatements, type Statement } from '../syntax.ts';
@@ -514,9 +515,11 @@ export function wrapperFamily(ctx: LowerContext) {
                     replacement = endpoint(abi.result, 'replacement');
                 const separate = layout(abi.result).fields.some((f) => f.name === 'replacement');
                 const fallback: Statement[] = [];
-                if (sumParts(raw.result))
+                // What a read-only lens is of may be shared, so nothing is written there.
+                const writes = !givesReadOnly(program, source.id);
+                if (writes && sumParts(raw.result))
                     sumWriteBack('result', raw.result, 'replacement', fallback);
-                else
+                else if (writes)
                     flush(
                         'result',
                         raw.result,
@@ -548,7 +551,7 @@ export function wrapperFamily(ctx: LowerContext) {
                             : []),
                         go`focus := ${read(storage.get(incoming('result', raw.result)), input)}`,
                         ...(separate ? [go`var write ${type(replacement)}`] : []),
-                        go`return ${returning(abi, go`${type(abi.result)}{read: &focus${separate ? ', replacement: &write' : ''}, restore: func(_ any, replacement ${type(replacement)}) ${type(unit.id)} {\n${joinCode(printGoStatements([{ head: 'if result.restore != nil', body: ['result.restore(result.context, replacement)'] }, { head: 'else', body: fallback }, go`return ${zero(unit.id)}`], 1), '\n')}\n}}`)}`,
+                        go`return ${returning(abi, go`${type(abi.result)}{read: &focus${separate ? ', replacement: &write' : ''}, restore: func(_ any, replacement ${type(replacement)}) ${type(unit.id)} {\n${joinCode(printGoStatements([{ head: 'if result.restore != nil', body: ['result.restore(result.context, replacement)'] }, ...(fallback.length ? [{ head: 'else', body: fallback }] : []), go`return ${zero(unit.id)}`], 1), '\n')}\n}}`)}`,
                     ],
                 });
             }

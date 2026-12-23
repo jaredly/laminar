@@ -27,6 +27,7 @@ import {
     type Type,
     type TypeDecl,
 } from './ast.ts';
+import { constantView, notAPlace } from './infer/lens-mode.ts';
 import { similarName } from './similar-name.ts';
 import { stronglyConnected } from './strongly-connected.ts';
 import { isBuiltinTypeName, isPreludeTypeName } from './type-names.ts';
@@ -135,7 +136,7 @@ export type Constants = {
     names: ReadonlySet<string>;
     /** A constant is used, as a value. */
     used?: (name: string, at: { loc: Loc; end?: Loc }) => void;
-    /** A constant is used as a place, which it is not. */
+    /** A constant is used as a place that is written or handed out, which it is not. */
     refuse?: (error: TypeDiagnostic) => void;
 };
 const noConstants: Constants = { names: new Set() };
@@ -1331,18 +1332,6 @@ function memberReference(
     return type === undefined ? undefined : resolveName(`${type}.${node.name}`, types);
 }
 
-/** Why the constant `name` cannot be borrowed or assigned, whole or in part. */
-function notAPlace(name: string, at: { loc: Loc; end?: Loc }): TypeDiagnostic {
-    const error = new TypeDiagnostic(
-        'constant-place',
-        at.loc,
-        `\`${name}\` is a constant, not a place, so it cannot be borrowed or assigned`,
-    );
-    error.end = at.end;
-    error.help.push(`bind it with \`let\` first (\`let mut x = dup(${name})\`), and use that`);
-    return error;
-}
-
 /**
  * A copy of `body` in which each reference to a member says its full name. A plain value
  * name is one of `scope`'s where no local binds it, by the scoping of `captureUses`. No
@@ -1470,7 +1459,7 @@ export function resolveItem<Item extends Linear>(
                     body: linear(n.body, visible),
                 };
             case 'assign':
-                return { ...n, lens: lens(n.lens, visible), value: linear(n.value, visible) };
+                return { ...n, lens: place(n.lens, visible), value: linear(n.value, visible) };
             case 'apply': {
                 return {
                     ...n,
@@ -1488,7 +1477,7 @@ export function resolveItem<Item extends Linear>(
                         ...(a.typ ? { typ: written(a.typ) } : {}),
                     })),
                     ...(n.ann ? { ann: written(n.ann) } : {}),
-                    body: term(
+                    body: functionBody(
                         n.body,
                         without(
                             visible,
@@ -1511,11 +1500,45 @@ export function resolveItem<Item extends Linear>(
                 };
         }
     };
+    /** A lens that must be of a place, which no constant is. */
+    const place = (n: Lens, visible: Visible): Lens => {
+        let root: Lens = n;
+        while (constantAt(root, visible) === undefined) {
+            if (root.type !== 'field' && root.type !== 'index') return lens(n, visible);
+            root = root.target;
+        }
+        constants.refuse?.(notAPlace(constantAt(root, visible)!, root as Id));
+        return lens(n, visible);
+    };
+    /** A lens a function gives is of a place of its caller's, which no constant is. */
+    const functionBody = (n: Term, visible: Visible): Term =>
+        n.type === 'lens' ? { ...n, lens: place(n.lens, visible) } : linear(n, visible);
+    /**
+     * A lens of the constant `name`, which can only be read: it is of a plain binding of the
+     * constant's value, which lasts as long as the lens does.
+     */
+    const ofConstant = (name: string, node: { loc: Loc; end?: Loc }): Lens => {
+        const at = { loc: node.loc, ...(node.end === undefined ? {} : { end: node.end }) };
+        const view: Id = { type: 'id', text: constantView(name), ...at };
+        return {
+            type: 'let',
+            pat: { ...view },
+            value: reference(name, node),
+            body: view,
+            constant: true,
+            ...at,
+        };
+    };
+    /** What `part` makes of the place `target`, inside the binding it is of if it has one. */
+    const within = (target: Lens, part: (target: Lens) => Lens): Lens =>
+        target.type === 'let' && target.constant
+            ? { ...target, body: part(target.body) }
+            : part(target);
     const lens = (n: Lens, visible: Visible): Lens => {
         switch (n.type) {
             case 'id': {
                 const name = constantAt(n, visible);
-                if (name !== undefined) constants.refuse?.(notAPlace(name, n));
+                if (name !== undefined) return ofConstant(name, n);
                 const full = n.invented ? undefined : visible.get(n.text);
                 return full === undefined ? { ...n } : { ...n, text: full };
             }
@@ -1527,12 +1550,17 @@ export function resolveItem<Item extends Linear>(
                     args: n.args.map((v) => lens(v, visible)),
                 };
             case 'index':
-                return { ...n, target: lens(n.target, visible), index: term(n.index, visible) };
+                return within(lens(n.target, visible), (target) => ({
+                    ...n,
+                    target,
+                    index: term(n.index, visible),
+                }));
             case 'field': {
                 const member = memberReference(n, types);
-                if (member === undefined) return { ...n, target: lens(n.target, visible) };
+                if (member === undefined)
+                    return within(lens(n.target, visible), (target) => ({ ...n, target }));
                 const name = constantAt(n, visible);
-                if (name !== undefined) constants.refuse?.(notAPlace(name, n));
+                if (name !== undefined) return ofConstant(name, n);
                 const { target: _, name: __, type: ___, ...position } = n;
                 return { ...position, type: 'id', text: member };
             }

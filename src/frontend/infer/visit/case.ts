@@ -166,7 +166,7 @@ function openFocus(
     const { written } = arm.focus!;
     const at = arm.body as Spot;
     const view = ctx.ownership.freshBinding(viewType(ctx, arm.pat));
-    view.root.readOnly = owner.root.readOnly;
+    ctx.ownership.viewOf(view.root, owner.root.readOnly, [owner]);
     view.root.owners = [owner];
     view.root.protectedOwners = [owner];
     const loan: Borrow = { path: [], id: ctx.builder.borrow() };
@@ -177,7 +177,7 @@ function openFocus(
         id: loan.id,
         at,
     };
-    owner.root.borrows.add(protection);
+    if (!owner.root.shared) owner.root.borrows.add(protection);
     ctx.builder.borrows.push({
         id: loan.id,
         node: ctx.builder.node(written),

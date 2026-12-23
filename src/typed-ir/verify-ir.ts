@@ -52,6 +52,7 @@ import {
     rewrapped,
 } from './typed-ir.ts';
 import { diverges } from '../ir-unwind.ts';
+import { readOnlyLenses, type ReadOnlyLenses } from './read-only.ts';
 import { erasedCases } from '../lowering/erase-unions.ts';
 import { runtimeImportErrors } from '../runtime-imports.ts';
 import { isHostService } from '../host-services.ts';
@@ -732,6 +733,19 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
         if (fs.size !== u.functions.length) fail('Duplicate function identity');
         const loans = new Map(u.loans.map((l) => [l.id, l]));
         if (loans.size !== u.loans.length) fail('Duplicate loan identity');
+        /** Places of shared values, which nothing writes: see `IRUnit.shared`. */
+        const shared = new Set(u.shared);
+        if (shared.size !== (u.shared?.length ?? 0)) fail('Duplicate shared place');
+        for (const loan of u.loans)
+            if (!loan.owners && shared.has(loan.place)) fail('A shared value is borrowed');
+        /** The lenses of the body being verified that are only read. */
+        let reading: ReadOnlyLenses = { places: shared, lenses: new Set() };
+        /** The focus of `loan` may be a shared place only if its lens is of nothing else. */
+        const checkSharedFocus = (place: string, lens: string, refs: SlotRef[]): void => {
+            if (!shared.has(place)) return;
+            if (!refs.length || refs.some((r) => !shared.has(r.place)) || !reading.lenses.has(lens))
+                fail('A shared focus stands on storage that is not shared');
+        };
         const source = (id: string) => {
             if (!origins.has(id)) fail('Missing source origin', id);
         };
@@ -819,7 +833,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                 permits.add(id);
                 id = loan.parent;
             }
-            for (const [id] of s.loans) {
+            for (const [id] of shared.has(r.place) ? [] : s.loans) {
                 const loan = loans.get(id)!;
                 if (
                     [{ place: loan.place, path: loan.path }, ...(loan.owners ?? [])].some(
@@ -842,9 +856,14 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
             observe?.(u.id, r.place, r.path, positions);
             return type;
         };
+        /** Whether two lenses would alias storage that one of them might write. */
+        const conflict = (a: SlotRef, b: SlotRef): boolean =>
+            a.place === b.place && !shared.has(a.place) && overlap(a.path, b.path);
         const full = (s: State, r: SlotRef) => !access(s, r).empty.some((p) => overlap(p, r.path));
         const write = (s: State, r: SlotRef, value: SemanticType, empty = false): void => {
             const slot = access(s, r);
+            // Ending a lens of a shared value leaves it as it was; only its scope drops it.
+            if (shared.has(r.place) && !empty) return eq(focus(s, r), value);
             const positions: number[] = [];
             const update = (t: SemanticType, path: Step[]): SemanticType => {
                 if (!path.length) return value;
@@ -906,8 +925,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
             const refs = targets(c);
             refs.forEach((a, n) =>
                 refs.slice(n + 1).forEach((b) => {
-                    if (a.place === b.place && overlap(a.path, b.path))
-                        fail('Overlapping constructor lens fields');
+                    if (conflict(a, b)) fail('Overlapping constructor lens fields');
                 }),
             );
         };
@@ -1451,7 +1469,13 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                           : [p.kind],
             );
         /** Lend an arm its view: a computed loan whose ending writes the owner back. */
-        const enterFocus = (s: State, arm: FocusArm, owner: Cap, type: SemanticFlow): void => {
+        const enterFocus = (
+            s: State,
+            arm: FocusArm,
+            lens: string,
+            owner: Cap,
+            type: SemanticFlow,
+        ): void => {
             if (type.tag !== 'flow') return fail('A focus needs an owner lens');
             focusPattern(arm.pattern);
             focusPattern(arm.written);
@@ -1474,6 +1498,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
             if (JSON.stringify(refs.map(key)) !== JSON.stringify(loan.owners!.map(key)))
                 fail('Focus owner protection mismatch');
             refs.forEach((r) => access(s, r));
+            checkSharedFocus(arm.place, lens, refs);
             const view = focusViewType(arm.pattern),
                 left = focusViewType(arm.written);
             allocate(s, arm.place, view);
@@ -1528,11 +1553,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                     const c = cap(v);
                     eq(read(s, c), v.type.read);
                     const refs = targets(c);
-                    if (
-                        refs.some((a) =>
-                            lent.some((b) => a.place === b.place && overlap(a.path, b.path)),
-                        )
-                    )
+                    if (refs.some((a) => lent.some((b) => conflict(a, b))))
                         fail('Overlapping call lenses', origin);
                     lent.push(...refs);
                     const parameter = f.args[index];
@@ -1612,6 +1633,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                         if (JSON.stringify(refs.map(key)) !== JSON.stringify(loan.owners.map(key)))
                             fail('Computed loan owner protection mismatch');
                         refs.forEach((r) => access(s, r));
+                        checkSharedFocus(loan.place, i.lens, refs);
                         eq(read(s, c), (v.type as SemanticFlow & { tag: 'flow' }).read);
                         allocate(s, loan.place, (v.type as SemanticFlow & { tag: 'flow' }).read);
                         s.slots.get(loan.place)!.empty = empty(s, c);
@@ -1761,6 +1783,8 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                         break;
                     case 'move': {
                         if (!backingTransfers.has(i)) lexicalPlace(i.slot.place);
+                        if (reading.places.has(i.slot.place))
+                            fail('Moved out of a read-only place', i.origin);
                         if (!full(s, i.slot)) fail('Use after move', i.origin);
                         fits(irPlain(focus(s, i.slot)), i.out.type);
                         if (!i.slot.path.length && !i.slot.permit)
@@ -1813,8 +1837,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                         const refs = targets(result.cap);
                         refs.forEach((a, n) =>
                             refs.slice(n + 1).forEach((b) => {
-                                if (a.place === b.place && overlap(a.path, b.path))
-                                    fail('Overlapping tuple lens');
+                                if (conflict(a, b)) fail('Overlapping tuple lens');
                             }),
                         );
                         break;
@@ -1938,6 +1961,8 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                             replacement = plain(take(s, i.value)),
                             c = cap(target);
                         const t = target.type as SemanticFlow & { tag: 'flow' };
+                        if (reading.lenses.has(i.lens))
+                            fail('A read-only lens is written', i.origin);
                         if (t.replaceable === false)
                             fail('Whole-value replacement of a non-replaceable lens', i.origin);
                         eq(read(s, c), t.read);
@@ -2268,7 +2293,13 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                                 fail('Branch normalization must only discard places');
                             const branch = clone(s);
                             if (i.op === 'case-focus')
-                                enterFocus(branch, i.cases[index]!, owner!, scrutinee.type);
+                                enterFocus(
+                                    branch,
+                                    i.cases[index]!,
+                                    i.value,
+                                    owner!,
+                                    scrutinee.type,
+                                );
                             else if (c.pattern.kind === 'others') {
                                 eq(c.pattern.type, t);
                                 const earlier = i.cases.slice(0, index);
@@ -2486,6 +2517,9 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                         : [];
                 }),
             };
+            if ([...lensPlaces, ...f.captures.map((c) => c.place)].some((p) => shared.has(p)))
+                fail('A shared place is not a binding of a value', f.origin);
+            reading = readOnlyLenses(u, f.body, f);
             const result = verifyBlock(f.body, state);
             handler = nowhere();
             if (f.body.diverges) continue;
@@ -2546,6 +2580,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
             fail('A reusable definition must create one closed function');
         ambient = irUnit();
         current = 'any';
+        reading = readOnlyLenses(u, u.entry);
         const state = fresh(),
             entry = verifyBlock(u.entry, state);
         if (u.definition && !u.entry.diverges && entry.type.tag === 'plain')

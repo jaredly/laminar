@@ -36,7 +36,7 @@ import {
     type View,
 } from '../context.ts';
 import type { GroupMember, InferVisitContext } from './context.ts';
-import { calledResultMode, lensArgument, lensName, picksPart } from '../lens-mode.ts';
+import { calledResultMode, lensArgument, lensName, picksPart, unwritable } from '../lens-mode.ts';
 
 /** A call with the wrong number of arguments, said in terms of the call. */
 const miscounted = (
@@ -395,6 +395,8 @@ function refuseWritableParameter(
     mode: 'write' | 'own',
 ): void {
     if (picksPart(calleeIdentity(ctx, site, resolved).definition)) return;
+    const shared = unwritable(view.readOnly!, source.loc);
+    if (shared) throw shared;
     const { node } = site;
     const callee = node.type === 'id' || node.type === 'op' ? `\`${node.text}\`` : 'this function';
     const written = lensName(source);

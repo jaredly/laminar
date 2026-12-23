@@ -1,4 +1,4 @@
-type error [constant-place]: `scores` is a constant, not a place, so it cannot be borrowed or assigned
+type error [constant-place]: `scores` is a constant, not a place, so it can be lent only to be read, not written
   --> codes/constant-place.lm:5:5
     |
   5 |     scores[0] := 10

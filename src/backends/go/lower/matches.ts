@@ -78,6 +78,7 @@ export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
         own,
         phi,
         places,
+        reading,
         ref,
         returned,
         runtimeLens,
@@ -525,6 +526,7 @@ export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
                 };
                 if (i.lensJoin) {
                     const before = storage.snapshot();
+                    const readOnly = reading.lenses.has(i.out.id);
                     const selected = fresh();
                     const input = endpoint(id, 'read');
                     const focusInputs: { data: Data; body: Statement[] }[] = [];
@@ -591,6 +593,7 @@ export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
                             else {
                                 storage.reset(a.state);
                                 const whole: Lens = {
+                                    readOnly,
                                     view: a.lens.view,
                                     finish: (output) => {
                                         a.lens.finish(output);
@@ -626,20 +629,21 @@ export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
                     );
                     if (forwardedJoin) {
                         lenses.set(i.out.id, {
-                            ...runtimeLens(forwardedJoin, id, noFinish),
+                            ...runtimeLens(forwardedJoin, id, noFinish, readOnly),
                             forwarded: { expression: forwardedJoin, rest: noFinish },
                         });
                         return undefined;
                     }
                     lenses.set(i.out.id, {
                         view: joined,
+                        readOnly,
                         finish: (output) => {
                             const current = storage.snapshot();
                             const replacement = storage.get(joined);
                             const restored = arms.map((arm) => {
                                 storage.reset(arm.state);
                                 before.forEach((_, cell) => (cell.data = current.get(cell)!));
-                                storage.put(arm.lens.view, replacement);
+                                if (!readOnly) storage.put(arm.lens.view, replacement);
                                 const nested: Statement[] = [];
                                 arm.lens.finish(nested);
                                 normalize(arm.arm.restored, nested);

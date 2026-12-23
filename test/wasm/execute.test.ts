@@ -5,6 +5,7 @@ import { wasmTarget } from '@/src/backend/target.ts';
 import { emitWasm } from '@/src/backends/wasm/emit.ts';
 import { runWasm } from '@/src/backends/wasm/run.ts';
 import { backendCorpus } from '../backend/corpus.ts';
+import { checkedEntry, returned } from '../backend/checked-entry.ts';
 
 export function compile(source: string) {
     const p = typedProgram(source);
@@ -46,3 +47,13 @@ for (const [name, source, expected] of [
         expect(WebAssembly.validate(bytes)).toBe(true);
         expect(runWasm(bytes).results).toEqual([expected]);
     });
+
+it('clears a caught error before the handler runs, whose own calls may throw', () => {
+    // The handler's calls check the same flag, so one left set would look like theirs.
+    const source = `fn at(~v, i) { !v[i] }
+fn first(~v) { try { at(~v, 9) } catch { IndexOutOfBounds(_) -> at(~v, 1) } }
+{ let v = [:4, 5:]
+  first(~v) }`;
+    const bytes = emitWasm(compile(checkedEntry(source)));
+    expect(runWasm(bytes).results).toEqual([returned(5)]);
+});

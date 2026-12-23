@@ -3003,12 +3003,16 @@ export class Inferencer implements InferVisitContext {
         const type = typeOf(key);
         return [...this.nominal.constructors.keys()].filter((k) => typeOf(k) === type).length;
     }
-    /** No two targets may overlap; with `others`, no target may overlap one of those. */
+    /**
+     * No two targets may overlap; with `others`, no target may overlap one of those. Lenses of
+     * a shared value may, since none of them writes it.
+     */
     disjoint(targets: Binding[], loc: number, others?: Binding[]): void {
         targets.forEach((a, i) =>
             (others ?? targets.slice(i + 1)).forEach((b) => {
                 if (
                     a.root === b.root &&
+                    !a.root.shared &&
                     a.path
                         .slice(0, Math.min(a.path.length, b.path.length))
                         .every((p, i) => p === b.path[i])
@@ -3173,8 +3177,9 @@ export class Inferencer implements InferVisitContext {
                 const b = this.lookup(env, name, n.loc);
                 return b.scheme ? [] : [b];
             });
-        // Its cleanup runs wherever the lens ends, and may write through what it names.
-        const readOnly = this.ownership.readOnlyOf(dependencies);
+        // Its cleanup runs wherever the lens ends, and may write through what it names. A shared
+        // value can be read there as it can anywhere, and nothing writes it.
+        const readOnly = this.ownership.readOnlyOf(dependencies.filter((b) => !b.root.shared));
         if (readOnly)
             this.error(
                 'readonly-lens-write',
@@ -3239,6 +3244,8 @@ export class Inferencer implements InferVisitContext {
             read,
             targets: [temporary, ...dependencies],
             provenance: [],
+            // It is of its own temporary, whatever its cleanup reads.
+            readOnly: null,
             put,
         };
     }

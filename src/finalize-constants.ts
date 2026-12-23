@@ -394,6 +394,7 @@ function build(unit: IRUnit, entry: ConstantEntry, imports: Schemes): IRUnit {
         // The initializer's own bindings and loans are gone with the code that used them.
         bindings: unit.bindings.filter((b) => b.kind === 'global'),
         loans: [],
+        shared: undefined,
         functions: [rebuilt],
     });
 }

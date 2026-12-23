@@ -48,6 +48,7 @@ import {
     giveLens,
     indexOutputs,
     markReturned,
+    readingOf,
 } from '@/src/backend/lowering-frame.ts';
 import { matchFamily } from './lower/matches.ts';
 import { constructFamily } from './lower/constructs.ts';
@@ -561,9 +562,9 @@ export function lowerC(
             const handlers: Handler[] = [];
             /** Owned lenses this function was handed, by place, until it ends or moves them. */
             const held = new Map<string, Lens>();
-            const source = program.semantic.program.units
-                .find((u) => u.id === c.unit)
-                ?.functions.find((f) => f.id === c.function);
+            const sourceUnit = program.semantic.program.units.find((u) => u.id === c.unit)!;
+            const source = sourceUnit.functions.find((f) => f.id === c.function);
+            const reading = readingOf(sourceUnit, source);
             const ownsParameter = (n: number): boolean => {
                 const argument = source?.type.args[n];
                 return argument?.tag === 'flow' && argument.lensMode === 'own';
@@ -619,11 +620,14 @@ export function lowerC(
             const inPlaceCells = new Set<Cell>();
             /** The live leaf an in-place field had before a move emptied it, by cell and path. */
             const homes = new Map<Cell, Map<string, Data>>();
-            const parameters: { expression: string; layout: string; view: View }[] = [];
+            const parameters: FunctionContext['parameters'] = [];
             // Incoming lenses as passed, so a call that needs the same lens can forward one.
             const physicalLenses: { expression: string; layout: string; data: Data }[] = [];
+            // A lens that is only read is left as it was: what it is of may be shared.
             const flushParameters = (body: Statement[]) =>
-                parameters.forEach((p) => flush(p.expression, p.layout, storage.get(p.view), body));
+                parameters.forEach(
+                    (p) => p.readOnly || flush(p.expression, p.layout, storage.get(p.view), body),
+                );
             const ref = (s: SlotRef) =>
                 storage.project(
                     places.get(s.place) ?? unsupported('Unavailable C place'),
@@ -664,6 +668,7 @@ export function lowerC(
                 held,
                 source,
                 ownsParameter,
+                reading,
                 declaredLayouts,
                 mentionDeclared,
                 declare,
@@ -737,7 +742,12 @@ export function lowerC(
                 if (p.lensPlace) {
                     const view = incoming(sources[i]!, p.layout);
                     places.set(p.lensPlace, view);
-                    parameters.push({ expression: sources[i]!, layout: p.layout, view });
+                    parameters.push({
+                        expression: sources[i]!,
+                        layout: p.layout,
+                        view,
+                        readOnly: reading.places.has(p.lensPlace),
+                    });
                     physicalLenses.push({
                         expression: sources[i]!,
                         layout: p.layout,

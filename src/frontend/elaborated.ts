@@ -99,6 +99,13 @@ export type Elaboration = {
         /** Present for independent computed focuses; absent for direct aliases. */
         owners?: { place: PlaceId; path: Step[]; permit?: string }[];
     }[];
+    /**
+     * Places of shared values that some lens is of: plain bindings, and the focuses of lenses
+     * that stand only on such places. Nothing writes them or moves out of them, so their lenses
+     * are read-only, borrow nothing and may overlap; an alias of one is only another name for
+     * it, without an entry in `borrows`. Absent when there are none.
+     */
+    shared?: PlaceId[];
     temporaryLenses: {
         node: NodeId;
         initial: NodeId;
@@ -293,6 +300,7 @@ export class ElaborationBuilder {
     readonly lensMoves: { node: NodeId; binding: BindingId; write?: Ty; effects?: number }[] = [];
     readonly discards: NodeId[] = [];
     readonly supplies = new Set<NodeId>();
+    readonly shared = new Set<PlaceId>();
     readonly traps: ElaboratedTrap[] = [];
     readonly transitions: {
         node: NodeId;
@@ -521,6 +529,7 @@ export class ElaborationBuilder {
             uses: this.uses,
             ...(this.methodCalls.length ? { methodCalls: this.methodCalls } : {}),
             borrows: this.borrows,
+            ...(this.shared.size ? { shared: [...this.shared] } : {}),
             temporaryLenses: this.temporaryLenses.map((m) => ({
                 ...m,
                 staged: m.staged.map(state),

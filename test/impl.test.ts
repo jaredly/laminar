@@ -2201,10 +2201,13 @@ rejects "type-mismatch" {
     fn f() { let (a, b, c) = own\n a + c }
 }
 rejects "constant-place" { fn f() { top := 2 } }
-rejects "constant-place" { { !top } }
-rejects "constant-place" { fn f() ~P.one }`;
+rejects "constant-place" { fn bump(mut ~x) { x := x + 1 }
+    fn f() { bump(~top) } }
+rejects "constant-place" { fn f() ~P.one }
+test "lends" { fn_twice(~top, ~P.one) }
+fn fn_twice(~a, ~b) { assertEqual((!a, !b, !top), (1, 2, 1)) }`;
         const found = outcomes(source, mode);
-        expect(found).toHaveLength(7);
+        expect(found).toHaveLength(8);
         expect(found).toEqual(found.map((line) => line.replace(/: (?!ok$).*$/s, ': ok')));
     });
 });
@@ -2291,9 +2294,10 @@ test "ahead" { assertEqual(answer, 42) }`,
         ['an unknown type', 'Nope.(1)', 'unknown-type'],
         ['a field of a constant', 'base.a', 'field-target'],
         ['an element of a constant', 'items[0]', 'index-value'],
-        ['a borrowed constant', '!items', 'constant-place'],
+        ['a constant lent to be written', 'grow(~items)', 'constant-place'],
     ])('still says what is wrong with %s', (_, value, code) => {
-        const source = `${file}const bad = ${value}\nfn uses() { (bad, bad) }`;
+        const source = `${file}fn grow(mut ~x) { x := [0] }
+const bad = ${value}\nfn uses() { (bad, bad) }`;
         const found = only(source);
         expect(found.code).toBe(code);
         speaksOfAConstant(found);
@@ -2698,7 +2702,7 @@ fn take(mut ~x) ()
             return found[0]!;
         };
 
-        it.each([...targets])('refuses a lens of %s', (target) => {
+        it.each([...targets])('refuses a writable lens of %s', (target) => {
             expect(refused(`take(~${target})`).message).toContain('is a constant');
         });
 
@@ -2706,20 +2710,30 @@ fn take(mut ~x) ()
             expect(refused(`${target} := 2\n ()`).message).toContain('is a constant');
         });
 
-        it.each([...targets])('refuses `!%s`, which copies a place', (target) => {
-            expect(refused(`let _ = !${target}\n ()`).message).toContain('is a constant');
+        it.each([...targets])('refuses to write %s through a lens of it', (target) => {
+            expect(refused(`let l = ~${target}\n l := 2\n ()`).message).toContain('is a constant');
         });
 
-        it('refuses a lens that is bound or matched', () => {
-            refused('let l = ~c\n ()');
-            refused('match ~P.origin { _ -> () }');
+        it('refuses to write one through a lens built from it', () => {
             refused('take(~(v, c))');
-            refused('Vector.size(~v)');
+            refused('match ~c { {a} -> { a := 2\n () } }');
+        });
+
+        // It is a shared value, which may be lent to be read: see test/shared-lenses.test.ts.
+        it.each([...targets])('lends %s to be read, and copies it with `!`', (target) => {
+            const body = `let l = ~${target}\n let _ = !${target}\n look(~${target})\n look(~l)`;
+            expect(codes(`${file}fn look(~x) ()\nfn f() { ${body} }`)).toEqual([]);
+        });
+
+        it('lends one to a match and to a builtin that reads', () => {
+            expect(
+                codes(`${file}fn f() { match ~P.origin { _ -> () }\n Vector.size(~v) }`),
+            ).toEqual([]);
         });
     });
 
     it('says that it is a constant, and what to do instead', () => {
-        const found = only(`${file}fn f() { !P.origin }`);
+        const found = only(`${file}fn f() { take(~P.origin) }`);
         expect(found.message).toContain('`P.origin`');
         expect(found.message).toContain('is a constant, not a place');
         expect(found.help.join(' ')).toContain('`let`');

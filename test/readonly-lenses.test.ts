@@ -360,15 +360,15 @@ fn f(~s: ~Int) { two(~s, ~s) }`),
 });
 
 describe('where a read-only lens comes from', () => {
-    it('keeps refusing a shared value as a lens source', () => {
+    // What a lens of a shared value may do is in test/shared-lenses.test.ts.
+    it('takes a shared value where a reader does, and not where a writer does', () => {
         const draw = 'fn draw(~s: ~Int) { dup(~s) }\n';
-        expect(outcome(dual(`${draw}fn f(x: Int) { draw(~x) }`)).code).toBe('plain-lens');
-        expect(
-            outcome(
-                dual(`${draw}fn f() { let x = 1
-  draw(~x) }`),
-            ).code,
-        ).toBe('plain-lens');
+        const step = 'fn step(mut ~s: mut ~Int) { s := s + 1 }\n';
+        const local = (name: string) => `fn f() { let x = 1\n  ${name}(~x) }`;
+        expect(outcome(dual(`${draw}fn f(x: Int) { draw(~x) }`)).code).toBe('ok');
+        expect(outcome(dual(draw + local('draw'))).code).toBe('ok');
+        expect(outcome(dual(`${step}fn f(x: Int) { step(~x) }`)).code).toBe('plain-lens');
+        expect(outcome(dual(step + local('step'))).code).toBe('plain-lens');
     });
 });
 

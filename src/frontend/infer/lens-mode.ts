@@ -3,6 +3,7 @@ import { vectorImports } from '../normalize-vectors.ts';
 import type { ReadOnly, View } from './context.ts';
 import {
     FIXED,
+    TypeDiagnostic,
     OWN_LENS,
     READ_LENS,
     WRITE_LENS,
@@ -158,7 +159,7 @@ export function lensName(n: Lens | Term): string {
     if (n.type === 'lens') return lensName(n.lens);
     switch (n.type) {
         case 'id':
-            return n.text;
+            return sharedName(n.text);
         case 'field':
             return `${lensName(n.target)}.${n.name}`;
         case 'index':
@@ -173,3 +174,48 @@ export function lensName(n: Lens | Term): string {
             return 'this lens';
     }
 }
+
+/*
+ * A lens of a shared value can only be read. What says so is the binding the value has, so that
+ * is what a message names, wherever the lens is written through.
+ */
+
+/** The place that a lens of the constant `name` is of: a plain binding of what reading it gives. */
+export const constantView = (name: string): string => `${CONSTANT_VIEW}${name}`;
+const CONSTANT_VIEW = '$constant ';
+/** How a message names the plain binding `text`. */
+export const sharedName = (text: string): string =>
+    text.startsWith(CONSTANT_VIEW) ? text.slice(CONSTANT_VIEW.length) : text;
+/** Whether the plain binding `text` holds a constant that a lens is made of. */
+export const viewsConstant = (text: string): boolean => text.startsWith(CONSTANT_VIEW);
+
+/** A plain binding used as storage that can be written. */
+export const plainLens = (name: string, loc: number): TypeDiagnostic =>
+    new TypeDiagnostic(
+        'plain-lens',
+        loc,
+        `${name} is not mut, so it can be lent only to be read, not written; declare it \`mut\`, or copy it with \`dup(${name})\``,
+    );
+
+/** Why the constant `name` cannot be written or handed out as a place, whole or in part. */
+export function notAPlace(name: string, at: { loc: number; end?: number }): TypeDiagnostic {
+    const error = new TypeDiagnostic(
+        'constant-place',
+        at.loc,
+        `\`${name}\` is a constant, not a place, so it can be lent only to be read, not written`,
+    );
+    error.end = at.end;
+    error.help.push(`bind it with \`let\` first (\`let mut x = dup(${name})\`), and use that`);
+    return error;
+}
+
+/**
+ * Why the shared value that `readOnly` is a lens of cannot be written, or lent to be: its
+ * binding is not one that can. Nothing if the lens is of a parameter.
+ */
+export const unwritable = ({ name, source }: ReadOnly, loc: number): TypeDiagnostic | undefined =>
+    source === 'constant'
+        ? notAPlace(name, { loc })
+        : source === 'shared'
+          ? plainLens(name, loc)
+          : undefined;
