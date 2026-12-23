@@ -103,6 +103,9 @@ export const subpatterns = (p: IRPattern & { kind: 'record' }): IRPattern[] => [
     ...(p.rest ? [p.rest] : []),
 ];
 export type Instance = {
+    /** A clause callee, resolved by specialization using the enclosing evidence. */
+    constraint?: number;
+    evidence?: Instance[];
     definition: DefinitionId;
     arguments: { parameter: string; type: SemanticType }[];
     type: SemanticType;
@@ -394,7 +397,16 @@ export type IRUnit = {
      * is evaluated at compile time (`src/eval-constants.ts`) or reused from the session.
      */
     constant?: true;
-    signature: Pick<IRScheme, 'quantified' | 'bounds' | 'rows' | 'callsOnce' | 'type'>;
+    /**
+     * An instance of a definition with a `where` clause, whose calls of the clause's methods
+     * are now of members (`resolveMethodEvidence`). Its effect sets are still those of the
+     * clause, so they are no longer checked: the unit it was made from was.
+     */
+    methodsResolved?: true;
+    signature: Pick<
+        IRScheme,
+        'quantified' | 'bounds' | 'rows' | 'callsOnce' | 'constraints' | 'type'
+    >;
     origins: { id: string; loc?: number; sourceId?: string }[];
     bindings: BindingRecord[];
     loans: { id: string; place: string; path: Step[]; parent?: string; owners?: SlotRef[] }[];

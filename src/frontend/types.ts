@@ -45,6 +45,9 @@ import {
     union,
     unionOf,
     OPENED,
+    splitMethods,
+    withMethods,
+    type MethodRequirement,
     type Predicate,
 } from '../core/semantic.ts';
 import {
@@ -61,6 +64,7 @@ export type {
     Capture,
     FlowTy,
     LensAccess,
+    MethodRequirement,
     Need,
     OpenKind,
     RecordTy,
@@ -95,6 +99,7 @@ export {
     union,
     WRITE_LENS,
     unionOf,
+    withMethods,
 } from '../core/semantic.ts';
 import { similarName } from './similar-name.ts';
 import { EffectGraph, effectPrinter, displayEffect, writeEffects } from '../effects.ts';
@@ -1178,20 +1183,19 @@ export class Solver {
         loc = 0,
         /** Quantified variables that stay open in a rigid instance. */
         flexible?: ReadonlySet<number>,
-    ): { type: Ty; arguments: Map<number, Ty> } {
+    ): { type: Ty; constraints: MethodRequirement[]; arguments: Map<number, Ty> } {
         const vars = new Map(
             s.quantified.map((id) => [
                 id,
                 rigid && !flexible?.has(id) ? this.rigid() : this.fresh(),
             ]),
         );
-        let type = mapType(this.resolve(s.body), (t) =>
-            t.tag === 'meta' ? vars.get(t.id) : undefined,
-        );
+        const whole = this.resolve(withMethods(s.body, s.constraints));
+        let type = mapType(whole, (t) => (t.tag === 'meta' ? vars.get(t.id) : undefined));
         if (s.effects) {
             const fresh = this.effects.instantiate(
                 s.effects,
-                rigid ? new Set() : effectPositions(this.resolve(s.body)).open,
+                rigid ? new Set() : effectPositions(whole).open,
                 this.at?.loc ?? NOWHERE,
                 !rigid,
             );
@@ -1229,9 +1233,11 @@ export class Solver {
                     : undefined,
             );
         }
-        return { type, arguments: vars };
+        const { body, constraints = [] } = splitMethods(type, s.constraints);
+        return { type: body, constraints, arguments: vars };
     }
-    generalize(t: Ty, environment: Scheme[]): Scheme {
+    generalize(t: Ty, environment: Scheme[], methods: readonly MethodRequirement[] = []): Scheme {
+        t = withMethods(t, methods);
         const excluded = new Set(
             environment.flatMap((s) =>
                 [...this.free(s.body)].filter((id) => !s.quantified.includes(id)),
@@ -1250,7 +1256,7 @@ export class Solver {
         const { renamed, entries } = this.effects.generalize(arrows);
         if (entries.length) body = mapEffects(body, (id) => renamed.get(id) ?? id);
         return {
-            body,
+            ...splitMethods(body, methods),
             quantified,
             ...(rows.length ? { rows } : {}),
             ...(entries.length ? { effects: entries } : {}),
@@ -1675,12 +1681,14 @@ export function printType(
             .filter((r) => r.kind === 'union')
             .map((r) => scheme!.quantified[r.parameter]!),
     );
+    const mentioned = withMethods(t, scheme?.constraints);
     const shown = new Map<number, Set<string>>();
     /** Only a scheme says what its arrows do; a type still being inferred prints without. */
-    const effects = scheme?.effects && effectPrinter(scheme.effects, effectPositions(t).given);
+    const effects =
+        scheme?.effects && effectPrinter(scheme.effects, effectPositions(mentioned).given);
     /** A needs row that appears nowhere else says nothing, so it is not printed. */
     const occurrences = new Map<number, number>();
-    mapType(t, function count(v): Ty | undefined {
+    mapType(mentioned, function count(v): Ty | undefined {
         if (v.tag === 'meta' || v.tag === 'rigid')
             occurrences.set(v.id, (occurrences.get(v.id) ?? 0) + 1);
         return undefined;
@@ -1708,7 +1716,7 @@ export function printType(
     const linked = new Map<number, number>();
     {
         const arrows: (Ty & { tag: 'fn' })[] = [];
-        mapType(t, function find(v): Ty | undefined {
+        mapType(mentioned, function find(v): Ty | undefined {
             if (v.tag === 'fn') arrows.push(v);
             return undefined;
         });
@@ -1845,8 +1853,15 @@ export function printType(
     };
     const body = show(t);
     const parameter = (id: number) => show({ tag: 'meta', id }, true);
-    const where = (scheme?.bounds ?? []).map(
-        (b) => `${b.predicate}(${parameter(scheme!.quantified[b.parameter]!)})`,
+    const where: string[] = [];
+    if (scheme?.constraints?.length)
+        where.push(
+            `[${scheme.constraints.map((c) => `${show(c.receiver)}.${c.member} : ${show(c.type)}`).join(', ')}]`,
+        );
+    where.push(
+        ...(scheme?.bounds ?? []).map(
+            (b) => `${b.predicate}(${parameter(scheme!.quantified[b.parameter]!)})`,
+        ),
     );
     for (const [id, lacks] of rows) {
         const hidden = [...lacks].filter((label) => !shown.get(id)?.has(label));

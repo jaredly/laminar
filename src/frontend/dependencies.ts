@@ -195,6 +195,8 @@ export function prepareFile(
     schemaModule = true,
     /** The file's documentation index, for descriptions in generated schemas. */
     docs?: DocIndex,
+    /** The members that the `where` clauses of values from outside the file require. */
+    importedClauses: ReadonlyMap<string, readonly string[]> = new Map(),
 ): Prepared {
     const raw = expandImpls(source, outer, scope, schemaImports, schemaModule, docs);
     const expanded = transform ? transform(raw) : raw;
@@ -238,6 +240,35 @@ export function prepareFile(
         const short = item.name.slice(item.name.lastIndexOf('.') + 1);
         memberShort.set(short, [...(memberShort.get(short) ?? []), index]);
     }
+    /** The members each function with a `where` clause requires of the types it is used at. */
+    const clauses = new Map<string, readonly string[]>([
+        ...importedClauses,
+        ...items.flatMap(({ item, pending }) =>
+            item.type === 'fn' && item.name && pending?.constraints
+                ? [[item.name, pending.constraints.map((c) => c.member.text)] as const]
+                : [],
+        ),
+    ]);
+    const shortName = (name: string) => name.slice(name.lastIndexOf('.') + 1);
+    /** As `clauses`, for every member written with one name after its dot. */
+    const memberClauses = new Map<string, string[]>();
+    for (const [name, required] of clauses)
+        if (isMemberName(name)) {
+            const short = shortName(name);
+            memberClauses.set(short, [...(memberClauses.get(short) ?? []), ...required]);
+        }
+    /**
+     * The members that using `values` and calling `candidates` may select without naming
+     * them. A member selected for a clause may have a clause of its own, and so on.
+     */
+    const requiredMembers = (values: string[], candidates: Iterable<string>): Set<string> => {
+        const found = new Set(values.flatMap((name) => clauses.get(name) ?? []));
+        for (const name of candidates)
+            memberClauses.get(shortName(name))?.forEach((m) => found.add(m));
+        // A set's iteration visits what is added to it on the way.
+        for (const name of found) memberClauses.get(name)?.forEach((m) => found.add(m));
+        return found;
+    };
     /**
      * What `body` refers to where `bound` does not hide it: the functions of this file, and
      * the names of values and members it uses that no function here defines.
@@ -249,14 +280,13 @@ export function prepareFile(
         const { values, lenses, candidates } = captureUses(body, bound);
         const used = [...values, ...lenses];
         const found = new Set(resolve(used, functionIndex));
-        for (const candidate of candidates) {
-            const short = candidate.slice(candidate.lastIndexOf('.') + 1);
-            for (const index of memberShort.get(short) ?? []) found.add(index);
-        }
+        const methods = new Set([...candidates, ...requiredMembers(used, candidates)]);
+        for (const method of methods)
+            for (const index of memberShort.get(shortName(method)) ?? []) found.add(index);
         return {
             functions: [...found].sort((a, b) => a - b),
             values: outside(used, functionIndex),
-            methods: [...candidates].sort(),
+            methods: [...methods].sort(),
         };
     };
 
@@ -281,7 +311,10 @@ export function prepareFile(
             });
             continue;
         }
-        if (pending && item.type !== 'test') typeNames(pending.ann, found);
+        if (pending && item.type !== 'test') {
+            typeNames(pending.ann, found);
+            pending.constraints?.forEach((c) => typeNames(c.ann, found));
+        }
         if (item.type === 'test') {
             expressionTypeNames(item.body, found);
             const used = references(item.body, new Set());

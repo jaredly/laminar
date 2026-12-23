@@ -1,5 +1,6 @@
 import { lensName, openLens, parameterLensMode, readOnlyPart } from './infer/lens-mode.ts';
 import { isHostService } from '../host-services.ts';
+import { validateWhereClause } from './where-clauses.ts';
 import type { Diagnostic } from '../diagnostics.ts';
 import { movedBuiltinNames } from './builtin-table.ts';
 import type {
@@ -25,7 +26,14 @@ import { caseBody, lensCase } from './infer/visit/case.ts';
 import { lambda } from './infer/visit/lambda.ts';
 import { alias, letBody } from './infer/visit/let.ts';
 import { throwValue, tryBody } from './infer/visit/try.ts';
-import { argumentType, call, fitKind, recheckArgument, unaccepted } from './infer/visit/call.ts';
+import {
+    argumentType,
+    call,
+    fitKind,
+    nominalOwner,
+    recheckArgument,
+    unaccepted,
+} from './infer/visit/call.ts';
 import { update } from './infer/visit/update.ts';
 export type {
     DeclaredNames,
@@ -67,12 +75,14 @@ import {
     ElaborationBuilder,
     type Elaboration,
     type ElaborationContext,
+    type MethodEvidence,
     type BindingRecord,
     type RawState,
     type Step,
     UNWRAP,
 } from './elaborated.ts';
 import type { LiteralValue } from './literal-data.ts';
+import { methodTargetFromScheme } from './methods.ts';
 import { explainMismatch, type Reason, type Spot } from './mismatch.ts';
 import { free, names, type Linear, type Lens, type Pat, type Type, type Decl } from './ast.ts';
 import {
@@ -102,6 +112,8 @@ import {
     mapType,
     needs,
     NO_NEEDS,
+    withMethods,
+    type MethodRequirement,
     type Need,
     type Ty,
     type FlowTy,
@@ -154,6 +166,8 @@ const effectTerms = (type: unknown, found = new Set<object>()): Set<object> => {
     for (const [key, part] of Object.entries(type)) if (key !== 'effects') effectTerms(part, found);
     return found;
 };
+const signatureTermsOf = (declaration: Decl): Set<object> =>
+    effectTerms([declaration.ann, declaration.constraints?.map((c) => c.ann)]);
 /** A use of a name that could not be defined, which is no new mistake. */
 export class PoisonedUse extends TypeDiagnostic {
     constructor(
@@ -333,7 +347,7 @@ export class Inferencer implements InferVisitContext {
             new Map(
                 [...table].map(([name, scheme]) => {
                     const source = new Solver();
-                    const vars = [...source.free(scheme.body)];
+                    const vars = [...source.free(withMethods(scheme.body, scheme.constraints))];
                     if (vars.some((id) => !scheme.quantified.includes(id)))
                         throw new TypeDiagnostic(
                             'open-signature',
@@ -361,7 +375,15 @@ export class Inferencer implements InferVisitContext {
                             parameter: `${definition}/q${i}`,
                         })),
                     );
-                    return [name, { ...scheme, body, quantified }];
+                    const constraints = scheme.constraints?.map((c) => ({
+                        ...c,
+                        receiver: this.replace(c.receiver, replacements),
+                        type: this.replace(c.type, replacements),
+                    }));
+                    return [
+                        name,
+                        { ...scheme, body, quantified, ...(constraints ? { constraints } : {}) },
+                    ];
                 }),
             );
         this.globals = imports(globals);
@@ -511,6 +533,12 @@ export class Inferencer implements InferVisitContext {
             (node as { loc: number }).loc,
         );
         const target = constructor ? undefined : this.group.byName.get(name);
+        // A use within the group has the variables of the member itself.
+        const evidence = this.requireMethods(
+            target ? target.bodyConstraints : result.constraints,
+            (node as { loc: number }).loc,
+        );
+        const constraint = constructor ? undefined : this.constraintCallees.get(name);
         const recursive = !!target;
         if (target) this.recursiveUses.push(target);
         for (const [label, from] of Object.entries(scheme.loopedErrors ?? {}))
@@ -521,13 +549,18 @@ export class Inferencer implements InferVisitContext {
             : (this.globalParameters.get((constructor ? 'constructor:' : 'value:') + name) ?? []);
         this.builder.instantiations.push({
             node: this.builder.node(node),
-            definition: constructor
-                ? `constructor/${name}`
-                : target
-                  ? target.builder.context.id
-                  : (this.builder.context.definitions?.get(name) ?? `native/${name}`),
+            definition:
+                constraint !== undefined
+                    ? '$constraint'
+                    : constructor
+                      ? `constructor/${name}`
+                      : target
+                        ? target.builder.context.id
+                        : (this.builder.context.definitions?.get(name) ?? `native/${name}`),
             ...(target ? { recursive: true } : {}),
             type: result.type,
+            ...(constraint !== undefined ? { constraint } : {}),
+            ...(evidence.length ? { evidence } : {}),
             arguments: parameters.map((p) => ({
                 parameter: p.parameter,
                 type: result.arguments.get(p.local)!,
@@ -908,10 +941,13 @@ export class Inferencer implements InferVisitContext {
      * checked body would publish, without anything only the body could have added.
      */
     recoverySignature(ast: Linear & { type: 'fn' }, declaration: Decl): Scheme {
-        this.annotations.signatureTerms = effectTerms(declaration.ann);
+        validateWhereClause(ast, declaration);
+        this.annotations.signatureTerms = signatureTermsOf(declaration);
         this.annotations.constantValue = ast.constant ? constantValueOf(declaration) : undefined;
         if (ast.constant) this.constantType(ast.name!, declaration);
-        const type = this.annotations.annotation(declaration.ann, new Map());
+        const vars = new Map<string, Ty>();
+        const type = this.annotations.annotation(declaration.ann, vars);
+        const constraints = this.constraintsOf(declaration, vars);
         if (type.tag !== 'plain' || type.value.tag !== 'fn')
             this.error(
                 'annotation-mismatch',
@@ -919,9 +955,12 @@ export class Inferencer implements InferVisitContext {
                 'Definition signature must be a function type',
             );
         let signature = type.value;
-        this.closeOwnVariable(signature, []);
+        this.closeOwnVariable(signature, [], constraints);
         // A body would have inferred what an arrow does not say, and this one needs nothing.
-        this.closeOwnNeeds(signature, new Set());
+        this.closeOwnNeeds(
+            signature,
+            new Set(constraints.flatMap((c) => [...this.solver.free(c.type)])),
+        );
         // As for a checked definition, listed needs leave the function's type open, so that
         // a caller may hold more.
         const stated = signature.needs && this.solver.prune(signature.needs);
@@ -935,7 +974,7 @@ export class Inferencer implements InferVisitContext {
                 ...signature,
                 needs: needs(stated.entries, this.solver.fresh()),
             };
-        const scheme = this.solver.generalize(signature, []);
+        const scheme = this.solver.generalize(signature, [], constraints);
         // What writing the signature requires of its variables, such as a shared result.
         this.solver.finishBounds(
             scheme,
@@ -952,6 +991,204 @@ export class Inferencer implements InferVisitContext {
         );
         this.solver.clearBounds();
         return scheme;
+    }
+
+    /** The methods the definition's own `where` clause gives its body, at its one type. */
+    private bodyConstraints: MethodRequirement[] = [];
+    /** The names that calls of those are checked under, such as `a.show`. */
+    private constraintCallees = new Map<string, number>();
+    /** Methods that uses of constrained definitions still have to be given. */
+    private pendingMethods: {
+        requirement: MethodRequirement;
+        loc: number;
+        /** The members whose own clauses led here. */
+        chain: string[];
+        /** Filled in once the member is known. */
+        evidence: MethodEvidence<Ty>;
+    }[] = [];
+    private constraintsOf(declaration: Decl, vars: Map<string, Ty>): MethodRequirement[] {
+        return (declaration.constraints ?? []).map((c) => ({
+            receiver: this.annotations.valueAnnotation(c.receiver, vars),
+            member: c.member.text,
+            type: this.annotations.methodAnnotation(c.ann, vars),
+        }));
+    }
+    /** Ask for `requirements`, returning what will say which members they are. */
+    private requireMethods(
+        requirements: readonly MethodRequirement[],
+        loc: number,
+        chain: string[] = [],
+    ): MethodEvidence<Ty>[] {
+        return requirements.map((requirement) => {
+            const evidence = { definition: '', arguments: [], type: requirement.type };
+            this.pendingMethods.push({ requirement, loc, chain, evidence });
+            return evidence;
+        });
+    }
+    /** Solve before a result is inspected, and once more before publishing a group. */
+    solveMethods(final = false): void {
+        for (let changed = true; changed;) {
+            changed = false;
+            for (let i = 0; i < this.pendingMethods.length;) {
+                const pending = this.pendingMethods[i]!;
+                const { requirement: c, loc, chain } = pending;
+                const receiver = this.solver.prune(c.receiver);
+                const own = this.bodyConstraints.find(
+                    (b) => b.member === c.member && this.sameReceiver(b.receiver, receiver),
+                );
+                if (own) {
+                    this.fitMethod(own.type, c.type, loc, `forwarded ${c.member}`);
+                    Object.assign(pending.evidence, {
+                        definition: '$constraint',
+                        constraint: this.bodyConstraints.indexOf(own),
+                        type: own.type,
+                    });
+                } else {
+                    const owner = nominalOwner(this, receiver);
+                    if (owner === undefined) {
+                        if (!final && receiver.tag === 'meta') {
+                            i++;
+                            continue;
+                        }
+                        const unresolved = receiver.tag === 'meta' || receiver.tag === 'rigid';
+                        this.error(
+                            unresolved ? 'ambiguous-constraint' : 'unsatisfied-method',
+                            loc,
+                            `Cannot satisfy ${printType(this.solver.resolve(receiver))}.${c.member}: ${unresolved ? 'the receiver is not determined; add an annotation or a where clause' : 'only nominal types with visible members satisfy method constraints'}`,
+                        );
+                    }
+                    const label = `${printType(this.solver.resolve(receiver))}.${c.member}`;
+                    if (chain.length >= 64 || chain.includes(label))
+                        this.error(
+                            'changing-specialization-recursion',
+                            loc,
+                            `Method requirements do not terminate: ${[...chain, label].join(' -> ')}`,
+                        );
+                    const name = `${owner}.${c.member}`;
+                    const binding = this.scope.get(name)?.scheme;
+                    let member: Scheme;
+                    try {
+                        if (!binding && !this.options.methodMember)
+                            throw new TypeDiagnostic(
+                                'unknown-member',
+                                loc,
+                                `\`${owner}\` has no member \`${c.member}\``,
+                            );
+                        member = binding ?? this.options.methodMember!(owner, c.member, loc).scheme;
+                        methodTargetFromScheme(
+                            { ...member, body: this.solver.prune(member.body) },
+                            name,
+                            name,
+                            loc,
+                        );
+                    } catch (error) {
+                        if (!(error instanceof TypeDiagnostic)) throw error;
+                        this.error(
+                            'unsatisfied-method',
+                            loc,
+                            `Cannot satisfy ${label}: ${error.message}`,
+                        );
+                    }
+                    // Group members use the same variables as their bodies, never a polymorphic instance.
+                    const target = this.group.byName.get(name);
+                    if (target) this.recursiveUses.push(target);
+                    const actual = member!.body;
+                    const selected = target
+                        ? { type: actual, constraints: [], arguments: new Map<number, Ty>() }
+                        : this.solver.instantiateWithArguments(member!, false, loc);
+                    this.fitMethod(selected.type, c.type, loc, label);
+                    const definition = target
+                        ? target.builder.context.id
+                        : (this.builder.context.definitions?.get(name) ?? `native/${name}`);
+                    const parameters = this.globalParameters.get('value:' + name) ?? [];
+                    const evidence = this.requireMethods(
+                        target ? target.bodyConstraints : selected.constraints,
+                        loc,
+                        [...chain, label],
+                    );
+                    Object.assign(pending.evidence, {
+                        definition,
+                        type: selected.type,
+                        arguments: parameters.map((p) => ({
+                            parameter: p.parameter,
+                            type: selected.arguments.get(p.local)!,
+                        })),
+                        ...(target ? { recursive: true } : {}),
+                        ...(evidence.length ? { evidence } : {}),
+                    });
+                }
+                this.pendingMethods.splice(i, 1);
+                changed = true;
+            }
+        }
+    }
+    private sameReceiver(a: Ty, b: Ty): boolean {
+        const x = this.solver.prune(a),
+            y = this.solver.prune(b);
+        return (
+            (x.tag === 'meta' || x.tag === 'rigid') &&
+            x.tag === y.tag &&
+            x.id === (y as typeof x).id
+        );
+    }
+    private fitMethod(actual: Ty, required: Ty, loc: number, name: string): void {
+        const names = new Map<number, string>();
+        const shown = printType(this.solver.resolve(actual), undefined, names);
+        const wanted = printType(this.solver.resolve(required), undefined, names);
+        try {
+            this.solver.unify(
+                fitKind(
+                    this,
+                    this.solver.relaxEffects(this.convert(this.widen(actual), loc), loc),
+                    required,
+                ),
+                required,
+                loc,
+            );
+        } catch (error) {
+            if (!(error instanceof TypeDiagnostic)) throw error;
+            this.error(
+                'unsatisfied-method',
+                loc,
+                `Member ${name} has type ${shown}; required ${wanted}. ${error.message}`,
+            );
+        }
+    }
+    /** Synthetic occurrence checked through the ordinary ownership/effects call path. */
+    constrainedCallee(receiver: Ty, member: string, loc: number, env: Env): Linear | undefined {
+        const index = this.bodyConstraints.findIndex(
+            (c) => c.member === member && this.sameReceiver(c.receiver, receiver),
+        );
+        if (index < 0) {
+            const variable = this.solver.prune(receiver);
+            if (
+                (variable.tag === 'meta' || variable.tag === 'rigid') &&
+                this.signature &&
+                this.solver.free(this.signature).has(variable.id)
+            )
+                this.error(
+                    'missing-constraint',
+                    loc,
+                    `Add where [a.${member} : (a) => result] to the signature to call .${member} on its type variable`,
+                );
+            return undefined;
+        }
+        const { receiver: variable, type } = this.bodyConstraints[index]!;
+        const written = this.declaration!.constraints![index]!.receiver;
+        const text = `${written.type === 'id' ? written.text : printType(variable)}.${member}`;
+        if (!env.has(text)) {
+            const binding = { ...this.ownership.freshBinding(type), scheme: mono(type) };
+            this.ownership.declare(
+                binding,
+                text,
+                undefined,
+                'global',
+                `constraint/${this.builder.context.id}/${index}`,
+            );
+            env.set(text, binding);
+            this.constraintCallees.set(text, index);
+        }
+        return { type: 'id', text, loc };
     }
 
     ast!: Linear;
@@ -971,11 +1208,12 @@ export class Inferencer implements InferVisitContext {
 
     /** Set up what one body is checked with. */
     private prepare(ast: Linear, declaration?: Decl): void {
+        if (declaration) validateWhereClause(ast, declaration);
         const prepared = this.builder.prepare(ast, declaration);
         this.ast = ast = prepared.ast;
         this.declaration = declaration = prepared.declaration;
         if (declaration) {
-            this.annotations.signatureTerms = effectTerms(declaration.ann);
+            this.annotations.signatureTerms = signatureTermsOf(declaration);
             this.annotations.constantValue =
                 ast.type === 'fn' && ast.constant ? constantValueOf(declaration) : undefined;
         }
@@ -1145,10 +1383,15 @@ export class Inferencer implements InferVisitContext {
         const types = () => members.map((m) => m.type!);
         const given = () =>
             new Set(
-                [...members.flatMap((m) => m.parameterTypes), ...group.outsideRows].flatMap((t) => [
-                    ...solver.free(t),
-                ]),
+                [
+                    ...members.flatMap((m) => [
+                        ...m.parameterTypes,
+                        ...m.bodyConstraints.map((c) => c.type),
+                    ]),
+                    ...group.outsideRows,
+                ].flatMap((t) => [...solver.free(t)]),
             );
+        for (const m of members) m.solveMethods();
         if (group.mutual) Inferencer.settleGroupThrows(group, given);
         for (const m of members) {
             m.deferred.forEach((check) => check());
@@ -1180,13 +1423,15 @@ export class Inferencer implements InferVisitContext {
         solver.checkEffects();
         const stated = members.map((m) => {
             const omitted: number[] = (m.annotations.omitted = []);
-            const declared =
-                m.declaration && m.annotations.annotation(m.declaration.ann, new Map());
+            const vars = new Map<string, Ty>();
+            const declared = m.declaration && m.annotations.annotation(m.declaration.ann, vars);
+            const constraints = m.declaration ? m.constraintsOf(m.declaration, vars) : [];
             m.annotations.omitted = undefined;
-            if (declared?.tag === 'plain') m.closeOwnVariable(declared.value, omitted);
+            if (declared?.tag === 'plain') m.closeOwnVariable(declared.value, omitted, constraints);
             if (declared?.tag === 'plain') m.statedModes(declared.value, m.type!);
-            return { declared, omitted };
+            return { declared, omitted, constraints };
         });
+        for (const m of members) m.solveMethods(true);
         for (const m of members) m.settleConversions();
         for (const m of members) m.findAbandoned();
         solver.settleOpenKinds();
@@ -1195,10 +1440,11 @@ export class Inferencer implements InferVisitContext {
         const waiting = new Set(signed.flatMap((m) => [...solver.free(m.type!)]));
         for (const m of members) m.literals.defaultLiterals(signed.length ? waiting : undefined);
         if (!signed.length) for (const m of members) m.literals.checkLiterals();
-        for (const m of members) m.scheme = solver.generalize(m.type!, [...m.globals.values()]);
+        for (const m of members)
+            m.scheme = solver.generalize(m.type!, [...m.globals.values()], m.bodyConstraints);
         const contracts = members.map((m, i) => {
-            const { declared, omitted } = stated[i]!;
-            return declared && m.checkContract(declared, omitted);
+            const { declared, omitted, constraints } = stated[i]!;
+            return declared && m.checkContract(declared, omitted, constraints);
         });
         solver.frozen.clear();
         solver.checkEffects();
@@ -1328,6 +1574,7 @@ export class Inferencer implements InferVisitContext {
     private checkContract(
         declared: FlowTy,
         omitted: readonly number[],
+        constraints: MethodRequirement[],
     ): { instance: ReadonlyMap<number, Ty>; finish: () => Scheme } {
         const ast = this.ast,
             declaration = this.declaration!,
@@ -1351,7 +1598,7 @@ export class Inferencer implements InferVisitContext {
                 ? { ...signature, needs: this.limit.type }
                 : signature;
         const inferredInstance = this.solver.instantiateWithArguments(this.scheme);
-        const written = this.solver.generalize(stated, []);
+        const written = this.solver.generalize(stated, [], constraints);
         // Needs the signature does not state are inferred, so they stay open.
         const contractInstance = this.solver.instantiateWithArguments(
             written,
@@ -1360,6 +1607,9 @@ export class Inferencer implements InferVisitContext {
             new Set(omitted),
         );
         try {
+            inferredInstance.constraints.forEach((c, i) =>
+                this.solver.unify(c.type, contractInstance.constraints[i]!.type, declaration.loc),
+            );
             this.solver.unify(
                 this.asDeclared(inferredInstance.type, stated, type, declaration.loc),
                 contractInstance.type,
@@ -1396,7 +1646,15 @@ export class Inferencer implements InferVisitContext {
         return {
             instance: inferredInstance.arguments,
             finish: () => {
-                const contract = this.solver.generalize(named(contractInstance.type), []);
+                const contract = this.solver.generalize(
+                    named(contractInstance.type),
+                    [],
+                    contractInstance.constraints.map((c) => ({
+                        ...c,
+                        receiver: named(c.receiver),
+                        type: named(c.type),
+                    })),
+                );
                 for (const [id, instance] of inferredInstance.arguments)
                     this.bodyVariables.set(
                         id,
@@ -1571,9 +1829,10 @@ export class Inferencer implements InferVisitContext {
      */
     private statedThrows(declaration: Decl): Ty | undefined {
         if (declaration.ann.type !== 'fn' || declaration.ann.needs === undefined) return undefined;
-        const stated = this.annotations.annotation(declaration.ann, new Map());
+        const vars = new Map<string, Ty>();
+        const stated = this.annotations.annotation(declaration.ann, vars);
         if (stated.tag !== 'plain' || stated.value.tag !== 'fn') return undefined;
-        this.closeOwnVariable(stated.value, []);
+        this.closeOwnVariable(stated.value, [], this.constraintsOf(declaration, vars));
         const row = this.solver.prune(stated.value.throws ?? NO_THROWS);
         const tail = this.effects.throws.tail(row);
         if (tail?.tag === 'meta') this.solver.frozen.add(tail.id);
@@ -1581,7 +1840,9 @@ export class Inferencer implements InferVisitContext {
     }
     /** The function type a definition's signature writes, with fresh variables of its own. */
     private statedType(declaration: Decl): (Ty & { tag: 'fn' }) | undefined {
-        const stated = this.annotations.annotation(declaration.ann, new Map());
+        const vars = new Map<string, Ty>();
+        const stated = this.annotations.annotation(declaration.ann, vars);
+        this.bodyConstraints = this.constraintsOf(declaration, vars);
         return stated.tag === 'plain' && stated.value.tag === 'fn' ? stated.value : undefined;
     }
     /** The variables that something outside the code being checked has a say in. */
@@ -1590,22 +1851,27 @@ export class Inferencer implements InferVisitContext {
         return new Set(
             [
                 ...this.external,
+                ...this.bodyConstraints.map((c) => c.type),
                 ...this.group.members.map((m) => m.selfThrows),
                 ...this.group.openRows,
             ].flatMap((t) => [...this.solver.free(t)]),
         );
     }
     /**
-     * A throws row that only the signature's own arrow mentions brings nothing: no argument
-     * can say what is in it.
+     * A throws row that only the signature's own arrow mentions brings nothing: no argument,
+     * and no method its `where` clause requires, can say what is in it.
      */
-    private closeOwnVariable(signature: Ty, omitted: readonly number[]): void {
+    private closeOwnVariable(
+        signature: Ty,
+        omitted: readonly number[],
+        constraints: readonly MethodRequirement[],
+    ): void {
         const t = this.solver.prune(signature);
         const row = t.tag === 'fn' && t.throws && this.solver.prune(t.throws);
         const tail = row ? (row.tag === 'record' ? row.rest : row) : undefined;
         if (!tail || tail.tag !== 'meta' || omitted.includes(tail.id)) return;
         let uses = 0;
-        mapType(this.solver.resolve(t), (v) => {
+        mapType(this.solver.resolve(withMethods(t, constraints)), (v) => {
             if (v.tag === 'meta' && v.id === tail.id) uses++;
             return undefined;
         });

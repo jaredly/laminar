@@ -42,9 +42,33 @@ Exposures {
     ["["] -> []
 }
 
+// The type of a signature that ends in a `where` clause. The clause comes after the innermost
+// result, as spaced types lex as one flat list, so this repeats the alternatives of `Type` that take
+// the rest of one. Elsewhere, and where no clause follows, `where` is an ordinary name.
+ConstrainedType {
+    @function_type [" " ["(," ...args:Type] "=>" ...body:*ConstrainedType] -> ({ann: {type: "fn", args, body: body.ann, loc: node.loc} as Type, constraints: body.constraints})
+    @function_type [" " ["(," ...args:Type] ["" "=" needs:Needs ">"] ...body:*ConstrainedType] -> ({ann: {type: "fn", args, needs, body: body.ann, loc: node.loc} as Type, constraints: body.constraints})
+    @modified_type [" " "mut" ...value:*ConstrainedType] -> ({ann: mutType(value.ann, node.loc), constraints: value.constraints})
+    @modified_type [" " "own" ...value:*ConstrainedType] -> ({ann: ownType(value.ann, node.loc), constraints: value.constraints})
+    @modified_type [" " "once" ...value:*ConstrainedType] -> ({ann: kinded(value.ann, "once"), constraints: value.constraints})
+    @modified_type [" " "linear" ...value:*ConstrainedType] -> ({ann: kinded(value.ann, "linear"), constraints: value.constraints})
+    [" " ann:Type "where" constraints:WhereClause] -> ({ann, constraints})
+}
+WhereClause {
+    @where_clause ["[," ...items:MethodConstraint] -> items
+    @where_clause ["[\n" ...items:MethodConstraint] -> items
+    ["[" one:MethodConstraint] -> [one]
+    ["["] -> []
+}
+MethodConstraint {
+    @method_constraint [" " [":" ["" receiver:id "." member:id] ["(," ...args:Type]] "=>" ...body:*Type] -> ({receiver: {type: "id", text: receiver.text, loc: receiver.loc} as Type, member, ann: {type: "fn", args, body, loc: node.loc} as Type, loc: node.loc})
+    @method_constraint [" " [":" ["" receiver:id "." member:id] ["(," ...args:Type]] ["" "=" needs:Needs ">"] ...body:*Type] -> ({receiver: {type: "id", text: receiver.text, loc: receiver.loc} as Type, member, ann: {type: "fn", args, needs, body, loc: node.loc} as Type, loc: node.loc})
+    @method_constraint [":" ["" receiver:id "." member:id] ann:Type] -> ({receiver: {type: "id", text: receiver.text, loc: receiver.loc} as Type, member, ann, loc: node.loc})
+}
 FileItem {
     @effect_declaration [" " "effect" name:id] -> ({type: "type-alias", name, alias: {type: "tuple", items: [], loc: node.loc}, effectDeclaration: true, loc: node.loc})
     @signature_declaration [" " "hosted" name:id "::" ...ann:*Type] -> ({type: "decl", name, ann, hosted: true, loc: node.loc})
+    @signature_declaration [" " name:id "::" ...signature:*ConstrainedType] -> ({type: "decl", name, ...signature, loc: node.loc})
     @signature_declaration [" " name:id "::" ...ann:*Type] -> ({type: "decl", name, ann, loc: node.loc})
     decl:TypeDecl -> decl
     impl:ImplItem -> impl

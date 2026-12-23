@@ -355,3 +355,73 @@ moduleSamples.push({
  throw Closed(closed) } catch { Closed(closed) -> n + closed } }`,
     expected: 10,
 });
+
+// Evidence must link members in a third module and disappear before each backend.
+moduleSamples.push({
+    name: 'where evidence, forwarding, function values and determined results',
+    linearError: 'shared reads',
+    files: {
+        '/app/Access.lm': `type Access := []
+impl Access {
+ get :: (c) => item where [c.get : (c) => item]
+ fn get(c) c.get()
+ forward :: (c) => item where [c.get : (c) => item]
+ fn forward(c) get(c)
+}`,
+        '/app/Box.lm': `type opaque Box(a) := a
+impl Box { fn make(x) Box.(x)
+ fn get(Box.(x)) x }`,
+    },
+    source: `import Access as A
+import Box as B
+{ let get = A.forward
+ (get(B.make(7)) + 2, A.get(B.make(true)), A.get(B.make("linked"))) }`,
+    expected: [9, true, 'linked'],
+});
+moduleSamples.push({
+    name: 'where shared dependency and checked throws restore lenses',
+    linearError: 'dependencies',
+    files: {
+        '/app/Visit.lm': `type Visit := []
+impl Visit {
+ run :: (a, mut ~Int) ={e}> Int where [a.visit : (a, mut ~Int) ={e}> Int]
+ fn run(x, mut ~n) x.visit(~n)
+}`,
+        '/app/Counter.lm': `type Counter := Int
+impl Counter { fn visit(Counter.(n), mut ~x) {
+ x := !x + dup(n)
+ if #fail then { throw Failed(n) } else !x
+} }`,
+    },
+    source: `import Visit
+import Counter
+{ let mut x = 1
+ inject fail = true
+ let result = try Visit.run(Counter.(4), ~x) catch { Failed(n) -> n }
+ (x, result) }`,
+    expected: [5, 4],
+});
+moduleSamples.push({
+    name: 'where owned argument transfers a linear opaque resource',
+    linearError: 'shared reads',
+    files: {
+        '/app/Apply.lm': `import Resource
+type Apply := []
+impl Apply {
+ run :: (a, mut Resource) => mut Int where [a.take : (a, mut Resource) => mut Int]
+ fn run(x, mut r) x.take(r)
+}`,
+        '/app/Worker.lm': `import Resource
+type Worker := Int
+impl Worker { fn take(Worker.(n), mut r) { let mut value = Resource.close(r)
+ value + n } }`,
+        '/app/Resource.lm': resourceModule,
+    },
+    source: `import Apply
+import Worker
+import Resource
+{ let mut resource = Resource.make()
+ let mut result = Apply.run(Worker.(2), resource)
+ result }`,
+    expected: 7,
+});

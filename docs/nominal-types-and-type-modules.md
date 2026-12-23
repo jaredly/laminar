@@ -1,7 +1,7 @@
 # Design exploration: nominal types, associated items and type modules
 
-Status: phases 1–8 built, including opaque types, builtin type modules and receiver method calls
-(updated 2026-12-03). Explicit `where` clauses remain proposed. The
+Status: phases 1–9 built, including opaque types, builtin type modules, receiver method calls
+and explicit method constraints (updated 2026-12-03). The
 [union plan](plans/one-kind-of-union-plan.md) was completed on 2026-11-29, with nominal record
 field access added afterwards. [Mutual recursion](done/type-inference.md#mutual-recursion) was built
 after it, and then [`impl` blocks](done/type-inference.md#impl-blocks) with
@@ -35,7 +35,7 @@ Also implemented:
 - An opaque type is spelled `type opaque Name := ...`.
 
 The [remaining decisions](#decisions-to-make) retain the original design discussion. Opaque types,
-imports and receiver method calls are implemented; explicit `where` clauses remain proposed.
+imports, receiver method calls and explicit `where` clauses are implemented.
 Blocks marked `laminar` in the
 [`impl` section](#impl-blocks-and-associated-items) are run by `test/impl.test.ts`. Statements
 marked **ran** record checks from the original 2026-11-28 exploration (commit `3797e47` plus
@@ -523,7 +523,8 @@ unaffected, and `~p.first()` can mean the lens it returns.
 
 ### Generic code and `where`
 
-Without constraints, `x.m()` works only on a concrete type. A later step would allow:
+**Built**, as of 2026-12-03: [current rules](done/type-inference.md#explicit-method-constraints) and
+[completed plan](done/where-clauses-plan.md). Generic method calls state their requirements:
 
 ```
 join :: (List(a)) => String where [a.to_str : (a) => String]
@@ -534,8 +535,8 @@ join :: (List(a)) => String where [a.to_str : (a) => String]
   **explicit** clause is much easier than an inferred one.
 - It uses the signature seeding already implemented by the union plan.
 - It fits specialization: each instance finds `T.to_str` for its concrete `a` and calls it
-  directly. It adds no run-time dictionaries. Specialization, the typed IR and its verifier would
-  all need to know about the constraint.
+  directly. It adds no run-time dictionaries. The typed IR records selected evidence;
+  specialization removes constraints and evidence before backend lowering.
 - It gives the usual use of associated types for free. In
   `where [c.get : (c, Int) => item]`, the method that is found determines `item`.
 - Because only a type's own module defines its methods, there is at most one `T.to_str`. No
@@ -850,7 +851,7 @@ last item must fail, and the others check. See [type inference](done/type-infere
 
 ## Phases
 
-Phases 1 to 8 are complete. The rest remain an outline; sizes are relative guesses.
+Phases 1 to 9 are complete; sizes below record the original estimates.
 
 | # | Phase | Status | Size | Needs |
 | --- | --- | --- | --- | --- |
@@ -862,7 +863,7 @@ Phases 1 to 8 are complete. The rest remain an outline; sizes are relative guess
 | 6 | **Opaque types.** | built | medium | 5 |
 | 7 | **Builtins as type modules.** | built | medium, plus migration | 5 |
 | 8 | **Method calls** on receivers of known type, not through lenses. | built | medium | 4 |
-| 9 | **Explicit `where` clauses.** | proposed | large | 8 |
+| 9 | **Explicit `where` clauses.** | built | large | 8 |
 
 Phase 3 was delivered by the [mutual recursion plan](plans/mutual-recursion-plan.md), and phase 4
 by the [`impl` blocks plan](done/impl-blocks-plan.md#results). Phase 5 was delivered by the
@@ -874,10 +875,12 @@ Phase 7 was delivered by the [builtin type modules plan](done/builtins-as-type-m
 using phase 5's scopes without depending on opacity.
 Phase 8 was delivered by the [receiver method calls plan](done/method-calls-plan.md), with
 ordinary direct-call lowering and shared module execution gates.
+Phase 9 was delivered by the [explicit where clauses plan](done/where-clauses-plan.md), with
+written method requirements, member evidence and direct specialized calls.
 
 Phases 1 and 2 were delivered by the [union plan](plans/one-kind-of-union-plan.md#phases),
 including its seven steps and the nominal record field support added afterwards. The union plan's
-phase 3 bare-rule gate passed before migration. The other phases have only the outline here.
+phase 3 bare-rule gate passed before migration.
 
 Mutual recursion came before `impl` blocks, whose members refer to each other in any order.
 Building nominal types before it avoided implementing it for the old declared-union

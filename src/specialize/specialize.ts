@@ -73,7 +73,7 @@ function defaulted(type: SemanticType): SemanticType {
 }
 
 /** Rewrite semantic annotations and explicit instances, without inference or source ASTs. */
-function rewrite<T>(
+export function rewrite<T>(
     input: T,
     type: (t: SemanticType) => SemanticType,
     instance?: (i: Instance) => Instance,
@@ -138,7 +138,7 @@ export function withEmptyNeeds(
  * With every row known, drop what only matters where something can be thrown: the unwinding
  * of calls that turn out to throw nothing, and a `try` whose body cannot reach its `catch`.
  */
-function settleThrows(unit: IRUnit): void {
+export function settleThrows(unit: IRUnit): void {
     const types = new Map<string, SemanticFlow>();
     const index = (b: IRBlock): void =>
         b.instructions.forEach((i) => {

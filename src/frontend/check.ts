@@ -54,6 +54,7 @@ import type { EffectEntry } from '../effects.ts';
 import { importScheme } from '../core/ir-scheme.ts';
 import { lowerTypedProgram, lowerTypedUnit } from '../typed-ir/lower-typed.ts';
 import { finalizeConstants } from '../finalize-constants.ts';
+import { resolveMethodEvidence } from '../specialize/method-evidence.ts';
 import {
     nominalCase,
     type IRScheme,
@@ -340,6 +341,14 @@ export class Checker {
                 }
                 return entry;
             },
+        );
+    }
+    /** Method names required by already published values, for syntactic dependency edges. */
+    get methodClauses(): ReadonlyMap<string, readonly string[]> {
+        return new Map(
+            [...this.environment].flatMap(([name, { constraints }]) =>
+                constraints ? [[name, constraints.map((c) => c.member)] as const] : [],
+            ),
         );
     }
     get hostedImports(): IRScheme[] {
@@ -1232,8 +1241,17 @@ export class Checker {
         const signatures = named.map(({ ast, declaration }) =>
             this.signatureForRecovery(ast, declaration),
         );
-        const contract = ({ body, quantified, bounds, rows, callsOnce }: Scheme) =>
-            JSON.stringify(importScheme('contract', { body, quantified, bounds, rows, callsOnce }));
+        const contract = ({ body, quantified, bounds, rows, callsOnce, constraints }: Scheme) =>
+            JSON.stringify(
+                importScheme('contract', {
+                    body,
+                    quantified,
+                    bounds,
+                    rows,
+                    callsOnce,
+                    constraints,
+                }),
+            );
         type Result =
             | { checked: CheckedExpression }
             | { recovered: RecoveredSignature; error: TypeDiagnostic };
@@ -1292,11 +1310,13 @@ export function checkTypedFile(
     const { checker, expressions } = checkItems(file, environment, unitId);
     return {
         program: finalizeConstants(
-            lowerTypedProgram(
-                expressions.map((e) => e.elaboration),
-                checker.imports,
-                checker.nominalTypes,
-                checker.platformSelection?.authority,
+            resolveMethodEvidence(
+                lowerTypedProgram(
+                    expressions.map((e) => e.elaboration),
+                    checker.imports,
+                    checker.nominalTypes,
+                    checker.platformSelection?.authority,
+                ),
             ),
         ),
         definitions: checker.definitions,

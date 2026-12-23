@@ -28,7 +28,7 @@ import {
  * Mixed into every key; change it when the way keys are made changes. The codec's version is
  * mixed in beside it, so an entry written in another format is never found.
  */
-export const ITEM_KEY_VERSION = 1;
+export const ITEM_KEY_VERSION = 2;
 
 /** A definition of the file: a function (or constant) is a value, a type is a type. */
 export type ItemRef = { kind: 'value' | 'type'; name: string };

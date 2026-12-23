@@ -49,6 +49,65 @@ custom environment is used as supplied, without automatic builtin members or qua
 inference. All free metavariables in external signatures must be quantified.
 
 
+## Explicit method constraints
+
+A named function can state the methods its generic receivers need:
+
+```laminar
+extract :: (c) => item where [c.get: (c) => item]
+fn extract(c) c.get()
+```
+
+The body checks once against the clause. At each call or function-value use, the checker finds
+one visible member on the concrete nominal or builtin receiver. Structural records with function
+fields do not satisfy a clause. A selected member must fit the stated function type under the
+ordinary [function conversion rules](#using-one-function-type-as-another), including ownership,
+throws and dependencies; it may need or throw less. An opaque receiver uses its public members.
+Lookup happens at the use, including for a member supplied by a third module.
+
+A clause belongs only on a named function's signature, at top level or inside an `impl`.
+Keep `where [` on the signature line; entries inside the brackets may span lines. `where` is
+otherwise an ordinary name. Each left side is a signature type variable followed by a member
+name. It must occur in the parameters or result, or be determined by an earlier clause. There is
+one entry per variable/member pair, and its type must be a function whose first parameter is
+that variable passed plainly. Lens receivers, static members and concrete or applied receivers
+cannot be constrained. Other parameters and results retain their ordinary ownership modes.
+
+A variable occurring only on a clause's right side is determined by the selected member: above,
+`Box(Int).get` can determine `item` as `Int`. Chained clauses can then require a method on `item`.
+An unresolved receiver reports `ambiguous-constraint`; a missing or non-fitting concrete member
+reports `unsatisfied-method`, with both types when they do not fit. A rigid receiver's missing
+body clause reports `missing-constraint`. Invalid clause shapes report `invalid-where-clause`.
+
+Constraints are written, never inferred. A generic caller must repeat the requirement:
+
+```laminar
+forward :: (c) => item where [c.get: (c) => item]
+fn forward(c) extract(c)
+```
+
+Within the body, a constraint is used only as `x.get()`, not as a bound method value or `c.get(x)`.
+Without a signature, `fn f(r) { r.get() }` still infers a structural function field.
+A bare `=>` in a clause permits no throws and no dependencies, since it has no body to infer
+from. Share an effects row with the outer function to forward them:
+
+```laminar
+visit :: (a) ={e}> () where [a.visit: (a) ={e}> ()]
+fn visit(x) x.visit()
+```
+
+Owned arguments, lens restoration and cleanup follow the same rules as passing the stated
+function explicitly. A clause makes no `callsOnce` promise about callback parameters. Selected
+members' own constraints and builtin bounds are checked recursively, with a bounded requirement
+chain. Schemes print source-form clauses beside builtin bounds, for example
+`(a, mut b) => String where [a.show : (a) => String], Droppable(b)`.
+
+Typed IR carries the selected evidence. Specialization turns constrained calls into direct
+member instances and removes every clause and evidence record; backends introduce no runtime
+dictionary. Definitions reached only through evidence are linked. Conservative dependencies on
+same-named local members can merge recursion groups; calls inside such a group remain monomorphic.
+The [completed plan](where-clauses-plan.md) records validation and scope.
+
 ## Numbers and characters
 
 `Int` is a 64-bit signed integer, `Float` an IEEE-754 double, and `Char` a Unicode scalar

@@ -91,7 +91,7 @@ builtin table, so whichever lands second must settle programs such as `fst(~x) :
    - Printed types and diagnostics use dual's spelling, so a pure user sees `mut ~A`. This is the
      same trade already accepted for `mut` on values.
 3. **Pure-only restrictions are syntactic.** The rewrite pass rejects `mut`, `own`, `const`,
-   `type linear`, `once`/`linear` function types, `derive schema` and imports. Pure is
+   `type linear`, `once`/`linear` function types, `where` clauses, `derive schema` and imports. Pure is
    single-file. These become pure-surface diagnostics, and `dual-only`, `mode-mismatch`,
    `unknown-mode` and `schema-mode` are deleted.
 4. **CLI flag: `--pure`, not `--target pure`.** `--target` already picks the backend, and pure code

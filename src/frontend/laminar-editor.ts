@@ -88,7 +88,14 @@ export const laminarConflicts: readonly (readonly string[])[] = [
     // `(a, b)` is a tuple type, the arguments of a part, or the parameters of a function type.
     ['TypeArgs_type_arguments', 'Type_tuple_type'],
     ['Type_function_type', 'Type_tuple_type'],
-    ['TypeArgs_type_arguments', 'Type_function_type', 'Type_tuple_type'],
+    // The type of a signature is read as `Type` and as one with a `where` clause, until its end.
+    ['ConstrainedType_function_type', 'Type_function_type', 'Type_tuple_type'],
+    [
+        'ConstrainedType_function_type',
+        'TypeArgs_type_arguments',
+        'Type_function_type',
+        'Type_tuple_type',
+    ],
 ];
 
 /**

@@ -37,8 +37,6 @@ duplicate logs/handoffs are not separate tasks.
 
 - [ ] [TypeScript benchmark improvements](plans/ts-benchmark-improvements-plan.md) (4/6) — Phases 1–4 are implemented and verified: scalar vector reads without tuple rebuild/write-back, eligibility checks, redundant argument preparation and empty reborrows. Phase 5 (owned tuple copies) and phase 6 (standalone runtime size) remain. Evidence is in the [benchmark spike](spikes/ts-wasm-bench-results.md).
 
-- [ ] [Explicit `where` clauses](plans/where-clauses-plan.md) — **Implemented on 2026-12-03 but never merged:** five commits on the branch `where-clauses`, about 725 commits behind `main`. Decide between porting and reimplementing.
-
 ## Not started
 
 - [ ] [Allocation counters and cost benchmarks](plans/allocation-counters-plan.md) — Phases 1–3: count allocations, copies and releases in compiled C, use the counts in tests, then add a small cost benchmark. Supplies the measurements that the benchmark and box-reuse plans need.
@@ -71,7 +69,7 @@ duplicate logs/handoffs are not separate tasks.
 
 - [ ] [Direct Wasm runs handlers with a stale error](tasks/wasm-stale-error-in-handlers.md) — A miscompile: a `try` reached from a `catch` or a cleanup can run its own handler when nothing threw. Fix this first.
 
-- [ ] [Fix the tests that already fail](tasks/existing-test-failures.md) — 24 known failures with eight causes. Two are bugs: an opaque constant that throws when read through an alias, and an incremental tree-sitter parse that differs from a fresh one.
+- [ ] [Fix the tests that already fail](tasks/existing-test-failures.md) — 25 known failures with nine causes. Two are bugs: an opaque constant that throws when read through an alias, and an incremental tree-sitter parse that differs from a fresh one.
 
 - [ ] [Random differential tests for Wasm and TypeScript](tasks/wasm-ts-random-differential-tests.md) — The generators that find the bug above run only on C and Go. Land it with the fix.
 

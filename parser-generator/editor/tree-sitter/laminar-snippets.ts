@@ -39,6 +39,16 @@ export const snippets: readonly string[] = [
     'x :: {...A.B.C}',
     'x :: [..._]',
     'x :: [...A.B]',
+    // Signatures with a `where` clause
+    'x :: (a) => a where []',
+    'x :: (a) => a where [a.f : (a) => a]',
+    'x :: (a) => a where [a.f : (a) => a, a.g : (a) ={!e}> a]',
+    'x :: (a) => a where [a.f : (a) => a\na.g : a]',
+    'x :: (a) ={e}> a where [a.f : a]',
+    'x :: (a) => mut a where [a.f : a]',
+    'x :: (a) => own ~a where [a.f : a]',
+    'x :: once (a) => a where [a.f : a]',
+    'x :: linear (a) => a where [a.f : a]',
     // Types with an effect
     'x :: ~A.B!e',
     'x :: =A.B!e',

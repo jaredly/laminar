@@ -2,7 +2,7 @@
 
 **Status:** open. Difficulty: simple, except the two marked complex.
 
-Recorded 2026-12-23 while finishing [simpler pure mode](../done/simpler-pure-mode-plan.md). There are 24
+Recorded 2026-12-23 while finishing [simpler pure mode](../done/simpler-pure-mode-plan.md). There are 25
 failing tests. Unless a section says otherwise, each one also failed on `main` at `a5e9260f`, before that
 work merged. Most are stale expectations; sections 1 and 2 are bugs in the product.
 
@@ -19,6 +19,7 @@ Run the files by name, as below, not the full suite.
 | 6 | Go race program has the wrong result ownership | 1 | stale test |
 | 7 | No snippet for an annotated `own` parameter | 1 | missing coverage |
 | 8 | Deep constant test exceeds 5 s | 1 | slow test |
+| 9 | `where` clause errors have no diagnostic sample | 1 | missing coverage |
 
 ## 1. Reading an opaque constant through an alias throws
 
@@ -112,10 +113,19 @@ It takes about 4 s alone and 7 s on a busy machine, against Bun's 5 s limit. Fin
 so long, since a user's constant would be as slow. If the time is justified, use a smaller depth that
 still reaches the limit, or give the test a longer timeout.
 
+## 9. The `where` clause errors have no diagnostic sample
+
+`test/diagnostics-coverage.test.ts`, "has a program for every code, or says why none reaches it". It came in
+with `where` clauses, and fails on `main` at `f50a902b`. Five codes have no program:
+`ambiguous-constraint`, `changing-specialization-recursion`, `invalid-where-clause`, `missing-constraint` and
+`unsatisfied-method`. Add `test/diagnostics/codes/<code>.lm` for each, with its `.txt`.
+`test/where-clauses.test.ts` has a small program for every one.
+
 ## Verify
 
 ```sh
 bun test ./test/web-inspect.test.ts ./test/opaque-interfaces.test.ts ./test/computed-consts.test.ts
+bun test ./test/diagnostics-coverage.test.ts
 bun test ./test/optimized-ir/{inspection,boundary,aggregate-integration,aggregate-baseline}.test.ts
 bun test ./test/boundary/retained-values-closure.test.ts
 bun test ./parser-generator/editor/tree-sitter/laminar-parity.test.ts

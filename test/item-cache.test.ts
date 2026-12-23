@@ -473,3 +473,43 @@ describe('over every example', () => {
         expect(shared.stats.hits).toBeGreaterThan(shared.stats.stores);
     }, 600_000);
 });
+
+describe('where clauses', () => {
+    const clause = (type: string) => ({
+        '/app/Access.lm': `type Access := []
+impl Access {
+    read :: (c) => ${type} where [c.get : (c) => ${type}]
+    fn read(c) { c.get() }
+}
+`,
+        '/app/Box.lm': 'type Box(a) := a\nimpl Box {\n    fn get(Box.(x)) { x }\n}\n',
+    });
+    const text = 'import Access\nimport Box\nfn use() { Access.read(Box.(3)) }\nuse()';
+
+    it('are restored, and an edit to one reaches its uses', () => {
+        both(text, clause('item'), cache);
+        expect(both(text, clause('item'), cache).cached).toBeLessThanOrEqual(1);
+        // The type of `read` differs only in its clause.
+        const wider = clause('item');
+        wider['/app/Access.lm'] = wider['/app/Access.lm']!.replace(
+            'c.get : (c) => item]',
+            'c.get : (c) => item, c.size : (c) => Int]',
+        );
+        expect(() =>
+            analyzeProgram(root(text), {
+                host: new MemoryModuleHost(wider),
+                session: sessionOf(cache),
+                typeErrors: 'strict',
+            }),
+        ).toThrow('size');
+        both(text, clause('Int'), cache);
+    });
+
+    it('find the member again after it changes', () => {
+        const other = clause('item');
+        other['/app/Box.lm'] = other['/app/Box.lm']!.replace('{ x }', '{ [x] }');
+        both(text, clause('item'), cache);
+        both(text, other, cache);
+        both(text, clause('item'), cache);
+    });
+});

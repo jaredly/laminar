@@ -26,6 +26,8 @@ import {
 export type IRScheme = {
     /** Coordinator-provided provisional task signature, replaced by the checked declaration. */
     serviceTemplate?: true;
+    /** The methods a use supplies evidence for, in order. */
+    constraints?: { receiver: SemanticType; member: string; type: SemanticType }[];
     definition: string;
     linearResult?: true;
     /** Requires the nominal registry even when no source representation is visible. */
@@ -109,6 +111,13 @@ export function importScheme(definition: string, scheme: Scheme): IRScheme {
     };
     const imported: IRScheme = {
         definition,
+        ...(scheme.constraints && {
+            constraints: scheme.constraints.map((c) => ({
+                ...c,
+                receiver: type(c.receiver),
+                type: type(c.type),
+            })),
+        }),
         ...(scheme.bounds && { bounds: structuredClone(scheme.bounds) }),
         ...(scheme.rows && { rows: structuredClone(scheme.rows) }),
         ...(scheme.callsOnce && { callsOnce: scheme.callsOnce }),

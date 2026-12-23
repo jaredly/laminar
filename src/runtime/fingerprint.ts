@@ -131,13 +131,13 @@ export function effectsFingerprint(type: SemanticType): string {
 
 /** The parts of a checked signature that a caller's check depends on. */
 export type InterfaceShape = SchemeShape &
-    Partial<Pick<Elaboration['signature'], 'bounds' | 'rows' | 'callsOnce'>>;
+    Partial<Pick<Elaboration['signature'], 'bounds' | 'rows' | 'callsOnce' | 'constraints'>>;
 
 /**
  * The hash of what other definitions can see of one: its scheme, with the constraints on its
- * parameters, argument and result ownership, what it needs, throws and performs, and which
- * parameters it calls exactly once. A body that changes none of these leaves it unchanged,
- * which is what lets a callee's edit stop at the callee.
+ * parameters and the methods its `where` clause requires, argument and result ownership, what
+ * it needs, throws and performs, and which parameters it calls exactly once. A body that changes
+ * none of these leaves it unchanged, which is what lets a callee's edit stop at the callee.
  *
  * A type name in the scheme stands for that type's declaration too: a caller that never names
  * the type is still checked against its fields. So `typeInterface` says what each named type
@@ -148,16 +148,22 @@ export function interfaceFingerprint(
     typeInterface: (name: string) => string | undefined = () => undefined,
 ): string {
     const named = new Set<string>();
-    walkSemantic(signature.type, { con: (name) => named.add(name), effects: () => {} });
+    // Read as one type, since effect sets are named across the whole signature.
+    const { constraints = [] } = signature;
+    const type: SemanticType = constraints.length
+        ? { tag: 'tuple', items: [signature.type, ...constraints.map((c) => c.type)] }
+        : signature.type;
+    walkSemantic(type, { con: (name) => named.add(name), effects: () => {} });
     return stableHash(
         JSON.stringify([
-            schemeFingerprint(signature),
-            ownershipKey(signature.type),
-            effectsFingerprint(signature.type),
+            schemeFingerprint({ ...signature, type }),
+            ownershipKey(type),
+            effectsFingerprint(type),
             signature.quantified?.length ?? 0,
             signature.bounds ?? [],
             signature.rows ?? [],
             signature.callsOnce ?? [],
+            ...(constraints.length ? [constraints.map((c) => c.member)] : []),
             [...named].sort().flatMap((name) => {
                 const hash = typeInterface(name);
                 return hash === undefined ? [] : [[name, hash]];
@@ -241,7 +247,9 @@ export function definitionDisplayName(definition: string): string {
         try {
             const declaration = decodeDeclarationIdentity(decodeURIComponent(encoded));
             const name = declaration?.path.at(-1);
-            if (name) return name;
+            // An instance made for a `where` clause (`resolveMethodEvidence`) has the name of
+            // the definition it is an instance of; no authored name has a `~`.
+            if (name) return name.split('~')[0]!;
         } catch {
             // Not a declaration identity this module can decode; show its encoded name.
         }

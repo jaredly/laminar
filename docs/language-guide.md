@@ -199,7 +199,7 @@ when recursive error/dependency inference otherwise becomes ambiguous. Repeated 
 written with recursive functions and `match`/`if`, rather than `for` or `while` syntax.
 
 Constraints such as `Numeric(a)`, `Copyable`, row `lacks`, and printed `where` clauses describe
-inference results. They are not source-level `where` declarations; do not paste diagnostic type
+inference results. Only [method constraints](#where-clauses) can be written in source; do not paste diagnostic type
 printing blindly into a signature.
 
 ## Ownership
@@ -737,6 +737,35 @@ An unresolved or structural receiver may instead call a function stored in a rec
 `(r.f)(args)` explicitly calls the field. A bare `r.f` is field access, not a bound method;
 use `Type.f` to obtain the member function as a value.
 
+### `where` clauses
+
+A generic function can call a method of a type it does not know if its signature states the
+method. The clause follows the type, and gives the method's type with the receiver first:
+
+```laminar
+render :: (a) => String where [a.show : (a) => String]
+fn render(x) { "<${x.show()}>" }
+
+type Name := String
+impl Name { fn show(Name.(text)) { text } }
+render(Name.("Ada"))
+```
+
+Each use of `render` finds `show` on the type it is given, a nominal or builtin type, and is
+rejected with `unsatisfied-method` if there is none that fits. A generic function that passes its
+own type on states the method in turn. Clauses are never inferred: without one, `x.show()` on an
+unknown type is an error. Only named functions have clauses, and the calls are direct.
+
+A type that occurs only in the clause is determined by the member that is found, as `item` is in
+`(c) => item where [c.get : (c) => item]`.
+
+A bare `=>` in a clause lets the method throw, need and perform nothing. To let it, share
+variables with the function's own arrow: in
+`(a) ={e, !f}> () where [a.visit : (a) ={e, !f}> ()]`, `e` is what `visit` throws and needs and
+`!f` its effects.
+
+See [`examples/where-clauses.lm`](../examples/where-clauses.lm).
+
 ### Source modules
 
 A capitalized module file, such as `collections/Stack.lm`, must declare the matching top-level
@@ -1107,7 +1136,7 @@ ordinary Laminar before it is checked, so diagnostics and printed types use the 
   reusable by name.
 
 It rejects these forms as `pure-syntax`: `mut`, `own`, `const`, `type linear`, written `once` or
-`linear` function types, `derive schema`, and imports, since a pure program is one file. Pure
+`linear` function types, `where` clauses, `derive schema`, and imports, since a pure program is one file. Pure
 programs have no shared values and no read-only or owned lens spelling: `~` is always writable,
 and a function that only reads through a lens also takes `~`. Teaching examples live in
 [`examples/pure/`](../examples/pure/).

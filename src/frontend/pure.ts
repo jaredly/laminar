@@ -216,6 +216,8 @@ export function rewritePure(source: File) {
                 n.body = expression(n.body);
                 break;
             case 'decl':
+                // A constraint's receiver is passed shared, which pure syntax cannot say.
+                if (n.constraints) reject('A `where` clause', n.loc);
                 annotation(n.ann, n.loc, true);
                 break;
             case 'requires-header':

@@ -136,6 +136,7 @@ it('rejects dual-only forms and imports before module resolution', () => {
         ['fn f(g: linear (Int) => Int) { g(1) }', 'linear'],
         ['type T := [A]\nimpl T { derive schema }', 'derive schema'],
         ['import Stack', 'single-file'],
+        ['f :: (a) => b where [a.get : (a) => b]\nfn f(x) { x.get() }', 'where'],
         ['fn f(mut ~x) { x := 1 }', '`mut`'],
         ['fn f(own ~x) { () }', '`own`'],
         ['fn f(~x: mut ~Int) { x := 1 }', '`mut`'],

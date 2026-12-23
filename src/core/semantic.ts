@@ -332,7 +332,11 @@ export type FlowTy =
            */
           effects: number;
       };
+/** What a `where` clause asks of a type: a member `receiver.member` that fits `type`. */
+export type MethodRequirement = { receiver: Ty; member: string; type: Ty };
 export type Scheme = {
+    /** The methods its `where` clause requires, in the order written. */
+    constraints?: MethodRequirement[];
     quantified: number[];
     bounds?: Bound[];
     /** The parameters bounded because a value of one is held where a throw could drop it. */
@@ -485,4 +489,37 @@ export const fn = (
     ...(isNothing(needed) ? {} : { needs: needed }),
     ...(throwsNothing(thrown) ? {} : { throws: thrown }),
 });
+/**
+ * A scheme's body and the types of its method requirements as one type. A use supplies the
+ * methods as it does its arguments, so they stand where parameters do.
+ */
+export const withMethods = (body: Ty, methods: readonly MethodRequirement[] | undefined): Ty =>
+    methods?.length
+        ? tuple(
+              body,
+              fn(
+                  methods.map((m) => plain(m.type)),
+                  plain(tuple()),
+              ),
+          )
+        : body;
+/** Take `withMethods` apart again. The first parameter of a method is its receiver. */
+export const splitMethods = (
+    whole: Ty,
+    methods: readonly MethodRequirement[] | undefined,
+): { body: Ty; constraints?: MethodRequirement[] } => {
+    if (!methods?.length) return { body: whole };
+    const taken = whole.tag === 'tuple' ? whole.items[1] : undefined;
+    if (whole.tag !== 'tuple' || taken?.tag !== 'fn')
+        throw new Error('Expected a type with its method requirements');
+    return {
+        body: whole.items[0]!,
+        constraints: methods.map(({ member }, i) => {
+            const type = (taken.args[i] as FlowTy & { tag: 'plain' }).value;
+            const receiver = type.tag === 'fn' ? type.args[0] : undefined;
+            if (receiver?.tag !== 'plain') throw new Error('A method requirement has no receiver');
+            return { receiver: receiver.value, member, type };
+        }),
+    };
+};
 export const mono = (body: Ty): Scheme => ({ quantified: [], body });
