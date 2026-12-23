@@ -12,7 +12,7 @@ app { pf: platform "../platform" }
 //   title :: String  const title = "Pong"
 //   fps :: U32       const fps = 60
 //   init :: () ={![]}> State
-//   step :: (~State, Input) ={![]}> ()
+//   step :: (mut ~State, Input) ={![]}> ()
 //   draw :: (State) ={!Draw.Draw}> ()
 //   done :: (State) ={![]}> Bool
 // The value requirements need the `:: U32`/`:: String` annotations (an

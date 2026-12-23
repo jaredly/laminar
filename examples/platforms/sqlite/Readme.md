@@ -36,13 +36,13 @@ else is advertised that CI does not run: no Windows, no browser, no URI database
 ```text
 platform "local:sqlite"
 requires {
-    main :: (~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
+    main :: (mut ~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
 }
 exposes [Sql, Db, Stmt, Value, Query, Console, Driver]
 ```
 
 The driver opens the database named by the first command-line argument (`:memory:` when there is
-none), lends it to `main` as the borrowed `~Db`, closes it afterwards and reports an escaped
+none), lends it to `main` as the borrowed `mut ~Db`, closes it afterwards and reports an escaped
 `Db.Error` on stderr with exit status 65. An unexpected failure is 70, a failed `Console.line` is 74,
 and a run that otherwise succeeded but left a database or statement open is 71 with a
 `leaks: db=N stmt=M` line on stderr.
@@ -58,8 +58,8 @@ import pf.Console
 import pf.Db
 import pf.Sql
 
-main :: (~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
-fn main(~db) {
+main :: (mut ~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
+fn main(mut ~db) {
     Console.line("hello")
 }
 ```
@@ -109,7 +109,7 @@ The statement state machine and the strict column reads are the same on both ada
 
 ## Transactions
 
-`Db.transaction(~db, fn (~d) { ... })` runs the body between `SAVEPOINT lm_tx` and `RELEASE lm_tx`
+`Db.transaction(~db, fn (mut ~d) { ... })` runs the body between `SAVEPOINT lm_tx` and `RELEASE lm_tx`
 (a COMMIT when outermost). A checked error, including a runtime-checked one such as a division by
 zero, rolls back to the savepoint and is rethrown, and a failing rollback never masks the original
 error. Nested calls nest as savepoints, so an inner failure the caller catches undoes only the inner
