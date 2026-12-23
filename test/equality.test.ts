@@ -7,8 +7,7 @@ import { typedProgram } from './backend/typed-program.ts';
 const tree = `type Tree := [Leaf(Float), Node(Tree, Tree)]
 `;
 // Dual mode: plain bindings can be read more than once.
-const program = `// laminar: dual
-${tree}{
+const program = `${tree}{
     let a = Node(Leaf(1), Node(Leaf(2), Leaf(3)))
     let b = Node(Leaf(1), Node(Leaf(2), Leaf(3)))
     let c = Node(Leaf(1), Leaf(2))
@@ -54,7 +53,7 @@ it('compares any data structurally in the reference evaluator', () => {
 
 const errorCode = (source: string, mode: 'pure' | 'dual' = 'dual'): string => {
     try {
-        checkSource(source, { mode });
+        checkSource(source, { pure: mode === 'pure' });
         return 'ok';
     } catch (error) {
         if (error instanceof CompileError) return error.code;

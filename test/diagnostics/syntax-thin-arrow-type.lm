@@ -1,4 +1,4 @@
 f :: (Int) -> String
-fn f(x) { "a" }
+fn f(mut x) { "a" }
 
 f(1)

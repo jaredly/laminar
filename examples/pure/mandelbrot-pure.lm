@@ -1,13 +1,8 @@
-// laminar: pure
-// renders the Mandelbrot set to mandelbrot.bmp: 24 bits per pixel, uncompressed.
-// run it with `bun cli/laminar.ts run examples/mandelbrot.lm --target native`.
-// examples/mandelbrot-comparison.c writes the same file by hand, for comparing performance.
-app { pf: platform "./platforms/demo-io" }
-import pf.Console
-import pf.File
+// Generate a 24-bit BMP in memory. See ../mandelbrot.lm for the file-writing version.
+// For a small preview, change width and height below.
 
-fn width() { 450 }
-fn height() { 420 }
+fn width() { 16 }
+fn height() { 12 }
 // how many steps a point gets before we call it part of the set
 fn limit() { 60 }
 
@@ -86,19 +81,11 @@ fn render() {
     let bytes = Vector.array(headerBytes() + pixelBytes(), 0)
     header(~bytes)
     paintRows(0, ~bytes)
-    File.writeFile("mandelbrot.bmp", bytes)
-    Console.print("wrote mandelbrot.bmp, ${width()} x ${height()}")
+    bytes
 }
 
-// The platform accepts only its own errors, so the arithmetic and bounds errors are handled here.
-fn main() {
-    try {
-        render()
-    } catch {
-        DivisionByZero -> Console.print("render failed: division by zero")
-        IndexOutOfBounds(_) -> Console.print("render failed: index out of bounds")
-        IntConversion(_) -> Console.print("render failed: bad integer conversion")
-        InvalidArrayLength(_) -> Console.print("render failed: bad array length")
-        ResourceLimit(_) -> Console.print("render failed: resource limit")
-    }
-}
+// Show the first two bytes (the BMP magic number) and the image dimensions.
+try {
+    let bytes = render()
+    Image(!bytes[0], !bytes[1], width(), height())
+} catch { _ -> Failed }

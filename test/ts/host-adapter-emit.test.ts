@@ -53,7 +53,6 @@ function validated(abi: number, profile: 'ts-node' | 'ts-browser'): ValidatedBou
     const fixture = buildBoundaryFixture({
         root: '/main.lm',
         modules: { '/main.lm': 'import Probe\n()', '/Host.lm': HOST, '/Probe.lm': PROBE },
-        mode: 'dual',
         operations: HOSTED.map(([name]) => ({
             module: '/Host.lm',
             name: `Host.${name}`,

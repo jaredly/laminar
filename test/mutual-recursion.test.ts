@@ -15,7 +15,6 @@ import { compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
 import { prepareFile, stronglyConnected, type Prepared } from '../src/frontend/dependencies.ts';
 import { parseSource } from '../src/parse.ts';
 import { Checker, checkTypedFile, type CheckedExpression } from '../src/frontend/check.ts';
-import { dualMode, pureMode, type Mode, type Policy } from '../src/frontend/mode.ts';
 import { runTests } from './backend/checked-source.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { lowerTypedProgram } from '../src/typed-ir/lower-typed.ts';
@@ -283,9 +282,9 @@ const declare = (source: string, checker = new Checker()) => {
     for (const group of prepare(source).typeGroups) checker.addTypes(group.map((t) => t.item));
     return checker;
 };
-const declarationFailure = (source: string, policy: Policy = pureMode) => {
+const declarationFailure = (source: string) => {
     try {
-        declare(source, new Checker(undefined, undefined, policy));
+        declare(source);
     } catch (error) {
         if (error instanceof TypeDiagnostic) return error;
         throw error;
@@ -434,26 +433,21 @@ sum(Link.To(Node.{value: 1, next: To(Node.{value: 2, next: End})}))`,
             'type linear Key := Int',
         ];
         for (const source of bothOrders(family))
-            expect(declarationFailure(source, dualMode).code).toBe('linear-field');
+            expect(declarationFailure(source).code).toBe('linear-field');
         for (const source of [
             'type A := [X(B), E]\ntype linear B := [Y(A)]',
             'type A := [X(Wrap), E]\ntype Wrap = (Int, B)\ntype linear B := [Y(A)]',
             'type A := (B, Int)\ntype linear B := [Y(A), N]',
         ])
-            expect(declarationFailure(source, dualMode).code).toBe('linear-field');
-        expect(() =>
-            declare(
-                'type linear A := [X(B), E]\ntype linear B := [Y(A)]',
-                new Checker(undefined, undefined, dualMode),
-            ),
-        ).not.toThrow();
+            expect(declarationFailure(source).code).toBe('linear-field');
+        expect(() => declare('type linear A := [X(B), E]\ntype linear B := [Y(A)]')).not.toThrow();
     });
 
     it('carries a predicate between members', () => {
         const compare = 'fn same(a: A, b: A) { a == b }';
         for (const types of [
-            ['type A := [X(B), E]', 'type B := [Y((Int) ={![]}> Int), Back(A)]'],
-            ['type B := [Y((Int) ={![]}> Int), Back(A)]', 'type A := [X(B), E]'],
+            ['type A := [X(B), E]', 'type B := [Y((Int) ={![]}> mut Int), Back(A)]'],
+            ['type B := [Y((Int) ={![]}> mut Int), Back(A)]', 'type A := [X(B), E]'],
         ])
             expect(fileCode(`${types.join('\n')}\n${compare}`)).toBe('not-comparable');
         const generic = [
@@ -489,15 +483,14 @@ sum(Link.To(Node.{value: 1, next: To(Node.{value: 2, next: End})}))`,
  * Check a file's types and function groups in dependency order on one checker: each
  * function's published scheme, or the diagnostic that stopped it.
  */
-const schedule = (source: string, policy: Policy = pureMode, checker?: Checker) => {
+const schedule = (source: string, checker?: Checker) => {
     const active =
         checker ??
         new Checker(
             undefined,
             undefined,
-            policy,
             undefined,
-            needsLegacyTaskBindings(source) ? legacyTaskSelection(policy.linearTypes) : undefined,
+            needsLegacyTaskBindings(source) ? legacyTaskSelection() : undefined,
         );
     const prepared = prepare(source);
     for (const group of prepared.typeGroups) active.addTypes(group.map((t) => t.item));
@@ -511,17 +504,14 @@ const schedule = (source: string, policy: Policy = pureMode, checker?: Checker) 
     }
     return { checker: active, checked, prepared };
 };
-const fresh = (policy: Policy) => new Checker(undefined, undefined, policy);
-const schemes = (source: string, policy: Policy = pureMode) =>
+
+const schemes = (source: string) =>
     Object.fromEntries(
-        [...schedule(source, policy).checked].map(([name, c]) => [
-            name,
-            printScheme(c.scheme, policy.linearTypes),
-        ]),
+        [...schedule(source).checked].map(([name, c]) => [name, printScheme(c.scheme)]),
     );
-const groupFailure = (source: string, policy: Policy = pureMode) => {
+const groupFailure = (source: string) => {
     try {
-        schedule(source, policy);
+        schedule(source);
     } catch (error) {
         if (error instanceof TypeDiagnostic) return error;
         throw error;
@@ -530,18 +520,11 @@ const groupFailure = (source: string, policy: Policy = pureMode) => {
 };
 /** The same definitions with either written first, which must not change the answer. */
 const orders = (first: string, second: string) => [`${first}\n${second}`, `${second}\n${first}`];
-const bothSay = (first: string, second: string, policy: Policy, code: string) => {
-    for (const source of orders(first, second))
-        expect(groupFailure(source, policy).code).toBe(code);
+const bothSay = (first: string, second: string, code: string) => {
+    for (const source of orders(first, second)) expect(groupFailure(source).code).toBe(code);
 };
-const bothGive = (
-    first: string,
-    second: string,
-    policy: Policy,
-    expected: Record<string, string>,
-) => {
-    for (const source of orders(first, second))
-        expect(schemes(source, policy)).toMatchObject(expected);
+const bothGive = (first: string, second: string, expected: Record<string, string>) => {
+    for (const source of orders(first, second)) expect(schemes(source)).toMatchObject(expected);
 };
 /** A closure with state of its own, given to `name`. */
 const stateful = (name: string) => `fn use() {
@@ -552,31 +535,28 @@ const stateful = (name: string) => `fn use() {
  }, 3) }`;
 
 describe('group inference', () => {
-    const even = 'fn even(n) { if dup(~n) == 0 then true else odd(n - 1) }';
-    const odd = 'fn odd(n) { if dup(~n) == 0 then false else even(n - 1) }';
+    const even = 'fn even(n) { if n == 0 then true else odd(n - 1) }';
+    const odd = 'fn odd(n) { if n == 0 then false else even(n - 1) }';
 
-    it('checks a pair in either mode and order', () => {
-        bothGive(even, odd, pureMode, { even: '(Int) ={![]}> Bool', odd: '(Int) ={![]}> Bool' });
-        // Dual mode copies a plain number by itself.
-        bothGive(
-            'fn even(n) { if n == 0 then true else odd(n - 1) }',
-            'fn odd(n) { if n == 0 then false else even(n - 1) }',
-            dualMode,
-            { even: '(Int) ={![]}> mut Bool', odd: '(Int) ={![]}> mut Bool' },
-        );
+    it('checks a pair in either order', () => {
+        bothGive(even, odd, { even: '(Int) ={![]}> mut Bool', odd: '(Int) ={![]}> mut Bool' });
     });
 
     it('checks a cycle of three', () => {
         expect(
-            schemes(`fn a(n) { if dup(~n) == 0 then 0 else b(n - 1) }
+            schemes(`fn a(n) { if n == 0 then 0 else b(n - 1) }
 fn b(n) { c(n) }
 fn c(n) { a(n) }`),
-        ).toEqual({ a: '(Int) ={![]}> Int', b: '(Int) ={![]}> Int', c: '(Int) ={![]}> Int' });
+        ).toEqual({
+            a: '(Int) ={![]}> mut Int',
+            b: '(Int) ={![]}> mut Int',
+            c: '(Int) ={![]}> mut Int',
+        });
     });
 
     it('keeps what is checked first polymorphic', () => {
         expect(schemes('fn use() { (id(1), id("a")) }\nfn id(x) { x }')).toEqual({
-            id: '(a) ={![]}> a',
+            id: '(a) ={![]}> a where Copyable(a)',
             use: '() ={![]}> (Int, String)',
         });
     });
@@ -585,18 +565,16 @@ fn c(n) { a(n) }`),
         bothSay(
             'fn a(n) { b(1) + b("x") }',
             'fn b(x) { if false then a(0) else 0 }',
-            pureMode,
             'type-mismatch',
         );
         // First-class uses too.
         bothSay(
             'fn a(n) { let f = b\n let g = b\n (f(1), g("x")) }',
             'fn b(x) { let _ = a\n x }',
-            pureMode,
             'type-mismatch',
         );
         const { checker } = schedule(
-            `fn a(x, n) { if dup(~n) == 0 then x else b(x, n - 1) }
+            `fn a(x, n) { if n == 0 then x else b(x, n - 1) }
 fn b(y, n) { a(y, n - 1) }`,
         );
         const use = checker.check(items('(a(1, 2), b("s", 3))')[0] as Linear);
@@ -607,27 +585,26 @@ fn b(y, n) { a(y, n - 1) }`,
         bothSay(
             'a :: (Int) => Int\nfn a(n) { b(n) }',
             'b :: (String) => Int\nfn b(s) { a(s) }',
-            pureMode,
             'type-mismatch',
         );
         bothGive(
-            'a :: (x, Int) => x\nfn a(x, n) { if dup(~n) == 0 then x else b(x, n - 1) }',
+            'a :: (x, Int) => x\nfn a(x, n) { if n == 0 then x else b(x, n - 1) }',
             'fn b(y, n) { a(y, n - 1) }',
-            pureMode,
-            { a: '(a, Int) ={![]}> a', b: '(a, Int) ={![]}> a' },
+            {
+                a: '(a, Int) ={![]}> a where Copyable(a)',
+                b: '(a, Int) ={![]}> a where Copyable(a)',
+            },
         );
         // A signature narrows what the whole group can be.
         bothGive(
-            'fn a(x, n) { if dup(~n) == 0 then x else b(x, n - 1) }',
+            'fn a(x, n) { if n == 0 then x else b(x, n - 1) }',
             'b :: (Int, Int) => Int\nfn b(y, n) { a(y, n - 1) }',
-            pureMode,
             { a: '(Int, Int) ={![]}> Int', b: '(Int, Int) ={![]}> Int' },
         );
         // It does not let another member use it at a second type.
         bothSay(
-            'a :: (x, Int) => x\nfn a(x, n) { if dup(~n) == 0 then x else b(x, n - 1) }',
+            'a :: (x, Int) => x\nfn a(x, n) { if n == 0 then x else b(x, n - 1) }',
             'fn b(y, n) { a(y + 1, n - 1) }',
-            pureMode,
             'type-mismatch',
         );
     });
@@ -641,7 +618,6 @@ fn b(y, n) { a(y, n - 1) }`,
  let mut r = a([::], n - 1)
  w := r
  () } }`,
-            dualMode,
             {
                 a: '(mut Vector(Int), Int) ={![]}> mut Vector(Int)',
                 b: '(mut ~Vector(Int), Int) ={![]}> mut ()',
@@ -650,14 +626,12 @@ fn b(y, n) { a(y, n - 1) }`,
         bothGive(
             'fn a(own ~x, n) { if n == 0 then {\n x := [::]\n () } else b(~x, n - 1) }',
             'fn b(own ~y, n) { a(~y, n - 1) }',
-            dualMode,
             {},
         );
         bothGive(
-            'fn a(~x, n) { if dup(~n) == 0 then {\n x := dup(~x) + 1\n () } else b(~x, n - 1) }',
+            'fn a(~x, n) { if n == 0 then {\n x := dup(~x) + 1\n () } else b(~x, n - 1) }',
             'fn b(~y, n) { a(~y, n - 1) }',
-            pureMode,
-            { a: '(~Int, Int) ={![]}> ()', b: '(~Int, Int) ={![]}> ()' },
+            { a: '(~Int, Int) ={![]}> mut ()', b: '(~Int, Int) ={![]}> mut ()' },
         );
     });
 
@@ -669,7 +643,7 @@ fn b(y, n) { a(y, n - 1) }`,
             const { checker } = schedule(source);
             const use = checker.check(
                 items(`{
- let v = (1, 2)
+ let mut v = (1, 2)
  {let l = ~b(~v, false)
  l := 10
  ()}
@@ -681,36 +655,24 @@ fn b(y, n) { a(y, n - 1) }`,
         bothGive(
             `fn a(v, go) ~{match go {true -> hold(v); false -> b(v, true)}}\n${hold}`,
             'fn b(w, go) ~{a(w, go)}',
-            pureMode,
             {},
         );
     });
 
     it('requires of every member what any member requires of a value', () => {
         const forward = 'fn b(y, n) { a(y, n - 1) }';
-        bothGive(
-            'fn a(x, n) { if dup(~n) == 0 then dup(~x) else b(x, n - 1) }',
-            forward,
-            pureMode,
-            {
-                a: '(a, Int) ={![]}> a where Copyable(a)',
-                b: '(a, Int) ={![]}> a where Copyable(a)',
-            },
-        );
-        bothGive(
-            'fn a(x, n) { if dup(~n) == 0 then dup(~x) == x else b(x, n - 1) }',
-            forward,
-            pureMode,
-            {
-                a: '(a, Int) ={![]}> Bool where Comparable(a), Copyable(a)',
-                b: '(a, Int) ={![]}> Bool where Comparable(a), Copyable(a)',
-            },
-        );
+        bothGive('fn a(x, n) { if n == 0 then dup(x) else b(x, n - 1) }', forward, {
+            a: '(a, Int) ={![]}> mut a where Copyable(a)',
+            b: '(a, Int) ={![]}> mut a where Copyable(a)',
+        });
+        bothGive('fn a(x, n) { if n == 0 then dup(x) == x else b(x, n - 1) }', forward, {
+            a: '(a, Int) ={![]}> mut Bool where Copyable(a), Comparable(a)',
+            b: '(a, Int) ={![]}> mut Bool where Copyable(a), Comparable(a)',
+        });
         // Only the elaboration of one body shows that a value is dropped.
         bothGive(
             'fn a(mut x, n) { if n == 0 then 0 else b(x, n - 1) }',
             'fn b(mut y, n) { if n == 0 then {\n let _ = y\n 0 } else a(y, n - 1) }',
-            dualMode,
             {
                 a: '(mut a, Int) ={![]}> mut Int where Droppable(a)',
                 b: '(mut a, Int) ={![]}> mut Int where Droppable(a)',
@@ -720,13 +682,13 @@ fn b(y, n) { a(y, n - 1) }`,
             'type linear T := Int\nfn a(mut x, n) { if n == 0 then 0 else b(x, n - 1) }',
             'fn b(mut y, n) { if n == 0 then {\n let _ = y\n 0 } else a(T.(1), n - 1) }',
         ))
-            expect(groupFailure(source, dualMode).code).toBe('linear-unconsumed');
+            expect(groupFailure(source).code).toBe('linear-unconsumed');
         // A caller of the group cannot supply what a member would drop.
         for (const source of orders(
             'fn a(mut x, n) { if n == 0 then 0 else b(x, n - 1) }',
             'fn b(mut y, n) { if n == 0 then {\n let _ = y\n 0 } else a(y, n - 1) }',
         )) {
-            const { checker } = schedule(`type linear T := Int\n${source}`, dualMode);
+            const { checker } = schedule(`type linear T := Int\n${source}`);
             expect(() => checker.check(items('a(T.(1), 1)')[0] as Linear)).toThrow(TypeDiagnostic);
         }
     });
@@ -736,7 +698,7 @@ fn b(y, n) { a(y, n - 1) }`,
             `fn a(mut f, n) { b(f, n) }\n${stateful('a')}`,
             'fn b(mut g, n) { if n == 0 then g() else {\n let mut r = g()\n a(fn () { r }, n - 1) } }',
         )) {
-            const { checked } = schedule(source, dualMode);
+            const { checked } = schedule(source);
             expect(checked.get('a')!.scheme.callsOnce).toEqual([0]);
             expect(checked.get('b')!.scheme.callsOnce).toEqual([0]);
         }
@@ -747,14 +709,12 @@ fn b(y, n) { a(y, n - 1) }`,
         bothSay(
             `fn a(mut f: () => mut Vector(Int), n) { if n == 0 then [::] else b(f, n - 1) }\n${stateful('a')}`,
             'fn b(mut g, n) { a(g, n) }',
-            dualMode,
             'shared-closure',
         );
         // Each calls it on one path and relies on the other for the rest.
         bothSay(
             `fn a(mut f, n) { if n == 0 then f() else b(f, n - 1) }\n${stateful('a')}`,
             'fn b(mut g, n) { if n == 0 then g() else a(g, n - 1) }',
-            dualMode,
             'shared-closure',
         );
     });
@@ -764,73 +724,74 @@ fn b(y, n) { a(y, n - 1) }`,
         bothGive(
             `${sig('a')}fn a(mut f, n) { if n == 0 then f() else b(f, n - 1) }`,
             `${sig('b')}fn b(mut g, n) { a(g, n - 1) }`,
-            dualMode,
             {},
         );
     });
 
     it('keeps each member to its own errors', () => {
         bothGive(
-            'fn a(n) { if dup(~n) == 0 then throw Inner else b(n - 1) }',
+            'fn a(n) { if n == 0 then throw Inner else b(n - 1) }',
             'fn b(n) { try { a(n) } catch { Inner -> 0 } }',
-            pureMode,
-            { a: '(Int) ={[Inner], ![]}> Int', b: '(Int) ={![]}> Int' },
+            { a: '(Int) ={[Inner], ![]}> mut Int', b: '(Int) ={![]}> mut Int' },
         );
     });
 
     it('passes errors along a cycle, a case thrown on both sides once', () => {
         const side = (name: string, other: string, error: string) =>
-            `fn ${name}(n) { if dup(~n) == 0 then throw ${error} else ${other}(n - 1) }`;
-        bothGive(side('a', 'b', 'Done(1)'), side('b', 'a', 'Done(2)'), pureMode, {
-            a: '(Int) ={[Done(Int)], ![]}> a',
-            b: '(Int) ={[Done(Int)], ![]}> a',
+            `fn ${name}(n) { if n == 0 then throw ${error} else ${other}(n - 1) }`;
+        bothGive(side('a', 'b', 'Done(1)'), side('b', 'a', 'Done(2)'), {
+            a: '(Int) ={[Done(Int)], ![]}> mut a',
+            b: '(Int) ={[Done(Int)], ![]}> mut a',
         });
-        bothGive(side('a', 'b', 'LeftEnd'), side('b', 'a', 'RightEnd(1)'), pureMode, {
-            a: '(Int) ={[LeftEnd, RightEnd(Int)], ![]}> a',
+        bothGive(side('a', 'b', 'LeftEnd'), side('b', 'a', 'RightEnd(1)'), {
+            a: '(Int) ={[LeftEnd, RightEnd(Int)], ![]}> mut a',
         });
-        bothSay(side('a', 'b', 'Done(1)'), side('b', 'a', 'Done("x")'), pureMode, 'type-mismatch');
+        bothSay(side('a', 'b', 'Done(1)'), side('b', 'a', 'Done("x")'), 'type-mismatch');
     });
 
     it('holds a cycle to a list a signature states', () => {
         bothSay(
-            'a :: (Int) ={[]}> Int\nfn a(n) { if dup(~n) == 0 then 0 else b(n - 1) }',
-            'fn b(n) { if dup(~n) == 0 then throw Done(2) else a(n - 1) }',
-            pureMode,
+            'a :: (Int) ={[]}> Int\nfn a(n) { if n == 0 then 0 else b(n - 1) }',
+            'fn b(n) { if n == 0 then throw Done(2) else a(n - 1) }',
             'undeclared-throw',
         );
     });
 
     it("carries a callback's errors round a cycle", () => {
         bothGive(
-            'fn a(f, n) { if dup(~n) == 0 then f() else b(f, n - 1) }',
-            'fn b(g, n) { if dup(~n) == 0 then throw Stop else a(g, n - 1) }',
-            pureMode,
+            'fn a(f, n) { if n == 0 then f() else b(f, n - 1) }',
+            'fn b(g, n) { if n == 0 then throw Stop else a(g, n - 1) }',
             // As for a function that calls one that throws `Stop`, or throws it itself:
             // the callback's row is the rest of the errors.
-            { a: '(() ={a, [...b], !e}> c, Int) ={a, [Stop, ...b], !e}> c' },
+            { a: '(() ={a, [...b], !e}> mut c, Int) ={a, [Stop, ...b], !e}> mut c' },
         );
     });
 
     it('shares what calls need, and keeps to a stated list', () => {
-        bothGive(
-            'fn a(n) { if dup(~n) == 0 then #base else b(n - 1) }',
-            'fn b(n) { a(n) + #step }',
-            pureMode,
-            {
-                a: '(Int) ={base: a, step: a, ...b, ![]}> a where Numeric(a)',
-                b: '(Int) ={base: a, step: a, ...b, ![]}> a where Numeric(a)',
-            },
-        );
         for (const source of orders(
-            'a :: (Int) ={base: Int}> Int\nfn a(n) { if dup(~n) == 0 then #base else b(n - 1) }',
+            'fn a(n) { if n == 0 then #base else b(n - 1) }',
+            'fn b(n) { a(n) + #step }',
+        )) {
+            // Bounds follow the order in which the bodies introduce them.
+            const { a, b } = schemes(source);
+            for (const [scheme, result] of [
+                [a, 'a'],
+                [b, 'mut a'],
+            ]) {
+                const [type, bounds] = scheme.split(' where ');
+                expect(type).toBe(`(Int) ={base: a, step: a, ...b, ![]}> ${result}`);
+                expect(bounds.split(', ').sort()).toEqual(['Copyable(a)', 'Numeric(a)']);
+            }
+        }
+        for (const source of orders(
+            'a :: (Int) ={base: Int}> Int\nfn a(n) { if n == 0 then #base else b(n - 1) }',
             'fn b(n) { a(n) + #step }',
         ))
             expect(['needs-mismatch', 'missing-dependency']).toContain(groupFailure(source).code);
         // As for a function that calls itself, an `inject` cannot change what recursion needs.
         bothSay(
-            'fn a(n) { if dup(~n) == 0 then #base else {\n inject base = 1\n b(n - 1) } }',
+            'fn a(n) { if n == 0 then #base else {\n inject base = 1\n b(n - 1) } }',
             'fn b(n) { a(n) }',
-            pureMode,
             'needs-mismatch',
         );
     });
@@ -839,8 +800,8 @@ fn b(y, n) { a(y, n - 1) }`,
         const caller = (end: string) =>
             `fn b(n) { if n == 0 then ${end} else {\n let mut x = [:1:]\n a(~x, n - 1) } }`;
         const lens = 'fn a(mut ~v, n) {\n let mut old = v\n let mut k = b(n)\n v := old\n k }';
-        bothSay(lens, caller('throw Stop'), dualMode, 'unrestored-lens-on-throw');
-        bothGive(lens, caller('0'), dualMode, {});
+        bothSay(lens, caller('throw Stop'), 'unrestored-lens-on-throw');
+        bothGive(lens, caller('0'), {});
 
         const linear = `type linear T := Int
 fn done(mut t) { match t { mut T.(n) -> n } }
@@ -849,8 +810,8 @@ fn a(n) {
  let mut k = b(n)
  done(t) + k }`;
         const other = (end: string) => `fn b(n) { if n == 0 then ${end} else a(n - 1) }`;
-        bothSay(linear, other('throw Stop'), dualMode, 'linear-live-at-throw');
-        bothGive(linear, other('0'), dualMode, {});
+        bothSay(linear, other('throw Stop'), 'linear-live-at-throw');
+        bothGive(linear, other('0'), {});
     });
 
     it('judges a partly moved nominal record against a later throw', () => {
@@ -863,15 +824,14 @@ fn a(mut ~p, n) {
  k }`;
         const caller = (end: string) =>
             `fn b(n) { if n == 0 then ${end} else {\n let mut x = P.{v: [:1:], n: 1}\n a(~x, n - 1) } }`;
-        bothSay(open, caller('throw Stop'), dualMode, 'unrestored-lens-on-throw');
-        bothGive(open, caller('0'), dualMode, {});
+        bothSay(open, caller('throw Stop'), 'unrestored-lens-on-throw');
+        bothGive(open, caller('0'), {});
     });
 
     it('does not let a member rely on more than a signature publishes', () => {
         bothSay(
             'a :: (Int) => Vector(Int)\nfn a(n) { if n == 0 then [:1:] else b(n - 1) }',
             'fn b(n) {\n let mut r = a(n)\n r[0] := 2\n r }',
-            dualMode,
             'shared-into-mut',
         );
     });
@@ -879,7 +839,7 @@ fn a(mut ~p, n) {
     it('gives every use within a group all of its type arguments', () => {
         // `b` is generic in what its list holds, which is no part of the type of `a`.
         for (const source of orders(
-            'fn a(n) { if dup(~n) == 0 then 0 else b([], n - 1) }',
+            'fn a(n) { if n == 0 then 0 else b([], n - 1) }',
             'fn b(xs, n) {\n let _ = xs\n a(n) }',
         )) {
             const { checked } = schedule(source);
@@ -902,19 +862,19 @@ fn a(mut ~p, n) {
     });
 
     it('publishes all of a group or none of it', () => {
-        const checker = fresh(pureMode);
+        const checker = new Checker();
         const group = prepare('fn a(n) { b(n) }\nfn b(n) { let m = a(n)\n m + "x" + 1 }')
             .functionGroups[0]!;
         expect(() => checker.checkGroup(group.map((f) => ({ ast: f.item })))).toThrow(
             TypeDiagnostic,
         );
-        expect([...checker.definitions.keys()]).toEqual([...fresh(pureMode).definitions.keys()]);
+        expect([...checker.definitions.keys()]).toEqual([...new Checker().definitions.keys()]);
 
         const pair = prepare(`${even}\n${odd}`).functionGroups[0]!;
         const members = checker.checkGroup(pair.map((f) => ({ ast: f.item })));
         expect(() => checker.publish(members[0]!)).toThrow('published whole');
         expect(() => checker.publishGroup([members[0]!, members[0]!])).toThrow('published whole');
-        expect(() => fresh(pureMode).publishGroup(members)).toThrow('owned');
+        expect(() => new Checker().publishGroup(members)).toThrow('owned');
         expect(checker.definitions.has('even')).toBe(false);
         checker.publishGroup(members);
         expect(checker.definitions.has('odd')).toBe(true);
@@ -923,9 +883,9 @@ fn a(mut ~p, n) {
 
     it('checks one body at a time as it always did', () => {
         // The later function has not been supplied, so it cannot be named yet.
-        expect(() => fresh(pureMode).check(items(even)[0] as Linear)).toThrow('Unbound name odd');
+        expect(() => new Checker().check(items(even)[0] as Linear)).toThrow('Unbound name odd');
         expect(() =>
-            fresh(pureMode).checkGroup(
+            new Checker().checkGroup(
                 items('fn a() { 1 }\nfn a() { 2 }').map((ast) => ({ ast: ast as Linear })),
             ),
         ).toThrow('already exists');
@@ -933,8 +893,8 @@ fn a(mut ~p, n) {
 });
 
 /** The typed program of a file: its definitions, then its expressions. */
-const lowered = (source: string, policy: Policy = pureMode): TypedProgram => {
-    const { checker, checked, prepared } = schedule(source, policy);
+const lowered = (source: string): TypedProgram => {
+    const { checker, checked, prepared } = schedule(source);
     const expressions = prepared.items.flatMap(({ item, pending, index }) =>
         prepared.uses.has(index) && item.type !== 'test'
             ? [checker.check(item as Linear, pending).elaboration]
@@ -988,13 +948,13 @@ const refuses = (
 };
 
 describe('typed IR and specialization of groups', () => {
-    const copies = `fn a(x, n) { if dup(~n) == 0 then dup(~x) else b(x, n - 1) }
+    const copies = `fn a(x, n) { if n == 0 then x else b(x, n - 1) }
 fn b(y, n) { a(y, n - 1) }
 a(7, 4)`;
 
     it('runs a pair that the program uses before defining', () => {
-        const program = lowered(`fn even(n) { if dup(~n) == 0 then true else odd(n - 1) }
-fn odd(n) { if dup(~n) == 0 then false else even(n - 1) }
+        const program = lowered(`fn even(n) { if n == 0 then true else odd(n - 1) }
+fn odd(n) { if n == 0 then false else even(n - 1) }
 (even(4), odd(4))`);
         expect(program.units[0]!.definition).toBeDefined();
         expect(evaluate(program)).toEqual([true, false]);
@@ -1004,7 +964,7 @@ fn odd(n) { if dup(~n) == 0 then false else even(n - 1) }
     });
 
     it('maps type arguments between members that order their parameters differently', () => {
-        const program = lowered(`fn a(x, y, n) { if dup(~n) == 0 then (x, y) else b(y, x, n - 1) }
+        const program = lowered(`fn a(x, y, n) { if n == 0 then (x, y) else b(y, x, n - 1) }
 fn b(p, q, n) { a(q, p, n - 1) }
 (a(1, "s", 2), b(true, 'c', 3))`);
         expect(evaluate(program)).toEqual([
@@ -1026,7 +986,7 @@ fn b(p, q, n) { a(q, p, n - 1) }
         expect(
             evaluate(
                 lowered(`a :: (x, y, Int) => x
-fn a(x, y, n) { if dup(~n) == 0 then { let _ = y
+fn a(x, y, n) { if n == 0 then { let _ = y
  x } else b(x, y, n - 1) }
 fn b(p, q, n) { a(p, q, n) }
 (a(1, "s", 2), b("t", 5, 1))`),
@@ -1039,7 +999,6 @@ fn b(p, q, n) { a(p, q, n) }
 fn a(n) { if n == 0 then [:1:] else b(n - 1) }
 fn b(n) { a(n) }
 b(3)`,
-                    dualMode,
                 ),
             ),
         ).toEqual([1]);
@@ -1048,7 +1007,7 @@ b(3)`,
     it('runs members used as values', () => {
         expect(
             evaluate(
-                lowered(`fn a(n) { if dup(~n) == 0 then 0 else {
+                lowered(`fn a(n) { if n == 0 then 0 else {
  let f = b
  f(n - 1) } }
 fn b(n) { apply(a, n) }
@@ -1059,7 +1018,7 @@ a(5)`),
     });
 
     it('gives a use every type argument, ones no signature shows included', () => {
-        const program = lowered(`fn a(n) { if dup(~n) == 0 then 0 else b([], n - 1) }
+        const program = lowered(`fn a(n) { if n == 0 then 0 else b([], n - 1) }
 fn b(xs, n) {
  let _ = xs
  a(n) }
@@ -1070,7 +1029,7 @@ fn b(xs, n) {
 
     it('makes one instance of each member for each type', () => {
         const result = specialize(
-            lowered(`fn a(x, n) { if dup(~n) == 0 then x else b(x, n - 1) }
+            lowered(`fn a(x, n) { if n == 0 then x else b(x, n - 1) }
 fn b(y, n) { c(y, n) }
 fn c(z, n) { a(z, n) }
 (a(1, 3), a(2, 3), c("s", 1))`),
@@ -1082,10 +1041,10 @@ fn c(z, n) { a(z, n) }
 
     it('rejects a cycle that asks for a new type at each turn', () => {
         const program = structuredClone(
-            lowered(`a :: (x) => Float
-fn a(x) { b(x) }
-b :: (y) => Float
-fn b(y) { a(y) }
+            lowered(`a :: (mut x) => Float
+fn a(mut x) { b(x) }
+b :: (mut y) => Float
+fn b(mut y) { a(y) }
 a(1)`),
         ) as TypedProgram;
         // The front end cannot write this, so the use in `b` is forged to wrap its argument.
@@ -1160,7 +1119,7 @@ a(1)`),
             const use = useOf(unitOf(p, 'b'), 'a');
             if (use.instance.type.tag !== 'fn') throw Error('Expected a function');
             const [first] = use.instance.type.args;
-            if (first?.tag === 'plain') first.mode = 'shared';
+            if (first?.tag === 'plain') delete first.mode;
             use.out.type = { tag: 'plain', value: use.instance.type };
         });
         // A row argument must still lack what the signature says.
@@ -1179,7 +1138,7 @@ a(1)`),
     });
 
     it('does not let membership hide an effect', () => {
-        const program = lowered(`fn a(n) { if dup(~n) == 0 then throw Done else b(n - 1) }
+        const program = lowered(`fn a(n) { if n == 0 then throw Done else b(n - 1) }
 fn b(n) { a(n) }
 fn run() { try { a(2) } catch { Done -> 1 } }
 run()`);
@@ -1192,17 +1151,17 @@ run()`);
 });
 
 /** Every code a source is refused with, in the order reported. */
-const sourceCodes = (source: string, mode?: Mode) => {
+const sourceCodes = (source: string, mode?: 'pure' | 'dual') => {
     try {
-        checkSource(source, { mode });
+        checkSource(source, { pure: mode === 'pure' });
     } catch (error) {
         if (error instanceof CompileError) return error.diagnostics.map((d) => d.code);
         throw error;
     }
     return [];
 };
-const reports = (source: string, mode?: Mode) =>
-    runTests(source, { mode }).map(
+const reports = (source: string, mode?: 'pure' | 'dual') =>
+    runTests(source, { pure: mode === 'pure' }).map(
         ({ name, failure }) => `${name}: ${failure ? failure.code : 'ok'}`,
     );
 
@@ -1231,13 +1190,15 @@ fn negated(w) {
                 `${family}\nvalue(Expr.Neg(Of(Num(3))))`,
                 `value(Expr.Neg(Of(Num(3))))\n${functions}\n${types.reverse().join('\n')}`,
             ])
-                expect(executeTypedProgram(checkSource(source, { mode }))).toBe(-3);
+                expect(executeTypedProgram(checkSource(source, { pure: mode === 'pure' }))).toBe(
+                    -3,
+                );
     });
 
     it('gives the same result from source and from its items', () => {
         const source = `(even(4), odd(4))
-fn even(n) { if dup(~n) == 0 then true else odd(n - 1) }
-fn odd(n) { if dup(~n) == 0 then false else even(n - 1) }`;
+fn even(n) { if n == 0 then true else odd(n - 1) }
+fn odd(n) { if n == 0 then false else even(n - 1) }`;
         const fromItems = checkTypedFile(items(source) as never).program;
         const fromSource = checkSource(source);
         // The items are checked by a bare checker, whose identities are `unit/definition/<name>`.
@@ -1269,9 +1230,9 @@ ${quietly('say("three")')}`),
     it('lets a test use helpers written after it, each test alone', () => {
         expect(
             reports(`test "before" { assertEqual(even(4), true) }
-fn even(n) { if dup(~n) == 0 then true else odd(n - 1) }
+fn even(n) { if n == 0 then true else odd(n - 1) }
 test "between" { assertEqual(odd(3), true) }
-fn odd(n) { if dup(~n) == 0 then false else even(n - 1) }`),
+fn odd(n) { if n == 0 then false else even(n - 1) }`),
         ).toEqual(['before: ok', 'between: ok']);
     });
 
@@ -1357,10 +1318,7 @@ describe('rejects blocks with groups', () => {
 
     it('fails when the last group is accepted', () => {
         expect(
-            block(
-                'type-mismatch',
-                'fn a(n) { if dup(~n) == 0 then 0 else b(n - 1) }\nfn b(n) { a(n) }',
-            ),
+            block('type-mismatch', 'fn a(n) { if n == 0 then 0 else b(n - 1) }\nfn b(n) { a(n) }'),
         ).toBe('accepted');
     });
 
@@ -1406,18 +1364,18 @@ describe('mutual recursion on the backends', () => {
  * been checked yet. Each member's errors must be its own, whichever body is written first.
  */
 describe('errors through closures and `try` in a group', () => {
-    const test = (n: string) => `if dup(~n) == 0`.replace('n', n);
+    const test = (n: string) => `if n == 0`.replace('n', n);
     /** `a` throws `first` at zero and otherwise does `rest`. */
     const a = (first: string, rest: string) =>
         `fn a(n) { ${test('n')} then ${first} else { ${rest} } }`;
     /** `b` throws each of `errors` at some count, and otherwise calls `a`. */
     const b = (...errors: string[]) =>
         `fn b(n) { ${errors.reduceRight(
-            (rest, error, i) => `if dup(~n) == ${i} then throw ${error} else { ${rest} }`,
+            (rest, error, i) => `if n == ${i} then throw ${error} else { ${rest} }`,
             'a(n - 1)',
         )} }`;
     const closure = (body: string) => `let f = fn (x) { ${body} }\n f(n - 1)`;
-    const throwing = (errors: string, result = 'Int') => `(Int) ={[${errors}], ![]}> ${result}`;
+    const throwing = (errors: string, result = 'Int') => `(Int) ={[${errors}], ![]}> mut ${result}`;
 
     it.each<[string, string, string, Record<string, string>]>([
         [
@@ -1472,7 +1430,7 @@ describe('errors through closures and `try` in a group', () => {
             'a catch of what nothing throws',
             a('0', 'try { b(n - 1) } catch { Bad -> 0 }'),
             'fn b(n) { a(n) }',
-            { a: '(Int) ={![]}> Int', b: '(Int) ={![]}> Int' },
+            { a: '(Int) ={![]}> mut Int', b: '(Int) ={![]}> mut Int' },
         ],
         [
             'a caught value thrown on',
@@ -1490,19 +1448,19 @@ describe('errors through closures and `try` in a group', () => {
             'a closure that a member returns',
             'fn a(n) { fn (x) { b(x) } }',
             `fn b(n) { ${test('n')} then throw Mine else {\n let f = a(0)\n f(n - 1) } }`,
-            { a: '(Int) ={![]}> (Int) ={[Mine], ![]}> a', b: throwing('Mine', 'a') },
+            { a: '(Int) ={![]}> mut (Int) ={[Mine], ![]}> mut a', b: throwing('Mine', 'a') },
         ],
         [
             'a closure over a callback',
             `fn a(h, n) { ${test('n')} then h() else {\n let f = fn (x) { b(h, x) }\n f(n - 1) } }`,
             `fn b(g, n) { ${test('n')} then throw Mine else a(g, n - 1) }`,
             {
-                a: '(() ={a, [...b], !e}> c, Int) ={a, [Mine, ...b], !e}> c',
-                b: '(() ={a, [...b], !e}> c, Int) ={a, [Mine, ...b], !e}> c',
+                a: '(() ={a, [...b], !e}> mut c, Int) ={a, [Mine, ...b], !e}> mut c',
+                b: '(() ={a, [...b], !e}> mut c, Int) ={a, [Mine, ...b], !e}> mut c',
             },
         ],
     ])('gives the same types in either order through %s', (_, first, second, expected) => {
-        bothGive(first, second, pureMode, expected);
+        bothGive(first, second, expected);
         for (const source of orders(first, second)) {
             const { checker, checked } = schedule(source);
             verifyTypedProgram(
@@ -1520,7 +1478,7 @@ describe('errors through closures and `try` in a group', () => {
         const members = [
             a('throw Mine', closure('b(x)')),
             'fn b(n) { try { c(n) } catch { Cee -> 0 } }',
-            'fn c(n) { if dup(~n) == 0 then throw Cee else { if dup(~n) == 1 then throw Mine else a(n - 1) } }',
+            'fn c(n) { if n == 0 then throw Cee else { if n == 1 then throw Mine else a(n - 1) } }',
         ];
         for (const order of [
             [0, 1, 2],
@@ -1559,7 +1517,6 @@ describe('errors through closures and `try` in a group', () => {
         bothSay(
             `a :: (Int) ={[Mine]}> Int\n${a('throw Mine', closure('b(x)'))}`,
             b('More'),
-            pureMode,
             'undeclared-throw',
         );
         // A case that only a later body throws is not handled.
@@ -1574,7 +1531,6 @@ describe('errors through closures and `try` in a group', () => {
         bothSay(
             a('0', 'try { b(n - 1) } catch { Bad(k) -> k + 1 }'),
             b('Bad("x")'),
-            pureMode,
             'type-mismatch',
         );
         // Nothing waits for a spawned task, and a cleanup cannot throw.
@@ -1586,7 +1542,7 @@ describe('errors through closures and `try` in a group', () => {
                 groupFailure(source).code,
             );
         for (const source of orders(
-            a('0', 'let x = 1\n {let f = ~{lens v <- x\n let k = b(n - 1)\n x := v}\n ()}\n x'),
+            a('0', 'let mut x = 1\n {let f = ~{lens v <- x\n let k = b(n - 1)\n x := v}\n ()}\n x'),
             b('Mine'),
         ))
             expect(['undeclared-throw', 'throw-in-cleanup']).toContain(groupFailure(source).code);
@@ -1601,16 +1557,11 @@ describe('errors through closures and `try` in a group', () => {
             'let mut f = fn () { b(n) }\n let mut k = f()',
             'let mut k = try { b(n) } catch { Other -> 1 }',
         ]) {
-            bothSay(held(call), caller('throw Stop'), dualMode, 'unrestored-lens-on-throw');
-            bothGive(held(call), caller('0'), dualMode, {});
+            bothSay(held(call), caller('throw Stop'), 'unrestored-lens-on-throw');
+            bothGive(held(call), caller('0'), {});
         }
         // What the `try` catches never leaves the lens empty.
-        bothGive(
-            held('let mut k = try { b(n) } catch { Other -> 1 }'),
-            caller('throw Other'),
-            dualMode,
-            {},
-        );
+        bothGive(held('let mut k = try { b(n) } catch { Other -> 1 }'), caller('throw Other'), {});
 
         const linear = `type linear T := Int
 fn done(mut t) { match t { mut T.(n) -> n } }
@@ -1620,8 +1571,8 @@ fn a(n) {
  let mut k = f()
  done(t) + k }`;
         const other = (end: string) => `fn b(n) { if n == 0 then ${end} else a(n - 1) }`;
-        bothSay(linear, other('throw Stop'), dualMode, 'linear-live-at-throw');
-        bothGive(linear, other('0'), dualMode, {});
+        bothSay(linear, other('throw Stop'), 'linear-live-at-throw');
+        bothGive(linear, other('0'), {});
     });
 
     it('verifies a row variable thrown where it is one part of the errors', () => {

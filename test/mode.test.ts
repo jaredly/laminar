@@ -1,6 +1,5 @@
 import { expect, it } from 'bun:test';
 import { CompileError, checkSource } from './backend/checked-source.ts';
-import { declaredMode } from '../src/frontend/mode.ts';
 
 const failure = (work: () => unknown): CompileError => {
     try {
@@ -12,42 +11,39 @@ const failure = (work: () => unknown): CompileError => {
     throw Error('Expected a compile error');
 };
 
-const program = 'fn inc(x) {x + 1}\ninc(2)';
-
-it('compiles in pure mode by default, requested or declared', () => {
-    const units = (source: string, mode?: 'pure' | 'dual') =>
-        checkSource(source, { mode }).units.length;
-    expect(units(program)).toBe(2);
-    expect(units(program, 'pure')).toBe(2);
-    expect(units(`// laminar: pure\n${program}`)).toBe(2);
-    expect(units(`\n  // laminar: pure\n${program}`, 'pure')).toBe(2);
+it('treats former language directives as ordinary comments', () => {
+    for (const name of ['pure', 'dual', 'unknown']) {
+        const source = `// laminar: ${name}\n{let mut x = 1\nx}`;
+        expect(() => checkSource(source)).not.toThrow();
+        expect(failure(() => checkSource(source, { pure: true })).code).toBe('pure-syntax');
+    }
 });
 
-it('reads the mode pragma only from the first non-blank line', () => {
-    expect(declaredMode(program)).toBeUndefined();
-    expect(declaredMode(`// laminar: dual\n${program}`)).toBe('dual');
-    expect(declaredMode(`// a comment\n// laminar: dual\n${program}`)).toBeUndefined();
-    expect(declaredMode(`// laminar: wat\n${program}`)).toEqual({ invalid: 'wat' });
-});
-
-it('rejects an unknown pragma mode', () => {
-    const error = failure(() => checkSource(`// laminar: wat\n${program}`));
-    expect([error.stage, error.code]).toEqual(['usage', 'unknown-mode']);
-});
-
-it('never mixes languages: a pragma must agree with the requested mode', () => {
-    const error = failure(() => checkSource(`// laminar: pure\n${program}`, { mode: 'dual' }));
-    expect([error.stage, error.code]).toEqual(['usage', 'mode-mismatch']);
-});
-
-it('accepts dual mode, requested or declared', () => {
-    expect(checkSource(program, { mode: 'dual' }).units.length).toBe(2);
-    expect(checkSource(`// laminar: dual\n${program}`).units.length).toBe(2);
-});
-
-it('reserves mut and linear in every mode', () => {
+it('reserves mut and linear', () => {
     for (const word of ['mut', 'linear']) {
         const error = failure(() => checkSource(`fn f(${word}) ${word}\nf(1)`));
         expect([error.stage, error.code]).toEqual(['parse', 'syntax']);
     }
+});
+
+it('uses shared plain bindings by default and consumes them under pure syntax', () => {
+    const source = '{ let n = 6\n n + n }';
+    expect(() => checkSource(source)).not.toThrow();
+    expect(failure(() => checkSource(source, { pure: true })).code).toBe('use-after-move');
+});
+
+it('rejects the removed --mode flag', () => {
+    const result = Bun.spawnSync(
+        [
+            process.execPath,
+            'cli/laminar.ts',
+            'check',
+            'examples/pure/1-plain-fns.lm',
+            '--mode',
+            'pure',
+        ],
+        { cwd: import.meta.dir + '/..' },
+    );
+    expect(result.exitCode).not.toBe(0);
+    expect(result.stderr.toString()).toContain('Unknown option --mode');
 });

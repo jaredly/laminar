@@ -95,9 +95,7 @@ describe('the export boundary rejects what the runtime cannot own', () => {
         return 'accepted';
     };
     test('a throwing definition', () =>
-        expect(
-            rejection('// laminar: dual\nfn f(n) { if n > 5 then throw Big else n * 1 }', 'f'),
-        ).toBe('ts-export'));
+        expect(rejection('fn f(n) { if n > 5 then throw Big else n * 1 }', 'f')).toBe('ts-export'));
     test('a definition with dependencies', () =>
         expect(rejection('fn f() { #a }', 'f')).toBe('ts-export'));
     test('a lens parameter', () =>
@@ -218,7 +216,7 @@ describe('the shared corpus can select the TypeScript backend', () => {
     test('host output', async () => {
         await expectRun(
             'ts',
-            '// laminar: dual\nfn recordOutput(text) {try {print(text)} catch {IoError(_) -> ()}}\nrecordOutput("hi")\n1',
+            'fn recordOutput(text) {try {print(text)} catch {IoError(_) -> ()}}\nrecordOutput("hi")\n1',
             { expected: 1, output: 'hi\n' },
         );
     }, 120_000);

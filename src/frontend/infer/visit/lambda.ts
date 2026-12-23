@@ -16,7 +16,7 @@ import {
     type Hint,
 } from '../../hints.ts';
 import type { Spot } from '../../mismatch.ts';
-import { parameterLensMode, writesOwnedLens } from '../lens-mode.ts';
+import { parameterLensMode } from '../lens-mode.ts';
 import {
     WRITE_LENS,
     OWNED,
@@ -199,13 +199,12 @@ export function lambda(
         entry: functionEntry,
         exit: trapped ? [] : functionRoots.map((r) => ctx.ownership.state(r)),
     });
-    if (ctx.options.linearTypes) {
-        const accepting = () => acceptingParameters(ctx, n, args, params.ids, sub, branchStart);
-        // What a member hands another counts once that one is shown to take it.
-        if (n === ctx.rootFunction && ctx.group.mutual) ctx.rootAccepting = accepting;
-        else ctx.ownership.callsOnce.set(n, accepting());
-    }
-    const capture = closureCapture(ctx, lensEnds, captureTypes, stateTypes);
+    const accepting = () => acceptingParameters(ctx, n, args, params.ids, sub, branchStart);
+    // What a member hands another counts once that one is shown to take it.
+    if (n === ctx.rootFunction && ctx.group.mutual) ctx.rootAccepting = accepting;
+    else ctx.ownership.callsOnce.set(n, accepting());
+    const capture =
+        closureCapture(ctx, lensEnds, captureTypes, stateTypes) ?? (n.once ? 'state' : undefined);
     leaveClosure(ctx, n, frame, result, ofResult);
     return fn(
         args,
@@ -240,7 +239,7 @@ function captureLenses(
         );
         const b = ctx.lookup(env, name, n.loc);
         if (b.scheme) continue;
-        if (!ctx.options.linearTypes || !ctx.ownership.isOwnedLens(b))
+        if (!ctx.ownership.isOwnedLens(b))
             ctx.error(
                 'borrowed-capture',
                 (firstUses.get(name) as Spot | undefined)?.loc ?? n.loc,
@@ -527,12 +526,10 @@ function restateParameter(
     const declared = written?.type === 'mut' ? written.value : written;
     if (
         declared &&
-        ((ctx.options.linearTypes && writesFunction(declared)) ||
+        (writesFunction(declared) ||
             (declared.type === 'fn' &&
                 (declared.args.some(
-                    (t) =>
-                        t.type === 'mut' ||
-                        (t.type === 'lens' && writesOwnedLens(ctx.options.linearTypes, t)),
+                    (t) => t.type === 'mut' || (t.type === 'lens' && t.access === 'own'),
                 ) ||
                     statesNeeds(declared))))
     )
@@ -540,9 +537,8 @@ function restateParameter(
 }
 
 /**
- * In dual mode a written lens type says what the lens may do and who ends it, which has to be
- * what the definition says. The unification of the two leaves modes out, as pure mode, whose
- * spellings say less, needs.
+ * A written lens type says what the lens may do and who ends it, which has to be what the
+ * definition says. The unification of the two leaves modes out.
  */
 function sameLens(
     ctx: InferVisitContext,
@@ -551,7 +547,7 @@ function sameLens(
     annotated: FlowTy,
     loc: number,
 ): void {
-    if (!ctx.options.linearTypes || is.tag !== 'flow' || annotated.tag !== 'flow') return;
+    if (is.tag !== 'flow' || annotated.tag !== 'flow') return;
     const [own, said] = [ctx.solver.lensMode(is.lensMode), ctx.solver.lensMode(annotated.lensMode)];
     if (own === said || own === 'unknown' || said === 'unknown') return;
     const spelled = { read: '`~`', write: '`mut ~`', own: '`own ~`' };
@@ -726,14 +722,12 @@ function closureCapture(
     captureTypes: Ty[],
     stateTypes: Ty[],
 ): Capture | undefined {
-    return !ctx.options.linearTypes
-        ? undefined
-        : lensEnds.length > 0 ||
-            captureTypes.some((t) => isLinear(ctx.solver.resolve(t), ctx.nominal.declaredLinear))
-          ? 'linear'
-          : stateTypes.some((t) => mayChange(ctx, ctx.solver.resolve(t)))
-            ? 'state'
-            : undefined;
+    return lensEnds.length > 0 ||
+        captureTypes.some((t) => isLinear(ctx.solver.resolve(t), ctx.nominal.declaredLinear))
+        ? 'linear'
+        : stateTypes.some((t) => mayChange(ctx, ctx.solver.resolve(t)))
+          ? 'state'
+          : undefined;
 }
 
 /** Put back what the code around the closure had, once the closure's own has been settled. */

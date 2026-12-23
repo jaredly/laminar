@@ -5,7 +5,6 @@ import { grammar } from '../src/frontend/laminar-parser.ts';
 import type { Decl, FlatItem, Linear, TypeDecl } from '../src/frontend/ast.ts';
 import { Checker } from '../src/frontend/check.ts';
 import { checkSource } from './backend/checked-source.ts';
-import { dualMode } from '../src/frontend/mode.ts';
 import { TypeDiagnostic } from '../src/frontend/types.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
@@ -18,9 +17,8 @@ const code = (source: string) => {
     const checker = new Checker(
         undefined,
         undefined,
-        dualMode,
-        internalOutputBindings(true),
-        needsLegacyTaskBindings(source) ? legacyTaskSelection(true) : undefined,
+        internalOutputBindings(),
+        needsLegacyTaskBindings(source) ? legacyTaskSelection() : undefined,
     );
     let declaration: Decl | undefined;
     try {
@@ -295,8 +293,7 @@ it('passes a linear closure only to a function that consumes it', () => {
 
 it('carries exactly-once callback evidence through function values', () => {
     const source = (bind: string) =>
-        `// laminar: dual
-type linear Token := Int
+        `type linear Token := Int
 fn finish(mut t) { match t { mut Token.(n) -> n } }
 fn run(mut f) { f() }
 fn maybe(mut f) { if true then f() else 0 }
@@ -431,10 +428,10 @@ it('keeps callback evidence on schemes imported by another checker', () => {
         if (parsed.type === 'failure') throw Error('Syntax');
         return parsed.value as Linear;
     };
-    const first = new Checker(undefined, 'first', dualMode);
+    const first = new Checker(undefined, 'first');
     for (const source of ['fn run(mut f) { f() }', 'fn maybe(mut f) { if true then f() else 0 }'])
         first.publish(first.check(parse(source)));
-    const second = new Checker(first.definitions, 'second', dualMode);
+    const second = new Checker(first.definitions, 'second');
     second.addType(parse('type linear Fd := Int') as unknown as TypeDecl);
     const call = (name: string) =>
         parse(`{
@@ -540,7 +537,7 @@ it('runs a move on the reference evaluator', () => {
     let output = '';
     executeTypedProgram(
         checkSource(`${printing}handle("a", ~connection(1))`, {
-            serviceBindings: internalOutputBindings(true),
+            serviceBindings: internalOutputBindings(),
         }),
         {
             stdout: (text) => (output += text),
@@ -550,12 +547,11 @@ it('runs a move on the reference evaluator', () => {
 });
 
 it('verifies in typed IR that each owned lens ends exactly once', () => {
-    const source = `// laminar: dual
-${net}fn choose(flag, own ~c) { if flag then handle("a", ~c) else () }
+    const source = `${net}fn choose(flag, own ~c) { if flag then handle("a", ~c) else () }
 { try {choose(true, ~connection(1))} catch {_ -> ()} }`;
     const forged = (edit: (cleanup: { kind: string }[]) => void) => {
         const program = structuredClone(
-            checkSource(source, { serviceBindings: internalOutputBindings(true) }),
+            checkSource(source, { serviceBindings: internalOutputBindings() }),
         );
         const unit = program.units.find((u) => u.definition?.endsWith('%40choose'))!;
         const branch = unit.functions[0].body.instructions.find((i) => i.op === 'case')!;
@@ -574,8 +570,4 @@ ${net}fn choose(flag, own ~c) { if flag then handle("a", ~c) else () }
         ),
     ).toThrow();
     expect(forged((c) => c.push({ ...c.find((a) => a.kind === 'end')! }))).toThrow();
-});
-
-it('keeps pure mode as it was', () => {
-    expect(() => checkSource('fn f(n) {let mut m = n\n m}\n1')).toThrow();
 });

@@ -90,8 +90,8 @@ describe('numeric types', () => {
 
     it('makes a number nothing decides an Int, so specialization can still bound it', () => {
         const sources = [
-            '// laminar: dual\nfn f() {\n let unused = fn (a, b) { a < b }\n 1\n }\n{f()}',
-            '// laminar: dual\nfn f() {\n let unused = fn (a) { a + a }\n 1\n }\n{f()}',
+            'fn f() {\n let unused = fn (a, b) { a < b }\n 1\n }\n{f()}',
+            'fn f() {\n let unused = fn (a) { a + a }\n 1\n }\n{f()}',
         ];
         for (const source of sources)
             for (const target of [cTestTarget('test'), goTarget('test')]) {

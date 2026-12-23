@@ -1,5 +1,5 @@
-fn f(count) {
-    let a = 1
+fn f(mut count) {
+    let mut a = 1
     cout + a
 }
 

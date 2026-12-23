@@ -15,12 +15,12 @@ import { checkedEntry } from '../backend/checked-entry.ts';
 import { captureReviewArtifacts, reviewMetrics } from './capture-stage7.ts';
 
 for (const [name, source] of [
-    ['scalar-native', 'fn plus(x) {!x + 1}\nplus(2)'],
-    ['incoming-lens', 'fn inc(~x) {x := x + 1}\n{let x = 2\ninc(~x)\nx}'],
-    ['checked-cleanup', 'try {throw Boom(7)} catch {Boom(n) -> n}'],
+    ['scalar-native', 'fn plus(mut x) {!x + 1}\nplus(2)'],
+    ['incoming-lens', 'fn inc(~x) {x := x + 1}\n{let mut x = 2\ninc(~x)\nx}'],
+    ['checked-cleanup', 'try {throw Boom(7)} catch {mut Boom(n) -> n}'],
     [
         'scoped-restoration',
-        'fn shifted(~x) ~{lens v <- x + 2\n x := v - 2}\n{let x = 1\nshifted(~x) := 5\nx}',
+        'fn shifted(~x) ~{lens v <- x + 2\n x := v - 2}\n{let mut x = 1\nshifted(~x) := 5\nx}',
     ],
 ] as const) {
     test(`${name}: optimized print fixture agrees across inspection backends`, () => {
@@ -37,7 +37,7 @@ for (const [name, source] of [
 }
 
 test('compatibility expansion resolves fresh-ID collisions deterministically with source origins', () => {
-    const canonical = optimizeTypedProgram(checkSource('fn plus(x) {!x + 1}\nplus(2)'));
+    const canonical = optimizeTypedProgram(checkSource('fn plus(mut x) {!x + 1}\nplus(2)'));
     for (const op of ['native', 'scalar-read'] as const) {
         const body = structuredClone(canonical.body);
         const instructions: Instruction[] = [];
@@ -64,7 +64,7 @@ test('compatibility expansion resolves fresh-ID collisions deterministically wit
 });
 
 test('printed facts ignore DTO property insertion order throughout the graph', () => {
-    const source = 'fn inc(~x) {x := x + 1}\n{let x = 2\ninc(~x)\nx}';
+    const source = 'fn inc(~x) {x := x + 1}\n{let mut x = 2\ninc(~x)\nx}';
     const original = checkSource(source);
     const reordered = structuredClone(original);
     for (const node of graphNodes(reordered)) {

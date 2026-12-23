@@ -72,7 +72,6 @@ const request = (
     sourceId: file,
     target,
     typeErrors: 'strict',
-    mode: 'dual',
     ...extra,
 });
 

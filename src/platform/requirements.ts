@@ -70,7 +70,6 @@ export function platformRequirementChecker(
                         ? valueScheme(actual.scheme)
                         : actual.scheme;
                     const result = isCompatible(published, required, {
-                        linearTypes: checked.graph.policy.linearTypes,
                         allowEntryThrows: options.allowEntryThrows,
                         types: checked.root.interface.types,
                     });

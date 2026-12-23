@@ -55,18 +55,18 @@ it('short-circuits && and || and only runs the chosen branch', () => {
 });
 
 it('type-checks the sugar in both modes', () => {
-    for (const mode of ['pure', 'dual'] as const) {
-        for (const [source] of cases) expect(() => checkSource(source, { mode })).not.toThrow();
-        expect(() => checkSource('{if 1 then 2 else 3}', { mode })).toThrow();
-        expect(() => checkSource('{if true then 1 else true}', { mode })).toThrow();
-        expect(() => checkSource('{1 && true}', { mode })).toThrow();
-        expect(() => checkSource('{let if = 1\n if}', { mode })).toThrow();
+    for (const pure of [false, true]) {
+        for (const [source] of cases) expect(() => checkSource(source, { pure })).not.toThrow();
+        expect(() => checkSource('{if 1 then 2 else 3}', { pure })).toThrow();
+        expect(() => checkSource('{if true then 1 else true}', { pure })).toThrow();
+        expect(() => checkSource('{1 && true}', { pure })).toThrow();
+        expect(() => checkSource('{let if = 1\n if}', { pure })).toThrow();
     }
 });
 
 const execute = (source: string, name: 'native' | 'go'): string => {
     const target = detectTarget(name);
-    const compiled = compileSource(source, { target, mode: 'dual' });
+    const compiled = compileSource(source, { target });
     const directory = mkdtempSync(join(tmpdir(), 'laminar-sugar-'));
     try {
         const { command, args } = buildCompiled(compiled, target, {

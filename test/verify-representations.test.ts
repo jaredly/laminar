@@ -10,7 +10,7 @@ import { verifyRepresentations } from '../src/representations/verify-representat
 import { BackendDiagnostic } from '../src/backend/target.ts';
 import { cTestTarget } from './backend/test-target.ts';
 const target = cTestTarget('test');
-function fixture(text = 'fn id(x) x\n(id(1), id(true))') {
+function fixture(text = 'fn id(mut x) x\n(id(1), id(true))') {
     const generic = typedProgram(text);
     const source = specializeProgram(generic, target, [
         { unit: generic.units.at(-1)!.id, arguments: [] },
@@ -100,7 +100,8 @@ reject('missing root', (a) => {
 reject('missing entry', (a) => {
     a.entries.pop();
 });
-const lensText = 'fn inc(~(x, y)) {x := x + 1}\n{let a = 1\n let b = 2\n inc(~(a, b))\n (a, b)}';
+const lensText =
+    'fn inc(~(x, y)) {x := x + 1}\n{let mut a = 1\n let mut b = 2\n inc(~(a, b))\n (a, b)}';
 reject(
     'missing backing',
     (a) => {
@@ -156,14 +157,14 @@ it('rejects analysis paired with a different target', () => {
     expect(() => verifyRepresentations(changed, analysis)).toThrow('wrong-target');
 });
 for (const [label, text] of [
-    ['higher-order', 'fn apply(f, x) f(x)\nfn id(x) x\napply(id, 1)'],
+    ['higher-order', 'fn apply(mut f, mut x) f(x)\nfn id(mut x) x\napply(id, 1)'],
     [
         'returned lens',
-        'fn first(~(x, y)) ~x\n{let pair = ((1, 2), 3)\n first(~pair) := true\n pair}',
+        'fn first(~(x, y)) ~x\n{let mut pair = ((1, 2), 3)\n first(~pair) := true\n pair}',
     ],
     [
         'shape variants',
-        'fn inc(~(x, y)) {x := x + 1}\n{let pair = (1, 2)\n let a = 1\n let b = 2\n inc(~pair)\n inc(~(a, b))\n (pair, a, b)}',
+        'fn inc(~(x, y)) {x := x + 1}\n{let mut pair = (1, 2)\n let mut a = 1\n let mut b = 2\n inc(~pair)\n inc(~(a, b))\n (pair, a, b)}',
     ],
 ] as const)
     it(`verifies ${label} contracts`, () => {
@@ -171,7 +172,7 @@ for (const [label, text] of [
         expect(() => verifyRepresentations(source, analysis)).not.toThrow();
     });
 it('rejects unreachable variants even when each variant is individually valid', () => {
-    const generic = typedProgram('fn id(x) x\nid(1)\nid(true)');
+    const generic = typedProgram('fn id(mut x) x\nid(1)\nid(true)');
     const both = specializeProgram(
         generic,
         target,
@@ -194,7 +195,7 @@ reject(
         if (member.kind !== 'closure') throw Error('Expected closure member');
         member.captures = [];
     },
-    '{let x = 1\n let f = fn (()) x\n f(())}',
+    '{let mut x = 1\n let mut f = fn (()) x\n f(())}',
 );
 reject('missing variant result', (a) => {
     delete (a.variants[0] as any).result;
@@ -264,7 +265,7 @@ it('rejects a coherent thin substitute for an explicit scattered lens tuple', ()
 });
 it('rejects a same-type branch whose code is not a listed member', () => {
     const text =
-        'fn id(x) x\nfn other(x) x\n(other(1), {let b = true\nlet f = match b {true -> id; false -> id}\n f(1)})';
+        'fn id(mut x) x\nfn other(mut x) x\n(other(1), {let mut b = true\nlet mut f = match b {true -> id; false -> id}\n f(1)})';
     const { source: original, analysis } = fixture(text);
     const source = structuredClone(original);
     const other = source.instances.find((v) => v.source.endsWith('/other'))!;

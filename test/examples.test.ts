@@ -28,7 +28,6 @@ const play = (file: string, stdin = '', seed = 3, edit = (text: string) => text)
         sourceId: path,
         target: 'ts',
         typeErrors: 'strict',
-        mode: 'dual',
         resolveTarget: () => tsTarget('examples'),
     });
     const root = realpathSync(mkdtempSync(join(tmpdir(), 'laminar-example-')));

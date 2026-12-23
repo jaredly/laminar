@@ -1,1 +1,1 @@
-fn f(a, b) { {...a, ...b} }
+fn f(mut a, mut b) { {...a, ...b} }

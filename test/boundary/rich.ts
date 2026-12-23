@@ -46,7 +46,7 @@ fn recover(n) {
 
 throwOwn :: (U32) ={HostError}> U32
 fn throwOwn(n) {
-    if dup(~n) == 0 then n else throw BadRecord({code: n, message: "own"})
+    if n == 0 then n else throw BadRecord({code: n, message: "own"})
 }
 
 fatal :: () => ()
@@ -57,7 +57,7 @@ export const SECRET_MODULE = `
 type opaque Secret := { x: Int }
 impl Secret {
     make :: (Int) => Secret
-    fn make(x) { if dup(~x) < 0 then Secret.{x: 0} else Secret.{x: x} }
+    fn make(x) { if x < 0 then Secret.{x: 0} else Secret.{x: x} }
     reveal :: (Secret) => { x: Int }
     fn reveal(s) { let Secret.{x} = s\n {x: x} }
 }
@@ -79,20 +79,15 @@ const structuralRecords = (source: string): string =>
 export function buildRich(
     profile: 'c-native' | 'go-native' | 'wasm-direct-node' = 'c-native',
     target = profile === 'wasm-direct-node' ? wasmTarget() : cTarget,
-    mode: 'pure' | 'dual' = 'pure',
 ) {
     const fixture = buildBoundaryFixture({
         effectAliases: boundaryEffectAliases,
         root: '/app/main.lm',
         modules: {
             '/app/main.lm': MAIN_MODULE,
-            '/app/Host.lm': (() => {
-                const source =
-                    mode === 'dual' ? HOST_MODULE.replace('dup(~n)', 'dup(n)') : HOST_MODULE;
-                return profile === 'wasm-direct-node' ? structuralRecords(source) : source;
-            })(),
-            '/app/Secret.lm':
-                mode === 'dual' ? SECRET_MODULE.replace('dup(~x)', 'dup(x)') : SECRET_MODULE,
+            '/app/Host.lm':
+                profile === 'wasm-direct-node' ? structuralRecords(HOST_MODULE) : HOST_MODULE,
+            '/app/Secret.lm': SECRET_MODULE,
         },
         operations: [
             { module: '/app/Host.lm', name: 'Host.transform', ownerId: 'fixture' },
@@ -108,7 +103,6 @@ export function buildRich(
         ],
         profile,
         target,
-        mode,
     });
     fixture.spec.bindings = {
         kind: 'parsed',

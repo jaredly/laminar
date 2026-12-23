@@ -1,5 +1,5 @@
 fn f() {
-    let p = {age: 1}
+    let mut p = {age: 1}
     {...p, age = "old"}
 }
 

@@ -45,22 +45,22 @@ type Case = {
     native?: false;
 };
 
-const bad = `bad :: (Int) => Int
-fn bad(x) { "no" }
+const bad = `bad :: (mut Int) => mut Int
+fn bad(mut x) { "no" }
 `;
-const badNullary = `bad :: () ={x: Int}> Int
+const badNullary = `bad :: () ={x: Int}> mut Int
 fn bad() { "no" }
 `;
 /** A mutual group in which only `odd` is wrong. */
-const parity = `even :: (Int) => Bool
-fn even(n) {
+const parity = `even :: (mut Int) => mut Bool
+fn even(mut n) {
     match !n {
         0 -> true
         _ -> odd(n - 1)
     }
 }
-odd :: (Int) => Bool
-fn odd(n) {
+odd :: (mut Int) => mut Bool
+fn odd(mut n) {
     match !n {
         0 -> "x"
         _ -> even(n - 1)
@@ -89,43 +89,43 @@ bad(arg())`,
     'function value that is never called': {
         source: `${bad}fn get() { bad }
 {
-    let f = get()
+    let mut f = get()
     3
 }`,
         diagnostics: mismatch,
     },
     'function value that is called': {
-        source: `${bad}fn use(f) { f(1) }
+        source: `${bad}fn use(mut f) { f(1) }
 use(bad)`,
         diagnostics: mismatch,
         trap: 'type-mismatch',
     },
     'broken higher-order function': {
-        source: `bad :: ((Int) => Int) => Int
-fn bad(f) { "no" }
-fn inc(x) { x + 1 }
+        source: `bad :: (mut (mut Int) => mut Int) => mut Int
+fn bad(mut f) { "no" }
+fn inc(mut x) { x + 1 }
 bad(inc)`,
         diagnostics: mismatch,
         trap: 'type-mismatch',
     },
     'refutable parameters are not inspected': {
-        source: `bad :: ((Int, Int)) => Int
-fn bad((a, b)) { "no" }
+        source: `bad :: (mut (Int, Int)) => mut Int
+fn bad(mut (a, b)) { "no" }
 bad((1, 2))`,
         diagnostics: mismatch,
         trap: 'type-mismatch',
     },
     'unused generic': {
-        source: `bad :: (a, b) => a\nfn bad(x, y) { y }\n1`,
+        source: `bad :: (mut a, mut b) => mut a\nfn bad(mut x, mut y) { y }\n1`,
         diagnostics: mismatch,
     },
     'called generic at two types': {
-        source: `bad :: (a) => a
-fn bad(x) { 1 + true }
+        source: `bad :: (mut a) => mut a
+fn bad(mut x) { 1 + true }
 fn go() {
     match false {
         true -> {
-            let s = bad("s")
+            let mut s = bad("s")
             bad(1)
         }
         false -> 2
@@ -135,8 +135,8 @@ go()`,
         diagnostics: mismatch,
     },
     'declared throws': {
-        source: `bad :: (Int) ={[Boom]}> Int
-fn bad(x) { "no" }
+        source: `bad :: (mut Int) ={[Boom]}> mut Int
+fn bad(mut x) { "no" }
 fn go() {
     try { bad(1) } catch { Boom -> 2 }
 }
@@ -145,7 +145,7 @@ go()`,
         trap: 'type-mismatch',
     },
     'declared needs, held by a caller with more': {
-        source: `${badNullary}fn use(f) { #y + f() }
+        source: `${badNullary}fn use(mut f) { #y + f() }
 fn go() {
     inject x = 1
     inject y = 2
@@ -157,10 +157,10 @@ go()`,
         linear: false,
     },
     'lens argument': {
-        source: `bad :: (~String) => Int
+        source: `bad :: (~String) => mut Int
 fn bad(~x) { "no" }
 fn go() {
-    let a = "a"
+    let mut a = "a"
     bad(~a)
 }
 go()`,
@@ -169,10 +169,10 @@ go()`,
     },
     'lens result': {
         source: `bad :: (~String) => ~String
-fn bad(~x) { ~{ let y = 1 + true
+fn bad(~x) { ~{ let mut y = 1 + true
     x } }
 fn go() {
-    let a = "a"
+    let mut a = "a"
     {
         let m = ~bad(~a)
         m := "z"
@@ -185,8 +185,8 @@ go()`,
         trap: 'type-mismatch',
     },
     'self recursion': {
-        source: `f :: (Int) => Int
-fn f(n) {
+        source: `f :: (mut Int) => mut Int
+fn f(mut n) {
     match !n {
         0 -> "x"
         _ -> f(n - 1)
@@ -251,7 +251,7 @@ fine()`,
         absent: ['bad', 'user', 'other'],
     },
     'signed user of a poisoned definition is a stub': {
-        source: `${inferred}user :: () => Int
+        source: `${inferred}user :: () => mut Int
 fn user() { bad() }
 fn go() {
     match false {
@@ -264,33 +264,33 @@ go()`,
         absent: ['bad'],
     },
     'calling that stub reports the original cause': {
-        source: `${inferred}user :: () => Int
+        source: `${inferred}user :: () => mut Int
 fn user() { bad() }
 user()`,
         diagnostics: mismatch,
         trap: 'type-mismatch',
     },
     'recursive group without signatures': {
-        source: `fn ping(n) {
+        source: `fn ping(mut n) {
     match !n {
         0 -> 1 + true
         _ -> pong(n - 1)
     }
 }
-fn pong(n) { ping(n) }
+fn pong(mut n) { ping(n) }
 2`,
         diagnostics: mismatch,
         absent: ['ping', 'pong'],
     },
     'recursive group with one signature': {
-        source: `ping :: (Int) => Int
-fn ping(n) {
+        source: `ping :: (mut Int) => mut Int
+fn ping(mut n) {
     match !n {
         0 -> 1 + true
         _ -> pong(n - 1)
     }
 }
-fn pong(n) { ping(n) }
+fn pong(mut n) { ping(n) }
 ping(1)`,
         diagnostics: mismatch,
         trap: 'type-mismatch',
@@ -298,12 +298,12 @@ ping(1)`,
     'unused failed type': { source: `${badType}1`, diagnostics: ['unknown-type'] },
     'definitions that mention a failed type': {
         source: `${badType}type Holds := Bad
-fn make(x) { Bad.(x) }
-take :: (Holds) => Int
-fn take(x) { 1 }
-body :: () => Int
+fn make(mut x) { Bad.(x) }
+take :: (mut Holds) => mut Int
+fn take(mut x) { 1 }
+body :: () => mut Int
 fn body() {
-    let x = Bad.(1)
+    let mut x = Bad.(1)
     2
 }
 fn fine() { 4 }
@@ -317,13 +317,13 @@ fine()`,
         trap: 'unknown-type',
     },
     'unknown type in a signature': {
-        source: `bad :: (Nope) => Int\nfn bad(x) { 1 }\nbad(1)`,
+        source: `bad :: (mut Nope) => mut Int\nfn bad(mut x) { 1 }\nbad(1)`,
         diagnostics: ['unknown-type'],
         trap: 'unknown-type',
         absent: ['bad'],
     },
     'signature of the wrong arity': {
-        source: `bad :: (Int) => Int\nfn bad(x, y) { 1 }\n1`,
+        source: `bad :: (mut Int) => mut Int\nfn bad(mut x, mut y) { 1 }\n1`,
         diagnostics: ['arity-mismatch'],
         absent: ['bad'],
     },
@@ -333,13 +333,13 @@ fine()`,
         absent: ['a'],
     },
     'duplicate definition, used before the second': {
-        source: `a :: () => Int\nfn a() { 1 }\nfn use() { a() }\na :: () => Int\nfn a() { 2 }\nuse()`,
+        source: `a :: () => mut Int\nfn a() { 1 }\nfn use() { a() }\na :: () => mut Int\nfn a() { 2 }\nuse()`,
         diagnostics: ['duplicate-definition'],
         trap: 'duplicate-definition',
         absent: ['a', 'use'],
     },
     'a definition named as a builtin': {
-        source: `fn fst(x) { x }\n1`,
+        source: `fn fst(mut x) { x }\n1`,
         diagnostics: ['duplicate-definition'],
     },
     'failing entry expression': {
@@ -371,12 +371,11 @@ T.two()`,
 Object.assign(cases, missing);
 
 /** Stage 4: only the expression that is wrong traps. */
-const say = `fn say(s) {
+const say = `fn say(mut s) {
     try { print(s) } catch { _ -> () }
 }
 `;
-const dual = `// laminar: dual
-type linear Tok := Int
+const dual = `type linear Tok := Int
 ${say}fn close(mut t) {
     let Tok.(_) = t
     ()
@@ -385,15 +384,15 @@ ${say}fn close(mut t) {
 const unbound = ['unbound-name'];
 const expressions: Record<string, Case> = {
     'valid arm of a broken function': {
-        source: `${say}pick :: (Bool) => String
-fn pick(b) { if b { "ok" } else { 1 } }
+        source: `${say}pick :: (mut Bool) => mut String
+fn pick(mut b) { if b { "ok" } else { 1 } }
 say(pick(true))`,
         diagnostics: mismatch,
         output: 'ok\n',
     },
     'invalid arm after a valid prefix': {
-        source: `${say}pick :: (Bool) => String
-fn pick(b) {
+        source: `${say}pick :: (mut Bool) => mut String
+fn pick(mut b) {
     say("pre")
     if b { "ok" } else { 1 }
 }
@@ -406,14 +405,14 @@ fn pick(b) {
         output: 'pre\nok\npre\n',
     },
     'the arm that disagrees with the signature, not the one before it': {
-        source: `${say}pick :: (Bool) => String
-fn pick(b) { if b { 1 } else { "ok" } }
+        source: `${say}pick :: (mut Bool) => mut String
+fn pick(mut b) { if b { 1 } else { "ok" } }
 say(pick(false))`,
         diagnostics: mismatch,
         output: 'ok\n',
     },
     'unsigned function with a bad arm': {
-        source: `${say}fn pick(b) { if b { 1 } else { missing } }
+        source: `${say}fn pick(mut b) { if b { 1 } else { missing } }
 say("\${pick(true)}")
 pick(false)`,
         diagnostics: unbound,
@@ -421,8 +420,8 @@ pick(false)`,
         output: '1\n',
     },
     'generic function with a bad arm': {
-        source: `${say}pick :: (Bool, a) => a
-fn pick(b, x) { if b { x } else { missing } }
+        source: `${say}pick :: (mut Bool, mut a) => mut a
+fn pick(mut b, mut x) { if b { x } else { missing } }
 say(pick(true, "g"))
 say("\${pick(true, 2)}")`,
         diagnostics: unbound,
@@ -444,11 +443,11 @@ f()`,
         output: 'pre\n',
     },
     'operands before an invalid one are evaluated': {
-        source: `${say}fn arg(s) {
+        source: `${say}fn arg(mut s) {
     say(s)
     1
 }
-fn two(a, b) { () }
+fn two(mut a, mut b) { () }
 fn f() {
     two(arg("first"), missing)
     say("post")
@@ -480,8 +479,8 @@ f()`,
         output: 'one\ntwo\n',
     },
     'closure is made, and traps only when called': {
-        source: `${say}fn f(b) {
-    let g = fn () {
+        source: `${say}fn f(mut b) {
+    let mut g = fn () {
         say("in g")
         1 + "x"
         ()
@@ -500,7 +499,7 @@ f()`,
     },
     'use of a poisoned definition in one arm': {
         source: `${say}fn broke() { missing }
-fn f(b) {
+fn f(mut b) {
     if b {
         broke()
         ()
@@ -517,7 +516,7 @@ fn f(b) {
     'closure that captures a poisoned definition': {
         source: `${say}fn broke() { missing }
 fn f() {
-    let g = fn () { broke() }
+    let mut g = fn () { broke() }
     say("made")
     g()
     ()
@@ -553,7 +552,7 @@ f()`,
         output: 't\n',
     },
     'invalid catch arm': {
-        source: `${say}fn f(b) {
+        source: `${say}fn f(mut b) {
     try {
         if b { throw Boom }
         say("fine")
@@ -581,8 +580,8 @@ odd(0)`,
         output: 'two\n',
     },
     'separate mistakes are all reported': {
-        source: `f :: (Bool) => Int
-fn f(b) { if b { 1 + "x" } else { 2 + true } }
+        source: `f :: (mut Bool) => mut Int
+fn f(mut b) { if b { 1 + "x" } else { 2 + true } }
 1`,
         diagnostics: ['type-mismatch', 'type-mismatch'],
     },
@@ -616,8 +615,7 @@ fn f(b) { if b { 1 + "x" } else { 2 + true } }
         output: 'pre\nuse\nrestore\n',
     },
     'value used after it moved': {
-        source: `// laminar: dual
-${say}fn eat(mut v) { () }
+        source: `${say}fn eat(mut v) { () }
 fn f() {
     let mut v = [1, 2]
     eat(v)
@@ -675,10 +673,10 @@ fn f(mut t, b) { if b { close(t) } else { missing } }
     },
 };
 const color = `type Color := [Red, Green(Int), Blue]
-fn pick(c) {
+fn pick(mut c) {
     match c {
         Color.Red -> 1
-        Color.Green(n) -> n
+        mut Color.Green(n) -> n
         Color.Blue -> missing
     }
 }
@@ -704,7 +702,7 @@ Object.assign(expressions, {
         say("task")
         try { chanSend(ch, missing) } catch { _ -> say("caught") }
     })
-    let x = chanRecv(ch)
+    let mut x = chanRecv(ch)
     say("got")
     0
 }`,
@@ -721,7 +719,7 @@ describe('expression recovery', () => {
     const defer = (source: string) => checkSourceWithItems(source, { typeErrors: 'defer' });
 
     it('traps at the span of the expression, keeping the rest of the definition', () => {
-        const source = `fn f(b) { if b { 1 } else { 2 + "x" } }
+        const source = `fn f(mut b) { if b { 1 } else { 2 + "x" } }
 f(true)`;
         const { program, diagnostics } = defer(source);
         const traps = JSON.stringify(program).match(/"op":"trap"/g);
@@ -731,7 +729,7 @@ f(true)`;
 
     it('poisons an unsigned function that only a trap could give a result', () => {
         const { program } = defer(`fn f() { missing }
-fn g(x) {
+fn g(mut x) {
     print(x)
     missing
 }
@@ -741,8 +739,8 @@ fn g(x) {
 
     it('reports one mistake once, however many uses it has', () => {
         const { diagnostics } = defer(`fn broke() { missing }
-fn a(b) { if b { broke() } else { 1 } }
-fn c(b) { if b { broke() } else { 2 } }
+fn a(mut b) { if b { broke() } else { 1 } }
+fn c(mut b) { if b { broke() } else { 2 } }
 1`);
         expect(diagnostics.map((d) => d.code)).toEqual(unbound);
     });
@@ -750,7 +748,7 @@ fn c(b) { if b { broke() } else { 2 } }
     it('keeps its own mistake when a function that uses poison is poisoned too', () => {
         const { diagnostics } = defer(`fn broke() { missing }
 fn f() {
-    let x = other
+    let mut x = other
     broke()
 }
 1`);
@@ -759,18 +757,18 @@ fn f() {
 
     it('checks a function that uses poison for its own mistakes', () => {
         const { diagnostics } = defer(`fn broke() { missing }
-f :: (Bool) => Int
-fn f(b) { if b { broke() } else { 1 + "x" } }
+f :: (mut Bool) => mut Int
+fn f(mut b) { if b { broke() } else { 1 + "x" } }
 1`);
         expect(diagnostics.map((d) => d.code)).toEqual(['unbound-name', 'type-mismatch']);
     });
 
     it('keeps a failed attempt out of what is checked after it', () => {
-        const valid = `fn id(x) { x }
+        const valid = `fn id(mut x) { x }
 fn use() { id(1) }
 use()`;
-        const broken = `fn id(x) { x }
-fn bad(b) { if b { id("s") + 1 } else { 0 } }
+        const broken = `fn id(mut x) { x }
+fn bad(mut b) { if b { id("s") + 1 } else { 0 } }
 fn use() { id(1) }
 use()`;
         const names = (source: string) =>
@@ -787,7 +785,7 @@ use()`;
     it('recovers inside a test, which fails only where it is reached', () => {
         const results = checkTests(
             `test "prefix" {
-    let a = 1
+    let mut a = 1
     a + "x"
 }
 test "untaken" { if false { missing } }`,
@@ -815,7 +813,7 @@ test "untaken" { if false { missing } }`,
             host: new MemoryModuleHost({
                 '/app/Lib.lm': `type Lib := Int
 impl Lib {
-    fn fine(b) { if b { missing } else { 2 } }
+    fn fine(mut b) { if b { missing } else { 2 } }
 }`,
             }),
             source: { id: '/app/main.lm', path: '/app/main.lm' },
@@ -909,8 +907,7 @@ describe('signed stubs', () => {
     );
 
     it('keeps dual-mode ownership contracts', () => {
-        const source = `// laminar: dual
-type linear Token := Int
+        const source = `type linear Token := Int
 bad :: (mut Token) => Int
 fn bad(mut t) { "no" }
 shared :: (a) => a
@@ -939,8 +936,8 @@ go()`;
         const checked = checkSourceWithItems(source, { typeErrors: 'defer' });
         expect(checked.diagnostics).toHaveLength(2);
         expect(checked.items.map((i) => [i.name, i.type])).toEqual([
-            ['even', '(Int) ={![]}> Bool'],
-            ['odd', '(Int) ={![]}> Bool'],
+            ['even', '(mut Int) ={![]}> mut Bool'],
+            ['odd', '(mut Int) ={![]}> mut Bool'],
             ['entry', 'Int'],
         ]);
     });
@@ -1000,9 +997,9 @@ describe('a constant that failed to check', () => {
 describe('modules', () => {
     const lib = `type Lib := Int
 impl Lib {
-    broken :: (Int) => Lib
-    fn broken(x) { x }
-    fn fine(x) { x + 1 }
+    broken :: (mut Int) => mut Lib
+    fn broken(mut x) { x }
+    fn fine(mut x) { x + 1 }
 }`;
     const options = () => ({
         host: new MemoryModuleHost({ '/app/Lib.lm': lib }),
@@ -1032,7 +1029,7 @@ impl Lib {
     });
 
     it('traps in the imported file, in the names diagnostics use', () => {
-        const source = 'import Lib\n{\n    let x = Lib.broken(1)\n    2\n}';
+        const source = 'import Lib\n{\n    let mut x = Lib.broken(1)\n    2\n}';
         const checked = checkSourceWithItems(source, { ...options(), typeErrors: 'defer' });
         const error = stdoutOf(() => executeTypedProgram(checked.program)) as unknown as Trapped;
         expect(error.message).toBe(checked.diagnostics[0]!.message);
@@ -1145,8 +1142,8 @@ describe('missing interfaces between modules', () => {
 impl Lib {
     fn broken() { 1 + true }
     fn fine() { 2 }
-    take :: (Nope) => Int
-    fn take(x) { 1 }
+    take :: (mut Nope) => mut Int
+    fn take(mut x) { 1 }
 }`,
         '/app/Mid.lm': `import Lib
 type Mid := Int
@@ -1163,8 +1160,8 @@ impl Leak {
         '/app/Hollow.lm': `type Hollow := Missing
 impl Hollow {
     fn one() { 1 }
-    self :: (Hollow) => Int
-    fn self(x) { 1 }
+    self :: (mut Hollow) => mut Int
+    fn self(mut x) { 1 }
 }`,
     };
     const options = () => ({
@@ -1221,8 +1218,8 @@ impl Hollow {
     it('keeps what does not need a failed type', () => {
         expect(value('import Hollow\nHollow.one()', ['unknown-type'])).toBe('1');
         const signed = `import Hollow
-f :: (Hollow) => Int
-fn f(x) { 1 }
+f :: (mut Hollow) => mut Int
+fn f(mut x) { 1 }
 3`;
         expect(value(signed, ['unknown-type'])).toBe('3');
     });
@@ -1253,7 +1250,7 @@ other()`;
     it('recovers a declaration named as a built-in', () => {
         const source = 'type Int := Bool\n1';
         expect(
-            String(executeTypedProgram(check('fn fst(x) { x }\n2', ['duplicate-definition']))),
+            String(executeTypedProgram(check('fn fst(mut x) { x }\n2', ['duplicate-definition']))),
         ).toBe('2');
         expect(checkSourceWithItems(source, options()).diagnostics.map((d) => d.code)).toContain(
             'duplicate-type',
@@ -1403,7 +1400,7 @@ fn f() { throw Gone }
 
     it('reports an uncaught error after the output before it', () => {
         const checked = checkSourceWithItems(
-            `fn say(s) {
+            `fn say(mut s) {
     try { print(s) } catch { _ -> () }
 }
 type E := [Failed(Int)]
@@ -1452,7 +1449,7 @@ describe('what still blocks emission', () => {
     it('a host export of a definition with no valid signature', () => {
         for (const source of [
             'fn bad() { 1 + true }\n1',
-            `bad :: (Nope) => Int\nfn bad(x) { 1 }\n1`,
+            `bad :: (mut Nope) => mut Int\nfn bad(mut x) { 1 }\n1`,
         ])
             expect(
                 code(() =>
@@ -1511,8 +1508,8 @@ describe('a function argument that throws beyond its parameter', () => {
     };
 
     it('accepts the extra error in defer and records the coercion', () => {
-        const source = `apply :: (() ={[A]}> Int) => Int
-fn apply(g) { 1 }
+        const source = `apply :: (mut () ={[A]}> mut Int) => mut Int
+fn apply(mut g) { 1 }
 fn thing() { throw B
 0 }
 fn go() { apply(thing) }`;
@@ -1535,8 +1532,8 @@ fn go() { apply(thing) }`;
     });
 
     it('records nothing when the value throws within the parameter row', () => {
-        const source = `apply :: (() ={[A, B]}> Int) => Int
-fn apply(g) { 1 }
+        const source = `apply :: (mut () ={[A, B]}> mut Int) => mut Int
+fn apply(mut g) { 1 }
 fn thing() { throw A
 0 }
 fn go() { apply(thing) }`;
@@ -1551,8 +1548,8 @@ fn go() { apply(thing) }`;
 
     it('rejects a shared case with a different payload type', () => {
         expect(
-            defer(`apply :: (() ={[A(Int)]}> Int) => Int
-fn apply(g) { 1 }
+            defer(`apply :: (mut () ={[A(Int)]}> mut Int) => mut Int
+fn apply(mut g) { 1 }
 fn thing() { throw A("x")
 0 }
 fn go() { apply(thing) }`),
@@ -1561,8 +1558,8 @@ fn go() { apply(thing) }`),
 
     it('rejects a different result type', () => {
         expect(
-            defer(`apply :: (() ={[A]}> Int) => Int
-fn apply(g) { 1 }
+            defer(`apply :: (mut () ={[A]}> mut Int) => mut Int
+fn apply(mut g) { 1 }
 fn thing() { throw B
 "x" }
 fn go() { apply(thing) }`),
@@ -1571,10 +1568,10 @@ fn go() { apply(thing) }`),
 
     it('rejects a different parameter type', () => {
         expect(
-            defer(`apply :: ((Int) ={[A]}> Int) => Int
-fn apply(g) { 1 }
-thing :: (String) ={[B]}> Int
-fn thing(x) { throw B
+            defer(`apply :: (mut (mut Int) ={[A]}> mut Int) => mut Int
+fn apply(mut g) { 1 }
+thing :: (mut String) ={[B]}> mut Int
+fn thing(mut x) { throw B
 1 }
 fn go() { apply(thing) }`),
         ).toContain('type-mismatch');
@@ -1582,8 +1579,8 @@ fn go() { apply(thing) }`),
 
     it('rejects an effect the parameter does not allow', () => {
         expect(
-            defer(`apply :: (() ={[A], ![]}> Int) => Int
-fn apply(g) { 1 }
+            defer(`apply :: (mut () ={[A], ![]}> mut Int) => mut Int
+fn apply(mut g) { 1 }
 fn thing() { sleep(1)
  throw B
 1 }
@@ -1593,9 +1590,9 @@ fn go() { apply(thing) }`),
 
     it('rejects a dependency the parameter does not provide', () => {
         expect(
-            defer(`type Clock = {now: () => Int}
-apply :: (() ={[A]}> Int) => Int
-fn apply(g) { 1 }
+            defer(`type Clock = {now: () => mut Int}
+apply :: (mut () ={[A]}> mut Int) => mut Int
+fn apply(mut g) { 1 }
 fn thing() { #now()
  throw B
 1 }
@@ -1618,8 +1615,8 @@ fn go() { apply(thing) }`),
 
     it('lowers: a shared case passes through and the consumer handles it', () => {
         expect(
-            run(`apply :: (() ={[A]}> Int) => Int
-fn apply(g) { try { g() } catch { A -> 7 } }
+            run(`apply :: (mut () ={[A]}> mut Int) => mut Int
+fn apply(mut g) { try { g() } catch { A -> 7 } }
 fn thing() { throw A
 0 }
 apply(thing)`),
@@ -1628,8 +1625,8 @@ apply(thing)`),
 
     it('lowers: a shared payload reaches the consumer intact', () => {
         expect(
-            run(`apply :: (() ={[A(Int)]}> Int) => Int
-fn apply(g) { try { g() } catch { A(n) -> n } }
+            run(`apply :: (mut () ={[A(Int)]}> mut Int) => mut Int
+fn apply(mut g) { try { g() } catch { mut A(n) -> n } }
 fn thing() { throw A(42)
 0 }
 apply(thing)`),
@@ -1638,8 +1635,8 @@ apply(thing)`),
 
     it('lowers: a case only the value throws escapes uncaught', () => {
         expect(
-            escaped(`apply :: (() ={[A]}> Int) => Int
-fn apply(g) { try { g() } catch { A -> 7 } }
+            escaped(`apply :: (mut () ={[A]}> mut Int) => mut Int
+fn apply(mut g) { try { g() } catch { A -> 7 } }
 fn thing() { throw B
 0 }
 apply(thing)`),

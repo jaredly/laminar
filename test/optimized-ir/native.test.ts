@@ -71,7 +71,7 @@ test('the deterministic printer exposes the direct form and conservative facts',
 });
 
 test('generic instantiations keep their dictionary in scope', () => {
-    const source = 'fn negate(x) { -x }\n(negate(2), negate(2.5))';
+    const source = 'fn negate(mut x) { -x }\n(negate(2), negate(2.5))';
     const optimized = prepareProgram(checkSource(source));
     expect(nativeDefinitions(optimized.body)).toContain('native/~-');
     const code = lowerTs(checkSource(source)).code;
@@ -81,7 +81,7 @@ test('generic instantiations keep their dictionary in scope', () => {
 });
 
 test('first-class and aliased natives stay materialized', () => {
-    const source = '{let f = Bool.not\nf(true)}';
+    const source = '{let mut f = Bool.not\nf(true)}';
     const optimized = prepareProgram(checkSource(source));
     expect(nativeDefinitions(optimized.body)).not.toContain('native/not');
     const globals: string[] = [];
@@ -114,7 +114,7 @@ test('checked division and remainder errors flow through the direct form', () =>
 
 test('overflow traps and Float edges remain correct', () => {
     const overflow = compileTsJavaScript(
-        checkSource('fn add(a, b) { a + b }\nadd(9007199254740991, 1)'),
+        checkSource('fn add(mut a, mut b) { a + b }\nadd(9007199254740991, 1)'),
     );
     expect(() => overflow.program.main()).toThrow('Int exceeds the safe range');
     const floats = compileTsJavaScript(
@@ -126,15 +126,14 @@ test('overflow traps and Float edges remain correct', () => {
 });
 
 test('unsigned wrapping keeps the instance width through the direct form', () => {
-    const source =
-        '// laminar: dual\nfn add(a, b) { a + b }\nadd(U8.fromInteger(255), U8.fromInteger(1))';
+    const source = 'fn add(a, b) { a + b }\nadd(U8.fromInteger(255), U8.fromInteger(1))';
     expect(nativeDefinitions(prepareProgram(checkSource(source)).body)).toContain('native/+');
     expect(compileTsJavaScript(checkSource(source)).program.main()).toBe(0);
 });
 
 test('effectful operands are evaluated once and in source order', () => {
     const source =
-        'fn side(n) {\n    try { print("s") } catch { IoError(_) -> () }\n    n\n}\nside(1) + side(2)';
+        'fn side(mut n) {\n    try { print("s") } catch { IoError(_) -> () }\n    n\n}\nside(1) + side(2)';
     const comparison = differential(checkSource(source), (input) => prepareProgram(input).body);
     expect(comparison.after).toEqual(comparison.before);
     let output = '';

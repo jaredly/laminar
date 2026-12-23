@@ -1,4 +1,4 @@
-fn held(n) ~{
+fn held(mut n) ~{
     lens x <- n
     throw A
 }

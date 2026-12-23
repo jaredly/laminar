@@ -46,7 +46,7 @@ for (const [name, body, expected] of samples) {
     // Errors not central to a sample are propagated by this function, then handled at
     // the harness boundary. A failure is observable as a distinct value.
     // Keep the entry total without swallowing failures as success.
-    const total = `// laminar: dual\nfn run() { ${body} }\ntry { Some(run()) } catch { _ -> None }`;
+    const total = `fn run() { ${body} }\ntry { Some(run()) } catch { _ -> None }`;
     const result = { kind: 'variant', name: 'Some', items: [expected] };
     it(`checks and executes vector ${name}`, () => {
         expect<unknown>(executeTypedProgram(checkSource(total))).toEqual(result);
@@ -63,7 +63,7 @@ for (const [name, body, expected] of samples) {
 
 for (const body of ['s := [:9:]', 'replace(~s)', 'let moved = s\n s := moved'])
     it(`rejects changing fixed view identity: ${body}`, () => {
-        const source = `// laminar: dual\nfn replace(mut ~x) { x := [:9:] }\nfn invalid() {let mut v = [:1,2:]\n let s = ~Vector.slice(0,1,~v)\n ${body}\n ()}`;
+        const source = `fn replace(mut ~x) { x := [:9:] }\nfn invalid() {let mut v = [:1,2:]\n let s = ~Vector.slice(0,1,~v)\n ${body}\n ()}`;
         try {
             checkSource(source);
             throw Error('accepted');
@@ -76,8 +76,7 @@ for (const body of ['s := [:9:]', 'replace(~s)', 'let moved = s\n s := moved'])
     });
 
 it('preserves fixed permissions through a higher-order view consumer', () => {
-    const source = `// laminar: dual
-fn apply(f, mut ~s) { f(~s) }
+    const source = `fn apply(f, mut ~s) { f(~s) }
 { let mut v = [:1,2:]
  try { let s = ~Vector.slice(0, 2, ~v)
  apply(Vector.size, ~s) } catch { InvalidSlice(_) -> -1 } }`;

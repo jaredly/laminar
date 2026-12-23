@@ -1,5 +1,5 @@
-fn f(b) {
-    let v = match b {
+fn f(mut b) {
+    let mut v = match b {
         true -> A
         false -> B
     }

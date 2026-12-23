@@ -29,7 +29,7 @@ const number: SemanticType = { tag: 'con', name: 'Int', args: [] };
 const unit: SemanticType = { tag: 'tuple', items: [] };
 
 it('indexes a frozen checked source and preserves its IDs across serialization', () => {
-    const ast = parse('{let x = 1\n x}')[0] as Linear;
+    const ast = parse('{let mut x = 1\n x}')[0] as Linear;
     const checker = new Checker();
     const checked = checker.check(ast);
     expect(Object.isFrozen(checked.ast)).toBe(true);
@@ -43,7 +43,7 @@ it('indexes a frozen checked source and preserves its IDs across serialization',
 });
 
 it('keeps shadowed declarations distinct, even when their locations are identical', () => {
-    const source = '{let x = 1\n {let x = true\n x}\n x}';
+    const source = '{let mut x = 1\n {let mut x = true\n x}\n x}';
     const ast = parse(source)[0] as Linear;
     const eraseLocations = (n: unknown): void => {
         if (!n || typeof n !== 'object') return;
@@ -60,7 +60,7 @@ it('keeps shadowed declarations distinct, even when their locations are identica
 });
 
 it('retains concrete instantiation arguments keyed to the defining scheme', () => {
-    const [definition, call] = elaborate('fn id(x) x\n(id(1), id(true))').results;
+    const [definition, call] = elaborate('fn id(mut x) x\n(id(1), id(true))').results;
     expect(definition.signature.quantified).toEqual([`${definition.id}/q0`]);
     const uses = call.instantiations.filter((i) => i.definition === definition.id);
     expect(uses).toHaveLength(2);
@@ -75,7 +75,7 @@ it('retains concrete instantiation arguments keyed to the defining scheme', () =
 });
 
 it('records identity type arguments for monomorphic self-recursion inside a generic body', () => {
-    const e = elaborate('fn loop(x) loop(x)').results[0];
+    const e = elaborate('fn loop(mut x) loop(x)').results[0];
     const call = e.instantiations.find((i) => i.definition === e.id)!;
     expect(call.arguments.map((a) => a.parameter)).toEqual(e.signature.quantified);
     expect(call.arguments.map((a) => a.type)).toEqual(
@@ -84,8 +84,8 @@ it('records identity type arguments for monomorphic self-recursion inside a gene
 });
 
 it('aligns annotated contracts with body types without leaking skolem variables', () => {
-    for (const signature of ['(a) ={![]}> a', '(Int) ={![]}> Int']) {
-        const e = elaborate(`id :: ${signature}\nfn id(x) x`).results[0];
+    for (const signature of ['(mut a) ={![]}> mut a', '(mut Int) ={![]}> mut Int']) {
+        const e = elaborate(`id :: ${signature}\nfn id(mut x) x`).results[0];
         expect(e.signature.bodyType).toEqual(e.signature.type);
         // The signature reaches the body first, so a type it states is no variable there.
         expect(e.signature.bodyVariables).toHaveLength(signature.includes('Int') ? 0 : 1);
@@ -101,7 +101,7 @@ it('aligns annotated contracts with body types without leaking skolem variables'
 });
 
 it('records immutable move/write states and distinguishes empty storage from unit', () => {
-    const e = elaborate('{let x = ()\n x\n x := 2\n x}').results[0];
+    const e = elaborate('{let mut x = ()\n x\n x := 2\n x}').results[0];
     const x = named(e, 'x')[0];
     const events = e.transitions.filter((t) => t.before.place === x.place);
     expect(events.map((t) => t.kind)).toEqual(['move', 'write', 'move']);
@@ -115,9 +115,9 @@ it('records immutable move/write states and distinguishes empty storage from uni
 });
 
 it('retains alias paths, exclusive borrow scopes, and capture moves', () => {
-    const e = elaborate(`{let x = (1, 2)
+    const e = elaborate(`{let mut x = (1, 2)
         {let (a, b) = ~x
-            let f = fn (()) a
+            let mut f = fn (()) a
             a := true
             f(())
         }
@@ -140,7 +140,8 @@ it('retains alias paths, exclusive borrow scopes, and capture moves', () => {
 });
 
 it('retains separate branch states and event spans before joining availability', () => {
-    const e = elaborate('{let x = 1\n match true {true -> {x\n ()}; false -> ()}\n ()}').results[0];
+    const e = elaborate('{let mut x = 1\n match true {true -> {x\n ()}; false -> ()}\n ()}')
+        .results[0];
     const x = named(e, 'x')[0],
         branch = e.branches[0];
     expect(branch.input.find((s) => s.place === x.place)?.empty).toEqual([]);
@@ -153,20 +154,20 @@ it('retains separate branch states and event spans before joining availability',
 });
 
 it('namespaces generic variables across definitions and reports internal unresolved variables', () => {
-    const [one, two] = elaborate('fn one(x) x\nfn two(x) x').results;
+    const [one, two] = elaborate('fn one(mut x) x\nfn two(mut x) x').results;
     expect(one.signature.quantified[0]).not.toBe(two.signature.quantified[0]);
-    const e = elaborate('{let unused = []\n ()}').results[0];
+    const e = elaborate('{let mut unused = []\n ()}').results[0];
     expect(e.signature.quantified).toEqual([]);
     expect(e.signature.unresolved.length).toBeGreaterThan(0);
 });
 
 it('produces deterministic metadata for the same compilation unit', () => {
-    const source = 'fn id(x) x\n{let x = 1\n id(x)}';
+    const source = 'fn id(mut x) x\n{let mut x = 1\n id(x)}';
     expect(elaborate(source).results).toEqual(elaborate(source).results);
 });
 
 it('validates serialized metadata and rejects broken cross-references and transition regions', () => {
-    const e = elaborate('{let x = 1\n x}').results[0];
+    const e = elaborate('{let mut x = 1\n x}').results[0];
     const copy = JSON.parse(JSON.stringify(e)) as Elaboration;
     expect(() => verifyElaboration(copy)).not.toThrow();
     copy.uses[0].binding = 'missing';
@@ -178,7 +179,7 @@ it('validates serialized metadata and rejects broken cross-references and transi
 
 it('retains persistent alias endpoints and excludes uncaptured outer storage from function entries', () => {
     const e = elaborate(
-        '{let x = 1\n let untouched = true\n let y = ~x\n let f = fn (()) y\n y := 2\n f(())}',
+        '{let mut x = 1\n let mut untouched = true\n let y = ~x\n let mut f = fn (()) y\n y := 2\n f(())}',
     ).results[0];
     const ownerUse = e.uses.find(
         (u) => u.mode === 'lens' && e.bindings.find((b) => b.id === u.binding)?.name === 'x',
@@ -251,7 +252,7 @@ it('retains a wildcard lens parameter place even when no name is declared', () =
 });
 
 it('rejects serialized aliases with missing or unrelated owner protection', () => {
-    const source = '{let pair = (1, 2)\n let (a, b) = ~pair\n a := true\n ()}';
+    const source = '{let mut pair = (1, 2)\n let (a, b) = ~pair\n a := true\n ()}';
     const original = elaborate(source).results[0];
     expect(() => verifyElaboration(JSON.parse(JSON.stringify(original)))).not.toThrow();
     for (const damage of [

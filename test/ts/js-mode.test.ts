@@ -35,8 +35,7 @@ registerBundledPlatform('js-mode-test', {
         'type resource Canvas\n\nimpl Canvas {\n    hosted create :: (Int, Int) => mut Canvas\n    hosted release :: (mut Canvas) => ()\n}\n',
 });
 
-const APP = `// laminar: dual
-app { pf: platform "./platforms/js-mode-test" }
+const APP = `app { pf: platform "./platforms/js-mode-test" }
 import pf.Canvas
 
 fn main() {

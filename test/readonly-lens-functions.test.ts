@@ -15,12 +15,12 @@ import { checkProgram, MemoryModuleHost } from './module-check.ts';
 import { backendAvailable, expectRun, selectedBackends } from './backend/backends.ts';
 import { referenceRun } from './backend/reference-run.ts';
 
-const dual = (body: string) => `// laminar: dual\n${body}\n`;
+const dual = (body: string) => `${body}\n`;
 
 /** The first diagnostic a program gets, or `ok`. */
 function outcome(source: string, mode: 'dual' | 'pure' = 'dual') {
     try {
-        checkSource(source, { mode });
+        checkSource(source, { pure: mode === 'pure' });
         return { code: 'ok', message: '' };
     } catch (error) {
         const found = (error as { diagnostics?: { code: string; message: string }[] }).diagnostics;
@@ -597,7 +597,7 @@ fn choose(c) { match c {true -> fn (~x) (dup(~x) + 3); false -> dup} }
  let g = choose(false)
  let v = [:1, 2:]
  (f(~x), g(~x), apply(Vector.size, ~v), x)}`;
-        expect(executeTypedProgram(checkSource(source, { mode: 'pure' })) as unknown).toEqual([
+        expect(executeTypedProgram(checkSource(source, { pure: true })) as unknown).toEqual([
             5, 2, 2, 2,
         ]);
     });
@@ -605,8 +605,7 @@ fn choose(c) { match c {true -> fn (~x) (dup(~x) + 3); false -> dup} }
 
 describe('functions of another module', () => {
     const files = {
-        '/app/Lib.lm': `// laminar: dual
-type Lib := [Lib]
+        '/app/Lib.lm': `type Lib := [Lib]
 impl Lib {
   peek :: (~Int) ={![]}> Int
   fn peek(~n) { dup(~n) }
@@ -622,7 +621,7 @@ impl Lib {
     const check = (body: string) =>
         checkProgram(
             { id: '/app/main.lm', path: '/app/main.lm', text: dual(`import Lib\n${body}`) },
-            { host: new MemoryModuleHost(files), mode: 'dual' },
+            { host: new MemoryModuleHost(files) },
         );
 
     it('weakens through a published signature', () => {

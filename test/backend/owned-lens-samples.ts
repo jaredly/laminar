@@ -1,6 +1,5 @@
 /** Every cleanup prints, so the output shows exactly when each lens ended. */
-export const net = `// laminar: dual
-// Output is best effort in this ordering fixture. Execution tests compare every
+export const net = `// Output is best effort in this ordering fixture. Execution tests compare every
 // byte, so a reporting failure still fails the harness through missing output.
 fn recordOutput(text) {try {print(text)} catch {IoError(_) -> ()}}
 fn connection(n) ~{

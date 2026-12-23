@@ -199,7 +199,7 @@ describe('schema conformance fixtures: derivation compilation cases', () => {
                     { id: '/app/main.lm', path: '/app/main.lm', text: one.source },
                     {
                         host: new MemoryModuleHost((one.modules ?? {}) as Record<string, string>),
-                        mode: one.mode ?? 'dual',
+                        pure: one.pure,
                         ...(one.ints ? { ints: one.ints } : {}),
                     },
                 );

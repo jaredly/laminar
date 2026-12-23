@@ -170,8 +170,7 @@ export function throwsProgram(seed: number): string {
     const failures = labels.map(
         (of) => `fn fail${of}(now) { if now then throw ${payload[of](0)} else "no ${of}" }`,
     );
-    return `// laminar: dual
-// Ordering probes are best effort; missing output fails the test oracle.
+    return `// Ordering probes are best effort; missing output fails the test oracle.
 fn recordOutput(text) {try {print(text)} catch {IoError(_) -> ()}}
 fn connection(mut n) ~{
     lens fd <- n

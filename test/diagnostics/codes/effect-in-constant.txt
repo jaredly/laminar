@@ -1,6 +1,6 @@
 type error [effect-in-constant]: The constant `started` can have no dependencies, but this needs clock
-  --> codes/effect-in-constant.lm:4:25
+  --> codes/effect-in-constant.lm:3:25
     |
-  4 | const started = elapsed(#clock)
+  3 | const started = elapsed(#clock)
     |                         ^
   = help: declare it as a function instead, with `fn`, and call that

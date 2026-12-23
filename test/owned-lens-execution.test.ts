@@ -10,7 +10,7 @@ import { backendAvailable, expectRun, selectedBackends } from './backend/backend
 import { net, ownedLensSamples } from './backend/owned-lens-samples.ts';
 import { internalOutputBindings } from './backend/internal-output.ts';
 
-const outputBindings = internalOutputBindings(true);
+const outputBindings = internalOutputBindings();
 
 for (const sample of ownedLensSamples)
     it(`emits C for wasm: ${sample.name}`, () => {

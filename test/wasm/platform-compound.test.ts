@@ -1533,7 +1533,6 @@ fn main() {
             sourceId: file,
             target: 'wasm',
             typeErrors: 'strict',
-            mode: 'dual',
             resolveTarget: () => wasmTarget(),
         });
         const artifact = buildArtifact(project, {

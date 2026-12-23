@@ -430,8 +430,7 @@ it('disposes the worker on unmount and bounds the transcript', async () => {
 
 // --- Phase 2: the document driver on the shared worker ----------------------------------------
 
-const demoDocument = (body: string) => `// laminar: dual
-app { pf: platform "./platforms/demo-io" }
+const demoDocument = (body: string) => `app { pf: platform "./platforms/demo-io" }
 import pf.Console
 import pf.File
 
@@ -717,8 +716,7 @@ it('pauses the compute watchdog while waiting for input, then re-arms it', async
 
 it('runs a prompt cell against a document in the worker', async () => {
     const { send, messages } = rawWorker(await workerBundle);
-    const document = `// laminar: dual
-app { pf: platform "./platforms/demo-io" }
+    const document = `app { pf: platform "./platforms/demo-io" }
 import pf.Console
 
 fn helper(n: Int) { n + 1 }
@@ -1096,8 +1094,7 @@ it('shares one execution slot between document runs and prompt cells', async () 
 
 it.each(['reference', 'ts'] as const)('suspends a %s prompt cell at waitKey', async (engine) => {
     const { session } = await sessionFor();
-    const document = `// laminar: dual
-app { pf: platform "./platforms/demo-io" }
+    const document = `app { pf: platform "./platforms/demo-io" }
 import pf.Console
 
 fn main() {
@@ -1675,8 +1672,7 @@ it('runs TS documents in the worker and reports the completed bitmap', async () 
 it('suspends TS demo-io for terminal input and keys', async () => {
     const { driver } = await driverFor();
     driver.startDocument(
-        `// laminar: dual
-app { pf: platform "./platforms/demo-io" }
+        `app { pf: platform "./platforms/demo-io" }
 import pf.Console
 fn main() {
     let line = Console.getInput("name? ")
@@ -2526,8 +2522,10 @@ registerBrowserPlatform({
     entryCall: inputEntryCall,
 });
 
-const inputApp = (config: string, marker = '') => `// laminar: dual
-app { pf: platform "./platforms/${inputPlatformName}" }
+const inputApp = (
+    config: string,
+    marker = '',
+) => `app { pf: platform "./platforms/${inputPlatformName}" }
 type Config := {${config}}
 impl Config {
     derive schema

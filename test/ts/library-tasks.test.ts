@@ -20,8 +20,7 @@ function packageRun(source: string, consumer: string) {
 describe('a library export may use tasks', () => {
     test('the wrapper returns the completed value on Bun and Node', () => {
         const build = packageRun(
-            `// laminar: dual
-fn run() {
+            `fn run() {
     let ch = chanNew()
     spawn(fn () { chanSend(ch, 42) })
     chanRecv(ch)
@@ -42,8 +41,7 @@ console.log(JSON.stringify(run()));`,
 
     test('sleep yields in scheduler order and main-task completion drops outstanding tasks', () => {
         const build = packageRun(
-            `// laminar: dual
-fn run() {
+            `fn run() {
     let order = chanNew()
     let waiting = chanNew()
     spawn(fn () { sleep(20)
@@ -66,8 +64,7 @@ console.log(JSON.stringify(run()));`,
 
     test('a deadlocked program traps at the scheduler boundary', () => {
         const build = packageRun(
-            `// laminar: dual
-fn run() {
+            `fn run() {
     let ch = chanNew()
     chanRecv(ch)
 }`,

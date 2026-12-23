@@ -10,8 +10,9 @@ import { emitProject, prepareProject } from '@/src/platform-project.ts';
 
 const execute = executionEnabled('go') ? it : it.skip;
 
-const dual = (source: string) => `// laminar: dual
-// Fixture logging is best effort; execution tests compare every emitted byte.
+const dual = (
+    source: string,
+) => `// Fixture logging is best effort; execution tests compare every emitted byte.
 fn recordOutput(text) {try {print(text)} catch {IoError(_) -> ()}}
 ${source.replaceAll('print(', 'recordOutput(')}`;
 const emit = (source: string) => compileSource(dual(source), { target: goTarget('test') }).code;
@@ -125,7 +126,6 @@ for (const file of ['server.lm', 'server-pool.lm', 'server-bounded.lm', 'server-
             sourceId: path,
             target: 'go',
             typeErrors: 'strict',
-            mode: 'dual',
             resolveTarget: () => goTarget('test'),
         });
         expect(() => emitProject(project)).not.toThrow();

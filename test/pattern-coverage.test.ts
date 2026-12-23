@@ -17,14 +17,14 @@ const rejected = [
     'match {x: true, y: false} { {x: true, y: true} -> 1\n {x: false, y: false} -> 2 }',
     '{ let true = false\n () }',
     'fn f(true) { () }',
-    'fn f(Some(x)) { x }',
+    'fn f(mut Some(x)) { x }',
     'fn f(~true) { () }',
-    '{ let x = false\n let true = ~x\n () }',
+    '{ let mut x = false\n let true = ~x\n () }',
     '{let f = ~{lens 4 <- 1\n ()}\n f := 3}',
     'match "a" { "a" -> 1 }',
     "match 'a' { 'a' -> 1 }",
     'match 0.0 { 0.0 -> 1 }',
-    'type Tree := [Leaf(Bool), Node(Tree, Tree)]\nfn f(t) {match t {Leaf(true) -> 1\n Node(_,_) -> 2}}',
+    'type Tree := [Leaf(Bool), Node(Tree, Tree)]\nfn f(mut t) {match t {Leaf(true) -> 1\n Node(_,_) -> 2}}',
     'match Some((true, false)) {Some((true, true)) -> 1\n Some((false, false)) -> 2\n None -> 3}',
 ];
 for (const source of rejected)
@@ -40,14 +40,14 @@ for (const source of rejected)
     });
 const accepted: [string, number][] = [
     [
-        '{let x = (true, false)\n match ~x {(true, _) -> ()\n (false, true) -> ()\n (false, false) -> ()}\n 3}',
+        '{let mut x = (true, false)\n match ~x {(true, _) -> ()\n (false, true) -> ()\n (false, false) -> ()}\n 3}',
         3,
     ],
     [
-        'fn count(xs) {match xs {[] -> 0\n [_, ...rest] -> 1 + count(rest)}}\n count([true, false])',
+        'fn count(mut xs) {match xs {[] -> 0\n mut [_, ...rest] -> 1 + count(rest)}}\n count([true, false])',
         2,
     ],
-    ['type Box(a) := [Box(a)]\n fn f(Box.Box(x)) {x}\n f(Box.Box(3))', 3],
+    ['type Box(a) := [Box(a)]\n fn f(mut Box.Box(x)) {x}\n f(Box.Box(3))', 3],
     ['match -0.0 {0.0 -> 3\n _ -> 4}', 3],
 
     ['match false { true -> 1\n false -> 2 }', 2],
@@ -58,13 +58,13 @@ const accepted: [string, number][] = [
         2,
     ],
     [
-        'type Tree := [Leaf(Bool), Node(Tree, Tree)]\nfn f(t) {match t { Leaf(true) -> 1\n Leaf(false) -> 2\n Node(_,_) -> 3 }}\nf(Leaf(true))',
+        'type Tree := [Leaf(Bool), Node(Tree, Tree)]\nfn f(mut t) {match t { Leaf(true) -> 1\n Leaf(false) -> 2\n Node(_,_) -> 3 }}\nf(Leaf(true))',
         1,
     ],
     ['try { throw A(false) } catch { A(true) -> 1\n A(false) -> 2 }', 2],
     ['try {try { throw A(false) } catch { A(true) -> 1 }} catch { A(_) -> 2 }', 2],
     [
-        'fn fail(b) { if b then throw A(true) else throw B }\ntry {try { fail(false) } catch { A(true) -> 1\n A(false) -> 2\n ...rest -> throw rest }} catch { B -> 3 }',
+        'fn fail(mut b) { if b then throw A(true) else throw B }\ntry {try { fail(false) } catch { A(true) -> 1\n A(false) -> 2\n ...rest -> throw rest }} catch { B -> 3 }',
         3,
     ],
 ];
@@ -92,7 +92,7 @@ it('independently rejects a forged incomplete case', () => {
 });
 
 it('independently rejects a forged refutable binding', () => {
-    const p = structuredClone(checkSource('{let x = false\n ()}'));
+    const p = structuredClone(checkSource('{let mut x = false\n ()}'));
     const change = (block: IRBlock): boolean => {
         for (const i of block.instructions) {
             if (i.op === 'bind') {
@@ -209,7 +209,7 @@ it('invalidates constructor exclusions after a mutable whole-value write', () =>
 });
 
 it('independently rejects a forged refutable function parameter', () => {
-    const p = structuredClone(checkSource('fn f(x) {if x then 1 else 2}\nf(true)'));
+    const p = structuredClone(checkSource('fn f(mut x) {if x then 1 else 2}\nf(true)'));
     const fn = p.units
         .flatMap((u) => u.functions)
         .find(
@@ -228,7 +228,7 @@ it('independently rejects a forged refutable function parameter', () => {
 
 it('independently rejects a forged incomplete borrowed match', () => {
     const p = structuredClone(
-        checkSource('{let x = false\n match ~x {true -> ()\n false -> ()}\n 1}'),
+        checkSource('{let mut x = false\n match ~x {true -> ()\n false -> ()}\n 1}'),
     );
     const change = (b: IRBlock): boolean => {
         for (const i of b.instructions) {
@@ -245,12 +245,12 @@ it('independently rejects a forged incomplete borrowed match', () => {
 });
 
 it('enforces whole-pattern coverage in both language modes', () => {
-    for (const mode of ['pure', 'dual'] as const) {
+    for (const pure of [false, true]) {
         expect(
-            executeTypedProgram(checkSource('match false {true -> 1\n false -> 2}', { mode })),
+            executeTypedProgram(checkSource('match false {true -> 1\n false -> 2}', { pure })),
         ).toBe(2);
         expect(() =>
-            checkSource('match (true, false) {(true, true) -> 1\n (false, false) -> 2}', { mode }),
+            checkSource('match (true, false) {(true, true) -> 1\n (false, false) -> 2}', { pure }),
         ).toThrow('These patterns do not cover every value');
     }
 });

@@ -25,6 +25,7 @@ export type { ReplCellEngine };
 /** Run the playground document and its platform entry on one engine. */
 export type ReplDocumentRequest = {
     kind: 'document';
+    pure?: boolean;
     engine: ReplCellEngine;
     operation: number;
     source: string;
@@ -43,6 +44,7 @@ export type ReplDocumentRequest = {
 /** Check and run one prompt cell, optionally against a playground document. */
 export type ReplCellRequest = {
     kind: 'cell';
+    pure?: boolean;
     /** The engine that runs the cell's expression; checking is engine-independent. */
     engine: ReplCellEngine;
     operation: number;
@@ -63,6 +65,7 @@ export type ReplCellRequest = {
  */
 export type ReplPrepareRequest = {
     kind: 'prepare';
+    pure?: boolean;
     operation: number;
     /** The candidate document, checked strictly on its own before anything is replayed. */
     source: string;

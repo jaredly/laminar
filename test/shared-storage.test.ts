@@ -18,7 +18,7 @@ import { verifyConcreteProgram } from '../src/concrete-ir/verify-concrete.ts';
 import type { ConcreteProgram } from '../src/concrete-ir/concrete-ir.ts';
 
 const compile = (source: string, optimize = false): ConcreteProgram => {
-    const p = checkSource(checkedEntry(source), { mode: 'dual' });
+    const p = checkSource(checkedEntry(source));
     return compileConcreteProgram(
         p,
         cTestTarget('test'),
@@ -89,7 +89,7 @@ it('rejects an owned aggregate that holds a shared value', () => {
 it('rejects assigning a shared value into mut storage in the checker', () => {
     const code = (source: string) => {
         try {
-            checkSource(checkedEntry(source), { mode: 'dual' });
+            checkSource(checkedEntry(source));
         } catch (e) {
             if (e instanceof CompileError) return e.code;
             throw e;
@@ -103,7 +103,7 @@ it('rejects assigning a shared value into mut storage in the checker', () => {
 // Building needs the toolchains; opt in with LAMINAR_EXEC=1.
 const execute = (source: string, name: 'native' | 'go'): string => {
     const target = detectTarget(name);
-    const compiled = compileSource(checkedEntry(source), { target, mode: 'dual' });
+    const compiled = compileSource(checkedEntry(source), { target });
     const directory = mkdtempSync(join(tmpdir(), 'laminar-shared-'));
     try {
         const { command, args } = buildCompiled(compiled, target, {
@@ -186,7 +186,7 @@ for (const name of ['native', 'go'] as const)
 it('reads an element of a plain vector as a shared value', () => {
     const code = (source: string) => {
         try {
-            checkSource(checkedEntry(source), { mode: 'dual' });
+            checkSource(checkedEntry(source));
             return 'ok';
         } catch (error) {
             if (error instanceof CompileError) return error.code;

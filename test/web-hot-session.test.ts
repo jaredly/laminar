@@ -842,7 +842,7 @@ it('shares the supplied session across playground document and prompt checks', (
         mountNumbers(9);
         load(hotConstants(1), ['pair'], 9);
         for (const fallback of [true, false]) {
-            const source = '// laminar: dual\nconst pair = (4, 6)\n';
+            const source = 'const pair = (4, 6)\n';
             load(source, ['pair'], 4, fallback);
             load(source + 'fn other() { 1 }', [], 4, fallback);
         }

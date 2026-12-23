@@ -226,7 +226,7 @@ const memberExports = [
     'Point.Names.count',
 ].map((name) => ({ name }));
 const memberLibrary = () =>
-    compileLibrary(members, { target: cTestTarget('test'), exports: memberExports, mode: 'dual' });
+    compileLibrary(members, { target: cTestTarget('test'), exports: memberExports });
 
 it('exports members and constants under symbols without dots', () => {
     const { header, code } = memberLibrary();

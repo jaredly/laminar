@@ -23,7 +23,7 @@ import {
 
 setDefaultTimeout(180_000);
 
-const dual = (source: string) => checkSource(source, { mode: 'dual' });
+const dual = (source: string) => checkSource(source);
 
 const functionBody = (code: string, name: string): string => {
     const starts = [`function ${name}`, `function* ${name}`]
@@ -96,8 +96,7 @@ const pairCopy: Fixture = {
 // Checked failures from an eligible reader: empty vector, negative index, index == length and a
 // valid read. The catch reports the original index and the typed length, so a fast read that
 // changed either payload would change the result.
-const errorReads = `// laminar: dual
-fn key(i, mut ~nodes) { let (k, _, _, _) = ~nodes[i]
+const errorReads = `fn key(i, mut ~nodes) { let (k, _, _, _) = ~nodes[i]
  dup(~k) }
 fn outcome(i, mut ~nodes) {
   try { key(i, ~nodes) } catch { IndexOutOfBounds({index, length}) -> index * 100 + length }
@@ -117,8 +116,7 @@ const errorFixture: Fixture = {
 
 // Two consecutive reads of sibling fields across an update: the second read of `left` observes
 // the new storage and `key` stays intact.
-const siblingUpdate = `// laminar: dual
-fn key(i, mut ~nodes) { let (k, _, _, _) = ~nodes[i]
+const siblingUpdate = `fn key(i, mut ~nodes) { let (k, _, _, _) = ~nodes[i]
  dup(~k) }
 fn left(i, mut ~nodes) { let (_, l, _, _) = ~nodes[i]
  dup(~l) }
@@ -143,8 +141,7 @@ const siblingFixture: Fixture = {
 
 // The same reader body reached through an injected dependency: no compiler-created array root,
 // so it must keep the generic element lens and copy.
-const opaqueReader = `// laminar: dual
-fn key(i, mut ~nodes) { let (k, _, _, _) = ~nodes[i]
+const opaqueReader = `fn key(i, mut ~nodes) { let (k, _, _, _) = ~nodes[i]
  dup(~k) }
 fn useKey(i, mut ~nodes) { key(i, ~nodes) }
 fn run() { let mut v = dup(#nodes)
@@ -161,8 +158,7 @@ const opaqueFixture: Fixture = {
 
 // A first-class use is not a direct call, so the reader stays generic. It returns a closure,
 // so only the emitted body is asserted below; it does not join the evaluator gate.
-const firstClassReader = `// laminar: dual
-fn key(i, mut ~nodes) { let (k, _, _, _) = ~nodes[i]
+const firstClassReader = `fn key(i, mut ~nodes) { let (k, _, _, _) = ~nodes[i]
  dup(~k) }
 { let mut nodes = Vector.array(1, (0, -1, -1, 1))
   let f = key

@@ -311,8 +311,8 @@ test('adding or removing descriptions does not change parsing or checking', () =
         plain.items.map((i) => (i.kind === 'valid' ? withoutLocations(i.value) : i.diagnosticIds)),
     );
     // The constant is for dual mode.
-    expect(() => checkSource(without, { mode: 'dual' })).not.toThrow();
-    expect(() => checkSource(withDocs, { mode: 'dual' })).not.toThrow();
+    expect(() => checkSource(without)).not.toThrow();
+    expect(() => checkSource(withDocs)).not.toThrow();
 });
 
 test('a program that never reads descriptions compiles to the same output', () => {
@@ -333,7 +333,7 @@ test('the checked items carry attached descriptions, and invent none', () => {
         '',
         '{ inc(1) }',
     ].join('\n');
-    const { items } = checkSourceWithItems(source, { mode: 'dual' });
+    const { items } = checkSourceWithItems(source);
     expect(items.map((item) => [item.name, item.description])).toEqual([
         ['inc', 'Increment by one.'],
         ['answer', undefined],

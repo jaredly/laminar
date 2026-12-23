@@ -1192,8 +1192,7 @@ export class NominalResolver implements TypeScope {
     }
     /** Nothing handles another case of `type`, so it has no cases but those in `handled`. */
     private closeUnion(type: Ty & { tag: 'union' }, handled: Set<string>, loc: number): void {
-        const shown = () =>
-            printType(this.solver.resolve(type), undefined, this.options.linearTypes);
+        const shown = () => printType(this.solver.resolve(type));
         let row: Ty | undefined = this.solver.prune(type.row);
         if (row.tag === 'record') {
             const missing = row.fields.filter((f) => !handled.has(f.name)).map((f) => f.name);

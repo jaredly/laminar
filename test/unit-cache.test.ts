@@ -207,7 +207,7 @@ describe('editing one item of a large file', () => {
     it('keeps frozen constant results per session and evicts the least recently used', () => {
         const small = new ItemCache({ maxUnits: 2 });
         const memo = sessionOf(small).lowering.constants!;
-        const checked = analyzeProgram(root('const x = 42'), { mode: 'dual' });
+        const checked = analyzeProgram(root('const x = 42'));
         const entry = lowerCheckedProgram(checked).constants![0]!;
         const result = { entry, reads: [] };
         memo.put('a', result);

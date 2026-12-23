@@ -3,48 +3,48 @@ import { checkSource } from './backend/checked-source.ts';
 import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
 import { backendAvailable, expectRun, selectedBackends } from './backend/backends.ts';
 
-const add = 'fn add(~x, n) {x := dup(~x) + n}\n';
+const add = 'fn add(~x, mut n) {x := dup(~x) + n}\n';
 
 const samples: { name: string; source: string; expected: unknown }[] = [
     {
         name: 'first parameter',
-        source: add + '{let a = 1\n add(~a, 10)\n add(~a, 100)\n a}',
+        source: add + '{let mut a = 1\n add(~a, 10)\n add(~a, 100)\n a}',
         expected: 111,
     },
     {
         name: 'middle parameter',
-        source: 'fn mix(a, ~x, b) {x := 100 * a + 10 * dup(~x) + b}\n{let v = 2\n mix(1, ~v, 3)\n v}',
+        source: 'fn mix(mut a, ~x, mut b) {x := 100 * a + 10 * dup(~x) + b}\n{let mut v = 2\n mix(1, ~v, 3)\n v}',
         expected: 123,
     },
     {
         name: 'function literal and first-class call',
-        source: '{let f = fn (~x, n) {x := n}\n let a = 1\n f(~a, 7)\n a}',
+        source: '{let mut f = fn (~x, mut n) {x := n}\n let mut a = 1\n f(~a, 7)\n a}',
         expected: 7,
     },
     {
         name: 'returned lens',
-        source: 'fn pick(~(a, b), left) ~{match left {true -> a; false -> b}}\n{let p = (1, 2)\n pick(~p, false) := 9\n p}',
+        source: 'fn pick(~(a, b), mut left) ~{match left {true -> a; false -> b}}\n{let mut p = (1, 2)\n pick(~p, false) := 9\n p}',
         expected: [1, 9],
     },
     {
         name: 'producer with a later argument',
-        source: 'fn shifted(~x, n) ~{lens v <- dup(~x) + n\n x := v}\n{let a = 1\n {let f = ~shifted(~a, 10)\n f := dup(~f) + 100\n ()}\n a}',
+        source: 'fn shifted(~x, mut n) ~{lens v <- dup(~x) + n\n x := v}\n{let mut a = 1\n {let f = ~shifted(~a, 10)\n f := dup(~f) + 100\n ()}\n a}',
         expected: 111,
     },
     {
         name: 'constructor pattern before another parameter',
-        source: 'type Box := Float\nfn set(~(Box.(n)), v) {n := v}\n{let b = Box.(1)\n set(~b, 5)\n match b {Box.(n) -> n}}',
+        source: 'type Box := Float\nfn set(~(Box.(n)), mut v) {n := v}\n{let mut b = Box.(1)\n set(~b, 5)\n match b {mut Box.(n) -> n}}',
         expected: 5,
     },
     {
         name: 'recursion',
-        source: 'fn count(~(total, n), done) {if dup(~n) == 0 then done else {total := dup(~total) + dup(~n)\n n := dup(~n) - 1\n count(~(total, n), done)}}\n{let s = (0, 4)\n count(~s, ())\n s}',
+        source: 'fn count(~(total, n), mut done) {if dup(~n) == 0 then done else {total := dup(~total) + dup(~n)\n n := dup(~n) - 1\n count(~(total, n), done)}}\n{let mut s = (0, 4)\n count(~s, ())\n s}',
         expected: [10, 0],
     },
     {
         // The lens is set up first wherever it is written, so the argument sees the same place.
         name: 'setup precedes earlier arguments',
-        source: 'fn keep(n, ~x) {(n, dup(~x))}\n{let x = 1\n keep({x := 5\n 0}, ~x)}',
+        source: 'fn keep(mut n, ~x) {(n, dup(~x))}\n{let mut x = 1\n keep({x := 5\n 0}, ~x)}',
         expected: [0, 5],
     },
 ];
@@ -61,8 +61,7 @@ for (const sample of samples) {
 }
 
 it('moves an owned lens through a parameter that is not last', () => {
-    const source = `// laminar: dual
-type linear Conn := Int
+    const source = `type linear Conn := Int
 fn finish(mut c) { match c { mut Conn.(n) -> n } }
 fn connection(n) ~{
     lens c <- Conn.(n)
@@ -76,44 +75,44 @@ fn end(own ~c, extra) { match ~c { Conn.(n) -> dup(~n) + extra } }
     expect(() => checkSource(source)).not.toThrow();
 });
 
-const swap = 'fn swap(~a, ~b) {let t = dup(~a)\n a := dup(~b)\n b := t}\n';
+const swap = 'fn swap(~a, ~b) {let mut t = dup(~a)\n a := dup(~b)\n b := t}\n';
 
 const several: typeof samples = [
     {
         name: 'two locals',
-        source: swap + '{let x = 1\n let y = 2\n swap(~x, ~y)\n (x, y)}',
+        source: swap + '{let mut x = 1\n let mut y = 2\n swap(~x, ~y)\n (x, y)}',
         expected: [2, 1],
     },
     {
         name: 'forwarded through another function',
         source:
             swap +
-            'fn again(~a, ~b) {swap(~a, ~b)}\n{let x = 1\n let y = 2\n again(~x, ~y)\n (x, y)}',
+            'fn again(~a, ~b) {swap(~a, ~b)}\n{let mut x = 1\n let mut y = 2\n again(~x, ~y)\n (x, y)}',
         expected: [2, 1],
     },
     {
         name: 'around an ordinary argument',
-        source: 'fn mix(~a, n, ~b) {a := dup(~b) + n\n b := 0}\n{let x = 1\n let y = 2\n mix(~x, 10, ~y)\n (x, y)}',
+        source: 'fn mix(~a, mut n, ~b) {a := dup(~b) + n\n b := 0}\n{let mut x = 1\n let mut y = 2\n mix(~x, 10, ~y)\n (x, y)}',
         expected: [12, 0],
     },
     {
         name: 'changing both types',
-        source: swap + '{let x = 1\n let y = true\n swap(~x, ~y)\n (x, y)}',
+        source: swap + '{let mut x = 1\n let mut y = true\n swap(~x, ~y)\n (x, y)}',
         expected: [true, 1],
     },
     {
         name: 'returned lens from either',
-        source: 'fn pick(left, ~a, ~b) ~{match left {true -> a; false -> b}}\n{let x = 1\n let y = 2\n pick(false, ~x, ~y) := 9\n (x, y)}',
+        source: 'fn pick(mut left, ~a, ~b) ~{match left {true -> a; false -> b}}\n{let mut x = 1\n let mut y = 2\n pick(false, ~x, ~y) := 9\n (x, y)}',
         expected: [1, 9],
     },
     {
         name: 'function literal',
-        source: '{let f = fn (~a, ~b) {a := dup(~b)}\n let x = 1\n let y = 2\n f(~x, ~y)\n (x, y)}',
+        source: '{let mut f = fn (~a, ~b) {a := dup(~b)}\n let mut x = 1\n let mut y = 2\n f(~x, ~y)\n (x, y)}',
         expected: [2, 2],
     },
     {
         name: 'two constructor patterns',
-        source: 'type Box := Float\nfn move(~(Box.(a)), ~(Box.(b))) {a := dup(~b)\n b := 0}\n{let x = Box.(1)\n let y = Box.(2)\n move(~x, ~y)\n (match x {Box.(n) -> n}, match y {Box.(n) -> n})}',
+        source: 'type Box := Float\nfn move(~(Box.(a)), ~(Box.(b))) {a := dup(~b)\n b := 0}\n{let mut x = Box.(1)\n let mut y = Box.(2)\n move(~x, ~y)\n (match x {mut Box.(n) -> n}, match y {mut Box.(n) -> n})}',
         expected: [2, 0],
     },
 ];
@@ -130,8 +129,7 @@ for (const sample of several) {
 }
 
 /** Producers that report when they are cleaned up. */
-const noisy = `// laminar: dual
-fn noisy(mut name) ~{
+const noisy = `fn noisy(mut name) ~{
     lens v <- 0
     try {write(name)} catch {IoError(_) -> ()}
 }
@@ -191,14 +189,14 @@ const rejects = (source: string, code: string) => {
 
 it('does not lend the same storage to two parameters', () => {
     for (const body of [
-        '{let x = 1\n swap(~x, ~x)\n x}',
-        '{let p = (1, 2)\n swap(~p, ~fst(~p))\n p}',
-        '{let p = (1, 2)\n swap(~fst(~p), ~p)\n p}',
+        '{let mut x = 1\n swap(~x, ~x)\n x}',
+        '{let mut p = (1, 2)\n swap(~p, ~fst(~p))\n p}',
+        '{let mut p = (1, 2)\n swap(~fst(~p), ~p)\n p}',
         // elements of one vector are not told apart
-        '{let v = [:1, 2:]\n swap(~v[0], ~v[1])\n 0}',
+        '{let mut v = [:1, 2:]\n swap(~v[0], ~v[1])\n 0}',
     ])
         rejects(swap + body, 'alias-conflict');
-    rejects(swap + '{let x = 1\n let a = ~x\n swap(~a, ~x)\n x}', 'use-while-borrowed');
+    rejects(swap + '{let mut x = 1\n let a = ~x\n swap(~a, ~x)\n x}', 'use-while-borrowed');
 });
 
 it('moves each owned lens separately', () => {
@@ -214,7 +212,9 @@ it('moves each owned lens separately', () => {
 
 it('verifies independently that call lenses do not overlap', () => {
     const typed = JSON.parse(
-        JSON.stringify(checkSource(swap + '{let x = 1\n let y = 2\n swap(~x, ~y)\n (x, y)}')),
+        JSON.stringify(
+            checkSource(swap + '{let mut x = 1\n let mut y = 2\n swap(~x, ~y)\n (x, y)}'),
+        ),
     );
     expect(() => verifyTypedProgram(typed)).not.toThrow();
     const entry = JSON.stringify(typed.units.at(-1));

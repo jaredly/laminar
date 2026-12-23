@@ -1,2 +1,2 @@
-f :: () ={Int}> Int
+f :: () ={Int}> mut Int
 fn f() { 1 }

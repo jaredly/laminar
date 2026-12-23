@@ -1,2 +1,2 @@
-fn withName(m) { {...m, name: "Yes"} }
+fn withName(mut m) { {...m, name: "Yes"} }
 withName({name: 42})

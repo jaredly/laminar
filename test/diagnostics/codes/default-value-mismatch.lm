@@ -1,2 +1,2 @@
 type X := {a: Int = true}
-fn use(x: X) { x }
+fn use(mut x: X) { x }

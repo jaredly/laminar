@@ -1,4 +1,4 @@
-fn f(x) {
+fn f(mut x) {
     match x {
         ...r -> 1
         A -> 2

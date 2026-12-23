@@ -3,9 +3,8 @@
  * `compileLinear` as any program does. Cleanups print, so the output says when each lens was
  * put back on the way out, and with what; the reference evaluator is the oracle.
  *
- * The shared fixtures in throws-samples.ts and throws-programs.ts are in dual mode, which
- * `compileLinear` rejects, and it is the only mode with owned lenses. `lowerDual` takes them
- * past that: it lowers their typed IR with each shared read as the `dup` that it still is.
+ * The shared fixtures in throws-samples.ts and throws-programs.ts use shared reads.
+ * `lowerDual` lowers their typed IR with each shared read treated as an explicit `dup`.
  */
 import { checkSource } from '@/src/compiler.ts';
 import type { LinearProgram } from '@/src/linear-ir/linear-ir.ts';
@@ -22,9 +21,7 @@ function withoutSharing(node: unknown): void {
 
 /** Check, lower and verify a dual-mode program. */
 export function lowerDual(source: string): LinearProgram {
-    const typed = structuredClone(
-        checkSource(source, { platformSelection: legacySelection(true) }),
-    );
+    const typed = structuredClone(checkSource(source, { platformSelection: legacySelection() }));
     withoutSharing(typed);
     const program = lowerLinearProgram(typed);
     verifyLinearProgram(program);

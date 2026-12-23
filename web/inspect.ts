@@ -2,7 +2,6 @@ import { printOptimizedProgram } from '../src/optimized-ir/print.ts';
 import {
     compileProgram,
     compileLinearProgram,
-    resolvePolicy,
     CompileError,
     type TopLevelItem,
     type ThrowProvenanceGraph,
@@ -42,6 +41,7 @@ export type InspectRequest = {
     backend: Backend;
     /** The document's authored virtual path; omitted for custom source (`/playground/main.lm`). */
     path?: string;
+    pure?: boolean;
 };
 export type InspectResponse = Inspection & { id: number };
 
@@ -51,8 +51,10 @@ export function inspectSource(
     backend: Backend,
     defaultPlatform = true,
     path?: string,
-    /** The checker to use; the checker worker passes its caching one. */
-    check: typeof checkPlaygroundSource = checkPlaygroundSource,
+    {
+        pure = false,
+        check = checkPlaygroundSource,
+    }: { pure?: boolean; check?: typeof checkPlaygroundSource } = {},
 ): Inspection {
     const result: Inspection = {
         typed: '',
@@ -69,6 +71,7 @@ export function inspectSource(
         const checked = check(
             source,
             {
+                pure,
                 typeErrors: 'defer',
                 onTypeErrors: (errors) => {
                     result.error = errors.render();
@@ -82,7 +85,7 @@ export function inspectSource(
         result.throwProvenance = checked.throwProvenance;
         result.effectProvenance = checked.effectProvenance;
         result.typed = printTypedProgram(program);
-        if (resolvePolicy(source).mode === 'pure') {
+        if (pure) {
             try {
                 result.linear = printLinearProgram(
                     compileLinearProgram(program, checked.sources, {
@@ -156,7 +159,7 @@ export function inspectSource(
     } catch (error) {
         // A missing module or platform is not in the playground's tree; say so instead of
         // repeating the compiler's module-host diagnostic.
-        const missing = missingImportMessage(source, path);
+        const missing = !pure && missingImportMessage(source, path);
         if (missing) {
             result.error = missing;
             return result;

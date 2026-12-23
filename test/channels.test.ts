@@ -16,8 +16,7 @@ const check = (source: string) => {
     return 'ok';
 };
 
-const P = `// laminar: dual
-fn connection(n) ~{
+const P = `fn connection(n) ~{
     lens fd <- n + 0
     try {print("close \${dup(~fd)}")} catch {IoError(_) -> ()}
 }

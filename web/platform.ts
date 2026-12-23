@@ -72,6 +72,7 @@ function platformSchemas(
  * asks the platform's browser host for its harmless default entry call.
  */
 export type PlaygroundCheckOptions = Pick<CheckOptions, 'typeErrors' | 'onTypeErrors'> & {
+    pure?: boolean;
     /** The session to check against instead of the worker's: tests and the precompile script. */
     session?: CompileSession;
     path?: string;
@@ -291,6 +292,7 @@ export function checkPlaygroundDocument(
     check: typeof checkPlaygroundSource = checkPlaygroundSource,
     /** The view's input for a run. It reaches the entry call, so it is part of what is checked. */
     args?: unknown,
+    pure = false,
 ):
     | {
           ok: true;
@@ -302,6 +304,7 @@ export function checkPlaygroundDocument(
     try {
         const strict = {
             typeErrors: 'strict',
+            pure,
             path,
             ...(args !== undefined ? { args } : {}),
         } as const;

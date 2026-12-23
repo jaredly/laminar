@@ -1,5 +1,5 @@
 type error [plain-lens]: n is not mut, so it can be lent only to be read, not written; declare it `mut`, or copy it with `dup(n)`
   --> codes/plain-lens.lm:3:2
     |
-  3 |  n := 2
+  2 |  n := 2
     |  ^

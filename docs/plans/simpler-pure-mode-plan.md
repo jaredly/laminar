@@ -1,12 +1,8 @@
 # Simpler pure mode
 
-Status: paused until [read-only lenses](readonly-lenses-plan.md) lands. Task:
-[docs/tasks/simpler-pure-mode.md](../tasks/simpler-pure-mode.md).
-
-Phases 1 to 5 are complete on the branch `codex/simpler-pure-mode` (`44f1939b`, based on
-`3dded27f`), and phase 6 is partly done there (`b18e0f44`). None of it is in `main`. "Complete" below means
-complete on that branch, against the lens syntax that came before read-only lenses.
-[Phase R](#phase-r-carry-the-branch-over-read-only-lenses-complex) comes next.
+Status: in progress. Task: [docs/tasks/simpler-pure-mode.md](../tasks/simpler-pure-mode.md). Phases 1 to 9 were
+written on `codex/simpler-pure-mode` before read-only lenses. That branch is now merged with `main`,
+and [Phase R](#phase-r-carry-the-branch-over-read-only-lenses-complex) comes next.
 
 ## Goal
 
@@ -212,7 +208,7 @@ and `own ~`. Rerun the linear lowering snapshots; their IR should not change.
 
 Exit: phases 1 to 5 hold again on top of `main`, and the phase notes above are updated to match.
 
-### Phase 6: migrate inline test programs (simple, lengthy; split by test directory if needed)
+### Phase 6: migrate inline test programs (simple, complete)
 - Tests that check downstream behavior (IR, backends, platforms): convert the source strings to
   dual, using the script on extracted snippets.
 - Tests that check pure ownership semantics: use `pure: true` where the behavior still holds, and
@@ -221,13 +217,18 @@ Exit: phases 1 to 5 hold again on top of `main`, and the phase notes above are u
   snippet converted before it. `test/linear-owned-lens.test.ts` and `test/linear-throws.test.ts` were
   also changed by the read-only work.
 
-### Phase 7: remove mode plumbing (simple)
+The default now selects dual while the explicit mode options remain for phase 7. Inline
+ownership tests use the pure rewrite where appropriate. Switching playground documents
+between shared and owned results exposed a cache collision, so the interface fingerprint
+now includes ownership. Refresh the cache-key snapshots after removing mode options.
+
+### Phase 7: remove mode plumbing (simple, complete)
 - Delete `Mode`, `modes`, `declaredMode`, `resolvePolicy`, the `--mode` flag, the module-graph
   mode checks, the per-mode platform cache and the mode parameters in the test and hot runners.
 - Strip every `// laminar: dual` line and delete `scripts/migrate-pure.ts`.
 - Keep `declaredInts` and update its comment.
 
-### Phase 8: remove policy branches from the checker (complex)
+### Phase 8: remove policy branches from the checker (complex, complete)
 - Remove the `Policy` type. Delete `pureMode`, and the `linearTypes`/`plainBindings` options in
   `infer`, `check`, `builtins`, `builtin-modules`, `module-check`, `runtime-services` and
   `compatibility`, keeping only the dual branches.
@@ -239,7 +240,7 @@ Exit: phases 1 to 5 hold again on top of `main`, and the phase notes above are u
 - Delete the pure-only diagnostics, the `builtin-modules.test.ts` loop over both modes, and
   similar tests.
 
-### Phase 9: playground toggle (simple)
+### Phase 9: playground toggle (simple, complete)
 - In `web/App.tsx`, replace the pragma lookup with a Pure/Dual button group. Examples under
   `examples/pure/` default to Pure.
 - Pass the setting through the worker to `inspect.ts`. Show the Linear IR tab only in Pure.

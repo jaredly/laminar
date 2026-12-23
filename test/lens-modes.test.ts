@@ -142,15 +142,10 @@ describe('lens modes through generalization and instantiation', () => {
 
 describe('lens modes in printed types', () => {
     it('prints each mode predictably', () => {
-        // The pure language has no read-only lens: `~A` writes and `mut ~A` is owned.
-        const pure = (mode: Ty) => printScheme({ quantified: [], body: takes(mode) });
-        expect(pure(WRITE_LENS)).toBe('(~Int) => Int');
-        expect(pure(OWN_LENS)).toBe('(mut ~Int) => Int');
-        // Dual mode says what a lens may do.
-        const dual = (mode: Ty) => printScheme({ quantified: [], body: takes(mode) }, true);
-        expect(dual(READ_LENS)).toBe('(~Int) => mut Int');
-        expect(dual(WRITE_LENS)).toBe('(mut ~Int) => mut Int');
-        expect(dual(OWN_LENS)).toBe('(own ~Int) => mut Int');
+        const printed = (mode: Ty) => printScheme({ quantified: [], body: takes(mode) });
+        expect(printed(READ_LENS)).toBe('(~Int) => mut Int');
+        expect(printed(WRITE_LENS)).toBe('(mut ~Int) => mut Int');
+        expect(printed(OWN_LENS)).toBe('(own ~Int) => mut Int');
     });
 
     it('prints a writable lens with a different write type as before', () => {

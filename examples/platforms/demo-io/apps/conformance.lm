@@ -1,4 +1,3 @@
-// laminar: dual
 // Exercises every demo-io operation: scripted stdin (two lines and one key), a file
 // round-trip, and a seeded random sequence. Used by test/platforms/demo-io.test.ts.
 app { pf: platform "../" }

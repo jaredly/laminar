@@ -1,4 +1,3 @@
-// laminar: dual
 type opaque Token := Int
 
 impl Token {

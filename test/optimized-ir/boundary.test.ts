@@ -114,7 +114,7 @@ test('reject foreign/stale facts, invalid versions, mutable envelopes and fabric
 
 test('full index retains cleanup, captures, arm metadata and exceptional edges', () => {
     const body = checkSource(
-        'fn first(~x) ~{let (a,b) = ~x\na}\n{let x = (1,2)\ntry {first(~x) := 9\nthrow Boom(1)} catch {Boom(_) -> ()}\nx}',
+        'fn first(~x) ~{let (a,b) = ~x\na}\n{let mut x = (1,2)\ntry {first(~x) := 9\nthrow Boom(1)} catch {Boom(_) -> ()}\nx}',
     );
     const optimized = prepareProgram(body);
     const walked: unknown[] = [];
@@ -156,7 +156,7 @@ for (const ints of ['default', 'exact'] as const) {
 }
 
 test('native/concrete/library paths and root metadata survive the same boundary', () => {
-    const source = 'fn identity(x) x\nidentity(42)';
+    const source = 'fn identity(mut x) x\nidentity(42)';
     const body = checkSource(source);
     const original = structuredClone(body);
     for (const target of [cTestTarget('test'), goTarget('test')]) {
@@ -181,7 +181,7 @@ test('native/concrete/library paths and root metadata survive the same boundary'
             compileOptimizedConcreteProgram(compiled.optimized, target, roots),
         );
     }
-    const librarySource = 'fn id(x) x';
+    const librarySource = 'fn id(mut x) x';
     const libraryOptions = {
         target: cTestTarget('test'),
         exports: [{ name: 'id', typeArguments: [{ tag: 'con' as const, name: 'Int', args: [] }] }],
@@ -204,7 +204,7 @@ test('inspection adds optimized IR while retaining typed/linear/concrete views',
         expect(inspection.error).toBeUndefined();
         expect(inspection.typed).toBe(printTypedProgram(checkSource('42')));
         expect(inspection.optimized).toBe(printOptimizedProgram(prepareProgram(checkSource('42'))));
-        expect(inspection.linear).not.toBe('');
+        expect(inspection.linear).toBe('');
         if (backend === 'c') expect(inspection.concrete).not.toBe('');
     }
 });
@@ -216,7 +216,7 @@ test('external-runtime CLI artifacts remain byte-identical for both baseline exa
             [
                 'cli/laminar.ts',
                 'emit',
-                `examples/${name}.lm`,
+                `test/optimized-ir/fixtures/${name}.lm`,
                 '--platform',
                 testPlatformDirectory,
                 '--target',
@@ -238,12 +238,12 @@ test('module identities, nominal registries, quantifiers, bindings and origins a
         {
             id: '/app/main.lm',
             path: '/app/main.lm',
-            text: 'import Api exposing [Count]\nfn f(x: Count) { Api.make(x) }\nf(4)',
+            text: 'import Api exposing [Count]\nfn f(mut x: Count) { Api.make(x) }\nf(4)',
         },
         {
             host: new MemoryModuleHost({
                 '/app/Api.lm':
-                    'type Api := Int\ntype Hidden := Int\nfn helper(x) { x + 1 }\nimpl Api { type Count = Int\n fn make(x: Count) { helper(x) } }',
+                    'type Api := Int\ntype Hidden := Int\nfn helper(mut x) { x + 1 }\nimpl Api { type Count = Int\n fn make(mut x: Count) { helper(x) } }',
             }),
         },
     );
@@ -266,9 +266,9 @@ test('module identities, nominal registries, quantifiers, bindings and origins a
 
 test('cleanup bodies, captures, arm setup/restoration and unwind references are indexed', () => {
     for (const source of [
-        '{let seen = 0\n {let f = ~{lens v <- 1\n seen := v}\n f := 4}\n seen}',
-        '// laminar: dual\n{let x = 3\nlet f = fn () x\n()}',
-        'fn bump(~xs) {match ~xs {[] -> (); [h, ...t] -> {h := h + 1\nbump(~t)}}}\n{let x = [1, 2]\nbump(~x)\nx}',
+        '{let mut seen = 0\n {let f = ~{lens v <- 1\n seen := v}\n f := 4}\n seen}',
+        '{let x = 3\nlet f = fn () x\n()}',
+        'fn bump(~xs) {match ~xs {[] -> (); [h, ...t] -> {h := h + 1\nbump(~t)}}}\n{let mut x = [1, 2]\nbump(~x)\nx}',
     ]) {
         const original = checkSource(source);
         const output = prepareProgram(original);
@@ -302,7 +302,7 @@ for (const source of [
     'try {print("first")\nprint("second")} catch {IoError(_) -> ()}\n42',
     'try {throw Boom(7)} catch {Boom(n) -> n}',
     'try {print("before")} catch {IoError(_) -> ()}\ntry {1 / 0} catch {DivisionByZero -> 9}',
-    '// laminar: dual\n{let x = 3\nlet f = fn () x\n()}',
+    '{let x = 3\nlet f = fn () x\n()}',
 ]) {
     test(`optimized body preserves ordered effects and checked error/disposal observations: ${source.split('\n')[0]}`, () => {
         const comparison = differential(checkSource(source), (input) => prepareProgram(input).body);

@@ -1,6 +1,6 @@
 type error [constant-place]: `scores` is a constant, not a place, so it can be lent only to be read, not written
   --> codes/constant-place.lm:5:5
     |
-  5 |     scores[0] := 10
+  4 |     scores[0] := 10
     |     ^^^^^^
   = help: bind it with `let` first (`let mut x = dup(scores)`), and use that

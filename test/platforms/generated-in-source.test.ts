@@ -122,7 +122,6 @@ describe('generated files in the platform source tree', () => {
             sourceId: w.file,
             target: 'ts-browser',
             typeErrors: 'strict',
-            mode: 'dual',
             resolveTarget: () => tsTarget('test', { features: ['browser'] }),
         });
         expect(project.profile).toBe('ts-browser');

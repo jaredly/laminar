@@ -3,7 +3,7 @@ import { testPlatformDirectory } from '../platforms/test-platform.ts';
 // Preserve historical captures and record checked-edge cleanup and routing independently.
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { aggregateNames } from './aggregate-fixtures.ts';
+import { examplePath, aggregateNames } from './aggregate-fixtures.ts';
 import { captureAggregate, run } from './capture-aggregate.ts';
 
 if (import.meta.main) {
@@ -26,7 +26,7 @@ if (import.meta.main) {
                 run([
                     'cli/laminar.ts',
                     'emit',
-                    `examples/${name}.lm`,
+                    examplePath(name),
                     '--platform',
                     testPlatformDirectory,
                     '--target',

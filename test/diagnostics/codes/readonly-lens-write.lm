@@ -1,3 +1,2 @@
-// laminar: dual
 fn step(~state: ~Int) { state := state + 1 }
 0

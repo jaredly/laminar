@@ -135,8 +135,7 @@ fn end(own ~c) { recordOutput("end \${dup(~c)}") }`;
               'chanRecv(report)',
           ]
         : [...main, '()'];
-    return `// laminar: dual
-// Ordering probes are best effort; missing output fails the test oracle.
+    return `// Ordering probes are best effort; missing output fails the test oracle.
 fn recordOutput(text) {try {print(text)} catch {IoError(_) -> ()}}
 ${functions}
 fn drain(n, own ~c) { if n == 0 then end(~c) else { peek(~c)

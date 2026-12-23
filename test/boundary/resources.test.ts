@@ -114,7 +114,6 @@ function emit(profile: 'c-native' | 'go-native' | 'ts-node', target: TargetConfi
         exports: ['platformRun'],
         profile,
         target,
-        mode: 'dual',
         typeErrors: 'strict',
         ...(profile === 'ts-node'
             ? {

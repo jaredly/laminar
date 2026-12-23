@@ -1,6 +1,6 @@
 
 {
-    let x = (2, (3, 4))
+    let mut x = (2, (3, 4))
     snd(~snd(x)) := 2
     snd(x) := 2
 }

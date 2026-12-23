@@ -16,7 +16,7 @@ import { printLinearProgram } from '../src/linear-ir/print-linear.ts';
 import { referenceRun } from './backend/reference-run.ts';
 import { internalOutputBindings } from './backend/internal-output.ts';
 
-const outputBindings = internalOutputBindings();
+const pureOptions = { pure: true, serviceBindings: internalOutputBindings() };
 import { normalize } from './backend/backends.ts';
 import { checkedEntry } from './backend/checked-entry.ts';
 
@@ -845,7 +845,8 @@ fn double(n) { n * 2 }
     let k = 5
     (apply(double, 4), apply(fn (y) { y + k }, 4))
 }`,
-    'function parameters that borrow a lens': `fn twice(f, g, ~x) {
+    'function parameters that borrow a lens': `twice :: ((~Int) => (), (~Int) => (), ~Int) => ()
+fn twice(f, g, ~x) {
     f(~x)
     g(~x)
 }
@@ -869,7 +870,8 @@ ${inc}{
     }
     f()
 }`,
-    'closures made by a recursion': `fn build(n) {
+    'closures made by a recursion': `build :: (Int) => (Int) => Int
+fn build(n) {
     match (dup(~n) == 0) {
         true -> fn (x) { x }
         false -> {
@@ -923,7 +925,8 @@ ${inc}{
     mapped(~m, fn (y) { y + n }) := 5
     m
 }`,
-    'a closure called by one arm of a lens-valued match': `fn at(flag, ~(a, b), k) ~{match flag {
+    'a closure called by one arm of a lens-valued match': `at :: (Bool, ~(Int, Int), (Int) => Int) => ~Int
+fn at(flag, ~(a, b), k) ~{match flag {
     true -> {lens v <- dup(~a)
         a := k(v)}
     false -> b
@@ -941,7 +944,8 @@ ${inc}{
     let (n, f) = p
     (n, f())
 }`,
-    'wrapping a function in the one it replaces': `fn wrap(~f) {
+    'wrapping a function in the one it replaces': `wrap :: (~((Int) => Int)) => ()
+fn wrap(~f) {
     let old = f
     f := fn (x) { old(x) + 1 }
     ()
@@ -1018,14 +1022,12 @@ describe('printed linear IR', () => {
     ];
     for (const { name, source, wrap } of groups)
         it(name, () => {
-            const checked = wrap ? checkedEntry(source) : source;
-            const program = compileLinear(checked, { serviceBindings: outputBindings });
+            const checked = wrap ? checkedEntry(source, pureOptions) : source;
+            const program = compileLinear(checked, pureOptions);
             expect(`\n${source}\n---\n${printLinearProgram(program)}\n`).toMatchSnapshot();
             let output = '';
             const result = runJs(program, { stdout: (text) => (output += text) });
-            const reference = referenceRun(
-                checkSource(checked, { serviceBindings: outputBindings }),
-            );
+            const reference = referenceRun(checkSource(checked, pureOptions));
             expect(normalize(result)).toEqual(normalize(reference.result));
             expect(output).toBe(reference.output);
         });
@@ -1039,13 +1041,11 @@ describe('natives that can fail', () => {
     let quotient = 7 / 2
     write("b")
     assert(quotient == 3)`);
-        const program = compileLinear(source, { serviceBindings: outputBindings });
+        const program = compileLinear(source, pureOptions);
         expect(printLinearProgram(program)).toMatchSnapshot();
         let written = '';
         runJs(program, { stdout: (text) => (written += text) });
-        expect(written).toBe(
-            referenceRun(checkSource(source, { serviceBindings: outputBindings })).output,
-        );
+        expect(written).toBe(referenceRun(checkSource(source, pureOptions)).output);
     });
 
     /** Each caught by name, and what the handler is given shown, as the reference shows it. */
@@ -1073,10 +1073,8 @@ describe('natives that can fail', () => {
 } catch {
     ${label} -> "caught ${shown}"${other}
 }`;
-            const result = runJs(compileLinear(source, { serviceBindings: outputBindings }));
-            const reference = referenceRun(
-                checkSource(source, { serviceBindings: outputBindings }),
-            );
+            const result = runJs(compileLinear(source, pureOptions));
+            const reference = referenceRun(checkSource(source, pureOptions));
             expect(String(reference.result)).toStartWith('caught');
             expect(normalize(result)).toEqual(normalize(reference.result));
         });
@@ -1091,21 +1089,21 @@ describe('natives that can fail', () => {
         const stdout = () => {
             throw Error('closed');
         };
-        const result = runJs(compileLinear(source, { serviceBindings: outputBindings }), {
+        const result = runJs(compileLinear(source, pureOptions), {
             stdout,
         });
         expect(result).toBe('print stdout: closed');
         expect(
-            executeTypedProgram(checkSource(source, { serviceBindings: outputBindings }), {
+            executeTypedProgram(checkSource(source, pureOptions), {
                 stdout,
             }),
         ).toBe('print stdout: closed');
     });
 
     it('ends the run if the host provides no output', () => {
-        expect(() =>
-            runJs(compileLinear(caught('    print("a")'), { serviceBindings: outputBindings })),
-        ).toThrow('The host does not provide `stdout`');
+        expect(() => runJs(compileLinear(caught('    print("a")'), pureOptions))).toThrow(
+            'The host does not provide `stdout`',
+        );
     });
 });
 
@@ -1113,7 +1111,8 @@ describe('what is not supported yet', () => {
     const cases: [construct: string, source: string][] = [
         ['the native `heapsize`', 'heapsize()'],
         ['dependencies', 'fn answer() { 42 }\n{\n    inject value = answer\n    #value()\n}'],
-        ['dual mode', '// laminar: dual\n1'],
+        ['shared reads', '{let n = 1\n n}'],
+        ['constants', 'const n = 1\nn'],
     ];
     for (const [construct, source] of cases)
         it(`rejects ${construct}: ${JSON.stringify(source)}`, () => {
@@ -1127,10 +1126,12 @@ describe('what is not supported yet', () => {
             expect((thrown as CompileError).code).toBe('unsupported-linear');
             expect((thrown as CompileError).message).toContain(`does not support ${construct}`);
         });
+});
 
-    it('rejects dual mode when it is requested', () => {
-        expect(() => compileLinear('1', { mode: 'dual' })).toThrow('does not support dual mode');
-    });
+it('lowers owned reads the same way in dual and pure source', () => {
+    const dual = compileLinear('{let mut n = 1\n n}');
+    const pure = compileLinear('{let n = 1\n n}', { pure: true });
+    expect(printLinearProgram(dual)).toEqual(printLinearProgram(pure));
 });
 
 // Phase 8 of docs/done/allow-toplevel-errors.md: in defer mode a top-level expression may
@@ -1142,7 +1143,7 @@ describe('a top-level expression that throws', () => {
     const unsupported = (source: string, construct: string) => {
         let thrown: unknown;
         try {
-            compileLinear(source, { typeErrors: 'defer' });
+            compileLinear(source, { pure: true, typeErrors: 'defer' });
         } catch (error) {
             thrown = error;
         }
@@ -1167,7 +1168,7 @@ describe('a top-level expression that throws', () => {
         for (const source of [callThrows, alwaysThrows]) {
             let thrown: unknown;
             try {
-                compileLinear(source, { typeErrors: 'strict' });
+                compileLinear(source, { pure: true, typeErrors: 'strict' });
             } catch (error) {
                 thrown = error;
             }
@@ -1192,6 +1193,7 @@ describe('a top-level expression that throws', () => {
                     testPlatformDirectory,
                     '--target',
                     'js',
+                    '--pure',
                 ],
                 { stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' },
             );

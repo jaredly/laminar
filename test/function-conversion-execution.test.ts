@@ -23,8 +23,7 @@ describe('converted functions run', () => {
 });
 
 /** Two tasks each receive the same reusable function, copy it, and call the copies. */
-const sharedAcrossTasks = `// laminar: dual
-fn counted(n) { fn () { dup(n) + 1 } }
+const sharedAcrossTasks = `fn counted(n) { fn () { dup(n) + 1 } }
 deliver :: (Chan(() => mut Int), () => mut Int) => ()
 fn deliver(jobs, job) {
     chanSend(jobs, dup(job))

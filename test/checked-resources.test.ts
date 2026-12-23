@@ -9,11 +9,11 @@ import { arrayResourceMessage, isHostOutOfMemory } from '../src/resource-limits.
 const failures = [
     'Vector.array(9223372036854775807, "owned initializer")',
     'Vector.array(2147483648, ())',
-    '{let make = Vector.array\n make(9223372036854775807, true)}',
+    '{let mut make = Vector.array\n make(9223372036854775807, true)}',
     'allocate(9223372036854775807, "owned initializer")',
 ];
 for (const expression of failures) {
-    const source = `fn allocate(n, x) {Vector.array(n, x)}\ntry {let _ = ${expression}\n false} catch {ResourceLimit(message) -> message == "${arrayResourceMessage}"\n InvalidArrayLength(_) -> false}`;
+    const source = `fn allocate(mut n, mut x) {Vector.array(n, x)}\ntry {let _ = ${expression}\n false} catch {mut ResourceLimit(message) -> message == "${arrayResourceMessage}"\n InvalidArrayLength(_) -> false}`;
     it(`checks representational resource failure: ${expression}`, () => {
         expect(executeTypedProgram(checkSource(source))).toBe(true);
         for (const target of [goTarget('test'), cTestTarget('test')])
@@ -40,11 +40,11 @@ it('requires explicit handling or propagation of array resource errors', () => {
 
 it('keeps negative lengths distinct from resource capacity and preserves small arrays', () => {
     const source =
-        'try {let _ = Vector.array(-1, "owned")\n 0} catch {InvalidArrayLength(n) -> n\n ResourceLimit(_) -> -2}';
+        'try {let _ = Vector.array(-1, "owned")\n 0} catch {mut InvalidArrayLength(n) -> n\n ResourceLimit(_) -> -2}';
     expect(executeTypedProgram(checkSource(source))).toBe(-1);
     expect(
         executeTypedProgram(
-            checkSource('try {let v = Vector.array(3, 7)\n Vector.size(~v)} catch {_ -> -1}'),
+            checkSource('try {let mut v = Vector.array(3, 7)\n Vector.size(~v)} catch {_ -> -1}'),
         ),
     ).toBe(3);
 });

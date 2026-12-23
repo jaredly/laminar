@@ -1,4 +1,4 @@
-// Run with `bun run laminar run examples/1-plain-fns.lm --target reference`: the final tuple
+// Run with `bun run laminar run examples/pure/1-plain-fns.lm --pure --target reference`: the final tuple
 // runs as a REPL cell and is shown as its value, `(25, 15) : (Int, Int)`.
 
 fn add5(x) { x + 2 + 3 }

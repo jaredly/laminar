@@ -4,7 +4,7 @@ import { CompileError, checkSource } from './backend/checked-source.ts';
 const fd = 'type linear Fd := Float\n';
 const code = (source: string, mode: 'pure' | 'dual' = 'dual') => {
     try {
-        checkSource(source, { mode });
+        checkSource(source, { pure: mode === 'pure' });
     } catch (error) {
         if (error instanceof CompileError) return error.code;
         throw error;
@@ -13,9 +13,9 @@ const code = (source: string, mode: 'pure' | 'dual' = 'dual') => {
 };
 
 it('needs dual mode for `type linear`', () => {
-    expect(code(`${fd}1`, 'pure')).toBe('dual-only');
+    expect(code(`${fd}1`, 'pure')).toBe('pure-syntax');
     expect(code(`${fd}1`)).toBe('ok');
-    expect(code(`// laminar: dual\n${fd}1`, 'dual')).toBe('ok');
+    expect(code(`${fd}1`, 'dual')).toBe('ok');
 });
 
 it('declares generic linear unions', () => {

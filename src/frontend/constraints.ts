@@ -57,8 +57,6 @@ export function requirements<V>(
     type: Shape<V>,
     nominal: ReadonlyMap<string, Nominal>,
     linear: (name: string) => boolean,
-    /** Pure mode: no function, however it is held, can be copied. */
-    singleUseFunctions = false,
 ): V[] | undefined {
     if (isNumberPredicate(predicate)) {
         if (type.tag === 'meta' || type.tag === 'rigid' || type.tag === 'variable')
@@ -74,7 +72,6 @@ export function requirements<V>(
         case 'variable':
             return [type.id];
         case 'fn':
-            if (singleUseFunctions) return undefined;
             // A closure with state of its own may be dropped, but never copied.
             if (type.capture === 'linear' || (type.capture && predicate === 'Copyable'))
                 return undefined;
@@ -108,8 +105,6 @@ export function requirements<V>(
             if (predicate === 'Display') return isScalarType(type.name) ? [] : undefined;
             if (ownership) {
                 if (linear(type.name)) return undefined;
-                // Structural function containment is independent of equality opt-in.
-                if (singleUseFunctions && nominal.get(type.name)?.impossible) return undefined;
                 children = type.name === 'Chan' ? [] : type.args;
             } else {
                 const summary = nominal.get(type.name);
@@ -127,7 +122,7 @@ export function requirements<V>(
     }
     const variables: V[] = [];
     for (const child of children) {
-        const needed = requirements(predicate, child, nominal, linear, singleUseFunctions);
+        const needed = requirements(predicate, child, nominal, linear);
         if (!needed) return undefined;
         variables.push(...needed);
     }

@@ -139,14 +139,7 @@ export class AnnotationResolver {
             }
             case 'lens': {
                 const a = this.valueAnnotation(t.left, vars, closed);
-                const dual = this.options.linearTypes;
-                if (t.access === 'own' && !dual)
-                    this.context.error(
-                        'dual-only',
-                        t.loc ?? NOWHERE,
-                        '`own ~` needs dual mode; in pure mode an owned lens is written `mut ~A`',
-                    );
-                const mode = annotatedLensMode(dual, t.access);
+                const mode = annotatedLensMode(t.access);
                 if (t.right && this.solver.lensMode(mode) === 'read')
                     this.context.error(
                         'lens-access-mismatch',
@@ -208,8 +201,6 @@ export class AnnotationResolver {
                         this.omitted?.push((row as Ty & { tag: 'meta' }).id);
                 }
                 const result = this.resultType(t.body, args, vars, closed);
-                if (t.kind && !this.options.linearTypes)
-                    this.context.error('dual-only', NOWHERE, `\`${t.kind}\` needs dual mode`);
                 const capture: Capture | undefined =
                     t.kind === 'once' ? 'state' : t.kind ? 'linear' : undefined;
                 return plain(fn(args, result, capture, needed, thrown, effects));
@@ -260,11 +251,7 @@ export class AnnotationResolver {
         return this.context.error(
             'type-mismatch',
             loc,
-            `Only a union can be spliced into a union, found ${printType(
-                this.solver.resolve(t),
-                undefined,
-                this.options.linearTypes,
-            )}`,
+            `Only a union can be spliced into a union, found ${printType(this.solver.resolve(t))}`,
         );
     }
     parameterAnnotation(t: Type, vars: Map<string, Ty>, closed = false): FlowTy {
@@ -379,13 +366,11 @@ export class AnnotationResolver {
             );
     }
     /**
-     * A parameter of a written function type. In dual mode, as in a definition, an unmarked one
+     * A parameter of a written function type. As in a definition, an unmarked one
      * only reads its argument and a `mut` one takes ownership of it. A lens says so itself.
      */
     private parameterType(t: Type, vars: Map<string, Ty>, closed: boolean): FlowTy {
-        const dual = this.options.linearTypes;
         if (t.type === 'mut') {
-            if (!dual) this.context.error('dual-only', t.loc, '`mut` needs dual mode');
             return plain(this.valueAnnotation(t.value, vars, closed), OWNED);
         }
         const a = this.parameterAnnotation(t, vars, closed);
@@ -395,23 +380,21 @@ export class AnnotationResolver {
                 this.context.error(
                     'invalid-effects',
                     t.loc ?? NOWHERE,
-                    `A borrowed lens parameter is never ended by the function that takes it, so it has no effects; remove the \`!\` suffix, or write \`${dual ? 'own' : 'mut'} ~A\` if the function takes the lens`,
+                    `A borrowed lens parameter is never ended by the function that takes it, so it has no effects; remove the \`!\` suffix, or write \`own ~A\` if the function takes the lens`,
                 );
             if (owned) this.requireLensEffects(a, t.loc ?? NOWHERE);
         }
-        if (!dual || a.tag !== 'plain') return a;
+        if (a.tag !== 'plain') return a;
         return plain(a.value, isKinded(a.value) ? OWNED : SHARED);
     }
     /**
-     * The result of a written function type. In dual mode an unmarked one is shared, so it
+     * The result of a written function type. An unmarked one is shared, so it
      * cannot be linear, and a `mut` one is the caller's. A lens says its own ownership, which
      * has to be the one its parameters give it.
      */
     private resultType(t: Type, args: FlowTy[], vars: Map<string, Ty>, closed: boolean): FlowTy {
-        const dual = this.options.linearTypes;
         const loc = t.loc ?? NOWHERE;
         if (t.type === 'mut') {
-            if (!dual) this.context.error('dual-only', loc, '`mut` needs dual mode');
             return plain(this.valueAnnotation(t.value, vars, closed), OWNED);
         }
         const result = this.annotation(t, vars, closed);
@@ -426,16 +409,11 @@ export class AnnotationResolver {
                     'lens-ownership-mismatch',
                     loc,
                     borrows
-                        ? `This function borrows a lens, so the lens it returns is borrowed: write it ${
-                              dual ? 'as `~A` or `mut ~A`, not `own ~A`' : 'without `mut`'
-                          }`
-                        : `This function borrows no lens, so the lens it returns is owned: write it \`${
-                              dual ? 'own' : 'mut'
-                          } ~A\``,
+                        ? `This function borrows a lens, so the lens it returns is borrowed: write it as \`~A\` or \`mut ~A\`, not \`own ~A\``
+                        : `This function borrows no lens, so the lens it returns is owned: write it \`own ~A\``,
                 );
             return result;
         }
-        if (!dual) return result;
         // A kind that cannot be shared says the result is owned by itself.
         if (isKinded(result.value)) return result;
         this.sharedResult(result.value, loc, t === this.constantValue);

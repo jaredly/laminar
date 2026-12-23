@@ -1,4 +1,3 @@
-// laminar: dual
 type linear Ticket := Int
 
 const ticket = Ticket.(1)

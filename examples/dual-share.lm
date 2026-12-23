@@ -1,4 +1,3 @@
-// laminar: dual
 fn sum(xs) {
     match xs {
         [] -> 0

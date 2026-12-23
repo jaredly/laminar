@@ -114,7 +114,6 @@ function prepare(options: PrepareOptions = {}) {
         exports: ['platformRun'],
         profile,
         target,
-        mode: 'dual',
         typeErrors: 'strict',
     });
 }

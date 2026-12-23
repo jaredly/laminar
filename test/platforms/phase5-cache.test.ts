@@ -56,7 +56,6 @@ function emit(adapter: Adapter): Emitted {
         sourceId: ws.file,
         target: adapter,
         typeErrors: 'strict',
-        mode: 'dual',
         resolveTarget: resolvers[adapter],
     });
     const artifact = emitArtifact(project, {
@@ -239,7 +238,6 @@ describe('host and version inputs', () => {
             sourceId: ws.file,
             target: 'ts-browser',
             typeErrors: 'strict',
-            mode: 'dual',
             resolveTarget: resolvers['ts-browser'],
         });
         const [schema] = project.resolvedSchemas;

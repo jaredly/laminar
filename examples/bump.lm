@@ -8,7 +8,7 @@ fn bump(~xs) {
     }
 }
 {
-    let x = [1,2,3]
+    let mut x = [1,2,3]
     bump(~x)
     x
 }

@@ -55,23 +55,26 @@ for (const witness of witnesses.filter((w) => w.name.startsWith('plain'))) {
 const cases = [
     [
         'snapshots around mutation and calls',
-        '// laminar: dual\nfn inc(mut ~x) {x := x + 1}\n{let mut x = 3\nlet before = dup(~x)\ninc(~x)\nlet middle = dup(~x)\nx := 9\n(before,middle,x)}',
+        'fn inc(mut ~x) {x := x + 1}\n{let mut x = 3\nlet before = dup(~x)\ninc(~x)\nlet middle = dup(~x)\nx := 9\n(before,middle,x)}',
     ],
-    ['capture snapshot', '// laminar: dual\n{let mut x = 3\nlet f = fn () x\nx := 9\n(f(),x)}'],
+    ['capture snapshot', '{let mut x = 3\nlet f = fn () x\nx := 9\n(f(),x)}'],
     [
         'branch joins',
-        'fn choose(b) {let x = 3\nif b then !x else {x := 8\n!x}}\n(choose(true),choose(false))',
+        'fn choose(mut b) {let mut x = 3\nif b then !x else {x := 8\n!x}}\n(choose(true),choose(false))',
     ],
-    ['projected named record', '{let x = {a:3,b:4}\nlet before = !x.a\nx.a := 9\n(before,x)}'],
-    ['direct lexical alias', '{let x = 4\n{let y = ~x\n!y}}'],
+    [
+        'projected named record',
+        '{let mut x = {a:3,b:4}\nlet mut before = !x.a\nx.a := 9\n(before,x)}',
+    ],
+    ['direct lexical alias', '{let mut x = 4\n{let y = ~x\n!y}}'],
     [
         'loan release on checked throw',
-        '{let x = 4\ntry {{let y = ~x\nlet n = !y\n1 / (n - 4)}} catch {DivisionByZero -> !x}}',
+        '{let mut x = 4\ntry {{let y = ~x\nlet mut n = !y\n1 / (n - 4)}} catch {DivisionByZero -> !x}}',
     ],
-    ['owned and shared scalar copies', '// laminar: dual\n{let x = 3\n(dup(x),x,x)}'],
+    ['owned and shared scalar copies', '{let x = 3\n(dup(x),x,x)}'],
     [
         'scoped restoration remains owned',
-        '{let seen = 0\nlet copied = dup(~{lens v <- 1\nseen := v})\n(copied,seen)}',
+        '{let mut seen = 0\nlet mut copied = dup(~{lens v <- 1\nseen := v})\n(copied,seen)}',
     ],
     ['computed alias retains owning restoration', '{let f = ~{lens v <- 4\nv}\n!f}'],
     [
@@ -80,11 +83,11 @@ const cases = [
     ],
     [
         'reads in deferred cleanup',
-        '{let seen = 0\n{let f = ~{lens v <- 1\nseen := !v\nv}\nf := 8}\nseen}',
+        '{let mut seen = 0\n{let f = ~{lens v <- 1\nseen := !v\nv}\nf := 8}\nseen}',
     ],
     [
         'returned lens defers completion',
-        'fn first(~x) ~{let (a,b) = ~x\na}\n{let x = (1,2)\nfirst(~x) := 9\n(!x,x)}',
+        'fn first(~x) ~{let (a,b) = ~x\na}\n{let mut x = (1,2)\nfirst(~x) := 9\n(!x,x)}',
     ],
 ] as const;
 for (const [name, source] of cases) {
@@ -132,10 +135,10 @@ test('only unused direct loans are retired, including unwind releases and metada
 
 test('non-scalar, opaque and unconstrained generic copies retain their original semantics', () => {
     for (const source of [
-        '{let x = (1,2)\n(!x,x)}',
-        '{let x = [:1,2:]\n(!x,x)}',
-        'type opaque Box := Int\n{let x = Box.(4)\n(!x,x)}',
-        'fn copy(~x) {dup(~x)}\n{let x = 4\ncopy(~x)}',
+        '{let mut x = (1,2)\n(!x,x)}',
+        '{let mut x = [:1,2:]\n(!x,x)}',
+        'type opaque Box := Int\n{let mut x = Box.(4)\n(!x,x)}',
+        'fn copy(~x) {dup(~x)}\n{let mut x = 4\ncopy(~x)}',
     ]) {
         const original = checkSource(source);
         expect(reads(prepareProgram(original).body)).toHaveLength(0);
@@ -186,7 +189,7 @@ test('facts describe reads and ordered scoped obligations, rejecting stale neste
 });
 
 test('the verifier rejects illegal reads, moved slots and forged copy contracts', () => {
-    const original = prepareProgram(checkSource('{let x = 4\n!x}')).body;
+    const original = prepareProgram(checkSource('{let mut x = 4\n!x}')).body;
     for (const damage of [
         (p: TypedProgram) => {
             firstRead(p).out.type = { tag: 'plain', value: { tag: 'tuple', items: [] } };
@@ -279,7 +282,7 @@ test('aggregate completion is ordered; incoming and joined restoration stay unkn
         (scoped[1]!.instruction as Instruction & { op: 'aslens' }).cleanup,
     );
     const incoming = prepareProgram(
-        checkSource('fn read(~x) {dup(~x) + 1}\n{let x = 4\nread(~x)}'),
+        checkSource('fn read(~x) {dup(~x) + 1}\n{let mut x = 4\nread(~x)}'),
         { optimize: false },
     );
     expect(
@@ -297,7 +300,7 @@ test('aggregate completion is ordered; incoming and joined restoration stay unkn
     ).toBe(true);
     const joined = prepareProgram(
         checkSource(
-            'fn choose(b, ~(x,y)) ~{match b {true -> x; false -> y}}\n{let p = (1,2)\nchoose(true,~p) := 3\np}',
+            'fn choose(mut b, ~(x,y)) ~{match b {true -> x; false -> y}}\n{let mut p = (1,2)\nchoose(true,~p) := 3\np}',
         ),
     );
     expect(
@@ -309,7 +312,7 @@ test('aggregate completion is ordered; incoming and joined restoration stay unkn
 
 test('an acquired reference is read at the copy call, after intervening mutation', () => {
     const original = structuredClone(
-        checkSource('fn inc(~x) {x := x + 1}\n{let x = 3\n(inc(~x),!x)}'),
+        checkSource('fn inc(~x) {x := x + 1}\n{let mut x = 3\n(inc(~x),!x)}'),
     );
     let changed = false;
     walkProgram(original, (i, block) => {
@@ -348,7 +351,7 @@ test('an acquired reference is read at the copy call, after intervening mutation
 });
 
 test('nested read-only loans retire together while writing loans retain protection', () => {
-    const nested = checkSource('{let n = 4\n{let x = ~n\n{let y = ~x\n!y}}}');
+    const nested = checkSource('{let mut n = 4\n{let x = ~n\n{let y = ~x\n!y}}}');
     expect(nested.units.some((u) => u.loans.length === 2)).toBe(true);
     const optimized = prepareProgram(nested);
     expect(optimized.body.units.every((u) => !u.loans.length)).toBe(true);
@@ -358,7 +361,7 @@ test('nested read-only loans retire together while writing loans retain protecti
     expect(differential(nested, () => optimized.body).after).toEqual(
         differential(nested, () => optimized.body).before,
     );
-    const writing = prepareProgram(checkSource('{let n = 4\n{let x = ~n\nx := 5\n!x}}'));
+    const writing = prepareProgram(checkSource('{let mut n = 4\n{let x = ~n\nx := 5\n!x}}'));
     expect(writing.body.units.some((u) => u.loans.length)).toBe(true);
     expect(instructions(writing.body).some((i) => i.op === 'borrow')).toBe(true);
 });

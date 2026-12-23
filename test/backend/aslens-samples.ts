@@ -7,47 +7,47 @@ export const aslensSamples = [
     },
     {
         name: 'final tuple pattern and type change',
-        source: '{let seen = 0\n {let f = ~{lens (a, b) <- 1\n seen := (a, b)}\n f := (true, 4)}\n seen}',
+        source: '{let mut seen = 0\n {let f = ~{lens (a, b) <- 1\n seen := (a, b)}\n f := (true, 4)}\n seen}',
         expected: [true, 4],
     },
     {
         name: 'cleanup consumes without refill',
-        source: '{let seen = 0\n {let f = ~{lens v <- 1\n seen := v}\n f := 4}\n seen}',
+        source: '{let mut seen = 0\n {let f = ~{lens v <- 1\n seen := v}\n f := 4}\n seen}',
         expected: 4,
     },
     {
         name: 'cleanup refills consumed temporary',
-        source: '{let seen = 0\n {let f = ~{lens v <- 1\n seen := v\n v := true}\n f := 4}\n seen}',
+        source: '{let mut seen = 0\n {let f = ~{lens v <- 1\n seen := v\n v := true}\n f := 4}\n seen}',
         expected: 4,
     },
     {
         name: 'unused temporary restores once',
-        source: '{let count = 0\n {let _ = ~{lens v <- 1\n count := count + v}\n ()}\n count}',
+        source: '{let mut count = 0\n {let _ = ~{lens v <- 1\n count := count + v}\n ()}\n count}',
         expected: 1,
     },
     {
         name: 'duplicated temporary restores once',
-        source: '{let seen = 0\n let copied = dup(~{lens v <- 1\n seen := v})\n (copied, seen)}',
+        source: '{let mut seen = 0\n let mut copied = dup(~{lens v <- 1\n seen := v})\n (copied, seen)}',
         expected: [1, 1],
     },
     {
         name: 'restores emptied lens parameter',
-        source: 'fn shift(~x) ~{lens v <- x + 2\n x := v - 2}\n {let x = 1\n shift(~x) := 10\n x}',
+        source: 'fn shift(~x) ~{lens v <- x + 2\n x := v - 2}\n {let mut x = 1\n shift(~x) := 10\n x}',
         expected: 8,
     },
     {
         name: 'tuple cleanup restores lexical storage',
-        source: 'fn split(~x) ~{lens (a, b) <- x\n x := (b, a)}\n {let x = (1, 2)\n split(~x) := (true, 4)\n x}',
+        source: 'fn split(~x) ~{lens (a, b) <- x\n x := (b, a)}\n {let mut x = (1, 2)\n split(~x) := (true, 4)\n x}',
         expected: [4, true],
     },
     {
         name: 'setup once and cleanup late',
-        source: '{let count = 0\n {let f = ~{lens v <- {count := count + 1\n 2}\n count := count + v}\n f := 4}\n count}',
+        source: '{let mut count = 0\n {let f = ~{lens v <- {count := count + 1\n 2}\n count := count + v}\n f := 4}\n count}',
         expected: 5,
     },
     {
         name: 'cleanup binding shadows lexical name',
-        source: '{let v = 7\n {let f = ~{lens v <- 1\n v}\n f := true}\n v}',
+        source: '{let mut v = 7\n {let f = ~{lens v <- 1\n v}\n f := true}\n v}',
         expected: 7,
     },
     {
@@ -62,12 +62,12 @@ export const aslensSamples = [
     },
     {
         name: 'temporary cleanup completes nested temporary first',
-        source: '{let seen = 0\n {let f = ~{lens v <- 1\n {let g = ~{lens w <- 2\n seen := w}\n g := v}\n seen := seen + 10}\n f := 4}\n seen}',
+        source: '{let mut seen = 0\n {let f = ~{lens v <- 1\n {let g = ~{lens w <- 2\n seen := w}\n g := v}\n seen := seen + 10}\n f := 4}\n seen}',
         expected: 14,
     },
     ...(['true', 'false'] as const).map((condition) => ({
         name: `selected temporary ${condition}`,
-        source: `{let seen = 0
+        source: `{let mut seen = 0
  {let f = ~{match ${condition} {true -> {lens v <- 1
  seen := v + 1}; false -> {lens v <- 2
  seen := v + 10}}}
@@ -82,7 +82,7 @@ export const aslensSamples = [
     },
     {
         name: 'numeric final value',
-        source: '{let seen = 0\n {let f = ~{lens final <- 1\n seen := final == 4}\n f := 4}\n seen}',
+        source: '{let mut seen = 0\n {let f = ~{lens final <- 1\n seen := final == 4}\n f := 4}\n seen}',
         expected: true,
     },
     {
@@ -92,12 +92,12 @@ export const aslensSamples = [
     },
     {
         name: 'nested final values',
-        source: '{let seen = 0\n {let f = ~{lens (flag, (number, v)) <- 1\n seen := {if flag && number == 4 then v else true}}\n f := (true, (4, false))}\n seen}',
+        source: '{let mut seen = 0\n {let f = ~{lens (flag, (number, v)) <- 1\n seen := {if flag && number == 4 then v else true}}\n f := (true, (4, false))}\n seen}',
         expected: false,
     },
     {
         name: 'unused numeric temporary',
-        source: '{let count = 0\n {let _ = ~{lens _ <- 4\n count := count + 1}\n ()}\n count}',
+        source: '{let mut count = 0\n {let _ = ~{lens _ <- 4\n count := count + 1}\n ()}\n count}',
         expected: 1,
     },
 ];

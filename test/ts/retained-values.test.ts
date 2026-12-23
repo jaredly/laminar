@@ -155,7 +155,6 @@ function validated(options: Emit = {}): ValidatedBoundary {
             '/Host.lm': `${pragma}${HOST}`,
             '/Probe.lm': `${pragma}${PROBE}`,
         },
-        mode: 'dual',
         operations: HOSTED.map((name) => ({
             module: '/Host.lm',
             name: `Host.${name}`,

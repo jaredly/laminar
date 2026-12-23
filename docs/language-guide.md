@@ -1046,7 +1046,7 @@ a top-level expression to run it. `--platform` also supplies the compiler author
 `emit --export … --header …`; the compiler APIs take the same platform parameter (`platform`),
 defaulting to `laminar:default` at the CLI and to the test platform in test helpers. To see a
 main-less document's values, run it on the cell path instead: `bun run laminar run
-examples/1-plain-fns.lm --target reference` shows each top-level expression's value with its
+examples/pure/1-plain-fns.lm --pure --target reference` shows each top-level expression's value with its
 type.
 
 If the contract requires a zero-argument `main` returning `()`, you can omit it and write one

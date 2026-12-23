@@ -47,7 +47,7 @@ function checked(
         '/app',
         new MemoryModuleHost({ [`${p.root}/Console.lm`]: file }),
     );
-    return analyzeSplitProgram(root(text), split(options, { typeErrors: mode, mode: 'dual' }));
+    return analyzeSplitProgram(root(text), split(options, { typeErrors: mode }));
 }
 const effect = (c: ReturnType<typeof checked>) =>
     (c.hostedDeclarations[0]!.type as any).effects.names[0] as string;
@@ -92,7 +92,7 @@ fn main() { let output = Console.line
         '/app',
         new MemoryModuleHost({ '/pf/Console.lm': declaration }),
     );
-    const program = checkSplitProgram(root(text), split(options, { mode: 'dual' }));
+    const program = checkSplitProgram(root(text), split(options));
     expect(() => verifyTypedProgram(program)).not.toThrow();
     expect(JSON.stringify(program)).toContain(effect(c));
     const analyses = [...c.analyses.values()];

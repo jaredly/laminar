@@ -2,7 +2,6 @@ import { describe, expect, it } from 'bun:test';
 import { checkSource, compileSource, CompileError } from './backend/checked-source.ts';
 import { goTarget } from '../src/backend/target.ts';
 import { formatReports, runTests as baseRunTests } from '../src/test-runner.ts';
-import type { Mode } from '../src/frontend/mode.ts';
 import { legacySelection, needsLegacyBindings } from './platforms/legacy-host.ts';
 import { testPlatformSelection } from './platforms/test-platform.ts';
 
@@ -14,14 +13,14 @@ const runTests: typeof baseRunTests = (source, options = {}) =>
             ? {}
             : needsLegacyBindings(source)
               ? {
-                    platformSelection: legacySelection(/^\s*\/\/\s*laminar: dual/m.test(source)),
+                    platformSelection: legacySelection(),
                 }
               : { platform: testPlatformSelection() }),
     });
 
 /** Each test's name, with the code and message of its failure if it failed. */
-const outcomes = (source: string, mode?: Mode) =>
-    runTests(source, { mode }).map(({ name, failure }) =>
+const outcomes = (source: string, mode?: 'pure' | 'dual') =>
+    runTests(source, { pure: mode === 'pure' }).map(({ name, failure }) =>
         failure ? `${name}: ${failure.code}: ${failure.message}` : `${name}: ok`,
     );
 /** The code a file is refused with. */
@@ -95,8 +94,7 @@ test "still runs" { () }`;
     ])('refuses %s', (source, code) => expect(refused(source)).toBe(code));
 
     it('ends a test that never finishes, or can never continue', () => {
-        const source = `// laminar: dual
-fn loop() { loop() }
+        const source = `fn loop() { loop() }
 test "loops" { loop() }
 test "waits" {
     let ch = chanNew()
@@ -149,8 +147,7 @@ test "b" {
     });
 
     it('rejects throwing panic while a linear value is live', () => {
-        const source = `// laminar: dual
-type linear Conn := Int
+        const source = `type linear Conn := Int
 fn close(mut c) { match c { Conn.(_) -> () } }
 fn replace(mut ~x, f) {
     panic("first")
@@ -178,9 +175,9 @@ describe('assert', () => {
 
 describe('assertEqual', () => {
     /** What one failed assertion says the two sides are. */
-    const sides = (actual: string, expected: string, prelude = '', mode?: Mode) => {
+    const sides = (actual: string, expected: string, prelude = '', mode?: 'pure' | 'dual') => {
         const source = `${prelude}\ntest "a" { assertEqual(${actual}, ${expected}) }`;
-        const [report] = runTests(source, { mode });
+        const [report] = runTests(source, { pure: mode === 'pure' });
         if (!report!.failure) return 'equal';
         expect(report!.failure.code).toBe('assert-equal');
         return report!.failure.message
@@ -343,7 +340,7 @@ fn built() { base() }`;
     it('has the mode of its file', () => {
         const block =
             'rejects "linear-unconsumed" {\n    type linear C := Float\n    fn f() {\n        let mut c = C.(1)\n        ()\n    }\n}';
-        expect(runTests(block, { mode: 'dual' })[0]!.failure).toBeUndefined();
+        expect(runTests(block)[0]!.failure).toBeUndefined();
     });
 
     it('is not checked when the program is compiled', () => {

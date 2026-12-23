@@ -63,7 +63,6 @@ export type LocalCliOptions = {
     /** A caller may supply a target without probing local toolchains, e.g. emit-only. */
     resolveTarget?: () => TargetConfig;
     application?: string;
-    mode?: 'pure' | 'dual';
     typeErrors?: 'defer' | 'strict';
 };
 
@@ -113,7 +112,6 @@ export function prepareLocalCli(options: LocalCliOptions): Validation<{
         host: new MemoryModuleHost(modules),
         profile,
         target,
-        mode: options.mode ?? 'pure',
         typeErrors: options.typeErrors ?? 'defer',
     });
     const bindings = {

@@ -1,6 +1,7 @@
 import { expect, it } from 'bun:test';
 import { checkedEntry, returned } from './backend/checked-entry.ts';
-import { checkSource } from './backend/checked-source.ts';
+import { runJs } from '../src/backends/js/emit.ts';
+import { checkSource, compileLinear } from './backend/checked-source.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 
 it('reports checked failures distinctly from every successful corpus value', () => {
@@ -15,8 +16,16 @@ it('reports checked failures distinctly from every successful corpus value', () 
     expect(() => checkSource('1 / 0')).toThrow('Nothing catches DivisionByZero');
 });
 
-it('keeps declarations, mode pragmas, and trailing comments intact', () => {
-    const source = '// laminar: dual\nfn twice(x) {x + x}\ntwice(3) // trailing comment';
+it('moves the caught error into the linear result in both syntaxes', () => {
+    for (const pure of [false, true]) {
+        const source = checkedEntry('1 / 0', { pure });
+        const reference = executeTypedProgram(checkSource(source, { pure }));
+        expect(runJs(compileLinear(source, { pure }))).toEqual(reference);
+    }
+});
+
+it('keeps declarations, integer pragmas, and trailing comments intact', () => {
+    const source = '// laminar: ints default\nfn twice(x) {x + x}\ntwice(3) // trailing comment';
     expect<unknown>(executeTypedProgram(checkSource(checkedEntry(source)))).toEqual(returned(6));
 });
 
@@ -28,9 +37,7 @@ it('finds the entry before a trailing `impl` or constant', () => {
         'const two = 2\ntype N := Int\nimpl N { fn double(n) { n * two } }',
     ])
         expect<unknown>(
-            executeTypedProgram(
-                checkSource(checkedEntry(`N.double(3)\n${after}`), { mode: 'dual' }),
-            ),
+            executeTypedProgram(checkSource(checkedEntry(`N.double(3)\n${after}`))),
         ).toEqual(returned(6));
     // Nothing to adapt.
     for (const source of ['const two = 2', 'type N := Int\nimpl N {\n    const zero = 0\n}'])

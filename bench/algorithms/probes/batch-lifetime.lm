@@ -1,4 +1,3 @@
-// laminar: dual
 fn repeat(n, size) {
     let mut buffer = Vector.array(size, 0)
     buffer[0] := dup(n)

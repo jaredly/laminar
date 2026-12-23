@@ -1,2 +1,2 @@
-fn f(x) {x}
+fn f(mut x) {x}
 {f == f}

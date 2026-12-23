@@ -1,4 +1,3 @@
-// laminar: dual
 // snake on the text-game platform: steer with w/a/s/d, quit with q.
 // A port of examples/snake.lm to the `local:text-game` contract. Food appears
 // on a random free cell through the platform's Random.below operation; a fixed

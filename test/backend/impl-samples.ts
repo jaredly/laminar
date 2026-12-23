@@ -15,24 +15,24 @@ export const implSamples: {
             'members and nested members',
             `type Point := {x: Int, y: Int}
 impl Point {
-    add :: (Point, Point) => Point
-    fn add(a, b) {
-        let Point.{x, y} = a
-        let Point.{x: x2, y: y2} = b
+    add :: (mut Point, mut Point) => mut Point
+    fn add(mut a, mut b) {
+        let mut Point.{x, y} = a
+        let mut Point.{x: x2, y: y2} = b
         Point.{x: (x + x2), y: (y + y2)}
     }
-    fn shifted(p) { add(p, Point.{x: 1, y: 1}) }
+    fn shifted(mut p) { add(p, Point.{x: 1, y: 1}) }
     type Bounds := {low: Point, high: Point}
     impl Bounds {
-        fn at(p: Point) { Bounds.{low: shifted(dup(~p)), high: add(dup(~p), p)} }
-        fn width(b) {
-            let Bounds.{low: Point.{x, y: _}, high: Point.{x: x2, y: _}} = b
+        fn at(mut p: Point) { Bounds.{low: shifted(dup(~p)), high: add(dup(~p), p)} }
+        fn width(mut b) {
+            let mut Bounds.{low: Point.{x, y: _}, high: Point.{x: x2, y: _}} = b
             x2 - x
         }
     }
 }
 {
-    let Point.{x: _, y} = Point.shifted(Point.{x: 3, y: 4})
+    let mut Point.{x: _, y} = Point.shifted(Point.{x: 3, y: 4})
     (Point.Bounds.width(Point.Bounds.at(Point.{x: 10, y: 2})), y)
 }`,
             [9, 5],
@@ -47,9 +47,9 @@ impl G {
     type Id := String
     impl R {
         type Deep := (String, G.Id)
-        fn deep(s) { Deep.((s, Id.("in"))) }
+        fn deep(mut s) { Deep.((s, Id.("in"))) }
     }
-    fn make(name) { R.{name: name, tail: U.More(R.{name: "second", tail: U.Stop})} }
+    fn make(mut name) { R.{name: name, tail: U.More(R.{name: "second", tail: U.Stop})} }
 }
 (G.make("first"), G.R.deep("d"), [G.Id.("a"), G.Id.("b")], G.U.Stop)`,
             [
@@ -93,18 +93,18 @@ impl G {
         [
             'recursion across the edge of the block',
             `type Walk := Int
-fn odd(n, seen) { if dup(~n) == 0 then (false, seen) else Walk.even(n - 1, ["odd", ...seen]) }
+fn odd(mut n, mut seen) { if dup(~n) == 0 then (false, seen) else Walk.even(n - 1, ["odd", ...seen]) }
 impl Walk {
-    fn even(n, seen) { if dup(~n) == 0 then (true, seen) else odd(n - 1, ["even", ...seen]) }
-    fn count(n) {
-        let (found, seen) = even(n, [])
+    fn even(mut n, mut seen) { if dup(~n) == 0 then (true, seen) else odd(n - 1, ["even", ...seen]) }
+    fn count(mut n) {
+        let mut (found, seen) = even(n, [])
         (found, length(seen))
     }
 }
-fn length(items) {
+fn length(mut items) {
     match items {
         [] -> 0
-        [_, ...rest] -> 1 + length(rest)
+        mut [_, ...rest] -> 1 + length(rest)
     }
 }
 (Walk.count(100), Walk.count(7))`,
@@ -118,24 +118,24 @@ fn length(items) {
             `type Math := Int
 impl Math {
     fn unit() { "!" }
-    fn shout(s) { "\${s}\${unit()}" }
-    fn both(f, g, v) { g(f(v)) }
-    fn table() { [shout, fn (s) { shout(shout(s)) }, Math.shout] }
-    fn each(fs, v) {
+    fn shout(mut s) { "\${s}\${unit()}" }
+    fn both(mut f, mut g, mut v) { g(f(v)) }
+    fn table() { [shout, fn (mut s) { shout(shout(s)) }, Math.shout] }
+    fn each(mut fs, mut v) {
         match fs {
             [] -> v
-            [f, ...rest] -> each(rest, f(v))
+            mut [f, ...rest] -> each(rest, f(v))
         }
     }
-    fn captured(prefix) {
-        let f = shout
-        fn (s) { f("\${prefix}\${s}") }
+    fn captured(mut prefix) {
+        let mut f = shout
+        fn (mut s) { f("\${prefix}\${s}") }
     }
 }
 {
-    let f = Math.shout
-    let g = Math.captured("held ")
-    let unused = Math.captured("never called ")
+    let mut f = Math.shout
+    let mut g = Math.captured("held ")
+    let mut unused = Math.captured("never called ")
     (f("a"), Math.both(Math.shout, Math.shout, "b"), Math.each(Math.table(), "c"), g("d"))
 }`,
             ['a!', 'b!!', 'c!!!!', 'held d!'],
@@ -145,12 +145,12 @@ impl Math {
             `type Cell := {name: String, count: Int}
 impl Cell {
     fn first(~(a, b)) ~a
-    fn pick(~(a, b), left) ~{match left {true -> a; false -> b}}
-    fn again(~pair, left) ~pick(~pair, left)
+    fn pick(~(a, b), mut left) ~{match left {true -> a; false -> b}}
+    fn again(~pair, mut left) ~pick(~pair, left)
     fn rename(~c) { c := "renamed \${!c}" }
 }
 {
-    let pair = ("one", "two")
+    let mut pair = ("one", "two")
     Cell.rename(~Cell.first(~pair))
     Cell.rename(~Cell.again(~pair, false))
     Cell.again(~pair, true) := "kept"
@@ -165,39 +165,39 @@ impl Ast {
     type Expr := [Num(Int), Block(List(Ast.Stmt)), Named(Ast.Name, Ast.Expr)]
     type Stmt := [Bind(String, Ast.Expr), Run(Ast.Expr)]
     type Name := String
-    fn expr(e) {
+    fn expr(mut e) {
         match e {
-            Expr.Num(n) -> n
-            Expr.Block(items) -> stmts(items)
-            Expr.Named(_, inner) -> expr(inner)
+            mut Expr.Num(n) -> n
+            mut Expr.Block(items) -> stmts(items)
+            mut Expr.Named(_, inner) -> expr(inner)
         }
     }
-    fn stmts(items) {
+    fn stmts(mut items) {
         match items {
             [] -> 0
-            [s, ...rest] -> stmt(s) + stmts(rest)
+            mut [s, ...rest] -> stmt(s) + stmts(rest)
         }
     }
-    fn stmt(s) {
+    fn stmt(mut s) {
         match s {
-            Stmt.Bind(_, e) -> expr(e)
-            Stmt.Run(e) -> expr(e)
+            mut Stmt.Bind(_, e) -> expr(e)
+            mut Stmt.Run(e) -> expr(e)
         }
     }
-    fn strip(e) {
+    fn strip(mut e) {
         match e {
-            Expr.Named(_, inner) -> strip(inner)
-            other -> other
+            mut Expr.Named(_, inner) -> strip(inner)
+            mut other -> other
         }
     }
     type Tree(a) := [Leaf, Node(Tree.Branch(a))]
     impl Tree {
         type Branch(a) := {left: Ast.Tree(a), value: a, right: Ast.Tree(a)}
-        fn one(v) { Ast.Tree.Node(Branch.{left: Leaf, value: v, right: Leaf}) }
-        fn size(t) {
+        fn one(mut v) { Ast.Tree.Node(Branch.{left: Leaf, value: v, right: Leaf}) }
+        fn size(mut t) {
             match t {
                 Ast.Tree.Leaf -> 0
-                Ast.Tree.Node(Branch.{left, value: _, right}) -> size(left) + 1 + size(right)
+                mut Ast.Tree.Node(Branch.{left, value: _, right}) -> size(left) + 1 + size(right)
             }
         }
     }
@@ -214,8 +214,7 @@ impl Ast {
         ],
         [
             'constants of each kind that allocates',
-            `// laminar: dual
-type Entry := {key: String, tags: List(String)}
+            `type Entry := {key: String, tags: List(String)}
 type Shape := [Dot, Pair(Shape, Shape), Label(String)]
 type Id := String
 const word = "word"
@@ -270,8 +269,7 @@ const everything = (entry, shape, [shape, shape], id, maybe)
         [
             // Nothing keeps these, so each has to be released where it is dropped.
             'constants that are used and dropped',
-            `// laminar: dual
-type N := Int
+            `type N := Int
 impl N {
     const names = [:"one", "two", "three":]
     const chain = ["a", "b"]
@@ -292,8 +290,7 @@ N.spin(50, 0)`,
         ],
         [
             'constants held by closures, and passed to a throw',
-            `// laminar: dual
-const message = "boom \\"quoted\\""
+            `const message = "boom \\"quoted\\""
 const items = [:"held":]
 fn fail(n) {
     let kept = items
@@ -323,8 +320,7 @@ fn attempt() {
         ],
         [
             'constants in dual mode, shared by each use and copied to change',
-            `// laminar: dual
-type Box := Vector(Int)
+            `type Box := Vector(Int)
 impl Box {
     start :: Vector(Int)
     const start = [:1, 2:]
@@ -337,7 +333,7 @@ impl Box {
 }
 {
     let mut a = dup(Box.start)
-    Box.bump(~a)
+    try { Box.bump(~a) } catch { _ -> () }
     let mut b = dup(Box.start)
     let w = Box.wrapped
     (a, b, Box.word, w, Box.wrapped)
@@ -352,8 +348,7 @@ impl Box {
         ],
         [
             'copies of constants dropped, matched and thrown in dual mode',
-            `// laminar: dual
-type Shape := [Dot, Pair(Shape, Shape), Label(String)]
+            `type Shape := [Dot, Pair(Shape, Shape), Label(String)]
 type Store := Int
 impl Store {
     const shape = Shape.Pair(Shape.Label("a"), Shape.Pair(Dot, Shape.Label("bb")))
@@ -397,15 +392,14 @@ impl Store {
             Vector.size(~held)
         }
     }
-    (Store.spin(20), caught, Store.names)
+    (try { Store.spin(20) } catch { _ -> 0 }, caught, Store.names)
 }`,
             [80, 2, ['x', 'y']],
         ],
         [
             // Evaluated once when compiling: no target runs these initializers.
             'computed constants are the values their initializers made, shared by each use',
-            `// laminar: dual
-fn fib(n: Int) { if n < 2 then n else fib(n - 1) + fib(n - 2) }
+            `fn fib(n: Int) { if n < 2 then n else fib(n - 1) + fib(n - 2) }
 fn build(n: Int, acc) { if n == 0 then acc else build(n - 1, [fib(n), ...acc]) }
 fn total(xs) { match xs { [] -> 0; [x, ...rest] -> x + total(rest) } }
 type Cell := {name: String, score: Int}
@@ -456,8 +450,7 @@ fn rename(mut ~v) {
             // One object for the whole program: a copy changes without it, however often and
             // however deep, and what is read after is the value that was built.
             'a copy of a constant is its own, however deep, and the constant stays as it was',
-            `// laminar: dual
-type Cell := {name: String, tags: Vector(String)}
+            `type Cell := {name: String, tags: Vector(String)}
 const grid = [:[:1, 2:], [:3:]:]
 const rec = {name: "n", cells: [:[:5, 6:]:]}
 const cells = [:Cell.{name: "a", tags: [:"x":]}, Cell.{name: "b", tags: [:"y", "z":]}:]
@@ -482,12 +475,15 @@ fn scribble(n) {
 {
     let before = (grid, rec, cells, word)
     let mut a = dup(grid)
-    a[0][1] := 9
+    try { a[0][1] := 9
+        () } catch { _ -> () }
     let mut r = dup(rec)
-    r.cells[0][0] := 0
+    try { r.cells[0][0] := 0
+        () } catch { _ -> () }
     let mut c = dup(cells)
-    c[0] := Cell.{name: "gone", tags: [::]}
-    (scribble(25), a, r, c, before, grid, rec, cells, word)
+    try { c[0] := Cell.{name: "gone", tags: [::]}
+        () } catch { _ -> () }
+    (try { scribble(25) } catch { _ -> 0 }, a, r, c, before, grid, rec, cells, word)
 }`,
             (() => {
                 // A record is in the order of its field names.
@@ -516,8 +512,7 @@ fn scribble(n) {
             // Each way a value is taken apart: by a pattern, through a closure, and by a throw
             // that carries one, leaving the constant the same for the read after.
             'a constant taken apart by patterns, closures and throws is whole for the next read',
-            `// laminar: dual
-type Shape := [Dot, Pair(Shape, Shape), Label(String)]
+            `type Shape := [Dot, Pair(Shape, Shape), Label(String)]
 const shape = Shape.Pair(Shape.Label("l"), Shape.Pair(Dot, Shape.Label("r")))
 const pairs = [(1, "one"), (2, "two")]
 const fields = {first: [:"a", "b":], second: 7}
@@ -588,15 +583,15 @@ impl G {
 }
 type More := [Blue, ...G.Colors]
 type Wide := {size: Int, ...G.Fields}
-fn show(c) {
+fn show(mut c) {
     match c {
         More.Blue -> "blue"
         More.Red -> "red"
-        More.Named(name) -> name
+        mut More.Named(name) -> name
     }
 }
 ({
-    let Wide.{name, size: _} = Wide.{name: "wide", size: 1}
+    let mut Wide.{name, size: _} = Wide.{name: "wide", size: 1}
     name
 }, show(More.Named("green")), [More.Blue, More.Named("kept")])`,
             [

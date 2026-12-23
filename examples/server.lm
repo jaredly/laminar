@@ -1,4 +1,3 @@
-// laminar: dual
 // a small concurrent web server: every connection is served by its own task.
 // run it with `bun cli/laminar.ts run examples/server.lm --target go`, then try
 //   curl localhost:8080/            curl localhost:8080/count

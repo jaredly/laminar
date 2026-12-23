@@ -1,8 +1,8 @@
 type error [type-mismatch]: the right side of `+` must be `String`, but it is `Int`
-  --> type-mismatch-parameter-signature.lm:2:15
+  --> type-mismatch-parameter-signature.lm:2:19
     |
-  1 | f :: (String) => Int
-    |       ------ `x` is `String` because of this
-  2 | fn f(x) { x + 1 }
-    |               ^ `Int`
-    |           - the left side is `String`
+  1 | f :: (mut String) => mut Int
+    |       ---------- `x` is `String` because of this
+  2 | fn f(mut x) { x + 1 }
+    |                   ^ `Int`
+    |               - the left side is `String`

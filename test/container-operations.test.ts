@@ -14,7 +14,7 @@ const code = (source: string) => {
     }
     return 'ok';
 };
-const dual = (source: string) => `// laminar: dual\n${source}`;
+const dual = (source: string) => `${source}`;
 
 // Elements that own buffers move without being copied, within a vector and within a view.
 const swaps = dual(`fn reverse(i, j, mut ~v) {

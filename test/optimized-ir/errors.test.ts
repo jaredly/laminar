@@ -101,7 +101,7 @@ test('semantic row composition cancels injections and residuals while preserving
 test('forwarding proof preserves payloads and rejects effectful handlers and forged facts', () => {
     const p = prepareProgram(
         checkSource(
-            '// laminar: dual\ntype E = [A, B(Int)]\nfail :: () ={E}> mut Int\nfn fail() {throw B(7)}\ntry {try {fail()} catch {A() -> 0}} catch {B(n) -> n}',
+            'type E = [A, B(Int)]\nfail :: () ={E}> mut Int\nfn fail() {throw B(7)}\ntry {try {fail()} catch {A() -> 0}} catch {B(n) -> n}',
         ),
     );
     const h = p.facts.checked.handlers.find((h) => h.caught.cases.includes('B'))!;
@@ -127,22 +127,22 @@ test('forwarding proof preserves payloads and rejects effectful handlers and for
 const routingSamples = [
     {
         name: 'narrow residual crosses two handlers',
-        source: '// laminar: dual\ntype E = [A, Z(Int)]\nfail :: () ={E}> mut Int\nfn fail() {throw Z(7)}\ntry {try {if false then fail() else throw Z(7)} catch {A() -> 0}} catch {Z(n) -> n}',
+        source: 'type E = [A, Z(Int)]\nfail :: () ={E}> mut Int\nfn fail() {throw Z(7)}\ntry {try {if false then fail() else throw Z(7)} catch {A() -> 0}} catch {Z(n) -> n}',
         result: 7,
     },
     {
         name: 'partial catch handles its selected case',
-        source: '// laminar: dual\ntype E = [A, Z(Int)]\nfail :: () ={E}> mut Int\nfn fail() {throw A()}\ntry {try {fail()} catch {A() -> 4}} catch {Z(n) -> n}',
+        source: 'type E = [A, Z(Int)]\nfail :: () ={E}> mut Int\nfn fail() {throw A()}\ntry {try {fail()} catch {A() -> 4}} catch {Z(n) -> n}',
         result: 4,
     },
     {
         name: 'payload survives tag injection and residual remapping',
-        source: '// laminar: dual\ntype E = [A, Z(String)]\nfail :: () ={E}> mut String\nfn fail() {throw Z("payload")}\ntry {try {if false then fail() else throw Z("payload")} catch {A() -> "a"}} catch {Z(n) -> n}',
+        source: 'type E = [A, Z(String)]\nfail :: () ={E}> mut String\nfn fail() {throw Z("payload")}\ntry {try {if false then fail() else throw Z("payload")} catch {A() -> "a"}} catch {Z(n) -> n}',
         result: 'payload',
     },
     {
         name: 'actual source handler remains observable',
-        source: '{let n = 0\nlet x = try {try {throw Z(7)} catch {Z(v) -> {n := 9\nthrow Z(v)}}} catch {Z(v) -> v}\n(x,n)}',
+        source: '{let mut n = 0\nlet mut x = try {try {throw Z(7)} catch {mut Z(v) -> {n := 9\nthrow Z(v)}}} catch {mut Z(v) -> v}\n(x,n)}',
         result: [7, 9],
     },
 ];
