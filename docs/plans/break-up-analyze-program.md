@@ -145,11 +145,9 @@ that file alone before treating a timeout there as a failure.
 
 Script: `/Users/jared/.claude/jobs/87717c8e/tmp/compare-analyze.ts` (not committed). Usage:
 `bun compare-analyze.ts <baseline-root> <current-root>`. It exits 1 on any difference or unloadable graph. It
-runs 312 graphs (38 in memory, 274 examples), each strict and deferred, in six child processes. At the
-starting commit it ran 624 checks in about 40 s, and 480 of them threw in both trees. Most example throws
-are `platform/header-context` or `platform/unauthorized-*`, since `analyzeProgram` alone has no platform
-project. Examples are checked as memory graphs under `/ex`. The script was proved to detect a change by
-relabelling one diagnostic in a temporary copy, which gave 26 differences; that copy was then removed.
+runs 162 graphs, each strict and deferred: 38 in memory, and 124 examples. Applications go through
+`prepareProject`, so they are checked with their real platform. 92 of the 324 runs throw at the starting
+commit, on purpose. It takes about a minute. Set `COMPARE_VERBOSE=1` to list what threw.
 
 Pinned behavior that looks wrong (kept, for phase 4 and phase 6 to decide):
 
