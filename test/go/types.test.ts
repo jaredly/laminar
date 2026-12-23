@@ -44,8 +44,8 @@ it('does not retain helpers named only in string literals', () => {
     expect(code).not.toContain('"math"');
 });
 it('keeps names stable when unrelated types and ABI declarations are added', () => {
-    const a = compile('fn id(mut x) x\nid((1, true))').concrete;
-    const b = compile('fn id(mut x) x\n(id((1, true)), id("unrelated"))').concrete;
+    const a = compile('fn id(mut x) x\nid((1, true))').concrete();
+    const b = compile('fn id(mut x) x\n(id((1, true)), id("unrelated"))').concrete();
     const an = goTypes(a, []),
         bn = goTypes(b, []);
     for (const l of a.layouts) {

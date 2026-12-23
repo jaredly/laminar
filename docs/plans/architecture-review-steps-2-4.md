@@ -94,7 +94,7 @@ Decision: this phase moves no files. The review asks for the rule first, so move
   remove the link and keep the text.
 - It runs in CI as part of the regression tier. Check that, and do not add a workflow step.
 
-## Phase 6: lazy `concrete` and test programs (simple) (step 4, findings 6 and 10)
+## Phase 6: lazy `concrete` and test programs (simple) (step 4, findings 6 and 10) — done
 
 - `Compiled.concrete` and `CompiledWasm.concrete` become a function, `concrete(): ConcreteProgram`,
   that makes the program at most once. Remove `lazyConcrete` and update all callers. Leave

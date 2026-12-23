@@ -185,7 +185,7 @@ for (const sample of routingSamples)
     );
 
 test('concrete forwarding permissions are recomputed after union erasure and reject forgery', () => {
-    const p = compileSource(routingSamples[0]!.source, { target: goTarget('baseline') }).concrete;
+    const p = compileSource(routingSamples[0]!.source, { target: goTarget('baseline') }).concrete();
     const walk = (b: ConcreteBlock): ConcreteBlock['instructions'] =>
         b.instructions.flatMap((i) => [i, ...concreteBlocks(i).flatMap(walk)]);
     const all = p.code.flatMap((c) => walk(c.body));

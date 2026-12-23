@@ -713,7 +713,7 @@ async function main(argv: string[]): Promise<number> {
                     return result.status ?? 70;
                 }
                 if (args.command === 'emit' && args.concrete) {
-                    const text = printConcreteProgram(compiled.concrete) + '\n';
+                    const text = printConcreteProgram(compiled.concrete()) + '\n';
                     if (args.output) writeFileSync(args.output, text);
                     else process.stdout.write(text);
                 } else {
@@ -811,7 +811,7 @@ async function main(argv: string[]): Promise<number> {
                 specializeLenses: args.specializeLenses,
             });
             if (args.command === 'emit' && args.concrete) {
-                const text = printConcreteProgram(compiled.concrete) + '\n';
+                const text = printConcreteProgram(compiled.concrete()) + '\n';
                 if (args.output) writeFileSync(args.output, text);
                 else process.stdout.write(text);
             } else if (args.command === 'emit' || args.command === 'build') {
@@ -935,7 +935,7 @@ async function main(argv: string[]): Promise<number> {
         });
         if (args.command === 'emit') {
             const text = args.concrete
-                ? printConcreteProgram(compiled.concrete) + '\n'
+                ? printConcreteProgram(compiled.concrete()) + '\n'
                 : compiled.code;
             if (args.output) writeFileSync(args.output, text);
             else process.stdout.write(text);

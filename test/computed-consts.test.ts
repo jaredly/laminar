@@ -702,6 +702,18 @@ use()`;
         expect(b).toBe(a);
     });
 
+    it('gives a test program the type aliases and hosted declarations of its program', () => {
+        const text =
+            'type Failure = [Empty, Bad(Int)]\nconst size = 21 * 2\ntest "a" { assertEqual(size, 42) }';
+        const production = lowerCheckedUnits(analyzeProgram(programSource(text, {}), {}));
+        const [test] = checkProgramTests(programSource(text, {}), {});
+        expect(test && 'program' in test).toBe(true);
+        const program = (test as { program: NonNullable<typeof test>['program'] }).program!;
+        expect(production.typeAliases.length).toBeGreaterThan(0);
+        expect(program.typeAliases).toEqual(production.typeAliases);
+        expect(program.hostedDeclarations).toEqual(production.hostedDeclarations);
+    });
+
     it('stops a compilation at a constant that cannot be evaluated, where its source is', () => {
         const text = 'fn f() { throw Boom }\nconst c = f()\n';
         try {
