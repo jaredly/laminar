@@ -6,6 +6,7 @@ import { CompileError } from './backend/checked-source.ts';
 import { settleRejection } from '../src/frontend/unit-check.ts';
 import { declarationIdentity } from '../src/frontend/identity.ts';
 import type { SourceOptions } from '../src/check-options.ts';
+import type { Diagnostic } from '../src/diagnostics.ts';
 
 const root = (text: string) => ({ id: '/app/main.lm', path: '/app/main.lm', text });
 
@@ -271,5 +272,59 @@ rejects "type-mismatch" {
         const before = settled(false);
         expect(before.blocks).toEqual(['pass', 'wrong-code']);
         expect(settled(true)).toEqual(before);
+    });
+});
+
+describe('a leak marks only a type that the leaking file declares', () => {
+    // `Token.leak` exposes the private `Hidden` of Token. Withdrawn exports stay in the published
+    // values, so `Use` can call `leak` on a `Token`, and its own `Hidden` is a different type.
+    const token = `type Hidden := String
+type opaque Token := Hidden
+impl Token {
+    fn make(text) { wrap(text) }
+    fn leak(token) { let Token.(Hidden.(text)) = token
+        Hidden.(text) }
+}
+fn wrap(text) { Token.(Hidden.(text)) }
+`;
+    const leakOf = (diagnostics: Diagnostic[], message: string) =>
+        diagnostics.find((d) => d.message === message)!;
+
+    it('deferred: a leak of another file gets no declared-here mark, though this file declares the name', () => {
+        const checked = run(
+            'import Use\n1',
+            {
+                '/app/Token.lm': token,
+                '/app/Use.lm':
+                    'import Token as T\ntype Hidden := Int\ntype Use := Int\nimpl Use { fn go(t: T) { t.leak() } }\n',
+            },
+            { typeErrors: 'defer' },
+        );
+        const leak = leakOf(
+            checked.diagnostics,
+            'Public `Use.go` exposes private nominal type `Hidden`',
+        );
+        expect(leak.related.map((r) => [r.sourceId, r.label])).toEqual([
+            ['/app/main.lm', 'imported here'],
+        ]);
+    });
+
+    it('deferred: a leak of a type this file declares is marked in this file', () => {
+        const checked = run(
+            'import Use\n1',
+            {
+                '/app/Use.lm':
+                    'type Hidden := Int\ntype Use := Int\nimpl Use { fn go(h: Hidden) { h } }\n',
+            },
+            { typeErrors: 'defer' },
+        );
+        const leak = leakOf(
+            checked.diagnostics,
+            'Public `Use.go` exposes private nominal type `Hidden`',
+        );
+        expect(leak.related.map((r) => [r.sourceId, r.label])).toEqual([
+            ['/app/Use.lm', 'private nominal type declared here'],
+            ['/app/main.lm', 'imported here'],
+        ]);
     });
 });

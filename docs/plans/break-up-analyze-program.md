@@ -227,6 +227,17 @@ Status: complete.
   the same name, the mark is wrong. Try to reproduce it when deferring. If it is real, fix it in a
   second commit with a test, by adding the mark only when the current file declares the type.
 
+Outcome: real, and fixed. `Token` is `type Hidden := String` with `type opaque Token := Hidden` and
+`impl Token { fn leak(token) { let Token.(Hidden.(text)) = token; Hidden.(text) } }`. `Use` declares its own
+`type Hidden := Int` and `impl Use { fn go(t: T) { t.leak() } }`, with `import Token as T`. Withdrawn exports
+are not bound by name, but `checked.values` still holds them (`publicValues` is taken before withdrawal), so
+`t.leak()` type-checks in `Use` and `Use.go` exposes `Token`'s `Hidden`. When deferring, the leak's
+"declared here" mark was taken from `Use`'s own `Hidden` at offset 18, so it named `Token.lm` at 18..24. The
+fix (`leakDiagnostic`) marks only a type whose declaring sourceId is this unit. Output that changes: only the
+`private-type-leak` on `Use.go`, whose related list drops the wrong `Token.lm` entry. Its message and primary
+span stay the same. Test: `test/module-check-outcomes.test.ts`, "a leak marks only a type that the leaking
+file declares". A case where the file declares the leaking type keeps its mark.
+
 Status: complete.
 
 ## Phase 7: publishing (simple)

@@ -78,7 +78,9 @@ export function leakDiagnostic(
 ): Diagnostic {
     const declaration = decodeDeclarationIdentity(name)!;
     const privateName = declaration.path.join('.');
-    const loc = names.types.get(privateName);
+    // Only a type this file declares has a position in it. Another module's type of the same name
+    // is not in `names`, and must not be marked at this file's declaration of its own.
+    const loc = declaration.sourceId === unit.source.id ? names.types.get(privateName) : undefined;
     return {
         stage: 'type',
         code: 'private-type-leak',
