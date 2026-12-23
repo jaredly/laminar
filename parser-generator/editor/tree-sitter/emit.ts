@@ -12,12 +12,14 @@
 // Shape of the output:
 //   - Every specialized rule of the lowered grammar is hidden (`_` prefix). Its alternatives are
 //     unlabelled, so they add no nodes; labels come with the phase 6 and 7 work (see `printForm`).
-//   - Leaf tokens are visible: identifier (the word token), number and hex, char, string_content,
+//   - Leaf tokens are visible: the name tokens (one per first-character class), number and hex, char, string_content,
 //     comment, doc_comment and punct. Operators are the `operator` node, and the literal operators
 //     are anonymous nodes with their own text.
 //   - Gap separators are scanner tokens, and so is every operator. Whitespace is an extra.
 
 import type { GapClass } from './contexts.ts';
+import { factorShared } from './factor.ts';
+import { dropSubsumed } from './subsume.ts';
 import type { Form, LoweredGrammar, Token } from './lower.ts';
 import { nullable, walkRefs } from './lower.ts';
 import type { TokenTable } from '../tokens.ts';
@@ -35,6 +37,25 @@ export type EditorMetadata = {
      * them, without the leading `_`). Generation fails on any conflict that is not listed here.
      */
     conflicts: readonly (readonly string[])[];
+    /**
+     * Alternatives that must win an ambiguity whatever their rank says, as `Rule#rank` (the rank
+     * is the position of the alternative in its rule, from 0) and the bonus added to the dynamic
+     * precedence of every alternative so named. A rank-based precedence cannot beat a derivation
+     * that has more alternatives nested inside it, so a grammar names the few cases where the
+     * first match of the strict parser has to win (see the ordered-choice note in `emitTreeSitter`).
+     */
+    priorities?: Readonly<Record<string, number>>;
+};
+
+/** How to print a grammar, beyond the facts of the language. */
+export type EmitOptions = {
+    /**
+     * Debugging output: every alternative of the source grammar becomes a visible node named
+     * `alt_<Rule>_<rank>`, so that a tree shows which alternative of which rule was chosen. This
+     * changes the parser's states and so the conflicts it needs; it is for tools that compare the
+     * parser's choices with the strict matcher's (see laminar-choices.ts), not for shipping.
+     */
+    alternativeNodes?: boolean;
 };
 
 export type EmittedGrammar = {
@@ -69,6 +90,9 @@ const FIXED_EXTERNALS = [
     '_op',
     '_error_sentinel',
 ];
+
+/** Rules of the emitted grammar that are not lowered rules, and may still be in a conflict. */
+const EMITTER_RULES = ['operator'];
 
 function fail(message: string): never {
     throw new Error(message);
@@ -154,8 +178,15 @@ function printToken(token: Token, p: Printer): string {
         case 'class':
             if (token.class === 'word-set') return wordSet(token.source, table);
             return `$.${tokenForClass(token.class, p)}`;
-        case 'name':
-            return '$.identifier';
+        case 'name': {
+            if (!token.except?.length) return '$._name';
+            const kept = nameTokens(table).filter(
+                (t) => !token.except!.some((id) => t.id === `${classRuleName(id)}_identifier`),
+            );
+            return kept.length === 1
+                ? `$.${kept[0].id}`
+                : `choice(${kept.map((t) => `$.${t.id}`).join(', ')})`;
+        }
         case 'operator':
             return '$.operator';
         case 'text':
@@ -164,7 +195,9 @@ function printToken(token: Token, p: Printer): string {
         case 'close': {
             const wrapper = token.wrapper;
             if (table.angles && wrapper === table.angles.open)
-                return token.t === 'open' ? '$._lt_open' : '$._gt_close';
+                return token.t === 'open'
+                    ? `alias($._lt_open, ${JSON.stringify(table.angles.open)})`
+                    : `alias($._gt_close, ${JSON.stringify(table.angles.close)})`;
             // A wrapper kind is either a plain delimiter pair or its paired form, such as `[:` ... `:]`.
             const plain = table.wrappers.find((w) => w.open === wrapper);
             const paired = table.wrappers.find((w) => w.paired?.open === wrapper);
@@ -235,29 +268,48 @@ function classRules(table: TokenTable): Map<string, string> {
     for (const cls of table.names.classes) {
         if (cls.kind === 'number') rules.set(cls.id, classRuleName(cls.id));
         else if (cls.whole) rules.set(cls.id, 'word-set');
-        else rules.set(cls.id, 'identifier');
+        else rules.set(cls.id, `${classRuleName(cls.id)}_identifier`);
     }
     rules.set('char', 'char');
     return rules;
 }
 
+/** The first-character classes of the names, then the start characters that none of them takes. */
+function nameTokens(table: TokenTable): { id: string; first: string }[] {
+    const classes = table.names.classes.filter((cls) => cls.kind === 'name' && cls.first);
+    const taken = (ch: string) => classes.some((cls) => new RegExp(`^[${cls.first}]$`).test(ch));
+    const start = new RegExp(`^[${table.names.start}]$`);
+    const rest = ASCII.filter((ch) => start.test(ch) && !taken(ch));
+    const tokens = classes.map((cls) => ({
+        id: `${classRuleName(cls.id)}_identifier`,
+        first: cls.first!,
+    }));
+    if (rest.length)
+        tokens.push({ id: 'other_identifier', first: rest.map((ch) => escapeClass(ch)).join('') });
+    return tokens;
+}
+
 /**
- * The tree-sitter text for the token rules. Number classes are visible tokens with a higher
- * precedence than `identifier`: tree-sitter lexes a token only among the tokens valid in the
- * current state, so `12` is a number where only a number is valid and a name where only a name is.
- * First-character classes (`upper`, `lower`) are not tokens of their own, because the name token
- * covers them and a separate one would clash with keywords. Their patterns accept any name, which
- * over-accepts and is allowed.
+ * The tree-sitter text for the token rules. A name is one of several tokens that cannot match the
+ * same text: one per first-character class (`upper`, `lower`) and one for the other names, so a
+ * place that wants an upper-case name takes only that token and a place that wants any name takes
+ * all of them (the hidden `_name`). Number classes are tokens too, with no precedence and defined
+ * before the names: tree-sitter prefers a higher precedence to a longer match, so `prec` would split
+ * `12abc` into a number and a name, where the reader makes one name. With none, the longest match
+ * wins, and a tie (`12`) goes to the rule that is defined first, which is the number.
  */
-function tokenRules(table: TokenTable): string[] {
+function tokenRules(table: TokenTable, opLiterals: readonly string[]): string[] {
     const out: string[] = [];
-    out.push(`        identifier: ($) => token(${regex(table.names.source)}),`);
     for (const cls of table.names.classes) {
         if (cls.kind === 'number')
-            out.push(
-                `        ${classRuleName(cls.id)}: ($) => token(prec(2, ${regex(cls.whole!)})),`,
-            );
+            out.push(`        ${classRuleName(cls.id)}: ($) => token(${regex(cls.whole!)}),`);
     }
+    const names = nameTokens(table);
+    for (const token of names)
+        out.push(
+            `        ${token.id}: ($) => token(${regex(`[${token.first}][${table.names.rest}]*`)}),`,
+        );
+    out.push(`        _name: ($) => choice(${names.map((t) => `$.${t.id}`).join(', ')}),`);
     if (table.chars) out.push(`        char: ($) => token(${regex(table.chars.source)}),`);
     if (table.strings) {
         const s = table.strings;
@@ -278,12 +330,16 @@ function tokenRules(table: TokenTable): string[] {
                 `token.immediate('$'))),`,
         );
     }
-    out.push(`        operator: ($) => $._op,`);
-    if (table.comments.line && table.comments.block) {
-        out.push(
-            `        comment: ($) => token(choice(${regex(table.comments.line.source)}, ${regex(table.comments.block.source)})),`,
-        );
-    }
+    // The generic operator accepts every operator lexeme, including the ones that the grammar also
+    // uses as literals (a prefix `-` and an infix `-` are the same lexeme). The scanner returns the
+    // literal's token whenever one is valid, so the generic rule has to take those tokens too, or
+    // it would never see them; the gap after the lexeme then tells the readings apart.
+    out.push(
+        `        operator: ($) => choice($._op${opLiterals.map((_, i) => `, $._op_${i}`).join('')}),`,
+    );
+    // The doc comment is defined before the comment and has no precedence: where `///` and an
+    // ordinary comment match the same text the first rule wins, and where the comment is longer
+    // (`////`, which the doc comment's regex stops before) the longer match wins.
     if (table.comments.doc) {
         const doc = table.comments.doc;
         const notFollowed = doc.notFollowedBy;
@@ -291,7 +347,12 @@ function tokenRules(table: TokenTable): string[] {
             fail(`doc comment spelling ${notFollowed} must name one character`);
         // `///` then either the end of the line or a character other than `notFollowedBy`.
         const source = `${escapeRegex(doc.prefix)}(?:[^${escapeClass(notFollowed)}\\n][^\\n]*)?\\n?`;
-        out.push(`        doc_comment: ($) => token(prec(2, ${regex(source)})),`);
+        out.push(`        doc_comment: ($) => token(${regex(source)}),`);
+    }
+    if (table.comments.line && table.comments.block) {
+        out.push(
+            `        comment: ($) => token(choice(${regex(table.comments.line.source)}, ${regex(table.comments.block.source)})),`,
+        );
     }
     const separators = [...table.punctuation].filter(
         (ch) => !table.wrappers.some((w) => w.open === ch || w.close === ch),
@@ -307,13 +368,22 @@ const escapeClass = (text: string) => text.replace(/[\]\\^-]/g, '\\$&');
 
 /** Emit grammar.js, ops.h and package.json for a lowered grammar. */
 export function emitTreeSitter(
-    lowered: LoweredGrammar,
+    unfactored: LoweredGrammar,
     table: TokenTable,
     meta: EditorMetadata,
+    options: EmitOptions = {},
 ): EmittedGrammar {
     if (!isId(meta.name) || meta.name !== meta.name.toLowerCase())
         fail(`grammar name ${meta.name} must be a lowercase C identifier`);
     checkScannerAssumptions(table);
+    const lowered = factorShared(
+        dropSubsumed(
+            unfactored,
+            table.names.classes
+                .filter((cls) => cls.kind === 'name' && cls.first)
+                .map((cls) => cls.id),
+        ).grammar,
+    ).grammar;
 
     // Every rule's name is an identifier, and no rule matches the empty string.
     const byId = new Map(lowered.rules.map((rule) => [rule.id, rule]));
@@ -331,9 +401,15 @@ export function emitTreeSitter(
     if (!byId.has(lowered.entry)) fail(`the entry ${lowered.entry} is not a lowered rule`);
 
     // Declared conflicts name existing rules.
+    const altIds = new Set<string>();
+    if (options.alternativeNodes)
+        for (const rule of lowered.rules)
+            rule.alternatives.forEach((alt, index) => {
+                if (!alt.shared) altIds.add(`alt_${rule.id}_${index}`);
+            });
     for (const set of meta.conflicts) {
         for (const id of set) {
-            if (byId.has(id)) continue;
+            if (byId.has(id) || altIds.has(id) || EMITTER_RULES.includes(id)) continue;
             const merged = lowered.rules.find((rule) => rule.merged.includes(id));
             fail(
                 merged
@@ -341,6 +417,19 @@ export function emitTreeSitter(
                     : `conflict ${id} names no rule of this grammar`,
             );
         }
+    }
+
+    for (const key of Object.keys(meta.priorities ?? {})) {
+        const m = /^(.+)#(\d+)$/.exec(key);
+        if (
+            !m ||
+            !lowered.rules.some(
+                (rule) =>
+                    rule.rule === m[1] &&
+                    rule.alternatives.some((alt) => alt.rank === Number(m[2])),
+            )
+        )
+            fail(`priority ${key} names no alternative of the grammar`);
     }
 
     // Literal operators, in sorted order, each an external token.
@@ -360,15 +449,25 @@ export function emitTreeSitter(
     const printer: Printer = { operators, table, classRule: classRules(table) };
     const externals = [...FIXED_EXTERNALS, ...opLiterals.map((_, i) => `_op_${i}`)];
 
-    // Ranks are scaled from the source rule's alternative count, so that earlier alternatives
-    // outweigh later ones without the atoms being ranked at all (see the phase 0 results).
+    // Ordered choice. Where two derivations of the same text compete, tree-sitter adds up the dynamic
+    // precedence of all their nodes and takes the larger sum. Rewarding early alternatives favours
+    // derivations with many nodes: over a corpus of 500 files that chose another alternative than
+    // the strict matcher 1.75% of the time. A penalty that grows with the rank, on every alternative,
+    // favours early alternatives and small derivations together, and brings that to 0.04%.
+    // `priorities` in the metadata settle the rest.
+    const altRules: string[] = [];
     const ruleText = (rule: (typeof lowered.rules)[number]) => {
-        const alts = rule.alternatives.map((alt) => {
+        const alts = rule.alternatives.map((alt, index) => {
             const text = printForm(alt.form, printer);
-            const multi = alt.form.k === 'seq' && alt.form.items.length > 1;
-            if (!multi) return text;
-            const rank = Math.max(1, Math.round((100 * (rule.count - alt.rank)) / rule.count));
-            return `prec.dynamic(${rank}, ${text})`;
+            // A reference to shared alternatives has no rank of its own: each of them has one.
+            const bonus = meta.priorities?.[`${rule.rule}#${alt.rank}`] ?? 0;
+            const rank = alt.shared ? 0 : bonus - 10 * alt.rank;
+            const ranked = rank === 0 ? text : `prec.dynamic(${rank}, ${text})`;
+            if (!options.alternativeNodes || alt.shared) return ranked;
+            // The alternative is a rule of its own, shown under the name of its source alternative.
+            const own = `_alt_${rule.id}_${index}`;
+            altRules.push(`        ${own}: ($) => ${ranked},`);
+            return `alias($.${own}, ${JSON.stringify(`alt_${rule.rule}_${alt.rank}`)})`;
         });
         const body =
             alts.length === 1
@@ -380,10 +479,12 @@ export function emitTreeSitter(
     const ruleLines = [...lowered.rules]
         .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
         .map(ruleText);
-    const tokenLines = tokenRules(table);
+    ruleLines.push(...altRules);
+    const tokenLines = tokenRules(table, opLiterals);
 
     const conflicts = meta.conflicts.map(
-        (set) => `        [${set.map((id) => `$._${id}`).join(', ')}],`,
+        (set) =>
+            `        [${set.map((id) => (EMITTER_RULES.includes(id) ? `$.${id}` : `$._${id}`)).join(', ')}],`,
     );
     const extras = [
         '/\\s/',
@@ -392,14 +493,33 @@ export function emitTreeSitter(
         '$.punct',
     ];
 
+    // Keywords are the words of the grammar. They are extracted from the name token that matches all.
+    const wordTexts = new Set<string>();
+    const collectWords = (form: Form) => {
+        if (form.k === 'token' && form.token.t === 'literal' && form.token.lexeme === 'word')
+            wordTexts.add(form.token.text);
+        if (form.k === 'seq' || form.k === 'choice')
+            (form.k === 'seq' ? form.items : form.alternatives).forEach(collectWords);
+        else if (form.k === 'repeat' || form.k === 'optional' || form.k === 'field')
+            collectWords(form.item);
+    };
+    lowered.rules.forEach((rule) => rule.alternatives.forEach((alt) => collectWords(alt.form)));
+    const wordToken = nameTokens(table).find((token) =>
+        [...wordTexts].every((text) =>
+            new RegExp(`^[${token.first}][${table.names.rest}]*$`).test(text),
+        ),
+    )?.id;
+    if (!wordToken) fail('no name token matches every keyword of the grammar');
+
     const grammarJs = `// Generated by parser-generator/editor/tree-sitter/make.ts. Do not edit.
 module.exports = grammar({
     name: ${JSON.stringify(meta.name)},
-    word: ($) => $.identifier,
+    word: ($) => $.${wordToken},
     externals: ($) => [
 ${externals.map((name) => `        $.${name},`).join('\n')}
     ],
     extras: ($) => [${extras.join(', ')}],
+    inline: ($) => [$._name],
     conflicts: ($) => [
 ${conflicts.join('\n')}${conflicts.length ? '\n' : ''}    ],
     rules: {

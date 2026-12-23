@@ -185,6 +185,44 @@ describe('bun run tree-sitter', () => {
         expect(existsSync(out)).toBe(false);
     }, 60000);
 
+    test('--print-conflicts prints the whole list, and says what the metadata has wrong', () => {
+        const probe = run([
+            '--print-conflicts',
+            '--metadata',
+            conflictMetaUndeclared,
+            '--grammar',
+            conflictCst,
+        ]);
+        expect(probe.status).toBe(1);
+        expect(probe.err).toContain('not yet declared: 1');
+        const list = /conflicts: (\[[\s\S]*\]),/.exec(probe.out)![1].replace(/,(\s*\])/g, '$1');
+        const names: string[][] = JSON.parse(list);
+        expect(names).toHaveLength(1);
+        const meta = (name: string, conflicts: string[][]) =>
+            writeMeta(
+                name,
+                `{ name: 'conflict', entry: 'Top', docComment: null, conflicts: ${JSON.stringify(conflicts)} }`,
+            );
+        const exact = run([
+            '--print-conflicts',
+            '--metadata',
+            meta('conflict-exact', names),
+            '--grammar',
+            conflictCst,
+        ]);
+        expect(exact.status).toBe(0);
+        const extra = [names[0][0]];
+        const stale = run([
+            '--print-conflicts',
+            '--metadata',
+            meta('conflict-stale', [...names, extra]),
+            '--grammar',
+            conflictCst,
+        ]);
+        expect(stale.status).toBe(1);
+        expect(stale.err).toContain(`not needed: ${JSON.stringify(extra)}`);
+    }, 60000);
+
     test('--out is required', () => {
         const result = run(['--metadata', jsonMeta]);
         expect(result.status).toBe(2);

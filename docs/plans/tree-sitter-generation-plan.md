@@ -1,6 +1,6 @@
 # Plan: generate the tree-sitter grammar and queries from `.cst` grammars
 
-Status: proposed 2026-12-01, revised 2026-12-22 for grammar-owned layouts. Phases 0 to 4 are done
+Status: proposed 2026-12-01, revised 2026-12-22 for grammar-owned layouts. Phases 0 to 5 are done
 (phase 0 with a conditional go); the rest is not implemented.
 
 ## Goal
@@ -242,11 +242,13 @@ parser-generator/editor/
   tree-sitter/
     contexts.ts     rule layouts -> specialized rules
     lower.ts        specialized rules + token table -> intermediate form
+    subsume.ts, factor.ts   drop redundant alternatives, share common ones
     form-interpreter.ts, lower-fixtures.ts   test support: run the form over reader output
     emit.ts         intermediate form -> grammar.js
     queries.ts      metadata -> .scm
     scanner.c       template
-    make.ts         CLI: grammar, metadata, output directory
+    make.ts         CLI: grammar, metadata, output directory, --print-conflicts
+    measure.ts      slow measurements: recovery, perf, choices
 ```
 
 `bun run tree-sitter -- --out <dir>` writes the generated files and runs `tree-sitter generate`.
@@ -326,8 +328,10 @@ Each phase ends with something that can be checked. Phase 0 decides whether phas
   Notes for phase 5: `bun run tree-sitter` stops at the first undeclared Laminar conflict, which is
   expected until phase 5 declares them in `src/frontend/laminar-editor.ts`. See
   [Phase 4 results](#phase-4-results).
-- **Phase 5: conflicts and accept parity (complex).** Generate all of `laminar.cst` with hidden
-  nodes, resolve or record conflicts, and meet accept parity.
+- **Phase 5: conflicts and accept parity (complex). Done 2026-12-23.** Generate all of `laminar.cst`
+  with hidden nodes, resolve or record conflicts, and meet accept parity. Parity and ordered choice
+  are met. Error recovery was measured again and did not improve. See
+  [Phase 5 results](#phase-5-results).
 - **Phase 6: label syntax (simple).** Extend `self.cst` and the generated outputs. Check that strict
   parsing is unchanged.
 - **Phase 7: labelled trees (complex).** Label `laminar.cst`, add fields and statement flattening,
@@ -663,7 +667,116 @@ is declared yet, and the grammar has no parity claim. Phase 5 resolves or declar
 should rerun the recovery measurements.
 
 **Known gaps for later phases.** Labels and fields (6, 7). Tree shape is not tested. `upper` and
-`lower` are not distinguished (8). Mid-line `///` is a doc comment (8). The Laminar conflict list (5).
+`lower` are not distinguished (done in phase 5). Mid-line `///` is a doc comment (8). The Laminar
+conflict list (done in phase 5). Phase 5 also replaced the name token and the ranking above.
+
+## Phase 5 results
+
+All of `laminar.cst` generates with `bun run tree-sitter -- --out <dir>`.
+
+| | start of phase 5 | end |
+| --- | --- | --- |
+| accepted corpus files that parse with no `ERROR` or `MISSING` | 454 of 500 | **500 of 500** |
+| conflict sets declared | 66 (largest 7 rules) | 25 (largest 4) |
+| `parser.c` | 3.76 MB | 3.12 MB, 5581 states, wasm 448 KB |
+| `tree-sitter generate` | not measured | 0.14 s |
+
+**Parity.** No file is excluded. The accepted set is what `parseSource` reads without diagnostics (500
+of the 529 tracked files). Tree-sitter's leaves also have the same offsets as `scanSource` in every one
+of them. To look for a right parse lost to tree-sitter's limit on parallel readings, 5446 random files
+that the strict matcher accepts were parsed too, with no error. The tests are
+`laminar-parity.test.ts`, with a smaller random run.
+
+**What parity needed.** All 46 failures were one problem: the scanner returned the literal token of a
+prefix `-` where an infix `-` was meant. The generic `operator` rule now takes the literal tokens too,
+and the gap after the operator tells the readings apart.
+
+**Token fixes.** The review's concern was right: `12abc` and `0xfg` split into a number and a name,
+because tree-sitter prefers precedence to length. Number tokens have no precedence now and are
+defined first. `////` had the same fault against `///`. Names are three tokens that cannot match the
+same text, `upper_identifier`, `lower_identifier` (the word token) and `other_identifier` (a digit
+first), instead of one `identifier`. This replaces the phase 4 choice to let `^[A-Z]` take any name.
+
+**Conflicts.** Two passes between lowering and printing reduce them. `subsume.ts` drops an alternative
+that an earlier one of its rule covers (41, such as `{ one }` after `{ ...many }`), and narrows one that is
+covered in part (59). `factor.ts` moves alternatives that several specializations share into one rule.
+Neither changes what is accepted, which `simplify.test.ts` checks against the lowered form on random
+and damaged texts. The rest are in `laminar-editor.ts`, grouped by cause. `bun run tree-sitter --
+--print-conflicts` prints the full list the grammar needs and names stale and missing entries. It
+changes no file.
+
+Reading `Lens` as `Linear` (option 4 under Ambiguity) was tried. It gave 24 sets instead of 25 and the
+same recovery, so it is not used.
+
+**Ordered choice.** `Grammar.choicesSource` returns the alternatives that a strict parse took.
+`laminar-choices.ts` builds a debug parser with a node per alternative and compares the two, by rule
+and source range. Run `bun parser-generator/editor/tree-sitter/measure.ts choices [n]` for a table.
+
+| ranking | choices that differ, corpus (about 72,000) |
+| --- | --- |
+| spike's ranking, one name token | 18% |
+| spike's ranking, upper and lower names apart | 1.75% |
+| penalty of 10 per rank, on every alternative | 0.04% |
+| the same, with four `priorities` in the metadata | **0** |
+
+Over 14,483 random texts (108,578 choices), 74 differ. In 72 the strict parser matched the same
+alternative as tree-sitter first and its action refused it (`x :: ~A.B!e`), which no context-free parser
+can see. Two are real, both in deeply nested texts. `a.b := 3` and `r.x := 1` are now assignments.
+The debug parser has more rules than the shipped one, so this shows what labelled alternatives will
+do, not the shipped parser's hidden choices.
+
+**Coverage.** Of the 306 alternatives, the corpus uses 192 and 64 snippets in `laminar-snippets.ts` add
+71. The other 43 cannot be chosen: 19 match nothing (phase 3 counted `LinearInterp`, which strings
+do use, as a twentieth) and 24 are always beaten by an earlier alternative. The test fails if a new
+alternative is reachable and unused.
+
+**Recovery: not improved.** The phase 0 edits, judged as in phase 0. An item counts if it is still a
+top-level node of its own with no error.
+
+| edit | before | after | JavaScript | after, 11 corpus files |
+| --- | --- | --- | --- | --- |
+| delete a closer | 20% | 20% | 35% | 59% |
+| delete an opener | 52% | 55% | 100% | 92% |
+| delete a word | 83% | 83% | 100% | 99% |
+| delete a mark | 82% | 82% | 100% | 99% |
+| half-typed line | 58% | 58% | 72% | 69% |
+| stray token | 84% | 84% | 90% | 92% |
+| truncate | 100% | 100% | 100% | 100% |
+
+- On the same corpus files the grammar at the start of the phase kept 59%, 93%, 98%, 97%, 72%, 92% and
+  100%. So half-typed lines lost three points there and marks gained two.
+- The full grammar is a little worse than the phase 0 slice on closers (33%) and words (88%). The
+  truncation gap in phase 0 came from the measurement: the root becomes an `ERROR`, but the items
+  before the cut are still nodes in it.
+- One cause is known. To recover, tree-sitter goes back to an earlier state, and it looks at no more
+  than 16 stack entries. Every gap token is an entry, so a function head and two or three unfinished
+  statements use them up, and then the root becomes an `ERROR`.
+- Tried and dropped: a scanner token for a line at column 0 during recovery (half-typed lines 58% to
+  66% on the small file, but closers 59% to 55% and truncation 100% to 93% on corpus files), lists that
+  may end after one entry (worse), and a hand-flattened statement list (no change beyond two points).
+- `measure.ts recovery` reruns this, with `--control <wasm> <file>` for another grammar.
+
+**Performance.** The largest file (25 KB) parses in 3.5 ms and the whole accepted corpus (422 KB) in
+63 ms. Every prefix of three 11 to 15 KB files parses, the slowest in 3.9 ms. 4000 random edits gave
+the same tree incrementally as from scratch, with and without errors.
+
+**For later phases.**
+
+- *Phases 6 and 7.* A label on one of the 24 covered alternatives can never appear, and the bindings
+  shown are those of the covering one. The generator should report such a label. A label adds a rule,
+  so the conflict list will change (the debug parser, with every alternative labelled, needs 39
+  sets). `priorities` and conflict ids use positions (`Linear#31`), which move when an alternative is
+  added before them. Labels would be steadier keys. `LinearInterp` is lowered in place, so it has no
+  rule to label. Keep `laminar-choices.test.ts` passing through flattening.
+- *Phase 8.* Leaf names are the three name tokens, `decimal`, `hex`, `char`, `string_content`,
+  `comment`, `doc_comment`, `punct` and `operator`. An infix operator is always an `operator` node, even
+  one that is a literal elsewhere. Angle brackets are now anonymous `"<"` and `">"` nodes. A `///` in
+  the middle of a line is still a `doc_comment`.
+
+**Known gaps.** A word that starts a construct is always the keyword where that construct may start,
+so `fn(1)`, `match(1)`, `try(1)` and `throw(1)` as calls, `test(1)` as a whole top-level item and `type
+opaque = Int` are errors here and valid to the strict parser. None occurs in the corpus, and a test
+lists them. Lifting this means letting each keyword also be a name, at the cost of more conflicts.
 
 ## Design decisions
 

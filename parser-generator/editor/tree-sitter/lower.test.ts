@@ -851,7 +851,15 @@ describe('the Laminar grammar', () => {
             'PatField',
             'LensOp',
         ];
-        for (const file of ['contexts.ts', 'lower.ts', 'form-interpreter.ts']) {
+        for (const file of [
+            'contexts.ts',
+            'lower.ts',
+            'form-interpreter.ts',
+            'factor.ts',
+            'subsume.ts',
+            'emit.ts',
+            'make.ts',
+        ]) {
             const text = readFileSync(resolve(import.meta.dir, file), 'utf8');
             for (const name of names) expect(text).not.toContain(name);
         }

@@ -59,8 +59,12 @@ export type Token =
     | { t: 'literal'; text: string; lexeme: 'word' | 'operator' }
     /** A name of a class in the token table (`names.classes` or `char`) whose text matches `source`. */
     | { t: 'class'; class: string; source: string }
-    /** Any name, number or character literal: the `id` builtin. Reserved words are not excluded. */
-    | { t: 'name' }
+    /**
+     * Any name, number or character literal: the `id` builtin. Reserved words are not excluded.
+     * `except` names first-character classes whose names an earlier alternative already takes
+     * (set by subsume.ts, never by lowering).
+     */
+    | { t: 'name'; except?: readonly string[] }
     /** Any operator: the `op` builtin. */
     | { t: 'operator' }
     /** The text of a string between its quotes and interpolations. It may be empty. */
@@ -88,6 +92,11 @@ export type LoweredAlternative = {
     /** The index of the alternative in its source rule: the order in which the matcher tries them. */
     rank: number;
     form: Form;
+    /**
+     * Set by factor.ts on a reference to a rule that holds alternatives shared by several
+     * specializations. It is not an alternative of the source rule itself.
+     */
+    shared?: true;
 };
 
 export type LoweredRule = {

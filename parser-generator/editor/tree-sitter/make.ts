@@ -10,6 +10,13 @@
 //   --check      writes nothing. It compares the four files above with <dir>, and it runs
 //                `tree-sitter generate` on the fresh output in a temporary directory, so that an
 //                undeclared conflict also fails the check. It exits 1, naming the stale files.
+//   --print-conflicts
+//                maintains the metadata's conflict list. It generates in a scratch directory,
+//                declaring each conflict tree-sitter reports in turn (tree-sitter reports one per
+//                run), and prints the complete list as a TypeScript array, plus the sets the
+//                metadata declares that are no longer needed. It changes no file: paste the output
+//                into the metadata after reviewing it. Prefer removing a conflict from the grammar
+//                (see the Ambiguity section of docs/plans/tree-sitter-generation-plan.md).
 //   --zed-out    is refused. Queries (.scm files) are generated in phase 8 of the plan; until then
 //                the command has nothing to write there.
 //
@@ -29,7 +36,7 @@ import { grammar as self } from '../../self-lexer.ts';
 import { defaultConfig, grammarConfig, locLines, readSourceLayout } from '../../lexer.ts';
 import type { SyntaxDescription } from '../../highlight-metadata.ts';
 import { buildTokenTable } from '../tokens.ts';
-import { emitTreeSitter, type EditorMetadata } from './emit.ts';
+import { emitTreeSitter, type EditorMetadata, type EmitOptions } from './emit.ts';
 import { lowerGrammar } from './lower.ts';
 
 const here = import.meta.dir;
@@ -88,6 +95,8 @@ export function checkMetadata(value: unknown, path: string): EditorMetadata {
             bad('docComment must be null or { prefix, notFollowedBy }');
     }
     if (!Array.isArray(m.conflicts)) bad('conflicts must be an array of rule-name arrays');
+    if (m.priorities !== undefined && (typeof m.priorities !== 'object' || m.priorities === null))
+        bad('priorities must be an object from Rule#rank to a number');
     return m as EditorMetadata;
 }
 
@@ -97,11 +106,15 @@ export async function loadMetadata(path: string): Promise<EditorMetadata> {
 }
 
 /** The four files the generator owns, by path inside the output directory. */
-export function generatedFiles(cstText: string, meta: EditorMetadata): Record<string, string> {
+export function generatedFiles(
+    cstText: string,
+    meta: EditorMetadata,
+    options: EmitOptions = {},
+): Record<string, string> {
     const syntax = syntaxFromCst(cstText);
     const table = buildTokenTable(defaultConfig, syntax, { docComment: meta.docComment });
     const lowered = lowerGrammar(syntax, table, { entry: meta.entry });
-    const { grammarJs, opsH, packageJson } = emitTreeSitter(lowered, table, meta);
+    const { grammarJs, opsH, packageJson } = emitTreeSitter(lowered, table, meta, options);
     return {
         'grammar.js': grammarJs,
         'src/scanner.c': readFileSync(scannerTemplate, 'utf8'),
@@ -144,16 +157,74 @@ export function treeSitterGenerate(dir: string, metadataPath: string): GenerateR
     return { ok: false, kind: 'error', message: `tree-sitter generate failed:\n${plain.trim()}` };
 }
 
+/** A set of conflicting rule ids, sorted and without duplicates, as the metadata lists them. */
+const conflictKey = (set: readonly string[]) => [...new Set(set)].sort().join(' ');
+
+export type ConflictReport = {
+    /** Every conflict the grammar needs, in the order tree-sitter reported them. */
+    needed: string[][];
+    /** Sets the metadata declares that tree-sitter did not need (given all the others). */
+    unneeded: string[][];
+    /** The error that stopped the search, if it was not a conflict. */
+    error?: string;
+};
+
+/**
+ * Find the conflicts a grammar needs by declaring each one tree-sitter reports and generating
+ * again, starting from an empty list, so that stale declarations drop out. Nothing is written but
+ * a scratch directory. `meta.conflicts` is only used to report the declarations that are not needed.
+ */
+export function discoverConflicts(
+    cstText: string,
+    meta: EditorMetadata,
+    options: EmitOptions = {},
+): ConflictReport {
+    const scratch = mkdtempSync(join(tmpdir(), 'laminar-tree-sitter-conflicts-'));
+    const needed: string[][] = [];
+    const seen = new Set<string>();
+    try {
+        for (;;) {
+            const files = generatedFiles(cstText, { ...meta, conflicts: needed }, options);
+            for (const [path, text] of Object.entries(files)) {
+                mkdirSync(dirname(join(scratch, path)), { recursive: true });
+                writeFileSync(join(scratch, path), text);
+            }
+            const result = treeSitterGenerate(scratch, '(scratch)');
+            if (result.ok) break;
+            if (result.kind !== 'conflict') return { needed, unneeded: [], error: result.message };
+            const key = conflictKey(result.rules);
+            if (seen.has(key))
+                return {
+                    needed,
+                    unneeded: [],
+                    error: `tree-sitter reported ${key} again after it was declared`,
+                };
+            seen.add(key);
+            needed.push([...new Set(result.rules)].sort());
+        }
+    } finally {
+        rmSync(scratch, { recursive: true, force: true });
+    }
+    const unneeded = meta.conflicts.filter((set) => !seen.has(conflictKey(set))).map((s) => [...s]);
+    return { needed, unneeded };
+}
+
 type Args = {
     grammar: string;
     metadata: string;
     out?: string;
     check: boolean;
+    printConflicts: boolean;
     zedOut?: string;
 };
 
 export function parseArgs(argv: string[]): Args | { error: string } {
-    const args: Args = { grammar: defaultGrammar, metadata: defaultMetadata, check: false };
+    const args: Args = {
+        grammar: defaultGrammar,
+        metadata: defaultMetadata,
+        check: false,
+        printConflicts: false,
+    };
     for (let i = 0; i < argv.length; i++) {
         const flag = argv[i];
         const value = () => {
@@ -178,6 +249,9 @@ export function parseArgs(argv: string[]): Args | { error: string } {
             case '--check':
                 args.check = true;
                 break;
+            case '--print-conflicts':
+                args.printConflicts = true;
+                break;
             case '--':
                 break;
             default:
@@ -187,7 +261,7 @@ export function parseArgs(argv: string[]): Args | { error: string } {
     return args;
 }
 
-const usage = `usage: bun run tree-sitter -- --out <dir> [--grammar <file.cst>] [--metadata <file.ts>] [--check]`;
+const usage = `usage: bun run tree-sitter -- --out <dir> [--grammar <file.cst>] [--metadata <file.ts>] [--check]\n       bun run tree-sitter -- --print-conflicts [--grammar <file.cst>] [--metadata <file.ts>]`;
 
 export async function main(argv: string[]): Promise<number> {
     const parsed = parseArgs(argv);
@@ -200,6 +274,27 @@ export async function main(argv: string[]): Promise<number> {
             '--zed-out is not implemented yet. Queries (highlights.scm and the other .scm files) are generated in phase 8 of docs/plans/tree-sitter-generation-plan.md. Nothing was written.',
         );
         return 2;
+    }
+    if (parsed.printConflicts) {
+        const meta = await loadMetadata(parsed.metadata);
+        const report = discoverConflicts(readFileSync(parsed.grammar, 'utf8'), meta);
+        console.log(
+            `// ${report.needed.length} conflicts needed, in the order tree-sitter reported them`,
+        );
+        console.log('conflicts: [');
+        for (const set of report.needed) console.log(`    ${JSON.stringify(set)},`);
+        console.log('],');
+        const declared = new Set(meta.conflicts.map(conflictKey));
+        const added = report.needed.filter((set) => !declared.has(conflictKey(set)));
+        console.error(
+            `declared in ${parsed.metadata}: ${meta.conflicts.length}; not yet declared: ${added.length}; declared but not needed: ${report.unneeded.length}`,
+        );
+        for (const set of report.unneeded) console.error(`  not needed: ${JSON.stringify(set)}`);
+        if (report.error) {
+            console.error(report.error);
+            return 1;
+        }
+        return added.length || report.unneeded.length ? 1 : 0;
     }
     if (parsed.out === undefined) {
         console.error(`--out is required\n${usage}`);

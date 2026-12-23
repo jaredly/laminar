@@ -229,6 +229,45 @@ describe('the emitter is a pure function of its inputs', () => {
     });
 });
 
+describe('names, operators and priorities', () => {
+    const words = `${layouts}\nTop {\n    ["" "-" arg:re"^[A-Z]"] -> 0\n    [" " left:id op:op right:id] -> 0\n    [" " "let" any:id] -> 0\n    big:re"^[A-Z]" -> 0\n}\n`;
+    const meta: EditorMetadata = { name: 'names', entry: 'Top', docComment: null, conflicts: [] };
+
+    test('a first-character class takes only its names, and an operator literal is still an operator', async () => {
+        const parser = await load('names', generatedFiles(words, meta));
+        const strict = fixture(words);
+        for (const text of [
+            '-Ab',
+            '-ab',
+            'Ab',
+            'ab',
+            '9ab',
+            'a - b',
+            'a -b',
+            'A + 9b',
+            'let 9b',
+            'let let',
+        ])
+            expect({ text, clean: parsesClean(parser, text) }).toEqual({
+                text,
+                clean: strictAccepts(strict, 'Top', text),
+            });
+    });
+
+    test('a priority is added to the precedence of its alternative, and must name one', () => {
+        const plain = generatedFiles(words, meta)['grammar.js'];
+        const ranked = generatedFiles(words, { ...meta, priorities: { 'Top#1': 500 } })[
+            'grammar.js'
+        ];
+        expect(plain).toContain('prec.dynamic(-10, ');
+        expect(ranked).toContain('prec.dynamic(490, ');
+        for (const key of ['Top#9', 'None#0', 'Top'])
+            expect(() => generatedFiles(words, { ...meta, priorities: { [key]: 1 } })).toThrow(
+                /names no alternative/,
+            );
+    });
+});
+
 describe('Laminar through the emitter', () => {
     test('the full grammar emits, and tree-sitter stops at its first undeclared conflict', () => {
         const laminarMeta: EditorMetadata = {
