@@ -1,13 +1,13 @@
 # Plan: explicit `where` clauses
 
 Status: **implemented but never merged.** All five phases are committed at `7720c857` (2026-12-03),
-five commits on top of `8a25e291`. That commit is on no branch; only a detached worktree holds it. It
+five commits on top of `8a25e291`. They are on the branch `where-clauses`. The work
 adds `examples/where-clauses.lm`, `test/where-clauses-integration.test.ts` and docs, and its copy of
 this plan is in `docs/done/`. `main` has none of it and has moved on by about 725 commits, including
 graph-first checking, the inferencer decomposition and the shared backend core.
 
 Next step: decide between porting those commits and reimplementing from this plan, using them as a
-reference. Put a branch on `7720c857` first so that it cannot be lost. The phases below describe the
+reference. The phases below describe the
 original work, and their file references predate the refactors.
 
 Implements phase 9 of the
