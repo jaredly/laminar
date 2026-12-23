@@ -14,8 +14,8 @@ for (const flag of ['a', 'b'])
     execute(
         `string switch restores selected lens: ${flag}`,
         async () => {
-            const source = `{let x = 1
- let count = 0
+            const source = `{let mut x = 1
+ let mut count = 0
  {let focus = ~{match "${flag}" {"a" -> {lens finalFocus <- x\nx := finalFocus\n{count := count + 1}}; _ -> {lens finalFocus <- x\nx := finalFocus\n{count := count + 10}}}}
  focus := true}
  (x, count)}`;
@@ -28,7 +28,7 @@ for (const flag of ['a', 'b'])
 
 it('uses if/else for exhaustive Booleans in either order', () => {
     for (const arms of ['true -> 1; false -> 2', 'false -> 2; true -> 1']) {
-        const code = emit(`fn choose(flag) {match flag {${arms}}}\n choose(true)`);
+        const code = emit(`fn choose(mut flag) {match flag {${arms}}}\n choose(true)`);
         expect(code).not.toContain('== true');
         expect(code).not.toContain('== false');
         expect(code).not.toContain('unmatched case');
@@ -36,7 +36,7 @@ it('uses if/else for exhaustive Booleans in either order', () => {
     }
 });
 it('uses string switches with a default wildcard', () => {
-    const code = emit('fn choose(s) {match s {"a" -> 1; "b" -> 2; _ -> 3}}\n choose("b")');
+    const code = emit('fn choose(mut s) {match s {"a" -> 1; "b" -> 2; _ -> 3}}\n choose("b")');
     expect(code).toContain('switch s');
     expect(code).toContain('case "a":');
     expect(code).toContain('default:');
@@ -44,19 +44,19 @@ it('uses string switches with a default wildcard', () => {
     expect(code).not.toContain('unmatched case');
 });
 it('switches on dynamic union tags with irrefutable payloads', () => {
-    const code = emit('fn choose(x) {match x {Some(n) -> n; None -> 0}}\n choose(Some(2))');
+    const code = emit('fn choose(mut x) {match x {mut Some(n) -> n; None -> 0}}\n choose(Some(2))');
     expect(code).toMatch(/switch .*\.tag/);
     expect(code).not.toContain('unmatched case');
 });
 it('keeps guarded payload matches ordered', () => {
     const code = emit(
-        'fn choose(x) {match x {Some(1) -> 10; Some(n) -> n; None -> 0}}\n choose(Some(2))',
+        'fn choose(mut x) {match x {Some(1) -> 10; mut Some(n) -> n; None -> 0}}\n choose(Some(2))',
     );
     expect(code).not.toContain('switch ');
     expect(code).toContain('else if');
 });
 it('keeps duplicate string patterns ordered', () => {
-    const code = emit('fn choose(s) {match s {"a" -> 1; "a" -> 2; _ -> 3}}\n choose("a")');
+    const code = emit('fn choose(mut s) {match s {"a" -> 1; "a" -> 2; _ -> 3}}\n choose("a")');
     expect(code).not.toContain('switch ');
     expect(code).not.toContain('else if true');
 });
@@ -83,43 +83,43 @@ it('hoists shared switch cells before the selector', () => {
 for (const [name, source, expected, output] of [
     [
         'boolean false first',
-        'fn choose(x) {match x {false -> 2; true -> 1}}\n (choose(true), choose(false))',
+        'fn choose(mut x) {match x {false -> 2; true -> 1}}\n (choose(true), choose(false))',
         [1, 2],
         '',
     ],
     [
         'strings',
-        'fn choose(s) {match s {"a" -> 1; "b" -> 2; _ -> 3}}\n (choose("a"), choose("b"), choose("c"))',
+        'fn choose(mut s) {match s {"a" -> 1; "b" -> 2; _ -> 3}}\n (choose("a"), choose("b"), choose("c"))',
         [1, 2, 3],
         '',
     ],
     [
         'union payload',
-        'fn choose(x) {match x {Some(n) -> n; None -> 0}}\n (choose(Some(2)), choose(None))',
+        'fn choose(mut x) {match x {mut Some(n) -> n; None -> 0}}\n (choose(Some(2)), choose(None))',
         [2, 0],
         '',
     ],
     [
         'payload guards',
-        'fn choose(x) {match x {Some(1) -> 10; Some(n) -> n; None -> 0}}\n (choose(Some(1)), choose(Some(2)), choose(None))',
+        'fn choose(mut x) {match x {Some(1) -> 10; mut Some(n) -> n; None -> 0}}\n (choose(Some(1)), choose(Some(2)), choose(None))',
         [10, 2, 0],
         '',
     ],
     [
         'duplicate strings',
-        'fn choose(s) {match s {"a" -> 1; "a" -> 2; _ -> 3}}\n choose("a")',
+        'fn choose(mut s) {match s {"a" -> 1; "a" -> 2; _ -> 3}}\n choose("a")',
         1,
         '',
     ],
     [
         'ordered effects',
-        'fn choose(s) {match s {"a" -> {print("a")\n 1}; _ -> {print("fallback")\n 2}}}\n choose("a")',
+        'fn choose(mut s) {match s {"a" -> {print("a")\n 1}; _ -> {print("fallback")\n 2}}}\n choose("a")',
         1,
         'a\n',
     ],
     [
         'cleanup after match',
-        '{let x = true\n let r = match dup(~{{lens finalFocus <- x\nx := finalFocus\n{try {print("cleanup")} catch {IoError(_) -> ()}}}}) {true -> 1; false -> 2}\n r}',
+        '{let mut x = true\n let mut r = match dup(~{{lens finalFocus <- x\nx := finalFocus\n{try {print("cleanup")} catch {IoError(_) -> ()}}}}) {true -> 1; false -> 2}\n r}',
         1,
         'cleanup\n',
     ],
@@ -133,10 +133,10 @@ for (const [name, source, expected, output] of [
     );
 // Partial matches are rejected before they can fail at runtime.
 for (const source of [
-    'fn choose(s) {match s {"a" -> 1}}\n choose("b")',
-    'fn choose(b) {match b {true -> 1}}\n choose(false)',
+    'fn choose(mut s) {match s {"a" -> 1}}\n choose("b")',
+    'fn choose(mut b) {match b {true -> 1}}\n choose(false)',
     // Every case is named, and the literal still misses.
-    'fn choose(x) {match x {Some(1) -> 1; None -> 0}}\n choose(Some(2))',
+    'fn choose(mut x) {match x {Some(1) -> 1; None -> 0}}\n choose(Some(2))',
 ])
     it('rejects a partial match', () => {
         expect(() => emit(source)).toThrow('do not cover every value');

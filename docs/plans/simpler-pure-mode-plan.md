@@ -190,10 +190,11 @@ The branch was merged with `main` after read-only lenses landed, and then:
   with `main`, and by logging the mode in which `main` checked each inline program, not by test
   failures. 20 `.lm` files and about 480 string literals changed. Programs that `main` checked as
   dual keep their read-only `~`.
-- **Phase 6 had missed about 35 test files** in `test/c`, `test/go`, `test/ts`, `test/wasm` and
+- **Phase 6 had missed about 40 test files** in `test/c`, `test/go`, `test/ts`, `test/wasm` and
   `test/boundary`. The ones that failed under the dual default now have `mut` on their values, which
   restored the output they expected on `main`. The ones that still passed got the lens words only,
   so some of their programs now read shared values where they used to read owned ones.
+  Several failed only when run natively, so check them with `LAMINAR_BACKENDS=native,go`.
 - **Linear lowering rejects a read-only lens** as `unsupported-linear`, whether it is a parameter
   or made from shared storage. Reads by natives such as `dup(~x)` of `mut` storage are unaffected.
 - **Linear IR did not change.** 829 pure programs of `main`'s linear corpora were lowered with

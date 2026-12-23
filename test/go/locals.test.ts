@@ -145,8 +145,8 @@ const cases = [
             [
                 `returned type-changing lens ${condition}`,
                 `fn pass(mut ~x) ~x
-fn choose(b, mut ~x) ~{match b {true -> pass(~x); false -> pass(~x)}}
-{let x = 1
+fn choose(mut b, mut ~x) ~{match b {true -> pass(~x); false -> pass(~x)}}
+{let mut x = 1
  choose(${condition}, ~x) := true
  x}`,
                 true,
@@ -154,17 +154,17 @@ fn choose(b, mut ~x) ~{match b {true -> pass(~x); false -> pass(~x)}}
     ),
     [
         'branch result',
-        'fn pick(b) {match b {true -> {let x = 2\n x + 1}; false -> 4}}\n(pick(true), pick(false))',
+        'fn pick(mut b) {match b {true -> {let mut x = 2\n x + 1}; false -> 4}}\n(pick(true), pick(false))',
         [3, 4],
     ],
     [
         'captured branch values',
-        'fn make(b) {match b {true -> {let n = 2\n fn (x) {n + x}}; false -> {let n = 4\n fn (x) {n + x}}}}\n(make(true)(3), make(false)(3))',
+        'fn make(mut b) {match b {true -> {let mut n = 2\n fn (mut x) {n + x}}; false -> {let mut n = 4\n fn (mut x) {n + x}}}}\n(make(true)(3), make(false)(3))',
         [5, 7],
     ],
     [
         'load before mutation',
-        'fn change(mut ~x) {x := 2}\n{let x = 1\n let saved = dup(~x)\n change(~x)\n (saved, x)}',
+        'fn change(mut ~x) {x := 2}\n{let mut x = 1\n let mut saved = dup(~x)\n change(~x)\n (saved, x)}',
         [1, 2],
     ],
 ] as const;

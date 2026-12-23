@@ -98,7 +98,7 @@ it('keeps calls before intervening cleanup rather than moving them into return',
     expect(print(l, body)).toBe('x := effect()\ncleanup()\nreturn x');
 });
 it('emits direct parameter references and mixed runtime arithmetic', () => {
-    const code = emit('fn inc(x) {let y = x + 1.0\n y}\ninc(3)');
+    const code = emit('fn inc(mut x) {let mut y = x + 1.0\n y}\ninc(3)');
     expect(code).toContain('return x + 1.0');
     expect(code).not.toContain('y :=');
     expect(code).not.toContain('x_2 :=');
@@ -132,13 +132,13 @@ for (const [name, source, expected, output] of [
     ],
     [
         'call order',
-        'fn effect(n) {print("${dup(~n)}")\n n}\n{let a = effect(1)\n let b = effect(2)\n a + b}',
+        'fn effect(mut n) {print("${dup(~n)}")\n n}\n{let mut a = effect(1)\n let mut b = effect(2)\n a + b}',
         3,
         '1\n2\n',
     ],
     [
         'load before call',
-        'fn change(mut ~x) {x := 2}\nfn observe(mut ~x) {let old = dup(~x)\n change(~x)\n old}\n{let x = 7\n let old = observe(~x)\n (old, x)}',
+        'fn change(mut ~x) {x := 2}\nfn observe(mut ~x) {let mut old = dup(~x)\n change(~x)\n old}\n{let mut x = 7\n let mut old = observe(~x)\n (old, x)}',
         [7, 2],
         '',
     ],
