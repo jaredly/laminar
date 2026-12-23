@@ -273,16 +273,18 @@ export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedPr
                 exports = withdrawn.exports;
                 unpublished = withdrawn.unpublished;
             }
-            const unspecified = checkPublished(unit, !!check.published, {
-                items: ownItems,
-                exports,
-                values: checked.interface.values,
-                types: new Map([...metadata.implementation.types, ...allTypes]),
-                named: new Set(types.values()),
-            });
-            if (unspecified.length && !defer)
-                throw CompileError.inSources(graph.sources, report(unspecified));
-            diagnostics.push(...report(unspecified));
+            if (check.published) {
+                const unspecified = checkPublished(unit, {
+                    items: ownItems,
+                    exports,
+                    values: checked.interface.values,
+                    types: new Map([...metadata.implementation.types, ...allTypes]),
+                    named: new Set(types.values()),
+                });
+                if (unspecified.length && !defer)
+                    throw CompileError.inSources(graph.sources, report(unspecified));
+                diagnostics.push(...report(unspecified));
+            }
             bindings.set(unit, {
                 // A poisoned name has no definition to export to a host.
                 values: new Map(

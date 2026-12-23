@@ -172,12 +172,8 @@ type PublishedInputs = Omit<Parameters<typeof inferredExports>[0], 'sourceId' | 
  * The `inferred-export` diagnostics of a published module. The compiler-supplied Schema module is
  * trusted, so it is not checked.
  */
-export function checkPublished(
-    unit: ModuleUnit,
-    published: boolean,
-    inputs: PublishedInputs,
-): Diagnostic[] {
-    if (!published || !unit.typeName || unit.source.id === schemaModuleId) return [];
+export function checkPublished(unit: ModuleUnit, inputs: PublishedInputs): Diagnostic[] {
+    if (!unit.typeName || unit.source.id === schemaModuleId) return [];
     const typeName = unit.typeName;
     return inferredExports({
         ...inputs,
