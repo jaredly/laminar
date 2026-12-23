@@ -1,7 +1,7 @@
 # Plan: generate the tree-sitter grammar and queries from `.cst` grammars
 
-Status: proposed 2026-12-01, revised 2026-12-22 for grammar-owned layouts. Nothing here is
-implemented.
+Status: proposed 2026-12-01, revised 2026-12-22 for grammar-owned layouts. Phase 0 (the spike) is
+done, with a conditional go; the rest is not implemented.
 
 ## Goal
 
@@ -84,18 +84,23 @@ pattern then translates mechanically:
 The scanner provides `_tight`, `_colon`, `_sp`, `_comma`, `_semi` and `_newline`:
 
 - It marks the token end first, then looks ahead over the whole gap and applies the table above.
-  The token is zero-width.
+  The token is zero width.
 - It emits nothing before a closer (including `:)`, `:]`, `:}`) or at end of file, which covers
   trailing separators. Leading ones are never valid in the parser state.
-- Whitespace, comments and separator punctuation in the gap are then consumed as extras.
 - It needs no saved state for gaps, because no separator is valid directly after another.
 - `_tight` has to be a real token. Otherwise a state that allows only a tight join would skip
   whitespace as an extra and accept a spaced one.
 - It does nothing during error recovery, detected with an unused sentinel token.
+- Before an operator it skips whitespace only. Comments and `,` `;` `:` in the gap are extras that
+  the internal lexer reads, and it then calls the scanner again at the position after each.
+  (Phase 0 found this is required, see below.)
 
-Making `,` an unrestricted extra lets stray commas through. The superset rule allows that, but the
-spike should check that anonymous `,` tokens stay in the tree for highlighting and indentation.
-The alternative is a `_comma` that ends at the comma.
+Phase 0 settled the question of keeping `,` visible, and the answer is no. A plain string in
+`extras` is a lexer separator: it is not a node, and the internal lexer skips it without calling
+the scanner again, so an operator after it (`a:-1`) fails. The separators have to be one named
+extra token (`punct: token(choice(',', ';', ':'))`). They appear as `(punct)`, not as anonymous
+`","` nodes, so queries match them by text. An anonymous alias of an extra is rejected by
+`tree-sitter generate`.
 
 Three lexical rules cannot be written as a plain tree-sitter regex, so handle them in the scanner:
 
@@ -156,6 +161,10 @@ it through `R`, and flatten it to `repeat`. Keep this as an explicit pass with i
 
 **Tokens.**
 
+- Every operator lexeme comes from the scanner, not the internal lexer. A literal such as `=` in
+  an internal lexer would match the first half of `==`. The generated `ops.h` lists the literal
+  operators (each an external token, aliased to its text) and the scanner returns the generic
+  operator token for any other lexeme.
 - Support only the regex forms the grammar uses: `/^[0-9]+$/`, `/^0x[0-9a-fA-F]+$/`, `/^[A-Z]/`,
   `/^[a-z_]/`, `/^'/` and `/true|false/`. Fail generation on any other form instead of guessing.
 - `/true|false/` is unanchored, and this is a compiler bug today: `untrue` and `falsey` both parse
@@ -280,12 +289,14 @@ Run only the targeted tests, not the whole suite.
 
 Each phase ends with something that can be checked. Phase 0 decides whether phases 3 to 10 go ahead.
 
-- **Phase 0: spike, go or no-go (complex).** Write the scanner and its differential test. Hand-lower
-  a hard slice: `File`, blocks and `let`, tight suffixes and calls, `Lens :=`, records and `FnArg`
-  (which switch layout), `match`, strings and `Box<a>`. Pass if the scanner agrees with the reader,
-  `tree-sitter generate` finishes with a manageable conflict list, and damaged input recovers
-  locally. Record `parser.c` size and generation time. If recovery is poor around zero-width tokens,
-  try tokens that consume the gap where it is not empty before reconsidering the design.
+- **Phase 0: spike, go or no-go (complex). Done 2026-12-22: conditional go.** Write the scanner and
+  its differential test. Hand-lower a hard slice: `File`, blocks and `let`, tight suffixes and
+  calls, `Lens :=`, records and `FnArg` (which switch layout), `match`, strings and `Box<a>`. Pass
+  if the scanner agrees with the reader, `tree-sitter generate` finishes with a manageable
+  conflict list, and damaged input recovers locally. Record `parser.c` size and generation time.
+  If recovery is poor around zero-width tokens, try tokens that consume the gap where it is not
+  empty before reconsidering the design. Evidence and corrections are in
+  [Phase 0 results](#phase-0-results).
 - **Phase 1: anchor the boolean regex (simple).** Change both uses to `^true$|^false$`, a form
   that `toHighlightFile`'s keyword discovery already understands. Regenerate and add regression
   tests. It does not depend on phase 0 and is worth doing even if the spike fails.
@@ -308,6 +319,144 @@ Each phase ends with something that can be checked. Phase 0 decides whether phas
 - **Phase 10: switch over (simple).** Write into the Zed directories and fix `tasks.json`. Remove
   `grammar-gleam.js`, the Gleam corpus tests, the old scanner and stale metadata. Document the
   workflow. Someone has to try the result in Zed.
+
+## Phase 0 results
+
+Everything below was run with `tree-sitter-cli` and `web-tree-sitter` 0.27.3 (ABI 15).
+
+**What was built.** `parser-generator/editor/tree-sitter/scanner.c` is the template (no Laminar
+names, no state). `scanner.test.ts` runs it, built to wasm from a minimal grammar
+(`test-grammar/`), against `readSourceLayout`. `spikes/tree-sitter/lower-slice.ts` is a throwaway
+version of phase 3. It reads the action-free patterns from `laminar-syntax.ts`, specializes rules by
+gap-class set and prints `grammar.js` and `ops.h`, rather than lowering by hand. The slice is 23
+of the 45 rules. Alternatives that name a rule outside it are dropped. `slice.ts` declares every
+conflict tree-sitter reports and measures the result. `recovery.ts` damages a slice-valid file.
+
+**Reproduce.** Prerequisites are `bun install` and a C toolchain only for the CLI. The first
+`tree-sitter build --wasm` makes the CLI download wasi-sdk and binaryen into `~/.cache/tree-sitter`,
+so no emscripten or docker is needed. Builds are cached in `node_modules/.cache/laminar-tree-sitter`.
+
+```sh
+bun test ./parser-generator/editor/tree-sitter/scanner.test.ts   # cold build plus run: 1.4 s
+bun spikes/tree-sitter/slice.ts [--consuming] [--all]            # lower, generate, measure
+bun spikes/tree-sitter/recovery.ts [--consuming]                 # run slice.ts with the same flag first
+```
+
+I chose wasm with `web-tree-sitter` over a native library with `tree-sitter parse`, because later
+phases need queries and incremental parses, which the CLI does not expose. The tests stay in
+process, and a native build is not needed.
+
+### 1. Scanner against the reader: pass
+
+- The differential test compares atoms, offsets, wrapper delimiters, string and `${}` structure
+  and the class and offset of every gap. It runs 4000 seeded random texts (gaps from spaces, tabs,
+  CRLF, lone `\r`, both comment kinds, `,` `;` `:`; operators including `:=`, `::`, `<=`, `+:`,
+  `<~`, `>>`; nested angles; strings with escapes and interpolation). 3639 are readable by the
+  strict reader and all of them agree. The other 361 are rejected by the reader (unclosed
+  delimiters, bad character literals) and skipped. It also checks every row of the gap table above
+  and 30 hand-picked operator, angle and string cases.
+- The texts cover all six gap classes, comments (2992 of the readable ones), `:=` (249), strings with
+  interpolation (1131) and angle wrappers (1374, of which 507 close more than one).
+- Four deliberate scanner bugs (`,` outranking `;`, comments not cutting operators, no newline
+  class, no trailing gap before `>`) each fail the test.
+- The same test passes for the fallback in which gap tokens consume the gap (`GAP_CONSUMES`).
+- Not covered: non-ASCII text, `{:`-style wrappers (unused by the grammar), unterminated block
+  comments (the reader rejects them, the scanner reads to end of file), character escapes beyond
+  `\n` and `\'`, and the tolerant reader.
+
+### 2. Generation and conflicts: pass, with caveats
+
+| | slice (23 rules) | all rules (`--all`, unverified) |
+| --- | --- | --- |
+| specialized rules, after merging identical ones | 35 (64 before) | 51 (90 before) |
+| alternatives | 395 | 461 |
+| conflict sets declared | 67 (175 rule mentions, largest 8) | 76 |
+| `tree-sitter generate`, median of 3 | 0.22 s | 0.23 s |
+| `parser.c` | 3.08 MB | 3.32 MB |
+| states / symbols | 6852 / 128 | 7397 / 166 |
+| `parser.wasm` | 461 KB | not built |
+
+- The 67 conflict sets are 15 distinct combinations of base rules. The commonest are
+  `Lens + Linear` (22 with `_id`), `Linear` alone (9 plus 6 with `_id`) and `Type` (9, plus 5). The
+  rest involve `Pat`, `FileItem`, `BraceBlock` and `Term`. Tree-sitter reports one conflict per run,
+  so `slice.ts` loops, adding each reported set. That loop is how phase 5 can generate the list.
+- The `--all` figure only shows that the whole grammar lowers and generates at about this size. It
+  was not parsed against anything.
+- Ordered choice by `prec.dynamic` is only approximate. A rank of one per alternative number made
+  `x :: Int` and `r := 3` parse as infix expressions, because the sums over unrelated rules are not
+  comparable. What worked best was giving only multi-part alternatives a rank, scaled to the
+  fraction of their rule's alternatives (`100 * (n - i) / n`). With that, 28 hand-written
+  snippets parse without errors (records against blocks, `Box<Box<a>>`, calls, `match`, strings,
+  `FnArg` under `value` layout, `Lens :=`), and I checked the tree of each hard case by eye. Two
+  have the wrong tree: `a.b := 3` and `r.x := 1` come out as infix expressions with `:=` as the
+  operator, not as assignments, because the dotted lens is also a `Linear` suffix chain.
+- `name<` forks the parse: the scanner returns `lt_open` for one stack version and an operator `<`
+  for the other, and both can complete. The angle alternative needs `prec.dynamic(100, …)` or the
+  operator reading wins for some inputs (`Foo<a>:`). The real grammar has no tight operator after a
+  name, so this may not recur there. Check it in phase 5.
+- Statement lists were lowered as right recursion (`Linear_n → Linear n Linear_n`) and cost no
+  conflicts. The flattening pass is an optimisation for tree depth, not a requirement.
+
+### 3. Recovery: partial
+
+`recovery.ts` makes 340 single edits to a 450-byte file of eight top-level items, and reports the
+share of items after the edit (before it, for truncation) that come back unchanged and without
+errors. Parses took under 2 ms.
+
+| edit | clean parse | later items intact | errors stay in the damaged item | zero-width / consuming |
+| --- | --- | --- | --- | --- |
+| delete a word (80) | 49% | 88% | 95% | 88% / 88% |
+| delete `,` `:` `=` `.` `->` (50) | 16% | 90% | 94% | 90% / 90% |
+| insert a stray token (60) | 28% | 82% | 80% | 82% / 82% |
+| delete an opener (30) | 13% | 57% | 70% | 57% / 63% |
+| half-typed line (60) | 23% | 59% | 63% | 59% / 62% |
+| delete a closer (60) | 0% | 33% | 33% | 33% / 40% |
+| truncate (40) | 10% | 77% (earlier items) | n/a | 77% / 77% |
+
+- Damage that does not touch delimiters stays local, and the items after it are intact in about
+  nine cases out of ten. Missing `)` or `}` is not local: tree-sitter inserts `MISSING "}"` at the
+  end of the file, so everything after the opener nests inside it, and a missing `)` in a `fn`
+  head can make the root an `ERROR`. This is what any delimiter grammar does without indentation
+  knowledge, but there was no comparable control to prove that. The hand-written grammar in
+  `../zed` does not parse its own example file, so it could not serve.
+- Zero-width tokens are not the cause. Gap tokens that consume the gap gained 3 to 7 points on the
+  delimiter cases and nothing elsewhere. That does not justify the cost: comments and separators
+  inside a gap stop being nodes, and a `>` token then includes the gap before it. The default
+  stays zero width.
+- The reader's own recovery uses indentation to guess where a closer was lost. Closing the gap
+  needs scanner help: during error recovery the scanner could emit a zero-width token at a line
+  that starts in column 0 with a top-level keyword. That is untested, and it is the main open risk
+  for phases 5 and 8.
+
+### Verdict
+
+Conditional go. The scanner design and the lowering both work, and generation is fast and small.
+The two things not shown to work are exact ordered choice (needs per-case work in phase 5) and
+local recovery from a lost delimiter (a limit of the approach, maybe fixable with a recovery
+token). Neither blocks phases 3 and 4. Decide in phase 5 whether lost-delimiter recovery needs the
+column-0 token before phases 8 to 10.
+
+### Corrections to the design
+
+1. Separators must be a named extra (`punct`), and the scanner skips only whitespace before an
+   operator (see Design). Anonymous `","` nodes cannot be had.
+2. All operator literals are scanner tokens (`ops.h` plus a generic token). The scanner needs the
+   list of reserved operators only if generic matches must be refused. The strict `op` builtin
+   accepts any operator, so this is not needed now.
+3. String text needs `token.immediate(prec(1, …))`, or the comment extra (valid everywhere) swallows
+   `"// not a comment"`. A lone `$` is its own token so that `${` wins.
+4. A rule that can match the empty string is an error, so `chars` must be `optional(repeat1(…))`.
+5. Gap tokens are hidden. Specialized rules should be hidden too, with labelled nodes from phase 7;
+   the spike left them visible as `Rule_<classes>`.
+6. A lone `...x:R` inside a wrapper lowers to `optional(choice(R[all gaps], R[tighter] (sep R[tighter])+))`.
+   A list of one rule (`[k one:R]`) is dropped, since `*R` already reaches a single item.
+7. The grammar directory needs its own `package.json` with `"type": "commonjs"`, because this
+   repo's is `"type": "module"` and tree-sitter reads `grammar.js` as CommonJS. `tree-sitter
+   generate --js-runtime native` avoids node, and was not tried.
+8. `trustedDependencies: ["tree-sitter-cli"]` is set in `package.json`. Bun ran its install script
+   here without it, but not every Bun version will.
+9. Not tested: keywords used as identifiers with `word`, `reserved`, parity over the corpus,
+   incremental parsing, and any query.
 
 ## Design decisions
 
