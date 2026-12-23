@@ -1,6 +1,6 @@
 # Plan: generate the tree-sitter grammar and queries from `.cst` grammars
 
-Status: proposed 2026-12-01, revised 2026-12-22 for grammar-owned layouts. Phases 0 to 3 are done
+Status: proposed 2026-12-01, revised 2026-12-22 for grammar-owned layouts. Phases 0 to 4 are done
 (phase 0 with a conditional go); the rest is not implemented.
 
 ## Goal
@@ -249,9 +249,9 @@ parser-generator/editor/
     make.ts         CLI: grammar, metadata, output directory
 ```
 
-Add `bun run tree-sitter -- --out <dir> --zed-out <dir>`. The targets are outside this repo, so
-pass them explicitly. Output is deterministic and has a "do not edit" header. A `--check` mode
-reports stale output.
+`bun run tree-sitter -- --out <dir>` writes the generated files and runs `tree-sitter generate`.
+`--zed-out <dir>` is accepted but refused until phase 8 writes the queries. Output is deterministic
+and has a "do not edit" header. `--check` reports stale output (see [Phase 4 results](#phase-4-results)).
 
 The generator writes `grammar.js`, `src/scanner.c` and `queries/`. Then `tree-sitter generate`
 writes `parser.c` and the related files. The Zed language directory gets the same queries.
@@ -321,8 +321,11 @@ Each phase ends with something that can be checked. Phase 0 decides whether phas
 - **Phase 3: contexts and pattern lowering (complex). Done 2026-12-22.** Specialize rules by gap
   classes and lower each row of the pattern table, with unit tests for both layouts. See
   [Phase 3 results](#phase-3-results) for the shape of the result and what later phases need.
-- **Phase 4: emitter and command (simple).** Print `grammar.js`, copy the scanner, add
-  `bun run tree-sitter` and `--check`. Test on `json.cst`, and on small two-layout fixtures.
+- **Phase 4: emitter and command (simple). Done 2026-12-22.** Print `grammar.js`, copy the scanner,
+  add `bun run tree-sitter` and `--check`. Test on `json.cst`, and on small two-layout fixtures.
+  Notes for phase 5: `bun run tree-sitter` stops at the first undeclared Laminar conflict, which is
+  expected until phase 5 declares them in `src/frontend/laminar-editor.ts`. See
+  [Phase 4 results](#phase-4-results).
 - **Phase 5: conflicts and accept parity (complex).** Generate all of `laminar.cst` with hidden
   nodes, resolve or record conflicts, and meet accept parity.
 - **Phase 6: label syntax (simple).** Extend `self.cst` and the generated outputs. Check that strict
@@ -598,6 +601,69 @@ actions are ignored, and so is the order of alternatives.
    entry. The one-item form is only a unit of `**R`.
 3. The statement that the 98 specializations and 975 alternatives "look workable" is replaced by the
    measured figures above, which are smaller because dead and identical ones go.
+
+## Phase 4 results
+
+Code is in `parser-generator/editor/tree-sitter/`: `emit.ts` (`emitTreeSitter`, a pure function from
+`lowerGrammar` output and the token table to `grammar.js`, `src/ops.h` and `package.json`, plus the
+`EditorMetadata` type), `make.ts` (the command, and `syntaxFromCst`, which reads a `.cst` the way
+`parser-generator/make.ts` does), and `scanner.c`, which now takes its grammar name, operator characters and
+entry points from `ops.h`. Tests are `emit.test.ts` and `make.test.ts`. The Laminar metadata is
+`src/frontend/laminar-editor.ts`, and `package.json` has the `tree-sitter` script.
+
+**The command.** `bun run tree-sitter -- --out <dir>` (defaults: `src/frontend/laminar.cst` and
+`src/frontend/laminar-editor.ts`, and `--grammar` and `--metadata` override them) writes `grammar.js`,
+`src/scanner.c`, `src/ops.h` and `package.json`, then runs `tree-sitter generate` in `<dir>`. It never
+commits or pushes. `--check` writes nothing: it names the stale files, and it runs `tree-sitter
+generate` on the fresh output in a temporary directory, so an undeclared conflict fails the check
+too. `--zed-out` exits 2 with a message. When tree-sitter reports a conflict that the metadata does
+not declare, the command prints the rule names and the `conflicts` entry to add, and exits 1.
+
+**Emitter choices.**
+
+- Every specialized rule is hidden (`_` prefix). The entry is `source_file`.
+- The externals follow the scanner's enum. Literal operators are `alias($._op_i, "text")`, and the
+  generic operator is the visible `operator` node.
+- Number classes (`decimal`, `hex`) are visible tokens at precedence 2. The name token is `identifier`
+  and is the word token. `upper` and `lower` are not tokens of their own, so they accept any name:
+  this over-accepts, which the design allows, and it avoids a clash with keywords.
+- `true` and `false` are keyword literals. Strings are `string_content`, a run of text, escapes and
+  lone `$`. Interpolation opens with `token.immediate("${")`.
+- Doc comments are a visible `doc_comment` extra at precedence 2. A `///` in the middle of a line is
+  also a doc comment, where the strict reader calls it an ordinary comment. Parsing is unaffected, but
+  highlights will differ, so this is a gap for phase 8.
+- The scanner template assumes facts that the emitter checks against the table (colon operator, cut
+  list, punctuation, angle brackets). A table that differs is refused.
+- Ranks are scaled from the source rule's alternative count and applied to multi-part alternatives,
+  as the spike found.
+- The `field` form prints its item and ignores the name. Phase 6 and 7 replace that case.
+
+**Changes outside the emitter.**
+
+- `parser-generator/json.cst` anchors its number pattern to `re"^[0-9]+$"`. The unanchored form matched
+  any leaf containing a digit, so `[a1]` was a number. `parser-generator/json-parser.ts` has the same
+  anchored pattern, so the strict matcher used by `json.test.ts` and the tree-sitter tests agrees.
+- `lower.ts` reads `id` in a string's text slot as text. The strict matcher reads one name there, and
+  text accepts more, which is allowed. json.cst needs it.
+- `scanner.c` takes its entry points from `LANGUAGE_NAME` and its operator characters from `OP_CHARS`.
+  Its defaults still serve the hand-written test grammar.
+
+**Tests.** `emit.test.ts` builds json.cst and three two-layout fixtures with the real CLI through the
+harness and loads them as wasm. Each fixture is checked against the strict matcher probe by probe:
+valid texts parse with no `hasError`, invalid ones do not, and everything the matcher accepts is
+accepted by tree-sitter. The layout tests check acceptance, not tree shape, because the nodes are
+hidden until labels exist (phase 7). `make.test.ts` runs the command for `--zed-out`, an undeclared
+conflict, the declared build, determinism, `--check` on fresh, stale and missing output, and a
+conflict under `--check`.
+
+**Laminar.** `bun run tree-sitter -- --out <dir>` fails at once with the first undeclared conflict,
+`Lens__colon_tight` against several others. A scratch loop that declared each reported set in turn
+needed 66 sets (144 rule mentions, largest 7) before `tree-sitter generate` succeeded in 13 s. Nothing
+is declared yet, and the grammar has no parity claim. Phase 5 resolves or declares these, and it
+should rerun the recovery measurements.
+
+**Known gaps for later phases.** Labels and fields (6, 7). Tree shape is not tested. `upper` and
+`lower` are not distinguished (8). Mid-line `///` is a doc comment (8). The Laminar conflict list (5).
 
 ## Design decisions
 

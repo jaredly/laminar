@@ -605,7 +605,13 @@ class Lowering {
         let slot = start;
         items.forEach((item, at) => {
             const last = at === items.length - 1;
-            if (item.type === 'rule' && item.rule.type === 'id' && item.rule.text === 'chars') {
+            // `id` in a text slot is text too: the strict matcher reads one name there, and a text
+            // token accepts every name, so this over-accepts, which lowering may do (json.cst).
+            if (
+                item.type === 'rule' &&
+                item.rule.type === 'id' &&
+                (item.rule.text === 'chars' || (item.rule.text === 'id' && slot % 2 === 0))
+            ) {
                 if (slot % 2) this.drop('entry-count', 'text where the string holds code');
                 out.push(optional(field(item.name.text, token({ t: 'text' }))));
                 slot++;

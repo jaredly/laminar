@@ -3,10 +3,14 @@
 // It has no Laminar rule names. It classifies the gap between two atoms exactly as
 // `structureSourceSequence` in parser-generator/lexer.ts does, and lexes operators and
 // attached angle brackets the way `readId`/`angleOpener` do. A generated grammar supplies
-// "ops.h" (the literal operators it mentions) and lists the externals in this order:
+// "ops.h" and lists the externals in this order:
 //
 //   _tight _colon _sp _comma _semi _newline _lt_open _gt_close _op _error_sentinel
 //   followed by one external per entry of OP_LITERALS, in table order.
+//
+// ops.h defines LANGUAGE_NAME (the grammar name, which the entry points are named after),
+// OP_CHARS, ANGLE_PREFIX_CHARS, OP_LITERALS and OP_LITERAL_COUNT. The defaults below are for a
+// hand-written test grammar.
 //
 // Gap tokens are zero width. They are valid only where the grammar joins two atoms, and
 // no gap token is ever valid directly after another, so the scanner keeps no state. The
@@ -46,23 +50,32 @@ enum TokenType {
 #define GAP_CONSUMES 0
 #endif
 
-void *tree_sitter_laminar_external_scanner_create(void) { return NULL; }
-void tree_sitter_laminar_external_scanner_destroy(void *payload) { (void)payload; }
-unsigned tree_sitter_laminar_external_scanner_serialize(void *payload, char *buffer) {
+#ifndef LANGUAGE_NAME
+#define LANGUAGE_NAME laminar
+#endif
+#define SCANNER_PASTE_(a, b) a##b
+#define SCANNER_PASTE(a, b) SCANNER_PASTE_(a, b)
+#define SCANNER_ENTRY(suffix) SCANNER_PASTE(SCANNER_PASTE(tree_sitter_, LANGUAGE_NAME), suffix)
+
+void *SCANNER_ENTRY(_external_scanner_create)(void) { return NULL; }
+void SCANNER_ENTRY(_external_scanner_destroy)(void *payload) { (void)payload; }
+unsigned SCANNER_ENTRY(_external_scanner_serialize)(void *payload, char *buffer) {
     (void)payload;
     (void)buffer;
     return 0;
 }
-void tree_sitter_laminar_external_scanner_deserialize(void *payload, const char *buffer,
-                                                      unsigned length) {
+void SCANNER_ENTRY(_external_scanner_deserialize)(void *payload, const char *buffer,
+                                                 unsigned length) {
     (void)payload;
     (void)buffer;
     (void)length;
 }
 
-static bool is_op_char(int32_t c) {
-    return c > 0 && c < 128 && strchr("-+/~=*!@:#$%^&<>?.|", (int)c) != NULL;
-}
+#ifndef OP_CHARS
+#define OP_CHARS "-+/~=*!@:#$%^&<>?.|"
+#endif
+
+static bool is_op_char(int32_t c) { return c > 0 && c < 128 && strchr(OP_CHARS, (int)c) != NULL; }
 
 static void advance(TSLexer *lexer, bool skip) { lexer->advance(lexer, skip); }
 
@@ -167,8 +180,8 @@ static int gap_class(const Gap *gap) {
     return TIGHT;
 }
 
-bool tree_sitter_laminar_external_scanner_scan(void *payload, TSLexer *lexer,
-                                               const bool *valid_symbols) {
+bool SCANNER_ENTRY(_external_scanner_scan)(void *payload, TSLexer *lexer,
+                                           const bool *valid_symbols) {
     (void)payload;
     // During error recovery every symbol is valid. Let the internal lexer recover.
     if (valid_symbols[ERROR_SENTINEL]) return false;
