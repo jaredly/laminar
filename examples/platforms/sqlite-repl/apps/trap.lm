@@ -47,12 +47,12 @@ fn showRows(rows) {
     }
 }
 
-fn columns(~db, sql) {
+fn columns(mut ~db, sql) {
     let s = ~Stmt.scoped(Stmt.prepare(~db, sql))
     Stmt.columnCount(~s)
 }
 
-fn run(~db, sql) {
+fn run(mut ~db, sql) {
     if columns(~db, sql) > 0 then {
         showRows(Query.query(~db, sql, []))
     } else {
@@ -61,8 +61,8 @@ fn run(~db, sql) {
     }
 }
 
-handle :: (~Db, String) ={Db.Error, !Sql.Read, !Sql.Write, !Log.Write}> String
-fn handle(~db, request) {
+handle :: (mut ~Db, String) ={Db.Error, !Sql.Read, !Sql.Write, !Log.Write}> String
+fn handle(mut ~db, request) {
     if request == "!trap" then {
         Db.exec(~db, "INSERT INTO t(v) VALUES ('trapped')")
         "${1 + "oops"}"

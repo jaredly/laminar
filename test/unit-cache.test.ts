@@ -341,3 +341,54 @@ describe('over every example', () => {
         expect(stats.optimizedHits).toBeGreaterThan(stats.optimized);
     }, 900_000);
 });
+
+describe('where clauses', () => {
+    const access = (body = 'c.get()') => `type Access := []
+impl Access {
+    read :: (c) => item where [c.get : (c) => item]
+    fn read(c) { ${body} }
+}
+`;
+    const box = (body = 'x') => `type Box(a) := a
+impl Box {
+    fn get(Box.(x)) { ${body} }
+}
+`;
+    const files = (a = access(), b = box()) => ({ '/app/Access.lm': a, '/app/Box.lm': b });
+    const main = `import Access
+import Box
+fn twice(x: Int) { Access.read(Box.(x)) * 2 }
+fn other(x: Int) { x + 1 }
+twice(other(2))
+`;
+
+    it('give the instances an uncached run makes, cold, warm and after each edit', () => {
+        expect(outcome(change(cache, main, files()).run.program)).toBe('6');
+        const warm = change(cache, main, files());
+        expect([warm.lowered, warm.optimized]).toEqual([0, 0]);
+        // The body with the clause, then the member that satisfies it: `change` compares each
+        // with what no cache gives.
+        const edited = files(access('{ let got = c.get()\n got }'));
+        expect(outcome(change(cache, main, edited).run.program)).toBe('6');
+        const member = files(access(), box('{ let y = x\n y }'));
+        expect(outcome(change(cache, main, member).run.program)).toBe('6');
+    });
+
+    it('remake an instance when only what the member throws changes', () => {
+        const visit = (body: string) => ({
+            '/app/Access.lm': `type Access := []
+impl Access {
+    read :: (c) ={e}> Int where [c.get : (c) ={e}> Int]
+    fn read(c) { c.get() }
+}
+`,
+            '/app/Box.lm': `type Box := Int\nimpl Box {\n    fn get(Box.(x)) { ${body} }\n}\n`,
+        });
+        const text = 'import Access\nimport Box\ntry Access.read(Box.(3)) catch { _ -> 0 }\n';
+        const throwing = 'if !x == 3 then { throw Bad(x) } else x';
+        const quiet = 'import Access\nimport Box\nAccess.read(Box.(3))\n';
+        expect(outcome(change(cache, quiet, visit('x')).run.program)).toBe('3');
+        expect(outcome(change(cache, text, visit(throwing)).run.program)).toBe('0');
+        expect(outcome(change(cache, quiet, visit('x')).run.program)).toBe('3');
+    });
+});

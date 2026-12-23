@@ -12,7 +12,7 @@ app { pf: platform "../platform" }
 //   title :: String  const title = "Pong"
 //   fps :: U32       const fps = 60
 //   init :: () ={![]}> State
-//   step :: (~State, Input) ={![]}> ()
+//   step :: (mut ~State, Input) ={![]}> ()
 //   draw :: (State) ={!Draw.Draw}> ()
 //   done :: (State) ={![]}> Bool
 // The value requirements need the `:: U32`/`:: String` annotations (an
@@ -83,7 +83,7 @@ fn init(): State {
     }
 }
 
-fn resetBall(~state: ~State, direction: Float) {
+fn resetBall(mut ~state: mut ~State, direction: Float) {
     state.ballX := widthF() * 0.5
     state.ballY := heightF() * 0.5
     state.ballVX := direction * 240.0
@@ -97,8 +97,8 @@ fn resetBall(~state: ~State, direction: Float) {
     ()
 }
 
-step :: (~State, Input) ={![]}> ()
-fn step(~state: ~State, input: Input) {
+step :: (mut ~State, Input) ={![]}> ()
+fn step(mut ~state: mut ~State, input: Input) {
     let dt = input.dt
     if heldUp(input) then {
         state.leftY := dup(clamp(dup(~state.leftY) - 360.0 * dt, 0.0, maxY()))

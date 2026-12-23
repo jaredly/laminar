@@ -7,7 +7,13 @@ import type { Binding, Borrow, Env, Root, View } from '../context.ts';
 import type { InferVisitContext } from './context.ts';
 
 export function alias(ctx: InferVisitContext, n: Lens, env: Env): Binding {
-    if (n.type === 'field') return ctx.fieldPlace(n, env);
+    if (n.type === 'field') {
+        let root: Lens = n;
+        while (root.type === 'field') root = root.target;
+        const b = ctx.fieldPlace(n, env);
+        if (root.type === 'id') ctx.ownership.lend(b.root, root);
+        return b;
+    }
     if (n.type !== 'id')
         return ctx.error(
             'unsupported-alias',
@@ -17,7 +23,51 @@ export function alias(ctx: InferVisitContext, n: Lens, env: Env): Binding {
     const b = ctx.lookup(env, n.text, n.loc);
     if (b.scheme)
         ctx.error('immutable-definition', n.loc, 'Reusable definitions cannot be lens targets');
+    ctx.ownership.lend(b.root, n);
     return b;
+}
+/**
+ * A name for a lens of a shared value. It borrows nothing, so it is only another name for the
+ * place, and nothing has to end.
+ */
+function sharedAlias(
+    ctx: InferVisitContext,
+    n: (Linear | Lens) & { type: 'let' },
+    b: Binding,
+    type: Ty,
+    sub: Env,
+    p: Pat,
+    isLens: boolean,
+    expected?: Hint,
+): Ty | View {
+    if (n.value.type === 'lens') ctx.record(n.value.lens, flow(type, type));
+    const scope = ctx.ownership.inScope();
+    // The owner of a match is only matched, so it need not be one whole.
+    ctx.pattern(p, type, sub, n.borrowedOwner ? { ...b, replaceable: undefined } : b);
+    ctx.nominal.closeMatch([p], n.loc);
+    const close = () => {
+        ctx.ownership.forget(scope);
+        ctx.builder.scopes.push({
+            node: ctx.builder.node(n),
+            bindings: names(p).map((name) => sub.get(name)!.id!),
+            exit: ctx.trapped ? [] : [ctx.ownership.state(b.root)],
+        });
+    };
+    if (isLens) {
+        const view = ctx.lens(n.body as Lens, sub);
+        return {
+            ...view,
+            lensMode: undefined,
+            holder: undefined,
+            put: (t) => {
+                view.put(t);
+                close();
+            },
+        };
+    }
+    const result = ctx.linear(n.body as Linear, sub, expected);
+    close();
+    return result;
 }
 export function letBody(
     ctx: InferVisitContext,
@@ -37,6 +87,7 @@ export function letBody(
         const b = alias(ctx, n.value.lens, env);
         const type = ctx.ownership.get(b, n.loc);
         ctx.use(n.value.lens, b, 'lens');
+        if (b.root.shared) return sharedAlias(ctx, n, b, type, sub, p, isLens, expected);
         const before = ctx.ownership.state(b.root);
         const borrow: Borrow = {
             path: b.path,
@@ -91,7 +142,7 @@ export function letBody(
             const view = ctx.lens(n.body as Lens, sub);
             return {
                 ...view,
-                owned: undefined,
+                lensMode: undefined,
                 holder: undefined,
                 put: (t) => {
                     view.put(t);
@@ -132,7 +183,7 @@ export function letBody(
         const view = ctx.lens(n.body as Lens, sub);
         return {
             ...view,
-            owned: undefined,
+            lensMode: undefined,
             holder: undefined,
             put: (t) => {
                 view.put(t);
@@ -161,16 +212,20 @@ function computedAlias(
     // which is only matched and restored with the same constructor. A user-written
     // alias keeps the flag, so every whole-value use of it is checked.
     if (!n.borrowedOwner && view.replaceable) focus.replaceable = view.replaceable;
+    // What reads through the focus reads through the places it stands on.
+    ctx.ownership.viewOf(focus.root, view.readOnly, view.targets);
     focus.root.owners = view.provenance ?? view.targets;
     focus.root.protectedOwners = view.targets;
     focus.root.empty = view.empty?.map((p) => [...p]) ?? [];
     const loan: Borrow = { path: [], id: ctx.builder.borrow() };
     /** What ending this lens performs, whoever ends it. */
     const effects = freshEffect();
-    if (view.owned && ctx.solver.lensOwnership(view.owned) === 'owned' && !n.borrowedOwner)
+    if (view.lensMode && ctx.solver.lensMode(view.lensMode) === 'own' && !n.borrowedOwner)
         focus.root.ownedLens = { permit: loan, effects };
-    const protections = view.targets.map((target) => {
+    const protections = view.targets.flatMap((target) => {
         ctx.ownership.accessible(target, n.loc);
+        // Nothing writes a shared value, so a lens of it locks nothing.
+        if (target.root.shared) return [];
         const borrow: Borrow = {
             path: target.path,
             parent: target.permit,
@@ -178,7 +233,7 @@ function computedAlias(
             at: n,
         };
         target.root.borrows.add(borrow);
-        return { target, borrow };
+        return [{ target, borrow }];
     });
     ctx.builder.borrows.push({
         id: loan.id,
@@ -227,7 +282,7 @@ function computedAlias(
         const result = ctx.lens(n.body as Lens, sub);
         return {
             ...result,
-            owned: undefined,
+            lensMode: undefined,
             holder: undefined,
             put: (type) => {
                 result.put(type);

@@ -375,7 +375,7 @@ test('Stage 3 preserves effects, traps, snapshots, partial moves, restoration an
             },
             {
                 name: 'mutable reads across writes and calls',
-                source: '// laminar: dual\nfn inc(~x) {x := x + 1}\n{let mut x = 3\nlet before = dup(~x)\ninc(~x)\nlet middle = dup(~x)\nx := 9\n(before,middle,x)}',
+                source: '// laminar: dual\nfn inc(mut ~x) {x := x + 1}\n{let mut x = 3\nlet before = dup(~x)\ninc(~x)\nlet middle = dup(~x)\nx := 9\n(before,middle,x)}',
             },
             { name: 'constant tuple and record', source: '{let x = (1,true)\n{pair:x,empty:()}}' },
             {

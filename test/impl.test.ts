@@ -151,12 +151,12 @@ test "parity" { assertEqual((N.even(10), odd(7)), (true, true)) }`;
         passes(
             `type C := Int
 impl C {
-    fn first(~(a, b)) ~a
-    fn again(~p) ~first(~p)
-    fn inc(~x) { x := !x + 1 }
-    fn bump(~p) { inc(~C.first(~p)) }
+    fn first(${mut}~(a, b)) ~a
+    fn again(${mut}~p) ~first(~p)
+    fn inc(${mut}~x) { x := !x + 1 }
+    fn bump(${mut}~p) { inc(~C.first(~p)) }
 }
-fn both(~x, n) { x := !x + n }
+fn both(${mut}~x, n) { x := !x + n }
 test "before an assignment" {
     let ${mut}c = (1, 2)
     C.first(~c) := 5
@@ -382,7 +382,9 @@ describe('unknown members', () => {
     it('is reported for a type with no impl, a builtin and in lens position', () => {
         expect(only('type T := Int\n T.x').message).toContain('`T` has no member `x`');
         expect(only('Int.x').message).toContain('`Int` has no member `x`');
-        expect(codes('fn g(~x) ()\ntype T := Int\nfn f() { g(~T.x) }')).toEqual(['unknown-member']);
+        expect(codes('fn g(mut ~x) ()\ntype T := Int\nfn f() { g(~T.x) }')).toEqual([
+            'unknown-member',
+        ]);
         expect(codes('type T := Int\nfn f() { T.x(~f) := 1 }')).toEqual(['unknown-member']);
     });
 
@@ -862,19 +864,19 @@ impl G {
     impl R {
         type S := [Only(Int)]
         type Key := Int
-        fn first(~(a, b)) ~a
+        fn first(${mut}~(a, b)) ~a
         impl S {
-            fn second(~(a, b)) ~b
+            fn second(${mut}~(a, b)) ~b
         }
     }
-    fn one(~a) ~R.One(a)
-    fn only(~a) ~R.S.Only(a)
-    fn key(~a) ~R.Key.(a)
+    fn one(${mut}~a) ~R.One(a)
+    fn only(${mut}~a) ~R.S.Only(a)
+    fn key(${mut}~a) ~R.Key.(a)
 }
-fn topOne(~a) ~G.R.One(a)
-fn topOnly(~a) ~G.R.S.Only(a)
-fn topKey(~a) ~G.R.Key.(a)
-fn both(~x, n) { x := !x + n }
+fn topOne(${mut}~a) ~G.R.One(a)
+fn topOnly(${mut}~a) ~G.R.S.Only(a)
+fn topKey(${mut}~a) ~G.R.Key.(a)
+fn both(${mut}~x, n) { x := !x + n }
 test "constructor lenses" {
     let ${mut}a = 1
     let ${mut}b = 1
@@ -912,20 +914,20 @@ impl G {
     type Box(a) := [Boxed(a)]
     type R := [One(Int)]
 
-    box :: (a/b) => Box(a)/Box(b)
-    fn box(~a) ~Box.Boxed(a)
-    one :: (~Int) => ~R
-    fn one(~a) ~R.One(a)
-    bump :: (~R) => ()
-    fn bump(~r) {
+    box :: (${mut}a/b) => ${mut}Box(a)/Box(b)
+    fn box(${mut}~a) ~Box.Boxed(a)
+    one :: (${mut}~Int) => ${mut}~R
+    fn one(${mut}~a) ~R.One(a)
+    bump :: (${mut}~R) => ()
+    fn bump(${mut}~r) {
         r := R.One(9)
         ()
     }
 }
-fixed :: (~Int, ~Int) => =Option(G.R)
-fn fixed(~a, ~b) ~Some(G.R.One(a))
-applied :: (~G.Box(Int)) => ()
-fn applied(~b) {
+fixed :: (${mut}~Int, ${mut}~Int) => ${mut}=Option(G.R)
+fn fixed(${mut}~a, ${mut}~b) ~Some(G.R.One(a))
+applied :: (${mut}~G.Box(Int)) => ()
+fn applied(${mut}~b) {
     b := G.Box.Boxed(8)
     ()
 }
@@ -2171,7 +2173,7 @@ impl P {
     fn local(one) { (one, zero) }
     fn bound() { let one = 5\n (one, P.one) }
     fn matched() { match Some(6) { Some(one) -> one; None -> one } }
-    fn lensed(~one) { one := 2 }
+    fn lensed(mut ~one) { one := 2 }
 }
 fn parameter(zero) zero
 test "locals" {
@@ -2199,10 +2201,13 @@ rejects "type-mismatch" {
     fn f() { let (a, b, c) = own\n a + c }
 }
 rejects "constant-place" { fn f() { top := 2 } }
-rejects "constant-place" { { !top } }
-rejects "constant-place" { fn f() ~P.one }`;
+rejects "constant-place" { fn bump(mut ~x) { x := x + 1 }
+    fn f() { bump(~top) } }
+rejects "constant-place" { fn f() ~P.one }
+test "lends" { fn_twice(~top, ~P.one) }
+fn fn_twice(~a, ~b) { assertEqual((!a, !b, !top), (1, 2, 1)) }`;
         const found = outcomes(source, mode);
-        expect(found).toHaveLength(7);
+        expect(found).toHaveLength(8);
         expect(found).toEqual(found.map((line) => line.replace(/: (?!ok$).*$/s, ': ok')));
     });
 });
@@ -2289,9 +2294,10 @@ test "ahead" { assertEqual(answer, 42) }`,
         ['an unknown type', 'Nope.(1)', 'unknown-type'],
         ['a field of a constant', 'base.a', 'field-target'],
         ['an element of a constant', 'items[0]', 'index-value'],
-        ['a borrowed constant', '!items', 'constant-place'],
+        ['a constant lent to be written', 'grow(~items)', 'constant-place'],
     ])('still says what is wrong with %s', (_, value, code) => {
-        const source = `${file}const bad = ${value}\nfn uses() { (bad, bad) }`;
+        const source = `${file}fn grow(mut ~x) { x := [0] }
+const bad = ${value}\nfn uses() { (bad, bad) }`;
         const found = only(source);
         expect(found.code).toBe(code);
         speaksOfAConstant(found);
@@ -2540,7 +2546,7 @@ describe('the signature of a constant', () => {
     );
 
     it('is not shown as a function when it is a lens by an alias', () => {
-        const found = errors('type L = ~Int\nx :: L\nconst x = 1');
+        const found = errors('type L = mut ~Int\nx :: L\nconst x = 1');
         expect(found.map((d) => d.code)).toEqual(['annotation-mismatch']);
         expect(found[0]!.message).toContain('the constant `x`');
     });
@@ -2553,8 +2559,8 @@ describe('the signature of a constant', () => {
 
     it.each([
         ['invalid-mut', 'x :: mut Int\nconst x = 1'],
-        ['annotation-mismatch', 'x :: ~Int\nconst x = 1'],
-        ['annotation-mismatch', 'x :: Int/Bool\nconst x = 1'],
+        ['annotation-mismatch', 'x :: mut ~Int\nconst x = 1'],
+        ['annotation-mismatch', 'x :: mut Int/Bool\nconst x = 1'],
     ])('is the type of a value: %s', (code, source) => {
         const found = errors(`${source}\nfn f() x`);
         expect(found.map((d) => d.code)).toEqual([code]);
@@ -2593,7 +2599,7 @@ generic :: (List(a), Int)
 const generic = ([], 1)
 const unsigned = [:1:]
 fn change(mut x) { x[0] := 5\n x }
-fn change_it(~x) { x[0] := 6 }
+fn change_it(mut ~x) { x[0] := 6 }
 fn pass(x) x
 test "shared" {
     let mut a = dup(v)
@@ -2675,7 +2681,7 @@ impl P {
 }
 const c = {a: 1}
 const v = [:1:]
-fn take(~x) ()
+fn take(mut ~x) ()
 `;
     const targets = [
         'c',
@@ -2696,7 +2702,7 @@ fn take(~x) ()
             return found[0]!;
         };
 
-        it.each([...targets])('refuses a lens of %s', (target) => {
+        it.each([...targets])('refuses a writable lens of %s', (target) => {
             expect(refused(`take(~${target})`).message).toContain('is a constant');
         });
 
@@ -2704,20 +2710,30 @@ fn take(~x) ()
             expect(refused(`${target} := 2\n ()`).message).toContain('is a constant');
         });
 
-        it.each([...targets])('refuses `!%s`, which copies a place', (target) => {
-            expect(refused(`let _ = !${target}\n ()`).message).toContain('is a constant');
+        it.each([...targets])('refuses to write %s through a lens of it', (target) => {
+            expect(refused(`let l = ~${target}\n l := 2\n ()`).message).toContain('is a constant');
         });
 
-        it('refuses a lens that is bound or matched', () => {
-            refused('let l = ~c\n ()');
-            refused('match ~P.origin { _ -> () }');
+        it('refuses to write one through a lens built from it', () => {
             refused('take(~(v, c))');
-            refused('Vector.size(~v)');
+            refused('match ~c { {a} -> { a := 2\n () } }');
+        });
+
+        // It is a shared value, which may be lent to be read: see test/shared-lenses.test.ts.
+        it.each([...targets])('lends %s to be read, and copies it with `!`', (target) => {
+            const body = `let l = ~${target}\n let _ = !${target}\n look(~${target})\n look(~l)`;
+            expect(codes(`${file}fn look(~x) ()\nfn f() { ${body} }`)).toEqual([]);
+        });
+
+        it('lends one to a match and to a builtin that reads', () => {
+            expect(
+                codes(`${file}fn f() { match ~P.origin { _ -> () }\n Vector.size(~v) }`),
+            ).toEqual([]);
         });
     });
 
     it('says that it is a constant, and what to do instead', () => {
-        const found = only(`${file}fn f() { !P.origin }`);
+        const found = only(`${file}fn f() { take(~P.origin) }`);
         expect(found.message).toContain('`P.origin`');
         expect(found.message).toContain('is a constant, not a place');
         expect(found.help.join(' ')).toContain('`let`');
@@ -2730,9 +2746,9 @@ fn take(~x) ()
     });
 
     it('does not take a local for the constant', () => {
-        expect(codes(`${file}fn f(~c) { c := 1 }\nfn g() { let mut v = [:1:]\n !v[0] }`)).toEqual(
-            [],
-        );
+        expect(
+            codes(`${file}fn f(mut ~c) { c := 1 }\nfn g() { let mut v = [:1:]\n !v[0] }`),
+        ).toEqual([]);
     });
 
     it('still reads `!` of a place that is not a member', () => {

@@ -116,7 +116,7 @@ entry =
 
 exports[`printed linear IR of owned lenses an owned parameter lent out again as the result 1`] = `
 "
-fn wrap(mut ~c) ~c
+fn wrap(own ~c) ~c
 {
     let c = ~connection(6)
     let again = ~wrap(~c)
@@ -135,7 +135,7 @@ entry =
 
 exports[`printed linear IR of owned lenses a closure that keeps an owned parameter after its function returns 1`] = `
 "
-fn make(mut ~c) {
+fn make(own ~c) {
     fn () {end(~c)}
 }
 {
@@ -223,7 +223,7 @@ entry =
 exports[`printed linear IR of owned lenses a lambda with an owned parameter 1`] = `
 "
 {
-    let mut f = fn (mut ~x) {end(~x)}
+    let mut f = fn (own ~x) {end(~x)}
     f(~connection(8))
 }
 ---

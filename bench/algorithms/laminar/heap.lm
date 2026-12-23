@@ -1,20 +1,20 @@
 // Fixed operation-count capacity
 // priority queue with minimum at root.
-fn exchange(i, j, ~buf) {
+fn exchange(i, j, mut ~buf) {
     let x = dup(~buf[i])
     let y = dup(~buf[j])
     buf[i] := dup(y)
     buf[j] := dup(x)
     ()
 }
-fn up(i, ~buf) {
+fn up(i, mut ~buf) {
     if i == 0 then () else {
         let p = (i - 1) / 2
         if dup(~buf[i]) < dup(~buf[p]) then { exchange(i, p, ~buf)
  up(p, ~buf) } else ()
     }
 }
-fn down(i, n, ~buf) {
+fn down(i, n, mut ~buf) {
     let l = 2 * i + 1
     if l >= n then () else {
         let j = if l + 1 < n then (if dup(~buf[l + 1]) < dup(~buf[l]) then l + 1 else l) else l
@@ -22,7 +22,7 @@ fn down(i, n, ~buf) {
  down(j, n, ~buf) } else ()
     }
 }
-fn operate(op, ~buf, ~count) {
+fn operate(op, mut ~buf, mut ~count) {
     if op >= 0 then {
         buf[dup(~count)] := dup(op)
         up(dup(~count), ~buf)
@@ -37,13 +37,13 @@ fn operate(op, ~buf, ~count) {
         result
     }
 }
-fn trace(i, ~ops, ~out, ~buf, ~count) {
+fn trace(i, mut ~ops, mut ~out, mut ~buf, mut ~count) {
     if i == Vector.size(~ops) then () else {
         out[i] := dup(operate(dup(~ops[i]), ~buf, ~count))
         trace(i + 1, ~ops, ~out, ~buf, ~count)
     }
 }
-fn kernel(~ops) {
+fn kernel(mut ~ops) {
     let mut buf = Vector.array(Vector.size(~ops), 0)
     let mut count = 0
     let mut out = Vector.array(Vector.size(~ops), 0)
@@ -51,7 +51,7 @@ fn kernel(~ops) {
     let d = digest(0, ~out, 0)
     (out, d)
 }
-fn batch(b, ~ops, acc) {
+fn batch(b, mut ~ops, acc) {
     if b == 1 then {
         let (out, d) = kernel(~ops)
         (out, (acc + d) % 1000000007)

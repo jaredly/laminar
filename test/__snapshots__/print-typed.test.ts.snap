@@ -7,7 +7,7 @@ unit module/source/definition/%40source%40bump : (Int / Int) -> Int {
         %1: Int / Int = acquire $p0
         %2: (shared Int, shared Int) -> Int = global native/+ <native/+/q0: Int>
         %3: Int / Int = acquire $p0
-        %4: (Int / Int) -> Int = global native/dup <native/dup/q0: Int, native/dup/q1: $replaceable>
+        %4: (read Int / Int fixed) -> Int = global native/dup <native/dup/q0: Int>
         %5: Int = call %4(%3)
         %6: Int = 1: Int
         %7: Int = call %2(%5, %6)

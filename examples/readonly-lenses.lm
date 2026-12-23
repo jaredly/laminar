@@ -1,0 +1,27 @@
+// laminar: dual
+// A state update and a read-only renderer. `step` changes the state in place through a writable
+// lens (`mut ~`); `draw` only reads, so it takes a read-only lens (`~`), which also accepts a
+// shared snapshot. Run it with `bun cli/laminar.ts run examples/readonly-lenses.lm --target reference`.
+app { host: platform "laminar:default" }
+
+fn step(mut ~state) {
+    state.ticks := dup(~state.ticks) + 1
+    state.score := dup(~state.score) + dup(~state.ticks)
+}
+
+fn draw(~state) {
+    let ticks = dup(~state.ticks)
+    let score = dup(~state.score)
+    "tick ${ticks}, score ${score}"
+}
+
+{
+    let mut state = {ticks: 0, score: 0}
+    step(~state)
+    Console.print(draw(~state))
+    step(~state)
+    Console.print(draw(~state))
+    let snapshot = {ticks: 10, score: 100}
+    Console.print(draw(~snapshot))
+    Console.print(draw(~state))
+}

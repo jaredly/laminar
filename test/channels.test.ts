@@ -21,7 +21,7 @@ fn connection(n) ~{
     lens fd <- n + 0
     try {print("close \${dup(~fd)}")} catch {IoError(_) -> ()}
 }
-fn handle(mut ~conn) { () }
+fn handle(own ~conn) { () }
 type linear Conn := Int
 fn finish(mut c) { match c { mut Conn.(fd) -> () } }
 type Box(a) := [Box(a)]

@@ -8,7 +8,7 @@ import { Matcher, valueOf, type Hint } from '../../hints.ts';
 import { requireMethodEligibility, methodTargetFromScheme } from '../../methods.ts';
 import { isBuiltinTypeName } from '../../type-names.ts';
 import {
-    BORROWED_LENS,
+    WRITE_LENS,
     CHANNEL,
     NO_THROWS,
     SHARED,
@@ -36,6 +36,7 @@ import {
     type View,
 } from '../context.ts';
 import type { GroupMember, InferVisitContext } from './context.ts';
+import { calledResultMode, lensArgument, lensName, picksPart, unwritable } from '../lens-mode.ts';
 
 /** A call with the wrong number of arguments, said in terms of the call. */
 const miscounted = (
@@ -116,7 +117,7 @@ type Outcome = {
     write: Ty;
     replaceable: Ty;
     resultMode: Ty;
-    resultOwned: Ty;
+    resultLensMode: Ty;
     thrown: Ty;
     performed: number;
     resultEffects: number;
@@ -125,6 +126,8 @@ type Outcome = {
 };
 
 export function call(ctx: InferVisitContext, n: Application, env: Env, lensResult: boolean): View {
+    // A member that a `where` clause selects may say what the receiver is.
+    ctx.solveMethods();
     const selected = selectMethod(ctx, n, env);
     const lenses = setUpLenses(ctx, n, selected.args, env);
     const { node, receiver } = chooseCallee(ctx, n, env, selected);
@@ -139,6 +142,8 @@ export function call(ctx: InferVisitContext, n: Application, env: Env, lensResul
     checkLensConflicts(ctx, site);
     const outcome = callType(ctx, site, callee, resolved, args);
     unifyCallee(ctx, site, callee, resolved, outcome);
+    // The arguments may have said which members the callee's `where` clause selects.
+    ctx.solveMethods();
     recordEffects(ctx, site, callee, resolved, outcome, passedTypes);
     recordThrows(ctx, site, callee, resolved, outcome, passedTypes);
     const { what, borrowed, restore } = settleLenses(ctx, site, outcome);
@@ -156,7 +161,7 @@ export function call(ctx: InferVisitContext, n: Application, env: Env, lensResul
     }
     // A callee that throws gives no lens, so what it borrows is still to be put back.
     ctx.effects.throwPoint(outcome.thrown, n.loc, what);
-    return lensView(ctx, n, outcome, borrowed, restore);
+    return lensView(ctx, site, resolved, outcome, borrowed, restore);
 }
 
 /**
@@ -181,8 +186,13 @@ function selectMethod(
     if (candidate) {
         const placeType = placeReceiverType(ctx, candidate.target, env);
         if (placeType !== undefined) {
+            const { name, loc } = n.method!;
             const owner = nominalOwner(ctx, placeType);
-            if (owner !== undefined) {
+            const required = ctx.constrainedCallee(placeType, name, loc, env);
+            if (required) {
+                node = required;
+                args = [candidate.target, ...n.args];
+            } else if (owner !== undefined) {
                 const qualified = `${owner}.${n.method!.name}`;
                 if (env.get(qualified)?.scheme !== undefined) {
                     node = methodCallee(ctx, owner, n.method!.name, n.method!.loc, env);
@@ -225,7 +235,7 @@ function setUpLenses(
             view,
             revisions: view.targets.map((b) => ctx.ownership.revision(b)),
             replacement: ctx.solver.fresh(),
-            owned: ctx.solver.fresh(),
+            lensMode: ctx.solver.fresh(),
             end,
         });
     });
@@ -243,9 +253,11 @@ function chooseCallee(
     let receiver: Ty | undefined;
     if (selected.pending) {
         receiver = ctx.linear(selected.pending, env);
+        const { name, loc } = n.method!;
         const owner = nominalOwner(ctx, receiver);
-        if (owner === undefined) methodReceiver(ctx, receiver, n.method!.name, n.method!.loc);
-        node = methodCallee(ctx, owner, n.method!.name, n.method!.loc, env);
+        const required = ctx.constrainedCallee(receiver, name, loc, env);
+        if (!required && owner === undefined) methodReceiver(ctx, receiver, name, loc);
+        node = required ?? methodCallee(ctx, owner!, name, loc, env);
     }
     if (node !== n.fn)
         ctx.builder.methodCalls.push({
@@ -264,6 +276,10 @@ function readCallee(ctx: InferVisitContext, site: Site): Callee {
     if (!(node.type === 'id' && ctx.ownership.bindings.get(node)?.scheme))
         ctx.ownership.hold(node, type);
     const signature = ctx.solver.prune(type);
+    // Calling a function takes its lenses as it does, not as another use of it might.
+    if (signature.tag === 'fn')
+        for (const position of [...signature.args, signature.result])
+            if (position.tag === 'flow') ctx.solver.settleOpenLens(position, site.n.loc);
     // Read before the arguments are unified with the parameters.
     const own = ctx.listedCases(signature.tag === 'fn' ? signature.throws : undefined);
     const known = ctx.group.byName.has((node as { text?: string }).text ?? '')
@@ -279,14 +295,14 @@ function readCallee(ctx: InferVisitContext, site: Site): Callee {
     return { type, held, signature, own, carries, needNames, performsOwn, performsThrough };
 }
 
-/** A lens that the callee takes by `mut ~` leaves its holder. */
+/** A lens that the callee takes owned (`own ~`) leaves its holder. */
 function markMovableLenses(ctx: InferVisitContext, site: Site, signature: Ty): void {
     for (const [i, { view }] of site.lenses) {
         const parameter = signature.tag === 'fn' ? signature.args[i] : undefined;
         if (
             view.holder &&
             parameter?.tag === 'flow' &&
-            ctx.solver.lensOwnership(parameter.owned) === 'owned'
+            ctx.solver.lensMode(parameter.lensMode) === 'own'
         )
             ctx.ownership.movable(view.holder, site.n.loc);
     }
@@ -353,12 +369,24 @@ function checkArguments(
     };
     const args = site.args.map((a, i) => {
         if (a.type === 'lens') {
-            const { view, replacement, owned, effects } = site.lenses.get(i)!;
+            const { view, replacement, lensMode, effects } = site.lenses.get(i)!;
             passedTypes[i] = view.read;
             // A lens that does less fits where one that may do more is expected.
             const passed = freshEffect();
             ctx.solver.effects.include(effects, passed, a.lens.loc);
-            return flow(view.read, replacement, view.replaceable, owned, passed);
+            // What the callee takes there: its signature, else what its type already says.
+            const shape = resolved.parameters ?? ctx.solver.prune(callee.signature);
+            const expected = shape.tag === 'fn' ? shape.args[i] : undefined;
+            return lensArgument(ctx.solver, expected, {
+                read: view.read,
+                replacement,
+                replaceable: view.replaceable,
+                lensMode,
+                effects: passed,
+                readOnly: !!view.readOnly,
+                loc: a.lens.loc,
+                refuse: (mode) => refuseWritableParameter(ctx, site, resolved, a.lens, view, mode),
+            });
         }
         // A temporary receiver was inferred once already, where a first argument goes.
         const value = i === 0 && site.receiver ? site.receiver : ctx.linear(a, site.env, wanted(i));
@@ -366,6 +394,35 @@ function checkArguments(
         return plain(passed, ctx.solver.freshMode());
     });
     return { args, passedTypes };
+}
+
+/** A read-only lens cannot go where the callee may write through it, or take it over. */
+function refuseWritableParameter(
+    ctx: InferVisitContext,
+    site: Site,
+    resolved: Resolved,
+    source: Lens,
+    view: View,
+    mode: 'write' | 'own',
+): void {
+    if (picksPart(calleeIdentity(ctx, site, resolved).definition)) return;
+    const shared = unwritable(view.readOnly!, source.loc);
+    if (shared) throw shared;
+    const { node } = site;
+    const callee = node.type === 'id' || node.type === 'op' ? `\`${node.text}\`` : 'this function';
+    const written = lensName(source);
+    const parameter = view.readOnly!.derived
+        ? 'the lens it comes from'
+        : `\`${view.readOnly!.name}\``;
+    ctx.error(
+        'lens-access-mismatch',
+        source.loc,
+        `\`${written}\` is read-only (\`~\`), but ${callee} takes this lens as ${
+            mode === 'own' ? 'an `own ~`' : 'a `mut ~`'
+        } one, which it may ${mode === 'own' ? 'end or write' : 'write'} through. Declare ${parameter} \`mut ~\`${
+            mode === 'own' ? '' : ', or take a read-only lens (`~`) in the callee'
+        }`,
+    );
 }
 
 /** What the plain argument `a`, at `i` and of type `value`, is passed as. */
@@ -482,7 +539,7 @@ function callType(
         // Unknown until the callee's result is known (a self-call resolves it from the body).
         replaceable = ctx.solver.fresh(),
         resultMode = ctx.solver.freshMode(),
-        resultOwned = ctx.solver.fresh();
+        resultLensMode = ctx.solver.fresh();
     if (!lensResult && target?.signature?.result.tag === 'plain')
         ctx.seed(read, target.signature.result.value);
     const needed = ctx.calleeNeeds(callee.type, target, n.loc);
@@ -500,7 +557,7 @@ function callType(
     const used = fn(
         args,
         lensResult
-            ? flow(read, write, replaceable, resultOwned, resultEffects)
+            ? flow(read, write, replaceable, resultLensMode, resultEffects)
             : plain(read, resultMode),
         known.tag === 'fn' ? known.capture : undefined,
         needed,
@@ -515,7 +572,7 @@ function callType(
         write,
         replaceable,
         resultMode,
-        resultOwned,
+        resultLensMode,
         thrown,
         performed,
         resultEffects,
@@ -665,19 +722,25 @@ function settleLenses(
 ): { what: string; borrowed: LensArgument[]; restore: () => void } {
     const { n, node, lenses, lensResult } = site;
     const what = node.type === 'id' || node.type === 'op' ? `\`${node.text}\`` : 'this call';
-    // A callee that says nothing borrows.
-    for (const flag of [
-        ...[...lenses.values()].map((l) => l.owned),
-        ...(lensResult ? [outcome.resultOwned] : []),
-    ])
-        if (ctx.solver.lensOwnership(flag) === 'unknown')
-            ctx.solver.unify(flag, BORROWED_LENS, n.loc);
+    // A callee that says nothing borrows, and may write. A read-only lens has said that it
+    // may not: see `lensArgument`.
+    for (const { lensMode } of lenses.values())
+        if (ctx.solver.lensMode(lensMode) === 'unknown')
+            ctx.solver.unify(lensMode, WRITE_LENS, n.loc);
     const borrowed: LensArgument[] = [];
     for (const argument of lenses.values())
-        if (ctx.solver.lensOwnership(argument.owned) === 'owned') {
+        if (ctx.solver.lensMode(argument.lensMode) === 'own') {
             outcome.moved.push(argument.effects);
             ctx.effects.watch(argument.end, () => moveLens(ctx, n, argument));
         } else borrowed.push(argument);
+    if (lensResult && ctx.solver.lensMode(outcome.resultLensMode) === 'unknown') {
+        const mode = calledResultMode(
+            borrowed.map((l) => l.lensMode),
+            ctx.solver,
+        );
+        ctx.solver.unify(outcome.resultLensMode, mode, n.loc);
+        if (ctx.solver.lensMode(mode) === 'read') ctx.solver.readOnlyFlow(outcome, n.loc);
+    }
     // Lenses end like nested scopes: the last one set up is restored first.
     const restore = () =>
         [...borrowed]
@@ -728,18 +791,26 @@ function constrainModes(
 /** The lens a call that returns one gives: what it borrowed is put back when it is. */
 function lensView(
     ctx: InferVisitContext,
-    n: Application,
+    site: Site,
+    resolved: Resolved,
     outcome: Outcome,
     borrowed: LensArgument[],
     restore: () => void,
 ): View {
+    const { n } = site;
+    const says =
+        ctx.solver.lensMode(outcome.resultLensMode) !== 'read' &&
+        !picksPart(calleeIdentity(ctx, site, resolved).definition);
     // A moved lens is the callee's now, so the result does not hang off the caller's storage.
     return {
         read: outcome.read,
         targets: borrowed.flatMap((l) => l.view.targets),
         provenance: borrowed.flatMap((l) => l.view.provenance ?? l.view.targets),
         replaceable: outcome.replaceable,
-        owned: outcome.resultOwned,
+        lensMode: outcome.resultLensMode,
+        // A function that gives a writable lens cannot have taken it from a lens it only
+        // reads, so what else the call borrows says nothing of it.
+        ...(says ? { readOnly: null } : {}),
         put: (t) => {
             ctx.solver.unify(outcome.write, t, n.loc);
             // The callee's cleanup runs here.
@@ -796,11 +867,12 @@ function moveLens(
     { source, view, replacement, effects }: LensArgument,
 ): void {
     const loc = (n as { loc: number }).loc;
-    if (!view.owned || ctx.solver.lensOwnership(view.owned) !== 'owned')
+    const owned = ctx.options.linearTypes ? 'an `own ~` parameter' : 'a `mut ~` parameter';
+    if (!view.lensMode || ctx.solver.lensMode(view.lensMode) !== 'own')
         ctx.error(
             'borrowed-lens-move',
             loc,
-            'This lens is borrowed, so it cannot move into a `mut ~` parameter. A lens is owned when it comes from a function that borrows no lens, or is itself a `mut ~` parameter',
+            `This lens is borrowed, so it cannot move into ${owned}. A lens is owned when it comes from a function that borrows no lens, or is itself ${owned}`,
         );
     if (view.holder) ctx.ownership.movable(view.holder, loc);
     // Its new holder ends it, so nothing here performs what that does.
@@ -982,7 +1054,7 @@ function placeReceiverType(ctx: InferVisitContext, n: Linear | Lens, env: Env): 
  * The canonical name of the type whose visible members a dot call may select. Type
  * arguments take no part; a type variable or a structural type has no members to select.
  */
-function nominalOwner(ctx: InferVisitContext, type: Ty): string | undefined {
+export function nominalOwner(ctx: InferVisitContext, type: Ty): string | undefined {
     const t = ctx.solver.shape(type);
     if (t.tag !== 'con') return undefined;
     const kind = ctx.nominal.typeDefinitions.get(t.name)?.kind;

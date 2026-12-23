@@ -1,8 +1,9 @@
 import type { Expr } from '@/src/backend/imperative/code.ts';
 import type { Statement } from '@/src/backend/imperative/statements.ts';
-import type { ConcreteBlock } from '@/src/concrete-ir/concrete-ir.ts';
+import type { ConcreteBlock, ConcreteProgram } from '@/src/concrete-ir/concrete-ir.ts';
 import type { SemanticFlow } from '@/src/frontend/elaborated.ts';
-import type { SlotRef } from '@/src/typed-ir/typed-ir.ts';
+import type { IRFunction, IRUnit, SlotRef } from '@/src/typed-ir/typed-ir.ts';
+import { readOnlyLenses, type ReadOnlyLenses } from '@/src/typed-ir/read-only.ts';
 import type { Completion, Lens } from '@/src/backend/lens-forward.ts';
 
 /**
@@ -11,6 +12,25 @@ import type { Completion, Lens } from '@/src/backend/lens-forward.ts';
  * target keeps its own instruction dispatch and operand capture; this module only reads and
  * rearranges the state those walks build. `L` is the target's leaf, which is never built here.
  */
+
+/** What the code being lowered only reads: `fn` of `unit`, or its entry without one. */
+export const readingOf = (unit: IRUnit, fn: IRFunction | undefined): ReadOnlyLenses =>
+    readOnlyLenses(unit, fn?.body ?? unit.entry, fn);
+
+/**
+ * Whether the lens that the wrapper `id` gives is only read. The code says so and not the type
+ * it is called through, which may be the same for a function that gives a writable one: that
+ * one is never of a shared value.
+ */
+export const givesReadOnly = (program: ConcreteProgram, id: string): boolean => {
+    const wrapper = program.wrappers.find((w) => w.id === id);
+    if (wrapper?.kind !== 'invoke') return false;
+    const code = program.code.find((c) => c.id === wrapper.code);
+    const result = program.semantic.program.units
+        .find((u) => u.id === code?.unit)
+        ?.functions.find((f) => f.id === code?.function)?.type.result;
+    return result?.tag === 'flow' && result.lensMode === 'read';
+};
 
 /** Mark `id`, a lens value of block `b`, as returned, and the lens values its arms return. */
 export const markReturned = (returned: Set<string>, b: ConcreteBlock, id: string): void => {
@@ -30,7 +50,7 @@ export const movesArgument = (
     const t = outputTypes.get(value);
     if (t?.tag !== 'plain' || t.value.tag !== 'fn') return false;
     const argument = t.value.args[n];
-    return argument?.tag === 'flow' && !!argument.owned;
+    return argument?.tag === 'flow' && argument.lensMode === 'own';
 };
 
 /** The number of statements in `s`, counting nested lists as their contents. */
@@ -112,6 +132,7 @@ export const finishedLens = <L, E extends Expr>(
     };
     return {
         view: lens.view,
+        readOnly: lens.readOnly,
         finish: (body) => {
             lens.finish(body);
             cleanup(body);

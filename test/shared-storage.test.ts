@@ -160,7 +160,7 @@ for (const name of ['native', 'go'] as const)
         60000,
     );
 
-const bump = `fn bump(~xs) {
+const bump = `fn bump(mut ~xs) {
     match ~xs {
         [] -> ()
         [head, ...tail] -> {

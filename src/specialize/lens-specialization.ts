@@ -64,7 +64,7 @@ export function canonicalLensPolicies(source: SpecializedProgram): CanonicalLens
                 const opaque = args.get(n) ?? new Set<string>();
                 args.set(n, opaque);
                 // An owned lens travels as one struct: only that has a restore to hand over.
-                if (type.owned) opaque.add('');
+                if (type.lensMode === 'own') opaque.add('');
                 const constrain = (
                     topology: LensTopology,
                     r: SemanticType,

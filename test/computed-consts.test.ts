@@ -1222,7 +1222,7 @@ const r = R.{items: [: 1 :]}`;
         ],
         [
             'a plain binding, lent mutably',
-            'const v = [: 1, 2 :]\nfn bump(~x) { x[0] := 9 }\nfn f() { let a = v\n bump(~a)\n a }',
+            'const v = [: 1, 2 :]\nfn bump(mut ~x) { x[0] := 9 }\nfn f() { let a = v\n bump(~a)\n a }',
             ['plain-lens'],
         ],
         [

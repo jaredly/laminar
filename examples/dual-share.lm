@@ -5,7 +5,7 @@ fn sum(xs) {
         [head, ...tail] -> head + sum(tail)
     }
 }
-fn bump(~xs) {
+fn bump(mut ~xs) {
     match ~xs {
         [] -> ()
         [head, ...tail] -> {

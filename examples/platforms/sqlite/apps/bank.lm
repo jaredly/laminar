@@ -23,7 +23,7 @@ fn describe(err) {
     }
 }
 
-fn balance(~db, name) {
+fn balance(mut ~db, name) {
     let rows = Query.query(~db, "SELECT balance FROM accounts WHERE name = ?", [Value.Text(name)])
     match rows {
         [[Value.Integer(n)]] -> n
@@ -31,11 +31,11 @@ fn balance(~db, name) {
     }
 }
 
-fn balances(~db) {
+fn balances(mut ~db) {
     "alice ${balance(~db, "alice")}, bob ${balance(~db, "bob")}, carol ${balance(~db, "carol")} (total ${total(~db)})"
 }
 
-fn total(~db) {
+fn total(mut ~db) {
     let rows = Query.query(~db, "SELECT sum(balance) FROM accounts", [])
     match rows {
         [[Value.Integer(n)]] -> n
@@ -43,25 +43,25 @@ fn total(~db) {
     }
 }
 
-fn move(~db, from, to, amount) {
+fn move(mut ~db, from, to, amount) {
     Query.execute(~db, "UPDATE accounts SET balance = balance - ? WHERE name = ?", [Value.Integer(amount), Value.Text(from)])
     Query.execute(~db, "UPDATE accounts SET balance = balance + ? WHERE name = ?", [Value.Integer(amount), Value.Text(to)])
     ()
 }
 
-fn transfer(~db, from, to, amount) {
-    Db.transaction(~db, fn (~d) { move(~d, from, to, amount) })
+fn transfer(mut ~db, from, to, amount) {
+    Db.transaction(~db, fn (mut ~d) { move(~d, from, to, amount) })
 }
 
-fn tryTransfer(~db, from, to, amount) {
+fn tryTransfer(mut ~db, from, to, amount) {
     try {
         transfer(~db, from, to, amount)
         "committed"
     } catch { err -> describe(err) }
 }
 
-main :: (~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
-fn main(~db) {
+main :: (mut ~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
+fn main(mut ~db) {
     Db.exec(~db, "CREATE TABLE accounts(name TEXT PRIMARY KEY, balance INTEGER NOT NULL CHECK (balance >= 0))")
     Db.exec(~db, "INSERT INTO accounts VALUES ('alice', 100), ('bob', 50), ('carol', 0)")
     Console.line("start: ${balances(~db)}")
@@ -77,10 +77,10 @@ fn main(~db) {
 
     // nested: the inner transfer fails and is caught; the outer one still commits its own work
     let nested = try {
-        Db.transaction(~db, fn (~d) {
+        Db.transaction(~db, fn (mut ~d) {
             move(~d, "alice", "carol", 10)
             let inner = try {
-                Db.transaction(~d, fn (~d2) {
+                Db.transaction(~d, fn (mut ~d2) {
                     move(~d2, "carol", "bob", 5)
                     move(~d2, "carol", "bob", 999)
                 })
@@ -97,8 +97,8 @@ fn main(~db) {
 
     // an outer failure after an inner success undoes both
     let outer = try {
-        Db.transaction(~db, fn (~d) {
-            Db.transaction(~d, fn (~d2) { move(~d2, "alice", "carol", 20) })
+        Db.transaction(~db, fn (mut ~d) {
+            Db.transaction(~d, fn (mut ~d2) { move(~d2, "alice", "carol", 20) })
             Console.line("  inner done: ${balances(~d)}")
             Db.exec(~d, "INSERT INTO accounts VALUES ('alice', 1)")
         })
@@ -110,7 +110,7 @@ fn main(~db) {
     // a runtime-checked error inside the body rolls back like a throw
     let zero = Db.changes(~db) - Db.changes(~db)
     let divided = try {
-        Db.transaction(~db, fn (~d) {
+        Db.transaction(~db, fn (mut ~d) {
             move(~d, "alice", "bob", 5)
             10 / zero
         })
@@ -123,7 +123,7 @@ fn main(~db) {
     Console.line("after runtime error: ${balances(~db)}")
 
     // a transaction returns its body's value
-    let moved = Db.transaction(~db, fn (~d) {
+    let moved = Db.transaction(~db, fn (mut ~d) {
         move(~d, "alice", "bob", 2)
         Db.changes(~d)
     })

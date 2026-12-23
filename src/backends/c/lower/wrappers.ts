@@ -1,3 +1,4 @@
+import { givesReadOnly } from '@/src/backend/lowering-frame.ts';
 import { runtimeDefinition } from '@/src/runtime-services.ts';
 import { requireImport } from '@/src/runtime-imports.ts';
 import {
@@ -41,6 +42,8 @@ export function wrapperFamily(ctx: LowerContext) {
         returns,
         simpleNative,
         storage,
+        sumParts,
+        sumWriteBack,
         swapElements,
         tagOf,
         tagValue,
@@ -586,12 +589,17 @@ export function wrapperFamily(ctx: LowerContext) {
                 const restoreSignature = cText`${type(unit.id)} ${restore}(void *environment, ${type(replacement)} replacement)`;
                 declarations.push(new Declaration(restore, restoreSignature + ';'));
                 const fallback: Statement[] = [];
-                flush(
-                    'ctx->source',
-                    raw.result,
-                    { expression: 'replacement', layout: replacement },
-                    fallback,
-                );
+                // What a read-only lens is of may be shared, so nothing is written there.
+                const writes = !givesReadOnly(program, source.id);
+                if (writes && sumParts(raw.result))
+                    sumWriteBack('ctx->source', raw.result, 'replacement', fallback);
+                else if (writes)
+                    flush(
+                        'ctx->source',
+                        raw.result,
+                        { expression: 'replacement', layout: replacement },
+                        fallback,
+                    );
                 helpers.push({
                     name: restore,
                     signature: restoreSignature,
@@ -601,7 +609,7 @@ export function wrapperFamily(ctx: LowerContext) {
                             head: 'if (ctx->source.restore)',
                             body: ['ctx->source.restore(ctx->source.context, replacement);'],
                         },
-                        { head: 'else', body: fallback },
+                        ...(fallback.length ? [{ head: 'else', body: fallback }] : []),
                         cc`${use('release_context')}(ctx);`,
                         cc`return ${zero(unit.id)};`,
                     ],

@@ -130,10 +130,10 @@ fn pick(b) {
 }
 fn use() { let x = ~noisy()
  () }
-take :: (mut ~Int) => ()
-fn take(mut ~c) ()
+take :: (own ~Int) => ()
+fn take(own ~c) ()
 fn give() take(~noisy())
-fn outer(mut ~c) ~{
+fn outer(own ~c) ~{
  lens v <- dup(~c)
  c := v
  heapsize()
@@ -155,8 +155,8 @@ fn nested() { let x = ~outer(~noisy())
     });
 
     it('ends at a lens parameter', () => {
-        const source = `quiet :: (mut ~Int!Sleep) => ()
-fn quiet(mut ~c) ()`;
+        const source = `quiet :: (own ~Int!Sleep) => ()
+fn quiet(own ~c) ()`;
         expect(routes(source, 'quiet', 'Sleep', 'dual')).toEqual([
             '2: `quiet` ends the lens parameter `c` | [parameter]',
         ]);

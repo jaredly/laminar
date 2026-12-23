@@ -1,30 +1,30 @@
 // Vector-indexed AVL set: nodes (key,left,right,height); -1 is null.
 // Slots are reserved for all operations; deleted slots are not recycled.
-fn key(i, ~nodes) { let (k, _, _, _) = ~nodes[i]
+fn key(i, mut ~nodes) { let (k, _, _, _) = ~nodes[i]
  dup(~k) }
-fn left(i, ~nodes) { let (_, l, _, _) = ~nodes[i]
+fn left(i, mut ~nodes) { let (_, l, _, _) = ~nodes[i]
  dup(~l) }
-fn right(i, ~nodes) { let (_, _, r, _) = ~nodes[i]
+fn right(i, mut ~nodes) { let (_, _, r, _) = ~nodes[i]
  dup(~r) }
-fn height(i, ~nodes) { if i < 0 then 0 else { let (_, _, _, h) = ~nodes[i]
+fn height(i, mut ~nodes) { if i < 0 then 0 else { let (_, _, _, h) = ~nodes[i]
  dup(~h) } }
-fn setLeft(i, v, ~nodes) { let (_, l, _, _) = ~nodes[i]
+fn setLeft(i, v, mut ~nodes) { let (_, l, _, _) = ~nodes[i]
  l := dup(v)
  () }
-fn setRight(i, v, ~nodes) { let (_, _, r, _) = ~nodes[i]
+fn setRight(i, v, mut ~nodes) { let (_, _, r, _) = ~nodes[i]
  r := dup(v)
  () }
-fn setKey(i, v, ~nodes) { let (k, _, _, _) = ~nodes[i]
+fn setKey(i, v, mut ~nodes) { let (k, _, _, _) = ~nodes[i]
  k := dup(v)
  () }
-fn update(i, ~nodes) {
+fn update(i, mut ~nodes) {
     let a = height(left(i, ~nodes), ~nodes)
     let b = height(right(i, ~nodes), ~nodes)
     let (_, _, _, h) = ~nodes[i]
     h := dup(1 + (if a > b then a else b))
     ()
 }
-fn rotateLeft(i, ~nodes) {
+fn rotateLeft(i, mut ~nodes) {
     let j = right(i, ~nodes)
     let middle = left(j, ~nodes)
     setRight(i, middle, ~nodes)
@@ -33,7 +33,7 @@ fn rotateLeft(i, ~nodes) {
     update(j, ~nodes)
     j
 }
-fn rotateRight(i, ~nodes) {
+fn rotateRight(i, mut ~nodes) {
     let j = left(i, ~nodes)
     let middle = right(j, ~nodes)
     setLeft(i, middle, ~nodes)
@@ -42,7 +42,7 @@ fn rotateRight(i, ~nodes) {
     update(j, ~nodes)
     j
 }
-fn balance(i, ~nodes) {
+fn balance(i, mut ~nodes) {
     update(i, ~nodes)
     let l = left(i, ~nodes)
     let r = right(i, ~nodes)
@@ -61,7 +61,7 @@ fn balance(i, ~nodes) {
         rotateLeft(i, ~nodes)
     } else i
 }
-fn insert(i, k, ~nodes, ~next) {
+fn insert(i, k, mut ~nodes, mut ~next) {
     if i < 0 then {
         let at = dup(~next)
         nodes[at] := (dup(k), -1, -1, 1)
@@ -78,9 +78,9 @@ fn insert(i, k, ~nodes, ~next) {
         balance(i, ~nodes)
     }
 }
-fn minimum(i, ~nodes) { let l = left(i, ~nodes)
+fn minimum(i, mut ~nodes) { let l = left(i, ~nodes)
  if l < 0 then key(i, ~nodes) else minimum(l, ~nodes) }
-fn remove(i, k, ~nodes) {
+fn remove(i, k, mut ~nodes) {
     if i < 0 then -1 else {
         if k < key(i, ~nodes) then {
             let child = remove(left(i, ~nodes), k, ~nodes)
@@ -103,10 +103,10 @@ fn remove(i, k, ~nodes) {
         }
     }
 }
-fn contains(i, k, ~nodes) {
+fn contains(i, k, mut ~nodes) {
     if i < 0 then false else if k == key(i, ~nodes) then true else if k < key(i, ~nodes) then contains(left(i, ~nodes), k, ~nodes) else contains(right(i, ~nodes), k, ~nodes)
 }
-fn audit(i, low, high, depth, ~nodes) {
+fn audit(i, low, high, depth, mut ~nodes) {
     assert(depth <= Vector.size(~nodes))
     if i < 0 then 0 else {
         assert(i < Vector.size(~nodes))
@@ -120,7 +120,7 @@ fn audit(i, low, high, depth, ~nodes) {
         h
     }
 }
-fn trace(i, ~ops, ~out, ~nodes, ~next, ~root) {
+fn trace(i, mut ~ops, mut ~out, mut ~nodes, mut ~next, mut ~root) {
     if i == Vector.size(~ops) then () else {
         let code = dup(~ops[i])
         let k = (code / 3) % 97
@@ -133,7 +133,7 @@ fn trace(i, ~ops, ~out, ~nodes, ~next, ~root) {
         trace(i + 1, ~ops, ~out, ~nodes, ~next, ~root)
     }
 }
-fn kernel(~ops) {
+fn kernel(mut ~ops) {
     let mut nodes = Vector.array(Vector.size(~ops), (0, -1, -1, 1))
     let mut next = 0
     let mut root = -1
@@ -142,7 +142,7 @@ fn kernel(~ops) {
     let d = digest(0, ~out, 0)
     (out, d)
 }
-fn batch(b, ~ops, acc) {
+fn batch(b, mut ~ops, acc) {
     if b == 1 then {
         let (out, d) = kernel(~ops)
         (out, (acc + d) % 1000000007)

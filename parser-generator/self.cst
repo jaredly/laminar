@@ -65,6 +65,15 @@ RawOption {
     [" " pat:Pat "->" ...res:*any] -> ({ pat, res })
     ["\"" text:id] -> ({ pat: { type: "literal", text } })
     ["" "re" ["\"" raw:id]] -> ({ pat: { type: "regexp", regexp: new RegExp(raw.text) } })
+    [" " label:Label pat:Pat "->" ...res:*any] -> ({ label, pat, res })
+    [" " label:Label ["\"" text:id]] -> ({ label, pat: { type: "literal", text } })
+    [" " label:Label ["" "re" ["\"" raw:id]]] -> ({ label, pat: { type: "regexp", regexp: new RegExp(raw.text) } })
+}
+
+// A label names an alternative for the generated syntax. `@layout(...)` after a rule name is a
+// rule annotation instead; the two cannot be confused, since this one comes before an alternative.
+Label:Id {
+    ["" "@" name:id] -> name
 }
 
 function parseList(kind: Id, items: Pat[]): Pat {

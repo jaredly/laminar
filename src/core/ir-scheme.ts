@@ -6,7 +6,7 @@ import {
     REPLACEABLE_NAME,
     effectSealer,
     FIXED_NAME,
-    OWNED_LENS_NAME,
+    serializedLensMode,
     type Bound,
     type FlowTy,
     type RowConstraint,
@@ -26,6 +26,8 @@ import {
 export type IRScheme = {
     /** Coordinator-provided provisional task signature, replaced by the checked declaration. */
     serviceTemplate?: true;
+    /** The methods a use supplies evidence for, in order. */
+    constraints?: { receiver: SemanticType; member: string; type: SemanticType }[];
     definition: string;
     linearResult?: true;
     /** Requires the nominal registry even when no source representation is visible. */
@@ -98,17 +100,24 @@ export function importScheme(definition: string, scheme: Scheme): IRScheme {
                   ...(!isFixedPermission(f) && !isReplaceablePermission(f)
                       ? { replaceability: type(f.replaceable) }
                       : {}),
-                  ...(isOwnedLens(f.owned) ? { owned: true as const } : {}),
+                  ...serializedLensMode(f.lensMode),
               };
     const position = (f: FlowTy, result: boolean): SemanticFlow => {
         const made = flow(f);
         // The variable of a borrowed parameter means nothing.
-        if (f.tag === 'flow' && made.tag === 'flow' && (result || made.owned))
+        if (f.tag === 'flow' && made.tag === 'flow' && (result || made.lensMode === 'own'))
             effects.mark(made, f.effects);
         return made;
     };
     const imported: IRScheme = {
         definition,
+        ...(scheme.constraints && {
+            constraints: scheme.constraints.map((c) => ({
+                ...c,
+                receiver: type(c.receiver),
+                type: type(c.type),
+            })),
+        }),
         ...(scheme.bounds && { bounds: structuredClone(scheme.bounds) }),
         ...(scheme.rows && { rows: structuredClone(scheme.rows) }),
         ...(scheme.callsOnce && { callsOnce: scheme.callsOnce }),
@@ -121,7 +130,7 @@ export function importScheme(definition: string, scheme: Scheme): IRScheme {
 
 // The permissions below are read off a fresh `Solver`, whose substitution map is empty, so
 // `prune` is the identity and each answer is exactly what the syntactic shape says: what
-// `Solver.ownership`, `Solver.replaceability` and `Solver.lensOwnership` would return for a
+// `Solver.ownership`, `Solver.replaceability` and `Solver.lensMode` would return for a
 // type no constraint has decided.
 const isSharedMode = (f: FlowTy & { tag: 'plain' }): boolean =>
     f.mode.tag === 'con' && f.mode.name === SHARED_NAME;
@@ -129,4 +138,3 @@ const isFixedPermission = (f: FlowTy & { tag: 'flow' }): boolean =>
     f.replaceable.tag === 'con' && f.replaceable.name === FIXED_NAME;
 const isReplaceablePermission = (f: FlowTy & { tag: 'flow' }): boolean =>
     f.replaceable.tag === 'con' && f.replaceable.name === REPLACEABLE_NAME;
-const isOwnedLens = (owned: Ty): boolean => owned.tag === 'con' && owned.name === OWNED_LENS_NAME;

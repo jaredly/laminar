@@ -57,7 +57,8 @@ explain the non-obvious cells.
 | Dependency injection (`inject`, `#name`, needs rows) | Yes | No⁸ | Yes | Yes | Yes | Yes⁹ |
 | Borrowed lens parameters & projections (`~x`, field/index/computed lenses) | Yes | Yes | Yes | Yes | Yes | Yes |
 | Type-changing slots and lens shapes | Yes | Yes | Yes | Yes | Yes | Yes |
-| Owned lens parameters (`mut ~x`) | Yes | No¹⁰ | Yes | Yes | Yes | Yes |
+| Read-only lens parameters (`~x`, dual mode) | Yes | No⁵ | Yes | Yes | Yes | Yes |
+| Owned lens parameters (`own ~x`) | Yes | No¹⁰ | Yes | Yes | Yes | Yes |
 | Returned lenses, lens-valued matches/scopes, manual restoration (`lens`, `aslens`) | Yes | Yes | Yes | Yes | Yes | Yes |
 | Checked errors (`throw`, `try`/`catch`, throws rows) | Yes | Yes | Yes | Yes | Yes | Yes |
 | Fatal traps (`panic`, `assert`, arithmetic/conversion/bounds checks) | Yes | Yes | Yes | Yes | Yes | Yes |

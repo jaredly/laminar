@@ -1,0 +1,287 @@
+===
+type declarations
+===
+type Pair(a, b) = (a, b)
+type Box<a> = {value: a}
+type Age := Int
+type linear opaque File := Int
+type resource Socket
+type Shape = [
+    Dot
+    Circle(Int)
+]
+---
+(source_file
+  (type_declaration
+    name: (upper_identifier "Pair")
+    args: (type_parameters
+      args: (lower_identifier "a")
+      args: (lower_identifier "b"))
+    alias: (tuple_type
+      items: (type_identifier
+        text: (lower_identifier "a"))
+      items: (type_identifier
+        text: (lower_identifier "b"))))
+  (type_declaration
+    name: (upper_identifier "Box")
+    args: (type_parameters
+      args: (lower_identifier "a"))
+    alias: (record_type
+      fields: (type_field
+        name: (lower_identifier "value")
+        type: (type_identifier
+          text: (lower_identifier "a")))))
+  (type_declaration
+    name: (upper_identifier "Age")
+    backing: (type_identifier
+      text: (upper_identifier "Int")))
+  (type_declaration
+    name: (upper_identifier "File")
+    backing: (type_identifier
+      text: (upper_identifier "Int")))
+  (type_declaration
+    name: (upper_identifier "Socket"))
+  (type_declaration
+    name: (upper_identifier "Shape")
+    alias: (union_type
+      items: (union_case
+        name: (upper_identifier "Dot"))
+      items: (union_case
+        name: (upper_identifier "Circle")
+        args: (type_identifier
+          text: (upper_identifier "Int"))))))
+
+===
+constants and signatures
+===
+const limit = 10 + 1
+add :: (Int, Int) => Int
+hosted line :: (String) ={!Stdout}> ()
+effect Stdout
+---
+(source_file
+  (const_declaration
+    name: (lower_identifier "limit")
+    value: (infix_expression
+      left: (decimal "10")
+      op: (operator "+")
+      right: (decimal "1")))
+  (signature_declaration
+    name: (lower_identifier "add")
+    ann: (function_type
+      args: (type_identifier
+        text: (upper_identifier "Int"))
+      args: (type_identifier
+        text: (upper_identifier "Int"))
+      body: (type_identifier
+        text: (upper_identifier "Int"))))
+  (signature_declaration
+    name: (lower_identifier "line")
+    ann: (function_type
+      args: (type_identifier
+        text: (upper_identifier "String"))
+      needs: (needs
+        items: (effect_set
+          name: (upper_identifier "Stdout")))
+      body: (tuple_type "()")))
+  (effect_declaration
+    name: (upper_identifier "Stdout")))
+
+===
+an impl
+===
+impl Stack {
+    type Item = Int
+    const empty = []
+
+    /// Adds one.
+    fn push(s, x) {
+        let t = s
+        t
+    }
+}
+---
+(source_file
+  (impl_declaration
+    name: (upper_identifier "Stack")
+    items: (type_declaration
+      name: (upper_identifier "Item")
+      alias: (type_identifier
+        text: (upper_identifier "Int")))
+    items: (const_declaration
+      name: (lower_identifier "empty")
+      value: (list_expression "[]"))
+    (doc_comment "/// Adds one.\n")
+    items: (function_declaration
+      name: (lower_identifier "push")
+      args: (parameter
+        pat: (lower_identifier "s"))
+      args: (parameter
+        pat: (lower_identifier "x"))
+      body: (block
+        (let_statement
+          pat: (lower_identifier "t")
+          value: (lower_identifier "s"))
+        (lower_identifier "t")))))
+
+===
+a derive
+===
+derive Shape {
+    wire Int
+}
+derive Pair
+---
+(source_file
+  (derive_declaration
+    name: (upper_identifier "Shape")
+    clauses: (wire_clause
+      target: (type_identifier
+        text: (upper_identifier "Int"))))
+  (derive_declaration
+    name: (upper_identifier "Pair")))
+
+===
+tests
+===
+test "adds" {
+    let x = add(1, 2)
+    x == 3
+}
+test "" True
+---
+(source_file
+  (test_declaration
+    name: (string_content "adds")
+    body: (block
+      (let_statement
+        pat: (lower_identifier "x")
+        value: (postfix_expression
+          target: (lower_identifier "add")
+          suffixes: (arguments
+            args: (decimal "1")
+            args: (decimal "2"))))
+      (infix_expression
+        left: (lower_identifier "x")
+        op: (operator "==")
+        right: (decimal "3"))))
+  (test_declaration
+    body: (upper_identifier "True")))
+
+===
+rejects
+===
+rejects "unbound-name" "no such" {
+    fn f() { x }
+}
+---
+(source_file
+  (rejects_declaration
+    code: (string_content "unbound-name")
+    message: (string_content "no such")
+    items: (rejected_items
+      items: (function_declaration
+        name: (lower_identifier "f")
+        body: (block
+          (lower_identifier "x"))))))
+
+===
+imports
+===
+import Math
+import pf.Console as C
+import ./lib/util exposing [read, Line]
+import a as b exposing [c]
+---
+(source_file
+  (import_declaration
+    path: (import_path
+      name: (upper_identifier "Math")))
+  (import_declaration
+    path: (import_path
+      parts: (lower_identifier "pf")
+      parts: (operator ".")
+      parts: (upper_identifier "Console"))
+    alias: (upper_identifier "C"))
+  (import_declaration
+    path: (import_path
+      parts: (operator "./")
+      parts: (lower_identifier "lib")
+      parts: (operator "/")
+      parts: (lower_identifier "util"))
+    exposing: (exposed_names
+      names: (lower_identifier "read")
+      names: (upper_identifier "Line")))
+  (import_declaration
+    path: (import_path
+      name: (lower_identifier "a"))
+    alias: (lower_identifier "b")
+    exposing: (exposed_names
+      names: (lower_identifier "c"))))
+
+===
+a module header
+===
+app {pf: platform "cli.lm"}
+fn main() { 1 }
+---
+(source_file
+  (app_header
+    app: (app_platform
+      alias: (lower_identifier "pf")
+      path: (string_content "cli.lm")))
+  (function_declaration
+    name: (lower_identifier "main")
+    body: (block
+      (decimal "1"))))
+
+===
+a platform header
+===
+platform "cli"
+requires {
+    main: () => Int
+    run :: (a) => b
+    type Model derives schema
+}
+exposes [Console, File]
+---
+(source_file
+  (platform_header
+    name: (string_content "cli"))
+  (requires_header
+    items: (required_value
+      name: (lower_identifier "main")
+      ann: (function_type
+        body: (type_identifier
+          text: (upper_identifier "Int"))))
+    items: (required_value
+      name: (lower_identifier "run")
+      ann: (function_type
+        args: (type_identifier
+          text: (lower_identifier "a"))
+        body: (type_identifier
+          text: (lower_identifier "b"))))
+    items: (required_type
+      name: (upper_identifier "Model")
+      derives: (lower_identifier "schema")))
+  (exposes_header
+    names: (exposed_names
+      names: (upper_identifier "Console")
+      names: (upper_identifier "File"))))
+
+===
+a top-level expression
+===
+1 + 2
+f(x)
+---
+(source_file
+  (infix_expression
+    left: (decimal "1")
+    op: (operator "+")
+    right: (decimal "2"))
+  (postfix_expression
+    target: (lower_identifier "f")
+    suffixes: (arguments
+      args: (lower_identifier "x"))))

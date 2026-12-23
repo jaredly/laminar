@@ -1,5 +1,6 @@
 import { captureUses } from './captures.ts';
 import { names, type FnArg, type Id, type Lens, type Linear, type Pat, type Term } from './ast.ts';
+import { plainLens, sharedName } from './infer/lens-mode.ts';
 import { TypeDiagnostic } from './types.ts';
 
 /**
@@ -10,8 +11,9 @@ import { TypeDiagnostic } from './types.ts';
  *
  * Reading a plain binding is rewritten to `dup(~x)`, so a shared value is, for now, a deep copy
  * that nothing can tell apart from sharing. The checker, IR and backends see only the pure
- * language. Borrowing or assigning a plain binding is an error. A closure that reads a plain
- * binding captures a copy and rebinds the name plain inside its body.
+ * language. A lens of a plain binding is marked, and the checker makes it read-only; assigning
+ * to one is an error. A closure that reads a plain binding, by value or through a lens, captures
+ * a copy and rebinds the name plain inside its body.
  */
 type Mode = 'plain' | 'mut';
 type Scope = ReadonlyMap<string, Mode>;
@@ -82,15 +84,10 @@ export function desugarPlain(source: Linear): PlainResult {
     const term = (n: Term, scope: Scope): Term =>
         n.type === 'lens' ? { ...n, lens: lens(n.lens, scope) } : linear(n, scope);
 
-    /** A borrowed place: only a `mut` binding can be borrowed; copy a plain one with `dup(x)`. */
-    const place = (n: Lens, scope: Scope): void => {
+    /** What an assignment writes: only a `mut` binding has a place to write. */
+    const assignable = (n: Lens, scope: Scope): void => {
         const root = rootOf(n);
-        if (root && scope.get(root.text) === 'plain')
-            throw new TypeDiagnostic(
-                'plain-lens',
-                root.loc,
-                `${root.text} is not mut, so it cannot be borrowed or assigned; declare it \`mut\`, or copy it with \`dup(${root.text})\``,
-            );
+        if (root && scope.get(root.text) === 'plain') throw plainLens(root.text, root.loc);
     };
 
     const letScope = (n: { pat: Pat; value: Term; mut?: boolean }, scope: Scope): Scope => {
@@ -165,7 +162,7 @@ export function desugarPlain(source: Linear): PlainResult {
                     })),
                 };
             case 'assign':
-                place(n.lens, scope);
+                assignable(n.lens, scope);
                 return { ...n, lens: lens(n.lens, scope), value: linear(n.value, scope) };
             case 'apply':
                 // Moving a copy of a shared callback preserves the task syntax,
@@ -323,12 +320,18 @@ export function desugarPlain(source: Linear): PlainResult {
         let inner = scope;
         for (const a of n.args) inner = bind(inner, a.pat, argMode(a));
         const bound = new Set(n.args.flatMap((a) => names(a.pat)));
-        const { values } = captureUses(n.body, bound);
-        const captured = [...values].filter((name) => scope.get(name) === 'plain');
-        const args = n.args.map(({ mut, ...a }, i) => ({
+        const { values, lenses } = captureUses(n.body, bound);
+        // A lens of a plain binding is made in the body, of the copy that is captured.
+        const captured = [...new Set([...values, ...lenses])].filter(
+            (name) => scope.get(name) === 'plain',
+        );
+        // A lens parameter is read-only as `~x`, writable as `mut ~x` and owned as `own ~x`.
+        const args = n.args.map(({ mut, own, ...a }, i) => ({
             ...a,
             shared: argMode(n.args[i]) === 'plain',
-            ...(mut && a.pat.type === 'lens' ? { ownedLens: true } : {}),
+            ...(a.pat.type === 'lens'
+                ? { lensMode: own ? ('own' as const) : mut ? undefined : ('read' as const) }
+                : {}),
         }));
         let body = term(n.body, inner);
         const loc = n.loc;
@@ -361,12 +364,12 @@ export function desugarPlain(source: Linear): PlainResult {
     const lens = (n: Lens, scope: Scope): Lens => {
         switch (n.type) {
             case 'id':
+                // A plain binding may be lent to be read, and is marked for the checker.
+                return scope.get(n.text) === 'plain' ? { ...n, shared: sharedName(n.text) } : n;
             case 'field':
-                place(n, scope);
-                return n;
+                return { ...n, target: lens(n.target, scope) };
             case 'index':
-                place(n.target, scope);
-                return { ...n, index: term(n.index, scope) };
+                return { ...n, target: lens(n.target, scope), index: term(n.index, scope) };
             case 'tuple':
                 return { ...n, items: n.items.map((v) => lens(v, scope)) };
             case 'constructor':

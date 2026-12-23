@@ -1,5 +1,5 @@
 /**
- * Owned lenses for the linear backend. Only dual mode can write one: `mut ~x` needs it, and a
+ * Owned lenses for the linear backend. Only dual mode can write one: `own ~x` needs it, and a
  * closure captures no lens in pure mode. `compileLinear` rejects dual mode, since a read of a
  * plain binding there makes shared storage. So these give the lowering dual-mode typed IR
  * that has no such read, and skip that one check.
@@ -38,7 +38,7 @@ const ownedParameters = (source: string): string =>
             .split(',')
             .map((p) => p.trim())
             .filter(Boolean)
-            .map((p) => (/^(mut |~)/.test(p) ? p : `mut ${p}`));
+            .map((p) => (/^(mut |own |~)/.test(p) ? p : `mut ${p}`));
         return `fn ${name}(${all.join(', ')})`;
     });
 
@@ -71,7 +71,7 @@ export function linearOwnedLensProgram(seed: number): string {
         'fn recordOutput(mut text)',
     );
     return source.replace(
-        'fn drain(n, mut ~c) { if n == 0',
-        'fn drain(mut n, mut ~c) { if dup(~n) == 0',
+        'fn drain(n, own ~c) { if n == 0',
+        'fn drain(mut n, own ~c) { if dup(~n) == 0',
     );
 }

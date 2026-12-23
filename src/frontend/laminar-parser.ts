@@ -20,6 +20,9 @@ import {
     ImportPath,
     ImportPathToken,
     Exposures,
+    ConstrainedType,
+    WhereClause,
+    MethodConstraint,
     FileItem,
     ImplItem,
     DeriveClause,
@@ -266,6 +269,211 @@ grammar.add('Exposures', [
     option(wrapper('[', null), ({ node }: { node: Node }): Exposures => []),
 ]);
 
+grammar.add('ConstrainedType', [
+    // ConstrainedType:1
+    option(
+        list(
+            ' ',
+            wrapper('(', list(',', many('args', 'Type'))),
+            lit('=>'),
+            rest('body', 'ConstrainedType', false),
+        ),
+        ({
+            args,
+            body,
+            node,
+        }: {
+            args: Type[];
+            body: ConstrainedType;
+            node: Node;
+        }): ConstrainedType => ({
+            ann: { type: 'fn', args, body: body.ann, loc: node.loc } as Type,
+            constraints: body.constraints,
+        }),
+    ),
+    // ConstrainedType:2
+    option(
+        list(
+            ' ',
+            wrapper('(', list(',', many('args', 'Type'))),
+            list('', lit('='), b('needs', 'Needs'), lit('>')),
+            rest('body', 'ConstrainedType', false),
+        ),
+        ({
+            args,
+            needs,
+            body,
+            node,
+        }: {
+            args: Type[];
+            needs: Needs;
+            body: ConstrainedType;
+            node: Node;
+        }): ConstrainedType => ({
+            ann: {
+                type: 'fn',
+                args,
+                needs,
+                body: body.ann,
+                loc: node.loc,
+            } as Type,
+            constraints: body.constraints,
+        }),
+    ),
+    // ConstrainedType:3
+    option(
+        list(' ', lit('mut'), rest('value', 'ConstrainedType', false)),
+        ({ value, node }: { value: ConstrainedType; node: Node }): ConstrainedType => ({
+            ann: mutType(value.ann, node.loc),
+            constraints: value.constraints,
+        }),
+    ),
+    // ConstrainedType:4
+    option(
+        list(' ', lit('own'), rest('value', 'ConstrainedType', false)),
+        ({ value, node }: { value: ConstrainedType; node: Node }): ConstrainedType => ({
+            ann: ownType(value.ann, node.loc),
+            constraints: value.constraints,
+        }),
+    ),
+    // ConstrainedType:5
+    option(
+        list(' ', lit('once'), rest('value', 'ConstrainedType', false)),
+        ({ value, node }: { value: ConstrainedType; node: Node }): ConstrainedType => ({
+            ann: kinded(value.ann, 'once'),
+            constraints: value.constraints,
+        }),
+    ),
+    // ConstrainedType:6
+    option(
+        list(' ', lit('linear'), rest('value', 'ConstrainedType', false)),
+        ({ value, node }: { value: ConstrainedType; node: Node }): ConstrainedType => ({
+            ann: kinded(value.ann, 'linear'),
+            constraints: value.constraints,
+        }),
+    ),
+    // ConstrainedType:7
+    option(
+        list(' ', b('ann', 'Type'), lit('where'), b('constraints', 'WhereClause')),
+        ({
+            ann,
+            constraints,
+            node,
+        }: {
+            ann: Type;
+            constraints: WhereClause;
+            node: Node;
+        }): ConstrainedType => ({ ann, constraints }),
+    ),
+]);
+
+grammar.add('WhereClause', [
+    // WhereClause:1
+    option(
+        wrapper('[', list(',', many('items', 'MethodConstraint'))),
+        ({ items, node }: { items: MethodConstraint[]; node: Node }): WhereClause => items,
+    ),
+    // WhereClause:2
+    option(
+        wrapper('[', list('\n', many('items', 'MethodConstraint'))),
+        ({ items, node }: { items: MethodConstraint[]; node: Node }): WhereClause => items,
+    ),
+    // WhereClause:3
+    option(
+        wrapper('[', b('one', 'MethodConstraint')),
+        ({ one, node }: { one: MethodConstraint; node: Node }): WhereClause => [one],
+    ),
+    // WhereClause:4
+    option(wrapper('[', null), ({ node }: { node: Node }): WhereClause => []),
+]);
+
+grammar.add('MethodConstraint', [
+    // MethodConstraint:1
+    option(
+        list(
+            ' ',
+            list(
+                ':',
+                list('', b('receiver', 'id'), lit('.'), b('member', 'id')),
+                wrapper('(', list(',', many('args', 'Type'))),
+            ),
+            lit('=>'),
+            rest('body', 'Type', false),
+        ),
+        ({
+            receiver,
+            member,
+            args,
+            body,
+            node,
+        }: {
+            receiver: Id;
+            member: Id;
+            args: Type[];
+            body: Type;
+            node: Node;
+        }): MethodConstraint => ({
+            receiver: { type: 'id', text: receiver.text, loc: receiver.loc } as Type,
+            member,
+            ann: { type: 'fn', args, body, loc: node.loc } as Type,
+            loc: node.loc,
+        }),
+    ),
+    // MethodConstraint:2
+    option(
+        list(
+            ' ',
+            list(
+                ':',
+                list('', b('receiver', 'id'), lit('.'), b('member', 'id')),
+                wrapper('(', list(',', many('args', 'Type'))),
+            ),
+            list('', lit('='), b('needs', 'Needs'), lit('>')),
+            rest('body', 'Type', false),
+        ),
+        ({
+            receiver,
+            member,
+            args,
+            needs,
+            body,
+            node,
+        }: {
+            receiver: Id;
+            member: Id;
+            args: Type[];
+            needs: Needs;
+            body: Type;
+            node: Node;
+        }): MethodConstraint => ({
+            receiver: { type: 'id', text: receiver.text, loc: receiver.loc } as Type,
+            member,
+            ann: { type: 'fn', args, needs, body, loc: node.loc } as Type,
+            loc: node.loc,
+        }),
+    ),
+    // MethodConstraint:3
+    option(
+        list(':', list('', b('receiver', 'id'), lit('.'), b('member', 'id')), b('ann', 'Type')),
+        ({
+            receiver,
+            member,
+            ann,
+            node,
+        }: {
+            receiver: Id;
+            member: Id;
+            ann: Type;
+            node: Node;
+        }): MethodConstraint => ({
+            receiver: { type: 'id', text: receiver.text, loc: receiver.loc } as Type,
+            member,
+            ann,
+            loc: node.loc,
+        }),
+    ),
+]);
+
 grammar.add('FileItem', [
     // FileItem:1
     option(
@@ -291,6 +499,19 @@ grammar.add('FileItem', [
     ),
     // FileItem:3
     option(
+        list(' ', b('name', 'id'), lit('::'), rest('signature', 'ConstrainedType', false)),
+        ({
+            name,
+            signature,
+            node,
+        }: {
+            name: Id;
+            signature: ConstrainedType;
+            node: Node;
+        }): FileItem => ({ type: 'decl', name, ...signature, loc: node.loc }),
+    ),
+    // FileItem:4
+    option(
         list(' ', b('name', 'id'), lit('::'), rest('ann', 'Type', false)),
         ({ name, ann, node }: { name: Id; ann: Type; node: Node }): FileItem => ({
             type: 'decl',
@@ -299,17 +520,17 @@ grammar.add('FileItem', [
             loc: node.loc,
         }),
     ),
-    // FileItem:4
+    // FileItem:5
     option(
         b('decl', 'TypeDecl'),
         ({ decl, node }: { decl: TypeDecl; node: Node }): FileItem => decl,
     ),
-    // FileItem:5
+    // FileItem:6
     option(
         b('impl', 'ImplItem'),
         ({ impl, node }: { impl: ImplItem; node: Node }): FileItem => impl,
     ),
-    // FileItem:6
+    // FileItem:7
     option(
         list(
             ' ',
@@ -324,7 +545,7 @@ grammar.add('FileItem', [
             loc: node.loc,
         }),
     ),
-    // FileItem:7
+    // FileItem:8
     option(
         list(' ', lit('derive'), b('name', 'id'), wrapper('{', b('one', 'DeriveClause'))),
         ({ name, one, node }: { name: Id; one: DeriveClause; node: Node }): FileItem => ({
@@ -334,7 +555,7 @@ grammar.add('FileItem', [
             loc: node.loc,
         }),
     ),
-    // FileItem:8
+    // FileItem:9
     option(
         list(' ', lit('derive'), b('name', 'id'), wrapper('{', null)),
         ({ name, node }: { name: Id; node: Node }): FileItem => ({
@@ -344,7 +565,7 @@ grammar.add('FileItem', [
             loc: node.loc,
         }),
     ),
-    // FileItem:9
+    // FileItem:10
     option(
         list(' ', lit('derive'), b('name', 'id')),
         ({ name, node }: { name: Id; node: Node }): FileItem => ({
@@ -354,7 +575,7 @@ grammar.add('FileItem', [
             loc: node.loc,
         }),
     ),
-    // FileItem:10
+    // FileItem:11
     option(
         list(' ', lit('const'), b('name', 'id'), lit('='), rest('value', 'Linear', false)),
         ({ name, value, node }: { name: Id; value: Linear; node: Node }): FileItem => ({
@@ -364,7 +585,7 @@ grammar.add('FileItem', [
             loc: node.loc,
         }),
     ),
-    // FileItem:11
+    // FileItem:12
     option(
         b('linear', 'Linear'),
         ({ linear, node }: { linear: Linear; node: Node }): FileItem => linear,
@@ -881,7 +1102,7 @@ grammar.add('Pat', [
     // Pat:1
     option(lit('_'), ({ node }: { node: Node }): Pat => ({ type: 'drop', loc: node.loc })),
     // Pat:2
-    option(b('bool', /true|false/), ({ bool, node }: { bool: Id; node: Node }): Pat => ({
+    option(b('bool', /^true$|^false$/), ({ bool, node }: { bool: Id; node: Node }): Pat => ({
         type: 'bool',
         loc: node.loc,
         value: bool.text === 'true',
@@ -1559,9 +1780,22 @@ function tunion(items: UnionPart[], loc: number): Type {
 }
 
 function mutType(value: Type, loc: number): Type {
-    return value.type === 'lens' && !value.owned
-        ? { ...value, owned: true }
+    return value.type === 'lens' && !value.access
+        ? { ...value, access: 'mut' }
         : { type: 'mut', value, loc };
+}
+
+function ownType(value: Type, loc: number): Type {
+    if (value.type !== 'lens' || value.access)
+        fault('`own` marks a lens type, as in `own ~A`', {
+            loc: (value as { loc?: number }).loc ?? loc,
+        });
+    return { ...value, access: 'own' };
+}
+
+function ownArg(pat: Pat, typ?: Type): FnArg {
+    if (pat.type !== 'lens') fault('`own` marks a lens parameter, as in `own ~x`', pat);
+    return { pat, ...(typ ? { typ } : {}), own: true };
 }
 
 function kinded(value: Type, kind: 'once' | 'linear'): Type {
@@ -1993,15 +2227,20 @@ grammar.add('Type', [
     ),
     // Type:27
     option(
+        list(' ', lit('own'), rest('value', 'Type', false)),
+        ({ value, node }: { value: Type; node: Node }): Type => ownType(value, node.loc),
+    ),
+    // Type:28
+    option(
         list(' ', lit('once'), rest('value', 'Type', false)),
         ({ value, node }: { value: Type; node: Node }): Type => kinded(value, 'once'),
     ),
-    // Type:28
+    // Type:29
     option(
         list(' ', lit('linear'), rest('value', 'Type', false)),
         ({ value, node }: { value: Type; node: Node }): Type => kinded(value, 'linear'),
     ),
-    // Type:29
+    // Type:30
     option(
         list(
             ' ',
@@ -2016,7 +2255,7 @@ grammar.add('Type', [
             loc: node.loc,
         }),
     ),
-    // Type:30
+    // Type:31
     option(
         list(
             ' ',
@@ -2036,7 +2275,7 @@ grammar.add('Type', [
             node: Node;
         }): Type => ({ type: 'fn', args, needs, body, loc: node.loc }),
     ),
-    // Type:31
+    // Type:32
     option(list(' ', b('one', 'Type')), ({ one, node }: { one: Type; node: Node }): Type => one),
 ]);
 
@@ -2672,7 +2911,7 @@ grammar.add('Linear', [
         loc: node.loc,
     })),
     // Linear:4
-    option(re(/true|false/), ({ node }: { node: Node }): Linear => ({
+    option(re(/^true$|^false$/), ({ node }: { node: Node }): Linear => ({
         type: 'bool',
         value: (node as Id).text === 'true',
         loc: node.loc,
@@ -3546,6 +3785,16 @@ grammar.add(
         ),
         // FnArg:5
         option(
+            list(' ', lit('own'), b('pat', 'Pat')),
+            ({ pat, node }: { pat: Pat; node: Node }): FnArg => ownArg(pat),
+        ),
+        // FnArg:6
+        option(
+            list(':', list(' ', lit('own'), b('pat', 'Pat')), b('typ', 'Type')),
+            ({ pat, typ, node }: { pat: Pat; typ: Type; node: Node }): FnArg => ownArg(pat, typ),
+        ),
+        // FnArg:7
+        option(
             list(
                 ' ',
                 list(':', b('pat', 'Pat'), wrapper('(', list(',', many('args', 'Type')))),
@@ -3564,7 +3813,7 @@ grammar.add(
                 node: Node;
             }): FnArg => ({ pat, typ: { type: 'fn', args, body } as Type }),
         ),
-        // FnArg:6
+        // FnArg:8
         option(
             list(
                 ' ',
@@ -3586,7 +3835,7 @@ grammar.add(
                 node: Node;
             }): FnArg => ({ pat, typ: { type: 'fn', args, needs, body } as Type }),
         ),
-        // FnArg:7
+        // FnArg:9
         option(
             list(
                 ' ',
@@ -3611,7 +3860,7 @@ grammar.add(
                 mut: true,
             }),
         ),
-        // FnArg:8
+        // FnArg:10
         option(
             list(
                 ' ',

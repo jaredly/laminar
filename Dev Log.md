@@ -1,4 +1,9 @@
 
+
+Please address docs/tasks/wasm-stale-error-in-handlers.md and docs/tasks/wasm-ts-random-differential-tests.md in a new worktree off main.
+
+---
+
 Thoughts about 'what trips up people / models'
 
 the `type X :=` vs `type X =` is too cute.

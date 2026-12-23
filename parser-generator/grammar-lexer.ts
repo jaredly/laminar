@@ -64,7 +64,8 @@ export type Pat =
     | { type: 'many'; name: Id; rule: Id }
     | { type: 'many-items'; name: Id; items: Pat[] };
 
-export type Option = { pat: Pat; res?: Function };
+/** `label` names the alternative for the generated syntax; the strict parser never reads it. */
+export type Option = { pat: Pat; res?: Function; label?: string };
 export type RawRule = { name: { name: Id; ann?: Node }; options: RawOption[]; layout?: Id };
 export type RawLayoutLevel = { kinds: Id[]; alias: boolean; loc: number; end?: number };
 export type LayoutDeclaration = { name: Id; levels: RawLayoutLevel[]; loc: number; end?: number };
@@ -137,12 +138,50 @@ export class LayoutDeclarationError extends Error {
 }
 export function validateGrammarFile(items: File): File {
     resolveLayoutMetadata(items);
+    validateLabels(items);
     return items;
 }
 export function malformedLayout(node: Node): never {
     throw new LayoutDeclarationError('malformed layout declaration or alias group', node);
 }
-export type RawOption = { pat: Pat; res?: Node };
+
+/**
+ * Labels are lowercase identifiers, so that they are usable as node names. `layout` is refused: a
+ * rule's `@layout(...)` annotation follows the rule name, and a label is written before its
+ * alternative, but a bare `@layout` alternative would read as either.
+ */
+const labelSpelling = /^[a-z][a-z0-9_]*$/;
+const reservedLabels = ['layout'];
+export function validateLabels(items: File): void {
+    for (const item of items) {
+        if (item.type !== 'rule') continue;
+        for (const option of item.rule.options) {
+            const label = option.label;
+            if (!label) continue;
+            if (!labelSpelling.test(label.text))
+                throw new LabelError(
+                    `invalid label ${label.text}: a label is a lowercase identifier starting with a letter`,
+                    label,
+                );
+            if (reservedLabels.includes(label.text))
+                throw new LabelError(
+                    `label ${label.text} is reserved for the @layout rule annotation`,
+                    label,
+                );
+        }
+    }
+}
+export class LabelError extends Error {
+    readonly loc: number;
+    readonly end?: number;
+    constructor(message: string, at: { loc: number; end?: number }) {
+        super(`${message} at ${at.loc}${at.end === undefined ? '' : `..${at.end}`}`);
+        this.name = 'LabelError';
+        this.loc = at.loc;
+        this.end = at.end;
+    }
+}
+export type RawOption = { pat: Pat; res?: Node; label?: Id };
 
 export const collectBindings = (
     pat: Pat,
@@ -438,6 +477,19 @@ export type GrammarConfig = {
 };
 
 /**
+ * The alternative that each rule took in a successful parse, as a tree: the rule, the index of the
+ * option in the rule, the source range it read and the choices made inside it. Alternatives that
+ * matched and were later abandoned, because something after them failed, are not in it.
+ */
+export type Choice = {
+    rule: string;
+    option: number;
+    loc: number;
+    end: number;
+    children: Choice[];
+};
+
+/**
  * What the rules made of each part of the source they were tried on, for explaining a failure.
  * Parts are bounded source ranges (or fixed lists) under the layout they were read with; ask
  * `evidence` about the ones a diagnostic walk reaches. No projected tree exists.
@@ -521,7 +573,8 @@ export class Grammar {
         this.setRuleOptions(name, options);
         if (!name) throw new Error(`no name given`);
         this.rules[name] = rule.map((option: RawOption): Option => {
-            if (!option.res) return { pat: option.pat };
+            const labelled = option.label === undefined ? {} : { label: option.label.text };
+            if (!option.res) return { pat: option.pat, ...labelled };
             const bindings: Record<string, string> = {};
             collectBindings(option.pat, bindings, {});
             const body = stringify(option.res);
@@ -531,7 +584,7 @@ export class Grammar {
                     `{${Object.keys(bindings).join(',')}}`,
                     body.trim().startsWith('{') ? body : 'return ' + body,
                 );
-                return { pat: option.pat, res };
+                return { pat: option.pat, res, ...labelled };
             } catch (err) {
                 console.log(bindings, body);
                 throw err;
@@ -578,6 +631,17 @@ export class Grammar {
     /** Parse again, noting what the rules made of each part. */
     trace(rule: string, node: Node, limits?: MatchLimits): Trace {
         return this.traceInput(rule, adaptInput(node, this.context(limits).work), limits);
+    }
+    /**
+     * The alternatives that a parse of `contents` took, or undefined if it does not parse. This is
+     * for tools that compare another parser with the matcher's ordered choice, not for the compiler.
+     */
+    choicesSource(rule: string, contents: Node, limits?: MatchLimits): Choice | undefined {
+        const ctx = this.context(limits);
+        const choices: Choice[] = [];
+        ctx.trace = { faults: [], evidence: new TraceEvidence(), choices };
+        const result = parseInput(rule, inputOf(contents), ctx);
+        return result.type === 'success' ? choices.at(-1) : undefined;
     }
     traceSource(rule: string, contents: Node, limits?: MatchLimits): Trace {
         return this.traceInput(rule, inputOf(contents), limits);
@@ -683,7 +747,7 @@ type Context = {
     slots?: WeakMap<object, Map<CompiledLayout, Map<number | string, Slot>>>;
     /** Stable one-item and empty lists made up while matching, so that each is made up once. */
     views?: WeakMap<object, Map<string, ItemsRange>>;
-    trace?: { faults: Failure[]; evidence: TraceEvidence };
+    trace?: { faults: Failure[]; evidence: TraceEvidence; choices?: Choice[] };
     lastSlot?: { owner: object; key: number | string; layout: CompiledLayout; slot: Slot };
     /** (token, rule, layout) triples of the rules being matched against a single token. */
     tokens?: unknown[];
@@ -1200,6 +1264,18 @@ const parseInput = <T>(
         ctx.layout = previous;
     }
 };
+/** Record that `rule` took its `option`, around the choices made since `mark`. */
+const choose = (
+    choices: Choice[],
+    mark: number,
+    rule: string,
+    option: number,
+    input: MatchInput,
+) => {
+    const { loc, end } = spanOf(input);
+    const children = choices.splice(mark);
+    choices.push({ rule, option, loc, end: end ?? loc, children });
+};
 const parseRule = <T>(
     rule: string,
     input: MatchInput,
@@ -1247,13 +1323,20 @@ const parseRule = <T>(
     else tokens!.push(token, cacheKey, ctx.layout);
     try {
         const failures = [];
-        for (const { pat, res } of selectedOption === undefined
-            ? ctx.rules[rule]
-            : [ctx.rules[rule][selectedOption]]) {
+        // Choices recorded since here belong to this rule's attempts; an attempt that fails
+        // takes its own back, and a rule that succeeds wraps what its option recorded.
+        const choices = ctx.trace?.choices;
+        const mark = choices ? choices.length : 0;
+        const options = ctx.rules[rule];
+        const last = selectedOption ?? options.length - 1;
+        for (let at = selectedOption ?? 0; at <= last; at++) {
+            const { pat, res } = options[at];
+            if (choices) choices.length = mark;
             const result = parsePatInput(pat, input, ctx, depth + 1, shape);
             if (result.type === 'success') {
                 if (!res) {
                     record(ctx, 'matched', input);
+                    if (choices) choose(choices, mark, rule, at, input);
                     return { type: 'success', value: result.value };
                 }
                 const node = nodeOfShape(ctx, shape);
@@ -1264,6 +1347,7 @@ const parseRule = <T>(
                 try {
                     const value = act(res, bindings, span.end);
                     record(ctx, 'matched', input);
+                    if (choices) choose(choices, mark, rule, at, input);
                     return { type: 'success', value };
                 } catch (error) {
                     const failure = faulted(error, span);
@@ -1275,6 +1359,7 @@ const parseRule = <T>(
             }
             failures.push(result);
         }
+        if (choices) choices.length = mark;
         record(ctx, 'refused', input, rule);
         // Words, per-option children and the node they are about are made when asked for.
         const failed = new RuleRefusal(rule, input, failures, ctx, ctx.layout, shape);

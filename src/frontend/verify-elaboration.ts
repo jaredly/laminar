@@ -24,6 +24,10 @@ export function verifyElaboration(e: Elaboration): void {
         e.borrows.map((b) => b.id),
         'borrow',
     );
+    const shared = unique(e.shared ?? [], 'shared place');
+    if ([...shared].some((p) => !p.startsWith(`${e.id}/p`))) fail('Unscoped shared place');
+    if (e.borrows.some((b) => !b.owners && shared.has(b.place)))
+        fail('A lens of a shared value borrows it');
     const node = (id: string) => {
         if (!nodes.has(id)) fail(`Unknown source node ${id}`, id);
     };
@@ -70,6 +74,14 @@ export function verifyElaboration(e: Elaboration): void {
         else if (f.tag === 'flow') {
             type(f.read);
             type(f.write);
+            if (f.lensMode !== undefined && f.lensMode !== 'read' && f.lensMode !== 'own')
+                fail('Unknown lens mode');
+            // A read-only lens is canonical: it writes what it reads and is never replaced whole.
+            if (f.lensMode === 'read') {
+                if (f.replaceable !== false) fail('A read-only lens is replaceable');
+                if (JSON.stringify(f.write) !== JSON.stringify(f.read))
+                    fail('A read-only lens writes a type other than its read type');
+            }
         } else fail('Unknown semantic mode');
     };
     const path = (p: Step[]) => {
@@ -106,7 +118,9 @@ export function verifyElaboration(e: Elaboration): void {
         if (b.borrow && !loans.has(b.borrow)) fail('Binding refers to an unknown borrow');
         // Lens parameters receive their protection from the caller's flow contract.
         const parameter = e.functions.some((f) => f.parameters.some((ps) => ps.includes(b.id)));
-        if (b.kind === 'alias' && !b.borrow && !parameter) fail('Alias has no owner protection');
+        // An alias of a shared value borrows nothing, since nothing writes it.
+        if (b.kind === 'alias' && !b.borrow && !parameter && !shared.has(b.place))
+            fail('Alias has no owner protection');
         if (b.borrow) {
             const loan = e.borrows.find((loan) => loan.id === b.borrow)!;
             if (
@@ -234,6 +248,8 @@ export function verifyElaboration(e: Elaboration): void {
             fail('Capture destination is not an owned capture', c.node);
     });
     e.transitions.forEach((t) => {
+        if (t.kind === 'move' && shared.has(t.before.place))
+            fail('A shared value is moved out of', t.node);
         node(t.node);
         path(t.path);
         state(t.before);
@@ -257,6 +273,7 @@ export function verifyElaboration(e: Elaboration): void {
         f.parameters.flat().forEach(binding);
         f.entry.forEach(state);
         f.exit.forEach(state);
+        if (f.type) type(f.type);
     });
     e.branches.forEach((b) => {
         node(b.node);

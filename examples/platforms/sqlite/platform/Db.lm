@@ -1,5 +1,5 @@
 // The database connection. `Db` is a linear opaque resource: an application can only obtain one
-// as the borrowed `~Db` its `main` receives (the driver opens it, lends it and closes it), so
+// as the borrowed `mut ~Db` its `main` receives (the driver opens it, lends it and closes it), so
 // application code cannot store, duplicate or release it. Statements live in `Stmt`.
 //
 // Layout rule (stage-0 finding V1): a module may publish only the resource named like itself, so
@@ -26,22 +26,22 @@ impl Db {
     // reach that, because statements are scoped and finalized before their database is closed.
     hosted close          :: (mut Db)      ={Error, !Sql.Open}> ()
     // Runs one or more statements that return no rows.
-    hosted exec           :: (~Db, String) ={Error, !Sql.Write}> ()
-    hosted changes        :: (~Db)         ={!Sql.Read}> Int
+    hosted exec           :: (mut ~Db, String) ={Error, !Sql.Write}> ()
+    hosted changes        :: (mut ~Db)         ={!Sql.Read}> Int
     // The rowid of the latest insert. A rowid beyond +/-2^53 is `Range` on ts-node.
-    hosted lastInsertId   :: (~Db)         ={Error, !Sql.Read}> Int
+    hosted lastInsertId   :: (mut ~Db)         ={Error, !Sql.Read}> Int
     // True between a BEGIN (or an outermost SAVEPOINT) and its end.
-    hosted inTransaction  :: (~Db)         ={!Sql.Read}> Bool
+    hosted inTransaction  :: (mut ~Db)         ={!Sql.Read}> Bool
     // Statements prepared on this connection and not yet finalized.
-    hosted liveStatements :: (~Db)         ={!Sql.Read}> Int
+    hosted liveStatements :: (mut ~Db)         ={!Sql.Read}> Int
 
     // Opens a second connection (the file named by `path`, or a private `:memory:` database),
     // runs `body` with both connections and closes the second on every checked exit. A failing
     // close after a successful body is reported; after a failing body it is dropped so the body
     // error wins. The callback receives the connection you already hold because it cannot
     // borrow it from outside (stage-0 finding F3).
-    withSecond :: (~Db, String, (~Db, ~Db) ={Error, [...x], !e}> a) ={Error, [...x], ![Sql.Open, ...e]}> a
-    fn withSecond(~db, path, body) {
+    withSecond :: (mut ~Db, String, (mut ~Db, mut ~Db) ={Error, [...x], !e}> a) ={Error, [...x], ![Sql.Open, ...e]}> a
+    fn withSecond(mut ~db, path, body) {
         let mut other = open(path)
         let result = try {
             body(~db, ~other)
@@ -62,8 +62,8 @@ impl Db {
     //
     // A deferred type error, a host failure or a host exception is not a checked error: it runs no
     // cleanup, the run ends as an unexpected failure and the host rolls back when it closes.
-    transaction :: (~Db, (~Db) ={Error, [...x], !e}> a) ={Error, [...x], ![Sql.Write, ...e]}> a
-    fn transaction(~db, body) {
+    transaction :: (mut ~Db, (mut ~Db) ={Error, [...x], !e}> a) ={Error, [...x], ![Sql.Write, ...e]}> a
+    fn transaction(mut ~db, body) {
         exec(~db, "SAVEPOINT lm_tx")
         try {
             let result = body(~db)

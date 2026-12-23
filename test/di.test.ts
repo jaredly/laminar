@@ -120,7 +120,7 @@ describe('dependencies: rejections', () => {
         ['fn loop(n) {\n inject depth = n\n loop(1)\n }', 'infinite-type', 'pure'],
         ['fn c() ~{\n lens x <- 1\n print("${#a}")\n }', 'dependency-in-cleanup', 'pure'],
         [
-            'fn bump(~x) { x := x + #k }\n{\n inject k = 1\n inject f = bump\n 1\n }',
+            'fn bump(mut ~x) { x := x + #k }\n{\n inject k = 1\n inject f = bump\n 1\n }',
             'unsupported-dependency',
             'dual',
         ],

@@ -33,6 +33,7 @@ import {
     giveLens,
     indexOutputs,
     markReturned,
+    readingOf,
 } from '@/src/backend/lowering-frame.ts';
 import { loopSelfTailCalls } from './tail-calls.ts';
 import { importNode, reachableGo } from './reachable.ts';
@@ -510,12 +511,12 @@ export function lowerGo(
             const loans = new Map<string, Lens>();
             /** Owned lenses this function was handed, by place, until it ends or moves them. */
             const held = new Map<string, Lens>();
-            const source = program.semantic.program.units
-                .find((u) => u.id === c.unit)
-                ?.functions.find((f) => f.id === c.function);
+            const sourceUnit = program.semantic.program.units.find((u) => u.id === c.unit)!;
+            const source = sourceUnit.functions.find((f) => f.id === c.function);
+            const reading = readingOf(sourceUnit, source);
             const ownsParameter = (n: number): boolean => {
                 const argument = source?.type.args[n];
-                return argument?.tag === 'flow' && !!argument.owned;
+                return argument?.tag === 'flow' && argument.lensMode === 'own';
             };
             let counter = 0;
             const fresh = () => locals.reference(`v${counter++}`);
@@ -534,7 +535,7 @@ export function lowerGo(
                 return name;
             };
 
-            const parameters: { expression: Expr; layout: string; view: View }[] = [];
+            const parameters: FunctionContext['parameters'] = [];
             const physicalLenses: { expression: Expr; layout: string; data: Data }[] = [];
             const setup: Statement[] = [];
             /** Storage cells that are a focus view over its owner's own storage. */
@@ -543,7 +544,10 @@ export function lowerGo(
             const homes = new Map<Cell, Map<string, Data>>();
 
             const flushParameters = (body: Statement[]) => {
-                const requests = parameters.map((p) => ({ ...p, data: storage.get(p.view) }));
+                // A lens that is only read is left as it was: what it is of may be shared.
+                const requests = parameters
+                    .filter((p) => !p.readOnly)
+                    .map((p) => ({ ...p, data: storage.get(p.view) }));
                 const at: Statement[] = [];
                 body.push(at);
                 writebacks.push({
@@ -628,6 +632,7 @@ export function lowerGo(
                 held,
                 source,
                 ownsParameter,
+                reading,
                 fresh,
                 declare,
                 parameters,
@@ -703,7 +708,12 @@ export function lowerGo(
                 if (p.lensPlace) {
                     const view = incoming(parameterNames[i]!, p.layout);
                     places.set(p.lensPlace, view);
-                    parameters.push({ expression: parameterNames[i]!, layout: p.layout, view });
+                    parameters.push({
+                        expression: parameterNames[i]!,
+                        layout: p.layout,
+                        view,
+                        readOnly: reading.places.has(p.lensPlace),
+                    });
                     physicalLenses.push({
                         expression: parameterNames[i]!,
                         layout: p.layout,

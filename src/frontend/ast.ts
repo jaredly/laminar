@@ -6,6 +6,11 @@ export type Id = {
     loc: Loc;
     /** A name the grammar wrote, such as the `dup` of `!x`, which always means the builtin. */
     invented?: true;
+    /**
+     * A lens names a shared value here, so it is read-only and borrows nothing. The dual-mode
+     * desugar says so, with how a message names the value.
+     */
+    shared?: string;
 };
 
 export type Pat =
@@ -60,7 +65,12 @@ export type Type =
           left: Type;
           right?: Type;
           replaceable?: boolean;
-          owned?: boolean;
+          /**
+           * How the lens was spelled: `mut ~A` is `'mut'` and `own ~A` is `'own'`; a bare `~A`
+           * has none. What a bare `~A` means depends on the language: in dual mode it is
+           * read-only, in pure mode writable.
+           */
+          access?: 'mut' | 'own';
           /** The `!` suffix: what ending it may perform. Absent means inferred. */
           effects?: EffectTerm[];
           loc?: Loc;
@@ -207,7 +217,19 @@ export type RejectsItem = {
     items: RejectedItems;
     loc: Loc;
 };
-export type Decl = { type: 'decl'; name: Id; ann: Type; loc: number; hosted?: true };
+/** Source method requirement; elaboration gives its type the signature's variables. */
+export type MethodConstraint = { receiver: Type; member: Id; ann: Type; loc: Loc };
+export type WhereClause = MethodConstraint[];
+/** The type of a signature with a `where` clause, which the grammar reads as one. */
+export type ConstrainedType = { ann: Type; constraints: WhereClause };
+export type Decl = {
+    type: 'decl';
+    name: Id;
+    ann: Type;
+    constraints?: WhereClause;
+    loc: number;
+    hosted?: true;
+};
 
 export type Lens =
     | Id
@@ -226,6 +248,8 @@ export type Lens =
           loc: Loc;
           borrowedOwner?: boolean;
           mut?: boolean;
+          /** The binding of a constant's value that name resolution makes a lens of it from. */
+          constant?: true;
       }
     | {
           type: 'apply';
@@ -287,9 +311,15 @@ export type FnArg = {
     pat: Pat;
     typ?: Type;
     mut?: boolean;
+    /** `own ~x`, as written: the function receives the lens and its restore obligation. */
+    own?: boolean;
     shared?: boolean;
-    /** `mut ~x`: the function receives the lens and its restore obligation. */
-    ownedLens?: boolean;
+    /**
+     * What a lens parameter may do, as the dual-mode desugar decides from how it was written:
+     * `~x` is `'read'`, `own ~x` is `'own'`, and `mut ~x` (and any lens of the pure language) has
+     * none and is a writable borrow. The same words as the serialized `lensMode`.
+     */
+    lensMode?: 'read' | 'own';
 };
 export type LinearInterp = { value: Linear; tail: string };
 

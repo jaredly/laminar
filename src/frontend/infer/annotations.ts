@@ -14,8 +14,6 @@ import {
     printType,
     FIXED,
     OWNED,
-    BORROWED_LENS,
-    OWNED_LENS,
     REPLACEABLE,
     SHARED,
     needs,
@@ -26,6 +24,7 @@ import {
 } from '../types.ts';
 import type { Capture } from '../constraints.ts';
 import { freshEffect } from '../../effects.ts';
+import { annotatedLensMode } from './lens-mode.ts';
 import type { InferContext, InferOptions, TypeDefinition, TypeHeader } from './context.ts';
 
 /** A function whose kind cannot be shared or copied, so every position of it is owned. */
@@ -66,6 +65,11 @@ export class AnnotationResolver {
     private statedLensEffects = new WeakSet<FlowTy>();
     /** Whether an arrow that says nothing about needs has them inferred. */
     inferOmitted = true;
+    /**
+     * Whether what is read is a method a `where` clause requires. It has no body to infer
+     * from, so an arrow there that says nothing needs, throws and performs nothing.
+     */
+    private required = false;
     /** Collects the rows made for such arrows while a signature is read. */
     omitted?: number[];
     /** Whether an alias body is being expanded, which may name the defining scope's types. */
@@ -140,11 +144,25 @@ export class AnnotationResolver {
             }
             case 'lens': {
                 const a = this.valueAnnotation(t.left, vars, closed);
+                const dual = this.options.linearTypes;
+                if (t.access === 'own' && !dual)
+                    this.context.error(
+                        'dual-only',
+                        t.loc ?? NOWHERE,
+                        '`own ~` needs dual mode; in pure mode an owned lens is written `mut ~A`',
+                    );
+                const mode = annotatedLensMode(dual, t.access);
+                if (t.right && this.solver.lensMode(mode) === 'read')
+                    this.context.error(
+                        'lens-access-mismatch',
+                        t.loc ?? NOWHERE,
+                        'A read-only lens has one type; write `mut A/B` for a lens that changes it',
+                    );
                 const lens = flow(
                     a,
                     t.right ? this.valueAnnotation(t.right, vars, closed) : a,
                     t.replaceable === false ? FIXED : REPLACEABLE,
-                    t.owned ? OWNED_LENS : BORROWED_LENS,
+                    mode,
                     t.effects ? this.effectSet(t.effects, t.loc ?? NOWHERE, vars) : freshEffect(),
                 );
                 if (t.effects) this.statedLensEffects.add(lens);
@@ -188,7 +206,7 @@ export class AnnotationResolver {
                 const effects = this.arrowEffects(t, vars);
                 const items = t.needs?.filter((item) => !('effects' in item));
                 if (items) ({ needed, thrown } = this.effectsAnnotation(items, vars, closed));
-                else if (this.inferOmitted) {
+                else if (this.inferOmitted && !this.required) {
                     needed = this.solver.fresh();
                     thrown = this.freshThrows(0);
                     for (const row of [needed, thrown])
@@ -263,6 +281,17 @@ export class AnnotationResolver {
             this.parameterEffects = outer;
         }
     }
+    /** The type of a method that a `where` clause requires, which a use of it supplies. */
+    methodAnnotation(t: Type, vars: Map<string, Ty>): Ty {
+        const outer = this.parameterEffects;
+        this.required = this.parameterEffects = true;
+        try {
+            return this.valueAnnotation(t, vars);
+        } finally {
+            this.required = false;
+            this.parameterEffects = outer;
+        }
+    }
     /**
      * The effect variable of a written arrow, from its `!` terms. With none it is inferred;
      * with any, they are all it may perform.
@@ -271,6 +300,7 @@ export class AnnotationResolver {
         const items = t.needs?.flatMap((item) => ('effects' in item ? [item] : [])) ?? [];
         const loc = t.loc ?? NOWHERE;
         if (!items.length) {
+            if (this.required) return this.effectSet([], loc, vars);
             // A declared type has no body to infer from.
             if (!this.inferOmitted)
                 this.context.error(
@@ -358,6 +388,8 @@ export class AnnotationResolver {
     }
     /** A declared type has no body to infer a lens's effects from either. */
     private requireLensEffects(lens: FlowTy, loc: number): void {
+        if (this.required && lens.tag === 'flow' && !this.statedLensEffects.has(lens))
+            this.solver.effects.limit(lens.effects, { names: [], vars: [], loc, parameter: true });
         if (!this.inferOmitted && !this.statedLensEffects.has(lens))
             this.context.error(
                 'missing-effects',
@@ -377,12 +409,12 @@ export class AnnotationResolver {
         }
         const a = this.parameterAnnotation(t, vars, closed);
         if (a.tag === 'flow') {
-            const owned = this.solver.lensOwnership(a.owned) === 'owned';
+            const owned = this.solver.lensMode(a.lensMode) === 'own';
             if (!owned && this.statedLensEffects.has(a))
                 this.context.error(
                     'invalid-effects',
                     t.loc ?? NOWHERE,
-                    'A borrowed lens parameter is never ended by the function that takes it, so it has no effects; remove the `!` suffix, or write `mut ~A` if the function takes the lens',
+                    `A borrowed lens parameter is never ended by the function that takes it, so it has no effects; remove the \`!\` suffix, or write \`${dual ? 'own' : 'mut'} ~A\` if the function takes the lens`,
                 );
             if (owned) this.requireLensEffects(a, t.loc ?? NOWHERE);
         }
@@ -405,16 +437,20 @@ export class AnnotationResolver {
         if (result.tag === 'flow') {
             this.requireLensEffects(result, loc);
             const borrows = args.some(
-                (a) => a.tag === 'flow' && this.solver.lensOwnership(a.owned) !== 'owned',
+                (a) => a.tag === 'flow' && this.solver.lensMode(a.lensMode) !== 'own',
             );
-            const owned = this.solver.lensOwnership(result.owned) === 'owned';
+            const owned = this.solver.lensMode(result.lensMode) === 'own';
             if (owned === borrows)
                 this.context.error(
                     'lens-ownership-mismatch',
                     loc,
                     borrows
-                        ? 'This function borrows a lens, so the lens it returns is borrowed: write it without `mut`'
-                        : 'This function borrows no lens, so the lens it returns is owned: write it `mut ~A`',
+                        ? `This function borrows a lens, so the lens it returns is borrowed: write it ${
+                              dual ? 'as `~A` or `mut ~A`, not `own ~A`' : 'without `mut`'
+                          }`
+                        : `This function borrows no lens, so the lens it returns is owned: write it \`${
+                              dual ? 'own' : 'mut'
+                          } ~A\``,
                 );
             return result;
         }

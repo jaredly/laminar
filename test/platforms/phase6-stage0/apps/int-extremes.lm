@@ -3,8 +3,8 @@ import pf.Console
 import pf.Db
 import pf.Sql
 
-main :: (~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
-fn main(~db) {
+main :: (mut ~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
+fn main(mut ~db) {
     let mx = Db.maxInt(~db)
     Console.line("max+0 ${mx + 0}")
     Console.line("max-1 ${mx - 1}")

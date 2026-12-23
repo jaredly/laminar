@@ -31,7 +31,7 @@ impl Snapshot {
     // Restore: the same typed decoder every host reaches; invalid bytes give structured errors.
     fn restore(
         schema: Schema(t),
-        ~bytes: ~Vector(U8),
+        mut ~bytes: mut ~Vector(U8),
     ): Schema.Result(t, List(Schema.ValidationError)) {
         Schema.decodeBytes(schema, ~bytes)
     }
@@ -184,12 +184,12 @@ impl Snapshot {
 
     // ---- Write: each function stores its bytes from position `at` and returns the next position.
 
-    fn putByte(byte: Int, at: Int, ~out: ~Vector(U8)): Int {
+    fn putByte(byte: Int, at: Int, mut ~out: mut ~Vector(U8)): Int {
         out[at] := U8.fromInteger(byte)
         at + 1
     }
 
-    fn write(input: Schema.Input, at: Int, ~out: ~Vector(U8)): Int {
+    fn write(input: Schema.Input, at: Int, mut ~out: mut ~Vector(U8)): Int {
         match input {
             Schema.Input.IBool(flag) -> {
                 let next = putByte(1, at, ~out)
@@ -232,7 +232,7 @@ impl Snapshot {
         }
     }
 
-    fn putItems(items: List(Schema.Input), at: Int, ~out: ~Vector(U8)): Int {
+    fn putItems(items: List(Schema.Input), at: Int, mut ~out: mut ~Vector(U8)): Int {
         match items {
             [] -> at
             [item, ...rest] -> {
@@ -242,7 +242,7 @@ impl Snapshot {
         }
     }
 
-    fn putEntries(entries: List((String, Schema.Input)), at: Int, ~out: ~Vector(U8)): Int {
+    fn putEntries(entries: List((String, Schema.Input)), at: Int, mut ~out: mut ~Vector(U8)): Int {
         match entries {
             [] -> at
             [(key, value), ...rest] -> {
@@ -254,20 +254,20 @@ impl Snapshot {
     }
 
     // `%` binds more loosely than `+` and `/` tighter, so every remainder is parenthesized.
-    fn putU32(n: Int, at: Int, ~out: ~Vector(U8)): Int {
+    fn putU32(n: Int, at: Int, mut ~out: mut ~Vector(U8)): Int {
         let a = putByte((n % 256), at, ~out)
         let b = putByte(((n / 256) % 256), a, ~out)
         let c = putByte(((n / 65536) % 256), b, ~out)
         putByte(((n / 16777216) % 256), c, ~out)
     }
 
-    fn putText(text: String, at: Int, ~out: ~Vector(U8)): Int {
+    fn putText(text: String, at: Int, mut ~out: mut ~Vector(U8)): Int {
         let chars = String.charList(text)
         let next = putU32(byteCount(chars, 0), at, ~out)
         putChars(chars, next, ~out)
     }
 
-    fn putChars(chars: List(Char), at: Int, ~out: ~Vector(U8)): Int {
+    fn putChars(chars: List(Char), at: Int, mut ~out: mut ~Vector(U8)): Int {
         match chars {
             [] -> at
             [char, ...rest] -> {
@@ -277,7 +277,7 @@ impl Snapshot {
         }
     }
 
-    fn putChar(code: Int, at: Int, ~out: ~Vector(U8)): Int {
+    fn putChar(code: Int, at: Int, mut ~out: mut ~Vector(U8)): Int {
         if code < 128 then { putByte(code, at, ~out) } else if code < 2048 then {
             let a = putByte(192 + code / 64, at, ~out)
             putByte(128 + (code % 64), a, ~out)
@@ -293,7 +293,7 @@ impl Snapshot {
         }
     }
 
-    fn putBytes(bytes: List(Int), at: Int, ~out: ~Vector(U8)): Int {
+    fn putBytes(bytes: List(Int), at: Int, mut ~out: mut ~Vector(U8)): Int {
         match bytes {
             [] -> at
             [byte, ...rest] -> {

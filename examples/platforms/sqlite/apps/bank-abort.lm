@@ -9,12 +9,12 @@ import pf.Sql
 // rolls the open transaction back when it closes the database. Run it against a file database
 // (the first argument) and then run `bank-verify.lm` on the same file to see what survived.
 
-main :: (~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
-fn main(~db) {
+main :: (mut ~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
+fn main(mut ~db) {
     Db.exec(~db, "CREATE TABLE IF NOT EXISTS accounts(name TEXT PRIMARY KEY, balance INTEGER NOT NULL CHECK (balance >= 0))")
     Db.exec(~db, "INSERT OR IGNORE INTO accounts VALUES ('alice', 100), ('bob', 50)")
     Console.line("before")
-    Db.transaction(~db, fn (~d) {
+    Db.transaction(~db, fn (mut ~d) {
         Db.exec(~d, "UPDATE accounts SET balance = balance - 40 WHERE name = 'alice'")
         Console.line("debited; in transaction ${Db.inTransaction(~d)}")
         let bad = 1 + "x"

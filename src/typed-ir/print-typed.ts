@@ -63,7 +63,7 @@ function semanticFlow(t: SemanticFlow, names: ReadonlyMap<string, string>): Node
     return t.tag === 'plain'
         ? words(...(t.mode ? [t.mode] : []), semantic(t.value))
         : words(
-              ...(t.owned ? ['owned'] : []),
+              ...(t.lensMode ? [t.lensMode === 'own' ? 'owned' : 'read'] : []),
               semantic(t.read),
               '/',
               semantic(t.write),
@@ -156,7 +156,7 @@ export function ltyped(program: TypedProgram): Node {
         };
         const instance = (i: Instance): Node =>
             words(
-                i.definition,
+                i.constraint !== undefined ? `constraint[${i.constraint}]` : i.definition,
                 ...(i.arguments.length
                     ? [
                           l.l(
@@ -167,6 +167,7 @@ export function ltyped(program: TypedProgram): Node {
                           ),
                       ]
                     : []),
+                ...(i.evidence?.length ? [words('evidence', tuple(i.evidence.map(instance)))] : []),
             );
         const cleanup = (c: Cleanup): Node =>
             c.kind === 'release'
@@ -414,6 +415,21 @@ export function ltyped(program: TypedProgram): Node {
                       ),
                   ]
                 : []),
+            ...(sig.constraints?.length
+                ? [
+                      words(
+                          'where',
+                          tuple(
+                              sig.constraints.map((c) =>
+                                  typed(
+                                      words(semantic(c.receiver), '.', c.member),
+                                      semantic(c.type),
+                                  ),
+                              ),
+                          ),
+                      ),
+                  ]
+                : []),
             ...(sig.rows?.length ? [words('rows', metadata(sig.rows))] : []),
             ...(sig.callsOnce?.length
                 ? [words('calls-once', tuple(sig.callsOnce.map(String)))]
@@ -449,6 +465,7 @@ export function ltyped(program: TypedProgram): Node {
                     ),
                 ),
                 words('entry', block(u.entry)),
+                ...(u.shared ? [words('shared', tuple(u.shared.map(place)))] : []),
             ]),
         );
     };

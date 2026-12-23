@@ -46,6 +46,7 @@ export function constructFamily(ctx: LowerContext, fn: FunctionContext) {
         locals,
         outputLayouts,
         places,
+        reading,
         ref,
         rememberHome,
         through,
@@ -191,12 +192,17 @@ export function constructFamily(ctx: LowerContext, fn: FunctionContext) {
                 break;
             case 'acquire':
                 lensSlots.set(i.out.id, i.slot);
-                lenses.set(i.out.id, { view: ref(i.slot), finish: noFinish });
+                lenses.set(i.out.id, {
+                    view: ref(i.slot),
+                    finish: noFinish,
+                    readOnly: reading.lenses.has(i.out.id),
+                });
                 return undefined;
             case 'lens-tuple':
                 // A tuple of lenses that need no restoration needs none itself.
                 lenses.set(i.out.id, {
                     view: i.items.map((v) => lenses.get(v)!.view),
+                    readOnly: reading.lenses.has(i.out.id),
                     finish: i.items.every((v) => lenses.get(v)!.finish === noFinish)
                         ? noFinish
                         : (body) => i.items.forEach((v) => lenses.get(v)!.finish(body)),
@@ -255,7 +261,11 @@ export function constructFamily(ctx: LowerContext, fn: FunctionContext) {
                 lenses.set(i.out.id, {
                     ...(direct ? { forwarded: { expression: direct, rest: noFinish } } : {}),
                     view,
+                    readOnly: reading.lenses.has(i.out.id),
                     finish: (output) => {
+                        // Nothing was put in the temporary, so the fields hold what they did.
+                        if (reading.lenses.has(i.out.id))
+                            return fields.forEach((f) => f.finish(output));
                         const replacement = storage.get(view);
                         if (Array.isArray(replacement))
                             return unsupported('Constructor lens replacement shape');

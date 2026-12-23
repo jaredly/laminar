@@ -789,7 +789,7 @@ impl Schema {
         [error([], code, expected)]
     }
 
-    fn byteAt(at: Int, ~bytes: ~Vector(U8)): Result(U8, List(ValidationError)) {
+    fn byteAt(at: Int, mut ~bytes: mut ~Vector(U8)): Result(U8, List(ValidationError)) {
         try {
             if at >= 0 && at < Vector.size(~bytes) then {
                 Result.Ok(dup(~bytes[at]))
@@ -801,7 +801,7 @@ impl Schema {
         }
     }
 
-    fn readU32(at: Int, ~bytes: ~Vector(U8)): Result(U32, List(ValidationError)) {
+    fn readU32(at: Int, mut ~bytes: mut ~Vector(U8)): Result(U32, List(ValidationError)) {
         try {
             if at >= 0 && at + 4 <= Vector.size(~bytes) then {
                 let b0 = U32.fromInteger(dup(~bytes[at]))
@@ -820,14 +820,14 @@ impl Schema {
         }
     }
 
-    fn readU64At(at: Int, index: Int, acc: U64, ~bytes: ~Vector(U8)): U64 {
+    fn readU64At(at: Int, index: Int, acc: U64, mut ~bytes: mut ~Vector(U8)): U64 {
         if index == 8 then acc else {
             let byte = U64.fromInteger(dup(~bytes[at + index]))
             readU64At(at, index + 1, bitOr(acc, bitShiftLeft(byte, index * 8)), ~bytes)
         }
     }
 
-    fn readU64(at: Int, ~bytes: ~Vector(U8)): Result(U64, List(ValidationError)) {
+    fn readU64(at: Int, mut ~bytes: mut ~Vector(U8)): Result(U64, List(ValidationError)) {
         try {
             if at >= 0 && at + 8 <= Vector.size(~bytes) then {
                 Result.Ok(readU64At(at, 0, U64.fromInteger(0), ~bytes))
@@ -839,7 +839,7 @@ impl Schema {
         }
     }
 
-    fn utf8Continue(at: Int, end: Int, ~bytes: ~Vector(U8)): Result(Int, List(ValidationError)) {
+    fn utf8Continue(at: Int, end: Int, mut ~bytes: mut ~Vector(U8)): Result(Int, List(ValidationError)) {
         if at >= end then {
             Result.Err(transportError("${schemaErrorCodes.transportMalformed}", "${schemaExpectedText.transport.validUtf8}"))
         } else {
@@ -858,7 +858,7 @@ impl Schema {
     fn utf8CodePoint(
         at: Int,
         end: Int,
-        ~bytes: ~Vector(U8),
+        mut ~bytes: mut ~Vector(U8),
     ): Result((Int, Int), List(ValidationError)) {
         match byteAt(at, ~bytes) {
             Result.Err(errors) -> Result.Err(errors)
@@ -919,7 +919,7 @@ impl Schema {
     fn decodeUtf8At(
         at: Int,
         end: Int,
-        ~bytes: ~Vector(U8),
+        mut ~bytes: mut ~Vector(U8),
     ): Result(String, List(ValidationError)) {
         if at >= end then { Result.Ok("") } else {
             match utf8CodePoint(at, end, ~bytes) {
@@ -936,7 +936,7 @@ impl Schema {
     }
 
     // A u32 byte length then that many UTF-8 bytes, giving the text and the next position.
-    fn parseText(at: Int, ~bytes: ~Vector(U8)): Result((String, Int), List(ValidationError)) {
+    fn parseText(at: Int, mut ~bytes: mut ~Vector(U8)): Result((String, Int), List(ValidationError)) {
         match readU32(at, ~bytes) {
             Result.Err(errors) -> Result.Err(errors)
             Result.Ok(length) -> {
@@ -987,7 +987,7 @@ impl Schema {
         }
     }
 
-    fn parseBool(at: Int, depth: Int, ~bytes: ~Vector(U8)): Parse {
+    fn parseBool(at: Int, depth: Int, mut ~bytes: mut ~Vector(U8)): Parse {
         match byteAt(at, ~bytes) {
             Result.Err(errors) -> Parse.ParseErr(errors)
             Result.Ok(byte) -> {
@@ -1001,7 +1001,7 @@ impl Schema {
         }
     }
 
-    fn parseStringInput(at: Int, depth: Int, ~bytes: ~Vector(U8)): Parse {
+    fn parseStringInput(at: Int, depth: Int, mut ~bytes: mut ~Vector(U8)): Parse {
         match parseText(at, ~bytes) {
             Result.Err(errors) -> Parse.ParseErr(errors)
             Result.Ok(pair) -> {
@@ -1011,7 +1011,7 @@ impl Schema {
         }
     }
 
-    fn parseIntegerInput(at: Int, depth: Int, ~bytes: ~Vector(U8)): Parse {
+    fn parseIntegerInput(at: Int, depth: Int, mut ~bytes: mut ~Vector(U8)): Parse {
         match parseText(at, ~bytes) {
             Result.Err(errors) -> Parse.ParseErr(errors)
             Result.Ok(pair) -> {
@@ -1021,7 +1021,7 @@ impl Schema {
         }
     }
 
-    fn parseEnumInput(at: Int, depth: Int, ~bytes: ~Vector(U8)): Parse {
+    fn parseEnumInput(at: Int, depth: Int, mut ~bytes: mut ~Vector(U8)): Parse {
         match parseText(at, ~bytes) {
             Result.Err(errors) -> Parse.ParseErr(errors)
             Result.Ok(pair) -> {
@@ -1031,7 +1031,7 @@ impl Schema {
         }
     }
 
-    fn parseFloatInput(at: Int, depth: Int, ~bytes: ~Vector(U8)): Parse {
+    fn parseFloatInput(at: Int, depth: Int, mut ~bytes: mut ~Vector(U8)): Parse {
         match readU64(at, ~bytes) {
             Result.Err(errors) -> Parse.ParseErr(errors)
             Result.Ok(bits) -> {
@@ -1047,7 +1047,7 @@ impl Schema {
         }
     }
 
-    fn parseSome(at: Int, depth: Int, ~bytes: ~Vector(U8)): Parse {
+    fn parseSome(at: Int, depth: Int, mut ~bytes: mut ~Vector(U8)): Parse {
         match parseValue(at, depth + 1, ~bytes) {
             Parse.ParseErr(errors) -> Parse.ParseErr(errors)
             Parse.ParseOk(value, next) -> Parse.ParseOk(Input.ISome(value), next)
@@ -1060,7 +1060,7 @@ impl Schema {
         at: Int,
         acc: List((String, Input)),
         depth: Int,
-        ~bytes: ~Vector(U8),
+        mut ~bytes: mut ~Vector(U8),
     ): Parse {
         if count == 0 then { Parse.ParseOk(Input.IRecord(reverse(acc)), at) } else {
             match parseText(at, ~bytes) {
@@ -1082,7 +1082,7 @@ impl Schema {
         }
     }
 
-    fn parseRecord(at: Int, depth: Int, ~bytes: ~Vector(U8)): Parse {
+    fn parseRecord(at: Int, depth: Int, mut ~bytes: mut ~Vector(U8)): Parse {
         match readU32(at, ~bytes) {
             Result.Err(errors) -> Parse.ParseErr(errors)
             Result.Ok(count) -> {
@@ -1098,7 +1098,7 @@ impl Schema {
 
     type Items := [ItemsOk(List(Input), Int), ItemsErr(List(ValidationError))]
 
-    fn parseItems(count: Int, at: Int, acc: List(Input), depth: Int, ~bytes: ~Vector(U8)): Items {
+    fn parseItems(count: Int, at: Int, acc: List(Input), depth: Int, mut ~bytes: mut ~Vector(U8)): Items {
         if count == 0 then { Items.ItemsOk(reverse(acc), at) } else {
             match parseValue(at, depth + 1, ~bytes) {
                 Parse.ParseErr(errors) -> Items.ItemsErr(errors)
@@ -1108,7 +1108,7 @@ impl Schema {
     }
 
     // A u32 count and then that many values; \`what\` names the container in the limit error.
-    fn parseCounted(at: Int, depth: Int, what: String, ~bytes: ~Vector(U8)): Items {
+    fn parseCounted(at: Int, depth: Int, what: String, mut ~bytes: mut ~Vector(U8)): Items {
         match readU32(at, ~bytes) {
             Result.Err(errors) -> Items.ItemsErr(errors)
             Result.Ok(count) -> {
@@ -1122,14 +1122,14 @@ impl Schema {
         }
     }
 
-    fn parseList(at: Int, depth: Int, ~bytes: ~Vector(U8)): Parse {
+    fn parseList(at: Int, depth: Int, mut ~bytes: mut ~Vector(U8)): Parse {
         match parseCounted(at, depth, "${schemaExpectedText.transport.boundedList}", ~bytes) {
             Items.ItemsErr(errors) -> Parse.ParseErr(errors)
             Items.ItemsOk(items, next) -> Parse.ParseOk(Input.IList(items), next)
         }
     }
 
-    fn parseCase(at: Int, depth: Int, ~bytes: ~Vector(U8)): Parse {
+    fn parseCase(at: Int, depth: Int, mut ~bytes: mut ~Vector(U8)): Parse {
         match parseText(at, ~bytes) {
             Result.Err(errors) -> Parse.ParseErr(errors)
             Result.Ok(pair) -> {
@@ -1142,7 +1142,7 @@ impl Schema {
         }
     }
 
-    fn parseValue(at: Int, depth: Int, ~bytes: ~Vector(U8)): Parse {
+    fn parseValue(at: Int, depth: Int, mut ~bytes: mut ~Vector(U8)): Parse {
         if depth > transportDepthLimit() then {
             Parse.ParseErr(transportError("${schemaErrorCodes.transportDepth}", "${schemaExpectedText.transport.depth}"))
         } else {
@@ -1178,7 +1178,7 @@ impl Schema {
 
     // Parse one canonical Input value and decode it with the same typed decoder as \`decode\`.
     // The buffer is borrowed, never copied: parsing only reads it.
-    fn decodeBytes(schema: Schema(a), ~bytes: ~Vector(U8)): Result(a, List(ValidationError)) {
+    fn decodeBytes(schema: Schema(a), mut ~bytes: mut ~Vector(U8)): Result(a, List(ValidationError)) {
         try {
             let size = Vector.size(~bytes)
             if size > transportLimit() then {

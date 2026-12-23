@@ -60,7 +60,7 @@ const tyKey = (t: Ty): string => {
 const flowTyKey = (f: FlowTy): string =>
     f.tag === 'plain'
         ? `p:${tyKey(f.value)}:${tyKey(f.mode)}`
-        : `l:${tyKey(f.read)}:${tyKey(f.write)}:${tyKey(f.replaceable)}:${tyKey(f.owned)}`;
+        : `l:${tyKey(f.read)}:${tyKey(f.write)}:${tyKey(f.replaceable)}:${tyKey(f.lensMode)}`;
 /** What the checker asks of the body being checked, which is the inferencer's to know. */
 export interface EffectsHost {
     /** Whether the named type is declared linear. */

@@ -94,11 +94,11 @@ describe('published libraries', () => {
             [
                 'fn noisy() ~{\n lens v <- 1\n sleep(1)\n }',
                 'fn quiet() ~{\n lens v <- 1\n ()\n }',
-                'fn peek(~c) { let _ = dup(~c)\n () }',
-                'fn finish(mut ~c) { let _ = dup(~c)\n () }',
-                'fn later(mut ~c) { fn () finish(~c) }',
-                'fn back(mut ~c) ~c',
-                'fn view(~c) ~{ lens v <- dup(~c)\n c := v\n sleep(1) }',
+                'fn peek(mut ~c) { let _ = dup(~c)\n () }',
+                'fn finish(own ~c) { let _ = dup(~c)\n () }',
+                'fn later(own ~c) { fn () finish(~c) }',
+                'fn back(own ~c) ~c',
+                'fn view(mut ~c) ~{ lens v <- dup(~c)\n c := v\n sleep(1) }',
                 'fn use() { finish(~noisy()) }',
                 // A callee known only by its calls is written as returning an owned lens.
                 'fn assign(p) { p() := 2\n () }',
@@ -155,8 +155,8 @@ describe('published libraries', () => {
     });
 
     it.each([
-        ['f :: (mut ~Int) ={![]}> ()\nfn f(mut ~c) { let _ = dup(~c)\n () }', '`mut ~` parameter'],
-        ['f :: () ={![]}> mut ~Int\nfn f() ~{\n lens v <- 1\n () }', 'lens result'],
+        ['f :: (own ~Int) ={![]}> ()\nfn f(own ~c) { let _ = dup(~c)\n () }', '`own ~` parameter'],
+        ['f :: () ={![]}> own ~Int\nfn f() ~{\n lens v <- 1\n () }', 'lens result'],
     ])('refuses a lens that leaves its effects out: %s', (member, reason) => {
         expect(check(library(member), 'dual')[0]?.message).toContain(reason);
     });

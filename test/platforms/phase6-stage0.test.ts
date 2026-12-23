@@ -126,8 +126,8 @@ import pf.Db
 import pf.Stmt
 import pf.Sql
 
-main :: (~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
-fn main(~db) {
+main :: (mut ~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
+fn main(mut ~db) {
 `;
 const body = (text: string) => `${HEADER}${text}\n}\n`;
 
@@ -145,7 +145,7 @@ describe('contract shape', () => {
                     .replace('type resource Db', 'type resource Db\ntype resource Extra')
                     .replace(
                         'hosted echoText',
-                        'hosted extra :: (~Db) => mut Extra\n    hosted echoText',
+                        'hosted extra :: (mut ~Db) => mut Extra\n    hosted echoText',
                     ),
             },
         });
@@ -160,8 +160,8 @@ import pf.Console
 import pf.Db
 import pf.Sql
 
-main :: (~Db) ={Db.Error, Console.OutputError, !Console.Stdout}> ()
-fn main(~db) { Console.line("hi") }
+main :: (mut ~Db) ={Db.Error, Console.OutputError, !Console.Stdout}> ()
+fn main(mut ~db) { Console.line("hi") }
 `,
         );
         expect(codeOf(fewerEffects, 'native')).toBe('ok');
@@ -171,7 +171,7 @@ import pf.Console
 import pf.Db
 import pf.Sql
 
-fn main(~db) { Console.line("hi") }
+fn main(mut ~db) { Console.line("hi") }
 `,
         );
         expect(codeOf(fewerErrors, 'native')).toBe('throws-mismatch');
@@ -220,13 +220,13 @@ describe('the type checker rejects the leaky variants', () => {
 
     it('rejects a cleanup that can throw, but accepts one that catches inside', () => {
         const producer = (cleanup: string) =>
-            `${HEADER}    let s = ~statement(~db, "x")\n    ()\n}\n\nfn statement(~db, sql) ~{\n    lens s <- Stmt.prepare(~db, sql)\n    ${cleanup}\n    ()\n}\n`;
+            `${HEADER}    let s = ~statement(~db, "x")\n    ()\n}\n\nfn statement(mut ~db, sql) ~{\n    lens s <- Stmt.prepare(~db, sql)\n    ${cleanup}\n    ()\n}\n`;
         expect(codeOf(workspace(producer('Stmt.step(~s)')), 'native')).toBe('throw-in-cleanup');
         expect(codeOf(workspace(producer('Stmt.finalize(s)')), 'native')).toBe('ok');
     });
 
     it('rejects a second live statement and a Db use while a lens statement is open', () => {
-        const producer = `fn statement(~db, sql) ~{
+        const producer = `fn statement(mut ~db, sql) ~{
     lens s <- Stmt.prepare(~db, sql)
     Stmt.finalize(s)
     ()
@@ -268,42 +268,45 @@ describe('the wire subset at hosted signatures', () => {
         });
 
     const rejected: [string, string, string][] = [
-        ['Option(Int)', 'hosted f :: (~Probe) => Option(Int)', 'boundary/unsupported-nominal'],
-        ['a tuple', 'hosted f :: (~Probe) => (Int, String)', 'boundary/unsupported-tuple'],
+        ['Option(Int)', 'hosted f :: (mut ~Probe) => Option(Int)', 'boundary/unsupported-nominal'],
+        ['a tuple', 'hosted f :: (mut ~Probe) => (Int, String)', 'boundary/unsupported-tuple'],
         [
             'a callback parameter',
-            'hosted f :: (~Probe, (Int) => Int) => Int',
+            'hosted f :: (mut ~Probe, (Int) => Int) => Int',
             'boundary/unresolved-parameter',
         ],
         [
             'a resource in an error payload',
-            'hosted f :: (~Probe) ={[Bad(Probe)]}> ()',
+            'hosted f :: (mut ~Probe) ={[Bad(Probe)]}> ()',
             'boundary/resource-placement',
         ],
-        ['a borrowed result', 'hosted f :: (~Probe) => ~Probe', 'boundary/lens'],
-        ['a resource in a record', 'hosted f :: (~Probe) => {h: Probe}', 'linear-plain'],
-        ['a resource in an Option', 'hosted f :: (~Probe) => Option(Probe)', 'linear-plain'],
+        ['a borrowed result', 'hosted f :: (mut ~Probe) => mut ~Probe', 'boundary/lens'],
+        ['a resource in a record', 'hosted f :: (mut ~Probe) => {h: Probe}', 'linear-plain'],
+        ['a resource in an Option', 'hosted f :: (mut ~Probe) => Option(Probe)', 'linear-plain'],
     ];
     const accepted: [string, string][] = [
-        ['Vector(U8)', 'hosted f :: (~Probe) => Vector(U8)'],
-        ['a closed record', 'hosted f :: (~Probe) => {a: Int, b: String}'],
+        ['Vector(U8)', 'hosted f :: (mut ~Probe) => Vector(U8)'],
+        ['a closed record', 'hosted f :: (mut ~Probe) => {a: Int, b: String}'],
         // Lists and vectors were rejected here until platform unions 03 made them transferable.
-        ['Vector of records', 'hosted f :: (~Probe) => Vector({a: Int, b: String})'],
-        ['Vector(Int)', 'hosted f :: (~Probe) => Vector(Int)'],
-        ['List(String)', 'hosted f :: (~Probe) => List(String)'],
+        ['Vector of records', 'hosted f :: (mut ~Probe) => Vector({a: Int, b: String})'],
+        ['Vector(Int)', 'hosted f :: (mut ~Probe) => Vector(Int)'],
+        ['List(String)', 'hosted f :: (mut ~Probe) => List(String)'],
         // Structural unions were rejected here until platform unions made them transferable.
-        ['a payload union result', 'hosted f :: (~Probe) => [A(Int), B(String)]'],
+        ['a payload union result', 'hosted f :: (mut ~Probe) => [A(Int), B(String)]'],
         // Nominal sums and recursive types were rejected here until platform unions 04 made them transferable.
         [
             'a recursive union through a list',
-            'type Tree := [Leaf(Int), Branch(List(Tree))]\n    hosted f :: (~Probe, Tree) => Tree',
+            'type Tree := [Leaf(Int), Branch(List(Tree))]\n    hosted f :: (mut ~Probe, Tree) => Tree',
         ],
-        ['a nominal sum', 'type Msg := [Add(String), Done]\n    hosted f :: (~Probe, Msg) => Msg'],
-        ['Float, Bool, U8, U32', 'hosted f :: (~Probe, Float, Bool, U8, U32) => U32'],
+        [
+            'a nominal sum',
+            'type Msg := [Add(String), Done]\n    hosted f :: (mut ~Probe, Msg) => Msg',
+        ],
+        ['Float, Bool, U8, U32', 'hosted f :: (mut ~Probe, Float, Bool, U8, U32) => U32'],
         ['two owned resources in', 'hosted f :: (mut Probe, mut Probe) => mut Probe'],
         [
             'record, Int and multi-field error payloads',
-            'hosted f :: (~Probe) ={[A({code: Int, msg: String}), B(Int), C(Int, String), D]}> ()',
+            'hosted f :: (mut ~Probe) ={[A({code: Int, msg: String}), B(Int), C(Int, String), D]}> ()',
         ],
     ];
     for (const [name, signature, code] of rejected)
@@ -343,12 +346,18 @@ describe('the wire subset at hosted signatures', () => {
         return body('    ()');
     }
     it('accepts a borrowed resource parameter on an exported wrapper (C and ts-node)', () => {
-        const w = wrapperWith('(~Db) ={!Sql.Read}> Int', '(~db) { Db.liveStatements(~db) }');
+        const w = wrapperWith(
+            '(mut ~Db) ={!Sql.Read}> Int',
+            '(mut ~db) { Db.liveStatements(~db) }',
+        );
         expect(codeOf(w, 'native')).toBe('ok');
         expect(codeOf(w, 'ts')).toBe('ok');
     });
     it('says plainly that go-native does not take a borrowed wrapper parameter yet', () => {
-        const w = wrapperWith('(~Db) ={!Sql.Read}> Int', '(~db) { Db.liveStatements(~db) }');
+        const w = wrapperWith(
+            '(mut ~Db) ={!Sql.Read}> Int',
+            '(mut ~db) { Db.liveStatements(~db) }',
+        );
         expect(codeOf(w, 'go')).toBe('boundary/unsupported-lending');
     });
     it('still rejects an owned resource parameter and a resource result on a wrapper', () => {

@@ -187,9 +187,11 @@ export type SemanticFlow =
     | { tag: 'plain'; value: SemanticType; mode?: 'shared' }
     /** `replaceable: false` marks a constructor of lenses, whose whole value has no storage. */
     /**
-     * `owned: true` marks an owned lens position in a function type: its callee takes the lens
-     * and ends it. Part of a function type's identity, because the calling convention differs.
-     * A lens value itself carries no flag.
+     * `lensMode` marks a lens position in a function type, where the calling convention depends
+     * on it: `'own'` is an owned lens, whose callee takes the lens and ends it; `'read'` is a
+     * read-only lens, which cannot write; absent is a writable borrowed lens. Only `'own'` is part
+     * of a function type's identity (`typeKey`); `ownershipFits` says where a function whose
+     * lenses may do less or more can go. A lens value itself carries no mode.
      */
     | {
           tag: 'flow';
@@ -198,7 +200,7 @@ export type SemanticFlow =
           replaceable?: false;
           /** A quantified lens permission, retained until instantiation chooses fixed/storage. */
           replaceability?: SemanticType;
-          owned?: true;
+          lensMode?: 'read' | 'own';
           /** Of ending the lens; only on an owned parameter and a result of a function type. */
           effects?: SemanticEffects;
       };
@@ -305,9 +307,12 @@ export type Need = { name: string; type: Ty; from?: number };
  * docs/done/scattered-constructor-lenses.md). Every lens built before constructor lenses
  * exist is `REPLACEABLE`.
  *
- * `owned` says who ends a lens (docs/owned-lenses.md): `OWNED_LENS` moves with its holder,
- * `BORROWED_LENS` stays with the caller. It only means something on a function's parameters
- * and result. Also a `Ty`, so that a call to a callee not yet known can leave it open.
+ * `lensMode` says what a lens may do and who ends it (docs/done/readonly-lenses-plan.md):
+ * `READ_LENS` cannot write, `WRITE_LENS` is a writable borrow that stays with the caller, and
+ * `OWN_LENS` is owned, moving with its holder and ended by whoever has it. It only means
+ * something on a function's parameters and result. Also a `Ty`, so that a call to a callee not
+ * yet known can leave it open. `READ_LENS` is canonical: its write type is its read type and
+ * it is not replaceable as a whole, so `flow` builds it that way.
  *
  * `mode` is the ownership of a plain position (docs/plans/mut-and-linear-plan.md, 5a): `OWNED` for a
  * `mut` value that nothing else can read, `SHARED` for a plain value. Like `replaceable` it is a
@@ -320,14 +325,18 @@ export type FlowTy =
           read: Ty;
           write: Ty;
           replaceable: Ty;
-          owned: Ty;
+          lensMode: Ty;
           /**
            * The effect variable of ending the lens. It only means something on an owned
            * parameter and a result: whoever is handed a borrowed lens cannot end it.
            */
           effects: number;
       };
+/** What a `where` clause asks of a type: a member `receiver.member` that fits `type`. */
+export type MethodRequirement = { receiver: Ty; member: string; type: Ty };
 export type Scheme = {
+    /** The methods its `where` clause requires, in the order written. */
+    constraints?: MethodRequirement[];
     quantified: number[];
     bounds?: Bound[];
     /** The parameters bounded because a value of one is held where a throw could drop it. */
@@ -394,28 +403,58 @@ export const REPLACEABLE_NAME = '$replaceable';
 export const FIXED_NAME = '$fixed';
 export const OWNED_NAME = '$owned';
 export const SHARED_NAME = '$shared';
-export const OWNED_LENS_NAME = '$owned-lens';
-export const BORROWED_LENS_NAME = '$borrowed-lens';
-export const OWNED_LENS: Ty = con(OWNED_LENS_NAME);
-export const BORROWED_LENS: Ty = con(BORROWED_LENS_NAME);
+export const READ_LENS_NAME = '$read-lens';
+export const WRITE_LENS_NAME = '$write-lens';
+export const OWN_LENS_NAME = '$own-lens';
+export const READ_LENS: Ty = con(READ_LENS_NAME);
+export const WRITE_LENS: Ty = con(WRITE_LENS_NAME);
+export const OWN_LENS: Ty = con(OWN_LENS_NAME);
 export const REPLACEABLE: Ty = con(REPLACEABLE_NAME);
 export const FIXED: Ty = con(FIXED_NAME);
 export const OWNED: Ty = con(OWNED_NAME);
 export const SHARED: Ty = con(SHARED_NAME);
+/** What a lens may do and who ends it, as a word: see `FlowTy`. */
+export type LensAccess = 'read' | 'write' | 'own';
+/**
+ * Whether a lens that is `from` may go where one that is `into` is expected. A writable lens
+ * weakens to a read-only one, since whoever gets it only reads. Nothing makes a read-only lens
+ * writable, and who ends a lens has to agree.
+ */
+export const lensFits = (from: LensAccess, into: LensAccess): boolean =>
+    from === into || (from === 'write' && into === 'read');
+/**
+ * A lens mode as the serialized `SemanticFlow` says it: `own` and `read` are marked, and a
+ * writable borrow, or a mode no constraint has decided, is absent.
+ */
+export const serializedLensMode = (mode: Ty): { lensMode?: 'read' | 'own' } =>
+    mode.tag !== 'con'
+        ? {}
+        : mode.name === OWN_LENS_NAME
+          ? { lensMode: 'own' }
+          : mode.name === READ_LENS_NAME
+            ? { lensMode: 'read' }
+            : {};
+/**
+ * A lens of the given mode. A `READ_LENS` is canonical: its write type is its read type and it
+ * is fixed. A mode still a meta is not canonicalized here; `resolve` does it once it is known.
+ */
 export const flow = (
     read: Ty,
     write: Ty,
     replaceable: Ty = REPLACEABLE,
-    owned: Ty = BORROWED_LENS,
+    lensMode: Ty = WRITE_LENS,
     effects: number = freshEffect(),
-): FlowTy => ({
-    tag: 'flow',
-    read,
-    write,
-    replaceable,
-    owned,
-    effects,
-});
+): FlowTy => {
+    const readOnly = lensMode.tag === 'con' && lensMode.name === READ_LENS_NAME;
+    return {
+        tag: 'flow',
+        read,
+        write: readOnly ? read : write,
+        replaceable: readOnly ? FIXED : replaceable,
+        lensMode,
+        effects,
+    };
+};
 /** Build a row of dependencies, absorbing a remainder that is already known. */
 export const needs = (entries: Need[], rest?: Ty): Ty => {
     if (rest?.tag === 'needs') return needs([...entries, ...rest.entries], rest.rest);
@@ -450,4 +489,37 @@ export const fn = (
     ...(isNothing(needed) ? {} : { needs: needed }),
     ...(throwsNothing(thrown) ? {} : { throws: thrown }),
 });
+/**
+ * A scheme's body and the types of its method requirements as one type. A use supplies the
+ * methods as it does its arguments, so they stand where parameters do.
+ */
+export const withMethods = (body: Ty, methods: readonly MethodRequirement[] | undefined): Ty =>
+    methods?.length
+        ? tuple(
+              body,
+              fn(
+                  methods.map((m) => plain(m.type)),
+                  plain(tuple()),
+              ),
+          )
+        : body;
+/** Take `withMethods` apart again. The first parameter of a method is its receiver. */
+export const splitMethods = (
+    whole: Ty,
+    methods: readonly MethodRequirement[] | undefined,
+): { body: Ty; constraints?: MethodRequirement[] } => {
+    if (!methods?.length) return { body: whole };
+    const taken = whole.tag === 'tuple' ? whole.items[1] : undefined;
+    if (whole.tag !== 'tuple' || taken?.tag !== 'fn')
+        throw new Error('Expected a type with its method requirements');
+    return {
+        body: whole.items[0]!,
+        constraints: methods.map(({ member }, i) => {
+            const type = (taken.args[i] as FlowTy & { tag: 'plain' }).value;
+            const receiver = type.tag === 'fn' ? type.args[0] : undefined;
+            if (receiver?.tag !== 'plain') throw new Error('A method requirement has no receiver');
+            return { receiver: receiver.value, member, type };
+        }),
+    };
+};
 export const mono = (body: Ty): Scheme => ({ quantified: [], body });

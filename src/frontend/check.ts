@@ -54,6 +54,7 @@ import type { EffectEntry } from '../effects.ts';
 import { importScheme } from '../core/ir-scheme.ts';
 import { lowerTypedProgram, lowerTypedUnit } from '../typed-ir/lower-typed.ts';
 import { finalizeConstants } from '../finalize-constants.ts';
+import { resolveMethodEvidence } from '../specialize/method-evidence.ts';
 import {
     nominalCase,
     type IRScheme,
@@ -360,6 +361,14 @@ export class Checker {
                 }
                 return entry;
             },
+        );
+    }
+    /** Method names required by already published values, for syntactic dependency edges. */
+    get methodClauses(): ReadonlyMap<string, readonly string[]> {
+        return new Map(
+            [...this.environment].flatMap(([name, { constraints }]) =>
+                constraints ? [[name, constraints.map((c) => c.member)] as const] : [],
+            ),
         );
     }
     get hostedImports(): IRScheme[] {
@@ -1014,8 +1023,12 @@ export class Checker {
             if (this.policy.plainBindings) ({ ast, plainBinders } = desugarPlain(ast));
             else {
                 const mut = findMut(ast);
-                if (mut !== undefined)
-                    throw new TypeDiagnostic('dual-only', mut, '`mut` needs dual mode');
+                if (mut)
+                    throw new TypeDiagnostic(
+                        'dual-only',
+                        mut.loc,
+                        `\`${mut.word}\` needs dual mode`,
+                    );
             }
             const inferencer = new Inferencer(
                 this.environment,
@@ -1272,8 +1285,17 @@ export class Checker {
         const signatures = named.map(({ ast, declaration }) =>
             this.signatureForRecovery(ast, declaration),
         );
-        const contract = ({ body, quantified, bounds, rows, callsOnce }: Scheme) =>
-            JSON.stringify(importScheme('contract', { body, quantified, bounds, rows, callsOnce }));
+        const contract = ({ body, quantified, bounds, rows, callsOnce, constraints }: Scheme) =>
+            JSON.stringify(
+                importScheme('contract', {
+                    body,
+                    quantified,
+                    bounds,
+                    rows,
+                    callsOnce,
+                    constraints,
+                }),
+            );
         type Result =
             | { checked: CheckedExpression }
             | { recovered: RecoveredSignature; error: TypeDiagnostic };
@@ -1333,11 +1355,13 @@ export function checkTypedFile(
     const { checker, expressions } = checkItems(file, environment, unitId, policy);
     return {
         program: finalizeConstants(
-            lowerTypedProgram(
-                expressions.map((e) => e.elaboration),
-                checker.imports,
-                checker.nominalTypes,
-                checker.platformSelection?.authority,
+            resolveMethodEvidence(
+                lowerTypedProgram(
+                    expressions.map((e) => e.elaboration),
+                    checker.imports,
+                    checker.nominalTypes,
+                    checker.platformSelection?.authority,
+                ),
             ),
         ),
         definitions: checker.definitions,
@@ -1391,15 +1415,16 @@ function checkItems(
     };
 }
 
-/** The offset of the first `mut` in a tree, which only dual mode accepts. */
-function findMut(tree: unknown): number | undefined {
+/** The first `mut` or `own` in a tree, which only dual mode accepts, and the word it is. */
+function findMut(tree: unknown): { loc: number; word: 'mut' | 'own' } | undefined {
     if (!tree || typeof tree !== 'object') return undefined;
-    if (Array.isArray(tree)) return tree.map(findMut).find((loc) => loc !== undefined);
-    const node = tree as { mut?: boolean; loc?: number; pat?: { loc?: number } };
-    if (node.mut === true) return node.loc ?? node.pat?.loc ?? NOWHERE;
+    if (Array.isArray(tree)) return tree.map(findMut).find((found) => found !== undefined);
+    const node = tree as { mut?: boolean; own?: boolean; loc?: number; pat?: { loc?: number } };
+    const word = node.mut === true ? 'mut' : node.own === true ? 'own' : undefined;
+    if (word) return { loc: node.loc ?? node.pat?.loc ?? NOWHERE, word };
     return Object.values(node)
         .map(findMut)
-        .find((loc) => loc !== undefined);
+        .find((found) => found !== undefined);
 }
 
 function project(

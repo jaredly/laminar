@@ -12,7 +12,7 @@ const reporting = `fn connection(n, closed) ~{
     lens fd <- n + 0
     chanSend(closed, dup(~fd))
 }
-fn double(mut ~conn) { conn := dup(~conn) * 2
+fn double(own ~conn) { conn := dup(~conn) * 2
     () }
 `;
 

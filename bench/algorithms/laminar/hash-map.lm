@@ -1,18 +1,18 @@
 // Linear probing: slots (status, key, value), 0 empty / 1 live / 2 tombstone.
-fn status(i, ~slots) { let (s, _, _) = ~slots[i]
+fn status(i, mut ~slots) { let (s, _, _) = ~slots[i]
  dup(~s) }
-fn slotKey(i, ~slots) { let (_, k, _) = ~slots[i]
+fn slotKey(i, mut ~slots) { let (_, k, _) = ~slots[i]
  dup(~k) }
-fn slotValue(i, ~slots) { let (_, _, v) = ~slots[i]
+fn slotValue(i, mut ~slots) { let (_, _, v) = ~slots[i]
  dup(~v) }
-fn locate(key, i, steps, tomb, ~slots) {
+fn locate(key, i, steps, tomb, mut ~slots) {
     if steps == Vector.size(~slots) then tomb else {
         let s = status(i, ~slots)
         if s == 0 then (if tomb >= 0 then tomb else i) else if s == 1 && slotKey(i, ~slots) == key then i else locate(key, (i + 1) % Vector.size(~slots), steps + 1, (if s == 2 && tomb < 0 then i else tomb), ~slots)
     }
 }
-fn find(key, ~slots) { locate(key, (key * 17) % Vector.size(~slots), 0, -1, ~slots) }
-fn rehash(i, ~old, ~next) {
+fn find(key, mut ~slots) { locate(key, (key * 17) % Vector.size(~slots), 0, -1, ~slots) }
+fn rehash(i, mut ~old, mut ~next) {
     if i == Vector.size(~old) then () else {
         if status(i, ~old) == 1 then {
             let k = slotKey(i, ~old)
@@ -23,13 +23,13 @@ fn rehash(i, ~old, ~next) {
         rehash(i + 1, ~old, ~next)
     }
 }
-fn grow(~slots) {
+fn grow(mut ~slots) {
     let mut next = Vector.array(Vector.size(~slots) * 2, (0, 0, 0))
     rehash(0, ~slots, ~next)
     slots := next
     ()
 }
-fn operate(code, ~slots, ~count) {
+fn operate(code, mut ~slots, mut ~count) {
     let op = code % 3
     let key = (code / 3) % 23
     let value = code / 69
@@ -52,13 +52,13 @@ fn operate(code, ~slots, ~count) {
         old
     }
 }
-fn trace(i, ~ops, ~out, ~slots, ~count) {
+fn trace(i, mut ~ops, mut ~out, mut ~slots, mut ~count) {
     if i == Vector.size(~ops) then () else {
         out[i] := dup(operate(dup(~ops[i]), ~slots, ~count))
         trace(i + 1, ~ops, ~out, ~slots, ~count)
     }
 }
-fn kernel(~ops) {
+fn kernel(mut ~ops) {
     let mut slots = Vector.array(8, (0, 0, 0))
     let mut count = 0
     let mut out = Vector.array(Vector.size(~ops), 0)
@@ -66,7 +66,7 @@ fn kernel(~ops) {
     let d = digest(0, ~out, 0)
     (out, d)
 }
-fn batch(b, ~ops, acc) {
+fn batch(b, mut ~ops, acc) {
     if b == 1 then {
         let (out, d) = kernel(~ops)
         (out, (acc + d) % 1000000007)

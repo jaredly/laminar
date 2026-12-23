@@ -92,7 +92,7 @@ fn row(
     background: Rgb,
     foreground: Rgb,
     accent: Option(Rgb),
-    ~canvas: ~Canvas,
+    mut ~canvas: mut ~Canvas,
 ) {
     if x >= width then { () } else {
         let color = choose(
@@ -133,7 +133,7 @@ fn rows(
     background: Rgb,
     foreground: Rgb,
     accent: Option(Rgb),
-    ~canvas: ~Canvas,
+    mut ~canvas: mut ~Canvas,
 ) {
     if y >= height then { () } else {
         row(
@@ -164,7 +164,7 @@ fn rows(
     }
 }
 
-fn main(config, ~canvas) {
+fn main(config, mut ~canvas) {
     let Config.{background, foreground, accent, mode, width, height, repeats, border, title: _} = config
     try {
         rows(

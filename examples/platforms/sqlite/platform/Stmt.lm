@@ -12,28 +12,28 @@ import Sql
 type resource Stmt
 
 impl Stmt {
-    hosted prepare        :: (~Db, String)             ={Db.Error, !Sql.Read}> mut Stmt
+    hosted prepare        :: (mut ~Db, String)             ={Db.Error, !Sql.Read}> mut Stmt
     // Binding indexes are 1-based. Bindings survive `reset`; an unbound parameter is NULL.
-    hosted bindNull       :: (~Stmt, Int)              ={Db.Error, !Sql.Read}> ()
-    hosted bindInt        :: (~Stmt, Int, Int)         ={Db.Error, !Sql.Read}> ()
-    hosted bindFloat      :: (~Stmt, Int, Float)       ={Db.Error, !Sql.Read}> ()
-    hosted bindText       :: (~Stmt, Int, String)      ={Db.Error, !Sql.Read}> ()
-    hosted bindBlob       :: (~Stmt, Int, mut Vector(U8)) ={Db.Error, !Sql.Read}> ()
-    hosted parameterCount :: (~Stmt)                   ={!Sql.Read}> Int
+    hosted bindNull       :: (mut ~Stmt, Int)              ={Db.Error, !Sql.Read}> ()
+    hosted bindInt        :: (mut ~Stmt, Int, Int)         ={Db.Error, !Sql.Read}> ()
+    hosted bindFloat      :: (mut ~Stmt, Int, Float)       ={Db.Error, !Sql.Read}> ()
+    hosted bindText       :: (mut ~Stmt, Int, String)      ={Db.Error, !Sql.Read}> ()
+    hosted bindBlob       :: (mut ~Stmt, Int, mut Vector(U8)) ={Db.Error, !Sql.Read}> ()
+    hosted parameterCount :: (mut ~Stmt)                   ={!Sql.Read}> Int
     // True when a row is available, false when the statement is done.
-    hosted step           :: (~Stmt)                   ={Db.Error, !Sql.Write}> Bool
-    hosted columnCount    :: (~Stmt)                   ={!Sql.Read}> Int
-    hosted columnName     :: (~Stmt, Int)              ={Db.Error, !Sql.Read}> String
+    hosted step           :: (mut ~Stmt)                   ={Db.Error, !Sql.Write}> Bool
+    hosted columnCount    :: (mut ~Stmt)                   ={!Sql.Read}> Int
+    hosted columnName     :: (mut ~Stmt, Int)              ={Db.Error, !Sql.Read}> String
     // 1 integer, 2 float, 3 text, 4 blob, 5 null (SQLite's storage classes). Columns are 0-based.
-    hosted columnType     :: (~Stmt, Int)              ={Db.Error, !Sql.Read}> Int
+    hosted columnType     :: (mut ~Stmt, Int)              ={Db.Error, !Sql.Read}> Int
     // Typed reads are strict: the column must hold that storage class. The one conversion is
     // `columnText` on an integer, which gives its exact decimal text (the way to carry a 64-bit
     // value across ts-node); `columnFloat` also accepts an integer.
-    hosted columnInt      :: (~Stmt, Int)              ={Db.Error, !Sql.Read}> Int
-    hosted columnFloat    :: (~Stmt, Int)              ={Db.Error, !Sql.Read}> Float
-    hosted columnText     :: (~Stmt, Int)              ={Db.Error, !Sql.Read}> String
-    hosted columnBlob     :: (~Stmt, Int)              ={Db.Error, !Sql.Read}> mut Vector(U8)
-    hosted reset          :: (~Stmt)                   ={!Sql.Read}> ()
+    hosted columnInt      :: (mut ~Stmt, Int)              ={Db.Error, !Sql.Read}> Int
+    hosted columnFloat    :: (mut ~Stmt, Int)              ={Db.Error, !Sql.Read}> Float
+    hosted columnText     :: (mut ~Stmt, Int)              ={Db.Error, !Sql.Read}> String
+    hosted columnBlob     :: (mut ~Stmt, Int)              ={Db.Error, !Sql.Read}> mut Vector(U8)
+    hosted reset          :: (mut ~Stmt)                   ={!Sql.Read}> ()
     hosted finalize       :: (mut Stmt)                => ()
 
     // Owns an already-prepared statement and finalizes it when the lens ends, including

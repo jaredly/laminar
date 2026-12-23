@@ -284,7 +284,7 @@ impl Outer {
 impl Counter {
     fn zero() 0
     const constant = 1
-    fn bump(~c) { c := !c + 1 }
+    fn bump(mut ~c) { c := !c + 1 }
 }`);
         expect(lookup(checker, 'Counter', 'zero')).toEqual({
             code: 'method-not-callable',
@@ -477,9 +477,9 @@ Runner.(3).run(fn (n) { n + 1 })`),
     it('returns a lens from a method, borrowing and restoring its arguments', () => {
         const source = (which: boolean) => `type Flag := Bool
 impl Flag {
-    fn pick(Flag.(f), ~a, ~b) ~{ match f { true -> a; false -> b } }
+    fn pick(Flag.(f), mut ~a, mut ~b) ~{ match f { true -> a; false -> b } }
 }
-fn choose(f: Flag, ~a, ~b) ~{ f.pick(~a, ~b) }
+fn choose(f: Flag, mut ~a, mut ~b) ~{ f.pick(~a, ~b) }
 { let mut x = 1
   let mut y = 2
   choose(Flag.(${which}), ~x, ~y) := 9

@@ -72,12 +72,12 @@ impl Http {
     }
 
     // `%` binds more loosely than `+` in Laminar, so every remainder below is parenthesized.
-    fn put(at: Int, value: Int, ~out: ~Vector(U8)): () {
+    fn put(at: Int, value: Int, mut ~out: mut ~Vector(U8)): () {
         out[at] := U8.fromInteger(value)
         ()
     }
 
-    fn fill(chars: List(Char), at: Int, ~out: ~Vector(U8)): () {
+    fn fill(chars: List(Char), at: Int, mut ~out: mut ~Vector(U8)): () {
         match chars {
             [] -> ()
             [char, ...rest] -> {
@@ -107,8 +107,8 @@ impl Http {
 
     // The text a body holds. Bytes that are not well-formed UTF-8 (overlong forms, surrogates,
     // truncated sequences, values above U+10FFFF) are `BadRequest`.
-    decode :: (~Vector(U8)) ={Error}> String
-    fn decode(~bytes) {
+    decode :: (mut ~Vector(U8)) ={Error}> String
+    fn decode(mut ~bytes) {
         try {
             decodeFrom(0, ~bytes, "")
         } catch {
@@ -116,14 +116,14 @@ impl Http {
         }
     }
 
-    fn byteAt(i: Int, ~bytes: ~Vector(U8)): Int { Int.fromInteger(dup(~bytes[i])) }
+    fn byteAt(i: Int, mut ~bytes: mut ~Vector(U8)): Int { Int.fromInteger(dup(~bytes[i])) }
 
-    fn continuation(i: Int, ~bytes: ~Vector(U8)): Int {
+    fn continuation(i: Int, mut ~bytes: mut ~Vector(U8)): Int {
         let b = byteAt(i, ~bytes)
         if b >= 128 && b < 192 then { b - 128 } else { panic("not a continuation byte") }
     }
 
-    fn decodeFrom(i: Int, ~bytes: ~Vector(U8), acc: String): String {
+    fn decodeFrom(i: Int, mut ~bytes: mut ~Vector(U8), acc: String): String {
         if i == Vector.size(~bytes) then { acc } else {
             let b0 = byteAt(i, ~bytes)
             if b0 < 128 then {

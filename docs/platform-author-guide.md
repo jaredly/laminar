@@ -627,7 +627,7 @@ taught about writing one:
 - **Scope resources with ownership-taking lens producers.** Prepare first, then pass the owned
   resource to a producer: `let s = ~Stmt.scoped(Stmt.prepare(~db, sql))`. The producer uses
   `lens s <- stmt` and calls `finalize(s)` in its cleanup body, so scope exit and checked errors
-  finalize the statement automatically. Because the producer takes `mut Stmt`, not `~Db`, it retains
+  finalize the statement automatically. Because the producer takes `mut Stmt`, not `mut ~Db`, it retains
   no database borrow: the database stays usable and multiple statement lenses compose directly.
   There is no need for callback helpers for one, two or more statements. This does not enforce the
   parent lifetime statically; keep statements inside the connection's lifetime, and the host detects
@@ -644,7 +644,7 @@ taught about writing one:
   sqlite tests copy the platform and make it lie: an extra operation that spells a consuming call as a
   borrow, or an adapter that forgets to release. Each case must come out as documented misuse or a
   reported leak, never a crash.
-- **A contract that lends a resource restates its signature.** An application's `main :: (~Db) ...`
+- **A contract that lends a resource restates its signature.** An application's `main :: (mut ~Db) ...`
   must repeat the contract's thrown-error row exactly (stage-0 finding F4) and, so that a mismatch is
   reported in the application's own text, be annotated (finding R1).
 - **Vendored C sources go through the assembler's include scanner.** The C assembly accepts only
@@ -676,7 +676,7 @@ entry* (what a host may pass in, how often it may enter) is the compiler's.
   `single` stays the default. A `c-native` executable can also be repeatable: its linked host owns
   `main` and decides when to enter. Repeatable Go products and other repeatable executables are
   rejected with `platform/entry-policy`. A fatal outcome still poisons a native instance.
-- **The wrapper takes a borrowed handle, not a resource.** `fn platformHandle(~db, request) { ... }`
+- **The wrapper takes a borrowed handle, not a resource.** `fn platformHandle(mut ~db, request) { ... }`
   accepts a `~R` parameter at the top level and nothing else resource-shaped: `mut R` parameters, resources
   in records or error payloads and resource results stay `boundary/resource-placement`. The host passes
   the `uint64` handle (`bigint` on ts-node); the program sees an ordinary lens over a cell that exists
@@ -1002,30 +1002,30 @@ hosted operation), and the generated declarations repeat the mode on each parame
 | `(Pt) => Pt` shared | Pass and keep freely; the same object may come back |
 | `(mut Bag) => Int` owned argument | The callee takes the very object and may mutate it. **Ownership transfers: do not use `bag` again** unless the call returns it. ABI 1/2 copied on entry; ABI 3 does not |
 | `=> mut Bag` owned result | The host is its sole owner |
-| `(~Pt) => ()` borrowed argument | Lend a place, then end it. See below |
-| `(~Canvas)` borrowed resource | The bare `bigint` handle, call-scoped, exactly as under ABI 2 |
-| `mut ~x` owned lens, `=> ~T` lens result, function values, open generics, dependency rows | Still rejected with a `boundary/*` code that names the alternative |
+| `(mut ~Pt) => ()` borrowed argument | Lend a place, then end it. See below |
+| `(mut ~Canvas)` borrowed resource | The bare `bigint` handle, call-scoped, exactly as under ABI 2 |
+| `own ~x` owned lens, `=> ~T` lens result, a read-only `~T` argument, function values, open generics, dependency rows | Still rejected with a `boundary/*` code that names the alternative |
 
-A borrowed non-resource argument (`~T`, `T` with equal read and write types and a replaceable place) is a
+A borrowed non-resource argument (`mut ~T`, `T` with equal read and write types and a replaceable place) is a
 call-scoped place of storage. The host lends one with `values.borrow(value)`, which holds the very value (no copy),
 and ends it with `values.finish(place)`, which returns the restored owner: the lent value or the whole replacement
 the callee wrote. Record updates rebuild the path, so use the result of `finish`, not the object you lent. A place can
 be lent again for any number of calls.
 
 ```laminar
-nudge :: (~Pt) => ()
-fn nudge(~p) { p.x := p.x + 10
+nudge :: (mut ~Pt) => ()
+fn nudge(mut ~p) { p.x := p.x + 10
  () }
 ```
 
 ```ts
-const place = program.values.borrow(point);   // lend `point` as a `~Pt`
+const place = program.values.borrow(point);   // lend `point` as a `mut ~Pt`
 program.nudge(place);                          // the callee reads and updates the place
 const moved = program.values.finish(place);    // the restored owner; use this, not `point`
 // values.move(place) instead takes the value out and leaves the place empty (do not finish it afterwards)
 ```
 
-A hosted operation that takes `~T` receives the program's lens as `LmBorrow<T>` and uses `peek()` and `replace(v)`.
+A hosted operation that takes `mut ~T` receives the program's lens as `LmBorrow<T>` and uses `peek()` and `replace(v)`.
 It must not keep the place past the call or finish it: the program ends it, as for any call, so a scoped lens's
 cleanup (a producer's closing action) runs after the host returns, on success and on a checked or fatal failure.
 Call `finish` for a borrow on success and on failure alike, so the lender is restored. Checked errors keep today's
@@ -1384,7 +1384,7 @@ requires {
     title :: String
     fps :: U32
     init :: () ={![]}> State
-    step :: (~State, Input) ={![]}> ()
+    step :: (mut ~State, Input) ={![]}> ()
     draw :: (State) ={!Draw.Draw}> ()
     done :: (State) ={![]}> Bool
 }
@@ -1403,11 +1403,11 @@ exposes [Draw, Input, Driver]
   returns, then releases it. This shape also works for browsers, where the
   page cannot block its main thread. ABI 2 copies `State` at each crossing; extending retained
   values to C is a separate follow-up.
-- **`step` mutates through a lens; `draw` and `done` read a value.** `step :: (~State, Input)` takes
+- **`step` mutates through a lens; `draw` and `done` read a value.** `step :: (mut ~State, Input)` takes
   a borrowed lens and returns `()`, so an application changes fields in place (`state.leftY := ...`,
   `dup(~state.field)` for repeated reads) without rebuilding the record each frame. `draw` and
-  `done` take an ordinary `State` because drawing must not mutate it (a read-only lens mode is a
-  follow-up). The driver holds an owned mutable local (`dup(init())` / `dup(model)`), lends `~state`
+  `done` take an ordinary `State`, so the driver copies it with `dup(~state)`; a read-only `~State`
+  parameter would let them read the lens instead, and is the cleaner signature for a renderer. The driver holds an owned mutable local (`dup(init())` / `dup(model)`), lends `~state`
   to `step`, then duplicates the value for `draw` and `done`; the lens borrow ends before those
   reads. The lens is entirely inside the program: the exported wrappers still take and return
   `State` by value, so the boundary is unchanged. Applications are dual-mode (`// laminar: dual`)

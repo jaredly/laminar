@@ -53,8 +53,8 @@ fn connection(listener) ~{
     lens fd <- accept(listener)
     closeHandle(fd)
 }
-fn peek(~conn) { recv(dup(~conn)) }
-fn handle(text, mut ~conn) {
+fn peek(mut ~conn) { recv(dup(~conn)) }
+fn handle(text, own ~conn) {
     let request = peek(~conn)
     let _ = request
     send(dup(~conn), text)
@@ -70,8 +70,8 @@ fn connection(listener) ~{
     lens c <- Conn.(accept(listener))
     finish(c)
 }
-fn peek(~c) {match ~c {Conn.(fd) -> recv(dup(~fd))}}
-fn end(mut ~c) {let _ = peek(~c)
+fn peek(mut ~c) {match ~c {Conn.(fd) -> recv(dup(~fd))}}
+fn end(own ~c) {let _ = peek(~c)
     ()}
 `;
 // The fixture closes best effort and gives its fallible entry an explicit result boundary.
@@ -158,8 +158,10 @@ it('does not move a lens that something still borrows', () => {
 
 it('keeps borrowed lenses where they are', () => {
     // a lens argument
-    expect(code(`${net}fn f(~c) { spawn(fn () { handle("a", ~c) }) }\n0`)).toBe('borrowed-capture');
-    expect(code(`${net}fn f(~c) { handle("a", ~c) }\n0`)).toBe('borrowed-lens-move');
+    expect(code(`${net}fn f(mut ~c) { spawn(fn () { handle("a", ~c) }) }\n0`)).toBe(
+        'borrowed-capture',
+    );
+    expect(code(`${net}fn f(mut ~c) { handle("a", ~c) }\n0`)).toBe('borrowed-lens-move');
     // a lens into someone else's storage
     expect(program('let mut n = 1\n handle("a", ~n)\n n')).toBe('borrowed-lens-move');
     expect(program('let mut n = 1\n spawn(fn () { peek(~n)\n () })\n n')).toBe('borrowed-capture');
@@ -170,7 +172,7 @@ it('keeps borrowed lenses where they are', () => {
     ).toBe('borrowed-capture');
     // a producer that borrows a lens returns a borrowed one
     const through =
-        'fn through(~listener) ~{lens fd <- accept(dup(~listener))\n closeHandle(fd)}\n';
+        'fn through(mut ~listener) ~{lens fd <- accept(dup(~listener))\n closeHandle(fd)}\n';
     expect(
         program('let mut l = 1\n let c = ~through(~l)\n handle("a", ~c)\n 0', net + through),
     ).toBe('borrowed-lens-move');
@@ -189,7 +191,7 @@ it('will not move an empty lens', () => {
             'let conn = ~connection(1)\n spawn(fn () { let a = peek(~conn)\n let n = conn\n () })\n 0',
         ),
     ).toBe('unrestored-lens');
-    expect(code(`${net}fn drain(mut ~c) { let n = c\n n }\n0`)).toBe('unrestored-lens');
+    expect(code(`${net}fn drain(own ~c) { let n = c\n n }\n0`)).toBe('unrestored-lens');
 });
 
 it('moves on one branch and ends at the edge of the others', () => {
@@ -214,7 +216,7 @@ it('checks what the new holder leaves for the producer', () => {
     );
     expect(
         code(
-            `${net}spoil :: (mut ~String) => ()\nfn spoil(mut ~c) { c := "no" }\n{let conn = ~connection(1)\n spoil(~conn)\n 0}`,
+            `${net}spoil :: (own ~String) => ()\nfn spoil(own ~c) { c := "no" }\n{let conn = ~connection(1)\n spoil(~conn)\n 0}`,
         ),
     ).toBe('type-mismatch');
 });
@@ -326,7 +328,7 @@ it('drops callback evidence when a lens call may replace the function', () => {
     const use = (bind: string) =>
         code(`${conn}fn run(mut f) { f() }
 fn maybe(mut f) { if true then f() else 0 }
-fn clobber(~f) { f := maybe }
+fn clobber(mut ~f) { f := maybe }
 {
     ${bind}
     let mut c = Conn.(1)
@@ -472,7 +474,7 @@ it('does not let a linear closure pose as an ordinary one', () => {
 
 it('borrows through a parameter unless a declaration says it takes ownership', () => {
     const each = (declaration: string, after: string, use = '') =>
-        code(`${net}fn drain(mut ~c) { handle("a", ~c) }
+        code(`${net}fn drain(own ~c) { handle("a", ~c) }
 ${declaration}
 fn each(${declaration ? 'mut listener' : 'listener'}, mut handler) {
     let conn = ~connection(listener)
@@ -484,29 +486,31 @@ try {${use}
     // unannotated, the call borrows, so the connection is still here afterwards
     expect(each('', 'peek(~conn)\n ()')).toBe('ok');
     expect(each('', '()', 'each(1, drain)')).toBe('lens-ownership-mismatch');
-    const owned = 'each :: (mut Int, mut (mut ~Int) => ()) => ()';
+    const owned = 'each :: (mut Int, mut (own ~Int) => ()) => ()';
     expect(each(owned, '()', 'each(1, drain)')).toBe('ok');
     expect(each(owned, 'peek(~conn)\n ()')).toBe('use-after-move');
 });
 
 it('reads a declared result as owned exactly when no lens is borrowed', () => {
-    const through = 'fn through(~x) ~{lens v <- dup(~x)\n x := v}';
-    expect(code(`through :: (~Int) => ~Int\n${through}\n0`)).toBe('ok');
+    const through = 'fn through(mut ~x) ~{lens v <- dup(~x)\n x := v}';
+    expect(code(`through :: (mut ~Int) => mut ~Int\n${through}\n0`)).toBe('ok');
     const made = 'fn made(mut x) ~{lens v <- x\n let _ = v\n () }';
     const moved = '{let h = ~made(1)\n handle("a", ~h)\n 0}';
-    expect(code(`${net}made :: (mut Int) => mut ~Int\n${made}\n${moved}`)).toBe('ok');
+    expect(code(`${net}made :: (mut Int) => own ~Int\n${made}\n${moved}`)).toBe('ok');
     // The written ownership has to be the one the parameters give.
-    expect(code(`${net}made :: (mut Int) => ~Int\n${made}\n0`)).toBe('lens-ownership-mismatch');
-    expect(code(`through :: (~Int) => mut ~Int\n${through}\n0`)).toBe('lens-ownership-mismatch');
+    expect(code(`${net}made :: (mut Int) => mut ~Int\n${made}\n0`)).toBe('lens-ownership-mismatch');
+    expect(code(`through :: (mut ~Int) => own ~Int\n${through}\n0`)).toBe(
+        'lens-ownership-mismatch',
+    );
 });
 
 it('moves owned lenses through recursion and nested producers', () => {
     expect(
         code(
-            `${net}fn drain(n, mut ~c) { if n == 0 then handle("a", ~c) else drain(n - 1, ~c) }\n0`,
+            `${net}fn drain(n, own ~c) { if n == 0 then handle("a", ~c) else drain(n - 1, ~c) }\n0`,
         ),
     ).toBe('ok');
-    const wrap = 'fn wrap(mut ~c) ~c\n';
+    const wrap = 'fn wrap(own ~c) ~c\n';
     expect(
         program(
             'let conn = ~connection(1)\n let w = ~wrap(~conn)\n spawn(fn () { handle("a", ~w) })\n 0',
@@ -547,7 +551,7 @@ it('runs a move on the reference evaluator', () => {
 
 it('verifies in typed IR that each owned lens ends exactly once', () => {
     const source = `// laminar: dual
-${net}fn choose(flag, mut ~c) { if flag then handle("a", ~c) else () }
+${net}fn choose(flag, own ~c) { if flag then handle("a", ~c) else () }
 { try {choose(true, ~connection(1))} catch {_ -> ()} }`;
     const forged = (edit: (cleanup: { kind: string }[]) => void) => {
         const program = structuredClone(

@@ -16,104 +16,128 @@ File {
 TopItem {
     header:HeaderItem -> header
     item:ImportItem -> item
-    [" " "test" ["\"" name:chars] body:Linear] -> ({type: "test", name: name.text, body, loc: node.loc})
-    [" " "rejects" ["\"" code:chars] items:RejectedItems] -> ({type: "rejects", code: code.text, items, loc: node.loc})
-    [" " "rejects" ["\"" code:chars] ["\"" message:chars] items:RejectedItems] -> ({type: "rejects", code: code.text, message: message.text, items, loc: node.loc})
+    @test_declaration [" " "test" ["\"" name:chars] body:Linear] -> ({type: "test", name: name.text, body, loc: node.loc})
+    @rejects_declaration [" " "rejects" ["\"" code:chars] items:RejectedItems] -> ({type: "rejects", code: code.text, items, loc: node.loc})
+    @rejects_declaration [" " "rejects" ["\"" code:chars] ["\"" message:chars] items:RejectedItems] -> ({type: "rejects", code: code.text, message: message.text, items, loc: node.loc})
     item:FileItem -> item
 }
 
 ImportItem {
-    [" " "import" path:ImportPath] -> ({type: "import", path, loc: node.loc})
-    [" " "import" path:ImportPath "as" alias:id] -> ({type: "import", path, alias, loc: node.loc})
-    [" " "import" path:ImportPath "exposing" exposing:Exposures] -> ({type: "import", path, exposing, loc: node.loc})
-    [" " "import" path:ImportPath "as" alias:id "exposing" exposing:Exposures] -> ({type: "import", path, alias, exposing, loc: node.loc})
+    @import_declaration [" " "import" path:ImportPath] -> ({type: "import", path, loc: node.loc})
+    @import_declaration [" " "import" path:ImportPath "as" alias:id] -> ({type: "import", path, alias, loc: node.loc})
+    @import_declaration [" " "import" path:ImportPath "exposing" exposing:Exposures] -> ({type: "import", path, exposing, loc: node.loc})
+    @import_declaration [" " "import" path:ImportPath "as" alias:id "exposing" exposing:Exposures] -> ({type: "import", path, alias, exposing, loc: node.loc})
 }
 ImportPath {
-    name:id -> name.text
-    ["" ...parts:ImportPathToken] -> parts.join("")
+    @import_path name:id -> name.text
+    @import_path ["" ...parts:ImportPathToken] -> parts.join("")
 }
 ImportPathToken {
     text:id -> text.text
     text:op -> text.text
 }
 Exposures {
-    ["[," ...names:id] -> names
+    @exposed_names ["[," ...names:id] -> names
     ["[" name:id] -> [name]
     ["["] -> []
 }
 
+// The type of a signature that ends in a `where` clause. The clause comes after the innermost
+// result, as spaced types lex as one flat list, so this repeats the alternatives of `Type` that take
+// the rest of one. Elsewhere, and where no clause follows, `where` is an ordinary name.
+ConstrainedType {
+    @function_type [" " ["(," ...args:Type] "=>" ...body:*ConstrainedType] -> ({ann: {type: "fn", args, body: body.ann, loc: node.loc} as Type, constraints: body.constraints})
+    @function_type [" " ["(," ...args:Type] ["" "=" needs:Needs ">"] ...body:*ConstrainedType] -> ({ann: {type: "fn", args, needs, body: body.ann, loc: node.loc} as Type, constraints: body.constraints})
+    @modified_type [" " "mut" ...value:*ConstrainedType] -> ({ann: mutType(value.ann, node.loc), constraints: value.constraints})
+    @modified_type [" " "own" ...value:*ConstrainedType] -> ({ann: ownType(value.ann, node.loc), constraints: value.constraints})
+    @modified_type [" " "once" ...value:*ConstrainedType] -> ({ann: kinded(value.ann, "once"), constraints: value.constraints})
+    @modified_type [" " "linear" ...value:*ConstrainedType] -> ({ann: kinded(value.ann, "linear"), constraints: value.constraints})
+    [" " ann:Type "where" constraints:WhereClause] -> ({ann, constraints})
+}
+WhereClause {
+    @where_clause ["[," ...items:MethodConstraint] -> items
+    @where_clause ["[\n" ...items:MethodConstraint] -> items
+    ["[" one:MethodConstraint] -> [one]
+    ["["] -> []
+}
+MethodConstraint {
+    @method_constraint [" " [":" ["" receiver:id "." member:id] ["(," ...args:Type]] "=>" ...body:*Type] -> ({receiver: {type: "id", text: receiver.text, loc: receiver.loc} as Type, member, ann: {type: "fn", args, body, loc: node.loc} as Type, loc: node.loc})
+    @method_constraint [" " [":" ["" receiver:id "." member:id] ["(," ...args:Type]] ["" "=" needs:Needs ">"] ...body:*Type] -> ({receiver: {type: "id", text: receiver.text, loc: receiver.loc} as Type, member, ann: {type: "fn", args, needs, body, loc: node.loc} as Type, loc: node.loc})
+    @method_constraint [":" ["" receiver:id "." member:id] ann:Type] -> ({receiver: {type: "id", text: receiver.text, loc: receiver.loc} as Type, member, ann, loc: node.loc})
+}
 FileItem {
-    [" " "effect" name:id] -> ({type: "type-alias", name, alias: {type: "tuple", items: [], loc: node.loc}, effectDeclaration: true, loc: node.loc})
-    [" " "hosted" name:id "::" ...ann:*Type] -> ({type: "decl", name, ann, hosted: true, loc: node.loc})
-    [" " name:id "::" ...ann:*Type] -> ({type: "decl", name, ann, loc: node.loc})
+    @effect_declaration [" " "effect" name:id] -> ({type: "type-alias", name, alias: {type: "tuple", items: [], loc: node.loc}, effectDeclaration: true, loc: node.loc})
+    @signature_declaration [" " "hosted" name:id "::" ...ann:*Type] -> ({type: "decl", name, ann, hosted: true, loc: node.loc})
+    @signature_declaration [" " name:id "::" ...signature:*ConstrainedType] -> ({type: "decl", name, ...signature, loc: node.loc})
+    @signature_declaration [" " name:id "::" ...ann:*Type] -> ({type: "decl", name, ann, loc: node.loc})
     decl:TypeDecl -> decl
     impl:ImplItem -> impl
-    [" " "derive" name:id ["{\n" ...clauses:DeriveClause]] -> ({type: "derive", name, clauses, loc: node.loc})
+    @derive_declaration [" " "derive" name:id ["{\n" ...clauses:DeriveClause]] -> ({type: "derive", name, clauses, loc: node.loc})
     [" " "derive" name:id ["{" one:DeriveClause]] -> ({type: "derive", name, clauses: [one], loc: node.loc})
     [" " "derive" name:id ["{"]] -> ({type: "derive", name, clauses: [], loc: node.loc})
-    [" " "derive" name:id] -> ({type: "derive", name, clauses: [], loc: node.loc})
+    @derive_declaration [" " "derive" name:id] -> ({type: "derive", name, clauses: [], loc: node.loc})
     // `const` means something only at the start of an item, so it is not reserved.
-    [" " "const" name:id "=" ...value:*Linear] -> ({type: "const", name, value, loc: node.loc})
+    @const_declaration [" " "const" name:id "=" ...value:*Linear] -> ({type: "const", name, value, loc: node.loc})
     linear:Linear -> linear
 }
 
 // `impl` means something only at the start of an item, so it is not reserved. Expressions
 // and unnamed functions parse here, so that the checker can say why they are refused.
 ImplItem {
-    [" " "impl" name:id ["{\n" ...items:FileItem]] -> ({type: "impl", name, items, loc: node.loc})
-    [" " "impl" name:id ["{" one:FileItem]] -> ({type: "impl", name, items: [one], loc: node.loc})
+    @impl_declaration [" " "impl" name:id ["{\n" ...items:FileItem]] -> ({type: "impl", name, items, loc: node.loc})
+    @impl_declaration [" " "impl" name:id ["{" one:FileItem]] -> ({type: "impl", name, items: [one], loc: node.loc})
     [" " "impl" name:id ["{"]] -> ({type: "impl", name, items: [], loc: node.loc})
 }
 
 // One clause of a `derive` block. Stage 2 recognizes `wire` only.
 DeriveClause {
-    [" " "wire" ...target:*Type] -> ({type: "wire", target, loc: node.loc})
+    @wire_clause [" " "wire" ...target:*Type] -> ({type: "wire", target, loc: node.loc})
 }
 
 // The items of a `rejects` block, the last of which the checker must refuse.
 RejectedItems {
-    ["{\n" ...items:FileItem] -> items
-    ["{" one:FileItem] -> [one]
+    @rejected_items ["{\n" ...items:FileItem] -> items
+    @rejected_items ["{" one:FileItem] -> [one]
 }
 
 // Both spellings build the same AST. Angle brackets must attach to the name.
 TypeParams:Id[] {
-    ["(," ...args:id] -> args
-    ["<," ...args:id] -> args
+    @type_parameters ["(," ...args:id] -> args
+    @type_parameters ["<," ...args:id] -> args
 }
 
 TypeArgs:Type[] {
-    ["(," ...args:Type] -> args
-    ["<," ...args:Type] -> args
+    @type_arguments ["(," ...args:Type] -> args
+    @type_arguments ["<," ...args:Type] -> args
 }
 
 TypeDecl {
     // A platform-owned resource: linear and opaque by construction, over a compiler-chosen
     // handle scalar. The backing is synthesized as the builtin `U64`; `invented` keeps a
     // source declaration named `U64` from shadowing it.
-    [" " "type" "resource" name:id] -> ({
+    @type_declaration [" " "type" "resource" name:id] -> ({
         type: "nominal",
         name,
         resource: true,
         backing: {type: "constr", name: {type: "id", text: "U64", invented: true, loc: node.loc}, loc: node.loc},
         loc: node.loc,
     })
-    [" " "type" name:id "=" ...alias:*Type] -> ({type: "type-alias", name, alias, loc: node.loc})
-    [" " "type" ["" name:id args:TypeParams] "=" ...alias:*Type] -> ({type: "type-alias", name, args, alias, loc: node.loc})
-    [" " "type" "linear" name:id "=" ...alias:*Type] -> ({type: "type-alias", name, alias, linear: true, loc: node.loc})
-    [" " "type" "linear" ["" name:id args:TypeParams] "=" ...alias:*Type] -> ({type: "type-alias", name, args, alias, linear: true, loc: node.loc})
-    [" " "type" name:id ":=" ...backing:*Type] -> ({type: "nominal", name, backing, loc: node.loc})
-    [" " "type" ["" name:id args:TypeParams] ":=" ...backing:*Type] -> ({type: "nominal", name, args, backing, loc: node.loc})
-    [" " "type" "linear" name:id ":=" ...backing:*Type] -> ({type: "nominal", name, backing, linear: true, loc: node.loc})
-    [" " "type" "linear" ["" name:id args:TypeParams] ":=" ...backing:*Type] -> ({type: "nominal", name, args, backing, linear: true, loc: node.loc})
-    [" " "type" "opaque" name:id "=" ...alias:*Type] -> ({type: "type-alias", name, alias, opaque: true, loc: node.loc})
-    [" " "type" "opaque" ["" name:id args:TypeParams] "=" ...alias:*Type] -> ({type: "type-alias", name, args, alias, opaque: true, loc: node.loc})
-    [" " "type" "linear" "opaque" name:id "=" ...alias:*Type] -> ({type: "type-alias", name, alias, linear: true, opaque: true, loc: node.loc})
-    [" " "type" "linear" "opaque" ["" name:id args:TypeParams] "=" ...alias:*Type] -> ({type: "type-alias", name, args, alias, linear: true, opaque: true, loc: node.loc})
-    [" " "type" "opaque" name:id ":=" ...backing:*Type] -> ({type: "nominal", name, backing, opaque: true, loc: node.loc})
-    [" " "type" "opaque" ["" name:id args:TypeParams] ":=" ...backing:*Type] -> ({type: "nominal", name, args, backing, opaque: true, loc: node.loc})
-    [" " "type" "linear" "opaque" name:id ":=" ...backing:*Type] -> ({type: "nominal", name, backing, linear: true, opaque: true, loc: node.loc})
-    [" " "type" "linear" "opaque" ["" name:id args:TypeParams] ":=" ...backing:*Type] -> ({type: "nominal", name, args, backing, linear: true, opaque: true, loc: node.loc})
+    @type_declaration [" " "type" name:id "=" ...alias:*Type] -> ({type: "type-alias", name, alias, loc: node.loc})
+    @type_declaration [" " "type" ["" name:id args:TypeParams] "=" ...alias:*Type] -> ({type: "type-alias", name, args, alias, loc: node.loc})
+    @type_declaration [" " "type" "linear" name:id "=" ...alias:*Type] -> ({type: "type-alias", name, alias, linear: true, loc: node.loc})
+    @type_declaration [" " "type" "linear" ["" name:id args:TypeParams] "=" ...alias:*Type] -> ({type: "type-alias", name, args, alias, linear: true, loc: node.loc})
+    @type_declaration [" " "type" name:id ":=" ...backing:*Type] -> ({type: "nominal", name, backing, loc: node.loc})
+    @type_declaration [" " "type" ["" name:id args:TypeParams] ":=" ...backing:*Type] -> ({type: "nominal", name, args, backing, loc: node.loc})
+    @type_declaration [" " "type" "linear" name:id ":=" ...backing:*Type] -> ({type: "nominal", name, backing, linear: true, loc: node.loc})
+    @type_declaration [" " "type" "linear" ["" name:id args:TypeParams] ":=" ...backing:*Type] -> ({type: "nominal", name, args, backing, linear: true, loc: node.loc})
+    @type_declaration [" " "type" "opaque" name:id "=" ...alias:*Type] -> ({type: "type-alias", name, alias, opaque: true, loc: node.loc})
+    @type_declaration [" " "type" "opaque" ["" name:id args:TypeParams] "=" ...alias:*Type] -> ({type: "type-alias", name, args, alias, opaque: true, loc: node.loc})
+    @type_declaration [" " "type" "linear" "opaque" name:id "=" ...alias:*Type] -> ({type: "type-alias", name, alias, linear: true, opaque: true, loc: node.loc})
+    @type_declaration [" " "type" "linear" "opaque" ["" name:id args:TypeParams] "=" ...alias:*Type] -> ({type: "type-alias", name, args, alias, linear: true, opaque: true, loc: node.loc})
+    @type_declaration [" " "type" "opaque" name:id ":=" ...backing:*Type] -> ({type: "nominal", name, backing, opaque: true, loc: node.loc})
+    @type_declaration [" " "type" "opaque" ["" name:id args:TypeParams] ":=" ...backing:*Type] -> ({type: "nominal", name, args, backing, opaque: true, loc: node.loc})
+    @type_declaration [" " "type" "linear" "opaque" name:id ":=" ...backing:*Type] -> ({type: "nominal", name, backing, linear: true, opaque: true, loc: node.loc})
+    @type_declaration [" " "type" "linear" "opaque" ["" name:id args:TypeParams] ":=" ...backing:*Type] -> ({type: "nominal", name, args, backing, linear: true, opaque: true, loc: node.loc})
 }
 
 function pcons(items:Pat[], loc:number) {
@@ -138,34 +162,34 @@ function econs(items:Linear[], loc:number) {
 }
 
 Pat {
-    "_" -> ({type: "drop", loc: node.loc})
-    bool:re"true|false" -> ({type: "bool", loc: node.loc, value: bool.text === 'true'})
+    @wildcard_pattern "_" -> ({type: "drop", loc: node.loc})
+    @boolean bool:re"^true$|^false$" -> ({type: "bool", loc: node.loc, value: bool.text === 'true'})
     re"^'" -> ({type: "char", value: decodeChar((node as Id).text), loc: node.loc})
-    ["" one:re"^[0-9]+$" "." two:re"^[0-9]+$"] -> ({type: "number", value: +(one.text + '.' + two.text), loc: node.loc})
+    @float ["" one:re"^[0-9]+$" "." two:re"^[0-9]+$"] -> ({type: "number", value: +(one.text + '.' + two.text), loc: node.loc})
     re"^[0-9]+$" -> ({type: "number", value: +(node as Id).text, int: (node as Id).text, loc: node.loc})
     re"^0x[0-9a-fA-F]+$" -> ({type: "number", value: Number((node as Id).text), int: String(BigInt((node as Id).text)), loc: node.loc})
     name:re"^[A-Z]" -> ({type: "constructor", name: name.text, args: [], loc: node.loc})
-    ["" of:re"^[A-Z]" "." name:re"^[A-Z]"] -> ({type: "constructor", name: name.text, of: {type: "id", text: of.text, loc: of.loc} as Id, args: [], loc: node.loc})
-    ["" of:re"^[A-Z]" "." name:re"^[A-Z]" ["(," ...args:Pat]] -> ({type: "constructor", name: name.text, of: {type: "id", text: of.text, loc: of.loc} as Id, args, loc: node.loc})
-    ["" of:re"^[A-Z]" "." ["(," ...args:Pat]] -> wrapped(of, args, node.loc)
+    @constructor_pattern ["" of:re"^[A-Z]" "." name:re"^[A-Z]"] -> ({type: "constructor", name: name.text, of: {type: "id", text: of.text, loc: of.loc} as Id, args: [], loc: node.loc})
+    @constructor_pattern ["" of:re"^[A-Z]" "." name:re"^[A-Z]" ["(," ...args:Pat]] -> ({type: "constructor", name: name.text, of: {type: "id", text: of.text, loc: of.loc} as Id, args, loc: node.loc})
+    @wrapper_pattern ["" of:re"^[A-Z]" "." ["(," ...args:Pat]] -> wrapped(of, args, node.loc)
     ["" of:re"^[A-Z]" "." ["("]] -> wrapped(of, [], node.loc)
-    ["" of:re"^[A-Z]" "." ["{," ...fields:PatField]] -> wrapped(of, [precord(fields, node.loc)], node.loc)
+    @wrapper_pattern ["" of:re"^[A-Z]" "." ["{," ...fields:PatField]] -> wrapped(of, [precord(fields, node.loc)], node.loc)
     ["" of:re"^[A-Z]" "." ["{" one:PatField]] -> wrapped(of, [precord([one], node.loc)], node.loc)
     // `G.R.A` and deeper: a case, or what wraps, of a nested type.
-    ["" first:re"^[A-Z]" "." second:re"^[A-Z]" ...parts:**PatPart] -> dottedPat(first, second, parts, node.loc)
+    @dotted_pattern ["" first:re"^[A-Z]" "." second:re"^[A-Z]" ...parts:**PatPart] -> dottedPat(first, second, parts, node.loc)
     text:id -> ({type: "id", text: text.text, loc: node.loc})
-    ["" "~" inner:Pat] -> ({type: "lens", inner, loc: node.loc})
+    @lens_pattern ["" "~" inner:Pat] -> ({type: "lens", inner, loc: node.loc})
     // `~Name(x)` lexes flat, as `~`, the name and its parentheses.
-    ["" "~" ...inner:*Pat] -> ({type: "lens", inner, loc: node.loc})
-    ["" name:id ["(," ...args:Pat]] -> ({type: "constructor", name: name.text, args, loc: node.loc})
-    ["{," ...fields:PatField] -> precord(fields, node.loc)
+    @lens_pattern ["" "~" ...inner:*Pat] -> ({type: "lens", inner, loc: node.loc})
+    @constructor_pattern ["" name:id ["(," ...args:Pat]] -> ({type: "constructor", name: name.text, args, loc: node.loc})
+    @record_pattern ["{," ...fields:PatField] -> precord(fields, node.loc)
     ["{" one:PatField] -> precord([one], node.loc)
-    ["(," ...items:Pat] -> items.length === 1 ? items[0] : ({type: "tuple", items, loc: node.loc})
+    @tuple_pattern ["(," ...items:Pat] -> items.length === 1 ? items[0] : ({type: "tuple", items, loc: node.loc})
     ["("] -> ({type: "tuple", items: [], loc: node.loc})
-    ["["] -> ({type: "constructor", name: "nil",args:[], loc: node.loc})
-    ["[," ...items:Pat] -> pcons([...items, ({type: "constructor", name: "nil",args:[], loc: node.loc})], node.loc)
-    ["[," ...items:Pat ["" "..." ...tail:*Pat]] -> pcons([...items, tail], node.loc)
-    ["\"" text:chars] -> ({type: "string", text: text.text, loc: node.loc})
+    @list_pattern ["["] -> ({type: "constructor", name: "nil",args:[], loc: node.loc})
+    @list_pattern ["[," ...items:Pat] -> pcons([...items, ({type: "constructor", name: "nil",args:[], loc: node.loc})], node.loc)
+    @list_pattern ["[," ...items:Pat ["" "..." ...tail:*Pat]] -> pcons([...items, tail], node.loc)
+    @string ["\"" text:chars] -> ({type: "string", text: text.text, loc: node.loc})
     ["\""] -> ({type: "string", text: "", loc: node.loc})
     ["" one:Pat] -> one
     // [":" head:id tail:id] -> ({type: "pcons", head, tail, loc: node.loc})
@@ -176,10 +200,10 @@ Pat {
 // What may follow the first two names of a dotted pattern.
 PatPart {
     ["" "." name:re"^[A-Z]"] -> ({kind: "name", name, loc: name.loc})
-    ["" "." ["(," ...args:Pat]] -> ({kind: "wraps", args, loc: node.loc})
-    ["" "." ["{," ...fields:PatField]] -> ({kind: "wraps", args: [precord(fields, node.loc)], loc: node.loc})
+    @wrapper_arguments ["" "." ["(," ...args:Pat]] -> ({kind: "wraps", args, loc: node.loc})
+    @wrapper_arguments ["" "." ["{," ...fields:PatField]] -> ({kind: "wraps", args: [precord(fields, node.loc)], loc: node.loc})
     ["" "." ["{" one:PatField]] -> ({kind: "wraps", args: [precord([one], node.loc)], loc: node.loc})
-    ["" ["(," ...args:Pat]] -> ({kind: "args", args, loc: node.loc})
+    @pattern_arguments ["" ["(," ...args:Pat]] -> ({kind: "args", args, loc: node.loc})
 }
 
 // The rest of a dotted type name, as in `...G.R`.
@@ -190,71 +214,70 @@ PathPart {
 // What may follow the first two names of a dotted type. The right of a `/` is read from the
 // same parts, since the name and what follows it lex flat.
 TypePart {
-    ["" "!" name:id] -> ({kind: "effects", effects: [{name, loc: name.loc}], bare: true, loc: node.loc} as TypePart)
-    ["" "!" ["["]] -> ({kind: "effects", effects: [], loc: node.loc} as TypePart)
-    ["" "!" ["[," ...effects:EffectTerm]] -> ({kind: "effects", effects, loc: node.loc} as TypePart)
-    ["" "!" ["[\n" ...effects:EffectTerm]] -> ({kind: "effects", effects, loc: node.loc} as TypePart)
+    @effect_set ["" "!" name:id] -> ({kind: "effects", effects: [{name, loc: name.loc}], bare: true, loc: node.loc} as TypePart)
+    @effect_set ["" "!" ["["]] -> ({kind: "effects", effects: [], loc: node.loc} as TypePart)
+    @effect_set ["" "!" ["[," ...effects:EffectTerm]] -> ({kind: "effects", effects, loc: node.loc} as TypePart)
+    @effect_set ["" "!" ["[\n" ...effects:EffectTerm]] -> ({kind: "effects", effects, loc: node.loc} as TypePart)
     ["" "!" ["[" one:EffectTerm]] -> ({kind: "effects", effects: [one], loc: node.loc} as TypePart)
-    ["" "." name:re"^[A-Z]"] -> ({kind: "segment", name, loc: node.loc} as TypePart)
+    @type_segment ["" "." name:re"^[A-Z]"] -> ({kind: "segment", name, loc: node.loc} as TypePart)
     ["" "/"] -> ({kind: "over", fixed: false, loc: node.loc} as TypePart)
     ["" "/="] -> ({kind: "over", fixed: true, loc: node.loc} as TypePart)
     ["" "~"] -> ({kind: "borrow", fixed: false, loc: node.loc} as TypePart)
     ["" "="] -> ({kind: "borrow", fixed: true, loc: node.loc} as TypePart)
     ["" args:TypeArgs] -> ({kind: "args", args, loc: node.loc} as TypePart)
-    ["" name:id] -> ({kind: "word", name, loc: node.loc} as TypePart)
+    @type_identifier ["" name:id] -> ({kind: "word", name, loc: node.loc} as TypePart)
     ["" type:Type] -> ({kind: "type", type, loc: node.loc} as TypePart)
 }
 
 LensPart {
-    ["" "." name:re"^[a-z_]" ["(," ...args:Term]] -> ({kind: "call", name, args, loc: node.loc})
+    @member_call ["" "." name:re"^[a-z_]" ["(," ...args:Term]] -> ({kind: "call", name, args, loc: node.loc})
     ["" "." name:re"^[A-Z]"] -> ({kind: "name", name, loc: name.loc})
-    ["" "." ["(," ...args:Lens]] -> ({kind: "wraps", args, loc: node.loc})
-    ["" ["(," ...args:Lens]] -> ({kind: "args", args, loc: node.loc})
+    @lens_wrapper_arguments ["" "." ["(," ...args:Lens]] -> ({kind: "wraps", args, loc: node.loc})
+    @lens_arguments ["" ["(," ...args:Lens]] -> ({kind: "args", args, loc: node.loc})
 }
 
 TypeField @layout(value) {
     // A record field lexes with the space binding first, so `{f: (a) => b}` is a
     // colon list holding the name and the whole spaced type.
-    ["" "..." "_"] -> ({rest: {type: "id", text: "_", loc: node.loc} as Id, loc: node.loc})
-    ["" "..." rest:id] -> ({rest, loc: node.loc})
-    ["" "..." first:re"^[A-Z]" "." second:re"^[A-Z]" ...more:**PathPart] -> ({rest: dottedName([first, second, ...more]), loc: node.loc})
-    [":" name:id [" " type:Type "=" ...value:*Linear]] -> ({name: name.text, type, default: value, loc: node.loc})
-    [":" name:id type:Type] -> ({name: name.text, type, loc: node.loc})
+    @rest_type ["" "..." "_"] -> ({rest: {type: "id", text: "_", loc: node.loc} as Id, loc: node.loc})
+    @rest_type ["" "..." rest:id] -> ({rest, loc: node.loc})
+    @rest_type ["" "..." first:re"^[A-Z]" "." second:re"^[A-Z]" ...more:**PathPart] -> ({rest: dottedName([first, second, ...more]), loc: node.loc})
+    @type_field [":" name:id [" " type:Type "=" ...value:*Linear]] -> ({name: name.text, type, default: value, loc: node.loc})
+    @type_field [":" name:id type:Type] -> ({name: name.text, type, loc: node.loc})
 }
 
 // What a function needs, between `={` and `}>`: record aliases, one row variable, or fields.
 Needs {
-    ["{"] -> ([] as NeedsItem[])
-    ["{," ...items:NeedsItem] -> items
+    @needs ["{"] -> ([] as NeedsItem[])
+    @needs ["{," ...items:NeedsItem] -> items
     ["{" one:NeedsItem] -> [one]
 }
 
 // A part of an effect set: `Stdout`, an alias, `e` or `...e`.
 EffectTerm {
-    name:id -> ({name, loc: node.loc})
-    ["" "..." name:id] -> ({name, loc: node.loc})
-    ["" first:re"^[A-Z]" "." second:re"^[A-Z]" ...more:**PathPart] -> ({name: dottedName([first, second, ...more]), loc: node.loc})
+    @effect_name name:id -> ({name, loc: node.loc})
+    @effect_name ["" "..." name:id] -> ({name, loc: node.loc})
+    @effect_name ["" first:re"^[A-Z]" "." second:re"^[A-Z]" ...more:**PathPart] -> ({name: dottedName([first, second, ...more]), loc: node.loc})
 }
 
 NeedsItem {
-    ["" "!" name:id] -> ({effects: [{name, loc: node.loc}], loc: node.loc})
-    ["" "!" first:re"^[A-Z]" "." second:re"^[A-Z]" ...more:**PathPart] -> ({effects: [{name: dottedName([first, second, ...more]), loc: node.loc}], loc: node.loc})
-    ["" "!" ["["]] -> ({effects: [], loc: node.loc})
-    ["" "!" ["[," ...effects:EffectTerm]] -> ({effects, loc: node.loc})
-    ["" "!" ["[\n" ...effects:EffectTerm]] -> ({effects, loc: node.loc})
+    @effect_set ["" "!" name:id] -> ({effects: [{name, loc: node.loc}], loc: node.loc})
+    @effect_set ["" "!" first:re"^[A-Z]" "." second:re"^[A-Z]" ...more:**PathPart] -> ({effects: [{name: dottedName([first, second, ...more]), loc: node.loc}], loc: node.loc})
+    @effect_set ["" "!" ["["]] -> ({effects: [], loc: node.loc})
+    @effect_set ["" "!" ["[," ...effects:EffectTerm]] -> ({effects, loc: node.loc})
+    @effect_set ["" "!" ["[\n" ...effects:EffectTerm]] -> ({effects, loc: node.loc})
     ["" "!" ["[" one:EffectTerm]] -> ({effects: [one], loc: node.loc})
     field:TypeField -> field
     type:Type -> ({include: type, loc: node.loc})
 }
 
-// `mut ~A` and `mut A/B` are owned lenses; `mut` on anything else says who owns a value.
 // A case of a union type, or the `...r` that ends one.
 UnionPart {
-    ["" "..." "_"] -> ({rest: {type: "id", text: "_", loc: node.loc} as Id, loc: node.loc})
-    ["" "..." rest:id] -> ({rest, loc: node.loc})
-    ["" "..." first:re"^[A-Z]" "." second:re"^[A-Z]" ...more:**PathPart] -> ({rest: dottedName([first, second, ...more]), loc: node.loc})
-    name:re"^[A-Z]" -> ({name: name.text, args: [], loc: node.loc})
-    ["" name:re"^[A-Z]" ["(," ...args:Type]] -> ({name: name.text, args, loc: node.loc})
+    @rest_type ["" "..." "_"] -> ({rest: {type: "id", text: "_", loc: node.loc} as Id, loc: node.loc})
+    @rest_type ["" "..." rest:id] -> ({rest, loc: node.loc})
+    @rest_type ["" "..." first:re"^[A-Z]" "." second:re"^[A-Z]" ...more:**PathPart] -> ({rest: dottedName([first, second, ...more]), loc: node.loc})
+    @union_case name:re"^[A-Z]" -> ({name: name.text, args: [], loc: node.loc})
+    @union_case ["" name:re"^[A-Z]" ["(," ...args:Type]] -> ({name: name.text, args, loc: node.loc})
 }
 
 function applied(name: Id, args: Type[], loc: number): Type {
@@ -269,8 +292,23 @@ function tunion(items: UnionPart[], loc: number): Type {
     return {type: "union", cases: cases as Extract<UnionPart, {name: string}>[], ...(rest ? {rest} : {}), loc}
 }
 
+// `mut ~A` and `mut A/B` are writable borrowed lenses in dual mode; `mut` on anything else says who
+// owns a value.
 function mutType(value: Type, loc: number): Type {
-    return value.type === "lens" && !value.owned ? {...value, owned: true} : {type: "mut", value, loc}
+    return value.type === "lens" && !value.access ? {...value, access: "mut"} : {type: "mut", value, loc}
+}
+
+// `own ~A` and `own A/B` are owned lenses. `own` is only a word where a type starts with it and
+// something follows, so it stays an ordinary name everywhere else.
+function ownType(value: Type, loc: number): Type {
+    if (value.type !== "lens" || value.access) fault("`own` marks a lens type, as in `own ~A`", {loc: (value as {loc?: number}).loc ?? loc})
+    return {...value, access: "own"}
+}
+
+// `own ~x` takes the lens parameter `~x`.
+function ownArg(pat: Pat, typ?: Type): FnArg {
+    if (pat.type !== "lens") fault("`own` marks a lens parameter, as in `own ~x`", pat)
+    return {pat, ...(typ ? {typ} : {}), own: true}
 }
 
 function kinded(value: Type, kind: "once" | "linear"): Type {
@@ -295,28 +333,28 @@ function precord(items: PatField[], loc: number): Pat {
 }
 
 PatField @layout(value) {
-    ["" "..." rest:Pat] -> ({rest, loc: node.loc})
-    [":" name:id pat:Pat] -> ({name: name.text, pat, loc: node.loc})
-    name:id -> ({name: name.text, pat: {type: "id", text: name.text, loc: node.loc} as Pat, loc: node.loc})
+    @rest_pattern ["" "..." rest:Pat] -> ({rest, loc: node.loc})
+    @field_pattern [":" name:id pat:Pat] -> ({name: name.text, pat, loc: node.loc})
+    @field_pattern name:id -> ({name: name.text, pat: {type: "id", text: name.text, loc: node.loc} as Pat, loc: node.loc})
 }
 
 RecordField @layout(value) {
-    [":" name:id value:Linear] -> ({kind: "field", op: "extend", name: name.text, value, loc: node.loc})
+    @record_field [":" name:id value:Linear] -> ({kind: "field", op: "extend", name: name.text, value, loc: node.loc})
 }
 
 // One part of a record: `...r`, `l: v`, `l = v`, `-l` or `-l = v`.
 RecordItem {
-    ["" "..." head:Linear ...suffixes:**LinearOps] -> ({kind: "spread", value: handleSuffixes(head, suffixes), loc: node.loc})
-    [" " ["" "-" name:id] "=" ...value:*Linear] -> ({kind: "field", op: "replace", name: name.text, value, loc: node.loc})
-    ["" "-" name:id] -> ({kind: "field", op: "remove", name: name.text, loc: node.loc})
-    [" " name:id "=" ...value:*Linear] -> ({kind: "field", op: "update", name: name.text, value, loc: node.loc})
+    @record_spread ["" "..." head:Linear ...suffixes:**LinearOps] -> ({kind: "spread", value: handleSuffixes(head, suffixes), loc: node.loc})
+    @record_update [" " ["" "-" name:id] "=" ...value:*Linear] -> ({kind: "field", op: "replace", name: name.text, value, loc: node.loc})
+    @record_removal ["" "-" name:id] -> ({kind: "field", op: "remove", name: name.text, loc: node.loc})
+    @record_update [" " name:id "=" ...value:*Linear] -> ({kind: "field", op: "update", name: name.text, value, loc: node.loc})
     field:RecordField -> field
 }
 
 // A record starts with one of these, since no other part applies to an empty record. So `{-x}`
 // and `{x = 1}` stay blocks.
 SoleRecordItem {
-    ["" "..." head:Linear ...suffixes:**LinearOps] -> ({kind: "spread", value: handleSuffixes(head, suffixes), loc: node.loc})
+    @record_spread ["" "..." head:Linear ...suffixes:**LinearOps] -> ({kind: "spread", value: handleSuffixes(head, suffixes), loc: node.loc})
     field:RecordField -> field
 }
 
@@ -330,49 +368,50 @@ function erecord(items: RecordItem[], loc: number): Linear {
 }
 
 Type {
-    text:id -> ({type: "id", text: text.text, loc: node.loc})
-    ["" "~" left:Type] -> ({type: "lens", left, loc: node.loc})
-    ["" "=" left:Type] -> ({type: "lens", left, replaceable: false, loc: node.loc})
-    ["" left:Type "/" right:Type] -> ({type: "lens", left, right, loc: node.loc})
-    ["" left:Type "/=" right:Type] -> ({type: "lens", left, right, replaceable: false, loc: node.loc})
-    ["" name:id args:TypeArgs] -> ({type: "constr", name, args, loc: node.loc})
+    @type_identifier text:id -> ({type: "id", text: text.text, loc: node.loc})
+    @lens_type ["" "~" left:Type] -> ({type: "lens", left, loc: node.loc})
+    @lens_type ["" "=" left:Type] -> ({type: "lens", left, replaceable: false, loc: node.loc})
+    @lens_type ["" left:Type "/" right:Type] -> ({type: "lens", left, right, loc: node.loc})
+    @lens_type ["" left:Type "/=" right:Type] -> ({type: "lens", left, right, replaceable: false, loc: node.loc})
+    @generic_type ["" name:id args:TypeArgs] -> ({type: "constr", name, args, loc: node.loc})
     // An applied type lexes flat, as its name and its argument wrapper, so a lens of one needs rules
     // of its own. The right of a `/` is whatever follows it.
-    ["" "~" name:id args:TypeArgs] -> ({type: "lens", left: applied(name, args, name.loc), loc: node.loc})
-    ["" "=" name:id args:TypeArgs] -> ({type: "lens", left: applied(name, args, name.loc), replaceable: false, loc: node.loc})
-    ["" name:id args:TypeArgs "/" ...right:*Type] -> ({type: "lens", left: applied(name, args, node.loc), right, loc: node.loc})
-    ["" name:id args:TypeArgs "/=" ...right:*Type] -> ({type: "lens", left: applied(name, args, node.loc), right, replaceable: false, loc: node.loc})
-    ["" left:Type "/" ...right:*Type] -> ({type: "lens", left, right, loc: node.loc})
-    ["" left:Type "/=" ...right:*Type] -> ({type: "lens", left, right, replaceable: false, loc: node.loc})
+    @lens_type ["" "~" name:id args:TypeArgs] -> ({type: "lens", left: applied(name, args, name.loc), loc: node.loc})
+    @lens_type ["" "=" name:id args:TypeArgs] -> ({type: "lens", left: applied(name, args, name.loc), replaceable: false, loc: node.loc})
+    @lens_type ["" name:id args:TypeArgs "/" ...right:*Type] -> ({type: "lens", left: applied(name, args, node.loc), right, loc: node.loc})
+    @lens_type ["" name:id args:TypeArgs "/=" ...right:*Type] -> ({type: "lens", left: applied(name, args, node.loc), right, replaceable: false, loc: node.loc})
+    @lens_type ["" left:Type "/" ...right:*Type] -> ({type: "lens", left, right, loc: node.loc})
+    @lens_type ["" left:Type "/=" ...right:*Type] -> ({type: "lens", left, right, replaceable: false, loc: node.loc})
     // `G.R`, a nested type. No rule above takes a `.`, so these change what none of them reads.
-    ["" first:re"^[A-Z]" "." second:re"^[A-Z]" ...parts:**TypePart] -> dottedType(undefined, first, second, parts, node.loc)
-    ["" "~" first:re"^[A-Z]" "." second:re"^[A-Z]" ...parts:**TypePart] -> dottedType(false, first, second, parts, node.loc)
-    ["" "=" first:re"^[A-Z]" "." second:re"^[A-Z]" ...parts:**TypePart] -> dottedType(true, first, second, parts, node.loc)
+    @dotted_type ["" first:re"^[A-Z]" "." second:re"^[A-Z]" ...parts:**TypePart] -> dottedType(undefined, first, second, parts, node.loc)
+    @lens_type ["" "~" first:re"^[A-Z]" "." second:re"^[A-Z]" ...parts:**TypePart] -> dottedType(false, first, second, parts, node.loc)
+    @lens_type ["" "=" first:re"^[A-Z]" "." second:re"^[A-Z]" ...parts:**TypePart] -> dottedType(true, first, second, parts, node.loc)
     ["" one:Type] -> one
     // A lens type and its `!` suffix lex flat, whatever the lens is made of.
-    ["" ...parts:**TypePart] -> effected(parts, node.loc)
+    @effectful_type ["" ...parts:**TypePart] -> effected(parts, node.loc)
     // Parentheses around one type only group it.
-    ["(," ...items:Type] -> items.length === 1 ? items[0] : ({type: "tuple", items, loc: node.loc} as Type)
-    ["["] -> tunion([], node.loc)
-    ["[," ...items:UnionPart] -> tunion(items, node.loc)
-    ["[\n" ...items:UnionPart] -> tunion(items, node.loc)
+    @tuple_type ["(," ...items:Type] -> items.length === 1 ? items[0] : ({type: "tuple", items, loc: node.loc} as Type)
+    @union_type ["["] -> tunion([], node.loc)
+    @union_type ["[," ...items:UnionPart] -> tunion(items, node.loc)
+    @union_type ["[\n" ...items:UnionPart] -> tunion(items, node.loc)
     ["[" one:UnionPart] -> tunion([one], node.loc)
-    ["{," ...fields:TypeField] -> trecord(fields, node.loc)
+    @record_type ["{," ...fields:TypeField] -> trecord(fields, node.loc)
     ["{" one:TypeField] -> trecord([one], node.loc)
     ["("] -> ({type: "tuple", items: [], loc: node.loc})
     // Spaced types lex as one flat list, so each of these takes the rest of it.
-    [" " "mut" ...value:*Type] -> mutType(value, node.loc)
-    [" " "once" ...value:*Type] -> kinded(value, "once")
-    [" " "linear" ...value:*Type] -> kinded(value, "linear")
-    [" " ["(," ...args:Type] "=>" ...body:*Type] -> ({type: "fn", args, body, loc: node.loc})
-    [" " ["(," ...args:Type] ["" "=" needs:Needs ">"] ...body:*Type] -> ({type: "fn", args, needs, body, loc: node.loc})
+    @modified_type [" " "mut" ...value:*Type] -> mutType(value, node.loc)
+    @modified_type [" " "own" ...value:*Type] -> ownType(value, node.loc)
+    @modified_type [" " "once" ...value:*Type] -> kinded(value, "once")
+    @modified_type [" " "linear" ...value:*Type] -> kinded(value, "linear")
+    @function_type [" " ["(," ...args:Type] "=>" ...body:*Type] -> ({type: "fn", args, body, loc: node.loc})
+    @function_type [" " ["(," ...args:Type] ["" "=" needs:Needs ">"] ...body:*Type] -> ({type: "fn", args, needs, body, loc: node.loc})
     [" " one:Type] -> one
 }
 
 Term {
     [" " one:Term] -> one
-    ["" "~" ...lens:*Lens] -> ({type: "lens", lens})
-    ["{" ["" "~" ...lens:*Lens]] -> ({type: "lens", lens})
+    @lens_expression ["" "~" ...lens:*Lens] -> ({type: "lens", lens})
+    @block ["{" ["" "~" ...lens:*Lens]] -> ({type: "lens", lens})
     linear:Linear -> linear
 }
 
@@ -381,35 +420,35 @@ Lens {
     text:id -> ({type: "id", text: text.text, loc: node.loc})
     ["" one:Lens] -> one
     [" " one:Lens] -> one
-    ["" fn:re"^[A-Z]" ["(," ...args:Lens]] -> ({type: "constructor", name: fn.text, args, loc: fn.loc})
-    ["" of:re"^[A-Z]" "." fn:re"^[A-Z]" ["(," ...args:Lens]] -> ({type: "constructor", name: fn.text, of: {type: "id", text: of.text, loc: of.loc} as Id, args, loc: of.loc})
-    ["" of:re"^[A-Z]" "." ["(," ...args:Lens]] -> wrapped(of, args, of.loc)
+    @constructor_expression ["" fn:re"^[A-Z]" ["(," ...args:Lens]] -> ({type: "constructor", name: fn.text, args, loc: fn.loc})
+    @constructor_expression ["" of:re"^[A-Z]" "." fn:re"^[A-Z]" ["(," ...args:Lens]] -> ({type: "constructor", name: fn.text, of: {type: "id", text: of.text, loc: of.loc} as Id, args, loc: of.loc})
+    @wrapper_expression ["" of:re"^[A-Z]" "." ["(," ...args:Lens]] -> wrapped(of, args, of.loc)
     ["" of:re"^[A-Z]" "." ["("]] -> wrapped(of, [], of.loc)
     // `C.first(~c)` calls a member of `C`. A capitalized name after the dot is a case.
-    ["" of:re"^[A-Z]" "." name:re"^[a-z_]" ["(," ...args:Term]] -> ({type: "apply", fn: memberOf(constructorNamed(of), name.text, of.loc), args, loc: of.loc})
-    ["" fn:Linear ["(," ...args:Term]] -> ({type: "apply", fn, args, loc: node.loc, ...(methodCandidate(fn) ? {method: methodCandidate(fn)} : {})})
+    @call_expression ["" of:re"^[A-Z]" "." name:re"^[a-z_]" ["(," ...args:Term]] -> ({type: "apply", fn: memberOf(constructorNamed(of), name.text, of.loc), args, loc: of.loc})
+    @call_expression ["" fn:Linear ["(," ...args:Term]] -> ({type: "apply", fn, args, loc: node.loc, ...(methodCandidate(fn) ? {method: methodCandidate(fn)} : {})})
     // `r.m(~a)` in a lens position is the member call's lens result, not borrowing `r`.
-    ["" target:id "." name:re"^[a-z_]" ["(," ...args:Term]] -> ({type: "apply", fn: {type: "field", target: {type: "id", text: target.text, loc: target.loc} as Id, name: name.text, loc: name.loc}, args, loc: target.loc, method: {name: name.text, loc: name.loc}})
-    ["" target:Lens ...ops:**LensOp] -> handleLensOps(target, ops, node.loc)
+    @call_expression ["" target:id "." name:re"^[a-z_]" ["(," ...args:Term]] -> ({type: "apply", fn: {type: "field", target: {type: "id", text: target.text, loc: target.loc} as Id, name: name.text, loc: name.loc}, args, loc: target.loc, method: {name: name.text, loc: name.loc}})
+    @postfix_expression ["" target:Lens ...ops:**LensOp] -> handleLensOps(target, ops, node.loc)
     // `G.R.A(a)`, `G.R.(a)` and `G.R.first(~c)`. Without parentheses, the rule above reads these.
-    ["" first:re"^[A-Z]" "." second:re"^[A-Z]" ...parts:**LensPart] -> dottedLens(first, second, parts)
-    ["(," ...items:Lens] -> items.length === 1 ? items[0] : ({type: "tuple", items, loc: node.loc})
+    @dotted_expression ["" first:re"^[A-Z]" "." second:re"^[A-Z]" ...parts:**LensPart] -> dottedLens(first, second, parts)
+    @tuple_expression ["(," ...items:Lens] -> items.length === 1 ? items[0] : ({type: "tuple", items, loc: node.loc})
     ["("] -> ({type: "tuple", items: [], loc: node.loc})
-    ["{" one:Lens] -> one
+    @block ["{" one:Lens] -> one
     ["("] -> ({type: "tuple", items: [], loc: node.loc})
-    ["{\n" [" " "let" pat:Pat "=" ...value:*Term] ...body:*Lens] -> ({type: "let", pat, value, body, loc: node.loc})
-    ["{\n" [" " "let" "mut" pat:Pat "=" ...value:*Term] ...body:*Lens] -> ({type: "let", pat, value, body, mut: true, loc: node.loc})
-    ["{\n" [" " "lens" pat:Pat "<-" ...value:*Linear] ...body:*Linear] -> ({type: "aslens", pat, value, body, loc: node.loc})
+    @let_statement ["{\n" [" " "let" pat:Pat "=" ...value:*Term] ...body:*Lens] -> ({type: "let", pat, value, body, loc: node.loc})
+    @let_statement ["{\n" [" " "let" "mut" pat:Pat "=" ...value:*Term] ...body:*Lens] -> ({type: "let", pat, value, body, mut: true, loc: node.loc})
+    @lens_statement ["{\n" [" " "lens" pat:Pat "<-" ...value:*Linear] ...body:*Linear] -> ({type: "aslens", pat, value, body, loc: node.loc})
     ["{\n" one:Lens] -> one
     ["\n" one:Lens] -> one
-    ["{\n" value:Term ...body:*Lens] -> ({type: "let", pat: {type: "drop", loc:node.loc}, value, body, loc: node.loc})
-    [" " "match" value:Term ["{\n" ...cases:LensCase]] -> ({type: "case", value, cases,loc:node.loc})
-    [" " "match" value:Term ["{;" ...cases:LensCase]] -> ({type: "case", value, cases,loc:node.loc})
+    @block ["{\n" value:Term ...body:*Lens] -> ({type: "let", pat: {type: "drop", loc:node.loc}, value, body, loc: node.loc})
+    @match_expression [" " "match" value:Term ["{\n" ...cases:LensCase]] -> ({type: "case", value, cases,loc:node.loc})
+    @match_expression [" " "match" value:Term ["{;" ...cases:LensCase]] -> ({type: "case", value, cases,loc:node.loc})
 }
 
 // `r.x` lexes flat, as `r`, `.`, `x`, so the dot and the name arrive as separate suffixes.
 LensOp {
-    ["" ["[" index:Term]] -> ({type: "index", index, loc: node.loc})
+    @subscript ["" ["[" index:Term]] -> ({type: "index", index, loc: node.loc})
     ["" "."] -> ({type: "dot", loc: node.loc})
     // `not` remains reserved as an operator, but is also the builtin Bool member.
     ["" "not"] -> ({type: "name", text: "not", loc: node.loc})
@@ -600,75 +639,75 @@ function handleLensOps(target: Lens, ops: LensOp[], loc: number): Lens {
 import {partition, ifExpr, infixOf, negate, decodeChar, fault, endOf} from "./laminar-helpers.ts"
 
 Linear {
-    ["" one:re"^[0-9]+$" "." two:re"^[0-9]+$"] -> ({type: "number", value: +(one.text + '.' + two.text), loc: node.loc})
+    @float ["" one:re"^[0-9]+$" "." two:re"^[0-9]+$"] -> ({type: "number", value: +(one.text + '.' + two.text), loc: node.loc})
     re"^[0-9]+$" -> ({type: "number", value: +(node as Id).text, int: (node as Id).text, loc: node.loc})
     re"^0x[0-9a-fA-F]+$" -> ({type: "number", value: Number((node as Id).text), int: String(BigInt((node as Id).text)), loc: node.loc})
-    re"true|false" -> ({type: "bool", value: (node as Id).text === "true", loc: node.loc})
+    @boolean re"^true$|^false$" -> ({type: "bool", value: (node as Id).text === "true", loc: node.loc})
     re"^'" -> ({type: "char", value: decodeChar((node as Id).text), loc: node.loc})
     text:re"^[A-Z]" -> ({type: "constructor", name: text.text, args: [], loc: text.loc})
     text:id -> ({type: "id", text: text.text, loc: node.loc})
 
-    ["" "!" value:id] -> ({type: "apply", fn: {type: "id", text: "dup", invented: true, loc: node.loc} as Id, args: [
+    @copy_expression ["" "!" value:id] -> ({type: "apply", fn: {type: "id", text: "dup", invented: true, loc: node.loc} as Id, args: [
     {type: "lens", lens: value}
     ], loc: node.loc})
     // `!b[i]` and `!r.x` copy a place, not just a whole binding.
-    ["" "!" target:id ...ops:**LensOp] -> ({type: "apply", fn: {type: "id", text: "dup", invented: true, loc: node.loc} as Id, args: [
+    @copy_expression ["" "!" target:id ...ops:**LensOp] -> ({type: "apply", fn: {type: "id", text: "dup", invented: true, loc: node.loc} as Id, args: [
     {type: "lens", lens: handleLensOps(target, ops, node.loc)}
     ], loc: node.loc})
 
-    ["\"" text:chars] -> ({type: "string", head: text.text, interp: [], loc: node.loc})
+    @string ["\"" text:chars] -> ({type: "string", head: text.text, interp: [], loc: node.loc})
     // `#name` reads an entry of what the function needs.
-    ["" "#" name:id ...suffixes:**LinearOps] -> handleSuffixes({type: "need", name: name.text, loc: node.loc}, suffixes)
+    @need_expression ["" "#" name:id ...suffixes:**LinearOps] -> handleSuffixes({type: "need", name: name.text, loc: node.loc}, suffixes)
     ["" one:Linear] -> one
-    ["" fn:re"^[A-Z]" ["(," ...args:Linear]] -> ({type: "constructor", name: fn.text, args, loc: fn.loc})
-    ["" "-" ...arg:*Linear] -> negate(arg, node.loc)
-    ["" target:Linear ...suffixes:**LinearOps] -> handleSuffixes(target, suffixes)
+    @constructor_expression ["" fn:re"^[A-Z]" ["(," ...args:Linear]] -> ({type: "constructor", name: fn.text, args, loc: fn.loc})
+    @unary_expression ["" "-" ...arg:*Linear] -> negate(arg, node.loc)
+    @postfix_expression ["" target:Linear ...suffixes:**LinearOps] -> handleSuffixes(target, suffixes)
     block:BraceBlock -> block
-    ["(," ...items:Linear] -> ({type: "tuple", items,loc:node.loc})
+    @tuple_expression ["(," ...items:Linear] -> ({type: "tuple", items,loc:node.loc})
     ["("] -> ({type: "tuple", items: [], loc: node.loc})
-    ["\"" head:chars ...interp:**LinearInterp] -> ({type: "string", head: head.text, interp,loc:node.loc})
-    [" " "match" value:Term ["{\n" ...cases:LinearCase]] -> ({type: "case", value, cases,loc:node.loc})
-    [" " "match" value:Term ["{;" ...cases:LinearCase]] -> ({type: "case", value, cases,loc:node.loc})
-    [" " "try" body:Linear "catch" cases:CatchArms] -> ({type: "try", body, cases, loc: node.loc})
-    [" " "throw" ...value:*Linear] -> ({type: "throw", value, loc: node.loc})
+    @string ["\"" head:chars ...interp:**LinearInterp] -> ({type: "string", head: head.text, interp,loc:node.loc})
+    @match_expression [" " "match" value:Term ["{\n" ...cases:LinearCase]] -> ({type: "case", value, cases,loc:node.loc})
+    @match_expression [" " "match" value:Term ["{;" ...cases:LinearCase]] -> ({type: "case", value, cases,loc:node.loc})
+    @try_expression [" " "try" body:Linear "catch" cases:CatchArms] -> ({type: "try", body, cases, loc: node.loc})
+    @throw_expression [" " "throw" ...value:*Linear] -> ({type: "throw", value, loc: node.loc})
 
-    ["["] -> ({type: "constructor", name: "nil",args:[], loc: node.loc})
-    ["[," ...items:Linear] -> econs([...items, ({type: "constructor", name: "nil",args:[], loc: node.loc})], node.loc)
-    ["[," ...items:Linear ["" "..." ...tail:*Linear]] -> spread(econs([...items, tail], node.loc))
-    ["[:" ["," ...items:Linear]] -> ({type: "vector", items, loc:node.loc})
+    @list_expression ["["] -> ({type: "constructor", name: "nil",args:[], loc: node.loc})
+    @list_expression ["[," ...items:Linear] -> econs([...items, ({type: "constructor", name: "nil",args:[], loc: node.loc})], node.loc)
+    @list_expression ["[," ...items:Linear ["" "..." ...tail:*Linear]] -> spread(econs([...items, tail], node.loc))
+    @vector_expression ["[:" ["," ...items:Linear]] -> ({type: "vector", items, loc:node.loc})
 
     /* Would be nice to have an Ann() fn to allow reducing these cases by half */
-    [" " "fn" [":" ["" name:id ["(," ...args:FnArg]] ann:Type] body:Term] -> ({type: "fn", name: name.text, args, ann, body,loc:node.loc})
-    [" " "fn" ["" name:id ["(," ...args:FnArg]] body:Term] -> ({type: "fn", name: name.text, args, body,loc:node.loc})
-    [" " "fn" [":" ["(," ...args:FnArg] ann:Type] body:Term] -> ({type: "fn", args, ann, body,loc:node.loc})
-    [" " "fn" ["(," ...args:FnArg] body:Term] -> ({type: "fn", args, body,loc:node.loc})
-    [" " lens:Lens ":=" ...value:*Linear] -> ({type: "assign", lens, value,loc:node.loc})
-    [" " left:Linear ...right:(op:op right:Linear)] -> partition(left, right)
+    @function_declaration [" " "fn" [":" ["" name:id ["(," ...args:FnArg]] ann:Type] body:Term] -> ({type: "fn", name: name.text, args, ann, body,loc:node.loc})
+    @function_declaration [" " "fn" ["" name:id ["(," ...args:FnArg]] body:Term] -> ({type: "fn", name: name.text, args, body,loc:node.loc})
+    @function_expression [" " "fn" [":" ["(," ...args:FnArg] ann:Type] body:Term] -> ({type: "fn", args, ann, body,loc:node.loc})
+    @function_expression [" " "fn" ["(," ...args:FnArg] body:Term] -> ({type: "fn", args, body,loc:node.loc})
+    @assignment_expression [" " lens:Lens ":=" ...value:*Linear] -> ({type: "assign", lens, value,loc:node.loc})
+    @infix_expression [" " left:Linear ...right:(op:op right:Linear)] -> partition(left, right)
     // `not` may start an infix expression or follow `&&`/`||`; it negates up to the next of those.
-    [" " "not" ...parts:**IfPart] -> infixOf([{kind: "not", loc: node.loc}, ...parts], node.loc)
-    [" " left:Linear ...parts:**IfPart] -> infixOf([{kind: "value", value: left, loc: left.loc}, ...parts], node.loc)
+    @logical_expression [" " "not" ...parts:**IfPart] -> infixOf([{kind: "not", loc: node.loc}, ...parts], node.loc)
+    @logical_expression [" " left:Linear ...parts:**IfPart] -> infixOf([{kind: "value", value: left, loc: left.loc}, ...parts], node.loc)
     // `if c then a else b` is a match on the Bool; each part may be an infix expression. Without
     // `then`, the branches are braced blocks and `else` may be left out.
-    [" " "if" ...parts:**IfPart] -> ifExpr(parts, node.loc)
+    @if_expression [" " "if" ...parts:**IfPart] -> ifExpr(parts, node.loc)
     [" " one:Linear] -> one
     ["\n" one:Linear] -> one
 
-    ["\n" [" " "inject" name:id "=" ...value:*Linear] ...body:*Linear] -> ({type: "inject", name: name.text, value, body, loc: node.loc})
-    ["\n" [" " "let" pat:Pat "=" ...value:*Term] ...body:*Linear] -> ({type: "let", pat, value, body,loc:node.loc})
-    ["\n" [" " "let" "mut" pat:Pat "=" ...value:*Term] ...body:*Linear] -> ({type: "let", pat, value, body, mut: true, loc:node.loc})
+    @inject_statement ["\n" [" " "inject" name:id "=" ...value:*Linear] ...body:*Linear] -> ({type: "inject", name: name.text, value, body, loc: node.loc})
+    @let_statement ["\n" [" " "let" pat:Pat "=" ...value:*Term] ...body:*Linear] -> ({type: "let", pat, value, body,loc:node.loc})
+    @let_statement ["\n" [" " "let" "mut" pat:Pat "=" ...value:*Term] ...body:*Linear] -> ({type: "let", pat, value, body, mut: true, loc:node.loc})
     ["\n" value:Linear ...body:*Linear] -> ({type: "let", pat: {type: "drop", loc:node.loc}, value, body,loc:node.loc})
 }
 
 // A lone `{ ... }`. An `if` without `then` takes one as the block of each branch, so `IfPart`
 // asks for it by name, ahead of the other expressions, instead of looking at what was written.
 BraceBlock:Linear {
-    ["{"] -> ({type: "record", fields: [], loc: node.loc})
-    ["{," first:SoleRecordItem ...items:RecordItem] -> erecord([first, ...items], node.loc)
-    ["{" one:SoleRecordItem] -> erecord([one], node.loc)
-    ["{\n" [" " "inject" name:id "=" ...value:*Linear] ...body:*Linear] -> ({type: "inject", name: name.text, value, body, loc: node.loc})
-    ["{\n" [" " "let" pat:Pat "=" ...value:*Term] ...body:*Linear] -> ({type: "let", pat, value, body,loc:node.loc})
-    ["{\n" [" " "let" "mut" pat:Pat "=" ...value:*Term] ...body:*Linear] -> ({type: "let", pat, value, body, mut: true, loc:node.loc})
-    ["{" one:Linear] -> one
+    @record_expression ["{"] -> ({type: "record", fields: [], loc: node.loc})
+    @record_expression ["{," first:SoleRecordItem ...items:RecordItem] -> erecord([first, ...items], node.loc)
+    @record_expression ["{" one:SoleRecordItem] -> erecord([one], node.loc)
+    @inject_statement ["{\n" [" " "inject" name:id "=" ...value:*Linear] ...body:*Linear] -> ({type: "inject", name: name.text, value, body, loc: node.loc})
+    @let_statement ["{\n" [" " "let" pat:Pat "=" ...value:*Term] ...body:*Linear] -> ({type: "let", pat, value, body,loc:node.loc})
+    @let_statement ["{\n" [" " "let" "mut" pat:Pat "=" ...value:*Term] ...body:*Linear] -> ({type: "let", pat, value, body, mut: true, loc:node.loc})
+    @block ["{" one:Linear] -> one
     ["{\n" one:Linear] -> one
     ["{\n" value:Linear ...body:*Linear] -> ({type: "let", pat: {type: "drop", loc:node.loc}, value, body,loc:node.loc})
 }
@@ -686,12 +725,12 @@ IfPart {
 
 LinearOps {
     // ["" "." attr:id] -> ({type: "attr", attr: attr.text, loc: node.loc})
-    ["" ["[" index:Linear]] -> ({type: "index", index, loc: node.loc})
-    ["" ["(," ...args:Term]] -> ({type: "apply", args, loc: node.loc})
+    @subscript ["" ["[" index:Linear]] -> ({type: "index", index, loc: node.loc})
+    @arguments ["" ["(," ...args:Term]] -> ({type: "apply", args, loc: node.loc})
     ["" ["("]] -> ({type: "apply", args: [], loc: node.loc})
     // `Point.{...}`, the only place braces follow without a space.
-    ["" ["{," first:SoleRecordItem ...items:RecordItem]] -> ({type: "braced", value: erecord([first, ...items], node.loc), loc: node.loc})
-    ["" ["{" one:SoleRecordItem]] -> ({type: "braced", value: erecord([one], node.loc), loc: node.loc})
+    @record_arguments ["" ["{," first:SoleRecordItem ...items:RecordItem]] -> ({type: "braced", value: erecord([first, ...items], node.loc), loc: node.loc})
+    @record_arguments ["" ["{" one:SoleRecordItem]] -> ({type: "braced", value: erecord([one], node.loc), loc: node.loc})
     ["" "."] -> ({type: "dot", loc: node.loc})
     // `not` remains reserved as an operator, but is also the builtin Bool member.
     ["" "not"] -> ({type: "name", text: "not", loc: node.loc})
@@ -770,11 +809,13 @@ function handleSuffixes(head: Linear, suffixes: LinearOps[]): Linear {
 }
 
 FnArg @layout(value) {
-    pat:Pat -> ({pat})
+    @parameter pat:Pat -> ({pat})
     // A kind at the start of the parameter's type implies `mut`.
-    [":" pat:Pat typ:Type] -> ({pat, typ, ...(typ.type === "fn" && typ.kind ? {mut: true} : {})})
-    [" " "mut" pat:Pat] -> ({pat, mut: true})
-    [":" [" " "mut" pat:Pat] typ:Type] -> ({pat, typ, mut: true})
+    @parameter [":" pat:Pat typ:Type] -> ({pat, typ, ...(typ.type === "fn" && typ.kind ? {mut: true} : {})})
+    @parameter [" " "mut" pat:Pat] -> ({pat, mut: true})
+    @parameter [":" [" " "mut" pat:Pat] typ:Type] -> ({pat, typ, mut: true})
+    @parameter [" " "own" pat:Pat] -> ownArg(pat)
+    @parameter [":" [" " "own" pat:Pat] typ:Type] -> ownArg(pat, typ)
     // A function type holds the parameter it annotates, as in a record field.
     [" " [":" pat:Pat ["(," ...args:Type]] "=>" ...body:*Type] -> ({pat, typ: {type: "fn", args, body} as Type})
     [" " [":" pat:Pat ["(," ...args:Type]] ["" "=" needs:Needs ">"] ...body:*Type] -> ({pat, typ: {type: "fn", args, needs, body} as Type})
@@ -784,41 +825,41 @@ FnArg @layout(value) {
 
 // `...name -> body` binds a structural union without the cases earlier arms handle.
 LinearCase {
-    [" " ["" "..." rest:Pat] "->" ...body:*Linear] -> ({pat: {type: "others", inner: rest, loc: node.loc} as Pat, body})
-    [" " pat:Pat "->" ...body:*Linear] -> ({pat, body})
-    [" " "mut" pat:Pat "->" ...body:*Linear] -> ({pat, body, mut: true})
+    @match_arm [" " ["" "..." rest:Pat] "->" ...body:*Linear] -> ({pat: {type: "others", inner: rest, loc: node.loc} as Pat, body})
+    @match_arm [" " pat:Pat "->" ...body:*Linear] -> ({pat, body})
+    @match_arm [" " "mut" pat:Pat "->" ...body:*Linear] -> ({pat, body, mut: true})
 }
 
 // The arms of a `catch`, which match what its `try` body throws.
 CatchArms {
-    ["{\n" ...cases:LinearCase] -> cases
-    ["{;" ...cases:LinearCase] -> cases
+    @catch_arms ["{\n" ...cases:LinearCase] -> cases
+    @catch_arms ["{;" ...cases:LinearCase] -> cases
     ["{" one:LinearCase] -> [one]
 }
 
 LensCase {
-    [" " ["" "..." rest:Pat] "->" ...body:*Lens] -> ({pat: {type: "others", inner: rest, loc: node.loc} as Pat, body})
-    [" " pat:Pat "->" ...body:*Lens] -> ({pat, body})
-    [" " "mut" pat:Pat "->" ...body:*Lens] -> ({pat, body, mut: true})
+    @match_arm [" " ["" "..." rest:Pat] "->" ...body:*Lens] -> ({pat: {type: "others", inner: rest, loc: node.loc} as Pat, body})
+    @match_arm [" " pat:Pat "->" ...body:*Lens] -> ({pat, body})
+    @match_arm [" " "mut" pat:Pat "->" ...body:*Lens] -> ({pat, body, mut: true})
 }
 
 LinearInterp {
-    ["\"" value:Linear tail:chars] -> ({value, tail: tail.text})
+    @interpolation ["\"" value:Linear tail:chars] -> ({value, tail: tail.text})
 }
 
 HeaderItem {
-    [" " "app" app:AppPlatform] -> ({type: "app-header", ...app, loc: node.loc})
-    [" " "platform" ["\"" name:chars]] -> ({type: "platform-header", name: name.text, loc: node.loc})
-    [" " "requires" ["{\n" ...items:Requirement]] -> ({type: "requires-header", items, loc: node.loc})
+    @app_header [" " "app" app:AppPlatform] -> ({type: "app-header", ...app, loc: node.loc})
+    @platform_header [" " "platform" ["\"" name:chars]] -> ({type: "platform-header", name: name.text, loc: node.loc})
+    @requires_header [" " "requires" ["{\n" ...items:Requirement]] -> ({type: "requires-header", items, loc: node.loc})
     [" " "requires" ["{" item:Requirement]] -> ({type: "requires-header", items: [item], loc: node.loc})
     [" " "requires" ["{"]] -> ({type: "requires-header", items: [], loc: node.loc})
-    [" " "exposes" names:Exposures] -> ({type: "exposes-header", names, loc: node.loc})
+    @exposes_header [" " "exposes" names:Exposures] -> ({type: "exposes-header", names, loc: node.loc})
 }
 Requirement {
     value:ValueRequirement -> value
-    [" " "type" name:id] -> ({kind: "type", name, derives: [], loc: node.loc})
-    [" " "type" name:id "derives" ...derives:Derivation] -> ({kind: "type", name, derives: derives.flat(), loc: node.loc})
-    [" " name:id "::" ...ann:*Type] -> ({kind: "value", name, ann, loc: node.loc})
+    @required_type [" " "type" name:id] -> ({kind: "type", name, derives: [], loc: node.loc})
+    @required_type [" " "type" name:id "derives" ...derives:Derivation] -> ({kind: "type", name, derives: derives.flat(), loc: node.loc})
+    @required_value [" " name:id "::" ...ann:*Type] -> ({kind: "value", name, ann, loc: node.loc})
 }
 
 // One or more capability names after `derives`; the comma-list form is reserved for later
@@ -829,9 +870,9 @@ Derivation {
 }
 
 AppPlatform:{alias:Id,path:string} @layout(value) {
-    ["{" [":" alias:id [" " "platform" ["\"" path:chars]]]] -> ({alias, path: path.text})
+    @app_platform ["{" [":" alias:id [" " "platform" ["\"" path:chars]]]] -> ({alias, path: path.text})
 }
 
 ValueRequirement:Requirement @layout(value) {
-    [":" name:id ann:Type] -> ({kind: "value", name, ann, loc: node.loc})
+    @required_value [":" name:id ann:Type] -> ({kind: "value", name, ann, loc: node.loc})
 }

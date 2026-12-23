@@ -1,8 +1,9 @@
 import {
-    BORROWED_LENS,
+    WRITE_LENS,
     NOWHERE,
     OWNED,
-    OWNED_LENS,
+    OWN_LENS,
+    READ_LENS,
     TypeDiagnostic,
     con,
     flow,
@@ -12,12 +13,14 @@ import {
     plain,
     record,
     tuple,
+    type FlowTy,
     type RecordTy,
     type Scheme,
     type Solver,
     type Ty,
 } from '../types.ts';
-import type { Linear } from '../ast.ts';
+import type { Id, Linear } from '../ast.ts';
+import { annotatedLensMode, parameterLensMode, unwritable, viewsConstant } from './lens-mode.ts';
 import type { NominalDefinition } from '../nominal.ts';
 import {
     OPENED,
@@ -37,6 +40,7 @@ import type {
     InferContext,
     OnceParameters,
     PathState,
+    ReadOnly,
     Root,
     RootEnds,
 } from './context.ts';
@@ -48,6 +52,8 @@ export interface PlaceHost {
     /** Whether the pattern being bound is a shared one, whose names nothing may take from. */
     sharedPattern(): boolean;
     nominalRecord(name: string): NominalDefinition | undefined;
+    /** The result that the signature of the definition being checked states, if `n` is it. */
+    statedResult(n: object): FlowTy | undefined;
     /** The whole value of a lens may be replaced: say so, or why not. */
     requireFlag(flag: Ty | undefined, loc: number, what: string): void;
 }
@@ -370,6 +376,8 @@ export class PlaceEnvironment implements RootEnds {
     put(b: Binding, value: Ty, loc: number, record = true, vacating = false): void {
         const before = this.state(b.root);
         this.accessible(b, loc);
+        // Nothing writes a shared value, so ending a lens of it leaves it as it was.
+        if (b.root.shared) return this.solver.unify(this.get(b, loc), value, loc);
         if (b.scheme)
             this.context.error(
                 'immutable-definition',
@@ -386,7 +394,82 @@ export class PlaceEnvironment implements RootEnds {
             b.root.type = this.closeWrappers(b.root.type, b.root.empty, loc);
         if (record) this.transition('write', b, before);
     }
+    /** The read-only place that any of `bindings` stands on, if one does. */
+    readOnlyOf(bindings: readonly Binding[]): ReadOnly | undefined {
+        return bindings.find((b) => b.root.readOnly)?.root.readOnly;
+    }
+    /** A lens names `id`, at `root`: a plain binding is from here on storage that is lent. */
+    lend(root: Root, id: Id): void {
+        if (id.shared === undefined) return;
+        this.markShared(root, {
+            name: id.shared,
+            source: viewsConstant(id.text) ? 'constant' : 'shared',
+        });
+    }
+    /**
+     * `root` stands on `owners`, of a lens that is `readOnly` if it is so. Where all of them are
+     * shared, so is what it views.
+     */
+    viewOf(root: Root, readOnly: ReadOnly | null | undefined, owners: readonly Binding[]): void {
+        root.readOnly = readOnly ?? undefined;
+        if (readOnly && owners.length && owners.every((b) => b.root.shared))
+            this.markShared(root, readOnly);
+    }
+    private markShared(root: Root, readOnly: ReadOnly): void {
+        root.shared = true;
+        root.readOnly = readOnly;
+        this.builder.shared.add(root.place!);
+    }
+    /**
+     * Writing through a read-only place, or moving out of it, which would empty it: refused
+     * where a body does it. `written` is how the body names the place, when that is not the
+     * lens parameter it is a part of.
+     */
+    refuseWrite(
+        readOnly: ReadOnly,
+        loc: number,
+        action: 'write' | 'move',
+        written?: string,
+    ): never {
+        const shared = action === 'write' && unwritable(readOnly, loc);
+        if (shared) throw shared;
+        const lens = `\`${readOnly.name}\``;
+        const place = `\`${written ?? readOnly.name}\``;
+        const source = readOnly.derived ? 'the lens it comes from' : lens;
+        const copy = 'copy it with `dup(~...)`';
+        if (readOnly.source !== 'either')
+            return this.context.error(
+                'readonly-lens-write',
+                loc,
+                `Cannot move out of a read-only lens (\`~\`) of ${lens}, which is shared; ${copy}`,
+            );
+        const fix =
+            action === 'move'
+                ? `${copy}, or declare ${source} \`mut ~\``
+                : `declare ${source} \`mut ~\` to write through it`;
+        return this.context.error(
+            'readonly-lens-write',
+            loc,
+            `Cannot ${action === 'move' ? 'move out of' : 'write through'} ${place}: ${lens} is a read-only lens (\`~\`); ${fix}`,
+        );
+    }
+    /**
+     * Where the match of a borrowed lens names its owner as a value, which empties the owner
+     * only until the focus ends and puts back what it found. Nothing is moved, so that is
+     * allowed of a read-only owner too.
+     */
+    focused<T>(check: () => T): T {
+        const was = this.focusing;
+        this.focusing = true;
+        try {
+            return check();
+        } finally {
+            this.focusing = was;
+        }
+    }
+    private focusing = false;
     consume(b: Binding, loc: number): Ty {
+        if (b.root.readOnly && !this.focusing) this.refuseWrite(b.root.readOnly, loc, 'move');
         if (!b.path.length && b.replaceable)
             this.host.requireFlag(b.replaceable, loc, 'move it out');
         const type = this.get(b, loc);
@@ -397,10 +480,12 @@ export class PlaceEnvironment implements RootEnds {
                 'Value has already been consumed',
                 this.movedAt(b.root, b.path),
             );
-        this.vacate(b, type, loc);
+        // The match lends a shared owner without emptying it, so others can go on reading it.
+        if (!(this.focusing && b.root.shared)) this.vacate(b, type, loc);
         return type;
     }
     vacate(b: Binding, type: Ty, loc: number): void {
+        if (b.root.readOnly && !this.focusing) this.refuseWrite(b.root.readOnly, loc, 'move');
         const before = this.state(b.root);
         this.put(b, tuple(), loc, false, true);
         b.root.empty.push(b.path);
@@ -540,20 +625,19 @@ export class PlaceEnvironment implements RootEnds {
         limit: Ty | undefined,
         selfThrows: Ty,
     ): void {
-        const owns = n.args.some((a) => a.ownedLens);
-        const produces = n.body.type === 'lens' && this.resultOwnership(n) === OWNED_LENS;
-        if (!owns && !produces) return;
+        // Pure mode has no read-only lens, so only an owned one is not what a call assumes. In
+        // dual mode every mode is said, so that no order of checking has to guess one.
+        const dual = this.context.options.linearTypes;
+        const lenses = n.args.some((a) => a.pat.type === 'lens' && (dual || a.lensMode === 'own'));
+        const produces = n.body.type === 'lens' && (dual || this.resultOwnership(n) === OWN_LENS);
+        if (!lenses && !produces) return;
         const lens = (owned: Ty) =>
             flow(this.solver.fresh(), this.solver.fresh(), this.solver.fresh(), owned);
         const value = () => plain(this.solver.fresh(), this.solver.freshMode());
         this.solver.unify(
             self,
             fn(
-                n.args.map((a) =>
-                    a.pat.type === 'lens'
-                        ? lens(a.ownedLens ? OWNED_LENS : BORROWED_LENS)
-                        : value(),
-                ),
+                n.args.map((a) => (a.pat.type === 'lens' ? lens(parameterLensMode(a)) : value())),
                 n.body.type === 'lens' ? lens(this.resultOwnership(n)) : value(),
                 undefined,
                 limit ?? this.solver.fresh(),
@@ -562,10 +646,23 @@ export class PlaceEnvironment implements RootEnds {
             n.loc,
         );
     }
-    /** A lens a function returns is owned exactly when the function borrows no lens. */
+    /**
+     * A lens a function returns is owned exactly when the function borrows no lens. A borrowed
+     * one is as the function says, in its result annotation or its signature.
+     */
     resultOwnership(n: Linear & { type: 'fn' }): Ty {
-        return n.args.some((a) => a.pat.type === 'lens' && !a.ownedLens)
-            ? BORROWED_LENS
-            : OWNED_LENS;
+        const borrowed = n.args.filter((a) => a.pat.type === 'lens' && a.lensMode !== 'own');
+        if (!borrowed.length) return OWN_LENS;
+        const signature = this.host.statedResult(n);
+        const stated =
+            n.ann?.type === 'lens'
+                ? annotatedLensMode(this.context.options.linearTypes, n.ann.access)
+                : signature?.tag === 'flow'
+                  ? signature.lensMode
+                  : undefined;
+        // Whether an owned one is right is not for this to say: annotations are checked.
+        if (stated && this.solver.lensMode(stated) !== 'own') return stated;
+        // Only read-only lenses to borrow from: the result can be no more than read-only.
+        return borrowed.every((a) => a.lensMode === 'read') ? READ_LENS : WRITE_LENS;
     }
 }

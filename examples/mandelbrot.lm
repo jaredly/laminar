@@ -19,14 +19,14 @@ fn rowBytes() { (width() * 3) + ((4 - ((width() * 3) % 4)) % 4) }
 fn pixelBytes() { rowBytes() * height() }
 
 // stores n as `count` little-endian bytes, starting at `at`
-fn putLE(at, n, count, ~bytes) {
+fn putLE(at, n, count, mut ~bytes) {
     if count == 0 then () else {
         bytes[at] := (n % 256)
         putLE(at + 1, (n - (n % 256)) / 256, count - 1, ~bytes)
     }
 }
 
-fn header(~bytes) {
+fn header(mut ~bytes) {
     bytes[0] := 66
     bytes[1] := 77
     putLE(2, headerBytes() + pixelBytes(), 4, ~bytes)
@@ -57,7 +57,7 @@ fn shade(n) {
     }
 }
 
-fn paint(x, y, ~bytes) {
+fn paint(x, y, mut ~bytes) {
     let cr = Float.fromInt(x) * (3.0 / Float.fromInt(width())) - 2.1
     let ci = 1.2 - Float.fromInt(y) * (2.4 / Float.fromInt(height()))
     let (blue, green, red) = shade(escape(cr, ci, 0, 0, 0))
@@ -68,14 +68,14 @@ fn paint(x, y, ~bytes) {
     bytes[at + 2] := dup(red)
 }
 
-fn paintRow(x, y, ~bytes) {
+fn paintRow(x, y, mut ~bytes) {
     if x >= width() then () else {
         paint(x, y, ~bytes)
         paintRow(x + 1, y, ~bytes)
     }
 }
 
-fn paintRows(y, ~bytes) {
+fn paintRows(y, mut ~bytes) {
     if y >= height() then () else {
         paintRow(0, y, ~bytes)
         paintRows(y + 1, ~bytes)

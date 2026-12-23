@@ -1,24 +1,24 @@
-fn readBytesValues(i, ~v) {
+fn readBytesValues(i, mut ~v) {
     if i == Vector.size(~v) then () else {
         v[i] := U8.fromInteger(readInt())
         readBytesValues(i + 1, ~v)
     }
 }
-fn byteDigest(i, ~v, acc) {
+fn byteDigest(i, mut ~v, acc) {
     if i == Vector.size(~v) then acc else byteDigest(i + 1, ~v, (acc * 131 + Int.fromInteger(dup(~v[i])) + 3) % 1000000007)
 }
 // Deliberately narrow zlib milestone: one final stored block, <=65535 bytes.
-fn adler(i, a, b, ~bytes) {
+fn adler(i, a, b, mut ~bytes) {
     if i == Vector.size(~bytes) then b * 65536 + a else {
         let next = (a + Int.fromInteger(dup(~bytes[i]))) % 65521
         adler(i + 1, next, (b + next) % 65521, ~bytes)
     }
 }
-fn copyBytes(i, n, from, to, ~src, ~dst) {
+fn copyBytes(i, n, from, to, mut ~src, mut ~dst) {
     if i == n then () else { dst[to + i] := dup(~src[from + i])
                             copyBytes(i + 1, n, from, to, ~src, ~dst) }
 }
-fn encode(~bytes) {
+fn encode(mut ~bytes) {
     let n = Vector.size(~bytes)
     assert(n <= 65535)
     let mut out = Vector.array(n + 11, U8.fromInteger(0))
@@ -37,7 +37,7 @@ fn encode(~bytes) {
     out[n + 10] := U8.fromInteger(d % 256)
     out
 }
-fn decode(~stream) {
+fn decode(mut ~stream) {
     if Vector.size(~stream) < 11 then None else {
         let n = Int.fromInteger(dup(~stream[3])) + Int.fromInteger(dup(~stream[4])) * 256
         let complement = Int.fromInteger(dup(~stream[5])) + Int.fromInteger(dup(~stream[6])) * 256
@@ -49,7 +49,7 @@ fn decode(~stream) {
         }
     }
 }
-fn kernel(~bytes) {
+fn kernel(mut ~bytes) {
     let mut encoded = dup(encode(~bytes))
     match decode(~encoded) {
         Some(decoded) -> assertEqual(decoded, dup(~bytes))
@@ -58,7 +58,7 @@ fn kernel(~bytes) {
     let d = byteDigest(0, ~encoded, 0)
     (encoded, d)
 }
-fn batch(b, ~bytes, acc) {
+fn batch(b, mut ~bytes, acc) {
     if b == 1 then {
         let (out, d) = kernel(~bytes)
         (out, (acc + d) % 1000000007)

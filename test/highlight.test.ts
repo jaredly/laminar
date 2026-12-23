@@ -139,6 +139,15 @@ test('equal partial interpretations discard incompatible roles and keep selected
 test('recognized boolean spellings get grammar labels without coloring names containing them', () => {
     expect(roles('true')).toEqual([['true', 'keyword']]);
     expect(roles('falsehood')).toEqual([['falsehood', 'identifier']]);
+    // Also where the whole of a parameter or a pattern is one, which has a role of its own.
+    expect(
+        roles('fn f(true, mut false, x) { 1 }').filter(([, role]) => role === 'keyword'),
+    ).toEqual(['fn', 'true', 'mut', 'false'].map((word) => [word, 'keyword']));
+    expect(roles('fn f(true, x) { 1 }')).toContainEqual(['x', 'parameter-declaration']);
+    expect(roles('fn f(x) { match x { true -> 1; (false, y) -> 2 } }')).toContainEqual([
+        'false',
+        'keyword',
+    ]);
     const source = 'fn f(x) { if x then 1 else 2 }';
     expect(roles(source)).toContainEqual(['then', 'keyword']);
     expect(roles(source)).toContainEqual(['else', 'keyword']);

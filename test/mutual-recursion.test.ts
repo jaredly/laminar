@@ -175,10 +175,10 @@ fn index(mut v) { dup(~v[four()]) }
 fn pair(mut a, mut b) { five(~Pair(six(~a), ~b)) }
 fn one() { 1 }
 fn two() { 2 }
-fn three(~x) { () }
+fn three(mut ~x) { () }
 fn four() { 0 }
-fn five(~x) { () }
-fn six(~x) { ~x }`);
+fn five(mut ~x) { () }
+fn six(mut ~x) { ~x }`);
         expect(edges(prepared)).toMatchObject({
             closure: ['one'],
             text: ['two'],
@@ -635,7 +635,7 @@ fn b(y, n) { a(y, n - 1) }`,
     it('owns parameters as their member says, whichever body comes first', () => {
         bothGive(
             'fn a(mut v, n) { if n == 0 then { v } else {\n b(~v, n - 1)\n v } }',
-            `fn b(~w, n) { if n == 0 then {
+            `fn b(mut ~w, n) { if n == 0 then {
  w := [:2:]
  () } else {
  let mut r = a([::], n - 1)
@@ -644,12 +644,12 @@ fn b(y, n) { a(y, n - 1) }`,
             dualMode,
             {
                 a: '(mut Vector(Int), Int) ={![]}> mut Vector(Int)',
-                b: '(~Vector(Int), Int) ={![]}> mut ()',
+                b: '(mut ~Vector(Int), Int) ={![]}> mut ()',
             },
         );
         bothGive(
-            'fn a(mut ~x, n) { if n == 0 then {\n x := [::]\n () } else b(~x, n - 1) }',
-            'fn b(mut ~y, n) { a(~y, n - 1) }',
+            'fn a(own ~x, n) { if n == 0 then {\n x := [::]\n () } else b(~x, n - 1) }',
+            'fn b(own ~y, n) { a(~y, n - 1) }',
             dualMode,
             {},
         );
@@ -838,7 +838,7 @@ fn b(y, n) { a(y, n - 1) }`,
     it('judges cleanup once it knows what a later body throws', () => {
         const caller = (end: string) =>
             `fn b(n) { if n == 0 then ${end} else {\n let mut x = [:1:]\n a(~x, n - 1) } }`;
-        const lens = 'fn a(~v, n) {\n let mut old = v\n let mut k = b(n)\n v := old\n k }';
+        const lens = 'fn a(mut ~v, n) {\n let mut old = v\n let mut k = b(n)\n v := old\n k }';
         bothSay(lens, caller('throw Stop'), dualMode, 'unrestored-lens-on-throw');
         bothGive(lens, caller('0'), dualMode, {});
 
@@ -855,8 +855,8 @@ fn a(n) {
 
     it('judges a partly moved nominal record against a later throw', () => {
         const open = `type P := {v: Vector(Int), n: Int}
-a :: (~P, Int) => mut Int
-fn a(~p, n) {
+a :: (mut ~P, Int) => mut Int
+fn a(mut ~p, n) {
  let mut v = p.v
  let mut k = b(n)
  p.v := v
@@ -1595,7 +1595,8 @@ describe('errors through closures and `try` in a group', () => {
     it('judges cleanup against what arrives by a closure or a `try`', () => {
         const caller = (end: string) =>
             `fn b(n) { if n == 0 then ${end} else {\n let mut x = [:1:]\n a(~x, n - 1) } }`;
-        const held = (call: string) => `fn a(~v, n) {\n let mut old = v\n ${call}\n v := old\n k }`;
+        const held = (call: string) =>
+            `fn a(mut ~v, n) {\n let mut old = v\n ${call}\n v := old\n k }`;
         for (const call of [
             'let mut f = fn () { b(n) }\n let mut k = f()',
             'let mut k = try { b(n) } catch { Other -> 1 }',

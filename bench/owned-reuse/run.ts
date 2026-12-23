@@ -42,7 +42,7 @@ fn incr(xs) {
         [h, ...t] -> [h + 1, ...incr(t)]
     }
 }
-fn bump(~xs) {
+fn bump(mut ~xs) {
     match ~xs {
         [] -> ()
         [head, ...tail] -> {

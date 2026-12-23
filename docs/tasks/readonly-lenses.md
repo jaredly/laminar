@@ -46,5 +46,5 @@ If draw took a shared v (`fn draw(state: State) ...`) then passing
 Another difference w/ a shared value, is that a shared value can be 'hung onto', e.g. passed into a closure.
 With an immutable lens, you are not allowed to do so (which already follows from the laws of lenses).
 
-Plan: [readonly-lenses-plan.md](../plans/readonly-lenses-plan.md)
+Plan: [readonly-lenses-plan.md](../done/readonly-lenses-plan.md)
 

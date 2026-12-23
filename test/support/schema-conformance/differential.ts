@@ -355,7 +355,7 @@ fn encodeAfterDecode(schema: Schema(t), raw: Schema.Input): String {
         Schema.Result.Err(errors) -> "decode:\${detailWithText(errors)}"
     }
 }
-fn encodeAfterBytes(schema: Schema(t), ~bytes: ~Vector(U8)): String {
+fn encodeAfterBytes(schema: Schema(t), mut ~bytes: mut ~Vector(U8)): String {
     match Schema.decodeBytes(schema, ~bytes) {
         Schema.Result.Ok(value) -> match Schema.encode(schema, value) {
             Schema.Result.Ok(encoded) -> "ok:\${showInput(encoded)}"

@@ -66,7 +66,7 @@ function walkSemantic(
         walk(f.read);
         walk(f.write);
         if (f.replaceability) walk(f.replaceability);
-        if (f.owned) on.effects(f.effects);
+        if (f.lensMode === 'own') on.effects(f.effects);
     };
     const walk = (t: SemanticType): void => {
         switch (t.tag) {
@@ -130,11 +130,11 @@ export function effectsFingerprint(type: SemanticType): string {
 
 /** The parts of a checked signature that a caller's check depends on. */
 export type InterfaceShape = SchemeShape &
-    Partial<Pick<Elaboration['signature'], 'bounds' | 'rows' | 'callsOnce'>>;
+    Partial<Pick<Elaboration['signature'], 'bounds' | 'rows' | 'callsOnce' | 'constraints'>>;
 
 /**
  * The hash of what other definitions can see of one: its scheme, with the constraints on its
- * parameters, what it needs, throws and performs, and which of its parameters it calls exactly
+ * parameters and the methods its `where` clause requires, what it needs, throws and performs, and which of its parameters it calls exactly
  * once. A body that changes none of these leaves it unchanged, which is what lets a callee's
  * edit stop at the callee.
  *
@@ -147,15 +147,21 @@ export function interfaceFingerprint(
     typeInterface: (name: string) => string | undefined = () => undefined,
 ): string {
     const named = new Set<string>();
-    walkSemantic(signature.type, { con: (name) => named.add(name), effects: () => {} });
+    // Read as one type, since effect sets are named across the whole signature.
+    const { constraints = [] } = signature;
+    const type: SemanticType = constraints.length
+        ? { tag: 'tuple', items: [signature.type, ...constraints.map((c) => c.type)] }
+        : signature.type;
+    walkSemantic(type, { con: (name) => named.add(name), effects: () => {} });
     return stableHash(
         JSON.stringify([
-            schemeFingerprint(signature),
-            effectsFingerprint(signature.type),
+            schemeFingerprint({ ...signature, type }),
+            effectsFingerprint(type),
             signature.quantified?.length ?? 0,
             signature.bounds ?? [],
             signature.rows ?? [],
             signature.callsOnce ?? [],
+            ...(constraints.length ? [constraints.map((c) => c.member)] : []),
             [...named].sort().flatMap((name) => {
                 const hash = typeInterface(name);
                 return hash === undefined ? [] : [[name, hash]];
@@ -239,7 +245,9 @@ export function definitionDisplayName(definition: string): string {
         try {
             const declaration = decodeDeclarationIdentity(decodeURIComponent(encoded));
             const name = declaration?.path.at(-1);
-            if (name) return name;
+            // An instance made for a `where` clause (`resolveMethodEvidence`) has the name of
+            // the definition it is an instance of; no authored name has a `~`.
+            if (name) return name.split('~')[0]!;
         } catch {
             // Not a declaration identity this module can decode; show its encoded name.
         }

@@ -70,7 +70,7 @@ impl Driver {
         modelSchema: Schema(model),
         init: () ={![]}> model,
         view: (model) ={![]}> Node(msg),
-        ~bytes: ~Vector(U8),
+        mut ~bytes: mut ~Vector(U8),
     ): Step(model, msg) {
         match Snapshot.restore(modelSchema, ~bytes) {
             Schema.Result.Ok(model) -> {status: 0, model: model, view: view(model), message: ""}

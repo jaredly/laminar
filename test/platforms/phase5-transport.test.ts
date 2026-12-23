@@ -94,7 +94,7 @@ function replaceAscii(bytes: readonly number[], from: string, to: string): numbe
     return [...bytes.slice(0, at), ...Buffer.from(to), ...bytes.slice(at + from.length)];
 }
 
-const showFunction = `fn show(~bytes: ~Vector(U8)): String {
+const showFunction = `fn show(mut ~bytes: mut ~Vector(U8)): String {
     match Schema.decodeBytes(Settings.schema(), ~bytes) {
         Schema.Result.Ok(value) -> Settings.summary(value)
         Schema.Result.Err(errors) -> Schema.errorsText(errors)
@@ -155,7 +155,7 @@ describe('phase 5 stage 2: canonical transport parity', () => {
     it('decodes encoded values and reports malformed streams on every backend', async () => {
         const validBytes = bytesOf(canonical);
         const source = `import Settings
-${showFunction}fn ratioOf(~bytes: ~Vector(U8)): Float {
+${showFunction}fn ratioOf(mut ~bytes: mut ~Vector(U8)): Float {
     match Schema.decodeBytes(Settings.schema(), ~bytes) {
         Schema.Result.Ok(value) -> Settings.ratioOf(value)
         Schema.Result.Err(_) -> 1.0
@@ -282,7 +282,7 @@ fn probeSchema(): Schema(String) {
     }
     Schema.make(descriptor, decode, encode)
 }
-fn show(~bytes: ~Vector(U8)): String {
+fn show(mut ~bytes: mut ~Vector(U8)): String {
     match Schema.decodeBytes(probeSchema(), ~bytes) {
         Schema.Result.Ok(value) -> value
         Schema.Result.Err(errors) -> Schema.errorsText(errors)

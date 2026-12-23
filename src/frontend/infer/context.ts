@@ -21,7 +21,34 @@ export type Borrow = {
     focus?: boolean;
 };
 export type OnceParameters = readonly number[] | undefined;
+/**
+ * What makes a lens read-only: that it is of a shared value, or that it comes from a lens
+ * parameter written `~A`. The parameter takes mutable or shared storage alike, so its body
+ * knows `either`. This is what a message says to change; `Root.shared` is what it allows.
+ */
+export type LensSource = 'shared' | 'constant' | 'either';
+/** A place that may be read but not written or moved out of, and what says so. */
+export type ReadOnly = {
+    /** What names it in a message: the lens parameter or shared binding it is, or an ancestor. */
+    name: string;
+    source: LensSource;
+    /** `name` is what a function result is, not a lens parameter that can be declared `mut ~`. */
+    derived?: true;
+};
 export type Root = {
+    /**
+     * Set when this place is the focus of a read-only lens, or a view of one. Every binding on
+     * the root, so every alias, projection and pattern name, reads it and cannot write it, move
+     * out of it or pass it on as a writable lens.
+     */
+    readOnly?: ReadOnly;
+    /**
+     * Set, with `readOnly`, when all that a lens of this place reaches is shared, so nothing
+     * ever writes it. Its lenses borrow nothing: any number of them may overlap, and the value
+     * can still be read by name. A parameter written `~A` may stand on `mut` storage, so it is
+     * never this.
+     */
+    shared?: true;
     /** Evidence for the function value currently occupying this whole place. */
     callsOnce?: OnceParameters;
     /** Provenance retained while this computed focus owns deferred restoration. */
@@ -94,8 +121,14 @@ export type View = {
      * constructor of lenses over a multi-constructor type is `FIXED`.
      */
     replaceable?: Ty;
-    /** Whether this lens may move to another holder; absent means borrowed. */
-    owned?: Ty;
+    /** The lens mode: whether this lens may move to another holder; absent means writable borrowed. */
+    lensMode?: Ty;
+    /**
+     * Set when the lens is read-only: its places cannot be written or moved out of. A view of
+     * a read-only lens is one, whatever builds it; there is no way to a writable lens from it.
+     * `null` is a lens known to be writable, and absent leaves it to the places it targets.
+     */
+    readOnly?: ReadOnly | null;
     /** The binding that loses the lens if it moves; absent for a temporary. */
     holder?: Binding;
 };
@@ -107,7 +140,7 @@ export type LensArgument = {
     revisions: number[];
     replacement: Ty;
     /** Unknown until the callee is: its signature says whether this call borrows or moves. */
-    owned: Ty;
+    lensMode: Ty;
     /** The effect variable of ending it, here or wherever it moves. */
     effects: number;
     end: Pending<Root>;

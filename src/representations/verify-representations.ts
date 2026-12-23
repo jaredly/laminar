@@ -132,6 +132,14 @@ export function verifyRepresentations(
         scatterVariants(analysis.layoutDefinitions, f.read)
             ? 'sum'
             : 'thin';
+    /** The shape of the lens for whichever of `lenses` it turns out to be: scattered if all are. */
+    const joinedKind = (
+        f: SemanticFlow & { tag: 'flow' },
+        lenses: readonly (ValueRepresentation | undefined)[],
+    ): 'thin' | 'sum' =>
+        lenses.every((v) => v?.kind === 'lens' && shape(v.shape).kind === resultKind(f))
+            ? resultKind(f)
+            : 'thin';
     const layoutId = (t: SemanticType): string =>
         JSON.stringify([
             'layout',
@@ -582,9 +590,13 @@ export function verifyRepresentations(
                             return block(arm.body, state);
                         });
                         if (i.out.type.tag === 'flow') {
-                            if (lens(v).kind !== resultKind(i.out.type))
+                            const kind = joinedKind(
+                                i.out.type,
+                                results.filter((_, n) => !i.cases[n]!.body.diverges),
+                            );
+                            if (lens(v).kind !== kind)
                                 fail(
-                                    `Selected-branch adapter must expose a ${resultKind(i.out.type) === 'thin' ? 'thin' : 'scattered'} focus`,
+                                    `Selected-branch adapter must expose a ${kind === 'thin' ? 'thin' : 'scattered'} focus`,
                                 );
                         } else
                             results.forEach((r, n) => {
@@ -771,9 +783,10 @@ export function verifyRepresentations(
                             i.out.type.tag === 'flow' &&
                             (!results.length || results.some((r) => !same(r, results[0])))
                         ) {
-                            if (lens(v).kind !== resultKind(i.out.type))
+                            const kind = joinedKind(i.out.type, results);
+                            if (lens(v).kind !== kind)
                                 fail(
-                                    `Dynamic lens adapter must expose a ${resultKind(i.out.type) === 'thin' ? 'thin' : 'scattered'} focus`,
+                                    `Dynamic lens adapter must expose a ${kind === 'thin' ? 'thin' : 'scattered'} focus`,
                                 );
                         } else
                             results.forEach((r) =>

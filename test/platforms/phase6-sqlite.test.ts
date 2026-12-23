@@ -32,7 +32,7 @@ import {
 } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import {
     buildArtifact,
     emitArtifact,
@@ -46,6 +46,7 @@ import { BackendDiagnostic, tsTarget } from '@/src/backend/target.ts';
 import { CompileError } from '@/src/frontend.ts';
 import { backendAvailable } from '../backend/backends.ts';
 import { cNativeTarget } from '../boundary/helpers.ts';
+import { openingSpelling } from './opening-spelling.ts';
 import {
     FULL_MODE_APPS,
     FULL_MODES,
@@ -234,7 +235,7 @@ import pf.Stmt
 import pf.Value
 `;
 const SIGNATURE = `
-main :: (~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
+main :: (mut ~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
 `;
 /** Names every `Db.Error` case; the wildcard covers errors a body can add (output, division). */
 const DESCRIBE = `
@@ -341,7 +342,7 @@ describe('contract and layout', () => {
             ],
         ];
         for (const [name, imports, declarations, code] of rejected) {
-            const text = `${IMPORTS}${imports}${declarations}${SIGNATURE}fn main(~db) { () }\n`;
+            const text = `${IMPORTS}${imports}${declarations}${SIGNATURE}fn main(mut ~db) { () }\n`;
             const file = w.app(name.replace(/\W+/g, '-'), text);
             expect([name, codeOf(file)]).toEqual([name, code]);
         }
@@ -557,13 +558,13 @@ function addUnsafeOperations(w: Workspace): void {
         w,
         'Stmt.lm',
         '    hosted finalize       :: (mut Stmt)                => ()\n',
-        '    hosted finalize       :: (mut Stmt)                => ()\n    hosted release        :: (~Stmt)                   => ()\n',
+        '    hosted finalize       :: (mut Stmt)                => ()\n    hosted release        :: (mut ~Stmt)                   => ()\n',
     );
     edit(
         w,
         'Db.lm',
-        '    hosted liveStatements :: (~Db)         ={!Sql.Read}> Int\n',
-        '    hosted liveStatements :: (~Db)         ={!Sql.Read}> Int\n    hosted shut           :: (~Db)         ={Error, !Sql.Open}> ()\n',
+        '    hosted liveStatements :: (mut ~Db)         ={!Sql.Read}> Int\n',
+        '    hosted liveStatements :: (mut ~Db)         ={!Sql.Read}> Int\n    hosted shut           :: (mut ~Db)         ={Error, !Sql.Open}> ()\n',
     );
     editManifest(w, (json) => {
         for (const adapter of json.adapters)
@@ -667,7 +668,7 @@ const dishonest: Dishonest[] = [
     {
         name: 'a host that forgets to release a statement is reported when the database closes',
         prepare: forgetStatementRelease,
-        body: `fn main(~db) {
+        body: `fn main(mut ~db) {
     {
         let s = ~Stmt.scoped(Stmt.prepare(~db, "SELECT 1"))
         Stmt.step(~s)
@@ -682,7 +683,7 @@ const dishonest: Dishonest[] = [
     {
         name: 'a host that forgets to close the database leaks it: reported, exit 71, reclaimed',
         prepare: forgetDatabaseClose,
-        body: `fn main(~db) {
+        body: `fn main(mut ~db) {
     Console.line("done")
 }`,
         status: 71,
@@ -692,7 +693,7 @@ const dishonest: Dishonest[] = [
     {
         name: 'releasing a statement twice is an unexpected failure, never a crash',
         prepare: addUnsafeOperations,
-        body: `fn main(~db) {
+        body: `fn main(mut ~db) {
     let mut s = Stmt.prepare(~db, "SELECT 1")
     try {
         Stmt.release(~s)
@@ -714,7 +715,7 @@ const dishonest: Dishonest[] = [
     {
         name: 'a statement used after its release is a checked Misuse, then its finalize is a failure',
         prepare: addUnsafeOperations,
-        body: `fn main(~db) {
+        body: `fn main(mut ~db) {
     let mut s = Stmt.prepare(~db, "SELECT 1")
     try {
         Stmt.release(~s)
@@ -743,7 +744,7 @@ const dishonest: Dishonest[] = [
     {
         name: 'closing a database with live statements finalizes them and reports the count',
         prepare: addUnsafeOperations,
-        body: `fn main(~db) {
+        body: `fn main(mut ~db) {
     let mut s = Stmt.prepare(~db, "SELECT 1")
     try {
         let closed = try {
@@ -772,7 +773,7 @@ const dishonest: Dishonest[] = [
     {
         name: 'a borrow used after its owner was released: checked where possible, a failure otherwise',
         prepare: addUnsafeOperations,
-        body: `fn main(~db) {
+        body: `fn main(mut ~db) {
     Db.shut(~db)
     let executed = try {
         Db.exec(~db, "SELECT 1")
@@ -799,7 +800,7 @@ const dishonest: Dishonest[] = [
     {
         name: 'a database closed behind the driver is reported by the driver as a stale close',
         prepare: addUnsafeOperations,
-        body: `fn main(~db) {
+        body: `fn main(mut ~db) {
     Db.shut(~db)
     Console.line("shut")
 }`,
@@ -811,7 +812,7 @@ const dishonest: Dishonest[] = [
     {
         name: 'a deferred type error inside a statement scope is a trap that leaks both handles',
         prepare: () => {},
-        body: `fn main(~db) {
+        body: `fn main(mut ~db) {
     {
         let s = ~Stmt.scoped(Stmt.prepare(~db, "SELECT 1"))
         Console.line("in scope; live @{Db.liveStatements(~db)}")
@@ -1023,8 +1024,8 @@ function addBusyTimeout(w: Workspace): void {
     edit(
         w,
         'Db.lm',
-        '    hosted liveStatements :: (~Db)         ={!Sql.Read}> Int\n',
-        '    hosted liveStatements :: (~Db)         ={!Sql.Read}> Int\n    // Waits up to `milliseconds` for a lock before reporting `Busy`; 0 reports it at once.\n    hosted busyTimeout    :: (~Db, Int)    ={Error, !Sql.Write}> ()\n',
+        '    hosted liveStatements :: (mut ~Db)         ={!Sql.Read}> Int\n',
+        '    hosted liveStatements :: (mut ~Db)         ={!Sql.Read}> Int\n    // Waits up to `milliseconds` for a lock before reporting `Busy`; 0 reports it at once.\n    hosted busyTimeout    :: (mut ~Db, Int)    ={Error, !Sql.Write}> ()\n',
     );
     editManifest(w, (json) => {
         for (const adapter of json.adapters)
@@ -1075,14 +1076,14 @@ function addBusyTimeout(w: Workspace): void {
  */
 const BUSY_APP = (milliseconds: number) =>
     interpolated(`${IMPORTS}${DESCRIBE}
-fn timeout(~db) {
+fn timeout(mut ~db) {
     let rows = Query.query(~db, "PRAGMA busy_timeout", [])
     match rows {
         [[Value.Integer(n)]] -> n
         _ -> 0 - 1
     }
 }
-${SIGNATURE}fn main(~db) {
+${SIGNATURE}fn main(mut ~db) {
     Db.exec(~db, "CREATE TABLE IF NOT EXISTS t(n INTEGER)")
     Console.line("timeout before: @{timeout(~db)}")
     ${milliseconds > 0 ? `Db.busyTimeout(~db, ${milliseconds})` : '()'}
@@ -1097,7 +1098,7 @@ ${SIGNATURE}fn main(~db) {
         [[Value.Text(path)]] -> path
         _ -> ""
     }
-    Db.withSecond(~db, file, fn (~mine, ~other) {
+    Db.withSecond(~db, file, fn (mut ~mine, mut ~other) {
         Db.exec(~other, "BEGIN EXCLUSIVE")
         let locked = try {
             Db.exec(~mine, "INSERT INTO t VALUES (1)")
@@ -1246,6 +1247,8 @@ describe.skipIf(!baseAvailable)(
             target: Target,
             args: string[] = [],
         ) => {
+            // The opening commit reads the lens spellings of that time.
+            openingSpelling(dirname(dirname(file)));
             const argv = [
                 join(pristine(), 'cli/laminar.ts'),
                 command,
@@ -1275,7 +1278,7 @@ describe.skipIf(!baseAvailable)(
 
         it('checks the platform and an unextended application', () => {
             const w = workspace({ vendor: false });
-            const file = w.app('plain', `${HEADER}fn main(~db) { Console.line("hello") }\n`);
+            const file = w.app('plain', `${HEADER}fn main(mut ~db) { Console.line("hello") }\n`);
             const result = laminar('check', file, 'ts');
             expect([result.status, result.stderr]).toEqual([0, '']);
         });

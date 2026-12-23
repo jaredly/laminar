@@ -39,8 +39,6 @@ duplicate logs/handoffs are not separate tasks.
 
 - [ ] [TypeScript benchmark improvements](plans/ts-benchmark-improvements-plan.md) (4/6) — Phases 1–4 are implemented and verified: scalar vector reads without tuple rebuild/write-back, eligibility checks, redundant argument preparation and empty reborrows. Phase 5 (owned tuple copies) and phase 6 (standalone runtime size) remain. Evidence is in the [benchmark spike](spikes/ts-wasm-bench-results.md).
 
-- [ ] [Explicit `where` clauses](plans/where-clauses-plan.md) — **Implemented on 2026-12-03 but never merged:** five commits on the branch `where-clauses`, about 725 commits behind `main`. Decide between porting and reimplementing.
-
 ## Not started
 
 - [ ] [Allocation counters and cost benchmarks](plans/allocation-counters-plan.md) — Phases 1–3: count allocations, copies and releases in compiled C, use the counts in tests, then add a small cost benchmark. Supplies the measurements that the benchmark and box-reuse plans need.

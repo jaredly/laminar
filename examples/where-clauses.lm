@@ -1,0 +1,30 @@
+// A `where` clause states the methods a generic function needs. Each use finds them on the
+// type it is given, and calls them directly.
+extract :: (c) => item where [c.get : (c) => item]
+fn extract(c) { c.get() }
+
+type Box(a) := a
+impl Box { fn get(Box.(value)) { value } }
+
+// `item` is whatever the member found gives back.
+test "determined result" { assertEqual(extract(Box.(4)) + 3, 7) }
+rejects "unsatisfied-method" { extract(1) }
+
+// A clause's bare `=>` throws and performs nothing. To let a method do so, share a variable
+// with the outer arrow: `e` is what it throws and needs, and `!f` its effects.
+each :: (List(a)) ={e, !f}> () where [a.visit : (a) ={e, !f}> ()]
+fn each(items) {
+    match items {
+        [] -> ()
+        [item, ...rest] -> {
+            item.visit()
+            each(rest)
+        }
+    }
+}
+
+type Line := String
+impl Line { fn visit(Line.(text)) { Console.print(text) } }
+
+Console.print("${extract(Box.(4)) + 3}")
+each([Line.("a"), Line.("b")])

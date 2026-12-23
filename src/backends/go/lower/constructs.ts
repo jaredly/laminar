@@ -50,6 +50,7 @@ export function constructFamily(ctx: LowerContext, fn: FunctionContext) {
         outputLayouts,
         pendingJoins,
         places,
+        reading,
         ref,
         rememberHome,
         through,
@@ -323,18 +324,24 @@ export function constructFamily(ctx: LowerContext, fn: FunctionContext) {
             }
             case 'acquire':
                 lensSlots.set(i.out.id, i.slot);
-                lenses.set(i.out.id, { view: ref(i.slot), finish: noFinish });
+                lenses.set(i.out.id, {
+                    view: ref(i.slot),
+                    finish: noFinish,
+                    readOnly: reading.lenses.has(i.out.id),
+                });
                 return undefined;
             case 'lens-tuple':
                 if (i.items.every((v) => lenses.get(v)!.finish === noFinish)) {
                     lenses.set(i.out.id, {
                         view: i.items.map((v) => lenses.get(v)!.view),
+                        readOnly: reading.lenses.has(i.out.id),
                         finish: noFinish,
                     });
                     return undefined;
                 }
                 lenses.set(i.out.id, {
                     view: i.items.map((v) => lenses.get(v)!.view),
+                    readOnly: reading.lenses.has(i.out.id),
                     finish: (body) => i.items.forEach((v) => lenses.get(v)!.finish(body)),
                 });
                 return undefined;
@@ -397,7 +404,11 @@ export function constructFamily(ctx: LowerContext, fn: FunctionContext) {
                 lenses.set(i.out.id, {
                     ...(direct ? { forwarded: { expression: direct, rest: noFinish } } : {}),
                     view,
+                    readOnly: reading.lenses.has(i.out.id),
                     finish: (output) => {
+                        // Nothing was put in the temporary, so the fields hold what they did.
+                        if (reading.lenses.has(i.out.id))
+                            return fields.forEach((f) => f.finish(output));
                         const replacement = storage.get(view);
                         if (Array.isArray(replacement))
                             return unsupported('Constructor lens replacement shape');

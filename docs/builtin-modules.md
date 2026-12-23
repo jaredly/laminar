@@ -28,8 +28,9 @@ try {
 
 Argument order, lens positions, polymorphism, ownership, bounds, checked errors and target
 support follow the original native contracts. `Vector.size(~items)` explicitly borrows the
-vector; `Vector.slice(start, end, ~items)` returns a fixed lens. `Vector.array` requires a
-copyable initializer in both modes. `fromInteger` retains the generic `Integer` bound and
+vector; `Vector.slice(start, end, ~items)` returns a fixed lens. In dual mode `Vector.slice`,
+`Vector.swapElements` and `fst` need a writable lens (`mut ~items`); `Vector.size` takes a read-only
+one. `Vector.array` requires a copyable initializer in both modes. `fromInteger` retains the generic `Integer` bound and
 truncation/sign-extension behavior; it does not add checked conversion. Float rounding still
 returns `Int` and may throw `IntConversion`. Character conversion checks Unicode scalar validity.
 

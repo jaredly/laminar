@@ -10,8 +10,7 @@ import { attachSignatures } from './frontend/dependencies.ts';
 import type { TypeDefinitions } from './frontend/infer.ts';
 import { decodeDeclarationIdentity } from './frontend/identity.ts';
 import {
-    BORROWED_LENS,
-    OWNED_LENS,
+    OWN_LENS,
     mapFlow,
     mapType,
     printType,
@@ -19,14 +18,17 @@ import {
     type Scheme,
     type Ty,
 } from './frontend/types.ts';
+import { READ_LENS_NAME, WRITE_LENS_NAME } from './core/semantic.ts';
 import type { Diagnostic } from './diagnostics.ts';
 
 /** Where a written type is, which says whether a lens there has effects to state. */
 type Position = 'parameter' | 'result' | 'other';
 
 /** What a written type leaves to inference, each said once. */
-function omissions(written: Type, types: TypeDefinitions): string[] {
+function omissions(written: Type, types: TypeDefinitions, dual: boolean): string[] {
     const found = new Set<string>();
+    /** An owned lens is written `own ~A` in dual mode, `mut ~A` in the pure language. */
+    const owned = (t: Type & { type: 'lens' }) => t.access === (dual ? 'own' : 'mut');
     const walk = (t: Type, position: Position, via: string, seen: ReadonlySet<string>): void => {
         const missing = (what: string) => found.add(`${what}${via}`);
         const each = (items: readonly Type[]) =>
@@ -63,9 +65,9 @@ function omissions(written: Type, types: TypeDefinitions): string[] {
                 return each(t.cases.flatMap((c) => c.args));
             case 'lens':
                 // A borrowed parameter is never ended by who has it, so has no effects.
-                if (!t.effects && (position === 'result' || (position === 'parameter' && t.owned)))
+                if (!t.effects && (position === 'result' || (position === 'parameter' && owned(t))))
                     missing(
-                        `a ${position === 'result' ? 'lens result' : '`mut ~` parameter'} has no \`!\` suffix`,
+                        `${position === 'result' ? 'a lens result' : dual ? 'an `own ~` parameter' : 'a `mut ~` parameter'} has no \`!\` suffix`,
                     );
                 return each([t.left, ...(t.right ? [t.right] : [])]);
             case 'fn':
@@ -96,10 +98,8 @@ function writable(type: Ty): Ty {
         const position = (p: FlowTy) => mapFlow(p, writable);
         const args = t.args.map(position);
         let result = position(t.result);
-        const borrows = args.some(
-            (a) => a.tag === 'flow' && a.owned.tag === 'con' && a.owned.name === borrowed,
-        );
-        if (result.tag === 'flow' && !borrows) result = { ...result, owned: OWNED_LENS };
+        const borrows = args.some((a) => a.tag === 'flow' && isBorrowed(a.lensMode));
+        if (result.tag === 'flow' && !borrows) result = { ...result, lensMode: OWN_LENS };
         return {
             ...t,
             args,
@@ -109,7 +109,9 @@ function writable(type: Ty): Ty {
         };
     });
 }
-const borrowed = (BORROWED_LENS as Ty & { tag: 'con' }).name;
+/** A lens that stays with the caller: writable or read-only, not owned. */
+const isBorrowed = (mode: Ty): boolean =>
+    mode.tag === 'con' && (mode.name === WRITE_LENS_NAME || mode.name === READ_LENS_NAME);
 
 /** The signature that states what was inferred, as it is written before the definition. */
 function inferred(name: string, scheme: Scheme, constant: boolean, marks: boolean): string[] {
@@ -165,7 +167,7 @@ export function inferredExports(options: {
         if (exported.kind === 'type') {
             const definition = options.types.get(exported.identity);
             if (definition?.kind !== 'alias') continue;
-            const missing = omissions(definition.body, options.types);
+            const missing = omissions(definition.body, options.types, options.marks);
             if (missing.length)
                 report(missing.join('; '), exported.loc, [
                     'give every arrow `={...}>` with a `!` term, as in `() ={![]}> ()`',
@@ -179,7 +181,9 @@ export function inferredExports(options: {
         // own arrow is not something anyone wrote.
         const written =
             exported.constant && signature?.ann.type === 'fn' ? signature.ann.body : signature?.ann;
-        const missing = written ? omissions(written, options.types) : ['it has no signature'];
+        const missing = written
+            ? omissions(written, options.types, options.marks)
+            : ['it has no signature'];
         if (!missing.length) continue;
         const unnamed = new Set<string>();
         mapType(value.scheme.body, (t) => {

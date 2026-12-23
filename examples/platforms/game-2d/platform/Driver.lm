@@ -22,7 +22,7 @@ impl Driver {
     }
 
     fn step(
-        step: (~model, Input) ={![]}> (),
+        step: (mut ~model, Input) ={![]}> (),
         draw: (model) ={!Draw.Draw}> (),
         done: (model) ={![]}> Bool,
         model: model,

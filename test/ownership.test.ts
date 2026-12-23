@@ -103,13 +103,17 @@ it('rejects dup(value) of a mut binding, which would move it', () => {
     expect(errorCode('{let mut m = (1, 2)\n let mut c = dup(m)\n c}')).toBe('dup-of-owned');
 });
 
-it('does not let source borrow a plain binding, even to dup it', () => {
-    expect(errorCode('{let p = (1, 2)\n let mut m = dup(~p)\n m}')).toBe('plain-lens');
-    expect(errorCode('{let p = (1, 2)\n let mut m = !p\n m}')).toBe('plain-lens');
+it('lets source lend a plain binding only to be read, as `dup` does', () => {
+    expect(errorCode('{let p = (1, 2)\n let mut m = dup(~p)\n m}')).toBe('ok');
+    expect(errorCode('{let p = (1, 2)\n let mut m = !p\n m}')).toBe('ok');
+    expect(errorCode('fn w(mut ~x) { x := (3, 4) }\n{let p = (1, 2)\n w(~p)\n p}')).toBe(
+        'plain-lens',
+    );
 });
 
 it('copies a place of a mut binding with !, not just a whole binding', () => {
     expect(errorCode('{let mut b = [:1, 2:]\n !b[0] + !b[1]}')).toBe('ok');
     expect(errorCode('{let mut b = [:(1, 2):]\n !b[0]}')).toBe('ok');
-    expect(errorCode('{let b = [:1, 2:]\n !b[0]}')).toBe('plain-lens');
+    expect(errorCode('{let b = [:1, 2:]\n !b[0]}')).toBe('ok');
+    expect(errorCode('{let b = [:1, 2:]\n b[0] := 3\n b}')).toBe('plain-lens');
 });

@@ -362,3 +362,45 @@ it('yields poll safe points before a suspension', () => {
     expect(step.kind).toBe('suspended');
     expect(session.status().kind).toBe('key');
 });
+
+it('swaps the body of a function with a where clause, and of the member it calls', () => {
+    const loader = hostLoader();
+    let output = '';
+    const session = createHotSession({
+        loadDocument: loader.loadDocument,
+        makeCellChecker: (source) => hostChecker(source),
+        foreign: loader.foreign,
+        stdout: (text) => {
+            output += text;
+        },
+    });
+    const source = (before: string, name: string) => `type Name := String
+impl Name { fn show(Name.(text)) { "\${text}${name}" } }
+render :: (a) => String where [a.show : (a) => String]
+fn render(x) { "${before}\${x.show()}" }
+fn loop() {
+    Console.print(render(Name.("ada")))
+    Console.waitKey(0)
+    loop()
+}
+loop()`;
+    expect(session.start(source('', '')).ok).toBe(true);
+    let paused = suspended(toStop(session).step);
+    expect(output).toBe('ada\n');
+    for (const [before, name, shown] of [
+        ['hi ', '', 'hi ada\n'],
+        ['hi ', '!', 'hi ada!\n'],
+    ] as const) {
+        const checked = session.checkSwap(source(before, name), undefined, []);
+        if (!checked.ok) throw new Error(checked.message);
+        expect(checked.disagreements).toEqual([]);
+        // Neither edit changes an interface, that of the instance of `render` included.
+        const applied = session.applySwap(checked.token);
+        expect(applied).toMatchObject({ ok: true, changed: [] });
+        output = '';
+        paused = suspended(resumeToStop(session, paused.request, 'x').step);
+        expect(output).toBe(shown);
+    }
+    const cell = session.evalCell([], { id: 'c', text: 'render(Name.("bo"))' });
+    expect(value(cell)).toBe('"hi bo!"');
+});

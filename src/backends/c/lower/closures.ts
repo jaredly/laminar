@@ -204,11 +204,27 @@ export function closureFamily(ctx: LowerContext, fn: FunctionContext) {
         );
         return out;
     };
-    const runtimeLens = (name: string, id: string, after: (body: Statement[]) => void): Lens => {
+    const runtimeLens = (
+        name: string,
+        id: string,
+        after: (body: Statement[]) => void,
+        readOnly = false,
+    ): Lens => {
         const view = incoming(name, id);
         return {
             view,
+            ...(readOnly ? { readOnly } : {}),
             finish: (body) => {
+                if (readOnly) {
+                    // Its producer may have more to restore; what it focuses is as it was.
+                    const held = read(storage.get(view), endpoint(id, 'replacement'));
+                    body.push({
+                        head: cc`if (${dot(name, 'restore')})`,
+                        body: [cc`${dot(name, 'restore')}(${dot(name, 'context')}, ${held});`],
+                    });
+                    after(body);
+                    return;
+                }
                 const current = storage.get(view);
                 if (
                     sumParts(id) &&

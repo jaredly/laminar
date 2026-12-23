@@ -87,7 +87,7 @@ for (const mode of ['pure', 'dual'] as const) {
             '/app/Builtins.lm': `type Builtins := []
 impl Builtins {
  fn make(n, item) { Vector.array(n, ${mode === 'dual' ? 'dup(item)' : 'dup(~item)'}) }
- fn count(~v) { Vector.size(~v) }
+ fn count(${mutable}~v) { Vector.size(~v) }
  fn letters(s) { String.charList(s) }
 }`,
             '/app/Left.lm': `import Builtins
@@ -95,7 +95,7 @@ impl Builtins {
  impl Left { fn make(n, item) { Builtins.make(n, item) } }`,
             '/app/Right.lm': `import Builtins
  type Right := []
- impl Right { fn count(~v) { Builtins.count(~v) }
+ impl Right { fn count(${mutable}~v) { Builtins.count(~v) }
  fn letters(s) { Builtins.letters(s) } }`,
         },
         source: `import Left
@@ -151,12 +151,12 @@ impl Token { derive eq
 }`;
 export const resourceModule = `type linear opaque Resource := { payload: Int }
 impl Resource {
- fn scoped(~closed) { ~{lens resource <- make()
+ fn scoped(mut ~closed) { ~{lens resource <- make()
  closed := close(resource)} }
  make :: () => mut Resource
  fn make() { Resource.{payload: 5} }
- peek :: (~Resource) => Int
- fn peek(~Resource.{payload}) { !payload }
+ peek :: (mut ~Resource) => Int
+ fn peek(mut ~Resource.{payload}) { !payload }
  close :: (mut Resource) => mut Int
  fn close(mut Resource.{payload}) { payload }
  transfer :: (mut Resource) => mut Resource
@@ -288,7 +288,7 @@ moduleSamples.push(
 for (const mode of ['pure', 'dual'] as const) {
     const mutable = mode === 'dual' ? 'mut ' : '';
     const prefix = `import Box as B
-fn counted(~count, n) { count := !count + 1
+fn counted(${mutable}~count, n) { count := !count + 1
  B.make(n) }
 `;
     moduleSamples.push(
@@ -339,12 +339,12 @@ Tree.Node(Forest.Cons(Tree.Leaf, Forest.Cons(Tree.Node(Forest.Cons(Tree.Leaf, Fo
             linearError: 'does not support dependencies yet',
             source: `type Flag := Bool
 impl Flag {
- fn pick(Flag.(f), ~a, ~b) ~{ match f { true -> a; false -> b } }
+ fn pick(Flag.(f), ${mutable}~a, ${mutable}~b) ~{ match f { true -> a; false -> b } }
 }
 type Counter := Int
 impl Counter {
  fn read(Counter.(n)) { #setting + n }
- fn fail(Counter.(n), ~x) { x := !x + n
+ fn fail(Counter.(n), ${mutable}~x) { x := !x + n
  throw Oops }
 }
 { let ${mutable}x = 1
@@ -368,4 +368,79 @@ moduleSamples.push({
  try { let mut closed = r.transfer().close()
  throw Closed(closed) } catch { Closed(closed) -> n + closed } }`,
     expected: 10,
+});
+
+// Evidence must link members in a third module and disappear before each backend.
+for (const mode of ['pure', 'dual'] as const) {
+    /** Pure mode writes through every lens; dual mode says which. */
+    const lens = mode === 'dual' ? 'mut ' : '';
+    moduleSamples.push({
+        name: `${mode}: where evidence, forwarding, function values and determined results`,
+        mode,
+        files: {
+            '/app/Access.lm': `type Access := []
+impl Access {
+ get :: (c) => item where [c.get : (c) => item]
+ fn get(c) c.get()
+ forward :: (c) => item where [c.get : (c) => item]
+ fn forward(c) get(c)
+}`,
+            '/app/Box.lm': `type opaque Box(a) := a
+impl Box { fn make(x) Box.(x)
+ fn get(Box.(x)) x }`,
+        },
+        source: `import Access as A
+import Box as B
+{ let get = A.forward
+ (get(B.make(7)) + 2, A.get(B.make(true)), A.get(B.make("linked"))) }`,
+        expected: [9, true, 'linked'],
+    });
+    moduleSamples.push({
+        name: `${mode}: where shared dependency and checked throws restore lenses`,
+        mode,
+        linearError: 'does not support dependencies yet',
+        files: {
+            '/app/Visit.lm': `type Visit := []
+impl Visit {
+ run :: (a, ${lens}~Int) ={e}> Int where [a.visit : (a, ${lens}~Int) ={e}> Int]
+ fn run(x, ${lens}~n) x.visit(~n)
+}`,
+            '/app/Counter.lm': `type Counter := Int
+impl Counter { fn visit(Counter.(n), ${lens}~x) {
+ x := !x + ${mode === 'pure' ? '!n' : 'dup(n)'}
+ if #fail then { throw Failed(n) } else !x
+} }`,
+        },
+        source: `import Visit
+import Counter
+{ let ${mode === 'dual' ? 'mut ' : ''}x = 1
+ inject fail = true
+ let result = try Visit.run(Counter.(4), ~x) catch { Failed(n) -> n }
+ (x, result) }`,
+        expected: [5, 4],
+    });
+}
+moduleSamples.push({
+    name: 'dual: where owned argument transfers a linear opaque resource',
+    mode: 'dual',
+    files: {
+        '/app/Apply.lm': `import Resource
+type Apply := []
+impl Apply {
+ run :: (a, mut Resource) => mut Int where [a.take : (a, mut Resource) => mut Int]
+ fn run(x, mut r) x.take(r)
+}`,
+        '/app/Worker.lm': `import Resource
+type Worker := Int
+impl Worker { fn take(Worker.(n), mut r) { let mut value = Resource.close(r)
+ value + n } }`,
+        '/app/Resource.lm': resourceModule,
+    },
+    source: `import Apply
+import Worker
+import Resource
+{ let mut resource = Resource.make()
+ let mut result = Apply.run(Worker.(2), resource)
+ result }`,
+    expected: 7,
 });

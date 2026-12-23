@@ -17,6 +17,11 @@ export type HighlightRole =
 export type CaptureSpec = { rule: string; when?: string; bindings: Record<string, HighlightRole> };
 export type SyntaxDescription = LayoutMetadata & {
     rules: Record<string, Pat[]>;
+    /**
+     * The label of each alternative, by rule and then by alternative index, for the rules that have
+     * any labelled alternative. Each array has the length of `rules[rule]`; `null` is unlabelled.
+     */
+    labels?: Record<string, (string | null)[]>;
     reserved: string[];
     keywords: string[];
     captures: CaptureSpec[];
@@ -67,6 +72,7 @@ export const laminarKeywords = [
     'let',
     'lens',
     'mut',
+    'own',
     'linear',
     'opaque',
     'derive',
@@ -79,7 +85,8 @@ export const laminarKeywords = [
     'false',
 ];
 
-function bindings(pat: Pat): Map<string, Pat[]> {
+/** The bindings of a pattern by name, including those inside another binding. */
+export function patternBindings(pat: Pat): Map<string, Pat[]> {
     const result = new Map<string, Pat[]>();
     const walk = (pat: Pat) => {
         if ('name' in pat) result.set(pat.name.text, [...(result.get(pat.name.text) ?? []), pat]);
@@ -90,11 +97,19 @@ function bindings(pat: Pat): Map<string, Pat[]> {
     return result;
 }
 
+/** Whether a pattern spells out a literal, outside the rules that it names. */
+export function containsLiteral(pat: Pat, literal: string): boolean {
+    if (pat.type === 'literal') return pat.text.text === literal;
+    if (pat.type === 'list' || pat.type === 'many-items')
+        return pat.items.some((p) => containsLiteral(p, literal));
+    return pat.type === 'wrapper' && !!pat.child && containsLiteral(pat.child, literal);
+}
+
 /** Fail generation for stale rule or binding paths, including paths through repeated rules. */
 export function validateCaptures(rules: Record<string, Pat[]>, captures: CaptureSpec[]) {
     const resolves = (patterns: Pat[], path: string[]): boolean => {
         const [head, ...tail] = path;
-        const matches = patterns.flatMap((p) => bindings(p).get(head) ?? []);
+        const matches = patterns.flatMap((p) => patternBindings(p).get(head) ?? []);
         if (!tail.length) return matches.length > 0;
         return matches.some((p) => {
             if (p.type === 'rule')
@@ -106,15 +121,8 @@ export function validateCaptures(rules: Record<string, Pat[]>, captures: Capture
     };
     for (const capture of captures) {
         if (!rules[capture.rule]) throw new Error(`Unknown highlight rule ${capture.rule}`);
-        const hasLiteral = (pat: Pat): boolean =>
-            pat.type === 'literal'
-                ? pat.text.text === capture.when
-                : pat.type === 'wrapper'
-                  ? !!pat.child && hasLiteral(pat.child)
-                  : pat.type === 'list' || pat.type === 'many-items'
-                    ? pat.items.some(hasLiteral)
-                    : false;
-        if (capture.when && !rules[capture.rule].some(hasLiteral))
+        const { when } = capture;
+        if (when && !rules[capture.rule].some((pat) => containsLiteral(pat, when)))
             throw new Error(`Unknown highlight selector ${capture.rule}.${capture.when}`);
         for (const path of Object.keys(capture.bindings))
             if (!resolves(rules[capture.rule], path.split('.')))

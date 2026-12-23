@@ -1,3 +1,4 @@
+import { readOnlyLenses } from '../../typed-ir/read-only.ts';
 import { runtimeDefinition } from '@/src/runtime-services.ts';
 import { verifyIR } from '@/src/verification.ts';
 import { cleanupPermissions } from '@/src/optimized-ir/permissions.ts';
@@ -527,14 +528,14 @@ function emitOptimizedTs(optimized: OptimizedProgram, options: TsOptions): TsLow
     // The one lens a host may pass in is a call-scoped borrow of a resource (host-owned
     // lending): a bare handle at the public signature, a lens only inside the program.
     const borrowedHandle = (a: SemanticFlow): boolean =>
-        a.tag === 'flow' && !a.owned && resourceIdentity(a.read) !== undefined;
+        a.tag === 'flow' && a.lensMode !== 'own' && resourceIdentity(a.read) !== undefined;
     // The reference interface (ABI 3) also lets a host lend a call-scoped place for `~T`: the
     // wrapper hands the host's lens to the program untouched and the host restores it afterwards.
     // An owned lens, a lens of another type and a lens result stay rejected below.
     const borrowedPlace = (a: SemanticFlow): boolean =>
         options.reference !== undefined &&
         a.tag === 'flow' &&
-        !a.owned &&
+        a.lensMode !== 'own' &&
         a.replaceable !== false &&
         resourceIdentity(a.read) === undefined &&
         !containsFlow(a.read);
@@ -838,7 +839,7 @@ function emitOptimizedTs(optimized: OptimizedProgram, options: TsOptions): TsLow
         const owned =
             f.parameters.some((_, k) => {
                 const t = f.type.args[k];
-                return t?.tag === 'flow' && t.owned;
+                return t?.tag === 'flow' && t.lensMode === 'own';
             }) ||
             f.captures.some((c) => c.lens) ||
             instructions.some(
@@ -895,7 +896,7 @@ function emitOptimizedTs(optimized: OptimizedProgram, options: TsOptions): TsLow
                     ((options.debug ||
                         instructionFacts.get(i)?.call?.checkedThrow.arguments !== 'empty') &&
                         t.tag === 'fn' &&
-                        t.args.some((a) => a.tag === 'flow' && !a.owned)) ||
+                        t.args.some((a) => a.tag === 'flow' && a.lensMode !== 'own')) ||
                     effectiveUnwind(i).some((c) => c.kind === 'discard' || active([c]))
                 ) {
                     plan.pending = true;
@@ -914,6 +915,9 @@ function emitOptimizedTs(optimized: OptimizedProgram, options: TsOptions): TsLow
     ): string => {
         const plan = functionPlan(f, declaration);
         const functionInstructions = walk(f.body);
+        // What a read-only lens is of may be shared, or a frozen constant, so nothing is ever
+        // replaced through one: not what it read, and not in the shape a callee would want.
+        const reading = readOnlyLenses(u, f.body, f);
         const { names: localsNames, parameters: parameterNames } = localNames(moduleNames, u, f);
         const spelling = (id: string) =>
             typeNames.get(id) ?? moduleNames.names.get(id) ?? localsNames.get(id);
@@ -1305,6 +1309,10 @@ function emitOptimizedTs(optimized: OptimizedProgram, options: TsOptions): TsLow
         };
         const restoreView = (id: string, value: string, written: SemanticType): string => {
             const v = symbolicValues.get(id);
+            if (reading.lenses.has(id))
+                return v?.kind === 'root' && symbolicPlaces.get(v.root)?.kind === 'focus'
+                    ? ''
+                    : finishView(id);
             if (v?.kind === 'root') {
                 const root = symbolicPlaces.get(v.root);
                 if (root?.kind === 'focus')
@@ -1377,7 +1385,10 @@ function emitOptimizedTs(optimized: OptimizedProgram, options: TsOptions): TsLow
             locals.add(c.place);
             placeTypes.set(c.place, focusViewType(c.pattern));
             const vt = type(focusViewType(c.pattern));
-            const close = `${owner}.replace(${cast(rebuild(c.written, `(${cast('rt.read(held)', type(focusViewType(c.written)), true)})`), 'never', true)});${finishLens(owner)}`;
+            const restored = reading.lenses.has(ownerId)
+                ? ''
+                : `${owner}.replace(${cast(rebuild(c.written, `(${cast('rt.read(held)', type(focusViewType(c.written)), true)})`), 'never', true)});`;
+            const close = restored + finishLens(owner);
             return `const held=rt.cell${typeArgs([vt, 'unknown'])}(${cast(view(c.pattern, 'matched'), vt, true)});const ${name(c.loan)}=rt.scoped(held,${closeFn(close)});${name(c.place)}=${name(c.loan)};`;
         };
         // `plain` orders all continuation work; lens results run `prepare` now
@@ -1667,7 +1678,11 @@ function emitOptimizedTs(optimized: OptimizedProgram, options: TsOptions): TsLow
                             spelling(`${i.out.id}/tail-argument/${k}`);
                         const borrowed = i.args.filter((a, k) => {
                             const t = inst.type.tag === 'fn' ? inst.type.args[k] : values.get(a);
-                            return t?.tag === 'flow' && !t.owned && !transparentArguments.has(k);
+                            return (
+                                t?.tag === 'flow' &&
+                                t.lensMode !== 'own' &&
+                                !transparentArguments.has(k)
+                            );
                         });
                         const finish =
                             !options.debug &&
@@ -1696,7 +1711,8 @@ function emitOptimizedTs(optimized: OptimizedProgram, options: TsOptions): TsLow
                         emit(
                             i.args
                                 .map((a, k) => {
-                                    if (transparentArguments.has(k)) return '';
+                                    if (transparentArguments.has(k) || reading.lenses.has(a))
+                                        return '';
                                     const t = values.get(a);
                                     return t?.tag === 'flow' &&
                                         (options.debug ||
@@ -1864,7 +1880,22 @@ function emitOptimizedTs(optimized: OptimizedProgram, options: TsOptions): TsLow
                     }
                     case 'move': {
                         if (terminalMoves.has(i)) {
-                            recipes.set(i.out.id, reference(i.slot.place));
+                            // Injection lowers to a callback. TypeScript cannot carry an outer
+                            // local's definite-value narrowing into that callback; the verified
+                            // terminal move still guarantees that its slot is full.
+                            recipes.set(
+                                i.out.id,
+                                !js &&
+                                    typedPlaces.has(i.slot.place) &&
+                                    functionInstructions.some(
+                                        (instruction) => instruction.op === 'inject',
+                                    )
+                                    ? {
+                                          kind: 'opaque',
+                                          source: `(${cast(name(i.slot.place), flow(i.out.type))})`,
+                                      }
+                                    : reference(i.slot.place),
+                            );
                             continue;
                         }
                         const t = i.out.type;
@@ -1909,9 +1940,10 @@ function emitOptimizedTs(optimized: OptimizedProgram, options: TsOptions): TsLow
                             // the borrowed adapter owns no parent completion.
                             const adapter = spelling(`${i.out.id}/copy-view`);
                             emit(`const ${adapter}=${slot(i.slot, t.value)};`);
-                            emit(
-                                `${adapter}.replace(${cast(materialize(`(${cast(adapter + '.peek()', type(t.value))})`, t.value), type(t.value), true)});`,
-                            );
+                            if (!reading.places.has(i.slot.place))
+                                emit(
+                                    `${adapter}.replace(${cast(materialize(`(${cast(adapter + '.peek()', type(t.value))})`, t.value), type(t.value), true)});`,
+                                );
                             e = `rt.copy(rt.read(${adapter}))`;
                             if (options.debug) {
                                 emit(`const ${name(i.out.id)}=${e};rt.read(${adapter});`);
@@ -2181,7 +2213,7 @@ function emitOptimizedTs(optimized: OptimizedProgram, options: TsOptions): TsLow
                         };
                         const initialize = i.args
                             .map((a, k) => {
-                                if (transparentArgumentAt(k)) return '';
+                                if (transparentArgumentAt(k) || reading.lenses.has(a)) return '';
                                 const t = signature?.args[k];
                                 return t?.tag === 'flow' &&
                                     (options.debug ||
@@ -2200,7 +2232,11 @@ function emitOptimizedTs(optimized: OptimizedProgram, options: TsOptions): TsLow
                                   : `${callee(i.callee)}(${i.args.map(argument)})`;
                         const borrowed = i.args.filter((a, k) => {
                             const t = signature?.args[k];
-                            return t?.tag === 'flow' && !t.owned && !transparentArgumentAt(k);
+                            return (
+                                t?.tag === 'flow' &&
+                                t.lensMode !== 'own' &&
+                                !transparentArgumentAt(k)
+                            );
                         });
                         const finish =
                             !options.debug &&
@@ -2523,7 +2559,7 @@ function emitOptimizedTs(optimized: OptimizedProgram, options: TsOptions): TsLow
                         : bind(p.pattern, parameterNames[k]!);
                 if (directLensParameters.has(p.lensPlace)) return '';
                 locals.add(p.lensPlace);
-                return `${name(p.lensPlace)} = ${parameterNames[k]};${f.type.args[k]?.tag === 'flow' && f.type.args[k].owned ? `ownedState.hold(${q(p.lensPlace)},${parameterNames[k]});` : ''}\n`;
+                return `${name(p.lensPlace)} = ${parameterNames[k]};${f.type.args[k]?.tag === 'flow' && f.type.args[k].lensMode === 'own' ? `ownedState.hold(${q(p.lensPlace)},${parameterNames[k]});` : ''}\n`;
             })
             .join('');
         const body =

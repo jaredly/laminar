@@ -132,6 +132,8 @@ type Lens = {
     /** Ending a lens runs its producer's cleanup, which may block. */
     finish(): Run<void>;
     project(path: Step[]): Lens;
+    /** It is only read, and may be of a shared value: replacing what it focuses is an error. */
+    readOnly?: true;
 };
 export type Argument = Data | Lens;
 /**
@@ -564,6 +566,25 @@ function* runTypedProgram(
         };
         return result;
     };
+    /**
+     * `lens`, only to be read. A lens of a shared value is one, and so is any that a parameter
+     * written `~A` takes: whatever builds a view of it, nothing puts anything back through it.
+     */
+    const reading = (lens: Lens): Lens => {
+        if (lens.readOnly) return lens;
+        const result: Lens = {
+            kind: 'lens',
+            readOnly: true,
+            peek: () => lens.peek(),
+            replace: () => error('A read-only lens was written'),
+            finish: lens.finish,
+            project: (path) => (path.length ? reading(lens.project(path)) : result),
+        };
+        return result;
+    };
+    /** `lens`, only to be read if it is built from `parts` that are. */
+    const readingLike = (lens: Lens, ...parts: Lens[]): Lens =>
+        parts.some((part) => part.readOnly) ? reading(lens) : lens;
     const cell = (initial: Data): Lens => {
         let value = initial;
         return view(
@@ -577,24 +598,30 @@ function* runTypedProgram(
     };
     const scoped = (inner: Lens, close: () => Run<void>): Lens => {
         let finished = false;
-        return view(
-            () => inner.peek(),
-            (v) => inner.replace(v),
-            function* () {
-                if (finished) return error('Restoration executed twice');
-                finished = true;
-                yield* enter(inner.finish());
-                yield* enter(close());
-            },
+        return readingLike(
+            view(
+                () => inner.peek(),
+                (v) => inner.replace(v),
+                function* () {
+                    if (finished) return error('Restoration executed twice');
+                    finished = true;
+                    yield* enter(inner.finish());
+                    yield* enter(close());
+                },
+            ),
+            inner,
         );
     };
     const reference = (f: Frame, r: SlotRef): Lens => {
         const base = f.places.get(r.place) ?? error(`Unknown or retired place ${r.place}`);
         // References into a borrowed parameter do not own the caller's cleanup continuation.
-        return view(
-            () => base.peek(),
-            (v) => base.replace(v),
-        ).project(r.path);
+        return readingLike(
+            view(
+                () => base.peek(),
+                (v) => base.replace(v),
+            ).project(r.path),
+            base,
+        );
     };
     const move = (v: Lens): Data => {
         const old = owned(v.peek());
@@ -1197,10 +1224,13 @@ function* runTypedProgram(
                 const parent = lens(args[0]);
                 // The call boundary owns argument completion. A native
                 // projection must not also retain that same continuation.
-                return view(
-                    () => parent.peek(),
-                    (value) => parent.replace(value),
-                ).project([0]);
+                return readingLike(
+                    view(
+                        () => parent.peek(),
+                        (value) => parent.replace(value),
+                    ).project([0]),
+                    parent,
+                );
             }
             case 'array': {
                 const length = Number(int(0)),
@@ -1224,16 +1254,19 @@ function* runTypedProgram(
                 const items = () => vector(parent.peek()).items;
                 if (at < 0 || at >= items().length) return error('Vector index out of bounds');
                 // As with fst, argument completion belongs to the call boundary.
-                return view(
-                    () => items()[at]!,
-                    (value) => {
-                        const old = items()[at]!;
-                        parent.replace({
-                            ...vector(parent.peek()),
-                            items: items().map((v, i) => (i === at ? value : v)),
-                        });
-                        return old;
-                    },
+                return readingLike(
+                    view(
+                        () => items()[at]!,
+                        (value) => {
+                            const old = items()[at]!;
+                            parent.replace({
+                                ...vector(parent.peek()),
+                                items: items().map((v, i) => (i === at ? value : v)),
+                            });
+                            return old;
+                        },
+                    ),
+                    parent,
                 );
             }
             case 'swapElements': {
@@ -1330,8 +1363,15 @@ function* runTypedProgram(
         }
         callee.fn.parameters.forEach((p, i) => {
             const type = callee.fn.type.args[i]!;
-            if (p.lensPlace && type.tag === 'flow' && type.owned) hold(p.lensPlace, lens(args[i]));
-            else if (p.lensPlace) f.places.set(p.lensPlace, lens(args[i]));
+            if (p.lensPlace && type.tag === 'flow' && type.lensMode === 'own')
+                hold(p.lensPlace, lens(args[i]));
+            else if (p.lensPlace)
+                f.places.set(
+                    p.lensPlace,
+                    type.tag === 'flow' && type.lensMode === 'read'
+                        ? reading(lens(args[i]))
+                        : lens(args[i]),
+                );
             else bind(f, p.pattern, owned(data(args[i])));
         });
         const frameDefinition = live ? callee.unit.definition : undefined;
@@ -1395,7 +1435,11 @@ function* runTypedProgram(
                 if (isLens(arg)) {
                     const t = signature.args[n];
                     if (t.tag !== 'flow') error('Call mode mismatch');
-                    arg.replace(materialize(arg.peek(), (t as typeof t & { tag: 'flow' }).read));
+                    // Nothing moves out of a read-only place, so it holds no empty unit.
+                    if (!arg.readOnly)
+                        arg.replace(
+                            materialize(arg.peek(), (t as typeof t & { tag: 'flow' }).read),
+                        );
                 }
             });
             if (detached) {
@@ -1443,7 +1487,7 @@ function* runTypedProgram(
             // An owned argument is the callee's to end.
             const borrowed = args.filter((arg, n): arg is Lens => {
                 const t = signature.args[n]!;
-                return isLens(arg) && !(t.tag === 'flow' && t.owned);
+                return isLens(arg) && !(t.tag === 'flow' && t.lensMode === 'own');
             });
             const finish = function* (): Run<void> {
                 // Lenses end like nested scopes, the last argument first.
@@ -1611,20 +1655,29 @@ function* runTypedProgram(
                 case 'scalar-read':
                     result = copy(owned(reference(f, i.slot).peek()));
                     break;
-                case 'acquire':
-                    result = reference(f, i.slot);
+                case 'acquire': {
+                    const place = reference(f, i.slot);
+                    result = u.shared?.includes(i.slot.place) ? reading(place) : place;
                     break;
-                case 'lens-tuple':
-                    result = tupleLens(i.items.map((id) => lens(take(f, id))));
+                }
+                case 'lens-tuple': {
+                    const items = i.items.map((id) => lens(take(f, id)));
+                    result = readingLike(tupleLens(items), ...items);
                     break;
+                }
                 case 'lens-variant':
-                case 'lens-construct':
-                    result = constructorLens(
-                        i.name,
-                        i.items.map((id) => lens(take(f, id))),
-                        i.out.type.tag === 'flow' ? i.out.type.read : i.out.type.value,
+                case 'lens-construct': {
+                    const items = i.items.map((id) => lens(take(f, id)));
+                    result = readingLike(
+                        constructorLens(
+                            i.name,
+                            items,
+                            i.out.type.tag === 'flow' ? i.out.type.read : i.out.type.value,
+                        ),
+                        ...items,
                     );
                     break;
+                }
                 case 'give': {
                     // The lens leaves with its pending restoration; nothing runs here.
                     const [holders, key] =
@@ -1842,10 +1895,12 @@ function* runTypedProgram(
                     if (i.op === 'case') bind(f, arm.pattern, value);
                     else {
                         const { place, loan, pattern, written } = i.cases[at]!;
-                        const held = cell(viewOf(pattern, value));
+                        const held = readingLike(cell(viewOf(pattern, value)), owner!);
                         const focus = scoped(held, function* () {
                             // What the owner held went into the view, so nothing is disposed.
-                            owner!.replace(rebuild(written, owned(held.peek())));
+                            // One that is only read holds it still.
+                            if (!owner!.readOnly)
+                                owner!.replace(rebuild(written, owned(held.peek())));
                             yield* enter(owner!.finish());
                         });
                         f.places.set(place, focus);

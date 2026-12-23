@@ -13,7 +13,7 @@ fn nextGuess(direction, ~(min, max, lastGuess)) {
     }
 }
 
-fn handleResponse(response, ~state) {
+fn handleResponse(response, mut ~state) {
     match response {
         "higher" -> {
             let mut next = nextGuess(Higher, ~state)
@@ -37,7 +37,7 @@ fn handleResponse(response, ~state) {
     }
 }
 
-fn step(steps, ~(min, max, lastGuess)) {
+fn step(steps, mut ~(min, max, lastGuess)) {
     let input = Console.getInput("My guess is ${!lastGuess} (higher/lower/match): ")
     let next = handleResponse(input, ~(min, max, lastGuess))
     match (next) {

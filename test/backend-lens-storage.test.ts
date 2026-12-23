@@ -478,7 +478,10 @@ describe('shared lens storage', () => {
         const flow = (owned: boolean): SemanticFlow =>
             ({
                 tag: 'plain',
-                value: { tag: 'fn', args: [{ tag: 'flow', owned }] },
+                value: {
+                    tag: 'fn',
+                    args: [{ tag: 'flow', ...(owned ? { lensMode: 'own' } : {}) }],
+                },
             }) as unknown as SemanticFlow;
 
         test('markReturned follows a returned scope and the arms of a returned case', () => {

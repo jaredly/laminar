@@ -20,7 +20,7 @@ requires {
     title :: String
     fps :: U32
     init :: () ={![]}> State
-    step :: (~State, Input) ={![]}> ()
+    step :: (mut ~State, Input) ={![]}> ()
     draw :: (State) ={!Draw.Draw}> ()
     done :: (State) ={![]}> Bool
 }
@@ -52,8 +52,8 @@ const fps = 60
 init :: () ={![]}> State
 fn init(): State { State.{x: 0.0} }
 
-step :: (~State, Input) ={![]}> ()
-fn step(~state: ~State, input: Input) {
+step :: (mut ~State, Input) ={![]}> ()
+fn step(mut ~state: mut ~State, input: Input) {
     let {dt} = input
     state.x := dup(~state.x) + dt
     ()
