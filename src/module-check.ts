@@ -9,6 +9,8 @@ import type { SplitOptions } from './check-options.ts';
 import type { SourceUnit } from './sources.ts';
 import type { Diagnostic } from './diagnostics.ts';
 import type { CheckedInterface } from './frontend/check.ts';
+import type { ModuleExport, ModuleInterface, UnitBindings } from './module-interface.ts';
+import { addInterface, mergeImports, type ProgramMetadata } from './module-check/metadata.ts';
 import { isTypeDecl, type Linear, type FlatTopItem } from './frontend/ast.ts';
 import {
     resolveDecl,
@@ -42,34 +44,7 @@ import { CheckKeyer } from './frontend/check-keyer.ts';
 import { isUnrecoverable } from './frontend/policy.ts';
 import { resolveSchemaShape, type CheckedSchema } from './schema-shapes.ts';
 
-type Export = { identity: string; kind: 'type' | 'value'; constant: boolean; loc: number };
-export type ModuleInterface = {
-    effectInterfaceVersion: number;
-    source: SourceUnit;
-    exports: ReadonlyMap<string, Export>;
-    /** Public paths that could not be published, with why. Only deferral leaves any. */
-    poisoned: ReadonlyMap<string, Diagnostic>;
-    checked: CheckedInterface;
-    /** Type identities that publish a schema, with the identity of their `schema` member. */
-    schemaMembers: ReadonlyMap<string, string>;
-    /**
-     * Each authorized type's checked shape, by canonical identity. This includes nested
-     * private types, so an external artifact can inline the shape its owner published.
-     */
-    schemaShapes: ReadonlyMap<string, CheckedSchema>;
-    /**
-     * Canonical identities of the resources this module publishes. The package coordinator
-     * authorizes these for the foreign boundary; no adapter symbol or path grants access.
-     */
-    resourceTypes: ReadonlySet<string>;
-};
-
 type UnitAnalysis = ReturnType<typeof analyzeUnit>;
-type UnitBindings = {
-    values: ReadonlyMap<string, string>;
-    types: ReadonlyMap<string, string>;
-    constants: ReadonlySet<string>;
-};
 
 /**
  * What checking a graph produces, and the one input to everything after it: lowering, test
@@ -95,6 +70,45 @@ export type CheckedProgram = {
     root: UnitAnalysis;
 };
 
+/** What a supplied interface is added to. Phase 8 replaces this with the program state. */
+type SuppliedTarget = {
+    root: ModuleUnit;
+    interfaces: Map<ModuleUnit, ModuleInterface>;
+    bindings: Map<ModuleUnit, UnitBindings>;
+    imports: Map<string, IRScheme>;
+    metadata: ProgramMetadata;
+    keyer: CheckKeyer;
+};
+
+/**
+ * Adds a unit whose checked interface was supplied, without checking it. Its IR imports and
+ * metadata overwrite any earlier entry of the same identity; they are not merged.
+ */
+function addSupplied(target: SuppliedTarget, unit: ModuleUnit, supplied: ModuleInterface): void {
+    if (supplied.effectInterfaceVersion !== EFFECT_INTERFACE_VERSION)
+        throw Error('Unsupported effect interface version');
+    if (unit === target.root || supplied.source.id !== unit.source.id)
+        throw Error('A checked interface must belong to its dependency module');
+    target.interfaces.set(unit, supplied);
+    const values = new Map<string, string>(),
+        types = new Map<string, string>();
+    const constants = new Set<string>();
+    for (const entry of supplied.exports.values()) {
+        const declaration = decodeDeclarationIdentity(entry.identity);
+        if (!declaration) throw Error('Checked interface has no declaration identity');
+        const name = declaration.path.join('.');
+        (entry.kind === 'value' ? values : types).set(name, entry.identity);
+        if (entry.constant) constants.add(name);
+    }
+    target.bindings.set(unit, { values, types, constants });
+    for (const value of supplied.checked.values.values()) {
+        const entry = importScheme(value.definition, value.scheme);
+        target.imports.set(entry.definition, entry);
+    }
+    addInterface(target.metadata, supplied.checked);
+    target.keyer.publishSupplied(unit, supplied);
+}
+
 /** Check each file in its own scope, publishing successful interfaces only. */
 export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedProgram {
     const { graph: graphOptions, check, authority, groupMemo, lowering, optimization } = split;
@@ -115,7 +129,7 @@ export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedPr
     const elaborations: AnalysisDefinition[] = [];
     const imports = new Map<string, IRScheme>();
     // Resolved metadata is needed for transitive types, but gives no source spelling to them.
-    const metadata: CheckedInterface = {
+    const metadata: ProgramMetadata = {
         values: new Map(),
         types: new Map(),
         constructors: new Map(),
@@ -127,41 +141,18 @@ export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedPr
         authority,
         ints: graph.ints,
     });
+    const suppliedTarget: SuppliedTarget = {
+        root: graph.root,
+        interfaces,
+        bindings,
+        imports,
+        metadata,
+        keyer,
+    };
     for (const unit of graph.order) {
         const supplied = graphOptions.moduleInterfaces?.get(unit.source.id);
         if (supplied) {
-            if (supplied.effectInterfaceVersion !== EFFECT_INTERFACE_VERSION)
-                throw Error('Unsupported effect interface version');
-            if (unit === graph.root || supplied.source.id !== unit.source.id)
-                throw Error('A checked interface must belong to its dependency module');
-            interfaces.set(unit, supplied);
-            const values = new Map<string, string>(),
-                types = new Map<string, string>();
-            const constants = new Set<string>();
-            for (const entry of supplied.exports.values()) {
-                const declaration = decodeDeclarationIdentity(entry.identity);
-                if (!declaration) throw Error('Checked interface has no declaration identity');
-                const name = declaration.path.join('.');
-                (entry.kind === 'value' ? values : types).set(name, entry.identity);
-                if (entry.constant) constants.add(name);
-            }
-            bindings.set(unit, { values, types, constants });
-            for (const value of supplied.checked.values.values()) {
-                const entry = importScheme(value.definition, value.scheme);
-                imports.set(entry.definition, entry);
-            }
-            for (const [name, value] of supplied.checked.types)
-                (metadata.types as Map<string, typeof value>).set(name, value);
-            for (const [name, value] of supplied.checked.constructors)
-                (metadata.constructors as Map<string, typeof value>).set(name, value);
-            for (const [name, value] of supplied.checked.implementation?.types ?? [])
-                (metadata.implementation!.types as Map<string, typeof value>).set(name, value);
-            for (const [name, value] of supplied.checked.implementation?.constructors ?? [])
-                (metadata.implementation!.constructors as Map<string, typeof value>).set(
-                    name,
-                    value,
-                );
-            keyer.publishSupplied(unit, supplied);
+            addSupplied(suppliedTarget, unit, supplied);
             continue;
         }
         const errors: Diagnostic[] = [];
@@ -218,7 +209,7 @@ export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedPr
             outer.types.set(name, loc);
             poisoned.set(identity, cause);
         };
-        const bind = (name: string, exp: Export, loc: number) => {
+        const bind = (name: string, exp: ModuleExport, loc: number) => {
             const previous = bound.get(name) ?? declarations.get(name);
             if (
                 previous !== undefined ||
@@ -524,9 +515,9 @@ export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedPr
                 const path = publicPath(name);
                 if (path !== undefined) unpublished.set(path, report([cause])[0]!);
             }
-            const exports = new Map<string, Export>();
+            const exports = new Map<string, ModuleExport>();
             if (unit.typeName) {
-                const add = (name: string, kind: Export['kind'], loc: number) => {
+                const add = (name: string, kind: ModuleExport['kind'], loc: number) => {
                     if (name !== unit.typeName && !name.startsWith(`${unit.typeName}.`)) return;
                     const path =
                         name === unit.typeName ? '' : name.slice(unit.typeName!.length + 1);
@@ -562,11 +553,11 @@ export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedPr
                 ...checked.interface.types,
             ]);
             const aliases = new Inferencer(undefined, undefined, undefined, allTypes, {
-                aliasDefinitions: metadata.implementation!.types,
+                aliasDefinitions: metadata.implementation.types,
             });
             const leaks: Diagnostic[] = [];
             /** The private types each public path exposes. */
-            const exposes = (exp: Export) => {
+            const exposes = (exp: ModuleExport) => {
                 const hidden = new Set<string>();
                 const inspect = (type: Ty) =>
                     mapType(type, (t) => {
@@ -651,7 +642,7 @@ export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedPr
                     exports,
                     publicName: (path) => (path ? `${unit.typeName}.${path}` : unit.typeName!),
                     values: checked.interface.values,
-                    types: new Map([...metadata.implementation!.types, ...allTypes]),
+                    types: new Map([...metadata.implementation.types, ...allTypes]),
                     named: new Set(types.values()),
                 });
                 if (unspecified.length && !defer)
@@ -750,18 +741,7 @@ export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedPr
                         : { ...test, elaborations: test.elaborations.map(named) },
                 ),
             });
-            for (const entry of checked.imports) {
-                const previous = imports.get(entry.definition);
-                if (entry.serviceTemplate && previous) continue;
-                if (
-                    previous &&
-                    !previous.serviceTemplate &&
-                    !entry.serviceTemplate &&
-                    JSON.stringify(previous) !== JSON.stringify(entry)
-                )
-                    throw Error(`Inconsistent IR import ${entry.definition}`);
-                imports.set(entry.definition, entry);
-            }
+            mergeImports(imports, checked.imports, 'IR');
             const capabilities = comparableUnions(checked.imports, new Map(), checked.nominalTypes);
             const publicTypes = new Set(
                 [...exports.values()].filter((e) => e.kind === 'type').map((e) => e.identity),
@@ -894,17 +874,7 @@ export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedPr
                     constructors: checked.interface.constructors,
                 },
             };
-            for (const [key, value] of sourceTypes)
-                (metadata.types as Map<string, typeof value>).set(key, value);
-            for (const [key, value] of sourceConstructors)
-                (metadata.constructors as Map<string, typeof value>).set(key, value);
-            for (const [key, value] of checked.interface.types)
-                (metadata.implementation!.types as Map<string, typeof value>).set(key, value);
-            for (const [key, value] of checked.interface.constructors)
-                (metadata.implementation!.constructors as Map<string, typeof value>).set(
-                    key,
-                    value,
-                );
+            addInterface(metadata, published);
             interfaces.set(unit, {
                 effectInterfaceVersion: EFFECT_INTERFACE_VERSION,
                 source: unit.source,
@@ -1080,18 +1050,7 @@ export function checkProgramTests(root: SourceUnit, split: SplitOptions, depende
                 ];
                 // Test imports can introduce natives absent from production; merge by definition identity.
                 const imports = new Map<string, IRScheme>();
-                for (const entry of [...checked.imports, ...test.imports]) {
-                    const previous = imports.get(entry.definition);
-                    if (entry.serviceTemplate && previous) continue;
-                    if (
-                        previous &&
-                        !previous.serviceTemplate &&
-                        !entry.serviceTemplate &&
-                        JSON.stringify(previous) !== JSON.stringify(entry)
-                    )
-                        throw Error(`Inconsistent test IR import ${entry.definition}`);
-                    imports.set(entry.definition, entry);
-                }
+                mergeImports(imports, [...checked.imports, ...test.imports], 'test IR');
                 // Test lowering takes no memo: its imports and elaborations are not production's.
                 const lowered = lowerUnits(checked, elaborations, [...imports.values()], undefined);
                 let finished: typeof lowered;

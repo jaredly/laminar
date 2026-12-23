@@ -177,6 +177,8 @@ If a test shows behavior that looks wrong, record it here and keep it. Fixes are
   `checkProgramTests`, which has a copy. Supplied interfaces overwrite instead of merging; keep that.
 - Extract the supplied-interface branch as `addSupplied`.
 
+Status: complete.
+
 ## Phase 3: imports (simple)
 
 - Create `imports.ts` with `resolveImports`, which returns the unit's `ImportScope`, or `undefined` when a

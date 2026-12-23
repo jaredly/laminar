@@ -9,7 +9,7 @@ import { encodeValue } from '../cache/item-codec.ts';
 import { optionsFingerprint, unitSalt } from '../item-cache.ts';
 import type { GroupMemo } from '../cache-types.ts';
 import type { ModuleUnit } from '../module-graph.ts';
-import type { ModuleInterface } from '../module-check.ts';
+import type { ModuleInterface } from '../module-interface.ts';
 import { interfaceFingerprint } from '../runtime/fingerprint.ts';
 import { stableHash } from '../stable-hash.ts';
 import type { AnalysisDefinition } from './elaborated.ts';
