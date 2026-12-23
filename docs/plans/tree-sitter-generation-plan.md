@@ -1,7 +1,7 @@
 # Plan: generate the tree-sitter grammar and queries from `.cst` grammars
 
-Status: proposed 2026-12-01, revised 2026-12-22 for grammar-owned layouts. Phase 0 (the spike) is
-done, with a conditional go; the rest is not implemented.
+Status: proposed 2026-12-01, revised 2026-12-22 for grammar-owned layouts. Phases 0 to 3 are done
+(phase 0 with a conditional go); the rest is not implemented.
 
 ## Goal
 
@@ -137,9 +137,10 @@ layouts, specialize by the rule and the set of gap classes that can occur in its
 - Wrapper contents start again with every class.
 - The set passes unchanged to a named rule, which applies its own layout to it.
 
-A trial count over the current grammar, before removing empty or duplicate results, gives 98
-specialized rules and 975 alternatives, using 8 distinct sets. That size looks workable.
-Generation must still reject a layout that breaks the fixed newline, `;`, `,` order.
+Phase 3 measured the real grammar: 105 specialized rules reached from `File`, 60 after dropping dead
+ones and merging identical ones, with 489 alternatives (660 considered, 171 dropped with a reason) and
+6 distinct sets. Generation rejects a layout that does not put newline first and alone, since the
+reader's order of newline, `;` and `,` then no longer agrees with it.
 
 | `.cst` construct | Lowering |
 | --- | --- |
@@ -148,9 +149,9 @@ Generation must still reject a layout that breaks the fixed newline, `;`, `,` or
 | `...x:*R` (rest) | Splice in `R` applied to the one or more remaining items, including its `k`-list alternatives. |
 | `...x:**R` | Repeat `R`'s list alternatives over consecutive items. Each repeat may take several items. |
 | `...x:(a b)` (many-items) | `repeat` of the group. Used once, for infix operator and operand pairs. |
-| `[k one:R]` | The one-item tail of a `*R` or `**R`. Not a real list elsewhere, so it adds no node. |
+| `[k one:R]` | Dead as a rule alternative, and reported as `one-item-list`: a list holds two entries. It matters only as one entry of a `**R` run, where the matcher reads the entry as a list of one item. Under `*R` a single remaining entry is just the entry, so a one-item alternative is never tried. |
 | wrapper `(`, `[`, `{`, `<`, `[:` | Open and close tokens. `{:` and `(:` exist in the reader but are unused here. |
-| wrapper holding a lone spread list | Zero, one or many items, matching the coercion in `matchPat`. |
+| wrapper holding a lone spread list | Zero, one or many items, matching the coercion in `matchPat`. The one-entry case reads its item with the classes tighter than `k`, and contents with a gap looser than `k` do not match (`(a\nb)` fails for a `,` list). |
 | wrapper with no child | Open then close, allowing whitespace, comments and stray separators. |
 | a list anywhere else | At least two items in total, because a single item is never a list. |
 
@@ -241,6 +242,7 @@ parser-generator/editor/
   tree-sitter/
     contexts.ts     rule layouts -> specialized rules
     lower.ts        specialized rules + token table -> intermediate form
+    form-interpreter.ts, lower-fixtures.ts   test support: run the form over reader output
     emit.ts         intermediate form -> grammar.js
     queries.ts      metadata -> .scm
     scanner.c       template
@@ -316,8 +318,9 @@ Each phase ends with something that can be checked. Phase 0 decides whether phas
   - `escapePolicy` is not read. Strict and permissive escapes have the same token boundaries.
   - `parser-generator/editor/tokens.test.ts` has a small tokenizer that reads only the table. Later
     phases can reuse it as a reference reader.
-- **Phase 3: contexts and pattern lowering (complex).** Specialize rules by gap classes and lower
-  each row of the pattern table, with unit tests for both layouts.
+- **Phase 3: contexts and pattern lowering (complex). Done 2026-12-22.** Specialize rules by gap
+  classes and lower each row of the pattern table, with unit tests for both layouts. See
+  [Phase 3 results](#phase-3-results) for the shape of the result and what later phases need.
 - **Phase 4: emitter and command (simple).** Print `grammar.js`, copy the scanner, add
   `bun run tree-sitter` and `--check`. Test on `json.cst`, and on small two-layout fixtures.
 - **Phase 5: conflicts and accept parity (complex).** Generate all of `laminar.cst` with hidden
@@ -474,6 +477,127 @@ close the opener, half-typed-line and truncation gaps before phases 8 to 10.
    here without it, but not every Bun version will.
 9. Not tested: keywords used as identifiers with `word`, `reserved`, parity over the corpus,
    incremental parsing, and any query.
+
+## Phase 3 results
+
+Code is in `parser-generator/editor/tree-sitter/`: `contexts.ts` (classes, layout orders, the table of
+specialized rules and their merging), `lower.ts` (`lowerGrammar`), and for tests `form-interpreter.ts`
+(an interpreter of the lowered form over reader output, a sampler and a printer) and
+`lower-fixtures.ts` (small `.cst` fixtures checked against the strict matcher). Tests are
+`contexts.test.ts` and `lower.test.ts`. `tokens.ts` gained `regexClassId`, so that a pattern regex maps
+to a token class by the table's own forms.
+
+**Entry point.** `lowerGrammar(syntax, table, { entry })` returns `{ entry, rules, dropped, stats }`.
+The entry is a parameter, so the generator holds no rule name. Everything is plain data and survives
+`JSON.stringify`. `rules` is sorted by id.
+
+**The form.**
+
+```text
+Form  = seq(items) | choice(alternatives) | repeat(item, min 0|1) | optional(item)
+      | token(Token) | separator(cls) | ref(rule id) | field(name, item)
+Token = literal(text, word|operator) | class(class id, regex source) | name | operator | text
+      | open(wrapper) | close(wrapper) | quote | interpolation-open | interpolation-close
+LoweredRule = { id, rule, mode, classes, layout, count, alternatives: { rank, form }[], merged }
+```
+
+- `rank` is the alternative's index in its source rule and `count` the rule's alternative count, so
+  phase 5 can scale a rank as `100 * (count - rank) / count`. Ranks keep gaps where alternatives were
+  dropped. Alternatives are in rank order.
+- `separator` sits between every two adjacent entries, because the reader gives each pair a gap
+  class. There is none after an `open` or before a `close`, and none inside a string.
+- `field` wraps the item of a pattern binding (`name:id`, `...x:R`, `x:re"..."`). For a repeat it
+  wraps each element, not the repeat. Names repeat across alternatives. Phase 6 and 7 decide what to
+  keep, and nothing is a label yet.
+- A `ref` names a specialized rule. Ids are identifier-safe: `Rule__classes` for a rule, `Rule_one__…`
+  for a `**R` unit of one entry and `Rule_run__…` for one of several. Specializations that came out
+  identical are merged. The survivor has the most classes (ties by id), so its `classes` can list more
+  than a merged-away id says, and `merged` lists those ids.
+- Tokens are not tied to a generator: `name` is the `id` builtin (names, numbers and character
+  literals, reserved words not excluded), `text` is the possibly empty text of a string (so it is
+  always inside `optional`), and `class` carries its regex source because several word sets can
+  exist. A literal is `operator` when it matches the operator regex of the table, and `word` when it
+  matches the name regex. Any other literal throws.
+
+**What it covers, by table row.** Each row has a test in `lower.test.ts` that compares the lowered
+form with the strict matcher on explicit and sampled text.
+
+| Row | Lowering and test |
+| --- | --- |
+| `list(k, a, b)` | Items in the classes tighter than `k` under the rule's layout, joined by the separator of `k`'s group (several when the layout aliases classes). Statement and value layouts, and value called from statement and the other way round, are tested. |
+| `...x:R` | `R (sep R)*` with a minimum so that the list holds two entries. A fixed item after it gets what R stops matching, and a second form covers the matcher's rule that a repeat which takes every entry asks nothing of the fixed items after it. |
+| `...x:R ...y:*S` | Handled, which the plan did not list: the repeat, then the tail. |
+| `...x:*R` | A `ref` to R for the classes from `k` inwards. |
+| `...x:**R` | `repeat` of a choice between `Rule_one` (one entry, classes tighter than `k`) and `Rule_run` (two or more, classes from `k` inwards). A list made only of `**R` needs two entries, from one run or two. |
+| `...x:(a b)` | `repeat` of the group. |
+| `[k one:R]` | Dropped as `one-item-list` in a rule, kept as an alternative of `Rule_one`. |
+| wrappers | `(`, `[`, `{`, `<` and `[:`, a wrapper with a rule, a nested list or nothing inside. Unknown kinds throw. |
+| lone spread in a wrapper | `optional` for `many`, `**` and groups, required for `*R`. |
+| empty wrapper | `open close`. Whitespace, comments and stray separators are the scanner's business. |
+| list elsewhere | Two entries at least, enforced by the forms. |
+| strings | `quote text? (interpolation-open code interpolation-close text?)* quote`. A `**R` in a string is lowered inline, and its code starts again with every class. |
+
+**Dropped alternatives.** Every alternative of a final rule that is not lowered is in `dropped` with a
+reason: `separator-not-in-context` (a list of a kind the input cannot hold), `one-item-list`,
+`entry-count` (a `**R` unit cannot hold what the pattern asks, a string with no text at an end),
+`no-viable-item`, `no-viable-reference` (the detail names the rule and why its alternatives went) and
+`duplicate` (the same form as an earlier alternative of the same rule). A dropped part of an inline
+string run has `part` set. Anything that cannot be expressed throws `UnsupportedPattern`, naming the
+rule and alternative: the `any` and `*` builtins, `chars` outside a string, items after a spread that
+takes every entry, two repeated items, a repeat before `**R`, `*R` or `**R` inside a `,` or `;` list, a
+list of only `*R`, a literal that is neither a name nor an operator, a regex with no class in the table
+and an unknown wrapper.
+
+**Real grammar** (`entry: 'File'`, 17 ms):
+
+| | |
+| --- | --- |
+| source rules reached | 44 of 45 (the other, `LinearInterp`, is only read inline in a string) |
+| specialized rules | 105 requested, 100 viable, 60 final: 50 rule, 6 `_one`, 4 `_run`, 6 distinct class sets |
+| alternatives | 660 considered, 489 lowered, 171 dropped |
+| dropped, by reason | `separator-not-in-context` 122, `one-item-list` 31, `entry-count` 15, `duplicate` 3 |
+| 306 source alternatives | 20 appear in no specialization (below) |
+
+The 20 are 12 one-item lists (`["" one:Pat]`, `[" " one:Linear]`, `["\n" one:Lens]` and the like, two of them
+as `["{\n" one:X]` in a wrapper), one repeated alternative (`["("]` twice in `Lens`), the empty string
+`["\""]` in `Pat` (the reader always gives a string a text), `LinearInterp`, which is read inline, and
+five that no input can reach in any context: `FnArg` 4 to 7 (a space list holding a colon list, which
+the `value` layout cannot produce) and `Derivation` 0 (a `,` list in the tail of a space list, where
+`,` is looser). The grammar could lose all of these, and that is left alone.
+
+**Parity.** Over the corpus, 501 of 529 tracked `.lm` files are accepted by the strict matcher
+(`File`) and all 501 are accepted by the lowered form (the others are rejected by the matcher or the
+reader). The interpreter checks them in about three seconds. A scratch run, not part of the suite,
+drew 600 texts from the lowered form of each of the 41 rules that can be an entry (21,299 of them
+read back as drawn) and made four damaged variants of each (a gap class swapped, or an event removed):
+77,298 variants, of which the matcher accepts 46,425, and the lowered form accepted every one of them.
+A second run damaged 5159 variants of small corpus files in the same way, 1937 of them accepted by the
+matcher, with no miss. The suite repeats a smaller run over seven rules, plus every fixture. In the
+other direction, 2580 of the 21,299 drawn texts (12%) are rejected by the matcher, which is expected:
+actions are ignored, and so is the order of alternatives.
+
+**Known gaps.**
+
+- A tail `...x:*R` may cover several entries, which a form cannot tell from one. So `[k ...xs:W
+  ...y:*R]` accepts an input that is the tail alone, where the matcher wants two entries. This does
+  not occur in the grammar.
+- The matcher reads the entries of a `,` or `;` list through a different view, so `*R` and `**R`
+  there throw instead of lowering. The grammar has none.
+- The first-match order of the matcher is not modelled, only recorded as `rank`.
+- Reserved words are not excluded from `name` (the plan already left this for later).
+- Run-only rules (`LensOp`, `IfPart`, `LinearOps`, whose alternatives are one-item lists, and
+  `LinearInterp`, read inline in strings) have no alternative as an entry, so lowering one as the entry throws. Reach them through a rule that uses
+  `**`.
+
+**Corrections to earlier text.**
+
+1. The phase 0 note that a lone spread in a wrapper lowers to `optional(choice(R[all gaps],
+   R[tighter] (sep R[tighter])+))` over-accepted. The one-entry case uses the tighter classes, as the
+   matcher does: `(a\nb)` is not a `,` list of one entry.
+2. `[k one:R]` is not "the one-item tail of `*R`". Under `*R` a single remaining entry is just the
+   entry. The one-item form is only a unit of `**R`.
+3. The statement that the 98 specializations and 975 alternatives "look workable" is replaced by the
+   measured figures above, which are smaller because dead and identical ones go.
 
 ## Design decisions
 

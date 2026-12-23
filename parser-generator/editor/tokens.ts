@@ -196,6 +196,19 @@ const charForm = "^'";
 // Alternatives of the form `^word$`, such as `^true$|^false$`, name a set of whole names.
 const wordAlternative = /^\^([A-Za-z_][A-Za-z0-9_]*)\$$/;
 
+/**
+ * The token class that a grammar regex names: a `names.classes` id, or `char` for the character
+ * literal form. Undefined for any other regex. Lowering uses it to turn a pattern regex into a token
+ * without a second copy of the supported forms.
+ */
+export function regexClassId(source: string): string | undefined {
+    if (source === charForm) return 'char';
+    if (Object.hasOwn(wholeNameForms, source)) return wholeNameForms[source].id;
+    if (Object.hasOwn(firstCharForms, source)) return firstCharForms[source];
+    if (source.split('|').every((alt) => wordAlternative.test(alt))) return 'word-set';
+    return undefined;
+}
+
 // Sort key for `names.classes`: numbers first, then whole-name sets, then first-character classes.
 const classRank = (cls: NameClass) => (cls.kind === 'number' ? 0 : cls.whole ? 1 : 2);
 
