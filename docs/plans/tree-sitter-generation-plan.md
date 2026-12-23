@@ -205,7 +205,7 @@ highlighter and the editor queries.
 
 | File | Source |
 | --- | --- |
-| `highlights.scm` | `laminarKeywords`, pattern literals, token kinds, and `laminarCaptures` paths resolved to labelled nodes and fields. One table maps `HighlightRole` to capture names, including `escape` and `doc-comment`. |
+| `highlights.scm` | `laminarKeywords`, pattern literals, token kinds, and `laminarCaptures` paths resolved to labelled nodes and fields. One table maps `HighlightRole` to capture names, including `escape` and `doc-comment`. Resolve captures to roles before printing, so the table can gain a TextMate column. |
 | `brackets.scm` | Wrapper kinds, including angle brackets, plus string quotes. |
 | `indents.scm` | Wrapper kinds. |
 | `locals.scm` | Metadata: scope labels (block, `fn`, case arm) and definition paths (`let` pattern, `fn` argument, case pattern). Check that a flattened `let` still scopes acceptably. |
@@ -226,14 +226,16 @@ query against the built parser. Report paths that do not map onto one field afte
 ## Layout and workflow
 
 ```text
-parser-generator/tree-sitter/
-  contexts.ts     rule layouts -> specialized rules
-  lower.ts        specialized rules + lexer Config -> intermediate form
-  emit.ts         intermediate form -> grammar.js
-  queries.ts      metadata -> .scm
-  scanner.c       template
-  make.ts         CLI: grammar, metadata, output directory
-  *.test.ts
+parser-generator/editor/
+  tokens.ts         lexer Config + SyntaxDescription -> token table
+  roles.ts          HighlightRole -> editor names
+  tree-sitter/
+    contexts.ts     rule layouts -> specialized rules
+    lower.ts        specialized rules + token table -> intermediate form
+    emit.ts         intermediate form -> grammar.js
+    queries.ts      metadata -> .scm
+    scanner.c       template
+    make.ts         CLI: grammar, metadata, output directory
 ```
 
 Add `bun run tree-sitter -- --out <dir> --zed-out <dir>`. The targets are outside this repo, so
@@ -287,20 +289,23 @@ Each phase ends with something that can be checked. Phase 0 decides whether the 
 - **Phase 1: anchor the boolean regex (simple).** Change both uses to `^true$|^false$`, a form
   that `toHighlightFile`'s keyword discovery already understands. Regenerate and add regression
   tests. It does not depend on phase 0 and is worth doing even if the spike fails.
-- **Phase 2: contexts and pattern lowering (complex).** Specialize rules by gap classes and lower
+- **Phase 2: shared token table (simple).** Describe names, numbers, characters, strings, escapes,
+  comments, operators, keywords and wrapper pairs as plain data, with no tree-sitter types. Test it
+  against `scanSource` over the corpus. It does not depend on phase 0.
+- **Phase 3: contexts and pattern lowering (complex).** Specialize rules by gap classes and lower
   each row of the pattern table, with unit tests for both layouts.
-- **Phase 3: emitter and command (simple).** Print `grammar.js`, copy the scanner, add
+- **Phase 4: emitter and command (simple).** Print `grammar.js`, copy the scanner, add
   `bun run tree-sitter` and `--check`. Test on `json.cst`, and on small two-layout fixtures.
-- **Phase 4: conflicts and accept parity (complex).** Generate all of `laminar.cst` with hidden
+- **Phase 5: conflicts and accept parity (complex).** Generate all of `laminar.cst` with hidden
   nodes, resolve or record conflicts, and meet accept parity.
-- **Phase 5: label syntax (simple).** Extend `self.cst` and the generated outputs. Check that strict
+- **Phase 6: label syntax (simple).** Extend `self.cst` and the generated outputs. Check that strict
   parsing is unchanged.
-- **Phase 6: labelled trees (complex).** Label `laminar.cst`, add fields and statement flattening,
+- **Phase 7: labelled trees (complex).** Label `laminar.cst`, add fields and statement flattening,
   and add the golden trees.
-- **Phase 7: highlights (complex).** Generate `highlights.scm` and meet highlight parity.
-- **Phase 8: other queries (simple).** Generate brackets, indents, locals, outline, tags and
+- **Phase 8: highlights (complex).** Generate `highlights.scm` and meet highlight parity.
+- **Phase 9: other queries (simple).** Generate brackets, indents, locals, outline, tags and
   runnables, each with a few fixtures.
-- **Phase 9: switch over (simple).** Write into the Zed directories and fix `tasks.json`. Remove
+- **Phase 10: switch over (simple).** Write into the Zed directories and fix `tasks.json`. Remove
   `grammar-gleam.js`, the Gleam corpus tests, the old scanner and stale metadata. Document the
   workflow. Someone has to try the result in Zed.
 
@@ -314,11 +319,31 @@ Each phase ends with something that can be checked. Phase 0 decides whether the 
 3. **Existing node names may change.** Nothing found so far uses them except the queries being
    replaced. Other editors were not checked.
 4. **The generator holds no Laminar rule names.** Those live in metadata.
+5. **Token rules and highlight roles are independent of tree-sitter**, so that a TextMate generator
+   can reuse them. The lowered grammar is not shared, because TextMate has no use for it.
 
 ## Open decision
 
 Should generated output stay in the separate `tree-sitter-laminar` repo, or move into this one?
-Staying is recommended, because Zed already pins it. It only affects phase 9.
+Staying is recommended, because Zed already pins it. It only affects phase 10.
+
+## Next step: a TextMate grammar
+
+Not part of this plan. It would give highlighting to VS Code and other TextMate-based tools. TextMate
+matches regexes line by line with a stack of begin/end pairs, so it cannot use gap classes, contexts,
+lowering or the scanner. It needs only phase 2's token table and the role table, so it could go ahead
+even if the phase 0 spike fails.
+
+1. **Tokens (simple).** Print the table as `laminar.tmLanguage.json`. Lookarounds can express the
+   operator and angle-bracket rules that tree-sitter needs a scanner for. Wrappers and `${…}` become
+   nested begin/end pairs.
+2. **Declarations (complex).** Derive rules from alternatives where a literal leads to a captured
+   name, such as `fn name`, `type Name` and `const name`. Fail generation if one cannot be derived.
+3. **Tests (simple).** Run the real TextMate engine over the corpus. Token roles must match
+   `scanSource`. Compare the rest with `highlightSource` and record the known gaps.
+
+It will be less precise than tree-sitter. Roles that need a parse, such as a lowercase name used as a
+type or a record field against an annotation, will be approximate or left plain.
 
 ## Out of scope
 
