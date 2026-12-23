@@ -23,8 +23,6 @@ duplicate logs/handoffs are not separate tasks.
 
 - [ ] [Read-only lenses](plans/readonly-lenses-plan.md) (1/7) — Being implemented on `worktree-readonly-lenses`: phase 1 is committed there and phase 2, the new dual-mode lens syntax, is under way. `~A` becomes read-only, `mut ~A` writable and `own ~A` owned. Follow-up: [lens mode polymorphism](tasks/lens-mode-polymorphism.md).
 
-- [ ] [Simpler pure mode](plans/simpler-pure-mode-plan.md) (10/11) — Phases 1–9 and Phase R are done on `worktree-simpler-pure-mode`; phase 10 (docs) is in progress. The language is one shared-and-owned language, and pure is a single-file teaching syntax. **Depends on:** read-only lenses.
-
 - [ ] [Tree-sitter generation from `.cst` grammars](plans/tree-sitter-generation-plan.md) — Revised 2026-12-22 for grammar-owned layouts. The phase 0 spike is being worked on in `worktree-tree-sitter-generation`; nothing is in `main`. Phase 1 fixes a live parser bug (`untrue` reads as `false`) and can be done independently. A TextMate grammar is a documented next step that reuses phase 2's token table.
 
 ## Partially completed

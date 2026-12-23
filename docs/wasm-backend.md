@@ -380,10 +380,9 @@ reusable allocation, proper public exports, and a Wasm GC profile remain future 
 
 ### Language and runtime coverage
 
-The backend supports the tested synchronous pure and dual language subset, including
+The backend supports the tested synchronous language subset, including
 specialized generics, closures and indirect calls, recursive nominal data, type-changing
-slots, owned and returned lenses, manual restoration, and checked errors. Dual mode itself
-is not excluded. The principal remaining language/runtime gap is concurrency:
+slots, owned and returned lenses, manual restoration, and checked errors.  The principal remaining language/runtime gap is concurrency:
 
 - **Tasks and channels:** spawn/detached calls, sleep, and channel creation/send/receive
   have no implementation. There is no scheduler or suspension/resumption protocol.

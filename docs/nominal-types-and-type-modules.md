@@ -26,8 +26,8 @@ Implemented:
 - Members go in a separate `impl Name { ... }` item, in the same scope as the type, before or
   after it. There is one per type, and none for an alias, a builtin, a prelude type or a type from
   another scope. Members see each other by plain name, and an `impl` may declare types with their
-  own `impl` blocks. In dual mode, constants may be members or sit at the top of a file; pure mode
-  has no constants.
+  own `impl` blocks. Constants may be members or sit at the top of a file;
+  [pure syntax](language-guide.md#pure-teaching-syntax) has none.
 
 Also implemented:
 
@@ -283,10 +283,10 @@ without printing file identities. Redaction happens before caught assertion mess
 strings. Explicit public reveal operations can intentionally return backing data. This adds no
 `Display` instance and does not conceal compiler layouts or host ABI memory.
 
-`linear opaque` closes the destructuring escape route for linear resources in dual mode.
+`linear opaque` closes the destructuring escape route for linear resources.
 Importers must transfer the whole value or consume it through a public operation; borrowing it
 whole is allowed. Existing copying, dropping, closure and exception cleanup rules still apply.
-Pure mode retains its existing ownership policy.
+
 
 The [completed opaque types plan](done/opaque-types-plan.md) records the implementation and
 cross-backend gate. See the [language rules](done/type-inference.md#opaque-types) for syntax,
@@ -426,9 +426,9 @@ Roc warns when a member shadows an outer name. Laminar has no warnings, so it mu
 ### Constants
 
 Laminar had no top-level value bindings: `let x = 1` alone is a syntax error. Associated values
-needed a new feature, `const`, which works at module top level too, **in dual mode only**: a
-constant is a value that every read shares, and pure mode has no shared values. In pure mode a
-`const` is the error `pure-constant`, at the declaration, in the root file or in an imported one.
+needed a new feature, `const`, which works at module top level too: a
+constant is a value that every read shares. Pure syntax has no shared values, so a `const` there
+is the error `pure-syntax`.
 
 A constant is an expression with no effects or dependencies, such as literal data, a call of
 a function, or other constants (see [computed constants](done/computed-consts.md)); strict
@@ -442,7 +442,7 @@ checking also refuses one that lets an error escape.
 - A constant such as an empty list can be generic, since it is a plain value. Roc generalizes only
   functions, so this is a departure.
 
-In pure mode a computed value is written as a function: `fn table() { ... }`, read as `table()`.
+In pure syntax a computed value is written as a function: `fn table() { ... }`, read as `table()`.
 
 ### Visibility
 
@@ -505,7 +505,7 @@ This is specific to Laminar, and Roc offers no guidance. Laminar makes lens pass
 | First parameter | `x.m()` | Concern |
 | --- | --- | --- |
 | plain, reads | pass `x` | None. |
-| `mut`, takes ownership | move `x` | None: passing to a `mut` parameter already moves without a marker. In pure mode every plain pass consumes. |
+| `mut`, takes ownership | move `x` | None: passing to a `mut` parameter already moves without a marker.  |
 | `~`, a lens | ? | Where does the `~` go? |
 
 For a lens receiver:
@@ -895,7 +895,7 @@ a complete module system without any method syntax.
 | 3 | When is a bare tag or record nominal? | **Built:** when the expected type is already known, or another arm is qualified. |
 | 4 | Equality on nominal types? | **Built:** derived if transparent; `derive eq` opt-in if opaque. |
 | 5 | Where is the opaque boundary? | **Built:** the defining module file. |
-| 6 | Associated constants? | **Built:** dual mode only. Computed once at compile time and shared by every read, also at top level. |
+| 6 | Associated constants? | **Built.** Computed once at compile time and shared by every read, also at top level. |
 | 7 | A member shadowing a module definition? | **Built:** an error. Shadowing a builtin is allowed. |
 | 8 | Method calls at all, at first? | **Built:** known nominal receivers select visible members. |
 | 9 | When they come: unknown receiver? | A field, as now. |

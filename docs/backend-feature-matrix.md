@@ -52,13 +52,13 @@ explain the non-obvious cells.
 | --- | --- | --- | --- | --- | --- | --- |
 | Pure syntax (`--pure`) | Yes | Yes | Yes | Yes | Yes | Yes |
 | Shared and `mut` bindings | Yes | No⁵ | Yes | Yes | Yes | Yes |
-| Linear resources (`type linear T`) | Yes | No⁵ | Yes | Yes | Yes | Yes⁶ |
-| Function ownership kinds (`once` / `linear` function types) | Yes | No⁵ | Yes | Yes | Yes | No⁷ |
+| Linear resources (`type linear T`) | Yes | Partial⁵ | Yes | Yes | Yes | Yes⁶ |
+| Function ownership kinds (`once` / `linear` function types) | Yes | Partial⁵ | Yes | Yes | Yes | No⁷ |
 | Dependency injection (`inject`, `#name`, needs rows) | Yes | No⁸ | Yes | Yes | Yes | Yes⁹ |
 | Borrowed lens parameters & projections (`~x`, field/index/computed lenses) | Yes | Yes | Yes | Yes | Yes | Yes |
 | Type-changing slots and lens shapes | Yes | Yes | Yes | Yes | Yes | Yes |
 | Read-only lens parameters (`~x`) | Yes | No⁵ | Yes | Yes | Yes | Yes |
-| Owned lens parameters (`own ~x`) | Yes | No¹⁰ | Yes | Yes | Yes | Yes |
+| Owned lens parameters (`own ~x`) | Yes | Partial¹⁰ | Yes | Yes | Yes | Yes |
 | Returned lenses, lens-valued matches/scopes, manual restoration (`lens`, `aslens`) | Yes | Yes | Yes | Yes | Yes | Yes |
 | Checked errors (`throw`, `try`/`catch`, throws rows) | Yes | Yes | Yes | Yes | Yes | Yes |
 | Fatal traps (`panic`, `assert`, arithmetic/conversion/bounds checks) | Yes | Yes | Yes | Yes | Yes | Yes |
@@ -81,20 +81,22 @@ explain the non-obvious cells.
 2. Direct Wasm uses a bounded arena (`maxMemoryPages`, default 16 MiB) reclaimed at entry end;
    a deep or allocation-heavy run can exhaust it. There is no GC and no tail-call arena reclaim
    (see [Wasm limits](wasm-backend.md#allocation-and-limits)).
-3. The opaque/module conformance suites run on reference, linear/JS (pure-mode samples), C, Go
+3. The opaque/module conformance suites run on reference, linear/JS (samples without shared reads), C, Go
    and TypeScript. Direct Wasm compiles module and opaque fixtures but is not in that
-   multi-module suite. `derive schema` requires dual mode; schema conformance tests cover
+   multi-module suite. Schema conformance tests cover
    reference, TypeScript, C and Go, and Wasm compiles a simple `derive schema` program, but
    broader codec coverage on Wasm is not asserted by those suites.
-4. `derive schema` needs dual mode; the linear backend rejects dual mode before checking.
-5. The value-passing/linear backend rejects dual mode at source: no linear-resource,
-   owned-lens, owned-lens-parameter, or `once`/`linear` function-kind source program reaches
-   it. The shared linear corpus runs 810 of 817 samples; the 7 rejections are six dual-mode
-   samples and `heapsize`.
+4. No schema suite covers the linear backend, and schema code generally reads shared values,
+   which it rejects.
+5. The value-passing/linear backend has no sharing, so it reports `unsupported-linear` for a
+   shared read or a read-only lens. Linear resources, owned lenses and `once`/`linear` functions
+   lower when the program has neither. A program in pure syntax never has them. The shared
+   linear corpus runs 805 of 813 samples; the 8 rejections are seven that read shared values
+   and `heapsize`.
 6. Internal `type linear` resources work on direct Wasm. Resources at a host-boundary signature
    are not supported on the direct Wasm profiles (need ABI 2; `boundary/wasm-wire-resource`);
    see the boundary table below.
-7. Dual-mode language feature. Reference, TypeScript, C and Go compile and execute `once` /
+7. Reference, TypeScript, C and Go compile and execute `once` /
    `linear` callables. As of the date above, direct Wasm fails lowering for every probed shape
    (`once` closure, top-level function passed to `once`, `linear` callback, `linear` union
    field) with an internal error (`callable.entries.find(...).wrapper` is undefined), so treat
@@ -102,10 +104,8 @@ explain the non-obvious cells.
 8. The linear backend reports `unsupported-linear` for dependencies.
 9. Dependency-injection samples are tested on reference, TypeScript, C and Go; a direct Wasm
    compile-and-run probe of `inject`/`#name` succeeded.
-10. Owned lenses require dual mode, so the linear backend rejects their source programs; its
-    IR lowering is exercised directly by owned-lens tests that strip shared reads.
-11. Not part of the value-passing subset: the linear backend rejects tasks and channels
-    (and all dual-mode sources).
+10. The linear backend lowers owned lenses in a program without shared reads (see note 5).
+11. Not part of the value-passing subset: the linear backend rejects tasks and channels.
 12. TypeScript supports tasks and channels in suspending scheduler mode; forcing direct style
     (`{ suspending: false }`) rejects them. Available on both `ts-node` and `ts-browser`.
 13. C has no task or channel runtime: `spawn` reports `unsupported('spawn has no C

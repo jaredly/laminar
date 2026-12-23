@@ -11,4 +11,4 @@ Pure mode would be a single-file affair, triggered via a cli arg (maybe --target
 I'd probably also want to be able to use pure mode in the web UI, but it would be triggered via a checkbox or button group, not something in-source.
 
 
-Plan: [docs/plans/simpler-pure-mode-plan.md](../plans/simpler-pure-mode-plan.md)
+Plan: [docs/done/simpler-pure-mode-plan.md](../done/simpler-pure-mode-plan.md)

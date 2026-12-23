@@ -1434,7 +1434,7 @@ exposes [Draw, Input, Driver]
   `" "`); mouse buttons are `"left"`, `"right"` and `"middle"`. Focus loss clears held keys and
   buttons. `Input` exposes list predicates `held`, `pressed`, `released`, `mouseHeld`,
   `buttonPressed` and `buttonReleased` (the mouse event helpers avoid the `mousePressed` and
-  `mouseReleased` field names). In dual-mode applications destructure the record
+  `mouseReleased` field names). Destructure the record
   (`let {dt, mouseY} = input`) rather than projecting `input.field`: the typed-IR verifier
   currently rejects direct field projections on this nominal record. `dt` is measured and 0 on
   frame 0; headless mode pins `dt = 1/fps` and `time = frame/fps`.

@@ -291,7 +291,8 @@ ownership explicit when a pattern extracts linear payloads.
 ### Linear resources and closures
 
 A closure captures values when it is created. A shared capture stays shared. An owned capture is
-moved into the closure, so a closure that captures a `mut` value may change it and is called once.
+moved into the closure, so a closure that captures a `mut` aggregate is
+called once.
 Borrowing an outer variable inside a closure is rejected, read-only lenses included; a closure
 cannot outlive or secretly retain someone else's borrowed storage. A closure may use `~s` of a
 shared value `s`, because it captures `s` itself.

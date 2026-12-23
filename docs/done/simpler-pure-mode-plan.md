@@ -255,7 +255,7 @@ now includes ownership. Refresh the cache-key snapshots after removing mode opti
 - Drop pragma lines from doc snippets.
 - Fix the stale claim that owned scalar reads copy, in `docs/language-guide.md` (ownership and
   assignment sections) and `docs/language-cheatsheet.md`. That behavior was built and removed; see
-  Phase 1 of [mut-and-linear-plan.md](../done/mut-and-linear-plan.md).
+  Phase 1 of [mut-and-linear-plan.md](mut-and-linear-plan.md).
 
 Phase 10 results: the language guide's ownership section is one language, with lens spellings
 described once and pure syntax as an appendix. Every guide snippet checks as its block says, except the

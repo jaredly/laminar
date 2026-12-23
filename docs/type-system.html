@@ -20,7 +20,10 @@
                     <p>
                         In Laminar, a call can return one type and leave its argument holding
                         another. To read a signature, follow both the value and the place it came
-                        from.
+                        from. The examples use
+                        <a href="language-guide.md#pure-teaching-syntax">pure syntax</a>, where
+                        every binding is owned and every lens is writable, except under
+                        <a href="#dual">Shared and owned bindings</a>.
                     </p>
                 </div>
                 <figure class="figure">
@@ -42,7 +45,8 @@
                     <strong>On this page</strong><a href="#schemes">Inference &amp; schemes</a
                     ><a href="#flow">Reading a flow type</a><a href="#moves">Moves &amp; swaps</a
                     ><a href="#borrowing">Borrowing &amp; restoration</a
-                    ><a href="#joins">Branch joins</a><a href="#dual">Dual mode</a>
+                    ><a href="#joins">Branch joins</a
+                    ><a href="#dual">Shared &amp; owned bindings</a>
                 </nav>
                 <div class="article">
                     <section id="schemes">
@@ -56,7 +60,7 @@
 (id(1), id(true))</code></pre>
                         <p>The result has type <code>(Number, Bool)</code>.</p>
                         <p>
-                            Local bindings are monomorphic. In pure mode, the default, they are also
+                            Local bindings are monomorphic. In pure syntax they are also
                             <em>affine</em>. Bind <code>let f = id</code> and the first call to
                             <code>f</code> consumes that local function value. Even two calls at the
                             same type fail. Generalization and permission to reuse a value answer
@@ -72,20 +76,18 @@
                             <summary>Which operations constrain a type variable?</summary>
                             <pre><code>fn label(x) { "${x}" }</code></pre>
                             <p>
-                                In pure mode the scheme prints as
-                                <code>(a) =&gt; String where Display(a)</code>. Each use of
-                                <code>label</code> must supply a displayable type, even when the
-                                function is passed through another function. Interpolating
-                                <code>(1, ("hi", true))</code> produces
+                                The scheme requires
+                                <code>Display(a)</code>. Each use of <code>label</code> must supply
+                                a displayable type, even when the function is passed through another
+                                function. Interpolating <code>(1, ("hi", true))</code> produces
                                 <code>(1, ("hi", true))</code>, with quoted strings inside the
                                 tuple. A string interpolated directly keeps its original text.
                             </p>
                             <p>
-                                Equality introduces <code>Comparable</code>. In dual mode, copying
-                                or sharing a parameter can require <code>Copyable</code>, and
-                                leaving it unconsumed on an exit path can require
-                                <code>Droppable</code>. Moving a parameter straight to the result
-                                requires neither.
+                                Equality introduces <code>Comparable</code>. Copying or sharing a
+                                parameter can require <code>Copyable</code>, and leaving it
+                                unconsumed on an exit path can require <code>Droppable</code>.
+                                Moving a parameter straight to the result requires neither.
                             </p>
                         </details>
                         <details>
@@ -145,10 +147,11 @@ fn first(~(x, y)) ~x</code></pre>
                     <section id="moves">
                         <h2>Moves &amp; swaps</h2>
                         <p>
-                            A pure-mode read moves the current value out of its place. The binding
-                            survives, ready for another write. A swap evaluates its right-hand side
-                            and yields whatever is in the destination at the instant of replacement.
-                            If the right-hand side already moved that value, the swap yields unit.
+                            A read of an owned binding moves the current value out of its place. The
+                            binding survives, ready for another write. A swap evaluates its
+                            right-hand side and yields whatever is in the destination at the instant
+                            of replacement. If the right-hand side already moved that value, the
+                            swap yields unit.
                         </p>
                         <div class="lab">
                             <div class="labhead">
@@ -289,7 +292,7 @@ fn first(~(x, y)) ~x</code></pre>
                         </p>
                     </section>
                     <section id="dual">
-                        <h2>Dual mode</h2>
+                        <h2>Shared &amp; owned bindings</h2>
                         <p>
                             Shared immutable bindings sit alongside exclusive <code>mut</code> ones.
                             Lens endpoints still work the same way. What changes is which bindings
@@ -313,7 +316,7 @@ fn first(~(x, y)) ~x</code></pre>
                                     <tr>
                                         <td><code>let x</code></td>
                                         <td>Shares an immutable value</td>
-                                        <td>Rejected</td>
+                                        <td>Read-only</td>
                                     </tr>
                                     <tr>
                                         <td><code>let mut x</code></td>
@@ -364,10 +367,10 @@ fn finish(mut c) {
                                 needs refilling.
                             </p>
                             <p>
-                                Dual mode also supports owned lenses. A lens-returning producer with
-                                no borrowed lens parameter can supply a focus with its own cleanup.
-                                Passing it to <code>~x</code> reborrows it. Passing it to
-                                <code>mut ~x</code> transfers the focus and its restoration
+                                A lens can be owned too. A lens-returning producer with no borrowed
+                                lens parameter can supply a focus with its own cleanup. Passing it
+                                to <code>~x</code> or <code>mut ~x</code> reborrows it. Passing it
+                                to <code>own ~x</code> transfers the focus and its restoration
                                 obligation. The call-site spelling is <code>~place</code> in both
                                 cases. A closure that captures an owned lens or linear value is
                                 itself linear and must be consumed.
