@@ -36,6 +36,7 @@ import type {
     TypeHeader,
 } from './context.ts';
 import { listed } from './context.ts';
+import type { ImportTable, TypeEnvironment } from './imports.ts';
 
 /** The tags that mean a case of a builtin type where nothing says what they are. */
 const preludeDefaults: Record<string, string> = Object.assign(Object.create(null), {
@@ -72,7 +73,7 @@ export interface NominalHost {
     matching<T>(why: (mismatch: Mismatch) => Reason | undefined, work: () => T): T;
     defaultChecker(
         typeDefinitions: ReadonlyMap<string, TypeDefinition | TypeHeader>,
-        constructors: Map<string, Scheme>,
+        constructors: TypeEnvironment,
     ): DefaultChecker;
 }
 
@@ -90,8 +91,8 @@ export class NominalResolver implements TypeScope {
     typeDefinitions: ReadonlyMap<string, TypeDefinition | TypeHeader>;
     /** The finished definitions, for what reads whole types. */
     readonly declared: TypeDefinitions;
-    /** Every constructor of every nominal type, by its type and tag. */
-    readonly constructors: Map<string, Scheme>;
+    /** Every constructor of every nominal type declared so far, by its type and tag. */
+    readonly constructors: ImportTable;
     /**
      * The constructor each node that builds or matches a nominal type has turned out to use.
      * A node that is a case of a structural union is there too, with none.
@@ -112,7 +113,7 @@ export class NominalResolver implements TypeScope {
         private readonly host: NominalHost,
         private readonly annotationsOf: () => AnnotationResolver,
         typeDefinitions: TypeDefinitions,
-        constructors: Map<string, Scheme>,
+        constructors: ImportTable,
         /** Where each type was declared, by `type X`. */
         private readonly declarations: Map<string, Spot>,
     ) {
@@ -264,7 +265,7 @@ export class NominalResolver implements TypeScope {
                 ...reserved,
                 ...definitions,
             ]);
-            const checkedConstructors = new Map([...this.constructors, ...constructors]);
+            const checkedConstructors = new Map([...this.constructors.published, ...constructors]);
             for (const { node, backing, defaults } of nominals) {
                 if (!defaults.length) continue;
                 const definition = definitions.get(node.name.text);
@@ -312,10 +313,7 @@ export class NominalResolver implements TypeScope {
                 definition.defaults = checked;
             }
             const summaries = comparableUnions(
-                [...this.constructors, ...constructors].map(([name, s]) => ({
-                    definition: `constructor/${name}`,
-                    type: s.body,
-                })),
+                this.constructorTypes(constructors),
                 this.abstractCapabilities,
                 [
                     ...this.nominalIdentities,
@@ -360,6 +358,17 @@ export class NominalResolver implements TypeScope {
         return [...this.typeDefinitions].flatMap(([name, definition]) =>
             definition.kind !== 'alias' ? [{ name, ...definition }] : [],
         );
+    }
+
+    /**
+     * The type of every constructor in scope and of those `declared` now. Each is as it was
+     * published: what reads them compares a type's variables only with others of the same type.
+     */
+    constructorTypes(declared: TypeEnvironment = new Map()) {
+        return [...this.constructors.published, ...declared].map(([name, s]) => ({
+            definition: `constructor/${name}`,
+            type: s.body,
+        }));
     }
 
     /** Abstract imports supply the same structural facts as their hidden constructors. */
@@ -505,7 +514,7 @@ export class NominalResolver implements TypeScope {
         value: Linear,
         field: Type,
         typeDefinitions: ReadonlyMap<string, TypeDefinition | TypeHeader>,
-        constructors: Map<string, Scheme>,
+        constructors: TypeEnvironment,
     ): LiteralValue {
         const checker = this.host.defaultChecker(typeDefinitions, constructors);
         try {
@@ -733,10 +742,7 @@ export class NominalResolver implements TypeScope {
             { quantified: [], body: tuple() },
             new Map(),
             comparableUnions(
-                [...this.constructors, ...declared].map(([name, s]) => ({
-                    definition: `constructor/${name}`,
-                    type: s.body,
-                })),
+                this.constructorTypes(declared),
                 this.abstractCapabilities,
                 this.nominalIdentities,
             ),
@@ -897,8 +903,12 @@ export class NominalResolver implements TypeScope {
         const definition = this.typeDefinitions.get(name);
         return definition?.kind === 'nominal' && !definition.wraps ? definition : undefined;
     }
+    /** The cases of the `:=` type `type` in the order they were declared, if it is one. */
     casesOf(type: string): string[] {
-        return [...this.constructors.keys()].filter((k) => typeOf(k) === type).map(tagOf);
+        const definition = this.typeDefinitions.get(type);
+        return definition?.kind === 'nominal'
+            ? definition.cases.filter((tag) => this.constructors.has(constructorKey(type, tag)))
+            : [];
     }
     /** `byDefault` is the tag whose prelude default is why `type` was expected. */
     private missingCase(type: string, name: string, loc: number, byDefault?: string): never {
@@ -1006,7 +1016,8 @@ export class NominalResolver implements TypeScope {
         expected: Hint,
     ): (index: number, earlier: readonly Ty[]) => Hint {
         const key = this.constructorFor(node, name, expected);
-        if (key) return payloadMatcher(this.solver, this.constructors.get(key)!, expected).at;
+        if (key)
+            return payloadMatcher(this.solver, this.constructors.get(key)!.scheme, expected).at;
         const items = caseHints(this.solver, expected, name);
         return (index) => items?.[index];
     }
@@ -1038,13 +1049,13 @@ export class NominalResolver implements TypeScope {
                     loc,
                     `Unknown constructor ${name}${this.context.meant(
                         name,
-                        this.solver.declaredConstructors,
+                        this.solver.declaredConstructors(),
                     )}`,
                 );
             this.solver.unify(result, this.solver.cases([{ name, args }], rest, loc), loc);
             return false;
         }
-        const instance = this.host.instantiate(key, this.constructors.get(key)!, node, true);
+        const instance = this.host.instantiate(key, this.constructors.get(key)!.scheme, node, true);
         const made = this.solver.prune(instance);
         const used = fn(
             args.map((a, i) => {

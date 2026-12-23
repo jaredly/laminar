@@ -2,20 +2,18 @@
 // Phase 3).
 //
 // The checker numbers the bindings, places and type variables of a definition in the order it
-// meets them, after the globals of the environment it was checked in. So the elaboration of a
-// function depends on how many definitions were checked before it, and on their types: add an
-// unrelated function above it, or change one, and the number of every id after them changes. A
-// cache that keeps an elaboration by what the item uses cannot serve it where the environment is
-// another one.
+// meets them, and lists a global when something first uses it. The numbers count more than the
+// elaboration holds: places of globals that are only looked up, and variables of the solver, which
+// the whole recursion group shares. A cache that keeps an elaboration by what the item uses needs
+// one that depends on nothing else.
 //
 // `canonicalElaboration` removes that dependence. It puts the global bindings in the order of
 // their names, and numbers the bindings (`b`), places (`p`), type variables (`t`) and rigid
 // variables (`r`) in the order they are met, so two checks of the same definition against
-// different environments give the same elaboration if they used the same names. The globals a
-// definition does not use are already left out when it is finished (`ElaborationBuilder.finish`).
-// Nothing else is touched, and the result is as valid as the original: every id that anything
-// refers to is still there, and means what it did.
-import { freezeTree, isNumberedId, type Elaboration } from './elaborated.ts';
+// different environments give the same elaboration if they used the same names. A global that is
+// not used was never listed (`PlaceEnvironment.use`). Nothing else is touched, and the result is
+// as valid as the original: every id that anything refers to is still there, and means what it did.
+import { freezeTree, type Elaboration } from './elaborated.ts';
 
 /** Elaborations that were made canonical, or restored from ones that were. */
 const known = new WeakSet<object>();
@@ -31,6 +29,20 @@ export function markCanonical<T extends Elaboration>(elaboration: T): T {
 
 /** The fields whose contents are syntax: they carry node ids, which no environment numbers. */
 const SYNTAX = new Set(['source', 'declaration']);
+
+/**
+ * Whether `text` is a numbered id of the definition `prefix` names: a series letter (`b`, `p`, `t`
+ * or `r`) and digits. The checker numbers each series in the order it meets them.
+ */
+function isNumberedId(text: string, prefix: string): boolean {
+    if (text.length <= prefix.length + 1 || !text.startsWith(prefix)) return false;
+    if (!'bptr'.includes(text[prefix.length]!)) return false;
+    for (let i = prefix.length + 1; i < text.length; i++) {
+        const code = text.charCodeAt(i);
+        if (code < 48 || code > 57) return false;
+    }
+    return true;
+}
 
 /**
  * `elaboration` without what the environment it was checked in added to it. Idempotent; an

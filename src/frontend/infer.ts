@@ -14,6 +14,7 @@ import type {
     TypeDefinitions,
     View,
 } from './infer/context.ts';
+import { SchemeImports, type Published } from './infer/imports.ts';
 import { dependencyRoot, listed, nodeId, resultOf } from './infer/context.ts';
 import { AnnotationResolver } from './infer/annotations.ts';
 import { IntegerLiterals } from './infer/literals.ts';
@@ -42,6 +43,7 @@ export type {
     TypeDefinition,
     TypeDefinitions,
 } from './infer/context.ts';
+export type { TypeEnvironment } from './infer/imports.ts';
 
 /**
  * Former effectful globals whose implementation now lives in a platform. These are diagnostic
@@ -182,7 +184,6 @@ const memberName = (name: string) => {
     const declaration = decodeDeclarationIdentity(name);
     return declaration ? declaration.path.length > 1 : /^[A-Z][\w']*(\.[\w']+)+$/.test(name);
 };
-export type TypeEnvironment = ReadonlyMap<string, Scheme>;
 // `NominalDefinition` and `AbstractNominalDefinition` live in `nominal.ts`; re-exported here
 // so existing import sites keep working.
 import type { NominalDefinition } from './nominal.ts';
@@ -216,6 +217,8 @@ const makesFunctionValue = (n: Linear, member: boolean): boolean =>
  */
 export class Group {
     readonly solver = new Solver();
+    /** What the bodies use of `published`, in the variables of `solver`. */
+    readonly imports: SchemeImports;
     readonly members: Inferencer[] = [];
     /** The named members, whose uses of each other have one type each. */
     readonly byName = new Map<string, Inferencer>();
@@ -244,6 +247,17 @@ export class Group {
         node: Linear;
         capture: Capture;
     }[] = [];
+    constructor(readonly published: Published = {}) {
+        this.imports = new SchemeImports(this.solver, published);
+        const { constructors, types } = published;
+        this.solver.declaredConstructors = () => [
+            ...new Set([...(constructors?.keys() ?? [])].map(tagOf)),
+        ];
+        this.solver.nominalType = (name) => {
+            const definition = types?.get(name);
+            return definition?.kind === 'nominal' ? definition : undefined;
+        };
+    }
     /** Whether there is more than one member, so that something waits for all of them. */
     get mutual(): boolean {
         return this.members.length > 1;
@@ -288,15 +302,10 @@ export class Inferencer implements InferVisitContext {
      * that passed it has been checked, when a channel carries it further on.
      */
     deferred: (() => void)[] = [];
-    private globalParameters = new Map<string, { local: number; parameter: string }[]>();
     constructor(
-        private globals: TypeEnvironment = new Map(),
-        constructors: TypeEnvironment = new Map(),
-        context: ElaborationContext = { id: 'unit/expression' },
-        /** As given; a header joins them only while the group it is in resolves. */
-        typeDefinitions: TypeDefinitions = new Map(),
-        readonly options: InferOptions = {},
         readonly group: Group = new Group(),
+        context: ElaborationContext = { id: 'unit/expression' },
+        readonly options: InferOptions = {},
     ) {
         this.solver = group.solver;
         this.explain = new DiagnosticExplainer(this.solver, {
@@ -335,57 +344,6 @@ export class Inferencer implements InferVisitContext {
         );
         this.silenced = group.silenced;
         this.declarations = new Map(options.declarations);
-        this.solver.declaredConstructors = [...new Set([...constructors.keys()].map(tagOf))];
-        this.solver.nominalTypes = new Map(
-            [...typeDefinitions].flatMap(([name, d]) =>
-                d.kind === 'nominal' ? [[name, { cases: d.cases, wraps: !!d.wraps }] as const] : [],
-            ),
-        );
-        // Re-home externally supplied variables so solver IDs never collide.
-        const imports = (table: TypeEnvironment, constructor = false) =>
-            new Map(
-                [...table].map(([name, scheme]) => {
-                    const source = new Solver();
-                    const vars = [...source.free(withMethods(scheme.body, scheme.constraints))];
-                    if (vars.some((id) => !scheme.quantified.includes(id)))
-                        throw new TypeDiagnostic(
-                            'open-signature',
-                            0,
-                            `External signature ${name} contains unquantified variables`,
-                        );
-                    // A parameter may be no part of the type: see `retainArguments`.
-                    const replacements = new Map(
-                        [...new Set([...vars, ...scheme.quantified])].map((id) => [
-                            id,
-                            this.solver.fresh(),
-                        ]),
-                    );
-                    const body = this.replace(scheme.body, replacements);
-                    const quantified = scheme.quantified.map(
-                        (id) => (replacements.get(id) as Ty & { tag: 'meta' }).id,
-                    );
-                    const definition = constructor
-                        ? `constructor/${name}`
-                        : (context.definitions?.get(name) ?? `native/${name}`);
-                    this.globalParameters.set(
-                        (constructor ? 'constructor:' : 'value:') + name,
-                        quantified.map((local, i) => ({
-                            local,
-                            parameter: `${definition}/q${i}`,
-                        })),
-                    );
-                    const constraints = scheme.constraints?.map((c) => ({
-                        ...c,
-                        receiver: this.replace(c.receiver, replacements),
-                        type: this.replace(c.type, replacements),
-                    }));
-                    return [
-                        name,
-                        { ...scheme, body, quantified, ...(constraints ? { constraints } : {}) },
-                    ];
-                }),
-            );
-        this.globals = imports(globals);
         this.nominal = new NominalResolver(
             this,
             {
@@ -402,10 +360,12 @@ export class Inferencer implements InferVisitContext {
                     this.builder.recordDefaults.find((d) => d.node === nodeId(node))?.fields ?? [],
                 defaultChecker: (typeDefinitions, constructors) => {
                     const checker = new Inferencer(
-                        this.globals,
-                        constructors,
+                        new Group({
+                            values: group.published.values,
+                            constructors,
+                            types: typeDefinitions as TypeDefinitions,
+                        }),
                         { id: 'unit/field-default' },
-                        typeDefinitions as TypeDefinitions,
                         this.options,
                     );
                     return {
@@ -421,47 +381,11 @@ export class Inferencer implements InferVisitContext {
                 },
             },
             () => this.annotations,
-            typeDefinitions,
-            imports(constructors, true),
+            group.published.types ?? new Map(),
+            group.imports.constructors,
             this.declarations,
         );
         this.annotations = new AnnotationResolver(this, this.nominal);
-    }
-    private replace(t: Ty, vars: Map<number, Ty>): Ty {
-        switch (t.tag) {
-            case 'meta':
-                return vars.get(t.id) ?? t;
-            case 'rigid':
-                return t;
-            case 'con':
-                return { ...t, args: t.args.map((v) => this.replace(v, vars)) };
-            case 'tuple':
-                return tuple(...t.items.map((v) => this.replace(v, vars)));
-            case 'record':
-                return record(
-                    t.fields.map((f) => ({
-                        name: f.name,
-                        type: this.replace(f.type, vars),
-                    })),
-                    t.rest && this.replace(t.rest, vars),
-                );
-            case 'union':
-                return union(this.replace(t.row, vars));
-            case 'fn':
-                return fn(
-                    t.args.map((v) => mapFlow(v, (t) => this.replace(t, vars))),
-                    mapFlow(t.result, (t) => this.replace(t, vars)),
-                    t.capture,
-                    t.needs && this.replace(t.needs, vars),
-                    t.throws && this.replace(t.throws, vars),
-                    t.effects,
-                );
-            case 'needs':
-                return needs(
-                    t.entries.map((e) => ({ ...e, type: this.replace(e.type, vars) })),
-                    t.rest && this.replace(t.rest, vars),
-                );
-        }
     }
     error(
         code: string,
@@ -518,12 +442,7 @@ export class Inferencer implements InferVisitContext {
         return this.ownership.partAt(this.ownership.backingOf(whole), target.path.slice(from + 1));
     }
     use(node: object, b: Binding, mode: 'value' | 'lens'): void {
-        this.ownership.bindings.set(node, b);
-        this.builder.uses.push({
-            node: this.builder.node(node),
-            binding: b.id!,
-            mode,
-        });
+        this.ownership.use(node, b, mode);
     }
     private instantiate(name: string, scheme: Scheme, node: object, constructor = false): Ty {
         const result = this.solver.instantiateWithArguments(
@@ -538,24 +457,24 @@ export class Inferencer implements InferVisitContext {
             (node as { loc: number }).loc,
         );
         const constraint = constructor ? undefined : this.constraintCallees.get(name);
-        const recursive = !!target;
         if (target) this.recursiveUses.push(target);
         for (const [label, from] of Object.entries(scheme.loopedErrors ?? {}))
             this.loopedErrors.set(label, from);
+        const { imports } = this.group;
         // A use within the group is completed once every member's scheme is known.
-        const parameters = recursive
-            ? []
-            : (this.globalParameters.get((constructor ? 'constructor:' : 'value:') + name) ?? []);
+        const parameters = constructor
+            ? imports.constructors.get(name)!.parameters
+            : target || constraint !== undefined
+              ? []
+              : imports.values.get(name)!.parameters;
         this.builder.instantiations.push({
             node: this.builder.node(node),
             definition:
                 constraint !== undefined
                     ? '$constraint'
-                    : constructor
-                      ? `constructor/${name}`
-                      : target
-                        ? target.builder.context.id
-                        : (this.builder.context.definitions?.get(name) ?? `native/${name}`),
+                    : target
+                      ? target.builder.context.id
+                      : (constructor ? imports.constructors : imports.values).definition(name),
             ...(target ? { recursive: true } : {}),
             type: result.type,
             ...(constraint !== undefined ? { constraint } : {}),
@@ -979,10 +898,7 @@ export class Inferencer implements InferVisitContext {
             scheme,
             new Map(),
             comparableUnions(
-                [...this.nominal.constructors].map(([name, s]) => ({
-                    definition: `constructor/${name}`,
-                    type: s.body,
-                })),
+                this.nominal.constructorTypes(),
                 this.nominal.abstractCapabilities,
                 this.nominal.nominalIdentities,
             ),
@@ -1064,16 +980,10 @@ export class Inferencer implements InferVisitContext {
                             `Method requirements do not terminate: ${[...chain, label].join(' -> ')}`,
                         );
                     const name = `${owner}.${c.member}`;
-                    const binding = this.scope.get(name)?.scheme;
-                    let member: Scheme;
+                    // In the group's own variables, as every other use of a name is.
+                    const member = this.scope.get(name)?.scheme;
                     try {
-                        if (!binding && !this.options.methodMember)
-                            throw new TypeDiagnostic(
-                                'unknown-member',
-                                loc,
-                                `\`${owner}\` has no member \`${c.member}\``,
-                            );
-                        member = binding ?? this.options.methodMember!(owner, c.member, loc).scheme;
+                        if (!member) this.unknownMember(owner, c.member, loc);
                         methodTargetFromScheme(
                             { ...member, body: this.solver.prune(member.body) },
                             name,
@@ -1091,15 +1001,16 @@ export class Inferencer implements InferVisitContext {
                     // Group members use the same variables as their bodies, never a polymorphic instance.
                     const target = this.group.byName.get(name);
                     if (target) this.recursiveUses.push(target);
-                    const actual = member!.body;
                     const selected = target
-                        ? { type: actual, constraints: [], arguments: new Map<number, Ty>() }
+                        ? { type: member!.body, constraints: [], arguments: new Map<number, Ty>() }
                         : this.solver.instantiateWithArguments(member!, false, loc);
                     this.fitMethod(selected.type, c.type, loc, label);
                     const definition = target
                         ? target.builder.context.id
-                        : (this.builder.context.definitions?.get(name) ?? `native/${name}`);
-                    const parameters = this.globalParameters.get('value:' + name) ?? [];
+                        : this.group.imports.values.definition(name);
+                    const parameters = target
+                        ? []
+                        : this.group.imports.values.get(name)!.parameters;
                     const evidence = this.requireMethods(
                         target ? target.bodyConstraints : selected.constraints,
                         loc,
@@ -1153,6 +1064,11 @@ export class Inferencer implements InferVisitContext {
             );
         }
     }
+    /** `owner.member` is not in scope. The checker says why, since it knows what was declared. */
+    unknownMember(owner: string, member: string, loc: number): never {
+        this.options.methodMember?.(owner, member, loc);
+        this.error('unknown-member', loc, `\`${owner}\` has no member \`${member}\``);
+    }
     /** Synthetic occurrence checked through the ordinary ownership/effects call path. */
     constrainedCallee(receiver: Ty, member: string, loc: number, env: Env): Linear | undefined {
         const index = this.bodyConstraints.findIndex(
@@ -1176,15 +1092,14 @@ export class Inferencer implements InferVisitContext {
         const written = this.declaration!.constraints![index]!.receiver;
         const text = `${written.type === 'id' ? written.text : printType(variable)}.${member}`;
         if (!env.has(text)) {
-            const binding = { ...this.ownership.freshBinding(type), scheme: mono(type) };
-            this.ownership.declare(
-                binding,
+            env.set(
                 text,
-                undefined,
-                'global',
-                `constraint/${this.builder.context.id}/${index}`,
+                this.ownership.globalBinding(
+                    text,
+                    mono(type),
+                    `constraint/${this.builder.context.id}/${index}`,
+                ),
             );
-            env.set(text, binding);
             this.constraintCallees.set(text, index);
         }
         return { type: 'id', text, loc };
@@ -1216,7 +1131,7 @@ export class Inferencer implements InferVisitContext {
             this.annotations.constantValue =
                 ast.type === 'fn' && ast.constant ? constantValueOf(declaration) : undefined;
         }
-        this.scope = this.ownership.env(this.globals);
+        this.scope = this.ownership.env(this.group.imports.values);
         // Evaluating a top-level item can use no dependency but those it injects itself.
         this.rootNeeds = this.ambient = this.solver.fresh();
         this.limit = undefined;
@@ -1287,14 +1202,10 @@ export class Inferencer implements InferVisitContext {
             const name = member.selfName,
                 type = member.monotype;
             if (name === undefined || !type) continue;
-            const binding = { ...this.ownership.freshBinding(type), scheme: mono(type) };
-            this.ownership.declare(
-                binding,
-                name,
-                member === this ? this.ast : undefined,
-                'global',
-                member.builder.context.id,
-            );
+            const { id } = member.builder.context;
+            const binding = this.ownership.globalBinding(name, mono(type), id);
+            // Its own is listed whether it is used or not, since emitters name it by that.
+            if (member === this) this.ownership.declare(binding, name, this.ast, 'global', id);
             this.scope.set(name, binding);
         }
         if (this.ast.type === 'fn' && this.monotype && !this.group.mutual)
@@ -1456,10 +1367,7 @@ export class Inferencer implements InferVisitContext {
         });
         if (group.mutual) Inferencer.retainArguments(group);
         const unions = comparableUnions(
-            [...first.nominal.constructors].map(([name, s]) => ({
-                definition: `constructor/${name}`,
-                type: s.body,
-            })),
+            first.nominal.constructorTypes(),
             first.nominal.abstractCapabilities,
             first.nominal.nominalIdentities,
         );
@@ -2074,7 +1982,7 @@ export class Inferencer implements InferVisitContext {
             .map((tag) => {
                 const made = this.solver.prune(
                     this.solver.instantiate(
-                        this.nominal.constructors.get(constructorKey(type.name, tag))!,
+                        this.nominal.constructors.get(constructorKey(type.name, tag))!.scheme,
                     ),
                 );
                 if (made.tag !== 'fn') throw new Error(`Constructor ${tag} is no function`);
@@ -2355,10 +2263,11 @@ export class Inferencer implements InferVisitContext {
                     key = wrapper && constructorKey(wrapper, wrapper);
                 if (key) this.nominal.resolved.set(n, key);
                 const backing = key
-                    ? payloadMatcher(this.solver, this.nominal.constructors.get(key)!, expected).at(
-                          0,
-                          [],
-                      )
+                    ? payloadMatcher(
+                          this.solver,
+                          this.nominal.constructors.get(key)!.scheme,
+                          expected,
+                      ).at(0, [])
                     : expected;
                 const values = this.operands(
                     n.fields.map((f) => f.value),
@@ -3175,7 +3084,7 @@ export class Inferencer implements InferVisitContext {
         // Recorded as a second instantiation of the same node: the write instance, which is
         // independent of the read one.
         this.solver.unify(
-            this.instantiate(key, this.nominal.constructors.get(key)!, n, true),
+            this.instantiate(key, this.nominal.constructors.get(key)!.scheme, n, true),
             fn(
                 writeFields.map((a) => plain(a, this.solver.freshMode())),
                 plain(write),
@@ -3225,9 +3134,7 @@ export class Inferencer implements InferVisitContext {
     }
     /** How many cases the type of the constructor `key` has (1 means no tag to change). */
     private constructorCount(key: string | undefined): number {
-        if (!key) return Infinity;
-        const type = typeOf(key);
-        return [...this.nominal.constructors.keys()].filter((k) => typeOf(k) === type).length;
+        return key ? this.nominal.casesOf(typeOf(key)).length : Infinity;
     }
     /**
      * No two targets may overlap; with `others`, no target may overlap one of those. Lenses of
@@ -3354,13 +3261,14 @@ export class Inferencer implements InferVisitContext {
      */
     acceptsAsArgument(actual: string, requiredName: string): void {
         const node = { type: 'tuple', items: [], loc: 0 } as Linear;
+        const global = (name: string) => this.group.imports.values.get(name)!.scheme;
         const value = this.solver.relaxEffects(
-            this.convert(this.widen(this.solver.instantiate(this.globals.get(actual)!)), 0),
+            this.convert(this.widen(this.solver.instantiate(global(actual))), 0),
             0,
         );
         // The parameter of a callee that takes it, so that the effects it limits are the
         // callee's to limit: a type that is only handed out leaves them to the use.
-        const required = this.globals.get(requiredName)!;
+        const required = global(requiredName);
         const callee = this.solver.instantiate({
             ...required,
             body: fn([plain(required.body, this.solver.freshMode())], plain(tuple(), SHARED)),

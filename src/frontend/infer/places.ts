@@ -44,6 +44,7 @@ import {
     type Root,
     type RootEnds,
 } from './context.ts';
+import type { ImportTable } from './imports.ts';
 
 /** What the places need of the body that is being checked. */
 export interface PlaceHost {
@@ -155,22 +156,38 @@ export class PlaceEnvironment implements RootEnds {
             r.callsOnce = state.callsOnce;
         });
     }
-    env(globals: ReadonlyMap<string, Scheme>): Env {
-        const bindings = new Map(
-            [...globals].map(([name, scheme]) => {
-                const b = { ...this.freshBinding(scheme.body), scheme };
+    /** The outermost scope of a body: no locals, and `values` as its globals. */
+    env(values: ImportTable): Env {
+        const bindings = new Map<string, Binding>();
+        return new Env({
+            get: (name) => {
+                const known = bindings.get(name);
+                if (known) return known;
+                const imported = values.get(name);
+                if (!imported) return undefined;
+                const b = this.globalBinding(name, imported.scheme, values.definition(name));
                 this.globalRoots.add(b.root);
-                this.declare(
-                    b,
-                    name,
-                    undefined,
-                    'global',
-                    this.builder.context.definitions?.get(name) ?? `native/${name}`,
-                );
-                return [name, b];
-            }),
-        );
-        return new Env(bindings);
+                bindings.set(name, b);
+                return b;
+            },
+            has: (name) => values.has(name),
+            names: () => values.published.keys(),
+        });
+    }
+    /** A binding of `name` to `scheme`, which is declared by its first use: see `use`. */
+    globalBinding(name: string, scheme: Scheme, definition: string): Binding {
+        return { ...this.freshBinding(scheme.body), scheme, global: { name, definition } };
+    }
+    /**
+     * Record that `node` names `b`. This is the only way anything in the elaboration refers to
+     * a global, so one that is looked up but not used, as a method the checker considers may be,
+     * is not listed there.
+     */
+    use(node: object, b: Binding, mode: 'value' | 'lens'): void {
+        if (b.id === undefined && b.global)
+            this.declare(b, b.global.name, undefined, 'global', b.global.definition);
+        this.bindings.set(node, b);
+        this.builder.uses.push({ node: this.builder.node(node), binding: b.id!, mode });
     }
     /**
      * Refuse to change the place of a global, which nothing may do: every write, move and loan

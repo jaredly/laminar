@@ -95,6 +95,12 @@ export type Binding = {
     root: Root;
     path: Step[];
     scheme?: Scheme;
+    /**
+     * Set, with `scheme`, on what a body may name without owning it: a published definition, a
+     * member of its group or a method its `where` clause gives it. Any number of these are in
+     * scope, so the elaboration lists one, and `id` is set, only once something uses it.
+     */
+    global?: { name: string; definition: string };
     permit?: Borrow;
     /** For a target of a lens-valued `case`: the loans its arms left open, which it may pass. */
     through?: ReadonlySet<Borrow>;
@@ -107,26 +113,30 @@ export type Binding = {
     replaceable?: Ty;
 };
 /**
+ * The published definitions a body can see. Each is imported and bound the first time `get` is
+ * asked for it, and is one binding from then on; `has` and `names` import nothing.
+ */
+export interface Globals {
+    get(name: string): Binding | undefined;
+    has(name: string): boolean;
+    /** In the order they were published. */
+    names(): Iterable<string>;
+}
+/**
  * The names in scope, in two layers. The globals are the published definitions every scope of
  * a checker sees, each with a scheme. The locals are what a scope binds, and what a group's
  * members are bound as. `child` copies only the locals, so a scope or branch that binds names
- * leaves its parent as it was, and every scope shares the globals.
+ * leaves its parent as it was, and every scope shares the globals: one that is first looked up
+ * inside a scope is the same binding outside it.
  */
 export class Env {
-    private readonly own: Map<string, Binding>;
-    /** Where each global is in the order the globals were given: the order of `names`. */
-    private readonly order: ReadonlyMap<string, number>;
     constructor(
-        private readonly globals: ReadonlyMap<string, Binding>,
-        own: Map<string, Binding> = new Map(),
-        order?: ReadonlyMap<string, number>,
-    ) {
-        this.own = own;
-        this.order = order ?? new Map([...globals.keys()].map((name, i) => [name, i]));
-    }
+        private readonly globals: Globals,
+        private readonly own: Map<string, Binding> = new Map(),
+    ) {}
     /** An environment with no globals and no locals. */
     static empty(): Env {
-        return new Env(new Map());
+        return new Env({ get: () => undefined, has: () => false, names: () => [] });
     }
     get(name: string): Binding | undefined {
         return this.own.get(name) ?? this.globals.get(name);
@@ -140,7 +150,7 @@ export class Env {
     }
     /** A scope inside this one: its own locals, starting from these, and the same globals. */
     child(): Env {
-        return new Env(this.globals, new Map(this.own), this.order);
+        return new Env(this.globals, new Map(this.own));
     }
     /**
      * Every name in scope, each once, in the order a single map of the globals and then the
@@ -148,7 +158,7 @@ export class Env {
      */
     names(): string[] {
         return [
-            ...this.globals.keys(),
+            ...this.globals.names(),
             ...[...this.own.keys()].filter((name) => !this.globals.has(name)),
         ];
     }
@@ -161,7 +171,11 @@ export class Env {
         const shadowing: [string, Binding][] = [],
             others: [string, Binding][] = [];
         for (const entry of this.own) (this.globals.has(entry[0]) ? shadowing : others).push(entry);
-        shadowing.sort((a, b) => this.order.get(a[0])! - this.order.get(b[0])!);
+        if (shadowing.length > 1) {
+            // Few scopes shadow two globals, so only those pay for the order of all of them.
+            const order = new Map([...this.globals.names()].map((name, i) => [name, i]));
+            shadowing.sort((a, b) => order.get(a[0])! - order.get(b[0])!);
+        }
         return [...shadowing, ...others];
     }
 }
@@ -219,8 +233,8 @@ export type InferOptions = Pick<PlatformAuthority, 'effectAliases' | 'selected'>
     declaredNames?: DeclaredNames;
     /**
      * The member a dot call on nominal `owner` selects, from the checker's published
-     * environment. Inference checks its own group first, so a recursive method is found here
-     * only when it is visible already.
+     * environment. Inference finds every member that is visible by name, so it only asks this
+     * for one that is not, and for the diagnostic that says so.
      */
     methodMember?: (owner: string, member: string, loc: number) => MethodTarget;
     /**

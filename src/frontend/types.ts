@@ -608,14 +608,15 @@ export class Solver {
     /** Dependency variables and whether their undecided parameters take ownership. */
     private entryMetas = new Map<number, boolean>();
     /** The declared constructors, which a misspelled one may have meant: see `misspelled`. */
-    declaredConstructors: readonly string[] = [];
-    /** Each `:=` type, whose cases a structural tag may have been meant as. */
-    nominalTypes: ReadonlyMap<string, { cases: readonly string[]; wraps: boolean }> = new Map();
+    declaredConstructors: () => readonly string[] = () => [];
+    /** The `:=` type of a name, whose cases a structural tag may have been meant as. */
+    nominalType: (name: string) => { cases: readonly string[]; wraps?: boolean } | undefined = () =>
+        undefined;
     /** What to say where a structural union meets a `:=` type that has one of its tags. */
     private unwrapped(a: Ty, b: Ty): string | undefined {
         const [named, other] = a.tag === 'con' ? [a, b] : [b, a];
         if (named.tag !== 'con' || other.tag !== 'union') return undefined;
-        const nominal = this.nominalTypes.get(named.name),
+        const nominal = this.nominalType(named.name),
             row = this.prune(other.row);
         if (!nominal || row.tag !== 'record') return undefined;
         const tag = row.fields.find((f) => nominal.cases.includes(f.name))?.name;
@@ -1155,7 +1156,7 @@ export class Solver {
             names.length === 1 ? 'it makes' : 'they make'
         } a structural union, which is never ${named.name}${this.misspelled(
             names,
-            this.declaredConstructors,
+            this.declaredConstructors(),
         )}`;
     }
     /** Whether a union is anywhere within `t`. */

@@ -1072,25 +1072,20 @@ function methodCallee(
 ): Linear {
     const qualified = `${owner}.${member}`;
     const scheme = env.get(qualified)?.scheme;
-    let definition: string | undefined;
-    if (scheme !== undefined) {
-        // A member of the group being checked may not have a type yet, but what it is
-        // written as still says whether it can take a receiver.
-        const body = ctx.solver.prune(scheme.body);
-        const member = ctx.group.byName.get(qualified);
-        if (body.tag !== 'fn' && member?.ast.type === 'fn')
-            requireMethodEligibility(
-                member.ast.args.length,
-                member.ast.args[0]?.pat.type === 'lens',
-                qualified,
-                loc,
-            );
-        else methodTargetFromScheme({ ...scheme, body }, qualified, qualified, loc);
-        definition = member?.builder.context.id ?? ctx.options.definitions?.get(qualified);
-    } else if (ctx.options.methodMember)
-        definition = ctx.options.methodMember(owner, member, loc).definition;
-    else
-        throw new TypeDiagnostic('unknown-member', loc, `\`${owner}\` has no member \`${member}\``);
+    if (scheme === undefined) return ctx.unknownMember(owner, member, loc);
+    // A member of the group being checked may not have a type yet, but what it is written as
+    // still says whether it can take a receiver.
+    const body = ctx.solver.prune(scheme.body);
+    const within = ctx.group.byName.get(qualified);
+    if (body.tag !== 'fn' && within?.ast.type === 'fn')
+        requireMethodEligibility(
+            within.ast.args.length,
+            within.ast.args[0]?.pat.type === 'lens',
+            qualified,
+            loc,
+        );
+    else methodTargetFromScheme({ ...scheme, body }, qualified, qualified, loc);
+    const definition = within?.builder.context.id ?? ctx.options.definitions?.get(qualified);
     const node: Linear = { type: 'id', text: qualified, loc };
     if (definition !== undefined) ctx.calleeDefinitions.set(node, definition);
     return node;

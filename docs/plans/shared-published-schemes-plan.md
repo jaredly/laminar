@@ -232,7 +232,7 @@ This is a different session from phase 2, so compare it with the trial, not with
 | two-case    | -    | 0.41 | 0.60 | 1.07 | 2.03 |
 | test        | 1.48 | 1.88 | 2.51 | -    | -    |
 
-### Phase 4: Import schemes on first use (complex)
+### Phase 4: Import schemes on first use (complex) — complete
 
 - Move renumbering out of the `Inferencer` constructor into a small `SchemeImports` class owned by the
   `Group`. `value(name)` and `constructor(key)` return the renumbered scheme and its parameters, which
@@ -252,6 +252,59 @@ This is a different session from phase 2, so compare it with the trial, not with
 This is the risky phase. Variables, places and bindings are now numbered in order of first use, so
 anything that depends on their order will show. `lower-typed.ts:351` and `:1547` read the order of
 `bindings`; both compare lens bindings, whose relative order does not change.
+
+`SchemeImports` (`src/frontend/infer/imports.ts`) holds two `ImportTable`s, `values` and `constructors`.
+Each has `get`, which renumbers once, and `has`, which imports nothing. The `Group` owns it, so the
+`Group` is now given the checker's tables and an `Inferencer` reads them from there.
+
+Deviations:
+- A lookup imports a scheme, but the binding is declared by its first **use** (`PlaceEnvironment.use`),
+  not its first lookup. A use is the only thing in an elaboration that refers to a global, so none can be
+  listed without a reference, and the filter in `finish` is gone with its helper. Some lookups never
+  become uses: the member that meets a `where` clause, a name inside a region that recovery traps, and a
+  member of the group. The other members of a group, and the methods of a `where` clause, are declared
+  the same way. Only the definition's own binding is declared at once.
+- `casesOf(type)` reads the cases from the type's definition, which lists them in the same order, so there is no
+  index by type to build.
+- `ElaborationContext.definitions` is gone: the import table knows the definition of each name.
+- The check for `open-signature` in `infer.ts` is gone. No test built an `Inferencer`, whatever the
+  note on phase 2 says, and every scheme that reaches one was published by a `Checker` or made by
+  `generalize`.
+
+Nothing in the checker rolls back: a failed or recovered check starts again with a new `Group`, and a
+branch restores the state of places, never the solver or the builder. So a remembered import cannot
+refer to discarded variables.
+
+The scheme from `methodMember` could not collide. `solveMethods` asked it only for a name that was not in
+scope, and it looks in the same table under the same name, so it always threw. A build that logged any
+scheme it returned logged none over the examples, every program in the tests, and nine programs written
+to reach it. There is no regression test, since there is no failing program. The checker is now asked
+only for the diagnostic, and no scheme from it is used.
+
+What changed in what is checked: in two programs of the test corpus, both recursive groups with a trapped body
+that no longer uses its sibling, the elaboration loses an empty effect entry (`e0`, no names and no
+includes). The type of the unused sibling used to be converted before the filter dropped it, which kept
+the entry. Everything else is identical to the code before phase 1, in diagnostics and canonical elaborations,
+over 548 checks of the examples, 1,632 of mutated examples and the 14,266 of programs in the tests.
+Snapshots changed only in place numbers, in `print-concrete` and `optimized-ir/inspection`.
+
+Still proportional to the environment for each group: `comparableUnions`, with the constructor list and
+the lists of type definitions it reads (phase 5). Nothing walks the values, except to suggest a spelling, or to
+order locals when a scope shadows two globals.
+
+Benchmark (`bun run bench:check-scaling`, run alone, best of two; ms per declaration), with the code before this
+phase in the same session:
+
+| Shape              | 50   | 100  | 200  | 400  | 800  |
+| ------------------ | ---- | ---- | ---- | ---- | ---- |
+| one-line, before   | -    | 1.10 | 1.07 | 1.41 | 2.39 |
+| one-line           | -    | 0.36 | 0.36 | 0.27 | 0.27 |
+| five-line, before  | -    | 1.41 | 1.56 | 1.94 | 2.86 |
+| five-line          | -    | 0.85 | 0.74 | 0.75 | 0.72 |
+| two-case, before   | -    | 0.47 | 0.69 | 1.27 | 2.75 |
+| two-case           | -    | 0.19 | 0.27 | 0.47 | 0.92 |
+| test, before       | 2.02 | 2.31 | 3.21 | -    | -    |
+| test               | 0.92 | 0.96 | 1.10 | -    | -    |
 
 ### Phase 5: Extend facts about types (complex)
 

@@ -16,6 +16,7 @@ import {
     type TypeDefinitions,
     type TypeEnvironment,
 } from './infer.ts';
+import type { Published } from './infer/imports.ts';
 import { preludeConstructors, preludeTypes } from './builtins.ts';
 import type { ResolvedPlatformSelection } from '../runtime-services.ts';
 import { builtinSourceBindings } from './builtin-modules.ts';
@@ -307,6 +308,15 @@ export class Checker {
     }
     get definitions(): TypeEnvironment {
         return new Map(this.environment);
+    }
+    /** What every group is checked against: the tables themselves, which it only reads. */
+    private get published(): Published {
+        return {
+            values: this.environment,
+            constructors: this.constructors,
+            definitions: this.definitionIds,
+            types: this.types,
+        };
     }
 
     /**
@@ -682,20 +692,14 @@ export class Checker {
                     'A linear type must be a type of its own, declared with `:=`: an alias is transparent, so it cannot keep its own linearity',
                 );
         }
-        const inferencer = new Inferencer(
-            this.environment,
-            this.constructors,
-            undefined,
-            this.types,
-            {
-                effectAliases: this.effectAliases,
-                selected: this.platformSelected,
-                spawnOperations: this.spawnOperations,
-                aliasDefinitions: this.implementationTypes,
-                declarations: this.declaredAt,
-                allowEntryThrows: this.allowEntryThrows,
-            },
-        );
+        const inferencer = new Inferencer(new Group(this.published), undefined, {
+            effectAliases: this.effectAliases,
+            selected: this.platformSelected,
+            spawnOperations: this.spawnOperations,
+            aliasDefinitions: this.implementationTypes,
+            declarations: this.declaredAt,
+            allowEntryThrows: this.allowEntryThrows,
+        });
         const { definitions, constructors } = inferencer.nominal.typeDeclarations(nodes);
         this.refuseCaseNamedTypes(nodes, definitions, constructors, inferencer.declarations);
         // A member of the group may hold one declared after it, so all flags count.
@@ -1031,7 +1035,7 @@ export class Checker {
      * use it, and all of them check or none does. One body alone may be an expression.
      */
     checkGroup(bodies: readonly CheckBody[]): CheckedExpression[] {
-        const group = new Group();
+        const group = new Group(this.published);
         const names = new Map<string, number>();
         for (const { ast } of bodies) {
             if (ast.type !== 'fn' || !ast.name) {
@@ -1074,10 +1078,8 @@ export class Checker {
             );
             const { ast: rewritten, plainBinders } = desugarPlain(ast);
             const inferencer = new Inferencer(
-                this.environment,
-                this.constructors,
-                { id, definitions: this.definitionIds },
-                this.types,
+                group,
+                { id },
                 {
                     effectAliases: this.effectAliases,
                     selected: this.platformSelected,
@@ -1090,7 +1092,6 @@ export class Checker {
                     methodMember: (owner, member, loc) => this.methodMember(owner, member, loc),
                     allowEntryThrows: this.allowEntryThrows,
                 },
-                group,
             );
             return { inferencer, ast: rewritten, declaration };
         });
@@ -1256,19 +1257,13 @@ export class Checker {
                 declaration.loc,
                 'Declaration must name its implementation',
             );
-        const inferencer = new Inferencer(
-            this.environment,
-            this.constructors,
-            undefined,
-            this.types,
-            {
-                effectAliases: this.effectAliases,
-                selected: this.platformSelected,
-                spawnOperations: this.spawnOperations,
-                aliasDefinitions: this.implementationTypes,
-                allowEntryThrows: this.allowEntryThrows,
-            },
-        );
+        const inferencer = new Inferencer(new Group(this.published), undefined, {
+            effectAliases: this.effectAliases,
+            selected: this.platformSelected,
+            spawnOperations: this.spawnOperations,
+            aliasDefinitions: this.implementationTypes,
+            allowEntryThrows: this.allowEntryThrows,
+        });
         const scheme = inferencer.recoverySignature(item, declaration);
         if (
             scheme.body.tag !== 'fn' ||

@@ -234,7 +234,6 @@ export type ElaboratedTrap = {
 export type ElaborationContext = {
     /** Stable compilation-unit/definition namespace, independent of source locations. */
     id: string;
-    definitions?: ReadonlyMap<string, DefinitionId>;
 };
 
 /** A checked declared interface whose invalid body is represented only by a fatal trap. */
@@ -276,41 +275,6 @@ export function freezeTree<T>(value: T): T {
         Object.freeze(value);
     }
     return value;
-}
-
-/** The fields whose contents are syntax: they carry node ids, which no environment numbers. */
-const SYNTAX = new Set(['source', 'declaration']);
-
-/**
- * Whether `text` is a numbered id of the definition `prefix` names: a series letter (`b`, `p`, `t`
- * or `r`) and digits. The checker numbers each series in the order it meets them.
- */
-export function isNumberedId(text: string, prefix: string): boolean {
-    if (text.length <= prefix.length + 1 || !text.startsWith(prefix)) return false;
-    if (!'bptr'.includes(text[prefix.length]!)) return false;
-    for (let i = prefix.length + 1; i < text.length; i++) {
-        const code = text.charCodeAt(i);
-        if (code < 48 || code > 57) return false;
-    }
-    return true;
-}
-
-/** How many times each numbered id of `elaboration` is written, outside its syntax. */
-export function referenceCounts(elaboration: Elaboration): Map<string, number> {
-    const prefix = `${elaboration.id}/`;
-    const counts = new Map<string, number>();
-    const visit = (value: unknown): void => {
-        if (typeof value === 'string') {
-            if (isNumberedId(value, prefix)) counts.set(value, (counts.get(value) ?? 0) + 1);
-        } else if (value && typeof value === 'object') {
-            if (Array.isArray(value)) for (const child of value) visit(child);
-            else
-                for (const key of Object.keys(value))
-                    if (!SYNTAX.has(key)) visit((value as Record<string, unknown>)[key]);
-        }
-    };
-    visit(elaboration);
-    return counts;
 }
 
 /** Mutable construction is internal; finish emits a detached, frozen, serializable DTO. */
@@ -703,17 +667,6 @@ export class ElaborationBuilder {
         };
         bodyEffects.seal(this.context.id, (ids) => solver.effects.generalize(ids));
         signatureEffects.seal(this.context.id, schemeEffects(scheme.effects));
-        // The checker puts every global in scope in `bindings`, used or not. A global that nothing
-        // refers to is left out, except the definition's own, which emitters name it by. Its own
-        // record is its only reference, so a count of one for both its id and its place means dead.
-        const uses = referenceCounts(result);
-        result.bindings = result.bindings.filter(
-            (b) =>
-                b.kind !== 'global' ||
-                b.definition === this.context.id ||
-                uses.get(b.id) !== 1 ||
-                uses.get(b.place) !== 1,
-        );
         const detached = structuredClone(result);
         // Keep the indexed source objects used by the legacy occurrence-type map.
         detached.source = source;
