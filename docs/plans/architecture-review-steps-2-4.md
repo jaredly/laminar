@@ -118,7 +118,7 @@ Decision: this phase moves no files. The review asks for the rule first, so move
 - Do not weaken a test. If the pipelines disagree about a program, stop and report it, since that is
   a finding. A test whose only purpose is to compare the two pipelines can go.
 
-## Phase 8: one hot session (complex) (step 4, finding 10)
+## Phase 8: one hot session (complex) (step 4, finding 10) — done
 
 - Extract `src/hot/session-core.ts`: one class that implements `HotSession` and owns the document,
   cells, status, stepping, pending swap and reload. It takes a `HotEngine`, an interface for what

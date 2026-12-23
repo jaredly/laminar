@@ -1,12 +1,8 @@
 // What the reference and compiled TypeScript hot sessions share, and where they differ on purpose
 // or by accident: failures, and the state that each leaves behind.
 import { describe, expect, it, setDefaultTimeout } from 'bun:test';
-import {
-    createHotSession,
-    type HotProgramInfo,
-    type HotSession,
-    type HotStep,
-} from '../src/hot/session.ts';
+import { createHotSession } from '../src/hot/session.ts';
+import type { HotProgramInfo, HotSession, HotStep } from '../src/hot/session-core.ts';
 import { createTsHotSession } from '../src/hot/ts-session.ts';
 import type { ReplChecker, ReplHosted, ReplLimits } from '../src/repl.ts';
 import { createBrowserHostAdapter } from '../src/browser-host-adapter.ts';

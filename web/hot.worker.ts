@@ -4,13 +4,13 @@
 // never terminates itself: the client releases it.
 import './bundled-platform-files.ts';
 import { CompileError } from '../src/frontend.ts';
-import {
-    createHotSession,
-    type HotDocumentLoader,
-    type HotProgramInfo,
-    type HotSession,
-    type HotStep,
-} from '../src/hot/session.ts';
+import { createHotSession } from '../src/hot/session.ts';
+import type {
+    HotDocumentLoader,
+    HotProgramInfo,
+    HotSession,
+    HotStep,
+} from '../src/hot/session-core.ts';
 import { createTsHotSession } from '../src/hot/ts-session.ts';
 import { locate } from '../src/diagnostics.ts';
 import { placeDocumentOutcome, splitDocumentCells } from '../src/document-cells.ts';
