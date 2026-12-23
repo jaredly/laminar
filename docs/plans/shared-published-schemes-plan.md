@@ -1,0 +1,206 @@
+# Plan: share published schemes and import them on demand
+
+Status: proposed, 2026-12-23. Covers step 6 of the
+[architecture review](../spikes/architecture-review.md#suggested-order), which is
+[finding 5](../spikes/architecture-review.md#5-checking-is-quadratic-in-definitions-per-file).
+
+## Goal
+
+Checking a definition should cost what the definition uses, not what the file contains. Today each
+recursion group, type declaration and test does work proportional to everything declared before it.
+
+This changes no language behaviour: the same programs check, with the same types and diagnostics.
+
+## What the time goes to
+
+Cold check through `analyzeProgram`, no cache, verification off. These are single runs, which vary by up
+to about 20%. Milliseconds per declaration:
+
+| Declarations | One-line functions | Five-line functions | Two-case types | Function and test |
+| ------------ | ------------------ | ------------------- | -------------- | ----------------- |
+| 200          | 2.6                | 4.3                 | 1.1            | 15.6              |
+| 400          | 3.3                | 4.7                 | 1.5            | not measured      |
+| 800          | 5.3                | 6.9                 | 3.3            | not measured      |
+
+Tests are the worst: with 50, 100 and 200 of them the cost is 6.0, 9.1 and 15.6 ms each.
+
+The review names scheme renumbering, the import list and cloning. Profiling shows a larger cost that it
+missed: **every elaboration carries a binding for every global in scope**, used or not. Those are
+converted, cloned and frozen in `ElaborationBuilder.finish`, and `canonicalElaboration` later throws
+them away. Inclusive time in one run at 800 one-line functions (5.1 s; rows can overlap):
+
+| Cost                                                                       | ms    |
+| -------------------------------------------------------------------------- | ----- |
+| `ElaborationBuilder.finish`, mostly unused globals                          | 2,062 |
+| Renumbering every scheme (`imports` in the `Inferencer` constructor)        | 773   |
+| Import list per group (`valueImports`), read only by the test-only `lowerTyped` | 602 |
+| `Solver.generalize`, partly scanning globals that can have no free variables | 480  |
+| A binding per global (`PlaceEnvironment.env`)                               | 103   |
+
+Types and tests have their own causes. For types, renumbering constructors is 50% and rerunning
+`comparableUnions` over every constructor is 29%. For tests, each one forks the checker, and
+`module-check.ts` recomputes the display names of every definition once per test (33%).
+
+**Trial.** A scratch copy dropped unused globals from `finish`, passed no environment to `generalize`,
+and left out the import list. Nothing else changed:
+
+| 800 functions | Now    | Trial  |
+| ------------- | ------ | ------ |
+| One-line      | 4.7 s  | 1.3 s  |
+| Five-line     | 6.5 s  | 2.5 s  |
+
+About 1,460 tests in nine files passed on it with IR verification on. The two failures were expected: a
+canonicalization test that asserts the waste, and the `lowerTyped` test, whose imports were stubbed.
+Of what remained, renumbering was over half. So phase 1 gives most of the gain, and phases 2 to 4
+remove the rest.
+
+## Design decisions
+
+1. **Published schemes are immutable and shared.** A scheme is detached and frozen once, when it enters
+   a `Checker`. After that, forks, snapshots, deltas and interfaces share the object. Freezing makes a
+   missed mutation throw instead of corrupting another definition.
+2. **A group imports a scheme the first time it is looked up.** Renumbering stays, because a scheme's
+   variable ids mean something only in the solver that made them. It moves from the constructor to the
+   first use, is remembered on the `Group`, and is shared by the group's members, who already share a
+   solver.
+   - *Rejected: negative ids for published schemes, so that nothing is renumbered.* It is faster still,
+     but any code that binds a scheme's variable without instantiating it would then leak between
+     definitions, and ids such as `t-1` break the numbering `canonicalElaboration` relies on.
+3. **Locals and globals are separate layers of `Env`.** Only locals are copied when a scope opens and
+   saved around a branch. A global has a scheme, and every path that writes or moves a place already
+   refuses or skips those.
+4. **An elaboration lists only the globals it uses, plus itself.** `canonicalElaboration` stays, since
+   it still orders and renumbers, but it has nothing to drop.
+5. **Facts about types are extended, not recomputed.** A type can refer only to earlier types and its own
+   group, so the capabilities of an earlier type are final once it is published.
+6. **Malformed external signatures are refused when they enter a checker**, not when first used. Otherwise
+   `open-signature` would depend on whether a body happens to mention the name.
+7. **Maps may still be copied shallowly** when a checker forks or a type group is declared. That is still
+   linear, but cheap. Persistent maps are not worth their complexity unless the benchmark says so.
+8. **No compatibility layer.** The `environment` parameter of `generalize`, the stored `names` and
+   `imports`, and the raw elaboration's unused globals are removed outright.
+
+## Phases
+
+Each phase lands alone, with the tests in [Verification](#verification) passing.
+
+### Phase 1: Stop producing what nobody reads (simple)
+
+- Add `scripts/bench-check-scaling.ts` and a `bench:check-scaling` script. It prints ms per declaration
+  for the four shapes above at 100, 200, 400 and 800 (tests stop at 200). Record the baseline here.
+- In `src/frontend/elaborated.ts`, have `finish` emit a global binding only if something in the
+  elaboration refers to it or it is the definition's own.
+- Remove the `environment` parameter of `Solver.generalize` (`src/frontend/types.ts:1239`). Only
+  `finishGroup` passes one that is not empty, and its schemes are closed.
+- Remove `names` and `imports` from the `checked` record in `src/frontend/check.ts`. `lowerTyped`, which
+  only tests call, builds its import list when called.
+- Update the test in `test/canonical-elaboration.test.ts` that expects a raw elaboration to be larger.
+
+### Phase 2: Publish schemes frozen, through one door (simple)
+
+- Add one private `install(name, scheme, definition, loc?)` to `Checker`, used by the constructor,
+  `importInterface`, `publishGroup`, `restore` and `installSignature`. It checks that the scheme is
+  closed, then detaches and freezes it unless it is frozen already. Do the same for constructors and
+  type definitions. Detach before freezing: an alias body is the source's own syntax.
+- `install` also maintains the small indexes `checkGroup` now finds by scanning `definitionIds` for each
+  body: the name of `native/not`, and the names of `native/dup` and `native/size`.
+- `declareHosted` edits a scheme in place. Have it build the final scheme before installing it.
+- Give `elsewhere` a `WeakMap` from a frozen scheme to its relocated copy, and return the scheme itself
+  when it has no effect limits to relocate.
+- Remove the `structuredClone` calls that protected schemes and types: `definitions`,
+  `typeDefinitions`, `checkedInterface`, `fork`, `functionsDelta` and `restore`.
+
+### Phase 3: Split `Env` into locals and globals (simple)
+
+Globals are still built eagerly here, so this is a mechanical change that the type checker drives.
+
+- Replace `type Env = Map<string, Binding>` in `src/frontend/infer/context.ts` with a class: `get`, `has`
+  and `set`, `child()` in place of `new Map(env)`, `locals()` in place of iterating, and `names()` for
+  spelling suggestions.
+- `get` looks in the locals, then the globals. Members of the group are bound in the locals layer, so
+  they shadow globals as now. They have a scheme too, so what walks `locals()` must still skip bindings
+  with one.
+- Use `locals()` for the `roots` that `case.ts` (two places) and `try.ts` save, and for `states`.
+- `put` already refuses a global with `immutable-definition`. Have the other ownership code that changes a
+  root, such as adding a loan, throw an internal error for one, so that decision 3 is checked everywhere.
+
+### Phase 4: Import schemes on first use (complex)
+
+- Move renumbering out of the `Inferencer` constructor into a small `SchemeImports` class owned by the
+  `Group`. `value(name)` and `constructor(key)` return the renumbered scheme and its parameters, which
+  replaces `globalParameters`. Phase 2 checked that schemes are closed, so there is no free-variable scan.
+- The globals layer of `Env` declares a binding the first time a name is looked up, through each
+  member's own `ElaborationBuilder`. The filter from phase 1 then goes away.
+- `NominalResolver.constructors` becomes a lookup with `get`, `has` and `casesOf(type)`. The last uses
+  an index by type, which `constructorCount` needs too.
+- Make `declaredConstructors` and `nominalTypes` on the solver functions that are called only while
+  writing a diagnostic.
+- Pass the original tables, not renumbered ones, to the checker for field defaults.
+- The scheme `methodMember` returns to `solveMethods` comes from the checker without being renumbered,
+  so its ids could collide with the group's. Import it by name like any other. If a program can be
+  written that shows the collision, add it as a regression test.
+- Add a test that counts imports: a body using two globals imports two, however many are in scope.
+
+This is the risky phase. Variables, places and bindings are now numbered in order of first use, so
+anything that depends on their order will show. `lower-typed.ts:351` and `:1547` read the order of
+`bindings`; both compare lens bindings, whose relative order does not change.
+
+### Phase 5: Extend facts about types (complex)
+
+- Keep the capabilities of published types on the `Checker` and give them to each `Inferencer`. The
+  callers in `finishGroup` and `recoverySignature` then read them and compute nothing.
+- Split `structuralUnions` so that it can take finished summaries and solve only for new constructors.
+  `typeDeclarations` and `refuseLinearResults` use this for the group being declared. Compute it once
+  for both.
+- Compute the summaries of all imported types together, on first use, because interfaces are imported
+  one at a time.
+- Keep `comparableUnions` for whole programs. Add a test that over the examples the extended summaries
+  equal what it computes from scratch.
+- Extend the constructor import list the same way. `dropRequirements` rebuilds it for every member.
+
+### Phase 6: Tests and display names (simple)
+
+- In `src/module-check.ts`, remember the result of `named` for each definition, so that a definition
+  shared by every test is given display names once.
+- In `src/frontend/unit-check.ts`, compute the imports and nominal types that tests share once. The path
+  for cached tests already does this with `shared`.
+- Measure what a fork costs after phase 2. If copying its maps is still over 5% of the time for a file of
+  tests, let a fork read through to its parent and hold only its own additions.
+
+### Phase 7: Measure and close (simple)
+
+- Record the final numbers beside the baseline, and run `bench:item-cache` and `bench:edits` to check
+  that edits are no slower.
+- Profile 1,600 functions once more. List anything still proportional to the environment here, and fix it
+  only if it is over 5%.
+- Update finding 5 of the review, and move this plan to `docs/done/`.
+
+## Targets
+
+- Cost per declaration at 800 is at most 1.25 times that at 200, for functions and types. For tests, the
+  same ratio between 50 and 200.
+- 800 one-line functions check in under 0.8 s on the machine that takes 4.7 s now. This is an estimate:
+  the trial's 1.3 s, less most of the renumbering.
+- No timing assertion in CI. The import-count test guards the behaviour without being flaky.
+
+## Verification
+
+Run these for every phase, plus `bun run typecheck` and `bun run format:check`:
+
+- Checker: `infer`, `elaborated`, `canonical-elaboration`, `mutual-recursion`, `method-calls`,
+  `effects`, `typed-ir`, `print-typed`, `builtin-member-resolution`.
+- Caches, which compare cold and restored checks: `checker-cache`, `item-cache`, `item-codec`,
+  `cache-keys`.
+- Phases 3 and 4: `case-focus`, `lens-branches`, `linear-corpus`, `owned-lenses`, `linear-throws`.
+- Phases 2 and 5: `module-interfaces`, `opaque-interfaces`, `opaque-equality`, `nominal-data`,
+  `constraints`, `diagnostics`.
+- Phase 6: `compiled-single-build`, `module-integration`.
+
+A changed snapshot is acceptable only if the difference is in numbering. Read each one before updating it.
+
+## Out of scope
+
+- Breaking up `analyzeProgram` (step 5). The review suggests doing it first for readability. This plan
+  touches only `named` there, so neither has to wait for the other.
+- Costs that grow with the number of modules, or in lowering and the backends.
+- Sharing one solver between groups.
