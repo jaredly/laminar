@@ -125,8 +125,8 @@ for (const backend of selectedBackends()) {
             test(`accepts ${name}`, () => expectRun(backend, source, { expected: null }), 60_000);
     });
 
-    // `laminar test` takes a compiled target, which `linear` and `ts` are not.
-    if (backend === 'reference' || backend === 'linear' || backend === 'ts') continue;
+    // `laminar test` takes a compiled target, which only `native` and `go` are.
+    if (backend !== 'native' && backend !== 'go') continue;
 
     describe(`laminar test: ${backend}`, () => {
         const run = (source: string, timeout?: number) =>

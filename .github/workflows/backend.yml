@@ -79,6 +79,11 @@ jobs:
         env:
           TMPDIR: ${{ runner.temp }}
         run: bun test test/ts
+      - name: Random programs agree with the reference
+        env:
+          TMPDIR: ${{ runner.temp }}
+          LAMINAR_BACKENDS: ts
+        run: bun run test:random
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -99,6 +104,11 @@ jobs:
         env:
           TMPDIR: ${{ runner.temp }}
         run: bun run test:wasm
+      - name: Random programs agree with the reference
+        env:
+          TMPDIR: ${{ runner.temp }}
+          LAMINAR_BACKENDS: wasm
+        run: bun run test:random
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

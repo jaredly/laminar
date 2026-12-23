@@ -2038,8 +2038,12 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
                         const saved = b.body,
                             failure: I[] = [];
                         b.body = failure;
+                        // Cleanups are user code, so none may run with this error pending.
+                        const pending = b.save(global('error'));
+                        failure.push(globalSet('error', i32(0)));
                         [...adapters].reverse().forEach((v) => b.finish(value(ctx, v)));
                         clean(ctx, i.unwind ?? []);
+                        failure.push(globalSet('error', pending));
                         if (i.uncaught) failure.push(...trap(4));
                         else failure.push(ins('br', [], ctx.handler));
                         b.body = saved;
@@ -2118,8 +2122,9 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
                     b.body = handled;
                     ctx.values.set(i.caught.id, b.save(global('error')));
                     ctx.types.set(i.caught.id, i.caught.layout);
-                    // Caught before the handler's own code, which checks the same flag after each
-                    // call and would take this error for one of its own.
+                    // Clear the error before the handler's own code, which checks the same flag after
+                    // each call and would take this error for one of its own. Two statements, since
+                    // lowering the handler appends to `handled`.
                     handled.push(globalSet('error', i32(0)));
                     handled.push(set(resultLocal, blockLower(ctx, i.handler)));
                     b.body = saved;
@@ -2127,15 +2132,18 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
                     result = get(resultLocal);
                     break;
                 }
-                case 'throw':
-                    b.body.push(globalSet('error', value(ctx, i.value)));
+                case 'throw': {
+                    // Cleanups are user code, so the error becomes pending only after them.
+                    const thrown = b.save(value(ctx, i.value));
                     clean(ctx, i.unwind);
+                    b.body.push(globalSet('error', thrown));
                     // Nothing can catch an uncaught throw: after the unwind it traps. The
                     // payload stays in the `error` global, undecoded (Phase 7).
                     if (i.uncaught) b.body.push(...trap(4));
                     else b.body.push(ins('br', [], ctx.handler));
                     result = unit;
                     break;
+                }
                 default:
                     return unsupported(`Concrete operation ${i.op}`);
             }
@@ -2343,7 +2351,9 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
                     return unsupported(`Entry ${entry.symbol} has no concrete error layout`);
                 // The declared row's union: the helpers find the case by tag (trap 4 if the tag
                 // is not in the row), write its discriminator and payloads, and the box is
-                // disposed and `error` cleared once the outcome is complete.
+                // disposed and `error` cleared once the outcome is complete. No user code can see
+                // the pending error here: wire types are plain data, so neither encoding nor
+                // disposing one reaches a closure or a lens cleanup.
                 const failure = new Builder(thunk, []);
                 const saved = tb.body;
                 tb.body = failure.body;

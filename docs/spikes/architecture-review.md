@@ -98,7 +98,7 @@ call that fails). Unwinding runs lens cleanups, which can call functions contain
 error should be held in a local, the global cleared while cleanups run, and then restored before
 the branch.
 
-Task: [Direct Wasm runs handlers and cleanups with a stale error](../tasks/wasm-stale-error-in-handlers.md).
+Task: [Direct Wasm runs handlers and cleanups with a stale error](../done/wasm-stale-error-in-handlers.md) (done).
 
 Evidence, using the existing generator in `test/backend/throws-programs.ts`:
 
@@ -131,7 +131,7 @@ constantly, but `compiledRandomCases` in `test/backend/random-cases.ts` runs onl
 For this review the generators were run on both. TypeScript agreed on all 65 `throws` seeds and 40
 owned-lens seeds tried, and Wasm agreed on 148 owned-lens seeds.
 
-Task: [Random differential tests for Wasm and TypeScript](../tasks/wasm-ts-random-differential-tests.md).
+Task: [Random differential tests for Wasm and TypeScript](../done/wasm-ts-random-differential-tests.md) (done).
 
 **Recommendation.** Add `wasm` to `BackendName` and run both generators on `ts` and `wasm` in CI.
 Wasm needs no toolchain and ran about two programs a second with verification on, so 40 seeds per
