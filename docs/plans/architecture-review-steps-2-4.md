@@ -24,7 +24,8 @@ an updated snapshot or golden file is a sign of a mistake, unless the phase call
   unit called `spec_…` that breaks ownership is still rejected.
 
 Decision: required, not optional, so that a new producer cannot forget it. `effectsErased` stays:
-it is a separate fact, true part of the way through specialization.
+it is a separate fact, true part of the way through specialization. Boundary fingerprints leave `phase`
+out, since only checked programs reach a boundary.
 
 ## Phase 2: internal errors keep their cause (simple) (step 2, finding 4) — done
 
@@ -55,6 +56,10 @@ the step.
   are imported, so cannot be excluded. Make the generator write only the imports that it uses, then
   regenerate with the package scripts. Do not edit them by hand.
 - `noUncheckedIndexedAccess` stays off. The review wants it later, one directory at a time.
+
+Decision: `Channel` in the emitted TypeScript runtime has a type parameter that only its users read. It is
+now `_T`, which the flag ignores. This is the one change to emitted code here, and the reason that the
+hashes of the TypeScript boundary golden files changed.
 
 ## Phase 4: import rules (simple) (step 3, finding 11)
 

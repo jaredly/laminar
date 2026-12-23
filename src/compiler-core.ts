@@ -34,10 +34,8 @@ import { lowerC } from './backends/c/lower.ts';
 import { printC } from './backends/c/syntax.ts';
 import type { SemanticType } from './frontend/elaborated.ts';
 import { emitGo } from './backends/go/emit.ts';
-import './backends/ts/emit.ts';
 import { textKind, type EmitCache, type EmitKind } from './emit-cache.ts';
 import type { CompileSession, OptimizationMemo } from './cache-types.ts';
-import './backends/ts/lower.ts';
 
 export { CompileError, checkSource, checkSourceWithItems } from './frontend.ts';
 export type { TopLevelItem, ThrownCase } from './frontend.ts';

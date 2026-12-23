@@ -9,7 +9,6 @@ import { blankExpressions, splitDocumentCells } from '../src/document-cells.ts';
 import { parseSource } from '../src/parse.ts';
 import { runWasm } from '../src/backends/wasm/run.ts';
 import { basename, dirname, relative, resolve } from 'node:path';
-import 'node:url';
 import { createFilesystemModuleHost } from '../src/module-filesystem.ts';
 import { typeIdentifier } from '../src/module-path.ts';
 /**

@@ -19,7 +19,6 @@ import { isElaboration } from '../frontend/elaborated.ts';
 import type { Diagnostic } from '../diagnostics.ts';
 import { decodeDeclarationIdentity } from '../frontend/identity.ts';
 import { freezeTree, semanticRecord, semanticUnion } from '../frontend/elaborated.ts';
-import '../frontend/types.ts';
 import { builtinTypes, preludeConstructors } from '../frontend/builtins.ts';
 import { BackendDiagnostic } from '../backend/target.ts';
 import { importScheme } from '../core/ir-scheme.ts';

@@ -54,12 +54,14 @@ export function emitBoundary(
         assembly?.profile === 'wasm-direct-node' || assembly?.profile === 'wasm-direct-browser'
             ? assembly.section.maxMemoryPages
             : undefined;
+    // Only a checked program reaches a boundary, so its phase tells no two of them apart.
+    const { phase: _phase, ...program } = boundary.program;
     const loweringFingerprint = `sha256:${stableHash(
         canonicalJson({
             schemaVersion: 1,
             compiler: options.compilerFingerprint ?? 'laminar-boundary-compiler-v1',
             abiFingerprint: boundary.abiFingerprint,
-            program: canonicalCheckedProgram(boundary.program),
+            program: canonicalCheckedProgram(program),
             optimization: { optimize: options.optimization?.optimize !== false },
             ...(maxMemoryPages !== undefined ? { maxMemoryPages } : {}),
             languagePolicy: boundary.languagePolicy,

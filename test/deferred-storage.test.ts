@@ -1,5 +1,4 @@
 import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
-import '../src/concrete-ir/print-concrete.ts';
 import { specializeProgram } from '../src/specialize/specialize.ts';
 import { expect, it } from 'bun:test';
 import { deferredStorageSamples } from './backend/deferred-storage-samples.ts';

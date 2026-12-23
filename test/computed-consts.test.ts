@@ -47,7 +47,6 @@ import { implSamples } from './backend/impl-samples.ts';
 import { typedProgram } from './backend/typed-program.ts';
 import { compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
 import { wasmTarget } from '../src/backend/target.ts';
-import '../src/backends/wasm/emit.ts';
 import { runWasm } from '../src/backends/wasm/run.ts';
 import { backendError } from '../src/frontend/unit-check.ts';
 import type { IRBlock, IRUnit, Instruction, TypedProgram } from '../src/typed-ir/typed-ir.ts';

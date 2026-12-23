@@ -1,4 +1,3 @@
-import '../src/frontend/ast.ts';
 import { expect, it } from 'bun:test';
 import { readLines } from '../parser-generator/lexer.ts';
 import { grammar } from '../src/frontend/laminar-parser.ts';
@@ -10,7 +9,6 @@ import { backendCorpus } from './backend/corpus.ts';
 import { elaborateSource } from './backend/typed-program.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { BackendDiagnostic } from '../src/backend/target.ts';
-import '../src/frontend/types.ts';
 import {
     irCon,
     irPlain,

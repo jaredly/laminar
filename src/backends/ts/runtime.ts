@@ -112,8 +112,7 @@ export type SchedulerTask = {
     context: ReadonlyMap<string, unknown>;
 };
 /** Unbuffered: whichever side arrives first waits here for the other. */
-// @ts-ignore: T is kept: this file is emitted verbatim by build.ts.
-export class Channel<T = unknown> {
+export class Channel<_T = unknown> {
     senders: { task: SchedulerTask; value: unknown }[] = [];
     receivers: SchedulerTask[] = [];
 }

@@ -33,7 +33,6 @@ import {
 } from './layout-definitions.ts';
 import type { EntryRepresentationArgument } from '../representations/infer-representations.ts';
 import type { IRBlock } from '../typed-ir/typed-ir.ts';
-import './concrete-ir.ts';
 import type {
     ConcreteProgram,
     ConcreteWrapper,
