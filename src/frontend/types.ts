@@ -1,7 +1,5 @@
 import { isNumericType } from '../scalars.ts';
 import {
-    BORROWED_LENS,
-    BORROWED_LENS_NAME,
     CHANNEL,
     con,
     FIXED,
@@ -14,11 +12,15 @@ import {
     mono,
     NO_NEEDS,
     NO_THROWS,
+    OWN_LENS,
+    OWN_LENS_NAME,
     OWNED,
-    OWNED_LENS,
-    OWNED_LENS_NAME,
     OWNED_NAME,
     plain,
+    READ_LENS,
+    READ_LENS_NAME,
+    WRITE_LENS,
+    WRITE_LENS_NAME,
     reads,
     record,
     needs,
@@ -66,7 +68,6 @@ export type {
     Ty,
 } from '../core/semantic.ts';
 export {
-    BORROWED_LENS,
     CHANNEL,
     con,
     FIXED,
@@ -78,8 +79,9 @@ export {
     NO_NEEDS,
     NO_THROWS,
     OWNED,
-    OWNED_LENS,
+    OWN_LENS,
     plain,
+    READ_LENS,
     reads,
     record,
     needs,
@@ -88,6 +90,7 @@ export {
     throwsNothing,
     tuple,
     union,
+    WRITE_LENS,
     unionOf,
 } from '../core/semantic.ts';
 import { similarName } from './similar-name.ts';
@@ -215,7 +218,7 @@ export function mapType(t: Ty, replace: (t: Ty) => Ty | undefined): Ty {
 export function mapFlow(t: FlowTy, f: (t: Ty) => Ty): FlowTy {
     return t.tag === 'plain'
         ? plain(f(t.value), f(t.mode))
-        : flow(f(t.read), f(t.write), f(t.replaceable), f(t.owned), t.effects);
+        : flow(f(t.read), f(t.write), f(t.replaceable), f(t.lensMode), t.effects);
 }
 
 /**
@@ -1396,15 +1399,17 @@ export class Solver {
         }
     }
     /** `unknown` while a call to an unknown callee has not been settled. */
-    lensOwnership(owned: Ty): 'owned' | 'borrowed' | 'unknown' {
-        const r = this.prune(owned);
-        return r.tag === 'con' && r.name === OWNED_LENS_NAME
-            ? 'owned'
-            : r.tag === 'con' && r.name === BORROWED_LENS_NAME
-              ? 'borrowed'
-              : 'unknown';
+    lensMode(mode: Ty): 'read' | 'write' | 'own' | 'unknown' {
+        const r = this.prune(mode);
+        return r.tag === 'con' && r.name === OWN_LENS_NAME
+            ? 'own'
+            : r.tag === 'con' && r.name === WRITE_LENS_NAME
+              ? 'write'
+              : r.tag === 'con' && r.name === READ_LENS_NAME
+                ? 'read'
+                : 'unknown';
     }
-    unifyLensOwnership(a: Ty, b: Ty, loc: number): void {
+    unifyLensMode(a: Ty, b: Ty, loc: number): void {
         try {
             this.unify(a, b, loc);
         } catch (e) {
@@ -1444,7 +1449,14 @@ export class Solver {
             this.unify(a.read, b.read, loc);
             this.unify(a.write, b.write, loc);
             this.unifyReplaceable(a.replaceable, b.replaceable, loc);
-            if (modes) this.unifyLensOwnership(a.owned, b.owned, loc);
+            if (modes) this.unifyLensMode(a.lensMode, b.lensMode, loc);
+            // A read-only lens is canonical: its write type and fixedness follow from it.
+            if (modes && this.lensMode(a.lensMode) === 'read') {
+                this.unify(a.write, a.read, loc);
+                this.unify(b.write, b.read, loc);
+                this.unify(a.replaceable, FIXED, loc);
+                this.unify(b.replaceable, FIXED, loc);
+            }
             this.effects.merge(a.effects, b.effects, loc);
             return;
         }
@@ -1785,13 +1797,18 @@ export function printType(
             return (marks && owned && !kinded ? 'mut ' : '') + show(t.value);
         }
         const fixed = t.replaceable.tag === 'con' && t.replaceable.name === FIXED_NAME;
-        const owned = t.owned.tag === 'con' && t.owned.name === OWNED_LENS_NAME;
+        const owned = t.lensMode.tag === 'con' && t.lensMode.name === OWN_LENS_NAME;
+        const readOnly = t.lensMode.tag === 'con' && t.lensMode.name === READ_LENS_NAME;
         // Next to `~`, `=` or `/`, a function type needs its parentheses.
         const side = (v: Ty) => (v.tag === 'fn' ? `(${show(v)})` : show(v));
         const read = side(t.read),
             write = side(t.write);
-        const lens =
-            read === write ? `${fixed ? '=' : '~'}${read}` : `${read}${fixed ? '/=' : '/'}${write}`;
+        // A read-only lens is canonical (write is read, fixed), so it prints as `read ~A` alone.
+        const lens = readOnly
+            ? `read ~${read}`
+            : read === write
+              ? `${fixed ? '=' : '~'}${read}`
+              : `${read}${fixed ? '/=' : '/'}${write}`;
         // A borrowed parameter's lens is never ended by who has it, so says nothing.
         const ends = effects && (owned || result) ? writeEffects(effects(t.effects)) : '';
         return (owned ? 'mut ' : '') + lens + ends;

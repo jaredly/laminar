@@ -489,7 +489,7 @@ export function callFamily(ctx: LowerContext, fn: FunctionContext) {
                             i.op === 'native'
                                 ? i.instance.type.tag === 'fn' &&
                                   i.instance.type.args[n]?.tag === 'flow' &&
-                                  !!i.instance.type.args[n]?.owned
+                                  i.instance.type.args[n]?.lensMode === 'own'
                                 : movesArgument(outputTypes, calleeId(), n)
                         )
                             // The callee ends it: hand over its whole restoration and

@@ -515,7 +515,7 @@ export function lowerGo(
                 ?.functions.find((f) => f.id === c.function);
             const ownsParameter = (n: number): boolean => {
                 const argument = source?.type.args[n];
-                return argument?.tag === 'flow' && !!argument.owned;
+                return argument?.tag === 'flow' && argument.lensMode === 'own';
             };
             let counter = 0;
             const fresh = () => locals.reference(`v${counter++}`);

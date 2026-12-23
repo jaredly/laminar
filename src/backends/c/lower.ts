@@ -566,7 +566,7 @@ export function lowerC(
                 ?.functions.find((f) => f.id === c.function);
             const ownsParameter = (n: number): boolean => {
                 const argument = source?.type.args[n];
-                return argument?.tag === 'flow' && !!argument.owned;
+                return argument?.tag === 'flow' && argument.lensMode === 'own';
             };
             /** The layout of each local `declare` made, by name. */
             const declaredLayouts = new Map<string, string>();

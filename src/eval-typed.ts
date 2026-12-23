@@ -1330,7 +1330,8 @@ function* runTypedProgram(
         }
         callee.fn.parameters.forEach((p, i) => {
             const type = callee.fn.type.args[i]!;
-            if (p.lensPlace && type.tag === 'flow' && type.owned) hold(p.lensPlace, lens(args[i]));
+            if (p.lensPlace && type.tag === 'flow' && type.lensMode === 'own')
+                hold(p.lensPlace, lens(args[i]));
             else if (p.lensPlace) f.places.set(p.lensPlace, lens(args[i]));
             else bind(f, p.pattern, owned(data(args[i])));
         });
@@ -1443,7 +1444,7 @@ function* runTypedProgram(
             // An owned argument is the callee's to end.
             const borrowed = args.filter((arg, n): arg is Lens => {
                 const t = signature.args[n]!;
-                return isLens(arg) && !(t.tag === 'flow' && t.owned);
+                return isLens(arg) && !(t.tag === 'flow' && t.lensMode === 'own');
             });
             const finish = function* (): Run<void> {
                 // Lenses end like nested scopes, the last argument first.

@@ -1517,7 +1517,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                         fail('Overlapping call lenses', origin);
                     lent.push(...refs);
                     const parameter = f.args[index];
-                    if (parameter.tag === 'flow' && parameter.owned) {
+                    if (parameter.tag === 'flow' && parameter.lensMode === 'own') {
                         if (targets(c).length) fail('Moved lens borrows caller storage', origin);
                         // The callee now ends it, so this path is done with it.
                         const write = v.type.write;
@@ -1765,7 +1765,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                         const arg = f.args[0];
                         if (arg?.tag !== 'flow')
                             return fail('Invalid scalar copy signature', i.origin);
-                        if (f.args.length !== 1 || arg.owned || f.throws || f.needs)
+                        if (f.args.length !== 1 || arg.lensMode === 'own' || f.throws || f.needs)
                             fail('Invalid scalar copy signature', i.origin);
                         eq(arg.read, focus(s, i.slot));
                         eq(arg.write, arg.read);
@@ -2438,7 +2438,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                     if (!p.lensPlace) fail('Missing lens parameter place');
                     allocate(state, p.lensPlace!, argument.read);
                     lensPlaces.add(p.lensPlace!);
-                    if (argument.owned)
+                    if (argument.lensMode === 'own')
                         state.held.set(p.lensPlace!, {
                             write: argument.write,
                             effects: argument.effects,
@@ -2460,7 +2460,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                 places: new Set(f.parameters.flatMap((p) => (p.lensPlace ? [p.lensPlace] : []))),
                 lenses: f.parameters.flatMap((p, n) => {
                     const argument = f.type.args[n]!;
-                    return p.lensPlace && argument.tag === 'flow' && !argument.owned
+                    return p.lensPlace && argument.tag === 'flow' && argument.lensMode !== 'own'
                         ? [{ place: p.lensPlace, write: argument.write }]
                         : [];
                 }),
@@ -2499,7 +2499,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
             if (state.held.size) fail('An owned lens was neither ended nor moved', f.origin);
             f.parameters.forEach((p, n) => {
                 const declared = f.type.args[n];
-                if (p.lensPlace && !(declared.tag === 'flow' && declared.owned)) {
+                if (p.lensPlace && !(declared.tag === 'flow' && declared.lensMode === 'own')) {
                     if (!full(state, { place: p.lensPlace, path: [] }))
                         fail('Lens parameter was not restored');
                     const argument = f.type.args[n];

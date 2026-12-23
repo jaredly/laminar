@@ -63,7 +63,7 @@ function semanticFlow(t: SemanticFlow, names: ReadonlyMap<string, string>): Node
     return t.tag === 'plain'
         ? words(...(t.mode ? [t.mode] : []), semantic(t.value))
         : words(
-              ...(t.owned ? ['owned'] : []),
+              ...(t.lensMode ? [t.lensMode === 'own' ? 'owned' : 'read'] : []),
               semantic(t.read),
               '/',
               semantic(t.write),

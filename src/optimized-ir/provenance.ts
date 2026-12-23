@@ -103,7 +103,7 @@ export function analyzeBlock(
                       : undefined;
             if (fn?.tag === 'fn' && !instruction.detached) {
                 const borrowed = fn.args.flatMap((arg, k) =>
-                    arg.tag === 'flow' && !arg.owned ? [instruction.args[k]!] : [],
+                    arg.tag === 'flow' && arg.lensMode !== 'own' ? [instruction.args[k]!] : [],
                 );
                 const completions = borrowedCompletionOrder(borrowed).map(
                     (id) => values.get(id)?.completion ?? 'unknown',

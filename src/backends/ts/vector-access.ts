@@ -235,7 +235,7 @@ function buildRoot(unit: IRUnit, root: IRBlock, fn: IRFunction | undefined): Roo
             if (!type) continue;
             instruction.args.forEach((arg, position) => {
                 const flow = type.args[position];
-                if (flow?.tag !== 'flow' || !flow.owned) return;
+                if (flow?.tag !== 'flow' || flow.lensMode !== 'own') return;
                 const actual = producer.get(arg);
                 if (actual?.op === 'acquire') invalidate(invalidated, actual.slot.place, index);
             });
@@ -273,7 +273,7 @@ function signatureOwns(unit: IRUnit, index: number): boolean {
     const type = unit.signature.type;
     if (type.tag !== 'fn') return false;
     const flow = type.args[index];
-    return flow?.tag === 'flow' && flow.owned === true;
+    return flow?.tag === 'flow' && flow.lensMode === 'own';
 }
 
 type Match = { shape?: ReaderShape; reasons: Set<string> };
@@ -737,7 +737,7 @@ export function analyzeVectorAccess(
                     const type = functionTypeOf(instruction, producer);
                     for (const [position, actual] of instruction.args.entries()) {
                         const target = type?.args[position];
-                        if (target?.tag !== 'flow' || !target.owned) continue;
+                        if (target?.tag !== 'flow' || target.lensMode !== 'own') continue;
                         const produced = producer.get(actual);
                         if (
                             produced?.op === 'acquire' &&
@@ -786,7 +786,7 @@ export function analyzeVectorAccess(
             if (!parameter.lensPlace) return;
             if (signature.tag !== 'fn') return;
             const flow = signature.args[index];
-            if (flow?.tag !== 'flow' || flow.owned) return;
+            if (flow?.tag !== 'flow' || flow.lensMode === 'own') return;
             lensParameterKeys.set(`${def.id}#${index}`, { def, index });
         });
     }

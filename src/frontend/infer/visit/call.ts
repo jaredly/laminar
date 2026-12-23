@@ -8,7 +8,7 @@ import { Matcher, valueOf, type Hint } from '../../hints.ts';
 import { requireMethodEligibility, methodTargetFromScheme } from '../../methods.ts';
 import { isBuiltinTypeName } from '../../type-names.ts';
 import {
-    BORROWED_LENS,
+    WRITE_LENS,
     CHANNEL,
     NO_THROWS,
     SHARED,
@@ -116,7 +116,7 @@ type Outcome = {
     write: Ty;
     replaceable: Ty;
     resultMode: Ty;
-    resultOwned: Ty;
+    resultLensMode: Ty;
     thrown: Ty;
     performed: number;
     resultEffects: number;
@@ -225,7 +225,7 @@ function setUpLenses(
             view,
             revisions: view.targets.map((b) => ctx.ownership.revision(b)),
             replacement: ctx.solver.fresh(),
-            owned: ctx.solver.fresh(),
+            lensMode: ctx.solver.fresh(),
             end,
         });
     });
@@ -286,7 +286,7 @@ function markMovableLenses(ctx: InferVisitContext, site: Site, signature: Ty): v
         if (
             view.holder &&
             parameter?.tag === 'flow' &&
-            ctx.solver.lensOwnership(parameter.owned) === 'owned'
+            ctx.solver.lensMode(parameter.lensMode) === 'own'
         )
             ctx.ownership.movable(view.holder, site.n.loc);
     }
@@ -353,12 +353,12 @@ function checkArguments(
     };
     const args = site.args.map((a, i) => {
         if (a.type === 'lens') {
-            const { view, replacement, owned, effects } = site.lenses.get(i)!;
+            const { view, replacement, lensMode, effects } = site.lenses.get(i)!;
             passedTypes[i] = view.read;
             // A lens that does less fits where one that may do more is expected.
             const passed = freshEffect();
             ctx.solver.effects.include(effects, passed, a.lens.loc);
-            return flow(view.read, replacement, view.replaceable, owned, passed);
+            return flow(view.read, replacement, view.replaceable, lensMode, passed);
         }
         // A temporary receiver was inferred once already, where a first argument goes.
         const value = i === 0 && site.receiver ? site.receiver : ctx.linear(a, site.env, wanted(i));
@@ -482,7 +482,7 @@ function callType(
         // Unknown until the callee's result is known (a self-call resolves it from the body).
         replaceable = ctx.solver.fresh(),
         resultMode = ctx.solver.freshMode(),
-        resultOwned = ctx.solver.fresh();
+        resultLensMode = ctx.solver.fresh();
     if (!lensResult && target?.signature?.result.tag === 'plain')
         ctx.seed(read, target.signature.result.value);
     const needed = ctx.calleeNeeds(callee.type, target, n.loc);
@@ -500,7 +500,7 @@ function callType(
     const used = fn(
         args,
         lensResult
-            ? flow(read, write, replaceable, resultOwned, resultEffects)
+            ? flow(read, write, replaceable, resultLensMode, resultEffects)
             : plain(read, resultMode),
         known.tag === 'fn' ? known.capture : undefined,
         needed,
@@ -515,7 +515,7 @@ function callType(
         write,
         replaceable,
         resultMode,
-        resultOwned,
+        resultLensMode,
         thrown,
         performed,
         resultEffects,
@@ -667,14 +667,13 @@ function settleLenses(
     const what = node.type === 'id' || node.type === 'op' ? `\`${node.text}\`` : 'this call';
     // A callee that says nothing borrows.
     for (const flag of [
-        ...[...lenses.values()].map((l) => l.owned),
-        ...(lensResult ? [outcome.resultOwned] : []),
+        ...[...lenses.values()].map((l) => l.lensMode),
+        ...(lensResult ? [outcome.resultLensMode] : []),
     ])
-        if (ctx.solver.lensOwnership(flag) === 'unknown')
-            ctx.solver.unify(flag, BORROWED_LENS, n.loc);
+        if (ctx.solver.lensMode(flag) === 'unknown') ctx.solver.unify(flag, WRITE_LENS, n.loc);
     const borrowed: LensArgument[] = [];
     for (const argument of lenses.values())
-        if (ctx.solver.lensOwnership(argument.owned) === 'owned') {
+        if (ctx.solver.lensMode(argument.lensMode) === 'own') {
             outcome.moved.push(argument.effects);
             ctx.effects.watch(argument.end, () => moveLens(ctx, n, argument));
         } else borrowed.push(argument);
@@ -739,7 +738,7 @@ function lensView(
         targets: borrowed.flatMap((l) => l.view.targets),
         provenance: borrowed.flatMap((l) => l.view.provenance ?? l.view.targets),
         replaceable: outcome.replaceable,
-        owned: outcome.resultOwned,
+        lensMode: outcome.resultLensMode,
         put: (t) => {
             ctx.solver.unify(outcome.write, t, n.loc);
             // The callee's cleanup runs here.
@@ -796,7 +795,7 @@ function moveLens(
     { source, view, replacement, effects }: LensArgument,
 ): void {
     const loc = (n as { loc: number }).loc;
-    if (!view.owned || ctx.solver.lensOwnership(view.owned) !== 'owned')
+    if (!view.lensMode || ctx.solver.lensMode(view.lensMode) !== 'own')
         ctx.error(
             'borrowed-lens-move',
             loc,

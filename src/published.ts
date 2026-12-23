@@ -10,8 +10,7 @@ import { attachSignatures } from './frontend/dependencies.ts';
 import type { TypeDefinitions } from './frontend/infer.ts';
 import { decodeDeclarationIdentity } from './frontend/identity.ts';
 import {
-    BORROWED_LENS,
-    OWNED_LENS,
+    OWN_LENS,
     mapFlow,
     mapType,
     printType,
@@ -19,6 +18,7 @@ import {
     type Scheme,
     type Ty,
 } from './frontend/types.ts';
+import { READ_LENS_NAME, WRITE_LENS_NAME } from './core/semantic.ts';
 import type { Diagnostic } from './diagnostics.ts';
 
 /** Where a written type is, which says whether a lens there has effects to state. */
@@ -96,10 +96,8 @@ function writable(type: Ty): Ty {
         const position = (p: FlowTy) => mapFlow(p, writable);
         const args = t.args.map(position);
         let result = position(t.result);
-        const borrows = args.some(
-            (a) => a.tag === 'flow' && a.owned.tag === 'con' && a.owned.name === borrowed,
-        );
-        if (result.tag === 'flow' && !borrows) result = { ...result, owned: OWNED_LENS };
+        const borrows = args.some((a) => a.tag === 'flow' && isBorrowed(a.lensMode));
+        if (result.tag === 'flow' && !borrows) result = { ...result, lensMode: OWN_LENS };
         return {
             ...t,
             args,
@@ -109,7 +107,9 @@ function writable(type: Ty): Ty {
         };
     });
 }
-const borrowed = (BORROWED_LENS as Ty & { tag: 'con' }).name;
+/** A lens that stays with the caller: writable or read-only, not owned. */
+const isBorrowed = (mode: Ty): boolean =>
+    mode.tag === 'con' && (mode.name === WRITE_LENS_NAME || mode.name === READ_LENS_NAME);
 
 /** The signature that states what was inferred, as it is written before the definition. */
 function inferred(name: string, scheme: Scheme, constant: boolean, marks: boolean): string[] {

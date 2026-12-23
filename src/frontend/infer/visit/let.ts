@@ -91,7 +91,7 @@ export function letBody(
             const view = ctx.lens(n.body as Lens, sub);
             return {
                 ...view,
-                owned: undefined,
+                lensMode: undefined,
                 holder: undefined,
                 put: (t) => {
                     view.put(t);
@@ -132,7 +132,7 @@ export function letBody(
         const view = ctx.lens(n.body as Lens, sub);
         return {
             ...view,
-            owned: undefined,
+            lensMode: undefined,
             holder: undefined,
             put: (t) => {
                 view.put(t);
@@ -167,7 +167,7 @@ function computedAlias(
     const loan: Borrow = { path: [], id: ctx.builder.borrow() };
     /** What ending this lens performs, whoever ends it. */
     const effects = freshEffect();
-    if (view.owned && ctx.solver.lensOwnership(view.owned) === 'owned' && !n.borrowedOwner)
+    if (view.lensMode && ctx.solver.lensMode(view.lensMode) === 'own' && !n.borrowedOwner)
         focus.root.ownedLens = { permit: loan, effects };
     const protections = view.targets.map((target) => {
         ctx.ownership.accessible(target, n.loc);
@@ -227,7 +227,7 @@ function computedAlias(
         const result = ctx.lens(n.body as Lens, sub);
         return {
             ...result,
-            owned: undefined,
+            lensMode: undefined,
             holder: undefined,
             put: (type) => {
                 result.put(type);

@@ -527,14 +527,14 @@ function emitOptimizedTs(optimized: OptimizedProgram, options: TsOptions): TsLow
     // The one lens a host may pass in is a call-scoped borrow of a resource (host-owned
     // lending): a bare handle at the public signature, a lens only inside the program.
     const borrowedHandle = (a: SemanticFlow): boolean =>
-        a.tag === 'flow' && !a.owned && resourceIdentity(a.read) !== undefined;
+        a.tag === 'flow' && a.lensMode !== 'own' && resourceIdentity(a.read) !== undefined;
     // The reference interface (ABI 3) also lets a host lend a call-scoped place for `~T`: the
     // wrapper hands the host's lens to the program untouched and the host restores it afterwards.
     // An owned lens, a lens of another type and a lens result stay rejected below.
     const borrowedPlace = (a: SemanticFlow): boolean =>
         options.reference !== undefined &&
         a.tag === 'flow' &&
-        !a.owned &&
+        a.lensMode !== 'own' &&
         a.replaceable !== false &&
         resourceIdentity(a.read) === undefined &&
         !containsFlow(a.read);
@@ -838,7 +838,7 @@ function emitOptimizedTs(optimized: OptimizedProgram, options: TsOptions): TsLow
         const owned =
             f.parameters.some((_, k) => {
                 const t = f.type.args[k];
-                return t?.tag === 'flow' && t.owned;
+                return t?.tag === 'flow' && t.lensMode === 'own';
             }) ||
             f.captures.some((c) => c.lens) ||
             instructions.some(
@@ -895,7 +895,7 @@ function emitOptimizedTs(optimized: OptimizedProgram, options: TsOptions): TsLow
                     ((options.debug ||
                         instructionFacts.get(i)?.call?.checkedThrow.arguments !== 'empty') &&
                         t.tag === 'fn' &&
-                        t.args.some((a) => a.tag === 'flow' && !a.owned)) ||
+                        t.args.some((a) => a.tag === 'flow' && a.lensMode !== 'own')) ||
                     effectiveUnwind(i).some((c) => c.kind === 'discard' || active([c]))
                 ) {
                     plan.pending = true;
@@ -1667,7 +1667,11 @@ function emitOptimizedTs(optimized: OptimizedProgram, options: TsOptions): TsLow
                             spelling(`${i.out.id}/tail-argument/${k}`);
                         const borrowed = i.args.filter((a, k) => {
                             const t = inst.type.tag === 'fn' ? inst.type.args[k] : values.get(a);
-                            return t?.tag === 'flow' && !t.owned && !transparentArguments.has(k);
+                            return (
+                                t?.tag === 'flow' &&
+                                t.lensMode !== 'own' &&
+                                !transparentArguments.has(k)
+                            );
                         });
                         const finish =
                             !options.debug &&
@@ -2200,7 +2204,11 @@ function emitOptimizedTs(optimized: OptimizedProgram, options: TsOptions): TsLow
                                   : `${callee(i.callee)}(${i.args.map(argument)})`;
                         const borrowed = i.args.filter((a, k) => {
                             const t = signature?.args[k];
-                            return t?.tag === 'flow' && !t.owned && !transparentArgumentAt(k);
+                            return (
+                                t?.tag === 'flow' &&
+                                t.lensMode !== 'own' &&
+                                !transparentArgumentAt(k)
+                            );
                         });
                         const finish =
                             !options.debug &&
@@ -2523,7 +2531,7 @@ function emitOptimizedTs(optimized: OptimizedProgram, options: TsOptions): TsLow
                         : bind(p.pattern, parameterNames[k]!);
                 if (directLensParameters.has(p.lensPlace)) return '';
                 locals.add(p.lensPlace);
-                return `${name(p.lensPlace)} = ${parameterNames[k]};${f.type.args[k]?.tag === 'flow' && f.type.args[k].owned ? `ownedState.hold(${q(p.lensPlace)},${parameterNames[k]});` : ''}\n`;
+                return `${name(p.lensPlace)} = ${parameterNames[k]};${f.type.args[k]?.tag === 'flow' && f.type.args[k].lensMode === 'own' ? `ownedState.hold(${q(p.lensPlace)},${parameterNames[k]});` : ''}\n`;
             })
             .join('');
         const body =

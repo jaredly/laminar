@@ -153,7 +153,7 @@ A read-only lens has the read side of its source lens and no write side:
 
 ## Implementation phases
 
-### Phase 1: One ternary lens mode in the core type model (simple)
+### Phase 1: One ternary lens mode in the core type model (simple) ✅ complete
 
 Replace the two-valued ownership field with one coherent lens mode, without changing source
 behavior.

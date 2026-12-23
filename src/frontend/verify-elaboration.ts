@@ -70,6 +70,14 @@ export function verifyElaboration(e: Elaboration): void {
         else if (f.tag === 'flow') {
             type(f.read);
             type(f.write);
+            if (f.lensMode !== undefined && f.lensMode !== 'read' && f.lensMode !== 'own')
+                fail('Unknown lens mode');
+            // A read-only lens is canonical: it writes what it reads and is never replaced whole.
+            if (f.lensMode === 'read') {
+                if (f.replaceable !== false) fail('A read-only lens is replaceable');
+                if (JSON.stringify(f.write) !== JSON.stringify(f.read))
+                    fail('A read-only lens writes a type other than its read type');
+            }
         } else fail('Unknown semantic mode');
     };
     const path = (p: Step[]) => {

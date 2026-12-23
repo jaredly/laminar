@@ -17,9 +17,9 @@ import {
 } from '../../hints.ts';
 import type { Spot } from '../../mismatch.ts';
 import {
-    BORROWED_LENS,
+    WRITE_LENS,
     OWNED,
-    OWNED_LENS,
+    OWN_LENS,
     SHARED,
     endingAt,
     fn,
@@ -458,7 +458,7 @@ function lensParameter(
     ctx.pattern(pat.inner, read, sub, root, seen);
     ctx.nominal.closeMatch([a.pat], n.loc);
     params.exits.push({ root, read, write });
-    return flow(read, write, permission, a.ownedLens ? OWNED_LENS : BORROWED_LENS, effects);
+    return flow(read, write, permission, a.ownedLens ? OWN_LENS : WRITE_LENS, effects);
 }
 
 /** A plain parameter, which is bound by its pattern. */

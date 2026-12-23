@@ -94,8 +94,8 @@ export type View = {
      * constructor of lenses over a multi-constructor type is `FIXED`.
      */
     replaceable?: Ty;
-    /** Whether this lens may move to another holder; absent means borrowed. */
-    owned?: Ty;
+    /** The lens mode: whether this lens may move to another holder; absent means writable borrowed. */
+    lensMode?: Ty;
     /** The binding that loses the lens if it moves; absent for a temporary. */
     holder?: Binding;
 };
@@ -107,7 +107,7 @@ export type LensArgument = {
     revisions: number[];
     replacement: Ty;
     /** Unknown until the callee is: its signature says whether this call borrows or moves. */
-    owned: Ty;
+    lensMode: Ty;
     /** The effect variable of ending it, here or wherever it moves. */
     effects: number;
     end: Pending<Root>;

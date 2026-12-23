@@ -825,7 +825,7 @@ export function referenceBorrow(flow: SemanticFlow, policy: TransferPolicy): boo
     return (
         policy.reference === true &&
         flow.tag === 'flow' &&
-        !flow.owned &&
+        flow.lensMode !== 'own' &&
         flow.replaceable !== false &&
         typeKey(flow.read) === typeKey(flow.write)
     );
@@ -836,7 +836,7 @@ function lensMessage(flow: SemanticFlow, policy: TransferPolicy, path: readonly 
     if (!policy.reference) return 'lens and borrow conventions cannot cross the foreign boundary';
     if (path[path.length - 1] === 'result')
         return 'a lens result would outlive the call and cannot cross the foreign boundary';
-    return flow.tag === 'flow' && flow.owned
+    return flow.tag === 'flow' && flow.lensMode === 'own'
         ? 'an owned lens hands its end to the callee and cannot cross the foreign boundary; pass the owned value instead'
         : 'only a call-scoped borrow of storage (`~T`, same read and write type) can cross the foreign boundary';
 }
@@ -1081,7 +1081,7 @@ export function checkSignature(
             // borrow; a wrapper never accepts one.
             if (
                 allowBorrowedParameters &&
-                !(role.role === 'wrapper' && argument.owned) &&
+                !(role.role === 'wrapper' && argument.lensMode === 'own') &&
                 authorizedResourceFlow(argument, policy, nominalTypes)
             ) {
                 const resolved = resolveValue(

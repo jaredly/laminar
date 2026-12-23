@@ -223,7 +223,7 @@ function focusLens(
     const result = ctx.lens(arm.body, env);
     return {
         ...result,
-        owned: undefined,
+        lensMode: undefined,
         holder: undefined,
         put: (type) => {
             result.put(type);

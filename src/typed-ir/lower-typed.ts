@@ -479,7 +479,7 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
             return emitAt(
                 inner,
                 origin,
-                argument.owned
+                argument.lensMode === 'own'
                     ? { op: 'give', from: { place } }
                     : { op: 'acquire', slot: { place, path: [] } },
                 argument,
@@ -1221,7 +1221,7 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
                 const disposals = parameters.map((p, i): Cleanup[] => {
                     const argument = t.args[i];
                     return p.lensPlace && argument.tag === 'flow'
-                        ? argument.owned
+                        ? argument.lensMode === 'own'
                             ? ends(p.lensPlace)
                             : [
                                   {

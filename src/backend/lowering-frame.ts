@@ -30,7 +30,7 @@ export const movesArgument = (
     const t = outputTypes.get(value);
     if (t?.tag !== 'plain' || t.value.tag !== 'fn') return false;
     const argument = t.value.args[n];
-    return argument?.tag === 'flow' && !!argument.owned;
+    return argument?.tag === 'flow' && argument.lensMode === 'own';
 };
 
 /** The number of statements in `s`, counting nested lists as their contents. */

@@ -1,8 +1,8 @@
 import {
-    BORROWED_LENS,
+    WRITE_LENS,
     NOWHERE,
     OWNED,
-    OWNED_LENS,
+    OWN_LENS,
     TypeDiagnostic,
     con,
     flow,
@@ -541,7 +541,7 @@ export class PlaceEnvironment implements RootEnds {
         selfThrows: Ty,
     ): void {
         const owns = n.args.some((a) => a.ownedLens);
-        const produces = n.body.type === 'lens' && this.resultOwnership(n) === OWNED_LENS;
+        const produces = n.body.type === 'lens' && this.resultOwnership(n) === OWN_LENS;
         if (!owns && !produces) return;
         const lens = (owned: Ty) =>
             flow(this.solver.fresh(), this.solver.fresh(), this.solver.fresh(), owned);
@@ -550,9 +550,7 @@ export class PlaceEnvironment implements RootEnds {
             self,
             fn(
                 n.args.map((a) =>
-                    a.pat.type === 'lens'
-                        ? lens(a.ownedLens ? OWNED_LENS : BORROWED_LENS)
-                        : value(),
+                    a.pat.type === 'lens' ? lens(a.ownedLens ? OWN_LENS : WRITE_LENS) : value(),
                 ),
                 n.body.type === 'lens' ? lens(this.resultOwnership(n)) : value(),
                 undefined,
@@ -564,8 +562,6 @@ export class PlaceEnvironment implements RootEnds {
     }
     /** A lens a function returns is owned exactly when the function borrows no lens. */
     resultOwnership(n: Linear & { type: 'fn' }): Ty {
-        return n.args.some((a) => a.pat.type === 'lens' && !a.ownedLens)
-            ? BORROWED_LENS
-            : OWNED_LENS;
+        return n.args.some((a) => a.pat.type === 'lens' && !a.ownedLens) ? WRITE_LENS : OWN_LENS;
     }
 }

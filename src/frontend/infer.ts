@@ -92,8 +92,8 @@ import {
     printType,
     FIXED,
     OWNED,
-    BORROWED_LENS,
-    OWNED_LENS,
+    WRITE_LENS,
+    OWN_LENS,
     REPLACEABLE,
     SHARED,
     mapType,
@@ -1075,7 +1075,7 @@ export class Inferencer implements InferVisitContext {
             flow(this.solver.fresh(), this.solver.fresh(), this.solver.fresh(), owned);
         const args = n.args.map((a): FlowTy =>
             a.pat.type === 'lens'
-                ? lens(a.ownedLens ? OWNED_LENS : BORROWED_LENS)
+                ? lens(a.ownedLens ? OWN_LENS : WRITE_LENS)
                 : plain(
                       this.solver.fresh(),
                       a.shared === undefined ? this.solver.freshMode() : a.shared ? SHARED : OWNED,
@@ -2781,7 +2781,7 @@ export class Inferencer implements InferVisitContext {
                 return v.read;
             },
             replaceable: v.replaceable,
-            owned: v.owned,
+            lensMode: v.lensMode,
             holder: v.holder,
             get empty() {
                 return v.empty;
@@ -2815,7 +2815,7 @@ export class Inferencer implements InferVisitContext {
                     put: (t) => this.ownership.put(b, t, n.loc),
                     targets: [b],
                     replaceable: b.path.length ? undefined : b.replaceable,
-                    ...(this.ownership.isOwnedLens(b) ? { owned: OWNED_LENS, holder: b } : {}),
+                    ...(this.ownership.isOwnedLens(b) ? { lensMode: OWN_LENS, holder: b } : {}),
                 };
             }
             case 'tuple': {

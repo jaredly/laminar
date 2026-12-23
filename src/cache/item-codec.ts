@@ -21,7 +21,7 @@ import type { GroupDelta } from '../frontend/check.ts';
  * into each entry, so one that is found by other means reads as a miss. Change it whenever the
  * encoding, `CheckedItem` or the shape of any checked definition changes.
  */
-export const ITEM_CODEC_VERSION = 2;
+export const ITEM_CODEC_VERSION = 3;
 
 /** A value the codec cannot reproduce, or text that is not an entry this codec wrote. */
 export class ItemCodecError extends Error {

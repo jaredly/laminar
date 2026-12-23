@@ -594,7 +594,7 @@ export function mapSemanticFlow(
               ...(permission && flag !== '$fixed' && flag !== '$replaceable'
                   ? { replaceability: permission }
                   : {}),
-              ...(type.owned ? { owned: true as const } : {}),
+              ...(type.lensMode ? { lensMode: type.lensMode } : {}),
               ...(type.effects ? { effects: type.effects } : {}),
           };
 }
@@ -656,7 +656,7 @@ export function typeKey(type: SemanticType): string {
 export const flowKey = (type: SemanticFlow): string =>
     type.tag === 'plain'
         ? `value:${typeKey(type.value)}`
-        : `lens${type.replaceable === false ? '!' : ''}${type.replaceability ? '?' + typeKey(type.replaceability) : ''}${type.owned ? 'own' : ''}:${typeKey(type.read)}:${typeKey(type.write)}`;
+        : `lens${type.replaceable === false ? '!' : ''}${type.replaceability ? '?' + typeKey(type.replaceability) : ''}${type.lensMode === 'own' ? 'own' : type.lensMode === 'read' ? 'read' : ''}:${typeKey(type.read)}:${typeKey(type.write)}`;
 /** `typeKey`, but telling apart which positions inside function types are shared. */
 export function ownershipKey(type: SemanticType): string {
     const flows = (f: SemanticFlow) =>
@@ -712,7 +712,7 @@ export function ownershipFits(from: SemanticType, into: SemanticType): boolean {
 }
 /** A lens value against the position it fills: ownership belongs to the position alone. */
 export const valueKey = (type: SemanticFlow): string =>
-    flowKey(type.tag === 'flow' ? { ...type, owned: undefined } : type);
+    flowKey(type.tag === 'flow' ? { ...type, lensMode: undefined } : type);
 
 /**
  * Backends never see record types: a record is stored as the tuple of its

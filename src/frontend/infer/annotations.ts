@@ -14,8 +14,8 @@ import {
     printType,
     FIXED,
     OWNED,
-    BORROWED_LENS,
-    OWNED_LENS,
+    WRITE_LENS,
+    OWN_LENS,
     REPLACEABLE,
     SHARED,
     needs,
@@ -144,7 +144,7 @@ export class AnnotationResolver {
                     a,
                     t.right ? this.valueAnnotation(t.right, vars, closed) : a,
                     t.replaceable === false ? FIXED : REPLACEABLE,
-                    t.owned ? OWNED_LENS : BORROWED_LENS,
+                    t.owned ? OWN_LENS : WRITE_LENS,
                     t.effects ? this.effectSet(t.effects, t.loc ?? NOWHERE, vars) : freshEffect(),
                 );
                 if (t.effects) this.statedLensEffects.add(lens);
@@ -377,7 +377,7 @@ export class AnnotationResolver {
         }
         const a = this.parameterAnnotation(t, vars, closed);
         if (a.tag === 'flow') {
-            const owned = this.solver.lensOwnership(a.owned) === 'owned';
+            const owned = this.solver.lensMode(a.lensMode) === 'own';
             if (!owned && this.statedLensEffects.has(a))
                 this.context.error(
                     'invalid-effects',
@@ -405,9 +405,9 @@ export class AnnotationResolver {
         if (result.tag === 'flow') {
             this.requireLensEffects(result, loc);
             const borrows = args.some(
-                (a) => a.tag === 'flow' && this.solver.lensOwnership(a.owned) !== 'owned',
+                (a) => a.tag === 'flow' && this.solver.lensMode(a.lensMode) !== 'own',
             );
-            const owned = this.solver.lensOwnership(result.owned) === 'owned';
+            const owned = this.solver.lensMode(result.lensMode) === 'own';
             if (owned === borrows)
                 this.context.error(
                     'lens-ownership-mismatch',

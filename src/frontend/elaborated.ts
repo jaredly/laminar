@@ -5,6 +5,7 @@ import {
     semanticNeeds,
     semanticRecord,
     semanticUnion,
+    serializedLensMode,
     throwsProperty,
     type Bound,
     type BindingId,
@@ -461,14 +462,14 @@ export class ElaborationBuilder {
                 ...(flag !== '$fixed' && flag !== '$replaceable'
                     ? { replaceability: permission }
                     : {}),
-                ...(solver.lensOwnership(f.owned) === 'owned' ? { owned: true as const } : {}),
+                ...serializedLensMode(f.lensMode),
             };
         };
         /** A lens position of a function type, whose end someone performs. */
         const position = (f: FlowTy, result: boolean): SemanticFlow => {
             const made = flow(f);
             // The variable of a borrowed parameter means nothing.
-            if (f.tag === 'flow' && made.tag === 'flow' && (result || made.owned))
+            if (f.tag === 'flow' && made.tag === 'flow' && (result || made.lensMode === 'own'))
                 effects.mark(made, f.effects);
             return made;
         };
