@@ -588,7 +588,8 @@ tested by `test/platforms/phase6-restricted.test.ts`):
 - **Expose only what you grant.** `exposes` lists the modules an application and its dependencies may
   import as `pf.Name`. A module you keep out of `exposes` may still be bound by every adapter and used
   by your driver; `import pf.Private` fails with `Private platform module`, as do aliases, imports by
-  path and dependencies (at any depth).
+  path and dependencies (at any depth). In a composite, `exposes` also decides which of a dependency's
+  modules applications see and under which names; see [Building a platform from others](#building-a-platform-from-others).
 - **Do not put privileged members on an exposed module.** Exposure is per module, not per member, and
   the driver is exposed (the linking wrapper calls it), so a helper on `Driver` is callable by every
   application.
@@ -607,6 +608,139 @@ Known gap: diagnostics in the application root are positioned in the text the pl
 declaration rewrites (stage 2 finding R1), so line numbers can be off by the number of linked imports
 and a contract error about `main` can point into the appended wrapper. Annotating `main` with the
 contract signature keeps such errors in your own text.
+
+## Building a platform from others
+
+A platform can build on other platforms. [`test/platforms/web-sqlite`](../test/platforms/web-sqlite/platform.lm)
+is the running example: it takes HTTP from `go-http` and the database from `sqlite`, and exposes their modules
+as its own.
+
+```laminar
+platform "local:web-sqlite"
+uses {
+    http: "../../../examples/platforms/go-http/platform" [Http, Log]
+    sql: "../../../examples/platforms/sqlite/platform" [Sql, Db, Stmt, Query, Value]
+}
+requires {
+    handle :: (mut ~Db, mut Http.Request) ={Http.Error, Db.Error, !Sql.Read, !Sql.Write, !Log.Write}> Http.Response
+}
+exposes [http.Http, http.Log, sql.Sql, sql.Db, sql.Stmt, sql.Query, sql.Value, Driver]
+```
+
+An application selects `web-sqlite` like any other platform and imports `pf.Db` and `pf.Http`. It cannot tell
+that the platform is built from others.
+
+### The `uses` header
+
+Each entry gives a package an alias, a path and the modules to take from it.
+
+- **Every module the build needs must be listed**, private ones included. The compiler never adds one. If a
+  listed module imports one that is not listed, the check stops with `platform/unlisted-module`, and the
+  message names both. Leaving `Stmt` out of the `sql` list, while `Query` (which imports it) stays listed, gives:
+
+  ```text
+  usage error [platform/unlisted-module]: `local:sqlite/Query` imports `local:sqlite/Stmt`, which `uses` does not list; add `Stmt` to `sql`
+  ```
+
+- **The selected platform's lists cover the whole build.** A module from a package two levels down is listed in
+  the entry of the direct dependency that exposes it.
+- **Paths are relative to `platform.lm`.** An entry does not say `platform`, as an `app` header does: `uses`
+  does not select a platform, only an application does.
+
+Inside the composite, a module imports a dependency by its alias and never names a platform. The `store`
+package in [`test/platforms/composite-wrap`](../test/platforms/composite-wrap/files.ts) lists `Db` from `kv`
+(`uses { kv: "../kv" [Db] }`), and its `Store.lm` starts with `import kv.Db`. An alias belongs to the package
+that declares it: an application that writes `import sql.Db` is refused with `import-path` (`Unknown package sql`).
+
+### What applications can see
+
+- `exposes` names what applications may import: a module of the composite itself, or `alias.Name` for a module
+  from a `uses` entry. A module that is not exposed stays private. `import pf.Console`, a `sqlite` module that
+  `web-sqlite` does not expose, is refused with `import-path`.
+- `alias.Name as Other` exposes the module under `Other`. The contract's signatures use the new name as well.
+  With `sql.Db as Database`, the application writes `import pf.Database`, and `pf.Db` stops working.
+- Exposed names must be unique. `sql.Db as Log` beside `http.Log` is `platform/duplicate-binding`.
+- An application never sees a dependency's alias. A dependency's `requires`, `link`, `entries` and adapters do not
+  carry over into the composite.
+
+### Operation names in the adapter table
+
+The composite's adapter names each hosted operation it implements. Its own operations keep their plain names,
+and an operation from a listed module is named by its package id, then its module and name:
+
+```json
+"operations": {
+    "Log.line": "host_log_line",
+    "local:kv/Db.open": "host_kv_open",
+    "local:kv/Db.close": "host_kv_close",
+    "local:kv/Db.put": "host_kv_put",
+    "local:kv/Db.get": "host_kv_get"
+}
+```
+
+(from the [`store` fixture](../test/platforms/composite-wrap/files.ts)). The composite must implement exactly the
+hosted operations of its own modules and of the modules it lists, whether or not an application calls them. A
+missing or unknown name is refused with `platform/operation-bindings`, which names it: missing `local:kv/Db.get`,
+or unknown `local:kv/Db.nope`. Listing a module brings all of its operations, so listing a private module
+such as `sqlite`'s `Console` also requires `local:sqlite/Console.line`.
+
+### Host files
+
+Only the composite's own adapter is built. A dependency's adapters, `link`, `entries` and host files are never
+used, so the composite's host code implements the dependency's operations itself. The files are copied, as
+`sqlite-repl` copies `sqlite`; reusing them is the next step of the [compound platforms spike](spikes/compound-platforms.md).
+
+A host file names a dependency's type by the symbol the adapter gives the operation. In C, the outcome of
+`kv`'s `open` is `lm_kv_open_outcome`. An error type has no name of its own, so the fixture writes:
+
+```c
+typedef __typeof__(((lm_kv_open_outcome *)0)->as.declared.error) kv_error;
+```
+
+Go names the same type `Lm` plus the symbol in camel case, so `kv`'s outcome is `bindings.LmKvOpenOutcome`, as
+`go-http`'s host uses `bindings.LmLineOutcome`. For the other forms, see the [table of generated names](#what-a-union-is-at-the-boundary)
+and read `laminar_generated/bindings.ts` for the exact TypeScript spelling.
+
+### Wrapping a dependency's type
+
+A composite can hide a dependency's resource behind its own type. `store` does this with the `Db` of `kv`:
+
+```laminar
+import kv.Db
+
+type linear opaque Store := {db: Db}
+```
+
+- **A wrapper around a resource must be `linear`.** Without it, the check reports `linear-field` and asks for
+  `type linear Store`.
+- **`opaque` hides the representation.** An application that reads `store.db` is refused with
+  `opaque-representation`, and it cannot import `Db` unless the composite exposes it.
+- **Every function in the wrapper's `impl` is callable by applications.** The fixture's application calls `put`
+  and `get`. A function that returns the inner resource hands it to every application that can call it, so do not
+  write one.
+- **To withhold an operation, give it its own effect.** `store` declares `effect Open` and `open :: (String) ={Error, !Open}> mut Store`,
+  and the contract lists `!Store.Open` only for the driver, so an application that opens a store is refused with
+  `undeclared-effect`. `sqlite` does the same with `!Sql.Open`, which `web-sqlite` leaves out.
+- **One error case per library.** `sqlite` puts all of its failures under one case named after itself:
+
+  ```laminar
+  impl Db {
+      type Failure = [Syntax(String), Constraint(String), Busy, Misuse(String), Io(String), Range(String)]
+      type Error = [Db(Failure)]
+      // ...
+  }
+  ```
+
+  An application then writes `throw Db(Busy)` and `Db(Constraint(m)) -> ...`, and cases from two libraries cannot
+  clash. A wrapper translates the dependency's errors into its own, as `store` does: `Kv(Missing) -> throw Missing(key)`.
+
+Direct Wasm carries no resources. A platform with one is refused on that target with `boundary/resource-abi`.
+
+**Known limit:** `main` must declare the platform's whole error row. An application whose `main` throws only
+`Db.Error` is rejected when the contract lists other errors too. Annotating `main` with the contract's signature
+avoids this.
+
+A composite cannot be packed or opened as a bundle yet; see [Distributing a platform or library](#distributing-a-platform-or-library).
 
 ## Resources and vendored foreign code
 
@@ -1145,7 +1279,8 @@ bun cli/laminar.ts check|run|build|test app.lm       # mounts the lock when lami
 `app { pf: platform "./laminar_modules/platform" }` and imports a library as `import deps/<alias>/<Module>`,
 where `<alias>` is an alias the importing package declares: the application's aliases come from the lockfile,
 a library's from its own manifest. Nothing else reaches an installed package (not by path, not through another
-package's directory), and a platform bundle has no dependencies.
+package's directory), and a platform bundle must be self-contained. A composite (a contract with a `uses` header) is refused when it is
+packed and when a bundle is opened, with `distribution/composite-platform`.
 
 ### What is checked, in this order
 

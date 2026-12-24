@@ -143,9 +143,9 @@ An "HTTP server with files" composite would fail immediately. The options:
 
 - **Convention (start here):** a reusable part throws one case named after itself, carrying a nominal sum:
   `={[Db(DbFailure)], [Fs(FsFailure)]}>`. I checked that two such parts combine even when both sums
-  contain `NotFound`. Patterns get longer (`Db(DbFailure.Busy)`). *Later:* a plain union works better than a
-  nominal sum, because `throw Db(Busy)` then needs no prefix, and it crosses the ts-node and C boundaries. See
-  the [step 2 plan](../plans/platform-composition-plan.md).
+  contain `NotFound`. Patterns get longer (`Db(DbFailure.Busy)`). *Changed in step 2:* the failures are a plain
+  union instead, because `throw Db(Busy)` then needs no prefix, and it crosses the ts-node and C boundaries. See
+  decision 1 of the [step 2 plan](../done/platform-composition-plan.md).
 - **Language change:** qualify error cases by their declaring type. Nicer to use, but a much larger change
   that affects every `catch`.
 
@@ -176,8 +176,9 @@ exposes [http.Http, http.Log, sql.Sql, sql.Db, sql.Stmt, sql.Query, sql.Value, D
 - `exposes [http.Log, sql.Log as SqlLog]` resolves module name clashes.
 - The composite's own modules import `sql.Db`. A dependency's modules still resolve inside their own
   package and cannot see the composite or its siblings.
-- A dependency's `requires`, `entry.lm` and `exposes` do not carry over. The composite may use any module
-  the dependency exposes, not its private ones.
+- A dependency's `requires`, `link`, `entries`, `adapters` and host files do not carry over. The composite may
+  use only the modules the dependency exposes, and only those it lists in `uses`. A private module is never
+  reachable this way.
 
 **"Part of a platform" works at two levels.** Whole modules are hidden by leaving them out of `exposes`.
 Individual operations are hidden by effects: the contract above omits `!Sql.Open`, so an application
@@ -236,8 +237,8 @@ TypeScript path problem and part of the Go one, so it is a natural prerequisite.
 
 - **Identity belongs to the declaring package.** Keep `package/local:sqlite/Db.lm` as the source id even
   inside a composite. Two `Log.lm` files then stay distinct, and a part reached by two routes is one part
-  with one `Db` type. The loader, `authorizedResources` and runtime-service validation currently assume a
-  single owner id; they would need a set of owners.
+  with one `Db` type. The loader, `authorizedResources` and runtime-service validation used to assume a
+  single owner id. They now take a set of owners (step 2 of the plan, phase 3).
 - **One version of each part per build.** Two versions would mean two copies of SQLite's C symbols. Make it
   an error.
 - **Host symbols are globally unique.** Generated type names come from the symbol (`host_line` gives
@@ -248,8 +249,9 @@ TypeScript path problem and part of the Go one, so it is a natural prerequisite.
   unsafe with a part that expects one entry at a time. The
   [concurrency contract](../done/platforms-phase6-concurrency-contract.md) already has the words
   (*exclusive*, *synchronized*); a composite needs them in the manifest so the mismatch can be reported.
-- **Distribution.** Platform bundles currently have no dependencies, and a library can pin one platform id.
-  Both need to accept parts, or a library written for `sqlite` cannot run under `web-sqlite`.
+- **Distribution.** Platform bundles still have no dependencies: a composite is refused by `dist pack` and when
+  a bundle is opened (`distribution/composite-platform`). A library can pin one platform id. Both need to accept
+  parts, or a library written for `sqlite` cannot run under `web-sqlite`.
 
 ## Alternatives
 
@@ -269,7 +271,7 @@ It is only worth considering once several composites turn out to have the same d
    operations are out of `main` in both hosts, the lifecycle is `create`/`entry_end`/`destroy` (see
    "As built" above), and `sqlite-repl` runs the same part files. This tested the parts/shell split before
    any syntax exists.
-2. **Laminar-side composition** (complex, [plan](../plans/platform-composition-plan.md)). `uses`, qualified
+2. **Done: Laminar-side composition** ([plan](../done/platform-composition-plan.md)). `uses`, qualified
    `exposes`, per-package identity and multiple owners. Useful for checking on its own.
 3. **Host-side composition, ts-node first** (complex). `part`, staging and the generated operations module.
 4. **HTTP shell for ts-node, then `web-sqlite`** (simple). The first point where your example runs for real.
@@ -277,7 +279,8 @@ It is only worth considering once several composites turn out to have the same d
 
 Step 1 is worth doing even if the rest never happens: it turns two diverging host forks into identical
 files that a test keeps in step. It cannot remove the second copy, because a package may not read files
-outside its own root. That takes steps 2 and 3.
+outside its own root. Step 2 let a composite use a dependency's modules but not its host files, so that takes
+step 3.
 
 ## Decisions
 
