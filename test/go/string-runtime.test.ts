@@ -46,5 +46,6 @@ describe.skipIf(!executionEnabled('go'))('Go string runtime for boundary prints'
         } finally {
             rmSync(dir, { recursive: true, force: true });
         }
-    });
+        // Two CLI processes and a Go build, which can take over the default 5 s on a busy machine.
+    }, 120_000);
 });
