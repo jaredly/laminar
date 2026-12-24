@@ -1,6 +1,7 @@
 import { runtimeDefinition } from '@/src/runtime-services.ts';
 import { borrowedCompletionOrder } from '@/src/typed-ir/place-semantics.ts';
 import { reportingDescriptor } from '@/src/reporting.ts';
+import type { SemanticFlow, SemanticType } from '@/src/frontend/elaborated.ts';
 import type { Instance } from '@/src/typed-ir/typed-ir.ts';
 import { BackendDiagnostic } from '@/src/backend/target.ts';
 import { printExpression, type Expression } from '../syntax.ts';
@@ -17,10 +18,13 @@ import {
 import type { FunctionState } from './function.ts';
 import { hostedReference } from './hosted.ts';
 import { fail, tableKey, type TsModule } from './module.ts';
-import { closeFn, finishLens, materialize, pendingEntry, unwindActions } from './places.ts';
+import { closeFn, finishLens, materialize, pendingEntry, unwindActions, wrap } from './places.ts';
 import { effectiveUnwind } from './plan.ts';
 
 const q = JSON.stringify;
+
+type CallInstruction = Of<'native' | 'call'>;
+type Signature = Extract<SemanticType, { tag: 'fn' }>;
 
 /** What a use of a definition, a native or a hosted operation prints. */
 export function globalReference(m: TsModule, i: Instance): string {
@@ -65,9 +69,15 @@ export function globalReference(m: TsModule, i: Instance): string {
     return `((${[...required.get(i.definition)!].map((p, k) => `${captured[k]}${annotation(`Num<${type(i.arguments.find((a) => a.parameter === p)!.type)}>`)}`).join(',')})=>${reference})(${ds})`;
 }
 
-function callee(f: FunctionState, id: string): string {
+function calleeText(f: FunctionState, id: string): string {
     const instance = f.plan.directGlobals.get(id);
     return instance ? globalReference(f.m, instance) : f.name(id);
+}
+
+function signatureOf(f: FunctionState, i: CallInstruction): Signature | undefined {
+    if (i.op === 'native') return i.instance.type.tag === 'fn' ? i.instance.type : undefined;
+    const type = f.plan.values.get(i.callee);
+    return type?.tag === 'plain' && type.value.tag === 'fn' ? type.value : undefined;
 }
 
 /** Names the adapters that a call will use more than once: it is prepared, passed and finished. */
@@ -86,33 +96,60 @@ export function nameAdapters(b: BlockState, i: Of<'call'>): void {
     }
 }
 
+/**
+ * Phase 4: whether argument `k` passes the caller's own lens handle, so that it needs neither the
+ * identity preparation nor a caller-side finish.
+ */
+function isTransparent(f: FunctionState, i: CallInstruction, k: number): boolean {
+    return i.op === 'call' && f.m.vectorAccess?.transparentArgument(i, k) === true;
+}
+
+/** Puts what each lens argument holds in the shape that a callee is given. */
+function prepareArguments(
+    f: FunctionState,
+    i: CallInstruction,
+    typeOf: (argument: string, k: number) => SemanticFlow | undefined,
+): string {
+    const { options, instructionFacts, cast, type } = f.m;
+    const facts = instructionFacts.get(i)?.call;
+    return i.args
+        .map((a, k) => {
+            if (isTransparent(f, i, k) || f.plan.reading.lenses.has(a)) return '';
+            const t = typeOf(a, k);
+            return t?.tag === 'flow' &&
+                (options.debug || facts?.materialization[k] !== 'scalar-identity')
+                ? `${f.name(a)}.replace(${cast(materialize(`(${cast(f.name(a) + '.peek()', type(t.read))})`, t.read), type(t.write), true)});`
+                : '';
+        })
+        .join('');
+}
+
+/** Finishes the borrowed arguments. An owned one is the callee's to finish. */
+function finishArguments(
+    f: FunctionState,
+    i: CallInstruction,
+    signature: Signature | undefined,
+): string {
+    const { options, instructionFacts } = f.m;
+    if (!options.debug && instructionFacts.get(i)?.call?.checkedThrow.arguments === 'empty')
+        return '';
+    const borrowed = i.args.filter((_, k) => {
+        const t = signature?.args[k];
+        return t?.tag === 'flow' && t.lensMode !== 'own' && !isTransparent(f, i, k);
+    });
+    return borrowedCompletionOrder(borrowed)
+        .map((a) => `${options.debug ? `rt.read(${f.name(a)});` : ''}${finishLens(f.m, f.name(a))}`)
+        .join('');
+}
+
 /** A call of the function itself whose result is the function's: a jump to the head of its loop. */
 export function returnSelfCall(b: BlockState, i: Of<'call'>): Outcome | undefined {
     const { f } = b;
-    const { m, plan, definition, parameterNames } = f;
-    const { instances, values, reading } = plan;
-    const { options, vectorAccess, instructionFacts, required, dictionary, cast, type, flow } = m;
-    if (!definition || instances.get(i.callee)?.definition !== definition) return undefined;
-    const inst = instances.get(i.callee)!;
-    // Phase 4: transparent arguments are staged before any parameter is
-    // rebound, so a permuted forwarding keeps the pre-rebinding handles.
-    const transparentArguments = new Set(
-        i.args.flatMap((_, k) => (vectorAccess?.transparentArgument(i, k) ? [k] : [])),
-    );
-    const stagedName = (k: number) => f.spelling(`${i.out.id}/tail-argument/${k}`);
-    const borrowed = i.args.filter((a, k) => {
-        const t = inst.type.tag === 'fn' ? inst.type.args[k] : values.get(a);
-        return t?.tag === 'flow' && t.lensMode !== 'own' && !transparentArguments.has(k);
-    });
-    const finish =
-        !options.debug && instructionFacts.get(i)?.call?.checkedThrow.arguments === 'empty'
-            ? ''
-            : borrowedCompletionOrder(borrowed)
-                  .map(
-                      (a) =>
-                          `${options.debug ? `rt.read(${f.name(a)});` : ''}${finishLens(m, f.name(a))}`,
-                  )
-                  .join('');
+    const { m, plan, definition } = f;
+    const instance = plan.instances.get(i.callee);
+    if (!definition || instance?.definition !== definition) return undefined;
+    const signature = instance.type.tag === 'fn' ? instance.type : undefined;
+    const finish = finishArguments(f, i, signature);
     const unwind = unwindActions(f, effectiveUnwind(m, i));
     // The invocation is tail-positioned, but its borrowed arguments and
     // crossed scopes still end after the eventual result. Keep those
@@ -123,265 +160,186 @@ export function returnSelfCall(b: BlockState, i: Of<'call'>): Outcome | undefine
         const raised = finish + unwind;
         b.emit(pendingEntry(m, finish + plain, finish + lens, prepare, raised, sameCompletion));
     }
-    b.emit(
-        i.args
-            .map((a, k) => {
-                if (transparentArguments.has(k) || reading.lenses.has(a)) return '';
-                const t = values.get(a);
-                return t?.tag === 'flow' &&
-                    (options.debug ||
-                        instructionFacts.get(i)?.call?.materialization[k] !== 'scalar-identity')
-                    ? `${f.name(a)}.replace(${cast(materialize(`(${cast(f.name(a) + '.peek()', type(t.read))})`, t.read), type(t.write), true)});`
-                    : '';
-            })
-            .join(''),
-    );
-    // Stage every transparent handle before rebinding, then assign from the
-    // stage. Same-position rebinding is a no-op, and permutation is safe.
-    b.emit(
-        [...transparentArguments]
-            .map((k) => `const ${stagedName(k)} = ${f.name(i.args[k]!)};`)
-            .join(''),
-    );
-    b.emit(
-        i.args
-            .map((a, k) => {
-                const source = transparentArguments.has(k) ? stagedName(k) : f.name(a);
-                return `${parameterNames[k]} = ${cast(source, flow(f.fn.type.args[k]!), true)};`;
-            })
-            .join(''),
-    );
-    const ds = [...required.get(definition!)!];
-    if (ds.length)
-        b.emit(
-            `[${ds.map((p) => 'num_' + f.name(p))}] = [${ds.map((p) => `${cast(dictionary(inst.arguments.find((a) => a.parameter === p)!.type), `Num<${f.name(p)}>`, true)}`)}];`,
-        );
+    b.emit(prepareArguments(f, i, (a) => plan.values.get(a)));
+    rebindParameters(b, i);
+    rebindDictionaries(b, definition, instance);
     return finished(printed(b.text() + 'continue tail;'));
 }
 
-export function lowerCall(b: BlockState, i: Of<'native' | 'call'>): Outcome {
+function rebindParameters(b: BlockState, i: Of<'call'>): void {
     const { f } = b;
-    const { m, plan } = f;
-    const { values, reading, directGlobals } = plan;
-    const {
-        options,
-        js,
-        suspending,
-        vectorAccess,
-        instructionFacts,
-        descriptors,
-        nativeExpression,
-        annotation,
-        cast,
-        type,
-        flow,
-    } = m;
-    let e: string;
-    let structured: Expression | undefined;
-    const callType =
-        i.op === 'native'
-            ? { tag: 'plain' as const, value: i.instance.type }
-            : values.get(i.callee);
-    const signature =
-        callType?.tag === 'plain' && callType.value.tag === 'fn' ? callType.value : undefined;
-    if (i.op === 'call' && i.detached) {
-        if (!suspending)
-            throw new BackendDiagnostic(
-                'unsupported-import',
-                'Detached calls require suspending mode',
-            );
-        const returns = signature?.result;
-        if (
-            returns &&
-            !(
-                returns.tag === 'plain' &&
-                (returns.value.tag === 'variable' ||
-                    (returns.value.tag === 'tuple' && !returns.value.items.length))
-            )
-        )
-            throw new BackendDiagnostic('ts-unsupported', 'A spawned task must return ()');
-        // Read the task and its arguments here; the call runs on its own.
-        e = `rt.spawnTask(rt.call(${callee(f, i.callee)},[${i.args.map((v) => f.name(v)).join(',')}]))`;
-        return opaque(e);
-    }
-    const callFacts = instructionFacts.get(i)?.call;
-    // Phase 4: these arguments pass the caller's own lens handle, so they
-    // need neither the identity preparation nor a caller-side finish.
-    const transparentArgumentAt = (k: number): boolean =>
-        i.op === 'call' && vectorAccess?.transparentArgument(i, k) === true;
-    const argument = (a: (typeof i.args)[number], k: number): string => {
-        const t = signature?.args[k];
-        return transparentArgumentAt(k) && t?.tag === 'flow'
-            ? cast(f.name(a), flow(t), true)
-            : f.name(a);
-    };
-    const initialize = i.args
-        .map((a, k) => {
-            if (transparentArgumentAt(k) || reading.lenses.has(a)) return '';
-            const t = signature?.args[k];
-            return t?.tag === 'flow' &&
-                (options.debug || callFacts?.materialization[k] !== 'scalar-identity')
-                ? `${f.name(a)}.replace(${cast(materialize(`(${cast(f.name(a) + '.peek()', type(t.read))})`, t.read), type(t.write), true)});`
-                : '';
-        })
-        .join('');
-    const invoke =
-        i.op === 'native'
-            ? printExpression(
-                  nativeExpression(
-                      i.instance,
-                      i.args.map((v) => f.reference(v)),
-                  ),
-              )
-            : suspending
-              ? `yield* rt.call(${callee(f, i.callee)},[${i.args.map(argument).join(',')}])`
-              : `${callee(f, i.callee)}(${i.args.map(argument)})`;
-    const borrowed = i.args.filter((_, k) => {
-        const t = signature?.args[k];
-        return t?.tag === 'flow' && t.lensMode !== 'own' && !transparentArgumentAt(k);
+    const { cast, flow } = f.m;
+    // Phase 4: transparent arguments are staged before any parameter is rebound, so a permuted
+    // forwarding keeps the pre-rebinding handles. Same-position rebinding is a no-op.
+    const stagedName = (k: number) => f.spelling(`${i.out.id}/tail-argument/${k}`);
+    b.emit(
+        i.args
+            .map((a, k) => (isTransparent(f, i, k) ? `const ${stagedName(k)} = ${f.name(a)};` : ''))
+            .join(''),
+    );
+    b.emit(
+        i.args
+            .map((a, k) => {
+                const source = isTransparent(f, i, k) ? stagedName(k) : f.name(a);
+                return `${f.parameterNames[k]} = ${cast(source, flow(f.fn.type.args[k]!), true)};`;
+            })
+            .join(''),
+    );
+}
+
+function rebindDictionaries(b: BlockState, definition: string, instance: Instance): void {
+    const { f } = b;
+    const { required, dictionary, cast } = f.m;
+    const ds = [...required.get(definition)!];
+    if (!ds.length) return;
+    const passed = ds.map((p) => {
+        const { type } = instance.arguments.find((a) => a.parameter === p)!;
+        return cast(dictionary(type), `Num<${f.name(p)}>`, true);
     });
-    const finish =
-        !options.debug && instructionFacts.get(i)?.call?.checkedThrow.arguments === 'empty'
-            ? ''
-            : borrowedCompletionOrder(borrowed)
-                  .map(
-                      (a) =>
-                          `${options.debug ? `rt.read(${f.name(a)});` : ''}${finishLens(m, f.name(a))}`,
-                  )
-                  .join('');
+    b.emit(`[${ds.map((p) => 'num_' + f.name(p))}] = [${passed}];`);
+}
+
+/** The parts of a call that has work around it. */
+type Invocation = {
+    /** What prepares the arguments, and what finishes them. */
+    readonly initialize: string;
+    readonly finish: string;
+    readonly text: string;
+    /** The same call as a tree, which simplification can look into, when nothing is around it. */
+    readonly tree: Expression | undefined;
+};
+
+export function lowerCall(b: BlockState, i: CallInstruction): Outcome {
+    const { f } = b;
+    const signature = signatureOf(f, i);
+    if (i.op === 'call' && i.detached) return spawnTask(f, i, signature);
+    const initialize = prepareArguments(f, i, (_, k) => signature?.args[k]);
+    const text = invocationText(f, i, signature);
+    const finish = finishArguments(f, i, signature);
+    const direct = i.op === 'native' || f.plan.directGlobals.has(i.callee);
+    const tree = !initialize && !finish && direct ? invocationTree(f, i, signature) : undefined;
+    const call = { initialize, finish, text, tree };
+    if (effectiveUnwind(f.m, i).length || finish || i.uncaught)
+        return i.out.type.tag === 'plain'
+            ? guardedValue(b, i, call, i.out.type.value)
+            : guardedLens(f, i, call);
+    if (tree) return { kind: 'value', value: tree, source: text };
+    return opaque(initialize ? wrap(f.m, `${initialize}return ${text};`) : text);
+}
+
+function spawnTask(f: FunctionState, i: Of<'call'>, signature: Signature | undefined): Outcome {
+    if (!f.m.suspending)
+        throw new BackendDiagnostic('unsupported-import', 'Detached calls require suspending mode');
+    const returns = signature?.result;
+    if (
+        returns &&
+        !(
+            returns.tag === 'plain' &&
+            (returns.value.tag === 'variable' ||
+                (returns.value.tag === 'tuple' && !returns.value.items.length))
+        )
+    )
+        throw new BackendDiagnostic('ts-unsupported', 'A spawned task must return ()');
+    // Read the task and its arguments here; the call runs on its own.
+    return opaque(
+        `rt.spawnTask(rt.call(${calleeText(f, i.callee)},[${i.args.map((v) => f.name(v)).join(',')}]))`,
+    );
+}
+
+function argumentText(
+    f: FunctionState,
+    i: CallInstruction,
+    k: number,
+    t: SemanticFlow | undefined,
+): string {
+    const { cast, flow } = f.m;
+    const name = f.name(i.args[k]!);
+    return isTransparent(f, i, k) && t?.tag === 'flow' ? cast(name, flow(t), true) : name;
+}
+
+function nativeTree(f: FunctionState, i: Of<'native'>): Expression {
+    const args = i.args.map((v) => f.reference(v));
+    return f.m.nativeExpression(i.instance, args);
+}
+
+function invocationText(
+    f: FunctionState,
+    i: CallInstruction,
+    signature: Signature | undefined,
+): string {
+    if (i.op === 'native') return printExpression(nativeTree(f, i));
+    const callee = calleeText(f, i.callee);
+    const args = i.args.map((_, k) => argumentText(f, i, k, signature?.args[k])).join(',');
+    return f.m.suspending ? `yield* rt.call(${callee},[${args}])` : `${callee}(${args})`;
+}
+
+function invocationTree(
+    f: FunctionState,
+    i: CallInstruction,
+    signature: Signature | undefined,
+): Expression {
+    if (i.op === 'native') return nativeTree(f, i);
+    const { js, suspending, flow } = f.m;
+    const verbatim = (source: string): Expression => ({ kind: 'verbatim-literal', source });
+    const callee = verbatim(calleeText(f, i.callee));
+    const args = i.args.map((a, k): Expression =>
+        isTransparent(f, i, k)
+            ? { kind: 'opaque', source: argumentText(f, i, k, signature?.args[k]) }
+            : f.reference(a),
+    );
+    if (!suspending) return { kind: 'call', callee, args };
+    const run: Expression = {
+        kind: 'call',
+        callee: verbatim('rt.call'),
+        types: js ? undefined : [flow(i.out.type)],
+        args: [callee, { kind: 'array', items: args }],
+    };
+    return { kind: 'delegate', value: run };
+}
+
+/** What a failed call does before its error goes on: finishes the arguments, and unwinds. */
+function failureEdge(f: FunctionState, i: CallInstruction, finish: string): string {
+    const unwind = unwindActions(f, effectiveUnwind(f.m, i));
     // An uncaught call carries the callee's error past the unit boundary:
     // rethrow it as the class no program `catch` accepts.
-    const throwOut = i.uncaught ? 'throw new LaminarUncaught(error.value);' : 'throw error;';
-    if (!initialize && !finish && (i.op === 'native' || directGlobals.has(i.callee))) {
-        const invocation: Expression =
-            i.op === 'native'
-                ? nativeExpression(
-                      i.instance,
-                      i.args.map((v) => f.reference(v)),
-                  )
-                : suspending
-                  ? {
-                        kind: 'delegate',
-                        value: {
-                            kind: 'call',
-                            callee: {
-                                kind: 'verbatim-literal',
-                                source: 'rt.call',
-                            },
-                            types: js ? undefined : [flow(i.out.type)],
-                            args: [
-                                {
-                                    kind: 'verbatim-literal',
-                                    source: callee(f, i.callee),
-                                },
-                                {
-                                    kind: 'array',
-                                    items: i.args.map((a, k) =>
-                                        transparentArgumentAt(k)
-                                            ? {
-                                                  kind: 'opaque' as const,
-                                                  source: argument(a, k),
-                                              }
-                                            : f.reference(a),
-                                    ),
-                                },
-                            ],
-                        },
-                    }
-                  : {
-                        kind: 'call',
-                        callee: {
-                            kind: 'verbatim-literal',
-                            source: callee(f, i.callee),
-                        },
-                        args: i.args.map((a, k) =>
-                            transparentArgumentAt(k)
-                                ? {
-                                      kind: 'opaque' as const,
-                                      source: argument(a, k),
-                                  }
-                                : f.reference(a),
-                        ),
-                    };
-        if (!effectiveUnwind(m, i).length && !i.uncaught) structured = invocation;
-        else if (
-            i.out.type.tag === 'plain' &&
-            !reportingDescriptor(i.out.type.value, descriptors)
-        ) {
-            b.push(
-                {
-                    kind: 'declare',
-                    spelling: f.spelling(i.out.id),
-                    type: js ? undefined : flow(i.out.type),
-                },
-                {
-                    kind: 'try',
-                    body: [
-                        {
-                            kind: 'expression',
-                            value: {
-                                kind: 'assign',
-                                target: f.reference(i.out.id),
-                                value: invocation,
-                            },
-                        },
-                    ],
-                    caught: 'error',
-                    handler: [
-                        {
-                            kind: 'opaque',
-                            source: `if(!(error instanceof LaminarThrow))throw error;${unwindActions(f, effectiveUnwind(m, i))}${throwOut}`,
-                        },
-                    ],
-                },
-            );
-            return done;
-        }
-    }
-    if ((effectiveUnwind(m, i).length || finish || i.uncaught) && i.out.type.tag === 'plain') {
-        b.emit(initialize);
-        b.push({
-            kind: 'declare',
-            spelling: f.spelling(i.out.id),
-            type: js ? undefined : flow(i.out.type),
-        });
-        b.push({
-            kind: 'try',
-            caught: 'error',
-            body: [
-                {
-                    kind: 'expression',
-                    value: {
-                        kind: 'assign',
-                        target: f.reference(i.out.id),
-                        value: { kind: 'opaque', source: invoke },
-                    },
-                },
-            ],
-            handler: [
-                {
-                    kind: 'opaque',
-                    source: `if(!(error instanceof LaminarThrow))throw error;${finish}${unwindActions(f, effectiveUnwind(m, i))}${throwOut}`,
-                },
-            ],
-        });
-        b.emit(finish);
-        const descriptor = reportingDescriptor(i.out.type.value, descriptors);
-        if (descriptor) b.emit(`markReported(${f.spelling(i.out.id)},${q(descriptor)});`);
-        return done;
-    }
-    if (effectiveUnwind(m, i).length || finish || i.uncaught) {
-        const unwind = unwindActions(f, effectiveUnwind(m, i));
-        const body = `${initialize}let result${annotation(flow(i.out.type))};try {result=${invoke};}catch(error){if(!(error instanceof LaminarThrow))throw error;${finish}${unwind}${throwOut}}${i.out.type.tag === 'flow' ? `return rt.scoped(result,${closeFn(m, finish)});` : finish + 'return result;'}`;
-        e = suspending ? `yield* (function*(){${body}})()` : `(()=>{${body}})()`;
-    } else {
-        e =
-            suspending && initialize
-                ? `yield* (function*(){${initialize}return ${invoke};})()`
-                : initialize
-                  ? `(()=>{${initialize}return ${invoke};})()`
-                  : invoke;
-    }
+    const raise = i.uncaught ? 'throw new LaminarUncaught(error.value);' : 'throw error;';
+    return `if(!(error instanceof LaminarThrow))throw error;${finish}${unwind}${raise}`;
+}
 
-    return { kind: 'value', value: structured ?? { kind: 'opaque', source: e }, source: e };
+/** A call for a value of type `t`, with a failure edge. The value is assigned inside the `try`. */
+function guardedValue(
+    b: BlockState,
+    i: CallInstruction,
+    { initialize, finish, text, tree }: Invocation,
+    t: SemanticType,
+): Outcome {
+    const { f } = b;
+    const descriptor = reportingDescriptor(t, f.m.descriptors);
+    b.emit(initialize);
+    b.declare(i.out);
+    const target = f.reference(i.out.id);
+    const value = tree && !descriptor ? tree : { kind: 'opaque' as const, source: text };
+    b.push({
+        kind: 'try',
+        body: [{ kind: 'expression', value: { kind: 'assign', target, value } }],
+        caught: 'error',
+        handler: [{ kind: 'opaque', source: failureEdge(f, i, finish) }],
+    });
+    b.emit(finish);
+    if (descriptor) b.emit(`markReported(${f.spelling(i.out.id)},${q(descriptor)});`);
+    return done;
+}
+
+/** A call for a lens, with a failure edge. It may still reach its arguments, so they end with it. */
+function guardedLens(
+    f: FunctionState,
+    i: CallInstruction,
+    { initialize, finish, text }: Invocation,
+): Outcome {
+    const { m } = f;
+    const failure = failureEdge(f, i, finish);
+    const attempt = `let result${m.annotation(m.flow(i.out.type))};try {result=${text};}catch(error){${failure}}`;
+    return opaque(
+        wrap(m, `${initialize}${attempt}return rt.scoped(result,${closeFn(m, finish)});`),
+    );
 }

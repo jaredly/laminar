@@ -263,7 +263,7 @@ Target layout, in `src/backends/ts/lower/`:
 - Test `planFunction` directly on small programs: a self tail call with a borrowed argument, an owned lens, a
   fast reader, and the same function with `debug`.
 
-### Phase 10: one function per instruction (complex)
+### Phase 10: one function per instruction (complex) — complete
 
 1. `block` returns `Rendered`, a list of statements, in place of text plus `blockTrees`. Where there is no
    tree today, it returns one `opaque` statement with the same text, so simplification sees what it does now
