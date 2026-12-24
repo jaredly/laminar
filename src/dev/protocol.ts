@@ -23,4 +23,9 @@ export type DevMessage =
     | ({ kind: 'hello' | 'update' } & BuildId)
     /** No page of an earlier build can go on. */
     | { kind: 'reload'; reason: string }
-    | { kind: 'error'; diagnostics: string };
+    | { kind: 'error'; diagnostics: string }
+    /**
+     * The result of checking the host's TypeScript and the declarations of an accepted build, once
+     * it is known. `null` clears the last errors. The page keeps running: these never reload it.
+     */
+    | { kind: 'host-types'; generation: number; diagnostics: string | null };

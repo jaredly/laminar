@@ -251,7 +251,7 @@ diagnostics, and keeps the last good build.
   keeps the count.
 - Chromium tests: a defaulted field keeps the state; a retyped field starts fresh without an error.
 
-### 8. Host type checking and editor support (simple)
+### 8. Host type checking and editor support (simple) — done
 
 - After a build in which host files or generated declarations changed, run the pinned `tsc` with
   `noEmit` and `isolatedModules` (types are stripped one file at a time) over the host, facade and

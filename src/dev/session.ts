@@ -57,6 +57,13 @@ export type DevBuild = {
     readonly swapKey?: string;
     /** Why no other build has this `swapKey`, if the program is one the key does not understand. */
     readonly unswappable?: string;
+    /**
+     * The TypeScript that the host and its generated declarations are made of, by path in the
+     * platform package (`host/...`, `laminar_generated/...`). `laminar dev` checks it with `tsc` and
+     * mirrors its `laminar_generated/` files into the package. It holds no generation and no session
+     * module, which change with every build.
+     */
+    readonly sources: readonly SourceFile[];
     readonly project: PreparedPlatformProject;
     readonly boundary: ValidatedBoundary;
 };
@@ -78,10 +85,12 @@ export type DevSessionOptions = {
     prepare?: (request: PlatformProjectRequest) => PreparedPlatformProject;
 };
 
-type SourceFile = { readonly path: string; readonly text: string };
+export type SourceFile = { readonly path: string; readonly text: string };
 
 const decoder = new TextDecoder();
 const isScript = (path: string) => /\.[mc]?tsx?$/.test(path) && !/\.d\.[mc]?ts$/.test(path);
+/** The TypeScript that `tsc` reads, declarations included. */
+const isTypeSource = (path: string) => /\.[mc]?tsx?$/.test(path);
 const compiledPath = (path: string) => path.replace(/\.([mc]?)tsx?$/, '.$1js');
 
 function readInput(path: string, what: string): string {
@@ -124,11 +133,15 @@ function stripTypes({ path, text }: SourceFile): string {
 
 const script = (body: string): ServedFile => ({ type: 'text/javascript;charset=utf-8', body });
 
+let facadeSources: readonly SourceFile[] | undefined;
+/** The facade's TypeScript, which is the same for every build. */
+const facadeOf = (): readonly SourceFile[] => (facadeSources ??= facadeFiles());
+
 let facade: ReadonlyMap<string, ServedFile> | undefined;
 /** The modules that are the same for every page with generations, made once. */
 const servedFacade = () =>
     (facade ??= new Map(
-        facadeFiles()
+        facadeOf()
             .filter(({ path }) => isScript(path))
             .map((source) => [compiledPath(source.path), script(stripTypes(source))]),
     ));
@@ -204,7 +217,6 @@ export class DevSession {
             // A module named like a type is part of a program, as the CLI has it.
             defaultPlatform: !typeIdentifier.test(basename(sourceId, '.lm')),
             typeErrors: 'strict',
-            writeGeneratedSources: false,
             moduleHost: reads.observe(createFilesystemModuleHost()),
             session: this.#session,
             reads,
@@ -216,6 +228,7 @@ export class DevSession {
         const program = this.#programFiles(project, boundary, generation, surroundings);
         const files = new Map([...host.files, ...program.files]);
         const { swapKey, unswappable } = program;
+        const sources = [...host.sources, ...program.sources];
 
         const scope = this.#last && surroundings === this.#surroundings ? 'program' : 'all';
         this.#surroundings = surroundings;
@@ -227,6 +240,7 @@ export class DevSession {
             scope,
             swapKey,
             unswappable,
+            sources,
             project,
             boundary,
         });
@@ -238,7 +252,7 @@ export class DevSession {
         boundary: ValidatedBoundary,
         generation: number,
         surroundings: string,
-    ): Pick<DevBuild, 'files' | 'swapKey' | 'unswappable'> {
+    ): Pick<DevBuild, 'files' | 'swapKey' | 'unswappable' | 'sources'> {
         const options = {
             // As `build` without `--optimize`.
             optimization: { optimize: false },
@@ -247,8 +261,10 @@ export class DevSession {
         const schemas = schemaArtifactFiles(project.profile, project.resolvedSchemas);
         const served = (sources: readonly SourceFile[]) =>
             sources.map((source) => [compiledPath(source.path), this.#script(source)] as const);
-        if (!isReferenceAbi(boundary.abiVersion))
-            return { files: new Map(served([...tsProgramFiles(boundary, options), ...schemas])) };
+        if (!isReferenceAbi(boundary.abiVersion)) {
+            const generated = [...tsProgramFiles(boundary, options), ...schemas];
+            return { files: new Map(served(generated)), sources: generated };
+        }
 
         const { program, bindings, suspending } = emitGeneration(boundary, options);
         const perBuild: SourceFile[] = [
@@ -256,6 +272,8 @@ export class DevSession {
             ...schemas,
             ...tsHostAdapterFiles(boundary, hostInterpreterSource),
         ];
+        // What a page's host imports: the facade and its runtime, and the declarations of the session.
+        const declared = [...facadeOf(), ...perBuild];
         const support = Object.entries(runtimeSupportFiles()).map(([name, text]) => ({
             path: `laminar_generated/${name}`,
             text,
@@ -286,11 +304,21 @@ export class DevSession {
             // Plain JavaScript as it is.
             [compiledPath(session.path), script(session.text)] as const,
         ]);
-        return { files, swapKey: key, unswappable };
+        return { files, swapKey: key, unswappable, sources: declared };
     }
 
     /** The files that are not made from Laminar code, and a hash of all that they depend on. */
-    #hostFiles(project: PreparedPlatformProject, boundary: ValidatedBoundary, reads: BuildInputs) {
+    #hostFiles(
+        project: PreparedPlatformProject,
+        boundary: ValidatedBoundary,
+        reads: BuildInputs,
+    ): {
+        files: Map<string, ServedFile>;
+        sources: SourceFile[];
+        page?: string;
+        entry: string;
+        surroundings: string;
+    } {
         const assembly = boundary.assemblySection;
         if (assembly?.profile !== 'ts-browser')
             throw new Error('A ts-browser project has no ts-browser assembly');
@@ -341,7 +369,10 @@ export class DevSession {
                     .map(([path, bytes]) => [path, stableHashBytes(bytes)]),
             }),
         );
-        return { files, page, entry: compiledPath(entry), surroundings };
+        const sourcesOf = [...sources]
+            .filter(([path]) => isTypeSource(path))
+            .map(([path, bytes]) => ({ path, text: decoder.decode(bytes) }));
+        return { files, sources: sourcesOf, page, entry: compiledPath(entry), surroundings };
     }
 
     #script(source: SourceFile): ServedFile {

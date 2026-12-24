@@ -415,7 +415,8 @@ describe('the socket', () => {
     it('reloads each page when the host or a type it holds changes, and says so', async () => {
         const { project, server, logs } = serve();
         const socket = socketTo(server.port);
-        const next = () => socket.next(() => true, 'a message');
+        // Host-type results arrive too; this test is about what the page is told to do.
+        const next = () => socket.next((m) => m.kind !== 'host-types', 'a message');
         const hello = await next();
         const helloNow = () => socketTo(server.port).next((m) => m.kind === 'hello', 'hello');
 

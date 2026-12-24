@@ -50,23 +50,52 @@ function settled(): void {
     }
 }
 
+/** What the overlay can say, by kind. A build error takes precedence over host types. */
+type Kind = 'stuck' | 'build' | 'host';
+const HEADINGS: Record<Kind, string> = {
+    stuck: 'Laminar dev: the last change did not build',
+    build: 'Laminar dev: the last change did not build',
+    host: 'Laminar dev: the host has type errors (the page still runs)',
+};
+/** Most important first. */
+const KINDS: Kind[] = ['stuck', 'build', 'host'];
+
 let overlay: HTMLElement | undefined;
+/** What the overlay shows, if it is shown. */
+let shown: { kind: Kind; text: string } | undefined;
+/** The text of each kind that the person dismissed. It stays dismissed until that kind clears. */
+const dismissed = new Map<Kind, string>();
+
+/** The current state of each kind: the server's last build failure, host types, and a page that stopped. */
+const state: Record<Kind, string | undefined> = {
+    stuck: undefined,
+    build: undefined,
+    host: undefined,
+};
 
 function hideOverlay(): void {
     overlay?.remove();
     overlay = undefined;
+    shown = undefined;
     window.removeEventListener('keydown', onKey);
 }
 
+/** Hides the overlay for what it shows, and keeps it hidden until that text changes. */
+function dismissOverlay(): void {
+    if (shown) dismissed.set(shown.kind, shown.text);
+    hideOverlay();
+}
+
 function onKey(event: KeyboardEvent): void {
-    if (event.key === 'Escape') hideOverlay();
+    if (event.key === 'Escape') dismissOverlay();
 }
 
 /** Shows `text` in a fixed element with a shadow root. Only `textContent` ever receives text. */
-function showOverlay(text: string): void {
+function showOverlay(kind: Kind, text: string): void {
     hideOverlay();
     const host = document.createElement('div');
     host.setAttribute('data-laminar-dev', 'overlay');
+    host.setAttribute('data-kind', kind);
     const root = host.attachShadow({ mode: 'open' });
 
     const style = document.createElement('style');
@@ -83,19 +112,44 @@ function showOverlay(text: string): void {
     const scrim = document.createElement('div');
     scrim.className = 'scrim';
     const heading = document.createElement('h1');
-    heading.textContent = 'Laminar dev: the last change did not build';
+    heading.textContent = HEADINGS[kind];
     const body = document.createElement('pre');
     body.textContent = text;
     const dismiss = document.createElement('button');
     dismiss.type = 'button';
     dismiss.textContent = 'Dismiss (Esc)';
-    dismiss.addEventListener('click', hideOverlay);
+    dismiss.addEventListener('click', dismissOverlay);
     scrim.append(heading, body, dismiss);
     root.append(style, scrim);
 
     (document.body ?? document.documentElement).append(host);
     overlay = host;
+    shown = { kind, text };
     window.addEventListener('keydown', onKey);
+}
+
+/**
+ * Shows the most important kind that has text and was not dismissed with that text, or hides the
+ * overlay if there is none. Called whenever a state changes or a page runs a build.
+ */
+function render(): void {
+    const pick = KINDS.find((kind) => {
+        const text = state[kind];
+        return text !== undefined && dismissed.get(kind) !== text;
+    });
+    if (pick === undefined) {
+        hideOverlay();
+        return;
+    }
+    const text = state[pick]!;
+    if (shown?.kind === pick && shown.text === text) return;
+    showOverlay(pick, text);
+}
+
+/** Sets one kind's state. Clearing it forgets a dismissal, so the same text later shows again. */
+function setState(kind: Kind, text: string | undefined): void {
+    state[kind] = text;
+    if (text === undefined) dismissed.delete(kind);
 }
 
 const report = (what: string, error: unknown) => console.error(`[laminar dev] ${what}`, error);
@@ -136,21 +190,21 @@ function keepState(): void {
 }
 
 function reloadPage(): void {
-    hideOverlay();
     if (mayReload()) {
         keepState();
         location.reload();
-    } else
-        showOverlay(
+    } else {
+        setState(
+            'stuck',
             'Laminar dev stopped reloading this page: it reloaded several times in a row without ' +
                 'reaching the server. Check the terminal, then reload the page by hand.',
         );
+        render();
+    }
 }
 
 /** The newest build announced and not yet looked at. */
 let wanted: BuildId | undefined;
-/** Whether the last attempt of the server failed, so that the overlay is to stay. */
-let broken = false;
 let advancing = false;
 
 /** Whether the page can run `build` without a reload. */
@@ -197,7 +251,10 @@ async function advance(): Promise<void> {
         wanted = undefined;
         if (await run(build)) {
             settled();
-            if (!broken) hideOverlay();
+            // The page runs again, so a stopped reload is over. A build error is the server's to
+            // clear, and host types are kept until they change.
+            setState('stuck', undefined);
+            render();
         } else if (!wanted) reloadPage();
     }
     advancing = false;
@@ -207,7 +264,8 @@ function receive(message: DevMessage): void {
     switch (message.kind) {
         case 'hello':
         case 'update':
-            broken = false;
+            // The server's failure, if any, follows a `hello` at once; an `update` is a build it accepted.
+            setState('build', undefined);
             wanted = message;
             void advance();
             return;
@@ -215,8 +273,12 @@ function receive(message: DevMessage): void {
             reloadPage();
             return;
         case 'error':
-            broken = true;
-            showOverlay(message.diagnostics);
+            setState('build', message.diagnostics);
+            render();
+            return;
+        case 'host-types':
+            setState('host', message.diagnostics ?? undefined);
+            render();
             return;
     }
 }

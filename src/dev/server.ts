@@ -4,6 +4,8 @@
 import { readFileSync } from 'node:fs';
 import { CompileError } from '../frontend.ts';
 import { generationPath } from './facade.ts';
+import { createHostChecker, type HostChecker } from './host-check.ts';
+import { mirrorBuild } from './mirror.ts';
 import type { BuildId, DevMessage } from './protocol.ts';
 import type { DevBuild, DevResult, DevSession, ServedFile } from './session.ts';
 import { watch } from './watch.ts';
@@ -29,6 +31,12 @@ export type DevServerOptions = {
     verify?(build: DevBuild): void;
     /** A line for the terminal. Defaults to `console.log`. */
     log?(line: string): void;
+    /** Whether the host's TypeScript is checked after each accepted build. Defaults to true. */
+    checkHosts?: boolean;
+    /** Whether an accepted build's declarations are written into the platform package. Defaults to true. */
+    mirror?: boolean;
+    /** Runs in place of the pinned `tsc`, for tests. */
+    tscCommand?: readonly string[];
 };
 
 export type DevServer = {
@@ -146,6 +154,27 @@ export function startDevServer(options: DevServerOptions): DevServer {
             generations.delete(generations.keys().next().value!);
     };
 
+    /** The result of the last host check, which a page that connects is told. */
+    let hostTypes: { generation: number; diagnostics: string | null } | undefined;
+    let mirrorFailed = false;
+    const checker: HostChecker | undefined =
+        options.checkHosts === false
+            ? undefined
+            : createHostChecker({
+                  command: options.tscCommand,
+                  log,
+                  report(result) {
+                      const previous = hostTypes?.diagnostics ?? null;
+                      hostTypes = result;
+                      if (result.diagnostics !== null) {
+                          log(`host types of generation ${result.generation} have errors:`);
+                          log(result.diagnostics);
+                      } else if (previous !== null)
+                          log(`host types of generation ${result.generation}: no errors`);
+                      broadcast({ kind: 'host-types', ...result });
+                  },
+              });
+
     const first = session.rebuild();
     if (first.ok) {
         // Nothing is bound yet, so a refused first build leaves nothing running.
@@ -175,6 +204,25 @@ export function startDevServer(options: DevServerOptions): DevServer {
         for (const socket of sockets) send(socket, message);
     };
     const forbidden = () => new Response('Forbidden', { status: 403, headers: SECURITY_HEADERS });
+
+    /**
+     * What follows an accepted build, once the pages have been told of it: its declarations are
+     * mirrored into the package, then the host is checked. Neither delays a page.
+     */
+    const settle = (build: DevBuild): void => {
+        if (options.mirror !== false) {
+            try {
+                mirrorBuild(build);
+            } catch (error) {
+                if (!mirrorFailed) {
+                    mirrorFailed = true;
+                    const reason = error instanceof Error ? error.message : String(error);
+                    log(`the generated sources are not mirrored into the package: ${reason}`);
+                }
+            }
+        }
+        checker?.check(build);
+    };
 
     const serveFile = (
         request: Request,
@@ -256,6 +304,7 @@ export function startDevServer(options: DevServerOptions): DevServer {
                     send(socket, { kind: 'hello', ...current() });
                     if (failure !== undefined)
                         send(socket, { kind: 'error', diagnostics: failure });
+                    if (hostTypes !== undefined) send(socket, { kind: 'host-types', ...hostTypes });
                 },
                 message() {},
                 close(socket) {
@@ -269,6 +318,7 @@ export function startDevServer(options: DevServerOptions): DevServer {
     const port = bound.port!;
     const url = `http://${HOST}:${port}/`;
     log(`serving ${url}`);
+    if (first.ok) settle(first.build);
 
     const onResult = (result: DevResult, milliseconds: number): void => {
         const ms = Math.round(milliseconds);
@@ -299,6 +349,7 @@ export function startDevServer(options: DevServerOptions): DevServer {
         log(`generation ${result.build.generation} in ${ms} ms, ${outcome}`);
         if (reason === undefined) broadcast({ kind: 'update', ...current() });
         else broadcast({ kind: 'reload', reason });
+        settle(result.build);
     };
     const watcher = watch(session, { onResult });
 
@@ -311,6 +362,7 @@ export function startDevServer(options: DevServerOptions): DevServer {
                 watcher.close();
                 for (const socket of sockets) socket.close(1001);
                 sockets.clear();
+                await checker?.close();
                 await bound.stop(true);
             })();
             return closing;

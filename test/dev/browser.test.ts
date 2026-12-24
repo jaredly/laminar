@@ -429,4 +429,108 @@ suite('laminar dev in Chromium', () => {
         );
         await page.close();
     });
+
+    test('a host type error that still strips reloads the page, shows the error, and clears when fixed', async () => {
+        const { project, page, errors } = await counter();
+        const dom = 'platform/host/ts-browser/dom.ts';
+        const original = project.read(dom);
+        const reloaded = loaded(page);
+        // Types are stripped, so this runs; only the check of the host sees the error.
+        project.write(dom, `${original}\nexport const typed: number = 'not a number';\n`);
+        await reloaded;
+        await waitForText(page, 'count: 2 (2 handled)');
+        await button(page, '+').click();
+        await waitForText(page, 'count: 3 (3 handled)');
+        // The check finishes after the page runs, and the overlay names the file it is in.
+        await page.waitForFunction(
+            () =>
+                (
+                    document.querySelector('[data-laminar-dev]')?.shadowRoot?.textContent ?? ''
+                ).includes('TS2322'),
+            undefined,
+            { timeout: 60_000 },
+        );
+        const shown = await overlayText(page);
+        expect(shown).toContain('the host has type errors');
+        expect(shown).toContain('dom.ts');
+        // Fixing the host reloads the page, which keeps its count, and the overlay goes.
+        const fixed = loaded(page);
+        project.write(dom, original);
+        await fixed;
+        await waitForText(page, 'count: 3 (3 handled)');
+        await waitForOverlay(page, false);
+        expect(errors).toEqual([]);
+        await page.close();
+    });
+
+    test('a swap keeps a host type error on screen, and a dismissed one stays dismissed', async () => {
+        const { project, page, errors } = await counter();
+        const dom = 'platform/host/ts-browser/dom.ts';
+        const original = project.read(dom);
+        const reloaded = loaded(page);
+        project.write(dom, `${original}\nexport const typed: number = 'not a number';\n`);
+        await reloaded;
+        const hostError = () =>
+            page.waitForFunction(
+                () =>
+                    (
+                        document.querySelector('[data-laminar-dev]')?.shadowRoot?.textContent ?? ''
+                    ).includes('TS2322'),
+                undefined,
+                { timeout: 60_000 },
+            );
+        await hostError();
+        // A swap of Laminar code: the page repaints, and the host error that still holds stays up.
+        project.edit(teaUiMain, '"count: ', '"total: ');
+        await waitForText(page, 'total: 2 (2 handled)');
+        expect(await overlayText(page)).toContain('TS2322');
+        // Dismissed, it does not come back on the next swap, which has the same error.
+        await page.keyboard.press('Escape');
+        await waitForOverlay(page, false);
+        project.edit(teaUiMain, '"total: ', '"sum: ');
+        await waitForText(page, 'sum: 2 (2 handled)');
+        expect(await overlayText(page)).toBeNull();
+        expect(errors).toEqual([]);
+        await page.close();
+    });
+
+    test('a build error is shown in place of a host error, which returns once the build is fixed', async () => {
+        const { project, page, errors } = await counter();
+        const dom = 'platform/host/ts-browser/dom.ts';
+        const original = project.read(dom);
+        const reloaded = loaded(page);
+        project.write(dom, `${original}\nexport const typed: number = 'not a number';\n`);
+        await reloaded;
+        await page.waitForFunction(
+            () =>
+                (
+                    document.querySelector('[data-laminar-dev]')?.shadowRoot?.textContent ?? ''
+                ).includes('TS2322'),
+            undefined,
+            { timeout: 60_000 },
+        );
+        // A Laminar error: the page keeps what it runs, and the build error takes the overlay.
+        project.edit(teaUiMain, 'model.count * 2', 'model.count * ');
+        await page.waitForFunction(
+            () =>
+                (
+                    document.querySelector('[data-laminar-dev]')?.shadowRoot?.textContent ?? ''
+                ).includes('did not build'),
+            undefined,
+            { timeout: 60_000 },
+        );
+        expect(await overlayText(page)).not.toContain('TS2322');
+        project.edit(teaUiMain, 'model.count * ', 'model.count * 2');
+        await page.waitForFunction(
+            () =>
+                (
+                    document.querySelector('[data-laminar-dev]')?.shadowRoot?.textContent ?? ''
+                ).includes('TS2322'),
+            undefined,
+            { timeout: 60_000 },
+        );
+        expect(await overlayText(page)).toContain('the host has type errors');
+        expect(errors).toEqual([]);
+        await page.close();
+    });
 });
