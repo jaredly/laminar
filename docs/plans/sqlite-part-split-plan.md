@@ -23,7 +23,8 @@ spike's later steps.
 ```text
 sqlite/platform/host/c/                      sqlite-repl/platform/host/c/
   sqlite_part.h   sqlite_part.c      ==        sqlite_part.h   sqlite_part.c
-  sqlite_open.c   (Db.open, Db.close)          (absent)
+  sqlite_part_internal.h             ==        sqlite_part_internal.h
+  sqlite_open.h   sqlite_open.c                (absent)
   main.c          Console, Diag, main          main.c   Log, the repl, main
 
 sqlite/platform/host/ts/                     sqlite-repl/platform/host/ts/
@@ -104,7 +105,7 @@ longer show it. Well-typed programs cannot reach this. All other output must sta
 - Move no files. Afterwards the remaining differences between each pair of hosts should be only open/close,
   lending, console/log and startup. Diff them to confirm.
 
-### Phase 2: split `sqlite`'s C host (complex)
+### Phase 2: split `sqlite`'s C host (complex) — done
 
 - Create `sqlite_part.h`, `sqlite_part.c` and `sqlite_open.c`; leave `Console`, `Diag` and `main` in
   `main.c`. Implement the lifecycle above. Add the new sources to `platform.json`.
@@ -121,6 +122,19 @@ longer show it. Well-typed programs cannot reach this. All other output must sta
   patch `main` to enter twice against one database file. The first entry traps inside a transaction on a
   database the *program* opened; the second must write successfully instead of getting `Busy`. Confirm the
   test fails with the `entry_end` call removed.
+
+What changed from the design above:
+
+- `sqlite_open.c` has a header, `sqlite_open.h`, with one function: `sqlite_open_bind(host)`, called after
+  `sqlite_part_bind`. Declaring it in `sqlite_part.h` would have promised `sqlite-repl` a function it does
+  not have. The files to copy in phase 4 are `sqlite_part.h`, `sqlite_part_internal.h` and `sqlite_part.c`.
+- The fatal message belongs to the part, not to a static variable, so two parts cannot mix theirs up. The
+  shell reads it with `sqlite_part_fatal_message(part)`, and **`entry_end` clears it**: print it first. To
+  reach the part, the `FATAL` and `SQL_FAIL` macros take `ctx`.
+- `lend` returns 0, `SQLITE_PART_STALE` or `SQLITE_PART_IN_USE`; `close` returns the same two codes, or the
+  number of statements it finalized.
+- The statement bit of a handle is public (`SQLITE_PART_STMT_BIT`), because the repl's `!wrongkind` command
+  forges a handle with it.
 
 ### Phase 3: split `sqlite`'s ts-node host (simple)
 
