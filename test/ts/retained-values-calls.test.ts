@@ -50,10 +50,10 @@ const temp = (prefix: string): string => {
 
 const CATCH_ALL = 'catch { Stop -> (); IndexOutOfBounds(_) -> (); InvalidSlice(_) -> () }';
 const MODULE = `alias Err = [Bad(Probe.Pt)]
-type Probe := {}
+type Probe = {}
 impl Probe {
-    type Pt := {x: Int, y: Int}
-    type Bag := {name: String, nums: Vector(Int)}
+    type Pt = {x: Int, y: Int}
+    type Bag = {name: String, nums: Vector(Int)}
     echoPt :: (Pt) => Pt
     fn echoPt(p) { p }
     echoBag :: (Bag) => Bag
@@ -872,9 +872,9 @@ describe('hosted checked errors and failures', () => {
 // ---------------------------------------------------------------------------------------------
 
 /** A small module for signatures the boundary must refuse (the full fixture declares more). */
-const SMALL = `type Probe := {}
+const SMALL = `type Probe = {}
 impl Probe {
-    type Pt := {x: Int, y: Int}
+    type Pt = {x: Int, y: Int}
     bump :: (mut ~Pt) => ()
     fn bump(mut ~p) { p.x := p.x + 1000
  () }

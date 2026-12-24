@@ -1,4 +1,4 @@
-type Random := {}
+type Random = {}
 impl Random {
     effect Draw
 

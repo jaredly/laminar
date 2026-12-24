@@ -6,11 +6,11 @@ const cTarget = cNativeTarget;
 
 export const HOST_MODULE = `
 alias HostError = [BadRecord({code: U32, message: String}), Empty]
-type Host := {}
+type Host = {}
 impl Host {
-    type Inner := { x: U32 }
-    type Empty := {}
-    type Payload := {
+    type Inner = { x: U32 }
+    type Empty = {}
+    type Payload = {
         u8: U8,
         u32: U32,
         i: Int,
@@ -54,7 +54,7 @@ fn fatal() { Host.noop() }
 `;
 
 export const SECRET_MODULE = `
-type opaque Secret := { x: Int }
+type opaque Secret = { x: Int }
 impl Secret {
     make :: (Int) => Secret
     fn make(x) { if x < 0 then Secret.{x: 0} else Secret.{x: x} }
@@ -70,7 +70,7 @@ import Secret
 ()`;
 
 /**
- * Nominal records (`type X := {...}`) are single-case union layouts, which the direct Wasm wire
+ * Nominal records (`type X = {...}`) are single-case union layouts, which the direct Wasm wire
  * model leaves to stage 3; the wasm variant declares the same records as structural aliases.
  */
 const structuralRecords = (source: string): string =>

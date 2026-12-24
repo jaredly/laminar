@@ -32,17 +32,17 @@ function interfaceOf(checked: ReturnType<typeof run>, path: string) {
     return found;
 }
 
-const other = 'type Other := Int\n';
-const clash = 'import Other\ntype Other := Bool\n';
+const other = 'type Other = Int\n';
+const clash = 'import Other\ntype Other = Bool\n';
 // Its `unknown-effect` is unrecoverable, so checking it throws and it publishes no interface.
 const unknownEffect = 'f :: () ={!Nope}> Int\nfn f() { 1 }\n';
 
 describe("an unavailable dependency hides a unit's import errors (fact 5)", () => {
     it('strict: a dependency whose imports conflict publishes nothing, so the importer reports nothing', () => {
         // Dep's own import conflict is what is reported; root's identical conflict is dropped.
-        const dep = `import Other\ntype Dep := Int\ntype Other := Bool\n`;
+        const dep = `import Other\ntype Dep = Int\ntype Other = Bool\n`;
         const error = thrown(() =>
-            run('import Dep\nimport Other\ntype Other := Bool\n1', {
+            run('import Dep\nimport Other\ntype Other = Bool\n1', {
                 '/app/Dep.lm': dep,
                 '/app/Other.lm': other,
             }),
@@ -61,9 +61,9 @@ describe("an unavailable dependency hides a unit's import errors (fact 5)", () =
     it('deferred: a dependency that throws publishes no interface, so the importer reports only the throw', () => {
         const error = thrown(() =>
             run(
-                'import Dep\nimport Other\ntype Other := Bool\n1',
+                'import Dep\nimport Other\ntype Other = Bool\n1',
                 {
-                    '/app/Dep.lm': `type Dep := Int\n${unknownEffect}`,
+                    '/app/Dep.lm': `type Dep = Int\n${unknownEffect}`,
                     '/app/Other.lm': other,
                 },
                 { typeErrors: 'defer' },
@@ -76,7 +76,7 @@ describe("an unavailable dependency hides a unit's import errors (fact 5)", () =
 });
 
 describe('deferral keeps import errors before the thrown ones (fact 6)', () => {
-    const source = `import Other\ntype Other := Bool\n${unknownEffect}1`;
+    const source = `import Other\ntype Other = Bool\n${unknownEffect}1`;
 
     it('deferred: the import conflict precedes the unrecoverable error that is thrown', () => {
         const error = thrown(() =>
@@ -95,10 +95,10 @@ describe('deferral keeps import errors before the thrown ones (fact 6)', () => {
 describe('withdrawing a leaking type makes another export leak (deferred and strict)', () => {
     // `Mid` is public and its backing exposes the private `Hidden`. `get` takes `Mid`, which is
     // reachable only while `Mid` is published, so withdrawing `Mid` makes `get` leak too.
-    const mod = `type Mod := Int
-type Hidden := Int
+    const mod = `type Mod = Int
+type Hidden = Int
 impl Mod {
-    type Mid := {h: Hidden}
+    type Mid = {h: Hidden}
     fn get(m: Mid) { m }
 }
 `;
@@ -135,7 +135,7 @@ impl Mod {
 
 describe('schemaMembers', () => {
     it('maps a public alias to the schema member of the type it names', () => {
-        const settings = `type Settings := {title: String}
+        const settings = `type Settings = {title: String}
 impl Settings {
     derive schema
     alias Alias = Settings
@@ -152,11 +152,11 @@ impl Settings {
     });
 
     it('maps an opaque type to its own schema member, with an abstract capability', () => {
-        const token = `type opaque Token := {title: String}
+        const token = `type opaque Token = {title: String}
 impl Token {
     derive schema
 }
-type opaque Plain := Int
+type opaque Plain = Int
 `;
         const checked = run('import Token\n1', { '/app/Token.lm': token });
         const iface = interfaceOf(checked, '/app/Token.lm');
@@ -174,9 +174,9 @@ type opaque Plain := Int
 });
 
 describe('rootScope', () => {
-    const contract = 'type Contract := Int\nimpl Contract { fn helper() { 1 } }\n';
+    const contract = 'type Contract = Int\nimpl Contract { fn helper() { 1 } }\n';
     const files = {
-        '/app/Other.lm': 'type Other := Int\nimpl Other { fn helper() { 1 } }\n',
+        '/app/Other.lm': 'type Other = Int\nimpl Other { fn helper() { 1 } }\n',
         '/app/Contract.lm': contract,
     };
     const contractSource = { id: '/app/Contract.lm', path: '/app/Contract.lm', text: contract };
@@ -211,7 +211,7 @@ describe("rejects blocks see the file's own names, imports and built-ins", () =>
 
     it('uses an imported name, and a wrong use is accepted, which shows the name was bound', () => {
         const module = {
-            '/app/Other.lm': 'type Other := Int\nimpl Other { fn pick(x: Int) { x } }',
+            '/app/Other.lm': 'type Other = Int\nimpl Other { fn pick(x: Int) { x } }',
         };
         expect(
             passes('import Other\nrejects "type-mismatch" {\n    { Other.pick("a") }\n}', module),
@@ -279,8 +279,8 @@ rejects "type-mismatch" {
 describe('a leak marks only a type that the leaking file declares', () => {
     // `Token.leak` exposes the private `Hidden` of Token. Withdrawn exports stay in the published
     // values, so `Use` can call `leak` on a `Token`, and its own `Hidden` is a different type.
-    const token = `type Hidden := String
-type opaque Token := Hidden
+    const token = `type Hidden = String
+type opaque Token = Hidden
 impl Token {
     fn make(text) { wrap(text) }
     fn leak(token) { let Token.(Hidden.(text)) = token
@@ -297,7 +297,7 @@ fn wrap(text) { Token.(Hidden.(text)) }
             {
                 '/app/Token.lm': token,
                 '/app/Use.lm':
-                    'import Token as T\ntype Hidden := Int\ntype Use := Int\nimpl Use { fn go(t: T) { t.leak() } }\n',
+                    'import Token as T\ntype Hidden = Int\ntype Use = Int\nimpl Use { fn go(t: T) { t.leak() } }\n',
             },
             { typeErrors: 'defer' },
         );
@@ -315,7 +315,7 @@ fn wrap(text) { Token.(Hidden.(text)) }
             'import Use\n1',
             {
                 '/app/Use.lm':
-                    'type Hidden := Int\ntype Use := Int\nimpl Use { fn go(h: Hidden) { h } }\n',
+                    'type Hidden = Int\ntype Use = Int\nimpl Use { fn go(h: Hidden) { h } }\n',
             },
             { typeErrors: 'defer' },
         );
@@ -333,8 +333,8 @@ fn wrap(text) { Token.(Hidden.(text)) }
 describe('a module with more errors than one report shows', () => {
     const leaking = (name: string, count: number) =>
         [
-            `type ${name} := Int`,
-            'type Hidden := Int',
+            `type ${name} = Int`,
+            'type Hidden = Int',
             `impl ${name} {`,
             ...Array.from({ length: count }, (_, i) => `    fn f${i}(h: Hidden) { h }`),
             '}\n',
@@ -377,7 +377,7 @@ describe('a module with more errors than one report shows', () => {
     it('strict: inferred exports are counted the same way, and name types as the file does', () => {
         const lib = [
             'import Dep as D',
-            'type Lib := D',
+            'type Lib = D',
             'impl Lib {',
             ...Array.from({ length: 21 }, (_, i) => `    fn g${i}(x: D) { x }`),
             '}\n',
@@ -385,7 +385,7 @@ describe('a module with more errors than one report shows', () => {
         const error = thrown(() =>
             run(
                 'import Lib\n1',
-                { '/app/Dep.lm': 'type Dep := Int\n', '/app/Lib.lm': lib },
+                { '/app/Dep.lm': 'type Dep = Int\n', '/app/Lib.lm': lib },
                 { published: true },
             ),
         );
@@ -407,8 +407,8 @@ describe('a unit that cannot be keyed', () => {
                 '/app/Other.lm': other,
                 // The import conflict leaves `Bad` without a key.
                 '/app/Bad.lm':
-                    'import Other\ntype Bad := Int\ntype Other := Bool\nimpl Bad { fn get() { 1 } }\n',
-                '/app/Mid.lm': 'import Bad\ntype Mid := Int\nimpl Mid { fn get() { Bad.get() } }\n',
+                    'import Other\ntype Bad = Int\ntype Other = Bool\nimpl Bad { fn get() { 1 } }\n',
+                '/app/Mid.lm': 'import Bad\ntype Mid = Int\nimpl Mid { fn get() { Bad.get() } }\n',
             },
             { typeErrors: 'defer', session: sessionOf(new ItemCache()) },
         );

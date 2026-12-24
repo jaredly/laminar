@@ -1,5 +1,5 @@
 // Interactive console operations. Blocking: this is a demo platform, not a production one.
-type Console := {}
+type Console = {}
 impl Console {
     effect Stdout
     effect Stdin

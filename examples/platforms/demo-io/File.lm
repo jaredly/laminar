@@ -1,6 +1,6 @@
 import Console
 
-type File := {}
+type File = {}
 impl File {
     effect Read
     effect Write

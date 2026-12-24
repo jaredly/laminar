@@ -104,11 +104,11 @@ describe('written effects', () => {
             'quiet :: (() ={![]}> ()) => ()\nfn quiet(g) g()\nfn h(g) quiet(g)\nfn i() h(fn () sleep(1))',
             'undeclared-effect',
         ],
-        ['type T := [A(() => ())]\n1', 'missing-effects'],
-        ['type T := [A(() ={!e}> ())]\n1', 'open-effects'],
-        ['type T := [A(() ={![]}> ())]\nfn z() T.A(fn () sleep(1))', 'undeclared-effect'],
+        ['type T = [A(() => ())]\n1', 'missing-effects'],
+        ['type T = [A(() ={!e}> ())]\n1', 'open-effects'],
+        ['type T = [A(() ={![]}> ())]\nfn z() T.A(fn () sleep(1))', 'undeclared-effect'],
         [
-            'type T := [A(() ={!Sleep}> ())]\nfn y(t) { match t { T.A(f) -> f() } }\nz :: (T) ={![]}> ()\nfn z(t) y(t)',
+            'type T = [A(() ={!Sleep}> ())]\nfn y(t) { match t { T.A(f) -> f() } }\nz :: (T) ={![]}> ()\nfn z(t) y(t)',
             'undeclared-effect',
         ],
     ])('%s', (source, expected) => expect(code(source)).toBe(expected));
@@ -194,7 +194,7 @@ describe('constants', () => {
 });
 
 it('keeps limits and effects across module boundaries', () => {
-    const lib = `type Lib := Int
+    const lib = `type Lib = Int
 impl Lib {
  quiet :: (() ={![]}> ()) => ()
  fn quiet(g) g()
@@ -307,12 +307,12 @@ fn defer(own ~c) { fn () end(~c) }
         ['f :: () => own ~Int![]\nfn f() ~noisy()', 'undeclared-effect'],
         ['f :: (own ~Int!e) ={![]}> ()\nfn f(own ~c) ()', 'undeclared-effect'],
         ['f :: (mut ~Int![]) => ()\nfn f(mut ~c) ()', 'invalid-effects'],
-        ['type T := [A((own ~Int) ={![]}> ())]\n1', 'missing-effects'],
-        ['type T := [A(() ={![]}> own ~Int)]\n1', 'missing-effects'],
-        ['type T := [A((own ~Int!e) ={![]}> ())]\n1', 'open-effects'],
-        ['type T := [A(() ={![]}> own ~Int![])]\nfn z() T.A(fn () ~noisy())', 'undeclared-effect'],
+        ['type T = [A((own ~Int) ={![]}> ())]\n1', 'missing-effects'],
+        ['type T = [A(() ={![]}> own ~Int)]\n1', 'missing-effects'],
+        ['type T = [A((own ~Int!e) ={![]}> ())]\n1', 'open-effects'],
+        ['type T = [A(() ={![]}> own ~Int![])]\nfn z() T.A(fn () ~noisy())', 'undeclared-effect'],
         [
-            'type T := [A((own ~Int!Sleep) ={![]}> ())]\nfn z() T.A(fn (own ~c) ())',
+            'type T = [A((own ~Int!Sleep) ={![]}> ())]\nfn z() T.A(fn (own ~c) ())',
             'undeclared-effect',
         ],
         ['alias Io = [Sleep]\nf :: (own ~Int!Io) ={!Io}> ()\nfn f(own ~c) ()', 'accepted'],
@@ -357,7 +357,7 @@ fn defer(own ~c) { fn () end(~c) }
 });
 
 it('keeps lens effects across module boundaries', () => {
-    const lib = `type Lib := Int
+    const lib = `type Lib = Int
 impl Lib {
  fn noisy() ~{
   lens v <- 1

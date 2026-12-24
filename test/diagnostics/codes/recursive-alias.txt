@@ -1,4 +1,4 @@
-type error [recursive-alias]: A type alias cannot expand to itself: Loop -> Loop. Declare one of them with `:=`
+type error [recursive-alias]: A type alias cannot expand to itself: Loop -> Loop. Declare one of them as a nominal type with `type Name = ...`
   --> codes/recursive-alias.lm:1:7
     |
   1 | alias Loop = [End, Next(Loop)]

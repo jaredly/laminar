@@ -22,7 +22,7 @@ it.skipIf(!backendAvailable('go'))(
             effectAliases: boundaryEffectAliases,
             root: '/app/main.lm',
             modules: {
-                '/app/Console.lm': `type Console := {}
+                '/app/Console.lm': `type Console = {}
 impl Console {
     alias Error = [OutputFailed]
     line :: () ={Error, !Stdout}> ()

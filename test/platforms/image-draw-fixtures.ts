@@ -1,6 +1,6 @@
 // The imageDraw application shared by the native and browser conformance tests.
 
-export const MODE = `type Mode := [
+export const MODE = `type Mode = [
     /// Checkerboard tiles.
     Blocks
     /// Diagonal stripes.
@@ -15,7 +15,7 @@ impl Mode {
 export const SETTINGS = `import ./Mode
 import pf.Rgb
 
-type Settings := {
+type Settings = {
     /// Canvas background.
     background: Rgb,
     /// Canvas foreground.

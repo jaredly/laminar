@@ -25,7 +25,7 @@ import { construct } from '@/src/runtime-values.ts';
 import { goNativeTarget } from '../boundary/helpers.ts';
 import { checkedEntry } from '../backend/checked-entry.ts';
 
-const consoleModule = `type Console := {}
+const consoleModule = `type Console = {}
 impl Console {
     effect Stdout
     effect Stdin
@@ -40,7 +40,7 @@ impl Console {
 
 const fileModule = `import Console
 
-type File := {}
+type File = {}
 impl File {
     effect Read
     effect Write
@@ -52,7 +52,7 @@ impl File {
     hosted writeBytes :: (String, Vector(U8)) ={Console.Error, !Write}> ()
 }`;
 
-const randomModule = `type Random := {}
+const randomModule = `type Random = {}
 impl Random {
     effect Draw
 
@@ -64,14 +64,14 @@ impl Random {
 /**
  * Scheduler services mirror the ownership signatures used by the runtime templates.
  */
-const taskModule = `type Task := {}
+const taskModule = `type Task = {}
 impl Task {
     effect Spawn
 
     hosted spawn :: (mut () ={!e}> mut ()) ={![Spawn, ...e]}> mut ()
 }`;
 
-const channelModule = `type Channel := {}
+const channelModule = `type Channel = {}
 impl Channel {
     effect Channel
 
@@ -80,7 +80,7 @@ impl Channel {
     hosted recv :: (Chan(a)) ={!Channel}> mut a
 }`;
 
-const clockModule = `type Clock := {}
+const clockModule = `type Clock = {}
 impl Clock {
     effect Sleep
 
@@ -94,7 +94,7 @@ impl Clock {
  */
 const networkModule = `import Console
 
-type Network := {}
+type Network = {}
 impl Network {
     effect Network
 

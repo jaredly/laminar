@@ -42,7 +42,7 @@ test('all prefixes and middle edits preserve bounded lossless raw source', () =>
     const programs = [
         'fn greet(name: String) { "hello \\n ${name}!" }\n// end',
         "fn f(a, b) { match a {\nA -> '💥'\nB -> 12.34\n} }",
-        'type Box(a) := { value: a }\nfn f(x) { /* comment */ x.value }',
+        'type Box(a) = { value: a }\nfn f(x) { /* comment */ x.value }',
     ];
     for (const program of programs) {
         for (let i = 0; i <= program.length; i++) bounded(program.slice(0, i));
@@ -89,7 +89,7 @@ test('context roles do not color an arbitrary identifier as a declaration', () =
     expect(roles('greet(name)')).toContainEqual(['greet', 'identifier']);
     expect(roles('fn f(x: Int) { x }')).toContainEqual(['Int', 'type']);
     expect(roles('fn f(x: Int) { x }')).toContainEqual(['x', 'parameter-declaration']);
-    expect(roles('type Box := { value: Int }')).toContainEqual(['value', 'field']);
+    expect(roles('type Box = { value: Int }')).toContainEqual(['value', 'field']);
 });
 
 test('highlighting remains independent of AST actions, including action-rejected syntax', () => {
@@ -111,7 +111,7 @@ test('highlighting remains independent of AST actions, including action-rejected
 });
 
 test('complete evaluator alternatives agree with strict pattern order on valid examples', () => {
-    for (const source of ['fn f(x) { x }', 'type T := Int', 'fn f(x) { x + 1 }']) {
+    for (const source of ['fn f(x) { x }', 'type T = Int', 'fn f(x) { x + 1 }']) {
         const result = captureSyntax(syntax, readLines(source).nodes);
         expect(result.complete).toBe(true);
         expect(result.captures.length).toBeGreaterThan(0);
@@ -155,7 +155,7 @@ test('recognized boolean spellings get grammar labels without coloring names con
 
 test('`impl` and `const` are keywords where they start an item, and nowhere else', () => {
     const source =
-        'type N := Int\nimpl N {\n    const one = 1\n    type R := {n: N.R}\n    impl R {}\n}\nconst two = 2';
+        'type N = Int\nimpl N {\n    const one = 1\n    type R = {n: N.R}\n    impl R {}\n}\nconst two = 2';
     const found = roles(source);
     expect(highlightSource(source).grammarComplete).toBe(true);
     expect(found.filter(([text]) => text === 'impl')).toEqual([

@@ -100,7 +100,7 @@ describe('self calls that stay calls on Wasm', () => {
         ],
         [
             'it has a value to drop afterwards',
-            dual(`type Term := [Num(Int), Named(String, Term)]
+            dual(`type Term = [Num(Int), Named(String, Term)]
 fn strip(term) {
     match term {
         Term.Named(_, inner) -> { let owned = inner

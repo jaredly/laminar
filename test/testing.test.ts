@@ -147,7 +147,7 @@ test "b" {
     });
 
     it('rejects throwing panic while a linear value is live', () => {
-        const source = `type linear Conn := Int
+        const source = `type linear Conn = Int
 fn close(mut c) { match c { Conn.(_) -> () } }
 fn replace(mut ~x, f) {
     panic("first")
@@ -312,11 +312,11 @@ describe('rejects', () => {
 
     it('keeps what its items declare to itself', () => {
         const source = `rejects "unbound-name" {
-    type Shape := [Square(Float)]
+    type Shape = [Square(Float)]
     fn hidden() { 1 }
     { nope }
 }
-type Shape := [Square(String)]
+type Shape = [Square(String)]
 fn hidden() { "mine" }
 test "a" { assertEqual(hidden(), "mine") }`;
         expect(outcomes(source)).toEqual(['rejects unbound-name (line 1): ok', 'a: ok']);
@@ -339,7 +339,7 @@ fn built() { base() }`;
 
     it('has the mode of its file', () => {
         const block =
-            'rejects "linear-unconsumed" {\n    type linear C := Float\n    fn f() {\n        let mut c = C.(1)\n        ()\n    }\n}';
+            'rejects "linear-unconsumed" {\n    type linear C = Float\n    fn f() {\n        let mut c = C.(1)\n        ()\n    }\n}';
         expect(runTests(block)[0]!.failure).toBeUndefined();
     });
 

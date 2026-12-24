@@ -329,7 +329,7 @@ go()`,
     ],
     [
         'a union with an unused needs row',
-        `type Job(e) := [Job(() ={e, ![]}> Int)]
+        `type Job(e) = [Job(() ={e, ![]}> Int)]
 fn run(j) { match j { Job.Job(f) -> f() } }
 fn one() { 1 }
 run(Job.Job(one))`,
@@ -337,7 +337,7 @@ run(Job.Job(one))`,
     ],
     [
         'a union with a needy function',
-        `type Job(e) := [Job(() ={e, ![]}> Int)]
+        `type Job(e) = [Job(() ={e, ![]}> Int)]
 fn run(j) { match j { Job.Job(f) -> f() } }
 fn needy() { #a + 0 }
 {

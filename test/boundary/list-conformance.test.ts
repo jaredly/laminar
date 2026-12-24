@@ -84,7 +84,7 @@ const FOUND = '[Found(String), Missing]';
 // A checked-error payload uses `Vector(String)` because `List` is not nameable inside a `type`
 // alias (a language limitation unrelated to the boundary); the wire form is the same list.
 const CORPUS = `alias HostError = [Broken(String), Listed(Vector(String))]
-type Lookup := {}
+type Lookup = {}
 impl Lookup {
     search :: (mut String) ={HostError}> mut List(${ROW})
     fn search(mut key) { [] }

@@ -399,7 +399,7 @@ describe('checked compilation', () => {
         expect(printScheme(checker.definitions.get('f')!)).toBe(
             '(mut a) ={![]}> mut () where Droppable(a)',
         );
-        const decl = parse('type linear Fd := Float')[0]!;
+        const decl = parse('type linear Fd = Float')[0]!;
         if (decl.type !== 'nominal') throw Error('Expected a type');
         checker.addType(decl);
         rejects('f(Fd.(1))', 'linear-unconsumed', checker);
@@ -555,7 +555,7 @@ describe('type declarations', () => {
             expect((e as CompileError).code).toBe(code);
         }
     };
-    const direction = `type Direction := [Higher, Lower]`;
+    const direction = `type Direction = [Higher, Lower]`;
     it('introduces nominal unions whose constructors build and match the union', () => {
         expect(
             definition(
@@ -588,7 +588,7 @@ pick(2)`,
         );
     });
     it('supports parameterized and recursive unions', () => {
-        const tree = `type Tree(a) := [Leaf, Node(Tree(a), a, Tree(a))]`;
+        const tree = `type Tree(a) = [Leaf, Node(Tree(a), a, Tree(a))]`;
         expect(definition(`${tree}\nfn single(x) Tree.Node(Leaf, x, Leaf)`, 'single')).toBe(
             '(a) ={![]}> Tree(a) where Copyable(a)',
         );
@@ -615,10 +615,10 @@ fn inc(mut ~x) {x := x + 1}`,
     it('rejects malformed declarations and uses', () => {
         rejectsFile('alias t = (a, Float)', 'unknown-type');
         rejectsFile('alias t = List(t)', 'recursive-alias');
-        rejectsFile('type T := [A(b)]', 'unknown-type');
+        rejectsFile('type T = [A(b)]', 'unknown-type');
         rejectsFile('alias t(a, a) = a', 'duplicate-type-parameter');
         rejectsFile('alias Float = Bool', 'duplicate-type');
-        rejectsFile('type Other := [Higher, Higher]', 'duplicate-case');
+        rejectsFile('type Other = [Higher, Higher]', 'duplicate-case');
         rejectsFile(
             'alias pair(a, b) = (a, b)\nf :: (mut pair(Float)) => mut Float\nfn f(mut x) 1',
             'type-arity',

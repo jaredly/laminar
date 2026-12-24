@@ -140,7 +140,7 @@ export type TypeDecl =
           linear?: boolean;
           opaque?: boolean;
       }
-    /** `type Name := Backing`: a new type that wraps its backing type. */
+    /** `type Name = Backing`: a new type that wraps its backing type. */
     | {
           type: 'nominal';
           name: Id;

@@ -28,8 +28,8 @@ a(300, 0)`,
         ],
         [
             'alternating recursive records and unions',
-            `type Node := {value: Int, next: Link}
-type Link := [End, To(Node)]
+            `type Node = {value: Int, next: Link}
+type Link = [End, To(Node)]
 fn chain(mut n) { if dup(~n) == 0 then Link.End else linked(n) }
 fn linked(mut n) { Link.To(Node.{value: dup(~n), next: chain(n - 1)}) }
 fn sum(mut link) {
@@ -48,8 +48,8 @@ sum(chain(100))`,
         ],
         [
             'a recursive family with shared tag names',
-            `type Expr := [Leaf(Int), Node(List(Stmt))]
-type Stmt := [Leaf(String), Node(Expr, Expr)]
+            `type Expr = [Leaf(Int), Node(List(Stmt))]
+type Stmt = [Leaf(String), Node(Expr, Expr)]
 fn expr(mut e) {
     match e {
         mut Expr.Leaf(n) -> n
@@ -76,8 +76,8 @@ expr(Expr.Node([
         ],
         [
             'generic members at two types',
-            `type Tree(a) := [Branch(a, Forest(a))]
-type Forest(a) := [Empty, More(Tree(a), Forest(a))]
+            `type Tree(a) = [Branch(a, Forest(a))]
+type Forest(a) = [Empty, More(Tree(a), Forest(a))]
 fn count(mut tree) {
     match tree {
         mut Tree.Branch(_, forest) -> 1 + counts(forest)
@@ -146,8 +146,8 @@ fn wrapped(mut n) {
         ],
         [
             'cleanup of a throw across the cycle',
-            `type Node := {name: String, next: Link}
-type Link := [End, To(Node)]
+            `type Node = {name: String, next: Link}
+type Link = [End, To(Node)]
 fn build(mut n) { if dup(~n) == 0 then throw Done([:"deep":]) else wrap(n) }
 fn wrap(mut n) {
     let mut held = Link.To(Node.{name: "kept", next: Link.End})
@@ -192,8 +192,8 @@ fn check(mut n) { if dup(~n) == 2 then throw Low([:"two":]) else () }
         ],
         [
             'narrowing a recursive family and rebuilding it',
-            `type Term := [Num(Int), Group(Terms), Named(String, Term)]
-type Terms := [Nil, Cons(Term, Terms)]
+            `type Term = [Num(Int), Group(Terms), Named(String, Term)]
+type Terms = [Nil, Cons(Term, Terms)]
 fn strip(mut term) {
     match term {
         mut Term.Named(_, inner) -> strip(inner)
@@ -225,7 +225,7 @@ total(strip(Term.Named("a", Term.Group(Cons(Num(1), Cons(Named("b", Num(2)), Nil
         ],
         [
             'a `...rest` arm that takes a recursive type apart, and a throw',
-            `type Term := [Num(Int), Pair(Term, Term), Bad(List(Term))]
+            `type Term = [Num(Int), Pair(Term, Term), Bad(List(Term))]
 fn value(mut term) {
     match term {
         mut Term.Num(n) -> n

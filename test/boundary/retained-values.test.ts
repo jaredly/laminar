@@ -47,15 +47,15 @@ import { cNativeTarget, goNativeTarget } from './helpers.ts';
 // ---------------------------------------------------------------------------------------------
 
 const MODULE = `alias Err = [Bad(String)]
-type Probe := {}
+type Probe = {}
 impl Probe {
-    type Id := {n: Int}
-    type Tag := {n: Int}
-    type Msg := [Add(String), Done, Remove(Int)]
-    type Node(m) := [Text(String), Column(List(Node(m))), Button(String, m)]
-    type opaque Token := String
-    type Model := {items: Vector(Int), tags: List(String), note: Option(String), pair: (Int, String), raw: Vector(U8)}
-    type Step := {status: Int, model: Model, view: Node(Msg)}
+    type Id = {n: Int}
+    type Tag = {n: Int}
+    type Msg = [Add(String), Done, Remove(Int)]
+    type Node(m) = [Text(String), Column(List(Node(m))), Button(String, m)]
+    type opaque Token = String
+    type Model = {items: Vector(Int), tags: List(String), note: Option(String), pair: (Int, String), raw: Vector(U8)}
+    type Step = {status: Int, model: Model, view: Node(Msg)}
     step :: (Model, Msg) => Step
     fn step(m, g) { Step.{status: 0, model: m, view: Text("x")} }
     take :: (mut Model) => Int
@@ -107,10 +107,10 @@ appFail :: (Probe.Model) => [Ok(Probe.Step), Bad(String)]
 fn appFail(m) { try { Ok(Probe.fail(m)) } catch { Bad(e) -> Bad(e) } }
 `;
 /** One hosted operation and one wrapper over `Node(Msg)`. A hosted impl must be all hosted. */
-const SMALL_MODULE = `type Probe := {}
+const SMALL_MODULE = `type Probe = {}
 impl Probe {
-    type Msg := [Add(String), Done, Remove(Int)]
-    type Node(m) := [Text(String), Column(List(Node(m))), Button(String, m)]
+    type Msg = [Add(String), Done, Remove(Int)]
+    type Node(m) = [Text(String), Column(List(Node(m))), Button(String, m)]
     view :: (Node(Msg)) => Node(Msg)
     fn view(n) { n }
 }
@@ -120,7 +120,7 @@ fn appView(n) { Probe.view(n) }
 const SMALL = { module: SMALL_MODULE, hosted: ['view'], exports: ['appView'] } as const;
 /** A module whose only hosted operation is `op` and whose only wrapper is `wrap`. */
 const single = (types: string, op: string, wrap: string, name: string) => ({
-    module: `type Probe := {}
+    module: `type Probe = {}
 impl Probe {
 ${types}
     ${op}
@@ -137,7 +137,7 @@ const PAIR = single(
     'pair',
 );
 const TOKEN = single(
-    '    type opaque Token := String',
+    '    type opaque Token = String',
     'token :: (Token) => Token\n    fn token(t) { t }',
     'appToken :: (Probe.Token) => Probe.Token\nfn appToken(t) { Probe.token(t) }',
     'token',
@@ -626,11 +626,11 @@ describe('reference interface conventions and fingerprints', () => {
         const print = (module: string) =>
             validated({ module, hosted: ['f'], exports: ['g'] }).abiFingerprint;
         const base = (type: string, mode = '') =>
-            `type Probe := {}
+            `type Probe = {}
 impl Probe {
-    type A := {n: Int}
-    type B := {n: Int}
-    type Q := {items: ${type}}
+    type A = {n: Int}
+    type B = {n: Int}
+    type Q = {items: ${type}}
     f :: (${mode}${type === 'A' ? 'A' : 'Q'}) => Int
     fn f(${mode ? 'mut ' : ''}x) { 0 }
 }
@@ -639,10 +639,10 @@ fn g(${mode ? 'mut ' : ''}x) { Probe.f(x) }
 `;
         // Two nominal records with the same layout are different types.
         const sameLayout = (name: string) =>
-            `type Probe := {}
+            `type Probe = {}
 impl Probe {
-    type A := {n: Int}
-    type B := {n: Int}
+    type A = {n: Int}
+    type B = {n: Int}
     f :: (${name}) => Int
     fn f(x) { 0 }
 }
@@ -727,14 +727,14 @@ describe('reference interface is unavailable where it cannot exist', () => {
 });
 
 describe('reference interface keeps refusing signatures it cannot bridge', () => {
-    const PRELUDE = `type Pt := {x: Int, y: Int}
-type Bag := {name: String, nums: Vector(Int)}
+    const PRELUDE = `type Pt = {x: Int, y: Int}
+type Bag = {name: String, nums: Vector(Int)}
 `;
     /** Outcome of an exported wrapper `f` (or a hosted operation `f` behind a wrapper). */
     function outcome(source: string, hosted: boolean, abi: number): string[] {
         const inside = hosted ? `${PRELUDE}${source}`.replace(/^(?=.)/gm, '    ') + '\n' : '';
         const outside = hosted ? 'viaHost :: (Int) => Int\nfn viaHost(n) { n }\n' : source;
-        const module = `type Probe := {}\nimpl Probe {\n${inside}}\n${hosted ? '' : PRELUDE}${outside}`;
+        const module = `type Probe = {}\nimpl Probe {\n${inside}}\n${hosted ? '' : PRELUDE}${outside}`;
         return codes({
             module,
             abi,
@@ -807,9 +807,9 @@ type Bag := {name: String, nums: Vector(Int)}
     });
 
     it('reports an unproductive recursive type as before', () => {
-        const module = `type Probe := {}
+        const module = `type Probe = {}
 impl Probe {
-    type Loop := [Only(Loop)]
+    type Loop = [Only(Loop)]
     f :: (Loop) => Int
     fn f(l) { 1 }
 }

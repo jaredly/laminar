@@ -24,7 +24,7 @@ const rejected = [
     'match "a" { "a" -> 1 }',
     "match 'a' { 'a' -> 1 }",
     'match 0.0 { 0.0 -> 1 }',
-    'type Tree := [Leaf(Bool), Node(Tree, Tree)]\nfn f(mut t) {match t {Leaf(true) -> 1\n Node(_,_) -> 2}}',
+    'type Tree = [Leaf(Bool), Node(Tree, Tree)]\nfn f(mut t) {match t {Leaf(true) -> 1\n Node(_,_) -> 2}}',
     'match Some((true, false)) {Some((true, true)) -> 1\n Some((false, false)) -> 2\n None -> 3}',
 ];
 for (const source of rejected)
@@ -47,7 +47,7 @@ const accepted: [string, number][] = [
         'fn count(mut xs) {match xs {[] -> 0\n mut [_, ...rest] -> 1 + count(rest)}}\n count([true, false])',
         2,
     ],
-    ['type Box(a) := [Box(a)]\n fn f(mut Box.Box(x)) {x}\n f(Box.Box(3))', 3],
+    ['type Box(a) = [Box(a)]\n fn f(mut Box.Box(x)) {x}\n f(Box.Box(3))', 3],
     ['match -0.0 {0.0 -> 3\n _ -> 4}', 3],
 
     ['match false { true -> 1\n false -> 2 }', 2],
@@ -58,7 +58,7 @@ const accepted: [string, number][] = [
         2,
     ],
     [
-        'type Tree := [Leaf(Bool), Node(Tree, Tree)]\nfn f(mut t) {match t { Leaf(true) -> 1\n Leaf(false) -> 2\n Node(_,_) -> 3 }}\nf(Leaf(true))',
+        'type Tree = [Leaf(Bool), Node(Tree, Tree)]\nfn f(mut t) {match t { Leaf(true) -> 1\n Leaf(false) -> 2\n Node(_,_) -> 3 }}\nf(Leaf(true))',
         1,
     ],
     ['try { throw A(false) } catch { A(true) -> 1\n A(false) -> 2 }', 2],

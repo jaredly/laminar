@@ -165,9 +165,9 @@ describe('throws: throw', () => {
     });
     it('takes only structural unions', () => {
         expect(code('fn f() { throw 1 }')).toBe('throw-not-union');
-        expect(code('type E := [Gone]\nfn f() { throw E.Gone }')).toBe('throw-not-union');
-        expect(code('type E := [Gone]\nfn f() { throw Gone }')).toBe('accepted');
-        expect(code('type E := [Gone]\nfn f() { throw Failed(Gone) }')).toBe('accepted');
+        expect(code('type E = [Gone]\nfn f() { throw E.Gone }')).toBe('throw-not-union');
+        expect(code('type E = [Gone]\nfn f() { throw Gone }')).toBe('accepted');
+        expect(code('type E = [Gone]\nfn f() { throw Failed(Gone) }')).toBe('accepted');
     });
     it('gives one name one payload', () => {
         expect(code('fn f(x) { if x then throw A(1) else throw A("a") }')).toBe('type-mismatch');
@@ -270,7 +270,7 @@ describe('throws: try and catch', () => {
     });
 });
 
-const conn = `type linear Conn := Int
+const conn = `type linear Conn = Int
 fn finish(mut c) {
     match c {
         Conn.(_) -> ()
@@ -352,7 +352,7 @@ fn go() {
     }
 }`;
         expect(rule(source)).toBe('accepted');
-        const hole = `type Box := Int
+        const hole = `type Box = Int
 fn f(mut ~box) {
     match ~box {
         Box.(n) -> {
@@ -580,8 +580,8 @@ describe('throws: a callback that must throw nothing says why', () => {
 
 describe('throws: declared unions', () => {
     it('takes what a function it holds throws as a parameter, alone', () => {
-        expect(code('type Job(x) := [Job(() ={[...x], ![]}> Int)]\n1')).toBe('accepted');
-        expect(code('type Job(x) := [Job(() ={[Extra, ...x], ![]}> Int)]\n1')).toBe(
+        expect(code('type Job(x) = [Job(() ={[...x], ![]}> Int)]\n1')).toBe('accepted');
+        expect(code('type Job(x) = [Job(() ={[Extra, ...x], ![]}> Int)]\n1')).toBe(
             'open-throws-in-union',
         );
     });

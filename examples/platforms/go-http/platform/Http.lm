@@ -8,7 +8,7 @@
 // header lookup, failure responses). They are quadratic in the length of the text they build, which
 // is fine for the small bodies a handler shapes as text; a handler that moves large bodies passes
 // the bytes through untouched.
-type Http := []
+type Http = []
 
 impl Http {
     alias Request = {

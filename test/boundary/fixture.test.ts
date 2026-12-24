@@ -157,7 +157,7 @@ describe('boundary fixture', () => {
 
     it('keeps effects, ownership and error metadata in the validated description', () => {
         const console = `alias ReadError = [NotFound(Int), Bad({msg: String}), Empty]
-type Console := {}
+type Console = {}
 impl Console {
     read :: (mut Int) ={ReadError, !Stdout}> mut String
     fn read(mut n) { "" }
@@ -194,10 +194,10 @@ fn main() {
     });
 
     it('accepts nested nominal records and preserves aliases as one nominal identity', () => {
-        const console = `type Console := {}
+        const console = `type Console = {}
 impl Console {
-    type Inner := { s: String }
-    type Outer := { n: U32, i: Inner }
+    type Inner = { s: String }
+    type Outer = { n: U32, i: Inner }
     alias Alias = Outer
     echo :: (mut Outer) => mut Outer
     fn echo(mut o) { o }
@@ -267,10 +267,10 @@ fn main() {
     it('keeps distinct nominal identities even when their shapes match', () => {
         const fixture = buildFixture({
             modules: {
-                '/app/Console.lm': `type Console := {}
+                '/app/Console.lm': `type Console = {}
 impl Console {
-    type A := { x: Int }
-    type B := { x: Int }
+    type A = { x: Int }
+    type B = { x: Int }
     a :: (mut A) => mut A
     fn a(mut value) { value }
     b :: (mut B) => mut B
@@ -373,9 +373,9 @@ fn main() { () }
     it('rejects recursive nominal records even when nested under an alias', () => {
         const fixture = buildFixture({
             modules: {
-                '/app/Console.lm': `type Console := {}
+                '/app/Console.lm': `type Console = {}
 impl Console {
-    type Node := { next: Node }
+    type Node = { next: Node }
     node :: (mut Node) => mut Node
     fn node(mut n) { n }
 }`,
@@ -397,9 +397,9 @@ fn main() { () }
     it('requires checked wire wrappers for opaque transfers even with caller authority', () => {
         const fixture = buildFixture({
             modules: {
-                '/app/Console.lm': `type Console := {}
+                '/app/Console.lm': `type Console = {}
 impl Console {
-    type opaque Secret := { x: Int }
+    type opaque Secret = { x: Int }
     id :: (mut Secret) => mut Secret
     fn id(mut s) { s }
 }`,
@@ -523,7 +523,7 @@ fn main() { () }
     it('reports missing operations even when the program never calls them', () => {
         const fixture = buildFixture({
             modules: {
-                '/app/Console.lm': `type Console := {}
+                '/app/Console.lm': `type Console = {}
 impl Console {
     line :: (mut String) ={!Stdout}> mut ()
     fn line(mut text) { () }
@@ -676,7 +676,7 @@ fn main() { Console.line("hi") }
     it('rejects a reachable operation carrying a caller-declared suspending effect', () => {
         const fixture = buildFixture({
             modules: {
-                '/app/Console.lm': `type Console := {}
+                '/app/Console.lm': `type Console = {}
 impl Console {
     wait :: () ={!Sleep}> mut ()
     fn wait() { () }

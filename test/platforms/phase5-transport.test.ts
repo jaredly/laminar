@@ -454,7 +454,7 @@ exposes []
     writeFileSync(join(root, 'pf/host/ts/driver.ts'), 'export const probe = 0;\n');
     writeFileSync(
         join(root, 'app/Settings.lm'),
-        'type opaque Settings := {title: String, width: U8}\nimpl Settings { derive schema }\n',
+        'type opaque Settings = {title: String, width: U8}\nimpl Settings { derive schema }\n',
     );
     const file = join(root, 'app/main.lm');
     writeFileSync(

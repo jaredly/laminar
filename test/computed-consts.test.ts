@@ -109,7 +109,7 @@ const sibling = [1, 2]
 fn other() { ${unrelated} }
 joined`;
             const options = moduleOptions({
-                '/app/Limits.lm': `type Limits := []
+                '/app/Limits.lm': `type Limits = []
 impl Limits { const scale = ${scale} }`,
             });
             const warm = settling(expected, () => checkSource(source, { ...options, session }));
@@ -219,8 +219,8 @@ const nothing = ()`);
     });
 
     it('keeps nested aggregates with their labels, constructors and tags', () => {
-        const v = values(`type Point := {x: Int, y: Int}
-type Shape := [Dot(Point), Empty]
+        const v = values(`type Point = {x: Int, y: Int}
+type Shape = [Dot(Point), Empty]
 const point = Point.{y: 2, x: 1}
 const shape = Shape.Dot(point)
 const record = {name: "n", items: [: 1, 2 :], more: [(1, 'c')]}
@@ -471,7 +471,7 @@ const a = 1`;
     });
 
     it('stops at a value nested too deeply to keep', () => {
-        const source = `type Chain := [End, Link(Chain)]
+        const source = `type Chain = [End, Link(Chain)]
 fn chain(n: Int) {
     if n == 0 then Chain.End else Chain.Link(chain(n - 1))
 }
@@ -1167,7 +1167,7 @@ describe('reading constants from other places', () => {
     it('reads a constant of an imported module, which may refer forward', () => {
         // A module's constants are its type's, so the module declares that type.
         const files = {
-            '/app/Limits.lm': `type Limits := []
+            '/app/Limits.lm': `type Limits = []
 impl Limits {
     const top = scale * 2
     const scale = 5
@@ -1183,7 +1183,7 @@ test "imported" {
 
     it('stops a compilation at a failing constant of an imported module, unread', () => {
         const files = {
-            '/app/Bad.lm': 'type Bad := []\nimpl Bad { const broken = 1 / 0 }\n',
+            '/app/Bad.lm': 'type Bad = []\nimpl Bad { const broken = 1 / 0 }\n',
         };
         const found = refusals('import Bad\nfn f() 1', {
             ...moduleOptions(files),
@@ -1203,7 +1203,7 @@ test "imported" {
 });
 
 describe('mutating constants through aliases and projections', () => {
-    const r = `type R := {items: Vector(Int)}
+    const r = `type R = {items: Vector(Int)}
 const r = R.{items: [: 1 :]}`;
     const cases: [string, string, string[]][] = [
         [
@@ -1253,7 +1253,7 @@ const r = R.{items: [: 1 :]}`;
         });
 
     it('keeps the value for later reads after a scope has copied and changed it', () => {
-        const source = `type R := {items: Vector(Int)}
+        const source = `type R = {items: Vector(Int)}
 const r = R.{items: [: 1, 2 :]}
 fn scoped() {
     let total = {

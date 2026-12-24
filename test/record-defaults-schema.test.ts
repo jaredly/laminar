@@ -29,18 +29,18 @@ const codes = (text: string, files: Record<string, string> = {}) => {
     }
 };
 
-const defaultsModule = `type Mode := [Compact, Full]
+const defaultsModule = `type Mode = [Compact, Full]
 impl Mode { derive schema }
 
-type UserId := Int
+type UserId = Int
 impl UserId { derive schema }
 
-type Inner := {level: U8, enabled: Bool = true}
+type Inner = {level: U8, enabled: Bool = true}
 impl Inner { derive schema }
 
 alias Coord = Inner
 
-type opaque Settings := {
+type opaque Settings = {
     title: String = "Untitled",
     width: U32 = 800,
     ratio: Float = -0.0,
@@ -242,7 +242,7 @@ describe('record defaults: descriptor and publication', () => {
     });
 
     it('covers integer extrema and wrapper defaults', () => {
-        const module = `type opaque Nums := {
+        const module = `type opaque Nums = {
     u8max: U8 = 255,
     u32max: U32 = 4294967295,
     u64max: U64 = 18446744073709551615,
@@ -270,7 +270,7 @@ impl Nums {
 });
 
 describe('record defaults: unsupported schema defaults', () => {
-    const enumModule = `type E := [A, B]
+    const enumModule = `type E = [A, B]
 impl E { derive schema }
 `;
 
@@ -278,7 +278,7 @@ impl E { derive schema }
         const found = codes('import X\n1', {
             '/app/E.lm': enumModule,
             '/app/X.lm': `import E
-type opaque X := {e: E = E.A}
+type opaque X = {e: E = E.A}
 impl X { derive schema }
 `,
         });
@@ -297,7 +297,7 @@ impl X { derive schema }
             {
                 '/app/E.lm': enumModule,
                 '/app/X.lm': `import E
-type opaque X := {e: Option(E) = None}
+type opaque X = {e: Option(E) = None}
 impl X {
     derive schema
     fn isNone(value: X): Bool {

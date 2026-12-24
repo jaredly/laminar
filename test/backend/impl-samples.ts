@@ -13,7 +13,7 @@ export const implSamples: {
     [
         [
             'members and nested members',
-            `type Point := {x: Int, y: Int}
+            `type Point = {x: Int, y: Int}
 impl Point {
     add :: (mut Point, mut Point) => mut Point
     fn add(mut a, mut b) {
@@ -22,7 +22,7 @@ impl Point {
         Point.{x: (x + x2), y: (y + y2)}
     }
     fn shifted(mut p) { add(p, Point.{x: 1, y: 1}) }
-    type Bounds := {low: Point, high: Point}
+    type Bounds = {low: Point, high: Point}
     impl Bounds {
         fn at(mut p: Point) { Bounds.{low: shifted(dup(~p)), high: add(dup(~p), p)} }
         fn width(mut b) {
@@ -40,13 +40,13 @@ impl Point {
         [
             // The result holds the constructors of nested wrappers, whose tags have dots.
             'values of nested types as the result',
-            `type G := Int
+            `type G = Int
 impl G {
-    type R := {name: String, tail: G.U}
-    type U := [Stop, More(G.R)]
-    type Id := String
+    type R = {name: String, tail: G.U}
+    type U = [Stop, More(G.R)]
+    type Id = String
     impl R {
-        type Deep := (String, G.Id)
+        type Deep = (String, G.Id)
         fn deep(mut s) { Deep.((s, Id.("in"))) }
     }
     fn make(mut name) { R.{name: name, tail: U.More(R.{name: "second", tail: U.Stop})} }
@@ -92,7 +92,7 @@ impl G {
         ],
         [
             'recursion across the edge of the block',
-            `type Walk := Int
+            `type Walk = Int
 fn odd(mut n, mut seen) { if dup(~n) == 0 then (false, seen) else Walk.even(n - 1, ["odd", ...seen]) }
 impl Walk {
     fn even(mut n, mut seen) { if dup(~n) == 0 then (true, seen) else odd(n - 1, ["even", ...seen]) }
@@ -115,7 +115,7 @@ fn length(mut items) {
         ],
         [
             'members as closure values',
-            `type Math := Int
+            `type Math = Int
 impl Math {
     fn unit() { "!" }
     fn shout(mut s) { "\${s}\${unit()}" }
@@ -142,7 +142,7 @@ impl Math {
         ],
         [
             'a member that returns a lens',
-            `type Cell := {name: String, count: Int}
+            `type Cell = {name: String, count: Int}
 impl Cell {
     fn first(mut ~(a, b)) ~a
     fn pick(mut ~(a, b), mut left) ~{match left {true -> a; false -> b}}
@@ -160,11 +160,11 @@ impl Cell {
         ],
         [
             'nested recursive types and functions',
-            `type Ast := Int
+            `type Ast = Int
 impl Ast {
-    type Expr := [Num(Int), Block(List(Ast.Stmt)), Named(Ast.Name, Ast.Expr)]
-    type Stmt := [Bind(String, Ast.Expr), Run(Ast.Expr)]
-    type Name := String
+    type Expr = [Num(Int), Block(List(Ast.Stmt)), Named(Ast.Name, Ast.Expr)]
+    type Stmt = [Bind(String, Ast.Expr), Run(Ast.Expr)]
+    type Name = String
     fn expr(mut e) {
         match e {
             mut Expr.Num(n) -> n
@@ -190,9 +190,9 @@ impl Ast {
             mut other -> other
         }
     }
-    type Tree(a) := [Leaf, Node(Tree.Branch(a))]
+    type Tree(a) = [Leaf, Node(Tree.Branch(a))]
     impl Tree {
-        type Branch(a) := {left: Ast.Tree(a), value: a, right: Ast.Tree(a)}
+        type Branch(a) = {left: Ast.Tree(a), value: a, right: Ast.Tree(a)}
         fn one(mut v) { Ast.Tree.Node(Branch.{left: Leaf, value: v, right: Leaf}) }
         fn size(mut t) {
             match t {
@@ -214,9 +214,9 @@ impl Ast {
         ],
         [
             'constants of each kind that allocates',
-            `type Entry := {key: String, tags: List(String)}
-type Shape := [Dot, Pair(Shape, Shape), Label(String)]
-type Id := String
+            `type Entry = {key: String, tags: List(String)}
+type Shape = [Dot, Pair(Shape, Shape), Label(String)]
+type Id = String
 const word = "word"
 const empty = ""
 const vector = [:"a", "b":]
@@ -269,7 +269,7 @@ const everything = (entry, shape, [shape, shape], id, maybe)
         [
             // Nothing keeps these, so each has to be released where it is dropped.
             'constants that are used and dropped',
-            `type N := Int
+            `type N = Int
 impl N {
     const names = [:"one", "two", "three":]
     const chain = ["a", "b"]
@@ -320,7 +320,7 @@ fn attempt() {
         ],
         [
             'constants in dual mode, shared by each use and copied to change',
-            `type Box := Vector(Int)
+            `type Box = Vector(Int)
 impl Box {
     start :: Vector(Int)
     const start = [:1, 2:]
@@ -348,14 +348,14 @@ impl Box {
         ],
         [
             'copies of constants dropped, matched and thrown in dual mode',
-            `type Shape := [Dot, Pair(Shape, Shape), Label(String)]
-type Store := Int
+            `type Shape = [Dot, Pair(Shape, Shape), Label(String)]
+type Store = Int
 impl Store {
     const shape = Shape.Pair(Shape.Label("a"), Shape.Pair(Dot, Shape.Label("bb")))
     const names = [:"x", "y":]
     const list = ["l", "m"]
     const all = {shape: shape, names: names, list: list}
-    type linear Ticket := Vector(Int)
+    type linear Ticket = Vector(Int)
     fn punch(mut t) {
         match t {
             mut Store.Ticket.(stubs) -> Vector.size(~stubs)
@@ -402,7 +402,7 @@ impl Store {
             `fn fib(n: Int) { if n < 2 then n else fib(n - 1) + fib(n - 2) }
 fn build(n: Int, acc) { if n == 0 then acc else build(n - 1, [fib(n), ...acc]) }
 fn total(xs) { match xs { [] -> 0; [x, ...rest] -> x + total(rest) } }
-type Cell := {name: String, score: Int}
+type Cell = {name: String, score: Int}
 const size = fib(15)
 const half = try { size / 2 } catch { _ -> 0 }
 const big = size * 1000003
@@ -450,7 +450,7 @@ fn rename(mut ~v) {
             // One object for the whole program: a copy changes without it, however often and
             // however deep, and what is read after is the value that was built.
             'a copy of a constant is its own, however deep, and the constant stays as it was',
-            `type Cell := {name: String, tags: Vector(String)}
+            `type Cell = {name: String, tags: Vector(String)}
 const grid = [:[:1, 2:], [:3:]:]
 const rec = {name: "n", cells: [:[:5, 6:]:]}
 const cells = [:Cell.{name: "a", tags: [:"x":]}, Cell.{name: "b", tags: [:"y", "z":]}:]
@@ -512,7 +512,7 @@ fn scribble(n) {
             // Each way a value is taken apart: by a pattern, through a closure, and by a throw
             // that carries one, leaving the constant the same for the read after.
             'a constant taken apart by patterns, closures and throws is whole for the next read',
-            `type Shape := [Dot, Pair(Shape, Shape), Label(String)]
+            `type Shape = [Dot, Pair(Shape, Shape), Label(String)]
 const shape = Shape.Pair(Shape.Label("l"), Shape.Pair(Dot, Shape.Label("r")))
 const pairs = [(1, "one"), (2, "two")]
 const fields = {first: [:"a", "b":], second: 7}
@@ -576,13 +576,13 @@ fn spin(n, total) {
         ],
         [
             'cases and fields spliced from nested types',
-            `type G := Int
+            `type G = Int
 impl G {
     alias Colors = [Red, Named(String)]
     alias Fields = {name: String}
 }
-type More := [Blue, ...G.Colors]
-type Wide := {size: Int, ...G.Fields}
+type More = [Blue, ...G.Colors]
+type Wide = {size: Int, ...G.Fields}
 fn show(mut c) {
     match c {
         More.Blue -> "blue"

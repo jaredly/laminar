@@ -1,4 +1,4 @@
-type Shape := [Square(Int)]
+type Shape = [Square(Int)]
 
 fn f() {
     match 1 {

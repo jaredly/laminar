@@ -117,7 +117,7 @@ function echoBoundary(): ValidatedBoundary {
     );
 }
 
-const CONSOLE_MODULE = (throws = false) => `type Console := {}
+const CONSOLE_MODULE = (throws = false) => `type Console = {}
 impl Console {
     ${throws ? 'alias OutputError = [OutputFailed]' : ''}
     line :: (String) ={${throws ? 'OutputError, ' : ''}!Stdout}> ()
@@ -147,7 +147,7 @@ function hostedBoundary(source = HOSTED_RUN, throws = false): ValidatedBoundary 
     );
 }
 
-const TWO_OPERATION_CONSOLE = `type Console := {}
+const TWO_OPERATION_CONSOLE = `type Console = {}
 impl Console {
     line :: (String) ={!Stdout}> ()
     fn line(text) { () }
@@ -1163,7 +1163,7 @@ describe('wasm-direct-node: generated loader codec vs bridge.ts (differential fu
 
 const COMPOUND_ROW = '{id: Int, tag: String}';
 const COMPOUND_SOURCE = `alias HostError = [Broken(String), Pair(Int, String), Plain]
-type Lookup := {}
+type Lookup = {}
 impl Lookup {
     sum :: (Vector(Int)) => Int
     fn sum(values) { 0 }
@@ -1583,7 +1583,7 @@ requires { main :: () ={Console.OutputError, !Console.Stdout}> () }
 exposes [Console, Driver]
 `;
 
-const CONSOLE_LM = `type Console := {}
+const CONSOLE_LM = `type Console = {}
 impl Console {
     effect Stdout
     alias OutputError = [OutputFailed]
@@ -1593,7 +1593,7 @@ impl Console {
 
 const DRIVER_LM = `import Console
 
-type Driver := {}
+type Driver = {}
 impl Driver {
     // The application callback is closed over by the linking wrapper.
     run :: (() ={Console.OutputError, !Console.Stdout}> ()) ={!Console.Stdout}> Int

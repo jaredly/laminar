@@ -6,11 +6,11 @@ import { gate } from './phase6-gate.ts';
 
 const code = (source: string) => lowerTs(checkSource(source)).code;
 const tagged =
-    'type Choice := [Left(Int), Right(Int)]\nfn choose(mut x) {match x {mut Left(n) -> n; mut Right(n) -> n}}\n(choose(Left(1)),choose(Right(2)))';
+    'type Choice = [Left(Int), Right(Int)]\nfn choose(mut x) {match x {mut Left(n) -> n; mut Right(n) -> n}}\n(choose(Left(1)),choose(Right(2)))';
 const strings =
     'fn choose(mut x) {match x {"a" -> 1; "b" -> 2; _ -> 3}}\n(choose("a"),choose("b"),choose("c"))';
 const guarded =
-    'type Choice := [Left(Int), Right(Int)]\nfn choose(mut x) {match x {Left(1) -> 10; mut Left(n) -> n; mut Right(n) -> n}}\n(choose(Left(1)),choose(Left(2)),choose(Right(3)))';
+    'type Choice = [Left(Int), Right(Int)]\nfn choose(mut x) {match x {Left(1) -> 10; mut Left(n) -> n; mut Right(n) -> n}}\n(choose(Left(1)),choose(Left(2)),choose(Right(3)))';
 
 test('Boolean and exhaustive tag/string matches have source-shaped control flow', () => {
     const boolean = code('fn choose(mut x) {if x then 1 else 2}\n(choose(true),choose(false))');
@@ -56,7 +56,7 @@ test('structured matches preserve guarded order, branch effects and deferred len
             },
             {
                 name: 'deferred focus lens',
-                source: 'type Box(a) := [Box(a)]\nfn first(mut ~x) ~{match ~x {Box((a,b)) -> a}}\n{let mut x = Box((1,2))\nfirst(~x) := 9\nx}',
+                source: 'type Box(a) = [Box(a)]\nfn first(mut ~x) ~{match ~x {Box((a,b)) -> a}}\n{let mut x = Box((1,2))\nfirst(~x) := 9\nx}',
             },
         ],
         'readability_stage5',

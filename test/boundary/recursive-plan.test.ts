@@ -37,7 +37,7 @@ import { buildFixture, validateFixture } from './helpers.ts';
 function boundaryOf(body: string, ops: readonly string[] = ['at']): ValidatedBoundary {
     const fixture = buildFixture({
         modules: {
-            '/app/Host.lm': `type Host := {}\nimpl Host {\n${body}\n}`,
+            '/app/Host.lm': `type Host = {}\nimpl Host {\n${body}\n}`,
             '/app/main.lm': `import Host\nfn main() { () }\n()`,
         },
         operations: ops.map((name) => ({
@@ -91,7 +91,7 @@ const unionByCases = (aggregates: readonly WireAggregatePlan[], cases: string) =
             entry.kind === 'union' && entry.cases.map((c) => c.name).join('|') === cases,
     )!;
 
-const TREE = `    type Tree := [Leaf(Int), Branch(List(Tree))]
+const TREE = `    type Tree = [Leaf(Int), Branch(List(Tree))]
     at :: (Tree) => Tree
     fn at(t) { t }`;
 
@@ -129,7 +129,7 @@ describe('recursive marshalling plan', () => {
     });
 
     it('plans direct recursion as a ref payload', () => {
-        const planned = plansOf(`    type Chain := [End, Link(Int, Chain)]
+        const planned = plansOf(`    type Chain = [End, Link(Int, Chain)]
     at :: (Chain) => Chain
     fn at(c) { c }`);
         const chain = union(signature(planned).parameters[0]!);
@@ -141,8 +141,8 @@ describe('recursive marshalling plan', () => {
     });
 
     it('makes mutually recursive nominals refs of each other, each defined once', () => {
-        const planned = plansOf(`    type A := [X, Y(B)]
-    type B := [Z, W(A)]
+        const planned = plansOf(`    type A = [X, Y(B)]
+    type B = [Z, W(A)]
     at :: (A) => B
     fn at(a) { Z }`);
         const a = union(signature(planned).parameters[0]!);
@@ -163,8 +163,8 @@ describe('recursive marshalling plan', () => {
     });
 
     it('plans a generic recursive sum with a concrete argument (Node(Msg))', () => {
-        const planned = plansOf(`    type Msg := [Add(String), Clear]
-    type Node(m) := [Text(String), Column(List(Node(m))), Button(String, m)]
+        const planned = plansOf(`    type Msg = [Add(String), Clear]
+    type Node(m) = [Text(String), Column(List(Node(m))), Button(String, m)]
     at :: (Node(Msg)) => Node(Msg)
     fn at(n) { n }`);
         const node = union(signature(planned).parameters[0]!);
@@ -176,7 +176,7 @@ describe('recursive marshalling plan', () => {
         expect(msg.cases.map((entry) => entry.name)).toEqual(['Add', 'Clear']);
         // Node(Msg) and Node(Int) are different recursive types, with different fingerprints.
         const other =
-            plansOf(`    type Node(m) := [Text(String), Column(List(Node(m))), Button(String, m)]
+            plansOf(`    type Node(m) = [Text(String), Column(List(Node(m))), Button(String, m)]
     at :: (Node(Int)) => Int
     fn at(n) { 1 }`);
         expect(union(signature(other).parameters[0]!).fingerprint).not.toBe(node.fingerprint);
@@ -188,7 +188,7 @@ describe('recursive marshalling plan', () => {
     });
 
     it('plans a recursive record through a list', () => {
-        const planned = plansOf(`    type Rose := {value: Int, kids: List(Rose)}
+        const planned = plansOf(`    type Rose = {value: Int, kids: List(Rose)}
     at :: (Rose) => Rose
     fn at(r) { r }`);
         const rose = signature(planned).parameters[0] as WireRecordPlan;
@@ -206,8 +206,8 @@ describe('recursive marshalling plan', () => {
     });
 
     it('expands a recursive nominal reached from outside its component, once', () => {
-        const planned = plansOf(`    type Tree := [Leaf(Int), Branch(List(Tree))]
-    type Wrap := {tree: Tree, count: Int}
+        const planned = plansOf(`    type Tree = [Leaf(Int), Branch(List(Tree))]
+    type Wrap = {tree: Tree, count: Int}
     at :: (Wrap) => List(Tree)
     fn at(w) { [] }`);
         const wrap = signature(planned).parameters[0] as WireRecordPlan;
@@ -231,8 +231,8 @@ describe('recursive marshalling plan', () => {
 
     it('defines a recursive nominal reached only through a ref, with its own list containers', () => {
         // `A` holds `B` by ref; `B` (never a signature position) holds a `Vector` of `A`.
-        const planned = plansOf(`    type A := [X, Y(B)]
-    type B := [Z, W(Vector(A))]
+        const planned = plansOf(`    type A = [X, Y(B)]
+    type B = [Z, W(Vector(A))]
     at :: (A) => ()
     fn at(a) { () }`);
         const a = union(signature(planned).parameters[0]!);
@@ -250,7 +250,7 @@ describe('recursive marshalling plan', () => {
 
     it('takes the definition from the first signature position that reaches the nominal', () => {
         const planned = plansOf(
-            `    type T := [Leaf, Branch(List(T), Vector(T))]
+            `    type T = [Leaf, Branch(List(T), Vector(T))]
     one :: (T) => ()
     fn one(t) { () }
     two :: (List(T), Vector(T)) => Vector(T)
@@ -274,10 +274,10 @@ describe('recursive marshalling plan', () => {
     });
 
     it('keeps every plan walk finite: the ref has no children', () => {
-        const planned = plansOf(`    type Tree := [Leaf(Int), Branch(List(Tree))]
-    type A := [X, Y(B), Q(Rose)]
-    type B := [Z, W(Vector(A))]
-    type Rose := {value: Int, kids: List(A), more: List(Rose)}
+        const planned = plansOf(`    type Tree = [Leaf(Int), Branch(List(Tree))]
+    type A = [X, Y(B), Q(Rose)]
+    type B = [Z, W(Vector(A))]
+    type Rose = {value: Int, kids: List(A), more: List(Rose)}
     at :: (Tree, A, B, Rose) => {tree: Tree, many: List(A)}
     fn at(t, a, b, r) { {tree: t, many: []} }`);
         const every = [
@@ -305,12 +305,12 @@ describe('recursive marshalling plan', () => {
         const body = (
             first: string,
             second: string,
-        ) => `    type Tree := [Leaf(Int), Branch(List(Tree))]
-    type A := [X, Y(B), Q(Pair)]
-    type B := [Z, W(Vector(A))]
-    type Pair := {left: Mid, right: Int}
-    type Mid := {c: Chain, a: A}
-    type Chain := [End, Link(Int, Chain)]
+        ) => `    type Tree = [Leaf(Int), Branch(List(Tree))]
+    type A = [X, Y(B), Q(Pair)]
+    type B = [Z, W(Vector(A))]
+    type Pair = {left: Mid, right: Int}
+    type Mid = {c: Chain, a: A}
+    type Chain = [End, Link(Int, Chain)]
     ${first} :: (Tree, A) => Chain
     fn ${first}(t, a) { End }
     ${second} :: (B, Mid) => Pair
@@ -360,27 +360,24 @@ describe('recursive marshalling plan', () => {
 
     it('finds a byte vector layout that only a ref reaches, and terminates on a cycle', () => {
         const direct = planBoundary(
-            mainBoundaryOf('type Blob := [Data(Vector(U8)), More(List(Blob))]', 'b: Blob'),
+            mainBoundaryOf('type Blob = [Data(Vector(U8)), More(List(Blob))]', 'b: Blob'),
         );
         expect(direct.compiled.c.bytesLayout).toBeDefined();
         // Bytes sit in `B`, which `A` reaches only through a ref; the program never names `Vector(U8)` elsewhere.
         const indirect = planBoundary(
-            mainBoundaryOf(
-                'type A := [Stop, Go(B)]\ntype B := [Done(Vector(U8)), Back(A)]',
-                'a: A',
-            ),
+            mainBoundaryOf('type A = [Stop, Go(B)]\ntype B = [Done(Vector(U8)), Back(A)]', 'a: A'),
         );
         expect(indirect.compiled.c.bytesLayout).toBeDefined();
         expect(indirect.compiled.go.bytesLayout).toBe(indirect.compiled.c.bytesLayout);
         // A recursive type without bytes has none.
         expect(
-            planBoundary(mainBoundaryOf('type Tree := [Leaf(Int), Branch(List(Tree))]', 't: Tree'))
+            planBoundary(mainBoundaryOf('type Tree = [Leaf(Int), Branch(List(Tree))]', 't: Tree'))
                 .compiled.c.bytesLayout,
         ).toBeUndefined();
     });
 
     it('plans a recursive value in a checked-error payload', () => {
-        const planned = plansOf(`    type Tree := [Leaf(Int), Branch(List(Tree))]
+        const planned = plansOf(`    type Tree = [Leaf(Int), Branch(List(Tree))]
     alias HostError = [Bad(Tree), Other]
     at :: (Int) ={HostError}> ()
     fn at(n) { () }`);
@@ -393,7 +390,7 @@ describe('recursive marshalling plan', () => {
     });
 
     it('leaves every boundary without recursion untouched', () => {
-        const planned = plansOf(`    type Maybe := [Nothing, Just(Int)]
+        const planned = plansOf(`    type Maybe = [Nothing, Just(Int)]
     at :: (Maybe) => List(Maybe)
     fn at(m) { [m] }`);
         for (const plan of walk(signature(planned).result)) expect(plan.kind).not.toBe('ref');
@@ -413,11 +410,11 @@ describe('recursive marshalling plan', () => {
 });
 
 describe('recursive generated API spellings', () => {
-    const SPELLING = `    type Tree := [Leaf(Int), Branch(List(Tree))]
-    type Chain := [End, Link(Int, Chain)]
-    type A := [X, Y(B)]
-    type B := [Z, W(Vector(A))]
-    type Rose := {value: Int, kids: List(Rose)}
+    const SPELLING = `    type Tree = [Leaf(Int), Branch(List(Tree))]
+    type Chain = [End, Link(Int, Chain)]
+    type A = [X, Y(B)]
+    type B = [Z, W(Vector(A))]
+    type Rose = {value: Int, kids: List(Rose)}
     at :: (Tree, Chain, A, Rose) => Tree
     fn at(t, c, a, r) { t }`;
     const fixture = () => plansOf(SPELLING);
@@ -525,12 +522,12 @@ const run = (command: string, args: string[], cwd: string, env = process.env) =>
 };
 
 describe('recursive declarations compile', () => {
-    const body = `    type Tree := [Leaf(Int), Branch(List(Tree))]
-    type Chain := [End, Link(Int, Chain)]
-    type A := [X, Y(B)]
-    type B := [Z, W(Vector(A))]
-    type Rose := {value: Int, kids: List(Rose)}
-    type Holder := {next: Chain, tree: Tree, rose: Rose}
+    const body = `    type Tree = [Leaf(Int), Branch(List(Tree))]
+    type Chain = [End, Link(Int, Chain)]
+    type A = [X, Y(B)]
+    type B = [Z, W(Vector(A))]
+    type Rose = {value: Int, kids: List(Rose)}
+    type Holder = {next: Chain, tree: Tree, rose: Rose}
     at :: (Tree, Chain, A, Holder) => Rose
     fn at(t, c, a, h) { h.rose }`;
     const fixtureNames = () => {

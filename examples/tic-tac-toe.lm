@@ -2,12 +2,12 @@
 app { pf: platform "./platforms/demo-io" }
 import pf.Console
 
-type Cell := [Empty, X, O]
+type Cell = [Empty, X, O]
 
 // the nine places on the board, left to right and top to bottom
-type Square := [C0, C1, C2, C3, C4, C5, C6, C7, C8]
+type Square = [C0, C1, C2, C3, C4, C5, C6, C7, C8]
 
-type Outcome := [Won(Cell), Draw]
+type Outcome = [Won(Cell), Draw]
 
 fn symbol(c) {
     match c {

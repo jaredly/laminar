@@ -71,7 +71,7 @@ it('explains an item from its source range without building grouped nodes', () =
     expect(messages('const x: Int = 1')).toBe(
         'the type of a constant is written as a signature on the line before',
     );
-    expect(messages('type T := [a, B]')).toBe(
+    expect(messages('type T = [a, B]')).toBe(
         'the name of a constructor starts with a capital letter',
     );
 });
@@ -92,7 +92,7 @@ it('finds the arms of a match that are wrong one by one', () => {
 
 it('explains a `;` island among the atoms of a source sequence, as the item it is', () => {
     // The `;` makes one line a fixed list, which stands among the atoms of the file.
-    const source = 'fn f() { 1 }\ntype X ;:= {a: Int}\nfn use(x: X) { x }';
+    const source = 'fn f() { 1 }\ntype X ;= {a: Int}\nfn use(x: X) { x }';
     const root = sequence(source);
     const island = root.tail.findIndex(({ atom }) => atom.type === 'list') + 1;
     expect(island).toBeGreaterThan(0);
@@ -123,7 +123,7 @@ it('poisons the names an unparsed item would have defined, from its written atom
     };
     expect(poisoned('fn foo(x')).toEqual([['foo'], []]);
     expect(poisoned('let mut y = (')).toEqual([['y'], []]);
-    expect(poisoned('type linear T := [A, B(')).toEqual([[], ['T', 'A', 'B']]);
+    expect(poisoned('type linear T = [A, B(')).toEqual([[], ['T', 'A', 'B']]);
     // A signature that does not parse takes its function with it.
     expect(poisoned('foo :: Int =>')).toEqual([['foo'], []]);
     expect(poisoned('foo bar baz')).toEqual([[], []]);

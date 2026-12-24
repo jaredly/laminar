@@ -5,10 +5,10 @@
 import Schema
 import Text
 
-type Json := []
+type Json = []
 
 impl Json {
-    type Value := [
+    type Value = [
         JNull,
         JBool(Bool),
         JNumber(String),
@@ -17,9 +17,9 @@ impl Json {
         JObject(List((String, Value))),
     ]
 
-    type Reply := [Done(Value, List(Char)), Failed(String)]
-    type StringReply := [StringDone(List(Char), List(Char)), StringFailed(String)]
-    type EscapeReply := [EscapeDone(Char, List(Char)), EscapeFailed(String)]
+    type Reply = [Done(Value, List(Char)), Failed(String)]
+    type StringReply = [StringDone(List(Char), List(Char)), StringFailed(String)]
+    type EscapeReply = [EscapeDone(Char, List(Char)), EscapeFailed(String)]
 
     // ------------------------------------------------------------------------------------
     // Parsing

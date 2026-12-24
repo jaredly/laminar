@@ -2,7 +2,7 @@ import Node
 import Snapshot
 import Ui
 
-type Driver := []
+type Driver = []
 
 // The model/update/view loop as pure steps over native values. The host holds the model between
 // calls as an ordinary `Model` value and passes it back with each message; nothing about a model

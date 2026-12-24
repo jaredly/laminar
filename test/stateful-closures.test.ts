@@ -18,8 +18,8 @@ import {
 import { detectTarget } from '../src/backend/host.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 
-const prelude = `type Box(a) := [Box(a)]
-type Job := () ={![]}> Vector(Int)
+const prelude = `type Box(a) = [Box(a)]
+type Job = () ={![]}> Vector(Int)
 `;
 const code = (source: string, pure = false) => {
     try {
@@ -111,9 +111,9 @@ describe('stateful closures cannot be shared', () => {
     });
 });
 
-const pureTop = `type Box(a) := [Box(a)]
-type Job := (Int) ={![]}> Int
-type Wrap := Job
+const pureTop = `type Box(a) = [Box(a)]
+type Job = (Int) ={![]}> Int
+type Wrap = Job
 fn mk() {
  let v = [:0:]
  fn () { v }
@@ -182,7 +182,7 @@ describe('pure mode: the only functions a dependency holds are top-level ones', 
 describe('`array` copies its value', () => {
     it('so a linear one is refused', () => {
         const source =
-            'type linear H := Int\nfn go() {\n let mut a = Vector.array(2, H.(7))\n a\n}\ngo()';
+            'type linear H = Int\nfn go() {\n let mut a = Vector.array(2, H.(7))\n a\n}\ngo()';
         expect(code(source)).toBe('dup-linear');
     });
 });

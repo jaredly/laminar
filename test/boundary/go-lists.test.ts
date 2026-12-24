@@ -29,7 +29,7 @@ afterEach(() => {
 const ROW = '{id: Int, name: String}';
 const FOUND = '[Found(String), Missing]';
 const HOST_MODULE = `alias HostError = [Broken(String), Listed(Vector(String))]
-type Lookup := {}
+type Lookup = {}
 impl Lookup {
     rows :: (List(${ROW})) => List(${ROW})
     fn rows(value) { value }

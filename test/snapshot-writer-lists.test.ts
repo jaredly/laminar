@@ -21,14 +21,14 @@ const snapshotModule = readFileSync(
     'utf8',
 );
 
-const shapeModule = `type opaque Shape := [
+const shapeModule = `type opaque Shape = [
     Zed
     Circle(Int)
     Rect(Int, Int)
     Labeled(String, List(Int), Option(Float))
     Nest(List(Shape2))
 ]
-type opaque Shape2 := [Dot, Pair(Int, Int)]
+type opaque Shape2 = [Dot, Pair(Int, Int)]
 impl Shape2 {
     derive schema
 }
@@ -38,7 +38,7 @@ impl Shape {
 `;
 
 const modelModule = `import Shape
-type opaque Model := {
+type opaque Model = {
     counts: List(Int),
     shapes: List(Shape),
     grid: List(List(U8)),
@@ -370,18 +370,18 @@ describe('other Schema.Descriptor / Schema.Input consumers still compile', () =>
 
 // ---- Recursive types (platform unions 04, stage 5): the writer and the generated encoder agree ----
 
-const treeModule = `type Tree := [Leaf(Int), Branch(List(Tree))]
+const treeModule = `type Tree = [Leaf(Int), Branch(List(Tree))]
 impl Tree {
     derive schema
 }
 `;
-const chainModule = `type Chain := [End, Link(Int, Chain)]
+const chainModule = `type Chain = [End, Link(Int, Chain)]
 impl Chain {
     derive schema
 }
 `;
-const pairModule = `type opaque A := [AEnd, AMore(B)]
-type opaque B := {items: List(A), n: Int}
+const pairModule = `type opaque A = [AEnd, AMore(B)]
+type opaque B = {items: List(A), n: Int}
 impl A {
     derive schema
 }
@@ -390,7 +390,7 @@ impl B {
 }
 `;
 const docModule = `import Tree
-type Doc := {title: String, body: Option(Doc), kids: List(Doc), tree: Tree}
+type Doc = {title: String, body: Option(Doc), kids: List(Doc), tree: Tree}
 impl Doc {
     derive schema
 }

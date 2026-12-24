@@ -104,7 +104,7 @@ const contract = `platform "${defaultPlatformId}"
 requires { main :: () ={Console.Error, !Console.Stdout}> () }
 exposes [Console]
 `;
-const consoleModule = `type Console := {}
+const consoleModule = `type Console = {}
 impl Console {
     effect Stdout
     alias Error = [IoError({message: String, operation: String, resource: String})]
@@ -115,7 +115,7 @@ impl Console {
 
 const driverModule = `import Console
 
-type Driver := {}
+type Driver = {}
 impl Driver {
     run :: (mut () ={Console.Error, !Console.Stdout}> ()) ={!Console.Stdout}> Int
     fn run(mut entry) {

@@ -5,7 +5,7 @@
 import Schema
 import Text
 
-type Cli := []
+type Cli = []
 
 impl Cli {
     fn parse(

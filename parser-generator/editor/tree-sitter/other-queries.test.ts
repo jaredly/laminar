@@ -154,7 +154,7 @@ describe('outline.scm and tags.scm', () => {
     const items = [
         'const answer = 42',
         'alias Box(a) = {value: a}',
-        'type Opt := Option(Int)',
+        'type Opt = Option(Int)',
         'effect Log',
         'add :: (Int, Int) => Int',
         'test "adds" { 1 }',

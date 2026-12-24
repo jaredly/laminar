@@ -200,7 +200,7 @@ fn run(flag) {
     m
 }
 (run(true), run(false))`,
-    'a borrowed match that throws builds its owner again': `type Pair := [Pair(Int, Int)]
+    'a borrowed match that throws builds its owner again': `type Pair = [Pair(Int, Int)]
 fn poke(~pair, n) {
     match ~pair {
         Pair(a, b) -> {

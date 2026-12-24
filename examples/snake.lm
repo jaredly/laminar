@@ -5,7 +5,7 @@ app { pf: platform "./platforms/demo-io" }
 import pf.Console
 import pf.Random
 
-type Direction := [Up, Down, Left, Right]
+type Direction = [Up, Down, Left, Right]
 
 fn width() { 20 }
 fn height() { 10 }

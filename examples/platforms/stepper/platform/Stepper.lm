@@ -1,5 +1,5 @@
 // The one checked error `step` may throw. The state is left as the host holds it.
-type Stepper := []
+type Stepper = []
 
 impl Stepper {
     alias Error = [Rejected(String)]

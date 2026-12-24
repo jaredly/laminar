@@ -1,7 +1,7 @@
 // The only filesystem authority this platform grants: reading. There is no write, delete,
 // rename or directory operation in any public module, so there is nothing for an application or
 // a library to call, alias, re-export or pass around.
-type Fs := {}
+type Fs = {}
 impl Fs {
     effect Read
 

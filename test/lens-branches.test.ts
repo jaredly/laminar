@@ -74,7 +74,7 @@ it('frees what an arm borrows once the lens is used', () => {
     expect(executeTypedProgram(typedProgram(source))).toEqual([9, 5]);
 });
 
-const pair = 'type Pair := [Pair(Int, Int)]\n';
+const pair = 'type Pair = [Pair(Int, Int)]\n';
 for (const [condition, expected] of [
     ['true', [4, 8, [1, 9]]],
     ['false', [3, 4, [1, 9]]],

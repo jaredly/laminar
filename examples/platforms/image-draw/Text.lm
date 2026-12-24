@@ -1,7 +1,7 @@
 // Small string helpers for the platform's tokenizer. The language has `String.charList` but no
 // slicing or scanning builtins, so this is ordinary library code like the schema fixtures.
 
-type Text := []
+type Text = []
 
 impl Text {
     fn chars(text: String): List(Char) { String.charList(text) }

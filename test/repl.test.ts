@@ -71,7 +71,7 @@ describe('incremental definitions', () => {
 
     it('defines types and uses them in later cells', () => {
         const s = new Session();
-        const declared = s.submit('type Point := {x: Int, y: Int}\nalias Id = Int');
+        const declared = s.submit('type Point = {x: Int, y: Int}\nalias Id = Int');
         expect(declared.kind === 'declared' && declared.declared).toEqual([
             { name: 'Point', kind: 'type' },
             { name: 'Id', kind: 'type' },
@@ -272,7 +272,7 @@ describe('malformed and unsupported input', () => {
         ['a platform header', 'platform "x"', 'parse'],
         ['a test', 'test "x" { 1 }', 'unsupported'],
         ['a rejects block', 'rejects "code" { fn f(x) { x } }', 'unsupported'],
-        ['an impl block', 'type T := {a: Int}\nimpl T { fn get(self) { 1 } }', 'unsupported'],
+        ['an impl block', 'type T = {a: Int}\nimpl T { fn get(self) { 1 } }', 'unsupported'],
         ['a derive block', 'derive T', 'unsupported'],
         ['a hosted declaration', 'hosted op :: (Int) => Int', 'unsupported'],
         ['an effect declaration', 'effect Log', 'unsupported'],
@@ -671,9 +671,9 @@ describe('prompt on a playground document', () => {
 
 describe('reload replay', () => {
     // The plan's reload fixture: each cell is its own submission.
-    const before = 'fn bigger(n: Int) { n + 2 }\ntype Mouse := {name: String}\n';
+    const before = 'fn bigger(n: Int) { n + 2 }\ntype Mouse = {name: String}\n';
     const after =
-        'fn bigger(n: Int) { {value: n + 2, amount: 2} }\ntype Mouse := {name: String, age: Int}\n';
+        'fn bigger(n: Int) { {value: n + 2, amount: 2} }\ntype Mouse = {name: String, age: Int}\n';
     const cells: ReplFragment[] = [
         { id: '1', text: 'fn bigtwo(n: Int) { bigger(n + 5) }' },
         { id: '2', text: 'fn mouseName(m: Mouse) { m.name }' },
@@ -747,7 +747,7 @@ describe('reload replay', () => {
     });
 
     it('keeps everything on a same-type edit and observes the new behavior', () => {
-        const sameType = 'fn bigger(n: Int) { n + 3 }\ntype Mouse := {name: String}\n';
+        const sameType = 'fn bigger(n: Int) { n + 3 }\ntype Mouse = {name: String}\n';
         const result = replayed(cells, sameType);
         expect(result.drops).toEqual([]);
         expect(result.survivors.map((fragment) => fragment.id)).toEqual(['1', '2', '3', '4']);
@@ -892,7 +892,7 @@ describe('Direct Wasm prompt execution', () => {
             '[1, 2, 3]',
             '[:1, 2, 3:]',
             '[Some(1), None]',
-            'type Mouse := {name: String, age: Int}\nMouse.{name: "June", age: 3}',
+            'type Mouse = {name: String, age: Int}\nMouse.{name: "June", age: 3}',
             '[Circle(2.0), Circle(3.0)]',
             'if true { Circle(2.0) } else { Pair(1, "a") }',
         ]) {

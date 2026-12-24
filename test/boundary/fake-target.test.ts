@@ -14,7 +14,7 @@ import { textFile } from '@/src/boundary/emit/files.ts';
 import { contractCheckTarget } from '@/src/platform-target.ts';
 import { buildFixture, bindingFile } from './helpers.ts';
 
-const HOST_MODULE = `type Host := {}
+const HOST_MODULE = `type Host = {}
 impl Host {
     echo :: (String) => String
     fn echo(text) { text }

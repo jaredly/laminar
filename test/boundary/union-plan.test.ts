@@ -470,7 +470,7 @@ describe('bytes inside unions', () => {
     const source = (signature: string, body: string, error = '') =>
         buildFixture({
             modules: {
-                '/app/Blob.lm': `type Blob := {}
+                '/app/Blob.lm': `type Blob = {}
 impl Blob {
 ${error}    get :: ${signature}
     fn get(key) { ${body} }

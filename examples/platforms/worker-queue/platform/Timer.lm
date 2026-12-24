@@ -3,7 +3,7 @@ import Worker
 // Timers are host events: `after` asks the host to deliver a tick once its clock reaches
 // `now + delay`. The host's clock is injectable (virtual in the tests, wall time with `-clock
 // real`); the program only sees the `now` the tick carries.
-type Timer := []
+type Timer = []
 
 impl Timer {
     effect Schedule

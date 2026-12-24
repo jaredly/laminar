@@ -1,5 +1,5 @@
 // Input.lm
-type Input := {}
+type Input = {}
 impl Input {
     effect Read
     alias Error = [Closed]

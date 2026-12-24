@@ -10,7 +10,7 @@ import type { SemanticType } from '@/src/frontend/elaborated.ts';
 import { expectRun } from '../backend/backends.ts';
 
 const Int: SemanticType = { tag: 'con', name: 'Int', args: [] };
-const library = `type Pair := [Both(Int, Bool)]
+const library = `type Pair = [Both(Int, Bool)]
 fn add(x, y) { x + y }
 fn id(x) { x }
 fn keep(n: Int) { n }

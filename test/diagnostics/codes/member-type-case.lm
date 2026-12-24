@@ -1,4 +1,4 @@
-type Shape := [Point, Circle(Shape.Point)]
+type Shape = [Point, Circle(Shape.Point)]
 impl Shape {
-    type Point := {x: Int, y: Int}
+    type Point = {x: Int, y: Int}
 }

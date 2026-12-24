@@ -64,6 +64,39 @@ describe('alias declaration syntax', () => {
         });
     });
 
+    it('parses `type Name =` as a nominal type of its own', () => {
+        expect(items('type Token = String')[0]).toMatchObject({
+            type: 'nominal',
+            name: { text: 'Token' },
+            backing: { type: 'id', text: 'String' },
+        });
+        expect(items('type Box(a) = {value: a}')[0]).toMatchObject({
+            type: 'nominal',
+            name: { text: 'Box' },
+            args: [{ text: 'a' }],
+            backing: { type: 'record' },
+        });
+    });
+
+    it('rejects `:=` in type declarations with a migration diagnostic', () => {
+        for (const [source, name] of [
+            ['type Token := String', 'Token'],
+            ['type Token(a) := [Token(a)]', 'Token'],
+            ['type linear Fd := Float', 'Fd'],
+            ['type opaque Token := String', 'Token'],
+            ['type linear opaque Token := String', 'Token'],
+        ] as const) {
+            const [diagnostic] = parseSource(source).diagnostics;
+            expect(diagnostic?.message).toBe(
+                `use \`type ${name} =\` for a nominal type or \`alias ${name} =\` for an alias`,
+            );
+            expect(diagnostic?.help[0]).toContain('`:=` only updates a location');
+        }
+        const reversed = parseSource('type opaque linear Name := Backing').diagnostics[0];
+        expect(reversed?.message).toContain('linear opaque');
+        expect(reversed?.help[0]).toContain('type linear opaque Name = Backing');
+    });
+
     it('reserves `alias` and accepts no modifiers on an alias', () => {
         for (const source of [
             'alias linear T = Int',
@@ -76,7 +109,7 @@ describe('alias declaration syntax', () => {
     });
 
     it('highlights the alias keyword, name and alias type', () => {
-        const source = 'alias Point = {x: Int}\ntype N := Int';
+        const source = 'alias Point = {x: Int}\ntype N = Int';
         const roles = highlightSource(source).spans.map((span) => [
             source.slice(span.start, span.end),
             span.role,

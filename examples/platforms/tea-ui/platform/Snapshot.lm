@@ -25,7 +25,7 @@
 // Snapshots are meant for application state, not bulk data. The transport limit (1 MiB) applies to
 // saving too.
 
-type Snapshot := []
+type Snapshot = []
 
 impl Snapshot {
     // Restore: the same typed decoder every host reaches; invalid bytes give structured errors.

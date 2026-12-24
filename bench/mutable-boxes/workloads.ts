@@ -32,7 +32,7 @@ fn bump(mut ~xs) {
 }
 `;
     const tree = `
-type Tree := [Leaf, Node(Int, Tree, Tree)]
+type Tree = [Leaf, Node(Int, Tree, Tree)]
 fn build(mut d) {
     if dup(~d) == 0 then Tree.Leaf else Tree.Node(0, build(dup(~d) - 1), build(d - 1))
 }

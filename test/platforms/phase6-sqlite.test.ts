@@ -324,7 +324,7 @@ describe('contract and layout', () => {
             [
                 'declares a hosted operation',
                 '',
-                'type Local := []\nimpl Local {\n    hosted write :: (String) => ()\n}\n',
+                'type Local = []\nimpl Local {\n    hosted write :: (String) => ()\n}\n',
                 'platform/unauthorized-hosted',
             ],
             [

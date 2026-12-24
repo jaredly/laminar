@@ -9,7 +9,7 @@ const index = (source: string): DocIndex => indexDocComments(source, parseSource
 test('the plan example describes the type and its fields', () => {
     const source = [
         "/// A window's saved settings.",
-        'type Settings := {',
+        'type Settings = {',
         '    /// The window title.',
         '    title: String,',
         '    /// Whether to draw a preview pane.',
@@ -37,7 +37,7 @@ test('every top-level form can carry a description', () => {
         'alias Alias = Foo',
         '',
         '/// The nominal.',
-        'type Nominal := { a: Int }',
+        'type Nominal = { a: Int }',
         '',
         '/// The impl.',
         'impl Nominal {',
@@ -81,7 +81,7 @@ test('every top-level form can carry a description', () => {
 });
 
 test('a derive description belongs to the derive request, not the type', () => {
-    const source = '/// The type.\ntype T := { a: Int }\n/// The request.\nderive schema\n';
+    const source = '/// The type.\ntype T = { a: Int }\n/// The request.\nderive schema\n';
     const doc = index(source);
     expect(descriptionAt(doc, source.indexOf('type T'))).toBe('The type.');
     expect(descriptionAt(doc, source.indexOf('derive schema'))).toBe('The request.');
@@ -89,7 +89,7 @@ test('a derive description belongs to the derive request, not the type', () => {
 
 test('record fields attach, including record types nested in another type', () => {
     const source = [
-        'type Outer := {',
+        'type Outer = {',
         '    /// The inner record.',
         '    inner: {',
         '        /// The deep field.',
@@ -108,7 +108,7 @@ test('record fields attach, including record types nested in another type', () =
 test('impl members attach under the same rules, including nested impls', () => {
     const source = [
         '/// The type.',
-        'type T := { a: Int }',
+        'type T = { a: Int }',
         '/// The impl.',
         'impl T {',
         '    /// The outer member.',
@@ -151,7 +151,7 @@ test('normalization strips one space or tab, trims empty lines and joins with ne
 });
 
 test('CRLF input normalizes without carriage returns', () => {
-    const source = 'type T := {\r\n    /// The title.\r\n    title: String,\r\n}';
+    const source = 'type T = {\r\n    /// The title.\r\n    title: String,\r\n}';
     const doc = index(source);
     expect(doc.blocks).toHaveLength(1);
     expect(doc.blocks[0].text).toBe('The title.');
@@ -237,7 +237,7 @@ test('every block and line span slices the expected source', () => {
     const source = [
         '/// The title.',
         '/// Shown in the title bar.',
-        'type T := {',
+        'type T = {',
         '    /// The name.',
         '    name: String,',
         '}',
@@ -259,7 +259,7 @@ test('every block and line span slices the expected source', () => {
 test('adding or removing descriptions does not change parsing or checking', () => {
     // No import here: checking needs a module host, and this test is about parsing and checking.
     const without = [
-        'type Settings := {',
+        'type Settings = {',
         '    title: String,',
         '}',
         '',
@@ -275,7 +275,7 @@ test('adding or removing descriptions does not change parsing or checking', () =
     ].join('\n');
     const withDocs = [
         '/// The settings.',
-        'type Settings := {',
+        'type Settings = {',
         '    /// The title.',
         '    title: String,',
         '}',
@@ -349,7 +349,7 @@ test('the checked items carry attached descriptions, and invent none', () => {
 
 test('union cases in a nominal backing attach', () => {
     const source = [
-        'type Mode := [',
+        'type Mode = [',
         '    /// The compact mode.',
         '    Compact',
         '    /// The full mode.',
@@ -362,13 +362,13 @@ test('union cases in a nominal backing attach', () => {
 });
 
 test('union cases outside a nominal backing do not attach', () => {
-    const source = ['type Alias := [', '    /// The compact mode.', '    A', ']', ''].join('\n');
+    const source = ['type Alias = [', '    /// The compact mode.', '    A', ']', ''].join('\n');
     const doc = index(source);
     expect(descriptionAt(doc, source.indexOf('A'))).toBeUndefined();
 });
 
 test('a blank line between a case block and the case keeps it unattached', () => {
-    const source = ['type Mode := [', '    /// The compact mode.', '', '    Compact', ']', ''].join(
+    const source = ['type Mode = [', '    /// The compact mode.', '', '    Compact', ']', ''].join(
         '\n',
     );
     const doc = index(source);

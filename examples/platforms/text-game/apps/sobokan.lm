@@ -16,9 +16,9 @@
 // A solution in 15 moves: a a w w w w d s s w w d d s s
 app { pf: platform "../" }
 
-type Direction := [Up, Down, Left, Right]
+type Direction = [Up, Down, Left, Right]
 
-type State := {
+type State = {
     player: (Int, Int),
     boxes: List((Int, Int)),
     moves: Int,

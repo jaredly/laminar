@@ -7,9 +7,9 @@
 app { pf: platform "../" }
 import pf.Random
 
-type Direction := [Up, Down, Left, Right]
+type Direction = [Up, Down, Left, Right]
 
-type State := {
+type State = {
     body: List((Int, Int)),
     direction: Direction,
     food: (Int, Int),

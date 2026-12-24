@@ -1,7 +1,7 @@
 import Http
 import Log
 
-type Driver := []
+type Driver = []
 
 // The driver is exposed because the linking wrapper calls it, so everything public here is callable
 // by an application; nothing privileged lives on it.

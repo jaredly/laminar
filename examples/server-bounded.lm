@@ -115,7 +115,7 @@ fn report(error) {
 }
 
 // a connection cannot be copied: dup(~conn) is a type error
-type linear Conn := Int
+type linear Conn = Int
 
 // these borrow the connection. A lens argument comes last.
 fn recvFrom(mut ~conn) {

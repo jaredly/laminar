@@ -78,12 +78,12 @@ describe('unions: construction', () => {
         );
     });
     it('lets a type declare a tag that was already used without one', () => {
-        expect(() => typeOf('fn f() {\n    Foo\n}\ntype T := [Foo]\nT.Foo')).not.toThrow();
+        expect(() => typeOf('fn f() {\n    Foo\n}\ntype T = [Foo]\nT.Foo')).not.toThrow();
     });
     it('keeps declared constructors nominal', () => {
-        expect(typeOf('type T := [A, B]\nT.A')).toBe('T');
-        expect(typeOf('type T := [A, B]\nA')).toBe('[A, ...a]');
-        expect(code('type T := [A]\n[T.A, Other]')).toBe('unknown-constructor');
+        expect(typeOf('type T = [A, B]\nT.A')).toBe('T');
+        expect(typeOf('type T = [A, B]\nA')).toBe('[A, ...a]');
+        expect(code('type T = [A]\n[T.A, Other]')).toBe('unknown-constructor');
     });
 });
 
@@ -377,16 +377,16 @@ ${arms}
         );
     });
     it('lets a declared union hold a closed one, or take one as a parameter', () => {
-        expect(typeOf('type T := [Wrap([A, B(Int)])]\nT.Wrap(A)')).toBe('T');
-        expect(code('type T := [Wrap([A, B(Int)])]\nT.Wrap(C)')).toBe('type-mismatch');
-        expect(typeOf('type Box(a) := [Box(a)]\nBox.Box(A)')).toBe('Box([A, ...a])');
-        expect(code('type T := [Wrap([A, ..._])]')).toBe('unknown-type');
-        expect(code('type T(r) := [Wrap([A, ...r])]')).toBe('open-union-in-union');
+        expect(typeOf('type T = [Wrap([A, B(Int)])]\nT.Wrap(A)')).toBe('T');
+        expect(code('type T = [Wrap([A, B(Int)])]\nT.Wrap(C)')).toBe('type-mismatch');
+        expect(typeOf('type Box(a) = [Box(a)]\nBox.Box(A)')).toBe('Box([A, ...a])');
+        expect(code('type T = [Wrap([A, ..._])]')).toBe('unknown-type');
+        expect(code('type T(r) = [Wrap([A, ...r])]')).toBe('open-union-in-union');
     });
     it('shares tags between a type of its own and structural ones', () => {
-        expect(() => typeOf('type T := [A]\nalias S = [A, B]\nT.A')).not.toThrow();
-        expect(() => typeOf('alias S = [A, B]\ntype T := [A]\nT.A')).not.toThrow();
-        expect(() => typeOf('type T := [A([B]), B]\nT.B')).not.toThrow();
+        expect(() => typeOf('type T = [A]\nalias S = [A, B]\nT.A')).not.toThrow();
+        expect(() => typeOf('alias S = [A, B]\ntype T = [A]\nT.A')).not.toThrow();
+        expect(() => typeOf('type T = [A([B]), B]\nT.B')).not.toThrow();
         expect(code('alias S = [A, A]')).toBe('duplicate-case');
     });
 });
@@ -631,6 +631,6 @@ describe('unions: diagnostics', () => {
     }
 }`);
         expect(error.code).toBe('infinite-type');
-        expect(error.message).toContain('with `type Name := [...]`');
+        expect(error.message).toContain('with `type Name = [...]`');
     });
 });

@@ -40,7 +40,7 @@ const pasted = (text: string, signatures: ReadonlyMap<string, string>) =>
 /** Every export is reported, and what is offered for each one checks. */
 const roundTrip = (members: string[], before = '') => {
     const names = members.map((m) => /^(?:fn|const) (\w+)/.exec(m)![1]!);
-    const text = `${before}type Lib := Int\nimpl Lib {\n${members.join('\n')}\n}`;
+    const text = `${before}type Lib = Int\nimpl Lib {\n${members.join('\n')}\n}`;
     const first = check(text);
     const signatures = offered(first);
     expect([...signatures.keys()].sort()).toEqual([...names].sort());
@@ -107,7 +107,7 @@ describe('published libraries', () => {
     });
 
     it('says which requirements cannot be written, and leaves them out', () => {
-        const [found] = check('type Lib := Int\nimpl Lib {\nfn same(a, b) { a == b }\n}');
+        const [found] = check('type Lib = Int\nimpl Lib {\nfn same(a, b) { a == b }\n}');
         expect(found?.help).toEqual([
             'write the signature `same :: (a, a) ={![]}> mut Bool`',
             '`where Copyable(a), Comparable(a)` is left out of it: that cannot be written, and is still inferred',
@@ -115,15 +115,15 @@ describe('published libraries', () => {
     });
 
     it('says when an offered type has no name here', () => {
-        const [found] = check('import Mid\ntype Lib := Int\nimpl Lib {\nfn g() Mid.m()\n}', {
+        const [found] = check('import Mid\ntype Lib = Int\nimpl Lib {\nfn g() Mid.m()\n}', {
             '/app/Mid.lm':
-                'import Dep\ntype Mid := Int\nimpl Mid {\nm :: () ={![]}> Dep\nfn m() Dep.d()\n}',
-            '/app/Dep.lm': 'type Dep := Int\nimpl Dep {\nd :: () ={![]}> Dep\nfn d() Dep.(1)\n}',
+                'import Dep\ntype Mid = Int\nimpl Mid {\nm :: () ={![]}> Dep\nfn m() Dep.d()\n}',
+            '/app/Dep.lm': 'type Dep = Int\nimpl Dep {\nd :: () ={![]}> Dep\nfn d() Dep.(1)\n}',
         });
         expect(found?.help[1]).toContain('`Dep` has no name in this file');
     });
 
-    const library = (body: string) => `type Lib := Int\nimpl Lib {\n${body}\n}`;
+    const library = (body: string) => `type Lib = Int\nimpl Lib {\n${body}\n}`;
 
     it.each([
         ['f :: () => Int\nfn f() 1', '`=>`'],
@@ -155,9 +155,9 @@ describe('published libraries', () => {
     it('accepts a fully specified library, and leaves private definitions to infer', () => {
         const text = `alias Job = () ={![]}> ()
 fn helper() sleep(1)
-type Lib := Int
+type Lib = Int
 impl Lib {
-    type Held := [Held(() ={!Sleep}> ())]
+    type Held = [Held(() ={!Sleep}> ())]
     f :: (Job) ={!Sleep}> ()
     fn f(j) helper()
 }`;
@@ -165,11 +165,11 @@ impl Lib {
     });
 
     it('checks the nested members and the modules a library imports', () => {
-        const dependency = 'type Dep := Int\nimpl Dep {\n fn g() 1\n}';
-        const text = `import Dep\n${library('type Inner := Int\nimpl Inner {\n fn h() 1\n }')}`;
+        const dependency = 'type Dep = Int\nimpl Dep {\n fn g() 1\n}';
+        const text = `import Dep\n${library('type Inner = Int\nimpl Inner {\n fn h() 1\n }')}`;
         const found = check(text, { '/app/Dep.lm': dependency });
         expect(found.map((d) => d.message.split('`')[1])).toEqual(['Dep.g']);
-        const own = check(text, { '/app/Dep.lm': 'type Dep := Int' });
+        const own = check(text, { '/app/Dep.lm': 'type Dep = Int' });
         expect(own.map((d) => d.message.split('`')[1])).toEqual(['Lib.Inner.h']);
     });
 });

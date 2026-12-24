@@ -5,7 +5,7 @@ app { pf: platform "../platform" }
 // scores when it passes a paddle; first to 5 wins.
 //
 // Contract template for an app on local:game-2d:
-//   type State := { ... }
+//   type State = { ... }
 //   width :: U32     const width = 800
 //   height :: U32    const height = 600
 //   title :: String  const title = "Pong"
@@ -20,7 +20,7 @@ app { pf: platform "../platform" }
 // fields in place; `draw` and `done` read the state as an ordinary value.
 // link.imports brings Draw, Input and Driver into this root automatically.
 
-type State := {
+type State = {
     leftY: Float,
     rightY: Float,
     ballX: Float,

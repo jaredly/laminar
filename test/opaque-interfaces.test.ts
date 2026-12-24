@@ -8,8 +8,8 @@ const root = (text: string) => ({ id: '/app/main.lm', path: '/app/main.lm', text
 const options = (files: Record<string, string>) => ({
     host: new MemoryModuleHost(files),
 });
-const token = `type Hidden := String
-type opaque Token := Hidden
+const token = `type Hidden = String
+type opaque Token = Hidden
 impl Token {
  fn make(text) { wrap(text) }
  fn reveal(token) { let Token.(Hidden.(text)) = token
@@ -93,7 +93,7 @@ describe('opaque imported interfaces', () => {
             'import Box',
             {
                 '/app/Box.lm':
-                    'type Hidden := Int\ntype opaque Box(a) := a\nimpl Box { fn leak() { Box.(Hidden.(1)) } }',
+                    'type Hidden = Int\ntype opaque Box(a) = a\nimpl Box { fn leak() { Box.(Hidden.(1)) } }',
             },
             'private-type-leak',
         );
@@ -103,10 +103,10 @@ describe('opaque imported interfaces', () => {
         const p = checkProgram(
             root('import Envelope\nEnvelope.read(Envelope.make(7))'),
             options({
-                '/app/Envelope.lm': `type Hidden := Int
-type Envelope := { token: Envelope.Token }
+                '/app/Envelope.lm': `type Hidden = Int
+type Envelope = { token: Envelope.Token }
 impl Envelope {
- type opaque Token := Hidden
+ type opaque Token = Hidden
  fn make(n) { Envelope.{ token: Token.(Hidden.(n)) } }
  fn read(Envelope.{ token }) { let Token.(Hidden.(n)) = token
  n }
@@ -120,10 +120,10 @@ impl Envelope {
         const p = checkProgram(
             root('import Api as A exposing [Token]\nToken.read(A.Token.make(9))'),
             options({
-                '/app/Api.lm': `type Api := []
-type Hidden := Int
+                '/app/Api.lm': `type Api = []
+type Hidden = Int
 impl Api {
- type opaque Token := Hidden
+ type opaque Token = Hidden
  impl Token {
   fn make(n) { Token.(Hidden.(n)) }
   fn read(Token.(Hidden.(n))) { n }
@@ -138,7 +138,7 @@ impl Api {
         const p = checkProgram(
             root('import Token as T exposing [value]\nconst copy = value\nT.read(copy)'),
             options({
-                '/app/Token.lm': `type opaque Token := String
+                '/app/Token.lm': `type opaque Token = String
 impl Token {
  const value = Token.("secret")
  fn read(Token.(text)) { text }
@@ -149,8 +149,8 @@ impl Token {
     });
 
     it('hides the opaque values that a constant holds when the constant is reported', () => {
-        const source = (result: string) => `type opaque Token := String
-type Holder(a) := {held: a}
+        const source = (result: string) => `type opaque Token = String
+type Holder(a) = {held: a}
 impl Token {
  const value = Token.("secret")
  const holder = Holder.({held: [value]})
@@ -166,10 +166,10 @@ ${result}`;
 
     it('resolves exported aliases in their defining file while hiding backing dependencies', () => {
         const files = {
-            '/app/Token.lm': `${token.replace('impl Token {', 'impl Token {\ntype Alias(a) = Private(a)\n')}\ntype Private(a) = Token`,
+            '/app/Token.lm': `${token.replace('impl Token {', 'impl Token {\nalias Alias(a) = Private(a)\n')}\nalias Private(a) = Token`,
         };
         const source =
-            'import Token as T exposing [Alias]\ntype Private = String\nfn pass(x: Alias(Int)) { x }\nT.reveal(pass(T.make("secret")))';
+            'import Token as T exposing [Alias]\nalias Private = String\nfn pass(x: Alias(Int)) { x }\nT.reveal(pass(T.make("secret")))';
         const checked = analyzeProgram(root(source), options(files));
         const iface = [...checked.interfaces.values()].find(
             (i) => i.source.path === '/app/Token.lm',
@@ -183,8 +183,8 @@ ${result}`;
 
     it('resolves erased private alias arguments without publishing their definitions', () => {
         const files = {
-            '/app/Token.lm': `type opaque Token := String
-type Hidden := Int
+            '/app/Token.lm': `type opaque Token = String
+type Hidden = Int
 alias Ignore(a) = Token
 impl Token {
  alias Alias = Ignore(Hidden)
@@ -207,11 +207,11 @@ impl Token {
     it('retains declaration order when an imported public union alias uses private aliases', () => {
         const p = checkProgram(
             root(
-                'import Token as T\ntype Choice := T.Alias\nmatch Choice.Yes(3) { Choice.Yes(n) -> n; Choice.No -> 0 }',
+                'import Token as T\ntype Choice = T.Alias\nmatch Choice.Yes(3) { Choice.Yes(n) -> n; Choice.No -> 0 }',
             ),
             options({
                 '/app/Token.lm':
-                    'type opaque Token := []\nalias Private = [Yes(Int), No]\nimpl Token { alias Alias = Private }',
+                    'type opaque Token = []\nalias Private = [Yes(Int), No]\nimpl Token { alias Alias = Private }',
             }),
         );
         expect(executeTypedProgram(p)).toBe(3);
@@ -221,9 +221,9 @@ impl Token {
         const files = {
             '/app/Token.lm': token,
             '/app/Left.lm':
-                'import Token as T\ntype Left := []\nimpl Left { alias Alias = T\nfn make() { T.make("secret") } }',
+                'import Token as T\ntype Left = []\nimpl Left { alias Alias = T\nfn make() { T.make("secret") } }',
             '/app/Right.lm':
-                'import Token\ntype Right := []\nimpl Right { fn read(x: Token) { Token.reveal(x) } }',
+                'import Token\ntype Right = []\nimpl Right { fn read(x: Token) { Token.reveal(x) } }',
         };
         const text =
             'import Left as L exposing [Alias]\nimport Right as R\nfn pass(x: Alias) { x }\nR.read(pass(L.make()))';
@@ -237,7 +237,7 @@ impl Token {
     });
 
     it('retains unused empty opaque linear declarations in abstract and linked registries', () => {
-        const files = { '/app/Void.lm': 'type linear opaque Void(a) := []' };
+        const files = { '/app/Void.lm': 'type linear opaque Void(a) = []' };
         const checked = analyzeProgram(root('import Void\n1'), options(files));
         const iface = [...checked.interfaces.values()].find(
             (i) => i.source.path === '/app/Void.lm',
@@ -262,7 +262,7 @@ impl Token {
     it('exports structural capability facts without the hidden function representation', () => {
         const files = {
             '/app/Callback.lm':
-                'type Hidden := () ={![]}> Int\ntype opaque Callback := Hidden\nimpl Callback { fn make() { Callback.(Hidden.(fn () { 1 })) } }',
+                'type Hidden = () ={![]}> Int\ntype opaque Callback = Hidden\nimpl Callback { fn make() { Callback.(Hidden.(fn () { 1 })) } }',
         };
         const checked = analyzeProgram(root('import Callback'), options(files));
         const iface = [...checked.interfaces.values()].find(
@@ -277,8 +277,8 @@ impl Token {
 
     it('preserves generic capability obligations and propagation through transparent holders', () => {
         const files = {
-            '/app/Box.lm': `type Hidden(a) := a
-type opaque Box(a) := Hidden(a)
+            '/app/Box.lm': `type Hidden(a) = a
+type opaque Box(a) = Hidden(a)
 impl Box {
  derive eq
  fn make(x) { Box.(Hidden.(x)) }
@@ -300,11 +300,11 @@ impl Box {
         rejects('import Box\n{ let a = Box.make(fn () { 1 })\na == a }', files, 'not-comparable');
         const callbacks = {
             '/app/Callback.lm':
-                'type opaque Callback := () ={![]}> Int\nimpl Callback { fn make() { Callback.(fn () { 1 }) } }',
+                'type opaque Callback = () ={![]}> Int\nimpl Callback { fn make() { Callback.(fn () { 1 }) } }',
         };
         checkProgram(
             root(
-                'import Callback\ntype Holder := Callback\n{ let mut h = Holder.(Callback.make())\n!h }',
+                'import Callback\ntype Holder = Callback\n{ let mut h = Holder.(Callback.make())\n!h }',
             ),
             options(callbacks),
         );
@@ -312,8 +312,8 @@ impl Box {
 
     it('retains private linear constructor facts for linking while enforcing public ownership', () => {
         const files = {
-            '/app/Ticket.lm': `type linear Hidden := Int
-type linear opaque Ticket := Hidden
+            '/app/Ticket.lm': `type linear Hidden = Int
+type linear opaque Ticket = Hidden
 impl Ticket {
  fn make() { Ticket.(Hidden.(5)) }
  take :: (mut Ticket) => mut Int

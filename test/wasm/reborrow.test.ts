@@ -144,7 +144,7 @@ const vectorField = `fn poke(mut ~r) {
     (last, e0.a, e0.b, e1.a, e1.b)
 }`;
 
-const typeChangingSwap = `type R := {a: Int}
+const typeChangingSwap = `type R = {a: Int}
 {
     let mut x = {p: 0, q: true}
     x.p := R.{a: 11}
@@ -180,7 +180,7 @@ const deferredSuccess = `{
     n
 }`;
 
-const deferredError = `type E := [Boom(Int)]
+const deferredError = `type E = [Boom(Int)]
 {
     let mut n = 1
     let result = try {
@@ -236,7 +236,7 @@ describe('reborrows on Wasm', () => {
     it('reports an uncaught error payload after a borrow', () => {
         // The payload is read before the alias is finished, so the complete outcome, not just a
         // successful value, is the oracle.
-        const source = `type E := [Boom(Int)]
+        const source = `type E = [Boom(Int)]
 fn f(mut ~x) {
     let y = ~x
     throw Boom(dup(~y) + 1)

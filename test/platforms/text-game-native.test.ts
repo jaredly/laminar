@@ -259,7 +259,7 @@ function keyProbeApp(): string {
     return createApp(
         [
             'app { pf: platform "../" }',
-            'type State := {keys: List(String), count: Int}',
+            'type State = {keys: List(String), count: Int}',
             'fps :: U32',
             'const fps = 0',
             'fn init(): State { State.{keys: [], count: 0} }',

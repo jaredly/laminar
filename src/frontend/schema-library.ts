@@ -81,23 +81,23 @@ export function schemaLibrarySource(ints: 'default' | 'exact' = 'default'): stri
     return `// The schema capability: descriptor algebra, portable Input algebra, structured validation
 // errors and the typed decode/encode bridge.
 
-type Schema(a) := {
+type Schema(a) = {
     descriptor: Schema.Descriptor,
     runDecode: (Schema.Input) ={![]}> Schema.Result(a, List(Schema.ValidationError)),
     runEncode: (a) ={![]}> Schema.Result(Schema.Input, List(Schema.ValidationError)),
 }
 
 impl Schema {
-    type Result(a, e) := [Ok(a), Err(e)]
+    type Result(a, e) = [Ok(a), Err(e)]
 
     // One validation failure. \`path\` is the field/case path from the root, \`code\` is a stable
     // identifier, and \`expected\` describes the admitted shape for presentation layers.
-    type ValidationError := {path: List(String), code: String, expected: String}
+    type ValidationError = {path: List(String), code: String, expected: String}
 
     // Portable data. Nominal wrappers add no node: their backing shape is described directly
     // and the Schema(T) value supplies the nominal identity. IRecord is an ordered list so
     // duplicate keys survive for rejection; INone/ISome keep nested options distinct.
-    type Input := [
+    type Input = [
         IBool(Bool),
         IString(String),
         IInteger(String),
@@ -113,7 +113,7 @@ impl Schema {
     // The read-only descriptor algebra. Keys are source field/case names, never backend tags.
     // A description is the declaration's documentation comment, if it has one; it is never a
     // key and never affects validation.
-    type Descriptor := [
+    type Descriptor = [
         BoolKind(String),
         StringKind(String),
         IntegerKind(String),
@@ -131,14 +131,14 @@ impl Schema {
     // A field carries its declaration's documentation comment, if it has one, and the
     // declared default value as portable Input, if it has one; the generated decoder is the
     // authority for using either.
-    type Field := {key: String, description: Option(String), default: Option(Input), schema: Descriptor}
-    type Case := {key: String, description: Option(String)}
+    type Field = {key: String, description: Option(String), default: Option(Input), schema: Descriptor}
+    type Case = {key: String, description: Option(String)}
     // A union case with positional, unnamed payload descriptors. Cases of a union are ordered
     // alphabetically by key (code-point order); a nullary case has an empty payload.
-    type UnionCase := {key: String, description: Option(String), payload: List(Descriptor)}
+    type UnionCase = {key: String, description: Option(String), payload: List(Descriptor)}
 
     // How many entries carry a key: 0, 1, or more. More than one is a duplicate.
-    type Lookup(t) := [Found(t), Missing, Duplicated]
+    type Lookup(t) = [Found(t), Missing, Duplicated]
 
     fn make(
         descriptor: Descriptor,
@@ -778,7 +778,7 @@ impl Schema {
     // Tags 9 and 10 were added in transport version 2. The parser is total for bounded input: malformed,
     // truncated, over-limit or over-deep data is a structured \`transport-*\` error, never a trap.
 
-    type Parse := [ParseOk(Input, Int), ParseErr(List(ValidationError))]
+    type Parse = [ParseOk(Input, Int), ParseErr(List(ValidationError))]
 
     fn transportLimit(): Int { ${schemaLimits.maxTransportBytes} }
 
@@ -1095,7 +1095,7 @@ impl Schema {
         }
     }
 
-    type Items := [ItemsOk(List(Input), Int), ItemsErr(List(ValidationError))]
+    type Items = [ItemsOk(List(Input), Int), ItemsErr(List(ValidationError))]
 
     fn parseItems(count: Int, at: Int, acc: List(Input), depth: Int, mut ~bytes: mut ~Vector(U8)): Items {
         if count == 0 then { Items.ItemsOk(reverse(acc), at) } else {

@@ -53,7 +53,7 @@ function file(source: string): File {
     });
 
     it(`keeps member scopes, lexical bindings, tests and rejects on the common path`, () => {
-        const source = `type Local := Int
+        const source = `type Local = Int
         impl Local {
             fn size() { 4 }
             fn read() { try { let mut v = Vector.array(size(), 2)
@@ -74,7 +74,7 @@ function file(source: string): File {
 
     it(`links transitive and diamond clients without changing builtin type identities`, () => {
         const files = {
-            '/app/Base.lm': `type Base := []
+            '/app/Base.lm': `type Base = []
             impl Base {
                 fn count(v: Vector(Int)) { 1 }
                 fn make(n) { Vector.array(n, 7) }
@@ -84,10 +84,10 @@ function file(source: string): File {
             test "base" { assertEqual(Bool.not(false), true) }
             rejects "type-mismatch" { Float.fromInt("bad") }`,
             '/app/Left.lm': `import Base
-            type Left := []
+            type Left = []
             impl Left { fn make() { Base.make(3) } }`,
             '/app/Right.lm': `import Base
-            type Right := []
+            type Right = []
             impl Right {
                 fn read(mut ~v) { Vector.size(~v) }
                 fn letters(s) { Base.letters(s) }
@@ -192,8 +192,8 @@ for (const [source, code] of [
     ['impl Vector { fn extra() { 1 } }', 'impl-without-type'],
     ['impl List { fn extra() { 1 } }', 'impl-without-type'],
     ['alias A = Vector(Int)\nimpl A { fn extra() { 1 } }', 'impl-alias'],
-    ['type Vector := Int', 'duplicate-type'],
-    ['type List := Int', 'duplicate-type'],
+    ['type Vector = Int', 'duplicate-type'],
+    ['type List = Int', 'duplicate-type'],
 ] as const) {
     it(`refuses builtin scope violation: ${source}`, () => {
         for (const moduleAware of [false, true]) {
@@ -215,7 +215,7 @@ it('reserves builtin and prelude type names against import aliases', () => {
     for (const name of ['Vector', 'List', 'Option']) {
         expect(() =>
             checkSource(`import Local as ${name}`, {
-                host: new MemoryModuleHost({ '/app/Local.lm': 'type Local := Int' }),
+                host: new MemoryModuleHost({ '/app/Local.lm': 'type Local = Int' }),
                 source: { id: '/app/main.lm', path: '/app/main.lm' },
             }),
         ).toThrow('conflicts with another file binding');

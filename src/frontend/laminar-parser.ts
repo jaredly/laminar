@@ -709,11 +709,11 @@ grammar.add('TypeDecl', [
     ),
     // TypeDecl:4
     option(
-        list(' ', lit('type'), b('name', 'id'), lit('='), rest('alias', 'Type', false)),
-        ({ name, alias, node }: { name: Id; alias: Type; node: Node }): TypeDecl => ({
-            type: 'type-alias',
+        list(' ', lit('type'), b('name', 'id'), lit('='), rest('backing', 'Type', false)),
+        ({ name, backing, node }: { name: Id; backing: Type; node: Node }): TypeDecl => ({
+            type: 'nominal',
             name,
-            alias,
+            backing,
             loc: node.loc,
         }),
     ),
@@ -724,23 +724,23 @@ grammar.add('TypeDecl', [
             lit('type'),
             list('', b('name', 'id'), b('args', 'TypeParams')),
             lit('='),
-            rest('alias', 'Type', false),
+            rest('backing', 'Type', false),
         ),
         ({
             name,
             args,
-            alias,
+            backing,
             node,
         }: {
             name: Id;
             args: Id[];
-            alias: Type;
+            backing: Type;
             node: Node;
         }): TypeDecl => ({
-            type: 'type-alias',
+            type: 'nominal',
             name,
             args,
-            alias,
+            backing,
             loc: node.loc,
         }),
     ),
@@ -752,12 +752,12 @@ grammar.add('TypeDecl', [
             lit('linear'),
             b('name', 'id'),
             lit('='),
-            rest('alias', 'Type', false),
+            rest('backing', 'Type', false),
         ),
-        ({ name, alias, node }: { name: Id; alias: Type; node: Node }): TypeDecl => ({
-            type: 'type-alias',
+        ({ name, backing, node }: { name: Id; backing: Type; node: Node }): TypeDecl => ({
+            type: 'nominal',
             name,
-            alias,
+            backing,
             linear: true,
             loc: node.loc,
         }),
@@ -770,44 +770,6 @@ grammar.add('TypeDecl', [
             lit('linear'),
             list('', b('name', 'id'), b('args', 'TypeParams')),
             lit('='),
-            rest('alias', 'Type', false),
-        ),
-        ({
-            name,
-            args,
-            alias,
-            node,
-        }: {
-            name: Id;
-            args: Id[];
-            alias: Type;
-            node: Node;
-        }): TypeDecl => ({
-            type: 'type-alias',
-            name,
-            args,
-            alias,
-            linear: true,
-            loc: node.loc,
-        }),
-    ),
-    // TypeDecl:8
-    option(
-        list(' ', lit('type'), b('name', 'id'), lit(':='), rest('backing', 'Type', false)),
-        ({ name, backing, node }: { name: Id; backing: Type; node: Node }): TypeDecl => ({
-            type: 'nominal',
-            name,
-            backing,
-            loc: node.loc,
-        }),
-    ),
-    // TypeDecl:9
-    option(
-        list(
-            ' ',
-            lit('type'),
-            list('', b('name', 'id'), b('args', 'TypeParams')),
-            lit(':='),
             rest('backing', 'Type', false),
         ),
         ({
@@ -825,6 +787,54 @@ grammar.add('TypeDecl', [
             name,
             args,
             backing,
+            linear: true,
+            loc: node.loc,
+        }),
+    ),
+    // TypeDecl:8
+    option(
+        list(
+            ' ',
+            lit('type'),
+            lit('opaque'),
+            b('name', 'id'),
+            lit('='),
+            rest('backing', 'Type', false),
+        ),
+        ({ name, backing, node }: { name: Id; backing: Type; node: Node }): TypeDecl => ({
+            type: 'nominal',
+            name,
+            backing,
+            opaque: true,
+            loc: node.loc,
+        }),
+    ),
+    // TypeDecl:9
+    option(
+        list(
+            ' ',
+            lit('type'),
+            lit('opaque'),
+            list('', b('name', 'id'), b('args', 'TypeParams')),
+            lit('='),
+            rest('backing', 'Type', false),
+        ),
+        ({
+            name,
+            args,
+            backing,
+            node,
+        }: {
+            name: Id;
+            args: Id[];
+            backing: Type;
+            node: Node;
+        }): TypeDecl => ({
+            type: 'nominal',
+            name,
+            args,
+            backing,
+            opaque: true,
             loc: node.loc,
         }),
     ),
@@ -834,8 +844,9 @@ grammar.add('TypeDecl', [
             ' ',
             lit('type'),
             lit('linear'),
+            lit('opaque'),
             b('name', 'id'),
-            lit(':='),
+            lit('='),
             rest('backing', 'Type', false),
         ),
         ({ name, backing, node }: { name: Id; backing: Type; node: Node }): TypeDecl => ({
@@ -843,6 +854,7 @@ grammar.add('TypeDecl', [
             name,
             backing,
             linear: true,
+            opaque: true,
             loc: node.loc,
         }),
     ),
@@ -852,203 +864,9 @@ grammar.add('TypeDecl', [
             ' ',
             lit('type'),
             lit('linear'),
-            list('', b('name', 'id'), b('args', 'TypeParams')),
-            lit(':='),
-            rest('backing', 'Type', false),
-        ),
-        ({
-            name,
-            args,
-            backing,
-            node,
-        }: {
-            name: Id;
-            args: Id[];
-            backing: Type;
-            node: Node;
-        }): TypeDecl => ({
-            type: 'nominal',
-            name,
-            args,
-            backing,
-            linear: true,
-            loc: node.loc,
-        }),
-    ),
-    // TypeDecl:12
-    option(
-        list(
-            ' ',
-            lit('type'),
-            lit('opaque'),
-            b('name', 'id'),
-            lit('='),
-            rest('alias', 'Type', false),
-        ),
-        ({ name, alias, node }: { name: Id; alias: Type; node: Node }): TypeDecl => ({
-            type: 'type-alias',
-            name,
-            alias,
-            opaque: true,
-            loc: node.loc,
-        }),
-    ),
-    // TypeDecl:13
-    option(
-        list(
-            ' ',
-            lit('type'),
             lit('opaque'),
             list('', b('name', 'id'), b('args', 'TypeParams')),
             lit('='),
-            rest('alias', 'Type', false),
-        ),
-        ({
-            name,
-            args,
-            alias,
-            node,
-        }: {
-            name: Id;
-            args: Id[];
-            alias: Type;
-            node: Node;
-        }): TypeDecl => ({
-            type: 'type-alias',
-            name,
-            args,
-            alias,
-            opaque: true,
-            loc: node.loc,
-        }),
-    ),
-    // TypeDecl:14
-    option(
-        list(
-            ' ',
-            lit('type'),
-            lit('linear'),
-            lit('opaque'),
-            b('name', 'id'),
-            lit('='),
-            rest('alias', 'Type', false),
-        ),
-        ({ name, alias, node }: { name: Id; alias: Type; node: Node }): TypeDecl => ({
-            type: 'type-alias',
-            name,
-            alias,
-            linear: true,
-            opaque: true,
-            loc: node.loc,
-        }),
-    ),
-    // TypeDecl:15
-    option(
-        list(
-            ' ',
-            lit('type'),
-            lit('linear'),
-            lit('opaque'),
-            list('', b('name', 'id'), b('args', 'TypeParams')),
-            lit('='),
-            rest('alias', 'Type', false),
-        ),
-        ({
-            name,
-            args,
-            alias,
-            node,
-        }: {
-            name: Id;
-            args: Id[];
-            alias: Type;
-            node: Node;
-        }): TypeDecl => ({
-            type: 'type-alias',
-            name,
-            args,
-            alias,
-            linear: true,
-            opaque: true,
-            loc: node.loc,
-        }),
-    ),
-    // TypeDecl:16
-    option(
-        list(
-            ' ',
-            lit('type'),
-            lit('opaque'),
-            b('name', 'id'),
-            lit(':='),
-            rest('backing', 'Type', false),
-        ),
-        ({ name, backing, node }: { name: Id; backing: Type; node: Node }): TypeDecl => ({
-            type: 'nominal',
-            name,
-            backing,
-            opaque: true,
-            loc: node.loc,
-        }),
-    ),
-    // TypeDecl:17
-    option(
-        list(
-            ' ',
-            lit('type'),
-            lit('opaque'),
-            list('', b('name', 'id'), b('args', 'TypeParams')),
-            lit(':='),
-            rest('backing', 'Type', false),
-        ),
-        ({
-            name,
-            args,
-            backing,
-            node,
-        }: {
-            name: Id;
-            args: Id[];
-            backing: Type;
-            node: Node;
-        }): TypeDecl => ({
-            type: 'nominal',
-            name,
-            args,
-            backing,
-            opaque: true,
-            loc: node.loc,
-        }),
-    ),
-    // TypeDecl:18
-    option(
-        list(
-            ' ',
-            lit('type'),
-            lit('linear'),
-            lit('opaque'),
-            b('name', 'id'),
-            lit(':='),
-            rest('backing', 'Type', false),
-        ),
-        ({ name, backing, node }: { name: Id; backing: Type; node: Node }): TypeDecl => ({
-            type: 'nominal',
-            name,
-            backing,
-            linear: true,
-            opaque: true,
-            loc: node.loc,
-        }),
-    ),
-    // TypeDecl:19
-    option(
-        list(
-            ' ',
-            lit('type'),
-            lit('linear'),
-            lit('opaque'),
-            list('', b('name', 'id'), b('args', 'TypeParams')),
-            lit(':='),
             rest('backing', 'Type', false),
         ),
         ({

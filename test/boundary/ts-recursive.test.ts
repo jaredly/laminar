@@ -39,16 +39,16 @@ const temp = (prefix: string): string => {
 };
 
 const HOST_MODULE = `alias HostError = [Broken(String), Bad(Lookup.Tree)]
-type Lookup := {}
+type Lookup = {}
 impl Lookup {
-    type Tree := [Leaf(Int), Branch(List(Tree))]
-    type Chain := [End, Link(Int, Chain)]
-    type Dir := {name: String, size: Int, kids: List(Dir)}
-    type A := [X(Int), Y(B)]
-    type B := [Z, W(A)]
-    type Msg := [Add(String), Done, Remove(Int)]
-    type Node(m) := [Text(String), Column(List(Node(m))), Button(String, m)]
-    type Cell := {value: Int, next: [Nothing, Next(Cell)]}
+    type Tree = [Leaf(Int), Branch(List(Tree))]
+    type Chain = [End, Link(Int, Chain)]
+    type Dir = {name: String, size: Int, kids: List(Dir)}
+    type A = [X(Int), Y(B)]
+    type B = [Z, W(A)]
+    type Msg = [Add(String), Done, Remove(Int)]
+    type Node(m) = [Text(String), Column(List(Node(m))), Button(String, m)]
+    type Cell = {value: Int, next: [Nothing, Next(Cell)]}
     tree :: (mut Tree) => mut Tree
     fn tree(mut t) { t }
     chain :: (mut Chain) => mut Chain
@@ -67,8 +67,8 @@ impl Lookup {
     fn failing(mut n) { Leaf(n) }
     plain :: (mut Int) => mut Int
     fn plain(mut n) { n }
-    type Spot := {x: Int, y: Int}
-    type Figure := {at: Spot, label: Option(String)}
+    type Spot = {x: Int, y: Int}
+    type Figure = {at: Spot, label: Option(String)}
 }
 
 appTree :: (mut Lookup.Tree) => mut Lookup.Tree
@@ -940,9 +940,9 @@ describe('ts-node recursive types: generated program and staging', () => {
         const plain = emitCorpus(
             'ts-node',
             true,
-            `type Lookup := {}
+            `type Lookup = {}
 impl Lookup {
-    type Msg := [Add(String), Done, Remove(Int)]
+    type Msg = [Add(String), Done, Remove(Int)]
     msg :: (mut Msg) => mut Msg
     fn msg(mut m) { m }
 }
@@ -963,9 +963,9 @@ describe('recursive types: the C and Go profiles accept them', () => {
     const fixture = () =>
         buildFixture({
             modules: {
-                '/app/Lookup.lm': `type Lookup := {}
+                '/app/Lookup.lm': `type Lookup = {}
 impl Lookup {
-    type Tree := [Leaf(Int), Branch(List(Tree))]
+    type Tree = [Leaf(Int), Branch(List(Tree))]
     tree :: (mut Tree) => mut Tree
     fn tree(mut t) { t }
 }

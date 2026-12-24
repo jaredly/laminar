@@ -20,9 +20,9 @@ const check = (text: string, files: Record<string, string>, ints?: 'default' | '
         ...(ints ? { ints } : {}),
     });
 
-const settingsModule = `type Mode := [Compact, Full]
+const settingsModule = `type Mode = [Compact, Full]
 impl Mode { derive schema }
-type opaque Settings := {
+type opaque Settings = {
     title: String,
     i: Int,
     width: U32,
@@ -113,7 +113,7 @@ fn repeat(schema, n) {
       repeat(schema, 40)], ratio)
 }`;
 
-const intModule = `type Num := {i: Int}
+const intModule = `type Num = {i: Int}
 impl Num { derive schema }
 `;
 const intSource = (cases: readonly string[]) => `import Num
@@ -265,7 +265,7 @@ describe('derive schema stage 4: external TypeScript shape', () => {
 });
 
 describe('derive schema stage 4: prototype-sensitive keys', () => {
-    const protoModule = `type Proto := {a: Bool, __proto__: Bool}
+    const protoModule = `type Proto = {a: Bool, __proto__: Bool}
 impl Proto { derive schema }
 `;
     it('keeps __proto__ as data and never mutates the decoder prototype', () => {

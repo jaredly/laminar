@@ -179,10 +179,10 @@ describe('Config changes invalidate generated artifacts', () => {
             ).replace('import pf.Rgb', 'import pf.Rgb\nimport ./Token'),
             main: MAIN_WITH('token'),
             extra: {
-                'PublicWire.lm': `type PublicWire := {n: U8}\n\nimpl PublicWire {\n    derive schema\n}\n`,
+                'PublicWire.lm': `type PublicWire = {n: U8}\n\nimpl PublicWire {\n    derive schema\n}\n`,
                 'Token.lm': `import ./PublicWire
 
-type opaque Token := Int
+type opaque Token = Int
 
 impl Token {
     derive schema { wire PublicWire }

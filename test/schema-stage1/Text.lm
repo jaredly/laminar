@@ -2,7 +2,7 @@
 // slicing or concatenation operator, so these are userland library code like the rest of the
 // prototype. Nothing here is specific to schemas.
 
-type Text := []
+type Text = []
 
 impl Text {
     fn chars(text: String): List(Char) { String.charList(text) }

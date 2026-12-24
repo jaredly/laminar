@@ -41,16 +41,16 @@ if (unavailable) {
 
 // Types declared in an impl are public. The checked-error alias names `Lookup.Tree`.
 const HOST_MODULE = `alias HostError = [Broken(String), Bad(Lookup.Tree)]
-type Lookup := {}
+type Lookup = {}
 impl Lookup {
-    type Tree := [Leaf(Int), Branch(List(Tree))]
-    type Chain := [End, Link(Int, Chain)]
-    type Named := [Done, Then(String, Named)]
-    type Dir := {name: String, kids: List(Dir)}
-    type A := [X(Int), Y(B)]
-    type B := [Z, W(A)]
-    type Msg := [Add(String), Done, Remove(Int)]
-    type Node(m) := [Text(String), Column(List(Node(m))), Button(String, m)]
+    type Tree = [Leaf(Int), Branch(List(Tree))]
+    type Chain = [End, Link(Int, Chain)]
+    type Named = [Done, Then(String, Named)]
+    type Dir = {name: String, kids: List(Dir)}
+    type A = [X(Int), Y(B)]
+    type B = [Z, W(A)]
+    type Msg = [Add(String), Done, Remove(Int)]
+    type Node(m) = [Text(String), Column(List(Node(m))), Button(String, m)]
     tree :: (Tree) => Tree
     fn tree(t) { t }
     chain :: (Chain) => Chain
@@ -1113,7 +1113,7 @@ describe('Go recursive types: generated declarations', () => {
             root: '/main.lm',
             modules: {
                 '/main.lm': 'import Lookup\n()',
-                '/Lookup.lm': `type Lookup := {}
+                '/Lookup.lm': `type Lookup = {}
 impl Lookup {
     step :: (Int) => Int
     fn step(n) { n }

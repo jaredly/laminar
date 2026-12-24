@@ -692,7 +692,7 @@ caught
 
 exports[`printed linear IR of programs that throw a borrowed match that throws builds its owner again 1`] = `
 "
-type Pair := [Pair(Int, Int)]
+type Pair = [Pair(Int, Int)]
 fn poke(~pair, n) {
     match ~pair {
         Pair(a, b) -> {

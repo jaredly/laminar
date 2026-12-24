@@ -7,7 +7,7 @@
 
 // A wait that reports end of input instead of unwinding the loop, so the recursive call below
 // stays in tail position.
-type Waited := [Keys(List(String)), Ended]
+type Waited = [Keys(List(String)), Ended]
 
 fn waitForKeys(): Waited {
     try {

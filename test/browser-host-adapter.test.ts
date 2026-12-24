@@ -213,7 +213,7 @@ describe('compound types', () => {
         expect(thrownBy(() => missing.ts())).toBeInstanceOf(TypeError);
     });
 
-    it('treats a `:=` nominal over a record as the record it holds', () => {
+    it('treats a nominal type over a record as the record it holds', () => {
         const rgb = con('Rgb');
         const fields = record({ r: con('U8'), g: con('U8'), b: con('U8'), a: con('U8') });
         const imports: IRScheme[] = [

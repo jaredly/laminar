@@ -1,4 +1,4 @@
-type Item := {
+type Item = {
     /// Stable identity, handed out by the model.
     id: Int,
     /// What has to be done.

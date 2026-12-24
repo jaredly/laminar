@@ -7,7 +7,7 @@
 // The prototype runs in dual mode, which keeps the ownership rules out of the interface proof.
 // It is still pure in the effects sense: every operation is synchronous and effect-free.
 
-type Schema(a) := {
+type Schema(a) = {
     descriptor: Schema.Descriptor,
     runDecode: (Schema.Input) ={![]}> Schema.Result(a, List(Schema.ValidationError)),
     runEncode: (a) ={![]}> Schema.Result(Schema.Input, List(Schema.ValidationError)),
@@ -15,16 +15,16 @@ type Schema(a) := {
 
 impl Schema {
     // A result the schema operations return. `Err` carries every independent error.
-    type Result(a, e) := [Ok(a), Err(e)]
+    type Result(a, e) = [Ok(a), Err(e)]
 
     // One validation failure. `path` is the field/case path from the root, `code` is a stable
     // identifier, and `expected` describes the admitted shape for presentation layers.
-    type ValidationError := {path: List(String), code: String, expected: String}
+    type ValidationError = {path: List(String), code: String, expected: String}
 
     // Portable data. Nominal wrappers add no node: their backing shape is described directly
     // and the Schema(T) value supplies the nominal identity. `IRecord` is an ordered list so
     // duplicate keys survive for rejection; `INone`/`ISome` keep nested options distinct.
-    type Input := [
+    type Input = [
         IBool(Bool),
         IString(String),
         IInteger(String),
@@ -36,7 +36,7 @@ impl Schema {
     ]
 
     // The read-only descriptor algebra. Keys are source field/case names, never backend tags.
-    type Descriptor := [
+    type Descriptor = [
         BoolKind(String),
         StringKind(String),
         IntegerKind(String),
@@ -46,11 +46,11 @@ impl Schema {
         OptionKind(Descriptor),
         NominalKind(String, Option(String), Descriptor),
     ]
-    type Field := {key: String, description: Option(String), default: Option(Input), schema: Descriptor}
-    type Case := {key: String, description: Option(String)}
+    type Field = {key: String, description: Option(String), default: Option(Input), schema: Descriptor}
+    type Case = {key: String, description: Option(String)}
 
     // How many entries carry a key: 0, 1, or more. More than one is a duplicate.
-    type Lookup(t) := [Found(t), Missing, Duplicated]
+    type Lookup(t) = [Found(t), Missing, Duplicated]
 
     // Build a capability. Only an owner that can produce `T` values can supply `encode`, and
     // only an owner that can construct `T` can supply `decode`.

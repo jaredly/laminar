@@ -1,7 +1,7 @@
-type Draw := []
+type Draw = []
 impl Draw {
     effect Draw
-    type Color := {r: U8, g: U8, b: U8, a: U8}
+    type Color = {r: U8, g: U8, b: U8, a: U8}
 
     // Hosted drawing operations. Coordinates are logical pixels with the origin
     // at the top-left, +x right and +y down; width x height defines the logical

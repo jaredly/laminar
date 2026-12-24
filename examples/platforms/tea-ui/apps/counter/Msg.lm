@@ -1,4 +1,4 @@
-type Msg := [
+type Msg = [
     /// Add one.
     Increment
     /// Subtract one; rejected at zero.

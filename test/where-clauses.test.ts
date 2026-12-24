@@ -73,13 +73,13 @@ fn f(a) a.show()
     it('leaves where as an ordinary value, type variable and member name', () => {
         expect(code('fn where(x) x\nwhere(1)')).toEqual([]);
         expect(code('f :: (where) => where\nfn f(x) x')).toEqual([]);
-        expect(code('type N := Int\nimpl N { fn where(n) n }\nN.(1).where()')).toEqual([]);
+        expect(code('type N = Int\nimpl N { fn where(n) n }\nN.(1).where()')).toEqual([]);
     });
     it('retains clauses and renames referenced types during impl expansion', () => {
         const file = prepareFile(
-            parsed(`type N := Int
+            parsed(`type N = Int
 impl N {
-    type Result := String
+    type Result = String
     show :: (a) => Result where [a.show : (a) => Result]
     fn show(a) Result.(a.show())
 }`),
@@ -125,12 +125,12 @@ impl N {
     });
     it('orders concrete types used only in clauses before their signatures', () => {
         expect(
-            code('f :: (a) => a where [a.show : (a) => Result]\nfn f(a) a\ntype Result := String'),
+            code('f :: (a) => a where [a.show : (a) => Result]\nfn f(a) a\ntype Result = String'),
         ).toEqual([]);
     });
     it('rejects unsupported placements and applied receivers in syntax', () => {
         for (const source of [
-            'type N := Int where [a.show : (a) => String]',
+            'type N = Int where [a.show : (a) => String]',
             'const f = 1 where [a.show : (a) => String]',
             'fn f(x: a where [a.show : (a) => String]) x',
             'f :: (a) => a where [List(a).show : (a) => String]',
@@ -141,7 +141,7 @@ impl N {
         const host = new MemoryModuleHost({
             '/main.lm':
                 'import Text\nf :: (a) => Text.Name where [a.show : (a) => Text.Name]\nfn f(a) a.show()',
-            '/Text.lm': 'type Text := String\nimpl Text { type Name := String }',
+            '/Text.lm': 'type Text = String\nimpl Text { type Name = String }',
         });
         analyzeProgram(
             {
@@ -156,7 +156,7 @@ impl N {
 
 const show = `render :: (a) => String where [a.show : (a) => String]
 fn render(x) x.show()`;
-const name = `type Name := String
+const name = `type Name = String
 impl Name { fn show(Name.(s)) s }`;
 
 describe('where clause checking', () => {
@@ -198,19 +198,19 @@ first(Name.("ok"), true)`);
     it('determines a result and selects a method on it without rechecking the body', () => {
         succeeds(`fetch :: (c) => item where [c.get : (c, Int) => item]
 fn fetch(c) c.get(0)
-type Container := Name
+type Container = Name
 impl Container { fn get(Container.(x), index: Int) x }
 ${name}
 fetch(Container.(Name.("ok"))).show()`);
         succeeds(`fetch :: (c) => String where [c.get : (c) => item, item.show : (item) => String]
 fn fetch(c) c.get().show()
-type Container := Name
+type Container = Name
 impl Container { fn get(Container.(x)) x }
 ${name}
 fetch(Container.(Name.("ok")))`);
     });
     it('solves a generic member and its smaller nested requirement', () => {
-        const box = `type Box(a) := a
+        const box = `type Box(a) = a
 impl Box {
 show :: (Box(a)) => String where [a.show : (a) => String]
 fn show(Box.(x)) x.show()
@@ -220,12 +220,12 @@ fn show(Box.(x)) x.show()
     });
     it('bounds recursive requirement solving and reports the chain', () => {
         const source = `${show}
-type Box(a) := a
+type Box(a) = a
 impl Box {
 show :: (Box(a)) => String where [a.get : (a) => item, item.show : (item) => String]
 fn show(Box.(x)) x.get().show()
 }
-type N := Int
+type N = Int
 impl N { fn get(n: N) Box.(n) }
 render(Box.(N.(1)))`;
         fails(source, 'changing-specialization-recursion');
@@ -243,7 +243,7 @@ render(Box.(N.(1)))`;
         fails(`${show}\n{ let f = render\n () }`, 'ambiguous-constraint');
     });
     it('shows both the member and required types when a member does not fit', () => {
-        const source = `${show}\ntype N := Int\nimpl N { fn show(N.(n)) n }\nrender(N.(1))`;
+        const source = `${show}\ntype N = Int\nimpl N { fn show(N.(n)) n }\nrender(N.(1))`;
         fails(source, 'unsatisfied-method');
         try {
             analyze(source);
@@ -257,13 +257,13 @@ render(Box.(N.(1)))`;
     it('keeps a bare constraint arrow pure, and accepts a member throwing less', () => {
         succeeds(`run :: (a) ={[Bad]}> () where [a.visit : (a) ={[Bad]}> ()]
 fn run(x) x.visit()
-type N := Int
+type N = Int
 impl N { fn visit(n) () }
 try run(N.(1)) catch { Bad -> () }`);
         fails(
             `run :: (a) => () where [a.visit : (a) => ()]
 fn run(x) x.visit()
-type N := Int
+type N = Int
 impl N { fn visit(n) { throw Bad } }
 run(N.(1))`,
             'unsatisfied-method',
@@ -274,7 +274,7 @@ run(N.(1))`,
 fn run(x) x.visit()
 forward :: (a) ={e}> () where [a.visit : (a) ={e}> ()]
 fn forward(x) run(x)
-type N := Int
+type N = Int
 impl N { fn visit(n) { let x = #number
  if x == 0 then { throw Bad } else () } }
 { inject number = 1
@@ -288,13 +288,13 @@ impl N { fn visit(n) { let x = #number
         expect(printScheme(scheme)).toContain('Droppable(b)');
     });
     it('propagates a selected member built-in bound into a generic caller', () => {
-        succeeds(`type Box(a) := a
+        succeeds(`type Box(a) = a
 impl Box { fn show(Box.(x)) "${'${x}'}" }
 use :: (Box(a)) => String
 fn use(x) render(x)
 ${show}`);
         const result = analyze(
-            `type Box(a) := a
+            `type Box(a) = a
 impl Box { fn show(Box.(x)) "${'${x}'}" }
 use :: (Box(a)) => String
 fn use(x) render(x)
@@ -310,7 +310,7 @@ describe('where clause dependency ordering', () => {
             parsed(`keep :: (a) => String where [a.show : (a) => String]
 fn keep(x) "ignored"
 fn user() keep(N.(1))
-type N := Int
+type N = Int
 impl N { fn show(N.(x)) "ok" }`),
         );
         const byName = new Map([...file.functions.values()].map((f) => [f.name, f]));
@@ -325,9 +325,9 @@ impl N { fn show(N.(x)) "ok" }`),
     it('does not infer polymorphic recursion when conservative edges merge a group', () => {
         const source = `render :: (a) => String where [a.show : (a) => String]
 fn render(x) x.show()
-type N := Int
+type N = Int
 impl N { fn show(N.(x)) render(Other.(x)) }
-type Other := Int
+type Other = Int
 impl Other { fn show(Other.(x)) "ok" }
 render(N.(1))`;
         expect(code(source).length).toBeGreaterThan(0);
@@ -366,9 +366,9 @@ import { expectRun, selectedBackends } from './backend/backends.ts';
 const executableWhere = `join :: (List(a)) => String where [a.show : (a) => String]
 fn join(items) { match items { [] -> ""
  [item, ...rest] -> "\${item.show()}\${join(rest)}" } }
-type Name := String
+type Name = String
 impl Name { fn show(Name.(s)) s }
-type Label := String
+type Label = String
 impl Label { fn show(Label.(s)) s }
 (join([Name.("one")]), join([Label.("two")]))`;
 /** What the checker gives, before clauses are resolved. */
@@ -439,16 +439,16 @@ describe('where clause evidence and specialization (phase 3)', () => {
 fn render(x) x.show()
 forward :: (b, Bool) => String where [b.show : (b) => String]
 fn forward(x, again) { if again then forward(x, false) else render(x) }
-type Name := String
+type Name = String
 impl Name { fn show(Name.(s)) s }
-type Box(a) := a
+type Box(a) = a
 impl Box {
 show :: (Box(a)) => String where [a.show : (a) => String]
 fn show(Box.(x)) x.show()
 }
 fetch :: (c) => String where [c.get : (c) => item, item.show : (item) => String]
 fn fetch(c) c.get().show()
-type Container := Name
+type Container = Name
 impl Container { fn get(Container.(x)) x }
 (forward(Box.(Name.("ok")), true), fetch(Container.(Name.("yes"))))`;
         expect(executeTypedProgram(checkSource(source))).toEqual(['ok', 'yes']);
@@ -470,7 +470,7 @@ it('executes evidence effect widening, shared effects rows, mutual recursion and
         [
             `run :: (a) ={[Bad]}> () where [a.visit : (a) ={[Bad]}> ()]
 fn run(x) x.visit()
-type N := Int
+type N = Int
 impl N { fn visit(n) () }
 try run(N.(1)) catch { Bad -> () }`,
             null,
@@ -480,7 +480,7 @@ try run(N.(1)) catch { Bad -> () }`,
 fn run(x) x.visit()
 forward :: (a) ={e}> Int where [a.visit : (a) ={e}> Int]
 fn forward(x) run(x)
-type N := Int
+type N = Int
 impl N { fn visit(n) { let x = #number
  if x == 0 then { throw Bad } else 3 } }
 { inject number = 3
@@ -492,7 +492,7 @@ impl N { fn visit(n) { let x = #number
 fn first(x, again) { if again then second(x, false) else x.show() }
 second :: (b, Bool) => String where [b.show : (b) => String]
 fn second(x, again) { if again then first(x, false) else x.show() }
-type Name := String
+type Name = String
 impl Name { fn show(Name.(s)) s }
 {let f = first
  f(Name.("ok"), true)}`,
@@ -510,7 +510,7 @@ impl Name { fn show(Name.(s)) s }
 it('includes explicit member evidence in specialization identity without looking names up again', () => {
     const source = `join :: (a) => String where [a.show : (a) => String]
 fn join(x) x.show()
-type Name := String
+type Name = String
 impl Name { fn show(Name.(s)) s
  alternate :: (Name) => String
  fn alternate(n) "alternate" }
@@ -546,13 +546,13 @@ describe('where clauses and effects', () => {
         }
         return [];
     };
-    const line = `type Line := Int
+    const line = `type Line = Int
 impl Line { fn go(Line.(n)) { sleep(n) } }`;
     it('refuses a member that performs what a bare arrow does not allow', () => {
         const run = 'run :: (a) => () where [a.go : (a) => ()]\nfn run(x) x.go()';
         expect(code(`${run}\n${line}\nrun(Line.(1))`)).toEqual(['undeclared-effect']);
         expect(
-            code(`${run}\ntype Quiet := Int\nimpl Quiet { fn go(Quiet.(_)) () }\nrun(Quiet.(1))`),
+            code(`${run}\ntype Quiet = Int\nimpl Quiet { fn go(Quiet.(_)) () }\nrun(Quiet.(1))`),
         ).toEqual([]);
     });
     it('passes effects through a shared variable, and holds callers to them', () => {
@@ -571,7 +571,7 @@ impl Line { fn go(Line.(n)) { sleep(n) } }`;
         const program = checkSource(
             `render :: (a) => String where [a.show : (a) => String]
 fn render(x) x.show()
-type Name := String
+type Name = String
 impl Name { fn show(Name.(s)) s }
 const greeting = render(Name.("hi"))
 greeting`,

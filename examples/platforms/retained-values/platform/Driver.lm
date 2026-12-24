@@ -1,6 +1,6 @@
 import Host
 
-type Driver := []
+type Driver = []
 
 // The keeper loop over a value the platform knows nothing about. `State` is the application's own
 // type (no derived schema, no encoding): the host keeps the `state` field of a `Step` between

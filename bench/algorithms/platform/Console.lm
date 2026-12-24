@@ -1,6 +1,6 @@
 // Line input for the benchmark corpus. The compiler's `runtime.getInput` service implements it
 // on the reference evaluator and all four benchmark targets, so the harness can feed each fixture on stdin.
-type Console := {}
+type Console = {}
 impl Console {
     effect Stdout
     effect Stdin

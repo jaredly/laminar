@@ -4,7 +4,7 @@
 // A handler is one host-triggered entry (platforms phase 6, stage 7). The host decides that a
 // timer fired, a message arrived or a signal came in, and enters the program once with the event
 // as data; nothing here suspends and nothing waits for the host (concurrency contract, decision 2).
-type Worker := []
+type Worker = []
 
 impl Worker {
     effect Control

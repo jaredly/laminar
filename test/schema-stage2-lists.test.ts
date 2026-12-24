@@ -29,13 +29,13 @@ const diagnostics = (text: string, files: Record<string, string> = {}) => {
 const codes = (text: string, files: Record<string, string> = {}) =>
     diagnostics(text, files).map((diagnostic) => diagnostic.code);
 
-const modelModule = `type Tag := [Red, Blue]
+const modelModule = `type Tag = [Red, Blue]
 impl Tag {
     derive schema
     fn show(value: Tag): String { match value { Tag.Red -> "Red"
  Tag.Blue -> "Blue" } }
 }
-type Item := {name: String, tag: Tag}
+type Item = {name: String, tag: Tag}
 impl Item {
     derive schema
     fn show(value: Item): String { let Item.{name, tag} = value
@@ -47,7 +47,7 @@ impl Item {
         }
     }
 }
-type opaque Model := {
+type opaque Model = {
     counts: List(Int),
     items: List(Item),
     notes: Option(List(String)),
@@ -79,9 +79,9 @@ impl Model {
 }
 `;
 
-const shapeModule = `type Tag := [Red, Blue]
+const shapeModule = `type Tag = [Red, Blue]
 impl Tag { derive schema }
-type opaque Shape := [
+type opaque Shape = [
     /// Nothing at all.
     Zed
     Circle(Int)
@@ -295,7 +295,7 @@ ${prelude}
     it('a nominal wrapper of a list is a list at the root', () => {
         const result = execute(
             `${prelude}
-type Names := List(String)
+type Names = List(String)
 impl Names {
     derive schema
     fn size(value: Names): Int { let Names.(items) = value
@@ -477,7 +477,7 @@ ${prelude}
     it('a union field of a record is a nominal reference to the union', () => {
         const result = execute(
             `import Shape
-type opaque Scene := {shapes: List(Shape), main: Option(Shape)}
+type opaque Scene = {shapes: List(Shape), main: Option(Shape)}
 impl Scene {
     derive schema
     fn size(value: Scene): Int { let Scene.{shapes} = value
@@ -504,70 +504,66 @@ describe('derive schema lists and unions: rejected shapes', () => {
     it('a cycle with no way out is still a schema-cycle (recursion is accepted only when productive)', () => {
         // A record that holds itself, a union whose only case holds itself, and the pair form.
         for (const source of [
-            'type T := {next: T}\nimpl T { derive schema }\n1',
-            'type T := [Node(T)]\nimpl T { derive schema }\n1',
-            'type T := [Node(T, T)]\nimpl T { derive schema }\n1',
-            'type A := [Wrap(B)]\ntype B := {a: A}\nimpl A { derive schema }\nimpl B { derive schema }\n1',
+            'type T = {next: T}\nimpl T { derive schema }\n1',
+            'type T = [Node(T)]\nimpl T { derive schema }\n1',
+            'type T = [Node(T, T)]\nimpl T { derive schema }\n1',
+            'type A = [Wrap(B)]\ntype B = {a: A}\nimpl A { derive schema }\nimpl B { derive schema }\n1',
         ])
             expect(codes(source)).toContain('schema-cycle');
-        const found = diagnostics('type T := {next: T}\nimpl T { derive schema }\n1');
+        const found = diagnostics('type T = {next: T}\nimpl T { derive schema }\n1');
         expect(found.map((one) => one.message).join('\n')).toContain('ends the recursion');
         // A cycle that has a union case, a list or an option on it is accepted.
         for (const source of [
-            'type T := {children: List(T)}\nimpl T { derive schema }\n1',
-            'type T := [Leaf, Node(T, T)]\nimpl T { derive schema }\n1',
-            'type T := {next: Option(T)}\nimpl T { derive schema }\n1',
-            'type A := [Leaf, Many(List(B))]\ntype B := {a: A}\nimpl A { derive schema }\nimpl B { derive schema }\n1',
+            'type T = {children: List(T)}\nimpl T { derive schema }\n1',
+            'type T = [Leaf, Node(T, T)]\nimpl T { derive schema }\n1',
+            'type T = {next: Option(T)}\nimpl T { derive schema }\n1',
+            'type A = [Leaf, Many(List(B))]\ntype B = {a: A}\nimpl A { derive schema }\nimpl B { derive schema }\n1',
         ])
             expect(codes(source)).toEqual([]);
     });
 
     it('a structural union in a field is schema-unsupported with its hint', () => {
-        const found = diagnostics('type S := {x: [A, B(Int)]}\nimpl S { derive schema }\n1');
+        const found = diagnostics('type S = {x: [A, B(Int)]}\nimpl S { derive schema }\n1');
         expect(found.map((one) => one.code)).toContain('schema-unsupported');
         expect(found.map((one) => one.message).join('\n')).toContain('a structural union');
         expect(found.map((one) => one.message).join('\n')).toContain('declare a nominal type');
         // A structural union as a list element is a field position too.
-        expect(codes('type S := {x: List([A, B])}\nimpl S { derive schema }\n1')).toContain(
+        expect(codes('type S = {x: List([A, B])}\nimpl S { derive schema }\n1')).toContain(
             'schema-unsupported',
         );
         // A structural union inside a payload.
-        expect(codes('type S := [P([A, B])]\nimpl S { derive schema }\n1')).toContain(
+        expect(codes('type S = [P([A, B])]\nimpl S { derive schema }\n1')).toContain(
             'schema-unsupported',
         );
     });
 
     it('keeps rejecting Vector, a wrongly parameterized List and a missing nested permission', () => {
-        expect(codes('type S := {x: Vector(U8)}\nimpl S { derive schema }\n1')).toContain(
+        expect(codes('type S = {x: Vector(U8)}\nimpl S { derive schema }\n1')).toContain(
             'schema-unsupported',
         );
         expect(
-            codes('type S := {x: List(Int, Int)}\nimpl S { derive schema }\n1').length,
+            codes('type S = {x: List(Int, Int)}\nimpl S { derive schema }\n1').length,
         ).toBeGreaterThan(0);
         expect(
-            codes('type Inner := {n: Int}\ntype S := [P(Inner)]\nimpl S { derive schema }\n1'),
+            codes('type Inner = {n: Int}\ntype S = [P(Inner)]\nimpl S { derive schema }\n1'),
         ).toContain('schema-missing-permission');
         expect(
-            codes(
-                'type Inner := {n: Int}\ntype S := {xs: List(Inner)}\nimpl S { derive schema }\n1',
-            ),
+            codes('type Inner = {n: Int}\ntype S = {xs: List(Inner)}\nimpl S { derive schema }\n1'),
         ).toContain('schema-missing-permission');
     });
 
     it('names the payload path in a diagnostic', () => {
-        const found = diagnostics(
-            'type S := [P(Int, () ={![]}> Int)]\nimpl S { derive schema }\n1',
-        );
+        const found = diagnostics('type S = [P(Int, () ={![]}> Int)]\nimpl S { derive schema }\n1');
         expect(found.map((one) => one.message).join('\n')).toContain('`P.1`');
     });
 
     it('rejects defaults for list and union fields with schema-default-unsupported', () => {
-        expect(codes('type S := {xs: List(Int) = []}\nimpl S { derive schema }\n1')).toContain(
+        expect(codes('type S = {xs: List(Int) = []}\nimpl S { derive schema }\n1')).toContain(
             'schema-default-unsupported',
         );
         expect(
             codes(
-                'type U := [A, B(Int)]\nimpl U { derive schema }\ntype S := {u: U = U.A}\nimpl S { derive schema }\n1',
+                'type U = [A, B(Int)]\nimpl U { derive schema }\ntype S = {u: U = U.A}\nimpl S { derive schema }\n1',
             ),
         ).toContain('schema-default-unsupported');
     });
@@ -575,18 +571,18 @@ describe('derive schema lists and unions: rejected shapes', () => {
 
 // ---- Recursive types (platform unions 04, stage 5) ----
 
-const recursiveModule = `type Tree := [Leaf(Int), Branch(List(Tree))]
+const recursiveModule = `type Tree = [Leaf(Int), Branch(List(Tree))]
 impl Tree { derive schema }
-type Chain := [End, Link(Int, Chain)]
+type Chain = [End, Link(Int, Chain)]
 impl Chain { derive schema }
 /// The first of a mutually recursive pair.
-type A := [AEnd, AMore(B)]
-type B := {items: List(A), n: Int}
+type A = [AEnd, AMore(B)]
+type B = {items: List(A), n: Int}
 impl A { derive schema }
 impl B { derive schema }
-type Doc := {title: String, body: Option(Doc), kids: List(Doc), tree: Tree}
+type Doc = {title: String, body: Option(Doc), kids: List(Doc), tree: Tree}
 impl Doc { derive schema }
-type Forest := List(Tree)
+type Forest = List(Tree)
 impl Forest { derive schema }
 `;
 

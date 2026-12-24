@@ -1,4 +1,4 @@
-// Platform unions 04, stage 1: declared nominal sums (`type Msg := [Add(String), Done]`) in the
+// Platform unions 04, stage 1: declared nominal sums (`type Msg = [Add(String), Done]`) in the
 // wire graph, validation and ABI fingerprints. A nominal sum is a `union` wire node that carries
 // its `nominalId`; recursion is covered by recursive-types.test.ts (stage 2). Acceptance is gated
 // behind the internal `BoundarySpec.allowNominalSums` flag, which is on by default for every profile
@@ -29,7 +29,7 @@ const fnType = (args: SemanticFlow[], result: SemanticFlow): SemanticType =>
 function sourceFixture(body: string, ops: readonly string[] = ['at'], allow = true) {
     const fixture = buildFixture({
         modules: {
-            '/app/Host.lm': `type Host := {}\nimpl Host {\n${body}\n}`,
+            '/app/Host.lm': `type Host = {}\nimpl Host {\n${body}\n}`,
             '/app/main.lm': `import Host
 fn main() { () }
 ()`,
@@ -63,8 +63,8 @@ const unionNodes = (boundary: ValidatedBoundary): UnionNode[] =>
 const nominalSums = (boundary: ValidatedBoundary) =>
     unionNodes(boundary).filter((node) => node.shape.nominalId !== undefined);
 
-// Types declared in an impl are public; `type X(m) := ...` is generic.
-const MSG = `    type Msg := [Zed, Alpha(Int), Mid(String, Int)]`;
+// Types declared in an impl are public; `type X(m) = ...` is generic.
+const MSG = `    type Msg = [Zed, Alpha(Int), Mid(String, Int)]`;
 
 describe('nominal sums: gate', () => {
     const body = `${MSG}
@@ -145,8 +145,8 @@ describe('nominal sums: validation', () => {
     it('accepts a nominal sum as a parameter, a result, a record field, a union payload and a list element', () => {
         const boundary = validated(
             sourceFixture(
-                `    type Color := [Red, Green, Blue]
-    type Shape := [Circle(Int), Square(Int, Int)]
+                `    type Color = [Red, Green, Blue]
+    type Shape = [Circle(Int), Square(Int, Int)]
     param :: (Color) => ()
     fn param(c) { () }
     result :: () => Color
@@ -207,9 +207,9 @@ describe('nominal sums: validation', () => {
 
     it('resolves nested nominal sums and nominal record payloads', () => {
         const boundary = validated(
-            sourceFixture(`    type Point := {x: Int, y: Int}
-    type Inner := [Leaf(Point), Empty]
-    type Outer := [Wrap(Inner), Pair(Inner, Inner), Bare]
+            sourceFixture(`    type Point = {x: Int, y: Int}
+    type Inner = [Leaf(Point), Empty]
+    type Outer = [Wrap(Inner), Pair(Inner, Inner), Bare]
     at :: (Outer) => Outer
     fn at(o) { o }`),
         );
@@ -235,7 +235,7 @@ describe('nominal sums: validation', () => {
     it('accepts a generic sum with concrete arguments and keeps instantiations apart', () => {
         const boundary = validated(
             sourceFixture(
-                `    type Tagged(m) := [Plain(String), Tagged(String, m), Many(List(m))]
+                `    type Tagged(m) = [Plain(String), Tagged(String, m), Many(List(m))]
     ints :: (Tagged(Int)) => Tagged(Int)
     fn ints(t) { t }
     strings :: (Tagged(String)) => Tagged(String)
@@ -258,7 +258,7 @@ describe('nominal sums: validation', () => {
 
     it('reports payload problems at the case and position, and every independent one', () => {
         const diagnostics = rejection(
-            sourceFixture(`    type Bad := [Fine(Int), Chars(Char), Maybe(String, Option(Int))]
+            sourceFixture(`    type Bad = [Fine(Int), Chars(Char), Maybe(String, Option(Int))]
     at :: (Bad) => ()
     fn at(b) { () }`),
         );
@@ -276,7 +276,7 @@ describe('nominal sums: validation', () => {
 
     it('reports payload problems from a sum reached through another type', () => {
         const diagnostics = rejection(
-            sourceFixture(`    type Bad := [Chars(Char), Fine]
+            sourceFixture(`    type Bad = [Chars(Char), Fine]
     at :: (List({bad: Bad})) => ()
     fn at(b) { () }`),
         );
@@ -287,14 +287,14 @@ describe('nominal sums: validation', () => {
 
     it('accepts recursive sums since stage 2 (see recursive-types.test.ts)', () => {
         const direct = validated(
-            sourceFixture(`    type Chain := [End, Link(Int, Chain)]
+            sourceFixture(`    type Chain = [End, Link(Int, Chain)]
     at :: (Chain) => ()
     fn at(c) { () }`),
         );
         expect(nominalSums(direct)).toHaveLength(1);
         expect(direct.wireTypes.cyclic.size).toBe(1);
         const throughList = validated(
-            sourceFixture(`    type Tree := [Leaf(Int), Branch(List(Tree))]
+            sourceFixture(`    type Tree = [Leaf(Int), Branch(List(Tree))]
     at :: () => Tree
     fn at() { Leaf(1) }`),
         );
@@ -302,7 +302,7 @@ describe('nominal sums: validation', () => {
         // Without the flag nothing about sums changed.
         const gated = rejection(
             sourceFixture(
-                `    type Chain := [End, Link(Int, Chain)]
+                `    type Chain = [End, Link(Int, Chain)]
     at :: (Chain) => ()
     fn at(c) { () }`,
                 ['at'],
@@ -331,7 +331,7 @@ describe('nominal sums: validation', () => {
 
     it('leaves an unchanged transparent record a record', () => {
         const boundary = validated(
-            sourceFixture(`    type Point := {x: Int, y: Int}
+            sourceFixture(`    type Point = {x: Int, y: Int}
     at :: (Point) => Point
     fn at(p) { p }`),
         );
@@ -345,7 +345,7 @@ describe('nominal sums: validation', () => {
     it('reports a nominal sum in a checked error payload like any other value', () => {
         const boundary = validated(
             sourceFixture(
-                `    type Reason := [Busy, Denied(String)]
+                `    type Reason = [Busy, Denied(String)]
     alias HostError = [Failed(Reason), Other]
     at :: (Int) ={HostError}> Int
     fn at(n) { n }`,
@@ -437,7 +437,7 @@ describe('nominal sums: opaque, linear and resource nominals are unchanged', () 
 
 describe('nominal sums: wire identity and fingerprints', () => {
     const sum = (typeName: string, cases: string) =>
-        `    type ${typeName} := [${cases}]
+        `    type ${typeName} = [${cases}]
     at :: (${typeName}) => ${typeName}
     fn at(v) { v }`;
     const fingerprint = (body: string) => validated(sourceFixture(body)).abiFingerprint;
@@ -486,7 +486,7 @@ describe('nominal sums: wire identity and fingerprints', () => {
     it('keeps a nominal and a structural union of the same cases apart in one boundary', () => {
         const boundary = validated(
             sourceFixture(
-                `    type Msg := [A(Int), B]
+                `    type Msg = [A(Int), B]
     nominal :: (Msg) => ()
     fn nominal(v) { () }
     structural :: ([A(Int), B]) => ()
@@ -502,7 +502,7 @@ describe('nominal sums: wire identity and fingerprints', () => {
     });
 
     it('leaves a program without nominal sums byte-identical whether or not the flag is on', () => {
-        const body = `    type Point := {x: Int}
+        const body = `    type Point = {x: Int}
     at :: (Point, [Found(String), Missing], List(Int)) => Point
     fn at(p, u, l) { p }`;
         const on = validated(sourceFixture(body, ['at'], true));

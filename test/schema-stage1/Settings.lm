@@ -5,7 +5,7 @@
 import Schema
 
 /// The window's saved settings.
-type opaque Settings := {
+type opaque Settings = {
     /// The window title.
     title: String,
     /// Whether to draw a preview pane.

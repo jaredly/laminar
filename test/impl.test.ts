@@ -79,7 +79,7 @@ describe('impl', () => {
     const again = 'n';
     it('calls members by plain and qualified name inside, and by qualified name outside', () => {
         passes(
-            `type Point := {x: Int, y: Int}
+            `type Point = {x: Int, y: Int}
 
 impl Point {
     add :: (Point, Point) => Point
@@ -104,7 +104,7 @@ test "outside" { assertEqual(Point.total(Point.twice(Point.origin())), 4) }`,
 
     it('uses members as values', () => {
         passes(
-            `type N := Int
+            `type N = Int
 impl N {
     fn double(n) { n * 2 }
     fn apply(f, n) { f(n) }
@@ -124,14 +124,14 @@ impl N {
     fn first(n) { after(${again}) + second(n) }
     fn second(n) { n }
 }
-type N := Int
+type N = Int
 fn after(n) { n * 10 }
 test "forward" { assertEqual(before(2), 22) }`,
         );
     });
 
     it('checks a recursion group of a member and a top-level function', () => {
-        const source = `type N := Int
+        const source = `type N = Int
 impl N {
     fn even(n) { if ${again} == 0 then true else odd(n - 1) }
 }
@@ -145,7 +145,7 @@ test "parity" { assertEqual((N.even(10), odd(7)), (true, true)) }`;
 
     it('calls a member in lens position', () => {
         passes(
-            `type C := Int
+            `type C = Int
 impl C {
     fn first(${mut}~(a, b)) ~a
     fn again(${mut}~p) ~first(~p)
@@ -183,7 +183,7 @@ test "in parentheses" {
 
     it('lets a member take the name of a builtin, inside the block only', () => {
         passes(
-            `type Stack := Vector(Int)
+            `type Stack = Vector(Int)
 impl Stack {
     fn size(n) { n + 100 }
     fn dup(n) { size(n) + 1 }
@@ -198,7 +198,7 @@ test "builtins" {
 
     it('still copies with `!` where a member is named dup', () => {
         passes(
-            `type D := Int
+            `type D = Int
 impl D {
     fn dup(n) { n + 1000 }
     fn copies(${mut}v) {
@@ -217,7 +217,7 @@ test "copy" {
     });
 
     it('attaches a signature inside the block', () => {
-        const source = `type N := Int
+        const source = `type N = Int
 impl N {
     one :: (Float) => Float
     fn one(n) { n }
@@ -232,8 +232,8 @@ test "float" { assertEqual(N.one(1), 1.0) }`;
     });
 
     it('accepts an empty impl', () => {
-        expect(codes('type N := Int\nimpl N {}', mode)).toEqual([]);
-        expect(codes('type N := Int\nimpl N {\n}', mode)).toEqual([]);
+        expect(codes('type N = Int\nimpl N {}', mode)).toEqual([]);
+        expect(codes('type N = Int\nimpl N {\n}', mode)).toEqual([]);
     });
 });
 
@@ -289,7 +289,7 @@ describe('resolving names inside an impl', () => {
         const { values, lenses } = captureUses(written, new Set());
         const expected = (set: Set<string>) =>
             [...set].filter((name) => name === 'a' || name === 'b').sort();
-        const source = `type P := Int\nimpl P {\n fn a() 1\n fn b() 2\n ${probe}\n }`;
+        const source = `type P = Int\nimpl P {\n fn a() 1\n fn b() 2\n ${probe}\n }`;
         const found = captureUses(functionNamed(source, 'P.probe'), new Set());
         const rewritten = (set: Set<string>) =>
             [...set]
@@ -308,7 +308,7 @@ describe('resolving names inside an impl', () => {
 
     it('leaves the parsed items alone', () => {
         const parsed = items(
-            'type P := Int\nimpl P {\n a :: () => Int\n fn a() { P.b() + b() }\n fn b() 1\n }',
+            'type P = Int\nimpl P {\n a :: () => Int\n fn a() { P.b() + b() }\n fn b() 1\n }',
         );
         const before = JSON.stringify(parsed);
         const prepared = prepareFile(parsed);
@@ -324,19 +324,19 @@ describe('resolving names inside an impl', () => {
 
     it('rewrites `T.name` with no impl in sight, but not a field of a qualified case', () => {
         expect(only('Nope.x').code).toBe('unknown-member');
-        expect(only('type C := [Red]\n C.Red.x').code).toBe('field-target');
+        expect(only('type C = [Red]\n C.Red.x').code).toBe('field-target');
     });
 
     it('does not resolve plain member names outside the block', () => {
-        const found = only('type P := Int\nimpl P { fn add(a) a }\nfn f() { add(1) }');
+        const found = only('type P = Int\nimpl P { fn add(a) a }\nfn f() { add(1) }');
         expect(found.code).toBe('unbound-name');
         expect(found.message).toContain('`add` is a member of `P`; write `P.add`');
     });
 
     it('names every type that has a member of an unbound name', () => {
         const found = only(
-            `type P := Int
-type Q := Int
+            `type P = Int
+type Q = Int
 fn f() { add(1) }
 impl P { fn add(a) a }
 impl Q { fn add(a) a }`,
@@ -348,7 +348,7 @@ impl Q { fn add(a) a }`,
 });
 
 describe('unknown members', () => {
-    const point = 'type Point := Int\nimpl Point { fn add(a) a }\n';
+    const point = 'type Point = Int\nimpl Point { fn add(a) a }\n';
 
     it('suggests a member of the type', () => {
         const found = only(`fn f() { Point.ad(1) }\n${point}`);
@@ -358,11 +358,11 @@ describe('unknown members', () => {
     });
 
     it('takes a primed name for a member too', () => {
-        const prime = "type T := Int\nimpl T { fn step'(a) a }\n";
+        const prime = "type T = Int\nimpl T { fn step'(a) a }\n";
         expect(only(`${prime}T.step''(1)`).message).toContain("Did you mean T.step'?");
         expect(only(`${prime}T.other'(1)`).code).toBe('unknown-member');
         expect(only(`${prime}fn f() { step'(1) }`).message).toContain('is a member of `T`');
-        const nested = "type T' := Int\nT'.x";
+        const nested = "type T' = Int\nT'.x";
         expect(only(nested).code).toBe('unknown-member');
     });
 
@@ -373,16 +373,16 @@ describe('unknown members', () => {
     });
 
     it('is reported for a type with no impl, a builtin and in lens position', () => {
-        expect(only('type T := Int\n T.x').message).toContain('`T` has no member `x`');
+        expect(only('type T = Int\n T.x').message).toContain('`T` has no member `x`');
         expect(only('Int.x').message).toContain('`Int` has no member `x`');
-        expect(codes('fn g(mut ~x) ()\ntype T := Int\nfn f() { g(~T.x) }')).toEqual([
+        expect(codes('fn g(mut ~x) ()\ntype T = Int\nfn f() { g(~T.x) }')).toEqual([
             'unknown-member',
         ]);
-        expect(codes('type T := Int\nfn f() { T.x(~f) := 1 }')).toEqual(['unknown-member']);
+        expect(codes('type T = Int\nfn f() { T.x(~f) := 1 }')).toEqual(['unknown-member']);
     });
 
     it('says nothing about the members of a type that failed', () => {
-        expect(codes('type T := Nope\nimpl T { fn zero() 0 }\nfn f() { T.zero() }')).toEqual([
+        expect(codes('type T = Nope\nimpl T { fn zero() 0 }\nfn f() { T.zero() }')).toEqual([
             'unknown-type',
         ]);
     });
@@ -390,7 +390,7 @@ describe('unknown members', () => {
 
 describe('signatures', () => {
     it('does not attach one at the end of a block to what follows the block', () => {
-        const source = `type N := Int
+        const source = `type N = Int
 impl N {
     fn one() 1
     two :: () => Float
@@ -404,7 +404,7 @@ test "t" { assertEqual(two(), 2) }`;
     });
 
     it('orphans one before an impl, which attaches to nothing after it', () => {
-        const source = `type N := Int
+        const source = `type N = Int
 f :: () => String
 impl N { fn one() 1 }
 fn f() { 2 }`;
@@ -415,28 +415,28 @@ fn f() { 2 }`;
         // Across a type, and with another signature before it.
         expect(
             codes(
-                'f :: () => String\ng :: () => String\ntype M := Int\nimpl M { fn one() 1 }\nfn g() 2',
+                'f :: () => String\ng :: () => String\ntype M = Int\nimpl M { fn one() 1 }\nfn g() 2',
             ),
         ).toEqual(['orphan-declaration']);
     });
 
     it('orphans one that a signature or a refused item follows inside a block', () => {
         expect(
-            codes('type N := Int\nimpl N {\n a :: () => Int\n b :: () => Int\n fn b() 1\n }'),
+            codes('type N = Int\nimpl N {\n a :: () => Int\n b :: () => Int\n fn b() 1\n }'),
         ).toEqual(['orphan-declaration']);
         // The refused item is the one mistake.
-        expect(codes('type N := Int\nimpl N {\n a :: () => Int\n 1\n }')).toEqual(['impl-item']);
+        expect(codes('type N = Int\nimpl N {\n a :: () => Int\n 1\n }')).toEqual(['impl-item']);
     });
 
     it('requires a signature in a block to name the function after it', () => {
-        const found = only('type N := Int\nimpl N {\n a :: () => Int\n fn b() 1\n }\nN.b()');
+        const found = only('type N = Int\nimpl N {\n a :: () => Int\n fn b() 1\n }\nN.b()');
         expect(found.code).toBe('declaration-name');
     });
 
     it('keeps the recovery of a signature that holds', () => {
         expect(
             codes(
-                'type N := Int\nimpl N {\n a :: () => Int\n fn a() { "s" }\n }\nfn f() { N.a() + 1 }',
+                'type N = Int\nimpl N {\n a :: () => Int\n fn a() { "s" }\n }\nfn f() { N.a() + 1 }',
             ),
         ).toEqual(['type-mismatch']);
     });
@@ -462,20 +462,20 @@ describe('structural diagnostics', () => {
     });
 
     it('suggests a similar type', () => {
-        expect(only('type Point := Int\nimpl Pont {}').message).toContain('Did you mean Point?');
+        expect(only('type Point = Int\nimpl Pont {}').message).toContain('Did you mean Point?');
     });
 
     it('refuses an impl of an alias', () => {
         const source = `alias N = Int\n${block('N')}${uses('N')}`;
         const found = only(source);
         expect(found.code).toBe('impl-alias');
-        expect(found.help.join(' ')).toContain(':=');
+        expect(found.help.join(' ')).toContain('type Name =');
         expect(marked(source)).toEqual([2, '1: the alias is declared here']);
         expect(fileCode(source)).toBe('impl-alias');
     });
 
     it('refuses a second impl, and points at both', () => {
-        const source = `type N := Int
+        const source = `type N = Int
 impl N { fn member(n) { n } }
 impl N {
     fn member(n) { n + 1 }
@@ -489,7 +489,7 @@ fn user() { N.member(1) + N.other() }`;
 
     it('still checks the first impl when a second repeats its members', () => {
         expect(
-            codes('type N := Int\nimpl N { fn member() { nope } }\nimpl N { fn member() { 1 } }'),
+            codes('type N = Int\nimpl N { fn member() { nope } }\nimpl N { fn member() { 1 } }'),
         ).toEqual(['unbound-name', 'duplicate-impl']);
     });
 
@@ -497,7 +497,7 @@ fn user() { N.member(1) + N.other() }`;
         ['an expression', '1 + 1'],
         ['an unnamed function', 'fn (x) x'],
     ])('refuses %s in an impl, and checks the rest', (_, item) => {
-        const source = `type N := Int\nimpl N {\n ${item}\n fn member() { 1 }\n }\nN.member()`;
+        const source = `type N = Int\nimpl N {\n ${item}\n fn member() { 1 }\n }\nN.member()`;
         const found = only(source);
         expect(found.code).toBe('impl-item');
         expect(found.primary).toBeDefined();
@@ -505,11 +505,11 @@ fn user() { N.member(1) + N.other() }`;
     });
 
     it('does not take a test in an impl', () => {
-        expect(codes('type N := Int\nimpl N {\n test "t" { () }\n }')).toEqual(['syntax']);
+        expect(codes('type N = Int\nimpl N {\n test "t" { () }\n }')).toEqual(['syntax']);
     });
 
     it('refuses a member with the name of a top-level definition, and points at both', () => {
-        const source = `type N := Int
+        const source = `type N = Int
 impl N {
     fn inside(n) { n + "not checked" }
     fn user() { inside(1) }
@@ -522,13 +522,13 @@ fn outer() { N.inside(1) + N.user() + inside(2) }`;
     });
 
     it('lets a member take a name the prelude or an environment has', () => {
-        expect(codes('type N := Int\nimpl N { fn print(n) n\n fn dup(n) n }')).toEqual([]);
+        expect(codes('type N = Int\nimpl N { fn print(n) n\n fn dup(n) n }')).toEqual([]);
     });
 
     it('lets different types have members of one name', () => {
         passes(
-            `type P := Int
-type Q := Int
+            `type P = Int
+type Q = Int
 impl P { fn name() "p" }
 impl Q { fn name() "q" }
 test "t" { assertEqual((P.name(), Q.name()), ("p", "q")) }`,
@@ -537,7 +537,7 @@ test "t" { assertEqual((P.name(), Q.name()), ("p", "q")) }`,
     });
 
     it('refuses two members of one name', () => {
-        const found = only('type N := Int\nimpl N {\n fn a() 1\n fn a() 2\n }\nN.a()');
+        const found = only('type N = Int\nimpl N {\n fn a() 1\n fn a() 2\n }\nN.a()');
         expect(found.code).toBe('duplicate-definition');
         expect(found.message).toContain('N.a');
     });
@@ -558,21 +558,21 @@ describe('rejects blocks with impls', () => {
         reports(`rejects "${code}" {\n${body}\n}\n${rest}`)[0]!.split(': ')[1];
 
     it('takes an impl with its own type as the last item', () => {
-        expect(block('type-mismatch', 'type T := Int\nimpl T { fn bad() { 1 + "a" } }')).toBe('ok');
+        expect(block('type-mismatch', 'type T = Int\nimpl T { fn bad() { 1 + "a" } }')).toBe('ok');
         // Written before its type, the impl is an earlier item.
-        expect(block('type-mismatch', 'impl T { fn bad() { 1 + "a" } }\ntype T := Int')).toBe(
+        expect(block('type-mismatch', 'impl T { fn bad() { 1 + "a" } }\ntype T = Int')).toBe(
             'early-rejection',
         );
     });
 
     it('lets any recursion group of the last impl be refused, not only the last member', () => {
-        const body = 'type T := Int\nimpl T {\n fn bad() { 1 + "a" }\n fn fine() { 1 }\n }';
+        const body = 'type T = Int\nimpl T {\n fn bad() { 1 + "a" }\n fn fine() { 1 }\n }';
         expect(block('type-mismatch', body)).toBe('ok');
         // A group made with an earlier top-level function.
         expect(
             block(
                 'type-mismatch',
-                `type T := Int
+                `type T = Int
 fn out(n) {
     let _ = 1 + "a"
     T.back(n)
@@ -587,7 +587,7 @@ impl T {
         expect(
             block(
                 'type-mismatch',
-                `type T := Int
+                `type T = Int
 fn between() { T.low() + 1 }
 impl T {
     fn low() { 1 }
@@ -598,7 +598,7 @@ impl T {
         expect(
             block(
                 'type-mismatch',
-                `type T := Int
+                `type T = Int
 fn between() { T.low() + "a" }
 impl T {
     fn low() { 1 }
@@ -610,42 +610,42 @@ impl T {
 
     it('checks what does not need the last impl first, and what does need it last', () => {
         const impl = 'impl T { fn bad() { 1 + "a" } }';
-        expect(block('type-mismatch', `type T := Int\nfn other() { nope }\n${impl}`)).toBe(
+        expect(block('type-mismatch', `type T = Int\nfn other() { nope }\n${impl}`)).toBe(
             'early-rejection',
         );
-        expect(block('type-mismatch', `type T := Int\nfn uses() { T.bad() }\n${impl}`)).toBe('ok');
+        expect(block('type-mismatch', `type T = Int\nfn uses() { T.bad() }\n${impl}`)).toBe('ok');
         expect(
             block(
                 'type-mismatch',
-                'type T := Int\nfn uses() { T.one() + "a" }\nimpl T { fn one() 1 }',
+                'type T = Int\nfn uses() { T.one() + "a" }\nimpl T { fn one() 1 }',
             ),
         ).toBe('early-rejection');
-        expect(block('type-mismatch', 'type T := Int\nimpl T { fn one() 1 }')).toBe('accepted');
-        expect(block('type-mismatch', 'type T := Int\nimpl T {}')).toBe('accepted');
+        expect(block('type-mismatch', 'type T = Int\nimpl T { fn one() 1 }')).toBe('accepted');
+        expect(block('type-mismatch', 'type T = Int\nimpl T {}')).toBe('accepted');
     });
 
     it.each([
-        ['impl-item', 'type T := Int\nimpl T {\n 1\n fn a() 1\n }'],
-        ['member-shadows', 'type T := Int\nfn a() 1\nimpl T { fn a() 2 }'],
-        ['orphan-declaration', 'type T := Int\nimpl T {\n a :: () => Int\n }'],
-        ['orphan-declaration', 'type T := Int\na :: () => Int\nimpl T {}'],
+        ['impl-item', 'type T = Int\nimpl T {\n 1\n fn a() 1\n }'],
+        ['member-shadows', 'type T = Int\nfn a() 1\nimpl T { fn a() 2 }'],
+        ['orphan-declaration', 'type T = Int\nimpl T {\n a :: () => Int\n }'],
+        ['orphan-declaration', 'type T = Int\na :: () => Int\nimpl T {}'],
         ['impl-alias', 'alias T = Int\nimpl T { fn a() 1 }'],
-        ['duplicate-impl', 'type T := Int\nimpl T {}\nimpl T { fn a() 1 }'],
+        ['duplicate-impl', 'type T = Int\nimpl T {}\nimpl T { fn a() 1 }'],
         ['impl-without-type', 'impl Nope { fn a() 1 }'],
         ['impl-without-type', 'fn uses() { Nope.a() }\nimpl Nope { fn a() 1 }'],
-        ['duplicate-definition', 'type T := Int\nimpl T {\n fn a() 1\n fn a() 2\n }'],
-        ['unknown-member', 'type T := Int\nimpl T { fn a() { T.b() } }'],
+        ['duplicate-definition', 'type T = Int\nimpl T {\n fn a() 1\n fn a() 2\n }'],
+        ['unknown-member', 'type T = Int\nimpl T { fn a() { T.b() } }'],
     ])('can expect the rules of the last impl: %s', (code, body) => {
         expect(block(code, body)).toBe('ok');
     });
 
     it.each([
-        ['impl-item', 'type T := Int\nimpl T { 1 }\n{ 1 + "a" }'],
-        ['member-shadows', 'type T := Int\nfn a() 1\nimpl T { fn a() 2 }\n{ 1 + "a" }'],
-        ['orphan-declaration', 'type T := Int\nimpl T {\n a :: () => Int\n }\n{ 1 }'],
-        ['orphan-declaration', 'type T := Int\na :: () => Int\nimpl T {}\n{ 1 }'],
+        ['impl-item', 'type T = Int\nimpl T { 1 }\n{ 1 + "a" }'],
+        ['member-shadows', 'type T = Int\nfn a() 1\nimpl T { fn a() 2 }\n{ 1 + "a" }'],
+        ['orphan-declaration', 'type T = Int\nimpl T {\n a :: () => Int\n }\n{ 1 }'],
+        ['orphan-declaration', 'type T = Int\na :: () => Int\nimpl T {}\n{ 1 }'],
         ['impl-without-type', 'impl Nope {}\n{ 1 }'],
-        ['type-mismatch', 'type T := Int\nimpl T { fn bad() { 1 + "a" } }\nfn last() 1'],
+        ['type-mismatch', 'type T = Int\nimpl T { fn bad() { 1 + "a" } }\nfn last() 1'],
     ])('refuses an earlier impl as early, even with the code %s', (code, body) => {
         expect(block(code, body)).toBe('early-rejection');
     });
@@ -654,13 +654,13 @@ impl T {
         expect(
             block(
                 'type-mismatch',
-                'type T := Int\nimpl T { fn one() 1 }\nfn bad() { T.one() + "a" }',
+                'type T = Int\nimpl T { fn one() 1 }\nfn bad() { T.one() + "a" }',
             ),
         ).toBe('ok');
     });
 
     it('cannot add an impl to a type of the file', () => {
-        const file = 'type T := Int\nimpl T { fn one() 1 }';
+        const file = 'type T = Int\nimpl T { fn one() 1 }';
         expect(block('impl-without-type', 'impl T { fn two() 2 }', file)).toBe('ok');
         const [report] = runTests(`${file}\nrejects "type-mismatch" {\n impl T {}\n }`);
         expect(report!.failure!.message).toContain('outer scope');
@@ -668,7 +668,7 @@ impl T {
     });
 
     it('uses members of the file, in a block and in a test', () => {
-        const file = `type T := Int
+        const file = `type T = Int
 impl T { fn one() 1 }`;
         expect(block('type-mismatch', '{ T.one() + "a" }', file)).toBe('ok');
         expect(block('unknown-member', '{ T.on() }', file)).toBe('ok');
@@ -682,46 +682,46 @@ impl T { fn one() 1 }`;
     it('refuses a member with the name of a file definition that it sees', () => {
         // Below the block too, since the block declares no top-level `helper` of its own.
         expect(
-            block('member-shadows', 'type U := Int\nimpl U { fn helper() 1 }', 'fn helper() 2'),
+            block('member-shadows', 'type U = Int\nimpl U { fn helper() 1 }', 'fn helper() 2'),
         ).toBe('ok');
         expect(
             reports(
-                'fn helper() 2\nrejects "member-shadows" {\n type U := Int\n impl U { fn helper() 1 }\n }',
+                'fn helper() 2\nrejects "member-shadows" {\n type U = Int\n impl U { fn helper() 1 }\n }',
             ),
         ).toEqual(['rejects member-shadows (line 2): ok']);
     });
 
     it('does not see the file definitions it hides, or the members that need them', () => {
         // The block's own type hides the one written after it, with every member it has.
-        const later = 'type T := String\nimpl T {\n fn one() 1\n fn two() 2\n }';
-        expect(
-            block('type-mismatch', 'type T := Int\nimpl T { fn one() { 1 + "a" } }', later),
-        ).toBe('ok');
-        expect(block('unknown-member', 'type T := Int\n{ T.two() }', later)).toBe('ok');
+        const later = 'type T = String\nimpl T {\n fn one() 1\n fn two() 2\n }';
+        expect(block('type-mismatch', 'type T = Int\nimpl T { fn one() { 1 + "a" } }', later)).toBe(
+            'ok',
+        );
+        expect(block('unknown-member', 'type T = Int\n{ T.two() }', later)).toBe('ok');
         // A hidden function takes the members that refer to it.
-        const uses = 'type U := Int\nimpl U { fn via() { helper() } }\nfn helper() 2';
+        const uses = 'type U = Int\nimpl U { fn via() { helper() } }\nfn helper() 2';
         expect(block('unknown-member', 'fn helper() 3\n{ U.via() }', uses)).toBe('ok');
         // And it is no longer a name that a member of the block may not take.
         expect(
             block(
                 'type-mismatch',
-                'type V := Int\nimpl V { fn helper() 1 }\nfn helper() 3\n{ 1 + "a" }',
+                'type V = Int\nimpl V { fn helper() 1 }\nfn helper() 3\n{ 1 + "a" }',
                 'fn helper() 2',
             ),
         ).toBe('early-rejection');
         expect(
             block(
                 'type-mismatch',
-                'fn only() 1\ntype V := Int\nimpl V { fn bad() { only() + "a" } }',
+                'fn only() 1\ntype V = Int\nimpl V { fn bad() { only() + "a" } }',
                 'fn helper() 2',
             ),
         ).toBe('ok');
     });
 
     it('keeps its members to itself', () => {
-        expect(codes('rejects "x" { type T := Int\n impl T { fn one() 1 } }\n{ T.one() }')).toEqual(
-            ['unknown-member'],
-        );
+        expect(codes('rejects "x" { type T = Int\n impl T { fn one() 1 } }\n{ T.one() }')).toEqual([
+            'unknown-member',
+        ]);
     });
 });
 
@@ -743,20 +743,20 @@ describe('the grammar', () => {
 });
 
 /** One of each dotted form, at depths two and three, in types, patterns and expressions. */
-const nested = `type G := Int
+const nested = `type G = Int
 impl G {
-    type Color := [Red, Rgb(Int, Int)]
-    type Id := Int
-    type Pairs := (Int, Int)
-    type Point := {x: Int}
+    type Color = [Red, Rgb(Int, Int)]
+    type Id = Int
+    type Pairs = (Int, Int)
+    type Point = {x: Int}
 
-    type R := Int
+    type R = Int
 
     impl R {
-        type S := [Empty, Full(Int)]
-        type Key := Int
-        type Duo := (Int, Int)
-        type Info := {n: Int}
+        type S = [Empty, Full(Int)]
+        type Key = Int
+        type Duo = (Int, Int)
+        type Info = {n: Int}
     }
 }
 `;
@@ -831,11 +831,11 @@ test "wrappers" {
 
     it('wraps the unit value of a nested type', () => {
         passes(
-            `type G := Int
+            `type G = Int
 impl G {
-    type R := Int
+    type R = Int
     impl R {
-        type Nothing := ()
+        type Nothing = ()
         fn none() Nothing.()
     }
 }
@@ -849,12 +849,12 @@ test "unit" { assertEqual((take(G.R.Nothing.()), take(G.R.none())), (1, 1)) }`,
 
     it('writes constructors of lenses and member calls in lens position', () => {
         passes(
-            `type G := Int
+            `type G = Int
 impl G {
-    type R := [One(Int)]
+    type R = [One(Int)]
     impl R {
-        type S := [Only(Int)]
-        type Key := Int
+        type S = [Only(Int)]
+        type Key = Int
         fn first(${mut}~(a, b)) ~a
         impl S {
             fn second(${mut}~(a, b)) ~b
@@ -899,10 +899,10 @@ test "member calls" {
     });
 
     it('checks each lens form of a nested type', () => {
-        const source = `type G := Int
+        const source = `type G = Int
 impl G {
-    type Box(a) := [Boxed(a)]
-    type R := [One(Int)]
+    type Box(a) = [Boxed(a)]
+    type R = [One(Int)]
 
     box :: (${mut}a/b) => ${mut}Box(a)/Box(b)
     fn box(${mut}~a) ~Box.Boxed(a)
@@ -937,18 +937,18 @@ test "lenses" {
 
     it('uses applied and parameterized nested types', () => {
         passes(
-            `type G := Int
+            `type G = Int
 impl G {
-    type Box(a) := [Boxed(a)]
+    type Box(a) = [Boxed(a)]
     alias Two(a) = (Box(a), Box(a))
-    type Item := Int
+    type Item = Int
 
     impl Box {
         get :: (Box(a)) => a
         fn get(b) {
             match b { Box.Boxed(v) -> v }
         }
-        type Tag(a, b) := {value: a, tag: b}
+        type Tag(a, b) = {value: a, tag: b}
         impl Tag {
             valueOf :: (Tag(Item, b)) => Int
             fn valueOf(t) {
@@ -987,7 +987,7 @@ test "applied" {
 
     it('sees plain type names from inner and sibling blocks', () => {
         passes(
-            `type G := Int
+            `type G = Int
 impl G {
     fn helper() 100
 
@@ -1005,7 +1005,7 @@ impl G {
         impl Deep {
             fn up(c: Color) { match c { Color.On -> A.get(A.make()) + helper() } }
         }
-        type Deep := Int
+        type Deep = Int
     }
 
     impl A {
@@ -1018,9 +1018,9 @@ impl G {
         fn pair() B.pair()
     }
 
-    type A := Int
-    type B := (A, Int)
-    type Color := [On]
+    type A = Int
+    type B = (A, Int)
+    type Color = [On]
 }
 test "plain names" {
     assertEqual((G.B.first(G.B.pair()), G.B.local()), (1, 1))
@@ -1030,18 +1030,18 @@ test "plain names" {
 
     it('lets sibling blocks repeat names', () => {
         passes(
-            `type G := Int
+            `type G = Int
 impl G {
-    type A := Int
-    type B := Int
+    type A = Int
+    type B = Int
     impl A {
-        type In := Int
+        type In = Int
         fn name() "a"
         fn mine() { let In.(n) = In.(1)
             (name(), n) }
     }
     impl B {
-        type In := String
+        type In = String
         fn name() "b"
         fn mine() { let In.(n) = In.("s")
             (name(), n) }
@@ -1052,11 +1052,11 @@ test "siblings" { assertEqual((G.A.mine(), G.B.mine()), (("a", 1), ("b", "s"))) 
     });
 
     it('checks nested types that recur with each other and with their parent', () => {
-        const source = `type Tree := [Leaf, Node(Tree.Info, Tree, Tree)]
+        const source = `type Tree = [Leaf, Node(Tree.Info, Tree, Tree)]
 impl Tree {
-    type Info := [Value(Int), Sub(Tree)]
-    type Even := [End, Next(Odd)]
-    type Odd := [Step(Even)]
+    type Info = [Value(Int), Sub(Tree)]
+    type Even = [End, Next(Odd)]
+    type Odd = [Step(Even)]
 
     total :: (Tree) => Int
     fn total(t) {
@@ -1098,7 +1098,7 @@ test "recursive" {
 
     it('expands nested aliases', () => {
         passes(
-            `type G := Int
+            `type G = Int
 impl G {
     alias Two(a) = (a, a)
     alias Ints = Two(Int)
@@ -1140,9 +1140,9 @@ test "aliases" {
 });
 
 describe('nested linear types', () => {
-    const source = `type G := Int
+    const source = `type G = Int
 impl G {
-    type linear File := Int
+    type linear File = Int
     impl File {
         open :: (mut Int) => mut File
         fn open(mut n) File.(n)
@@ -1164,7 +1164,7 @@ impl G {
     });
 
     it('need dual mode', () => {
-        expect(codes('type G := Int\nimpl G { type linear H := Int }', 'pure')).toEqual([
+        expect(codes('type G = Int\nimpl G { type linear H = Int }', 'pure')).toEqual([
             'pure-syntax',
         ]);
     });
@@ -1172,15 +1172,11 @@ impl G {
     it.each([
         [
             'a sibling',
-            'type G := Int\nimpl G { type linear H := Int\n type Box := [Box(H)] }',
+            'type G = Int\nimpl G { type linear H = Int\n type Box = [Box(H)] }',
             'G.Box',
         ],
-        ['the parent', 'type G := [Wrap(G.H)]\nimpl G { type linear H := Int }', 'G'],
-        [
-            'a nested wrapper',
-            'type linear F := Int\ntype G := Int\nimpl G { type Box := F }',
-            'G.Box',
-        ],
+        ['the parent', 'type G = [Wrap(G.H)]\nimpl G { type linear H = Int }', 'G'],
+        ['a nested wrapper', 'type linear F = Int\ntype G = Int\nimpl G { type Box = F }', 'G.Box'],
     ])('must be declared linear where %s holds one', (_, source, name) => {
         const [found] = errors(source, 'dual');
         expect(found!.code).toBe('linear-field');
@@ -1189,13 +1185,13 @@ impl G {
 });
 
 describe('a nested type written as if it were a case', () => {
-    const types = `type G := Int
-type Holder := [Empty]
+    const types = `type G = Int
+type Holder = [Empty]
 impl G {
-    type Id := String
-    type Shape := [Dot, Line(Int)]
+    type Id = String
+    type Shape = [Dot, Line(Int)]
 }
-impl Holder { type Id := String }
+impl Holder { type Id = String }
 `;
 
     it.each([
@@ -1217,7 +1213,7 @@ impl Holder { type Id := String }
 });
 
 describe('errors that name a nested type', () => {
-    const deep = 'type G := Int\nimpl G { type R := Int\n impl R { type S := [A, B] } }\n';
+    const deep = 'type G = Int\nimpl G { type R = Int\n impl R { type S = [A, B] } }\n';
 
     it.each([
         ['unknown-constructor', `${deep}fn f() G.R.S.C`, 'G.R.S has no case C'],
@@ -1229,24 +1225,24 @@ describe('errors that name a nested type', () => {
         ['unknown-type', `${deep}fn f() G.Q.(1)`, 'Unknown type G.Q'],
         [
             'duplicate-type',
-            'type G := Int\nimpl G { type R := Int\n type R := String }',
+            'type G = Int\nimpl G { type R = Int\n type R = String }',
             'Type G.R already exists',
         ],
         ['type-arity', `${deep}f :: (G.R(Int)) => ()\nfn f(q) ()`, 'Type G.R expects 0 arguments'],
         [
             'recursive-alias',
-            'type G := Int\nimpl G { alias A = (B, Int)\n alias B = List(A) }',
+            'type G = Int\nimpl G { alias A = (B, Int)\n alias B = List(A) }',
             'G.A -> G.B -> G.A',
         ],
-        ['recursive-alias', 'type G := Int\nimpl G { alias A = List(A) }', 'G.A -> G.A'],
+        ['recursive-alias', 'type G = Int\nimpl G { alias A = List(A) }', 'G.A -> G.A'],
         [
             'changing-type-recursion',
-            'type W(a) := [E, M(W.N(List(a)))]\nimpl W { type N(a) := [F(W(a))] }',
+            'type W(a) = [E, M(W.N(List(a)))]\nimpl W { type N(a) = [F(W(a))] }',
             'W and W.N refer to each other',
         ],
         [
             'changing-type-recursion',
-            'type G := Int\nimpl G { type T(a) := [Leaf, Node(T((a, a)))] }',
+            'type G = Int\nimpl G { type T(a) = [Leaf, Node(T((a, a)))] }',
             'G.T can only mention itself',
         ],
     ])('says %s with the full name', (code, source, said) => {
@@ -1262,14 +1258,14 @@ describe('errors that name a nested type', () => {
     });
 
     it('still says a field cannot be read from a case, however deep', () => {
-        expect(only('type C := [Red]\n C.Red.x').code).toBe('field-target');
+        expect(only('type C = [Red]\n C.Red.x').code).toBe('field-target');
         expect(only(`${deep}fn f() G.R.S.A.x`).code).toBe('field-target');
         expect(only(`${deep}fn f() { G.R.S.A.x := 1 }`).code).toBe('field-target');
     });
 
     it('says which nested type has a member of an unbound name', () => {
         const found = only(
-            'type G := Int\nimpl G { type R := Int\n impl R { fn add(a) a } }\nfn f() { add(1) }',
+            'type G = Int\nimpl G { type R = Int\n impl R { fn add(a) a } }\nfn f() { add(1) }',
         );
         expect(found.message).toContain('`add` is a member of `G.R`; write `G.R.add`');
     });
@@ -1278,14 +1274,14 @@ describe('errors that name a nested type', () => {
         expect(codes(`${deep}f :: (R) => ()\nfn f(q) ()`)).toEqual(['unknown-type']);
         // Nor those of an inner block from the block around it.
         expect(
-            codes('type G := Int\nimpl G { type R := Int\n impl R { fn one() 1 }\n fn f() one() }'),
+            codes('type G = Int\nimpl G { type R = Int\n impl R { fn one() 1 }\n fn f() one() }'),
         ).toEqual(['unbound-name']);
         expect(
             codes(
-                `type G := Int
+                `type G = Int
 impl G {
-    type R := Int
-    impl R { type S := Int }
+    type R = Int
+    impl R { type S = Int }
     f :: (S) => ()
     fn f(s) ()
 }`,
@@ -1294,24 +1290,24 @@ impl G {
     });
 
     it('writes a nested type in full in the backing of the type it is in', () => {
-        expect(codes('type Tree := [Leaf(Info)]\nimpl Tree { type Info := Int }')).toEqual([
+        expect(codes('type Tree = [Leaf(Info)]\nimpl Tree { type Info = Int }')).toEqual([
             'unknown-type',
         ]);
         expect(
-            codes('type G := Int\nimpl G { type R := (S, Int)\n impl R { type S := Int } }'),
+            codes('type G = Int\nimpl G { type R = (S, Int)\n impl R { type S = Int } }'),
         ).toEqual(['unknown-type']);
     });
 });
 
 describe('a case and a nested type of one name', () => {
     it.each([
-        ['a nested type after its parent', 'type T := [N, M]\nimpl T { type N := Int }'],
-        ['an impl before its type', 'impl T { type N := Int }\ntype T := [N, M]'],
-        ['a nested alias', 'type T := [N, M]\nimpl T { alias N = Int }'],
-        ['a spliced case', 'alias C = [N]\ntype T := [M, ...C]\nimpl T { type N := Int }'],
-        ['a type the case holds', 'type T := [N(T.N), M]\nimpl T { type N := Int }'],
-        ['one recursion group', 'type T := [N(T.N), M]\nimpl T { type N := [Back(T), No] }'],
-        ['depth three', 'type T := Int\nimpl T { type U := [V]\n impl U { type V := Int } }'],
+        ['a nested type after its parent', 'type T = [N, M]\nimpl T { type N = Int }'],
+        ['an impl before its type', 'impl T { type N = Int }\ntype T = [N, M]'],
+        ['a nested alias', 'type T = [N, M]\nimpl T { alias N = Int }'],
+        ['a spliced case', 'alias C = [N]\ntype T = [M, ...C]\nimpl T { type N = Int }'],
+        ['a type the case holds', 'type T = [N(T.N), M]\nimpl T { type N = Int }'],
+        ['one recursion group', 'type T = [N(T.N), M]\nimpl T { type N = [Back(T), No] }'],
+        ['depth three', 'type T = Int\nimpl T { type U = [V]\n impl U { type V = Int } }'],
     ])('refuses %s', (_, source) => {
         const found = only(source);
         expect(found.code).toBe('member-type-case');
@@ -1322,25 +1318,25 @@ describe('a case and a nested type of one name', () => {
 
     it('says nothing more about the uses of what it refuses', () => {
         expect(
-            codes('type T := [N, M]\nimpl T {\n type N := Int\n fn f() N.(1)\n }\nfn g() T.f()'),
+            codes('type T = [N, M]\nimpl T {\n type N = Int\n fn f() N.(1)\n }\nfn g() T.f()'),
         ).toEqual(['member-type-case']);
     });
 
     it('allows a case that is named like another type, or a member value', () => {
         expect(
             codes(
-                `type T := [N, M]
+                `type T = [N, M]
 impl T {
-    type U := [N, M]
+    type U = [N, M]
     fn n() 1
 }
-type V := [N, U]`,
+type V = [N, U]`,
             ),
         ).toEqual([]);
     });
 
     it('does not count what a structural alias holds', () => {
-        expect(codes('type T := Int\nimpl T { alias N = [N, M] }')).toEqual([]);
+        expect(codes('type T = Int\nimpl T { alias N = [N, M] }')).toEqual([]);
     });
 });
 
@@ -1348,8 +1344,8 @@ describe('the names a nested type may have', () => {
     it.each(['Int', 'String', 'Vector', 'List', 'Option'])(
         'may not be the built-in %s, which keeps its meaning',
         (name) => {
-            for (const declared of [`type ${name} := Float`, `type ${name} = Float`]) {
-                const source = `type G := Int\nimpl G {\n ${declared}\n fn one() 1\n }\nG.one()`;
+            for (const declared of [`type ${name} = Float`]) {
+                const source = `type G = Int\nimpl G {\n ${declared}\n fn one() 1\n }\nG.one()`;
                 const found = only(source);
                 expect(found.code).toBe('type-name-case');
                 expect(found.message).toContain(name);
@@ -1361,9 +1357,9 @@ describe('the names a nested type may have', () => {
     it('says nothing more about a built-in name that was refused, or its impl', () => {
         expect(
             codes(
-                `type G := Int
+                `type G = Int
 impl G {
-    type Int := String
+    type Int = String
     impl Int { fn zero() 0 }
     inc :: (Int) => Int
     fn inc(n) { n + 1 }
@@ -1376,14 +1372,14 @@ fn g(x) ()`,
     });
 
     it('must start with a capital, not an underscore', () => {
-        expect(codes('type G := Int\nimpl G { alias _T = Int }')).toEqual(['type-name-case']);
+        expect(codes('type G = Int\nimpl G { alias _T = Int }')).toEqual(['type-name-case']);
     });
 
-    it.each(['alias pair = (Int, Int)', 'type pair := (Int, Int)'])(
+    it.each(['alias pair = (Int, Int)', 'type pair = (Int, Int)'])(
         'must be capitalized: %s',
         (declared) => {
             const name = declared.split(' ')[1]!;
-            const source = `type G := Int
+            const source = `type G = Int
 impl G {
     ${declared}
     f :: (${name}) => ()
@@ -1399,7 +1395,7 @@ fn h(p) ()`;
 
     it('leaves a type parameter alone that has the name of a refused nested type', () => {
         expect(
-            codes('type G := Int\nimpl G {\n alias a = Int\n type Box(a) := [Boxed(a)]\n }'),
+            codes('type G = Int\nimpl G {\n alias a = Int\n type Box(a) = [Boxed(a)]\n }'),
         ).toEqual(['type-name-case']);
     });
 
@@ -1408,25 +1404,25 @@ fn h(p) ()`;
     });
 
     it('may not be the name of a top-level type', () => {
-        const source = `type N := Int
+        const source = `type N = Int
 impl N {
-    type Color := Int
+    type Color = Int
     fn f() Color.(1)
 }
-type Color := [Red]
+type Color = [Red]
 fn g() N.f()`;
         expect(only(source).code).toBe('member-shadows');
         expect(marked(source)).toEqual([3, '6: the top-level one is here']);
         expect(fileCode(source)).toBe('member-shadows');
-        expect(codes('type N := Int\nimpl N { alias N = Int }')).toEqual(['member-shadows']);
+        expect(codes('type N = Int\nimpl N { alias N = Int }')).toEqual(['member-shadows']);
     });
 
     it('shares no namespace with values', () => {
         expect(
             codes(
-                `type N := Int
+                `type N = Int
 impl N {
-    type R := Int
+    type R = Int
     fn r() R.(1)
     impl R { fn two() 1 }
 }`,
@@ -1439,16 +1435,16 @@ describe('a nested member with the name of an enclosing one', () => {
     it.each([
         ['a function', 'fn f() 1\n impl R { fn f() 2 }', 3, 4],
         ['a function written after the block', 'impl R { fn f() 2 }\n fn f() 1', 4, 3],
-        ['a type', 'type Q := Int\n impl R { type Q := Int }', 3, 4],
-        ['the type of the block', 'impl R { type R := Int }', undefined, 3],
+        ['a type', 'type Q = Int\n impl R { type Q = Int }', 3, 4],
+        ['the type of the block', 'impl R { type R = Int }', undefined, 3],
         [
             'a member two levels up',
-            'fn f() 1\n impl R { type S := Int\n  impl S { fn f() 2 } }',
+            'fn f() 1\n impl R { type S = Int\n  impl S { fn f() 2 } }',
             3,
             5,
         ],
     ])('is refused for %s', (_, body, outer, inner) => {
-        const source = `type N := Int\nimpl N { type R := Int\n ${body}\n }`;
+        const source = `type N = Int\nimpl N { type R = Int\n ${body}\n }`;
         const found = only(source);
         expect(found.code).toBe('member-shadows');
         expect(found.message).toContain('would hide');
@@ -1459,14 +1455,14 @@ describe('a nested member with the name of an enclosing one', () => {
     it('says nothing more about the uses of what it refuses', () => {
         expect(
             codes(
-                `type N := Int
+                `type N = Int
 impl N {
     fn f() 1
-    type Q := Int
-    type R := Int
+    type Q = Int
+    type R = Int
     impl R {
         fn f() "not checked"
-        type Q := [Z]
+        type Q = [Z]
         impl Q { fn deep() 1 }
         fn user(q: Q) { f() + 1 }
     }
@@ -1479,11 +1475,11 @@ fn caller() { N.R.user(N.R.Q.Z) + N.R.f() + N.R.Q.deep() }`,
     it('may have the name of a member that no enclosing block has', () => {
         expect(
             codes(
-                `type N := Int
+                `type N = Int
 impl N {
-    type A := Int
-    type B := Int
-    impl A { fn f() 1\n impl C { fn g() 1 }\n type C := Int }
+    type A = Int
+    type B = Int
+    impl A { fn f() 1\n impl C { fn g() 1 }\n type C = Int }
     impl B { fn g() 1\n fn f() 2 }
 }`,
             ),
@@ -1493,11 +1489,11 @@ impl N {
 
 describe('nested impls', () => {
     const wrap = (body: string, rest = '') =>
-        `type T := Int\ntype N := Int\nimpl N {\n ${body}\n }\n${rest}`;
+        `type T = Int\ntype N = Int\nimpl N {\n ${body}\n }\n${rest}`;
     const uses = (type: string) =>
         `fn user(x: N.${type}.Q) { N.${type}.member(1) + N.${type}.Q.other() }`;
     const block = (type: string) =>
-        `impl ${type} {\n type Q := Int\n impl Q { fn other() 1 }\n fn member(n) n\n }`;
+        `impl ${type} {\n type Q = Int\n impl Q { fn other() 1 }\n fn member(n) n\n }`;
 
     it.each([
         ['T', 'impl-without-type', 'outer scope'],
@@ -1514,12 +1510,12 @@ describe('nested impls', () => {
     });
 
     it('refuses an impl at the top for a nested type', () => {
-        const found = only(wrap('type R := Int', 'impl R { fn f() 1 }\nfn g() R.f()'));
+        const found = only(wrap('type R = Int', 'impl R { fn f() 1 }\nfn g() R.f()'));
         expect(found.code).toBe('impl-without-type');
     });
 
     it('says an uncle is in an outer scope', () => {
-        const found = only(wrap('type A := Int\n type B := Int\n impl A { impl B { fn f() 1 } }'));
+        const found = only(wrap('type A = Int\n type B = Int\n impl A { impl B { fn f() 1 } }'));
         expect(found.message).toContain('outer scope');
     });
 
@@ -1533,9 +1529,9 @@ describe('nested impls', () => {
 
     it('refuses a second nested impl, and keeps what the first defines', () => {
         const source = wrap(
-            `type A := Int
- impl A { fn one() 1\n type Q := Int }
- impl A { fn one() 2\n type Q := String\n fn two() nope }`,
+            `type A = Int
+ impl A { fn one() 1\n type Q = Int }
+ impl A { fn one() 2\n type Q = String\n fn two() nope }`,
             'fn user(q: N.A.Q) { N.A.one() + N.A.two() }',
         );
         const found = only(source);
@@ -1544,34 +1540,34 @@ describe('nested impls', () => {
     });
 
     it('orphans a signature before a nested type or impl', () => {
-        for (const item of ['type Q := Int', 'type Q := Int\n impl Q {}']) {
+        for (const item of ['type Q = Int', 'type Q = Int\n impl Q {}']) {
             const source = wrap(`f :: () => Int\n ${item}\n fn f() "s"`);
             expect(only(source).code).toBe('orphan-declaration');
             expect(fileCode(source)).toBe('orphan-declaration');
         }
-        expect(codes(wrap('type Q := Int\n impl Q { f :: () => Int }\n fn f() "s"'))).toEqual([
+        expect(codes(wrap('type Q = Int\n impl Q { f :: () => Int }\n fn f() "s"'))).toEqual([
             'orphan-declaration',
         ]);
     });
 
     it('does not take a test in a nested impl', () => {
-        expect(codes(wrap('type R := Int\n impl R { test "t" { () } }'))).toEqual(['syntax']);
+        expect(codes(wrap('type R = Int\n impl R { test "t" { () } }'))).toEqual(['syntax']);
     });
 
     it('refuses an expression in a nested impl, and checks the rest', () => {
-        expect(only(wrap('type R := Int\n impl R { 1 + 1\n fn f() 1 }', 'N.R.f()')).code).toBe(
+        expect(only(wrap('type R = Int\n impl R { 1 + 1\n fn f() 1 }', 'N.R.f()')).code).toBe(
             'impl-item',
         );
     });
 
     it('keeps one flat list in the order of the source', () => {
         const prepared = prepare(
-            `type G := Int
+            `type G = Int
 impl G {
     fn a() 1
-    type R := Int
+    type R = Int
     impl R {
-        type S := Int
+        type S = Int
         fn b() 2
     }
     fn c() 3
@@ -1588,9 +1584,9 @@ fn d() 4`,
 
     it('leaves the parsed items alone', () => {
         const parsed = items(
-            `type G := Int
+            `type G = Int
 impl G {
-    type R := [A(R)]
+    type R = [A(R)]
     alias S = (R, {x: R, ...R}, [B(R), ...R])
     f :: (R, S) => R
     fn f(R.A(r): R, s): R { match r { R.A(x) -> R.A(x) } }
@@ -1605,7 +1601,7 @@ impl G {
 describe('rewriting plain type names', () => {
     /** Every dotted or capitalized type name in the prepared function `G.f`. */
     const written = (body: string) => {
-        const prepared = prepare(`type G := Int\nimpl G {\n type R := Int\n ${body}\n }`);
+        const prepared = prepare(`type G = Int\nimpl G {\n type R = Int\n ${body}\n }`);
         const f = [...prepared.functions.values()].find((f) => f.name === 'G.f')!;
         const found: string[] = [];
         const walk = (tree: unknown): void => {
@@ -1660,19 +1656,19 @@ describe('rejects blocks with nested types', () => {
     it.each([
         [
             'type-mismatch',
-            'type T := Int\nimpl T {\n type R := Int\n impl R { fn f() { 1 + "a" } }\n }',
+            'type T = Int\nimpl T {\n type R = Int\n impl R { fn f() { 1 + "a" } }\n }',
         ],
-        ['member-type-case', 'type T := [N]\nimpl T { type N := Int }'],
-        ['member-shadows', 'type T := Int\nimpl T { type R := Int\n impl R { type R := Int } }'],
-        ['type-name-case', 'type T := Int\nimpl T { type Int := String }'],
-        ['impl-without-type', 'type T := Int\nimpl T { impl R {} }'],
-        ['recursive-alias', 'type T := Int\nimpl T { alias A = List(A) }'],
+        ['member-type-case', 'type T = [N]\nimpl T { type N = Int }'],
+        ['member-shadows', 'type T = Int\nimpl T { type R = Int\n impl R { type R = Int } }'],
+        ['type-name-case', 'type T = Int\nimpl T { type Int = String }'],
+        ['impl-without-type', 'type T = Int\nimpl T { impl R {} }'],
+        ['recursive-alias', 'type T = Int\nimpl T { alias A = List(A) }'],
     ])('can expect %s of the last impl', (code, body) => {
         expect(block(code, body)).toBe('ok');
     });
 
     it('uses and does not repeat the nested types of the file', () => {
-        const file = 'type T := Int\nimpl T { type R := Int\n impl R { fn one() 1 } }';
+        const file = 'type T = Int\nimpl T { type R = Int\n impl R { fn one() 1 } }';
         expect(block('type-mismatch', 'fn bad(r: T.R) { T.R.one() + "a" }', file)).toBe('ok');
         expect(block('type-mismatch', '{ let T.R.(n) = T.R.(1)\n n + "a" }', file)).toBe('ok');
         expect(block('unknown-member', '{ T.R.two() }', file)).toBe('ok');
@@ -1681,20 +1677,20 @@ describe('rejects blocks with nested types', () => {
     });
 
     it('hides the nested types of a type it hides, with their members', () => {
-        const later = `type T := Int
+        const later = `type T = Int
 impl T {
-    type R := String
+    type R = String
     impl R {
-        type S := Int
+        type S = Int
         fn one() 1
     }
 }
 fn uses(r: T.R.S) 1`;
-        const own = 'type T := Int';
+        const own = 'type T = Int';
         expect(
             block(
                 'type-mismatch',
-                `${own}\nimpl T { type R := Int\n impl R { type S := Int\n fn one() { 1 + "a" } } }`,
+                `${own}\nimpl T { type R = Int\n impl R { type S = Int\n fn one() { 1 + "a" } } }`,
                 later,
             ),
         ).toBe('ok');
@@ -1705,15 +1701,15 @@ fn uses(r: T.R.S) 1`;
     });
 
     it('sees a nested type that is not hidden, and may not shadow a file type', () => {
-        const file = 'type Q := Int';
-        expect(block('member-shadows', 'type T := Int\nimpl T { type Q := Int }', file)).toBe('ok');
+        const file = 'type Q = Int';
+        expect(block('member-shadows', 'type T = Int\nimpl T { type Q = Int }', file)).toBe('ok');
     });
 
     it('calls nested members in a test', () => {
         expect(
             outcomes(
-                `type T := Int
-impl T { type R := Int
+                `type T = Int
+impl T { type R = Int
     impl R { fn one() 1 } }
 test "t" { assertEqual(T.R.one(), 1) }`,
             ),
@@ -1790,7 +1786,7 @@ describe('the dotted grammar', () => {
             cases: [{ name: 'A', args: [id(name)] }],
             rest: id(name),
         });
-        expect(first(`type T := ${name}`).backing).toEqual(id(name));
+        expect(first(`type T = ${name}`).backing).toEqual(id(name));
         expect(first(`fn f(x: ${name}): ${name} x`)).toMatchObject({
             ann: id(name),
             args: [{ typ: id(name) }],
@@ -1952,8 +1948,8 @@ describe('constants in pure mode', () => {
     it.each([
         'const limit = 10\nfn f() { limit }',
         'limit :: Int\nconst limit = 10',
-        'type P := Int\nimpl P { const limit = 10 }',
-        'type P := Int\nimpl P { type R := Int\n impl R { const limit = 10 } }',
+        'type P = Int\nimpl P { const limit = 10 }',
+        'type P = Int\nimpl P { type R = Int\n impl R { const limit = 10 } }',
         'fn two() 2\nconst four = two() + two()',
         'rejects "pure-syntax" { const a = 1 }',
     ])('refuses a constant in %s', (source) => {
@@ -1976,9 +1972,9 @@ describe('constants in dual mode', () => {
 
     it('takes each form of literal data', () => {
         passes(
-            `type Color := [Red, Green(Int), Blue]
-type Id := Int
-type Point := {x: Int, y: Int}
+            `type Color = [Red, Green(Int), Blue]
+type Id = Int
+type Point = {x: Int, y: Int}
 const int = 12
 const negative = -3
 const hex = 0x1f
@@ -2020,12 +2016,12 @@ test "forms" {
         passes(
             `const later = (first, Point.origin, Point.Bounds.unit)
 const first = 1
-type Point := {x: Int, y: Int}
+type Point = {x: Int, y: Int}
 impl Point {
     const origin = Point.{x: zero, y: Point.zero}
     const zero = 0
     const corners = [origin, far]
-    type Bounds := {low: Point, high: Point}
+    type Bounds = {low: Point, high: Point}
     impl Bounds {
         const unit = Bounds.{low: origin, high: far}
         const again = (unit, Bounds.unit, Point.Bounds.unit, first)
@@ -2057,7 +2053,7 @@ const none = None
 const empties = ([::], nothing)
 fn ints(xs: List(Int)) xs
 fn strings(xs: List(String)) xs
-type Stack := [Stack]
+type Stack = [Stack]
 impl Stack { const empty = [] }
 test "generic" {
     assertEqual((ints(nothing), strings(nothing)), ([], []))
@@ -2104,7 +2100,7 @@ byte :: U8
 const byte = 200
 nothing :: List(a)
 const nothing = []
-type P := Int
+type P = Int
 impl P {
     ratio :: Float
     const ratio = 2
@@ -2122,7 +2118,7 @@ test "signed" {
     it('is hidden by a local of its name', () => {
         passes(
             `const zero = 0
-type P := Int
+type P = Int
 impl P {
     const one = 1
     fn local(one) { (one, zero) }
@@ -2144,7 +2140,7 @@ test "locals" {
 
     it('is used from tests and rejects blocks', () => {
         const source = `const top = 1
-type P := Int
+type P = Int
 impl P { const one = 2 }
 test "uses" { assertEqual((top, P.one), (1, 2)) }
 rejects "type-mismatch" { fn f() { top + "a" } }
@@ -2179,7 +2175,7 @@ const speaksOfAConstant = (found: ReturnType<typeof only>) => {
 describe('computed constants in dual mode', () => {
     const mode = 'dual';
     const file = `fn double(n) { n * 2 }
-type P := Int
+type P = Int
 impl P { fn zero() 0 }
 const base = {a: 1}
 const items = [1]
@@ -2214,7 +2210,7 @@ test "computed" {
     it('takes an initializer that is made of members, in any order', () => {
         passes(
             `fn one() 1
-type P := Int
+type P = Int
 impl P {
     two :: Int
     const two = one() + one()
@@ -2420,10 +2416,10 @@ describe('constants that depend on each other', () => {
         ],
         [
             'one another through impls',
-            `type P := Int
+            `type P = Int
 const a = P.b
 impl P { const b = R.c
-    type R := Int
+    type R = Int
     impl R { const c = a } }`,
             '`a` -> `P.b` -> `P.R.c` -> `a`',
         ],
@@ -2478,7 +2474,7 @@ describe('the signature of a constant', () => {
         ['x :: List(Int)\nconst x = [true]', 'the constant `x` must be `List(Int)`'],
         ['x :: (Int, Int)\nconst x = (1, true)', 'the constant `x` must be `(Int, Int)`'],
         [
-            'type P := Int\nimpl P {\n x :: String\n const x = true\n }',
+            'type P = Int\nimpl P {\n x :: String\n const x = true\n }',
             'the constant `P.x` must be `String`',
         ],
     ])('is what a mismatch speaks of: %s', (source, said) => {
@@ -2517,15 +2513,15 @@ describe('the signature of a constant', () => {
 
     it('has to name the constant after it, and have one', () => {
         expect(codes('y :: Int\nconst x = 1')).toEqual(['declaration-name']);
-        expect(codes('x :: Int\ntype P := Int\nimpl P { const x = 1 }')).toEqual([
+        expect(codes('x :: Int\ntype P = Int\nimpl P { const x = 1 }')).toEqual([
             'orphan-declaration',
         ]);
-        expect(codes('type P := Int\nimpl P {\n const x = 1\n y :: Int\n }')).toEqual([
+        expect(codes('type P = Int\nimpl P {\n const x = 1\n y :: Int\n }')).toEqual([
             'orphan-declaration',
         ]);
         expect(codes('a :: Int\nb :: Int\nconst b = 1')).toEqual(['orphan-declaration']);
         expect(codes('a :: Int\nb :: Int')).toEqual(['orphan-declaration', 'orphan-declaration']);
-        expect(codes('x :: Int\ntype T := Int\nconst x = 1')).toEqual([]);
+        expect(codes('x :: Int\ntype T = Int\nconst x = 1')).toEqual([]);
     });
 
     it('goes with a constant that is refused', () => {
@@ -2533,14 +2529,14 @@ describe('the signature of a constant', () => {
             'x :: Int\nconst x = nope\nfn y() 2',
             'x :: Int\nconst x = x\nfn y() 2',
             'X :: Int\nconst X = 1\nfn y() 2',
-            'type P := Int\nfn x() 1\nimpl P {\n x :: Int\n const x = 1\n fn y() 2\n }',
+            'type P = Int\nfn x() 1\nimpl P {\n x :: Int\n const x = 1\n fn y() 2\n }',
         ])
             expect(codes(source)).toHaveLength(1);
     });
 
     it('reads a shared value in dual mode, which a copy of it can leave', () => {
         passes(
-            `type P := {items: Vector(Int)}
+            `type P = {items: Vector(Int)}
 v :: Vector(Int)
 const v = [:1:]
 p :: P
@@ -2575,7 +2571,7 @@ test "shared" {
 });
 
 describe('linear constants', () => {
-    const file = 'type linear Ticket := Int\n';
+    const file = 'type linear Ticket = Int\n';
     const dual = (source: string) => {
         const found = errors(source, 'dual');
         expect(found.map((d) => `${d.code}: ${d.message}`)).toHaveLength(1);
@@ -2589,7 +2585,7 @@ describe('linear constants', () => {
         ['inside other data, ', 'const h = (1, [Ticket.(1)])'],
         [
             'as a member, ',
-            'type P := Int\nimpl P { const h = Ticket.(1)\n fn f() { P.h } }\nconst o = P.h',
+            'type P = Int\nimpl P { const h = Ticket.(1)\n fn f() { P.h } }\nconst o = P.h',
         ],
     ])('are refused %sand nothing that uses one says more', (_, source) => {
         const found = dual(
@@ -2613,7 +2609,7 @@ describe('linear constants', () => {
     it('allow a value of a linear type that holds nothing linear', () => {
         expect(
             codes(
-                `${file}const none = []\ntype linear Box := List(Ticket)\nfn g() Box.(none)`,
+                `${file}const none = []\ntype linear Box = List(Ticket)\nfn g() Box.(none)`,
                 'dual',
             ),
         ).toEqual([]);
@@ -2621,10 +2617,10 @@ describe('linear constants', () => {
 });
 
 describe('a constant is not a place', () => {
-    const file = `type P := {x: Int}
+    const file = `type P = {x: Int}
 impl P {
     const origin = P.{x: 0}
-    type R := Int
+    type R = Int
     impl R {
         const one = {a: [:1:]}
     }
@@ -2708,17 +2704,17 @@ fn take(mut ~x) ()
         // `!` of a member that is a function is refused as it is for any definition.
         const top = codes('fn one() 1\nfn f() !one');
         expect(top).toEqual(['immutable-definition']);
-        expect(codes('type G := Int\nimpl G { fn one() 1 }\nfn f() !G.one')).toEqual(top);
+        expect(codes('type G = Int\nimpl G { fn one() 1 }\nfn f() !G.one')).toEqual(top);
     });
 });
 
 describe('reading straight from a constant', () => {
-    const file = `type G := Int
+    const file = `type G = Int
 impl G {
-    type R := Int
+    type R = Int
     impl R { const c = {x: {y: 1}} }
 }
-type Point := {x: Int}
+type Point = {x: Int}
 impl Point { const origin = Point.{x: 0} }
 const start = {x: 1}
 const v = [:1:]
@@ -2766,7 +2762,7 @@ const w = {v: [:1:]}
 
 describe('calling a constant', () => {
     it.each(['d()', 'd(1)', 'P.c()', 'P.c(1, 2)'])('says %s calls what is no function', (call) => {
-        const constants = 'type P := Int\nimpl P { const c = 1 }\nconst d = true';
+        const constants = 'type P = Int\nimpl P { const c = 1 }\nconst d = true';
         const found = only(`${constants}\nfn f() ${call}`);
         expect(found.code).toBe('type-mismatch');
         expect(found.message).toContain('is a constant');
@@ -2790,7 +2786,7 @@ describe('constants and the rules of an impl', () => {
         expect(found.message).toContain(name);
         expect(fileCode(source)).toBe('constant-name');
         expect(
-            codes(`type P := Int\nimpl P { const ${name} = 1 }\nfn f() { P.${name} + 1 }`),
+            codes(`type P = Int\nimpl P { const ${name} = 1 }\nfn f() { P.${name} + 1 }`),
         ).toEqual(['constant-name']);
     });
 
@@ -2799,19 +2795,19 @@ describe('constants and the rules of an impl', () => {
     });
 
     it.each([
-        ['a constant, of a top-level function', 'fn a() 1\ntype P := Int\nimpl P { const a = 2 }'],
+        ['a constant, of a top-level function', 'fn a() 1\ntype P = Int\nimpl P { const a = 2 }'],
         [
             'a constant, of a top-level constant',
-            'const a = 1\ntype P := Int\nimpl P { const a = 2 }',
+            'const a = 1\ntype P = Int\nimpl P { const a = 2 }',
         ],
-        ['a function, of a top-level constant', 'const a = 1\ntype P := Int\nimpl P { fn a() 2 }'],
+        ['a function, of a top-level constant', 'const a = 1\ntype P = Int\nimpl P { fn a() 2 }'],
         [
             'a constant, of an enclosing member',
-            'type P := Int\nimpl P { fn a() 1\n type R := Int\n impl R { const a = 2 } }',
+            'type P = Int\nimpl P { fn a() 1\n type R = Int\n impl R { const a = 2 } }',
         ],
         [
             'a function, of an enclosing constant',
-            'type P := Int\nimpl P { const a = 1\n type R := Int\n impl R { fn a() 2 } }',
+            'type P = Int\nimpl P { const a = 1\n type R = Int\n impl R { fn a() 2 } }',
         ],
     ])('refuses a member that hides, as %s', (_, source) => {
         const found = only(source);
@@ -2822,7 +2818,7 @@ describe('constants and the rules of an impl', () => {
 
     it('lets a member constant take the name of a builtin, in the block only', () => {
         passes(
-            `type S := Int
+            `type S = Int
 impl S {
     const size = 3
     const dup = 4
@@ -2841,8 +2837,8 @@ test "t" {
         'const a = 1\nconst a = 2',
         'const a = 1\nfn a() 2',
         'fn a() 2\nconst a = 1',
-        'type P := Int\nimpl P { const a = 1\n fn a() 2 }',
-        'type P := Int\nimpl P { const a = 1\n const a = 2 }',
+        'type P = Int\nimpl P { const a = 1\n fn a() 2 }',
+        'type P = Int\nimpl P { const a = 1\n const a = 2 }',
     ])('refuses two definitions of one name: %s', (source) => {
         const found = only(source);
         expect(found.code).toBe('duplicate-definition');
@@ -2850,7 +2846,7 @@ test "t" {
     });
 
     it('says an unbound name is a member', () => {
-        const found = only('type P := Int\nimpl P { const origin = 0 }\nfn f() origin');
+        const found = only('type P = Int\nimpl P { const origin = 0 }\nfn f() origin');
         expect(found.code).toBe('unbound-name');
         expect(found.message).toContain('write `P.origin`');
     });
@@ -2861,14 +2857,14 @@ test "t" {
         ]);
         expect(
             codes(
-                'type N := Int\nimpl N { const a = 1 }\nimpl N { const b = (c,)\n const c = 2 }\nfn f() N.b',
+                'type N = Int\nimpl N { const a = 1 }\nimpl N { const b = (c,)\n const c = 2 }\nfn f() N.b',
             ),
         ).toEqual(['duplicate-impl']);
     });
 
     it.each([
         ['type-mismatch', 'const a = 1 + "a"'],
-        ['type-mismatch', 'type T := Int\nimpl T { const a = 1 + "a" }'],
+        ['type-mismatch', 'type T = Int\nimpl T { const a = 1 + "a" }'],
         ['effect-in-constant', 'const a = #clock'],
         ['constant-name', 'const A = 1'],
         ['constant-place', 'const a = 1\nfn f() { a := 2 }'],
@@ -2884,7 +2880,7 @@ test "t" {
     it('does not show a rejects block the constants it hides', () => {
         // The block declares `a`, so the later `a` of the file and its users are hidden.
         const later =
-            'const a = 1\nconst b = (a,)\nfn uses() b\ntype P := Int\nimpl P { const c = a }';
+            'const a = 1\nconst b = (a,)\nfn uses() b\ntype P = Int\nimpl P { const c = a }';
         const block = (code: string, body: string) =>
             outcomes(`rejects "${code}" {\n${body}\n}\n${later}`)[0]!.split(': ')[1];
         expect(block('unbound-name', 'fn a(n) n\n{ b }')).toBe('ok');
@@ -2897,10 +2893,10 @@ test "t" {
     });
 
     it('shows a rejects block the constants written above it', () => {
-        const file = 'const a = 1\ntype P := Int\nimpl P { const c = a }';
+        const file = 'const a = 1\ntype P = Int\nimpl P { const c = a }';
         const found = outcomes(`${file}
 rejects "type-mismatch" { const d = (a, P.c)\n fn f() { let (x, y) = d\n x + "s" } }
-rejects "member-shadows" { type U := Int\n impl U { fn a() 1 } }
+rejects "member-shadows" { type U = Int\n impl U { fn a() 1 } }
 rejects "duplicate-definition" { const a = 2 }
 rejects "constant-place" { { P.c := 1 } }`);
         expect(found.map((line) => line.split(': ')[1])).toEqual(['ok', 'ok', 'ok', 'ok']);
@@ -2959,7 +2955,7 @@ describe('what a constant of a rejects block hides', () => {
 describe('a function with the name of a member that is refused', () => {
     it('says nothing more of a constant that uses it', () => {
         expect(
-            codes('type T := Int\nimpl T { fn f() 1 }\nimpl T { fn f() 2 }\nconst a = T.f()'),
+            codes('type T = Int\nimpl T { fn f() 1 }\nimpl T { fn f() 2 }\nconst a = T.f()'),
         ).toEqual(['duplicate-impl']);
     });
 });
@@ -2972,7 +2968,7 @@ describe('linear values inside the data of a constant', () => {
         'Some(Ticket.(1))',
         '(Ticket.(1), Ticket.(2))',
     ])('never speaks of a function: %s', (value) => {
-        const found = errors(`type linear Ticket := Int\nconst h = ${value}`, 'dual');
+        const found = errors(`type linear Ticket = Int\nconst h = ${value}`, 'dual');
         expect(found).toHaveLength(1);
         speaksOfAConstant(found[0]!);
     });
@@ -2985,14 +2981,14 @@ describe('what a diagnostic about an impl or a constant marks', () => {
     it('takes the name of an `impl` with its keyword', () => {
         expect(underlined('alias N = Int\nimpl   N {}')).toEqual(['impl   N']);
         expect(underlined('impl Missing {}')).toEqual(['impl Missing']);
-        expect(underlined('type N := Int\nimpl N {}\nimpl N {}')).toEqual(['impl N']);
+        expect(underlined('type N = Int\nimpl N {}\nimpl N {}')).toEqual(['impl N']);
     });
 
     it('takes the name of a constant with its keyword', () => {
-        expect(underlined('type linear T := Int\nconst ticket = T.(1)', 'dual')).toEqual([
+        expect(underlined('type linear T = Int\nconst ticket = T.(1)', 'dual')).toEqual([
             'const ticket',
         ]);
-        expect(underlined("type linear T := Int\nconst ticket' = T.(1)", 'dual')).toEqual([
+        expect(underlined("type linear T = Int\nconst ticket' = T.(1)", 'dual')).toEqual([
             "const ticket'",
         ]);
         expect(underlined('const a = 1\nconst a = 2')).toEqual(['const a']);
@@ -3010,7 +3006,7 @@ describe('syntax errors for mistakes in and around an impl', () => {
             at: source.slice(primary!.span.start, primary!.span.end),
         };
     };
-    const inside = (member: string) => `type S := Int\nimpl S {\n    ${member}\n}\n1`;
+    const inside = (member: string) => `type S = Int\nimpl S {\n    ${member}\n}\n1`;
 
     it.each([
         ['impl S(a) {\n    fn a() 1\n}', 'S(a)'],
@@ -3074,7 +3070,7 @@ describe('syntax errors for mistakes in and around an impl', () => {
         ['fn a() { 1 + }', 'an operand is missing after `+`'],
         ['a :: (Int) -> Int\n    fn a(x) x', 'function types use `=>`'],
         ['impl Q {\n        const z =\n    }', 'expected a value after `=`'],
-        ['type Q := [a, B]', 'starts with a capital letter'],
+        ['type Q = [a, B]', 'starts with a capital letter'],
         ['def a() { 1 }', 'Laminar has no `def`'],
     ])('narrows a mistake down inside a member: %s', (member, said) => {
         expect(syntax(inside(member)).said).toContain(said);
@@ -3087,6 +3083,14 @@ describe('syntax errors for mistakes in and around an impl', () => {
 });
 
 describe('the examples in the documentation', () => {
+    /** Historical plans are frozen; read their nominal declarations with today's `=` spelling. */
+    const currentSyntax = (file: string, source: string) =>
+        file.startsWith('done/')
+            ? source.replace(
+                  /\btype\s+((?:linear\s+|opaque\s+)*[A-Za-z_][\w']*(?:\([^)]*\))?)\s*:=/g,
+                  'type $1 =',
+              )
+            : source;
     /** The `laminar` blocks of the section of `file` under the heading `heading`. */
     const examples = (file: string, heading: string): string[] => {
         const lines = readFileSync(join(import.meta.dir, '../docs', file), 'utf8').split('\n');
@@ -3100,7 +3104,7 @@ describe('the examples in the documentation', () => {
             if (!block && above && above[1]!.length <= level) break;
             if (line === '```laminar') block = [];
             else if (block && line === '```') {
-                found.push(block.join('\n'));
+                found.push(currentSyntax(file, block.join('\n')));
                 block = undefined;
             } else block?.push(line);
         }
@@ -3149,10 +3153,10 @@ describe('capitalized function names', () => {
 
     it('refuses a member, and nothing more', () => {
         const source =
-            'type P := Int\nimpl P { fn Make(x) { x }\n fn ok() { 1 } }\nfn f() { P.ok() }';
+            'type P = Int\nimpl P { fn Make(x) { x }\n fn ok() { 1 } }\nfn f() { P.ok() }';
         expect(codes(source)).toEqual(['function-name']);
         expect(
-            codes('type P := Int\nimpl P { type Q := Int\n impl Q { fn Make(x) { x } } }'),
+            codes('type P = Int\nimpl P { type Q = Int\n impl Q { fn Make(x) { x } } }'),
         ).toEqual(['function-name']);
     });
 
@@ -3160,7 +3164,7 @@ describe('capitalized function names', () => {
         expect(codes('Make :: (Int) => Int\nfn Make(x) { x }\nfn f() { 1 }')).toEqual([
             'function-name',
         ]);
-        expect(codes('type P := Int\nimpl P { Make :: (Int) => Int\n fn Make(x) { x } }')).toEqual([
+        expect(codes('type P = Int\nimpl P { Make :: (Int) => Int\n fn Make(x) { x } }')).toEqual([
             'function-name',
         ]);
     });

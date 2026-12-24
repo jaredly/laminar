@@ -4,7 +4,7 @@
 // KeyboardEvent.key spellings: named keys like "ArrowUp", "Escape", "Enter",
 // "Tab", and the typed character otherwise, including " ". Mouse buttons are
 // "left", "right" and "middle".
-type Input := {
+type Input = {
     dt: Float,
     time: Float,
     width: U32,

@@ -85,7 +85,7 @@ export function stronglyConnected(
 
 /**
  * Nodes with no finite value: a nominal cycle where every case of every union passes back through
- * the cycle (`type T := {next: T}`, `type U := [Only(U)]`). The least fixed point of "a value
+ * the cycle (`type T = {next: T}`, `type U = [Only(U)]`). The least fixed point of "a value
  * exists": scalars, resources, opaque values and lists or vectors (the empty one) always have one, a
  * record needs a value for every field, a tuple for every item, a union for one of its cases.
  */

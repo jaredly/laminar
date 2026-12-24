@@ -1,4 +1,4 @@
-type Console := {}
+type Console = {}
 impl Console {
     effect Stdout
     alias OutputError = [OutputFailed]

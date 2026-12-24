@@ -344,7 +344,7 @@ discussion below gives the reasons. Method calls are built. Opaque types are bui
 ### The shape
 
 ```laminar
-type Point := {x: Float, y: Float}
+type Point = {x: Float, y: Float}
 
 impl Point {
     const origin = Point.{x: 0.0, y: 0.0}
@@ -358,7 +358,7 @@ impl Point {
 
     fn shifted(p) { add(p, Point.{x: 1.0, y: 1.0}) }
 
-    type Bounds := {low: Point, high: Point}
+    type Bounds = {low: Point, high: Point}
 
     impl Bounds {
         width :: (Point.Bounds) => Float

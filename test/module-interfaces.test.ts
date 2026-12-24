@@ -25,48 +25,46 @@ function leak(body: string) {
     }
 }
 it('rejects inferred and written public signatures leaking private nominals', () => {
-    leak('type Api := Int\ntype Hidden := Int\nimpl Api { fn make() { Hidden.(1) } }');
-    leak('type Api := Int\ntype Hidden := Int\nimpl Api { fn take(x: Hidden) { x } }');
+    leak('type Api = Int\ntype Hidden = Int\nimpl Api { fn make() { Hidden.(1) } }');
+    leak('type Api = Int\ntype Hidden = Int\nimpl Api { fn take(x: Hidden) { x } }');
 });
 it('rejects private nominal leaks through aliases, fields and case payloads', () => {
-    leak('type Hidden := Int\ntype Api := { secret: Hidden }');
-    leak('type Hidden := Int\ntype Api := [Secret(Hidden)]');
+    leak('type Hidden = Int\ntype Api = { secret: Hidden }');
+    leak('type Hidden = Int\ntype Api = [Secret(Hidden)]');
     leak(
-        'type Api := Int\ntype Hidden := Int\nalias Secret = List(Hidden)\nimpl Api { alias Exposed = Secret }',
+        'type Api = Int\ntype Hidden = Int\nalias Secret = List(Hidden)\nimpl Api { alias Exposed = Secret }',
     );
 });
 it('rejects private nominal leaks in inferred needs and errors', () => {
     leak(
-        'type Api := Int\ntype Hidden := Int\nimpl Api { fn read() { take(#secret) } }\nfn take(x: Hidden) { 1 }',
+        'type Api = Int\ntype Hidden = Int\nimpl Api { fn read() { take(#secret) } }\nfn take(x: Hidden) { 1 }',
     );
-    leak(
-        'type Api := Int\ntype Hidden := Int\nimpl Api { fn fail() { throw Secret(Hidden.(1)) } }',
-    );
+    leak('type Api = Int\ntype Hidden = Int\nimpl Api { fn fail() { throw Secret(Hidden.(1)) } }');
 });
 it('permits private aliases, unused private types and calls to private helpers', () => {
     const p = program(
-        'import Api exposing [Count]\ntype Number = String\nfn f(x: Count) { Api.make(x) }\nf(4)',
+        'import Api exposing [Count]\nalias Number = String\nfn f(x: Count) { Api.make(x) }\nf(4)',
         {
             '/app/Api.lm':
-                'type Api := Int\ntype Hidden := Int\nalias Number = Int\nfn helper(x) { x + 1 }\nimpl Api { alias Count = Number\n fn make(x: Count) { helper(x) } }',
+                'type Api = Int\ntype Hidden = Int\nalias Number = Int\nfn helper(x) { x + 1 }\nimpl Api { alias Count = Number\n fn make(x: Count) { helper(x) } }',
         },
     );
     expect(executeTypedProgram(p)).toBe(5);
 });
 it('accepts transitive public types without giving them a source spelling', () => {
     const p = program('import Facade\nFacade.read(Facade.make(8))', {
-        '/app/Cell.lm': 'type Cell := { value: Int }',
+        '/app/Cell.lm': 'type Cell = { value: Int }',
         '/app/Facade.lm':
-            'import Cell\ntype Facade := Int\nimpl Facade { fn make(x) { Cell.{ value: x } }\n fn read(x: Cell) { let Cell.{ value } = x\n value } }',
+            'import Cell\ntype Facade = Int\nimpl Facade { fn make(x) { Cell.{ value: x } }\n fn read(x: Cell) { let Cell.{ value } = x\n value } }',
     });
     expect(executeTypedProgram(p)).toBe(8);
 });
 it('supports empty namespaces with mutually recursive nested types and no constructor', () => {
     const files = {
-        '/app/Ast.lm': `type Ast := []
+        '/app/Ast.lm': `type Ast = []
 impl Ast {
- type Expr := [Number(Int), Block(List(Stmt))]
- type Stmt := [Expr(Expr)]
+ type Expr = [Number(Int), Block(List(Stmt))]
+ type Stmt = [Expr(Expr)]
  fn number(x) { Expr.Number(x) }
 }`,
     };
@@ -95,7 +93,7 @@ impl Ast {
     expect(() => verifyTypedProgram(broken)).toThrow('Nominal constructor metadata disagrees');
 });
 it('keeps uninhabited namespaces unconstructible and retains the empty-match rule', () => {
-    const files = { '/app/Void.lm': 'type Void := []' };
+    const files = { '/app/Void.lm': 'type Void = []' };
     program('import Void', files);
     try {
         program('import Void\nfn absurd(x: Void) { match x {} }', files);
@@ -116,7 +114,7 @@ it('preserves transparent record operations, generic bounds, copying and droppin
  let mut C.{ value } = other
  if equal { value } else { 0 } }`,
             {
-                '/app/Cell.lm': `type Cell(a) := { value: a }
+                '/app/Cell.lm': `type Cell(a) = { value: a }
 impl Cell {
  fn get(mut ~Cell.{ value }) ~value
  fn equal(a, b) { a == b }
@@ -127,16 +125,16 @@ impl Cell {
         // Function values do not satisfy an imported Comparable bound.
         expect(() =>
             program('import Cell\nCell.equal(fn (x) x, fn (x) x)', {
-                '/app/Cell.lm': 'type Cell := Int\nimpl Cell { fn equal(a, b) { a == b } }',
+                '/app/Cell.lm': 'type Cell = Int\nimpl Cell { fn equal(a, b) { a == b } }',
             }),
         ).toThrow(CompileError);
     }
 });
 it('preserves linear nominal ownership through transitive interfaces in dual mode', () => {
     const files = {
-        '/app/Ticket.lm': 'type linear Ticket := Int',
+        '/app/Ticket.lm': 'type linear Ticket = Int',
         '/app/Facade.lm': `import Ticket
- type Facade := []
+ type Facade = []
  impl Facade {
  fn make() { Ticket.(5) }
  take :: (mut Ticket) => mut Int
@@ -157,9 +155,9 @@ it('preserves linear nominal ownership through transitive interfaces in dual mod
 it('keeps needs and thrown labels structural across imports', () => {
     const files = {
         '/app/First.lm':
-            'type First := []\nimpl First { fn read() { #setting + 1 }\n fn fail() { throw Oops(1) } }',
+            'type First = []\nimpl First { fn read() { #setting + 1 }\n fn fail() { throw Oops(1) } }',
         '/app/Second.lm':
-            'type Second := []\nimpl Second { fn read() { #setting == "yes" }\n fn fail() { throw Oops("bad") } }',
+            'type Second = []\nimpl Second { fn read() { #setting == "yes" }\n fn fail() { throw Oops("bad") } }',
     };
     const p = program('import First\n{ inject setting = 4\n First.read() }', files);
     expect(executeTypedProgram(p)).toBe(5);
@@ -179,16 +177,16 @@ it('keeps needs and thrown labels structural across imports', () => {
 it('expands unused alias arguments before checking public nominal reachability', () => {
     program('import Api', {
         '/app/Api.lm':
-            'type Api := []\ntype Hidden := Int\nalias Ignore(a) = Int\nimpl Api { alias Count = Ignore(Hidden) }',
+            'type Api = []\ntype Hidden = Int\nalias Ignore(a) = Int\nimpl Api { alias Count = Ignore(Hidden) }',
     });
 });
 it('publishes no leaking interface and still diagnoses independent branches', () => {
     try {
         program('import Bad\nimport Other\nBad.make()', {
             '/app/Bad.lm':
-                'type Bad := []\ntype Secret := Int\nimpl Bad { fn make() { Secret.(1) } }',
+                'type Bad = []\ntype Secret = Int\nimpl Bad { fn make() { Secret.(1) } }',
             '/app/Other.lm':
-                'type Other := []\ntype Hidden := Int\nimpl Other { fn make() { Hidden.(2) } }',
+                'type Other = []\ntype Hidden = Int\nimpl Other { fn make() { Hidden.(2) } }',
         });
         throw Error('accepted leaking modules');
     } catch (e) {

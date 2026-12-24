@@ -108,7 +108,7 @@ ${peek}fn use(r: R, mut ~n: mut ~Int) { (r.f)(~n) }
     },
     {
         name: 'a reader held in a constructor',
-        source: `type Box := [Box((mut ~Int) ={![]}> Int)]
+        source: `type Box = [Box((mut ~Int) ={![]}> Int)]
 ${peek}{ let Box.Box(f) = Box.Box(peek)
   let mut n = 4
   f(~n) }`,
@@ -254,7 +254,7 @@ fn f(c: Bool, ~a: ~Int, ~b: ~Int, mut ~w: mut ~Int) { sum(~({match c {true -> a;
         // A read-only lens of a union may be built from lenses of the parts of a case, which a
         // compiled backend holds another way than a lens of the whole.
         name: 'read-only lenses of a union, some of them built from their parts',
-        source: `type Item := [A(String), B(String, Int), C]
+        source: `type Item = [A(String), B(String, Int), C]
 fn text(~x: ~Item) { match dup(~x) {
   A(s) -> s
   B(s, n) -> "\${s}\${n}"
@@ -343,7 +343,7 @@ fn f() { use([peek, bump]) }`,
         ],
         [
             'a writer in a constructor that holds a reader',
-            `type Box := [Box((~Int) ={![]}> Int)]
+            `type Box = [Box((~Int) ={![]}> Int)]
 ${bump}fn f() { Box.Box(bump) }`,
             access,
         ],
@@ -606,7 +606,7 @@ fn choose(c) { match c {true -> plus; false -> dup} }
 
 describe('functions of another module', () => {
     const files = {
-        '/app/Lib.lm': `type Lib := [Lib]
+        '/app/Lib.lm': `type Lib = [Lib]
 impl Lib {
   peek :: (~Int) ={![]}> Int
   fn peek(~n) { dup(~n) }

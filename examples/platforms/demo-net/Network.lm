@@ -2,7 +2,7 @@ import Console
 
 // Blocking TCP sockets: a listener and its connections are integer handles. The host owns every
 // handle; a closed or unknown handle is never reused.
-type Network := {}
+type Network = {}
 impl Network {
     effect Network
 

@@ -7,7 +7,7 @@ import Sql
 import Stmt
 import Value
 
-type Query := []
+type Query = []
 
 impl Query {
     // The current row of `stmt` as dynamically typed values.

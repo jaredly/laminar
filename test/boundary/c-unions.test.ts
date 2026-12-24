@@ -18,7 +18,7 @@ afterEach(() => {
 });
 
 const HOST_MODULE = `alias HostError = [Broken(String), Rejected([Found(String), Missing])]
-type Lookup := {}
+type Lookup = {}
 impl Lookup {
     lookup :: (String) ={HostError}> [Found(String), Missing]
     fn lookup(key) { Missing }
@@ -34,7 +34,7 @@ impl Lookup {
     fn single(value) { value }
     colors :: ([Red, Green, Blue]) => [Red, Green, Blue]
     fn colors(value) { value }
-    type Point := {name: String, x: Int}
+    type Point = {name: String, x: Int}
     wrapped :: ([Wrap(Point, Int), Zero]) => [Wrap(Point, Int), Zero]
     fn wrapped(value) { value }
 }

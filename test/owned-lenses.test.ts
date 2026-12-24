@@ -62,7 +62,7 @@ fn handle(text, own ~conn) {
 const conn = `fn accept(listener) { listener }
 fn closeHandle(fd) { let _ = fd\n () }
 fn recv(conn) { let _ = conn\n "" }
-type linear Conn := Int
+type linear Conn = Int
 fn finish(mut c) {match c {mut Conn.(fd) -> closeHandle(fd)}}
 fn connection(listener) ~{
     lens c <- Conn.(accept(listener))
@@ -293,7 +293,7 @@ it('passes a linear closure only to a function that consumes it', () => {
 
 it('carries exactly-once callback evidence through function values', () => {
     const source = (bind: string) =>
-        `type linear Token := Int
+        `type linear Token = Int
 fn finish(mut t) { match t { mut Token.(n) -> n } }
 fn run(mut f) { f() }
 fn maybe(mut f) { if true then f() else 0 }
@@ -432,7 +432,7 @@ it('keeps callback evidence on schemes imported by another checker', () => {
     for (const source of ['fn run(mut f) { f() }', 'fn maybe(mut f) { if true then f() else 0 }'])
         first.publish(first.check(parse(source)));
     const second = new Checker(first.definitions, 'second');
-    second.addType(parse('type linear Fd := Int') as unknown as TypeDecl);
+    second.addType(parse('type linear Fd = Int') as unknown as TypeDecl);
     const call = (name: string) =>
         parse(`{
     let runner = ${name}

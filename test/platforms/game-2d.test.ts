@@ -250,7 +250,7 @@ const inputApp = (step: string) => emptyText.replace(/^fn step\(.*?^}/ms, () => 
 
 const TRACE_APP = `app { pf: platform "../platform" }
 
-type State := {
+type State = {
     heldA: Bool,
     pressedA: Bool,
     releasedA: Bool,
@@ -341,7 +341,7 @@ fn done(state: State): Bool { state.ticks >= 100 }
 
 const DRAWLOG_APP = `app { pf: platform "../platform" }
 
-type State := {ticks: Int}
+type State = {ticks: Int}
 
 width :: U32
 const width = 320
@@ -390,7 +390,7 @@ fn done(state: State): Bool { state.ticks >= 1 }
 
 const TEXT_METRICS_APP = `app { pf: platform "../platform" }
 
-type State := {ticks: Int}
+type State = {ticks: Int}
 
 width :: U32
 const width = 320
@@ -430,7 +430,7 @@ fn done(state: State): Bool { state.ticks >= 1 }
 
 const TRAP_APP = `app { pf: platform "../platform" }
 
-type State := {ticks: Int}
+type State = {ticks: Int}
 
 width :: U32
 const width = 320
