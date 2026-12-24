@@ -100,6 +100,12 @@ type DbSlot = {
     opener: Opener;
     changes?: Statement;
     rowid?: Statement;
+    /**
+     * Statement objects that compiled to nothing, kept until the database closes. node:sqlite
+     * (24.14) never removes one from the connection's list when it is garbage collected, and
+     * `close` then crashes on the freed object.
+     */
+    empty: Statement[];
 };
 type StmtSlot = {
     gen: bigint;
@@ -141,8 +147,13 @@ const findStmt = (handle: bigint): StmtSlot | undefined => {
 
 // ---- errors --------------------------------------------------------------------------------
 
+/**
+ * Throws `Db.Error`: its one case `Db` around the `Db.Failure` case `tag`. The payload is an
+ * ordinary union value, which has no `items` when the case has no payload (`Busy`).
+ */
 const raise = (tag: string, ...items: unknown[]): never => {
-    throw new LaminarThrow({ tag, items });
+    const failure = items.length > 0 ? { tag, items } : { tag };
+    throw new LaminarThrow({ tag: 'Db', items: [failure] });
 };
 export const misuse = (message: string): never => raise('Misuse', message);
 const fatal = (message: string): never => {
@@ -273,7 +284,14 @@ export function connect(path: string, opener: Opener): bigint {
     const { DatabaseSync } = loadSqlite();
     const db = guarded(() => new DatabaseSync(path));
     let index = dbs.findIndex((slot) => !slot.live);
-    const slot: DbSlot = { gen: nextGeneration('db'), db, live: true, lent: false, opener };
+    const slot: DbSlot = {
+        gen: nextGeneration('db'),
+        db,
+        live: true,
+        lent: false,
+        opener,
+        empty: [],
+    };
     if (index < 0) index = dbs.push(slot) - 1;
     else dbs[index] = slot;
     return makeHandle(index, slot.gen);
@@ -367,8 +385,10 @@ export function prepare(handle: bigint, sql: string): bigint {
     try {
         st.columns();
     } catch (error) {
-        if ((error as { code?: string }).code === 'ERR_INVALID_STATE')
+        if ((error as { code?: string }).code === 'ERR_INVALID_STATE') {
+            found[1].empty.push(st);
             return raise('Syntax', 'no SQL statement');
+        }
         throw error;
     }
     st.setReadBigInts(true);

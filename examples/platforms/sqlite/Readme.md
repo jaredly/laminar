@@ -79,7 +79,7 @@ fn main(mut ~db) {
 }
 ```
 
-Modules: `Db` declares the resource, `Db.Error`, `exec`, `changes`, `lastInsertId`, `inTransaction`,
+Modules: `Db` declares the resource, `Db.Error`, `Db.Failure`, `exec`, `changes`, `lastInsertId`, `inTransaction`,
 `liveStatements`, `withSecond` and `transaction`; `Stmt` declares the resource, the typed `bind*` and
 `column*` calls, `step`, `reset`, `finalize` and the ownership-taking lens producer `scoped`; `Query`
 (`query`, `execute`, `row`, `bindAll`) and `Value` (`Null`, `Integer`, `Real`, `Text`, `Blob`) are
@@ -115,8 +115,10 @@ anything that mentions both resources lives in `Stmt` or `Query`.
 - A deferred type error, a host failure and a host exception are not checked errors. They run no
   Laminar cleanup; the host reclaims what it found open (closing the program's connection rolls back
   its open transaction), reports it (`leaks: ...`), and the run ends with 70.
-- Checked errors: `Syntax` (anything the engine rejects while preparing, including missing tables
-  and columns), `Constraint` (the engine's message), `Busy`, `Misuse`, `Io`, and `Range`
+- Checked errors: `Db.Error` has one case, `Db(Failure)`, so an application catches
+  `Db(Busy)` or `Db(Constraint(m))` and the names cannot clash with another library's errors.
+  `Db.Failure` is `Syntax` (anything the engine rejects while preparing, including missing tables
+  and columns), `Constraint` (the engine's message), `Busy`, `Misuse`, `Io`, or `Range`
   (below). Tests compare the case and the stable start of the message.
 
 The statement state machine and the strict column reads are the same on both adapters (see
@@ -177,7 +179,9 @@ platform byte for byte. Its shells differ: it has no `sqlite_open` files and its
 adapter edits alone: one `hosted` line in `Db.lm`, one manifest entry per adapter, a function in each
 adapter's part (`host/c/sqlite_part.c`, `host/ts/sqlite_part.ts`), and no change to the contract, the
 driver, the shell, the entry wrapper or the compiler. The test applies exactly those edits to a copy of
-the platform, checks the diff shape, and builds and runs the result with the compiler from the commit
-that opened phase 6. See [Stage 3 findings](../../../docs/done/platforms-plan-phase6.md#stage-3-findings).
+the platform, checks the diff shape, and builds and runs the result with a compiler from a commit that
+predates the change (`d03808b0`). Until `Db.Error` became `[Db(Failure)]`, that was the compiler of the
+commit that opened phase 6, which cannot carry a union in an error. See
+[Stage 3 findings](../../../docs/done/platforms-plan-phase6.md#stage-3-findings).
 Because the part is shared, `sqlite-repl` needs the same edited copy to stay byte-identical; it does not
 bind the new operation.

@@ -58,7 +58,7 @@ portable contract returns data):
 | `code` | meaning | `body` |
 | --- | --- | --- |
 | 0 | ok | the string `handle` returned |
-| 1 .. 6 | `Syntax`, `Constraint`, `Busy`, `Misuse`, `Io`, `Range` | the engine's message |
+| 1 .. 6 | the `Db.Failure` case: `Syntax`, `Constraint`, `Busy`, `Misuse`, `Io`, `Range` | the engine's message |
 
 ## The embedding host and its protocol
 

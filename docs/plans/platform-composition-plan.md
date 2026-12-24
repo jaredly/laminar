@@ -192,7 +192,7 @@ Phases 1–4 are in order. Phase 5 is independent. Phase 6 is last.
   `package/local%3Ab/Log.lm:Log.Write`. Print the package id and the name
   instead, for example `local:b/Log.Write`, and leave unambiguous names as they are.
 
-### Phase 5: move `sqlite` to one error case (complex)
+### Phase 5: move `sqlite` to one error case (complex) — done
 
 - Change `Db.Error` as in decision 1 in `sqlite` and `sqlite-repl`, keeping their shared modules and part files
   byte-identical. Update both C and ts-node parts, both drivers, all apps and the tests that match on cases.
@@ -204,6 +204,20 @@ Phases 1–4 are in order. Phase 5 is independent. Phase 6 is last.
   that predates it. Update the historical claim in the platform author guide and the `sqlite` Readme.
 - Leave `go-http` (decision 2) and `restricted` (not used as a part) alone.
 - Run both sqlite suites in full on C and ts-node.
+
+What changed:
+
+- On ts-node a case without a payload has no `items` when it is inside an error's payload, so the host
+  throws `{ tag: 'Db', items: [{ tag: 'Busy' }] }`. With `items: []` the boundary reports `invalid-value`.
+- `describe` in `busy`, `bank`, `statements` and the test programs matches `Db(failure)` and passes it to
+  a second function. **A compiler bug makes this necessary:** in a function over an open union, a nested
+  pattern such as `Db(Busy)` next to a `_` arm makes the TypeScript emitter print code that `tsc` rejects
+  (`Object is of type 'unknown'`). C, `catch` arms and closed unions are unaffected. Not fixed here.
+- The compiler for the `busyTimeout` proof is `d03808b0`. `sqlite-repl`'s test keeps the commit that opened
+  phase 6, which still rejects that platform with `boundary/lens`.
+- The ts-node part keeps statements that compile to nothing until their database closes. Node 24.14 crashes
+  in `close()` when one was garbage collected first. This was already possible; the change in allocation
+  made the `errors` program hit it every time.
 
 ### Phase 6: documentation (simple)
 

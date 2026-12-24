@@ -9,7 +9,7 @@
 //                              release, close with live statements, a borrow used after return
 //   6. cache and artifacts     host code, vendored sources and platform modules key the build
 //   7. extensibility           `Db.busyTimeout` added by declarations and adapter edits only,
-//                              built with the pristine phase-6 compiler (no `src/` change)
+//                              built with a compiler that predates the change (no `src/` change)
 //
 // There is no Go adapter: the plan's vendoring measurement rejected `modernc.org/sqlite` (see
 // "Stage 3 findings"), so the platform advertises C and ts-node and rejects `--target go`.
@@ -32,7 +32,7 @@ import {
 } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import {
     buildArtifact,
     emitArtifact,
@@ -46,7 +46,6 @@ import { BackendDiagnostic, tsTarget } from '@/src/backend/target.ts';
 import { CompileError } from '@/src/frontend.ts';
 import { backendAvailable } from '../backend/backends.ts';
 import { cNativeTarget } from '../boundary/helpers.ts';
-import { openingSpelling } from './opening-spelling.ts';
 import {
     FULL_MODE_APPS,
     FULL_MODES,
@@ -240,13 +239,20 @@ main :: (mut ~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.O
 const DESCRIBE = `
 fn describe(err) {
     match err {
+        Db(failure) -> describeFailure(failure)
+        _ -> "other error"
+    }
+}
+
+describeFailure :: (Db.Failure) => String
+fn describeFailure(failure) {
+    match failure {
         Syntax(m) -> "Syntax: \${m}"
         Constraint(m) -> "Constraint: \${m}"
         Busy -> "Busy"
         Misuse(m) -> "Misuse: \${m}"
         Io(m) -> "Io: \${m}"
         Range(m) -> "Range: \${m}"
-        _ -> "other error"
     }
 }
 `;
@@ -1157,11 +1163,14 @@ describe('what invalidates a build', () => {
 //     host/ts/sqlite_part.ts busyTimeout (PRAGMA busy_timeout)
 //
 // Nothing else changes: not the contract, the driver, the entry wrapper or any compiler file.
-// The extended platform is then built and run with the compiler of the commit that opened phase
-// 6, extracted with `git archive` (the method of phase6-extensibility.test.ts).
+// The extended platform is then built and run with an earlier compiler, extracted with `git archive`
+// (the method of phase6-extensibility.test.ts). That commit predates both the extension and the
+// platform's present form: its own `sqlite` has flat errors and no part files. The compiler of the
+// commit that opened phase 6 cannot serve here, because `Db.Error` carries a union
+// (`Db(Failure)`), which it rejects with `boundary/unsupported-type`.
 // ---------------------------------------------------------------------------------------------
 
-const PHASE6_BASE = '22c11aab063f937eadcc5cf871c7bc056f988435';
+const EARLIER_COMPILER = 'd03808b04dac2e50bfd660dd6fee80a61b38dda8';
 
 function addBusyTimeout(w: Workspace): void {
     edit(
@@ -1347,10 +1356,10 @@ describe('adding Db.busyTimeout needs declarations and adapter edits only', () =
 
 const git = (args: string[], input?: Buffer) =>
     spawnSync('git', args, { cwd: repoRoot, input, maxBuffer: 1 << 30 });
-const baseAvailable = git(['cat-file', '-e', `${PHASE6_BASE}^{commit}`]).status === 0;
-if (!baseAvailable && process.env.LAMINAR_REQUIRE_SQLITE)
+const earlierAvailable = git(['cat-file', '-e', `${EARLIER_COMPILER}^{commit}`]).status === 0;
+if (!earlierAvailable && process.env.LAMINAR_REQUIRE_SQLITE)
     throw Error(
-        `LAMINAR_REQUIRE_SQLITE is set but commit ${PHASE6_BASE} is not available; ` +
+        `LAMINAR_REQUIRE_SQLITE is set but commit ${EARLIER_COMPILER} is not available; ` +
             'fetch the full history (actions/checkout with fetch-depth: 0)',
     );
 
@@ -1365,12 +1374,12 @@ function dependencies(): string {
     return join(repoRoot, 'node_modules');
 }
 
-/** The compiler as it was at the commit that opened phase 6, with this checkout's dependencies. */
-let pristineRoot: string | undefined;
-function pristine(): string {
-    if (pristineRoot) return pristineRoot;
+/** The compiler as it was at `EARLIER_COMPILER`, with this checkout's dependencies. */
+let earlierRoot: string | undefined;
+function earlier(): string {
+    if (earlierRoot) return earlierRoot;
     const root = tmp('laminar-phase6-sqlite-base-');
-    const archive = git(['archive', '--format=tar', PHASE6_BASE]);
+    const archive = git(['archive', '--format=tar', EARLIER_COMPILER]);
     if (archive.status !== 0) throw Error(`git archive failed: ${archive.stderr}`);
     const extract = spawnSync('tar', ['-x', '-C', root], {
         input: archive.stdout,
@@ -1378,11 +1387,11 @@ function pristine(): string {
     });
     if (extract.status !== 0) throw Error(`tar failed: ${extract.stderr}`);
     symlinkSync(dependencies(), join(root, 'node_modules'));
-    return (pristineRoot = root);
+    return (earlierRoot = root);
 }
 
-describe.skipIf(!baseAvailable)(
-    `the phase-6 compiler (${PHASE6_BASE.slice(0, 7)}) builds the extended platform`,
+describe.skipIf(!earlierAvailable)(
+    `a compiler that predates the change (${EARLIER_COMPILER.slice(0, 7)}) builds the extended platform`,
     () => {
         const laminar = (
             command: 'run' | 'check',
@@ -1390,33 +1399,25 @@ describe.skipIf(!baseAvailable)(
             target: Target,
             args: string[] = [],
         ) => {
-            // The opening commit reads the lens spellings of that time.
-            openingSpelling(dirname(dirname(file)));
-            const argv = [
-                join(pristine(), 'cli/laminar.ts'),
-                command,
-                file,
-                '--mode',
-                'dual',
-                '--target',
-                target,
-            ];
+            const argv = [join(earlier(), 'cli/laminar.ts'), command, file, '--target', target];
             if (args.length) argv.push('--', ...args);
             const result = spawnSync(process.execPath, argv, {
-                cwd: pristine(),
+                cwd: earlier(),
                 encoding: 'utf8',
                 env: { ...process.env, LAMINAR_BUILD_CACHE: '0' },
             });
             return { status: result.status, stdout: result.stdout, stderr: result.stderr };
         };
 
-        it('is the compiler of the opening commit, not this checkout', () => {
-            expect(existsSync(join(pristine(), 'src/platform-project.ts'))).toBe(true);
-            // Nothing of this stage exists in that tree: the platform comes from the workspace.
-            expect(existsSync(join(pristine(), 'examples/platforms/sqlite'))).toBe(false);
-            expect(existsSync(join(pristine(), 'test/platforms/phase6-sqlite.test.ts'))).toBe(
-                false,
-            );
+        it('is the earlier compiler, not this checkout', () => {
+            expect(existsSync(join(earlier(), 'src/platform-project.ts'))).toBe(true);
+            // That tree has the platform as it was, without the operation, the `Db` error case or
+            // the part files: what is built below comes from the workspace.
+            const old = join(earlier(), 'examples/platforms/sqlite/platform');
+            const db = readFileSync(join(old, 'Db.lm'), 'utf8');
+            expect(db).toContain('type Error = [Syntax(String), ');
+            expect(db).not.toContain('busyTimeout');
+            expect(existsSync(join(old, 'host/c/sqlite_part.c'))).toBe(false);
         });
 
         it('checks the platform and an unextended application', () => {
@@ -1432,9 +1433,9 @@ describe.skipIf(!baseAvailable)(
                 () => {
                     const w = workspace({ vendor: target === 'native' });
                     addBusyTimeout(w);
-                    const dir = tmp('laminar-phase6-sqlite-pristine-');
+                    const dir = tmp('laminar-phase6-sqlite-earlier-');
                     const file = w.app('busy-timeout', BUSY_APP(250));
-                    const result = laminar('run', file, target, [join(dir, 'pristine.db')]);
+                    const result = laminar('run', file, target, [join(dir, 'earlier.db')]);
                     expect([result.status, result.stdout]).toEqual([0, lines(busyOutput(250))]);
                     expect(result.stderr).toBe('');
                 },
