@@ -715,8 +715,10 @@ export function lowerConcreteProgram(
         },
         ...(hostOperations.size ? { hostOperations: [...hostOperations].sort() } : {}),
     };
-    if (verifyIR) verifyConcreteProgram(output);
-    return freezeTree(output);
+    // Verified once frozen, so that the backend's own check of the same program is answered from memory.
+    const frozen = freezeTree(output);
+    if (verifyIR) verifyConcreteProgram(frozen);
+    return frozen;
 }
 
 export type ConcreteCompileOptions = {

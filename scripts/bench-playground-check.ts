@@ -1,7 +1,8 @@
 // Benchmarks where compile time goes. Two reports:
 //
 // 1. The playground check of `examples/platforms/hello-cli/draw.lm` the playground perf plan tracks:
-//    `checkPlaygroundSource` run six times in one process, first run discarded, median reported.
+//    `checkPlaygroundSource`, once with a fresh session per run and once with one shared session.
+//    Two warm-up runs are discarded (JIT), then the median of five is reported with its elaborations.
 // 2. A per-stage table over every `examples/*.lm` for the reference, ts and wasm backends. Each
 //    (example, backend) pair runs in a fresh child process: iteration 1 is cold (new process, no
 //    JIT or module caches warmed), iterations 2-4 are warm (same process) and the median is shown.
@@ -25,6 +26,7 @@ import { loadModuleGraph } from '../src/modules.ts';
 import { analyzeProgram, lowerCheckedProgram } from '../src/module-check.ts';
 import { splitOptions, type SplitOptions } from '../src/check-options.ts';
 import { sessionMemos, sessionOf, ItemCache } from '../src/item-cache.ts';
+import type { CompileSession } from '../src/cache-types.ts';
 import { createFilesystemModuleHost } from '../src/module-filesystem.ts';
 import { prepareProgram } from '../src/optimized-ir/optimize.ts';
 import { installRuntimeWrappers } from '../src/runtime-services.ts';
@@ -69,29 +71,45 @@ function median(values: readonly number[]): number {
 }
 
 function playgroundCheck(): void {
-    const runs = 6;
+    const warmUps = 2;
+    const runs = 5;
     const documentPath = '/playground/platforms/hello-cli/draw.lm';
     const source = readFileSync(
         join(import.meta.dir, '../examples/platforms/hello-cli/draw.lm'),
         'utf8',
     );
-    const times: number[] = [];
-    let elaborations = 0;
-    for (let i = 0; i < runs; i++) {
-        const start = performance.now();
-        const counted = countElaborations(() =>
-            checkPlaygroundSource(source, { path: documentPath, typeErrors: 'strict' }),
+    const check = (session: CompileSession) =>
+        countElaborations(() =>
+            checkPlaygroundSource(source, { path: documentPath, typeErrors: 'strict', session }),
         );
-        const elapsed = performance.now() - start;
-        if (counted.value.diagnostics.length)
-            throw new Error(`draw.lm has ${counted.value.diagnostics.length} diagnostics`);
-        elaborations = counted.elaborations;
-        if (i > 0) times.push(elapsed);
-    }
-    console.log(`draw.lm playground check: ${runs} runs, first discarded`);
-    console.log(`median ms: ${median(times).toFixed(0)}`);
-    console.log(`samples ms: ${times.map((t) => t.toFixed(0)).join(', ')}`);
-    console.log(`elaborations per check: ${elaborations}`);
+    // Each run gets a new session, so every run is a first check and elaborates everything.
+    const fresh = () => check(sessionOf(new ItemCache()));
+    // One session for all runs: after the first, a check restores what it cached, so its
+    // elaboration count is 0. The median is then the cost of a repeat check.
+    const shared = sessionOf(new ItemCache());
+    const repeat = () => check(shared);
+    const report = (label: string, run: () => ReturnType<typeof check>) => {
+        for (let i = 0; i < warmUps; i++) run();
+        const times: number[] = [];
+        let elaborations = 0;
+        for (let i = 0; i < runs; i++) {
+            const start = performance.now();
+            const counted = run();
+            const elapsed = performance.now() - start;
+            if (counted.value.diagnostics.length)
+                throw new Error(`draw.lm has ${counted.value.diagnostics.length} diagnostics`);
+            elaborations = counted.elaborations;
+            times.push(elapsed);
+        }
+        console.log(
+            `draw.lm playground check, ${label}: ${warmUps} warm-up runs discarded, median of ${runs}`,
+        );
+        console.log(`median ms: ${median(times).toFixed(0)}`);
+        console.log(`samples ms: ${times.map((t) => t.toFixed(0)).join(', ')}`);
+        console.log(`elaborations per check: ${elaborations}`);
+    };
+    report('fresh session per run', fresh);
+    report('one shared session', repeat);
 }
 
 /**
