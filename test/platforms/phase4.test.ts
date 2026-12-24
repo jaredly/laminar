@@ -93,13 +93,18 @@ describe('TypeScript host and driver', () => {
     for (const optimize of [false, true]) {
         test(`runs the shared application and checked failure (optimize=${optimize})`, () => {
             const w = workspace('portable-cli', APP);
-            const project = prepareProject(w.request('ts', { resolveTarget: ts, optimize }));
+            const project = prepareProject(w.request('ts', { resolveTarget: ts }));
             expect(project.profile).toBe('ts-node');
-            const ok = runProject(project, { optimize, cache: { mode: 'disabled' } });
+            const ok = runProject(project, {
+                optimize,
+                optimization: { optimize },
+                cache: { mode: 'disabled' },
+            });
             expect(ok.stdout).toBe('hello from phase 4 — ünïcode\n');
             expect(ok.status).toBe(0);
             const failed = runProject(project, {
                 optimize,
+                optimization: { optimize },
                 cache: { mode: 'disabled' },
                 args: ['--fail-output'],
             });

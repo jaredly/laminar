@@ -477,8 +477,10 @@ describe('phase 4 transparent call arguments', () => {
                 /const tmp_\d+ = a_2 as Lens<unknown,unknown>;const tmp_\d+ = scratch_2 as Lens<unknown,unknown>;/g,
             )?.length,
         ).toBe(2);
-        // The six remaining borrows build element lenses for `~a[i]`/`~scratch[i]`.
-        expect(merge.match(/rt\.borrow/g)?.length).toBe(6);
+        // The four remaining borrows build element lenses for `key(~a[i])` and `scratch[k] := `.
+        // The two `dup(~a[i])` read their element directly.
+        expect(merge.match(/rt\.borrow/g)?.length).toBe(4);
+        expect(merge.match(/rt\.readElement/g)?.length).toBe(2);
         const runs = benchmarkFunctionBody(code, 'runs');
         expect(runs).toContain('merge<');
         expect(runs).toContain('copyRange<');

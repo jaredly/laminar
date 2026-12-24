@@ -15,25 +15,32 @@ export class Char {
 /** Mutable, owned storage; only dup/array create independent element copies. */
 export class Vector<T> {
     readonly items: (T | Empty)[];
-    private readonly holes = new Set<number>();
-    constructor(items: T[] = []) {
+    /** The indices of incomplete elements, once there has been one. */
+    private holes: Set<number> | undefined;
+    /** Here and below, `complete` says the values are known to have no hole, which saves a walk. */
+    constructor(items: T[] = [], complete = false) {
         this.items = items;
-        items.forEach((value, index) => {
-            if (!full(value)) this.holes.add(index);
-        });
+        if (!complete)
+            items.forEach((value, index) => {
+                if (!full(value)) (this.holes ??= new Set()).add(index);
+            });
     }
     get complete(): boolean {
-        return this.holes.size === 0;
+        return !this.holes?.size;
     }
-    append(value: T): void {
-        if (!full(value)) this.holes.add(this.items.length);
+    /** Whether the element at `index` was complete when it was last stored. */
+    filled(index: number): boolean {
+        return !this.holes?.has(index);
+    }
+    append(value: T, complete = false): void {
+        if (!complete && !full(value)) (this.holes ??= new Set()).add(this.items.length);
         this.items.push(value);
     }
-    put(index: number, value: T | Empty): T | Empty {
+    put(index: number, value: T | Empty, complete = false): T | Empty {
         const old = this.items[index]!;
         // Remember completeness at insertion: a nested vector can mutate in place.
-        if (full(value)) this.holes.delete(index);
-        else this.holes.add(index);
+        if (complete || full(value)) this.holes?.delete(index);
+        else (this.holes ??= new Set()).add(index);
         this.items[index] = value;
         return old;
     }
@@ -126,7 +133,12 @@ const isRun = (value: unknown): value is Run<unknown> =>
  * A suspending lens can finish lazily, because restoration may run generated cleanup. */
 export interface Lens<R, W = R> {
     peek(): R | Empty;
-    replace(value: W | Empty): R | Empty;
+    /**
+     * `stored` spares a vector the walk that looks for holes in what it is given. A `complete`
+     * value has none. An `updated` one is the lens's present contents with only complete parts
+     * written in, so it has none unless they do. A lens may ignore it.
+     */
+    replace(value: W | Empty, stored?: 'complete' | 'updated'): R | Empty;
     finish(): void | Run<void>;
 }
 
@@ -144,15 +156,18 @@ const trap = (code: string, message?: string): never => {
     throw new LaminarTrap(code, message);
 };
 const full = (initial: unknown): boolean => {
-    const pending = [initial];
+    if (initial === null || typeof initial !== 'object') return initial !== EMPTY;
+    const pending: object[] = [initial];
     while (pending.length) {
-        const value = pending.pop();
-        if (value === EMPTY) return false;
+        const value = pending.pop()!;
         if (value instanceof Vector) {
             if (!value.complete) return false;
             continue;
         }
-        if (value !== null && typeof value === 'object') pending.push(...Object.values(value));
+        for (const part of Array.isArray(value) ? value : Object.values(value)) {
+            if (part === EMPTY) return false;
+            if (part !== null && typeof part === 'object') pending.push(part);
+        }
     }
     return true;
 };
@@ -166,12 +181,17 @@ const getPath = (value: unknown, path: Path): unknown => {
     }
     return value;
 };
-const setPath = (value: unknown, path: Path, replacement: unknown): unknown => {
-    if (path.length === 0) return replacement;
-    const [head, ...tail] = path;
-    const child = getPath(value, [head]);
-    const result = Array.isArray(value) ? [...value] : { ...(value as object) };
-    (result as Record<string | number, unknown>)[head] = setPath(child, tail, replacement);
+const setPath = (value: unknown, path: Path, replacement: unknown, at = 0): unknown => {
+    if (at === path.length) return replacement;
+    const step = path[at]!;
+    if (value === null || typeof value !== 'object' || !Object.hasOwn(value, step))
+        return trap('projection', 'Projection into missing storage');
+    // Whoever else holds this container must not see the write, so it is rebuilt.
+    const result = (Array.isArray(value) ? value.slice() : { ...value }) as Record<
+        string | number,
+        unknown
+    >;
+    result[step] = setPath(result[step], path, replacement, at + 1);
     return result;
 };
 
@@ -193,6 +213,8 @@ export type RuntimeOptions = {
 export function createRuntime(options: RuntimeOptions = {}) {
     const debug = options.debug ?? false;
     const suspending = options.suspending ?? false;
+    // Vectors made from other vectors take over what those know about their elements.
+    const transfers = !debug && !suspending;
     let host: TsHost = {};
     let disposed = 0;
     type ClosureState = {
@@ -207,6 +229,8 @@ export function createRuntime(options: RuntimeOptions = {}) {
     const closures = new WeakMap<Function, ClosureState>();
     const suppliedCopies = new WeakMap<Function, () => unknown>();
     const copy = <T>(value: T): T => {
+        if (value === null || (typeof value !== 'object' && typeof value !== 'function'))
+            return value;
         if (typeof value === 'function') {
             const state = closures.get(value);
             if (state) {
@@ -214,14 +238,16 @@ export function createRuntime(options: RuntimeOptions = {}) {
                 return (suppliedCopies.get(value)?.() ?? state.clone()) as T;
             }
         }
-        if (value instanceof Vector) return new Vector(value.items.map(copy)) as T;
+        if (value instanceof Vector)
+            return new Vector(value.items.map(copy), transfers && value.complete) as T;
         // A channel handle is shared, like a host resource, never duplicated.
         if (value instanceof Channel) return value as T;
         if (value instanceof Char) return value;
         if (Array.isArray(value)) return value.map(copy) as T;
-        if (value && typeof value === 'object')
-            return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, copy(v)])) as T;
-        return value;
+        if (typeof value === 'function') return value;
+        const result = { ...value } as Record<string, unknown>;
+        for (const key of Object.keys(result)) result[key] = copy(result[key]);
+        return result as T;
     };
     const dispose = (value: unknown): void => {
         if (!debug) return;
@@ -318,11 +344,14 @@ export function createRuntime(options: RuntimeOptions = {}) {
         if (debug && !full(value)) trap(code);
         return value as T;
     };
-    const ref = <R, W = R>(get: () => R | Empty, set: (value: W | Empty) => void): Lens<R, W> => ({
+    const ref = <R, W = R>(
+        get: () => R | Empty,
+        set: (value: W | Empty, stored?: 'complete' | 'updated') => void,
+    ): Lens<R, W> => ({
         peek: get,
-        replace(value) {
+        replace(value, stored) {
             const old = get();
-            set(value);
+            set(value, stored);
             return old;
         },
         finish() {},
@@ -338,11 +367,14 @@ export function createRuntime(options: RuntimeOptions = {}) {
     };
     const project = <R, W = R>(base: Lens<unknown, never>, path: Path): Lens<R, W> => ({
         peek: () => getPath(base.peek(), path) as R | Empty,
-        replace(value) {
+        replace(value, stored) {
             // Re-read the parent: other projections may already have rebuilt it.
             const previous = base.peek();
             const old = getPath(previous, path);
-            base.replace(setPath(previous, path, value) as never);
+            base.replace(
+                setPath(previous, path, value) as never,
+                path.length ? stored && 'updated' : stored,
+            );
             return old as R | Empty;
         },
         finish: () => base.finish(),
@@ -356,8 +388,8 @@ export function createRuntime(options: RuntimeOptions = {}) {
         const result = project<R, W>(
             ref(
                 () => base.peek(),
-                (v) => {
-                    base.replace(v as never);
+                (v, stored) => {
+                    base.replace(v as never, stored);
                 },
             ),
             steps,
@@ -369,7 +401,7 @@ export function createRuntime(options: RuntimeOptions = {}) {
         let finished = false;
         return {
             peek: () => inner.peek(),
-            replace: (value) => inner.replace(value),
+            replace: (value, stored) => inner.replace(value, stored),
             finish() {
                 if (debug && finished) trap('restoration-twice');
                 finished = true;
@@ -476,8 +508,8 @@ export function createRuntime(options: RuntimeOptions = {}) {
             );
         return value;
     };
-    const swap = <R, W>(lens: Lens<R, W>, value: W): R | null => {
-        const old = lens.replace(value);
+    const swap = <R, W>(lens: Lens<R, W>, value: W, stored?: 'complete'): R | null => {
+        const old = lens.replace(value, stored);
         lens.finish();
         return logical(old) as R | null;
     };
@@ -568,11 +600,15 @@ export function createRuntime(options: RuntimeOptions = {}) {
         // Never retain an array snapshot: sibling writes and parent replacements stay visible.
         return {
             peek: () => current().items[k]!,
-            replace(value) {
+            replace(value, stored) {
                 const v = current();
-                const old = v.put(k, value);
+                const old = v.put(
+                    k,
+                    value,
+                    stored === 'complete' || (stored === 'updated' && v.filled(k)),
+                );
                 // Refresh containing vectors even when this vector keeps its identity.
-                parent.replace(v);
+                parent.replace(v, stored && v.complete ? 'updated' : undefined);
                 return old;
             },
             finish() {},
@@ -580,11 +616,7 @@ export function createRuntime(options: RuntimeOptions = {}) {
     };
     const read = <R, W>(lens: Lens<R, W>): R => checkFull(lens.peek());
     /** Read one element directly: peek the parent once and validate the original index. */
-    const readElement = <T extends readonly unknown[]>(
-        at: number | bigint,
-        parent: Lens<Vector<T>>,
-        exact: boolean,
-    ): T => {
+    const readElement = <T>(at: number | bigint, parent: Lens<Vector<T>>, exact: boolean): T => {
         const value = parentVector(parent);
         return value.items[index(at, value, exact)]! as T;
     };
@@ -602,14 +634,18 @@ export function createRuntime(options: RuntimeOptions = {}) {
             });
         const first = Number(start),
             last = Number(end);
-        const view = new Vector(original.items.slice(first, last) as T[]);
+        const view = new Vector(
+            original.items.slice(first, last) as T[],
+            transfers && original.complete,
+        );
         const focus = cell(view);
         return scoped(focus, () => {
             const current = read(focus);
             if (current !== view || current.items.length !== last - first)
                 trap('slice-integrity', 'A slice view was replaced or resized');
             const target = read(parent);
-            for (let k = 0; k < current.items.length; k++) target.put(first + k, current.items[k]!);
+            for (let k = 0; k < current.items.length; k++)
+                target.put(first + k, current.items[k]!, transfers && current.filled(k));
             parent.replace(target);
         });
     };
@@ -907,7 +943,11 @@ export function createRuntime(options: RuntimeOptions = {}) {
                     items: ['array exceeds the supported collection size'],
                 });
             }
-            const result = new Vector(Array.from({ length: Number(length) }, () => copy(value)));
+            // Every copy is as complete as the value, so one walk answers for all of them.
+            const result = new Vector(
+                Array.from({ length: Number(length) }, () => copy(value)),
+                full(value),
+            );
             dispose(value);
             return result;
         },
@@ -920,13 +960,14 @@ export function createRuntime(options: RuntimeOptions = {}) {
             const v = read(parent),
                 a = index(i, v, exact),
                 b = index(j, v, exact),
-                old = v.items[a]!;
-            v.put(a, v.items[b]!);
-            v.put(b, old);
+                old = v.items[a]!,
+                [filledA, filledB] = [v.filled(a), v.filled(b)];
+            v.put(a, v.items[b]!, transfers && filledB);
+            v.put(b, old, transfers && filledA);
             return null;
         },
-        push: <T>(v: Vector<T>, value: T): Vector<T> => {
-            v.append(value);
+        push: <T>(v: Vector<T>, value: T, complete = false): Vector<T> => {
+            v.append(value, complete);
             return v;
         },
         write,

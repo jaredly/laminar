@@ -81,11 +81,11 @@ passes disabled. Regenerate affected snapshots and checked-in emitted examples b
 **Result.** Done, in `src/optimized-ir/last-use.ts`, with passes enabled. For the list program
 (`build` then `sum`):
 
-| | Before | After |
-| --- | ---: | ---: |
+|                                                        |                    Before |                     After |
+| ------------------------------------------------------ | ------------------------: | ------------------------: |
 | Wasm memory at 250 / 500 / 1,000 / 2,000 elements, MiB | 3.0 / 11.8 / 46.3 / 184.2 | 0.13 / 0.25 / 0.50 / 1.00 |
-| C, 200,000 elements | SIGSEGV | runs in constant stack |
-| C at `-O2`, 2,000 rounds of 20,000 elements | 1.3 s | 0.54 s |
+| C, 200,000 elements                                    |                   SIGSEGV |    runs in constant stack |
+| C at `-O2`, 2,000 rounds of 20,000 elements            |                     1.3 s |                    0.54 s |
 
 Go emits the same text as before for this program: it never counted references, so its loop already fired.
 
@@ -94,8 +94,9 @@ What differs from the design above, or is still open:
 - `setup` is for a `case` that gives a lens; the verifier refuses it otherwise. The edge drop goes in the
   arm's block cleanup.
 - One arm that cannot move the place (an owned copy, a read inside `try`) no longer declines the others.
-- **Passes are off by default in the CLI.** `laminar run` and `build` pass `optimize: false` unless given
-  `--optimize`, so there the 1,000-element program still traps on Wasm and 200,000 still overflows in C.
+- **The CLI now runs the passes by default.** `laminar run`, `build` and `emit` used to skip them unless
+  given `--optimize`. That flag now only sets the toolchain's own optimization (`-O2` for C), so both
+  programs work without it.
   Nothing is canonicalized in that mode, so the pass has nothing to follow. Whether that should change is a
   separate decision.
 - **Wasm still overflows its stack in `sum` at about 4,000 elements.** Its tail loop needs an empty block
@@ -104,7 +105,7 @@ What differs from the design above, or is still open:
 - Declined: places in `unit.loans` or `unit.shared`, captures, lens parameters, owned last reads, reads
   inside `try`, and places in a block or function whose result is a lens.
 
-## Phase 2 — Free dead places before a tail call, and move after borrows end (complex) [item 7]
+## Phase 2 — Free dead places before a tail call, and move after borrows end (complex) [item 7] — complete
 
 Two common shapes still block loops: a place that is never read again but is dropped after the call, and
 a place that is borrowed (`Vector.size(~xs)`) before its last read.
@@ -119,7 +120,55 @@ a place that is borrowed (`Vector.size(~xs)`) before its last read.
 
 Keep only what measurements on the list, string and algorithm benchmarks justify.
 
-**Result.** _Pending._
+**Result.** Done in `src/optimized-ir/last-use.ts`, for C and Go. On Wasm the moves apply but **no new loop is
+allowed yet**, because of a bug in that backend (below).
+
+- **Dead places.** Where a place would be dropped after a self tail call, the last read moves it, or
+  `move` and `bind _` empty it just before the call. This is done only if every cleanup between that call and the
+  function's return can go; otherwise the drops stay where they were. It applies to copyable types only.
+- **Machine scalars.** The same, for a scalar whose drop is beside the call.
+- **Moves after lenses end.** Shared places are moved from once each lens of them was consumed by a call that gives
+  data. The verifier now accepts a `move` of a whole place in `unit.shared` if no unconsumed lens value and no open
+  loan in its own state can reach the place, and the result is `shared`. It also refuses a lens of a
+  shared place that has been emptied.
+- **Reads that come before the last lens.** In `sum(v, i + 1, acc + v[i])` the read of `v` comes first, so it
+  cannot be the move. If its value is only used after the last lens has ended, the read is delayed until just
+  before that use. Without this, Wasm still copied the vector at each step.
+
+| Program                                                     |      Before |       After |
+| ----------------------------------------------------------- | ----------: | ----------: |
+| C, `sum(v, i + 1, acc + v[i])` over 100,000 elements        |     SIGSEGV |        loop |
+| C `-O2`, the same, 5,000 rounds of 10,000                   |    1,373 ms |      878 ms |
+| C, list walk with a dead `List` parameter, 100,000 elements |     SIGSEGV |        loop |
+| C `-O2`, the same, 1,000 rounds of 10,000                   |      337 ms |      186 ms |
+| Wasm memory, the vector loop at 500 / 1,000 elements, MiB   | 1.44 / 4.75 | 0.50 / 0.94 |
+| Wasm memory, the vector loop at 2,000 / 4,000 elements, MiB |       traps | 1.81 / 3.56 |
+
+Times are single samples on a shared machine. The emitted C and Wasm of the eight workloads tried in
+`bench/algorithms/` did not change: they pass `mut ~` lenses, which this does not touch.
+
+**The Wasm bug.** `condition` in `src/backends/wasm/lower/patterns.ts` sets the local `out` only when the tag of a
+constructor pattern matches, and relies on it being 0 otherwise. In a loop it keeps the value of an earlier pass, so
+a later pass can take the wrong arm. It was there before phase 1 (a `match` on a union with two arms that call
+themselves hits it), and phase 1 exposed it in more programs, such as
+
+```text
+fn len(xs: List(Int), acc: Int) {match xs {[_, ...t] -> len(t, acc + 1)
+[] -> acc}}
+```
+
+So `moveLastUses` takes `loops`, which is false for Wasm: a self call that had cleanup beside it keeps
+one drop, of a place that is empty by then, and a call that was a loop without this pass stays one. (Phase 1 could
+put a drop beside such a call, so `f(n, v)` with `v` returned in one arm overflowed.) That corrects the programs phase 1
+exposed, but lists of about 4,000 elements still overflow the Wasm stack in `sum`. Programs whose arms already
+looped are still wrong, even with passes off. To finish: add `b.emit(set(out, i32(0)))` after `out` is made, then
+remove the `loops` option. In a scratch copy with both changes, every failing program gave the right result, and
+`sum` ran at 30,000 elements in 14 MiB.
+
+Declined: places with a loan, including one that a `match ~x` borrows; lenses that are returned, captured, computed
+or packed into a tuple; and owned lenses and values that cannot be copied. Two gaps that no drop causes are also left:
+C and Go do not loop a self call in an `else if` chain (the inner result is copied to the outer one after the call),
+and Wasm loops only the first self call it finds in a function.
 
 ## Phase 3 — Verify each IR once (simple) [item 8]
 
@@ -143,13 +192,13 @@ verified after `freezeTree`, so the backend's check is answered from memory.
 
 Full verifications for `examples/unions.lm` to Wasm (`LAMINAR_VERIFY_IR=1`, second compile in a process):
 
-| Verifier | Before | After |
-| --- | ---: | ---: |
-| typed | 14 | 8 |
-| optimized | 3 | 1 |
-| representations | 4 | 2 |
-| concrete | 2 | 1 |
-| total | 23 | 12 |
+| Verifier        | Before | After |
+| --------------- | -----: | ----: |
+| typed           |     14 |     8 |
+| optimized       |      3 |     1 |
+| representations |      4 |     2 |
+| concrete        |      2 |     1 |
+| total           |     23 |    12 |
 
 Compile time was 256 ms before (one sample) and 227–343 ms after (three samples) on the shared machine. The
 timing difference is within noise, so the count is the result. The review measured 15 typed calls; the same
@@ -186,13 +235,13 @@ test would otherwise measure zero hashing for the verify stage, not the verifier
   session per run gives the cost of a first check, with its elaborations. One shared session gives the cost
   of a repeat check, with its elaborations.
 
-| `draw.lm` playground check | Before (cached, first run dropped) | After: fresh session | After: shared session |
-| --- | ---: | ---: | ---: |
-| median ms | 258 (samples 209–289) | 2152 and 2914 in two runs (164 elaborations) | 261 (0 elaborations) |
+| `draw.lm` playground check | Before (cached, first run dropped) |                         After: fresh session | After: shared session |
+| -------------------------- | ---------------------------------: | -------------------------------------------: | --------------------: |
+| median ms                  |              258 (samples 209–289) | 2152 and 2914 in two runs (164 elaborations) |  261 (0 elaborations) |
 
 The fresh-session figure varies a lot on the shared machine, so both runs are shown.
 
-## Phase 5 — Cheaper writes and tuple copies in TS (complex) [item 9]
+## Phase 5 — Cheaper writes and tuple copies in TS (complex) [item 9] — complete
 
 - `Vector.put` and the constructor run `full(value)`, which walks the stored value. Let lowering, which
   knows the element type and whether the value is complete, choose an entry point that skips the walk.
@@ -202,7 +251,50 @@ The fresh-session figure varies a lot on the shared machine, so both runs are sh
 - Phase 5 of the [TS benchmark plan](ts-benchmark-improvements-plan.md): inline fixed-width copies of
   complete scalar tuples.
 
-**Result.** _Pending._
+**Result.** Done; 14 tests in `test/ts/vector-writes.test.ts`. Medians of 11 interleaved runs of
+`bench/algorithms` at size 256, user CPU on Bun, against `ce2b728`, with identical output:
+
+| Fixture | Before, ms | After, ms |
+| --- | ---: | ---: |
+| sort, random, 32 batches | 1,079 | 678 |
+| sort, sorted, 32 | 980 | 620 |
+| AVL, sorted, 4 | 1,717 | 1,695 |
+| AVL, random, 8 | 1,301 | 1,259 |
+| heap, 32 | 980 | 1,002 |
+| queue 64 / hash map 16 / Adler 128 / zlib 32 | 553 / 373 / 140 / 346 | 550 / 371 / 137 / 355 |
+
+Only mergesort (1.6×) moved beyond noise. Small programs that stress one path, ms per run:
+
+| | Bun before | Bun after | Node before | Node after |
+| --- | ---: | ---: | ---: | ---: |
+| Cons onto a list held in a vector, 3,000 writes | 1,130–1,220 | 10–12 | 351 | 4.2 |
+| Write one field beside a 500-element list | 1,130 | 103 | 321 | 49 |
+| Two field writes to a tuple | 101 | 64 | 185 | 195 |
+| Four field writes to a matched payload | 89 | 59 | 85 | 86 |
+
+So the tuple and payload writes gain on Bun only. A numeric fill did not change clearly on either.
+
+- **Writes skip the walk.** The verifier lets only complete values leave a place, so lowering marks a write
+  `complete`, or `updated` when complete parts were written into what the lens held. After `updated`, an
+  element counts as whole only if it was before. In one mergesort batch the walks fell from 12,676 to 7,814.
+- **Field writes.** `setPath` rebuilds in one pass. A write to a matched payload happens in place when the
+  match built that array itself and the arm never uses the whole place.
+- **Tuple copies.** `dup(~v[i])` of a proven complete scalar tuple prints its fields after one read. In the
+  same batch `rt.copy` calls fell from 4,608 to 256.
+- **Size.** AVL source 105,714 → 108,040 bytes, minified bundle 29,066 → 29,636. Mergesort source
+  83,218 → 83,742, minified 24,937 → 24,769. AVL pays about 2% and does not get measurably faster.
+
+This also fixed two miscompiles already in `ce2b728`, where TS aliased a tuple that the reference copies:
+a fast reader stayed trusted after a write that changed the type at the vector's place, and when its caller
+was also used as a first-class value. Both have regression tests.
+
+Declined:
+
+- Types that mention a type variable, and debug, unoptimized and suspending builds, keep the walk.
+- Tuples inside vectors or behind runtime lenses are not written in place: nothing proves them private.
+- Tuples outside a proven vector read still go through `rt.copy`, which is cheaper now. Library, reference
+  and host-module builds do no vector analysis, so they get no field copies.
+- Immutable pairs are not shared.
 
 ## Phase 6 — Smaller standalone TS runtime (complex) [item 9]
 
@@ -224,12 +316,12 @@ contract, or update every boundary that constructs one. Handle an operand that a
 **Result.** Done, in `src/backends/c/strings.ts`. `go(n, "")` with
 `fn go(n, s) {if n == 0 then s else go(n - 1, "${s}x")}`, passes on, `clang -O2`, best of 5:
 
-| Appends | Before | After |
-| ---: | ---: | ---: |
-| 16,000 | 2.76 ms | 0.07 ms |
-| 32,000 | 14.7 ms | 0.13 ms |
-| 64,000 | 98.8 ms | 0.29 ms |
-| 1,000,000 | not measured | 5.0 ms |
+|   Appends |       Before |   After |
+| --------: | -----------: | ------: |
+|    16,000 |      2.76 ms | 0.07 ms |
+|    32,000 |      14.7 ms | 0.13 ms |
+|    64,000 |      98.8 ms | 0.29 ms |
+| 1,000,000 | not measured |  5.0 ms |
 
 - **The string struct does not change.** The heap header is two words, to keep the payload aligned, and only
   the first held anything. A string's capacity goes in the second, so no string grows by a byte. No host
@@ -240,11 +332,10 @@ contract, or update every boundary that constructs one. Handle an operand that a
 - **Strings under 64 bytes are still copied**, to their exact size, so they never hold spare room. A longer
   string that was appended to can hold up to as many spare bytes as it has text.
 - Every part is evaluated before the first is appended, so a throw between parts never sees a builder.
-- **It needs `--optimize`** for `run` and `build`. Without the passes the caller still holds a reference to the
-  string, so the append copies it and stays quadratic (63 ms at 16,000, 933 ms at 64,000),
-  as phase 1 describes.
+- **It needs the optimizer passes**, which the CLI now runs by default. Without them the caller still holds a
+  reference to the string, so the append copies it and stays quadratic (63 ms at 16,000, 933 ms at 64,000).
 
-## Phase 8 — Append without copying in Go (complex) [item 12]
+## Phase 8 — Append without copying in Go (complex) [item 12] — complete
 
 A Go string is an immutable view of bytes, so bytes past its end can be filled without anyone seeing. Add
 a runtime `appendString` that keeps the most recent append buffer. If the left operand is exactly that
@@ -254,7 +345,27 @@ Run the tests under the race detector.
 
 **Accept when** growth is linear, as for phase 7.
 
-**Result.** _Pending._
+**Result.** Done, in `src/backends/go/strings.ts`. The loop is phase 7's `go(n, "")`; the others append to two
+or five strings in turn. Best of 5:
+
+| Appends | One, before | One, after | Two, before | Two, after | Five, before | Five, after |
+| ------: | ----------: | ---------: | ----------: | ---------: | -----------: | ----------: |
+|  16,000 |     37.9 ms |    0.46 ms |     82.4 ms |    0.72 ms |       207 ms |      227 ms |
+|  32,000 |      147 ms |    1.06 ms |      308 ms |    1.97 ms |       735 ms |      795 ms |
+|  64,000 |      564 ms |    2.41 ms |    1,145 ms |    3.10 ms |     3,198 ms |    3,333 ms |
+
+At 64,000, one string allocates 0.7 MB instead of 2.2 GB.
+
+- **`"${s}x"` calls `appendString1(s, "x")`**, which Go inlines. Under 256 bytes it is a plain `+`: 2,000,000
+  rounds of short interpolations take 96 ms, against 98 ms before. A longer string goes to `extendString`.
+  An interpolation that does not start with a string is unchanged.
+- **Four buffers, not one.** A single buffer would thrash on two loops in turn. The one used longest ago is
+  replaced. Five or more strings in turn never find theirs, and cost what they did before (the last column).
+- **A miss copies to the exact size.** A buffer doubles only when its text is appended to again. A long string
+  that is appended to repeatedly can therefore hold up to about twice its text in spare room.
+- **A `sync.Pool` holds the buffers, not one atomic pointer.** Taking them is just as exclusive, but tasks on
+  different processors keep their own, and the garbage collector drops idle ones, so nothing is kept for good.
+- Tests vet the program and run four tasks that append to one shared string under the race detector.
 
 ## Phases 9–11 — Wasm boxing (not in this plan) [item 9]
 

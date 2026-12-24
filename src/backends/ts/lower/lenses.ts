@@ -14,7 +14,17 @@ import {
 } from './block.ts';
 import type { FunctionState } from './function.ts';
 import { fail } from './module.ts';
-import { closeFn, declareCell, materialize, pathOf, slot, storedLens, wrap } from './places.ts';
+import {
+    closeFn,
+    declareCell,
+    materialize,
+    pathOf,
+    slot,
+    storedArgument,
+    storedLens,
+    wrap,
+    writeFocus,
+} from './places.ts';
 
 const q = JSON.stringify;
 
@@ -40,9 +50,10 @@ export function lowerMove(b: BlockState, i: Of<'move'>): Outcome {
     const symbolic = f.symbolicPlaces.get(place);
     if (symbolic?.kind === 'focus') {
         const root = f.name(place),
-            at = q(pathOf(f, i.slot));
+            path = pathOf(f, i.slot),
+            at = q(path);
         b.emit(
-            `const ${f.spelling(i.out.id)}${annotation(type(t.value))}=${cast(`rt.getPath(${root},${at})`, type(t.value))};${root}=${cast(`rt.setPath(${root},${at},EMPTY)`, `${type(symbolic.read)} | Empty`)};`,
+            `const ${f.spelling(i.out.id)}${annotation(type(t.value))}=${cast(`rt.getPath(${root},${at})`, type(t.value))};${writeFocus(f, symbolic, path, 'EMPTY')}`,
         );
         return done;
     }
@@ -115,7 +126,7 @@ function copyThroughLens(
     b.emit(`const ${adapter}=${slot(f, i.slot, t)};`);
     if (!f.plan.reading.places.has(i.slot.place))
         b.emit(
-            `${adapter}.replace(${cast(materialize(`(${cast(adapter + '.peek()', type(t))})`, t), type(t), true)});`,
+            `${adapter}.replace(${cast(materialize(`(${cast(adapter + '.peek()', type(t))})`, t), type(t), true)}${storedArgument(f.m, 'updated', t)});`,
         );
     const copy = `rt.copy(rt.read(${adapter}))`;
     if (!options.debug) return opaque(copy);
@@ -235,32 +246,34 @@ export function lowerAsLens(f: FunctionState, i: Of<'aslens'>, lowerBlock: Lower
 export function lowerSwap(b: BlockState, i: Of<'swap'>): Outcome {
     const { f } = b;
     const { suspending, cast, flow } = f.m;
+    const written = f.plan.values.get(i.value);
+    const stored = written?.tag === 'plain' ? storedArgument(f.m, 'complete', written.value) : '';
     const direct = f.plan.directSwaps.get(i.lens);
     if (direct) {
-        writeDirectly(b, direct, i.value);
+        writeDirectly(b, direct, i.value, stored);
         f.recipes.set(i.out.id, { kind: 'literal', value: null });
         return done;
     }
-    const args = `(${f.name(i.lens)},${f.name(i.value)})`;
+    const args = `${f.name(i.lens)},${f.name(i.value)}`;
     return opaque(
-        cast(suspending ? `(yield* rt.swapAsync${args})` : `rt.swap${args}`, flow(i.out.type)),
+        cast(
+            suspending ? `(yield* rt.swapAsync(${args}))` : `rt.swap(${args}${stored})`,
+            flow(i.out.type),
+        ),
     );
 }
 
-/** Writes a value to a slot without a lens on it. */
-function writeDirectly(b: BlockState, to: SlotRef, value: string): void {
+/** Writes a value to a slot without a lens on it. `stored` is its `storedArgument`. */
+function writeDirectly(b: BlockState, to: SlotRef, value: string, stored: string): void {
     const { f } = b;
-    const { cast, type } = f.m;
     const symbolic = f.symbolicPlaces.get(to.place);
-    if (symbolic?.kind === 'focus') {
-        const root = f.name(to.place);
-        b.emit(
-            `${root}=${cast(`rt.setPath(${root},${q(pathOf(f, to))},${f.name(value)})`, `${type(symbolic.read)} | Empty`)};`,
-        );
-    } else if (f.lensPlaces.has(to.place)) {
+    if (symbolic?.kind === 'focus') b.emit(writeFocus(f, symbolic, pathOf(f, to), f.name(value)));
+    else if (f.lensPlaces.has(to.place)) {
         const source = `${storedLens(f, to.place)}.replace`;
         const callee = { kind: 'verbatim-literal' as const, source };
-        b.push({ kind: 'expression', value: { kind: 'call', callee, args: [f.reference(value)] } });
+        const args = [f.reference(value)];
+        if (stored) args.push({ kind: 'literal', value: 'complete' });
+        b.push({ kind: 'expression', value: { kind: 'call', callee, args } });
     } else {
         f.locals.add(to.place);
         const target = f.reference(to.place);

@@ -6,67 +6,11 @@ import { join } from 'node:path';
 import { detectTarget } from '@/src/backend/host.ts';
 import { expectRun, executionEnabled } from '../backend/backends.ts';
 import { compileSource } from '../backend/checked-source.ts';
+import { appendCases, go } from '../backend/string-append-cases.ts';
 
 // C appends in place to a string of 64 bytes or more that nothing else holds.
-const go = `fn go(n: Int, s: String): String {if n == 0 then s else go(n - 1, "\${s}x")}\n`;
-const x = (length: number) => 'x'.repeat(length);
-
-const cases: { name: string; source: string; expected: unknown }[] = [
-    { name: 'from the empty string', source: `${go}go(300, "")`, expected: x(300) },
-    {
-        name: 'a string given twice',
-        source: `fn twice(n: Int, s: String): String {if n == 0 then s else twice(n - 1, "\${s}\${s}")}
-twice(9, "x")`,
-        expected: x(512),
-    },
-    {
-        name: 'a string given twice around other text',
-        source: `${go}{let s = go(100, "")\n "\${s}-\${s}"}`,
-        expected: `${x(100)}-${x(100)}`,
-    },
-    {
-        name: 'a string that is read again',
-        source: `${go}{let s = go(100, "")\n let t = "\${s}y"\n let u = "\${s}z"\n (s, t, u)}`,
-        expected: [x(100), `${x(100)}y`, `${x(100)}z`],
-    },
-    {
-        name: 'a string in a list',
-        source: `${go}fn head(l: List(String)): String {match l {[] -> ""\n[h, ..._] -> h}}
-fn f(l: List(String)): (String, List(String)) {("\${head(l)}y", l)}
-f([go(100, "")])`,
-        expected: [`${x(100)}y`, [x(100)]],
-    },
-    {
-        name: 'a string in a closure that runs twice',
-        source: `${go}{let s = go(100, "")\n let f = fn (n: Int) "\${s}\${n}"\n (f(1), f(2))}`,
-        expected: [`${x(100)}1`, `${x(100)}2`],
-    },
-    {
-        name: 'a constant',
-        source: `const k = "${x(100)}"\nfn f(n: Int) {"\${k}\${n}"}\n(f(1), f(2), k)`,
-        expected: [`${x(100)}1`, `${x(100)}2`, x(100)],
-    },
-    {
-        name: 'a constant made by appending',
-        source: `${go}const k = "\${go(100, "")}y"\n("\${k}1", "\${k}2")`,
-        expected: [`${x(100)}y1`, `${x(100)}y2`],
-    },
-    {
-        name: 'a later part that throws',
-        source: `${go}fn part(n: Int): String {if n == 2 then throw No else "y"}
-fn f(n: Int): String {let s = go(100, "")\n try {"\${s}\${part(n)}"} catch {No -> "no"}}
-(f(1), f(2))`,
-        expected: [`${x(100)}y`, 'no'],
-    },
-    {
-        name: 'parts of every kind, longer than the room left',
-        source: `${go}"\${go(64, "")}\${1}\${true}\${2.5}\${'c'}\${("a", 2)}\${go(500, "")}!"`,
-        expected: `${x(64)}1true2.5c("a", 2)${x(500)}!`,
-    },
-];
-
 describe('interpolation that starts with', () => {
-    for (const { name, source, expected } of cases)
+    for (const { name, source, expected } of appendCases(100))
         describe(name, () => {
             test('reference', () => expectRun('reference', source, { expected }));
             test.skipIf(!executionEnabled('native'))('native', () =>

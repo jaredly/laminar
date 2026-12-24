@@ -40,8 +40,7 @@ const request = (file: string, target: Target): PlatformProjectRequest =>
             tsTarget('retained-closure', target === 'ts-browser' ? { features: ['browser'] } : {}),
     }) as PlatformProjectRequest;
 
-const emit = (file: string, target: Target) =>
-    emitProject(prepareProject(request(file, target)), { optimize: true });
+const emit = (file: string, target: Target) => emitProject(prepareProject(request(file, target)));
 const fileText = (emitted: ReturnType<typeof emit>, path: string): string =>
     emitted.files.find((file) => file.path === path)?.text ??
     (() => {

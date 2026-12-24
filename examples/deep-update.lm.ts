@@ -82,7 +82,7 @@ function replace<T>(needle: T, repl: T, lst: Lens<List<T>, List<T>>): null {
                                     repl_2 = EMPTY;
                                     return value;
                                 })();
-                                one = rt.setPath(one, [0], tmp_8) as readonly [T, List<T>] | Empty;
+                                (one as unknown as unknown[])[0] = tmp_8;
                                 tmp_4();
                                 tmp_2.finish();
                                 return settle(null);
@@ -292,7 +292,7 @@ function program(): List<number> {
         },
     );
     (() => {
-        tmp_6.replace(tmp_6.peek() as List<number> as unknown as List<number>);
+        tmp_6.replace(tmp_6.peek() as List<number> as unknown as List<number>, 'updated');
         return replace<number>(2, 5, tmp_6);
     })();
     const tmp_7: Lens<List<number>, List<number>> = rt.ref<List<number>, List<number>>(
@@ -302,7 +302,7 @@ function program(): List<number> {
         },
     );
     const tmp_8: Lens<Option<number>, Option<number>> = (() => {
-        tmp_7.replace(tmp_7.peek() as List<number> as unknown as List<number>);
+        tmp_7.replace(tmp_7.peek() as List<number> as unknown as List<number>, 'updated');
         return find<number>(3, tmp_7);
     })();
     {
@@ -326,6 +326,7 @@ function program(): List<number> {
                                 { tag: 'Some', items: [one as number] },
                                 undefined,
                             ) as unknown as never,
+                            'updated',
                         );
                         tmp_11.finish();
                     };
@@ -341,6 +342,7 @@ function program(): List<number> {
                 case 'None': {
                     tmp_11.replace(
                         markReported({ tag: 'None', items: [] }, undefined) as unknown as never,
+                        'updated',
                     );
                     tmp_11.finish();
                     tmp_12 = null;

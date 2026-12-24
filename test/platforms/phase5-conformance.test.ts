@@ -160,6 +160,7 @@ function nativeBuild(target: 'native' | 'go', optimize: boolean) {
         built = buildArtifact(prepareProject(request(target)), {
             destination: join(main.root, `build-${target}-${optimize ? 'o' : 'd'}`),
             optimize,
+            optimization: { optimize },
             cache: { mode: 'disabled' },
         });
         nativeBuilds.set(key, built);

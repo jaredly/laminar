@@ -6,8 +6,11 @@ targets the generic TypeScript emitter and its runtime. The direct Wasm work
 can proceed independently.
 
 > **Status (2026-12-13):** Phases 1–4 are implemented and verified on branch
-> `worktree-ts-bench-improvements`; Phase 5 (owned tuple copies) and Phase 6
-> (standalone runtime size) remain. Evidence, adapter counts and timing tables
+> `worktree-ts-bench-improvements`. Phase 5 (owned tuple copies) was finished on
+> 2026-12-24 as phase 5 of the
+> [performance architecture plan](performance-architecture-plan.md), which has its
+> results; sharing immutable pairs was declined. Phase 6 (standalone runtime size)
+> remains. Evidence, adapter counts and timing tables
 > are in [the spike](../spikes/ts-wasm-bench-results.md); the measurement helper
 > is `test/ts/measure-vector-reads.ts`. Commits: Phase 1 `0b091e4`, Phase 2
 > `d2d9652`, Phase 3 `61c1690`, Phase 4 `9dcbb69` plus `970961a`. Cumulative
@@ -230,7 +233,7 @@ iterations. An opaque equivalent preserves observable replacement and
 finishes the owner exactly once. Remeasure the two workloads and attribute
 the change separately from phase 3.
 
-## Phase 5 — Reduce the cost of owned tuple copies
+## Phase 5 — Reduce the cost of owned tuple copies — complete
 
 The handwritten sort shares records it never changes. Laminar explicitly
 duplicates records in both `merge` and `copyRange`. Keep this distinct from

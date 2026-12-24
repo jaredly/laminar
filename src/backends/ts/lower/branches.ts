@@ -1,4 +1,9 @@
-import { focusViewType, type FocusArm, type Instruction } from '@/src/typed-ir/typed-ir.ts';
+import {
+    focusViewType,
+    type FocusArm,
+    type Instruction,
+    type SlotRef,
+} from '@/src/typed-ir/typed-ir.ts';
 import { reportingDescriptor } from '@/src/reporting.ts';
 import type { FocusFact } from '@/src/optimized-ir/focus.ts';
 import { matchStatements } from '../control.ts';
@@ -223,6 +228,34 @@ function armStart(f: FunctionState, c: Arm, owner: string): string {
         : scopedView(f, c, owner);
 }
 
+/**
+ * Whether the payload is an array that `view` builds, which nothing in the arm reads, lends or
+ * gives away as a whole. Other payloads are the matched value itself, or a part of it.
+ */
+function ownsPayload(c: FocusArm): boolean {
+    const { pattern } = c;
+    const built =
+        pattern.kind === 'tuple' ||
+        pattern.kind === 'record' ||
+        // A constructor with one field lends the field itself.
+        ((pattern.kind === 'constructor' || pattern.kind === 'variant') &&
+            pattern.items.length > 1);
+    const whole = (slot: SlotRef) => slot.place === c.place && !slot.path.length;
+    return (
+        built &&
+        !walk(c.body).some(
+            (i) =>
+                ('slot' in i && whole(i.slot)) ||
+                (i.op === 'give' && 'loan' in i.from && i.from.loan === c.loan) ||
+                (i.op === 'aslens' && i.holds.some(whole)) ||
+                (i.op === 'record' &&
+                    i.parts.some(
+                        (p) => p.kind === 'spread' && 'slot' in p.source && whole(p.source.slot),
+                    )),
+        )
+    );
+}
+
 /** A view kept as its payload, from which the owner's value is rebuilt when the arm ends. */
 function functionalView(f: FunctionState, c: FocusArm, owner: string, fact: FocusFact): string {
     const { m } = f;
@@ -249,6 +282,7 @@ function functionalView(f: FunctionState, c: FocusArm, owner: string, fact: Focu
         write,
         ownership: fact.view,
         close,
+        owned: !suspending && ownsPayload(c),
     };
     f.symbolicPlaces.set(c.place, descriptor);
     f.symbolicLoans.set(c.loan, descriptor);

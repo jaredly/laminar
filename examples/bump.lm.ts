@@ -41,6 +41,7 @@ function bump(xs: Lens<List<number>, List<number>>): null {
                     case 'nil': {
                         tmp_3.replace(
                             markReported({ tag: 'nil', items: [] }, undefined) as unknown as never,
+                            'updated',
                         );
                         tmp_3.finish();
                         tmp_2.finish();
@@ -63,6 +64,7 @@ function bump(xs: Lens<List<number>, List<number>>): null {
                                     },
                                     undefined,
                                 ) as unknown as never,
+                                'updated',
                             );
                             tmp_3.finish();
                         };
@@ -73,13 +75,9 @@ function bump(xs: Lens<List<number>, List<number>>): null {
                             },
                         );
                         const tmp_6: number = rt.getPath(head, [0]) as number;
-                        head = rt.setPath(head, [0], EMPTY) as
-                            | readonly [number, List<number>]
-                            | Empty;
+                        (head as unknown as unknown[])[0] = EMPTY;
                         const tmp_7 = checkedInt(tmp_6 + 1);
-                        head = rt.setPath(head, [0], tmp_7) as
-                            | readonly [number, List<number>]
-                            | Empty;
+                        (head as unknown as unknown[])[0] = tmp_7;
                         const tmp_9: Lens<List<number>, List<number>> = rt.project<
                             List<number>,
                             List<number>
@@ -96,7 +94,10 @@ function bump(xs: Lens<List<number>, List<number>>): null {
                                 raised: () => {},
                             });
                         }
-                        tmp_9.replace(tmp_9.peek() as List<number> as unknown as List<number>);
+                        tmp_9.replace(
+                            tmp_9.peek() as List<number> as unknown as List<number>,
+                            'updated',
+                        );
                         xs = tmp_9 as unknown as Lens<List<number>, List<number>>;
                         continue tail;
                     }
@@ -124,7 +125,7 @@ function program(): List<number> {
         },
     );
     (() => {
-        tmp_5.replace(tmp_5.peek() as List<number> as unknown as List<number>);
+        tmp_5.replace(tmp_5.peek() as List<number> as unknown as List<number>, 'updated');
         return bump(tmp_5);
     })();
     const tmp_6: List<number> = (() => {
