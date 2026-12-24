@@ -101,7 +101,31 @@ remember what they accepted, in a `WeakSet` (for representations, a `WeakMap` fr
 - Test: a forged copy still fails; an unfrozen program is verified each time, and a mutation is caught; a
   counter shows fewer full verifications for `unions.lm` to Wasm than the 15 in the review.
 
-**Result.** _Pending._
+**Result.** Complete. `src/verified-memo.ts` holds `deeplyFrozen` (one walk with a seen-set, checking every
+object, not trusting a frozen parent; Maps, Sets, typed arrays, dates and accessors count as mutable) and
+`VerifiedMemo`, which remembers a program only after it verifies and only if it is deeply frozen. Each of
+the four verifiers consults its memo first and counts full runs in `verifierRuns`. `verifyTypedProgram`
+skips the memo when `observe` or `verified` is given. Removed: the second `verifyTypedProgram` on the body
+in `specializeOptimizedProgram` (the optimized verifier already checks it), and the concrete program is now
+verified after `freezeTree`, so the backend's check is answered from memory.
+
+Full verifications for `examples/unions.lm` to Wasm (`LAMINAR_VERIFY_IR=1`, second compile in a process):
+
+| Verifier | Before | After |
+| --- | ---: | ---: |
+| typed | 14 | 8 |
+| optimized | 3 | 1 |
+| representations | 4 | 2 |
+| concrete | 2 | 1 |
+| total | 23 | 12 |
+
+Compile time was 256 ms before (one sample) and 227–343 ms after (three samples) on the shared machine. The
+timing difference is within noise, so the count is the result. The review measured 15 typed calls; the same
+warm compile measured 14 before this change, and the first compile in a fresh process measured 10 after it.
+
+Test changes: `test/concrete-ir.test.ts` "hashes in proportion to the number of modules" now verifies a
+`structuredClone` of the lowered program. The frozen output is answered from memory after lowering, so the
+test would otherwise measure zero hashing for the verify stage, not the verifier's cost.
 
 ## Phase 4 — Remaining bugs (simple)
 

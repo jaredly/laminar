@@ -567,7 +567,9 @@ impl ${name} {
         ]);
         const analysis = inferRepresentations(semantic);
         const lowered = hashedBy(() => lowerConcreteProgram(semantic, analysis));
-        const verified = hashedBy(() => verifyConcreteProgram(lowered.value));
+        // The frozen output was verified when lowering froze it, and is answered from memory.
+        // A copy is checked in full, which is the work this stage measures.
+        const verified = hashedBy(() => verifyConcreteProgram(structuredClone(lowered.value)));
         // Under `LAMINAR_VERIFY_IR` lowering also verifies its output, which `lower` includes.
         return { lower: lowered.length, verify: verified.length, code: lowered.value.code.length };
     };

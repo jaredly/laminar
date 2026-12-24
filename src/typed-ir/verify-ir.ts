@@ -58,6 +58,7 @@ import { runtimeImportErrors } from '../runtime-imports.ts';
 import { isHostService } from '../host-services.ts';
 import { runtimeErrors } from '../runtime-errors.ts';
 import type { VerifiedUnits } from './verified-units.ts';
+import { VerifiedMemo, verifierRuns } from '../verified-memo.ts';
 import {
     nativeDefinition,
     isNative,
@@ -152,13 +153,28 @@ export type PositionObserver = (
     positions: number[],
 ) => void;
 
+const typedMemo = new VerifiedMemo();
+
 /**
  * Independent typed-IR validation: does not inspect source ASTs, inference state, or evaluator values.
  * With `verified`, a unit that was already verified against the same surroundings is not again.
+ * A deeply frozen program that verified is remembered, and a later call without options skips it.
+ * `observe` and `verified` always run, since their callers want what the walk records.
  */
 export function verifyTypedProgram(
     program: TypedProgram,
-    { observe, verified }: { observe?: PositionObserver; verified?: VerifiedUnits } = {},
+    options: { observe?: PositionObserver; verified?: VerifiedUnits } = {},
+): void {
+    const plain = !options.observe && !options.verified;
+    if (plain && typedMemo.has(program)) return;
+    verifierRuns.typed++;
+    checkTypedProgram(program, options);
+    typedMemo.remember(program);
+}
+
+function checkTypedProgram(
+    program: TypedProgram,
+    { observe, verified }: { observe?: PositionObserver; verified?: VerifiedUnits },
 ): void {
     try {
         verifyRuntimeAuthority(program);

@@ -13,6 +13,7 @@ import { BackendDiagnostic, targetKey } from '../backend/target.ts';
 import { concreteName, physicalLayoutKey, sumLensFields } from './concrete-layouts.ts';
 import { memberKey, representationKey } from '../representations/representation-key.ts';
 import { verifyRepresentations } from '../representations/verify-representations.ts';
+import { VerifiedMemo, verifierRuns } from '../verified-memo.ts';
 import { nestedBlocks, typeKey, type IRBlock } from '../typed-ir/typed-ir.ts';
 import { errorTypes } from '../lowering/error-types.ts';
 import type { SemanticType } from '../frontend/elaborated.ts';
@@ -36,8 +37,20 @@ const NATIVE_FST = nativeDefinition('fst');
 const NATIVE_SLICE = nativeDefinition('slice');
 const NATIVE_INDEX = nativeDefinition('[]');
 
-/** Verify detached concrete records, their ABI references, and their correspondence to verified IR. */
+const verifiedConcrete = new VerifiedMemo();
+
+/**
+ * Verify detached concrete records, their ABI references, and their correspondence to verified IR.
+ * A deeply frozen program that verified is remembered.
+ */
 export function verifyConcreteProgram(p: ConcreteProgram): void {
+    if (verifiedConcrete.has(p)) return;
+    verifierRuns.concrete++;
+    checkConcreteProgram(p);
+    verifiedConcrete.remember(p);
+}
+
+function checkConcreteProgram(p: ConcreteProgram): void {
     const fail = (message: string): never => {
         throw new BackendDiagnostic('invalid-concrete-ir', message);
     };

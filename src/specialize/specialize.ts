@@ -246,8 +246,8 @@ export function specializeOptimizedProgram(
     roots: readonly SpecializationRoot[],
     options: { maxInstances?: number } = {},
 ): SpecializedProgram {
+    // Verifying the optimized program also verifies its body.
     if (verifyIR) verifyOptimizedProgram(optimized);
-    if (verifyIR) verifyTypedProgram(optimized.body);
     // Effects change nothing about a compiled program, so instances never differ by them.
     const input = structuredClone(optimized.body);
     const runtimeAuthority = structuredClone(input.runtimeAuthority);

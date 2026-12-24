@@ -13,6 +13,7 @@ import {
     type IRPattern,
 } from '../typed-ir/typed-ir.ts';
 import { verifyTypedProgram } from '../typed-ir/verify-ir.ts';
+import { VerifiedMemo, verifierRuns } from '../verified-memo.ts';
 import { memberKey } from './representation-key.ts';
 import { escapes } from '../specialize/callable-escape.ts';
 import type { SpecializedProgram } from '../specialize/specialize.ts';
@@ -37,12 +38,24 @@ const NATIVE_FST = nativeDefinition('fst');
 const NATIVE_SLICE = nativeDefinition('slice');
 const NATIVE_INDEX = nativeDefinition('[]');
 
-/** Independent validation of serialized analysis against semantic IR; never invokes inference. */
+const verifiedRepresentations = new VerifiedMemo();
+
+/**
+ * Independent validation of serialized analysis against semantic IR; never invokes inference.
+ * A pair that verified, and is deeply frozen, is remembered.
+ */
 export function verifyRepresentations(
     source: SpecializedProgram,
     analysis: RepresentationAnalysis,
     // createHash: (input: string) => string = CH,
 ): void {
+    if (verifiedRepresentations.has(source, analysis)) return;
+    verifierRuns.representations++;
+    checkRepresentations(source, analysis);
+    verifiedRepresentations.remember(source, analysis);
+}
+
+function checkRepresentations(source: SpecializedProgram, analysis: RepresentationAnalysis): void {
     const fail = (message: string): never => {
         throw new BackendDiagnostic('invalid-representation-analysis', message);
     };
