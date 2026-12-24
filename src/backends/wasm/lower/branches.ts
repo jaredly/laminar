@@ -1,15 +1,19 @@
-import type { ConcreteInstruction } from '@/src/concrete-ir/concrete-ir.ts';
-import { global, globalSet } from '../runtime.ts';
-import { call, get, i32, iff, ins, set } from '../syntax.ts';
-import { unit } from './module.ts';
-import { bind, condition, endpoint, focus } from './patterns.ts';
+import type { ConcreteBlock, ConcreteInstruction } from '@/src/concrete-ir/concrete-ir.ts';
+import type { Cleanup } from '@/src/typed-ir/typed-ir.ts';
+import type { IRPattern } from '@/src/typed-ir/typed-ir.ts';
+import { global, globalSet, op } from '../runtime.ts';
+import { call, get, i32, iff, ins, set, type Instruction as I } from '../syntax.ts';
+import { isWasmScalarKind, layout, literalScalar, scalarType, unit } from './module.ts';
+import { bind, bindLowered, condition, endpoint, focus } from './patterns.ts';
 import {
     boxedValue,
     clean,
     lensOf,
     lensValue,
     pointerWord,
+    readScalar,
     saveValue,
+    scalarValue,
     value,
     valueFromPointer,
     type FunctionState,
@@ -17,11 +21,45 @@ import {
     type LoweredValue,
 } from './state.ts';
 
+/** The scalar type that a join can keep in a typed local, when every arm agrees on it. */
+function scalarJoinType(
+    f: FunctionState,
+    outLayout: string,
+    armLayouts: readonly (string | undefined)[],
+): { readonly type: 'i32' | 'i64' | 'f64' } | undefined {
+    const kind = layout(f.low, outLayout).kind;
+    if (!isWasmScalarKind(kind)) return undefined;
+    const type = scalarType(f.low, outLayout);
+    for (const arm of armLayouts) {
+        if (arm === undefined) continue;
+        if (layout(f.low, arm).kind !== kind || scalarType(f.low, arm) !== type) return undefined;
+    }
+    return { type };
+}
+
+/** A scalar condition for a scalar case subject, or undefined when the pattern needs an address. */
+function scalarPatternCondition(
+    f: FunctionState,
+    p: IRPattern,
+    raw: I,
+    layoutId: string,
+): I | undefined {
+    if (p.kind === 'literal') {
+        const literal = literalScalar(f.low, layoutId, p.value);
+        if (!literal) return undefined;
+        return op(`${literal.type}.eq`, raw, literal.value);
+    }
+    if (p.kind === 'bind' || p.kind === 'drop') return i32(1);
+    return undefined;
+}
+
 /**
  * A `case`, or a `case-focus`, which reads its subject through the owner's lens. Each arm is a
  * test and a branch that leaves the block around them all, so running past the last one is a trap.
- * The join stays a boxed pointer word: a scalar arm result is materialized on its own branch, so
- * an untaken arm never allocates.
+ * A scalar subject tests literal patterns raw without boxing the subject; a scalar join stays in
+ * a typed local when every arm returns the same scalar layout and none needs an address. Otherwise
+ * the join stays a boxed pointer word, with a scalar arm materialized on its own branch so an
+ * untaken arm never allocates.
  */
 export function lowerCase(
     f: FunctionState,
@@ -29,41 +67,88 @@ export function lowerCase(
     lowerBlock: LowerBlock,
 ): LoweredValue {
     const { low, b } = f;
+    const cases = i.cases as readonly {
+        pattern: IRPattern;
+        body: ConcreteBlock;
+        setup?: readonly Cleanup[];
+        restored?: readonly Cleanup[];
+        place?: string;
+        loan?: string;
+    }[];
     const subjectId = f.types.get(i.value)!,
         subjectLayout = i.op === 'case' ? subjectId : endpoint(low, subjectId);
-    const subject = b.save(
-        i.op === 'case'
-            ? pointerWord(f, value(f, i.value), 'case subject')
-            : call('lens_get', lensOf(value(f, i.value), 'case-focus owner').pointer),
+    const subjectValue = value(f, i.value);
+    let scalarSubject: { readonly raw: I; readonly conditions: I[] } | undefined;
+    if (i.op === 'case' && isWasmScalarKind(layout(low, subjectId).kind)) {
+        if (subjectValue.kind === 'scalar' || subjectValue.kind === 'boxed') {
+            const raw =
+                subjectValue.kind === 'scalar'
+                    ? subjectValue.value
+                    : b.save(
+                          readScalar(f, subjectValue, 'case subject'),
+                          scalarType(low, subjectId),
+                      );
+            const conditions = cases.map((arm) =>
+                scalarPatternCondition(f, arm.pattern, raw, subjectId),
+            );
+            if (conditions.every((c): c is I => c !== undefined))
+                scalarSubject = { raw, conditions };
+        }
+    }
+    const subject = scalarSubject
+        ? undefined
+        : b.save(
+              i.op === 'case'
+                  ? pointerWord(f, subjectValue, 'case subject')
+                  : call('lens_get', lensOf(value(f, i.value), 'case-focus owner').pointer),
+          );
+    const join = scalarJoinType(
+        f,
+        i.out.layout,
+        cases.map((arm) => (arm.body.diverges ? undefined : arm.body.layout)),
     );
-    const joined = b.local(),
+    const joined = join ? b.local(join.type) : b.local(),
         label = `case${b.fn.locals.length}`;
     const branches = b.into(() => {
-        f.withArms<(typeof i.cases)[number]>(i.cases, (arm) => {
-            const test = condition(f, arm.pattern, subject, subjectLayout);
+        f.withArms<(typeof cases)[number]>(cases, (arm) => {
+            const test = scalarSubject
+                ? scalarSubject.conditions[cases.indexOf(arm)]!
+                : condition(f, arm.pattern, subject!, subjectLayout);
             const branch = b.into(() => {
                 clean(f, arm.setup ?? []);
-                if ('place' in arm) {
+                if (arm.place !== undefined) {
                     const lens = focus(
                         f,
                         arm.pattern,
                         lensOf(value(f, i.value), 'case-focus owner').pointer,
                     );
                     f.places.set(arm.place, lensValue(lens));
-                    f.loans.set(arm.loan, lensValue(lens));
+                    f.loans.set(arm.loan!, lensValue(lens));
                     // The view layout follows the slots in its body; scalar and tuple projections use the same cells.
-                } else bind(f, arm.pattern, subject, subjectLayout);
-                const got = pointerWord(f, lowerBlock(f, arm.body), 'case join');
-                b.emit(set(joined, got));
-                clean(f, arm.restored ?? []);
-                b.emit(ins('br', [], label));
+                } else if (scalarSubject)
+                    bindLowered(
+                        f,
+                        arm.pattern,
+                        scalarValue(subjectId, scalarType(low, subjectId), scalarSubject.raw),
+                        subjectLayout,
+                    );
+                else bind(f, arm.pattern, subject!, subjectLayout);
+                const got = lowerBlock(f, arm.body);
+                if (!arm.body.diverges) {
+                    if (join) b.emit(set(joined, readScalar(f, got, 'case join')));
+                    else b.emit(set(joined, pointerWord(f, got, 'case join')));
+                    clean(f, arm.restored ?? []);
+                    b.emit(ins('br', [], label));
+                }
             });
             b.emit(iff(test, branch));
         });
         b.trap(2);
     });
     b.emit({ op: 'block', immediate: label, args: [], then: branches });
-    return valueFromPointer(low, i.out, get(joined));
+    return join
+        ? scalarValue(i.out.layout, join.type, get(joined))
+        : valueFromPointer(low, i.out, get(joined));
 }
 
 export function lowerTry(
@@ -72,12 +157,22 @@ export function lowerTry(
     lowerBlock: LowerBlock,
 ): LoweredValue {
     const { b } = f;
-    const result = b.local(),
+    const join = scalarJoinType(f, i.out.layout, [
+        i.body.diverges ? undefined : i.body.layout,
+        i.handler.diverges ? undefined : i.handler.layout,
+    ]);
+    const result = join ? b.local(join.type) : b.local(),
         label = `catch${b.fn.locals.length}`;
     const attempt = b.into(() =>
         f.withHandler(label, () => {
-            const got = pointerWord(f, lowerBlock(f, i.body), 'try result');
-            b.emit(set(result, got));
+            const got = lowerBlock(f, i.body);
+            if (!i.body.diverges)
+                b.emit(
+                    set(
+                        result,
+                        join ? readScalar(f, got, 'try result') : pointerWord(f, got, 'try result'),
+                    ),
+                );
         }),
     );
     b.emit({ op: 'block', immediate: label, args: [], then: attempt });
@@ -87,11 +182,21 @@ export function lowerTry(
         // Clear the error before the handler's own code, which checks the same flag after
         // each call and would take this error for one of its own.
         b.emit(globalSet('error', i32(0)));
-        const got = pointerWord(f, lowerBlock(f, i.handler), 'try handler result');
-        b.emit(set(result, got));
+        const got = lowerBlock(f, i.handler);
+        if (!i.handler.diverges)
+            b.emit(
+                set(
+                    result,
+                    join
+                        ? readScalar(f, got, 'try handler result')
+                        : pointerWord(f, got, 'try handler result'),
+                ),
+            );
     });
     b.emit(iff(global('error'), handled));
-    return valueFromPointer(f.low, i.out, get(result));
+    return join
+        ? scalarValue(i.out.layout, join.type, get(result))
+        : valueFromPointer(f.low, i.out, get(result));
 }
 
 export function lowerThrow(

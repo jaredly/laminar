@@ -1,13 +1,15 @@
 import type { ConcreteBlock, ConcreteInstruction } from '@/src/concrete-ir/concrete-ir.ts';
 import { drop } from '../runtime.ts';
-import { call, i32, type Instruction as I } from '../syntax.ts';
+import { call, get, i32, type Instruction as I } from '../syntax.ts';
 import { lowerCase, lowerThrow, lowerTry } from './branches.ts';
 import { lowerCall } from './calls.ts';
-import { layout, literal, table, tag, text, unit, unsupported } from './module.ts';
-import { bind, endpoint } from './patterns.ts';
+import { layout, literal, literalScalar, table, tag, text, unit, unsupported } from './module.ts';
+import { bindLowered, endpoint } from './patterns.ts';
 import {
+    blockValueUses,
     boxedOf,
     clean,
+    cleanupValueUses,
     defer,
     dropPointer,
     lensOf,
@@ -16,6 +18,7 @@ import {
     pointerWord,
     ref,
     saveValue,
+    scalarValue,
     unitValue,
     value,
     valueFromPointer,
@@ -34,13 +37,8 @@ type ValueInstruction = Exclude<ConcreteInstruction, { op: 'bind' | 'borrow' | '
 /** Lowers a block and returns its result. */
 export function lowerBlock(f: FunctionState, block: ConcreteBlock): LoweredValue {
     for (const i of block.instructions) {
-        if (i.op === 'bind')
-            bind(
-                f,
-                i.pattern,
-                pointerWord(f, value(f, i.value), 'pattern input'),
-                f.types.get(i.value)!,
-            );
+        if (i.op === 'make-callable' && f.skipInstructions.has(i.out.id)) continue;
+        if (i.op === 'bind') bindLowered(f, i.pattern, value(f, i.value), f.types.get(i.value)!);
         else if (i.op === 'borrow') lowerBorrow(f, i);
         else if (i.op === 'trap') lowerTrap(f, i);
         else define(f, i);
@@ -50,7 +48,12 @@ export function lowerBlock(f: FunctionState, block: ConcreteBlock): LoweredValue
     switch (result.kind) {
         case 'lens':
             if (block.cleanup.length)
-                return defer(f, result, (inner) => clean(inner, block.cleanup));
+                return defer(
+                    f,
+                    result,
+                    (inner) => clean(inner, block.cleanup),
+                    cleanupValueUses(block.cleanup),
+                );
             break;
         case 'boxed':
         case 'scalar':
@@ -97,8 +100,11 @@ function define(f: FunctionState, i: ValueInstruction): void {
 
 function lowerInstruction(f: FunctionState, i: ValueInstruction): LoweredValue {
     switch (i.op) {
-        case 'constant':
+        case 'constant': {
+            const scalar = literalScalar(f.low, i.out.layout, i.value);
+            if (scalar) return scalarValue(i.out.layout, scalar.type, scalar.value);
             return valueFromPointer(f.low, i.out, literal(f.b, i.value));
+        }
         case 'string':
             return valueFromPointer(f.low, i.out, lowerString(f, i));
         case 'tuple':
@@ -113,6 +119,10 @@ function lowerInstruction(f: FunctionState, i: ValueInstruction): LoweredValue {
             return valueFromPointer(f.low, i.out, lowerMove(f, i));
         case 'scalar-read':
         case 'copy-read': {
+            if (i.slot.path.length === 0) {
+                const place = f.scalarPlaces.get(i.slot.place);
+                if (place) return scalarValue(place.layout, place.type, get(place.local));
+            }
             const slot = ref(f, i.slot);
             return valueFromPointer(
                 f.low,
@@ -232,17 +242,22 @@ function lowerAsLens(f: FunctionState, i: Of<'aslens'>): LensValue {
     const lens = lensValue(f.b.own(pointerWord(f, value(f, i.initial), 'aslens backing')));
     f.places.set(i.backing, lens);
     f.placeTypes.set(i.backing, f.types.get(i.initial)!);
-    return defer(f, lens, (inner) => {
-        const result = lowerBlock(inner, i.cleanup);
-        inner.b.emit(
-            drop(
-                call(
-                    disposer(f.low, i.cleanup.layout),
-                    dropPointer(inner, result, 'aslens cleanup result'),
+    return defer(
+        f,
+        lens,
+        (inner) => {
+            const result = lowerBlock(inner, i.cleanup);
+            inner.b.emit(
+                drop(
+                    call(
+                        disposer(f.low, i.cleanup.layout),
+                        dropPointer(inner, result, 'aslens cleanup result'),
+                    ),
                 ),
-            ),
-        );
-    });
+            );
+        },
+        blockValueUses(i.cleanup),
+    );
 }
 
 function lowerMakeCallable(f: FunctionState, i: Of<'make-callable'>): I {

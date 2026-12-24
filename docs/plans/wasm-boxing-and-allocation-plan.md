@@ -110,6 +110,8 @@ valid-looking heap offset, plus lost high bits in captured integers.
 
 ## Phase 3 — Keep scalar computation and loop state in locals
 
+**Status: complete.**
+
 The existing native wrappers consume boxed arguments and return pointers.
 Optimizing literals alone will just move the allocation to the next call.
 

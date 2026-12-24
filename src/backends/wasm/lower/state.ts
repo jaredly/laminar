@@ -1,4 +1,4 @@
-import type { ConcreteBlock } from '@/src/concrete-ir/concrete-ir.ts';
+import type { ConcreteBlock, ConcreteInstruction } from '@/src/concrete-ir/concrete-ir.ts';
 import { positions, type Cleanup, type SlotRef, type UnwindStep } from '@/src/typed-ir/typed-ir.ts';
 import { drop, load } from '../runtime.ts';
 import {
@@ -6,6 +6,7 @@ import {
     func,
     get,
     i32,
+    set,
     type Instruction as I,
     type ValueType,
     type WasmFunction,
@@ -15,6 +16,7 @@ import {
     children,
     layout,
     scalarRead,
+    scalarType,
     table,
     unit,
     unsupported,
@@ -196,17 +198,34 @@ export function saveValue(f: FunctionState, value: LoweredValue): LoweredValue {
     }
 }
 
+/** One self-tail-loop parameter: its typed loop local, or the boxed `pN` local. */
+export type TailParameter =
+    | { readonly kind: 'boxed'; readonly local: string }
+    | {
+          readonly kind: 'scalar';
+          readonly local: string;
+          readonly layout: string;
+          readonly type: ValueType;
+      };
+
 /** The loop that a self tail call jumps back to. */
 export type TailLoop = {
     /** The loop's branch label. */
     readonly label: string;
-    /** The parameter locals (`p1`..) in call order. */
-    readonly parameters: readonly string[];
+    /** The parameter locals in call order. */
+    readonly parameters: readonly TailParameter[];
     /**
      * The output id of the self call that becomes the jump, so only that call is rewritten and a
      * self call elsewhere stays a call.
      */
     readonly call: string;
+};
+
+/** A bound place kept in a typed Wasm local instead of a place cell and lens. */
+export type ScalarPlace = {
+    readonly layout: string;
+    readonly type: ValueType;
+    readonly local: string;
 };
 
 /** Lowers a block and returns its result. Instructions that hold blocks are given this. */
@@ -219,6 +238,16 @@ export class FunctionState {
     /** The lens on each place. */
     places = new Map<string, LensValue>();
     loans = new Map<string, LensValue>();
+    /** Bound places that are eligible to live in typed locals, and their fixed scalar layout. */
+    scalarCandidates: ReadonlyMap<string, string> = new Map();
+    /** Eligible scalar places of the whole code, for skipping scalar cleanup in callbacks. */
+    scalarPlaceLayouts: ReadonlyMap<string, string> = new Map();
+    /** Places currently lowered as typed locals in this function. */
+    scalarPlaces = new Map<string, ScalarPlace>();
+    /** Scalar loop parameters that the self-tail jump updates directly. */
+    readonly loopScalarPlaces = new Set<string>();
+    /** Definitions omitted because they only feed a rewritten self tail call. */
+    skipInstructions: ReadonlySet<string> = new Set();
     /** The layout of each value, and of what each place holds now. */
     readonly types: Map<string, string>;
     placeTypes: Map<string, string>;
@@ -239,6 +268,10 @@ export class FunctionState {
         this.types = new Map(outer?.types);
         this.placeTypes = new Map(outer?.placeTypes);
         this.lensValues = new Set(outer?.lensValues);
+        if (outer) {
+            this.scalarCandidates = outer.scalarCandidates;
+            this.scalarPlaceLayouts = outer.scalarPlaceLayouts;
+        }
     }
 
     /**
@@ -266,16 +299,18 @@ export class FunctionState {
      * `values`, so forgetting those would change its environments.
      */
     withArms<Arm>(arms: readonly Arm[], run: (arm: Arm) => void): void {
-        const { places, loans, placeTypes } = this;
+        const { places, loans, placeTypes, scalarPlaces } = this;
         for (const arm of arms) {
             this.places = new Map(places);
             this.loans = new Map(loans);
             this.placeTypes = new Map(placeTypes);
+            this.scalarPlaces = new Map(scalarPlaces);
             run(arm);
         }
         this.places = places;
         this.loans = loans;
         this.placeTypes = placeTypes;
+        this.scalarPlaces = scalarPlaces;
     }
 }
 
@@ -290,6 +325,7 @@ export class FunctionState {
 function callback(
     f: FunctionState,
     emit: (inner: FunctionState) => void,
+    needed?: ReadonlySet<string>,
 ): { index: number; env: I } {
     const { low } = f,
         fn = func(`restore${low.restores++}`, 1),
@@ -307,6 +343,7 @@ function callback(
                 inner.values.set(id, boxedValue(value.layout, slot(value.pointer)));
                 break;
             case 'scalar': {
+                if (needed && !needed.has(id)) break;
                 const boxed = materialize(f, value);
                 inner.values.set(id, boxedValue(boxed.layout, slot(boxed.pointer)));
                 break;
@@ -334,13 +371,104 @@ export function defer(
     f: FunctionState,
     lens: LensValue,
     emit: (inner: FunctionState) => void,
+    needed?: ReadonlySet<string>,
 ): LensValue {
-    const { index, env } = callback(f, emit);
+    const { index, env } = callback(f, emit, needed);
     return lensValue(f.b.lens(4, lens.pointer, 0, index, env));
+}
+
+/**
+ * The value ids a concrete block can read from an outer scope. A deferred callback only needs a
+ * boxed snapshot for a raw scalar that its emitted code actually names; unreferenced scalar
+ * temporaries stay out of the environment.
+ */
+export function blockValueUses(block: ConcreteBlock, out = new Set<string>()): Set<string> {
+    const cleanup = (steps: readonly unknown[]): void => {
+        for (const step of steps as readonly { kind: string; value?: string }[])
+            if (step.kind === 'discard' && step.value !== undefined) out.add(step.value);
+    };
+    const visit = (i: ConcreteInstruction): void => {
+        if (i.op === 'bind') {
+            out.add(i.value);
+            return;
+        }
+        if (i.op === 'borrow' || i.op === 'trap') return;
+        if (i.op === 'scope') {
+            blockValueUses(i.body, out);
+            return;
+        }
+        if (i.op === 'aslens') {
+            out.add(i.initial);
+            blockValueUses(i.cleanup, out);
+            return;
+        }
+        if (i.op === 'try') {
+            blockValueUses(i.body, out);
+            blockValueUses(i.handler, out);
+            return;
+        }
+        if (i.op === 'case' || i.op === 'case-focus') {
+            out.add(i.value);
+            for (const arm of i.cases) {
+                cleanup(arm.setup ?? []);
+                blockValueUses(arm.body, out);
+                cleanup(arm.restored ?? []);
+            }
+            return;
+        }
+        const value = i as unknown as {
+            args?: string[];
+            callee?: string;
+            value?: string;
+            lens?: string;
+            items?: string[];
+            parts?: { value: string }[];
+            captures?: { value: string }[];
+            unwind?: unknown[];
+        };
+        if (typeof value.callee === 'string') out.add(value.callee);
+        if (typeof value.value === 'string') out.add(value.value);
+        if (typeof value.lens === 'string') out.add(value.lens);
+        for (const arg of value.args ?? []) out.add(arg);
+        for (const item of value.items ?? []) out.add(item);
+        for (const part of value.parts ?? []) out.add(part.value);
+        for (const capture of value.captures ?? []) out.add(capture.value);
+        if (value.unwind) cleanup(value.unwind);
+    };
+    for (const i of block.instructions) visit(i);
+    cleanup(block.cleanup);
+    return out;
+}
+
+/** The value ids named by cleanup steps (currently only `discard`). */
+export function cleanupValueUses(steps: readonly unknown[]): Set<string> {
+    const out = new Set<string>();
+    for (const step of steps as readonly { kind: string; value?: string }[])
+        if (step.kind === 'discard' && step.value !== undefined) out.add(step.value);
+    return out;
 }
 
 export function value(f: FunctionState, id: string): LoweredValue {
     return f.values.get(id) ?? unsupported(`Missing value ${id}`);
+}
+
+/**
+ * Records the raw scalar for a bound place in its typed local. A prebound loop parameter keeps its
+ * loop local, which the self-tail jump updates; every other binding writes the local here. The
+ * first binding creates the local in the function that lowers it.
+ */
+export function saveScalarPlace(f: FunctionState, place: string, layout: string, raw: I): void {
+    const existing = f.scalarPlaces.get(place);
+    if (existing) {
+        if (!f.loopScalarPlaces.has(place)) f.b.emit(set(existing.local, raw));
+        f.placeTypes.set(place, layout);
+        return;
+    }
+    const type = scalarType(f.low, layout),
+        local = f.b.local(type);
+    f.b.emit(set(local, raw));
+    f.scalarPlaces.set(place, { layout, type, local });
+    f.placeTypes.set(place, layout);
 }
 
 export function ref(f: FunctionState, slot: SlotRef): LensValue {
@@ -371,6 +499,7 @@ export function clean(f: FunctionState, cleanup: readonly (Cleanup | UnwindStep)
             const lens = f.places.get(c.slot.place);
             if (lens) b.finish(lens.pointer);
         } else if (c.kind === 'drop-place') {
+            if (c.slot.path.length === 0 && f.scalarPlaceLayouts.has(c.slot.place)) continue;
             const lens = ref(f, c.slot),
                 type = refType(f, c.slot);
             b.emit(
@@ -386,8 +515,11 @@ export function clean(f: FunctionState, cleanup: readonly (Cleanup | UnwindStep)
         } else if (c.kind === 'discard') {
             if (f.lensValues.has(c.value)) b.finish(lensPointer(value(f, c.value), 'discard lens'));
             else if (f.types.has(c.value)) {
+                const held = value(f, c.value);
+                // A scalar's logical disposer is a no-op; discarding it needs no box.
+                if (held.kind === 'scalar') continue;
                 const dispose = disposer(low, f.types.get(c.value)!);
-                const pointer = dropPointer(f, value(f, c.value), 'discard value');
+                const pointer = dropPointer(f, held, 'discard value');
                 b.emit(drop(call(dispose, pointer)));
             }
         }

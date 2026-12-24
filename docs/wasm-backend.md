@@ -323,6 +323,18 @@ layout recursion and the model does not depend on the build host. This is an int
 not the clang wasm32 C ABI; a C `sizeof` oracle would measure a different
 representation.
 
+Inside a function body, scalar computation stays in typed Wasm locals until an operation needs
+an address. A known scalar native with owned scalar operands runs as a raw Wasm operation
+(shared with its boxed wrapper), reading boxed operands without allocating; checked failures
+raise the same error and take the same unwind and handler branch as the wrapper. A bound place
+that is only scalar-read and dropped without disposal, with no address taken, move, write,
+escape or deferred restoration, becomes a typed local instead of a cell and lens. Case and try
+joins use a typed local only when every incoming path has the same scalar layout and no path
+needs an address. A self tail call unboxes eligible scalar parameters once before its loop and
+updates separate typed loop locals from staged next operands, boxing the result at the function
+boundary. Deferred restoration environments snapshot only the raw scalars their cleanup names.
+The boxed ABI, table and indirect-call signatures are unchanged.
+
 Every concrete function takes an environment reference followed by boxed arguments and
 returns one boxed reference. Indirect calls use a `funcref` table; slot zero is null. Core
 Wasm signatures distinguish arity, while verified concrete IR retains the full layout

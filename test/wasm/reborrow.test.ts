@@ -323,32 +323,33 @@ const countRun = (source: string, optimize = true): { results: unknown[]; counte
 
 /**
  * Exact visit counts for the fixed one-element-vector increment loop after canonicalizing
- * reborrows at construction. `lens_get` is now linear: consecutive 64-iteration steps add 896
- * (optimized) or 1088 (unoptimized), so the 256/128 ratio is 2. `allocate`, `lens_set` and
- * `lens_finish` are unchanged, since flattening removes forwarding hops rather than
- * descriptors or completion. Phase 3 adds a growth-ratio bound; these literals stay exact
- * regression guards.
+ * reborrows at construction. `lens_get` stays linear: consecutive 64-iteration steps add 640
+ * (optimized) or 1088 (unoptimized), so the 256/128 ratio is 2. Phase 3 lowered the scalar `n`
+ * parameter, scalar reads and scalar arithmetic to raw locals, and deferred restoration
+ * environments snapshot only the raw scalars their cleanup names. Optimized scalar place/lens
+ * traffic shrinks, and allocation falls in both modes. These literals stay exact regression
+ * guards, and the growth ratio bound below guards linearity.
  *
- * Pre-change baselines (same fixture, revision 67ff554) for the historical record. Their
- * 256/128 `lens_get` ratio was about 3.8, the quadratic chain this change removes:
- *   optimized    N=64 {lens_get: 5134, lens_set: 323, lens_finish: 391, allocate: 1761}
- *                N=128 {lens_get: 18446, lens_set: 643, lens_finish: 775, allocate: 3489}
- *                N=256 {lens_get: 69646, lens_set: 1283, lens_finish: 1543, allocate: 6945}
- *   unoptimized  N=64 {lens_get: 5328, lens_set: 323, lens_finish: 585, allocate: 3121}
- *                N=128 {lens_get: 18832, lens_set: 643, lens_finish: 1161, allocate: 6193}
- *                N=256 {lens_get: 70416, lens_set: 1283, lens_finish: 2313, allocate: 12337}
+ * Pre-Phase-3 baselines (same fixture) for the historical record:
+ *   optimized    N=64 {lens_get: 909, lens_set: 323, lens_finish: 391, allocate: 1761}
+ *                N=128 {lens_get: 1805, lens_set: 643, lens_finish: 775, allocate: 3489}
+ *                N=256 {lens_get: 3597, lens_set: 1283, lens_finish: 1543, allocate: 6945}
+ *   unoptimized  N=64 {lens_get: 1103, lens_set: 323, lens_finish: 585, allocate: 3121}
+ *                N=128 {lens_get: 2191, lens_set: 643, lens_finish: 1161, allocate: 6193}
+ *                N=256 {lens_get: 4367, lens_set: 1283, lens_finish: 2313, allocate: 12337}
+ * The pre-reborrow-flattening record (revision 67ff554) had a quadratic lens_get ratio near 3.8.
  */
 const INCREMENT_COUNTS: Record<'64' | '128' | '256', Counters> = {
-    '64': { lens_get: 909, lens_set: 323, lens_finish: 391, allocate: 1761 },
-    '128': { lens_get: 1805, lens_set: 643, lens_finish: 775, allocate: 3489 },
-    '256': { lens_get: 3597, lens_set: 1283, lens_finish: 1543, allocate: 6945 },
+    '64': { lens_get: 649, lens_set: 257, lens_finish: 391, allocate: 924 },
+    '128': { lens_get: 1289, lens_set: 513, lens_finish: 775, allocate: 1820 },
+    '256': { lens_get: 2569, lens_set: 1025, lens_finish: 1543, allocate: 3612 },
 };
 
 /** The same fixture with optimization disabled, for a mode-independent record. */
 const INCREMENT_COUNTS_UNOPTIMIZED: Record<'64' | '128' | '256', Counters> = {
-    '64': { lens_get: 1103, lens_set: 323, lens_finish: 585, allocate: 3121 },
-    '128': { lens_get: 2191, lens_set: 643, lens_finish: 1161, allocate: 6193 },
-    '256': { lens_get: 4367, lens_set: 1283, lens_finish: 2313, allocate: 12337 },
+    '64': { lens_get: 1103, lens_set: 323, lens_finish: 585, allocate: 2865 },
+    '128': { lens_get: 2191, lens_set: 643, lens_finish: 1161, allocate: 5681 },
+    '256': { lens_get: 4367, lens_set: 1283, lens_finish: 2313, allocate: 11313 },
 };
 
 describe('increment loop work after reborrow flattening', () => {

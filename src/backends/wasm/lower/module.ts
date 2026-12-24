@@ -139,6 +139,62 @@ export const text = (low: WasmLowering, b: Builder, value: string): I => {
     return b.words([i32(offset), i32(bytes.length)]);
 };
 
+/** The concrete layout kinds that a single Wasm scalar value can hold. */
+const wasmScalarKinds: ReadonlySet<string> = new Set([
+    'i64',
+    'u64',
+    'u8',
+    'u32',
+    'f64',
+    'char',
+    'bool',
+]);
+
+/** Whether a concrete layout kind is a single Wasm scalar (not String). */
+export const isWasmScalarKind = (kind: string): boolean => wasmScalarKinds.has(kind);
+
+/** The concrete layout kind when it is a single Wasm scalar, otherwise undefined. */
+export const scalarKind = (low: WasmLowering, id: string): string | undefined => {
+    const kind = layout(low, id).kind;
+    return wasmScalarKinds.has(kind) ? kind : undefined;
+};
+
+/**
+ * A scalar literal as a raw Wasm value, with the value type the layout stores. Returns undefined
+ * for unit, strings and literals whose Wasm type does not match the layout.
+ */
+export const literalScalar = (
+    low: WasmLowering,
+    id: string,
+    v: Parameters<typeof decodeLiteral>[0] | boolean | string | null,
+): { readonly type: ValueType; readonly value: I } | undefined => {
+    if (v === null || typeof v === 'string' || !scalarKind(low, id)) return undefined;
+    let type: ValueType, value: I;
+    if (typeof v === 'boolean') {
+        type = 'i32';
+        value = i32(Number(v));
+    } else {
+        const decoded = decodeLiteral(v);
+        if (typeof decoded === 'number') {
+            type = 'f64';
+            value = f64(decoded);
+        } else if (typeof decoded === 'bigint') {
+            type = 'i64';
+            value = i64(decoded);
+        } else if (decoded.kind === 'char') {
+            type = 'i32';
+            value = i32(decoded.code);
+        } else {
+            type = decoded.type === 'U64' ? 'i64' : 'i32';
+            value =
+                decoded.type === 'U64'
+                    ? i64(BigInt.asIntN(64, decoded.value))
+                    : i32(Number(decoded.value));
+        }
+    }
+    return type === scalarType(low, id) ? { type, value } : undefined;
+};
+
 export const literal = (b: Builder, v: Parameters<typeof decodeLiteral>[0] | boolean | null): I => {
     if (v === null) return unit;
     if (typeof v === 'boolean') return b.scalar(i32(Number(v)), 'i32');

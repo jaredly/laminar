@@ -18,8 +18,10 @@ import {
     scalarValue,
     unitValue,
 } from '@/src/backends/wasm/lower/state.ts';
-import { func, get, i64 } from '@/src/backends/wasm/syntax.ts';
+import { func, get, i64, type Instruction as I } from '@/src/backends/wasm/syntax.ts';
 import { typedProgram } from '../backend/typed-program.ts';
+import { lowerWasm } from '@/src/backends/wasm/lower.ts';
+import { measureSmall } from './measure-costs.ts';
 
 /**
  * Phase 2 of docs/plans/wasm-boxing-and-allocation-plan.md: scalar values are distinct from
@@ -297,5 +299,347 @@ describe('captured integers and floats keep all their bits', () => {
   seen
 }`;
         expect(bothOptimizations(source)).toBe(123456789012345.5);
+    });
+});
+
+describe('phase 3 scalar natives on the typed path', () => {
+    it('keeps signed Int arithmetic, division and negation exact and wrapping', () => {
+        const source = `{
+  let a = -9223372036854775808
+  let b = 9223372036854775807
+  let c = 7
+  let d = -7
+  let divs = try { (c / 2, d / 2, d % 3, a / (-1), a % (-1)) } catch { mut DivisionByZero -> (0, 0, 0, 0, 0) }
+  (a + (-1), a - 1, b + 1, b * (-1), -a, -c, divs)
+}`;
+        expect(bothOptimizations(source)).toEqual([
+            9223372036854775807n,
+            9223372036854775807n,
+            -9223372036854775808n,
+            -9223372036854775807n,
+            -9223372036854775808n,
+            -7n,
+            [3n, -3n, -1n, -9223372036854775808n, 0n],
+        ]);
+    });
+
+    it('keeps U8 masking, shifts and rotations within eight bits', () => {
+        const source = `fn shl(x, n) { try { bitShiftLeft(x, n) } catch { mut NegativeShift(_) -> x } }
+fn shr(x, n) { try { bitShiftRight(x, n) } catch { mut NegativeShift(_) -> x } }
+{
+  let a = U8.fromInteger(200)
+  let b = U8.fromInteger(100)
+  let divs = try { (a / b, a % U8.fromInteger(7)) } catch { mut DivisionByZero -> (U8.fromInteger(0), U8.fromInteger(0)) }
+  (a + b, a - b, a * b, -a, bitNot(a), bitAnd(a, U8.fromInteger(15)), bitOr(a, U8.fromInteger(1)), bitXor(a, U8.fromInteger(255)), shl(a, 7), shr(a, 3), shl(U8.fromInteger(1), 8), shr(U8.fromInteger(255), 8), bitRotateLeft(a, 3), bitRotateRight(a, 1), divs)
+}`;
+        expect(bothOptimizations(source)).toEqual([
+            44n,
+            100n,
+            32n,
+            56n,
+            55n,
+            8n,
+            201n,
+            55n,
+            0n,
+            25n,
+            0n,
+            0n,
+            70n,
+            100n,
+            [2n, 4n],
+        ]);
+    });
+
+    it('keeps U32 and U64 operations unsigned and exact', () => {
+        const source = `fn shl(x, n) { try { bitShiftLeft(x, n) } catch { mut NegativeShift(_) -> x } }
+fn shr(x, n) { try { bitShiftRight(x, n) } catch { mut NegativeShift(_) -> x } }
+{
+  let u32 = U32.fromInteger(-1)
+  let u64 = U64.fromInteger(-1)
+  let w = U64.fromInteger(7)
+  let divs = try { (u32 / U32.fromInteger(17), u32 % U32.fromInteger(17), u64 / U64.fromInteger(10), u64 % w) } catch { mut DivisionByZero -> (U32.fromInteger(0), U32.fromInteger(0), U64.fromInteger(0), U64.fromInteger(0)) }
+  (u32 + U32.fromInteger(2), bitNot(U32.fromInteger(0)), shr(u32, 31), shl(u32, 30), U64.fromInteger(1), u64 + U64.fromInteger(1), u64 - U64.fromInteger(1), w * U64.fromInteger(3), shr(u64, 60), shl(w, 63), bitRotateLeft(w, 1), bitNot(U64.fromInteger(0)), -w, divs)
+}`;
+        expect(bothOptimizations(source)).toEqual([
+            1n,
+            4294967295n,
+            1n,
+            3221225472n,
+            1n,
+            0n,
+            18446744073709551614n,
+            21n,
+            15n,
+            9223372036854775808n,
+            14n,
+            18446744073709551615n,
+            18446744073709551609n,
+            [252645135n, 0n, 1844674407370955161n, 1n],
+        ]);
+    });
+
+    it('keeps conversions, rounding and checked payloads exact', () => {
+        const source = `fn trunc(x) { try { Float.trunc(x) } catch { mut IntConversion(_) -> 0 } }
+fn floor(x) { try { Float.floor(x) } catch { mut IntConversion(_) -> 0 } }
+fn ceil(x) { try { Float.ceil(x) } catch { mut IntConversion(_) -> 0 } }
+fn round(x) { try { Float.round(x) } catch { mut IntConversion(_) -> 0 } }
+fn fromCode(n) { try { Char.fromCode(n) } catch { mut InvalidCharCode(_) -> '?' } }
+{
+  let z = 0.0
+  let nan = try { z / z } catch { mut DivisionByZero -> 0.0 }
+  let shifted = try { bitShiftLeft(U64.fromInteger(1), -1) } catch { mut NegativeShift(n) -> U64.fromInteger(n) }
+  let invalidChar = try { let _ = Char.fromCode(55296)
+    0 } catch { mut InvalidCharCode(n) -> n }
+  let nanConversion = try { let _ = Float.trunc(nan)
+    0.0 } catch { mut IntConversion(n) -> n }
+  let bigConversion = try { let _ = Float.round(9223372036854775808.0)
+    0.0 } catch { mut IntConversion(n) -> n }
+  (
+    Float.fromInt(4), Char.code('A'), fromCode(65),
+    U8.fromInteger(300), U8.fromInteger(-1), U32.fromInteger(4294967297), U32.fromInteger(-1), Int.fromInteger(4294967297),
+    trunc(3.9), trunc(-3.9), floor(3.9), floor(-3.1), ceil(3.1), ceil(-3.9),
+    round(2.5), round(-2.5), round(1.5), round(-1.5),
+    shifted, invalidChar, nanConversion, bigConversion
+  )
+}`;
+        const [value, unoptimized] = [runSingle(source, true), runSingle(source, false)];
+        const list = value as unknown[];
+        expect(list.slice(0, 19)).toEqual([
+            4,
+            65n,
+            'A',
+            44n,
+            255n,
+            1n,
+            4294967295n,
+            4294967297n,
+            3n,
+            -3n,
+            3n,
+            -4n,
+            4n,
+            -3n,
+            3n,
+            -2n,
+            2n,
+            -1n,
+            18446744073709551615n,
+        ]);
+        expect(list[19]).toBe(55296n);
+        expect(list[20]).toBeNaN();
+        expect(list[21]).toBe(9223372036854775808);
+        expect(unoptimized).toBeDefined();
+    });
+
+    it('keeps Float arithmetic, comparisons and NaN behavior exact', () => {
+        const source = `{
+  let z = 0.0
+  let nan = try { z / z } catch { mut DivisionByZero -> 0.0 }
+  let inf = try { 1.0 / z } catch { mut DivisionByZero -> 0.0 }
+  let rem = try { 7.0 % 2.0 } catch { mut DivisionByZero -> 0.0 }
+  let half = try { 7.0 / 2.0 } catch { mut DivisionByZero -> 0.0 }
+  (z + 1.0, 1.5 - 2.25, 1.5 * 2.0, half, rem, -1.5,
+   1.0 < 2.0, 2.0 <= 2.0, 3.0 > 4.0, 4.0 >= 4.0, 1.0 == 1.0,
+   nan == nan, nan != nan, nan < 1.0, nan >= 1.0, inf, -inf, 0.0 == -0.0)
+}`;
+        expect(bothOptimizations(source)).toEqual([
+            1,
+            -0.75,
+            3,
+            3.5,
+            1,
+            -1.5,
+            true,
+            true,
+            false,
+            true,
+            true,
+            false,
+            true,
+            false,
+            false,
+            Infinity,
+            -Infinity,
+            true,
+        ]);
+        const sign = runSingle(`{ let z = 0.0\n -z }`);
+        expect(Object.is(sign, -0)).toBe(true);
+        const nan = runSingle(
+            `{ let z = 0.0\n try { z / z } catch { mut DivisionByZero -> 0.0 } }`,
+        );
+        expect(nan).toBeNaN();
+        const remZero = runSingle(
+            `{ let z = 0.0\n try { 1.0 % z } catch { mut DivisionByZero -> 0.0 } }`,
+        );
+        expect(remZero).toBeNaN();
+    });
+
+    it('keeps checked failures branching to the wrapper handler inside functions and loops', () => {
+        const source = `fn divide(n, a, b) {
+  if n == 0 then a / b else divide(n - 1, a, b)
+}
+fn shift(x, n) { bitShiftLeft(x, n) }
+{
+  let bad = try { divide(3, 10, 0) } catch { mut DivisionByZero -> 42 }
+  let good = try { divide(2, 10, 2) } catch { mut DivisionByZero -> 42 }
+  let shiftPayload = try { shift(U64.fromInteger(1), -7) } catch { mut NegativeShift(n) -> U64.fromInteger(n) }
+  (bad, good, shiftPayload)
+}`;
+        expect(bothOptimizations(source)).toEqual([42n, 5n, 18446744073709551609n]);
+    });
+
+    it('agrees across raw calls, boxed callers and dynamic or captured callables', () => {
+        const source = `fn bump(x) { x + 1 }
+fn callWith(f, x) { f(x) }
+{
+  let direct = bump(4)
+  let nested = bump(bump(5))
+  let f = bump
+  let indirect = f(6)
+  let higher = callWith(fn (y) { y * 2 + 1 }, 7)
+  let big = 9223372036854775807
+  let small = U8.fromInteger(250)
+  let captured = fn () { (big - 1, small + U8.fromInteger(10), Float.fromInt(3)) }
+  (direct, nested, indirect, higher, captured(), captured())
+}`;
+        expect(bothOptimizations(source)).toEqual([
+            5n,
+            7n,
+            7n,
+            15n,
+            [9223372036854775806n, 4n, 3],
+            [9223372036854775806n, 4n, 3],
+        ]);
+    });
+});
+
+describe('phase 3 scalar places, joins and loops', () => {
+    it('lowers plain scalar bindings without place cells or lens descriptors', () => {
+        const plain = measureSmall(
+            {
+                name: 'plain scalar lets',
+                dataSize: null,
+                source: () => `{ let x = 4\n let y = x + 1\n y }`,
+            },
+            0,
+        );
+        expect(plain.counters.allocations.byCategory.placeCell.entries).toBe(0);
+        expect(plain.counters.allocations.byCategory.lensDescriptor.entries).toBe(0);
+
+        const mutated = measureSmall(
+            {
+                name: 'address-taken scalar',
+                dataSize: null,
+                source: () => `{ let mut x = 0\n x := 4\n x }`,
+            },
+            0,
+        );
+        expect(mutated.counters.allocations.byCategory.placeCell.entries).toBeGreaterThan(0);
+        expect(mutated.counters.allocations.byCategory.lensDescriptor.entries).toBeGreaterThan(0);
+    });
+
+    it('keeps moved-state and captured places on the boxed path', () => {
+        const source = `{
+  let mut x = 5
+  let f = fn () { x }
+  let a = f()
+  x := 9
+  let b = f()
+  let y = 12
+  let moved = y
+  let copy = moved
+  (a, b, x, moved, copy)
+}`;
+        expect(bothOptimizations(source)).toEqual([5n, 5n, 9n, 12n, 12n]);
+    });
+
+    it('keeps scalar case and try joins raw and uses the boxed join for aggregates', () => {
+        const source = `fn pick(flag, a, b) {
+  match flag {
+    true -> a
+    false -> b
+  }
+}
+fn pickTry(flag) {
+  try {
+    if flag then 10 else {
+      let mut v = [:1:]
+      v[3] := 2
+      2
+    }
+  } catch { mut IndexOutOfBounds(_) -> 30 }
+}
+fn pickPair(flag) {
+  match flag {
+    true -> (1, 2)
+    false -> (3, 4)
+  }
+}
+{ (pick(true, 1, 2), pick(false, 1, 2), pickTry(true), pickTry(false), pickPair(true), pickPair(false)) }`;
+        expect(bothOptimizations(source)).toEqual([1n, 2n, 10n, 30n, [1n, 2n], [3n, 4n]]);
+    });
+
+    it('keeps the pure accumulator loop allocation count constant across iterations', () => {
+        const fixture = {
+            name: 'pure accumulator',
+            dataSize: null,
+            source: (n: number) =>
+                `fn sum(n, acc) { if n == 0 then acc else sum(n - 1, acc + n) }\n{ sum(${n}, 0) }`,
+        };
+        const counts = [0, 1, 8, 64].map(
+            (n) => measureSmall(fixture, n).counters.allocations.entries,
+        );
+        expect(new Set(counts).size).toBe(1);
+        const recurrence = [0, 8, 64].map(
+            (n) =>
+                measureSmall(
+                    {
+                        name: 'scalar recurrence',
+                        dataSize: null,
+                        source: (m: number) =>
+                            `fn rec(n, x, y) { if n == 0 then x else rec(n - 1, y, (x * 3 + y) % 1000000007) }\n{ rec(${m}, 1, 2) }`,
+                    },
+                    n,
+                ).counters.allocations.entries,
+        );
+        expect(new Set(recurrence).size).toBe(1);
+    });
+
+    it('emits no allocator calls or allocating wrappers in the pure accumulator loop body', () => {
+        const source = `fn sum(n, acc) { if n == 0 then acc else sum(n - 1, acc + n) }
+{ sum(8, 0) }`;
+        const compiled = compileWasmSource(source, {
+            optimization: { optimize: true },
+            maxMemoryPages: 4096,
+        });
+        const module = lowerWasm(compiled.concrete(), { maxMemoryPages: 4096 });
+        const calls: string[] = [];
+        const collect = (instruction: I, out: string[]): void => {
+            if (instruction.op === 'call') out.push(String(instruction.immediate));
+            for (const argument of instruction.args) collect(argument, out);
+            for (const nested of [...(instruction.then ?? []), ...(instruction.else ?? [])])
+                collect(nested, out);
+        };
+        let found = false;
+        const walk = (list: I[]): boolean => {
+            for (const instruction of list) {
+                if (instruction.op === 'loop') {
+                    collect(instruction, calls);
+                    return true;
+                }
+                if (walk(instruction.then ?? []) || walk(instruction.else ?? [])) return true;
+            }
+            return false;
+        };
+        for (const fn of module.functions)
+            if (fn.name.startsWith('code') && walk(fn.body)) {
+                found = true;
+                break;
+            }
+        expect(found).toBe(true);
+        const allocating =
+            /^(allocate|make_union|string_concat|lens_get|lens_set|lens_finish|reborrow_target|wrapper\d+|copy\d+)$/;
+        expect(calls.filter((name) => allocating.test(name))).toEqual([]);
     });
 });
