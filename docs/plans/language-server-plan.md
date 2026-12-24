@@ -172,7 +172,7 @@ diagnostics and compiler-backed queries.
 
 ## Delivery sequence and exit criteria
 
-### 1. Establish source and analysis contracts (complex)
+### 1. Establish source and analysis contracts (complex, complete)
 
 - Add document snapshots/line mapping and precise source ranges/provenance.
 - Drive `analyzeProgram` with an editor module host that overlays open buffers on disk. Set up
@@ -184,7 +184,20 @@ diagnostics and compiler-backed queries.
 **Exit criteria.** The service reports syntax and type errors and answers basic declaration and type
 queries with exact source ranges. Strict compilation still rejects malformed input.
 
-### 2. Deliver the first useful server for Zed and Vim (complex)
+The language service owns versioned document snapshots, UTF-16 positions, diagnostic locations and
+rendered types. It provides a syntax outline for functions, signatures, constants, types and tests.
+Successful checks supply local binding and value occurrence identities, including qualified module
+members and flow-sensitive types. Invalid projects retain syntax outlines. Partial checking, complete
+type and constructor occurrences, and lexical scope queries follow in Phase 3.
+
+The filesystem adapter checks local and bundled platform applications through the compiler's shared
+platform selection and check path. It checks open imports against their unsaved contents and maps
+locations around injected linker text. Workspace configuration can select the application, import
+root, adapter and profile. Automatic discovery looks for an ancestor application that loads the
+document.
+
+
+### 2. Deliver the first useful server for Zed and Vim (complex, complete)
 
 - Implement stdio lifecycle, synchronization, push diagnostics, symbols, hover, and definition.
 - Add the development launcher, wire it into the existing Zed extension, and document a working Vim client configuration.
@@ -193,6 +206,21 @@ queries with exact source ranges. Strict compilation still rejects malformed inp
 **Exit criteria.** Editing a real `.lm` example in either editor gives live diagnostics, document
 symbols, readable hover types, and correct jumps, including shadowing and forward references.
 Restarting the server recovers open documents with their unsaved text.
+
+The stdio server implements full-document sync with UTF-16 positions, debounced versioned push
+diagnostics with related information, document symbols, hover with checked types and doc comments,
+and definition across modules. It supports cancellation and input-revision checks, clears closed
+documents, overlays open imports on disk, and accepts initialization, pushed, and pulled
+configuration through `workspace/configuration`. Unexpected analysis failures publish a bounded
+internal diagnostic and log to stderr. `cli/laminar` is the development launcher (Bun-shell
+executable); `laminar lsp --stdio` is the shared command. The Zed extension prefers a configured
+binary, then `laminar-lsp`, then `laminar`, forwards LSP settings and initialization options, and
+no longer downloads the scaffold's assumed release assets. `editors/vim/README.md` records the
+tested Vim 9.1 + `yegappan/lsp` configuration; `docs/language-server.md` is the shared integration
+guide. Tests spawn the real executable for lifecycle, diagnostics, symbols, hover, definition,
+unsaved imports, configuration changes, cancellation, close cleanup, and restart. The Vim client
+was exercised headlessly against the server; the Zed extension builds and its argument selection is
+unit-tested, while the interactive Zed editor exercise remains for distribution verification.
 
 ### 3. Complete source indexing and tolerant queries (complex)
 

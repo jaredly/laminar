@@ -359,47 +359,15 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
             prepared.linkStart,
         );
     }
-    const app = headerItems(application, request.session?.parse).find(
-        (h) => h.type === 'app-header',
+    const { packageRoot, contract, config, configured, linkSource } = readLocalPlatformApplication(
+        application,
+        undefined,
+        request.session?.parse,
     );
-    if (!app)
-        throw failure('application-header', 'Application has no platform header', application);
-    if (!app.path.startsWith('./') && !app.path.startsWith('../'))
-        throw failure(
-            'package-path',
-            'Only local platform paths and laminar:default are supported',
-            application,
-        );
-    const lexicalRoot = resolve(dirname(application.path), app.path);
-    if (!existsSync(lexicalRoot))
-        throw failure('package-path', `Platform directory ${app.path} does not exist`, application);
-    const packageRoot = realpathSync(lexicalRoot);
-    const contractPath = join(packageRoot, 'platform.lm');
-    const configPath = join(packageRoot, 'platform.json');
-    const contract: SourceUnit = {
-        id: contractPath,
-        path: contractPath,
-        text: readText(contractPath, 'contract', application),
-    };
-    const config: SourceUnit = {
-        id: configPath,
-        path: configPath,
-        text: readText(configPath, 'manifest', application),
-    };
-    const configured = loadPlatformConfig(config);
     const profile = profileForTarget(request.target);
     // Adapter availability is decided here, before any target probing or tool invocation.
     const adapter = selectPlatformAdapter(configured, config, profile, request.adapterId);
-    const link = configured.link
-        ? readText(join(packageRoot, configured.link.source), 'link source', application)
-        : '';
-    const { root, linkStart } = linkApplication(
-        application,
-        configured,
-        app.alias.text,
-        link,
-        request.session?.parse,
-    );
+    const { link, root, linkStart } = linkSource();
     const target = request.resolveTarget?.(profile) ?? resolveProfileTarget(profile);
     const prepared = preparePlatformProject({
         root,
@@ -439,6 +407,65 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
         undefined,
         linkStart,
     );
+}
+
+/** Filesystem-facing inputs shared by the CLI and editor platform check. */
+export type PlatformFiles = {
+    exists(path: string): boolean;
+    realpath(path: string): string;
+    read(path: string): string;
+};
+const platformFiles: PlatformFiles = {
+    exists: existsSync,
+    realpath: realpathSync,
+    read: (path) => readFileSync(path, 'utf8'),
+};
+
+export function readLocalPlatformApplication(
+    application: SourceUnit,
+    host: PlatformFiles = platformFiles,
+    parse: Parse = parseSource,
+) {
+    const read = (path: string, what: string): string => {
+        try {
+            return host.read(path);
+        } catch {
+            throw failure('package-path', `Cannot read platform ${what} ${path}`, application);
+        }
+    };
+    const app = headerItems(application, parse).find((h) => h.type === 'app-header');
+    if (!app)
+        throw failure('application-header', 'Application has no platform header', application);
+    if (!app.path.startsWith('./') && !app.path.startsWith('../'))
+        throw failure(
+            'package-path',
+            'Only local platform paths and laminar:default are supported',
+            application,
+        );
+    const lexicalRoot = resolve(dirname(application.path), app.path);
+    if (!host.exists(lexicalRoot))
+        throw failure('package-path', `Platform directory ${app.path} does not exist`, application);
+    const packageRoot = host.realpath(lexicalRoot);
+    const contractPath = join(packageRoot, 'platform.lm');
+    const configPath = join(packageRoot, 'platform.json');
+    const contract: SourceUnit = {
+        id: contractPath,
+        path: contractPath,
+        text: read(contractPath, 'contract'),
+    };
+    const config: SourceUnit = {
+        id: configPath,
+        path: configPath,
+        text: read(configPath, 'manifest'),
+    };
+    const configured = loadPlatformConfig(config);
+    const linkSource = () => {
+        const link = configured.link
+            ? read(join(packageRoot, configured.link.source), 'link source')
+            : '';
+        return { link, ...linkApplication(application, configured, app.alias.text, link, parse) };
+    };
+    return { packageRoot, contract, config, configured, linkSource };
 }
 
 function resolveProfileTarget(profile: BoundaryProfile): TargetConfig {

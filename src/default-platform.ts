@@ -15,7 +15,11 @@ import {
     type PlatformAdapter,
 } from './platform/manifest.ts';
 import { importInsertionPoint } from './platform/link.ts';
-import { preparePlatformProject } from './platform/prepare.ts';
+import {
+    analyzePlatformProject,
+    preparePlatformProject,
+    type PlatformCheckInput,
+} from './platform/prepare.ts';
 import type { SourceUnit } from './sources.ts';
 import type { CompileSession } from './cache-types.ts';
 import type { ResolvedPlatformSelection } from './runtime-services.ts';
@@ -161,20 +165,17 @@ const source = (name: string, text: string): SourceUnit => {
     return { id: path, path, text };
 };
 
-export function prepareDefaultPlatform(
-    application: SourceUnit,
-    options: Pick<GraphOptions, 'host' | 'sourceRoot' | 'pure'> &
-        Pick<CheckOptions, 'ints' | 'typeErrors' | 'onTypeErrors'> & {
-            profile?: BoundaryProfile;
-            target?: TargetConfig;
-            resolveTarget?: (profile: BoundaryProfile) => TargetConfig;
-            adapterId?: string;
-            /** Prompt source checked on top of the document, but not part of its runnable program. */
-            prompt?: PromptSource;
-            /** A long-lived host's cache for this project; see `CompileSession`. */
-            session?: CompileSession;
-        } = {},
-) {
+type DefaultPlatformCheckOptions = Pick<GraphOptions, 'host' | 'sourceRoot' | 'pure'> &
+    Pick<CheckOptions, 'ints' | 'typeErrors' | 'onTypeErrors'> & {
+        profile?: BoundaryProfile;
+        adapterId?: string;
+        /** Prompt source checked on top of the document, but not part of its runnable program. */
+        prompt?: PromptSource;
+        /** A long-lived host's cache for this project; see `CompileSession`. */
+        session?: CompileSession;
+    };
+
+function defaultPlatformInput(application: SourceUnit, options: DefaultPlatformCheckOptions) {
     // Append instead of prepending a synthetic header or imports; authored spans stay intact.
     const assembled = assemblePromptRoot(
         application,
@@ -210,22 +211,12 @@ ${entry}()
     });
     const config = source('platform.json', JSON.stringify(platformConfig));
     const profile = options.profile ?? 'ts-node';
-    if (options.resolveTarget)
-        // Match the local-package path: refuse an unsupported adapter before probing tools.
-        selectPlatformAdapter(loadPlatformConfig(config), config, profile, options.adapterId);
-
-    const prepared = preparePlatformProject({
+    const input = {
         root,
         bundledDefault: { linkImports: new Map([['Driver', driver]]) },
         contract: source('platform.lm', contract),
         config,
         profile,
-        target:
-            options.target ??
-            options.resolveTarget?.(profile) ??
-            (profile === 'ts-browser'
-                ? tsTarget('default-platform', { features: ['browser'] })
-                : tsTarget('default-platform')),
         adapterId: options.adapterId,
         sourceRoot: options.sourceRoot,
         ints: options.ints,
@@ -244,15 +235,43 @@ ${entry}()
         // starts at the boundary and must remain its own executable root.
         linkStart: assembled.layout.bodyStart,
         generatedStart: assembled.text.length,
-    });
+    } satisfies PlatformCheckInput;
     return {
-        ...prepared,
+        input,
         root,
         linkStart: assembled.layout.bodyStart,
         promptLayout: assembled.layout,
         packageRoot: defaultPlatformRoot,
         packageContents: { contract, consoleModule, driverModule, platformConfig, link },
     };
+}
+
+export function prepareDefaultPlatform(
+    application: SourceUnit,
+    options: DefaultPlatformCheckOptions & {
+        target?: TargetConfig;
+        resolveTarget?: (profile: BoundaryProfile) => TargetConfig;
+    } = {},
+) {
+    const { input, ...project } = defaultPlatformInput(application, options);
+    const { config, profile } = input;
+    if (options.resolveTarget)
+        // Match the local-package path: refuse an unsupported adapter before probing tools.
+        selectPlatformAdapter(loadPlatformConfig(config), config, profile, options.adapterId);
+    const target =
+        options.target ??
+        options.resolveTarget?.(profile) ??
+        (profile === 'ts-browser'
+            ? tsTarget('default-platform', { features: ['browser'] })
+            : tsTarget('default-platform'));
+    return { ...preparePlatformProject({ ...input, target }), ...project };
+}
+
+export function analyzeDefaultPlatform(
+    application: SourceUnit,
+    options: DefaultPlatformCheckOptions = {},
+) {
+    return analyzePlatformProject(defaultPlatformInput(application, options).input);
 }
 
 let selection: ResolvedPlatformSelection | undefined;
