@@ -75,7 +75,7 @@ items 2 and 3 of [hot reload next steps](../tasks/hot-reload-next-steps.md) and 
 
 ## Phases
 
-### 1. Slots and C emission (complex)
+### 1. Slots and C emission (complex) — complete
 
 - `src/backend/hot.ts`: `HotSlots` (append-only key → index), `HotVersion` (one emission: `slots`,
   `module: boolean`, and the claimed `index → {key, definition, instance}` with `definition` the

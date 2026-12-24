@@ -8,6 +8,7 @@
 import { mkdtempSync, readFileSync, realpathSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import type { HotVersion } from './backend/hot.ts';
 import { detectTarget, detectTsBrowserTarget, detectTsTarget } from './backend/host.ts';
 import { wasmTarget, type TargetConfig } from './backend/target.ts';
 import {
@@ -564,7 +565,7 @@ function attachAssembly(
 
 export function emitProject(
     project: PreparedPlatformProject,
-    options: { optimize?: boolean } = {},
+    options: { optimize?: boolean; hot?: HotVersion } = {},
 ): EmittedBoundary {
     const validated = project.validate();
     if (!validated.ok)
@@ -578,6 +579,7 @@ export function emitProject(
         optimizationMemo: project.moduleOptions.optimization,
         additionalFingerprints: project.fingerprints,
         product: project.product,
+        ...(options.hot ? { hot: options.hot } : {}),
         schemaArtifacts: schemaArtifactFiles(project.profile, project.resolvedSchemas),
         hostInterpreterSource,
     });
@@ -620,6 +622,8 @@ const describe = (result: Extract<AssemblyResult, { ok: false }>): string =>
 export type PlatformArtifactOptions = {
     destination: string;
     optimize?: boolean;
+    /** One version of a program whose running host loads new ones. */
+    hot?: HotVersion;
     cache?: CachePolicy;
     resolver?: ToolchainResolver;
 };
