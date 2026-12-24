@@ -28,7 +28,7 @@ export function nativeScheme(
         for (const name of declaredEffects) solver.effects.add(type.effects, name, NOWHERE);
     checkConventions(entry, type);
     checkReads(entry, type);
-    const scheme = solver.generalize(type, []);
+    const scheme = solver.generalize(type);
     numberEffects(scheme);
     if (entry.bound) scheme.bounds = [{ predicate: entry.bound, parameter: 0 }];
     const compares = ['==', '!=', 'assertEqual'].includes(entry.name);
@@ -115,7 +115,7 @@ export function preludeConstructors(): Map<string, Scheme> {
                     row && row.tag === 'record' && row.fields.find((f) => f.name === tag)?.type;
                 if (!payload || payload.tag !== 'tuple') throw new Error(`No case ${tag}`);
                 const made = fn(payload.items.map(reads), plain(con(name, element)));
-                return [constructorKey(name, tag), solver.generalize(made, [])];
+                return [constructorKey(name, tag), solver.generalize(made)];
             });
         }),
     );

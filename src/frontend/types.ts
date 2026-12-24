@@ -44,7 +44,7 @@ import {
     requirements,
     predicateErrors,
     isNumberPredicate,
-    type comparableUnions,
+    type NominalFacts,
 } from './constraints.ts';
 
 // The solver type vocabulary lives in core; re-exported here so existing import sites keep
@@ -290,6 +290,23 @@ export function mapEffects(t: Ty, replace: (id: number) => number): Ty {
     );
 }
 
+/**
+ * Why `scheme`, which came from outside the source as `name`, is not closed, in the words of its
+ * `open-signature` diagnostic; undefined when it is. A closed scheme has every free variable
+ * quantified, and its row and bound constraints name quantified parameters. Instantiation relies
+ * on all of this, so a scheme that breaks it is refused when it is published, not when used.
+ */
+export function openSignatureProblem(name: string, scheme: Scheme): string | undefined {
+    const free = new Solver().free(withMethods(scheme.body, scheme.constraints));
+    if ([...free].some((id) => !scheme.quantified.includes(id)))
+        return `External signature ${name} contains unquantified variables`;
+    if (scheme.rows?.some((r) => scheme.quantified[r.parameter] === undefined))
+        return 'Row constraint on an unquantified parameter';
+    if (scheme.bounds?.some((b) => scheme.quantified[b.parameter] === undefined))
+        return 'Constraint on an unquantified parameter';
+    return undefined;
+}
+
 export class Solver {
     private next = 0;
     /** What each effect variable holds. */
@@ -479,7 +496,7 @@ export class Solver {
     finishBounds(
         scheme: Scheme,
         bodyVariables: Map<number, Ty>,
-        unions: ReturnType<typeof comparableUnions>,
+        unions: NominalFacts,
         linear: (name: string) => boolean,
     ): void {
         const bounds: Bound[] = [],
@@ -591,14 +608,15 @@ export class Solver {
     /** Dependency variables and whether their undecided parameters take ownership. */
     private entryMetas = new Map<number, boolean>();
     /** The declared constructors, which a misspelled one may have meant: see `misspelled`. */
-    declaredConstructors: readonly string[] = [];
-    /** Each `:=` type, whose cases a structural tag may have been meant as. */
-    nominalTypes: ReadonlyMap<string, { cases: readonly string[]; wraps: boolean }> = new Map();
+    declaredConstructors: () => readonly string[] = () => [];
+    /** The `:=` type of a name, whose cases a structural tag may have been meant as. */
+    nominalType: (name: string) => { cases: readonly string[]; wraps?: boolean } | undefined = () =>
+        undefined;
     /** What to say where a structural union meets a `:=` type that has one of its tags. */
     private unwrapped(a: Ty, b: Ty): string | undefined {
         const [named, other] = a.tag === 'con' ? [a, b] : [b, a];
         if (named.tag !== 'con' || other.tag !== 'union') return undefined;
-        const nominal = this.nominalTypes.get(named.name),
+        const nominal = this.nominalType(named.name),
             row = this.prune(other.row);
         if (!nominal || row.tag !== 'record') return undefined;
         const tag = row.fields.find((f) => nominal.cases.includes(f.name))?.name;
@@ -1138,7 +1156,7 @@ export class Solver {
             names.length === 1 ? 'it makes' : 'they make'
         } a structural union, which is never ${named.name}${this.misspelled(
             names,
-            this.declaredConstructors,
+            this.declaredConstructors(),
         )}`;
     }
     /** Whether a union is anywhere within `t`. */
@@ -1226,19 +1244,14 @@ export class Solver {
         const { body, constraints = [] } = splitMethods(type, s.constraints);
         return { type: body, constraints, arguments: vars };
     }
-    generalize(t: Ty, environment: Scheme[], methods: readonly MethodRequirement[] = []): Scheme {
+    generalize(t: Ty, methods: readonly MethodRequirement[] = []): Scheme {
         t = withMethods(t, methods);
-        const excluded = new Set(
-            environment.flatMap((s) =>
-                [...this.free(s.body)].filter((id) => !s.quantified.includes(id)),
-            ),
-        );
         // A mode nothing decided is owned, unless it says otherwise, and it is not a type
         // parameter.
         for (const id of this.free(t))
-            if (this.modeMetas.has(id) && !excluded.has(id))
+            if (this.modeMetas.has(id))
                 this.substitutions.set(id, this.modeDefaults.get(id) ?? OWNED);
-        const quantified = [...this.free(t)].filter((id) => !excluded.has(id));
+        const quantified = [...this.free(t)];
         const rows = this.rowConstraints(quantified);
         let body = this.resolve(t);
         const arrows: number[] = [];

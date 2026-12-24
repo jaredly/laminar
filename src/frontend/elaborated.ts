@@ -234,7 +234,6 @@ export type ElaboratedTrap = {
 export type ElaborationContext = {
     /** Stable compilation-unit/definition namespace, independent of source locations. */
     id: string;
-    definitions?: ReadonlyMap<string, DefinitionId>;
 };
 
 /** A checked declared interface whose invalid body is represented only by a fatal trap. */

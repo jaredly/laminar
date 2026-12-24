@@ -44,10 +44,11 @@ describe('canonical elaboration', () => {
         }
     });
 
-    it('drops the globals nothing refers to and keeps the ones used', () => {
+    it('leaves out the globals nothing refers to, and keeps the ones used', () => {
         const raw = named(`${target}target(1)\n`, 'target');
         const canonical = canonicalElaboration(raw);
-        expect(canonical.bindings.length).toBeLessThan(raw.bindings.length);
+        // The checker already leaves them out, so canonicalization has none left to drop.
+        expect(canonical.bindings.length).toBe(raw.bindings.length);
         const globals = canonical.bindings.filter((b) => b.kind === 'global').map((b) => b.name);
         // `+` and `*` are used; nothing else of the prelude is.
         expect(globals).toEqual([...globals].sort());

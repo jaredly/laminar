@@ -45,7 +45,8 @@ export function tryBody(
         result = ctx.solver.fresh(),
         caught = union(thrown.row);
     if (!n.cases.length) ctx.error('empty-case', n.loc, '`catch` requires at least one arm');
-    const roots = [...new Set([...env.values()].map((b) => b.root))];
+    // Globals are not roots: no throw can change or lend one, so they are the same on every path.
+    const roots = [...new Set(env.locals().map(([, b]) => b.root))];
     /** The state each arm starts in: what the throws in the body leave. */
     let found = roots.map((r) => ctx.ownership.pathState(r));
     /** A body that traps may have lost the throws the arms are for. */
@@ -84,7 +85,7 @@ export function tryBody(
             start: () => found,
             run: () => {
                 if (!unfinished) ctx.effects.requireCatchable(arm.pat, thrown);
-                const sub = new Map(env);
+                const sub = env.child();
                 ctx.armPattern(n.cases, at, caught, sub);
                 const wanted = either(ctx.solver, expected, result);
                 const value = ctx.linear(arm.body, sub, wanted);

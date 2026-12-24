@@ -125,7 +125,7 @@ describe('throws rows: function types', () => {
         const { solver, row } = setup(),
             rest = solver.fresh();
         const type = fn([plain(thunk(rest))], plain(int), undefined, undefined, row(['A'], rest));
-        const scheme = solver.generalize(type, []);
+        const scheme = solver.generalize(type);
         expect(scheme.rows).toEqual([{ parameter: 0, lacks: ['A'], kind: 'union' }]);
         const copy = solver.instantiate(scheme) as Ty & { tag: 'fn' };
         const argument = (copy.args[0] as { value: Ty & { tag: 'fn' } }).value;

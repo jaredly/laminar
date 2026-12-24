@@ -205,9 +205,10 @@ lookup instead of all at once. Keep one import index per `Checker` that `publish
 item cache hides this cost on edits, but not on a cold check, and the cost of each miss still grows
 with the file.
 
-Plan: [Share published schemes and import them on demand](../plans/shared-published-schemes-plan.md). Its
-profile found a larger cost than those above: every elaboration carries a binding for every global in
-scope.
+Plan: [Share published schemes and import them on demand](../done/shared-published-schemes-plan.md) (done).
+Its profile found a larger cost than those above: every elaboration carried a binding for every global in
+scope. At the end of that plan, `bench:check-scaling` gave 0.23 to 0.24 ms per definition for 800 one-line
+functions, against 3.6 to 3.7 ms on the code before it, and 0.06 to 0.07 ms per type against 1.6 to 1.8 ms.
 
 ### 6. `compileSource` defeats the emit cache
 
@@ -368,9 +369,10 @@ since that is true now and easy to lose.
 | 8    | Break up `lowerWasm`, then `emitOptimizedTs`, then the C and Go contexts (7)              | complex    |
 | 9    | One record per native operation (9)                                                       | complex    |
 
-Steps 1 to 5 are done (2026-12-23): see the [Wasm error fix](../done/wasm-stale-error-in-handlers.md),
-the [plan for steps 2 to 4](../done/architecture-review-steps-2-4.md) and the
-[plan for step 5](../done/break-up-analyze-program.md).
+Steps 1 to 6 are done (2026-12-23): see the [Wasm error fix](../done/wasm-stale-error-in-handlers.md),
+the [plan for steps 2 to 4](../done/architecture-review-steps-2-4.md), the
+[plan for step 5](../done/break-up-analyze-program.md) and the
+[plan for step 6](../done/shared-published-schemes-plan.md).
 
 Steps 1 to 4 are independent of each other. Step 5 before 6 makes the change to environments easier
 to see.

@@ -33,17 +33,18 @@ import {
 } from '../elaborated.ts';
 import type { Spot } from '../mismatch.ts';
 import type { DiagnosticExplainer } from './explain.ts';
-import type {
-    Binding,
-    Borrow,
+import {
     Env,
-    InferContext,
-    OnceParameters,
-    PathState,
-    ReadOnly,
-    Root,
-    RootEnds,
+    type Binding,
+    type Borrow,
+    type InferContext,
+    type OnceParameters,
+    type PathState,
+    type ReadOnly,
+    type Root,
+    type RootEnds,
 } from './context.ts';
+import type { ImportTable } from './imports.ts';
 
 /** What the places need of the body that is being checked. */
 export interface PlaceHost {
@@ -79,6 +80,8 @@ export class PlaceEnvironment implements RootEnds {
     /** Variable reads that consume a closure exactly once: calls, and accepting arguments. */
     readonly consumingUses = new Set<string>();
     readonly callsOnce = new WeakMap<object, OnceParameters>();
+    /** The root of each global, which no change may reach. */
+    private readonly globalRoots = new WeakSet<Root>();
     private readonly solver: Solver;
     constructor(
         private readonly context: InferContext,
@@ -144,6 +147,7 @@ export class PlaceEnvironment implements RootEnds {
     }
     restorePaths(roots: Root[], states: PathState[]): void {
         roots.forEach((r, i) => {
+            this.assertLocal(r);
             const state = states[i]!;
             r.type = state.type;
             r.empty = [...state.empty];
@@ -152,20 +156,47 @@ export class PlaceEnvironment implements RootEnds {
             r.callsOnce = state.callsOnce;
         });
     }
-    env(globals: ReadonlyMap<string, Scheme>): Env {
-        return new Map(
-            [...globals].map(([name, scheme]) => {
-                const b = { ...this.freshBinding(scheme.body), scheme };
-                this.declare(
-                    b,
-                    name,
-                    undefined,
-                    'global',
-                    this.builder.context.definitions?.get(name) ?? `native/${name}`,
-                );
-                return [name, b];
-            }),
-        );
+    /** The outermost scope of a body: no locals, and `values` as its globals. */
+    env(values: ImportTable): Env {
+        const bindings = new Map<string, Binding>();
+        return new Env({
+            get: (name) => {
+                const known = bindings.get(name);
+                if (known) return known;
+                const imported = values.get(name);
+                if (!imported) return undefined;
+                const b = this.globalBinding(name, imported.scheme, values.definition(name));
+                this.globalRoots.add(b.root);
+                bindings.set(name, b);
+                return b;
+            },
+            has: (name) => values.has(name),
+            names: () => values.published.keys(),
+        });
+    }
+    /** A binding of `name` to `scheme`, which is declared by its first use: see `use`. */
+    globalBinding(name: string, scheme: Scheme, definition: string): Binding {
+        return { ...this.freshBinding(scheme.body), scheme, global: { name, definition } };
+    }
+    /**
+     * Record that `node` names `b`. This is the only way anything in the elaboration refers to
+     * a global, so one that is looked up but not used, as a method the checker considers may be,
+     * is not listed there.
+     */
+    use(node: object, b: Binding, mode: 'value' | 'lens'): void {
+        if (b.id === undefined && b.global)
+            this.declare(b, b.global.name, undefined, 'global', b.global.definition);
+        this.bindings.set(node, b);
+        this.builder.uses.push({ node: this.builder.node(node), binding: b.id!, mode });
+    }
+    /**
+     * Refuse to change the place of a global, which nothing may do: every write, move and loan
+     * on a place refuses a binding with a scheme before it gets here, and no lens reaches one.
+     * Reaching this is a checker bug, so it is not a diagnostic.
+     */
+    assertLocal(root: Root): void {
+        if (this.globalRoots.has(root))
+            throw new Error('Internal error: a global place was changed as if it were local');
     }
     declare(
         b: Binding,
@@ -211,7 +242,15 @@ export class PlaceEnvironment implements RootEnds {
         };
     }
     states(env: Env): RawState[] {
-        return [...new Set([...env.values()].filter((b) => !b.scheme).map((b) => b.root))]
+        return [
+            ...new Set(
+                env
+                    .locals()
+                    .map(([, b]) => b)
+                    .filter((b) => !b.scheme)
+                    .map((b) => b.root),
+            ),
+        ]
             .filter((r) => r.place)
             .map((r) => this.state(r));
     }
@@ -384,6 +423,7 @@ export class PlaceEnvironment implements RootEnds {
                 loc,
                 'Reusable definitions cannot be lens targets',
             );
+        this.assertLocal(b.root);
         b.root.callsOnce = undefined;
         b.root.type = this.replaceAt(b.root.type, b.path, value, loc);
         const revisionPath = JSON.stringify(b.path);
@@ -400,6 +440,7 @@ export class PlaceEnvironment implements RootEnds {
     }
     /** A lens names `id`, at `root`: a plain binding is from here on storage that is lent. */
     lend(root: Root, id: Id): void {
+        this.assertLocal(root);
         if (id.shared === undefined) return;
         this.markShared(root, {
             name: id.shared,
@@ -411,11 +452,13 @@ export class PlaceEnvironment implements RootEnds {
      * shared, so is what it views.
      */
     viewOf(root: Root, readOnly: ReadOnly | null | undefined, owners: readonly Binding[]): void {
+        this.assertLocal(root);
         root.readOnly = readOnly ?? undefined;
         if (readOnly && owners.length && owners.every((b) => b.root.shared))
             this.markShared(root, readOnly);
     }
     private markShared(root: Root, readOnly: ReadOnly): void {
+        this.assertLocal(root);
         root.shared = true;
         root.readOnly = readOnly;
         this.builder.shared.add(root.place!);

@@ -22,7 +22,7 @@ const setup = () => {
             rest,
             0,
         );
-    const show = (t: Ty) => printScheme(s.generalize(t, []));
+    const show = (t: Ty) => printScheme(s.generalize(t));
     return { s, row, open, show };
 };
 const code = (run: () => unknown) => {
@@ -121,7 +121,7 @@ describe('row unification', () => {
         const { s, row, open } = setup();
         const r = row();
         const m = open(r, ['name', int]);
-        const scheme = s.generalize(fn([plain(m)], plain(r)), []);
+        const scheme = s.generalize(fn([plain(m)], plain(r)));
         expect(scheme.rows).toEqual([{ parameter: 0, lacks: ['name'] }]);
         const use = () => (s.instantiate(scheme) as Ty & { tag: 'fn' }).result;
         const first = (use() as { tag: 'plain'; value: Ty }).value,

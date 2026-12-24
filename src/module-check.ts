@@ -371,8 +371,17 @@ function nameDefinitions(
     analysis: UnitAnalysis,
     report: Reporter,
 ): { elaborations: AnalysisDefinition[]; analysis: UnitAnalysis } {
-    const named = (definition: AnalysisDefinition) =>
-        nameDefinition(definition, report, program.graph.sources, program.keyer);
+    // Everything a name depends on is fixed for this analysis: its reporter, the sources and the
+    // keyer. So a definition that several tests share is named once, and the copy is shared.
+    const shown = new WeakMap<AnalysisDefinition, AnalysisDefinition>();
+    const named = (definition: AnalysisDefinition): AnalysisDefinition => {
+        let result = shown.get(definition);
+        if (!result) {
+            result = nameDefinition(definition, report, program.graph.sources, program.keyer);
+            shown.set(definition, result);
+        }
+        return result;
+    };
     return {
         elaborations: analysis.executable.map(named),
         analysis: {

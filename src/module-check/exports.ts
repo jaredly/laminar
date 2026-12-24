@@ -6,7 +6,7 @@ import type { Diagnostic } from '../diagnostics.ts';
 import type { CheckedInterface } from '../frontend/check.ts';
 import { decodeDeclarationIdentity, declarationIdentity } from '../frontend/identity.ts';
 import { preludeTypes } from '../frontend/builtins.ts';
-import { Inferencer, type TypeDefinition } from '../frontend/infer.ts';
+import { Group, Inferencer, type TypeDefinition } from '../frontend/infer.ts';
 import type { Names } from '../frontend/impls.ts';
 import { schemaModuleId } from '../frontend/schema-library.ts';
 import { mapFlow, mapType, type Ty } from '../frontend/types.ts';
@@ -44,7 +44,7 @@ export function leakScope(
     own: CheckedInterface,
     types: ReadonlyMap<string, TypeDefinition>,
 ): LeakScope {
-    const aliases = new Inferencer(undefined, undefined, undefined, types, {
+    const aliases = new Inferencer(new Group({ types }), undefined, {
         aliasDefinitions: metadata.implementation.types,
     });
     return { values: own.values, types: own.types, aliases };

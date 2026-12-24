@@ -1,9 +1,11 @@
 // `UnitNames` records the first expansion of a file, which is what `rejects` blocks and reports use.
 import { describe, expect, it } from 'bun:test';
+import { isElaboration, type Elaboration } from '../src/frontend/elaborated.ts';
 import { declarationIdentity } from '../src/frontend/identity.ts';
 import { expandImpls } from '../src/frontend/impls.ts';
 import { TypeDiagnostic } from '../src/frontend/types.ts';
 import { UnitNames } from '../src/module-check/names.ts';
+import { analyzeProgram } from './module-check.ts';
 import { unitItems } from './unit-items.ts';
 
 const sourceId = '/app/main.lm';
@@ -72,5 +74,47 @@ describe('UnitNames', () => {
         const block = names.rejection().transform(expand(text));
         expect(block.errors).toEqual([]);
         expect([...block.names.values.keys()]).toEqual(['fst', own('f')]);
+    });
+});
+
+describe('display names of definitions that tests share', () => {
+    // One function, then `count` tests that each call it. Each test's elaborations start with the
+    // function, so it is named once for the file, and every test holds that one copy.
+    const program = (count: number) => {
+        const tests = Array.from(
+            { length: count },
+            (_, i) => `test "t${i}" {\n    let y = h(${i})\n    ()\n}\n`,
+        ).join('');
+        return analyzeProgram({
+            id: '/app/main.lm',
+            path: '/app/main.lm',
+            text: `fn h(x) { x + 1 }\n${tests}`,
+        });
+    };
+    /** The definitions each test runs with, in order: the function, then the test's own. */
+    const testsOf = (count: number): Elaboration[][] => {
+        const checked = program(count);
+        expect(checked.diagnostics).toEqual([]);
+        return checked.analyses.get(checked.graph.root)!.tests.map((test) => {
+            if (!('elaborations' in test)) throw Error('Unexpected rejects block');
+            return test.elaborations.map((definition) => {
+                if (!isElaboration(definition)) throw Error('Unexpected recovery');
+                return definition;
+            });
+        });
+    };
+
+    it('names a shared definition once, for every test that uses it', () => {
+        const elaborations = testsOf(4);
+        const first = elaborations[0]![0]!;
+        expect(elaborations.every((list) => list[0] === first)).toBe(true);
+        expect(first.bindings.some((b) => b.displayName === 'h')).toBe(true);
+    });
+
+    it('gives a shared definition the same names as a program with one test', () => {
+        const shownBy = (elaboration: Elaboration) =>
+            elaboration.bindings.map((b) => [b.name, b.displayName]);
+        const alone = testsOf(1)[0]![0]!;
+        for (const list of testsOf(4)) expect(shownBy(list[0]!)).toEqual(shownBy(alone));
     });
 });

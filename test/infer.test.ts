@@ -59,17 +59,18 @@ describe('unification', () => {
         const c = s.fresh();
         expect(() => s.unify(c, fn([plain(c)], plain(c)), 9)).toThrow(TypeDiagnostic);
     });
-    it('freshens only quantified variables', () => {
+    it('quantifies every free variable of the type, and freshens each instance', () => {
         const s = new Solver(),
             a = s.fresh(),
             b = s.fresh();
-        const scheme = s.generalize(tuple(a, b), [{ quantified: [], body: b }]);
-        expect(scheme.quantified).toHaveLength(1);
+        const scheme = s.generalize(tuple(a, b));
+        expect(scheme.quantified).toHaveLength(2);
         const one = s.instantiate(scheme),
             two = s.instantiate(scheme);
         s.unify(one, tuple(con('Float'), con('Bool')), 0);
         s.unify(two, tuple(con('String'), con('Bool')), 0);
-        expect(printType(s.resolve(b))).toBe('Bool');
+        expect(s.resolve(a).tag).toBe('meta');
+        expect(s.resolve(b).tag).toBe('meta');
     });
 });
 

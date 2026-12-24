@@ -93,7 +93,7 @@ describe('replaceable flag', () => {
     it('generalizes and instantiates an unresolved flag', () => {
         const s = new Solver();
         const flag = s.fresh();
-        const scheme = s.generalize(fn([flow(number, number, flag)], plain(number)), []);
+        const scheme = s.generalize(fn([flow(number, number, flag)], plain(number)));
         expect(scheme.quantified.length).toBe(1);
         const one = s.instantiate(scheme);
         const two = s.instantiate(scheme);
@@ -108,7 +108,7 @@ describe('replaceable flag', () => {
         const s = new Solver();
         const flag = s.fresh();
         s.unify(flag, FIXED, 0);
-        const scheme = s.generalize(fn([plain(number)], flow(number, number, flag)), []);
+        const scheme = s.generalize(fn([plain(number)], flow(number, number, flag)));
         expect(scheme.quantified.length).toBe(0);
         const t = s.instantiate(scheme);
         if (t.tag !== 'fn') throw new Error('Expected a function');

@@ -1,4 +1,4 @@
-import { Inferencer } from '../frontend/infer.ts';
+import { Group, Inferencer } from '../frontend/infer.ts';
 import type { CheckedInterface } from '../frontend/check.ts';
 import { preludeTypes } from '../frontend/builtins.ts';
 import { mapType } from '../frontend/types.ts';
@@ -17,7 +17,7 @@ export function retainedTypeAliases(
         ...(iface.implementation?.types ?? []),
         ...iface.types,
     ]);
-    const infer = new Inferencer(undefined, undefined, undefined, definitions);
+    const infer = new Inferencer(new Group({ types: definitions }));
     return [...iface.types].flatMap(([identity, definition]) => {
         if (definition.kind !== 'alias') return [];
         const body = infer.nominal.aliasBody(identity);
