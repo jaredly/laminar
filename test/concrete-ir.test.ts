@@ -1,4 +1,4 @@
-import { expect, it } from 'bun:test';
+import { expect, it, spyOn } from 'bun:test';
 import { typedProgram } from './backend/typed-program.ts';
 import { backendCorpus } from './backend/corpus.ts';
 import { specializeProgram } from '../src/specialize/specialize.ts';
@@ -510,4 +510,45 @@ it('independently rejects forged local known-callee provenance', () => {
     if (call.callee?.kind !== 'closure') throw Error('Missing known closure');
     call.callee = { ...call.callee, function: 'forged' };
     expect(() => verifyConcreteProgram(c)).toThrow('Call callee provenance changed');
+});
+
+it('hashes work in proportion to the size of the program', () => {
+    /** The text hashed to lower and verify a program of `n` groups of definitions of one size. */
+    const hashed = (n: number): number => {
+        const groups = Array.from({ length: n }, (_, k) => {
+            const i = k + 10;
+            return [
+                `type T${i} := [Leaf${i}(Int), Node${i}(T${i}, T${i})]`,
+                `fn apply${i}(f, x) { f(x) }`,
+                `fn sum${i}(t) { match t {`,
+                `    T${i}.Leaf${i}(v) -> apply${i}(fn (y) { y + 1 }, v)`,
+                `    T${i}.Node${i}(l, r) -> sum${i}(l) + sum${i}(r)`,
+                `} }`,
+            ].join('\n');
+        });
+        const calls = groups.map((_, k) => `sum${k + 10}(T${k + 10}.Leaf${k + 10}(1))`);
+        const program = typedProgram(`${groups.join('\n')}\n${calls.join(' + ')}`);
+        const semantic = specializeProgram(program, target, [
+            { unit: program.units.at(-1)!.id, arguments: [] },
+        ]);
+        const analysis = inferRepresentations(semantic);
+        let length = 0;
+        const encode = TextEncoder.prototype.encode;
+        const spy = spyOn(TextEncoder.prototype, 'encode').mockImplementation(function (
+            this: TextEncoder,
+            text?: string,
+        ) {
+            length += text?.length ?? 0;
+            return encode.call(this, text);
+        });
+        try {
+            lowerConcreteProgram(semantic, analysis);
+        } finally {
+            spy.mockRestore();
+        }
+        return length;
+    };
+    const [small, large] = [hashed(8), hashed(16)];
+    expect(small).toBeGreaterThan(0);
+    expect(large / small).toBeLessThan(2.5);
 });

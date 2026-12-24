@@ -1,3 +1,4 @@
+import { stableHash } from '../stable-hash.ts';
 import { verifyIR } from '../verification.ts';
 import { forwardingErrorRoutes } from '../optimized-ir/errors.ts';
 import { erasedCases } from '../lowering/erase-unions.ts';
@@ -214,19 +215,23 @@ export function lowerConcreteProgram(
         else if (t.tag === 'tuple') t.items.forEach(discoverType);
     };
     analysis.layouts.forEach((l) => discoverType(l.type));
-    const graphKey = JSON.stringify([
-        layoutDefinitionsKey(
-            relevantDefinitions(
-                analysis.layoutDefinitions,
-                analysis.layouts.map((l) => l.type),
+    // Names the whole program. Every code and wrapper key holds it, so it is hashed: with the full
+    // description in each key, lowering would cost references times program size.
+    const graphKey = stableHash(
+        JSON.stringify([
+            layoutDefinitionsKey(
+                relevantDefinitions(
+                    analysis.layoutDefinitions,
+                    analysis.layouts.map((l) => l.type),
+                ),
             ),
-        ),
-        analysis.variants.map((v) => v.key).sort(),
-        [...groups.values()]
-            .filter((g) => g.descriptor.kind === 'callable')
-            .map((g) => [g.key, [...g.contracts.keys()].sort()])
-            .sort((a, b) => (String(a[0]) < String(b[0]) ? -1 : 1)),
-    ]);
+            analysis.variants.map((v) => v.key).sort(),
+            [...groups.values()]
+                .filter((g) => g.descriptor.kind === 'callable')
+                .map((g) => [g.key, [...g.contracts.keys()].sort()])
+                .sort((a, b) => (String(a[0]) < String(b[0]) ? -1 : 1)),
+        ]),
+    );
     const codeName = (variant: string) =>
         concreteName('code', JSON.stringify([targetKey(semantic.target), graphKey, variant]));
     // Each discovered invocation belongs to the same concrete environment group wherever reified.

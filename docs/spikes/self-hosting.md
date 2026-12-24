@@ -2,6 +2,7 @@
 
 Status: research and recommendation (not an implementation plan)
 Date: 2026-12-24
+Update (2026-12-24): blocker 1, quadratic C emission, is fixed. Its section describes the state before.
 Base: `main` at `94bf3e7`. Intel Xeon 2.1 GHz, 4 cores, Linux; Bun 1.4.5, clang 18.1.3.
 
 Should the Laminar compiler be written in Laminar? The goal is a safer and faster compiler. This looks
@@ -92,7 +93,7 @@ Some of this safety is available now: a lookup helper that reports which key was
 
 ## What blocks it
 
-### 1. Emitting C is quadratic (small fix)
+### 1. Emitting C is quadratic (fixed)
 
 Time to run `emit --target native` on N copies of the type inferencer, one per module, without the cache:
 
@@ -108,9 +109,9 @@ Go and Wasm take about as long as C, since they share this stage. In `src/concre
 `wrapper` builds a key containing `graphKey`, which describes the whole program, and hashes it with SHA-256
 before checking whether the wrapper already exists. That was about half of the 348-line compile.
 
-The trial replaces `graphKey` with its hash, in the lowerer and in `verify-concrete.ts`. The resulting program ran and
-printed the same answer. The generated C differs in names and declaration order; I did not check it
-further or run the test suite on it.
+The fix replaces `graphKey` with its hash, in the lowerer and in `verify-concrete.ts`. A test in
+`test/concrete-ir.test.ts` counts the text hashed for a program and for one twice its size. That grew 3.8× before
+the fix, and grows 2.0× after it.
 
 ### 2. Compiling is still slow after that (complex)
 
@@ -213,7 +214,7 @@ Each step is useful if the work stops there. Only the last one commits to replac
 
 | Step | Work | Difficulty | Continue when |
 | --- | --- | --- | --- |
-| 1 | Fix the `graphKey` hashing and add a test that compile work grows linearly | simple | 1,380 lines emit in about 11 s, and doubling the program doubles the time |
+| 1 | **Done.** Fix the `graphKey` hashing and add a test that compile work grows linearly | simple | 1,380 lines emit in about 11 s, and doubling the program doubles the time |
 | 2 | Finish C loops; move values at last use | complex | Both crashing probes run in the default stack |
 | 3 | Reuse lowering and C output for unchanged modules | complex | A one-module edit to 1,380 lines rebuilds in under 5 s |
 | 4 | Add string access and building, then write maps, sets, growable vectors and sort in Laminar | mixed | The probes use the library with no loss of speed |
