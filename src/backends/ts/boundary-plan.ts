@@ -203,6 +203,11 @@ class ReferencePlans {
                           }
                         : { kind: 'union', fingerprint, cases: this.cases(shape.cases) };
                 break;
+            case 'fn':
+                // Validation refuses functions unless the internal `allowFunctionValues` gate is on.
+                throw Error(
+                    'Function types have no reference interface plan yet (docs/plans/ts-boundary-functions-plan.md, phase 2)',
+                );
             default:
                 plan = { kind: shape.tag, fingerprint };
         }

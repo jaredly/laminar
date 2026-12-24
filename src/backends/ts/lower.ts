@@ -1,4 +1,5 @@
 import { readOnlyLenses } from '../../typed-ir/read-only.ts';
+import { namesTaskNative, usesTasks } from '@/src/execution-behavior.ts';
 import { runtimeDefinition } from '@/src/runtime-services.ts';
 import { verifyIR } from '@/src/verification.ts';
 import { cleanupPermissions } from '@/src/optimized-ir/permissions.ts';
@@ -328,17 +329,7 @@ function emitOptimizedTs(optimized: OptimizedProgram, options: TsOptions): TsLow
     };
     const walk = (b: IRBlock): typeof b.instructions =>
         b.instructions.flatMap((i) => [i, ...nestedBlocks(i).flatMap(walk)]);
-    const taskNatives = new Set(nativeNamesInCategory('task'));
-    const detectsTasks = program.units.some((u) =>
-        [...walk(u.entry), ...u.functions.flatMap((f) => walk(f.body))].some(
-            (i) =>
-                (i.op === 'call' && i.detached) ||
-                ((i.op === 'global' || i.op === 'native') &&
-                    runtimeDefinition(program, i.instance.definition).startsWith('native/') &&
-                    taskNatives.has(runtimeDefinition(program, i.instance.definition).slice(7))),
-        ),
-    );
-    const suspending = options.suspending ?? detectsTasks;
+    const suspending = options.suspending ?? usesTasks(program);
     // Phase 3: a reader proven eligible by the TypeScript-specific analysis emits a direct
     // checked read instead of an element lens, tuple reconstruction and generic scalar copy.
     // Library/reference/host-module builds, exported definitions, debug, optimization-disabled
@@ -467,10 +458,7 @@ function emitOptimizedTs(optimized: OptimizedProgram, options: TsOptions): TsLow
         throw new BackendDiagnostic('ts-export', 'A library module cannot use JavaScript emission');
     // Diagnose unsupported services before rendering their channel/socket types.
     for (const i of reachable) {
-        const task =
-            (i.op === 'global' || i.op === 'native') &&
-            runtimeDefinition(program, i.instance.definition).startsWith('native/') &&
-            taskNatives.has(runtimeDefinition(program, i.instance.definition).slice(7));
+        const task = namesTaskNative(program, i);
         if ((i.op === 'call' && i.detached) || task) {
             if (!suspending)
                 throw new BackendDiagnostic(

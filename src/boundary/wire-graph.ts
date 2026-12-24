@@ -3,7 +3,7 @@
 // independent of how node ids are spelled.
 import type { WireShape, WireTypeId, WireTypeNode } from './types.ts';
 
-/** The node ids a shape refers to directly, in a fixed order (fields, payloads, element). */
+/** The node ids a shape refers to directly, in a fixed order (fields, payloads, element, signature). */
 export function wireChildren(shape: WireShape): readonly WireTypeId[] {
     switch (shape.tag) {
         case 'record':
@@ -15,6 +15,8 @@ export function wireChildren(shape: WireShape): readonly WireTypeId[] {
             return [shape.element];
         case 'tuple':
             return shape.items;
+        case 'fn':
+            return [...shape.parameters.map((parameter) => parameter.type), shape.result.type];
         default:
             return [];
     }
@@ -86,8 +88,9 @@ export function stronglyConnected(
 /**
  * Nodes with no finite value: a nominal cycle where every case of every union passes back through
  * the cycle (`type T := {next: T}`, `type U := [Only(U)]`). The least fixed point of "a value
- * exists": scalars, resources, opaque values and lists or vectors (the empty one) always have one, a
- * record needs a value for every field, a tuple for every item, a union for one of its cases.
+ * exists": scalars, resources, opaque values, functions (one exists whatever its call returns) and
+ * lists or vectors (the empty one) always have one, a record needs a value for every field, a tuple
+ * for every item, a union for one of its cases.
  */
 export function uninhabitedNodes(nodes: ReadonlyMap<WireTypeId, WireTypeNode>): Set<WireTypeId> {
     const inhabited = new Set<WireTypeId>();

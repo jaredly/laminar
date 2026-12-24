@@ -278,6 +278,12 @@ export type BoundarySpec = {
      * rejection on any profile (tests of the gate).
      */
     allowNominalSums?: boolean;
+    /**
+     * Internal gate (docs/plans/ts-boundary-functions-plan.md, phase 1): accept function types on
+     * the reference interface (ABI 3). Off by default until phase 2 can print their TypeScript
+     * types and removes this flag. It never affects another ABI, which has no function values.
+     */
+    allowFunctionValues?: boolean;
 };
 
 /** Fixed outcome status values from the plan. */
@@ -499,7 +505,27 @@ export type WireShape =
      * the value but publishes no layout, exactly as a Laminar program cannot see inside it. The
      * identity is the nominal name with its concrete type arguments.
      */
-    | { tag: 'opaque'; nominalId: string };
+    | { tag: 'opaque'; nominalId: string }
+    /**
+     * A function, which crosses as itself (docs/plans/ts-boundary-functions-plan.md). The shape is
+     * its whole calling convention: it throws nothing, needs nothing and is never `linear`, because
+     * validation refuses those before a node exists.
+     */
+    | WireFunctionShape;
+
+export type WireFunctionShape = {
+    tag: 'fn';
+    /** `once`: the holder may call it at most once, or drop it. */
+    kind: 'reusable' | 'once';
+    /** Every effect a call may perform, as canonical identities in code point order. */
+    effects: readonly string[];
+    /** A `borrowed` parameter is a call-scoped `mut ~T`, whose `type` is `T`. */
+    parameters: readonly WireFunctionPosition[];
+    /** Never `borrowed`: a lens result is refused. */
+    result: WireFunctionPosition;
+};
+
+export type WireFunctionPosition = { ownership: ParameterOwnership; type: WireTypeId };
 
 export type WireTypeNode = { id: WireTypeId; shape: WireShape };
 

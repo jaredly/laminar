@@ -1,6 +1,6 @@
 # Functions across the TypeScript boundary
 
-Status: not started. Written 2026-12-24 against `d03808b0`.
+Status: phase 1 complete (behind an internal flag); phases 2 to 4 not started. Written 2026-12-24 against `d03808b0`.
 
 ## Goal
 
@@ -78,7 +78,7 @@ Phase 4 writes that down and phase 3 tests it.
 
 ## Phases
 
-### Phase 1: validate and describe function types (complex)
+### Phase 1: validate and describe function types (complex) — complete
 
 - Add a `fn` shape to `WireShape` in `src/boundary/types.ts`: its kind (reusable or `once`), its effects, and
   the type and ownership of each parameter and the result.
@@ -95,6 +95,25 @@ Phase 4 writes that down and phase 3 tests it.
 **Done when** validator tests cover each accepted position and each rejection, C, Go and ABI 1/2 results are
 unchanged, and golden fingerprints are unchanged. Keep acceptance behind an internal policy flag until
 phase 2 can print the types.
+
+**As built**, for the later phases:
+
+- The flag is `BoundarySpec.allowFunctionValues` (off by default). Phase 2 removes it there and in
+  `TransferPolicy`, and replaces the `fn` case that throws in `ReferencePlans.plan`
+  (`src/backends/ts/boundary-plan.ts`).
+- `WireFunctionShape` holds `kind`, `effects`, `parameters` and `result`; each position is an
+  `{ownership, type}`, and a `mut ~T` parameter is `borrowed` with `T` as its type.
+- Codes: `boundary/function-linear`, `boundary/function-throws`, `boundary/function-effects` (an open row),
+  `boundary/hidden-effects` (decision 8's hosted operations), `boundary/unsupported-needs`,
+  `boundary/unresolved-parameter`, `boundary/lens` and `boundary/suspending`.
+- A function in a parameter must state its effects (`={![]}>` for none). `={}>` leaves them open, because
+  anything may be passed. A returned function may leave them to inference.
+- Decision 6 and the TypeScript backend share `usesTasks` (`src/execution-behavior.ts`), which looks at every
+  unit, reachable or not.
+- `typeKey` ignores a function's kind, effects and ownership, so nominals over function types are identified
+  by `boundaryTypeKey` (`src/boundary/function-types.ts`). Opaque types keep `typeKey`.
+- Only hosted operations are checked for hidden effects, as decision 8 says. A function the host supplies as a
+  value, whose own parameter is a function with effects it does not declare, is not.
 
 ### Phase 2: generate the TypeScript declarations (simple)
 

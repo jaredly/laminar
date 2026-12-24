@@ -39,6 +39,8 @@ export type {
     ValidatedOperation,
     ValidatedWrapper,
     Validation,
+    WireFunctionPosition,
+    WireFunctionShape,
     WireShape,
     WireSignature,
     WireTypeGraph,
