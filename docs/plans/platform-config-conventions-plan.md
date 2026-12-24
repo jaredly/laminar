@@ -17,7 +17,7 @@ The repo's 22 manifests hold 55 adapters, and those adapters hold 362 hand-writt
   authors patch around them: `Diag.error` is `diagError`, `Timer.cancel` is `cancelTimer`,
   `Env.get` is `envGet`, and `sqlite` prefixes its C names but not its TypeScript ones.
 - **You cannot guess the name.** Reading `Console.print` in a `.lm` file does not tell you what to
-  search for in a host. You have to go through the manifest, once per adapter.
+  search for in a host, because authors add the module name or not as they please.
 - **Adding an operation means editing the manifest** once per adapter, for no added information.
 - **Custom names buy nothing.** A binding cannot point straight at an existing library function:
   the function must use Laminar's generated calling convention (in C, a context argument and an
@@ -69,26 +69,33 @@ An adapter says only what is unusual about it. `game-2d` has a real choice to st
 
 ## Design decisions
 
-### 1. One naming rule: the Laminar name, with `.` replaced by `_`
+### 1. The name is the module plus the operation, in each language's own casing
 
-| Laminar | C | Go | TypeScript, direct Wasm |
+| Laminar | C (`snake_case`) | Go (`PascalCase`) | TypeScript, direct Wasm (`camelCase`) |
 | --- | --- | --- | --- |
-| `Console.print` (hosted) | `Console_print` | `Console_print` | `Console_print` |
-| `Stmt.columnText` (hosted) | `Stmt_columnText` | `Stmt_columnText` | `Stmt_columnText` |
-| `platformRun` (entry) | `platformRun` | `PlatformRun` | `platformRun` |
+| `Console.print` (hosted) | `console_print` | `ConsolePrint` | `consolePrint` |
+| `Stmt.columnText` (hosted) | `stmt_column_text` | `StmtColumnText` | `stmtColumnText` |
+| `Random.nextU32` (hosted) | `random_next_u32` | `RandomNextU32` | `randomNextU32` |
+| `platformRun` (entry) | `platform_run` | `PlatformRun` | `platformRun` |
 
-- The only per-target adjustment is that Go upper-cases the first letter, because Go must export the
-  name. Module names already start with a capital, so this only affects entries.
-- The module is always included. Names are then unique without author effort, and searching for
-  `Console_print` finds every implementation.
-- Rejected: idiomatic casing per target (`host_console_print`, `ConsolePrint`, `consolePrint`). It
-  reads better to a linter, but needs three case conversions, and two Laminar names can convert to
-  the same foreign name.
-- Rejected: the bare operation name (`print`). It looks nicest until two modules share a name, and
-  then adding an operation breaks an existing one.
+- The rule splits the qualified name into words at `.`, `_` and case changes, then joins them. A run
+  of capitals is one word, so `Http.readHTTPBody` is `http_read_http_body`, `HttpReadHTTPBody` and
+  `httpReadHTTPBody`. Go and TypeScript keep the capitals inside later words.
+- The module is always included, so two modules can share an operation name (`Db.close`,
+  `File.close`) without the author disambiguating.
+- There is no `host_` or `app_` prefix in C. Hosted operations are fields of the `lm_host` table, not
+  global symbols, and the module name already gives context.
+- Different Laminar names can still convert to one foreign name: `Db.fooBar` and `DbFoo.bar`, or
+  `A.fooBar` and `A.foo_bar`. That is an error naming both declarations, never a silent rename. The
+  check covers entries too. None of the bindings in the 22 current manifests clash or hit a
+  reserved name under this rule.
+- Rejected: `Console_print` in every language. It is easier to search for, but goes against each
+  language's naming style.
+- Rejected: the bare operation name (`print`). When two modules share a name, adding an operation
+  breaks an existing one.
 - Unchanged: ABI 3 hosts that use `createHostOperations`, and playground hosts, already key
   operations by the Laminar name (`'Console.print'`).
-- Generated type names follow from the symbol through the existing code: `lm_Console_print_outcome`
+- Generated type names follow from the symbol through the existing code: `lm_console_print_outcome`
   in C, `LmConsolePrintOutcome` in Go and TypeScript.
 
 ### 2. No override
@@ -164,7 +171,8 @@ format, so the plan can stop after phase 3 and still deliver the main request.
   implementation of the rule.
 - In `deriveBindings` (`src/platform/bindings.ts`), derive symbols when an adapter omits
   `operations` or `exports`. Keep the explicit tables working until phase 3.
-- Check derived names with the existing `symbolProblem` rules. Report `platform/foreign-name` at the
+- Check derived names with the existing `symbolProblem` rules, and check for clashes within an
+  adapter. Report `platform/foreign-name` at the
   `hosted` declaration (`HostedOperation.loc`) or at the manifest for an entry. Add `main` to the
   names reserved for C, since the host defines it.
 - Use the same function in `playgroundHosted` (`web/platform.ts`), which reads `adapter.operations`
@@ -175,11 +183,12 @@ format, so the plan can stop after phase 3 and still deliver the main request.
   definition name. This is not a manifest feature.
 - **Report missing operations in ABI 1/2 TypeScript.** Today a missing function fails only when it is
   called, with `f is not a function`. Generate a check in `src/backends/ts/lower.ts` that names
-  every missing function (``the host does not export `Console_print` ``). Run it at the first entry
+  every missing function (``the host does not export `consolePrint` for `Console.print` ``). Run it at the first entry
   call, not at import: host modules import `program.js` back, so their exports may not be
   initialized yet. ABI 3 and direct Wasm already check, and C and Go fail to compile.
 
-Tests: the naming rule for each profile, nested `impl` names, rejected names and their locations, a
+Tests: the naming rule for each profile (digits, runs of capitals, underscores), nested `impl` names,
+clashing and reserved names with their locations, a
 missing ts-node operation, and a default-platform application that defines `laminarDefaultRun`.
 
 ### Phase 2: rename the hosts (simple, long)
@@ -189,12 +198,11 @@ For each package, delete `operations` and `exports` and rename its host code in 
 - the packages under `examples/platforms/`, plus `test/platforms/phase6-stage0/pf`;
 - the default platform (`src/default-platform.ts`, `src/default-platform-hosts.ts`);
 - manifests and hosts built inside tests, chiefly `test/platforms/test-host.ts`,
-  `test/wasm/platform.test.ts`, `test/web-*.test.ts` and `test/boundary/*`. `test-host.ts` names its
-  entry `__entry`, which is not a valid derived C or Go name, so rename it;
+  `test/wasm/platform.test.ts`, `test/web-*.test.ts` and `test/boundary/*`;
 - `bench/tea-ui-arms.ts`, which edits `adapter.exports`.
 
 C and Go hosts also use generated names that follow the symbol (`lm_print_outcome` becomes
-`lm_Console_print_outcome`), including union aliases and `LM_..._TAG_...` constants. Take the new
+`lm_console_print_outcome`), including union aliases and `LM_..._TAG_...` constants. Take the new
 spellings from the generated bindings. Run `bun run web:platforms` afterwards.
 
 ### Phase 3: remove the tables (simple)
