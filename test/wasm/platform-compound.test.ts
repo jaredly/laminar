@@ -205,8 +205,8 @@ const ROW = '{name: String, tags: Vector(String), point: {x: Int, y: Float}, ok:
 const PICK = '[Found(String), Missing]';
 const PAIR = '[Pair(String, Int), None]';
 
-const HOST_MODULE = `type HostError = [Broken(String), Listed(Vector(String)), Plain]
-type Lookup := {}
+const HOST_MODULE = `alias HostError = [Broken(String), Listed(Vector(String)), Plain]
+type Lookup = {}
 impl Lookup {
     echoRow :: (mut ${ROW}) => mut ${ROW}
     fn echoRow(mut value) { value }
@@ -584,8 +584,8 @@ const LIST_EXPORTS = [
     'run_failing',
 ];
 
-const LIST_MODULE = `type HostError = [Broken(String), Listed(Vector(String))]
-type Lookup := {}
+const LIST_MODULE = `alias HostError = [Broken(String), Listed(Vector(String))]
+type Lookup = {}
 impl Lookup {
     rows :: (mut Int) => mut List(${LIST_ROW})
     fn rows(mut n) { [] }
@@ -840,15 +840,15 @@ const NOMINAL_EXPORTS = [
     'run_reflect',
     'run_failing',
 ];
-const NOMINAL_MODULE = `type HostError = [Bad(Lookup.Point), Plain]
-type Lookup := {}
+const NOMINAL_MODULE = `alias HostError = [Bad(Lookup.Point), Plain]
+type Lookup = {}
 impl Lookup {
-    type Point := {x: Int, y: Int}
-    type One := {only: String}
-    type Unit := {}
-    type Shape := [Circle(Int), Rect(Point, Point), Empty]
-    type Solo := [Only(Int)]
-    type Boxed := {point: Point, shape: Shape, names: List(One), unit: Unit, solo: Solo}
+    type Point = {x: Int, y: Int}
+    type One = {only: String}
+    type Unit = {}
+    type Shape = [Circle(Int), Rect(Point, Point), Empty]
+    type Solo = [Only(Int)]
+    type Boxed = {point: Point, shape: Shape, names: List(One), unit: Unit, solo: Solo}
     reflect :: (mut Boxed) => mut Boxed
     fn reflect(mut value) { value }
     failing :: (mut Int) ={HostError}> mut Point
@@ -1042,16 +1042,16 @@ const RECURSIVE_EXPORTS = [
     'run_reflect',
     'run_failing',
 ];
-const RECURSIVE_MODULE = `type HostError = [Broken(String), Bad(Lookup.Tree)]
-type Lookup := {}
+const RECURSIVE_MODULE = `alias HostError = [Broken(String), Bad(Lookup.Tree)]
+type Lookup = {}
 impl Lookup {
-    type Tree := [Leaf(Int), Branch(List(Tree))]
-    type Chain := [End, Link(Int, Chain)]
-    type A := [X(Int), Y(B)]
-    type B := [Z, W(A)]
-    type Msg := [Add(String), Done, Remove(Int)]
-    type Node(m) := [Text(String), Column(List(Node(m))), Button(String, m)]
-    type Rose := {value: Int, kids: List(Rose)}
+    type Tree = [Leaf(Int), Branch(List(Tree))]
+    type Chain = [End, Link(Int, Chain)]
+    type A = [X(Int), Y(B)]
+    type B = [Z, W(A)]
+    type Msg = [Add(String), Done, Remove(Int)]
+    type Node(m) = [Text(String), Column(List(Node(m))), Button(String, m)]
+    type Rose = {value: Int, kids: List(Rose)}
     reflect :: (mut Tree) => mut Tree
     fn reflect(mut t) { t }
     failing :: (mut Int) ={HostError}> mut Tree

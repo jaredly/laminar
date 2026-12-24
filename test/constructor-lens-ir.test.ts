@@ -107,7 +107,7 @@ describe('executing constructor lenses', () => {
     });
     it('keeps a single-constructor lens replaceable', () => {
         expect(
-            run(`type Box(a) := [Box(a)]
+            run(`type Box(a) = [Box(a)]
 fn bx(mut ~a) ~{Box.Box(a)}
 {
     let mut x = 1

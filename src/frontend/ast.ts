@@ -140,7 +140,7 @@ export type TypeDecl =
           linear?: boolean;
           opaque?: boolean;
       }
-    /** `type Name := Backing`: a new type that wraps its backing type. */
+    /** `type Name = Backing`: a new type that wraps its backing type. */
     | {
           type: 'nominal';
           name: Id;
@@ -707,10 +707,10 @@ export type LensPart = { loc: Loc; end?: Loc } & (
     | { kind: 'args'; args: Lens[] }
 );
 
-/** A token of `if c then a else b`: the keywords, operators and operands in source order. */
+/** A token of an `if` condition, its branches, or an infix run: keywords, operators and operands. */
 export type IfPart = { loc: Loc; end?: Loc } & (
-    | { kind: 'then' | 'else' | 'not' | 'if' | 'throw' }
+    | { kind: 'else' | 'not' | 'if' }
     | { kind: 'op'; op: Op }
-    /** `braced` is written as a `{...}`, which an `if` without `then` takes as a block. */
+    /** `braced` is written as a `{...}`, which an `if` takes as a branch block. */
     | { kind: 'value'; value: Linear; braced?: boolean }
 );

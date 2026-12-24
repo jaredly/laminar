@@ -1187,7 +1187,7 @@ entry =
 
 exports[`printed linear IR writing a field of a wrapped record 1`] = `
 "
-type Point := {x: Int, y: Int}
+type Point = {x: Int, y: Int}
 {
     let p = Point.{x: 1, y: 2}
     p.x := p.x + dup(~p.y)
@@ -1206,8 +1206,8 @@ entry =
 
 exports[`printed linear IR reading through nested wrappers 1`] = `
 "
-type Point := {x: Int, y: Int}
-type Line := {from: Point, to: Point}
+type Point = {x: Int, y: Int}
+type Line = {from: Point, to: Point}
 sum :: (Line) => Int
 fn sum(l) {
     l.from.x + l.to.y
@@ -1233,8 +1233,8 @@ entry =
 
 exports[`printed linear IR a lens through nested wrappers 1`] = `
 "
-type Point := {x: Int, y: Int}
-type Line := {from: Point, to: Point}
+type Point = {x: Int, y: Int}
+type Line = {from: Point, to: Point}
 fn inc(~x) {x := x + 1}
 go :: (~Line) => ()
 fn go(~l) {
@@ -1268,7 +1268,7 @@ entry =
 
 exports[`printed linear IR a record pattern matching a wrapper 1`] = `
 "
-type Point := {x: Int, y: Int}
+type Point = {x: Int, y: Int}
 sum :: (Point) => Int
 fn sum(p) {
     match p {
@@ -1289,7 +1289,7 @@ entry =
 
 exports[`printed linear IR updating what a wrapper holds, and wrapping it again 1`] = `
 "
-type Point := {x: Int, y: Int}
+type Point = {x: Int, y: Int}
 fn make() { Point.{x: 1, y: 2} }
 Point.{...make(), y = 7}
 ---
@@ -1306,7 +1306,7 @@ entry =
 
 exports[`printed linear IR assigning over a wrapper that is partly moved out 1`] = `
 "
-type Pair := {a: String, b: String}
+type Pair = {a: String, b: String}
 {
     let p = Pair.{a: "a", b: "b"}
     let a = p.a
@@ -1325,7 +1325,7 @@ entry =
 
 exports[`printed linear IR a match that updates a wrapper in both arms, in different ways 1`] = `
 "
-type Point := {x: Int, y: Int}
+type Point = {x: Int, y: Int}
 fn change(c) {
     let p = Point.{x: 1, y: 2}
     match c {
@@ -1526,7 +1526,7 @@ entry =
 
 exports[`printed linear IR choosing by a constructor 1`] = `
 "
-type Side := [Left, Right]
+type Side = [Left, Right]
 fn f(side, ~(a, b)) ~(match side {
     Left -> a
     Right -> b
@@ -2163,7 +2163,7 @@ entry =
 
 exports[`printed linear IR a constructor lens 1`] = `
 "
-type Count := Int
+type Count = Int
 fn reset(~c) {
     c := Count.(0)
 }
@@ -2186,7 +2186,7 @@ entry =
 
 exports[`printed linear IR a constructor pattern on a lens parameter 1`] = `
 "
-type Count := Int
+type Count = Int
 bump :: (~Count) => ()
 fn bump(~Count.(n)) {
     n := n + 1

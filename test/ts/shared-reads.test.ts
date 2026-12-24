@@ -53,7 +53,7 @@ describe('shared reads alias', () => {
         const expected = (count * (count + 1)) / 2;
         const program = dual(`
 fn build(i: Int, acc: List(Int)): List(Int) {
-    if i <= 0 then { acc } else { build(i - 1, [i, ...acc]) }
+    if i <= 0 { acc } else { build(i - 1, [i, ...acc]) }
 }
 fn total(xs: List(Int), acc: Int): Int {
     match xs {

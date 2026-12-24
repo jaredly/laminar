@@ -18,8 +18,8 @@ import {
 import { detectTarget } from '../src/backend/host.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 
-const prelude = `type Box(a) := [Box(a)]
-type Job := () ={![]}> Vector(Int)
+const prelude = `type Box(a) = [Box(a)]
+type Job = () ={![]}> Vector(Int)
 `;
 const code = (source: string, pure = false) => {
     try {
@@ -76,7 +76,7 @@ describe('stateful closures cannot be shared', () => {
             // Dropping it would be safe, but only an exactly-once parameter is recognised.
             'a `mut` parameter that might not call it',
             `${counter}maybe(m)\n 0`,
-            'fn maybe(mut f) { if false then f() else [:1:] }\n',
+            'fn maybe(mut f) { if false { f() } else { [:1:] } }\n',
         ],
         ['a tuple that becomes plain', `${counter}let mut t = (m, 1)\n let p = t\n 0`, ''],
         ['a record that becomes plain', `${counter}let mut t = {f: m}\n let p = t\n 0`, ''],
@@ -101,7 +101,7 @@ describe('stateful closures cannot be shared', () => {
         expect(code(go(body))).toBe('shared-closure');
     });
     it.each([
-        ['a definition', `${counter}let mut r = if true then m else nine\n r()`],
+        ['a definition', `${counter}let mut r = if true { m } else { nine }\n r()`],
         [
             'a reusable closure',
             `${counter}let mut r = match true { true -> m\n false -> fn () { [:9:] } }\n r()`,
@@ -111,9 +111,9 @@ describe('stateful closures cannot be shared', () => {
     });
 });
 
-const pureTop = `type Box(a) := [Box(a)]
-type Job := (Int) ={![]}> Int
-type Wrap := Job
+const pureTop = `type Box(a) = [Box(a)]
+type Job = (Int) ={![]}> Int
+type Wrap = Job
 fn mk() {
  let v = [:0:]
  fn () { v }
@@ -182,7 +182,7 @@ describe('pure mode: the only functions a dependency holds are top-level ones', 
 describe('`array` copies its value', () => {
     it('so a linear one is refused', () => {
         const source =
-            'type linear H := Int\nfn go() {\n let mut a = Vector.array(2, H.(7))\n a\n}\ngo()';
+            'type linear H = Int\nfn go() {\n let mut a = Vector.array(2, H.(7))\n a\n}\ngo()';
         expect(code(source)).toBe('dup-linear');
     });
 });

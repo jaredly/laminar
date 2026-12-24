@@ -122,12 +122,12 @@ wire encoding of a `Vector(t)` (a `u32` count, then the elements) and the public
 depth. Resources are rejected at boundary validation by name (`boundary/wasm-wire-resource`, with
 `boundary/wasm-wire-unsupported` for anything else), including declarations the program never
 calls, rather than failing later during lowering; they belong to ABI 2.
-A nominal record (`type T := {...}`) is a one-case union box in the guest but crosses exactly like
+A nominal record (`type T = {...}`) is a one-case union box in the guest but crosses exactly like
 a structural record (a plain object keyed by field name, no discriminator); a nominal sum
-(`type T := [A, B(Int)]`) crosses as the ordinary `{ tag, items }` union. The declaration, not
+(`type T = [A, B(Int)]`) crosses as the ordinary `{ tag, items }` union. The declaration, not
 the layout, decides the shape: a one-case *sum* stays `{ tag, items }`.
 
-Recursive nominals (bridge version 3). A recursive nominal record or sum (`type Tree := [Leaf(Int),
+Recursive nominals (bridge version 3). A recursive nominal record or sum (`type Tree = [Leaf(Int),
 Branch(List(Tree))]`, mutual recursion, the generic `Node(m)` view) is a named definition in the
 private bridge: every position of it is a back-reference to the definition, so wire types stay
 finite and the guest and loader codecs recurse by name. The wire bytes are those of the

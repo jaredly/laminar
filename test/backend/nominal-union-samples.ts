@@ -1,5 +1,5 @@
 /**
- * `:=` types over unions: docs/plans/one-kind-of-union-plan.md. Types here share their tags,
+ * nominal types over unions: docs/plans/one-kind-of-union-plan.md. Types here share their tags,
  * with each other and with structural unions, since a case looked up by its tag alone would
  * pick the wrong type only then.
  */
@@ -8,7 +8,7 @@ const variant = (name: string, ...items: unknown[]) => ({ kind: 'variant', name,
 export const nominalUnionSamples = [
     {
         name: 'a recursive type with no signature',
-        source: `type Tree := [Leaf, Node(Tree, Int, Tree)]
+        source: `type Tree = [Leaf, Node(Tree, Int, Tree)]
 fn total(mut t) {
     match t {
         Tree.Leaf -> 0
@@ -20,8 +20,8 @@ total(Tree.Node(Tree.Node(Tree.Leaf, 1, Tree.Leaf), 2, Tree.Leaf))`,
     },
     {
         name: 'bare tags where the type is already known',
-        source: `type Tree := [Leaf, Node(Tree, Int, Tree)]
-type Side := [Left, Right]
+        source: `type Tree = [Leaf, Node(Tree, Int, Tree)]
+type Side = [Left, Right]
 mirror :: (mut Tree) => mut Tree
 fn mirror(mut t) {
     match t {
@@ -48,8 +48,8 @@ first(mirror(Tree.Node(Leaf, 1, Node(Leaf, 2, Leaf))), Left)`,
     {
         // `Leaf` and `Node` are tagged in another order, and hold other things, in each type.
         name: 'two types and a structural union with the same tags',
-        source: `type Tree := [Leaf, Node(Tree, Int)]
-type Rope := [Node(String), Leaf(Rope, Rope)]
+        source: `type Tree = [Leaf, Node(Tree, Int)]
+type Rope = [Node(String), Leaf(Rope, Rope)]
 fn depth(mut t) {
     match t {
         Tree.Leaf -> 0
@@ -58,7 +58,7 @@ fn depth(mut t) {
 }
 fn width(mut r) {
     match r {
-        mut Rope.Node(s) -> if s == "ab" then 2 else 3
+        mut Rope.Node(s) -> if s == "ab" { 2 } else { 3 }
         mut Rope.Leaf(a, b) -> width(a) + width(b)
     }
 }
@@ -77,8 +77,8 @@ fn loose(mut x) {
     },
     {
         name: 'values print by their tags',
-        source: `type A := [One(Int), Two]
-type B := [Two(Int), One]
+        source: `type A = [One(Int), Two]
+type B = [Two(Int), One]
 (A.One(1), A.Two, B.Two(2), B.One, One(true))`,
         expected: [
             variant('One', 1),
@@ -90,7 +90,7 @@ type B := [Two(Int), One]
     },
     {
         name: 'a parameterized type at two instances',
-        source: `type Stack(a) := [Empty, Push(a, Stack(a))]
+        source: `type Stack(a) = [Empty, Push(a, Stack(a))]
 fn height(mut s) {
     match s {
         Stack.Empty -> 0
@@ -105,8 +105,8 @@ fn height(mut s) {
     },
     {
         name: 'a payload that is a closed union, through an alias',
-        source: `type Mode = [Fast, Slow(Int)]
-type Job := [Idle, Run(Mode, Vector(Mode))]
+        source: `alias Mode = [Fast, Slow(Int)]
+type Job = [Idle, Run(Mode, Vector(Mode))]
 fn cost(mut m) {
     match m {
         Fast -> 1
@@ -124,7 +124,7 @@ fn total(mut j) {
     },
     {
         name: 'a borrowed match changes a recursive payload in place',
-        source: `type Chain := [End, Link(Int, Chain)]
+        source: `type Chain = [End, Link(Int, Chain)]
 fn bump(mut ~c) {
     match ~c {
         Chain.End -> ()
@@ -150,8 +150,8 @@ go(0)`,
     },
     {
         name: 'a payload type changes through a borrowed match',
-        source: `type Cell(a) := [Full(a), Void(Int)]
-type Pick := [Full(Bool)]
+        source: `type Cell(a) = [Full(a), Void(Int)]
+type Pick = [Full(Bool)]
 fn show(mut ~c) {
     match ~c {
         Cell.Full(v) -> {
@@ -174,7 +174,7 @@ fn go(mut n) {
     },
     {
         name: 'a one-case type replaced through its constructor lens',
-        source: `type Wrap := [Wrap(Int, Int)]
+        source: `type Wrap = [Wrap(Int, Int)]
 fn reset(mut ~w) {
     w := Wrap.Wrap(0, 0)
 }
@@ -189,11 +189,11 @@ go(5)`,
     },
 ];
 
-/** `:=` types over anything but a union. */
+/** nominal types over anything but a union. */
 export const wrapperSamples = [
     {
         name: 'a wrapper over a scalar',
-        source: `type UserId := Int
+        source: `type UserId = Int
 fn raw(mut u) {
     match u {
         mut UserId.(n) -> n
@@ -204,9 +204,9 @@ fn raw(mut u) {
     },
     {
         name: 'wrappers over a tuple, a parameter and unit',
-        source: `type Pair := (Int, String)
-type Box(a) := a
-type Marker := ()
+        source: `type Pair = (Int, String)
+type Box(a) = a
+type Marker = ()
 fn first(mut p) {
     let mut Pair.(n, _) = p
     n
@@ -221,8 +221,8 @@ fn open(mut b) {
     },
     {
         name: 'a wrapper over a record, built and matched with and without its name',
-        source: `type Point := {x: Float, y: Float}
-type Line := {from: Point, to: Point}
+        source: `type Point = {x: Float, y: Float}
+type Line = {from: Point, to: Point}
 shift :: (mut Point) => mut Point
 fn shift(mut p) {
     match p {
@@ -253,7 +253,7 @@ fn move(mut p) {
     },
     {
         name: 'an update gives a record, which can be wrapped again',
-        source: `type Point := {x: Float, y: Float}
+        source: `type Point = {x: Float, y: Float}
 fn raise(mut p) {
     match p {
         mut Point.(inner) -> Point.{...inner, y = 10.0}
@@ -266,7 +266,7 @@ match raise(Point.{x: 1.0, y: 2.0}) {
     },
     {
         name: 'a wrapper holding itself through a union',
-        source: `type Chain := {value: Int, next: [End, More(Chain)]}
+        source: `type Chain = {value: Int, next: [End, More(Chain)]}
 total :: (mut Chain) => mut Int
 fn total(mut c) {
     match c {
@@ -284,7 +284,7 @@ total(Chain.{value: 1, next: More({value: 2, next: End})})`,
     },
     {
         name: 'a lens through a wrapper is replaceable',
-        source: `type Count := Int
+        source: `type Count = Int
 fn reset(mut ~c) {
     c := Count.(0)
 }
@@ -298,8 +298,8 @@ go(5)`,
     },
     {
         name: 'a borrowed match changes what a wrapper and a wrapped record hold',
-        source: `type Id(a) := a
-type Named(a) := {name: a, uses: Int}
+        source: `type Id(a) = a
+type Named(a) = {name: a, uses: Int}
 fn stamp(mut ~i) {
     match ~i {
         Id.(v) -> {
@@ -334,7 +334,7 @@ export const linearWrapperSamples = [
         name: 'a channel of jobs held in a wrapper',
         // The C backend has no channels.
         backends: ['reference', 'go'],
-        source: `type Job := () ={![]}> mut Int
+        source: `type Job = () ={![]}> mut Int
 fn work(jobs, out) {
     match chanRecv(jobs) {
         mut Job.(run) -> chanSend(out, run())
@@ -352,7 +352,7 @@ fn work(jobs, out) {
     },
     {
         name: 'an owned lens over a linear wrapper',
-        source: `type linear Conn := Int
+        source: `type linear Conn = Int
 fn recordOutput(text) {try {print(text)} catch {IoError(_) -> ()}}
 fn finish(mut c) {
     match c {
@@ -380,12 +380,12 @@ fn own(own ~c) { read(~c) }
     },
 ];
 
-/** `...rest` on a `:=` type over a union binds a structural union of the cases left. */
+/** `...rest` on a nominal type over a union binds a structural union of the cases left. */
 export const nominalRestSamples = [
     {
         // The structural union is tagged in name order, not in the declared one.
         name: 'the rest of a nominal type is a structural union',
-        source: `type Shape := [Square(Int), Empty, Circle(Int), Box(Int, Int)]
+        source: `type Shape = [Square(Int), Empty, Circle(Int), Box(Int, Int)]
 fn small(mut s) {
     match s {
         mut Square(w) -> w
@@ -404,7 +404,7 @@ fn area(mut s) {
     },
     {
         name: 'a recursive type, only matched through its rest',
-        source: `type Tree := [Leaf, One(Int), Two(Tree, Tree)]
+        source: `type Tree = [Leaf, One(Int), Two(Tree, Tree)]
 fn total(mut t) {
     match t {
         mut Tree.Two(a, b) -> total(a) + total(b)
@@ -419,7 +419,7 @@ total(Tree.Two(Tree.One(4), Tree.Two(Tree.Leaf, Tree.One(5))))`,
     },
     {
         name: 'a rest of everything, and of nothing',
-        source: `type AB := [A(String), B]
+        source: `type AB = [A(String), B]
 all :: (mut AB) => mut String
 fn all(mut x) {
     match x {
@@ -441,7 +441,7 @@ fn none(mut x) {
     },
     {
         name: 'a parameterized type with a function, narrowed',
-        source: `type Step(a) := [Done(a), More(Int), Run(() ={![]}> mut Int)]
+        source: `type Step(a) = [Done(a), More(Int), Run(() ={![]}> mut Int)]
 fn finish(mut s) {
     match s {
         mut Step.Run(f) -> f()
@@ -460,12 +460,12 @@ const point = (x: number, y: number) => variant('Point', [x, y]);
 const line = (a: number, b: number, c: number, d: number) =>
     variant('Line', [point(a, b), point(c, d)]);
 /** Stored by value: neither backing type mentions a nominal type but `Line`'s. */
-const points = `type Point := {x: Float, y: Float}
-type Line := {from: Point, to: Point}
+const points = `type Point = {x: Float, y: Float}
+type Line = {from: Point, to: Point}
 `;
 const aLine = 'Line.{from: {x: 1.0, y: 2.0}, to: {x: 3.0, y: 4.0}}';
 /** Boxed, recursive through `Option`, and holding what is on the heap. */
-const chain = `type Node := {name: String, tags: Vector(String), next: Option(Node)}
+const chain = `type Node = {name: String, tags: Vector(String), next: Option(Node)}
 `;
 const aChain = `Node.{name: "a\${1}", tags: [:"x\${2}":], next: Some(Node.{name: "b\${3}", tags: [:"y\${4}":], next: None})}`;
 /** A \`Node\`'s fields are stored in name order. */
@@ -474,7 +474,7 @@ const some = (v: unknown) => variant('Some', v);
 const none = variant('None');
 const tail = node('b3', none, ['y4']);
 
-/** `.x` on a `:=` type over a record: a path into what the wrapper holds. */
+/** `.x` on a nominal type over a record: a path into what the wrapper holds. */
 export const recordFieldSamples = [
     {
         name: 'a borrowed match leaves the other fields of a record usable',
@@ -500,8 +500,8 @@ export const recordFieldSamples = [
     },
     {
         name: 'an alias of a field of a nominal record leaves its siblings usable',
-        source: `type Inner := {c: Option(String), d: String}
-type Outer := {a: Inner, b: String}
+        source: `type Inner = {c: Option(String), d: String}
+type Outer = {a: Inner, b: String}
 {
     let mut r = Outer.{a: Inner.{c: Some("c"), d: "d"}, b: "b"}
     {
@@ -587,7 +587,7 @@ fn ex(mut ~l) ~{
     },
     {
         name: 'a tuple of field lenses',
-        source: `type P := {a: String, b: String}
+        source: `type P = {a: String, b: String}
 {
     let mut p = P.{a: "a\${1}", b: "b\${2}"}
     (p.a, p.b) := (p.b, p.a)
@@ -634,8 +634,8 @@ count(${aChain})`,
     },
     {
         name: 'what is left of a record is dropped',
-        source: `type Inner := {a: String, b: String}
-type Outer := {i: Inner, c: Vector(String), more: List(Outer)}
+        source: `type Inner = {a: String, b: String}
+type Outer = {i: Inner, c: Vector(String), more: List(Outer)}
 {
     let mut o = Outer.{i: {a: "a\${1}", b: "b\${2}"}, c: [:"c\${3}":], more: []}
     let mut a = o.i.a
@@ -646,8 +646,8 @@ type Outer := {i: Inner, c: Vector(String), more: List(Outer)}
     },
     {
         name: 'assigning over a record partly moved out of',
-        source: `type P := {a: String, b: String}
-type Q := {p: P, c: String}
+        source: `type P = {a: String, b: String}
+type Q = {p: P, c: String}
 {
     let mut q = Q.{p: {a: "a\${1}", b: "b\${2}"}, c: "c\${3}"}
     let mut a = q.p.a
@@ -684,7 +684,7 @@ type Q := {p: P, c: String}
     },
     {
         name: 'branches that move different fields',
-        source: `type P := {a: String, b: String}
+        source: `type P = {a: String, b: String}
 f :: (mut Bool) => mut String
 fn f(mut c) {
     let mut p = P.{a: "a\${1}", b: "b\${2}"}
@@ -696,7 +696,7 @@ fn f(mut c) {
 g :: (mut Bool) => mut P
 fn g(mut c) {
     let mut p = P.{a: "a\${1}", b: "b\${2}"}
-    let mut x = if c then p.a else "other\${3}"
+    let mut x = if c { p.a } else { "other\${3}" }
     p := P.{a: x, b: "z\${4}"}
     p
 }
@@ -723,7 +723,7 @@ go()`,
     },
     {
         name: 'a throw that drops a record partly moved out of',
-        source: `${chain}fn boom() { if true then throw Bad("boom\${1}") else "x" }
+        source: `${chain}fn boom() { if true { throw Bad("boom\${1}") } else { "x" } }
 go :: () => mut String
 fn go() {
     try {
@@ -743,7 +743,7 @@ go()`,
         name: 'fields rewritten through a recursive lens parameter',
         source: `${chain}deepen :: (mut ~Node, mut Int) => mut ()
 fn deepen(mut ~n, mut i) {
-    if dup(~i) < 1 then () else {
+    if dup(~i) < 1 { () } else {
         let mut name = n.name
         n.name := "\${name}+"
         deepen(~n, i - 1)
@@ -758,7 +758,7 @@ fn deepen(mut ~n, mut i) {
     },
     {
         name: 'a borrowed match and a vector item under a field',
-        source: `type Bag := {items: Vector(String), counts: List(Int)}
+        source: `type Bag = {items: Vector(String), counts: List(Int)}
 fn bump(mut ~xs) {
     match ~xs {
         [] -> ()
@@ -782,8 +782,8 @@ fn bump(mut ~xs) {
     },
     {
         name: 'a borrowed match of a union of records reaches their fields',
-        source: `type P := {s: String, n: Int}
-type Shape := [Dot(P), Pair(P, P)]
+        source: `type P = {s: String, n: Int}
+type Shape = [Dot(P), Pair(P, P)]
 fn rename(mut ~s) {
     match ~s {
         Shape.Dot(p) -> p.s := "\${p.s}!"
@@ -808,9 +808,9 @@ fn rename(mut ~s) {
     },
     {
         name: 'a parameterized record at two instances, holding structural unions',
-        source: `type Box(a) := {v: a, w: [Some(a), Nope]}
-type S = Box([Fast(String)])
-type V = Box(Vector(String))
+        source: `type Box(a) = {v: a, w: [Some(a), Nope]}
+alias S = Box([Fast(String)])
+alias V = Box(Vector(String))
 turn :: (mut ~S) => mut ()
 fn turn(mut ~b) {
     let mut v = b.v
@@ -839,7 +839,7 @@ fn turnV(mut ~b) {
     },
     {
         name: 'a field holding a function is moved out and refilled',
-        source: `type H := {act: (mut Int) ={![]}> mut Int, name: String}
+        source: `type H = {act: (mut Int) ={![]}> mut Int, name: String}
 add :: (mut Int) => mut Int
 fn add(mut x) { x + 5 }
 times :: (mut Int) => mut Int
@@ -869,15 +869,15 @@ run(1)`.replace('name: "copy', 'name = "copy'),
     },
     {
         name: 'linear fields are moved out, refilled and spread',
-        source: `type linear Conn := Int
+        source: `type linear Conn = Int
 close :: (mut Conn) => mut String
 fn close(mut c) {
     match c {
         mut Conn.(fd) -> "shut \${fd}"
     }
 }
-type linear Session := {conn: Conn, name: String}
-type linear Pool := {first: Session, rest: Vector(String)}
+type linear Session = {conn: Conn, name: String}
+type linear Pool = {first: Session, rest: Vector(String)}
 go :: (Int) => mut String
 fn go(i) {
     let mut p = Pool.{first: Session.{conn: Conn.(i + 0), name: "n\${i}"}, rest: [:"r\${i}":]}

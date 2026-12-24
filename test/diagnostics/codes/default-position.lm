@@ -1,2 +1,2 @@
-type S = {a: Int = 5}
+alias S = {a: Int = 5}
 fn use(mut s: S) { s }

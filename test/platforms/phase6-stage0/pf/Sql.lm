@@ -1,4 +1,4 @@
-type Sql := []
+type Sql = []
 
 impl Sql {
     effect Open

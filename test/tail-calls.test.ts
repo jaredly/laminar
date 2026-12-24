@@ -32,7 +32,7 @@ const programs: Program[] = [
     {
         name: 'an accumulator',
         loops: 'sum',
-        source: (n) => `fn sum(n, acc) { if n == 0 then acc else sum(n - 1, acc + n) }
+        source: (n) => `fn sum(n, acc) { if n == 0 { acc } else { sum(n - 1, acc + n) } }
 {sum(${n}, 0)}`,
         expected: (n) => (n * (n + 1)) / 2,
     },
@@ -42,7 +42,7 @@ const programs: Program[] = [
         loops: 'permute',
         source: (
             n,
-        ) => `fn permute(n, a, b, c) { if n == 0 then (a, b, c) else permute(n - 1, c, a, b) }
+        ) => `fn permute(n, a, b, c) { if n == 0 { (a, b, c) } else { permute(n - 1, c, a, b) } }
 {permute(${n}, 1, 2, 3)}`,
         expected: (n) =>
             [
@@ -54,7 +54,9 @@ const programs: Program[] = [
     {
         name: 'owned arguments that trade places',
         loops: 'trade',
-        source: (n) => `fn trade(n, mut a, mut b) { if n == 0 then (a, b) else trade(n - 1, b, a) }
+        source: (
+            n,
+        ) => `fn trade(n, mut a, mut b) { if n == 0 { (a, b) } else { trade(n - 1, b, a) } }
 {trade(${n}, [:1:], [:2, 3:])}`,
         expected: (n) => (n % 2 ? [[2, 3], [1]] : [[1], [2, 3]]),
     },
@@ -63,7 +65,7 @@ const programs: Program[] = [
         name: 'an owned argument replaced on each pass',
         loops: 'replace',
         source: (n) => `fn replace(n, mut v) {
-    if n == 0 then v else {
+    if n == 0 { v } else {
         v := Vector.array(2, dup(n))
         replace(n - 1, v)
     }
@@ -75,7 +77,7 @@ const programs: Program[] = [
         name: 'a lens parameter passed along',
         loops: 'fill',
         source: (n) => `fn fill(i, mut ~v) {
-    if i == Vector.size(~v) then () else {
+    if i == Vector.size(~v) { () } else {
         v[i] := dup(i)
         fill(i + 1, ~v)
     }
@@ -92,7 +94,7 @@ const programs: Program[] = [
         name: 'an error thrown after many passes',
         loops: 'search',
         source: (n) => `fn search(n, mut seen) {
-    if n == 0 then throw Done(Vector.size(~seen)) else search(n - 1, seen)
+    if n == 0 { throw Done(Vector.size(~seen)) } else { search(n - 1, seen) }
 }
 {try { search(${n}, [:1, 2, 3:]) } catch { Done(count) -> count }}`,
         expected: () => 3,
@@ -101,8 +103,8 @@ const programs: Program[] = [
         name: 'a unit function that prints a string it builds',
         loops: 'countdown',
         source: (n) => `fn countdown(n) {
-    if n == 0 then () else {
-        if n % 10000000 == 0 then print("at \${n}") else ()
+    if n == 0 { () } else {
+        if n % 10000000 == 0 { print("at \${n}") } else { () }
         countdown(n - 1)
     }
 }
@@ -127,7 +129,7 @@ const calls: {
         targets: ['native', 'go'],
         name: 'its result is used',
         function: 'sum',
-        source: dual('fn sum(n) { if n == 0 then 0 else dup(n) + sum(n - 1) }\n{sum(30)}'),
+        source: dual('fn sum(n) { if n == 0 { 0 } else { dup(n) + sum(n - 1) } }\n{sum(30)}'),
         expected: 465,
     },
     {
@@ -135,7 +137,7 @@ const calls: {
         targets: ['native'],
         name: 'it has a value to drop afterwards',
         function: 'say',
-        source: dual(`fn say(n, mut text) { if n == 0 then text else say(n - 1, "n=\${n}") }
+        source: dual(`fn say(n, mut text) { if n == 0 { text } else { say(n - 1, "n=\${n}") } }
 {say(30, "")}`),
         expected: 'n=1',
     },
@@ -144,7 +146,7 @@ const calls: {
         name: 'it has a view to end afterwards',
         function: 'shrink',
         source: dual(`fn shrink(mut ~v) {
-    if Vector.size(~v) == 1 then dup(~v[0]) else shrink(~Vector.slice(1, Vector.size(~v), ~v))
+    if Vector.size(~v) == 1 { dup(~v[0]) } else { shrink(~Vector.slice(1, Vector.size(~v), ~v)) }
 }
 {
     let mut v = [:1, 2, 3, 4:]
@@ -158,7 +160,7 @@ const calls: {
  * outlives its pass, so there the call is a jump.
  */
 const frameLens = dual(`fn chain(n, mut ~last) {
-    if n == 0 then dup(~last) else {
+    if n == 0 { dup(~last) } else {
         let mut next = dup(n) * 10 + dup(~last)
         chain(n - 1, ~next)
     }
@@ -313,11 +315,11 @@ for (const backend of ['native', 'go'] as const)
         `keeps checked unit recursion in a bounded stack on ${backend}`,
         async () => {
             const source = dual(`fn fill(i, mut ~v) {
-    if i == Vector.size(~v) then () else {v[i] := dup(i)\n fill(i + 1, ~v)}
+    if i == Vector.size(~v) { () } else {v[i] := dup(i)\n fill(i + 1, ~v)}
 }
 fn countdown(n) {
-    if n == 0 then () else {
-        if n % 10000000 == 0 then print("at") else ()
+    if n == 0 { () } else {
+        if n % 10000000 == 0 { print("at") } else { () }
         countdown(n - 1)
     }
 }

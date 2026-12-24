@@ -66,7 +66,7 @@ execute('writes through the empty-list lens when nothing is found', async () => 
     await expectRun('native', update('[1, 2, 3]', 9, 20), { expected: [1, 2, 3] });
 });
 
-const updateEnum = `type Slot := [Full(Int), Empty]
+const updateEnum = `type Slot = [Full(Int), Empty]
 fn choose(mut ~slot) ~{
     match ~slot Slot.{
         Full(value) -> value

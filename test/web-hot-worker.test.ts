@@ -461,7 +461,7 @@ const inputHotBundle = Bun.build({
 });
 
 const inputHotSource = `app { pf: platform "./platforms/hot-input-fixture" }
-type Config := {size: Int}
+type Config = {size: Int}
 impl Config {
     derive schema
 }

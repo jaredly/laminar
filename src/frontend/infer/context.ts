@@ -264,7 +264,7 @@ export type DeclaredNames = {
     spelled: ReadonlyMap<string, string>;
 };
 
-/** Declared type names. A \`:=\` type is a type of its own; an alias expands at each use. */
+/** Declared type names. A nominal type is a type of its own; an alias expands at each use. */
 export type TypeDefinition =
     | NominalDefinition
     | AbstractNominalDefinition

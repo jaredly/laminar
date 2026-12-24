@@ -61,7 +61,7 @@ describe('reference semantics', () => {
         [] -> ()
         [h, ...t] -> {
             h := h + 10
-            if dup(~h) > 11 then throw Big(dup(~h)) else fail(~t)
+            if dup(~h) > 11 { throw Big(dup(~h)) } else { fail(~t) }
         }
     }
 }
@@ -139,7 +139,7 @@ describe('verification', () => {
     });
     it('rejects a lens returned from a focus on local storage', () => {
         const source =
-            'type Row(a) := [Row(a, a)]\nfn pick(mut ~xs) ~{match ~xs {Row.Row(h, t) -> h}}\n{let mut x = Row.Row(1, 2)\n pick(~x) := 5\n x}';
+            'type Row(a) = [Row(a, a)]\nfn pick(mut ~xs) ~{match ~xs {Row.Row(h, t) -> h}}\n{let mut x = Row.Row(1, 2)\n pick(~x) := 5\n x}';
         expect(executeTypedProgram(focused(source))).toEqual({
             kind: 'variant',
             name: 'Row',

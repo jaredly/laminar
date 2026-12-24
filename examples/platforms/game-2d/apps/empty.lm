@@ -1,7 +1,7 @@
 // Smoke app for the game-2d platform: ticks until done after three steps.
 app { pf: platform "../platform" }
 
-type State := {ticks: Int}
+type State = {ticks: Int}
 
 width :: U32
 const width = 640

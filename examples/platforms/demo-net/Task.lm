@@ -1,4 +1,4 @@
-type Task := {}
+type Task = {}
 impl Task {
     effect Spawn
 

@@ -62,10 +62,10 @@ describe('effects in typed IR', () => {
     it.each([
         'fn apply(g) g()\nfn h() apply(fn () sleep(1))\n{ h()\n apply(fn () 1) }',
         'fn later(g) { fn () g() }\nlater(fn () sleep(1))()',
-        'fn a(n, g) { if n == 0 then g() else b(n - 1, g) }\nfn b(n, g) a(n, g)\na(1, fn () sleep(1))',
+        'fn a(n, g) { if n == 0 { g() } else { b(n - 1, g) } }\nfn b(n, g) a(n, g)\na(1, fn () sleep(1))',
         'fn f() { spawn(fn () sleep(1)) }\nf()',
         'fn f() { let s = sleep\n s(1) }\nf()',
-        'type T := [A(() ={!Sleep}> ())]\nfn y(t) { match t { T.A(f) -> f() } }\ny(T.A(fn () sleep(1)))',
+        'type T = [A(() ={!Sleep}> ())]\nfn y(t) { match t { T.A(f) -> f() } }\ny(T.A(fn () sleep(1)))',
         'fn f() { try { sleep(1)\n throw Boom } catch {_ -> sleep(2)} }\nf()',
     ])('verifies %s', (source) => {
         expect(() => verifyTypedProgram(check(source))).not.toThrow();
@@ -120,12 +120,12 @@ describe('the effect verifier', () => {
 
 describe('effects across modules', () => {
     const files = {
-        '/app/Lib.lm': `type Lib := Int
+        '/app/Lib.lm': `type Lib = Int
 impl Lib {
  quiet :: (() ={![]}> ()) => ()
  fn quiet(g) g()
  fn noisy() sleep(1)
- type Box := [Quiet(() ={![]}> ())]
+ type Box = [Quiet(() ={![]}> ())]
 }`,
     };
     it('carries sets and limits into the importer’s IR', () => {

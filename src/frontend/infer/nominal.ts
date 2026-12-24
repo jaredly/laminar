@@ -252,7 +252,7 @@ export class NominalResolver implements TypeScope {
                           }
                         : node.backing;
                 const backing = this.annotations.valueAnnotation(backingType, params, true);
-                this.requireClosed(backing, loc, 'A `:=` type');
+                this.requireClosed(backing, loc, 'A nominal type');
                 nominals.push({ node, params, backing, loc, defaults });
                 this.annotations.inferOmitted = true;
             }
@@ -389,7 +389,7 @@ export class NominalResolver implements TypeScope {
             this.context.error(
                 'type-name-case',
                 node.name.loc,
-                `The name of a \`:=\` type starts with a capital letter, since \`${name}.\` would be read as a field of \`${name}\``,
+                `The name of a nominal type starts with a capital letter, since \`${name}.\` would be read as a field of \`${name}\``,
             );
         return { node, params };
     }
@@ -421,7 +421,7 @@ export class NominalResolver implements TypeScope {
             this.context.error(
                 'recursive-alias',
                 aliases[first!]!.name.loc,
-                `A type alias cannot expand to itself: ${shown}. Declare one of them with \`:=\``,
+                `A type alias cannot expand to itself: ${shown}. Declare one of them as a nominal type with \`type Name = ...\``,
                 ...cycle.slice(1, -1).map((i) => ({
                     at: aliases[i]!.name as Spot,
                     label: 'which goes through this',
@@ -583,7 +583,7 @@ export class NominalResolver implements TypeScope {
         }
     }
 
-    /** \`type Name := Backing\`, once every type in its backing type is known. */
+    /** \`type Name = Backing\`, once every type in its backing type is known. */
     private nominalDefinition(
         node: TypeDecl & { type: 'nominal' },
         params: Map<string, Ty>,
@@ -760,7 +760,7 @@ export class NominalResolver implements TypeScope {
         return key;
     }
     /**
-     * A tag written without a type. It belongs to the `:=` type that is already expected, or
+     * A tag written without a type. It belongs to the nominal type that is already expected, or
      * that another arm of the same match names. Otherwise it is structural, apart from the
      * prelude's `Some` and `None`.
      */
@@ -816,7 +816,7 @@ export class NominalResolver implements TypeScope {
             : undefined;
     }
     /**
-     * The \`:=\` type over a record that a record written at \`node\` belongs to, if it is
+     * The nominal type over a record that a record written at \`node\` belongs to, if it is
      * already expected there or another arm of the match names it.
      */
     recordType(node: { loc?: number }, expected: Hint): string | undefined {
@@ -874,7 +874,7 @@ export class NominalResolver implements TypeScope {
                 return this.context.error(
                     'not-nominal',
                     prefix.loc,
-                    `A match prefix must name a type declared over a union with \`:=\`, found ${prefix.text}`,
+                    `A match prefix must name a type declared over a union with \`=\`, found ${prefix.text}`,
                 );
             return this.context.error(
                 'unknown-type',
@@ -885,7 +885,7 @@ export class NominalResolver implements TypeScope {
             throw endingAt(e, prefix);
         }
     }
-    /** The cases of the `:=` type `type` in the order they were declared, if it is one. */
+    /** The cases of the nominal type `type` in the order they were declared, if it is one. */
     casesOf(type: string): string[] {
         const definition = this.typeDefinitions.get(type);
         return definition?.kind === 'nominal'
@@ -1012,7 +1012,7 @@ export class NominalResolver implements TypeScope {
             this.context.error(
                 'not-nominal',
                 of.loc,
-                `${of.text} is an alias, so its cases are written without it; declare it with \`:=\` to make it a type of its own`,
+                `${of.text} is an alias, so its cases are written without it; declare it with \`type ${of.text} = ...\` to make it a type of its own`,
             );
         const key = constructorKey(of.text, name);
         if (this.constructors.has(key)) return key;
@@ -1202,7 +1202,7 @@ export class NominalResolver implements TypeScope {
     private wrappedPattern(p: Pat | undefined): Pat | undefined {
         return p?.type === 'constructor' && p.wrapper ? this.wrappedPattern(p.args[0]) : p;
     }
-    /** A match on a `:=` type over a union handles every case it declares. */
+    /** A match on a nominal type over a union handles every case it declares. */
     private closeNominal(type: Ty & { tag: 'con' }, handled: Set<string>, loc: number): void {
         const definition = this.typeDefinitions.get(type.name);
         if (definition?.kind !== 'nominal') return;

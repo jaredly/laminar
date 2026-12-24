@@ -184,7 +184,8 @@ Anonymous functions use `fn (args) { body }`. They are not JavaScript arrow func
 Function types use `(A, B) => C`; a single tuple parameter has type `((A, B)) => C`.
 Type applications use parentheses: `List(Int)`, `Vector(String)`, `Option(Int)`.
 Lowercase variables in signatures stand for generic types; they are not explicit call-site type
-arguments. Type aliases use `type Name = T` or `type Name(a) = T`.
+arguments. Structural aliases use `alias Name = T` or `alias Name(a) = T`; nominal types use
+`type Name = T` or `type Name(a) = T`.
 
 Top-level functions are reusable polymorphic definitions. Local stored values, including local
 function values, are monomorphic. A local function that captures only shared values can be called
@@ -269,13 +270,13 @@ shared by freezing an owned result; a shared result cannot be promised as owned.
 
 ### Linear resources
 
-`type linear Token := Int` declares a linear value. A linear value must be transferred or consumed
+`type linear Token = Int` declares a linear value. A linear value must be transferred or consumed
 exactly once; it cannot be copied or silently dropped. Store it with `let mut` and accept it with a
-`mut` parameter. A nominal type containing linear data must itself be declared linear. A linear
-alias is not supported.
+`mut` parameter. A nominal type containing linear data must itself be declared linear. `alias` does
+not accept `linear` or `opaque`; use `type linear` or `type opaque`.
 
 ```laminar
-type linear Token := Int
+type linear Token = Int
 fn finish(mut token) {
     match token { mut Token.(number) -> number }
 }
@@ -359,9 +360,9 @@ The result is `("updated", true)`. In a signature, `A/B` describes a lens that s
 a lens. Call a lens-returning function in lens position with `~f(...)`, or assign directly to
 its result with `f(...) := value`.
 
-`let alias = ~place` keeps a persistent alias until its enclosing scope ends. During that time,
-access to overlapping owner storage is suspended. A nested alias similarly suspends access
-through its parent. End an alias's lifetime with a nested block before reading the owner.
+`let view = ~place` keeps a persistent borrowed view until its enclosing scope ends. During that time,
+access to overlapping owner storage is suspended. A nested view similarly suspends access
+through its parent. End a view's lifetime with a nested block before reading the owner.
 
 ```laminar
 {
@@ -376,7 +377,7 @@ through its parent. End an alias's lifetime with a nested block before reading t
 ```
 
 Every borrowed focus must be full when its lifetime ends, including on a checked throw.
-Reading an owned focus through an alias consumes it; replenish it before scope exit. Raw returned
+Reading an owned focus through a borrowed view consumes it; replenish it before scope exit. Raw returned
 lenses must be rooted in lens parameters, not in local variables that would disappear.
 
 Two arguments to one call cannot borrow overlapping storage. Different elements of one vector
@@ -483,14 +484,23 @@ of someone else's lens cannot be transferred this way.
 
 ## Control flow and patterns
 
-`if condition then yes else no` returns an expression. Alternatively, use
-`if condition { ... } else { ... }`. Put `else` on the same line as the preceding `}`.
-The braced form may omit `else` only when the true branch produces unit or never returns.
-Both returning branches must agree in type and leave compatible ownership states.
+`if condition { yes } else { no }` returns an expression, and both branches must be braced. There
+is no `then` keyword. `else if` chains use the same form, and `else` or `else if` may start on the
+same line as the closing `}` or on the following line. `else` may be omitted only when the true
+branch produces unit or never returns. Returning branches must agree in type and leave compatible
+ownership states.
 
 ```laminar
 fn classify(n) {
-    if dup(~n) < 0 then "negative" else if n == 0 then "zero" else "positive"
+    if dup(~n) < 0 {
+        "negative"
+    }
+    else if n == 0 {
+        "zero"
+    }
+    else {
+        "positive"
+    }
 }
 classify(3)
 ```
@@ -516,7 +526,7 @@ For a nominal union, put its type name before the arm block to give all the root
 patterns the same context. The prefix also lets the checker infer the scrutinee type.
 
 ```laminar
-type Decision := [Accept, Reject(String)]
+type Decision = [Accept, Reject(String)]
 
 fn reason(decision) {
     match decision Decision.{
@@ -603,6 +613,10 @@ lens with `~r.x`, and assign with `r.x := value`. Reading an owned field `r.x` c
 the rest of the record keeps its own availability. Patterns can rename fields (`{x: horizontal}`),
 ignore fields, or bind the rest (`{x, ...rest}`). Borrowed record patterns cannot bind `...rest`.
 
+Record types written directly are structural. `alias Point = {x: Int, y: Int}` names that structural
+record; `type Point = {x: Int, y: Int}` declares a distinct nominal record (see
+[Unions and nominal types](#unions-and-nominal-types)).
+
 Record types have no width subtyping. A function that accepts exactly `{x: Int}` cannot be
 assumed to accept `{x: Int, y: Bool}`. Use an open row, such as `{x: Int, ...r}` or
 `{x: Int, ..._}`, to describe additional fields. Ordinary field access can infer these rows.
@@ -658,14 +672,16 @@ be recursive.
 
 ### Nominal declarations
 
-`type Name := Backing` creates a distinct type; `type Name = Backing` is only an alias.
+`type Name = Backing` creates a distinct nominal type; `alias Name = Backing` is only a structural
+alias. `:=` is the swap operator and is not accepted in a type declaration. The legacy
+`type Name := Backing` spelling reports a migration diagnostic pointing to `type` or `alias`.
 The backing may be a scalar, tuple, record, or closed union. An open record or union cannot
 serve as the backing. Recursive data must pass through nominal types.
 
 ```laminar
-type UserId := Int
-type Point := {x: Int, y: Int}
-type Tree(a) := [Leaf(a), Node(Tree(a), Tree(a))]
+type UserId = Int
+type Point = {x: Int, y: Int}
+type Tree(a) = [Leaf(a), Node(Tree(a), Tree(a))]
 
 fn total(tree) {
     match tree {
@@ -702,7 +718,7 @@ Thrown cases remain structural, even when spelled `Some` or `None`.
 A nongeneric, nonlinear nominal record may give fields literal defaults:
 
 ```laminar
-type Settings := {
+type Settings = {
     width: U32 = 800,
     title: String = "Untitled",
     enabled: Bool,
@@ -723,16 +739,16 @@ omitted defaulted field. Defaults do not change pattern matching or the record's
 
 ### Opaque types
 
-`type opaque Token := String` hides its representation from other files. Importers may name,
+`type opaque Token = String` hides its representation from other files. Importers may name,
 pass, borrow, and replace the whole value, and call public operations. They cannot construct,
 match, project, or update its backing. The defining file, including its tests and helpers, can.
-The modifier order is `type linear opaque Token := T`.
+The modifier order is `type linear opaque Token = T`. `alias` cannot carry `linear` or `opaque`.
 
 Transparent nominal types inherit equality from comparable contents. Opaque types require
 `derive eq` inside their own `impl` to opt into equality:
 
 ```laminar
-type opaque Token := String
+type opaque Token = String
 impl Token {
     derive eq
     fn make(text) { Token.(text) }
@@ -753,7 +769,7 @@ and prelude types cannot receive user `impl` blocks. Members see each other by p
 regardless of declaration order. Outside the block, use `Type.member`.
 
 ```laminar
-type Counter := Int
+type Counter = Int
 impl Counter {
     fn zero() { Counter.(0) }
     fn add(Counter.(n), amount) { Counter.(n + amount) }
@@ -780,7 +796,7 @@ method. The clause follows the type, and gives the method's type with the receiv
 render :: (a) => String where [a.show : (a) => String]
 fn render(x) { "<${x.show()}>" }
 
-type Name := String
+type Name = String
 impl Name { fn show(Name.(text)) { text } }
 render(Name.("Ada"))
 ```
@@ -814,7 +830,7 @@ For example, these two blocks belong in separate files.
 
 ```laminar
 // file: collections/Stack.lm
-type Stack(a) := List(a)
+type Stack(a) = List(a)
 impl Stack {
     fn empty() { Stack.([]) }
     fn push(Stack.(items), item) { Stack.([item, ...items]) }
@@ -836,7 +852,7 @@ type name, with exact filesystem case. Import cycles are rejected.
 
 `as S` changes the local type name. `exposing [member]` selects direct public members. There are
 no wildcard imports, constructor-only imports, per-member aliases, or re-export declarations.
-Without `exposing`, call `Stack.push(...)`. An empty nominal union, `type Math := []`, can serve
+Without `exposing`, call `Stack.push(...)`. An empty nominal union, `type Math = []`, can serve
 as a namespace for members; it has no constructible values.
 
 ### Builtin type members
@@ -900,10 +916,14 @@ Unmatched errors propagate. Nominal union values cannot themselves be thrown, bu
 error payloads may contain nominal data.
 
 ```laminar
-type InputError = [Negative(Int)]
+alias InputError = [Negative(Int)]
 checked :: (Int) ={InputError}> Int
 fn checked(n) {
-    if dup(~n) < 0 then throw Negative(n) else n
+    if dup(~n) < 0 {
+        throw Negative(n)
+    } else {
+        n
+    }
 }
 
 try { checked(-2) } catch {
@@ -930,7 +950,7 @@ and cleanup runs from inner scopes outward. No untransferred linear value may be
 For an update involving a fallible function, compute from a copy before emptying the target:
 
 ```laminar
-fn parse(mut n) { if dup(~n) < 0 then throw Negative(n) else n }
+fn parse(mut n) { if dup(~n) < 0 { throw Negative(n) } else { n } }
 fn update(mut ~x) {
     let mut next = parse(dup(~x))
     x := next
@@ -967,7 +987,7 @@ fn quiet(x) { x }
 
 `effect Name` declares an effect identity, including inside a type's `impl`. A function type
 stored in a nominal type must explicitly state its effects; for example,
-`type Action := [Run(() ={![]}> ())]`. Effect annotations on lens types use a suffix such as
+`type Action = [Run(() ={![]}> ())]`. Effect annotations on lens types use a suffix such as
 `~Int ![]` to describe deferred lens work. Explicit platforms control which effectful hosted
 operations an application may use.
 
@@ -1124,7 +1144,7 @@ for an ordinary application to invent host functions.
 
 Concurrency services such as `Task.spawn`, channels (`Channel.new`, `send`, `recv`) and
 `Clock.sleep` exist only where the selected platform declares them and the host supports them.
-A task cannot capture a borrowed alias or let checked errors escape. Transfer owned resources/lenses to an owning callback when required. See the
+A task cannot capture a borrowed view or let checked errors escape. Transfer owned resources/lenses to an owning callback when required. See the
 [runnable platforms](../examples/platforms), [platform author guide](platform-author-guide.md),
 and [host bindings API](host-bindings-api.md) for contracts and examples. Schema/wire derivation
 is another specialized facility; see the schema examples and tests before using `derive` forms
@@ -1141,10 +1161,18 @@ beyond opaque equality.
   `own ~x` when the callee ends the lens.
 - **Assuming assignment returns unit:** `:=` returns the old contents, which are unit when a read
   consumed them first.
-- **Keeping aliases live too long:** finish their nested block before accessing the owner.
+- **Keeping borrowed views live too long:** finish their nested block before accessing the owner.
 - **Reading a vector as `v[i]`:** use a copying or borrowing lens form and handle checked errors.
 - **Using `[]` for a vector:** it is a list; vectors use `[: ... :]` and `[::]`.
-- **Using aliases as nominal constructors:** only `:=` creates a new nominal identity.
+- **Using `alias` as a nominal type, or `type` as an alias:** `alias Name = Backing` is structural
+  and shares its backing type; only `type Name = Backing` creates a new nominal identity. `alias`
+  takes no `linear` or `opaque` modifier; write `type linear Name = ...` or `type opaque Name = ...`.
+  `alias` is a reserved word, so ordinary bindings cannot be named `alias`.
+- **Writing `type Name := Backing`:** `:=` only swaps. Declare a nominal type as
+  `type Name = Backing` or a structural alias as `alias Name = Backing`.
+- **Writing `then` in an `if`:** conditionals are always braced:
+  `if condition { yes } else { no }`. Both branches need braces, `then` is not syntax, and
+  `else`/`else if` may start on the next line after `}`.
 - **Relying on contextual constructors too early:** qualify the constructor or provide a signature.
 - **Calling a lens-first member as a method:** use `Vector.size(~v)`, not `v.size()`.
 - **Ignoring fallible restoration:** never leave borrowed storage empty across a throwing call.

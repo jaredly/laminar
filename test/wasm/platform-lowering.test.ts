@@ -213,9 +213,9 @@ function echoPlan() {
     );
 }
 
-const CONSOLE_MODULE = (throws = false) => `type Console := {}
+const CONSOLE_MODULE = (throws = false) => `type Console = {}
 impl Console {
-    ${throws ? 'type OutputError = [OutputFailed]' : ''}
+    ${throws ? 'alias OutputError = [OutputFailed]' : ''}
     line :: (String) ={${throws ? 'OutputError, ' : ''}!Stdout}> ()
     fn line(text) { () }
 }`;
@@ -372,9 +372,9 @@ describe('wasm-direct-node: validation rejections', () => {
         expect(echoPlan().boundary.entries).toHaveLength(ECHO_EXPORTS.length);
     });
 
-    const mixedSource = `type Console := {}
+    const mixedSource = `type Console = {}
 impl Console {
-    type Tree := {value: Int, kids: List(Tree)}
+    type Tree = {value: Int, kids: List(Tree)}
     putRecord :: ({a: Int}) => ()
     fn putRecord(value) { () }
     putList :: (List(Int)) => ()
@@ -404,7 +404,7 @@ impl Console {
         const result = validate({
             root: '/app/main.lm',
             modules: {
-                '/app/main.lm': `type Failure = [Boom]
+                '/app/main.lm': `alias Failure = [Boom]
 run :: () ={Failure}> ()
 fn run() { throw Boom }
 `,
@@ -420,8 +420,8 @@ fn run() { throw Boom }
         const result = validate({
             root: '/app/main.lm',
             modules: {
-                '/app/Console.lm': `type Failure = [Boom(String)]
-type Console := {}
+                '/app/Console.lm': `alias Failure = [Boom(String)]
+type Console = {}
 impl Console {
     line :: () ={Failure}> ()
     fn line() { () }

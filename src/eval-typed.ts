@@ -341,7 +341,7 @@ const describe = (v: Data): string => {
 };
 const position = (v: Data[], step: Step): number =>
     typeof step === 'string' ? (fieldNames.get(v)?.indexOf(step) ?? -1) : step;
-/** A \`:=\` value over a record, which \`UNWRAP\`, or its position 0, steps into. */
+/** A nominal value over a record, which \`UNWRAP\`, or its position 0, steps into. */
 const wraps = (v: Data, step: Step) =>
     (step === UNWRAP || step === 0) &&
     !!v &&

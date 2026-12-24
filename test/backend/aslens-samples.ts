@@ -92,7 +92,7 @@ export const aslensSamples = [
     },
     {
         name: 'nested final values',
-        source: '{let mut seen = 0\n {let f = ~{lens (flag, (number, v)) <- 1\n seen := {if flag && number == 4 then v else true}}\n f := (true, (4, false))}\n seen}',
+        source: '{let mut seen = 0\n {let f = ~{lens (flag, (number, v)) <- 1\n seen := {if flag && number == 4 { v } else { true }}}\n f := (true, (4, false))}\n seen}',
         expected: false,
     },
     {

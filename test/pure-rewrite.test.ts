@@ -131,10 +131,10 @@ it('rejects dual-only forms and imports before module resolution', () => {
     for (const [source, form] of [
         ['{ let mut n = 1\n n }', 'mut'],
         ['const limit = 10', 'const'],
-        ['type linear T := [A]', 'type linear'],
+        ['type linear T = [A]', 'type linear'],
         ['fn f(g: once (Int) => Int) { g(1) }', 'once'],
         ['fn f(g: linear (Int) => Int) { g(1) }', 'linear'],
-        ['type T := [A]\nimpl T { derive schema }', 'derive schema'],
+        ['type T = [A]\nimpl T { derive schema }', 'derive schema'],
         ['import Stack', 'single-file'],
         ['f :: (a) => b where [a.get : (a) => b]\nfn f(x) { x.get() }', 'where'],
         ['fn f(mut ~x) { x := 1 }', '`mut`'],
