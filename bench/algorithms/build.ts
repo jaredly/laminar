@@ -211,7 +211,7 @@ process.stdout.write(runWasm(readInput(import.meta.dir+'/program.wasm'),{stdin})
                 ? 'records'
                 : kernel === 'zlib-stored'
                   ? 'stream'
-                  : ['adler32', 'crc32', 'fnv1a32'].includes(kernel)
+                  : ['adler32', 'crc32', 'fnv1a32', 'list-build', 'string-build'].includes(kernel)
                     ? 'scalar'
                     : 'trace';
         sourceFiles.push('program.ts');

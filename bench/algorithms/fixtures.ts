@@ -15,7 +15,9 @@ export type Workload =
     | 'zlib-stored'
     | keyof typeof variantControls
     | 'crc32'
-    | 'fnv1a32';
+    | 'fnv1a32'
+    | 'list-build'
+    | 'string-build';
 export type Fixture = { id: string; workload: Workload; values: number[] };
 export function fixtures(sizes: readonly number[], seed: number): Fixture[] {
     let state = seed >>> 0;
@@ -65,6 +67,11 @@ export function fixtures(sizes: readonly number[], seed: number): Fixture[] {
                     values: [...ops, ...query, ...ordered.map((x) => x + 2), ...query],
                 }));
             }),
+            ...(['list-build', 'string-build'] as const).map((workload) => ({
+                id: `${workload}-${n}`,
+                workload,
+                values,
+            })),
             ...[values.map((x) => x % 256), values.map(() => 65)]
                 .filter((v) => v.length <= 65535)
                 .map((v, i) => ({
@@ -125,6 +132,18 @@ export function expected(f: Fixture, batches: number): [number | number[] | numb
         }
         const d = f.workload === 'crc32' ? ~h >>> 0 : h;
         return [d, Number((BigInt(d) * BigInt(batches)) % 1000000007n)];
+    }
+    if (f.workload === 'list-build') {
+        // Consing puts the last value first, so the list folds from the end of the input.
+        let h = 0;
+        for (const x of [...f.values].reverse()) h = (h * 131 + x + 3) % 1000000007;
+        return [h, (h * batches) % 1000000007];
+    }
+    if (f.workload === 'string-build') {
+        const text = f.values.map((x) => `${x},`).join('');
+        let h = 0;
+        for (let i = 0; i < text.length; i++) h = (h * 131 + text.charCodeAt(i) + 3) % 1000000007;
+        return [h, (h * batches) % 1000000007];
     }
     if (f.workload === 'mergesort') {
         const out = f.values

@@ -39,7 +39,11 @@ export type IRScheme = {
     type: SemanticType;
 };
 
+/** Schemes imported so far. Tests read this to check that a compile imports only what it uses. */
+export const importedSchemes = { count: 0 };
+
 export function importScheme(definition: string, scheme: Scheme): IRScheme {
+    importedSchemes.count++;
     const vars = new Map(scheme.quantified.map((id, i) => [id, `${definition}/q${i}`]));
     const effects = effectSealer();
     const type = (t: Ty): SemanticType => {

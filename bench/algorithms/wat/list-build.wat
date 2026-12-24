@@ -1,0 +1,20 @@
+;; Nodes are 8 bytes in scratch: the value, then the address of the next node, 0 for none.
+(func $kernel (param $n i32) (param $out i32) (param $scratch i32) (result i32)
+  (local $i i32) (local $head i32) (local $node i32) (local $digest i64)
+  (block $built (loop $cons
+    (br_if $built (i32.ge_u (local.get $i) (local.get $n)))
+    (local.set $node (i32.add (local.get $scratch) (i32.shl (local.get $i) (i32.const 3))))
+    (i32.store (local.get $node) (call $read (i32.const 0) (local.get $i)))
+    (i32.store offset=4 (local.get $node) (local.get $head))
+    (local.set $head (local.get $node))
+    (local.set $i (call $inc (local.get $i)))
+    (br $cons)))
+  (local.set $node (local.get $head))
+  (block $folded (loop $fold
+    (br_if $folded (i32.eqz (local.get $node)))
+    (local.set $digest (call $mod (i64.add (i64.add (i64.mul (local.get $digest) (i64.const 131))
+                                                    (i64.extend_i32_u (i32.load (local.get $node))))
+                                           (i64.const 3))))
+    (local.set $node (i32.load offset=4 (local.get $node)))
+    (br $fold)))
+  (i32.wrap_i64 (local.get $digest)))

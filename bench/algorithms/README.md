@@ -149,6 +149,10 @@ The original seven sources remain controls. Added workloads:
   deliberately bit-at-a-time on all four paths. Known ASCII answers and all 256
   byte values are included. These are newly enabled workloads, not a speedup over
   a previously runnable Laminar hash. SHA-256 throughput remains unmeasured.
+- `list-build`, `string-build`: a linked list of heap nodes built and folded once per
+  batch, and a string of decimal values with commas appended and folded. They are the
+  list and string kernels for the scaling checks. The reference checks their fixtures
+  against the oracle; no timings are published for them yet.
 
 Select a subset with `--workloads heap,heap-indexed,heap-swap`. Select another
 compiler checkout (or Git archive with its exact revision in `REVISION`) using

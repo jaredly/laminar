@@ -502,7 +502,7 @@ Emitted C, Go, TS and Wasm were identical to the branch without this phase over 
 emit snapshot (1,085 files). The specialized program, representations and concrete program of every program in
 the last table were identical too.
 
-## Phase 14 — Keep it measured (simple)
+## Phase 14 — Keep it measured (simple) — complete
 
 - **Counters:** parses per distinct text, verifier calls per compile, and schemes imported, asserted with
   small ceilings.
@@ -512,4 +512,53 @@ the last table were identical too.
   versions like the others.
 - Update the review's status and tables, and the architecture guide where the phases changed a contract.
 
-**Result.** _Pending._
+**Result.** Complete. Counts only, no wall time.
+
+- **Counters.** `test/measured-counts.test.ts`. A check of `examples/unions.lm` in the playground parses 5
+  texts the first time, none on an unchanged recheck, and 2 after a one-line edit (`ParseMemo.stats`, existing).
+  A warm compile of `unions.lm` to Wasm runs the typed verifier 8 times, the optimized 1, representations 2 and
+  concrete 1 (`verifierRuns`, existing), and imports 108 schemes. The last count is new: `importedSchemes` in
+  `src/core/ir-scheme.ts`, one increment per `importScheme`.
+- **Scaling.** `test/measured-scaling.test.ts` runs each program at 250 and 500 elements (n and 2n). The
+  bound is 3, between linear (2) and quadratic (4), with 1,000 units of slack. Counts at 250 / 500, growth in
+  brackets:
+
+| Program, measure | 250 | 500 | Growth |
+| --- | ---: | ---: | ---: |
+| list: reference steps | 9,778 | 19,528 | 2.00 |
+| list: TS runtime calls | 2,004 | 4,004 | 2.00 |
+| list: Wasm memory, bytes | 131,072 | 262,144 | 2.00 |
+| list: C allocated bytes | 10,000 | 20,000 | 2.00 |
+| list: Go allocated bytes | 6,080 | 12,080 | 1.99 |
+| string: reference steps | 4,767 | 9,517 | 2.00 |
+| string: TS runtime calls | 752 | 1,502 | 2.00 |
+| string: C allocated bytes | 6,912 | 7,448 | 1.08 |
+| string: Go allocated bytes | 34,240 | 38,320 | 1.12 |
+| vector: reference steps | 8,274 | 16,524 | 2.00 |
+| vector: TS runtime calls | 1,752 | 3,502 | 2.00 |
+| vector: Wasm memory, bytes | 196,608 | 327,680 | 1.67 |
+| vector: C allocated bytes | 12,016 | 24,016 | 2.00 |
+| vector: Go allocated bytes | 2,128 | 4,176 | 1.96 |
+
+  The reference counts are the evaluator's steps, found by bisecting `maxSteps`. TS counts the calls its generated
+  code makes into the runtime (borrow, element, scalar read, copy, swap, put), by the approach of
+  `test/ts/measure-vector-reads.ts`. JavaScript string concatenation is not counted, so TS strings show only
+  their runtime calls. C and Go count bytes requested from the allocator, in a test-only allocator and by
+  `runtime.MemStats`. Wasm counts the bytes of its memory.
+- **Quadratic, by hand, with `optimization: { optimize: false }`.** Wasm list: 3.19 MiB at 250 elements and
+  12.06 MiB at 500, growth 3.78. With the passes on the same program is 0.125 and 0.25 MiB. C string append:
+  79,855 bytes at 250 and 306,450 at 500, growth 3.84. With the passes on it is 6,912 and 7,448. Both fail the
+  bound. Wasm `vector` with the passes off grows only 2.67 (0.56 and 1.50 MiB) at these sizes, so the bound
+  does not catch that case here. The test keeps the Wasm list and C string cases as detector checks.
+- **Wasm strings are not in the scaling test.** They grow faster than linearly with the passes on as well:
+  0.44 MiB at 500 characters and 1.31 MiB at 1,000 (growth 3.0), a gap in phase 7's scope, since only C and Go
+  append in place. `test.todo` marks it. Wasm sizes stay at or below 1,000 elements, for the stack bug above.
+- **Kernels.** `bench/algorithms/` has `list-build` (cons the values onto a linked list and fold it from the
+  head, once per batch) and `string-build` (append each value in decimal and a comma to a string, then fold
+  its bytes). Each has a Laminar program and handwritten C, Go, TS and WAT, and the fixtures and `expected` cover
+  them. The reference fixture test passes for both (`-t 'list-build'`, `-t 'string-build'`). Every implementation
+  was also built with `bench/algorithms/build.ts` and run on fixtures of 0, 1, 16 and 256 values with
+  `watr` 5.13.9 from a scratch install: `laminar-c`, `laminar-go`, `laminar-ts`, `laminar-wasm`, `c`, `go`, `ts`
+  and `wasm`, all 16 matching `expected`. Timings were not measured, so the kernels are not in the review's tables.
+- **Docs.** The review's status and its "Keep these measured" section, and `docs/architecture.md`, now say what
+  changed. The review's three bugs that phase 4 fixed are marked fixed.

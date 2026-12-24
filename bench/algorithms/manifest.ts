@@ -26,6 +26,8 @@ export const manifest = {
         'heap-swap',
         'crc32',
         'fnv1a32',
+        'list-build',
+        'string-build',
     ],
     sizes: [0, 1, 31, 256],
     seed: 1729,
@@ -48,6 +50,10 @@ export const manifest = {
             'Single final stored-block zlib encode/decode and full round-trip validation, <=65535 bytes; unpacked byte vectors. Strict 0x7801 header. No Huffman/LZ77/streaming/dictionary support. Compressed size=n+11.',
         adler32:
             'Adler-32 byte values in unpacked vectors; modular reduction each byte; no packed-byte performance claim.',
+        'list-build':
+            'Integers consed onto a singly linked list of heap nodes (C malloc, Go pointers, TS objects, WAT 8-byte nodes in scratch), then folded from the head with h=(h*131+x+3) mod 1e9+7; the list is built and dropped once per batch. Values 0..1000.',
+        'string-build':
+            'Each integer appended in decimal with a comma to one string (C snprintf into a reused buffer, Go strconv.AppendInt, TS template concatenation, WAT decimal digits into scratch), then the bytes folded with the same recurrence. Values 0..1000.',
         'ring-queue':
             'Integer slots; capacity 2 doubling, copy live slots on growth. Nonnegative enqueue; -1 dequeue; output -2 on enqueue, -1 on empty pop. Full per-operation output.',
     },

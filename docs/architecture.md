@@ -43,6 +43,24 @@ To show that a refactor changes no emitted code, run `scripts/emit-backend-snaps
 Caching follows one rule ([phase-owned-caches.md](done/phase-owned-caches.md)): generic storage is written once, and each phase owns its key and codec. `src/cache-types.ts` defines the two generic shapes — a `CacheStore` is bytes by key, a `Memo<In, Out>` is values by the input a phase keys on — and `CompileSession` is the composition a host builds and hands the pipeline: `{ parse, check, verified, lowering, optimization, emit }`, which every source-compiling entry takes in its
 `session` option (`sessionOf` composes one from an `ItemCache`). The check layer owns the checked-item keys, the item codec (`src/cache/item-codec.ts`) and the `ItemBacking` tiers (directory, IndexedDB, prebuilt, tiered), which sit behind `CacheStore` through the `ItemBackingStore` adapter; `parse` is `parseSource` with its reports remembered and shared, so nobody may change one (tests freeze them); `typed-ir` owns the lowering memo and `verified`, the units that platform assembly need not verify again (`VerifiedUnits`); `optimized-ir` the optimization memo, and emission is `EmitCache` as it is, passed to backends as an optional decorator. A phase never reads another phase's keys: `BuildCache` and `BoundaryArtifactCache` keep their own keys and terminology. The key strings and hit/miss stats are pinned by `test/cache-keys.test.ts`, so any drift in a key is a deliberate, visible change.
 
+## Moves, interned types and verification
+
+- **Last-use moves.** `src/optimized-ir/last-use.ts` makes the last read of a shared, uncaptured place a `move`
+  and drops the place's later cleanup, so the value is not copied at its last use (and, in C, not retained). It runs
+  in `specializeOptimizedProgram` after the copy-read and native-call canonicalization, only when the passes are
+  enabled. A moved value keeps its `shared` mode, and the verifier checks use after move from its own loan state.
+  It declines places with a loan or lens, captures, lens parameters, and reads inside `try`.
+- **Interned types.** `src/core/intern.ts` returns one frozen `SemanticType` for equal types, within the table's
+  two generations. Equal types are usually the same object, but code must still compare by identity first and
+  structurally second, since hand-built and decoded IR are not interned. A type's id and `typeKey` are kept beside
+  it, not on it, so serialized IR is unchanged. Solver types and unsolved variables never enter the table.
+- **Each frozen program is verified once.** `src/verified-memo.ts` remembers a program that a verifier accepted, but
+  only if the whole object graph is frozen. A program that is not frozen, or a copy, is verified in full. The
+  `verifierRuns` counters record full verifications, and the tests use them to assert counts.
+- **Passes are always on.** The optimizer passes run in every entry point, the CLI included. `--optimize` only asks
+  the target's toolchain to optimize (`-O2` for C). `{ optimize: false }` turns the rewrites off, for tests and
+  debugging.
+
 ## Parser generation
 
 The shared lexer, grammar runtime, generator, and its tests live in `parser-generator/`. Laminar source uses the default lexer configuration, which recognizes character literals. The generator uses `grammarConfig` when reading grammar files so their embedded JavaScript can contain single-quoted strings.

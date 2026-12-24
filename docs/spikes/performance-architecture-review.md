@@ -1,8 +1,11 @@
 # Performance architecture review
 
-Status: items 1–6 are implemented ([results](#items-16-as-implemented)). Item 10 landed separately
-([shared published schemes](../done/shared-published-schemes-plan.md)). The rest are planned in
-[finish the performance architecture review](../plans/performance-architecture-plan.md).
+Status: items 1–8, 10, 11 and 12 are implemented, and item 9 is implemented for TypeScript (phases 5 and 6);
+its Wasm half is in the [Wasm boxing plan](../plans/wasm-boxing-and-allocation-plan.md). Items 1–6 are
+[results](#items-16-as-implemented). Item 10 landed separately
+([shared published schemes](../done/shared-published-schemes-plan.md)). The other work, and each phase's measurements,
+are in [finish the performance architecture review](../plans/performance-architecture-plan.md). Its phase 14
+implements the "Keep these measured" section.
 Date: 2026-12-22. Base: `main` at `d051d0b1`. Apple M5 Pro, Bun 1.4.2, macOS arm64.
 
 This covers the compiler, the CLI, the edit loop, generated code on every target, the reference
@@ -39,18 +42,20 @@ last-use moves (item 7), which has the largest effect on generated code. **Longe
 
 | # | Change | Helps | Size | Evidence |
 | ---: | --- | --- | --- | --- |
-| 1 | Make optimizer `facts` lazy, and drop the unused ones | C, Go, Wasm, TS compile | simple | prototype |
-| 2 | Validate, clone and freeze units in one walk | all compiled targets | simple | prototype |
-| 3 | Reuse parses within a compile session | every check | simple | prototype |
-| 4 | Stop fully verifying the program on every platform check | every check | simple | prototype |
-| 5 | Build the default platform selection only when it is used; build builtin tables once | CLI, every check | simple | prototype |
-| 6 | Flatten reborrow chains in the reference evaluator | reference runs, tests, playground | simple | prototype |
-| 7 | Turn the last copy of an owned value into a move | all generated code | complex | hand-edited C |
-| 8 | Verify each IR once in tests | test suite, CI | simple | counted |
-| 9 | Unbox scalars and direct field access in Wasm; finish TS phases 5–6 | Wasm, TS runtime | complex | benchmark |
-| 10 | Share one builtin environment between definition groups | cold checks | complex | profile |
-| 11 | Intern semantic types | whole compiler | complex | counted |
-| 12 | Append to uniquely owned strings in place | C, Go | complex | scaling test |
+| # | Change | Helps | Size | Evidence | Status |
+| ---: | --- | --- | --- | --- | --- |
+| 1 | Make optimizer `facts` lazy, and drop the unused ones | C, Go, Wasm, TS compile | simple | prototype | done |
+| 2 | Validate, clone and freeze units in one walk | all compiled targets | simple | prototype | done |
+| 3 | Reuse parses within a compile session | every check | simple | prototype | done |
+| 4 | Stop fully verifying the program on every platform check | every check | simple | prototype | done |
+| 5 | Build the default platform selection only when it is used; build builtin tables once | CLI, every check | simple | prototype | done |
+| 6 | Flatten reborrow chains in the reference evaluator | reference runs, tests, playground | simple | prototype | done |
+| 7 | Turn the last copy of an owned value into a move | all generated code | complex | hand-edited C | done (phases 1–2; Wasm loops still open, see below) |
+| 8 | Verify each IR once in tests | test suite, CI | simple | counted | done (phase 3) |
+| 9 | Unbox scalars and direct field access in Wasm; finish TS phases 5–6 | Wasm, TS runtime | complex | benchmark | TS done (phases 5–6); Wasm open, in the Wasm boxing plan |
+| 10 | Share one builtin environment between definition groups | cold checks | complex | profile | done, by [shared published schemes](../done/shared-published-schemes-plan.md) |
+| 11 | Intern semantic types | whole compiler | complex | counted | done (phases 12–13) |
+| 12 | Append to uniquely owned strings in place | C, Go | complex | scaling test | done (phases 7–8) |
 
 ## Items 1–6 as implemented
 
@@ -202,6 +207,9 @@ which is why they miss the next problem.
 
 ### 7. Move at last use (complex, highest value)
 
+Done in phases 1–2 of the plan. The Wasm result below was the state before phase 1; the Wasm loop
+question is open (phase 2, "The Wasm bug"), and lists of about 4,000 elements still overflow the Wasm stack.
+
 This program builds a list with an accumulator:
 
 ```text
@@ -248,6 +256,8 @@ values.
 
 ### 9. Wasm and TS representation (complex)
 
+TS: phases 5 and 6 of the plan are done. Wasm: see the Wasm boxing plan.
+
 The [Wasm boxing plan](../plans/wasm-boxing-and-allocation-plan.md) is still the right next step for
 AVL-like code: every scalar place is an allocation and every field access goes through a lens
 descriptor. Do item 7 first, because it changes which values escape.
@@ -260,6 +270,8 @@ For TS, AVL remains 9–26× slower. Two costs remain beyond the current plan's 
 - `setPath` rebuilds each container along the path on every field write.
 
 ### 12. Strings (complex)
+
+Done: C in phase 7 (16,000 to 64,000 appends: 2.76 to 98.8 ms before, 0.07 to 0.29 ms after) and Go in phase 8.
 
 Appending in a loop is quadratic on C and Go. Growing from 16,000 to 64,000 appends took C from 78 to
 884 ms and Go from 100 to 584 ms. TS stayed flat to 8,000 appends. In C, a uniquely owned string can
@@ -296,22 +308,22 @@ verify each phase's output once. Tests that forge IR pass new objects, so they s
 
 I did not run the full suite, so I have no suite-wide estimate.
 
-One latent hazard: `canonical` in `src/representations/verify-representations.ts:45` calls
+One latent hazard (fixed, phase 4): `canonical` in `src/representations/verify-representations.ts:45` calls
 `JSON.stringify` on already-stringified children, so escaping grows about 4× per nesting level. A
 179-byte type nested 8 deep becomes 874 KB. Fixing it did not change small programs, but deep types
 could make verification hang. Order the keys first, then stringify once.
 
 ## Other bugs found
 
-- **Go build failure:** a program that fills a vector and prints `"${sum}"` fails with
+- **Go build failure (fixed, phase 4):** a program that fills a vector and prints `"${sum}"` failed with
   `undefined: printString` in the generated Go. The equivalent list program builds.
 - **Constants test timeout:** `test/computed-consts.test.ts`, "stops at a value nested too deeply to
   keep", exceeds its 5 s limit on unmodified `main` on this machine.
 - **Optimized-IR tests:** seven tests fail on unmodified `main` on this machine: four in
   `inspection.test.ts`, two in `aggregate-integration.test.ts` and one in `boundary.test.ts`. Their expected
   output has old module names (`module/source` instead of `module/%2Fplayground%2Fmain%2Elm`).
-- **Benchmark label:** `bench:playground` reports 0 elaborations for `draw.lm` because its default
-  session caches. Its median also includes JIT warm-up (367, 359, 283, 195, 186 ms).
+- **Benchmark label (fixed, phase 4):** `bench:playground` reported 0 elaborations for `draw.lm` because its
+  default session caches. Its median also included JIT warm-up (367, 359, 283, 195, 186 ms).
 
 ## Keep these measured
 
@@ -322,6 +334,10 @@ The existing benchmarks report time only, and miss lists, strings and scaling. A
 - **Scaling tests:** run lists, strings and vectors at n and 2n on each target, and fail if the
   operation count or memory grows about 4×.
 - **List and string kernels** in `bench/algorithms/`.
+
+Done in phase 14 of the plan: `test/measured-counts.test.ts` and `test/measured-scaling.test.ts`, which count
+and never time. The kernels are `list-build` and `string-build`. Their counts, and the Wasm string gap that the
+scaling test leaves out, are in the plan's Result.
 
 ## What was not covered
 
