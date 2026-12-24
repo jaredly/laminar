@@ -115,7 +115,7 @@ items 2 and 3 of [hot reload next steps](../tasks/hot-reload-next-steps.md) and 
   rejected with the program still running, a retyped definition and a changed nominal type that
   report disagreements, exit status, and restart (inject the confirm).
 
-### 3. Go (complex)
+### 3. Go (complex) — complete
 
 - Prologue, table and `lmBoundaryNewProgram(instance)` changes in `src/backends/go/`; runtime text
   in `hot-runtime.ts` as `bindings/hot.go`: the control goroutine, a registry of live instances and
@@ -127,6 +127,24 @@ items 2 and 3 of [hot reload next steps](../tasks/hot-reload-next-steps.md) and 
   Channels carry pointers in hot mode.
 - `src/hot/compiled/go.ts`; the phase 2 tests run for both targets, plus `demo-net` (channels and
   spawned tasks keep working across a swap) and `text-game`.
+- As built:
+  - A module is `<go module>/laminar_generated/hot/v<n>/program.go`, the only file written for it.
+    It aliases the names it uses of the bindings package, whose files are the same text in both.
+  - The registry has weak pointers to the instances (`weak`, `runtime.AddCleanup`), so ended
+    instances are collected and `bindings.go` did not change. This needs Go 1.24, which the
+    harness checks. All tables are made before the first is published.
+  - A message in a channel carries what identifies its Go type: the layout id, or the name of a
+    scalar type. Only the layout id would not do, because `Int` and `Chan(a)` have different ones
+    and share a receiving function. A receiver of another layout panics with a clear message.
+  - Closure environments need no change: only the code of the version that made one reads it.
+  - Host and modules are built with `-tags=netgo,osusergo`, so that cgo changes no other package
+    from what ordinary builds use.
+  - `toolchain.ts` has what the C and Go targets share. `CompiledHotTarget.handlesSignals` says
+    whether a program has signal handlers, because the Go runtime catches every signal and
+    `/proc` cannot tell. It looks for `os/signal.Notify` in the executable.
+  - A signal that arrives during a restart decides the exit status, for both targets.
+  - An edit takes about 0.9 s to be in use with Go and 0.55 s with C, for a small program on
+    `demo-io`. Both include the poll interval.
 
 ### 4. Documentation (simple)
 
@@ -138,10 +156,17 @@ items 2 and 3 of [hot reload next steps](../tasks/hot-reload-next-steps.md) and 
 ## Limits to document
 
 - Old modules are never unloaded; memory grows by one module per swap.
-- A constant whose builder traps ends the program at load, as it does at startup.
-- C random state restarts on swap (it is a function-local static).
+- C: a constant whose builder traps ends the program at load, as it does at startup. Go builds a
+  constant of a new version when it is first read, so it traps then.
+- C random state restarts on swap (it is a function-local static). Go's goes on.
 - An edit that imports a file which does not exist yet is rejected, and is tried again when a
   watched file is saved, not when the missing one appears.
 - SIGINT sent to the harness alone, while a terminal with Ctrl-C enabled runs a program that
   handles SIGINT itself, is taken for Ctrl-C and not passed on. SIGTERM always is.
-- Go needs cgo and a C compiler in hot mode, and the same Go toolchain for the whole session.
+- Go needs version 1.24 or later, cgo and a C compiler in hot mode, and the same Go toolchain for
+  the whole session. Without a new enough Go or a C compiler the command says so and ends.
+- Go: while the harness is attached, a program whose tasks all wait for each other hangs. The Go
+  runtime does not report `all goroutines are asleep - deadlock!`, because the control goroutine
+  waits for input.
+- Go: a task that waits in `Channel.recv` when the type of the messages changes ends the program
+  with a panic if it is then sent one of the new type.

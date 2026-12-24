@@ -22,10 +22,24 @@ import type { CompiledHotTarget } from './target.ts';
  */
 const sharedFlags = ['-tags=netgo,osusergo'];
 
-/** Plugins are loaded with the C library, so building either part needs a C compiler. */
-function requireCCompiler(go: ResolvedToolchain, env: NodeJS.ProcessEnv): void {
-    const asked = spawnSync(go.compiler, ['env', 'CC'], { env, encoding: 'utf8' });
-    const command = asked.stdout?.trim() || 'cc';
+/** `hot.go` uses the package `weak` and `runtime.AddCleanup`, which came with Go 1.24. */
+const oldestGo = 24;
+
+/**
+ * Whether the Go in use can build a program for hot reload. Plugins are loaded with the C
+ * library, so building either part needs a C compiler.
+ */
+function requireTools(go: ResolvedToolchain, env: NodeJS.ProcessEnv): void {
+    const asked = spawnSync(go.compiler, ['env', 'GOVERSION', 'CC'], { env, encoding: 'utf8' });
+    const [version = '', command = 'cc'] = (asked.stdout ?? '').trim().split('\n');
+    // A development build has no such version, and is taken to be new enough.
+    const minor = /^go1\.(\d+)/.exec(version)?.[1];
+    if (minor && Number(minor) < oldestGo)
+        throw new CompileError(
+            'build',
+            'assembly/toolchain-unavailable',
+            `--hot-reload --target go needs Go 1.${oldestGo} or later, and "${go.compiler}" is ${version}`,
+        );
     // It may come with flags of its own.
     const [program, ...flags] = command.split(/\s+/);
     if (spawnSync(program!, [...flags, '--version'], { env }).status === 0) return;
@@ -65,7 +79,7 @@ export function goHotTarget(): CompiledHotTarget {
         name: 'go',
         buildHost(emitted, directory) {
             toolchain = resolveToolchain(emitted, goAssemblyDriver, env);
-            requireCCompiler(toolchain, env);
+            requireTools(toolchain, env);
             return compile(emitted, directory, {});
         },
         /** Only the program is new. It uses the bindings package that the host was built with. */

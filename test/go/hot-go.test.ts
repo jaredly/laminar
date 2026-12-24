@@ -332,17 +332,35 @@ describe.skipIf(!executionEnabled('go') || process.platform === 'win32')(
             expect(await program.exited).toBe(0);
         }, 300_000);
 
-        it('says so when there is no C compiler', () => {
-            const { CC } = process.env;
-            process.env.CC = 'no-such-compiler';
+        /** Runs with a variable of the environment changed. */
+        const withVariable = (name: string, value: string, run: () => void) => {
+            const before = process.env[name];
+            process.env[name] = value;
             try {
+                run();
+            } finally {
+                if (before === undefined) delete process.env[name];
+                else process.env[name] = before;
+            }
+        };
+
+        it('says so when there is no C compiler', () => {
+            withVariable('CC', 'no-such-compiler', () =>
                 expect(() => builder(counter(1))).toThrow(
                     /needs cgo and a C compiler, and Go's, "no-such-compiler", does not run/,
-                );
-            } finally {
-                if (CC === undefined) delete process.env.CC;
-                else process.env.CC = CC;
-            }
+                ),
+            );
+        });
+
+        it('says so when Go is too old', () => {
+            const bin = mkdtempSync(join(root, 'old-go-'));
+            const script = `#!/bin/sh\n[ "$2" = GOVERSION ] && echo go1.23.4 && echo cc && exit\nexec '${Bun.which('go')}' "$@"\n`;
+            writeFileSync(join(bin, 'go'), script, { mode: 0o755 });
+            withVariable('PATH', `${bin}:${process.env.PATH}`, () =>
+                expect(() => builder(counter(1))).toThrow(
+                    /needs Go 1\.24 or later, and ".*" is go1\.23\.4/,
+                ),
+            );
         });
     },
 );
