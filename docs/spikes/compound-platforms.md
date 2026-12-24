@@ -160,8 +160,8 @@ the remaining cases would help composites and ordinary code alike.
 ```text
 platform "local:web-sqlite"
 uses {
-    http: "../go-http/platform"
-    sql: "../sqlite/platform"
+    http: "../go-http/platform" [Http, Log]
+    sql: "../sqlite/platform" [Sql, Db, Stmt, Query, Value]
 }
 requires {
     handle :: (mut ~Db, mut Http.Request) ={Http.Error, Db.Error, !Sql.Read, !Sql.Write, !Log.Write}> Http.Response
@@ -169,7 +169,8 @@ requires {
 exposes [http.Http, http.Log, sql.Sql, sql.Db, sql.Stmt, sql.Query, sql.Value, Driver]
 ```
 
-- `uses` makes a package's modules importable. It does not select that package as a platform, so its entries
+- `uses` lists the modules it brings in, and the composite's host must implement their hosted functions. A
+  missing one is an error, never added silently. `uses` does not select that package as a platform, so its entries
   do not repeat the word `platform`.
 - Applications see `pf.Db` and `pf.Http`, and cannot tell that the platform is a composite.
 - `exposes [http.Log, sql.Log as SqlLog]` resolves module name clashes.

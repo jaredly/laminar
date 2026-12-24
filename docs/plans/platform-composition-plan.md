@@ -10,8 +10,8 @@ A local platform can use modules from other platforms and re-export them:
 ```text
 platform "local:web-sqlite"
 uses {
-    http: "../go-http/platform"
-    sql: "../sqlite/platform"
+    http: "../go-http/platform" [Http, Log]
+    sql: "../sqlite/platform" [Sql, Db, Stmt, Query, Value]
 }
 requires {
     handle :: (mut ~Db, mut Http.Request) ={Http.Error, Db.Error, !Sql.Read, !Sql.Write, !Log.Write}> Http.Response
@@ -24,7 +24,8 @@ platform is a composite.
 
 Modules never name a platform. A module in the composite writes `import sql.Db`, and `sql` gets its meaning
 from the `uses` block of the package the file belongs to. `uses` only makes a package's exposed modules
-importable; it does not select that package as a platform. Only an application's `app` header does that.
+importable, and lists which ones; it does not select that package as a platform. Only an application's `app`
+header does that.
 
 The composite's modules can also wrap a dependency's type and expose the wrapper instead:
 
@@ -38,13 +39,14 @@ The application then receives `mut ~Store` and cannot reach the `Db` inside. The
 a `Store` never crosses the boundary.
 
 **After this plan** a composite checks, and also builds and runs if its own host files implement every
-operation it uses. **Not in this plan:** reusing a dependency's host files. That is step 3 of the spike, and
+`hosted` function in the modules it lists. **Not in this plan:** reusing a dependency's host files. That is step 3 of the spike, and
 until then those files are copied, as `sqlite-repl` does.
 
 ## What was tried
 
 I prototyped this in a scratch checkout: a composite of two small packages, each with its own `Log` module
-and an error case named `NotFound`, one of them with a resource. About 40 changed lines, mostly in
+and an error case named `NotFound`, one of them with a resource. It loaded modules as they were
+reached, without the explicit lists of decision 9. About 40 changed lines, mostly in
 `src/platform/module-options.ts`.
 
 | Question | Result |
@@ -83,8 +85,8 @@ The prototype did not cover renaming in `exposes`, runtime services, diamonds, n
    uses it. Two routes to one package give one `Db` type.
 4. **One package per id.** The same id at two different directories is `platform/duplicate-package`.
    A cycle is `platform/package-cycle`.
-5. **A composite sees only what a dependency exposes**, including what that dependency itself re-exports. The
-   dependency's `requires`, `link`, `entries` and `adapters` are ignored.
+5. **A composite can import only modules that a dependency exposes** and that it has listed (decision 9). That includes what the
+   dependency itself re-exports. The dependency's `requires`, `link`, `entries` and `adapters` are ignored.
 6. **Aliases are private to the contract's package.** `sql.Db` works in the composite's own modules, not in the
    application or in other packages. Conversely, the application's alias (`pf`) stops working inside
    platform modules, where it resolves today by accident.
@@ -92,9 +94,17 @@ The prototype did not cover renaming in `exposes`, runtime services, diamonds, n
    `import pf.SqlLog` then binds `SqlLog`.
 8. **Contract signatures see the composite's own modules and its exposed names.** A signature that mentions a
    dependency's type must therefore expose that type's module.
-9. **Only reachable modules count.** A dependency's module is loaded if the composite exposes it or imports it,
-   directly or through other modules. So using `sql.Db` does not require implementing `sqlite`'s `Console` or
-   `Diag`. The composite's own `modules` are still all loaded, as today.
+9. **`uses` lists every module it brings in, and nothing arrives implicitly.** The composite's adapters must
+   implement exactly the `hosted` functions of its own modules and the listed ones, whether or not anything
+   calls them.
+   - Importing or exposing an unlisted module is an error. So is listing a module that imports an unlisted one:
+     listing `Query` without `Stmt` is `platform/unlisted-module`, naming both. The compiler never adds it.
+   - Listing `Db` does not bring in `sqlite`'s `Console` or `Diag`, so they need no implementation.
+   - The unit is a module. `Db` brings `Db.open` and `Db.close` even if the contract withholds `!Sql.Open`.
+   - If a listed module imports a private one, that one must be listed too. Listing makes the obligation
+     visible; the private module still cannot be imported or re-exported.
+   - The selected platform's lists cover the whole build. For a nested composite, a module needed from a deeper
+     package is listed by adding a `uses` entry for that package. Decision 3 makes both routes one package.
 10. **Adapter tables name a dependency's operation by package id:** `"local:sqlite/Db.exec": "host_db_exec"`.
     The composite's own stay `"Log.line"`. Ids are unique in a build and work at any depth; aliases would not
     for nested dependencies. Step 3 will fill these entries in from the dependency.
@@ -110,15 +120,15 @@ Phases 1–4 are in order. Phase 5 is independent. Phase 6 is last.
 
 ### Phase 1: syntax (simple)
 
-- In `laminar.cst`, add a `uses` header (one or more `alias: "path"` entries, one-line and multi-line,
-  like `requires`) and contract exposures: `Name`, `alias.Name`, `alias.Name as Other`. Leave the `Exposures`
+- In `laminar.cst`, add a `uses` header (one or more `alias: "path" [Module, ...]` entries, one-line and
+  multi-line, like `requires`) and contract exposures: `Name`, `alias.Name`, `alias.Name as Other`. Leave the `Exposures`
   rule that imports use alone. Run `bun run laminar-parser` and check in both generated files.
 - Extend `HeaderItem` and `isHeader` in `src/frontend/ast.ts`, and the header cases in
   `src/frontend/impls.ts`, `src/frontend/pure.ts` and `src/repl.ts`.
 - `resolvePlatformContract` accepts the new nodes but rejects `uses` with a "not supported yet" error, which
   phase 2 removes. Existing contracts must behave the same.
-- Tests: parsing and errors for each form, duplicate aliases, an alias that is not a lowercase name, and the
-  label and tree-sitter golden tests under `parser-generator/`.
+- Tests: parsing and errors for each form, duplicate aliases, a missing, empty or duplicated module list, an alias that is
+  not a lowercase name, and the label and tree-sitter golden tests under `parser-generator/`.
 
 ### Phase 2: package graph and module resolution (complex)
 
@@ -135,11 +145,13 @@ Phases 1–4 are in order. Phase 5 is independent. Phase 6 is last.
   - package importer: its own modules by plain import, or `alias.Name` through its own `uses`;
   - every load stays inside the declaring package's root, before and after symlinks are resolved, and gets
     that package's source id. `authorizeHosted` is true for sources a platform package owns.
-- `platformGraph` loads the composite's own inventory plus its exposed dependency modules, and gives contract
-  signatures all of those names. Its current contract-side lookups go through `${alias}.${name}`; give them a
+- `platformGraph` loads the composite's own inventory plus every listed module. It gives contract signatures
+  the names in decision 8. After loading, it reports any dependency module that was reached but not listed, at
+  the `uses` entry, with the module that imports it. Its current contract-side lookups go through `${alias}.${name}`; give them a
   direct route, because decision 6 removes that alias inside packages.
 - An import through a renamed exposure binds the exposed name when it has no `as` of its own.
-- Tests, with in-memory packages where possible: each error above, private modules, renaming, a diamond, a
+- Tests, with in-memory packages where possible: each error above, unlisted modules (imported, exposed, and
+  needed by a listed one), private modules, renaming, a diamond, a
   nested composite, two same-named modules, `uses` through a symlink, and an application or library that tries
   a dependency's alias. All existing platform tests selected by the change must pass unmodified, apart from
   any that pin the accidental alias in decision 6.
@@ -147,9 +159,9 @@ Phases 1–4 are in order. Phase 5 is independent. Phase 6 is last.
 ### Phase 3: several owners in one build (complex)
 
 - `hostedOperations` takes each operation's `ownerId` from its declaring source, and names it as in
-  decision 10. `deriveBindings` covers the operations of all reachable modules, and its error lists the
+  decision 10. `deriveBindings` covers the operations of the composite's own and listed modules, and its error lists the
   missing and unknown names. Today it lists neither, which is hard to act on in a composite.
-- `authorizedResources` covers resources from every reachable platform module, not only the selected
+- `authorizedResources` covers resources from every own and listed module, not only the selected
   package's inventory. A resource's wire owner in `src/boundary/transfer.ts` comes from its identity, which
   replaces `TransferPolicy.resourceOwnerId`.
 - `RuntimeAuthority` keeps `ownerId` (the selected platform) and gains the set of owners. A service binding's
@@ -161,7 +173,8 @@ Phases 1–4 are in order. Phase 5 is independent. Phase 6 is last.
 - Generated files are written only into the selected package, never into a dependency.
 - Tests: build and run a composite of two small fixture packages on ts-node and C, covering a resource from a
   dependency, both `Log` modules, an error from each part, `lm_destroy`, and one runtime service declared by a
-  dependency. Editing any dependency file must change the build key. A foreign owner must still be refused.
+  dependency. One package also has a hosted module that the composite neither lists nor implements; listing it
+  without an implementation must fail. Editing any dependency file must change the build key. A foreign owner must still be refused.
 
 ### Phase 4: real packages, playground and bundles (simple)
 
@@ -194,7 +207,7 @@ Phases 1–4 are in order. Phase 5 is independent. Phase 6 is last.
 
 ### Phase 6: documentation (simple)
 
-- Platform author guide: a "Building a platform from others" section covering `uses`, `exposes`, visibility,
+- Platform author guide: a "Building a platform from others" section covering `uses` and its module lists, `exposes`, visibility,
   wrapping a dependency's type (a wrapper around a resource must be `linear`, and any public `unwrap` is callable
   by the application), operation names, the error convention, giving withholdable operations their own effect (as `!Sql.Open` does),
   and that host files are still copied. Update the "Restricting a platform" and
