@@ -231,6 +231,7 @@ export type ConcreteCode = {
 export type ConcreteProgram = {
     schemaVersion: 1;
     target: TargetConfig;
+    /** Hash of the definitions, variants and callable contracts of the program. */
     graphKey: string;
     /** Diagnostic/reference inputs; these are not emitted generic code. */
     semantic: SpecializedProgram;
