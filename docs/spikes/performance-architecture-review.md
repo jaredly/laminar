@@ -203,7 +203,7 @@ which is why they miss the next problem.
 This program builds a list with an accumulator:
 
 ```text
-fn build(n, acc) { if n == 0 then acc else build(n - 1, [n, ...acc]) }
+fn build(n, acc) { if n == 0 { acc } else { build(n - 1, [n, ...acc]) } }
 ```
 
 The generated C for the recursive branch is, in outline:

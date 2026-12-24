@@ -51,14 +51,14 @@ fn incfst(mut ~x) {
 
 (2, (5, 10))
 
-fn alias(mut ~x) {
+fn update(mut ~x) {
     let y = ~x
     y := 5
 }
 
 {
     let mut x = 2
-    (alias(~x), x)
+    (update(~x), x)
 }
 
 (2, 5)

@@ -54,7 +54,7 @@ Still open from the old [language wishlist](https://github.com/jaredly/laminar/b
 
 Models A to E and the notebook's logic pass all their language tests again (4, 3, 3, 3, 4 and 7) after small
 edits: `~x` parameters that write become `mut ~x`, `charList` becomes `String.charList`, and function types
-inside a `:=` type state their effects. The notebook's host loop does not port, because `getInput` and
+inside a nominal type state their effects. The notebook's host loop does not port, because `getInput` and
 `print` are gone; a platform replaces it. The rejected callback adapter now checks once its callback
 parameter is annotated, as in `invoke :: ((Int) ={![]}> Int, Int) ={![]}> Int`.
 
@@ -63,7 +63,7 @@ parameter is annotated, as in `invoke :: ((Int) ={![]}> Int, Int) ={![]}> Int`.
 A view is indexed by the state its handlers may change, not by a message type:
 
 ```laminar
-type View(s) := [
+type View(s) = [
     Text(String),
     Column(List(View(s))),
     Keyed(Int, View(s)),
