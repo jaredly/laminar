@@ -601,6 +601,16 @@ const SCRIPTS: Script[] = [
         ],
     },
     {
+        name: 'a request with no statement is a checked syntax error',
+        script: ['   ', '-- nothing here', 'SELECT 1', '!live'],
+        stdout: [
+            '~error Syntax no SQL statement',
+            '~error Syntax no SQL statement',
+            'ok 1',
+            'live db=1 stmt=0',
+        ],
+    },
+    {
         name: 'stale, closed, reopened and foreign handles are detected',
         file: true,
         script: [

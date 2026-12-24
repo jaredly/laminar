@@ -431,13 +431,29 @@ export function liveStatements(handle: bigint): number {
 
 // ---- Stmt ----------------------------------------------------------------------------------
 
+/**
+ * Whether `db.prepare` threw because the SQL holds no statement. The code covers any bad argument
+ * value, so only the message tells this case apart.
+ */
+function isNoStatementError(error: unknown): boolean {
+    const e = error as { code?: string; message?: string };
+    return e.code === 'ERR_INVALID_ARG_VALUE' && /contains no statements/.test(String(e.message));
+}
+
 export function prepare(handle: bigint, sql: string): bigint {
     const found = findDb(handle);
     if (!found) return misuse('stale database handle') as never;
-    const st = guarded(() => found[1].db.prepare(sql));
     // Text after the first statement is ignored, as on the C adapter. Whitespace or comments
-    // alone compile to no statement: node:sqlite returns an already-finalized statement object
-    // for that, which the C adapter reports as the same `Syntax` error.
+    // alone compile to no statement, which the C adapter reports as this `Syntax` error. How
+    // node:sqlite reports it depends on its version: newer ones throw from `prepare`, older ones
+    // return an already-finalized statement object whose first use throws.
+    let st: Statement;
+    try {
+        st = found[1].db.prepare(sql);
+    } catch (error) {
+        if (isNoStatementError(error)) return raise('Syntax', 'no SQL statement');
+        return failure(error);
+    }
     try {
         st.columns();
     } catch (error) {
