@@ -1,6 +1,6 @@
 # Undo library
 
-Status: proposed (2026-12-24). Phases 1, 2 and 4 are complete; the others are not started. This is stage 1 of the
+Status: proposed (2026-12-24). Phases 1 to 4 are complete; phase 5 is not started. This is stage 1 of the
 [umkehr-style state library note](../spikes/umkehr-state-library.md).
 
 ## Outcome
@@ -173,7 +173,11 @@ Test it with a tiny state defined in the test file, so that a failure points at 
 
 **Done when** these pass on `reference`, `native` and `go`.
 
-### Phase 3: Randomized test on every backend (simple)
+### Phase 3: Randomized test on every backend (simple) — complete
+
+Done: the fixture is `test/state/random.lm` with `Item.lm` and `State.lm`. `test/state/random.test.ts` runs
+reference and TypeScript, and native and Go behind `executionEnabled`. `test/wasm/state-random.test.ts` runs Wasm
+with its memory limit raised, and all four temporary changes make the reference fail.
 
 Turn `spikes/undo-library/random.lm` into a fixture under `test/state/`, with a Bun test that runs it. The
 property is: **whenever a node is current and nothing is previewed, the state equals what it was when
@@ -208,7 +212,8 @@ The fix is in `condition` in `src/backends/wasm/lower.ts`. The other backends we
 
 **Still open:**
 
-- Phase 3's fixture must pass on Wasm. That cannot be checked until phase 3 exists.
+- ~~Phase 3's fixture must pass on Wasm.~~ Done: `test/wasm/state-random.test.ts` passes, with the memory limit
+  raised to 1024 pages.
 - `random.lm` prints `31 26` with `--optimize`. Without it, the two seeds together need about 17.8 MB,
   and Wasm stops with trap 1 at its default limit of 16 MiB, because it frees nothing during a run. Each
   seed fits alone. The Wasm test should run one seed at a time or set `maxMemoryPages`.
