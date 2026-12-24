@@ -65,6 +65,7 @@ export function preparePlatformProject(input: PlatformProjectInput) {
         adapter.runtimeServices,
         modules,
         extras,
+        input.session?.parse,
     );
     const initial: SplitOptions = {
         graph: { ...graph, pure: input.pure },

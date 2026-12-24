@@ -17,6 +17,7 @@ import type { CheckedItem, EncodedItem } from './cache/item-codec.ts';
 import type { ConstantEntry } from './constants.ts';
 import type { EmitCache } from './emit-cache.ts';
 import type { AnalysisDefinition } from './frontend/elaborated.ts';
+import type { Parse } from './parse.ts';
 import type { IRUnit, IRScheme } from './typed-ir/typed-ir.ts';
 
 /** Bytes by key: what a store (a directory, IndexedDB, a prebuilt bundle, memory) holds. */
@@ -150,6 +151,8 @@ export type EmitMemo = EmitCache;
  * `ItemCache`.
  */
 export interface CompileSession {
+    /** Parses each distinct text once: `ParseMemo`. */
+    readonly parse: Parse;
     /** What the checker sees: `GroupMemo`, the check layer's memo. */
     readonly check: GroupMemo;
     readonly lowering: LoweringMemo;

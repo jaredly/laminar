@@ -138,8 +138,8 @@ export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedPr
 
 /** Loads the graph of `root`, with nothing in it checked yet. */
 function startProgram(root: SourceUnit, split: SplitOptions): ProgramState {
-    const { check, authority, groupMemo } = split;
-    const graph = loadModuleGraph(root, { ...split.graph, ints: check.ints });
+    const { check, authority, groupMemo, parse } = split;
+    const graph = loadModuleGraph(root, { ...split.graph, ints: check.ints }, parse);
     return {
         graph,
         split,
