@@ -310,7 +310,7 @@ functions, in place of forwarding arrows. I checked the destructured members for
 
 This phase is complex because of facts 10 and 11.
 
-### Phase 12: C function bodies (complex)
+### Phase 12: C function bodies (complex) — complete
 
 - `FunctionState` keeps the data in `FunctionContext`: values, lenses, places, locals, loans, handlers and so
   on. Its functions become imports, and `block` is passed in.
@@ -385,5 +385,7 @@ Tests for phases 11 to 13: `test/c/` or `test/go/`, `backend-reachable`, `backen
   nothing. The `share` and `drop` helpers of a union spell their second arm `if` and later ones `else if`.
   Both were kept.
 - In C, one `Storage` served every function, so a join also compared the cells of all earlier functions. It
-  now belongs to the function (`FunctionContext.storage`). Those cells never differed, so the output is the
+  now belongs to the function (`FunctionState.storage`). Those cells never differed, so the output is the
   same.
+- In C, whether a forwarded lens can be returned as it is gets tried even where the body always throws,
+  and the answer is then not used. The trial can record mentions, so it stays (`lowerBody`).

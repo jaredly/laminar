@@ -1,8 +1,8 @@
 import { Declaration, reachableNames } from '@/src/backend/reachable.ts';
 import { importName } from '@/src/runtime-imports.ts';
 import type { Statement, TranslationUnit } from '../syntax.ts';
-import { markUnusedParameters } from './function.ts';
 import type { Names } from './names.ts';
+import { markUnusedParameters } from './unused.ts';
 
 export type UnionHelperKind =
     | 'drop'
