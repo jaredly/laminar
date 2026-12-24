@@ -1,6 +1,6 @@
 # Undo library
 
-Status: proposed (2026-12-24), not started. This is stage 1 of the
+Status: proposed (2026-12-24). Phase 4 is complete; the others are not started. This is stage 1 of the
 [umkehr-style state library note](../spikes/umkehr-state-library.md).
 
 ## Outcome
@@ -26,7 +26,7 @@ test, [`random.lm`](../../spikes/undo-library/random.lm), on five targets:
 | Target | Result |
 | --- | --- |
 | Reference, native, Go, TypeScript | Pass, with the same node counts (`31 26`) |
-| Direct Wasm | **Stops with trap 5. This is a compiler bug; see phase 4.** |
+| Direct Wasm | Stopped with trap 5, a compiler bug that phase 4 has fixed. It now passes with the same counts, but only with `--optimize` or a larger memory limit. |
 
 I also broke the prototype in two ways: a wrong inverse for `Move`, and siblings lost on undo. The test
 catches both. Phases 1 to 3 are therefore mostly porting and finishing, not design.
@@ -132,7 +132,7 @@ Document this on `preview` and `commit`.
 
 ## Phases
 
-Phases 1 to 3 go in order. Phase 4 is independent and can start at any time. Phase 5 needs phase 2.
+Phases 1 to 3 go in order. Phase 4 is done. Phase 5 needs phase 2.
 
 ### Phase 1: `Seq` (simple)
 
@@ -174,7 +174,8 @@ that node was created.** Keep `jump`'s result asserted. Without that, the test m
 
 - Print the node counts, and require identical output from every backend.
 - Follow the existing lanes: `reference` and TypeScript in the ordinary test, native and Go behind
-  `executionEnabled` in `test/backend/backends.ts`. Put Wasm in `test/wasm/`, once phase 4 has landed.
+  `executionEnabled` in `test/backend/backends.ts`. Put Wasm in `test/wasm/`, within
+  the memory limit described in phase 4.
 - Keep it at about 120 steps for each of two seeds. Reference and TypeScript took about 4 seconds each
   and native and Go about 20, including compilation, with three or four running at once.
 - Confirm that the test fails with each of these temporary changes, and record it in the commit message:
@@ -183,35 +184,30 @@ that node was created.** Keep `jump`'s result asserted. Without that, the test m
 
 **Done when** the test passes on `reference`, `ts`, `native` and `go`, and all four changes are caught.
 
-### Phase 4: Fix the direct Wasm trap (complex)
+### Phase 4: Fix the direct Wasm trap (complex) — complete
 
-[`wasm-trap.lm`](../../spikes/undo-library/wasm-trap.lm) finishes on the reference evaluator and
-TypeScript, but stops on Wasm:
+**Cause:** the test for a constructor pattern set its result local only when the tag matched, and never
+cleared it. A looped self tail call keeps its locals from one pass to the next, so an arm that matched on
+one pass was taken again on a later pass, whatever the value was.
 
-```sh
-bun run laminar run spikes/undo-library/wasm-trap.lm --target wasm --type-errors strict
-```
+In [`wasm-trap.lm`](../../spikes/undo-library/wasm-trap.lm), `walk` looped through its `Some(expected)`
+arm. On the first later pass where `saved` returned `None`, it took that arm again and copied the payload
+of `None`, which is the unit value, as a `State`. Hence trap 5. No memory was overwritten, and neither
+`jump` nor the `try` in `roll` was at fault. Where the wrong arm does not touch the payload, the same bug
+gave a wrong answer with no trap.
 
-Trap 5 comes from the generated copy, equality and print functions in `src/backends/wasm/lower.ts`. It
-means that a union value has a tag matching none of its type's cases. So something **wrote or reused
-memory incorrectly before that point**, and the function that traps is probably not at fault.
+The fix is in `condition` in `src/backends/wasm/lower.ts`. The other backends were not affected.
+`test/wasm/tail-calls.test.ts` has regression tests that do not use this library.
 
-What is known:
+**Still open:**
 
-- It happens on the first `jump` to the root after one commit, on the second pass of `walk`.
-- Removing the `assertEqual`, the copy `!state`, the lookup of the saved state, or the call to `roll`
-  (which contains a `try`) makes it go away.
-- `commit`, `undo`, `redo` and `jump` all work in short straight-line programs.
-
-These suggest, but do not show, a problem with values that live across passes of a loop, or with error
-state after a `try`. Begin by reducing the program further. Then compare it with the fixed
-[stale error bug](../done/wasm-stale-error-in-handlers.md) and the
-[reborrow flattening](../done/wasm-reborrow-flattening-plan.md) work.
-
-If this is not fixed, the library is still useful, but it must be documented as unsupported on Wasm.
-
-**Done when** the program finishes on Wasm, a small regression test that does not use this library is in
-`test/wasm/`, and phase 3's fixture passes there.
+- Phase 3's fixture must pass on Wasm. That cannot be checked until phase 3 exists.
+- `random.lm` prints `31 26` with `--optimize`. Without it, the two seeds together need about 17.8 MB,
+  and Wasm stops with trap 1 at its default limit of 16 MiB, because it frees nothing during a run. Each
+  seed fits alone. The Wasm test should run one seed at a time or set `maxMemoryPages`.
+- A separate bug, not fixed here: when a self tail call loops on Wasm, the cleanups of the blocks around
+  the call are skipped. A lens with a cleanup, held across such a call, never runs it. See `tailSelfCall`
+  in the same file.
 
 ### Phase 5: Todo example and documentation (simple)
 
@@ -224,7 +220,7 @@ If this is not fixed, the library is still useful, but it must be documented as 
   and the separate-files limitation. Link it from the language guide's modules section.
 - Extend the formatter test in `test/web-format.test.ts` to cover `lib/`, and give `lib/**/*.lm` an owner in
   `test/changed.ts`, so an edit there does not select the full suite.
-- Delete `spikes/undo-library/` once phase 4's regression test exists, and update the links to it.
+- Delete `spikes/undo-library/`, and update the links to it. Phase 4's regression tests do not need it.
 
 **Done when** a test checks the example's output, and `bun run typecheck` and `bun run format:check` pass.
 

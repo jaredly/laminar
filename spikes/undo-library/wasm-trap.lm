@@ -1,4 +1,4 @@
-// Direct Wasm stops with trap 5 (a union tag that matches no case). It finishes on the others.
+// Direct Wasm used to stop here with trap 5 (a union tag that matches no case).
 // See docs/plans/undo-library-plan.md, phase 4.
 import Seq
 import History

@@ -1765,6 +1765,7 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
             );
         if (p.kind === 'constructor') {
             // Nested tests must be guarded by the tag, since the other case can have no payload.
+            // The result is cleared first: a looped self tail call keeps the locals of its last pass.
             const out = ctx.b.local(),
                 saved = ctx.b.body,
                 side: I[] = [];
@@ -1785,7 +1786,7 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
                       );
             side.push(set(out, cond));
             ctx.b.body = saved;
-            saved.push(iff(op('i32.eq', load(input), i32(tag(p.name))), side));
+            saved.push(set(out, i32(0)), iff(op('i32.eq', load(input), i32(tag(p.name))), side));
             return get(out);
         }
         if (p.kind === 'others')

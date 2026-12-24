@@ -119,3 +119,73 @@ fn strip(term) {
             expect(result.results).toEqual([returned(expected)]);
         });
 });
+
+/**
+ * A pass of the loop reuses the Wasm locals of the one before, so an arm must not be taken because
+ * its pattern matched on an earlier pass. In each program the first arm is the one that loops, and
+ * a later pass needs another arm.
+ */
+describe('a match in a looped self tail call on Wasm', () => {
+    const cases: [name: string, source: string, expected: unknown][] = [
+        [
+            'a constructor',
+            `fn find(n: Int): Option(Int) { if n == 2 then None else Some(n) }
+fn walk(n: Int, log: String): String {
+    if !n == 0 then log else {
+        match find(!n) {
+            Some(_) -> walk(n - 1, "\${log}s")
+            None -> walk(n - 1, "\${log}n")
+        }
+    }
+}
+{walk(4, "")}`,
+            'ssns',
+        ],
+        [
+            // The wrong arm copies the payload of `None` as a union, which stops with trap 5.
+            'a constructor whose payload is copied',
+            `fn find(n: Int): Option(Option(Int)) { if n == 2 then None else Some(Some(n)) }
+fn walk(n: Int, log: String): String {
+    if !n == 0 then log else {
+        match find(!n) {
+            Some(value) -> {
+                assertEqual(!value, !value)
+                walk(n - 1, "\${log}s")
+            }
+            None -> walk(n - 1, "\${log}n")
+        }
+    }
+}
+{try { walk(4, "") } catch { _ -> "failed" }}`,
+            'ssns',
+        ],
+        [
+            'a literal inside constructors',
+            `fn find(n: Int): Option(Option(Int)) {
+    if !n == 4 then Some(None) else {
+        if !n == 2 then None else { if n == 1 then Some(Some(6)) else Some(Some(5)) }
+    }
+}
+fn walk(n: Int, log: String): String {
+    if !n == 0 then log else {
+        match find(!n) {
+            Some(Some(5)) -> walk(n - 1, "\${log}a")
+            Some(Some(_)) -> walk(n - 1, "\${log}b")
+            Some(None) -> walk(n - 1, "\${log}c")
+            None -> walk(n - 1, "\${log}d")
+        }
+    }
+}
+{walk(5, "")}`,
+            'acadb',
+        ],
+    ];
+    for (const [name, source, expected] of cases)
+        it(`tests ${name} afresh on each pass`, () => {
+            expect(wat(source)).toContain('(loop $tail');
+            const entry = checkedEntry(source);
+            const reference = successfulValue(referenceRun(checkSource(entry)).result);
+            expect(returned(reference)).toEqual(returned(expected));
+            expect(runWasm(compileWasmSource(entry).bytes).results).toEqual([returned(expected)]);
+        });
+});
