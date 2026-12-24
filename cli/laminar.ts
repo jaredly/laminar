@@ -740,13 +740,17 @@ async function main(argv: string[]): Promise<number> {
                 return 0;
             }
             if (args.command === 'run') {
+                // A terminal application (the text-game platform) must animate while it runs, so
+                // a TTY run inherits the real terminal on stdin/stdout/stderr. Piped input is
+                // read here and handed to the child as captured stdin instead.
+                const interactive = process.stdin.isTTY === true;
+                const stdin = interactive ? undefined : readFileSync(0, 'utf8');
                 const result = runProject(project, {
                     optimize: args.optimize,
                     destination: args.output,
                     args: args.programArgs,
-                    // A terminal application (the text-game platform) must animate while it runs.
-                    // spawnSync otherwise captures output until the child exits and closes stdin.
-                    inheritStdio: process.stdin.isTTY === true,
+                    inheritStdio: interactive,
+                    ...(stdin === undefined ? {} : { stdin }),
                 });
                 process.stdout.write(result.stdout);
                 process.stderr.write(result.stderr);
