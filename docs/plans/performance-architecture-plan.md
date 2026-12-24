@@ -105,7 +105,7 @@ What differs from the design above, or is still open:
 - Declined: places in `unit.loans` or `unit.shared`, captures, lens parameters, owned last reads, reads
   inside `try`, and places in a block or function whose result is a lens.
 
-## Phase 2 — Free dead places before a tail call, and move after borrows end (complex) [item 7]
+## Phase 2 — Free dead places before a tail call, and move after borrows end (complex) [item 7] — complete
 
 Two common shapes still block loops: a place that is never read again but is dropped after the call, and
 a place that is borrowed (`Vector.size(~xs)`) before its last read.
@@ -120,7 +120,55 @@ a place that is borrowed (`Vector.size(~xs)`) before its last read.
 
 Keep only what measurements on the list, string and algorithm benchmarks justify.
 
-**Result.** _Pending._
+**Result.** Done in `src/optimized-ir/last-use.ts`, for C and Go. On Wasm the moves apply but **no new loop is
+allowed yet**, because of a bug in that backend (below).
+
+- **Dead places.** Where a place would be dropped after a self tail call, the last read moves it, or
+  `move` and `bind _` empty it just before the call. This is done only if every cleanup between that call and the
+  function's return can go; otherwise the drops stay where they were. It applies to copyable types only.
+- **Machine scalars.** The same, for a scalar whose drop is beside the call.
+- **Moves after lenses end.** Shared places are moved from once each lens of them was consumed by a call that gives
+  data. The verifier now accepts a `move` of a whole place in `unit.shared` if no unconsumed lens value and no open
+  loan in its own state can reach the place, and the result is `shared`. It also refuses a lens of a
+  shared place that has been emptied.
+- **Reads that come before the last lens.** In `sum(v, i + 1, acc + v[i])` the read of `v` comes first, so it
+  cannot be the move. If its value is only used after the last lens has ended, the read is delayed until just
+  before that use. Without this, Wasm still copied the vector at each step.
+
+| Program | Before | After |
+| --- | ---: | ---: |
+| C, `sum(v, i + 1, acc + v[i])` over 100,000 elements | SIGSEGV | loop |
+| C `-O2`, the same, 5,000 rounds of 10,000 | 1,373 ms | 878 ms |
+| C, list walk with a dead `List` parameter, 100,000 elements | SIGSEGV | loop |
+| C `-O2`, the same, 1,000 rounds of 10,000 | 337 ms | 186 ms |
+| Wasm memory, the vector loop at 500 / 1,000 elements, MiB | 1.44 / 4.75 | 0.50 / 0.94 |
+| Wasm memory, the vector loop at 2,000 / 4,000 elements, MiB | traps | 1.81 / 3.56 |
+
+Times are single samples on a shared machine. The emitted C and Wasm of the eight workloads tried in
+`bench/algorithms/` did not change: they pass `mut ~` lenses, which this does not touch.
+
+**The Wasm bug.** `condition` in `src/backends/wasm/lower/patterns.ts` sets the local `out` only when the tag of a
+constructor pattern matches, and relies on it being 0 otherwise. In a loop it keeps the value of an earlier pass, so
+a later pass can take the wrong arm. It was there before phase 1 (a `match` on a union with two arms that call
+themselves hits it), and phase 1 exposed it in more programs, such as
+
+```text
+fn len(xs: List(Int), acc: Int) {match xs {[_, ...t] -> len(t, acc + 1)
+[] -> acc}}
+```
+
+So `moveLastUses` takes `loops`, which is false for Wasm: a self call that had cleanup beside it keeps
+one drop, of a place that is empty by then, and a call that was a loop without this pass stays one. (Phase 1 could
+put a drop beside such a call, so `f(n, v)` with `v` returned in one arm overflowed.) That corrects the programs phase 1
+exposed, but lists of about 4,000 elements still overflow the Wasm stack in `sum`. Programs whose arms already
+looped are still wrong, even with passes off. To finish: add `b.emit(set(out, i32(0)))` after `out` is made, then
+remove the `loops` option. In a scratch copy with both changes, every failing program gave the right result, and
+`sum` ran at 30,000 elements in 14 MiB.
+
+Declined: places with a loan, including one that a `match ~x` borrows; lenses that are returned, captured, computed
+or packed into a tuple; and owned lenses and values that cannot be copied. Two gaps that no drop causes are also left:
+C and Go do not loop a self call in an `else if` chain (the inner result is copied to the outer one after the call),
+and Wasm loops only the first self call it finds in a function.
 
 ## Phase 3 — Verify each IR once (simple) [item 8]
 
