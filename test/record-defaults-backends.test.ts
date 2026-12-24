@@ -42,21 +42,21 @@ describe('record defaults: errors do not fall back', () => {
         return 'ok';
     };
     it('still requires an omitted field without a default', () => {
-        expect(code('type C := {a: Int = 1, b: Int}\n{ C.{a: 2} }')).toBe('type-mismatch');
+        expect(code('type C = {a: Int = 1, b: Int}\n{ C.{a: 2} }')).toBe('type-mismatch');
     });
     it('never falls back for an explicit value that does not check', () => {
-        expect(code('type C := {a: Int = 1, b: Int}\n{ C.{a: true, b: 2} }')).toBe('type-mismatch');
+        expect(code('type C = {a: Int = 1, b: Int}\n{ C.{a: true, b: 2} }')).toBe('type-mismatch');
     });
     it('refuses to rely on a default through a spread', () => {
         expect(
-            code(`type P := {x: Int = 1, y: Int}
+            code(`type P = {x: Int = 1, y: Int}
 fn f(r: {z: Int}): P { P.{...r, y: 9} }
 f({z: 5})`),
         ).toBe('default-spread');
     });
 });
 
-const openModule = `type Open := {
+const openModule = `type Open = {
     width: U32 = 800,
     height: U32 = 600,
     title: String = "Untitled",
@@ -66,11 +66,11 @@ const openModule = `type Open := {
     list: List(Int) = [1, 2],
 }
 impl Open {
-    type Color := [Red, Green, Blue]
-    type Inner := { a: Int = 1, b: Int = 2 }
+    type Color = [Red, Green, Blue]
+    type Inner = { a: Int = 1, b: Int = 2 }
 }`;
 
-const opaqueModule = `type opaque Hidden := {n: Int = 6, m: Int}
+const opaqueModule = `type opaque Hidden = {n: Int = 6, m: Int}
 impl Hidden {
     fn reveal(value: Hidden) { let Hidden.{n, m: _} = value
  n }
@@ -79,7 +79,7 @@ impl Hidden {
 
 const crossModuleFiles = { '/app/Open.lm': openModule, '/app/Hidden.lm': opaqueModule };
 const crossModuleSource = `import Open as O
-type Wrap := { inner: O.Inner = O.Inner.{a: 9}, required: Bool }
+type Wrap = { inner: O.Inner = O.Inner.{a: 9}, required: Bool }
 { let settings = O.{width: 1024}
   let wrap = Wrap.{required: true}
   (settings.width, settings.height, settings.title,
@@ -165,7 +165,7 @@ describe('record defaults: publication', () => {
                 },
                 {
                     host: new MemoryModuleHost({
-                        '/app/Settings.lm': `type Settings := { width: U32 = ${width}, height: U32 = 600 }`,
+                        '/app/Settings.lm': `type Settings = { width: U32 = ${width}, height: U32 = 600 }`,
                     }),
                 },
             );

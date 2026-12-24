@@ -45,10 +45,10 @@ const nestedVector = `{ let mut v = Vector.array(2, (Vector.array(2, [1]), 0))
     n := 9
     () }
   (v, saved) }`;
-const focus = `type Pt := [Pt(Int, List(Int), Int)]
+const focus = `type Pt = [Pt(Int, List(Int), Int)]
 fn touch(i, mut ~p) { match ~p { Pt(a, b, c) -> { a := dup(i)
  b := [dup(~a), ...b]
- if i == 3 then throw Stop else ()
+ if i == 3 { throw Stop } else { () }
  c := dup(~a) + 1
  () } } }
 { let mut p = Pt(0, [1], 0)
@@ -210,7 +210,7 @@ describe('a focus payload', () => {
     });
 
     it('is rebuilt when it is part of the matched value', () => {
-        const source = `type Box := [Box((Int, Int))]
+        const source = `type Box = [Box((Int, Int))]
 fn touch(mut ~b) { match ~b { Box(pair) -> { let (x, y) = ~pair
  x := 5
  y := 6

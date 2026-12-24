@@ -238,7 +238,7 @@ test('module identities, nominal registries, quantifiers, bindings and origins a
         {
             host: new MemoryModuleHost({
                 '/app/Api.lm':
-                    'type Api := Int\ntype Hidden := Int\nfn helper(mut x) { x + 1 }\nimpl Api { type Count = Int\n fn make(mut x: Count) { helper(x) } }',
+                    'type Api = Int\ntype Hidden = Int\nfn helper(mut x) { x + 1 }\nimpl Api { alias Count = Int\n fn make(mut x: Count) { helper(x) } }',
             }),
         },
     );

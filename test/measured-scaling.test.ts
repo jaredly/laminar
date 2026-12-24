@@ -1,9 +1,7 @@
 // Scaling checks for the three shapes the optimizer and runtimes care most about: a list built and
 // summed, a string appended to, and a vector read by index. Each runs at n and 2n elements on every
 // target, and the test counts work or memory, never time. Linear growth doubles a count and
-// quadratic growth quadruples it, so a bound of 3 separates them. Wasm stays at 1,000 elements or
-// fewer: `sum` over a list overflows the Wasm stack at about 4,000 elements, a
-// known bug in that backend that the repository owner has yet to decide on.
+// quadratic growth quadruples it, so a bound of 3 separates them.
 import { describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -25,7 +23,7 @@ const LIMIT = 3;
 /** Constant overhead that a count may have on top of a linear part. */
 const SLACK = 1000;
 
-const build = `fn build(n, acc) {if n == 0 then acc else build(n - 1, [n, ...acc])}
+const build = `fn build(n, acc) {if n == 0 { acc } else { build(n - 1, [n, ...acc]) }}
 fn sum(xs, acc) {
     match xs {
         [] -> acc
@@ -33,9 +31,9 @@ fn sum(xs, acc) {
     }
 }`;
 const append = (n: number) =>
-    `fn go(n: Int, s: String): String {if n == 0 then s else go(n - 1, "\${s}x")}\ngo(${n}, "")`;
+    `fn go(n: Int, s: String): String {if n == 0 { s } else { go(n - 1, "\${s}x") }}\ngo(${n}, "")`;
 const vector = (n: number) => `fn sum(v: Vector(Int), i: Int, acc: Int) {
-    if i == Vector.size(~v) then acc else sum(v, i + 1, acc + v[i])
+    if i == Vector.size(~v) { acc } else { sum(v, i + 1, acc + v[i]) }
 }
 try {sum(Vector.array(${n}, 3), 0, 0)} catch {_ -> 0}`;
 
@@ -242,7 +240,6 @@ describe('TypeScript counts runtime calls', () => {
 });
 
 describe('Wasm counts memory', () => {
-    // Wasm sizes stay at or below 1,000: `sum` over a list overflows the stack at about 4,000 (a known Wasm bug).
     for (const name of ['list', 'vector'] as Name[])
         test(`${name} grows linearly`, () => {
             const { source, expected } = programs[name];

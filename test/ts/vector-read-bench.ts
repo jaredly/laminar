@@ -26,7 +26,7 @@ fn left(i, mut ~nodes) { let (_, l, _, _) = ~nodes[i]
  dup(~l) }
 fn right(i, mut ~nodes) { let (_, _, r, _) = ~nodes[i]
  dup(~r) }
-fn height(i, mut ~nodes) { if i < 0 then 0 else { let (_, _, _, h) = ~nodes[i]
+fn height(i, mut ~nodes) { if i < 0 { 0 } else { let (_, _, _, h) = ~nodes[i]
  dup(~h) } }
 { let mut nodes = Vector.array(4, (0, -1, -1, 1))
   nodes[0] := (10, 1, 2, 3)
@@ -56,7 +56,7 @@ fn compareBoth(i, j, k, mut ~a) {
     loopForwarding: `fn key(i, mut ~nodes) { let (k, _, _, _) = ~nodes[i]
  dup(~k) }
 fn sumKeys(i, end, acc, mut ~nodes) {
-  if i == end then acc else {
+  if i == end { acc } else {
     sumKeys(i + 1, end, acc + key(i % 4, ~nodes), ~nodes)
   }
 }
@@ -67,7 +67,7 @@ fn sumKeys(i, end, acc, mut ~nodes) {
   nodes[3] := (7, -1, -1, 1)
   sumKeys(0, 8, 0, ~nodes) }`,
     pairCopy: `fn copy(i, end, mut ~a, mut ~scratch) {
-  if i == end then () else {
+  if i == end { () } else {
     scratch[i] := dup(~a[i])
     copy(i + 1, end, ~a, ~scratch)
   }
@@ -96,7 +96,7 @@ export const pureReadSource = (
 ) => `fn key(i, mut ~nodes) { let (k, _, _, _) = ~nodes[i]
  dup(~k) }
 fn exercise(i, end, acc, mut ~nodes) {
-  if i == end then acc else { exercise(i + 1, end, acc + key(i % 4, ~nodes), ~nodes) }
+  if i == end { acc } else { exercise(i + 1, end, acc + key(i % 4, ~nodes), ~nodes) }
 }
 { let mut nodes = Vector.array(4, (0, -1, -1, 1))
   nodes[0] := (10, 1, 2, 3)
@@ -122,7 +122,7 @@ fn run(i, mut ~nodes) { let _ = first(~nodes, key(i, ~nodes))
     permutedLoans: `fn key(i, mut ~nodes) { let (k, _, _, _) = ~nodes[i]
  dup(~k) }
 fn swappass(i, end, acc, mut ~a, mut ~b) {
-  if i == end then acc else { swappass(i + 1, end, acc + key(0, ~a), ~b, ~a) }
+  if i == end { acc } else { swappass(i + 1, end, acc + key(0, ~a), ~b, ~a) }
 }
 { let mut a = Vector.array(1, (10, -1, -1, 1))
   let mut b = Vector.array(1, (20, -1, -1, 1))

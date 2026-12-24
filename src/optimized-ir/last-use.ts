@@ -125,17 +125,11 @@ class Root {
     private readonly parents = new Map<IRBlock, Position>();
     /** The tail calls that nothing would follow if the places in the way were emptied. */
     private tails: Tail[] = [];
-    /**
-     * For a target that is to get no new loops, the blocks that end in a self call, with the first
-     * thing each cleans up. A call with nothing after it is a loop already, and has to stay one.
-     */
-    private readonly calls = new Map<IRBlock, Cleanup | undefined>();
     private readonly shared: ReadonlySet<string>;
 
     constructor(
         unit: IRUnit,
         private readonly linear: ReadonlySet<string>,
-        loops: boolean,
         body: IRBlock,
         fn?: IRFunction,
     ) {
@@ -154,10 +148,8 @@ class Root {
         });
         this.scan(body, deferred);
         const made = unit.entry.instructions[0];
-        if (unit.definition && fn && made?.op === 'closure' && made.function === fn.id) {
-            if (loops) this.findTails(unit.definition, body, []);
-            else this.findSelfCalls(unit.definition, body);
-        }
+        if (unit.definition && fn && made?.op === 'closure' && made.function === fn.id)
+            this.findTails(unit.definition, body, []);
     }
 
     private findTails(self: string, block: IRBlock, around: IRBlock[]): void {
@@ -173,12 +165,6 @@ class Root {
             steps.every((step) => step.kind === 'drop-place' && !this.rejected.has(step.slot.place))
         )
             this.tails.push({ block, chain: new Set(chain) });
-    }
-
-    private findSelfCalls(self: string, block: IRBlock): void {
-        if (callsSelf(self, block)) this.calls.set(block, block.cleanup[0]);
-        for (const i of block.instructions)
-            nestedBlocks(i).forEach((nested) => this.findSelfCalls(self, nested));
     }
 
     private bind(p: IRPattern, binder: IRBlock, deferred: boolean): void {
@@ -355,13 +341,11 @@ class Root {
         if (arms.every((edits) => !edits)) return undefined;
         // Every arm that goes on has to leave the place empty, so one that does not move it
         // drops it as it ends. One that always throws has dropped it on the way out.
-        const all = arms.map((edits, n): Edit[] | undefined => {
+        const all = arms.map((edits, n): Edit[] => {
             const { body } = i.cases[n]!;
-            if (edits || body.diverges) return edits ?? [];
-            const loop = this.calls.has(body) && !this.calls.get(body);
-            return loop ? this.release(place, body) : [{ drop: body }];
+            return edits ?? (body.diverges ? [] : [{ drop: body }]);
         });
-        return all.every((edits) => !!edits) ? [...all.flat(), ...after] : undefined;
+        return [...all.flat(), ...after];
     }
 
     /** Whether `edits` leave nothing to do between `tail` and the return of its function. */
@@ -416,9 +400,6 @@ class Root {
         const shifts = (edit: Edit): boolean => 'release' in edit || 'delay' in edit;
         for (const { name, edit } of all) if (!shifts(edit)) apply(name, edit);
         for (const { name, edit } of all) if (shifts(edit)) apply(name, edit);
-        // Dropping what is empty by now does nothing, but it keeps the call from being the last.
-        for (const [block, first] of this.calls)
-            if (first && !block.cleanup.length) block.cleanup = [first];
     }
 }
 
@@ -482,15 +463,11 @@ function apply(place: string, edit: Edit): void {
         i.unwind = i.unwind.filter((step: UnwindStep) => !isDrop(step, place));
 }
 
-/**
- * Changes the units of `program`, which are the caller's own and in specialized form. `loops` is
- * whether the target's self tail calls may become loops that did not before. Without it, the
- * values still move, but no call is left without the cleanup it had after it.
- */
-export function moveLastUses(program: TypedProgram, { loops }: { loops: boolean }): void {
+/** Changes the units of `program`, which are the caller's own and in specialized form. */
+export function moveLastUses(program: TypedProgram): void {
     const linear = linearUnions(program.imports);
     for (const unit of program.units) {
-        new Root(unit, linear, loops, unit.entry).move();
-        for (const fn of unit.functions) new Root(unit, linear, loops, fn.body, fn).move();
+        new Root(unit, linear, unit.entry).move();
+        for (const fn of unit.functions) new Root(unit, linear, fn.body, fn).move();
     }
 }

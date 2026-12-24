@@ -7,11 +7,11 @@ import { executionEnabled } from '../backend/backends.ts';
 
 // A boundary entry prints its error union through a printer that prints a String. That printer
 // is kept only if the string runtime it calls is defined, so the program builds and prints.
-const source = `fn fill(i, mut ~v) { if i == Vector.size(~v) then () else {
+const source = `fn fill(i, mut ~v) { if i == Vector.size(~v) { () } else {
   v[i] := dup(i)
   fill(i + 1, ~v)
-} }
-fn sum(i, mut ~v, acc) { if i == Vector.size(~v) then acc else sum(i + 1, ~v, acc + dup(~v[i])) }
+}}
+fn sum(i, mut ~v, acc) { if i == Vector.size(~v) { acc } else { sum(i + 1, ~v, acc + dup(~v[i])) }}
 {
     let mut v = Vector.array(100, 0)
     fill(0, ~v)

@@ -38,8 +38,8 @@ function outcome(source: string, mode: 'dual' | 'pure' = 'dual') {
     }
 }
 
-const state = `type Load := [Full(Vector(Int)), Empty]
-type State = {n: Int, v: Vector(Int), load: Load, name: String}
+const state = `type Load = [Full(Vector(Int)), Empty]
+alias State = {n: Int, v: Vector(Int), load: Load, name: String}
 fn draw(~s: ~State): Int { dup(~s.n) + Vector.size(~s.v) + dup(~s.v[0]) }
 fn held(~s: ~State): Int { match ~s.load { Load.Full(v) -> dup(~v[0])
   Empty -> 0 } }
@@ -119,7 +119,7 @@ fn copy(~x: ~a) { dup(~x) }
     },
     {
         name: 'a list and a tree, matched as they are borrowed',
-        source: `type Tree := [Leaf(Int), Node(Tree, Tree)]
+        source: `type Tree = [Leaf(Int), Node(Tree, Tree)]
 fn sum(~t: ~Tree): Int { match ~t {
   Tree.Leaf(n) -> dup(~n)
   Node(l, r) -> sum(~l) + sum(~r)
@@ -140,8 +140,8 @@ fn mirror(t: Tree): Tree { match t {
     },
     {
         name: 'nested borrowed matches that read what they match',
-        source: `type In := [In(Vector(Int)), No]
-type Out := [Out(In, Int), None]
+        source: `type In = [In(Vector(Int)), No]
+type Out = [Out(In, Int), None]
 fn look(~o: ~Out): Int { match ~o {
   Out.Out(i, n) -> match ~i {
     In.In(v) -> Vector.size(~v) + dup(~n)
@@ -209,8 +209,8 @@ fn choose(c: Bool, a: Vector(Int), mut ~b: mut ~Vector(Int)): Int {
         // A lens of a union can be held as a tag and a pointer to each part, which a backend
         // turns into another form where the two can meet.
         name: 'lenses of a union built from parts of a shared value',
-        source: `type Item := [A(String), B(String, Int), C]
-type Pair = (Item, (String, Int))
+        source: `type Item = [A(String), B(String, Int), C]
+alias Pair = (Item, (String, Int))
 fn text(~x: ~Item): String { match ~x {
   Item.A(s) -> dup(~s)
   B(s, n) -> "\${dup(~s)}\${dup(~n)}"
@@ -267,7 +267,7 @@ fn safely(s: State, i: Int): Int {
         name: 'constants, and parts of them',
         source: `${state}const start = ${made}
 const table = [:4, 5, 6:]
-type Zoo := Int
+type Zoo = Int
 impl Zoo { const names = ["a", "b"] }
 fn count(~l: ~List(String)): Int { match ~l { [] -> 0
   [_, ...rest] -> 1 + count(~rest) } }
@@ -294,10 +294,10 @@ fn at(~v: ~Vector(Int), i: Int): Int { dup(~v[i]) }
     },
     {
         name: 'unions held by value and in boxes, nested patterns, callbacks and caught errors',
-        source: `type Small := [P(Int, Int), Q(Float), R]
-type Wrap := {s: Small, tag: String}
-type Expr := [Num(Int), Add(Expr, Expr), Neg(Expr), Let(String, Expr)]
-type Box(a) := [Box(a)]
+        source: `type Small = [P(Int, Int), Q(Float), R]
+type Wrap = {s: Small, tag: String}
+type Expr = [Num(Int), Add(Expr, Expr), Neg(Expr), Let(String, Expr)]
+type Box(a) = [Box(a)]
 fn weigh(~s: ~Small): Int { match ~s { Small.P(a, b) -> dup(~a) * dup(~b)
   Q(_) -> 1
   R -> 0 } }
@@ -393,7 +393,7 @@ fn fwd(~v: ~Vector(Int), i: Int, acc: Int): Int { if i == Vector.size(~v) { acc 
     },
     {
         name: 'method calls on shared receivers, as before',
-        source: `type Point := {x: Int, y: Int}
+        source: `type Point = {x: Int, y: Int}
 impl Point {
   fn sum(p: Point): Int { p.x + p.y }
   fn near(p: Point, ~q: ~Point): Int { p.x + dup(~q.x) }
@@ -581,7 +581,7 @@ describe('what keeps the exclusive borrow of mutable storage', () => {
 describe('what is written', () => {
     /** Readers of every kind of place, and a caller that lends them only shared ones. */
     const source = checkedEntry(
-        dual(`${state}type Item := [B(String, Int), C]
+        dual(`${state}type Item = [B(String, Int), C]
 const start = ${made}
 fn items(~s: ~State): ~Vector(Int) { ~s.v }
 fn item(~(p, (s, n)): ~(Item, (String, Int)), c: Bool): ~Item { ~{match c {true -> p; false -> Item.B(s, n)}} }
@@ -807,7 +807,7 @@ fn handle(text, own ~conn) {
 describe('a constant of another module', () => {
     it('is lent as one of this file is', () => {
         const files = {
-            '/app/Lib.lm': `type Lib := [Lib]
+            '/app/Lib.lm': `type Lib = [Lib]
 impl Lib {
   const table = [:4, 5:]
   fn size(~v: ~Vector(Int)): Int { Vector.size(~v) }

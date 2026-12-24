@@ -70,7 +70,7 @@ test('Phase 2 named gates: strict batch and evaluator agreement in both Int mode
     for (const [label, source] of [
         [
             'deep borrowed tail scalar',
-            'fn loop(mut n, mut ~x) {if dup(~n) == 0 then dup(~x) else loop(n - 1, ~x)}\n{let mut x = 7\n(loop(100000, ~x), x)}',
+            'fn loop(mut n, mut ~x) {if dup(~n) == 0 { dup(~x) } else { loop(n - 1, ~x) }}\n{let mut x = 7\n(loop(100000, ~x), x)}',
         ],
         [
             'deep borrowed tail lens',
@@ -78,7 +78,7 @@ test('Phase 2 named gates: strict batch and evaluator agreement in both Int mode
         ],
         [
             'borrowed tail checked throw',
-            'fn loop(mut n, mut ~x) {if dup(~n) == 0 then 1 / 0 else loop(n - 1, ~x)}\n{let mut x = 7\nlet mut answer = try {loop(100, ~x)} catch {DivisionByZero -> dup(~x)}\n(answer,x)}',
+            'fn loop(mut n, mut ~x) {if dup(~n) == 0 { 1 / 0 } else { loop(n - 1, ~x) }}\n{let mut x = 7\nlet mut answer = try {loop(100, ~x)} catch {DivisionByZero -> dup(~x)}\n(answer,x)}',
         ],
         ['materialize unit', 'fn fill(mut ~x) {x := 9}\n{let mut x = ()\nfill(~x)\nx}'],
         ['moved RHS', '{let mut x = 1\nlet mut y = x\nlet mut old = x := y\n(old, x)}'],
@@ -123,7 +123,7 @@ test('Phase 2 named gates: strict batch and evaluator agreement in both Int mode
 test('borrowed tail-loop traps bypass pending language cleanup', () => {
     const p = checkSource(
         checkedEntry(
-            'fn loop(mut n, mut ~x) {if dup(~n) == 0 then 9007199254740991 + 1 else loop(n - 1, ~x)}\n{let mut x = 7\nloop(100, ~x)}',
+            'fn loop(mut n, mut ~x) {if dup(~n) == 0 { 9007199254740991 + 1 } else { loop(n - 1, ~x) }}\n{let mut x = 7\nloop(100, ~x)}',
         ),
     );
     const build = buildTs(

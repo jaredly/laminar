@@ -43,7 +43,7 @@ function uses(program: TypedProgram, name: string) {
     return found;
 }
 
-const build = `fn build(n, acc) {if n == 0 then acc else build(n - 1, [n, ...acc])}
+const build = `fn build(n, acc) {if n == 0 { acc } else { build(n - 1, [n, ...acc]) }}
 fn sum(xs, acc) {
     match xs {
         [] -> acc
@@ -64,21 +64,21 @@ describe('which reads become moves', () => {
             },
             {
                 name: 'a read in each arm',
-                source: `fn f(b: Bool, v: List(Int)) {if b then v else [0, ...v]}\nf(true, [1])`,
+                source: `fn f(b: Bool, v: List(Int)) {if b { v } else { [0, ...v] }}\nf(true, [1])`,
                 copies: 0,
                 moves: 2,
                 drops: 0,
             },
             {
                 name: 'a read in one arm, which the other drops',
-                source: `fn f(b: Bool, v: List(Int)) {if b then v else []}\nf(true, [1])`,
+                source: `fn f(b: Bool, v: List(Int)) {if b { v } else { [] }}\nf(true, [1])`,
                 copies: 0,
                 moves: 1,
                 drops: 1,
             },
             {
                 name: 'reads in nested arms',
-                source: `fn f(a: Bool, b: Bool, v: List(Int)) {if a then {if b then v else []} else [0, ...v]}\nf(true, false, [1])`,
+                source: `fn f(a: Bool, b: Bool, v: List(Int)) {if a {if b { v } else { [] }} else { [0, ...v] }}\nf(true, false, [1])`,
                 copies: 0,
                 moves: 2,
                 drops: 1,
@@ -113,7 +113,7 @@ describe('which reads become moves', () => {
             },
             {
                 name: 'a place that a match borrows',
-                source: `type T := [A(Vector(Int)), B]
+                source: `type T = [A(Vector(Int)), B]
 fn f(v: T) {(match ~v {A(x) -> Vector.size(~x)\nB -> 0}, v)}\nf(T.A([:1:]))`,
                 copies: 1,
                 moves: 0,
@@ -121,28 +121,28 @@ fn f(v: T) {(match ~v {A(x) -> Vector.size(~x)\nB -> 0}, v)}\nf(T.A([:1:]))`,
             },
             {
                 name: 'a dead place, dropped before a tail call',
-                source: `fn f(n: Int, v: List(Int)) {if n == 0 then 0 else f(n - 1, [n])}\nf(2, [1])`,
+                source: `fn f(n: Int, v: List(Int)) {if n == 0 { 0 } else { f(n - 1, [n]) }}\nf(2, [1])`,
                 copies: 0,
                 moves: 1,
                 drops: 1,
             },
             {
                 name: 'a dead place, before a call that is not a tail call',
-                source: `fn f(n: Int, v: List(Int)) {if n == 0 then 0 else 1 + f(n - 1, [n])}\nf(2, [1])`,
+                source: `fn f(n: Int, v: List(Int)) {if n == 0 { 0 } else { 1 + f(n - 1, [n]) }}\nf(2, [1])`,
                 copies: 0,
                 moves: 0,
                 drops: 1,
             },
             {
                 name: 'a dead place, before a call of another function',
-                source: `fn g(n: Int) {n}\nfn f(n: Int, v: List(Int)) {if n == 0 then 0 else g(n)}\nf(2, [1])`,
+                source: `fn g(n: Int) {n}\nfn f(n: Int, v: List(Int)) {if n == 0 { 0 } else { g(n) }}\nf(2, [1])`,
                 copies: 0,
                 moves: 0,
                 drops: 1,
             },
             {
                 name: 'a borrowed place, dropped before a tail call',
-                source: `fn f(v: Vector(Int), n: Int) {if n == 0 then n else f([:1:], n - Vector.size(~v))}\nf([:1:], 3)`,
+                source: `fn f(v: Vector(Int), n: Int) {if n == 0 { n } else { f([:1:], n - Vector.size(~v)) }}\nf([:1:], 3)`,
                 copies: 0,
                 moves: 1,
                 drops: 1,
@@ -156,7 +156,7 @@ fn f(v: T) {(match ~v {A(x) -> Vector.size(~x)\nB -> 0}, v)}\nf(T.A([:1:]))`,
             },
             {
                 name: 'a read inside a try',
-                source: `fn f(v: List(Int)) {try {if false then throw A(v) else v} catch {A(w) -> w}}\nf([1])`,
+                source: `fn f(v: List(Int)) {try {if false { throw A(v) } else { v }} catch {A(w) -> w}}\nf([1])`,
                 copies: 2,
                 moves: 0,
                 drops: 1,
@@ -193,15 +193,15 @@ const programs: { name: string; source: string; expected: unknown }[] = [
     {
         name: 'arms',
         source: `${size}
-type Shape := [Named(String, List(String)), Pair(Shape, Shape), Empty]
-fn both(b: Bool, v: List(String)) {if b then v else ["new", ...v]}
-fn one(b: Bool, v: List(String)) {if b then v else ["none"]}
+type Shape = [Named(String, List(String)), Pair(Shape, Shape), Empty]
+fn both(b: Bool, v: List(String)) {if b { v } else { ["new", ...v] }}
+fn one(b: Bool, v: List(String)) {if b { v } else { ["none"] }}
 fn nested(a: Bool, b: Bool, v: List(String)) {
     let n = size(v)
-    if a then {if b then v else ["\${n}"]} else {
+    if a {if b { v } else { ["\${n}"] }} else {
         match v {
             [] -> v
-            [h, ...t] -> {if b then t else [h, h, ...t]}
+            [h, ...t] -> {if b { t } else { [h, h, ...t] }}
         }
     }
 }
@@ -293,7 +293,7 @@ fn spread(r) {({...r, -a = 1}, r)}
         name: 'errors on either side of a move',
         source: `${size}
 fn check(n: Int, v: List(String)) {
-    if n > size(v) then throw Short(v) else if n < 0 then throw Below else v
+    if n > size(v) { throw Short(v) } else if n < 0 { throw Below } else { v }
 }
 fn before(n: Int, v: List(String)) {
     let ok = check(n, ["\${n}"])
@@ -314,14 +314,14 @@ fn after(n: Int, v: List(String)) {
     (v, got)
 }
 fn only(n: Int, v: List(String)) {
-    if n > 1 then throw Short(v) else ()
+    if n > 1 { throw Short(v) } else { () }
     let m = check(n, ["\${n}"])
     match m {
         [] -> throw Below
-        [h, ...t] -> if n == 0 then throw Short(t) else [h, ...v]
+        [h, ...t] -> if n == 0 { throw Short(t) } else { [h, ...v] }
     }
 }
-type Bad = [Short(List(String)), Below]
+alias Bad = [Short(List(String)), Below]
 fn run(n: Int, f: (Int, List(String)) ={Bad}> (List(String), List(String))) {
     try {f(n, ["p\${n}", "q"])} catch {
         Short(w) -> (["caught"], w)
@@ -364,7 +364,7 @@ fn apply(f: () => List(Int)) {f()}
 fn thrice(f: () => List(Int)) {(f(), f(), f())}
 fn later(v: List(Int)) {fn () {[size(v), ...v]}}
 fn pair(v: List(Int)) {(fn () {v}, fn () {[0, ...v]})}
-fn either(b: Bool, v: List(Int)) {if b then {fn () {v}} else {
+fn either(b: Bool, v: List(Int)) {if b {fn () {v}} else {
     let other = [7]
     fn () {other}
 }}
@@ -406,7 +406,7 @@ const kept = ["one", "two"]
 fn rev(xs: List(String), acc: List(String)) {match xs {[] -> acc
 [h, ...t] -> rev(t, [h, ...acc])}}
 fn use(n: Int, v: List(String), all: List(List(String))) {
-    if n == 0 then [v, ...all] else use(n - 1, rev(v, []), [v, ...all])
+    if n == 0 { [v, ...all] } else { use(n - 1, rev(v, []), [v, ...all]) }
 }
 {
     let k = kept
@@ -442,7 +442,7 @@ fn grow(mut ~out, v: List(Int)) {
 fn fill(v: List(Int), n: Int) {
     let mut out = [n + 0]
     let m = size(v)
-    let all = if m > 1 then [m, ...v] else v
+    let all = if m > 1 { [m, ...v] } else { v }
     grow(~out, all)
     (out, all)
 }
@@ -463,21 +463,21 @@ fn fill(v: List(Int), n: Int) {
     {
         name: 'places that are dead before a tail call',
         source: `${size}
-type Bad = [Odd(List(String))]
+alias Bad = [Odd(List(String))]
 fn labels(xs: List(Int), old: List(Int), acc: List(String)) {
     match xs {
         [] -> acc
         [h, ...t] -> {
             let label = "item \${h}"
             let other = "\${label}!"
-            labels(t, [h], if other == label then acc else [label, ...acc])
+            labels(t, [h], if other == label { acc } else { [label, ...acc] })
         }
     }
 }
 fn some(n: Int, v: List(String), kept: List(String)) {
-    if n == 0 then (v, kept) else if n == 3 then some(n - 1, ["three"], v) else {
+    if n == 0 { (v, kept) } else if n == 3 { some(n - 1, ["three"], v) } else {
         let m = size(v) + n
-        if m > 100 then ([], []) else some(n - 1, ["\${m}"], kept)
+        if m > 100 { ([], []) } else { some(n - 1, ["\${m}"], kept) }
     }
 }
 fn checked(xs: List(Int), last: List(String), n: Int) {
@@ -485,7 +485,7 @@ fn checked(xs: List(Int), last: List(String), n: Int) {
         [] -> last
         [h, ...t] -> {
             let next = "\${h}"
-            if h == 7 then throw Odd([next, ...last]) else checked(t, [next], n + size(last))
+            if h == 7 { throw Odd([next, ...last]) } else { checked(t, [next], n + size(last)) }
         }
     }
 }
@@ -517,13 +517,13 @@ fn later(fs: List(() => Int), f: () => Int, acc: Int) {
     {
         name: 'shared places that are lent and then moved',
         source: `${size}
-type State = {v: Vector(Int), names: List(String)}
+alias State = {v: Vector(Int), names: List(String)}
 fn total(~v: ~Vector(Int), n: Int): Int {Vector.size(~v) + n}
 fn sum(v: Vector(Int), i: Int, acc: Int) {
-    if i == Vector.size(~v) then acc else sum(v, i + 1, acc + v[i])
+    if i == Vector.size(~v) { acc } else { sum(v, i + 1, acc + v[i]) }
 }
 fn over(v: Vector(Int), i: Int, acc: Int) {
-    if i > Vector.size(~v) then acc else over(v, i + 1, acc + v[i])
+    if i > Vector.size(~v) { acc } else { over(v, i + 1, acc + v[i]) }
 }
 fn each(vs: List(Vector(Int)), acc: Int) {
     match vs {
@@ -532,13 +532,13 @@ fn each(vs: List(Vector(Int)), acc: Int) {
     }
 }
 fn swap(v: Vector(Int), w: Vector(Int), n: Int) {
-    if n == 0 then (v, w) else swap(w, v, n - Vector.size(~v) + Vector.size(~w) - 1)
+    if n == 0 { (v, w) } else { swap(w, v, n - Vector.size(~v) + Vector.size(~w) - 1) }
 }
 fn pair(v: Vector(Int)) {(v, total(~v, 1), v, total(~v, 2))}
 fn part(s: State) {(total(~s.v, 1), s, total(~s.v, 2), s)}
 fn arm(b: Bool, v: Vector(Int)) {
     let n = total(~v, 0)
-    if b then (v, n) else ([:7:], total(~v, 5))
+    if b { (v, n) } else { ([:7:], total(~v, 5)) }
 }
 fn failing(v: Vector(Int), i: Int) {
     try {(v[i], over(v, 0, 0))} catch {IndexOutOfBounds(_) -> (total(~v, 0), i)}
@@ -654,7 +654,7 @@ describe('what the verifier refuses to move out of a shared place', () => {
         expect(owned).toThrow('Moved out of a read-only place as an owned value');
     });
     test('while a loan of it is open', () => {
-        const source = `type T := [A(Vector(Int)), B]
+        const source = `type T = [A(Vector(Int)), B]
 fn f(v: T) {(match ~v {A(x) -> Vector.size(~x)\nB -> 0}, v)}\nf(T.A([:1:]))`;
         const inside = forged(source, (block, read) => {
             move(block, read, 'shared');
@@ -689,10 +689,10 @@ test('C loops where a place is dead, or was lent, before the call', () => {
         const { code } = compileSource(source, { target: cTestTarget() });
         return code.match(/for \(;;\)/g)?.length ?? 0;
     };
-    const dead = `fn f(n: Int, v: List(Int), acc: Int) {if n == 0 then acc else f(n - 1, [n], acc + n)}`;
+    const dead = `fn f(n: Int, v: List(Int), acc: Int) {if n == 0 { acc } else { f(n - 1, [n], acc + n) }}`;
     expect(loops(`${dead}\nf(3, [], 0)`)).toBe(1);
     const lent = `fn f(v: Vector(Int), i: Int, acc: Int) {
-    if i == Vector.size(~v) then acc else f(v, i + 1, acc + v[i])
+    if i == Vector.size(~v) { acc } else { f(v, i + 1, acc + v[i]) }
 }`;
     expect(loops(`${lent}\ntry {f([:1, 2:], 0, 0)} catch {IndexOutOfBounds(_) -> 0}`)).toBe(1);
 });
@@ -710,7 +710,7 @@ test('Wasm memory grows with the length of an accumulated list, not its square',
 test('Wasm does not copy a vector for each element that a loop reads', () => {
     const memory = (length: number): number => {
         const { bytes } = compileWasmSource(`fn sum(v: Vector(Int), i: Int, acc: Int) {
-    if i == Vector.size(~v) then acc else sum(v, i + 1, acc + v[i])
+    if i == Vector.size(~v) { acc } else { sum(v, i + 1, acc + v[i]) }
 }
 try {sum(Vector.array(${length}, 3), 0, 0)} catch {_ -> 0}`);
         const { instance, results } = runWasm(bytes);
@@ -720,9 +720,30 @@ try {sum(Vector.array(${length}, 3), 0, 0)} catch {_ -> 0}`);
     expect(memory(4000)).toBeLessThanOrEqual(2.5 * memory(2000));
 });
 
+test('a Wasm loop does not take an arm that an earlier pass took', () => {
+    const source = `type Op = [Up(Int), Down, Stop]
+fn go(op, acc) {
+    match op Op.{
+        Up(_) -> go(Op.Down, acc + 1)
+        Down -> go(Op.Stop, acc + 10)
+        Stop -> acc
+    }
+}
+go(Op.Up(1), 0)`;
+    for (const optimize of [false, true])
+        expect(
+            runWasm(compileWasmSource(source, { optimization: { optimize } }).bytes).results,
+        ).toEqual([11]);
+});
+
+test('Wasm sums a list longer than its stack is deep', () => {
+    const { bytes } = compileWasmSource(`${build}\nsum(build(30000, []), 0)`);
+    expect(runWasm(bytes).results).toEqual([450015000]);
+});
+
 test('Wasm keeps a loop whose arm drops what another arm moves', () => {
     const { bytes } = compileWasmSource(
-        'fn f(n: Int, v: List(Int)) {if n == 0 then v else f(n - 1, [n])}\nf(20000, [])',
+        'fn f(n: Int, v: List(Int)) {if n == 0 { v } else { f(n - 1, [n]) }}\nf(20000, [])',
     );
     expect(runWasm(bytes).results).toEqual([[1]]);
 });

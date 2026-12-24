@@ -61,7 +61,7 @@ duplicate logs/handoffs are not separate tasks.
 
 - [ ] [Return borrow annotations](plans/return-borrow-annotations-plan.md) — Draft stages 0–3: syntax and inference for lens returns that state which inputs stay borrowed, checking reduced contracts and enforcing completion, then migrating SQLite. The syntax is not implemented. **Depends on:** read-only lenses for its spellings.
 
-- [ ] [Direct Wasm boxing and allocation](plans/wasm-boxing-and-allocation-plan.md) — Proposed phases 1–7: keep scalars in Wasm locals, avoid short-lived place/lens/tuple allocations, reduce generated code size and bound arena growth. Follow-up to the [benchmark spike](spikes/ts-wasm-bench-results.md); [reborrow flattening](done/wasm-reborrow-flattening-plan.md) has landed.
+- [x] [Direct Wasm boxing and allocation](done/wasm-boxing-and-allocation-plan.md) — Completed phases 1–7: scalars stay in Wasm locals, short-lived place/lens/tuple allocations are resolved directly, private vector storage is inline (Int pairs 16 B, AVL nodes 32 B), generated code shrank ~15%, and proven discard regions bound arena growth. Public ABI, bridge contract and loader lifecycle are unchanged; final measurements are in the [benchmark spike](spikes/ts-wasm-bench-results.md).
 
 ## Deferred
 

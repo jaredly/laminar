@@ -80,8 +80,8 @@ describe('declaration collection', () => {
     it('groups functions that refer to each other, after what they need', () => {
         const prepared = prepare(`
 fn main(n) { even(n) }
-fn even(n) { if n == 0 then true else odd(dec(n)) }
-fn odd(n) { if n == 0 then false else even(dec(n)) }
+fn even(n) { if n == 0 { true } else { odd(dec(n)) } }
+fn odd(n) { if n == 0 { false } else { even(dec(n)) } }
 fn dec(n) { n - 1 }`);
         expect(edges(prepared)).toEqual({
             main: ['even'],
@@ -142,7 +142,7 @@ fn g() { 1 }`);
     it('does not take a field, a tag or a type name for a function', () => {
         const prepared = prepare(`
 fn a(r) { (r.g, Tag(1), {g: 2}, Box.Full(1)) }
-type Box := [Full(Int)]
+type Box = [Full(Int)]
 fn g() { 1 }`);
         expect(edges(prepared).a).toEqual([]);
     });
@@ -180,10 +180,10 @@ fn h(x) {
         Wrapped.(v) -> v
     }
 }
-type Seen := {a: Int}
-type Qualified := [A(Int)]
-type Annotated := Int
-type Wrapped := Int`);
+type Seen = {a: Int}
+type Qualified = [A(Int)]
+type Annotated = Int
+type Wrapped = Int`);
         const named = Object.fromEntries(
             [...prepared.functions.values()].map((f) => [
                 f.name,
@@ -195,15 +195,15 @@ type Wrapped := Int`);
 
     it('groups types through arguments, rows and function types', () => {
         const prepared = prepare(`
-type Expr(a) := [Value(a), Block(List(Stmt(a)))]
-type Leaf = Int
-type Stmt(a) := [Bind(String, Expr(a)), Run((Leaf) ={![]}> Expr(a))]
-type linear Held := Int`);
+type Expr(a) = [Value(a), Block(List(Stmt(a)))]
+alias Leaf = Int
+type Stmt(a) = [Bind(String, Expr(a)), Run((Leaf) ={![]}> Expr(a))]
+type linear Held = Int`);
         expect(typeGroups(prepared)).toEqual([['Leaf'], ['Expr', 'Stmt'], ['Held']]);
     });
 
     it('records arity and the linear flag', () => {
-        const [node] = prepare('type linear Token(a, b) := (a, b)').types.values();
+        const [node] = prepare('type linear Token(a, b) = (a, b)').types.values();
         expect(node).toMatchObject({ name: 'Token', arity: 2, linear: true });
     });
 
@@ -234,7 +234,7 @@ fn f() { hidden() }`);
     it('leaves a signature waiting past a type and a rejects block', () => {
         const prepared = prepare(`
 f :: () => Int
-type T := Int
+type T = Int
 fn f() { 1 }`);
         expect(prepared.functions.get(2)!.declaration?.name.text).toBe('f');
         expect(prepared.items[1]!.pending?.name.text).toBe('f');
@@ -248,7 +248,7 @@ describe('orphan signatures', () => {
             'orphan-declaration',
         );
         // A type between a signature and its function does not part them.
-        expect(sourceCode('f :: () => Int\ntype T := Int\nfn f() { 1 }')).toBe('accepted');
+        expect(sourceCode('f :: () => Int\ntype T = Int\nfn f() { 1 }')).toBe('accepted');
         expect(sourceCode('f :: () => Int\ntest "t" { () }')).toBe('orphan-declaration');
         expect(sourceCode('f :: () => Int\n1')).toBe('declaration-name');
     });
@@ -275,8 +275,8 @@ const bothOrders = (types: string[], rest = '') =>
 
 describe('mutually recursive types', () => {
     const syntax = [
-        'type Expr(a) := [Value(a), Block(List(Stmt(a)))]',
-        'type Stmt(a) := [Bind(String, Expr(a)), Print(Expr(a))]',
+        'type Expr(a) = [Value(a), Block(List(Stmt(a)))]',
+        'type Stmt(a) = [Bind(String, Expr(a)), Print(Expr(a))]',
     ];
 
     it('declares a family in either order and runs finite values of it', () => {
@@ -315,10 +315,10 @@ count(Expr.Block([Stmt.Bind("x", Expr.Value(1)), Print(Block([Print(Value(2))]))
     it('recurses through records and tuples', () => {
         const source = bothOrders(
             [
-                'type Node := {value: Int, next: Link}',
-                'type Link := [End, To(Node)]',
-                'type Pair := (Int, Other)',
-                'type Other := [Stop, More(Pair)]',
+                'type Node = {value: Int, next: Link}',
+                'type Link = [End, To(Node)]',
+                'type Pair = (Int, Other)',
+                'type Other = [Stop, More(Pair)]',
             ],
             `
 fn sum(link) {
@@ -334,45 +334,45 @@ sum(Link.To(Node.{value: 1, next: To(Node.{value: 2, next: End})}))`,
 
     it('takes an alias named before it is declared, across a nominal boundary', () => {
         const family = [
-            'type Children(a) = List(Node(a))',
-            'type Node(a) := {value: a, children: Children(a)}',
+            'alias Children(a) = List(Node(a))',
+            'type Node(a) = {value: a, children: Children(a)}',
         ];
         for (const source of bothOrders(family, 'Node.{value: 1, children: []}'))
             expect(() => run(source)).not.toThrow();
         // An alias of a prelude type is expanded again to be kept for presentation.
         for (const alias of [
-            'type L = List(Int)',
-            'type L(a) = Option(a)',
-            'type L = Option(List(Int))',
+            'alias L = List(Int)',
+            'alias L(a) = Option(a)',
+            'alias L = Option(List(Int))',
         ])
             expect(() => run(`${alias}\n1`)).not.toThrow();
-        expect(() => run('type A = B\ntype B = (Int, C)\ntype C = Int\n1')).not.toThrow();
+        expect(() => run('alias A = B\nalias B = (Int, C)\nalias C = Int\n1')).not.toThrow();
     });
 
     it('takes a case order from an alias declared later', () => {
-        const checker = declare('type T := [First, ...Rest]\ntype Rest = [Second, Third]');
+        const checker = declare('type T = [First, ...Rest]\nalias Rest = [Second, Third]');
         const t = checker.typeDefinitions.get('T')!;
         expect(t.kind === 'nominal' && t.cases).toEqual(['First', 'Second', 'Third']);
     });
 
     it('refuses an alias that expands to itself, and shows how', () => {
         for (const source of [
-            'type A = A',
-            'type A = List(A)',
-            'type A = B\ntype B = A',
-            'type A(x) = (x, B(x))\ntype B(y) = {next: A(y)}',
-            'type A = [Wrap(B), End]\ntype B = (Int) => A',
-            'type N := [Node(A)]\ntype A = (N, B)\ntype B = Vector(A)',
+            'alias A = A',
+            'alias A = List(A)',
+            'alias A = B\nalias B = A',
+            'alias A(x) = (x, B(x))\nalias B(y) = {next: A(y)}',
+            'alias A = [Wrap(B), End]\nalias B = (Int) => A',
+            'type N = [Node(A)]\nalias A = (N, B)\nalias B = Vector(A)',
         ])
             expect(declarationFailure(source).code).toBe('recursive-alias');
-        expect(declarationFailure('type A = B\ntype B = C\ntype C = A').message).toContain(
+        expect(declarationFailure('alias A = B\nalias B = C\nalias C = A').message).toContain(
             'A -> B -> C -> A',
         );
-        expect(declarationFailure('type A = Missing').code).toBe('unknown-type');
+        expect(declarationFailure('alias A = Missing').code).toBe('unknown-type');
     });
 
     it('checks the arity of a type declared later', () => {
-        expect(declarationFailure('type A := [X(B)]\ntype B(t) := [Y(t, A)]').code).toBe(
+        expect(declarationFailure('type A = [X(B)]\ntype B(t) = [Y(t, A)]').code).toBe(
             'type-arity',
         );
     });
@@ -380,63 +380,63 @@ sum(Link.To(Node.{value: 1, next: To(Node.{value: 2, next: End})}))`,
     it('requires parameters unchanged along every edge of a recursive group', () => {
         const changing = [
             // Wrapped, specialized, dropped, duplicated and reordered.
-            'type A(t) := [X(B(List(t))), E]\ntype B(t) := [Y(A(t))]',
-            'type A(t) := [X(B(Int)), E]\ntype B(t) := [Y(A(t))]',
-            'type A(t, u) := [X(B(t)), E]\ntype B(t) := [Y(A(t, t))]',
-            'type A(t, u) := [X(B(t, t)), E]\ntype B(t, u) := [Y(A(t, u))]',
-            'type A(t, u) := [X(B(u, t)), E]\ntype B(t, u) := [Y(A(t, u))]',
+            'type A(t) = [X(B(List(t))), E]\ntype B(t) = [Y(A(t))]',
+            'type A(t) = [X(B(Int)), E]\ntype B(t) = [Y(A(t))]',
+            'type A(t, u) = [X(B(t)), E]\ntype B(t) = [Y(A(t, t))]',
+            'type A(t, u) = [X(B(t, t)), E]\ntype B(t, u) = [Y(A(t, u))]',
+            'type A(t, u) = [X(B(u, t)), E]\ntype B(t, u) = [Y(A(t, u))]',
             // Through an alias that swaps them.
-            'type A(t, u) := [X(S(t, u)), E]\ntype S(a, b) = B(b, a)\ntype B(t, u) := [Y(A(t, u))]',
+            'type A(t, u) = [X(S(t, u)), E]\nalias S(a, b) = B(b, a)\ntype B(t, u) = [Y(A(t, u))]',
             // On an edge that no member takes to itself.
-            'type A(t) := [X(B(t)), E]\ntype B(t) := [Y(C(t))]\ntype C(t) := [Z(A((t, t)))]',
+            'type A(t) = [X(B(t)), E]\ntype B(t) = [Y(C(t))]\ntype C(t) = [Z(A((t, t)))]',
         ];
         for (const source of changing)
             expect(declarationFailure(source).code).toBe('changing-type-recursion');
         // Position, not the spelling of a parameter.
         expect(() =>
-            declare('type A(x, y) := [X(B(x, y)), E]\ntype B(y, x) := [Y(A(y, x))]'),
+            declare('type A(x, y) = [X(B(x, y)), E]\ntype B(y, x) = [Y(A(y, x))]'),
         ).not.toThrow();
         // An edge that nothing comes back along may use any arguments.
         expect(() =>
-            declare('type A(t) := [X(B(List(t), Int))]\ntype B(t, u) := [Y(t, u), More(B(t, u))]'),
+            declare('type A(t) = [X(B(List(t), Int))]\ntype B(t, u) = [Y(t, u), More(B(t, u))]'),
         ).not.toThrow();
         // An alias that leaves its argument out makes no edge.
         expect(() =>
-            declare('type A := [X(Phantom(B(Int)))]\ntype Phantom(t) = Int\ntype B(t) := [Y(A)]'),
+            declare('type A = [X(Phantom(B(Int)))]\nalias Phantom(t) = Int\ntype B(t) = [Y(A)]'),
         ).not.toThrow();
     });
 
     it('allows a cycle that no value can finish', () => {
-        expect(() => declare('type A := [OfB(B)]\ntype B := [OfA(A)]')).not.toThrow();
+        expect(() => declare('type A = [OfB(B)]\ntype B = [OfA(A)]')).not.toThrow();
     });
 
     it('sees a linear payload declared later', () => {
         const family = [
-            'type Holder := [Held(Resource), Empty]',
-            'type Resource := [Open(Key), Again(Holder)]',
-            'type linear Key := Int',
+            'type Holder = [Held(Resource), Empty]',
+            'type Resource = [Open(Key), Again(Holder)]',
+            'type linear Key = Int',
         ];
         for (const source of bothOrders(family))
             expect(declarationFailure(source).code).toBe('linear-field');
         for (const source of [
-            'type A := [X(B), E]\ntype linear B := [Y(A)]',
-            'type A := [X(Wrap), E]\ntype Wrap = (Int, B)\ntype linear B := [Y(A)]',
-            'type A := (B, Int)\ntype linear B := [Y(A), N]',
+            'type A = [X(B), E]\ntype linear B = [Y(A)]',
+            'type A = [X(Wrap), E]\nalias Wrap = (Int, B)\ntype linear B = [Y(A)]',
+            'type A = (B, Int)\ntype linear B = [Y(A), N]',
         ])
             expect(declarationFailure(source).code).toBe('linear-field');
-        expect(() => declare('type linear A := [X(B), E]\ntype linear B := [Y(A)]')).not.toThrow();
+        expect(() => declare('type linear A = [X(B), E]\ntype linear B = [Y(A)]')).not.toThrow();
     });
 
     it('carries a predicate between members', () => {
         const compare = 'fn same(a: A, b: A) { a == b }';
         for (const types of [
-            ['type A := [X(B), E]', 'type B := [Y((Int) ={![]}> mut Int), Back(A)]'],
-            ['type B := [Y((Int) ={![]}> mut Int), Back(A)]', 'type A := [X(B), E]'],
+            ['type A = [X(B), E]', 'type B = [Y((Int) ={![]}> mut Int), Back(A)]'],
+            ['type B = [Y((Int) ={![]}> mut Int), Back(A)]', 'type A = [X(B), E]'],
         ])
             expect(sourceCode(`${types.join('\n')}\n${compare}`)).toBe('not-comparable');
         const generic = [
-            'type A(t) := [X(B(t)), E]',
-            'type B(t) := [Y(t), Back(A(t))]',
+            'type A(t) = [X(B(t)), E]',
+            'type B(t) = [Y(t), Back(A(t))]',
             'fn same(a, b) { A.X(a) == A.X(b) }',
         ].join('\n');
         expect(sourceCode(`${generic}\nsame(B.Y(1), B.Y(2))`)).toBe('accepted');
@@ -447,19 +447,17 @@ sum(Link.To(Node.{value: 1, next: To(Node.{value: 2, next: End})}))`,
 
     it('publishes nothing of a group that fails, and leaves the checker usable', () => {
         const checker = new Checker();
-        const family = 'type A := [X(B), E]\ntype B := [Y(A, Missing)]';
+        const family = 'type A = [X(B), E]\ntype B = [Y(A, Missing)]';
         expect(() => declare(family, checker)).toThrow('Unknown type Missing');
         expect(checker.typeDefinitions).toEqual(new Checker().typeDefinitions);
         expect(checker.imports).toEqual(new Checker().imports);
-        expect(() => declare('type A := [X(B), E]\ntype B := [Y(A)]', checker)).not.toThrow();
+        expect(() => declare('type A = [X(B), E]\ntype B = [Y(A)]', checker)).not.toThrow();
     });
 
     it('refuses a duplicate within a group and against an earlier one', () => {
-        expect(declarationFailure('type A := [X(A), E]\ntype A := [Y]').code).toBe(
-            'duplicate-type',
-        );
-        const checker = declare('type A := [X]');
-        expect(() => checker.addType(items('type A := [Y]')[0] as never)).toThrow('already exists');
+        expect(declarationFailure('type A = [X(A), E]\ntype A = [Y]').code).toBe('duplicate-type');
+        const checker = declare('type A = [X]');
+        expect(() => checker.addType(items('type A = [Y]')[0] as never)).toThrow('already exists');
     });
 });
 
@@ -519,8 +517,8 @@ const stateful = (name: string) => `fn use() {
  }, 3) }`;
 
 describe('group inference', () => {
-    const even = 'fn even(n) { if n == 0 then true else odd(n - 1) }';
-    const odd = 'fn odd(n) { if n == 0 then false else even(n - 1) }';
+    const even = 'fn even(n) { if n == 0 { true } else { odd(n - 1) } }';
+    const odd = 'fn odd(n) { if n == 0 { false } else { even(n - 1) } }';
 
     it('checks a pair in either order', () => {
         bothGive(even, odd, { even: '(Int) ={![]}> mut Bool', odd: '(Int) ={![]}> mut Bool' });
@@ -528,7 +526,7 @@ describe('group inference', () => {
 
     it('checks a cycle of three', () => {
         expect(
-            schemes(`fn a(n) { if n == 0 then 0 else b(n - 1) }
+            schemes(`fn a(n) { if n == 0 { 0 } else { b(n - 1) } }
 fn b(n) { c(n) }
 fn c(n) { a(n) }`),
         ).toEqual({
@@ -548,7 +546,7 @@ fn c(n) { a(n) }`),
     it('gives a member one type within its group, and generalizes after it', () => {
         bothSay(
             'fn a(n) { b(1) + b("x") }',
-            'fn b(x) { if false then a(0) else 0 }',
+            'fn b(x) { if false { a(0) } else { 0 } }',
             'type-mismatch',
         );
         // First-class uses too.
@@ -558,7 +556,7 @@ fn c(n) { a(n) }`),
             'type-mismatch',
         );
         const { checker } = schedule(
-            `fn a(x, n) { if n == 0 then x else b(x, n - 1) }
+            `fn a(x, n) { if n == 0 { x } else { b(x, n - 1) } }
 fn b(y, n) { a(y, n - 1) }`,
         );
         const use = checker.check(items('(a(1, 2), b("s", 3))')[0] as Linear);
@@ -572,7 +570,7 @@ fn b(y, n) { a(y, n - 1) }`,
             'type-mismatch',
         );
         bothGive(
-            'a :: (x, Int) => x\nfn a(x, n) { if n == 0 then x else b(x, n - 1) }',
+            'a :: (x, Int) => x\nfn a(x, n) { if n == 0 { x } else { b(x, n - 1) } }',
             'fn b(y, n) { a(y, n - 1) }',
             {
                 a: '(a, Int) ={![]}> a where Copyable(a)',
@@ -581,13 +579,13 @@ fn b(y, n) { a(y, n - 1) }`,
         );
         // A signature narrows what the whole group can be.
         bothGive(
-            'fn a(x, n) { if n == 0 then x else b(x, n - 1) }',
+            'fn a(x, n) { if n == 0 { x } else { b(x, n - 1) } }',
             'b :: (Int, Int) => Int\nfn b(y, n) { a(y, n - 1) }',
             { a: '(Int, Int) ={![]}> Int', b: '(Int, Int) ={![]}> Int' },
         );
         // It does not let another member use it at a second type.
         bothSay(
-            'a :: (x, Int) => x\nfn a(x, n) { if n == 0 then x else b(x, n - 1) }',
+            'a :: (x, Int) => x\nfn a(x, n) { if n == 0 { x } else { b(x, n - 1) } }',
             'fn b(y, n) { a(y + 1, n - 1) }',
             'type-mismatch',
         );
@@ -595,8 +593,8 @@ fn b(y, n) { a(y, n - 1) }`,
 
     it('owns parameters as their member says, whichever body comes first', () => {
         bothGive(
-            'fn a(mut v, n) { if n == 0 then { v } else {\n b(~v, n - 1)\n v } }',
-            `fn b(mut ~w, n) { if n == 0 then {
+            'fn a(mut v, n) { if n == 0 { v } else {\n b(~v, n - 1)\n v } }',
+            `fn b(mut ~w, n) { if n == 0 {
  w := [:2:]
  () } else {
  let mut r = a([::], n - 1)
@@ -608,12 +606,12 @@ fn b(y, n) { a(y, n - 1) }`,
             },
         );
         bothGive(
-            'fn a(own ~x, n) { if n == 0 then {\n x := [::]\n () } else b(~x, n - 1) }',
+            'fn a(own ~x, n) { if n == 0 {\n x := [::]\n () } else { b(~x, n - 1) } }',
             'fn b(own ~y, n) { a(~y, n - 1) }',
             {},
         );
         bothGive(
-            'fn a(mut ~x, n) { if n == 0 then {\n x := dup(~x) + 1\n () } else b(~x, n - 1) }',
+            'fn a(mut ~x, n) { if n == 0 {\n x := dup(~x) + 1\n () } else { b(~x, n - 1) } }',
             'fn b(mut ~y, n) { a(~y, n - 1) }',
             { a: '(mut ~Int, Int) ={![]}> mut ()', b: '(mut ~Int, Int) ={![]}> mut ()' },
         );
@@ -645,34 +643,34 @@ fn b(y, n) { a(y, n - 1) }`,
 
     it('requires of every member what any member requires of a value', () => {
         const forward = 'fn b(y, n) { a(y, n - 1) }';
-        bothGive('fn a(x, n) { if n == 0 then dup(x) else b(x, n - 1) }', forward, {
+        bothGive('fn a(x, n) { if n == 0 { dup(x) } else { b(x, n - 1) } }', forward, {
             a: '(a, Int) ={![]}> mut a where Copyable(a)',
             b: '(a, Int) ={![]}> mut a where Copyable(a)',
         });
-        bothGive('fn a(x, n) { if n == 0 then dup(x) == x else b(x, n - 1) }', forward, {
+        bothGive('fn a(x, n) { if n == 0 { dup(x) == x } else { b(x, n - 1) } }', forward, {
             a: '(a, Int) ={![]}> mut Bool where Copyable(a), Comparable(a)',
             b: '(a, Int) ={![]}> mut Bool where Copyable(a), Comparable(a)',
         });
         // Only the elaboration of one body shows that a value is dropped.
         bothGive(
-            'fn a(mut x, n) { if n == 0 then 0 else b(x, n - 1) }',
-            'fn b(mut y, n) { if n == 0 then {\n let _ = y\n 0 } else a(y, n - 1) }',
+            'fn a(mut x, n) { if n == 0 { 0 } else { b(x, n - 1) } }',
+            'fn b(mut y, n) { if n == 0 {\n let _ = y\n 0 } else { a(y, n - 1) } }',
             {
                 a: '(mut a, Int) ={![]}> mut Int where Droppable(a)',
                 b: '(mut a, Int) ={![]}> mut Int where Droppable(a)',
             },
         );
         for (const source of orders(
-            'type linear T := Int\nfn a(mut x, n) { if n == 0 then 0 else b(x, n - 1) }',
-            'fn b(mut y, n) { if n == 0 then {\n let _ = y\n 0 } else a(T.(1), n - 1) }',
+            'type linear T = Int\nfn a(mut x, n) { if n == 0 { 0 } else { b(x, n - 1) } }',
+            'fn b(mut y, n) { if n == 0 {\n let _ = y\n 0 } else { a(T.(1), n - 1) } }',
         ))
             expect(groupFailure(source).code).toBe('linear-unconsumed');
         // A caller of the group cannot supply what a member would drop.
         for (const source of orders(
-            'fn a(mut x, n) { if n == 0 then 0 else b(x, n - 1) }',
-            'fn b(mut y, n) { if n == 0 then {\n let _ = y\n 0 } else a(y, n - 1) }',
+            'fn a(mut x, n) { if n == 0 { 0 } else { b(x, n - 1) } }',
+            'fn b(mut y, n) { if n == 0 {\n let _ = y\n 0 } else { a(y, n - 1) } }',
         )) {
-            const { checker } = schedule(`type linear T := Int\n${source}`);
+            const { checker } = schedule(`type linear T = Int\n${source}`);
             expect(() => checker.check(items('a(T.(1), 1)')[0] as Linear)).toThrow(TypeDiagnostic);
         }
     });
@@ -680,7 +678,7 @@ fn b(y, n) { a(y, n - 1) }`,
     it('lets a closure with state through a chain of forwarding that ends in calls', () => {
         for (const source of orders(
             `fn a(mut f, n) { b(f, n) }\n${stateful('a')}`,
-            'fn b(mut g, n) { if n == 0 then g() else {\n let mut r = g()\n a(fn () { r }, n - 1) } }',
+            'fn b(mut g, n) { if n == 0 { g() } else {\n let mut r = g()\n a(fn () { r }, n - 1) } }',
         )) {
             const { checked } = schedule(source);
             expect(checked.get('a')!.scheme.callsOnce).toEqual([0]);
@@ -691,14 +689,14 @@ fn b(y, n) { a(y, n - 1) }`,
     it('does not take a cycle that proves itself by forwarding', () => {
         // Only forwarded, round and round.
         bothSay(
-            `fn a(mut f: () => mut Vector(Int), n) { if n == 0 then [::] else b(f, n - 1) }\n${stateful('a')}`,
+            `fn a(mut f: () => mut Vector(Int), n) { if n == 0 { [::] } else { b(f, n - 1) } }\n${stateful('a')}`,
             'fn b(mut g, n) { a(g, n) }',
             'shared-closure',
         );
         // Each calls it on one path and relies on the other for the rest.
         bothSay(
-            `fn a(mut f, n) { if n == 0 then f() else b(f, n - 1) }\n${stateful('a')}`,
-            'fn b(mut g, n) { if n == 0 then g() else a(g, n - 1) }',
+            `fn a(mut f, n) { if n == 0 { f() } else { b(f, n - 1) } }\n${stateful('a')}`,
+            'fn b(mut g, n) { if n == 0 { g() } else { a(g, n - 1) } }',
             'shared-closure',
         );
     });
@@ -706,7 +704,7 @@ fn b(y, n) { a(y, n - 1) }`,
     it('accepts a linear callback that signatures state through a cycle', () => {
         const sig = (n: string) => `${n} :: (linear () => mut Int, Int) => mut Int\n`;
         bothGive(
-            `${sig('a')}fn a(mut f, n) { if n == 0 then f() else b(f, n - 1) }`,
+            `${sig('a')}fn a(mut f, n) { if n == 0 { f() } else { b(f, n - 1) } }`,
             `${sig('b')}fn b(mut g, n) { a(g, n - 1) }`,
             {},
         );
@@ -714,7 +712,7 @@ fn b(y, n) { a(y, n - 1) }`,
 
     it('keeps each member to its own errors', () => {
         bothGive(
-            'fn a(n) { if n == 0 then throw Inner else b(n - 1) }',
+            'fn a(n) { if n == 0 { throw Inner } else { b(n - 1) } }',
             'fn b(n) { try { a(n) } catch { Inner -> 0 } }',
             { a: '(Int) ={[Inner], ![]}> mut Int', b: '(Int) ={![]}> mut Int' },
         );
@@ -722,7 +720,7 @@ fn b(y, n) { a(y, n - 1) }`,
 
     it('passes errors along a cycle, a case thrown on both sides once', () => {
         const side = (name: string, other: string, error: string) =>
-            `fn ${name}(n) { if n == 0 then throw ${error} else ${other}(n - 1) }`;
+            `fn ${name}(n) { if n == 0 { throw ${error} } else { ${other}(n - 1) } }`;
         bothGive(side('a', 'b', 'Done(1)'), side('b', 'a', 'Done(2)'), {
             a: '(Int) ={[Done(Int)], ![]}> mut a',
             b: '(Int) ={[Done(Int)], ![]}> mut a',
@@ -735,16 +733,16 @@ fn b(y, n) { a(y, n - 1) }`,
 
     it('holds a cycle to a list a signature states', () => {
         bothSay(
-            'a :: (Int) ={[]}> Int\nfn a(n) { if n == 0 then 0 else b(n - 1) }',
-            'fn b(n) { if n == 0 then throw Done(2) else a(n - 1) }',
+            'a :: (Int) ={[]}> Int\nfn a(n) { if n == 0 { 0 } else { b(n - 1) } }',
+            'fn b(n) { if n == 0 { throw Done(2) } else { a(n - 1) } }',
             'undeclared-throw',
         );
     });
 
     it("carries a callback's errors round a cycle", () => {
         bothGive(
-            'fn a(f, n) { if n == 0 then f() else b(f, n - 1) }',
-            'fn b(g, n) { if n == 0 then throw Stop else a(g, n - 1) }',
+            'fn a(f, n) { if n == 0 { f() } else { b(f, n - 1) } }',
+            'fn b(g, n) { if n == 0 { throw Stop } else { a(g, n - 1) } }',
             // As for a function that calls one that throws `Stop`, or throws it itself:
             // the callback's row is the rest of the errors.
             { a: '(() ={a, [...b], !e}> mut c, Int) ={a, [Stop, ...b], !e}> mut c' },
@@ -753,7 +751,7 @@ fn b(y, n) { a(y, n - 1) }`,
 
     it('shares what calls need, and keeps to a stated list', () => {
         for (const source of orders(
-            'fn a(n) { if n == 0 then #base else b(n - 1) }',
+            'fn a(n) { if n == 0 { #base } else { b(n - 1) } }',
             'fn b(n) { a(n) + #step }',
         )) {
             // Bounds follow the order in which the bodies introduce them.
@@ -768,13 +766,13 @@ fn b(y, n) { a(y, n - 1) }`,
             }
         }
         for (const source of orders(
-            'a :: (Int) ={base: Int}> Int\nfn a(n) { if n == 0 then #base else b(n - 1) }',
+            'a :: (Int) ={base: Int}> Int\nfn a(n) { if n == 0 { #base } else { b(n - 1) } }',
             'fn b(n) { a(n) + #step }',
         ))
             expect(['needs-mismatch', 'missing-dependency']).toContain(groupFailure(source).code);
         // As for a function that calls itself, an `inject` cannot change what recursion needs.
         bothSay(
-            'fn a(n) { if n == 0 then #base else {\n inject base = 1\n b(n - 1) } }',
+            'fn a(n) { if n == 0 { #base } else {\n inject base = 1\n b(n - 1) } }',
             'fn b(n) { a(n) }',
             'needs-mismatch',
         );
@@ -782,24 +780,24 @@ fn b(y, n) { a(y, n - 1) }`,
 
     it('judges cleanup once it knows what a later body throws', () => {
         const caller = (end: string) =>
-            `fn b(n) { if n == 0 then ${end} else {\n let mut x = [:1:]\n a(~x, n - 1) } }`;
+            `fn b(n) { if n == 0 { ${end} } else {\n let mut x = [:1:]\n a(~x, n - 1) } }`;
         const lens = 'fn a(mut ~v, n) {\n let mut old = v\n let mut k = b(n)\n v := old\n k }';
         bothSay(lens, caller('throw Stop'), 'unrestored-lens-on-throw');
         bothGive(lens, caller('0'), {});
 
-        const linear = `type linear T := Int
+        const linear = `type linear T = Int
 fn done(mut t) { match t { mut T.(n) -> n } }
 fn a(n) {
  let mut t = T.(1)
  let mut k = b(n)
  done(t) + k }`;
-        const other = (end: string) => `fn b(n) { if n == 0 then ${end} else a(n - 1) }`;
+        const other = (end: string) => `fn b(n) { if n == 0 { ${end} } else { a(n - 1) } }`;
         bothSay(linear, other('throw Stop'), 'linear-live-at-throw');
         bothGive(linear, other('0'), {});
     });
 
     it('judges a partly moved nominal record against a later throw', () => {
-        const open = `type P := {v: Vector(Int), n: Int}
+        const open = `type P = {v: Vector(Int), n: Int}
 a :: (mut ~P, Int) => mut Int
 fn a(mut ~p, n) {
  let mut v = p.v
@@ -807,14 +805,14 @@ fn a(mut ~p, n) {
  p.v := v
  k }`;
         const caller = (end: string) =>
-            `fn b(n) { if n == 0 then ${end} else {\n let mut x = P.{v: [:1:], n: 1}\n a(~x, n - 1) } }`;
+            `fn b(n) { if n == 0 { ${end} } else {\n let mut x = P.{v: [:1:], n: 1}\n a(~x, n - 1) } }`;
         bothSay(open, caller('throw Stop'), 'unrestored-lens-on-throw');
         bothGive(open, caller('0'), {});
     });
 
     it('does not let a member rely on more than a signature publishes', () => {
         bothSay(
-            'a :: (Int) => Vector(Int)\nfn a(n) { if n == 0 then [:1:] else b(n - 1) }',
+            'a :: (Int) => Vector(Int)\nfn a(n) { if n == 0 { [:1:] } else { b(n - 1) } }',
             'fn b(n) {\n let mut r = a(n)\n r[0] := 2\n r }',
             'shared-into-mut',
         );
@@ -823,7 +821,7 @@ fn a(mut ~p, n) {
     it('gives every use within a group all of its type arguments', () => {
         // `b` is generic in what its list holds, which is no part of the type of `a`.
         for (const source of orders(
-            'fn a(n) { if n == 0 then 0 else b([], n - 1) }',
+            'fn a(n) { if n == 0 { 0 } else { b([], n - 1) } }',
             'fn b(xs, n) {\n let _ = xs\n a(n) }',
         )) {
             const { checked } = schedule(source);
@@ -932,13 +930,13 @@ const refuses = (
 };
 
 describe('typed IR and specialization of groups', () => {
-    const copies = `fn a(x, n) { if n == 0 then x else b(x, n - 1) }
+    const copies = `fn a(x, n) { if n == 0 { x } else { b(x, n - 1) } }
 fn b(y, n) { a(y, n - 1) }
 a(7, 4)`;
 
     it('runs a pair that the program uses before defining', () => {
-        const program = lowered(`fn even(n) { if n == 0 then true else odd(n - 1) }
-fn odd(n) { if n == 0 then false else even(n - 1) }
+        const program = lowered(`fn even(n) { if n == 0 { true } else { odd(n - 1) } }
+fn odd(n) { if n == 0 { false } else { even(n - 1) } }
 (even(4), odd(4))`);
         expect(program.units[0]!.definition).toBeDefined();
         expect(evaluate(program)).toEqual([true, false]);
@@ -948,7 +946,7 @@ fn odd(n) { if n == 0 then false else even(n - 1) }
     });
 
     it('maps type arguments between members that order their parameters differently', () => {
-        const program = lowered(`fn a(x, y, n) { if n == 0 then (x, y) else b(y, x, n - 1) }
+        const program = lowered(`fn a(x, y, n) { if n == 0 { (x, y) } else { b(y, x, n - 1) } }
 fn b(p, q, n) { a(q, p, n - 1) }
 (a(1, "s", 2), b(true, 'c', 3))`);
         expect(evaluate(program)).toEqual([
@@ -970,8 +968,8 @@ fn b(p, q, n) { a(q, p, n - 1) }
         expect(
             evaluate(
                 lowered(`a :: (x, y, Int) => x
-fn a(x, y, n) { if n == 0 then { let _ = y
- x } else b(x, y, n - 1) }
+fn a(x, y, n) { if n == 0 { let _ = y
+ x } else { b(x, y, n - 1) } }
 fn b(p, q, n) { a(p, q, n) }
 (a(1, "s", 2), b("t", 5, 1))`),
             ),
@@ -980,7 +978,7 @@ fn b(p, q, n) { a(p, q, n) }
             evaluate(
                 lowered(
                     `a :: (Int) => Vector(Int)
-fn a(n) { if n == 0 then [:1:] else b(n - 1) }
+fn a(n) { if n == 0 { [:1:] } else { b(n - 1) } }
 fn b(n) { a(n) }
 b(3)`,
                 ),
@@ -991,7 +989,7 @@ b(3)`,
     it('runs members used as values', () => {
         expect(
             evaluate(
-                lowered(`fn a(n) { if n == 0 then 0 else {
+                lowered(`fn a(n) { if n == 0 { 0 } else {
  let f = b
  f(n - 1) } }
 fn b(n) { apply(a, n) }
@@ -1002,7 +1000,7 @@ a(5)`),
     });
 
     it('gives a use every type argument, ones no signature shows included', () => {
-        const program = lowered(`fn a(n) { if n == 0 then 0 else b([], n - 1) }
+        const program = lowered(`fn a(n) { if n == 0 { 0 } else { b([], n - 1) } }
 fn b(xs, n) {
  let _ = xs
  a(n) }
@@ -1013,7 +1011,7 @@ fn b(xs, n) {
 
     it('makes one instance of each member for each type', () => {
         const result = specialize(
-            lowered(`fn a(x, n) { if n == 0 then x else b(x, n - 1) }
+            lowered(`fn a(x, n) { if n == 0 { x } else { b(x, n - 1) } }
 fn b(y, n) { c(y, n) }
 fn c(z, n) { a(z, n) }
 (a(1, 3), a(2, 3), c("s", 1))`),
@@ -1122,7 +1120,7 @@ a(1)`),
     });
 
     it('does not let membership hide an effect', () => {
-        const program = lowered(`fn a(n) { if n == 0 then throw Done else b(n - 1) }
+        const program = lowered(`fn a(n) { if n == 0 { throw Done } else { b(n - 1) } }
 fn b(n) { a(n) }
 fn run() { try { a(2) } catch { Done -> 1 } }
 run()`);
@@ -1150,8 +1148,8 @@ const reports = (source: string, mode?: 'pure' | 'dual') =>
     );
 
 describe('source entry points', () => {
-    const family = `type Expr := [Num(Int), Neg(Wrapped)]
-type Wrapped := [Of(Expr)]
+    const family = `type Expr = [Num(Int), Neg(Wrapped)]
+type Wrapped = [Of(Expr)]
 fn value(e) {
     match e {
         Expr.Num(n) -> n
@@ -1181,8 +1179,8 @@ fn negated(w) {
 
     it('evaluates mutually recursive functions written after their use', () => {
         const source = `(even(4), odd(4))
-fn even(n) { if n == 0 then true else odd(n - 1) }
-fn odd(n) { if n == 0 then false else even(n - 1) }`;
+fn even(n) { if n == 0 { true } else { odd(n - 1) } }
+fn odd(n) { if n == 0 { false } else { even(n - 1) } }`;
         // The result is the expression's, though definitions come after it.
         expect(executeTypedProgram(checkSource(source))).toEqual([true, false]);
     });
@@ -1203,9 +1201,9 @@ ${quietly('say("three")')}`),
     it('lets a test use helpers written after it, each test alone', () => {
         expect(
             reports(`test "before" { assertEqual(even(4), true) }
-fn even(n) { if n == 0 then true else odd(n - 1) }
+fn even(n) { if n == 0 { true } else { odd(n - 1) } }
 test "between" { assertEqual(odd(3), true) }
-fn odd(n) { if n == 0 then false else even(n - 1) }`),
+fn odd(n) { if n == 0 { false } else { even(n - 1) } }`),
         ).toEqual(['before: ok', 'between: ok']);
     });
 
@@ -1229,8 +1227,8 @@ fn last() { 1 + "y" }`),
         ).toEqual(['type-mismatch', 'unbound-name', 'type-mismatch']);
         expect(
             sourceCodes(`fn f(x: Broken) { x }
-type Broken := [Of(Other)]
-type Other := [Back(Broken, Missing)]
+type Broken = [Of(Other)]
+type Other = [Back(Broken, Missing)]
 fn g() { f(1) }
 fn h() { nope }`),
         ).toEqual(['unknown-type', 'unbound-name']);
@@ -1253,7 +1251,7 @@ describe('rejects blocks with groups', () => {
     it('expects the failure of any member of the last item’s group', () => {
         // The mistake is in the first member; the last item is the second.
         expect(block('unbound-name', 'fn a(n) { b(missing) }\nfn b(n) { a(n) }')).toBe('ok');
-        expect(block('unknown-type', 'type A := [X(B, Nope), E]\ntype B := [Y(A)]')).toBe('ok');
+        expect(block('unknown-type', 'type A = [X(B, Nope), E]\ntype B = [Y(A)]')).toBe('ok');
     });
 
     it('requires every other group to check', () => {
@@ -1291,7 +1289,10 @@ describe('rejects blocks with groups', () => {
 
     it('fails when the last group is accepted', () => {
         expect(
-            block('type-mismatch', 'fn a(n) { if n == 0 then 0 else b(n - 1) }\nfn b(n) { a(n) }'),
+            block(
+                'type-mismatch',
+                'fn a(n) { if n == 0 { 0 } else { b(n - 1) } }\nfn b(n) { a(n) }',
+            ),
         ).toBe('accepted');
     });
 
@@ -1300,7 +1301,7 @@ describe('rejects blocks with groups', () => {
             block('type-mismatch', 'fn a(n) { b(n) }\nb :: (Int) => String\nfn b(n) { a(n) + 1 }'),
         ).toBe('ok');
         expect(block('orphan-declaration', 'fn a() { 1 }\nb :: () => Int')).toBe('ok');
-        expect(block('type-mismatch', 'b :: () => Int\ntype T := Int\n{ 1 + "a" }')).toBe(
+        expect(block('type-mismatch', 'b :: () => Int\ntype T = Int\n{ 1 + "a" }')).toBe(
             'early-rejection',
         );
     });
@@ -1340,11 +1341,11 @@ describe('errors through closures and `try` in a group', () => {
     const test = (n: string) => `if n == 0`.replace('n', n);
     /** `a` throws `first` at zero and otherwise does `rest`. */
     const a = (first: string, rest: string) =>
-        `fn a(n) { ${test('n')} then ${first} else { ${rest} } }`;
+        `fn a(n) { ${test('n')} { ${first} } else { ${rest} } }`;
     /** `b` throws each of `errors` at some count, and otherwise calls `a`. */
     const b = (...errors: string[]) =>
         `fn b(n) { ${errors.reduceRight(
-            (rest, error, i) => `if n == ${i} then throw ${error} else { ${rest} }`,
+            (rest, error, i) => `if n == ${i} { throw ${error} } else { ${rest} }`,
             'a(n - 1)',
         )} }`;
     const closure = (body: string) => `let f = fn (x) { ${body} }\n f(n - 1)`;
@@ -1420,13 +1421,13 @@ describe('errors through closures and `try` in a group', () => {
         [
             'a closure that a member returns',
             'fn a(n) { fn (x) { b(x) } }',
-            `fn b(n) { ${test('n')} then throw Mine else {\n let f = a(0)\n f(n - 1) } }`,
+            `fn b(n) { ${test('n')} { throw Mine } else {\n let f = a(0)\n f(n - 1) } }`,
             { a: '(Int) ={![]}> mut (Int) ={[Mine], ![]}> mut a', b: throwing('Mine', 'a') },
         ],
         [
             'a closure over a callback',
-            `fn a(h, n) { ${test('n')} then h() else {\n let f = fn (x) { b(h, x) }\n f(n - 1) } }`,
-            `fn b(g, n) { ${test('n')} then throw Mine else a(g, n - 1) }`,
+            `fn a(h, n) { ${test('n')} { h() } else {\n let f = fn (x) { b(h, x) }\n f(n - 1) } }`,
+            `fn b(g, n) { ${test('n')} { throw Mine } else { a(g, n - 1) } }`,
             {
                 a: '(() ={a, [...b], !e}> mut c, Int) ={a, [Mine, ...b], !e}> mut c',
                 b: '(() ={a, [...b], !e}> mut c, Int) ={a, [Mine, ...b], !e}> mut c',
@@ -1451,7 +1452,7 @@ describe('errors through closures and `try` in a group', () => {
         const members = [
             a('throw Mine', closure('b(x)')),
             'fn b(n) { try { c(n) } catch { Cee -> 0 } }',
-            'fn c(n) { if n == 0 then throw Cee else { if n == 1 then throw Mine else a(n - 1) } }',
+            'fn c(n) { if n == 0 { throw Cee } else { if n == 1 { throw Mine } else { a(n - 1) } } }',
         ];
         for (const order of [
             [0, 1, 2],
@@ -1509,7 +1510,7 @@ describe('errors through closures and `try` in a group', () => {
         // Nothing waits for a spawned task, and a cleanup cannot throw.
         for (const source of orders(
             a('()', 'spawn(fn () { b(0) })\n ()'),
-            `fn b(n) { ${test('n')} then throw Bad else a(n - 1) }`,
+            `fn b(n) { ${test('n')} { throw Bad } else { a(n - 1) } }`,
         ))
             expect(['undeclared-throw', 'throws-mismatch', 'throw-in-task']).toContain(
                 groupFailure(source).code,
@@ -1523,7 +1524,7 @@ describe('errors through closures and `try` in a group', () => {
 
     it('judges cleanup against what arrives by a closure or a `try`', () => {
         const caller = (end: string) =>
-            `fn b(n) { if n == 0 then ${end} else {\n let mut x = [:1:]\n a(~x, n - 1) } }`;
+            `fn b(n) { if n == 0 { ${end} } else {\n let mut x = [:1:]\n a(~x, n - 1) } }`;
         const held = (call: string) =>
             `fn a(mut ~v, n) {\n let mut old = v\n ${call}\n v := old\n k }`;
         for (const call of [
@@ -1536,20 +1537,20 @@ describe('errors through closures and `try` in a group', () => {
         // What the `try` catches never leaves the lens empty.
         bothGive(held('let mut k = try { b(n) } catch { Other -> 1 }'), caller('throw Other'), {});
 
-        const linear = `type linear T := Int
+        const linear = `type linear T = Int
 fn done(mut t) { match t { mut T.(n) -> n } }
 fn a(n) {
  let mut t = T.(1)
  let mut f = fn () { b(n) }
  let mut k = f()
  done(t) + k }`;
-        const other = (end: string) => `fn b(n) { if n == 0 then ${end} else a(n - 1) }`;
+        const other = (end: string) => `fn b(n) { if n == 0 { ${end} } else { a(n - 1) } }`;
         bothSay(linear, other('throw Stop'), 'linear-live-at-throw');
         bothGive(linear, other('0'), {});
     });
 
     it('verifies a row variable thrown where it is one part of the errors', () => {
-        const source = `fn run(g, again) { if again then throw Mine else g() }
+        const source = `fn run(g, again) { if again { throw Mine } else { g() } }
 try { run(fn () { 5 }, false) } catch { Mine -> 1 }`;
         expect(evaluate(lowered(source))).toBe(5);
     });

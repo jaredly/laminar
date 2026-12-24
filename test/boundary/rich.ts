@@ -5,12 +5,12 @@ import { boundaryEffectAliases, cNativeTarget } from './helpers.ts';
 const cTarget = cNativeTarget;
 
 export const HOST_MODULE = `
-type HostError = [BadRecord({code: U32, message: String}), Empty]
-type Host := {}
+alias HostError = [BadRecord({code: U32, message: String}), Empty]
+type Host = {}
 impl Host {
-    type Inner := { x: U32 }
-    type Empty := {}
-    type Payload := {
+    type Inner = { x: U32 }
+    type Empty = {}
+    type Payload = {
         u8: U8,
         u32: U32,
         i: Int,
@@ -46,7 +46,7 @@ fn recover(n) {
 
 throwOwn :: (U32) ={HostError}> U32
 fn throwOwn(n) {
-    if n == 0 then n else throw BadRecord({code: n, message: "own"})
+    if n == 0 { n } else { throw BadRecord({code: n, message: "own"}) }
 }
 
 fatal :: () => ()
@@ -54,10 +54,10 @@ fn fatal() { Host.noop() }
 `;
 
 export const SECRET_MODULE = `
-type opaque Secret := { x: Int }
+type opaque Secret = { x: Int }
 impl Secret {
     make :: (Int) => Secret
-    fn make(x) { if x < 0 then Secret.{x: 0} else Secret.{x: x} }
+    fn make(x) { if x < 0 { Secret.{x: 0} } else { Secret.{x: x} } }
     reveal :: (Secret) => { x: Int }
     fn reveal(s) { let Secret.{x} = s\n {x: x} }
 }
@@ -70,7 +70,7 @@ import Secret
 ()`;
 
 /**
- * Nominal records (`type X := {...}`) are single-case union layouts, which the direct Wasm wire
+ * Nominal records (`type X = {...}`) are single-case union layouts, which the direct Wasm wire
  * model leaves to stage 3; the wasm variant declares the same records as structural aliases.
  */
 const structuralRecords = (source: string): string =>

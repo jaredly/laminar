@@ -1,8 +1,8 @@
 # Reduce boxing, arena growth and generated code in direct Wasm
 
-Status: proposed; refreshed 2026-12-23.
+All seven phases are complete.
 
-Proposed follow-up to the [benchmark spike](../spikes/ts-wasm-bench-results.md).
+Follow-up to the [benchmark spike](../spikes/ts-wasm-bench-results.md).
 This plan covers direct Wasm after the separate
 [reborrow flattening change](../done/wasm-reborrow-flattening-plan.md), which has
 landed. Establish measurements and start scalar work independently. The
@@ -95,12 +95,12 @@ descriptive.
 
 ## Phase 2 — Separate scalar values from addresses
 
-Start in [builder.ts](../../src/backends/wasm/lower/builder.ts). Today
-`Builder.scalar` allocates and stores an eight-byte value. The value-definition
-path in [instructions.ts](../../src/backends/wasm/lower/instructions.ts) saves
-results as i32 pointers and can write a disposer index at `pointer - 4`. Passing
-a raw i32 through that path could corrupt memory, even when Wasm validation
-passes.
+**Status: complete.**
+
+Start in [lower.ts](../../src/backends/wasm/lower.ts). Today `Builder.scalar`
+allocates and stores an eight-byte value. The end of `block` saves results as
+i32 pointers and can write a disposer index at `pointer - 4`. Passing a raw
+i32 through that path could corrupt memory, even when Wasm validation passes.
 
 1. Introduce a private discriminated representation for a boxed reference,
    a lens reference and a scalar with its concrete layout and Wasm value
@@ -130,12 +130,10 @@ valid-looking heap offset, plus lost high bits in captured integers.
 
 ## Phase 3 — Keep scalar computation and loop state in locals
 
-Native operations now live in a table in
-[natives.ts](../../src/backends/wasm/lower/natives.ts), with
-[natives.test.ts](../../test/wasm/natives.test.ts) checking it against the
-runtime imports. The table's operations still consume boxed arguments, build
-boxes through `box` and return pointers. Optimizing literals alone will just
-move the allocation to the next call.
+**Status: complete.**
+
+The existing native wrappers consume boxed arguments and return pointers.
+Optimizing literals alone will just move the allocation to the next call.
 
 1. Extend each table entry with a typed-operand path so a known native can
    consume raw operands and return a raw result while the existing boxed
@@ -170,6 +168,8 @@ for that fixture. Mixed raw and boxed callers, captured values and checked
 errors agree with the evaluator and the previous backend.
 
 ## Phase 4 — Resolve short-lived accesses directly
+
+**Status: complete.**
 
 Introduce a Wasm-local analysis of producer and consumer relationships.
 Include normal uses, cleanup edges and exceptional paths. Reuse the existing
@@ -208,6 +208,8 @@ real AVL audit and both sort comparisons still execute.
 
 ## Phase 5 — Specialize private vector storage
 
+**Status: complete.**
+
 Proceed after measuring the remaining data allocations. The
 [existing layout](../../src/backends/wasm/layout.ts) uses four-byte references
 for vector elements and record fields. Changing one load in isolation would
@@ -244,7 +246,29 @@ full sort results including duplicate positions and every AVL operation.
 Include zero length, odd sizes, boundary indices, aliasing and independent
 copies. Decline cases whose conversion cost erases the measured gain.
 
+**Outline of what landed.** `lower/storage.ts` defines plans keyed by element layout origin:
+fixed scalars use 1/4/8-byte inline storage (U8 with byte operations), flat scalar records use
+natural aligned strides (16 for an Int pair, 32 for four Int fields). All producers and consumers
+share the plan: array/push initialization, direct indexes, scalar field reads/writes, tuple
+writes, swaps, slices, cloning with independent `memory.copy`, equality, printing, disposal and
+wire codecs. Small AVL field readers (`key`, `left`, `right`, guarded `height`) inline at direct
+call sites with the original bounds check and payload. The public wire format and ABI are
+unchanged. `test/wasm/vector-storage.test.ts` counts bytes per element and covers sort, AVL, zero
+length, odd sizes, boundary indices, slices/aliasing, independent clones and rejected plans.
+
+Declined cases: an element lens that escapes to an unknown consumer, a deferred restoration use,
+or an unsupported element shape (recursive data, closures, strings, nested vectors, unions and
+records with owning handles) declines that element layout's plan and keeps the generic boxed
+layout. Escaping scalar reads from inline storage materialize a fresh box where the boxed layout
+could previously share the slot's box; this adds one box to an escaped result (and one per boxed
+callable read in unoptimized code) but is kept where the measured array and record-vector gains
+dominate. The small fixed literal-vector fixture trades 128 aligned bytes for unchanged
+allocations because each push copies a wider inline buffer; larger arrays and record scratch
+loops improve (see the refreshed cost baseline and test).
+
 ## Phase 6 — Reduce generated code size
+
+**Status: complete.**
 
 Start this work once the scalar fast paths stabilize. Use the body-size
 breakdown from phase 1 to decide which changes to keep.
@@ -270,7 +294,53 @@ breakdown from phase 1 to decide which changes to keep.
 validate table dispatch on Bun and Node, and verify reproducible emission.
 Record any intentional size increase justified by measured hot-path savings.
 
+**Outline of what landed.** `lower/prune.ts` runs after direct-call lowering and
+keeps only functions reachable from module exports (including `allocate`, `reset`,
+`bridge_version`'s thunks and `entry_<n>`), the start function and reachable
+tagged table slots (`tableIndex` marks closures, disposers, restoration callbacks
+and disposer headers). Table slots are compacted in their original relative
+order, tagged constants are rewritten, and the encoder still reserves null slot
+zero; order and binaries are deterministic. Runtime helpers such as
+`lens_finish` and `string_concat` are pruned when unreachable.
+
+Printers, clone helpers, equality, display and disposers are keyed by required
+physical shape and operation rather than by layout id, so identical nominal
+sums/records and all no-op disposers share helpers. `test/wasm/measure-costs.ts`
+reports helper function count and total body bytes beside execution costs, and
+`largestBodies` records the largest encoded bodies.
+
+Failure edges with no cleanup now emit only the checked branch (`br_if`) or
+trap, keeping the error payload in the global. Cold cleanup sequences made of
+pointer operations (finishes, disposer calls, drop-place pairs) are registered
+during lowering and shared after pruning by `lower/failure-outline.ts`; the
+helper key covers the cleanup operation order, constants and handler kind
+(`checked` or `uncaught`; the caller's branch destination stays at the call site). The helper saves/clears/restores the global
+error payload and never branches or traps; the caller keeps its handler branch
+or trap, so checked throws, uncaught throws and traps stay distinct. A helper is
+kept only when its estimated body, function overhead and all call sites
+(including argument pushes and retained branches/traps) are smaller than the
+inline spans. On sorted AVL the module drops from 30,704 to 30,585 bytes
+(code 28,720 to 28,586) with one 21-byte helper; on mergesort from 16,127 to
+16,053 bytes (code 14,484 to 14,380) with two helpers totaling 80 bytes. Single-occurrence
+cleanup shapes stay inline because the call overhead and helper would grow the
+total. No hot-path inlining from phases 3–5 was changed, so no intentional size
+increase was introduced.
+
+Whole-module results at size 256, seed 1729 (phase 5 baseline → phase 6):
+mergesort 18,870 → 16,053 bytes (-14.9%; code 16,353 → 14,380; generated bodies
+10,605 → 10,006; wrappers 92/1,920 B → 33/939 B; helpers 121 → 55; largest body
+1,870 → 1,752 B); sorted AVL 35,748 → 30,585 bytes (-14.4%; code 32,707 →
+28,586; generated 26,189 → 23,493; wrappers 117/2,328 B → 49/1,128 B; helpers
+147 → 71; largest body 3,789 → 3,456 B). Name-section bytes shrink with the
+removed functions; `laminar.traps` diagnostics and function names are retained,
+and `customSectionBytes` is reported separately from code so diagnostics changes
+cannot be mistaken for codegen changes. `test/wasm/code-size.test.ts` covers
+pruning, table slot zero, shape sharing, shaping comparison, trap/name custom
+sections, reproducibility, and table dispatch on Bun and Node.
+
 ## Phase 7 — Bound temporary arena growth where lifetimes permit
+
+**Status: complete.**
 
 Reassess after phases 3–5. If live storage is already bounded on the target
 loops, defer region reuse. Otherwise start with one provable region, such as
@@ -300,6 +370,47 @@ a discarded intermediate batch producing only a raw scalar digest.
 payloads after intervening allocations. An escaping control must retain its
 storage. Report peak cursor separately from memory capacity, which does
 not shrink on rewind.
+
+**Outline of what landed.** Phases 3–5 already bound the plain scalar and
+planned-vector inner loops, but the benchmark batch loops still allocated full
+kernel scratch/output tuples per intermediate batch (sort 8 batches cumulative
+2.36 MiB; AVL 2 batches cumulative 24.87 MiB), so one provable region was
+implemented. `lower/arena.ts` computes fixed-point call-effect summaries
+(parameter mutations, external writes, return aliases, unknown effects), then
+selects a discard region only when a direct call with plain-scalar/planned
+parameters and result is preceded by read-only `acquire`/`make-callable` setup
+and followed by a `scope` that consumes the result and returns a scalar/unit.
+The callee must have no captures, no unknown effects, no parameter or external
+writes, no parameter return alias, and no captured/restored state. The scope
+may only bind/read fresh values and finish its cleanup inside the region; every
+place it binds must be new, anything defined in the region and used outside
+must be a raw scalar (or eligible scalar place), and enclosing cleanup, error
+payloads, older heap objects and mutable inputs are not reachable from
+reclaimed storage. No region crosses `try`/`aslens`/deferred paths.
+
+Lowering saves the arena cursor before setup, runs the existing logical cleanup
+in order, extracts surviving scalar values into raw locals, and rewinds the
+cursor only on the normal path when `error` is clear. Error branches leave
+without rewinding so caught payloads stay alive; `main`'s top-level reset,
+loader per-entry rewind, permanent constant storage and the hard page limit are
+unchanged. `WasmOptions.poisonReclaimed` is a test-only build option that fills
+the reclaimed range with `0xA5` before rewinding so stale reads and reused
+slots are exposed. `test/wasm/arena.test.ts` checks bounded peak cursor for
+1/2/4/8 batches, escaping-control retention, mutable input across rewinds,
+live outputs and caught error payloads after intervening allocations, poisoned
+builds, and the page limit. On the benchmark workloads the intermediate batch
+scratch is reclaimed: sort 8 batches peak cursor 2,364,328 → 666,744 and pages
+37 → 11; AVL 2 batches 24,870,016 → 12,957,480 and pages 380 → 198, with
+allocations and outcomes unchanged; emitted bytes grow by 16 bytes each.
+
+Deferred: general region reuse/escape analysis beyond the scalar-extraction
+discard pattern, regions for aggregate results or captured/deferred cleanup,
+reclamation across unknown call effects or unproven control flow, and any
+allocator/free-list or Wasm GC profile. In the benchmark's recursive batch
+function the outer call's setup (64 bytes per additional intermediate batch) is
+outside the proven region and still accumulates; tail-lowered discard loops
+have a flat peak cursor. The [spike](../spikes/ts-wasm-bench-results.md)
+records the final measurements.
 
 ## Validation and delivery
 

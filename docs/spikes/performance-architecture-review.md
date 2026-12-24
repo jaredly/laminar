@@ -1,7 +1,7 @@
 # Performance architecture review
 
 Status: items 1–8, 10, 11 and 12 are implemented, and item 9 is implemented for TypeScript (phases 5 and 6);
-its Wasm half is in the [Wasm boxing plan](../plans/wasm-boxing-and-allocation-plan.md). Items 1–6 are
+its Wasm half was done by the [Wasm boxing plan](../done/wasm-boxing-and-allocation-plan.md). Items 1–6 are
 [results](#items-16-as-implemented). Item 10 landed separately
 ([shared published schemes](../done/shared-published-schemes-plan.md)). The other work, and each phase's measurements,
 are in [finish the performance architecture review](../done/performance-architecture-plan.md). Its phase 14
@@ -48,9 +48,9 @@ last-use moves (item 7), which has the largest effect on generated code. **Longe
 | 4 | Stop fully verifying the program on every platform check | every check | simple | prototype | done |
 | 5 | Build the default platform selection only when it is used; build builtin tables once | CLI, every check | simple | prototype | done |
 | 6 | Flatten reborrow chains in the reference evaluator | reference runs, tests, playground | simple | prototype | done |
-| 7 | Turn the last copy of an owned value into a move | all generated code | complex | hand-edited C | done (phases 1–2; Wasm loops still open, see below) |
+| 7 | Turn the last copy of an owned value into a move | all generated code | complex | hand-edited C | done (phases 1–2) |
 | 8 | Verify each IR once in tests | test suite, CI | simple | counted | done (phase 3) |
-| 9 | Unbox scalars and direct field access in Wasm; finish TS phases 5–6 | Wasm, TS runtime | complex | benchmark | TS done (phases 5–6); Wasm open, in the Wasm boxing plan |
+| 9 | Unbox scalars and direct field access in Wasm; finish TS phases 5–6 | Wasm, TS runtime | complex | benchmark | done (TS in phases 5–6, Wasm by the Wasm boxing plan) |
 | 10 | Share one builtin environment between definition groups | cold checks | complex | profile | done, by [shared published schemes](../done/shared-published-schemes-plan.md) |
 | 11 | Intern semantic types | whole compiler | complex | counted | done (phases 12–13) |
 | 12 | Append to uniquely owned strings in place | C, Go | complex | scaling test | done (phases 7–8) |
@@ -205,13 +205,12 @@ which is why they miss the next problem.
 
 ### 7. Move at last use (complex, highest value)
 
-Done in phases 1–2 of the plan. The Wasm result below was the state before phase 1; the Wasm loop
-question is open (phase 2, "The Wasm bug"), and lists of about 4,000 elements still overflow the Wasm stack.
+Done in phases 1–2 of the plan. The results below are from before phase 1.
 
 This program builds a list with an accumulator:
 
 ```text
-fn build(n, acc) { if n == 0 then acc else build(n - 1, [n, ...acc]) }
+fn build(n, acc) { if n == 0 { acc } else { build(n - 1, [n, ...acc]) } }
 ```
 
 The generated C for the recursive branch is, in outline:
@@ -254,9 +253,9 @@ values.
 
 ### 9. Wasm and TS representation (complex)
 
-TS: phases 5 and 6 of the plan are done. Wasm: see the Wasm boxing plan.
+TS: phases 5 and 6 of the plan are done. Wasm: the [Wasm boxing plan](../done/wasm-boxing-and-allocation-plan.md) is done.
 
-The [Wasm boxing plan](../plans/wasm-boxing-and-allocation-plan.md) is still the right next step for
+When this was written, the Wasm boxing plan was the right next step for
 AVL-like code: every scalar place is an allocation and every field access goes through a lens
 descriptor. Do item 7 first, because it changes which values escape.
 

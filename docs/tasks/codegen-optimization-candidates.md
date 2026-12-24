@@ -16,7 +16,7 @@ before starting it.
 - Specialize hot definitions to pass fewer dictionaries.
 
 Separate plans cover [vector reads, tuple copies and runtime size in TypeScript](../done/ts-benchmark-improvements-plan.md),
-[direct Wasm](../plans/wasm-boxing-and-allocation-plan.md), [mergesort](../plans/mergesort-lowering-plan.md)
+[direct Wasm](../done/wasm-boxing-and-allocation-plan.md), [mergesort](../plans/mergesort-lowering-plan.md)
 and [box reuse](../plans/owned-box-reuse.md).
 
 **Rule for each one:** start from a program where it matters. Keep it only if a before/after measurement

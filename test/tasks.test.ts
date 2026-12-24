@@ -51,7 +51,7 @@ it('limits the steps of all tasks together', () => {
 });
 
 it('recurses further than the JavaScript stack would allow, in any task', () => {
-    const count = 'fn count(n) {if n == 0 then 0 else {1 + count(n - 1)}}\n';
+    const count = 'fn count(n) {if n == 0 { 0 } else {1 + count(n - 1)}}\n';
     expect(run(`${count}count(50000)`)).toBe(50000);
     expect(
         run(

@@ -113,14 +113,14 @@ const numeric = [
     ['generic record update', 'fn rename(mut r) {{...r, -x, label: "x"}}\nrename({x: 1, y: true})'],
     [
         'deep tail recursion',
-        'fn count(mut n) {if dup(~n) == 0 then 0 else count(n - 1)}\ncount(100000)',
+        'fn count(mut n) {if dup(~n) == 0 { 0 } else { count(n - 1) }}\ncount(100000)',
     ],
 ] as const;
 
 function changingProgram(): TypedProgram {
     const p = editable(
         checkSource(
-            'loop :: (mut a, mut Int) => mut Int\nfn loop(mut x, mut n) {if dup(~n) == 0 then 7 else loop(x, n - 1)}\nloop(true, 12)',
+            'loop :: (mut a, mut Int) => mut Int\nfn loop(mut x, mut n) {if dup(~n) == 0 { 7 } else { loop(x, n - 1) }}\nloop(true, 12)',
         ),
     );
     const f = p.units[0]!.functions[0]!;
@@ -174,7 +174,7 @@ function changingProgram(): TypedProgram {
 function swappingProgram(): TypedProgram {
     const p = editable(
         checkSource(
-            'fn loop(mut x, mut y, mut n) {let mut a = dup(~x) + dup(~x)\nlet mut b = dup(~y) + dup(~y)\nif dup(~n) == 0 then "${a} ${b}" else loop(x, y, n - 1)}\nloop(2, 1.5, 5)',
+            'fn loop(mut x, mut y, mut n) {let mut a = dup(~x) + dup(~x)\nlet mut b = dup(~y) + dup(~y)\nif dup(~n) == 0 { "${a} ${b}" } else { loop(x, y, n - 1) }}\nloop(2, 1.5, 5)',
         ),
     );
     const visit = (b: import('@/src/typed-ir/typed-ir.ts').IRBlock): void => {

@@ -1,7 +1,6 @@
 # Finish the performance architecture review
 
-Status: complete, 2026-12-24, except new Wasm loops, which wait for a fix in the Wasm backend
-(phase 2, "The Wasm bug"). Implements what is left of the
+Status: complete, 2026-12-24. Implements what is left of the
 [performance architecture review](../spikes/performance-architecture-review.md): items 7, 8, 11 and 12, the TS half of item 9,
 its remaining bugs, and "Keep these measured".
 
@@ -100,7 +99,7 @@ What differs from the design above, or is still open:
   programs work without it.
   Nothing is canonicalized in that mode, so the pass has nothing to follow. Whether that should change is a
   separate decision.
-- **Wasm still overflows its stack in `sum` at about 4,000 elements.** Its tail loop needs an empty block
+- **After this phase, Wasm still overflowed its stack in `sum` at about 4,000 elements (fixed in phase 2).** Its tail loop needs an empty block
   cleanup, and the arm ends with a drop of the `Int` `h`, which does nothing. This pass leaves machine
   scalars alone; see phase 2.
 - Declined: places in `unit.loans` or `unit.shared`, captures, lens parameters, owned last reads, reads
@@ -158,13 +157,8 @@ fn len(xs: List(Int), acc: Int) {match xs {[_, ...t] -> len(t, acc + 1)
 [] -> acc}}
 ```
 
-So `moveLastUses` takes `loops`, which is false for Wasm: a self call that had cleanup beside it keeps
-one drop, of a place that is empty by then, and a call that was a loop without this pass stays one. (Phase 1 could
-put a drop beside such a call, so `f(n, v)` with `v` returned in one arm overflowed.) That corrects the programs phase 1
-exposed, but lists of about 4,000 elements still overflow the Wasm stack in `sum`. Programs whose arms already
-looped are still wrong, even with passes off. To finish: add `b.emit(set(out, i32(0)))` after `out` is made, then
-remove the `loops` option. In a scratch copy with both changes, every failing program gave the right result, and
-`sum` ran at 30,000 elements in 14 MiB.
+Fixed after the merge with `main`: `condition` clears `out` first, and Wasm gets the same new loops as C and Go. The
+list `sum` runs at 30,000 elements, where it overflowed the stack at about 4,000.
 
 Declined: places with a loan, including one that a `match ~x` borrows; lenses that are returned, captured, computed
 or packed into a tuple; and owned lenses and values that cannot be copied. Two gaps that no drop causes are also left:
@@ -393,7 +387,7 @@ At 64,000, one string allocates 0.7 MB instead of 2.2 GB.
 ## Phases 9–11 — Wasm boxing (not in this plan) [item 9]
 
 The Wasm half of item 9 is being done separately, in the
-[Wasm boxing plan](../plans/wasm-boxing-and-allocation-plan.md). Nothing here changes `src/backends/wasm/`. Phase 1
+[Wasm boxing plan](wasm-boxing-and-allocation-plan.md). Nothing here changes `src/backends/wasm/`. Phase 1
 reaches Wasm only through the specialized IR that it consumes.
 
 ## Phase 12 — Intern types in typed and optimized IR (complex) [item 11]
@@ -553,7 +547,7 @@ the last table were identical too.
   does not catch that case here. The test keeps the Wasm list and C string cases as detector checks.
 - **Wasm strings are not in the scaling test.** They grow faster than linearly with the passes on as well:
   0.44 MiB at 500 characters and 1.31 MiB at 1,000 (growth 3.0), a gap in phase 7's scope, since only C and Go
-  append in place. `test.todo` marks it. Wasm sizes stay at or below 1,000 elements, for the stack bug above.
+  append in place. `test.todo` marks it. 
 - **Kernels.** `bench/algorithms/` has `list-build` (cons the values onto a linked list and fold it from the
   head, once per batch) and `string-build` (append each value in decimal and a comma to a string, then fold
   its bytes). Each has a Laminar program and handwritten C, Go, TS and WAT, and the fixtures and `expected` cover

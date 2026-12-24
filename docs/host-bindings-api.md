@@ -267,7 +267,7 @@ Laminar modules:
 
 ```laminar
 // /app/Console.lm
-type Console := {}
+type Console = {}
 impl Console {
     line :: (String) ={!Stdout}> ()
     fn line(text) { () }

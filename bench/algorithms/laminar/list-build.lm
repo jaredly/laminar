@@ -1,7 +1,7 @@
 // Builds a list by consing each value onto it, then folds the list from its head. Values are
 // integers from 0 to 1000.
 fn cons(i, mut ~v, acc) {
-    if i == Vector.size(~v) then acc else cons(i + 1, ~v, [dup(~v[i]), ...acc])
+    if i == Vector.size(~v) { acc } else { cons(i + 1, ~v, [dup(~v[i]), ...acc]) }
 }
 fn fold(xs, h) {
     match xs {
@@ -12,7 +12,7 @@ fn fold(xs, h) {
 fn batch(b, mut ~v, acc) {
     let d = fold(cons(0, ~v, []), 0)
     let total = (acc + d) % 1000000007
-    if b == 1 then (d, total) else batch(b - 1, ~v, total)
+    if b == 1 { (d, total) } else { batch(b - 1, ~v, total) }
 }
 { let n = readInt()
   let b = readInt()

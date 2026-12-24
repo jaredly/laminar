@@ -26,7 +26,7 @@ Before, allocation and cleanup belonged to the recursive batch scope:
 let mut a = Vector.array(n, (0, 0))
 let mut scratch = Vector.array(n, (0, 0))
 // fill, sort, digest
-if b == 1 then (a, d) else batch(b - 1, ~values, d)
+if b == 1 { (a, d) } else { batch(b - 1, ~values, d) }
 ```
 
 After, the worker returns its final result, and intermediate batches discard that

@@ -4,7 +4,7 @@
 // A handler is one host-triggered entry (platforms phase 6, stage 7). The host decides that a
 // timer fired, a message arrived or a signal came in, and enters the program once with the event
 // as data; nothing here suspends and nothing waits for the host (concurrency contract, decision 2).
-type Worker := []
+type Worker = []
 
 impl Worker {
     effect Control
@@ -14,13 +14,13 @@ impl Worker {
     //   Invalid    a host operation refused its arguments (the message says which)
     //   Reject     the handler refuses the event for good (a message goes to the dead letters)
     //   Retry      the handler asks for the event to be delivered again (messages only, bounded)
-    type Error = [Closed, Invalid(String), Reject(String), Retry(String)]
+    alias Error = [Closed, Invalid(String), Reject(String), Retry(String)]
 
     // A signal the host received. `name` is `HUP` or `USR2`; `id` numbers signals from 1.
-    type Signal = {name: String, id: Int}
+    alias Signal = {name: String, id: Int}
 
     // What a wrapper returns: `status` 0 ack, 1 retry, 2 reject, 3 closed; `note` the reason.
-    type Reply = {status: Int, note: String}
+    alias Reply = {status: Int, note: String}
 
     // Whether shutdown has been requested. Cooperative cancellation: nothing interrupts an entry,
     // so a long handler polls this (or `pause`) at its own safe points and returns early.

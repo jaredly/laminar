@@ -59,7 +59,7 @@ const cases = [
     ['capture snapshot', '{let mut x = 3\nlet f = fn () x\nx := 9\n(f(),x)}'],
     [
         'branch joins',
-        'fn choose(mut b) {let mut x = 3\nif b then !x else {x := 8\n!x}}\n(choose(true),choose(false))',
+        'fn choose(mut b) {let mut x = 3\nif b { !x } else {x := 8\n!x}}\n(choose(true),choose(false))',
     ],
     [
         'projected named record',
@@ -136,7 +136,7 @@ test('non-scalar, opaque and unconstrained generic copies retain their original 
     for (const source of [
         '{let mut x = (1,2)\n(!x,x)}',
         '{let mut x = [:1,2:]\n(!x,x)}',
-        'type opaque Box := Int\n{let mut x = Box.(4)\n(!x,x)}',
+        'type opaque Box = Int\n{let mut x = Box.(4)\n(!x,x)}',
         'fn copy(mut ~x) {dup(~x)}\n{let mut x = 4\ncopy(~x)}',
     ]) {
         const original = checkSource(source);

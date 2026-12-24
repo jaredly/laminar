@@ -42,9 +42,9 @@ fn hasHeaders(chars) {
 }
 
 fn readRequest(conn, sofar) {
-    if hasHeaders(String.charList(sofar)) then sofar else {
+    if hasHeaders(String.charList(sofar)) { sofar } else {
         let more = Network.recv(conn)
-        if more == "" then sofar else readRequest(conn, "${sofar}${more}")
+        if more == "" { sofar } else { readRequest(conn, "${sofar}${more}") }
     }
 }
 

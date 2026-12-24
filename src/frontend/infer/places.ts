@@ -269,7 +269,7 @@ export class PlaceEnvironment implements RootEnds {
                 after: this.state(b.root),
             });
     }
-    /** Whether `t` is a `:=` type over a record, whole or partly moved out of. */
+    /** Whether `t` is a nominal type over a record, whole or partly moved out of. */
     isWrappedRecord(t: Ty): t is Ty & { tag: 'con' } {
         return t.tag === 'con' && (t.name === OPENED || !!this.host.nominalRecord(t.name));
     }
@@ -285,7 +285,7 @@ export class PlaceEnvironment implements RootEnds {
             ? { whole: this.solver.prune(t.args[0]!), held: t.args[1]! }
             : { whole: t, held: this.backingOf(t) };
     }
-    /** What the \`:=\` type \`t\` wraps, with its arguments filled in. */
+    /** What the nominal type \`t\` wraps, with its arguments filled in. */
     backingOf(t: Ty & { tag: 'con' }): Ty {
         const definition = this.host.nominalRecord(t.name)!;
         let backing = definition.backing;

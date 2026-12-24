@@ -1,6 +1,6 @@
 /** Programs that append to strings, for the backends that can do it in place. */
 
-export const go = `fn go(n: Int, s: String): String {if n == 0 then s else go(n - 1, "\${s}x")}\n`;
+export const go = `fn go(n: Int, s: String): String {if n == 0 { s } else { go(n - 1, "\${s}x") }}\n`;
 const x = (length: number) => 'x'.repeat(length);
 
 /** `size` is a length at which the backend appends in place. */
@@ -9,7 +9,7 @@ export function appendCases(size: number): { name: string; source: string; expec
         { name: 'from the empty string', source: `${go}go(300, "")`, expected: x(300) },
         {
             name: 'a string given twice',
-            source: `fn twice(n: Int, s: String): String {if n == 0 then s else twice(n - 1, "\${s}\${s}")}
+            source: `fn twice(n: Int, s: String): String {if n == 0 { s } else { twice(n - 1, "\${s}\${s}") }}
 twice(9, "x")`,
             expected: x(512),
         },
@@ -57,7 +57,7 @@ f([go(${size}, "")])`,
         },
         {
             name: 'a later part that throws',
-            source: `${go}fn part(n: Int): String {if n == 2 then throw No else "y"}
+            source: `${go}fn part(n: Int): String {if n == 2 { throw No } else { "y" }}
 fn f(n: Int): String {let s = go(${size}, "")\n try {"\${s}\${part(n)}"} catch {No -> "no"}}
 (f(1), f(2))`,
             expected: [`${x(size)}y`, 'no'],

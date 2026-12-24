@@ -4,7 +4,7 @@ import {
     maxCollectionLength,
 } from '@/src/resource-limits.ts';
 import { runtimeDefinition } from '@/src/runtime-services.ts';
-import { importName, requireImport } from '@/src/runtime-imports.ts';
+import { importName, requireImport, type RuntimeImport } from '@/src/runtime-imports.ts';
 import {
     call,
     f64,
@@ -17,14 +17,24 @@ import {
     type Instruction as I,
     type ValueType,
 } from '../syntax.ts';
-import { add, at, global, globalSet, load, op, ret, store } from '../runtime.ts';
+import { add, at, global, globalSet, load, op, ret, store, trap } from '../runtime.ts';
 import { Builder, blockLoop, each } from './builder.ts';
-import { clone, equality } from './values.ts';
+import { endpoint } from './patterns.ts';
 import {
+    loadStorageField,
+    maxPlanLength,
+    storeStorageField,
+    vectorPlan,
+    type StoragePlan,
+} from './storage.ts';
+import { clone, disposer, equality } from './values.ts';
+import {
+    isWasmScalarKind,
     layout,
     raise,
     scalarRead,
     scalarType,
+    tableIndex,
     tag,
     text,
     unit,
@@ -33,8 +43,9 @@ import {
 } from './module.ts';
 
 /**
- * What a native sees before its own code runs: its operands and their scalar reads. `kind` and
- * `t` describe the first argument. A result leaves as a box (`box`), or as an error (`checked`).
+ * What a boxed native sees before its own code runs: its operands and their scalar reads. `kind`
+ * and `t` describe the first argument. A result leaves as a box (`box`), or as an error
+ * (`checked`).
  */
 export type NativeCall = {
     readonly low: WasmLowering;
@@ -56,11 +67,117 @@ export type NativeCall = {
     readonly checked: (condition: I, error: string, payload: () => I) => void;
 };
 
-type NativeOperation = (n: NativeCall) => I;
+/**
+ * What a raw scalar native sees: the scalar reads of its operands, their concrete layout kinds and
+ * Wasm scalar types, and the result's concrete layout. It returns a raw scalar value, not a box.
+ * A checked failure asks `pointer` for an operand's boxed pointer; only a failure path calls it.
+ */
+export type RawNativeCall = {
+    readonly low: WasmLowering;
+    readonly b: Builder;
+    readonly name: string;
+    readonly layouts: readonly string[];
+    readonly kinds: readonly string[];
+    readonly types: readonly ValueType[];
+    /** The raw scalar read of each operand, in source order. */
+    readonly values: readonly I[];
+    readonly result: string;
+    readonly resultKind: string;
+    readonly resultType: ValueType;
+    /** A boxed pointer for the operand at `index`, for a checked-error payload. */
+    readonly pointer: (index: number) => I;
+    /** Raises `error` with the payload that `payload` builds, when `condition` holds. */
+    readonly checked: (condition: I, error: string, payload: () => I) => void;
+};
 
 /**
- * Lowers a call to a native into `b` and returns its result. The checks that every native makes
- * run first, in this order, and then the native's own operation; a name without one is refused.
+ * A raw scalar operation shared by the boxed wrapper and the typed-operand call path. `accepts`
+ * admits the concrete layout kinds for which `run` is exact; anything else falls back to the
+ * boxed implementation or is refused.
+ */
+export type RawNativeSpec = {
+    readonly accepts: (kinds: readonly string[], resultKind: string) => boolean;
+    readonly run: (call: RawNativeCall) => I;
+};
+
+type NativeOperation = (n: NativeCall) => I;
+
+/** One row of the native table: a boxed implementation, a raw scalar path, or both. */
+export type NativeEntry = {
+    readonly boxed?: NativeOperation;
+    readonly raw?: RawNativeSpec;
+};
+
+const boxed = (boxed: NativeOperation): NativeEntry => ({ boxed });
+const raw = (raw: RawNativeSpec): NativeEntry => ({ raw });
+
+/** A resolved runtime identity for a native definition. */
+export type ResolvedNative = {
+    /** The canonical runtime definition, after runtime-service alias resolution. */
+    readonly canonical: string;
+    /** The runtime import name, and the key in the `natives` table. */
+    readonly name: string;
+    readonly runtime: RuntimeImport;
+    readonly entry: NativeEntry;
+};
+
+/** Resolves a native definition to its canonical runtime identity, import metadata and table row. */
+export function resolveNative(low: WasmLowering, definition: string): ResolvedNative {
+    const canonical = runtimeDefinition(low.program.semantic.program, definition);
+    const runtime = requireImport(canonical, 'wasm', low.program.target);
+    const name = importName(canonical);
+    const entry = natives.get(name) ?? unsupported(`Native import ${canonical}`);
+    return { canonical, name, runtime, entry };
+}
+
+/** A native resolved for the raw scalar path: concrete operand layouts, kinds and types are fixed. */
+export type ResolvedRawNative = {
+    readonly native: ResolvedNative;
+    readonly raw: RawNativeSpec;
+    readonly kinds: readonly string[];
+    readonly types: readonly ValueType[];
+    readonly resultKind: string;
+    readonly resultType: ValueType;
+};
+
+/**
+ * Resolves the raw scalar path for one call. Only owned scalar operands and an owned scalar result
+ * qualify; the runtime import's argument modes and the table entry's accepted layout kinds decide.
+ */
+export function resolveRawNative(
+    low: WasmLowering,
+    definition: string,
+    argLayouts: readonly string[],
+    resultLayout: string,
+): ResolvedRawNative | undefined {
+    const native = resolveNative(low, definition),
+        spec = native.entry.raw;
+    if (!spec) return undefined;
+    if (
+        !native.runtime.arguments.every((mode) => mode === 'owned') ||
+        native.runtime.result !== 'owned' ||
+        argLayouts.length !== native.runtime.arguments.length
+    )
+        return undefined;
+    const kinds = argLayouts.map((id) => layout(low, id).kind),
+        resultKind = layout(low, resultLayout).kind;
+    if (!kinds.every(isWasmScalarKind) || !isWasmScalarKind(resultKind)) return undefined;
+    if (!spec.accepts(kinds, resultKind)) return undefined;
+    return {
+        native,
+        raw: spec,
+        kinds,
+        types: argLayouts.map((id) => scalarType(low, id)),
+        resultKind,
+        resultType: scalarType(low, resultLayout),
+    };
+}
+
+/**
+ * Lowers a call to a native into `b` and returns its boxed result. The checks that every native
+ * makes run first, in this order, and then the native's own operation; a name without one is
+ * refused. A scalar native uses its raw operation and boxes the result, so the boxed wrapper and
+ * the typed call path share operation selection.
  */
 export function lowerNative(
     low: WasmLowering,
@@ -70,19 +187,43 @@ export function lowerNative(
     argLayouts: string[],
     result: string,
 ): I {
-    definition = runtimeDefinition(low.program.semantic.program, definition);
-    requireImport(definition, 'wasm', low.program.target);
-    const name = importName(definition);
-    const kind = argLayouts.length ? layout(low, argLayouts[0]).kind : 'unit';
-    const t = argLayouts.length ? scalarType(low, argLayouts[0]) : 'i32';
+    const resolved = resolveNative(low, definition);
+    const rawNative = resolveRawNative(low, definition, argLayouts, result);
+    if (rawNative) {
+        const values = args.map((a, n) => scalarRead(low, argLayouts[n]!, a));
+        const call: RawNativeCall = {
+            low,
+            b,
+            name: resolved.name,
+            layouts: argLayouts,
+            kinds: rawNative.kinds,
+            types: rawNative.types,
+            values,
+            result,
+            resultKind: rawNative.resultKind,
+            resultType: rawNative.resultType,
+            pointer: (index) => args[index]!,
+            checked: (condition, error, payload) => {
+                const failure = b.into(() => {
+                    raise(low, b, error, payload());
+                    b.emit(ret(unit));
+                });
+                b.emit(iff(condition, failure));
+            },
+        };
+        return b.scalar(rawNative.raw.run(call), rawNative.resultType);
+    }
+    if (!resolved.entry.boxed) return unsupported(`Native import ${resolved.canonical}`);
+    const kind = argLayouts.length ? layout(low, argLayouts[0]!).kind : 'unit';
+    const t = argLayouts.length ? scalarType(low, argLayouts[0]!) : 'i32';
     const a = args[0],
         c = args[1];
-    const x = a && scalarRead(low, argLayouts[0], a),
-        y = c && scalarRead(low, argLayouts[1], c);
+    const x = a && scalarRead(low, argLayouts[0]!, a),
+        y = c && scalarRead(low, argLayouts[1]!, c);
     const native: NativeCall = {
         low,
         b,
-        name,
+        name: resolved.name,
         args,
         argLayouts,
         result,
@@ -101,65 +242,8 @@ export function lowerNative(
             b.emit(iff(condition, failure));
         },
     };
-    return (natives.get(name) ?? unsupported(`Native import ${definition}`))(native);
+    return resolved.entry.boxed(native);
 }
-
-/**
- * Every native the Wasm backend implements, by runtime import name. `random` has no import, so
- * `requireImport` refuses it before this table is read; it is listed all the same.
- */
-export const natives: ReadonlyMap<string, NativeOperation> = new Map<string, NativeOperation>([
-    ['charList', charList],
-    ['[::]', ({ b }) => b.words([i32(0), i32(0)])],
-    ['[:push:]', push],
-    ['array', array],
-    ['size', size],
-    ['[]', index],
-    ['swapElements', swapElements],
-    ['slice', slice],
-    ['dup', dup],
-    ['fst', ({ b, a }) => b.project(a, 0)],
-    ['random', random],
-    ['heapsize', ({ box }) => box(i64(0n))],
-    ['getInput', getInput],
-    ['print', (n) => output(n, true)],
-    ['write', (n) => output(n, false)],
-    ['+', (n) => arithmetic(n, '+')],
-    ['-', (n) => arithmetic(n, '-')],
-    ['*', (n) => arithmetic(n, '*')],
-    ['/', (n) => arithmetic(n, '/')],
-    ['%', (n) => arithmetic(n, '%')],
-    ['~-', negate],
-    ['<', (n) => compare(n, 'lt')],
-    ['>', (n) => compare(n, 'gt')],
-    ['<=', (n) => compare(n, 'le')],
-    ['>=', (n) => compare(n, 'ge')],
-    ['==', (n) => n.box(equalValues(n))],
-    ['!=', (n) => n.box(op('i32.eqz', equalValues(n)))],
-    ['assertEqual', assertEqual],
-    ['assert', assert],
-    ['panic', panic],
-    ['not', ({ box, x }) => box(op('i32.eqz', x))],
-    ['toFloat', ({ box, x }) => box(op('f64.convert_i64_s', x))],
-    ['charCode', ({ box, x }) => box(op('i64.extend_i32_u', x))],
-    ['charFromCode', charFromCode],
-    ['round', (n) => rounding(n, 'round')],
-    ['floor', (n) => rounding(n, 'floor')],
-    ['ceil', (n) => rounding(n, 'ceil')],
-    ['trunc', (n) => rounding(n, 'trunc')],
-    ['toU8', resize],
-    ['toU32', resize],
-    ['toU64', resize],
-    ['toInt', resize],
-    ['bitAnd', (n) => bitLogic(n, 'and')],
-    ['bitOr', (n) => bitLogic(n, 'or')],
-    ['bitXor', (n) => bitLogic(n, 'xor')],
-    ['bitNot', bitNot],
-    ['bitShiftLeft', (n) => bitShift(n, 'shl')],
-    ['bitShiftRight', (n) => bitShift(n, 'shr_u')],
-    ['bitRotateLeft', (n) => bitRotate(n, 'rotl')],
-    ['bitRotateRight', (n) => bitRotate(n, 'rotr')],
-]);
 
 /** A string's characters as a `List(Char)`: a `cons` cell for each, ending in `nil`. */
 function charList({ low, b, a }: NativeCall): I {
@@ -214,33 +298,97 @@ function charList({ low, b, a }: NativeCall): I {
     return load(root);
 }
 
+/** Writes a standard boxed element value into inline element storage. */
+function storePlanElement(
+    low: WasmLowering,
+    b: Builder,
+    plan: StoragePlan,
+    address: I,
+    pointer: I,
+): void {
+    if (plan.kind === 'scalar') {
+        const field = plan.fields[0]!;
+        b.emit(storeStorageField(field, address, scalarRead(low, plan.layout, pointer)));
+        return;
+    }
+    plan.fields.forEach((field, n) =>
+        b.emit(
+            storeStorageField(field, address, scalarRead(low, field.layout, load(pointer, n * 4))),
+        ),
+    );
+}
+
+/** Materializes inline element storage as the standard boxed value. */
+function materializePlanElement(low: WasmLowering, b: Builder, plan: StoragePlan, address: I): I {
+    if (plan.kind === 'scalar') {
+        const field = plan.fields[0]!;
+        return b.materializeScalar(
+            loadStorageField(field, address),
+            field.type,
+            tableIndex(low, disposer(low, field.layout)),
+        );
+    }
+    const record = b.words(
+        plan.fields.map((field) =>
+            b.materializeScalar(
+                loadStorageField(field, address),
+                field.type,
+                tableIndex(low, disposer(low, field.layout)),
+            ),
+        ),
+    );
+    b.disposerHeader(record, tableIndex(low, disposer(low, plan.layout)));
+    return record;
+}
+
 /** `[:push:]`: a new vector one element longer, with the element at the end. */
-function push({ b, a, c }: NativeCall): I {
+function push({ low, b, a, c, result }: NativeCall): I {
     const old = b.save(load(a, 4)),
         n = b.save(add(old, i32(1)));
-    const data = b.save(call('allocate', op('i32.mul', n, i32(4))));
-    b.emit(ins('memory.copy', [data, load(a), op('i32.mul', old, i32(4))]));
-    b.emit(store(add(data, op('i32.mul', old, i32(4))), c));
+    const plan = vectorPlan(low, result),
+        stride = plan?.stride ?? 4;
+    if (plan) {
+        b.emit(iff(op('i32.ge_u', old, i32(maxPlanLength(stride))), trap(1)));
+    }
+    const data = b.save(call('allocate', stride === 1 ? n : op('i32.mul', n, i32(stride))));
+    const bytes = stride === 1 ? old : op('i32.mul', old, i32(stride));
+    b.emit(ins('memory.copy', [data, load(a), bytes]));
+    const at = add(data, stride === 1 ? old : op('i32.mul', old, i32(stride)));
+    if (plan) storePlanElement(low, b, plan, at, c);
+    else b.emit(store(at, c));
     return b.words([data, n]);
 }
 
 /** `array(n, element)`: a vector of `n` clones of the element. */
-function array({ low, b, a, x, c, argLayouts, checked }: NativeCall): I {
+function array({ low, b, a, x, c, argLayouts, result, checked }: NativeCall): I {
+    const plan = vectorPlan(low, result),
+        stride = plan?.stride ?? 4;
     checked(op('i64.lt_s', x, i64(0n)), 'InvalidArrayLength', () => a);
     checked(
         op(
             'i64.gt_u',
             x,
-            i64(BigInt(Math.min(maxCollectionLength, Math.floor(maxCollectionBytes / 4)))),
+            i64(BigInt(Math.min(maxCollectionLength, Math.floor(maxCollectionBytes / stride)))),
         ),
         'ResourceLimit',
         () => text(low, b, arrayResourceMessage),
     );
     const n = b.save(op('i32.wrap_i64', x)),
-        data = b.save(call('allocate', op('i32.mul', n, i32(4))));
-    each(b, n, (k) =>
-        b.emit(store(add(data, op('i32.mul', k, i32(4))), call(clone(low, argLayouts[1]), c))),
-    );
+        data = b.save(call('allocate', stride === 1 ? n : op('i32.mul', n, i32(stride))));
+    if (plan)
+        each(b, n, (k) =>
+            storePlanElement(
+                low,
+                b,
+                plan,
+                add(data, stride === 1 ? k : op('i32.mul', k, i32(stride))),
+                c,
+            ),
+        );
+    else
+        each(b, n, (k) =>
+            b.emit(store(add(data, op('i32.mul', k, i32(4))), call(clone(low, argLayouts[1]), c))),
+        );
     return b.words([data, n]);
 }
 
@@ -267,22 +415,43 @@ function checkIndex({ b, checked }: NativeCall, index: I, arg: I, length: I): vo
 
 /** `[]`: a borrow of the element at `x`. */
 function index(n: NativeCall): I {
-    const { b, a, x, args } = n;
+    const { low, b, a, x, args, argLayouts } = n;
     const { vector, length } = vectorAt(b, args[1]);
     checkIndex(n, x, a, length);
-    const address = add(load(vector), op('i32.mul', op('i32.wrap_i64', x), i32(4)));
-    return b.lens(0, address);
+    const vectorLayout = endpoint(low, argLayouts[1]!);
+    const plan = vectorPlan(low, vectorLayout),
+        stride = plan?.stride ?? 4;
+    const address = add(load(vector), op('i32.mul', op('i32.wrap_i64', x), i32(stride)));
+    if (!plan) return b.lens(0, address);
+    // Unreachable under plan selection: every [] over a planned vector is direct. Keep a
+    // read-only materialized cell so the emitted wrapper stays valid and value-preserving.
+    const clone = materializePlanElement(low, b, plan, address);
+    return b.lens(0, b.words([clone]));
 }
 
 /** `swapElements(i, j, vector)`: exchanges the two elements. */
 function swapElements(n: NativeCall): I {
-    const { b, a, c, x, y, args } = n;
+    const { low, b, a, c, x, y, args, argLayouts } = n;
     const { vector, length } = vectorAt(b, args[2]);
+    const plan = vectorPlan(low, endpoint(low, argLayouts[2]!)),
+        stride = plan?.stride ?? 4;
     checkIndex(n, x, a, length);
-    const address = add(load(vector), op('i32.mul', op('i32.wrap_i64', x), i32(4)));
+    const address = add(load(vector), op('i32.mul', op('i32.wrap_i64', x), i32(stride)));
     checkIndex(n, y, c, length);
-    const other = add(load(vector), op('i32.mul', op('i32.wrap_i64', y), i32(4))),
-        old = b.save(load(address));
+    const other = add(load(vector), op('i32.mul', op('i32.wrap_i64', y), i32(stride)));
+    if (plan) {
+        const pairs = plan.fields.map((field) => ({
+            field,
+            first: b.save(loadStorageField(field, address), field.type),
+            second: b.save(loadStorageField(field, other), field.type),
+        }));
+        for (const pair of pairs) {
+            b.emit(storeStorageField(pair.field, address, pair.second));
+            b.emit(storeStorageField(pair.field, other, pair.first));
+        }
+        return unit;
+    }
+    const old = b.save(load(address));
     b.emit(store(address, load(other)));
     b.emit(store(other, old));
     return unit;
@@ -290,18 +459,16 @@ function swapElements(n: NativeCall): I {
 
 /** `slice(from, to, vector)`: a borrow of the elements from `from` up to `to`. */
 function slice(n: NativeCall): I {
-    const { b, a, c, x, y, args, checked } = n;
+    const { low, b, a, c, x, y, args, argLayouts, checked } = n;
     const { vector, length } = vectorAt(b, args[2]);
     checked(op('i32.or', op('i64.gt_u', x, y), op('i64.gt_u', y, length)), 'InvalidSlice', () => {
         const count = b.scalar(length, 'i64');
         return b.words([c, count, a]);
     });
-    return b.own(
-        b.words([
-            add(load(vector), op('i32.mul', op('i32.wrap_i64', x), i32(4))),
-            op('i32.wrap_i64', op('i64.sub', y, x)),
-        ]),
-    );
+    const plan = vectorPlan(low, endpoint(low, argLayouts[2]!)),
+        stride = plan?.stride ?? 4;
+    const start = op('i32.mul', op('i32.wrap_i64', x), i32(stride));
+    return b.own(b.words([add(load(vector), start), op('i32.wrap_i64', op('i64.sub', y, x))]));
 }
 
 function dup({ low, result, a }: NativeCall): I {
@@ -343,48 +510,302 @@ function output(n: NativeCall, newline: boolean): I {
     return unit;
 }
 
+const NUMERIC_KINDS: ReadonlySet<string> = new Set(['i64', 'u64', 'u8', 'u32', 'f64']);
+const INTEGER_KINDS: ReadonlySet<string> = new Set(['i64', 'u64', 'u8', 'u32']);
+const WORD_KINDS: ReadonlySet<string> = new Set(['u8', 'u32', 'u64']);
+const ORDERED_KINDS: ReadonlySet<string> = new Set(['i64', 'u64', 'u8', 'u32', 'f64', 'char']);
+const SCALAR_KINDS: ReadonlySet<string> = new Set([
+    'i64',
+    'u64',
+    'u8',
+    'u32',
+    'f64',
+    'char',
+    'bool',
+]);
+
+/** Two operands of one admitted kind, and a result of that same kind. */
+const sameKind =
+    (allowed: ReadonlySet<string>) =>
+    (kinds: readonly string[], result: string): boolean =>
+        kinds.length === 2 &&
+        kinds[0] === kinds[1] &&
+        allowed.has(kinds[0]!) &&
+        result === kinds[0];
+
+/** Two operands of one admitted kind, and a Bool result. */
+const sameKindBool =
+    (allowed: ReadonlySet<string>) =>
+    (kinds: readonly string[], result: string): boolean =>
+        kinds.length === 2 && kinds[0] === kinds[1] && allowed.has(kinds[0]!) && result === 'bool';
+
+/** One operand of an admitted kind, and a result of that same kind. */
+const unaryKind =
+    (allowed: ReadonlySet<string>) =>
+    (kinds: readonly string[], result: string): boolean =>
+        kinds.length === 1 && allowed.has(kinds[0]!) && result === kinds[0];
+
 /** `+`, `-`, `*`, `/` and `%`. A quotient or remainder traps on a zero divisor. */
-function arithmetic(n: NativeCall, name: '+' | '-' | '*' | '/' | '%'): I {
-    const { b, kind, t, x, y, box, checked } = n;
-    if (kind === 'string') return unsupported('String concatenation');
+function arithmetic(name: '+' | '-' | '*' | '/' | '%'): RawNativeSpec {
     const base = { '+': 'add', '-': 'sub', '*': 'mul', '/': 'div', '%': 'rem' }[name];
-    const signed = kind === 'i64',
-        float = t === 'f64';
-    if ((name === '/' || name === '%') && !float) {
-        checked(op(`${t}.eqz`, y), 'DivisionByZero', () => unit);
-        if (signed) {
-            // Wasm traps on MIN/-1; Laminar wraps that one quotient.
-            const out = b.local('i64');
-            b.emit(
-                iff(
-                    op('i64.eq', y, i64(-1n)),
-                    [set(out, name === '/' ? op('i64.sub', i64(0n), x) : i64(0n))],
-                    [set(out, op(`i64.${base}_s`, x, y))],
-                ),
-            );
-            return box(get(out));
-        }
-    }
-    let value =
-        float && name === '%'
-            ? call('remainder', x, y)
-            : op(`${t}.${base}${['/', '%'].includes(name) && !float ? '_u' : ''}`, x, y);
-    if (kind === 'u8') value = op('i32.and', value, i32(255));
-    return box(value);
+    return {
+        accepts: sameKind(NUMERIC_KINDS),
+        run: ({ b, kinds, types, values, checked }) => {
+            const kind = kinds[0]!,
+                t = types[0]!,
+                x = values[0]!,
+                y = values[1]!;
+            const signed = kind === 'i64',
+                float = t === 'f64';
+            if ((name === '/' || name === '%') && !float) {
+                checked(op(`${t}.eqz`, y), 'DivisionByZero', () => unit);
+                if (signed) {
+                    // Wasm traps on MIN/-1; Laminar wraps that one quotient.
+                    const out = b.local('i64');
+                    b.emit(
+                        iff(
+                            op('i64.eq', y, i64(-1n)),
+                            [set(out, name === '/' ? op('i64.sub', i64(0n), x) : i64(0n))],
+                            [set(out, op(`i64.${base}_s`, x, y))],
+                        ),
+                    );
+                    return get(out);
+                }
+            }
+            let value =
+                float && name === '%'
+                    ? call('remainder', x, y)
+                    : op(`${t}.${base}${['/', '%'].includes(name) && !float ? '_u' : ''}`, x, y);
+            if (kind === 'u8') value = op('i32.and', value, i32(255));
+            return value;
+        },
+    };
 }
 
 /** `~-`: the negation, which wraps a `U8` to its eight bits. */
-function negate({ kind, t, x, box }: NativeCall): I {
-    if (kind === 'string') return unsupported('String concatenation');
-    let value = t === 'f64' ? op('f64.neg', x) : op(`${t}.sub`, t === 'i64' ? i64(0n) : i32(0), x);
-    if (kind === 'u8') value = op('i32.and', value, i32(255));
-    return box(value);
-}
+const negate: RawNativeSpec = {
+    accepts: unaryKind(NUMERIC_KINDS),
+    run: ({ kinds, types, values }) => {
+        const kind = kinds[0]!,
+            t = types[0]!,
+            x = values[0]!;
+        let value =
+            t === 'f64' ? op('f64.neg', x) : op(`${t}.sub`, t === 'i64' ? i64(0n) : i32(0), x);
+        if (kind === 'u8') value = op('i32.and', value, i32(255));
+        return value;
+    },
+};
 
 /** `<`, `>`, `<=` and `>=`. */
-function compare({ kind, t, x, y, box }: NativeCall, operation: 'lt' | 'gt' | 'le' | 'ge'): I {
-    return box(op(`${t}.${operation}${t === 'f64' ? '' : kind === 'i64' ? '_s' : '_u'}`, x, y));
+function compare(operation: 'lt' | 'gt' | 'le' | 'ge'): RawNativeSpec {
+    return {
+        accepts: sameKindBool(ORDERED_KINDS),
+        run: ({ kinds, types, values }) => {
+            const kind = kinds[0]!,
+                t = types[0]!,
+                x = values[0]!,
+                y = values[1]!;
+            return op(`${t}.${operation}${t === 'f64' ? '' : kind === 'i64' ? '_s' : '_u'}`, x, y);
+        },
+    };
 }
+
+/** `==` and `!=` for a concrete scalar: the same comparison as the equality helper uses. */
+function equalityRaw(name: '==' | '!='): RawNativeSpec {
+    return {
+        accepts: sameKindBool(SCALAR_KINDS),
+        run: ({ types, values }) => {
+            const eq = op(`${types[0]!}.eq`, values[0]!, values[1]!);
+            return name === '!=' ? op('i32.eqz', eq) : eq;
+        },
+    };
+}
+
+/** `not`: boolean negation. */
+const not: RawNativeSpec = {
+    accepts: (kinds, result) => kinds.length === 1 && kinds[0] === 'bool' && result === 'bool',
+    run: ({ values }) => op('i32.eqz', values[0]!),
+};
+
+/** `toFloat`: the nearest Float to an Int. */
+const toFloat: RawNativeSpec = {
+    accepts: (kinds, result) => kinds.length === 1 && kinds[0] === 'i64' && result === 'f64',
+    run: ({ values }) => op('f64.convert_i64_s', values[0]!),
+};
+
+/** `charCode`: the Unicode scalar value of a Char, as an Int. */
+const charCode: RawNativeSpec = {
+    accepts: (kinds, result) => kinds.length === 1 && kinds[0] === 'char' && result === 'i64',
+    run: ({ values }) => op('i64.extend_i32_u', values[0]!),
+};
+
+/** `charFromCode`: a `Char` from a code point, which is at most 0x10FFFF and not a surrogate. */
+const charFromCode: RawNativeSpec = {
+    accepts: (kinds, result) => kinds.length === 1 && kinds[0] === 'i64' && result === 'char',
+    run: ({ values, checked, pointer }) => {
+        const x = values[0]!;
+        checked(
+            op(
+                'i32.or',
+                op('i64.gt_u', x, i64(0x10ffffn)),
+                op('i32.and', op('i64.ge_u', x, i64(0xd800n)), op('i64.le_u', x, i64(0xdfffn))),
+            ),
+            'InvalidCharCode',
+            () => pointer(0),
+        );
+        return op('i32.wrap_i64', x);
+    },
+};
+
+/** `round`, `floor`, `ceil` and `trunc`: a `Float` to an `Int`, which traps out of range. */
+function rounding(name: 'round' | 'floor' | 'ceil' | 'trunc'): RawNativeSpec {
+    return {
+        accepts: (kinds, result) => kinds.length === 1 && kinds[0] === 'f64' && result === 'i64',
+        run: ({ b, values, checked, pointer }) => {
+            const x = values[0]!;
+            const rounded = b.save(
+                name === 'round'
+                    ? op(
+                          'f64.add',
+                          op('f64.floor', x),
+                          op(
+                              'f64.convert_i64_s',
+                              op(
+                                  'i64.extend_i32_u',
+                                  op('f64.ge', op('f64.sub', x, op('f64.floor', x)), f64(0.5)),
+                              ),
+                          ),
+                      )
+                    : op(`f64.${name}`, x),
+                'f64',
+            );
+            checked(
+                op(
+                    'i32.or',
+                    op('f64.ne', rounded, rounded),
+                    op(
+                        'i32.or',
+                        op('f64.lt', rounded, f64(-(2 ** 63))),
+                        op('f64.ge', rounded, f64(2 ** 63)),
+                    ),
+                ),
+                'IntConversion',
+                () => pointer(0),
+            );
+            return op('i64.trunc_f64_s', rounded);
+        },
+    };
+}
+
+/** `toU8`, `toU32`, `toU64` and `toInt`: the low bits of the result's width. */
+function resize(targetKind: string): RawNativeSpec {
+    return {
+        accepts: (kinds, result) =>
+            kinds.length === 1 && INTEGER_KINDS.has(kinds[0]!) && result === targetKind,
+        run: ({ types, values, resultKind, resultType }) => {
+            const t = types[0]!,
+                x = values[0]!;
+            let value =
+                t === resultType
+                    ? x
+                    : resultType === 'i64'
+                      ? op('i64.extend_i32_u', x)
+                      : op('i32.wrap_i64', x);
+            if (resultKind === 'u8') value = op('i32.and', value, i32(255));
+            return value;
+        },
+    };
+}
+
+/** `bitNot`: bitwise complement within the word's width. */
+const bitNot: RawNativeSpec = {
+    accepts: unaryKind(WORD_KINDS),
+    run: ({ kinds, types, values }) => {
+        const kind = kinds[0]!,
+            t = types[0]!,
+            x = values[0]!;
+        return op(`${t}.xor`, x, t === 'i64' ? i64(-1n) : i32(kind === 'u8' ? 255 : -1));
+    },
+};
+
+/** `bitAnd`, `bitOr` and `bitXor`. */
+function bitLogic(operation: 'and' | 'or' | 'xor'): RawNativeSpec {
+    return {
+        accepts: sameKind(WORD_KINDS),
+        run: ({ kinds, types, values }) => {
+            let value = op(`${types[0]!}.${operation}`, values[0]!, values[1]!);
+            if (kinds[0] === 'u8') value = op('i32.and', value, i32(255));
+            return value;
+        },
+    };
+}
+
+/**
+ * `bitShiftLeft` and `bitShiftRight`. A negative count raises NegativeShift, and a count of the
+ * width or more gives zero.
+ */
+function bitShift(operation: 'shl' | 'shr_u'): RawNativeSpec {
+    return {
+        accepts: (kinds, result) =>
+            kinds.length === 2 &&
+            WORD_KINDS.has(kinds[0]!) &&
+            kinds[1] === 'i64' &&
+            result === kinds[0],
+        run: ({ kinds, types, values, checked, pointer }) => {
+            const kind = kinds[0]!,
+                t = types[0]!,
+                x = values[0]!,
+                y = values[1]!;
+            const width = kind === 'u8' ? 8 : t === 'i32' ? 32 : 64;
+            checked(op('i64.lt_s', y, i64(0n)), 'NegativeShift', () => pointer(1));
+            const rhs = t === 'i32' ? op('i32.wrap_i64', y) : y;
+            let value = op(`${t}.${operation}`, x, rhs);
+            value = op(
+                'select',
+                t === 'i32' ? i32(0) : i64(0n),
+                value,
+                op('i64.ge_u', y, i64(BigInt(width))),
+            );
+            if (kind === 'u8') value = op('i32.and', value, i32(255));
+            return value;
+        },
+    };
+}
+
+/** `bitRotateLeft` and `bitRotateRight`. A `U8` rotates within its eight bits. */
+function bitRotate(operation: 'rotl' | 'rotr'): RawNativeSpec {
+    return {
+        accepts: (kinds, result) =>
+            kinds.length === 2 &&
+            WORD_KINDS.has(kinds[0]!) &&
+            kinds[1] === 'i64' &&
+            result === kinds[0],
+        run: ({ kinds, types, values }) => {
+            const kind = kinds[0]!,
+                t = types[0]!,
+                x = values[0]!,
+                y = values[1]!;
+            const rhs = t === 'i32' ? op('i32.wrap_i64', y) : y;
+            let value = op(`${t}.${operation}`, x, rhs);
+            if (kind === 'u8') {
+                const count = op('i32.and', rhs, i32(7)),
+                    back = op('i32.sub', i32(8), count);
+                value =
+                    operation === 'rotl'
+                        ? op('i32.or', op('i32.shl', x, count), op('i32.shr_u', x, back))
+                        : op('i32.or', op('i32.shr_u', x, count), op('i32.shl', x, back));
+                value = op('i32.and', value, i32(255));
+            }
+            return value;
+        },
+    };
+}
+
+/** `heapsize`: the checked subset has no source heap, so it is always zero. */
+const heapsizeRaw: RawNativeSpec = {
+    accepts: (kinds, result) => kinds.length === 0 && result === 'i64',
+    run: () => i64(0n),
+};
 
 /** `==`, `!=` and `assertEqual` compare with the layout of the first argument. */
 function equalValues({ low, argLayouts, a, c }: NativeCall): I {
@@ -410,108 +831,71 @@ function panic({ low, b, a }: NativeCall): I {
 }
 
 /**
- * `charFromCode`: a `Char` from a code point, which is at most 0x10FFFF and not a surrogate.
+ * Every native the Wasm backend implements, by runtime import name. `random` has no import, so
+ * `requireImport` refuses it before this table is read; it is listed all the same. Scalar rows
+ * declare a raw path shared by their boxed wrapper; the rest declare a boxed implementation.
  */
-function charFromCode({ x, a, box, checked }: NativeCall): I {
-    checked(
-        op(
-            'i32.or',
-            op('i64.gt_u', x, i64(0x10ffffn)),
-            op('i32.and', op('i64.ge_u', x, i64(0xd800n)), op('i64.le_u', x, i64(0xdfffn))),
-        ),
-        'InvalidCharCode',
-        () => a,
-    );
-    return box(op('i32.wrap_i64', x));
-}
-
-/** `round`, `floor`, `ceil` and `trunc`: a `Float` to an `Int`, which traps out of range. */
-function rounding(n: NativeCall, name: 'round' | 'floor' | 'ceil' | 'trunc'): I {
-    const { x, a, b, box, checked } = n;
-    const rounded = b.save(
-        name === 'round'
-            ? op(
-                  'f64.add',
-                  op('f64.floor', x),
-                  op(
-                      'f64.convert_i64_s',
-                      op(
-                          'i64.extend_i32_u',
-                          op('f64.ge', op('f64.sub', x, op('f64.floor', x)), f64(0.5)),
-                      ),
-                  ),
-              )
-            : op(`f64.${name}`, x),
-        'f64',
-    );
-    checked(
-        op(
-            'i32.or',
-            op('f64.ne', rounded, rounded),
-            op(
-                'i32.or',
-                op('f64.lt', rounded, f64(-(2 ** 63))),
-                op('f64.ge', rounded, f64(2 ** 63)),
-            ),
-        ),
-        'IntConversion',
-        () => a,
-    );
-    return box(op('i64.trunc_f64_s', rounded));
-}
-
-/** `toU8`, `toU32`, `toU64` and `toInt`: the low bits of the result's width. */
-function resize({ low, result, t, x, box }: NativeCall): I {
-    const to = scalarType(low, result);
-    let value = t === to ? x : to === 'i64' ? op('i64.extend_i32_u', x) : op('i32.wrap_i64', x);
-    if (layout(low, result).kind === 'u8') value = op('i32.and', value, i32(255));
-    return box(value);
-}
-
-function bitNot({ kind, t, x, box }: NativeCall): I {
-    return box(op(`${t}.xor`, x, t === 'i64' ? i64(-1n) : i32(kind === 'u8' ? 255 : -1)));
-}
-
-/** `bitAnd`, `bitOr` and `bitXor`. */
-function bitLogic({ kind, t, x, y, box }: NativeCall, operation: 'and' | 'or' | 'xor'): I {
-    let value = op(`${t}.${operation}`, x, y);
-    if (kind === 'u8') value = op('i32.and', value, i32(255));
-    return box(value);
-}
-
-/**
- * `bitShiftLeft` and `bitShiftRight`. A negative count raises NegativeShift, and a count of the
- * width or more gives zero.
- */
-function bitShift(n: NativeCall, operation: 'shl' | 'shr_u'): I {
-    const { kind, t, x, y, c, box, checked } = n;
-    const width = kind === 'u8' ? 8 : t === 'i32' ? 32 : 64;
-    checked(op('i64.lt_s', y, i64(0n)), 'NegativeShift', () => c);
-    const rhs = t === 'i32' ? op('i32.wrap_i64', y) : y;
-    let value = op(`${t}.${operation}`, x, rhs);
-    value = op(
-        'select',
-        t === 'i32' ? i32(0) : i64(0n),
-        value,
-        op('i64.ge_u', y, i64(BigInt(width))),
-    );
-    if (kind === 'u8') value = op('i32.and', value, i32(255));
-    return box(value);
-}
-
-/** `bitRotateLeft` and `bitRotateRight`. A `U8` rotates within its eight bits. */
-function bitRotate(n: NativeCall, operation: 'rotl' | 'rotr'): I {
-    const { kind, t, x, y, box } = n;
-    const rhs = t === 'i32' ? op('i32.wrap_i64', y) : y;
-    let value = op(`${t}.${operation}`, x, rhs);
-    if (kind === 'u8') {
-        const count = op('i32.and', rhs, i32(7)),
-            back = op('i32.sub', i32(8), count);
-        value =
-            operation === 'rotl'
-                ? op('i32.or', op('i32.shl', x, count), op('i32.shr_u', x, back))
-                : op('i32.or', op('i32.shr_u', x, count), op('i32.shl', x, back));
-        value = op('i32.and', value, i32(255));
-    }
-    return box(value);
-}
+export const natives: ReadonlyMap<string, NativeEntry> = new Map<string, NativeEntry>([
+    ['charList', boxed(charList)],
+    ['[::]', boxed(({ b }) => b.words([i32(0), i32(0)]))],
+    ['[:push:]', boxed(push)],
+    ['array', boxed(array)],
+    ['size', boxed(size)],
+    ['[]', boxed(index)],
+    ['swapElements', boxed(swapElements)],
+    ['slice', boxed(slice)],
+    ['dup', boxed(dup)],
+    ['fst', boxed(({ b, a }) => b.project(a, 0))],
+    ['random', boxed(random)],
+    ['heapsize', raw(heapsizeRaw)],
+    ['getInput', boxed(getInput)],
+    ['print', boxed((n) => output(n, true))],
+    ['write', boxed((n) => output(n, false))],
+    ['+', raw(arithmetic('+'))],
+    ['-', raw(arithmetic('-'))],
+    ['*', raw(arithmetic('*'))],
+    ['/', raw(arithmetic('/'))],
+    ['%', raw(arithmetic('%'))],
+    ['~-', raw(negate)],
+    ['<', raw(compare('lt'))],
+    ['>', raw(compare('gt'))],
+    ['<=', raw(compare('le'))],
+    ['>=', raw(compare('ge'))],
+    [
+        '==',
+        {
+            raw: equalityRaw('=='),
+            boxed: (n) => n.box(equalValues(n)),
+        },
+    ],
+    [
+        '!=',
+        {
+            raw: equalityRaw('!='),
+            boxed: (n) => n.box(op('i32.eqz', equalValues(n))),
+        },
+    ],
+    ['assertEqual', boxed(assertEqual)],
+    ['assert', boxed(assert)],
+    ['panic', boxed(panic)],
+    ['not', raw(not)],
+    ['toFloat', raw(toFloat)],
+    ['charCode', raw(charCode)],
+    ['charFromCode', raw(charFromCode)],
+    ['round', raw(rounding('round'))],
+    ['floor', raw(rounding('floor'))],
+    ['ceil', raw(rounding('ceil'))],
+    ['trunc', raw(rounding('trunc'))],
+    ['toU8', raw(resize('u8'))],
+    ['toU32', raw(resize('u32'))],
+    ['toU64', raw(resize('u64'))],
+    ['toInt', raw(resize('i64'))],
+    ['bitAnd', raw(bitLogic('and'))],
+    ['bitOr', raw(bitLogic('or'))],
+    ['bitXor', raw(bitLogic('xor'))],
+    ['bitNot', raw(bitNot)],
+    ['bitShiftLeft', raw(bitShift('shl'))],
+    ['bitShiftRight', raw(bitShift('shr_u'))],
+    ['bitRotateLeft', raw(bitRotate('rotl'))],
+    ['bitRotateRight', raw(bitRotate('rotr'))],
+]);

@@ -493,7 +493,7 @@ export function nominalCase(
     );
 }
 /**
- * Whether `step` goes from a `:=` type to the one value it wraps, as `UNWRAP` or, once record
+ * Whether `step` goes from a nominal type to the one value it wraps, as `UNWRAP` or, once record
  * erasure has made it one, position 0. It does where the type has the one case named like it,
  * and the type is returned as it is whole.
  */

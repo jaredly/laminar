@@ -80,12 +80,12 @@ execute(
     'so do loops that append to two strings in turn, and to a string used once between',
     () => {
         const two = `fn two(n: Int, a: String, b: String): (String, String) {
-    if n == 0 then (a, b) else two(n - 1, "\${a}x", "\${b}y")
+    if n == 0 { (a, b) } else { two(n - 1, "\${a}x", "\${b}y") }
 }
 two(10000, "", "")`;
         expect(bytesAllocated(two)).toBeLessThan(1_000_000);
         const between = `${go}fn both(n: Int, line: String, s: String): String {
-    if n == 0 then s else {let once = "\${line}\${n}"\n both(n - 1, line, if once == "" then s else "\${s}x")}
+    if n == 0 { s } else {let once = "\${line}\${n}"\n both(n - 1, line, if once == "" { s } else { "\${s}x" })}
 }
 both(10000, go(300, ""), "")`;
         expect(bytesAllocated(between)).toBeLessThan(6_000_000);
@@ -97,11 +97,11 @@ execute(
     'tasks that append to one string at once do not race, or see the text of another',
     () => {
         const source = `${go}fn grow(n: Int, s: String, own: String): String {
-    if n == 0 then s else grow(n - 1, "\${s}\${own}", own)
+    if n == 0 { s } else { grow(n - 1, "\${s}\${own}", own) }
 }
 fn check(shared: String, own: String) {
     let right = "-\${grow(2000, shared, own)}" == "-\${shared}\${grow(2000, "", own)}"
-    print(if right then "right" else "wrong")
+    print(if right { "right" } else { "wrong" })
 }
 {
     let shared = go(300, "")

@@ -19,7 +19,7 @@ function takeSpread(ctx: InferVisitContext, n: Linear, env: Env): SpreadValue {
     let b = n.type === 'field' ? ctx.fieldPlace(n, env) : ctx.lookup(env, (n as Id).text, n.loc);
     ctx.ownership.accessible(b, n.loc);
     ctx.nominal.requireRepresentation(ctx.ownership.get(b, n.loc), n.loc);
-    // A \`:=\` type spreads the record it wraps, which is all that moves: the place keeps the
+    // A nominal type spreads the record it wraps, which is all that moves: the place keeps the
     // wrapper, with nothing in it.
     if (ctx.ownership.isWrappedRecord(ctx.solver.shape(ctx.ownership.get(b, n.loc)))) {
         if (!b.path.length && b.replaceable) ctx.requireFlag(b.replaceable, n.loc, 'move it out');

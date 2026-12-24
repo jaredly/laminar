@@ -442,10 +442,7 @@ export function specializeOptimizedProgram(
         canonicalizeCopyReads(program);
         canonicalizeNativeCalls(program);
         // Last, since it only follows the reads that those left canonical.
-        // Wasm gets no new loops: `condition` in its `lower/patterns.ts` leaves the local of a
-        // constructor test as the last pass set it, so a later pass takes the wrong arm. Setting
-        // the local to 0 before the test is all it needs for this to be `true`.
-        moveLastUses(program, { loops: config.abi !== 'wasm' });
+        moveLastUses(program);
     }
     // Self recursion is visible before verification of a unit; dependencies precede consumers.
     if (verifyIR) verifyTypedProgram(program);

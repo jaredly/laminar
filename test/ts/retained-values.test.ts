@@ -47,27 +47,27 @@ const temp = (prefix: string): string => {
 // (a hosted module holds nothing else), `Probe` the program's own functions and wrappers.
 // ---------------------------------------------------------------------------------------------
 
-const TYPES = `type Types := {}
+const TYPES = `type Types = {}
 impl Types {
-    type Msg := [Add(String), Done, Remove(Int)]
-    type Node(m) := [Text(String), Column(List(Node(m))), Button(String, m)]
-    type Model := {count: Int, items: Vector(Int), tags: List(String), note: Option(String), pair: (Int, String), raw: Vector(U8)}
-    type Step := {status: Int, model: Model, view: Node(Msg)}
-    type Id := {n: Int}
-    type Tag := {n: Int}
+    type Msg = [Add(String), Done, Remove(Int)]
+    type Node(m) = [Text(String), Column(List(Node(m))), Button(String, m)]
+    type Model = {count: Int, items: Vector(Int), tags: List(String), note: Option(String), pair: (Int, String), raw: Vector(U8)}
+    type Step = {status: Int, model: Model, view: Node(Msg)}
+    type Id = {n: Int}
+    type Tag = {n: Int}
     fn mkModel(n) { Model.{count: n, items: [:1, 2, 3:], tags: ["a", "b"], note: Some("hi"), pair: (n, "p"), raw: [:7, 8:]} }
     fn mkStep(m) { Step.{status: 0, model: m, view: Column([Text("x"), Button("go", Done)])} }
     fn mkView(msg: Msg): Node(Msg) { Column([Text("hello"), Button("ok", msg), Column([Text("deep")])]) }
 }
 `;
-const TOKEN = `type opaque Token := String
+const TOKEN = `type opaque Token = String
 impl Token {
     fn make(text) { Token.(text) }
     fn read(Token.(text)) { text }
 }
 `;
 const HOST = `import Types
-type Host := {}
+type Host = {}
 impl Host {
     bounce :: (Types.Model) => Types.Model
     fn bounce(m) { m }
@@ -80,7 +80,7 @@ impl Host {
 const PROBE = `import Types
 import Token
 import Host
-type Probe := {}
+type Probe = {}
 build :: (Int) => Types.Model
 fn build(n) { Types.mkModel(n) }
 echo :: (Types.Model) => Types.Model

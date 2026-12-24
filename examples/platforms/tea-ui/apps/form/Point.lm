@@ -1,4 +1,4 @@
-type Point := {
+type Point = {
     /// Horizontal position.
     x: Int,
     /// Vertical position.

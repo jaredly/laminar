@@ -19,13 +19,13 @@ import { declarationIdentity } from '../src/frontend/identity.ts';
 
 setDefaultTimeout(180_000);
 
-const shapeModule = `type Tag := [Red, Blue]
+const shapeModule = `type Tag = [Red, Blue]
 impl Tag {
     derive schema
     fn show(value: Tag): String { match value { Tag.Red -> "Red"
  Tag.Blue -> "Blue" } }
 }
-type opaque Shape := [
+type opaque Shape = [
     Zed
     Circle(Int)
     Rect(Int, Int)
@@ -33,7 +33,7 @@ type opaque Shape := [
     Alpha
     Nest(List(Shape2))
 ]
-type opaque Shape2 := [Dot, Pair(Int, Int)]
+type opaque Shape2 = [Dot, Pair(Int, Int)]
 impl Shape2 {
     derive schema
     fn show(value: Shape2): String { match value { Shape2.Dot -> "dot"
@@ -64,7 +64,7 @@ impl Shape {
 `;
 
 const modelModule = `import Shape
-type opaque Model := {
+type opaque Model = {
     counts: List(Int),
     notes: Option(List(String)),
     shapes: List(Shape),
@@ -841,7 +841,7 @@ describe('list and union external artifact: malformed JavaScript values', () => 
 // path is inlined, a type met again below it is a `nominal` reference node, and the expansion it
 // points at carries `rec`. The validator and the byte encoder follow a reference to its expansion.
 
-const treeModule = `type Tree := [Leaf(Int), Branch(List(Tree))]
+const treeModule = `type Tree = [Leaf(Int), Branch(List(Tree))]
 impl Tree {
     derive schema
     fn leaves(value: Tree): Int {
@@ -858,13 +858,13 @@ impl Tree {
     }
 }
 `;
-const chainModule = `type Chain := [End, Link(Int, Chain)]
+const chainModule = `type Chain = [End, Link(Int, Chain)]
 impl Chain {
     derive schema
 }
 `;
-const pairModule = `type opaque A := [AEnd, AMore(B)]
-type opaque B := {items: List(A), n: Int}
+const pairModule = `type opaque A = [AEnd, AMore(B)]
+type opaque B = {items: List(A), n: Int}
 impl A {
     derive schema
 }
@@ -873,7 +873,7 @@ impl B {
 }
 `;
 const docModule = `import Tree
-type Doc := {title: String, body: Option(Doc), kids: List(Doc), tree: Tree}
+type Doc = {title: String, body: Option(Doc), kids: List(Doc), tree: Tree}
 impl Doc {
     derive schema
 }
@@ -1125,7 +1125,7 @@ fn back(schema: Schema(t), mut ~bytes: mut ~Vector(U8)): String {
         Schema.Result.Err(errors) -> detail(errors)
     }
 }
-fn chainText(n: Int): String { if n == 0 then { "End()" } else { "Link(1,\${chainText(n - 1)},)" } }
+fn chainText(n: Int): String { if n == 0 { "End()" } else { "Link(1,\${chainText(n - 1)},)" } }
 {
     let mut tree = ${literal(encoded.bytes!)}
     let mut chain = ${literal(chain64.bytes!)}

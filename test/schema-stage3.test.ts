@@ -20,7 +20,7 @@ const show = (entries: string) => `import Num
     }
     (show(${entries}))
 }`;
-const numModule = `type Num := {a: U8, b: U32, c: U64, f: Float}
+const numModule = `type Num = {a: U8, b: U32, c: U64, f: Float}
 impl Num { derive schema }
 `;
 

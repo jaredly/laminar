@@ -281,7 +281,7 @@ fn handle(mut request) {
 
         it('keeps the authority rules: no hosted declarations, no private modules', () => {
             expect(
-                code('hosted', 'type Evil := []\nimpl Evil { hosted run :: (String) => () }\n' + ok)
+                code('hosted', 'type Evil = []\nimpl Evil { hosted run :: (String) => () }\n' + ok)
                     .code,
             ).toBe('platform/unauthorized-hosted');
         });

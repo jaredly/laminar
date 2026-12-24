@@ -77,7 +77,7 @@ fn main(mut ~db) {
     Console.line("big as text:")
     {
         let s = ~Stmt.scoped(Stmt.prepare(~db, "SELECT big, typeof(big), CAST(big AS TEXT) FROM notes WHERE title = 'big'"))
-        if Stmt.step(~s) then {
+        if Stmt.step(~s) {
             Console.line("  ${Stmt.columnText(~s, 0)} ${Stmt.columnText(~s, 1)} ${Stmt.columnText(~s, 2)}")
         } else { Console.line("  missing") }
     }

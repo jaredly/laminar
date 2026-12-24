@@ -216,7 +216,7 @@ fn main() {
 }
 `;
         const appPath = write('main.lm', main);
-        const helper = 'type Helper := {}\nimpl Helper { fn answer() { 42 } }\n';
+        const helper = 'type Helper = {}\nimpl Helper { fn answer() { 42 } }\n';
         const helperPath = write('helpers/Helper.lm', helper);
         const app = snap(appPath, main);
         const openHelper = snap(helperPath, helper);
@@ -230,7 +230,7 @@ exposes [Support]
         const linkPath = write('platform/entry.lm', 'fn run() { Support.boot(main) }\nrun()\n');
         write(
             'platform/Support.lm',
-            'type Support := {}\nimpl Support { fn boot(main: () => ()) { main() } }\n',
+            'type Support = {}\nimpl Support { fn boot(main: () => ()) { main() } }\n',
         );
         write(
             'platform/platform.json',

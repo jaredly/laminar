@@ -24,10 +24,10 @@ afterAll(() => {
     for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-const MODULE = `type Probe := {}
+const MODULE = `type Probe = {}
 impl Probe {
-    type Pt := {x: Int, y: Int}
-    type Bag := {name: String, nums: Vector(Int), tags: List(String)}
+    type Pt = {x: Int, y: Int}
+    type Bag = {name: String, nums: Vector(Int), tags: List(String)}
     ping :: (Pt) => Pt
     fn ping(p) { p }
     tick :: (Int) => Int

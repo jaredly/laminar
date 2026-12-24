@@ -1,7 +1,7 @@
 // Appends each value in decimal, with a comma after it, to a string, then folds the characters of
 // the string. Values are integers from 0 to 1000.
 fn spell(i, mut ~v, s) {
-    if i == Vector.size(~v) then s else spell(i + 1, ~v, "${s}${dup(~v[i])},")
+    if i == Vector.size(~v) { s } else { spell(i + 1, ~v, "${s}${dup(~v[i])},") }
 }
 fn fold(cs, h) {
     match cs {
@@ -12,7 +12,7 @@ fn fold(cs, h) {
 fn batch(b, mut ~v, acc) {
     let d = fold(String.charList(spell(0, ~v, "")), 0)
     let total = (acc + d) % 1000000007
-    if b == 1 then (d, total) else batch(b - 1, ~v, total)
+    if b == 1 { (d, total) } else { batch(b - 1, ~v, total) }
 }
 { let n = readInt()
   let b = readInt()
