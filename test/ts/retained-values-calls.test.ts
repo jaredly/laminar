@@ -950,10 +950,10 @@ describe('lens shapes that stay unsupported', () => {
         expect(out).toContain('owned lens');
     });
 
-    it('rejects a function value that closes over a borrow', () => {
-        const module = WITH('applyTo :: ((mut ~Int) => ()) => ()\nfn applyTo(f) { () }');
+    it('rejects a function value with an owned lens parameter', () => {
+        const module = WITH('applyTo :: ((own ~Int) ={![]}> ()) => ()\nfn applyTo(f) { () }');
         const out = reasons({ module, hosted: ['bump'], exports: ['applyTo'] });
-        expect(out).toMatch(/boundary\/(function-field|lens)/);
+        expect(out).toContain('boundary/lens');
     });
 
     it('still rejects an unresolved or generic borrow', () => {

@@ -750,16 +750,6 @@ type Bag := {name: String, nums: Vector(Int)}
             'f :: (mut ~Bag) => mut ~String\nfn f(mut ~b) { ~b.name }',
             'boundary/lens',
         ],
-        [
-            'a function-valued parameter',
-            'f :: ((Int) ={![]}> Int) => Int\nfn f(g) { g(1) }',
-            'boundary/function-field',
-        ],
-        [
-            'a closure result',
-            'f :: (Int) ={![]}> (Int) ={![]}> Int\nfn f(n) { fn (m) { m + n } }',
-            'boundary/function-field',
-        ],
         ['an unresolved generic', 'f :: (a) => a\nfn f(x) { x }', 'boundary/unresolved-parameter'],
         ['a Char', 'f :: (Char) => Int\nfn f(c) { 1 }', 'boundary/unsupported-type'],
         [
@@ -788,6 +778,18 @@ type Bag := {name: String, nums: Vector(Int)}
         }
     });
 
+    it('ABI 3 admits reusable functions (phase 2) and ABI 1/2 still refuse them', () => {
+        const wrappers_ = [
+            'f :: ((Int) ={![]}> Int) => Int\nfn f(g) { g(1) }',
+            'f :: (Int) ={![]}> (Int) ={![]}> Int\nfn f(n) { fn (m) { m + n } }',
+        ];
+        for (const source of wrappers_) {
+            expect(outcome(source, false, 3)).not.toContain('boundary/function-field');
+            for (const abi of [1, 2])
+                expect(outcome(source, false, abi)).toContain('boundary/function-field');
+        }
+    });
+
     it('ABI 3 hosted operation: owned lenses and lens results stay rejected', () => {
         expect(
             outcome('f :: (mut ~Bag) => mut ~String\nfn f(mut ~b) { ~b.name }', true, 3),
@@ -797,8 +799,8 @@ type Bag := {name: String, nums: Vector(Int)}
         );
     });
 
-    it('ABI 3 hosted operation: function-valued and Char signatures stay rejected', () => {
-        expect(outcome('f :: ((Int) ={![]}> Int) => Int\nfn f(g) { g(1) }', true, 3)).toContain(
+    it('ABI 3 hosted operation: admits a function and keeps rejecting Char', () => {
+        expect(outcome('f :: ((Int) ={![]}> Int) => Int\nfn f(g) { g(1) }', true, 3)).not.toContain(
             'boundary/function-field',
         );
         expect(outcome('f :: (Char) => Int\nfn f(c) { 1 }', true, 3)).toContain(

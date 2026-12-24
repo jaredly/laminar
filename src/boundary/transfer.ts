@@ -59,11 +59,6 @@ export type TransferPolicy = {
      */
     reference?: boolean;
     /**
-     * Internal gate: accept function types (see `BoundarySpec.allowFunctionValues`). Only with
-     * `reference`; every other ABI refuses them.
-     */
-    allowFunctionValues?: boolean;
-    /**
      * The program uses tasks or channels (`usesTasks`), so the backend compiles its functions to
      * generators and none of them can be called directly by the host.
      */
@@ -71,8 +66,7 @@ export type TransferPolicy = {
 };
 
 /** Whether function types cross at all; only the reference interface has function values. */
-const admitsFunctions = (policy: TransferPolicy): boolean =>
-    policy.reference === true && policy.allowFunctionValues === true;
+const admitsFunctions = (policy: TransferPolicy): boolean => policy.reference === true;
 
 /** Type identity under the policy; see `boundaryTypeKey` for what a function adds. */
 const identityKey = (type: SemanticType, policy: TransferPolicy): string =>

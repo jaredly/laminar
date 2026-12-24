@@ -24,6 +24,7 @@ export const REFERENCE_RESERVED_NAMES: readonly string[] = [
     'LmList',
     'LmVector',
     'LmBorrow',
+    'LmOnce',
     'LmOpaque',
     'LmValues',
     'LmProgram',
@@ -178,7 +179,12 @@ export const referenceCasesType = (
 ): string =>
     cases.length ? cases.map((entry) => referenceCaseType(entry, options)).join(' | ') : 'never';
 
-const wrap = (text: string): string => (text.includes(' | ') ? `(${text})` : text);
+/**
+ * Parenthesize a type where a union or an array suffix would otherwise bind looser than a
+ * function arrow (`string | (() => void)`, `readonly (() => void)[]`).
+ */
+const wrap = (text: string): string =>
+    text.includes(' | ') || (text.startsWith('(') && text.includes('=>')) ? `(${text})` : text;
 
 /** The TypeScript spelling of one use of a type. */
 export function referenceType(plan: ReferenceTypePlan, options: ReferenceTypeOptions): string {
@@ -219,6 +225,15 @@ export function referenceType(plan: ReferenceTypePlan, options: ReferenceTypeOpt
             const names = nameOf(options.names, plan.fingerprint);
             // An opaque nominal has no host shape: it stays the opaque value.
             return `${prefix}${options.mode === 'host' && plan.declaration !== 'opaque' ? names.host : names.name}`;
+        }
+        case 'fn': {
+            // A function is carried unchanged, like an opaque value or a resource handle: its
+            // parameters and result are the program's runtime values in both spellings.
+            const runtime: ReferenceTypeOptions = { ...options, mode: 'runtime' };
+            const signature = `(${plan.parameters
+                .map((parameter, index) => `a${index}: ${referenceValueType(parameter, runtime)}`)
+                .join(', ')}) => ${referenceValueType(plan.result, runtime)}`;
+            return plan.call === 'once' ? `${prefix}LmOnce<${signature}>` : signature;
         }
     }
 }
@@ -265,6 +280,7 @@ export type ReferenceShape =
 export function referenceShape(plan: ReferenceTypePlan, names: ReferenceNames): ReferenceShape {
     switch (plan.kind) {
         case 'resource':
+        case 'fn':
             return 'id';
         case 'bytes':
             return { t: 'bytes' };

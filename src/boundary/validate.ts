@@ -376,7 +376,6 @@ export function validateBoundary(
         // wait for task 07.
         allowOption: spec.profile === 'ts-node' || spec.profile === 'ts-browser',
         reference: referenceInterface,
-        allowFunctionValues: spec.allowFunctionValues ?? false,
         usesTasks: referenceInterface && usesTasks(program),
         // Suspension of selected-platform operations comes from validated service metadata,
         // never from effect spelling; these are only extra caller-declared names.

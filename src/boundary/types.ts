@@ -278,12 +278,6 @@ export type BoundarySpec = {
      * rejection on any profile (tests of the gate).
      */
     allowNominalSums?: boolean;
-    /**
-     * Internal gate (docs/plans/ts-boundary-functions-plan.md, phase 1): accept function types on
-     * the reference interface (ABI 3). Off by default until phase 2 can print their TypeScript
-     * types and removes this flag. It never affects another ABI, which has no function values.
-     */
-    allowFunctionValues?: boolean;
 };
 
 /** Fixed outcome status values from the plan. */

@@ -1,6 +1,6 @@
 # Functions across the TypeScript boundary
 
-Status: phase 1 complete (behind an internal flag); phases 2 to 4 not started. Written 2026-12-24 against `d03808b0`.
+Status: phases 1 and 2 complete; phases 3 to 4 not started. Written 2026-12-24 against `d03808b0`.
 
 ## Goal
 
@@ -115,7 +115,7 @@ phase 2 can print the types.
 - Only hosted operations are checked for hidden effects, as decision 8 says. A function the host supplies as a
   value, whose own parameter is a function with effects it does not declare, is not.
 
-### Phase 2: generate the TypeScript declarations (simple)
+### Phase 2: generate the TypeScript declarations (simple) — complete
 
 - Add the function case to `src/backend/boundary-plan.ts` and `src/backend/boundary-reference.ts`. A `mut ~T`
   parameter prints as `LmBorrow<T>`; unit prints as `null`.
@@ -126,6 +126,25 @@ phase 2 can print the types.
 
 **Done when** a generated `View` type checks in a strict host, calling a handler with the wrong state type is
 a TypeScript error, and platforms without function types generate byte-identical bindings.
+
+**As built**, for the later phases:
+
+- `ReferenceTypePlan` has a `fn` case holding `call: 'reusable' | 'once'` and `parameters` / `result` as
+  `ReferenceValuePlan` (`mode` is the wire ownership). `referenceType` prints `(a0: T, ...) => R`; a
+  `once` type is `LmOnce<F>`, a `borrowed` position is `LmBorrow<T>`, and unit is `null`. The function's own
+  positions always use runtime layouts, in the host spelling too, because the function is carried
+  unchanged: `referenceShape` maps it to `'id'` (like a resource or opaque value), so `toHost` / `fromHost`
+  pass it through.
+- `LmOnce<F>` and the decisions 3 to 5 bullets in the trusted-host comment are emitted only when the
+  boundary contains a function. A boundary without one generates byte-identical declarations (the
+  `abi3-*` emit-golden snapshots did not change). `LmOnce` is in `REFERENCE_RESERVED_NAMES` always.
+- The phase 1 flag is gone: ABI 3 admits functions by default. ABI 1/2, C, Go and Wasm still report
+  `boundary/function-field`; function values remain refused on a non-TypeScript profile even for ABI 3.
+- `test/boundary/function-bindings.test.ts` tests the spellings, the `id` shapes, the conditional comment
+  and `LmOnce`, the pinned digest of unchanged non-function bindings, and typechecks a strict host
+  against a generated recursive `View` (a `Button` handler called with the right and wrong state types).
+  Existing ABI 3 tests that expected `boundary/function-field` were updated to expect acceptance; ABI 1/2
+  assertions are unchanged.
 
 ### Phase 3: run it (simple)
 
@@ -156,6 +175,8 @@ Update the existing tests that expect `boundary/function-field` for ABI 3, keepi
 
 ```sh
 bun test ./test/boundary/retained-values.test.ts
+bun test ./test/boundary/function-values.test.ts
+bun test ./test/boundary/function-bindings.test.ts
 bun test ./test/boundary/fingerprint.test.ts
 bun test ./test/boundary/retained-values-conformance.test.ts
 bun test ./test/ts/retained-values-calls.test.ts

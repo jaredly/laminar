@@ -1,6 +1,6 @@
-// Phase 1 of docs/plans/ts-boundary-functions-plan.md: function types on the reference interface
-// (ABI 3), behind the internal `allowFunctionValues` gate. Validation and fingerprints only: the
-// generated declarations are phase 2 and running programs are phase 3.
+// Phases 1 and 2 of docs/plans/ts-boundary-functions-plan.md: function types on the reference
+// interface (ABI 3). Validation and fingerprints only: generated declarations are covered in
+// test/boundary/function-bindings.test.ts and running programs are phase 3.
 //
 //   1. positions      every accepted place, kind, ownership and direction, and its wire shape
 //   2. recursion      cycles through a function field, and types only a function parameter reaches
@@ -8,7 +8,7 @@
 //   4. hidden effects a hosted operation declares the effects of the functions it receives
 //   5. tasks          the validator's test is the TypeScript backend's
 //   6. fingerprints   every part of a function type is ABI, and nothing else moves
-//   7. the gate       off by default, and no other ABI or profile is affected by it
+//   7. other ABIs     function types cross only on ABI 3, and no other profile is affected by it
 import { describe, expect, it } from 'bun:test';
 import { MemoryModuleHost } from '@/src/modules.ts';
 import { preparePlatformProject } from '@/src/platform/prepare.ts';
@@ -40,8 +40,6 @@ type Options = {
     hosted?: Readonly<Record<string, string>>;
     /** Exported wrappers, outside `Probe`. */
     exports?: Readonly<Record<string, string>>;
-    /** False leaves the gate unset, as every production caller does. */
-    gate?: boolean;
     abi?: number;
     profile?: BoundaryProfile;
     suspendingEffects?: readonly string[];
@@ -84,7 +82,6 @@ ${exported.map(([, source]) => source).join('\n')}
     });
     return validateBoundary(built.program, {
         ...built.spec,
-        ...(options.gate === false ? {} : { allowFunctionValues: true }),
         bindings: {
             kind: 'parsed',
             file: {
@@ -606,7 +603,7 @@ impl Channel {
 }
 const platformProblems = (main: string, host: string): string[] => {
     const { program, spec } = platform(main, host);
-    const result = validateBoundary(program, { ...spec, allowFunctionValues: true });
+    const result = validateBoundary(program, spec);
     return result.ok ? [] : result.diagnostics.map(problem);
 };
 
@@ -722,19 +719,17 @@ describe('fingerprints of function types', () => {
 });
 
 // ---------------------------------------------------------------------------------------------
-// 7. The gate, and every other ABI
+// 7. Every other ABI and profile
 // ---------------------------------------------------------------------------------------------
 
-describe('the internal gate', () => {
+describe('function types cross only on the reference interface', () => {
     const plain = wrapper('((Int) ={![]}> Int) => Int', '(g) { 1 }');
 
-    it('is off by default', () => {
-        expect(problems({ ...plain, gate: false })).toEqual([
-            'boundary/function-field @ parameter 0',
-        ]);
+    it('is accepted by default on ABI 3', () => {
+        expect(problems(plain)).toEqual([]);
     });
 
-    it('opens nothing on ABI 1 and 2, C, Go or Wasm', () => {
+    it('is refused unchanged on ABI 1 and 2, C, Go and Wasm', () => {
         for (const profile of [
             'ts-node',
             'ts-browser',
@@ -743,10 +738,19 @@ describe('the internal gate', () => {
             'wasm-direct-node',
         ] as const)
             for (const abi of profile === 'wasm-direct-node' ? [1] : [1, 2])
-                for (const gate of [true, false])
-                    expect(problems({ ...plain, profile, abi, gate })).toEqual([
-                        'boundary/function-field @ parameter 0',
-                    ]);
+                expect(problems({ ...plain, profile, abi })).toEqual([
+                    'boundary/function-field @ parameter 0',
+                ]);
+    });
+
+    it('plans and prints a function on the reference interface, and keeps the copy planner out', () => {
+        const boundary = accepted(plain);
+        const plan = planReferenceBoundary(boundary);
+        expect(plan.exports[0]!.signature.parameters[0]).toMatchObject({
+            mode: 'shared',
+            plan: { kind: 'fn', call: 'reusable' },
+        });
+        expect(() => planTsBoundary(boundary)).toThrow('planReferenceBoundary');
     });
 
     it('moves no fingerprint of an interface without functions', () => {
@@ -754,14 +758,10 @@ describe('the internal gate', () => {
             types: '    type Tree(a) := [Leaf(a), Branch(List(Tree(a)))]',
             ...wrapper('(Probe.Tree(Int), Vector(Int), (Int, String)) => Int', '(t, v, p) { 1 }'),
         };
-        const [on, off] = [true, false].map((gate) => accepted({ ...data, gate }));
-        expect(on!.abiFingerprint).toBe(off!.abiFingerprint);
-        expect(on!.wireTypes).toEqual(off!.wireTypes);
-    });
-
-    it('fails explicitly where phase 2 has work to do, rather than printing a wrong type', () => {
-        const boundary = accepted(plain);
-        expect(() => planReferenceBoundary(boundary)).toThrow('phase 2');
-        expect(() => planTsBoundary(boundary)).toThrow('planReferenceBoundary');
+        const boundary = accepted(data);
+        expect([...boundary.wireTypes.nodes.values()].some((node) => node.shape.tag === 'fn')).toBe(
+            false,
+        );
+        expect(accepted(data).abiFingerprint).toBe(boundary.abiFingerprint);
     });
 });
