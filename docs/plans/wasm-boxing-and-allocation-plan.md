@@ -312,6 +312,8 @@ sections, reproducibility, and table dispatch on Bun and Node.
 
 ## Phase 7 — Bound temporary arena growth where lifetimes permit
 
+**Status: complete.**
+
 Reassess after phases 3–5. If live storage is already bounded on the target
 loops, defer region reuse. Otherwise start with one provable region, such as
 a discarded intermediate batch producing only a raw scalar digest.
@@ -337,6 +339,47 @@ a discarded intermediate batch producing only a raw scalar digest.
 payloads after intervening allocations. An escaping control must retain its
 storage. Report peak cursor separately from memory capacity, which does
 not shrink on rewind.
+
+**Outline of what landed.** Phases 3–5 already bound the plain scalar and
+planned-vector inner loops, but the benchmark batch loops still allocated full
+kernel scratch/output tuples per intermediate batch (sort 8 batches cumulative
+2.36 MiB; AVL 2 batches cumulative 24.87 MiB), so one provable region was
+implemented. `lower/arena.ts` computes fixed-point call-effect summaries
+(parameter mutations, external writes, return aliases, unknown effects), then
+selects a discard region only when a direct call with plain-scalar/planned
+parameters and result is preceded by read-only `acquire`/`make-callable` setup
+and followed by a `scope` that consumes the result and returns a scalar/unit.
+The callee must have no captures, no unknown effects, no parameter or external
+writes, no parameter return alias, and no captured/restored state. The scope
+may only bind/read fresh values and finish its cleanup inside the region; every
+place it binds must be new, anything defined in the region and used outside
+must be a raw scalar (or eligible scalar place), and enclosing cleanup, error
+payloads, older heap objects and mutable inputs are not reachable from
+reclaimed storage. No region crosses `try`/`aslens`/deferred paths.
+
+Lowering saves the arena cursor before setup, runs the existing logical cleanup
+in order, extracts surviving scalar values into raw locals, and rewinds the
+cursor only on the normal path when `error` is clear. Error branches leave
+without rewinding so caught payloads stay alive; `main`'s top-level reset,
+loader per-entry rewind, permanent constant storage and the hard page limit are
+unchanged. `WasmOptions.poisonReclaimed` is a test-only build option that fills
+the reclaimed range with `0xA5` before rewinding so stale reads and reused
+slots are exposed. `test/wasm/arena.test.ts` checks bounded peak cursor for
+1/2/4/8 batches, escaping-control retention, mutable input across rewinds,
+live outputs and caught error payloads after intervening allocations, poisoned
+builds, and the page limit. On the benchmark workloads the intermediate batch
+scratch is reclaimed: sort 8 batches peak cursor 2,364,328 → 666,744 and pages
+37 → 11; AVL 2 batches 24,870,016 → 12,957,480 and pages 380 → 198, with
+allocations and outcomes unchanged; emitted bytes grow by 16 bytes each.
+
+Deferred: general region reuse/escape analysis beyond the scalar-extraction
+discard pattern, regions for aggregate results or captured/deferred cleanup,
+reclamation across unknown call effects or unproven control flow, and any
+allocator/free-list or Wasm GC profile. In the benchmark's recursive batch
+function the outer call's setup (64 bytes per additional intermediate batch) is
+outside the proven region and still accumulates; tail-lowered discard loops
+have a flat peak cursor. The [spike](../spikes/ts-wasm-bench-results.md)
+records the final measurements.
 
 ## Validation and delivery
 

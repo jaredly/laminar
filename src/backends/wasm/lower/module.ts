@@ -56,6 +56,11 @@ export type WasmOptions = {
      * Set false to keep every sequence inline; used for size comparisons in tests.
      */
     outlineColdFailures?: boolean;
+    /**
+     * Test-only: overwrite reclaimed arena bytes with 0xA5 before rewinding, so a stale read
+     * through a pointer into a reclaimed region is exposed. Production builds leave it unset.
+     */
+    poisonReclaimed?: boolean;
 };
 
 /**

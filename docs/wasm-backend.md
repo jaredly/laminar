@@ -427,8 +427,37 @@ The execution owns one bounded arena. Values, mutable slots, environments, lens 
 and restoration contexts all live there. Native Wasm locals hold references and temporary
 numeric operands. Stable arena addresses remove the need for a separate shadow stack.
 There is no individual free list or reference counter in this profile. Ownership cleanup
-still runs for restoration semantics; physical storage is reclaimed together after printing
-and disposing the entry result.
+still runs for restoration semantics; unless a proven discard region applies (below), physical
+storage is reclaimed together after printing and disposing the entry result.
+
+### Arena checkpoints for proven discard calls
+
+One provable region form is reused during a run. When a direct call's result is immediately
+destructured by a `scope` that returns only a scalar or unit, and the call is preceded only by
+read-only `acquire`/`make-callable` setup, lowering can reclaim the storage allocated for that
+call once its extraction cleanup has run. The analysis in `src/backends/wasm/lower/arena.ts`
+computes fixed-point call-effect summaries and admits the region only when all of these hold:
+
+- the callee is a direct concrete code with no captures, no unknown effects, no writes through
+  its parameters or captured state, and no parameter/external alias in its return value;
+- parameters and the return value are plain scalars, or records/planned inline vectors of
+  plain scalars, and the scope only reads fresh values or pre-existing scalars;
+- every place bound inside the scope is new, logical cleanup (field drops, disposers, lens
+  finishes) completes inside the region in the existing order, and the only values that survive
+  outside are raw scalars (or eligible scalar places), extracted into Wasm locals before rewind;
+- no pointer allocated in the region can be reached from an older heap object, mutable input,
+  lens, closure, captured environment, global error or pending cleanup, and the region does not
+  cross `try`, `aslens`, deferred restoration or an unproven branch.
+
+Lowering saves the arena cursor before setup, emits the normal call and extraction cleanup, reads
+each surviving scalar into a raw local, and rewinds the cursor only on the normal path while the
+`error` global is clear. An error edge branches around the rewind, so a caught error payload
+allocated inside the call survives. Tail jumps and unproven branches never rewind. Peak cursor is
+reduced even though linear-memory capacity does not shrink; `main`'s reset, the loader's
+per-entry rewind, permanent constant storage (`base`) and `maxMemoryPages` are unaffected.
+`WasmOptions.poisonReclaimed` is a test-only build option that fills the reclaimed range with
+`0xA5` before rewinding, exposing stale reads and checking that reused slots receive fresh
+headers and completion state.
 
 `main` resets the arena before and after a successful run, so the same instance can be
 invoked repeatedly. Linear memory retains its high-water size. By default the arena is
@@ -451,11 +480,13 @@ runs inside a loop, and each self call in tail position reassigns the parameters
 back, so the frame is reused rather than grown. The call must be the last thing the function
 does, with nothing dropped or ended after it, and it must not be a closure that captured
 something or a call through a function value; those stay calls, using stack on each step.
-Other recursion still uses the engine's call stack. A looped pass reuses the frame but does
-not reclaim the storage an earlier pass allocated, so a very deep loop can still exhaust the
-arena; raising `maxMemoryPages` lifts that ceiling. Long-running allocation-heavy programs can
-exhaust the arena even when an individually freeing backend would fit in memory. Flattening,
-reusable allocation, proper public exports, and a Wasm GC profile remain future work.
+Other recursion still uses the engine's call stack. A looped pass reuses the frame and can
+reclaim storage at a proven discard region, but passes whose allocations escape the region,
+carry unproven effects or return aggregates still accumulate, so a very deep loop can exhaust
+the arena; raising `maxMemoryPages` lifts that ceiling. Long-running allocation-heavy programs
+whose surviving work is not a proven discard call can still exhaust the arena even when an
+individually freeing backend would fit in memory. Flattening, broader reusable allocation,
+proper public exports, and a Wasm GC profile remain future work.
 
 ## Key limitations and future work
 
@@ -480,10 +511,11 @@ fixtures check rejection rather than execution.
 
 ### Execution and interoperability limits
 
-- **Memory use grows during an entry.** Physical storage is reclaimed only at entry
-  completion, even when logical ownership cleanup has already run. Boxed scalars,
-  aggregate references, lens descriptors, and restoration environments add allocation
-  and indirection overhead. A long computation can reach the default 16 MiB arena limit
+- **Memory use grows during an entry, except at proven discard regions.** Physical storage is
+  normally reclaimed only at entry completion, even when logical ownership cleanup has already
+  run; the discard-call checkpoint above is the one exception. Boxed scalars, aggregate
+  references, lens descriptors, and restoration environments add allocation and indirection
+  overhead. A long computation without a proven region can reach the default 16 MiB arena limit
   with little live source data. Increasing `maxMemoryPages` raises the budget, not the
   reclamation rate. A fatal trap does not provide checked-error recovery or unwinding.
 - **Recursion is partly stack-bounded.** A self tail call becomes a loop, but other source
@@ -511,13 +543,15 @@ fixtures check rejection rather than execution.
    and execution time against the other backends.
 2. **Reduce allocation and reclaim storage during execution.** Unbox values that need no
    address, consider flattened aggregate ABIs, reduce temporary lens objects, and capture
-   only the state restoration continuations actually need. Add reusable allocation with
-   leak/double-free checks, or design a separate Wasm GC profile. Preserve ownership and
-   restoration ordering independently of the physical reclamation strategy.
-3. **Make deep recursion practical.** Self tail calls are already lowered to loops; what
-   remains is reclaiming the storage a looped pass allocates during execution (item 2), so a
-   very deep loop does not exhaust the arena, and engine compatibility tests for the loop
-   shape.
+   only the state restoration continuations actually need. The discard-call checkpoint is the
+   first region form; broader escape/region analysis (aggregate results, deferred cleanup,
+   unknown effects) and reusable allocation with leak/double-free checks, or a separate Wasm GC
+   profile, remain. Preserve ownership and restoration ordering independently of the physical
+   reclamation strategy.
+3. **Make deep recursion practical.** Self tail calls are already lowered to loops and proven
+   discard regions bound their temporary storage; what remains is reclaiming loop passes outside
+   the proven region (item 2), so a very deep arbitrary loop does not exhaust the arena, and
+   engine compatibility tests for the loop shape.
 4. **Broaden the public host boundary.** Stage 2 adds byte vectors, records, unions and error
    payloads (then non-byte vectors and checked errors from public entries), followed by owned
    handles and callbacks. Stage 3 added lists, nominal and recursive shapes and the direct browser

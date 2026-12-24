@@ -8,6 +8,7 @@ import {
 import { drop, global, load } from '../runtime.ts';
 import { call, func, get, i32, iff, ins, set, type Instruction as I } from '../syntax.ts';
 import { analyzeDirectAccess } from './access.ts';
+import { arenaRegions } from './arena.ts';
 import { Builder } from './builder.ts';
 import { lowerBlock } from './instructions.ts';
 import {
@@ -69,6 +70,7 @@ function lowerCode(low: WasmLowering, c: ConcreteCode, constant: boolean): void 
     f.unstablePlaces = access.unstablePlaces;
     f.inlineValues = access.inlineValues;
     f.deadSwaps = access.deadSwaps;
+    f.regions = arenaRegions(low, c, scalarPlaces);
     const selfCall = tailSelfCall(low, c);
     const skipped = new Set<string>(access.skipDefinitions);
     if (selfCall !== undefined) for (const id of skippedTailCallees(c, selfCall)) skipped.add(id);

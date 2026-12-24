@@ -196,8 +196,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 62.423875,
-          "runMs": 0.8318330000000032
+          "compileMs": 61.94854099999999,
+          "runMs": 0.6868750000000006
         },
         "iterations": 0,
         "dataSize": null,
@@ -396,8 +396,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 16.857,
-          "runMs": 0.3777499999999918
+          "compileMs": 17.216459000000015,
+          "runMs": 0.3709999999999809
         },
         "iterations": 1,
         "dataSize": null,
@@ -596,8 +596,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 14.952958999999993,
-          "runMs": 0.379415999999992
+          "compileMs": 12.644584000000009,
+          "runMs": 0.4405409999999961
         },
         "iterations": 8,
         "dataSize": null,
@@ -796,8 +796,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 15.807791000000009,
-          "runMs": 0.314707999999996
+          "compileMs": 13.922665999999992,
+          "runMs": 0.34941599999999085
         },
         "iterations": 64,
         "dataSize": null,
@@ -1008,8 +1008,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 49.37062499999999,
-          "runMs": 0.39662500000002865
+          "compileMs": 36.037542,
+          "runMs": 0.4278750000000002
         },
         "iterations": 0,
         "dataSize": 8,
@@ -1220,8 +1220,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 36.261874999999975,
-          "runMs": 0.32808399999998983
+          "compileMs": 31.622667000000007,
+          "runMs": 0.4562909999999647
         },
         "iterations": 1,
         "dataSize": 8,
@@ -1432,8 +1432,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 32.895375,
-          "runMs": 0.2957499999999982
+          "compileMs": 31.854708000000016,
+          "runMs": 0.3683749999999577
         },
         "iterations": 8,
         "dataSize": 8,
@@ -1644,8 +1644,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 31.567707999999982,
-          "runMs": 0.40329100000002427
+          "compileMs": 29.03112500000003,
+          "runMs": 0.4074579999999628
         },
         "iterations": 64,
         "dataSize": 8,
@@ -1913,8 +1913,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 33.631708,
-          "runMs": 0.4802500000000123
+          "compileMs": 32.57445799999999,
+          "runMs": 0.324374999999975
         },
         "iterations": 0,
         "dataSize": 8,
@@ -2182,8 +2182,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 32.06358299999994,
-          "runMs": 0.3589999999999236
+          "compileMs": 28.093209,
+          "runMs": 0.4292920000000322
         },
         "iterations": 1,
         "dataSize": 8,
@@ -2451,8 +2451,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 31.479166000000077,
-          "runMs": 0.3961659999999938
+          "compileMs": 30.239958,
+          "runMs": 0.4780829999999696
         },
         "iterations": 8,
         "dataSize": 8,
@@ -2720,8 +2720,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 33.90575000000001,
-          "runMs": 0.4156669999999849
+          "compileMs": 30.885125000000016,
+          "runMs": 0.5195420000000013
         },
         "iterations": 64,
         "dataSize": 8,
@@ -2926,8 +2926,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 29.854291999999987,
-          "runMs": 0.5194159999999783
+          "compileMs": 27.22483299999999,
+          "runMs": 0.34033399999998437
         },
         "iterations": 0,
         "dataSize": null,
@@ -3132,8 +3132,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 25.835041000000047,
-          "runMs": 0.4550410000000511
+          "compileMs": 22.391459000000054,
+          "runMs": 0.45908299999996416
         },
         "iterations": 1,
         "dataSize": null,
@@ -3338,8 +3338,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 26.810292000000004,
-          "runMs": 0.33725000000004
+          "compileMs": 26.269000000000005,
+          "runMs": 0.4469169999999849
         },
         "iterations": 8,
         "dataSize": null,
@@ -3544,8 +3544,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 26.8632080000001,
-          "runMs": 0.3527090000000044
+          "compileMs": 25.84125000000006,
+          "runMs": 0.48545800000010786
         },
         "iterations": 64,
         "dataSize": null,
@@ -4596,14 +4596,14 @@
           "output": ""
         },
         "binary": {
-          "binaryBytes": 16053,
-          "codeSectionBytes": 14380,
+          "binaryBytes": 16069,
+          "codeSectionBytes": 14396,
           "customSectionBytes": 919,
-          "totalBodyBytes": 14285,
+          "totalBodyBytes": 14301,
           "bodies": {
             "generated": {
               "functions": 13,
-              "bytes": 9934
+              "bytes": 9950
             },
             "constantBuild": {
               "functions": 0,
@@ -4685,7 +4685,7 @@
             },
             {
               "name": "code4",
-              "bytes": 887
+              "bytes": 903
             },
             {
               "name": "code11",
@@ -4697,8 +4697,8 @@
             }
           ]
         },
-        "binaryHash": "27ff6cd12e3e64e9f48e1cabaa1a3efb1cd73f390b0f700346020b850dd0594b",
-        "binaryBytes": 16053,
+        "binaryHash": "0c98bdad25f1f64300d5bf3f3fa4d97b1d613b3398f12317e5baf2dd00718ba4",
+        "binaryBytes": 16069,
         "valid": true,
         "countedMatchesOrdinary": true,
         "counters": {
@@ -4774,8 +4774,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 307.381708,
-          "runMs": 2.425707999999986
+          "compileMs": 315.6368329999999,
+          "runMs": 2.186666999999943
         },
         "workload": "mergesort",
         "fixtureId": "sort-random-256",
@@ -5508,14 +5508,14 @@
           "output": ""
         },
         "binary": {
-          "binaryBytes": 30585,
-          "codeSectionBytes": 28586,
+          "binaryBytes": 30601,
+          "codeSectionBytes": 28602,
           "customSectionBytes": 1182,
-          "totalBodyBytes": 28457,
+          "totalBodyBytes": 28473,
           "bodies": {
             "generated": {
               "functions": 20,
-              "bytes": 23493
+              "bytes": 23509
             },
             "constantBuild": {
               "functions": 0,
@@ -5609,8 +5609,8 @@
             }
           ]
         },
-        "binaryHash": "fe13140fb7b910fab3452a185b451f89eae8583a03838f5cb84708c04b1107c1",
-        "binaryBytes": 30585,
+        "binaryHash": "1d0a4e06549ed310082f57cab1e7ff3dc45fd20c1623837052139bd63735f3a3",
+        "binaryBytes": 30601,
         "valid": true,
         "countedMatchesOrdinary": true,
         "counters": {
@@ -5686,8 +5686,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 819.521792,
-          "runMs": 6.060416000000032
+          "compileMs": 801.122208,
+          "runMs": 6.083249999999907
         },
         "workload": "avl-tree",
         "fixtureId": "avl-tree-sorted-256",
@@ -6738,14 +6738,14 @@
           "output": ""
         },
         "binary": {
-          "binaryBytes": 16053,
-          "codeSectionBytes": 14380,
+          "binaryBytes": 16069,
+          "codeSectionBytes": 14396,
           "customSectionBytes": 919,
-          "totalBodyBytes": 14285,
+          "totalBodyBytes": 14301,
           "bodies": {
             "generated": {
               "functions": 13,
-              "bytes": 9934
+              "bytes": 9950
             },
             "constantBuild": {
               "functions": 0,
@@ -6827,7 +6827,7 @@
             },
             {
               "name": "code4",
-              "bytes": 887
+              "bytes": 903
             },
             {
               "name": "code11",
@@ -6839,8 +6839,8 @@
             }
           ]
         },
-        "binaryHash": "27ff6cd12e3e64e9f48e1cabaa1a3efb1cd73f390b0f700346020b850dd0594b",
-        "binaryBytes": 16053,
+        "binaryHash": "0c98bdad25f1f64300d5bf3f3fa4d97b1d613b3398f12317e5baf2dd00718ba4",
+        "binaryBytes": 16069,
         "valid": true,
         "countedMatchesOrdinary": true,
         "counters": {
@@ -6893,14 +6893,14 @@
           },
           "heap": {
             "startOffset": 104,
-            "peakOffset": 2364328,
-            "highWaterBytes": 2364224,
+            "peakOffset": 666744,
+            "highWaterBytes": 666640,
             "cumulativeBytes": 2364224,
-            "growthEvents": 36,
-            "growthPages": 36,
-            "growthBytes": 2359296,
-            "finalMemoryBytes": 2424832,
-            "finalMemoryPages": 37
+            "growthEvents": 10,
+            "growthPages": 10,
+            "growthBytes": 655360,
+            "finalMemoryBytes": 720896,
+            "finalMemoryPages": 11
           },
           "lensOps": {
             "get": 108048,
@@ -6916,8 +6916,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 307.381708,
-          "runMs": 2.8097080000000005
+          "compileMs": 315.6368329999999,
+          "runMs": 2.701667000000043
         },
         "workload": "mergesort",
         "fixtureId": "sort-random-256",
@@ -7650,14 +7650,14 @@
           "output": ""
         },
         "binary": {
-          "binaryBytes": 30585,
-          "codeSectionBytes": 28586,
+          "binaryBytes": 30601,
+          "codeSectionBytes": 28602,
           "customSectionBytes": 1182,
-          "totalBodyBytes": 28457,
+          "totalBodyBytes": 28473,
           "bodies": {
             "generated": {
               "functions": 20,
-              "bytes": 23493
+              "bytes": 23509
             },
             "constantBuild": {
               "functions": 0,
@@ -7751,8 +7751,8 @@
             }
           ]
         },
-        "binaryHash": "fe13140fb7b910fab3452a185b451f89eae8583a03838f5cb84708c04b1107c1",
-        "binaryBytes": 30585,
+        "binaryHash": "1d0a4e06549ed310082f57cab1e7ff3dc45fd20c1623837052139bd63735f3a3",
+        "binaryBytes": 30601,
         "valid": true,
         "countedMatchesOrdinary": true,
         "counters": {
@@ -7805,14 +7805,14 @@
           },
           "heap": {
             "startOffset": 128,
-            "peakOffset": 24870016,
-            "highWaterBytes": 24869888,
+            "peakOffset": 12957480,
+            "highWaterBytes": 12957352,
             "cumulativeBytes": 24869888,
-            "growthEvents": 379,
-            "growthPages": 379,
-            "growthBytes": 24838144,
-            "finalMemoryBytes": 24903680,
-            "finalMemoryPages": 380
+            "growthEvents": 197,
+            "growthPages": 197,
+            "growthBytes": 12910592,
+            "finalMemoryBytes": 12976128,
+            "finalMemoryPages": 198
           },
           "lensOps": {
             "get": 571058,
@@ -7828,8 +7828,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 819.521792,
-          "runMs": 7.633958000000121
+          "compileMs": 801.122208,
+          "runMs": 7.1279169999997976
         },
         "workload": "avl-tree",
         "fixtureId": "avl-tree-sorted-256",
@@ -8035,8 +8035,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 82.41612500000002,
-          "runMs": 0.8132500000000107
+          "compileMs": 80.956209,
+          "runMs": 0.8524169999999742
         },
         "iterations": 0,
         "dataSize": null,
@@ -8235,8 +8235,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 30.086083000000002,
-          "runMs": 0.4707920000000172
+          "compileMs": 30.077541999999994,
+          "runMs": 0.44120799999998894
         },
         "iterations": 1,
         "dataSize": null,
@@ -8435,8 +8435,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 27.65391600000001,
-          "runMs": 0.5035000000000025
+          "compileMs": 27.46366599999999,
+          "runMs": 0.4313329999999951
         },
         "iterations": 8,
         "dataSize": null,
@@ -8635,8 +8635,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 25.964874999999978,
-          "runMs": 0.3032079999999837
+          "compileMs": 25.709625000000017,
+          "runMs": 0.2567500000000109
         },
         "iterations": 64,
         "dataSize": null,
@@ -8847,8 +8847,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 88.63525000000004,
-          "runMs": 0.32470899999998437
+          "compileMs": 87.806916,
+          "runMs": 0.3120840000000271
         },
         "iterations": 0,
         "dataSize": 8,
@@ -9059,8 +9059,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 76.51820900000001,
-          "runMs": 0.40133300000002237
+          "compileMs": 75.301042,
+          "runMs": 0.44341600000001336
         },
         "iterations": 1,
         "dataSize": 8,
@@ -9271,8 +9271,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 76.70249999999999,
-          "runMs": 0.42058299999996507
+          "compileMs": 74.53454200000004,
+          "runMs": 0.5027499999999918
         },
         "iterations": 8,
         "dataSize": 8,
@@ -9483,8 +9483,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 76.14650000000006,
-          "runMs": 0.4384579999999687
+          "compileMs": 74.27079199999991,
+          "runMs": 0.5407089999999926
         },
         "iterations": 64,
         "dataSize": 8,
@@ -9752,8 +9752,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 95.236625,
-          "runMs": 0.4829580000000533
+          "compileMs": 93.48845800000004,
+          "runMs": 0.5217910000000074
         },
         "iterations": 0,
         "dataSize": 8,
@@ -10021,8 +10021,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 90.16691600000001,
-          "runMs": 0.33854199999996126
+          "compileMs": 90.071458,
+          "runMs": 0.32787499999994907
         },
         "iterations": 1,
         "dataSize": 8,
@@ -10290,8 +10290,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 89.10083300000008,
-          "runMs": 0.4077919999999722
+          "compileMs": 92.05320899999992,
+          "runMs": 0.45554200000003675
         },
         "iterations": 8,
         "dataSize": 8,
@@ -10559,8 +10559,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 88.89708400000006,
-          "runMs": 0.4560420000000249
+          "compileMs": 88.94100000000003,
+          "runMs": 0.5026249999998527
         },
         "iterations": 64,
         "dataSize": 8,
@@ -10765,8 +10765,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 70.76858300000004,
-          "runMs": 0.33866599999987557
+          "compileMs": 66.67162499999995,
+          "runMs": 0.5192090000000462
         },
         "iterations": 0,
         "dataSize": null,
@@ -10971,8 +10971,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 62.718832999999904,
-          "runMs": 0.3544160000001284
+          "compileMs": 61.09175000000005,
+          "runMs": 0.4680000000000746
         },
         "iterations": 1,
         "dataSize": null,
@@ -11177,8 +11177,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 66.74112500000001,
-          "runMs": 0.36258300000008603
+          "compileMs": 58.07270900000003,
+          "runMs": 0.4570000000001073
         },
         "iterations": 8,
         "dataSize": null,
@@ -11383,8 +11383,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 58.64741600000002,
-          "runMs": 0.4263750000000073
+          "compileMs": 57.766000000000076,
+          "runMs": 0.4568340000000717
         },
         "iterations": 64,
         "dataSize": null,
@@ -12435,14 +12435,14 @@
           "output": ""
         },
         "binary": {
-          "binaryBytes": 16053,
-          "codeSectionBytes": 14380,
+          "binaryBytes": 16069,
+          "codeSectionBytes": 14396,
           "customSectionBytes": 919,
-          "totalBodyBytes": 14285,
+          "totalBodyBytes": 14301,
           "bodies": {
             "generated": {
               "functions": 13,
-              "bytes": 9934
+              "bytes": 9950
             },
             "constantBuild": {
               "functions": 0,
@@ -12524,7 +12524,7 @@
             },
             {
               "name": "code4",
-              "bytes": 887
+              "bytes": 903
             },
             {
               "name": "code11",
@@ -12536,8 +12536,8 @@
             }
           ]
         },
-        "binaryHash": "27ff6cd12e3e64e9f48e1cabaa1a3efb1cd73f390b0f700346020b850dd0594b",
-        "binaryBytes": 16053,
+        "binaryHash": "0c98bdad25f1f64300d5bf3f3fa4d97b1d613b3398f12317e5baf2dd00718ba4",
+        "binaryBytes": 16069,
         "valid": true,
         "countedMatchesOrdinary": true,
         "counters": {
@@ -12613,8 +12613,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 1215.850417,
-          "runMs": 2.171124999999847
+          "compileMs": 1198.1681669999998,
+          "runMs": 2.213082999999642
         },
         "workload": "mergesort",
         "fixtureId": "sort-random-256",
@@ -13347,14 +13347,14 @@
           "output": ""
         },
         "binary": {
-          "binaryBytes": 30585,
-          "codeSectionBytes": 28586,
+          "binaryBytes": 30601,
+          "codeSectionBytes": 28602,
           "customSectionBytes": 1182,
-          "totalBodyBytes": 28457,
+          "totalBodyBytes": 28473,
           "bodies": {
             "generated": {
               "functions": 20,
-              "bytes": 23493
+              "bytes": 23509
             },
             "constantBuild": {
               "functions": 0,
@@ -13448,8 +13448,8 @@
             }
           ]
         },
-        "binaryHash": "fe13140fb7b910fab3452a185b451f89eae8583a03838f5cb84708c04b1107c1",
-        "binaryBytes": 30585,
+        "binaryHash": "1d0a4e06549ed310082f57cab1e7ff3dc45fd20c1623837052139bd63735f3a3",
+        "binaryBytes": 30601,
         "valid": true,
         "countedMatchesOrdinary": true,
         "counters": {
@@ -13525,8 +13525,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 4217.664708,
-          "runMs": 6.163833000000523
+          "compileMs": 4102.884458,
+          "runMs": 6.185375000000022
         },
         "workload": "avl-tree",
         "fixtureId": "avl-tree-sorted-256",
@@ -14577,14 +14577,14 @@
           "output": ""
         },
         "binary": {
-          "binaryBytes": 16053,
-          "codeSectionBytes": 14380,
+          "binaryBytes": 16069,
+          "codeSectionBytes": 14396,
           "customSectionBytes": 919,
-          "totalBodyBytes": 14285,
+          "totalBodyBytes": 14301,
           "bodies": {
             "generated": {
               "functions": 13,
-              "bytes": 9934
+              "bytes": 9950
             },
             "constantBuild": {
               "functions": 0,
@@ -14666,7 +14666,7 @@
             },
             {
               "name": "code4",
-              "bytes": 887
+              "bytes": 903
             },
             {
               "name": "code11",
@@ -14678,8 +14678,8 @@
             }
           ]
         },
-        "binaryHash": "27ff6cd12e3e64e9f48e1cabaa1a3efb1cd73f390b0f700346020b850dd0594b",
-        "binaryBytes": 16053,
+        "binaryHash": "0c98bdad25f1f64300d5bf3f3fa4d97b1d613b3398f12317e5baf2dd00718ba4",
+        "binaryBytes": 16069,
         "valid": true,
         "countedMatchesOrdinary": true,
         "counters": {
@@ -14732,14 +14732,14 @@
           },
           "heap": {
             "startOffset": 104,
-            "peakOffset": 2364328,
-            "highWaterBytes": 2364224,
+            "peakOffset": 666744,
+            "highWaterBytes": 666640,
             "cumulativeBytes": 2364224,
-            "growthEvents": 36,
-            "growthPages": 36,
-            "growthBytes": 2359296,
-            "finalMemoryBytes": 2424832,
-            "finalMemoryPages": 37
+            "growthEvents": 10,
+            "growthPages": 10,
+            "growthBytes": 655360,
+            "finalMemoryBytes": 720896,
+            "finalMemoryPages": 11
           },
           "lensOps": {
             "get": 108048,
@@ -14755,8 +14755,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 1215.850417,
-          "runMs": 3.010291999999936
+          "compileMs": 1198.1681669999998,
+          "runMs": 2.7894160000005286
         },
         "workload": "mergesort",
         "fixtureId": "sort-random-256",
@@ -15489,14 +15489,14 @@
           "output": ""
         },
         "binary": {
-          "binaryBytes": 30585,
-          "codeSectionBytes": 28586,
+          "binaryBytes": 30601,
+          "codeSectionBytes": 28602,
           "customSectionBytes": 1182,
-          "totalBodyBytes": 28457,
+          "totalBodyBytes": 28473,
           "bodies": {
             "generated": {
               "functions": 20,
-              "bytes": 23493
+              "bytes": 23509
             },
             "constantBuild": {
               "functions": 0,
@@ -15590,8 +15590,8 @@
             }
           ]
         },
-        "binaryHash": "fe13140fb7b910fab3452a185b451f89eae8583a03838f5cb84708c04b1107c1",
-        "binaryBytes": 30585,
+        "binaryHash": "1d0a4e06549ed310082f57cab1e7ff3dc45fd20c1623837052139bd63735f3a3",
+        "binaryBytes": 30601,
         "valid": true,
         "countedMatchesOrdinary": true,
         "counters": {
@@ -15644,14 +15644,14 @@
           },
           "heap": {
             "startOffset": 128,
-            "peakOffset": 24870016,
-            "highWaterBytes": 24869888,
+            "peakOffset": 12957480,
+            "highWaterBytes": 12957352,
             "cumulativeBytes": 24869888,
-            "growthEvents": 379,
-            "growthPages": 379,
-            "growthBytes": 24838144,
-            "finalMemoryBytes": 24903680,
-            "finalMemoryPages": 380
+            "growthEvents": 197,
+            "growthPages": 197,
+            "growthBytes": 12910592,
+            "finalMemoryBytes": 12976128,
+            "finalMemoryPages": 198
           },
           "lensOps": {
             "get": 571058,
@@ -15667,8 +15667,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 4217.664708,
-          "runMs": 7.649917000000642
+          "compileMs": 4102.884458,
+          "runMs": 7.083791000000019
         },
         "workload": "avl-tree",
         "fixtureId": "avl-tree-sorted-256",

@@ -2,6 +2,7 @@ import type { ConcreteBlock, ConcreteInstruction } from '@/src/concrete-ir/concr
 import { positions } from '@/src/typed-ir/typed-ir.ts';
 import { drop } from '../runtime.ts';
 import { call, get, i32, type Instruction as I } from '../syntax.ts';
+import { beginArenaRegion, endArenaRegion } from './arena.ts';
 import { lowerCase, lowerThrow, lowerTry } from './branches.ts';
 import { lowerCall } from './calls.ts';
 import { directScalarRead, directSwapToken } from './direct.ts';
@@ -48,12 +49,21 @@ type ValueInstruction = Exclude<ConcreteInstruction, { op: 'bind' | 'borrow' | '
 
 /** Lowers a block and returns its result. */
 export function lowerBlock(f: FunctionState, block: ConcreteBlock): LoweredValue {
-    for (const i of block.instructions) {
-        if (i.op === 'make-callable' && f.skipInstructions.has(i.out.id)) continue;
-        if (i.op === 'bind') bindLowered(f, i.pattern, value(f, i.value), f.types.get(i.value)!);
-        else if (i.op === 'borrow') lowerBorrow(f, i);
-        else if (i.op === 'trap') lowerTrap(f, i);
-        else define(f, i);
+    const starts = f.regions.starts.get(block),
+        ends = f.regions.ends.get(block);
+    for (let index = 0; index < block.instructions.length; index++) {
+        const i = block.instructions[index]!;
+        const start = starts?.get(index);
+        if (start) beginArenaRegion(f, start);
+        if (!(i.op === 'make-callable' && f.skipInstructions.has(i.out.id))) {
+            if (i.op === 'bind')
+                bindLowered(f, i.pattern, value(f, i.value), f.types.get(i.value)!);
+            else if (i.op === 'borrow') lowerBorrow(f, i);
+            else if (i.op === 'trap') lowerTrap(f, i);
+            else define(f, i);
+        }
+        const end = ends?.get(index);
+        if (end) endArenaRegion(f, end);
     }
     if (block.diverges) return unitValue();
     const result = value(f, block.result);

@@ -11,6 +11,7 @@ import {
     type ValueType,
     type WasmFunction,
 } from '../syntax.ts';
+import type { ArenaRegionPlan } from './arena.ts';
 import { Builder } from './builder.ts';
 import type { StorageField, StoragePlan } from './storage.ts';
 import {
@@ -329,12 +330,21 @@ export class FunctionState {
     handler = 'exit';
     /** One scratch local per function for saving a pending error across cleanup code. */
     private errorTemp?: string;
+    /** One scratch local per function for saving an arena checkpoint. */
+    private arenaMark?: string;
+    /** Proven discard regions, keyed by block and instruction index; empty in callbacks. */
+    regions: ArenaRegionPlan = { starts: new Map(), ends: new Map() };
     /** Absent for a function that makes no loopable self call. */
     tail?: TailLoop;
 
     /** The scratch local that saves the pending error while cleanup runs. */
     pendingErrorLocal(): string {
         return (this.errorTemp ??= this.b.local());
+    }
+
+    /** The scratch local that saves an arena checkpoint across a reclaimable region. */
+    arenaMarkLocal(): string {
+        return (this.arenaMark ??= this.b.local());
     }
 
     /** `outer` is the function that a `callback` belongs to, whose types it starts from. */

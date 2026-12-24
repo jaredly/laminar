@@ -924,14 +924,28 @@ const runSingle = (
     };
 };
 
-export const measureSmall = (fixture: SmallFixture, iterations: number): SmallMeasurement => {
+export type SmallMeasureOptions = {
+    /** Test-only build that poisons reclaimed arena bytes before reuse. */
+    poisonReclaimed?: boolean;
+};
+
+export const measureSmall = (
+    fixture: SmallFixture,
+    iterations: number,
+    measureOptions: SmallMeasureOptions = {},
+): SmallMeasurement => {
     const source = checkedEntry(fixture.source(iterations));
+    const poison = measureOptions.poisonReclaimed === true;
     const compileStart = performance.now();
     const compiled = compileWasmSource(source, {
         maxMemoryPages: 4096,
         optimization: { optimize: true },
+        ...(poison ? { poisonReclaimed: true } : {}),
     });
-    const module = lowerWasm(compiled.concrete(), { maxMemoryPages: 4096 });
+    const module = lowerWasm(compiled.concrete(), {
+        maxMemoryPages: 4096,
+        ...(poison ? { poisonReclaimed: true } : {}),
+    });
     const compileMs = performance.now() - compileStart;
     const prepared = prepareLowered(module, compiled.bytes, compileMs);
     const reference = referenceRun(checkSource(source));

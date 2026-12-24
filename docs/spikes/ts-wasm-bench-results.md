@@ -655,3 +655,79 @@ control shows its own 0-11% noise, so treat the laminar-ts column as the phase s
 | sort-sorted-256 | laminar-ts | 73.06 | 60.95 | 1.20× | -16.6% |
 | sort-reverse-256 | laminar-ts | 73.55 | 60.56 | 1.21× | -17.7% |
 | sort-duplicates-256 | laminar-ts | 76.95 | 63.53 | 1.21× | -17.4% |
+
+## Phase 7: bounded arena growth for proven discard regions
+
+Final measurements for [the Wasm boxing and allocation plan](../plans/wasm-boxing-and-allocation-plan.md),
+2026-12-24. The parent revision is `9e281549` (phase 6); phase 7 changes are in the same working
+tree/commit. Bun 1.4.2, macOS arm64, seed 1729, size 256, inputs unchanged from the phase 1/6
+tables. Counts, emitted bytes and outcomes were captured with
+`bun test/wasm/measure-costs.ts --json` and, with the test preload,
+`bun --preload=./test/setup.ts test/wasm/measure-costs.ts --json`. Normal (`LAMINAR_VERIFY_IR`
+unset) and verified compilation produced byte-identical valid binaries, identical counts and
+identical outcomes; `test/wasm/cost-baselines.json` is refreshed (schema 2). Verified compilation
+is only slower to compile (about 1,198 vs 316 ms for sort and 4,103 vs 801 ms for AVL); run times
+are single descriptive in-process observations.
+
+Before values are the phase 6 baseline (`9e281549`). `peak cursor` is `heap` high-water
+(`peakOffset`); `high-water bytes` subtracts the arena start. Linear-memory capacity is reported
+separately: it does not shrink on a rewind.
+
+| Workload (size 256) | Input hash | Batches | Binary before → after | Code before → after | Generated bodies | Allocations | Cumulative aligned bytes | Peak cursor before → after | High-water bytes before → after | Pages/capacity before → after |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Random sort | `de8d9111b174` | 1 | 16,053 → 16,069 | 14,380 → 14,396 | 9,934 → 9,950 in 13 | 38,725 | 666,192 | 666,296 → 666,296 | 666,192 → 666,192 | 11 → 11 (720,896 B) |
+| Sorted AVL | `2df42d4fde92` | 1 | 30,585 → 30,601 | 28,586 → 28,602 | 23,493 → 23,509 in 20 | 799,991 | 12,957,288 | 12,957,416 → 12,957,416 | 12,957,288 → 12,957,288 | 198 → 198 (12,976,128 B) |
+| Random sort | `720d879af240` | 8 | 16,053 → 16,069 | 14,380 → 14,396 | 9,934 → 9,950 in 13 | 141,261 | 2,364,224 | 2,364,328 → 666,744 | 2,364,224 → 666,640 | 37 → 11 (2,424,832 → 720,896 B) |
+| Sorted AVL | `8235f043b061` | 2 | 30,585 → 30,601 | 28,586 → 28,602 | 23,493 → 23,509 in 20 | 1,540,468 | 24,869,888 | 24,870,016 → 12,957,480 | 24,869,888 → 12,957,352 | 380 → 198 (24,903,680 → 12,976,128 B) |
+
+At one batch the discard region is on an untaken intermediate-batch path, so counts, peak cursor,
+capacity and outcomes are unchanged; the binary grows by 16 bytes (a checkpoint local and the
+guarded rewind; custom-section, wrapper and helper sizes are unchanged). Across multiple batches
+the intermediate kernel scratch is reclaimed: random sort 8 batches drops peak cursor 71.8% and
+capacity 70.3% (2,364,224 → 666,640 high-water bytes, three times the single-batch cumulative);
+sorted AVL 2 batches drops peak cursor 47.9% and capacity 47.9% (24,869,888 → 12,957,352
+high-water bytes). Allocation counts and the complete outputs/digests are unchanged.
+
+The benchmark `batch` function recurses; each extra recursive frame keeps 64 bytes of call setup
+outside the proven region. Thus sort 8 batches has 448 bytes (7 × 64) and AVL 2 batches 64 bytes
+more peak cursor than their one-batch controls (666,744 vs 666,296; 12,957,480 vs 12,957,416).
+That is a small fixed per-frame overhead, not the multi-megabyte per-batch kernel working set. A
+tail-lowered discard loop whose recursive call is a loop jump has a flat peak cursor (below).
+
+Fresh-process timing distributions after phase 7, 9 samples with 1 warmup each, normal
+compilation, from targeted `bench/algorithms/run.ts` runs:
+
+| Workload | Fixture / batches | Median ms | p10–p90 ms | Min–max ms | Build source-to-executable ms (frontend / lower+emit) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Mergesort | `sort-random-256`, 8 | 19.16 | 17.06–20.21 | 17.06–20.53 | 437.4 (140.0 / 237.6) |
+| Sorted AVL | `avl-tree-sorted-256`, 1 | 22.59 | 21.17–23.78 | 21.17–24.46 | 960.0 (224.1 / 672.4) |
+
+These are end-to-end process times including startup, parsing and full output; the controlled
+before/after evidence for this phase is the deterministic count, byte and peak-cursor table, not
+a temporal comparison. Single in-process observations after phase 7 were normal compile/run
+315.6/2.19 ms (sort 1 batch), 315.6/2.70 ms (sort 8), 801.1/6.08 ms (AVL 1), 801.1/7.13 ms (AVL
+2); verified compile/run 1,198.2/2.21, 1,198.2/2.79, 4,102.9/6.19 and 4,102.9/7.08 ms.
+
+`test/wasm/arena.test.ts` fixes the region contract with small fixtures (same minimal
+kernel/batch shape, fixed input size, `Vector.array(8192, 0)` scratch in the kernel):
+
+| Check | Result |
+| --- | --- |
+| Proven discard loop, batches 1 / 2 / 4 / 8 | Peak cursor 66,632 B and high-water 66,568 B at every batch count; cumulative aligned bytes 66,568 → 132,720 → 265,024 → 529,632; capacity 2 pages / 131,072 B at every count (capacity unchanged while cumulative exceeds it 4×) |
+| Escaping control retaining every kernel output (`Vector(Vector(Int))`), batches 1 / 2 / 4 / 8 | Peak cursor 1,800 → 2,760 → 4,688 → 8,544 B; all retained rows equal and intact |
+| Throwing loop after earlier successful rewinds | Caught `IndexOutOfBounds` payload `3232` intact; peak cursor equal for batches 4/8 while cumulative grows from 2,256 to 4,656 B |
+| Live output + print + later caught error | Final vector `[3 × 32]`, digest `708,844,512`, caught payload `503`, output `built\n`, intervening vector value `12` all intact |
+| Mutated input vector across 8 rewinding batches | Output `[1, 2, 3, 4]` and digest `32,820` intact |
+| Test-only `poisonReclaimed` build (fills reclaimed range with `0xA5`) | Byte-identical outcomes to ordinary builds for all discard/escaping/error fixtures; about +36 bytes for a one-region discard fixture; counts and peak cursor unchanged; fresh headers/completion state verified |
+| Hard page limit | A 16,384-element scratch request still traps as `Laminar trap 1` with `maxMemoryPages: 1` |
+
+Accepted changes: the effect-summary and discard-region analysis (`lower/arena.ts`), checkpoint
+and guarded rewind in lowering (`lower/instructions.ts`, `lower/state.ts`, `lower/functions.ts`),
+the test-only `WasmOptions.poisonReclaimed` build option, refreshed cost baselines, and the arena
+contract in `docs/wasm-backend.md`. Existing top-level reset, loader per-entry rewind, computed
+constants and `maxMemoryPages` behavior are unchanged.
+
+Deferred: general region reuse or escape analysis beyond scalar/unit extraction of a discarded
+call; regions whose results are aggregates, whose cleanup is deferred or captured, or whose
+callees have unknown effects; reclamation across errors/tail jumps; and a free list or Wasm GC
+profile. The recursive benchmark's outer call setup remains outside the region as noted above.

@@ -4,9 +4,10 @@
  *
  * Exact counts and uninstrumented binary sizes are captured in cost-baselines.json for both
  * compiler verification settings. Later phases intentionally change those controls and update
- * the baseline with the phase commit. The committed baseline is refreshed for phase 6
- * (reachability pruning, shape-keyed helpers, shared cold failure cleanup, separate custom
- * sections and helper code bytes); process timings are recorded there descriptively only.
+ * the baseline with the phase commit. The committed baseline is refreshed for phase 7 (bounded
+ * discard regions: unchanged one-batch controls, lower multi-batch peak cursors and capacity,
+ * and the +16-byte checkpoint/rewind code); process timings are recorded there descriptively
+ * only.
  */
 import { describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { readFileSync } from 'node:fs';
@@ -180,7 +181,7 @@ fn dec(x) { x - 1 }
             expect(a.counters).toEqual(b.counters);
         }
 
-        // Fresh uninstrumented binaries and counts match the recorded controls (phase 5 baseline).
+        // Fresh uninstrumented binaries and counts match the recorded controls (phase 7 baseline).
         const baseline = JSON.parse(readFileSync(baselinePath, 'utf8')) as {
             schemaVersion: number;
             normal: Capture;
