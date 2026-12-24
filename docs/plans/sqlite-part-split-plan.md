@@ -97,7 +97,7 @@ longer show it. Well-typed programs cannot reach this. All other output must sta
 
 ## Phases
 
-### Phase 1: same handle format in both platforms (simple)
+### Phase 1: same handle format in both platforms (simple) — done
 
 - Port the kind bit, `GEN_MASK` and the kind checks from `sqlite-repl`'s `main.c` and `host.ts` to
   `sqlite`'s. Update the header comments.

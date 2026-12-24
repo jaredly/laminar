@@ -1,9 +1,11 @@
 /* Native `sqlite` host (C). Owns process startup, the handle tables and the SQLite connection.
  *
- * Handles are `uint64`: bit 63 tag, a 31-bit generation, a 32-bit table index. A slot's
- * generation changes every time it is reused, so a stale handle (a released statement, a closed
- * database, a statement of a closed database) never reaches a live object: it is reported as a
- * checked `Misuse` where the operation has an error channel, otherwise as a distinct host failure.
+ * Handles are `uint64`: bit 63 tag, bit 62 resource kind (0 database, 1 statement), a 30-bit
+ * generation and a 32-bit table index. A slot's generation changes every time it is reused, so a
+ * stale handle (a released statement, a closed database, a statement of a closed database) never
+ * reaches a live object, and a handle of the wrong kind never answers as a database. A stale
+ * handle is reported as a checked `Misuse` where the operation has an error channel, otherwise as
+ * a distinct host failure.
  * Hosts are trusted foreign code; the handle checks catch mistakes and are not a sandbox.
  *
  * Contract shared with the ts-node adapter (the conformance corpus pins it):
@@ -27,6 +29,8 @@
 #include <stdint.h>
 
 #define TAG_BASE UINT64_C(0x8000000000000000)
+#define KIND_STMT UINT64_C(0x4000000000000000)
+#define GEN_MASK UINT32_C(0x3fffffff)
 
 enum { E_BUSY = 1, E_CONSTRAINT = 2, E_IO = 3, E_MISUSE = 4, E_RANGE = 5, E_SYNTAX = 6 };
 enum { S_FRESH = 0, S_ROW = 1, S_DONE = 2, S_FAILED = 3 };
@@ -56,28 +60,28 @@ typedef struct {
 
 /* ---- handles ------------------------------------------------------------------------------ */
 
-static uint64_t make_handle(size_t index, uint32_t gen) {
-    return TAG_BASE | ((uint64_t)gen << 32) | (uint32_t)index;
+static uint64_t make_handle(size_t index, uint32_t gen, uint64_t kind) {
+    return TAG_BASE | kind | ((uint64_t)gen << 32) | (uint32_t)index;
 }
 
 static uint32_t next_gen(uint32_t gen) {
-    gen = (gen + 1u) & 0x7fffffffu;
+    gen = (gen + 1u) & GEN_MASK;
     return gen == 0 ? 1u : gen;
 }
 
 static db_slot *find_db(host_state *s, uint64_t h, size_t *index) {
-    if (!(h & TAG_BASE)) return NULL;
+    if (!(h & TAG_BASE) || (h & KIND_STMT)) return NULL;
     uint32_t idx = (uint32_t)h;
-    uint32_t gen = (uint32_t)((h & ~TAG_BASE) >> 32);
+    uint32_t gen = (uint32_t)(h >> 32) & GEN_MASK;
     if (idx >= s->db_count || !s->dbs[idx].live || s->dbs[idx].gen != gen) return NULL;
     if (index) *index = idx;
     return &s->dbs[idx];
 }
 
 static stmt_slot *find_stmt(host_state *s, uint64_t h) {
-    if (!(h & TAG_BASE)) return NULL;
+    if (!(h & TAG_BASE) || !(h & KIND_STMT)) return NULL;
     uint32_t idx = (uint32_t)h;
-    uint32_t gen = (uint32_t)((h & ~TAG_BASE) >> 32);
+    uint32_t gen = (uint32_t)(h >> 32) & GEN_MASK;
     if (idx >= s->stmt_count || !s->stmts[idx].live || s->stmts[idx].gen != gen) return NULL;
     return &s->stmts[idx];
 }
@@ -96,7 +100,7 @@ static int alloc_db(host_state *s, sqlite3 *db, uint64_t *handle) {
     s->dbs[i].db = db;
     s->dbs[i].live = 1;
     s->dbs[i].gen = next_gen(s->dbs[i].gen);
-    *handle = make_handle(i, s->dbs[i].gen);
+    *handle = make_handle(i, s->dbs[i].gen, 0);
     return 1;
 }
 
@@ -116,7 +120,7 @@ static int alloc_stmt(host_state *s, sqlite3_stmt *stmt, size_t db, uint64_t *ha
     s->stmts[i].db = db;
     s->stmts[i].state = S_FRESH;
     s->stmts[i].gen = next_gen(s->stmts[i].gen);
-    *handle = make_handle(i, s->stmts[i].gen);
+    *handle = make_handle(i, s->stmts[i].gen, KIND_STMT);
     return 1;
 }
 

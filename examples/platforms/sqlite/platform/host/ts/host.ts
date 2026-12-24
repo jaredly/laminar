@@ -71,6 +71,8 @@ export function loadSqlite(): SqliteModule {
 // ---- handles -------------------------------------------------------------------------------
 
 const TAG = 1n << 63n;
+const KIND_STMT = 1n << 62n;
+const GEN_MASK = 0x3fffffffn;
 const FRESH = 0;
 const ROW = 1;
 const DONE = 2;
@@ -111,21 +113,25 @@ export const state = {
     },
 };
 
-const makeHandle = (index: number, gen: bigint): bigint => TAG | (gen << 32n) | BigInt(index);
+const makeHandle = (index: number, gen: bigint, kind: bigint = 0n): bigint =>
+    TAG | kind | (gen << 32n) | BigInt(index);
 const nextGeneration = (counter: 'db' | 'stmt'): bigint => {
-    generations[counter] = (generations[counter] + 1n) & 0x7fffffffn || 1n;
+    generations[counter] = (generations[counter] + 1n) & GEN_MASK || 1n;
     return generations[counter];
 };
-const split = (handle: bigint): [number, bigint] | undefined =>
-    (handle & TAG) === 0n ? undefined : [Number(handle & 0xffffffffn), (handle & ~TAG) >> 32n];
+/** Splits a handle into [index, generation, kind]; a value without the tag bit is no handle. */
+const split = (handle: bigint): [number, bigint, bigint] | undefined =>
+    typeof handle !== 'bigint' || (handle & TAG) === 0n
+        ? undefined
+        : [Number(handle & 0xffffffffn), (handle >> 32n) & GEN_MASK, handle & KIND_STMT];
 const findDb = (handle: bigint): [number, DbSlot] | undefined => {
     const parts = split(handle);
-    const slot = parts && dbs[parts[0]];
+    const slot = parts && parts[2] === 0n && dbs[parts[0]];
     return parts && slot && slot.live && slot.gen === parts[1] ? [parts[0], slot] : undefined;
 };
 const findStmt = (handle: bigint): StmtSlot | undefined => {
     const parts = split(handle);
-    const slot = parts && stmts[parts[0]];
+    const slot = parts && parts[2] === KIND_STMT && stmts[parts[0]];
     return parts && slot && slot.live && slot.gen === parts[1] ? slot : undefined;
 };
 
@@ -401,7 +407,7 @@ export function prepare(handle: bigint, sql: string): bigint {
     let index = stmts.findIndex((s) => !s.live);
     if (index < 0) index = stmts.push(slot) - 1;
     else stmts[index] = slot;
-    return makeHandle(index, slot.gen);
+    return makeHandle(index, slot.gen, KIND_STMT);
 }
 
 function bindable(handle: bigint, index: number): StmtSlot {
