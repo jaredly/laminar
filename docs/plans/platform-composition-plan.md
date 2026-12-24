@@ -10,8 +10,8 @@ A local platform can use modules from other platforms and re-export them:
 ```text
 platform "local:web-sqlite"
 uses {
-    http: platform "../go-http/platform"
-    sql: platform "../sqlite/platform"
+    http: "../go-http/platform"
+    sql: "../sqlite/platform"
 }
 requires {
     handle :: (mut ~Db, mut Http.Request) ={Http.Error, Db.Error, !Sql.Read, !Sql.Write, !Log.Write}> Http.Response
@@ -21,6 +21,21 @@ exposes [http.Http, http.Log, sql.Sql, sql.Db, sql.Stmt, sql.Query, sql.Value, D
 
 The application still selects one platform and imports `pf.Db` and `pf.Http`. It cannot tell that the
 platform is a composite.
+
+Modules never name a platform. A module in the composite writes `import sql.Db`, and `sql` gets its meaning
+from the `uses` block of the package the file belongs to. `uses` only makes a package's exposed modules
+importable; it does not select that package as a platform. Only an application's `app` header does that.
+
+The composite's modules can also wrap a dependency's type and expose the wrapper instead:
+
+```laminar
+import sql.Db
+
+type linear opaque Store := {db: Db}
+```
+
+The application then receives `mut ~Store` and cannot reach the `Db` inside. The host is unaffected, because
+a `Store` never crosses the boundary.
 
 **After this plan** a composite checks, and also builds and runs if its own host files implement every
 operation it uses. **Not in this plan:** reusing a dependency's host files. That is step 3 of the spike, and
@@ -39,7 +54,10 @@ and an error case named `NotFound`, one of them with a resource. About 40 change
 | Can the application reach a dependency's alias? | No: `Unknown package fs`. |
 | Can one error case hold all of a part's errors, across the host boundary? | Yes, on ts-node and C, thrown by the host, then caught and rethrown in Laminar. |
 
-It did not cover renaming in `exposes`, runtime services, diamonds, nested composites or the playground.
+Separately, a `Store` like the one above, added to a copy of `sqlite`, ran on ts-node and C with no host changes.
+The application could not import `Db` or read `s.db`. Wrapping across two packages is untested.
+
+The prototype did not cover renaming in `exposes`, runtime services, diamonds, nested composites or the playground.
 
 ## Decisions
 
@@ -81,7 +99,8 @@ It did not cover renaming in `exposes`, runtime services, diamonds, nested compo
     The composite's own stay `"Log.line"`. Ids are unique in a build and work at any depth; aliases would not
     for nested dependencies. Step 3 will fill these entries in from the dependency.
 11. **Paths live in `platform.lm`, not `platform.json`.** `exposes` and `requires` already refer to the
-    aliases there, and an application header already takes a path.
+    aliases there. An entry is `alias: "path"`, without the word `platform` that an `app` header has, because
+    `uses` does not select a platform.
 12. **Bundles cannot contain a composite yet.** A platform bundle must be self-contained, so opening one whose
     contract has `uses` is `distribution/composite-platform`. Library pins need no change until that is lifted.
 
@@ -91,7 +110,7 @@ Phases 1–4 are in order. Phase 5 is independent. Phase 6 is last.
 
 ### Phase 1: syntax (simple)
 
-- In `laminar.cst`, add a `uses` header (one or more `alias: platform "path"` entries, one-line and multi-line,
+- In `laminar.cst`, add a `uses` header (one or more `alias: "path"` entries, one-line and multi-line,
   like `requires`) and contract exposures: `Name`, `alias.Name`, `alias.Name as Other`. Leave the `Exposures`
   rule that imports use alone. Run `bun run laminar-parser` and check in both generated files.
 - Extend `HeaderItem` and `isHeader` in `src/frontend/ast.ts`, and the header cases in
@@ -149,6 +168,10 @@ Phases 1–4 are in order. Phase 5 is independent. Phase 6 is last.
 - Add a test fixture that composes the real `go-http` and `sqlite` platforms with the contract above and a
   driver that opens the database for each request. Give it a stub adapter and only check it: the two share no
   backend until step 4 of the spike. Include an application that must be rejected for calling `Db.open`.
+- Add a two-package wrapping test that runs on ts-node and C: a composite whose `Store` wraps a dependency's
+  resource, opens and closes it itself, and translates its errors into `Store.Error`. The application must be
+  rejected for importing the hidden resource, reading the wrapper's field, or opening a store when the contract
+  leaves out the open effect.
 - Give the browser's `web/bundled-platforms.ts` a `loadPackage` over its bundled files, and test a composite
   there.
 - Refuse composite bundles (decision 12) in `cli/distribution/install.ts`.
@@ -172,7 +195,8 @@ Phases 1–4 are in order. Phase 5 is independent. Phase 6 is last.
 ### Phase 6: documentation (simple)
 
 - Platform author guide: a "Building a platform from others" section covering `uses`, `exposes`, visibility,
-  operation names, the error convention, giving withholdable operations their own effect (as `!Sql.Open` does),
+  wrapping a dependency's type (a wrapper around a resource must be `linear`, and any public `unwrap` is callable
+  by the application), operation names, the error convention, giving withholdable operations their own effect (as `!Sql.Open` does),
   and that host files are still copied. Update the "Restricting a platform" and
   "Distributing" sections to match.
 - Language guide: the `uses` header, if it documents the other contract headers. Architecture guide:
