@@ -1,0 +1,89 @@
+app { pf: platform "../../examples/platforms/demo-io" }
+import pf.Console
+
+type Expr := [Lit(Int), Var(Int), Lam(Expr), App(Expr, Expr), Add(Expr, Expr)]
+type Ty := [TInt, TVar(Int), Fn(Ty, Ty)]
+
+fn gen(d, s) {
+    if d == 0 then (if s % 3 == 0 then Expr.Lit(s) else Expr.Var(s % 2)) else if s % 4 == 0 then Expr.App(Expr.Lam(gen(d - 1, (s * 7 + 1) % 1009)), gen(d - 1, (s * 5 + 3) % 1009)) else Expr.Add(gen(d - 1, (s * 3 + 1) % 1009), gen(d - 1, (s * 11 + 5) % 1009))
+}
+fn nth(env: List(Ty), n) { match env {
+    [] -> Ty.TInt
+    [t, ...rest] -> if n == 0 then t else nth(rest, n - 1)
+} }
+fn resolve(t: Ty, ~subst) { match t {
+    Ty.TVar(n) -> match dup(~subst[n]) {
+        Some(next) -> resolve(next, ~subst)
+        None -> t
+    }
+    _ -> t
+} }
+fn occurs(n, t: Ty, ~subst) { match resolve(t, ~subst) {
+    Ty.TInt -> false
+    Ty.TVar(m) -> m == n
+    Ty.Fn(a, b) -> occurs(n, a, ~subst) || occurs(n, b, ~subst)
+} }
+fn unify(a: Ty, b: Ty, mut ~subst) {
+    let x = resolve(a, ~subst)
+    let y = resolve(b, ~subst)
+    match (x, y) {
+        (Ty.TInt, Ty.TInt) -> ()
+        (Ty.TVar(n), Ty.TVar(m)) -> if n == m then () else bind(n, y, ~subst)
+        (Ty.TVar(n), _) -> bind(n, y, ~subst)
+        (_, Ty.TVar(m)) -> bind(m, x, ~subst)
+        (Ty.Fn(a1, r1), Ty.Fn(a2, r2)) -> {
+            unify(a1, a2, ~subst)
+            unify(r1, r2, ~subst)
+        }
+        _ -> throw Mismatch
+    }
+}
+fn bind(n, t: Ty, mut ~subst) {
+    if occurs(n, t, ~subst) then throw Occurs else {
+        subst[n] := Some(dup(t))
+        ()
+    }
+}
+fn fresh(mut ~next) { let n = dup(~next)
+    next := n + 1
+    Ty.TVar(n) }
+fn infer(e: Expr, env: List(Ty), mut ~subst, mut ~next) { match e {
+    Expr.Lit(_) -> Ty.TInt
+    Expr.Var(n) -> nth(env, n)
+    Expr.Lam(body) -> {
+        let a = fresh(~next)
+        let r = infer(body, [a, ...env], ~subst, ~next)
+        Ty.Fn(a, r)
+    }
+    Expr.App(f, x) -> {
+        let tf = infer(f, env, ~subst, ~next)
+        let tx = infer(x, env, ~subst, ~next)
+        let r = fresh(~next)
+        unify(tf, Ty.Fn(tx, r), ~subst)
+        r
+    }
+    Expr.Add(l, r) -> {
+        unify(infer(l, env, ~subst, ~next), Ty.TInt, ~subst)
+        unify(infer(r, env, ~subst, ~next), Ty.TInt, ~subst)
+        Ty.TInt
+    }
+} }
+fn show(t: Ty, ~subst) { match resolve(t, ~subst) {
+    Ty.TInt -> 1
+    Ty.TVar(n) -> 2 + n
+    Ty.Fn(a, b) -> (show(a, ~subst) * 31 + show(b, ~subst)) % 1000007
+} }
+fn repeat(n, acc) {
+    let e = gen(16, n)
+    let mut subst = Vector.array(200000, None)
+    let mut next = 0
+    let t = infer(e, [], ~subst, ~next)
+    let out = (acc * 31 + show(t, ~subst) + dup(~next)) % 1000007
+    if n <= 1 then out else repeat(n - 1, out)
+}
+fn digits(xs, acc) { match xs { [] -> acc
+ [c, ...t] -> digits(t, acc * 10 + Char.code(c) - 48) } }
+fn main() {
+    let n = digits(String.charList(Console.getInput("")), 0)
+    Console.print("${try { repeat(n, 0) } catch { _ -> -1 }}")
+}

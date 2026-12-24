@@ -1,0 +1,264 @@
+# Self-hosting the compiler
+
+Status: research and recommendation (not an implementation plan)
+Date: 2026-12-24
+Base: `main` at `94bf3e7`. Intel Xeon 2.1 GHz, 4 cores, Linux; Bun 1.4.5, clang 18.1.3.
+
+Should the Laminar compiler be written in Laminar? The goal is a safer and faster compiler. This looks
+at what the language can do today, what a port would gain, and what stands in the way. The test programs
+are in [`spikes/self-hosting/`](../../spikes/self-hosting/README.md).
+
+## Recommendation
+
+**Not yet. Fix the blockers first, then port the lexer and parser as a trial, and decide on the rest from
+the result.**
+
+- **Laminar can already express compiler code.** A byte lexer, a unification-based type inferencer and a
+  generic hash map all pass strict checking.
+- **A port today would be slower.** Compiled to C, those programs take 2.2–3.5× as long as the same
+  programs handwritten in TypeScript and run on Bun.
+- **The current compiler could not build it.** Emitting C grows roughly with the square of program size:
+  1,380 lines did not finish in 100 seconds. A two-line trial fix brought that to 11 seconds.
+- **The safety gain is real but partial.** Laminar would rule out several kinds of bug the compiler has
+  had. It would not catch wrong output, which is the more serious risk.
+
+The blockers are worth fixing even if the port never happens, because they affect every large Laminar
+program. If compiler speed is the pressing need, the fixes in the
+[performance review](performance-architecture-review.md) are much cheaper: its prototypes made some
+stages 2–5× faster in the existing TypeScript.
+
+## Would it be faster?
+
+Not with today's generated code. Each pair below runs the same algorithm and prints the same digest.
+Times are per iteration, from the difference between a short and a long run, so startup is excluded.
+
+| Program | TypeScript on Bun | Laminar → C | Laminar → Go |
+| --- | ---: | ---: | ---: |
+| Lex 2.1 MB and intern identifiers | 24 ms | 54 ms (2.2×) | 115 ms (4.8×) |
+| Build an AST and infer its types | 7.2 ms | 25 ms (3.5×) | 18 ms (2.5×) |
+
+The TypeScript versions are small and suit a JIT well. The real compiler, with many object shapes and heavy use
+of `Map`, is probably further from its best, so a port may compare better than this. That is a guess until
+a real component is ported.
+
+Where the C time goes in the type inferencer:
+
+- **Allocation is not the main cost.** `malloc` and `free` are about 30% of instructions, but replacing them
+  with a simple pool allocator only improved 25 to 21 ms. Never freeing at all gave 23 ms.
+- **Much of the rest is in the generated functions**, including reference-count updates, drops and error checks after
+  calls. Moving values at their last use (item 7 of the performance review) targets part of this.
+
+Two gains do not depend on generated code quality:
+
+- **Startup.** A native program starts in milliseconds. `laminar --help` took 72–86 ms in the
+  performance review, on a faster machine.
+- **Parallelism.** Independent modules could be checked at once. Only the Go backend has tasks today; C and
+  Wasm do not.
+
+TypeScript's own port shows that a large gain is possible: version 7, in Go, is reported as
+[8–12× faster on full builds](https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/). That
+team moved *away* from self-hosting to get it, to a language with a mature optimizer, garbage collector and
+threads.
+
+## Would it be safer?
+
+For some kinds of bug, yes.
+
+| Today in TypeScript | In Laminar |
+| --- | --- |
+| About 400 `map.get(key)!` lookups that assume the key exists | A lookup returns `Option`, and the missing case must be handled |
+| 396 `throw new` sites, invisible in function types | Checked errors appear in the signature |
+| 56 `structuredClone` calls, plus freezing, to guard against accidental mutation | Shared values are immutable, and mutation needs a visible `mut ~` borrow |
+| 13 `as any`, 11 `as unknown as` and several hundred other casts | No casts |
+| Exhaustive switches where the author adds `satisfies never` | Every match must be exhaustive |
+
+A recent Wasm miscompile is a good example. A lowering function appended to an instruction list while that same
+list was being passed to `push`, so the
+[instructions came out in the wrong order](architecture-review.md#1-wasm-runs-handlers-and-cleanups-with-a-stale-error).
+Written with a borrowed list, that is two overlapping borrows in one call, which Laminar rejects.
+
+What it would not fix, or would make worse:
+
+- **Wrong output.** A type-correct compiler can still generate wrong code. The IR verifiers, the reference
+  evaluator and random differential tests catch that, and all of them would still be needed.
+- **Stack overflow.** Deep recursion crashes the C build with a segmentation fault. In JavaScript it is a catchable
+  exception.
+- **Bugs that hide themselves.** A miscompile could end up in the compiler that builds the next compiler.
+  Keeping the TypeScript reference evaluator as an independent check reduces this risk.
+- **Less mature foundations.** Bun and `tsc` have far more users than Laminar's backends.
+
+Some of this safety is available now: a lookup helper that reports which key was missing, and
+`noUncheckedIndexedAccess`, which `tsconfig.json` currently turns off.
+
+## What blocks it
+
+### 1. Emitting C is quadratic (small fix)
+
+Time to run `emit --target native` on N copies of the type inferencer, one per module, without the cache:
+
+| Modules | Lines | Today | With trial fix |
+| ---: | ---: | ---: | ---: |
+| 1 | 90 | 1.9 s | 1.5 s |
+| 2 | 176 | 3.7 s | 2.1 s |
+| 4 | 348 | 9.7 s | 3.4 s |
+| 8 | 692 | not run | 5.6 s |
+| 16 | 1,380 | over 100 s | 11.4 s |
+
+Go and Wasm take about as long as C, since they share this stage. In `src/concrete-ir/lower-concrete.ts:294`,
+`wrapper` builds a key containing `graphKey`, which describes the whole program, and hashes it with SHA-256
+before checking whether the wrapper already exists. That was about half of the 348-line compile.
+
+The trial replaces `graphKey` with its hash, in the lowerer and in `verify-concrete.ts`. The resulting program ran and
+printed the same answer. The generated C differs in names and declaration order; I did not check it
+further or run the test suite on it.
+
+### 2. Compiling is still slow after that (complex)
+
+The C path needs about 66,000 lines of today's `src/`: the frontend, module checking, the IRs, specialization,
+shared backend code and the C emitter. That leaves out platforms, the boundary and the other backends.
+Extending the measured rates to a compiler of that size:
+
+| Step | Measured | At 66,000 lines |
+| --- | ---: | ---: |
+| Cold check | 1.7 ms per line | about 2 minutes |
+| Emit C, with the trial fix | 8 ms per line | about 9 minutes |
+| `clang -O2` | 2.5 s for 1,380 lines | about 2 minutes |
+
+These are rough: they assume growth stays linear and that Laminar needs as many lines as TypeScript. They
+still show the scale of the problem. Today the compiler runs from source with no build step.
+
+Edits matter more than cold builds. With a warm cache, re-checking 1,380 lines took 1.5 s, whether or not
+anything had changed. Self-hosting needs a compile that costs what changed, not what exists.
+
+### 3. Some loops overflow the C stack (complex, planned)
+
+The lexer crashes between 32 KB and 128 KB of input at the usual 8 MB stack limit. Its main loop can throw and calls itself from
+inside nested `if` branches, a shape the C backend does not turn into a loop. The
+[mergesort plan](../plans/mergesort-lowering-plan.md) covers this. Building a 200,000-element list with an
+accumulator also crashes, which moving values at last use would fix. Go does not have the problem, as its
+stacks grow.
+
+Laminar has no `for` or `while`, so every loop in the compiler depends on this.
+
+### 4. The standard library is too small (simple, but a lot of it)
+
+The compiler creates about 960 maps and 660 sets. Laminar's builtins have neither.
+
+| Needed | Today |
+| --- | --- |
+| Map and set, with string keys | Can be written: the generic hash map probe works with a `where` clause |
+| Growable vector, sort, list helpers | Must be written; `Vector` has a fixed size |
+| String slicing, indexing, search and bytes | Only `String.charList`, which allocates a list of every character |
+| Fast string building | Appending in a loop is quadratic on C and Go |
+| SHA-256, JSON | SHA-256 exists as a test; JSON exists as a prototype |
+| Files, arguments, running `clang` | A platform must supply them; `demo-io` reads and writes whole files |
+
+String access and building need compiler or runtime support. The rest can be ordinary Laminar. This work helps
+every Laminar user.
+
+### 5. Import cycles are not allowed (design work)
+
+Laminar rejects import cycles, including cycles through types. The TypeScript compiler has no cycles between values, but
+counting `import type`, **99 files and 45,700 lines form a single cycle**. A direct port of those files is
+impossible. Splitting shared types into lower modules is worthwhile in TypeScript too, and can be done first.
+
+### 6. The playground needs a compiler in the browser (complex)
+
+The playground, hot reload and the REPL run the compiler in a web worker. A self-hosted compiler would have to
+get there through one of these:
+
+| Route | Problem today |
+| --- | --- |
+| Direct Wasm | Memory is only reclaimed when the program ends, with a default limit of 16 MiB |
+| Laminar → TypeScript | The type inferencer takes about 1.1 s per iteration, 150× handwritten |
+| C → Wasm through clang | Probably the best route, but the Emscripten targets were retired |
+
+Otherwise the TypeScript compiler has to be kept for the browser, which means maintaining two compilers.
+
+### 7. Constants need the evaluator
+
+Constants are computed during compilation by the reference evaluator, `src/eval-typed.ts` (2,137 lines). A
+self-hosted compiler needs its own evaluator, which would then no longer be an independent check.
+
+## Design choices
+
+**Port, or redesign?** Port in structure, but design the data for Laminar. The TypeScript team chose a port
+[to keep existing behavior](https://github.com/microsoft/typescript-go/discussions/411), and here too it allows
+comparing the two compilers stage by stage. Data does need to change: the solver's linked, mutable type variables
+should become integer ids into a vector, as in the probe. Interning types
+(item 11 of the performance review) moves the TypeScript in that direction now.
+
+**Which target?** C, with Go as a fallback. C gives the fastest startup, and the project controls its allocation
+and layout. Go had the better time on the type inferencer, does not overflow, and has tasks, but
+gives less room to improve.
+
+**How to bootstrap?** Check in the generated C for a recent version of the compiler, so that building needs only
+`clang`. Lean does this, with
+[pre-built C files in the repository](https://github.com/leanprover/lean4/blob/master/doc/dev/bootstrap.md).
+Zig checks in a [Wasm build of its compiler](https://ziglang.org/news/goodbye-cpp/) instead. At the rate measured here, C for
+a 66,000-line compiler would be about 37 MB, so it must shrink or be stored outside Git. Until the port is
+complete, the TypeScript compiler does this job and nothing needs checking in.
+
+**Mix the two languages for good?** No. Passing trees between TypeScript and native code costs time and needs
+conversion code on both sides. Use it only to test ported stages.
+
+**Is self-hosting required?** No. Roc
+[does not plan to self-host](https://gist.github.com/rtfeldman/77fb430ee57b42f5f2ca973a3992532f). Porting to Go
+or Rust would be the more reliable way to get speed alone. Self-hosting is worth the extra cost if you also want a
+large, demanding program to push the language forward.
+
+## Suggested path
+
+Each step is useful if the work stops there. Only the last one commits to replacing the compiler.
+
+| Step | Work | Difficulty | Continue when |
+| --- | --- | --- | --- |
+| 1 | Fix the `graphKey` hashing and add a test that compile work grows linearly | simple | 1,380 lines emit in about 11 s, and doubling the program doubles the time |
+| 2 | Finish C loops; move values at last use | complex | Both crashing probes run in the default stack |
+| 3 | Reuse lowering and C output for unchanged modules | complex | A one-module edit to 1,380 lines rebuilds in under 5 s |
+| 4 | Add string access and building, then write maps, sets, growable vectors and sort in Laminar | mixed | The probes use the library with no loss of speed |
+| 5 | Break the type-import cycle in the TypeScript | simple, long | `test/import-rules.test.ts` enforces it |
+| 6 | **Trial:** port the lexer and parser, and compare trees with the TypeScript parser on every `.lm` file | complex | See below |
+| 7 | Decide. If yes, port checking, then the IRs, then the C emitter, comparing each stage's output | complex | Compiler builds itself, and the result builds an identical copy |
+
+The parser is a good trial. It is self-contained, its output is easy to compare, there are over 500 `.lm` files to
+test on, and it uses strings, vectors, maps and trees. Generate it from `laminar.cst` by giving the parser generator a Laminar
+output, so the grammar keeps one definition.
+
+**Continue past step 6 only if all of these hold:**
+
+1. The ported parser is at least twice as fast as the TypeScript one, measured in-process on the same files.
+2. It agrees with the TypeScript parser on every file, including those with syntax errors.
+3. An edit to it rebuilds in under 5 seconds.
+4. There is a tested way to run it in the browser.
+5. Writing it was reasonable, with the language problems found along the way recorded.
+
+If the first fails, porting the rest will not make the compiler faster, and the case rests on safety and on testing
+the language.
+
+**Main cost of step 7:** two compilers have to stay in step while the language is still changing quickly. Lens
+syntax alone changed this month. Waiting for it to settle would reduce that cost more than anything
+else.
+
+## What was not covered
+
+- No part of the real compiler was ported. The probes are about 100 lines each.
+- Memory use was not compared. A cold check of 1,380 lines peaked at 327 MB in the TypeScript compiler.
+- I did not estimate the port in working time.
+- The web sources for TypeScript 7's speedup and Zig's bootstrap were read as search summaries, because this
+  environment could not open those sites. The TypeScript port discussion and the Lean and Roc pages were read
+  directly.
+
+## Method
+
+- Probe times are medians of 7 process runs. Per-iteration figures subtract a 1-iteration run from an
+  11-iteration one (lexer), or 5 from 45 (type inferencer). The emitted TypeScript figure is one run each of 1 and
+  9 iterations, on Node.
+- The C lexer was timed with an unlimited stack, since it crashes otherwise.
+- Laminar programs were built with `--optimize --type-errors strict`.
+- Compile times are single runs of the CLI with `--no-cache`. The test modules are copies of one another, so real
+  code may scale differently.
+- Allocators were swapped with `LD_PRELOAD`. Instruction shares come from Callgrind.
+- Source counts are text searches over `src/`, so treat them as approximate. The generated parser was
+  left out of all but the `map.get(key)!` count. The import cycle was found from
+  static `import` and `export` statements in `src/`, `cli/` and `parser-generator/`.
