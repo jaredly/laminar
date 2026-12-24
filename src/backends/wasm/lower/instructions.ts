@@ -1,0 +1,196 @@
+import type { ConcreteBlock, ConcreteInstruction } from '@/src/concrete-ir/concrete-ir.ts';
+import { drop, op, store } from '../runtime.ts';
+import { call, i32, type Instruction as I } from '../syntax.ts';
+import { lowerCase, lowerThrow, lowerTry } from './branches.ts';
+import { lowerCall } from './calls.ts';
+import { layout, literal, table, tag, text, unit, unsupported } from './module.ts';
+import { bind, endpoint } from './patterns.ts';
+import { clean, defer, ref, value, type FunctionState } from './state.ts';
+import { clone, display, disposer } from './values.ts';
+
+/** The instruction with a given `op`. */
+type Of<Op extends ConcreteInstruction['op']> = Extract<ConcreteInstruction, { op: Op }>;
+
+/** An instruction whose `out` is a value. A trap's is only nominal. */
+type ValueInstruction = Exclude<ConcreteInstruction, { op: 'bind' | 'borrow' | 'trap' }>;
+
+/** Lowers a block and returns its result. */
+export function lowerBlock(f: FunctionState, block: ConcreteBlock): I {
+    for (const i of block.instructions) {
+        if (i.op === 'bind') bind(f, i.pattern, value(f, i.value), f.types.get(i.value)!);
+        else if (i.op === 'borrow') lowerBorrow(f, i);
+        else if (i.op === 'trap') lowerTrap(f, i);
+        else define(f, i);
+    }
+    if (block.diverges) return unit;
+    const result = value(f, block.result);
+    if (f.lensValues.has(block.result) && block.cleanup.length)
+        return defer(f, result, (inner) => clean(inner, block.cleanup));
+    clean(f, block.cleanup);
+    return result;
+}
+
+function lowerBorrow(f: FunctionState, i: Of<'borrow'>): void {
+    const loan = f.low.loans.get(i.loan) ?? unsupported('Missing loan');
+    const lens = value(f, i.lens);
+    if (loan.owners) {
+        f.places.set(loan.place, lens);
+        f.placeTypes.set(loan.place, endpoint(f.low, f.types.get(i.lens)!));
+    }
+    f.loans.set(i.loan, lens);
+}
+
+function lowerTrap(f: FunctionState, i: Of<'trap'>): void {
+    const diagnostics = (f.low.module.traps ??= []);
+    const code = 10 + diagnostics.length;
+    diagnostics.push(i.diagnostic);
+    f.b.trap(code);
+}
+
+/** Lowers an instruction and names its value. A boxed value records its disposer in its header. */
+function define(f: FunctionState, i: ValueInstruction): void {
+    const { low, b } = f;
+    const { id, layout: type } = i.out;
+    f.types.set(id, type);
+    if (i.out.type.tag === 'flow') f.lensValues.add(id);
+    const saved = b.save(lowerInstruction(f, i));
+    if (!f.lensValues.has(id) && layout(low, type).kind !== 'unit')
+        b.emit(store(op('i32.sub', saved, i32(4)), i32(table(low, disposer(low, type)))));
+    f.values.set(id, saved);
+}
+
+function lowerInstruction(f: FunctionState, i: ValueInstruction): I {
+    switch (i.op) {
+        case 'constant':
+            return literal(f.b, i.value);
+        case 'string':
+            return lowerString(f, i);
+        case 'tuple':
+            return f.b.words(i.items.map((v) => value(f, v)));
+        case 'construct':
+            return lowerConstruct(f, i);
+        case 'move':
+            return lowerMove(f, i);
+        case 'scalar-read':
+        case 'copy-read':
+            return call(clone(f.low, i.out.layout), call('lens_get', ref(f, i.slot)));
+        case 'acquire':
+            return f.b.reborrow(ref(f, i.slot));
+        case 'lens-tuple':
+            return lensTuple(f, i.items);
+        case 'lens-construct':
+            return lowerLensConstruct(f, i);
+        case 'swap':
+            return lowerSwap(f, i);
+        case 'give':
+            return lowerGive(f, i);
+        case 'scope':
+            return lowerBlock(f, i.body);
+        case 'aslens':
+            return lowerAsLens(f, i);
+        case 'make-callable':
+            return lowerMakeCallable(f, i);
+        case 'native':
+        case 'invoke':
+            return lowerCall(f, i);
+        case 'case':
+        case 'case-focus':
+            return lowerCase(f, i, lowerBlock);
+        case 'try':
+            return lowerTry(f, i, lowerBlock);
+        case 'throw':
+            return lowerThrow(f, i);
+        // Specialization expands these, so concrete code has none.
+        case 'record':
+        case 'need':
+        case 'inject':
+        case 'supply':
+        case 'widen':
+        case 'variant':
+        case 'lens-variant':
+            break;
+        default:
+            i satisfies never;
+    }
+    return unsupported(`Concrete operation ${i.op}`);
+}
+
+function lowerString(f: FunctionState, i: Of<'string'>): I {
+    const { low, b } = f;
+    let result = text(low, b, i.head);
+    for (const part of i.parts) {
+        const shown = call(display(low, f.types.get(part.value)!), value(f, part.value));
+        result = b.save(call('string_concat', result, shown));
+        result = b.save(call('string_concat', result, text(low, b, part.tail)));
+    }
+    return result;
+}
+
+function lowerConstruct(f: FunctionState, i: Of<'construct'>): I {
+    const inner =
+        i.items.length === 0
+            ? unit
+            : i.items.length === 1
+              ? value(f, i.items[0])
+              : f.b.words(i.items.map((v) => value(f, v)));
+    return call('make_union', i32(tag(f.low, i.name)), inner);
+}
+
+function lowerMove(f: FunctionState, i: Of<'move'>): I {
+    const { b } = f;
+    const lens = ref(f, i.slot);
+    const result = b.save(call('lens_get', lens));
+    b.emit(drop(call('lens_set', lens, unit)));
+    if (!i.slot.path.length) f.placeTypes.delete(i.slot.place);
+    return result;
+}
+
+function lensTuple(f: FunctionState, items: string[]): I {
+    return f.b.lens(1, f.b.words(items.map((v) => value(f, v))), items.length);
+}
+
+function lowerLensConstruct(f: FunctionState, i: Of<'lens-construct'>): I {
+    const payload = i.items.length === 1 ? value(f, i.items[0]) : lensTuple(f, i.items);
+    return f.b.lens(3, payload, tag(f.low, i.name));
+}
+
+function lowerSwap(f: FunctionState, i: Of<'swap'>): I {
+    const { b } = f;
+    const lens = value(f, i.lens);
+    const result = b.save(call('lens_get', lens));
+    b.emit(drop(call('lens_set', lens, value(f, i.value))));
+    b.finish(lens);
+    return result;
+}
+
+function lowerGive(f: FunctionState, i: Of<'give'>): I {
+    const lens = 'loan' in i.from ? f.loans.get(i.from.loan) : f.places.get(i.from.place);
+    return lens ?? unsupported('Missing owned lens');
+}
+
+function lowerAsLens(f: FunctionState, i: Of<'aslens'>): I {
+    const lens = f.b.own(value(f, i.initial));
+    f.places.set(i.backing, lens);
+    f.placeTypes.set(i.backing, f.types.get(i.initial)!);
+    return defer(f, lens, (inner) => {
+        const result = lowerBlock(inner, i.cleanup);
+        inner.b.emit(drop(call(disposer(f.low, i.cleanup.layout), result)));
+    });
+}
+
+function lowerMakeCallable(f: FunctionState, i: Of<'make-callable'>): I {
+    const { low, b } = f;
+    const callable = low.callables.get(i.callable)!;
+    const env = b.words(i.captures.map((c) => value(f, c.value)));
+    return b.words(
+        layout(low, callable.layout).fields.map((field) => {
+            if (field.name === 'environment') return env;
+            if (field.name === 'dispose')
+                return i32(table(low, low.wrappers.get(callable.dispose)!));
+            // A member that never escapes is only called directly; its
+            // indirect-call slots are empty, as in C and Go (0 is null).
+            const entry = callable.entries.find((e) => e.field === field.name);
+            return entry?.wrapper ? i32(table(low, low.wrappers.get(entry.wrapper)!)) : i32(0);
+        }),
+    );
+}

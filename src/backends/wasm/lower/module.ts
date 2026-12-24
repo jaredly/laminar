@@ -1,10 +1,12 @@
 import type {
+    CallableLayout,
     ConcreteABI,
     ConcreteLayout,
     ConcreteProgram,
+    ConcreteWrapper,
 } from '@/src/concrete-ir/concrete-ir.ts';
 import { reportingDescriptors, reportingName } from '@/src/reporting.ts';
-import { decodeLiteral } from '@/src/typed-ir/typed-ir.ts';
+import { decodeLiteral, type IRUnit } from '@/src/typed-ir/typed-ir.ts';
 import { BackendDiagnostic, targetConfig, wasmEncoderVersion } from '@/src/backend/target.ts';
 import { verifyIR } from '@/src/verification.ts';
 import { verifyConcreteProgram } from '@/src/concrete-ir/verify-concrete.ts';
@@ -62,6 +64,10 @@ export type WasmLowering = {
     /** The function name of each concrete code (`code${n}`) and wrapper (`wrapper${n}`). */
     readonly codes: Map<string, string>;
     readonly wrappers: Map<string, string>;
+    readonly wrapperDefinitions: Map<string, ConcreteWrapper>;
+    readonly callables: Map<string, CallableLayout>;
+    /** The loans of every unit. */
+    readonly loans: Map<string, IRUnit['loans'][number]>;
     /** Union case names, sorted. A name's tag is its index here plus one. */
     readonly tagNames: string[];
     readonly descriptors: ReturnType<typeof reportingDescriptors>;
@@ -73,6 +79,8 @@ export type WasmLowering = {
     readonly equalityNames: Map<string, string>;
     readonly displayNames: Map<string, string>;
     readonly disposeNames: Map<string, string>;
+    /** How many `restore` functions there are, which numbers the next one. */
+    restores: number;
     /** The memory bound, in pages. */
     readonly maxPages: number;
     /** Bridge helpers by wire type. Only boundary mode fills it. */
@@ -203,6 +211,13 @@ export function checkOptions(program: ConcreteProgram, options: WasmOptions): nu
     return max;
 }
 
+/** Finds items by id. If several have the same id, the first one is found. */
+function byId<Item extends { id: string }>(items: readonly Item[]): Map<string, Item> {
+    const found = new Map<string, Item>();
+    for (const item of items) if (!found.has(item.id)) found.set(item.id, item);
+    return found;
+}
+
 /**
  * The module before any code: its imports, memory, globals and exports, the additions a platform
  * boundary makes, and the runtime.
@@ -283,6 +298,9 @@ export function startModule(
         abis: new Map(program.abis.map((a) => [a.id, a])),
         codes: new Map(program.code.map((c, n) => [c.id, `code${n}`])),
         wrappers: new Map(program.wrappers.map((w, n) => [w.id, `wrapper${n}`])),
+        wrapperDefinitions: byId(program.wrappers),
+        callables: byId(program.callables),
+        loans: byId(program.semantic.program.units.flatMap((u) => u.loans)),
         tagNames: [
             ...new Set(
                 program.layouts
@@ -297,6 +315,7 @@ export function startModule(
         equalityNames: new Map(),
         displayNames: new Map(),
         disposeNames: new Map(),
+        restores: 0,
         maxPages,
         bridges: new Map(),
         constants: [],

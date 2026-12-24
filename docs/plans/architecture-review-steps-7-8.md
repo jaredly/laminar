@@ -182,6 +182,7 @@ Target layout, in `src/backends/wasm/lower/`:
 | `values.ts` | the printer, copy, equality, display and disposer made for each layout |
 | `natives.ts` | native operations |
 | `wire.ts` | bridge sizes, writers and readers, and the host wrapper |
+| `state.ts` | `FunctionState`, what is known at a point of one function, with slots, cleanup and deferred restores |
 | `patterns.ts` | `bind`, `condition`, `focus`, `endpoint` |
 | `instructions.ts`, `calls.ts`, `branches.ts` | one function per instruction |
 | `functions.ts`, `entries.ts` | code and wrappers; `main`, entry thunks, `reset` and constants |
@@ -211,7 +212,7 @@ Target layout, in `src/backends/wasm/lower/`:
 - Keep the message for an unknown native. A test checks that the table's names match the Wasm imports in
   `runtime-imports.ts`. Step 9 can then derive one from the other.
 
-### Phase 7: one function per instruction (complex)
+### Phase 7: one function per instruction (complex) — complete
 
 - `lowerInstruction` is a switch that calls one function for each `op` and ends in `satisfies never`. Move
   `invoke` and `native` to `calls.ts`, and `case`, `case-focus`, `try` and `throw` to `branches.ts`.
