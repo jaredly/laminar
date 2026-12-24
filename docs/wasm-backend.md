@@ -367,9 +367,12 @@ once, and not at all again.
 
 A function that ends by calling itself is lowered to a loop, as it is on C and Go: the body
 runs inside a loop, and each self call in tail position reassigns the parameters and jumps
-back, so the frame is reused rather than grown. The call must be the last thing the function
-does, with nothing dropped or ended after it, and it must not be a closure that captured
-something or a call through a function value; those stay calls, using stack on each step.
+back, so the frame is reused rather than grown. A jump never comes back, so a self call stays a
+call, using stack on each step, when something observable is due after it: a lens to end that has
+a restoration to run, including one passed as an argument, or an enclosing `try` that may have to
+catch the call's error. Dropping a value is not observable, and this backend frees nothing, so a
+pending drop does not prevent the loop. Calls from a closure that captured something and calls
+through a function value also stay calls.
 Other recursion still uses the engine's call stack. A looped pass reuses the frame but does
 not reclaim the storage an earlier pass allocated, so a very deep loop can still exhaust the
 arena; raising `maxMemoryPages` lifts that ceiling. Long-running allocation-heavy programs can

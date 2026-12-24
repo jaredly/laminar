@@ -10,11 +10,9 @@ import { requireImport } from '@/src/runtime-imports.ts';
 import { BackendDiagnostic, targetConfig, wasmEncoderVersion } from '@/src/backend/target.ts';
 import { verifyConcreteProgram } from '@/src/concrete-ir/verify-concrete.ts';
 import {
-    concreteBlocks,
     type ConcreteABI,
     type ConcreteProgram,
     type ConcreteBlock,
-    type ConcreteCode,
     type ConcreteInstruction,
     type ConcreteLayout,
     type ConcreteWrapper,
@@ -1642,13 +1640,18 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
         lensValues: Set<string>;
         handler: string;
         /**
-         * Set when this function's body is being lowered inside a tail-call loop. `label` is
-         * the loop's branch label, `parameters` the parameter locals (`p1`..) in call order,
-         * and `tail` the output id of the self call that becomes the jump, so only that call is
-         * rewritten and a self call elsewhere stays a call. Absent for a function that makes no
-         * loopable self call.
+         * Lenses that do nothing when they end, so skipping the end cannot be observed: borrows
+         * and owned slots, and lenses built only from those. A parameter counts too, since the
+         * caller ends every lens it passed.
          */
-        tail?: { label: string; parameters: string[]; tail: string };
+        quiet: WeakSet<I>;
+        /**
+         * How a self tail call becomes a jump: `label` is the loop's branch label, `parameters`
+         * the parameter locals (`p1`..) in call order, and `code` the function being lowered.
+         * `jumped` records that a call did, so that the body needs its loop. Absent in a closure
+         * with captures and in a lens cleanup, which keep their calls.
+         */
+        tail?: { code: string; label: string; parameters: string[]; jumped: boolean };
     };
     const contexts: Context[] = [];
     function context(fn: WasmFunction): Context {
@@ -1660,6 +1663,7 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
             types: new Map(),
             placeTypes: new Map(),
             lensValues: new Set(),
+            quiet: new WeakSet(),
             handler: 'exit',
         };
     }
@@ -1739,7 +1743,9 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
     function bind(ctx: Context, p: IRPattern, input: I, id: string): void {
         const b = ctx.b;
         if (p.kind === 'bind') {
-            ctx.places.set(p.slot.place, b.own(input));
+            const slot = b.own(input);
+            ctx.quiet.add(slot);
+            ctx.places.set(p.slot.place, slot);
             ctx.placeTypes.set(p.slot.place, id);
         } else if (p.kind === 'tuple')
             p.items.forEach((p, n) => bind(ctx, p, load(input, n * 4), children(id)[n]));
@@ -1842,28 +1848,56 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
         return ctx.b.reborrow(lens);
     }
     /**
-     * The instructions that turn a self tail call into a jump: reassign each parameter local to
-     * the call's argument, then branch to the loop head. Returns undefined unless `i` is a
-     * direct invoke of the enclosing code, in tail position, with arguments the loop can take.
-     *
-     * A pass of the loop reuses the frame, so a call may not be given anything that points into
-     * it or that it must keep alive past the jump; those stay calls. The arguments are read
-     * before any parameter is replaced, so an argument that is another parameter's own value is
-     * safe to assign last.
+     * Whether skipping this cleanup cannot be observed. Only ending a lens runs program code. A drop
+     * never does: a value that holds an owned lens is linear, so it is consumed rather than dropped.
      */
-    function selfTailJump(ctx: Context, i: ConcreteInstruction): I[] | undefined {
+    function quietCleanup(ctx: Context, c: Cleanup | UnwindStep): boolean {
+        const lens =
+            c.kind === 'release'
+                ? ctx.loans.get(c.loan)
+                : c.kind === 'end'
+                  ? ctx.places.get(c.slot.place)
+                  : c.kind === 'discard' && ctx.lensValues.has(c.value)
+                    ? ctx.values.get(c.value)
+                    : undefined;
+        return lens === undefined || ctx.quiet.has(lens);
+    }
+    /**
+     * The instructions that turn a self call in tail position into a jump: reassign each parameter
+     * local to the call's argument, then branch to the loop head. Returns undefined when `i` must
+     * stay a call. `after` is every cleanup due between the call and the function's return.
+     *
+     * A jump never comes back, so whatever follows the call is skipped. That is allowed only when
+     * skipping it cannot be observed: nothing in `after` may end a lens that has something to restore,
+     * no lens argument may need ending, and no enclosing `try` may have to catch the call's
+     * error. A skipped drop is fine, since this backend frees nothing during a run.
+     *
+     * The arguments are saved in their own locals before any parameter is replaced, so an argument
+     * that is another parameter's value is safe to pass along.
+     */
+    function selfTailJump(
+        ctx: Context,
+        i: Extract<ConcreteInstruction, { op: 'native' | 'invoke' }>,
+        after: readonly Cleanup[],
+    ): I[] | undefined {
         const tail = ctx.tail;
-        if (!tail || i.op !== 'invoke' || i.out.id !== tail.tail) return undefined;
-        // The arguments are evaluated into their own storage before the jump replaces any
-        // parameter, so a plain value is safe to pass along.
+        if (!tail || i.op !== 'invoke' || i.field || i.detached) return undefined;
+        const wrapper = program.wrappers.find((w) => w.id === i.wrapper);
+        if (wrapper?.kind !== 'invoke' || wrapper.code !== tail.code) return undefined;
         const args = i.args.map((v) => value(ctx, v));
         if (args.length !== tail.parameters.length) return undefined;
-        return [
-            ...tail.parameters.flatMap((p, n) => [set(p, args[n]!)]),
-            ins('br', [], tail.label),
-        ];
+        if (ctx.handler !== 'exit' && (abis.get(i.abi)!.error || i.uncaught)) return undefined;
+        if (i.args.some((v, n) => ctx.lensValues.has(v) && !ctx.quiet.has(args[n]!)))
+            return undefined;
+        if (![...after, ...(i.unwind ?? [])].every((c) => quietCleanup(ctx, c))) return undefined;
+        tail.jumped = true;
+        return [...tail.parameters.map((p, n) => set(p, args[n]!)), ins('br', [], tail.label)];
     }
-    function block(ctx: Context, block: ConcreteBlock): I {
+    /**
+     * `after` is given for a block in tail position, and lists the cleanups due between the end of
+     * this block and the function's return.
+     */
+    function block(ctx: Context, block: ConcreteBlock, after?: readonly Cleanup[]): I {
         const b = ctx.b;
         for (const i of block.instructions) {
             if (i.op === 'bind') {
@@ -1892,6 +1926,15 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
             }
             const out = i.out.id,
                 id = i.out.layout!;
+            // The last instruction is in tail position when the block returns its value. One unit
+            // value is as good as another.
+            const rest =
+                after &&
+                i === block.instructions.at(-1) &&
+                (out === block.result ||
+                    (layout(id).kind === 'unit' && layout(block.layout).kind === 'unit'))
+                    ? [...block.cleanup, ...after]
+                    : undefined;
             ctx.types.set(out, id);
             if (i.out.type.tag === 'flow') ctx.lensValues.add(out);
             let result: I;
@@ -1939,9 +1982,11 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
                     break;
                 case 'acquire':
                     result = b.reborrow(ref(ctx, i.slot));
+                    ctx.quiet.add(result);
                     break;
                 case 'lens-tuple':
                     result = b.lens(1, b.words(i.items.map((v) => value(ctx, v))), i.items.length);
+                    if (i.items.every((v) => ctx.quiet.has(value(ctx, v)))) ctx.quiet.add(result);
                     break;
                 case 'lens-construct': {
                     const payload =
@@ -1949,6 +1994,7 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
                             ? value(ctx, i.items[0])
                             : b.lens(1, b.words(i.items.map((v) => value(ctx, v))), i.items.length);
                     result = b.lens(3, payload, tag(i.name));
+                    if (i.items.every((v) => ctx.quiet.has(value(ctx, v)))) ctx.quiet.add(result);
                     break;
                 }
                 case 'swap': {
@@ -1965,7 +2011,7 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
                             : ctx.places.get(i.from.place)) ?? unsupported('Missing owned lens');
                     break;
                 case 'scope':
-                    result = blockLower(ctx, i.body);
+                    result = blockLower(ctx, i.body, rest);
                     break;
                 case 'aslens': {
                     const lens = b.own(value(ctx, i.initial));
@@ -1999,9 +2045,9 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
                 case 'native':
                 case 'invoke': {
                     if (i.detached) unsupported('Detached tasks');
-                    // A self tail call in tail position becomes a jump to the loop head
-                    // instead of a call, so the frame is reused rather than grown.
-                    const tailJump = selfTailJump(ctx, i);
+                    // A self call in tail position becomes a jump to the loop head instead of a
+                    // call, so the frame is reused rather than grown.
+                    const tailJump = rest && selfTailJump(ctx, i, rest);
                     if (tailJump) {
                         b.body.push(...tailJump);
                         result = unit;
@@ -2087,11 +2133,16 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
                         clean(ctx, arm.setup ?? []);
                         if ('place' in arm) {
                             const lens = focus(ctx, arm.pattern, value(ctx, i.value));
+                            ctx.quiet.add(lens);
                             ctx.places.set(arm.place, lens);
                             ctx.loans.set(arm.loan, lens);
                             // The view layout follows the slots in its body; scalar and tuple projections use the same cells.
                         } else bind(ctx, arm.pattern, subject, subjectLayout);
-                        const got = blockLower(ctx, arm.body);
+                        const got = blockLower(
+                            ctx,
+                            arm.body,
+                            rest && [...(arm.restored ?? []), ...rest],
+                        );
                         branch.push(set(joined, got));
                         clean(ctx, arm.restored ?? []);
                         branch.push(ins('br', [], label));
@@ -2115,7 +2166,7 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
                         attempt: I[] = [];
                     ctx.handler = label;
                     b.body = attempt;
-                    attempt.push(set(resultLocal, blockLower(ctx, i.body)));
+                    attempt.push(set(resultLocal, blockLower(ctx, i.body, rest)));
                     b.body = saved;
                     ctx.handler = oldHandler;
                     saved.push({ op: 'block', immediate: label, args: [], then: attempt });
@@ -2127,7 +2178,7 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
                     // each call and would take this error for one of its own. Two statements, since
                     // lowering the handler appends to `handled`.
                     handled.push(globalSet('error', i32(0)));
-                    handled.push(set(resultLocal, blockLower(ctx, i.handler)));
+                    handled.push(set(resultLocal, blockLower(ctx, i.handler, rest)));
                     b.body = saved;
                     saved.push(iff(global('error'), handled));
                     result = get(resultLocal);
@@ -2149,6 +2200,7 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
                     return unsupported(`Concrete operation ${i.op}`);
             }
             const saved = b.save(result);
+            if (ctx.quiet.has(result)) ctx.quiet.add(saved);
             if (!ctx.lensValues.has(out) && layout(id).kind !== 'unit')
                 b.body.push(store(op('i32.sub', saved, i32(4)), i32(table(disposer(id)))));
             ctx.values.set(out, saved);
@@ -2160,39 +2212,6 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
         return result;
     }
     const blockLower = block;
-    /**
-     * The output id of the self call this function makes in tail position, if any, or undefined
-     * when it makes no loopable one. The call must be the last thing the body does, judged on
-     * the lowered block tree with all of its cleanup in place, so a call whose result is used or
-     * followed by a drop stays a call. The body is searched through the blocks a `case`,
-     * `scope`, or `try` holds, since a recursive call sits in an arm.
-     */
-    function tailSelfCall(c: ConcreteCode): string | undefined {
-        if (c.captures.length) return undefined;
-        const selfInvoke = (i: ConcreteInstruction): string | undefined => {
-            if (i.op !== 'invoke' || i.field || i.detached) return undefined;
-            const w = program.wrappers.find((w) => w.id === i.wrapper);
-            return w && w.kind === 'invoke' && w.code === c.id ? i.out.id : undefined;
-        };
-        // A pass of the loop reuses the frame, so nothing may be dropped or ended after the
-        // call: such a call stays a call, using stack on each step. The check is on the block
-        // that ends in the call, not the function body, whose own cleanup runs only when the
-        // base case returns and drops parameters the loop reassigns anyway.
-        const walk = (block: ConcreteBlock): string | undefined => {
-            const instructions = block.instructions;
-            const last = instructions[instructions.length - 1];
-            if (last === undefined) return undefined;
-            const self = selfInvoke(last);
-            if (self !== undefined) return block.cleanup.length ? undefined : self;
-            // The call may sit in an arm of a final `case`, `scope`, or `try`.
-            for (const child of concreteBlocks(last)) {
-                const found = walk(child);
-                if (found !== undefined) return found;
-            }
-            return undefined;
-        };
-        return walk(c.body);
-    }
     /**
      * The functions of constants. Each runs once, when the module is instantiated, and its
      * value lives in a global from then on: the arena is rewound to just past these values, so
@@ -2214,15 +2233,17 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
             ctx = context(fn),
             b = ctx.b;
         module.functions.push(fn);
-        const bindParameters = () =>
-            c.parameters.forEach((p, n) => {
-                if (p.lensPlace) {
-                    ctx.places.set(p.lensPlace, get(`p${n + 1}`));
-                    ctx.placeTypes.set(p.lensPlace, endpoint(p.layout));
-                } else bind(ctx, p.pattern, get(`p${n + 1}`), p.layout);
-            });
-        const selfCall = tailSelfCall(c);
-        if (!selfCall) bindParameters();
+        const outer = b.body,
+            binding: I[] = [];
+        b.body = binding;
+        c.parameters.forEach((p, n) => {
+            const parameter = get(`p${n + 1}`);
+            if (p.lensPlace) {
+                ctx.quiet.add(parameter);
+                ctx.places.set(p.lensPlace, parameter);
+                ctx.placeTypes.set(p.lensPlace, endpoint(p.layout));
+            } else bind(ctx, p.pattern, parameter, p.layout);
+        });
         c.captures.forEach((capture, n) => {
             const captured = b.save(load(get('p0'), n * 4));
             ctx.places.set(
@@ -2237,30 +2258,28 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
             );
         });
         const result = b.local(),
-            inner: I[] = [],
-            outer = b.body;
-        if (selfCall) {
-            // The body runs inside a loop. A self tail call reassigns the parameter locals
-            // and jumps back here; the parameters are bound again on every pass, since a
-            // pass reuses the frame. Only `return` leaves the loop, by falling through.
-            const label = `tail${b.fn.locals.length}`;
+            inner: I[] = [];
+        if (!c.captures.length)
             ctx.tail = {
-                label,
+                code: c.id,
+                label: `tail${b.fn.locals.length}`,
                 parameters: c.parameters.map((_, n) => `p${n + 1}`),
-                tail: selfCall,
+                jumped: false,
             };
-            const loopBody: I[] = [];
-            b.body = loopBody;
-            bindParameters();
-            loopBody.push(set(result, blockLower(ctx, c.body)), ins('br', [], 'exit'));
-            b.body = outer;
-            inner.push({ op: 'loop', args: [], immediate: label, then: loopBody });
-            outer.push({ op: 'block', args: [], immediate: 'exit', then: inner }, get(result));
-            continue;
-        }
         b.body = inner;
-        inner.push(set(result, blockLower(ctx, c.body)));
+        inner.push(set(result, blockLower(ctx, c.body, [])));
         b.body = outer;
+        if (ctx.tail?.jumped) {
+            // A jump reassigns the parameter locals and comes back here. The parameters are bound
+            // again on every pass, since a pass reuses the frame. The base case leaves the loop.
+            const pass = [...binding, ...inner, ins('br', [], 'exit')];
+            inner.splice(0, inner.length, {
+                op: 'loop',
+                args: [],
+                immediate: ctx.tail.label,
+                then: pass,
+            });
+        } else outer.push(...binding);
         outer.push({ op: 'block', args: [], immediate: 'exit', then: inner }, get(result));
     }
     for (const w of program.wrappers) {

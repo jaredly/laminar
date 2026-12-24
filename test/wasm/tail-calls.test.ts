@@ -7,6 +7,7 @@ import { typedProgram } from '../backend/typed-program.ts';
 import { compileConcreteProgram } from '@/src/concrete-ir/lower-concrete.ts';
 import { wasmTarget } from '@/src/backend/target.ts';
 import { checkSource, compileWasmSource } from '../backend/checked-source.ts';
+import { internalOutputBindings } from '../backend/internal-output.ts';
 import { referenceRun } from '../backend/reference-run.ts';
 
 /**
@@ -61,6 +62,22 @@ const programs: Program[] = [
 {countdown(${n})}`,
         expected: () => null,
     },
+    {
+        // The drop of `kept` after the call cannot be observed, so it does not prevent the loop.
+        name: 'a call with a value to drop afterwards',
+        source: (n) => `fn sum(n: Int, acc: Int): Int { let mut kept = [dup(n)]
+    if !n == 0 then acc else sum(n - 1, acc + 1) }
+{sum(${n}, 0)}`,
+        expected: (n) => n,
+    },
+    {
+        name: 'a self call in each of two arms',
+        source: (n) => `fn walk(n: Int, evens: Int): Int {
+    if n == 0 then evens else { if n % 2 == 0 then walk(n - 1, evens + 1) else walk(n - 1, evens) }
+}
+{try { walk(${n}, 0) } catch { _ -> -1 }}`,
+        expected: (n) => n / 2,
+    },
 ];
 
 describe('self tail calls on Wasm', () => {
@@ -90,26 +107,13 @@ describe('self tail calls on Wasm', () => {
     }
 });
 
-/** A call that is not in tail position, or has something to drop after it, stays a call. */
+/** A call that is not in tail position stays a call. */
 describe('self calls that stay calls on Wasm', () => {
     for (const [name, source, expected] of [
         [
             'its result is used',
             dual('fn sum(n) { if n == 0 then 0 else dup(n) + sum(n - 1) }\n{sum(30)}'),
             465,
-        ],
-        [
-            'it has a value to drop afterwards',
-            dual(`type Term := [Num(Int), Named(String, Term)]
-fn strip(term) {
-    match term {
-        Term.Named(_, inner) -> { let owned = inner
-            strip(inner) }
-        other -> other
-    }
-}
-{strip(Term.Named("a", Term.Num(1)))}`),
-            { kind: 'variant', name: 'Num', items: [1] },
         ],
     ] as const)
         it(`keeps a call when ${name}`, () => {
@@ -188,4 +192,100 @@ fn walk(n: Int, log: String): String {
             expect(returned(reference)).toEqual(returned(expected));
             expect(runWasm(compileWasmSource(entry).bytes).results).toEqual([returned(expected)]);
         });
+});
+
+/**
+ * A jump never comes back, so a self call in tail position must stay a call when something that can
+ * be observed is due after it: a lens to end, or an enclosing `try` that must catch its error.
+ */
+describe('what follows a self tail call on Wasm', () => {
+    const lens = `fn held(mut n: Int, s: String) ~{
+    lens final <- n
+    try { print(s) } catch { _ -> () }
+}
+`;
+    const cases: [name: string, source: string, expected: unknown, output: string][] = [
+        [
+            'ends a lens of the function body',
+            `${lens}fn go(n: Int): () {
+    let l = ~held(1, "\${n}")
+    if n == 0 then () else go(n - 1)
+}
+{go(2)}`,
+            null,
+            '0\n1\n2\n',
+        ],
+        [
+            'ends a lens of a block between the body and the call',
+            `${lens}fn go(n: Int): () {
+    if n == 0 then () else {
+        let l = ~held(1, "\${n}")
+        if n == 1 then go(0) else go(n - 1)
+    }
+}
+{go(3)}`,
+            null,
+            '1\n2\n3\n',
+        ],
+        [
+            'ends a lens passed to the call',
+            `${lens}fn go(n: Int, mut ~x: mut ~Int): () {
+    if n == 0 then print("base") else go(n - 1, ~held(1, "\${n}"))
+}
+{ let mut start = 0
+  go(2, ~start) }`,
+            null,
+            'base\n1\n2\n',
+        ],
+        [
+            'catches its error in the enclosing try',
+            `fn go(n: Int): String {
+    if n == 0 then { if true then throw Bad(1) else "none" } else {
+        try { go(n - 1) } catch { Bad(_) -> "caught \${n}" }
+    }
+}
+{try { go(2) } catch { _ -> "escaped" }}`,
+            'caught 1',
+            '',
+        ],
+    ];
+    for (const [name, source, expected, output] of cases)
+        it(name, () => {
+            const options = { serviceBindings: internalOutputBindings() };
+            const entry = checkedEntry(source);
+            const reference = referenceRun(checkSource(entry, options));
+            expect(returned(successfulValue(reference.result))).toEqual(returned(expected));
+            expect(reference.output).toBe(output);
+            const run = runWasm(compileWasmSource(entry, options).bytes);
+            expect(run.results).toEqual([returned(expected)]);
+            expect(run.output).toBe(output);
+        });
+
+    it('still loops when the lens passed on is a plain borrow', () => {
+        const source = (n: number) => `fn go(n: Int, mut ~x: mut ~Int): () {
+    if n == 0 then () else {
+        x := !x + 1
+        go(n - 1, ~x)
+    }
+}
+{ let mut count = 0
+  go(${n}, ~count)
+  count }`;
+        expect(wat(source(small))).toContain('(loop $tail');
+        const compiled = compileWasmSource(checkedEntry(source(large)), { maxMemoryPages: 4096 });
+        expect(runWasm(compiled.bytes).results).toEqual([returned(large)]);
+    });
+
+    it('still loops inside a try when the call cannot throw', () => {
+        const source = `fn go(n: Int): Int {
+    try {
+        if !n == -1 then throw Bad(1) else ()
+        if !n == 0 then 0 else go(n - 1)
+    } catch { Bad(_) -> 1 }
+}
+{go(30)}`;
+        expect(wat(source)).toContain('(loop $tail');
+        const run = runWasm(compileWasmSource(checkedEntry(source)).bytes);
+        expect(run.results).toEqual([returned(0)]);
+    });
 });

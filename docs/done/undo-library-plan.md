@@ -213,8 +213,8 @@ Two things to know:
 
 - Wasm frees nothing during a run. The randomized test needs most of the default 16 MiB, so its Wasm
   version raises the limit.
-- The work also found a [separate bug](../tasks/wasm-looped-call-skips-cleanup.md), still open: a looped
-  self tail call can skip cleanups.
+- The work also found a [separate bug](wasm-looped-call-skips-cleanup.md), fixed
+  afterwards: a looped self tail call could skip cleanups.
 
 ### Phase 5: Todo example and documentation (simple) — complete
 
