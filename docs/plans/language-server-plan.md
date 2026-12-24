@@ -1,18 +1,16 @@
-# Plan: Laminar language server for Zed and the web editor
+# Plan for the Laminar language server in Zed and Vim
 
-Status: proposed. Written 2026-12-01; foundations and scope revised 2026-12-22 for graph-first
-checking, modules, platforms and the playground's checker worker. No language server exists yet.
+The language server is proposed. The first release targets Zed and Vim with a shared local stdio
+server backed by the TypeScript compiler frontend. Update the existing Zed extension to launch
+the server and document a Vim LSP client configuration that uses the same command. Browser integration
+is tracked in the [playground editor follow-up](../tasks/playground-language-server.md).
 
 ## Recommendation
 
-Build a TypeScript language service on top of the existing frontend, expose it through LSP, and run the same server handlers in two environments:
-
-- A local stdio process for Zed, launched by the existing Laminar extension.
-- A Web Worker for the playground, connected to an embedded Monaco editor through an LSP client.
-
-Start with diagnostics, document symbols, hover, and go to definition. Add scope-aware completion, signature help, references, rename, semantic tokens, and inlay hints as the compiler exposes the required information. Formatting and code actions need their own source-editing support. Keep these in the roadmap rather than advertising empty implementations.
-
-Recommend Monaco provisionally: it supplies the editing UI we want, but embedding Monaco alone does not connect an LSP server. Prove the client bridge, worker bundling, and dependency cost before replacing CodeJar. Zed should become useful independently of that decision.
+Start with diagnostics, document symbols, hover, and go to definition in both editors. Add
+scope-aware completion, signature help, references, rename, semantic tokens, and inlay hints as
+the compiler exposes the required information. Formatting and code actions need their own
+source-editing support. Advertise capabilities as they become usable.
 
 ## Current foundations and gaps
 
@@ -22,38 +20,38 @@ The implementation lives in `ts/`; paths below are relative to that repository u
 | --- | --- |
 | [`src/parse.ts`](../../src/parse.ts) | `parseSource` returns valid/invalid top-level items, diagnostics, recovery markers, and a completeness flag. Reuse its bounded recovery for arbitrary editor buffers. |
 | [`src/diagnostics.ts`](../../src/diagnostics.ts) | Structured codes, primary/related spans, and help text already exist. Add an LSP presentation adapter instead of parsing rendered compiler errors. |
-| [`src/module-check.ts`](../../src/module-check.ts) | `analyzeProgram` is the one checking path. It takes a module graph and returns a `CheckedProgram` with diagnostics, interfaces and per-unit analyses, without lowering. This is the entry point for editor analysis. A single file is a one-unit graph. |
+| [`src/module-check.ts`](../../src/module-check.ts) | `analyzeProgram` is the one checking path. It takes a root `SourceUnit` and split options, loads the module graph, and returns a `CheckedProgram` with diagnostics, interfaces and per-unit analyses before lowering. |
 | [`src/module-graph.ts`](../../src/module-graph.ts) | `loadModuleGraph` reads modules through a `ModuleHost`, and `MemoryModuleHost` already exists. Open editor buffers become a host layered over disk. |
 | [`src/frontend/unit-check.ts`](../../src/frontend/unit-check.ts), [`recovery.ts`](../../src/frontend/recovery.ts) | Checks one unit, reports several type errors and marks failed definitions so others still check. Confirm how syntax-damaged items are treated before relying on it for partial results. |
 | [`src/cache-types.ts`](../../src/cache-types.ts) | A `CompileSession` already reuses checked items between checks. Keep one per workspace instead of designing a new cache. |
-| [`src/frontend/doc-comments.ts`](../../src/frontend/doc-comments.ts) | Attaches doc comments to declarations. Use it for hover text. |
+| [`src/frontend/doc-comments.ts`](../../src/frontend/doc-comments.ts) | The graph already stores a documentation index on each module unit. Use it for hover text and completion documentation. |
 | [`src/frontend/check.ts`](../../src/frontend/check.ts), [`infer.ts`](../../src/frontend/infer.ts), and [`elaborated.ts`](../../src/frontend/elaborated.ts) | Schemes, definition/binding IDs, inference state, and elaboration provide useful raw material. There is no complete public editor index of source occurrences, scopes, and types. Add source-level observations at the points where the compiler resolves and checks names. |
 | [`src/frontend/ast.ts`](../../src/frontend/ast.ts) | Many nodes have a start `loc`, but exact end offsets and identifier selection ranges are not uniformly available. Navigation and edits need exact ranges and source provenance through desugaring. |
 | [`src/highlight.ts`](../../src/highlight.ts) | `highlightSource` works without a valid AST or checker. Preserve this fallback while semantic analysis is unavailable. Its grammatical roles are not proof of symbol identity. |
-| [`web/SourceEditor.tsx`](../../web/SourceEditor.tsx) | The CodeJar editor is already its own component, so the editor can be swapped here. |
-| [`web/checker.worker.ts`](../../web/checker.worker.ts) | One long-lived worker checks documents, separately from the workers that run programs. The browser server should extend or replace it, so a document is not checked twice. |
 | Sibling `zed/zed-gleam` | A Laminar extension scaffold already associates `.lm` files and launches `laminar lsp`. It contains a release downloader and completion label code inherited from an older setup. Audit these against the new executable and Laminar syntax. |
-| Sibling `zed/tree-sitter-laminar` | Keep Tree-sitter for Zed's syntax features. Compare it with the current compiler grammar and examples; the LSP is not a replacement for maintaining that grammar. |
+| Sibling `zed/tree-sitter-laminar` | Keep Tree-sitter for Zed's syntax features and use the [editor grammar workflow](../tree-sitter-workflow.md) to check and regenerate the grammar and queries. |
 
 The [parser recovery plan](../done/parser-recovery-plan.md) is the starting contract for damaged syntax. Respect invalid-item boundaries, especially between a signature and its implementation.
 
-A document may belong to an application with a platform. The server must resolve the `app` header, the platform package and imports the way the CLI does, through `src/platform-project.ts`, or every platform file will show false errors.
+A document may belong to an application with a platform. Reuse the CLI's resolution of the
+application root, `app` header, platform package and imports. Extract the resolution and check-only
+work needed from [`src/platform-project.ts`](../../src/platform-project.ts) and its preparation
+path. Keep toolchain probing, lowering, assembly and generated-file writes outside editor analysis.
 
 ## Architecture and boundaries
 
 ```text
-Zed -> stdio JSON-RPC ------------------+
-                                       |
-Web editor -> LSP client -> Web Worker -+-> LSP handlers
-                                              |
-                                      document snapshots
-                                              |
-                                      language service
-                                              |
-                           parser + source index + checker
+Zed extension ──┐
+                ├─> stdio JSON-RPC ─> LSP handlers
+Vim LSP client ─┘                          |
+                                    document snapshots
+                                           |
+                                    language service
+                                           |
+                               parser + source index + checker
 ```
 
-Use Microsoft's `vscode-languageserver` libraries for protocol handling, with their Node and browser entry points, and `vscode-languageserver-textdocument` for document synchronization. Keep runtime-specific imports at the entry points. The [upstream packages](https://github.com/microsoft/vscode-languageserver-node) provide the protocol, JSON-RPC, server, and text-document building blocks. Select and pin compatible stable package versions during implementation.
+Use Microsoft's `vscode-languageserver` libraries for stdio protocol handling and `vscode-languageserver-textdocument` for document synchronization. Keep runtime-specific imports at the entry points. The [upstream packages](https://github.com/microsoft/vscode-languageserver-node) provide the protocol, JSON-RPC, server, and text-document building blocks. Select and pin compatible stable package versions during implementation.
 
 Suggested layout:
 
@@ -67,14 +65,14 @@ src/lsp/
   server.ts          # shared handlers and capability negotiation
   diagnostics.ts     # compiler diagnostics -> LSP diagnostics
   node.ts            # stdio entry; runtime and filesystem access
-  browser.ts         # worker entry; message transport
 cli/lsp.ts           # development launcher, if needed by CLI layout
-web/editor/          # React wrapper, client lifecycle, worker setup
 test/language-service/
 test/lsp/
 ```
 
-These are proposed files. Keep protocol types out of compiler inference, and keep Monaco, React, filesystem, Bun, and Node APIs out of the shared service. Hosts supply configuration and document access. Read files as UTF-8 at the local boundary; the service works on JavaScript strings and source offsets.
+These are proposed files. Keep protocol types out of compiler inference. Hosts supply
+configuration and document access so the shared service can work on JavaScript strings and
+source offsets. Read files as UTF-8 at the local boundary.
 
 ### Analysis result
 
@@ -107,12 +105,15 @@ Within an invalid function, initially provide lexical completion candidates and 
 
 - Support initialization, shutdown/exit, open/change/close, configuration updates, and cancellation. Advertise only implemented capabilities and respect client support for snippets, markdown, related information, edits, hints, and semantic tokens.
 - Begin with full-document synchronization and full reanalysis, then add incremental text synchronization using tested document utilities. Incremental parsing and persistent inference caches are later optimizations driven by measurement.
-- Open buffers are authoritative over disk. A save must not overwrite newer in-memory text. Close clears published diagnostics and releases the document's analysis state.
-- Use canonical URIs without treating all URIs as filesystem paths. Support `file:` locally and a stable virtual URI such as `inmemory://laminar/playground/main.lm` in the browser.
+- Open buffers are authoritative over disk. Keep newer in-memory text on save. Close clears
+  published diagnostics for the buffer and releases its analysis state. Edits to an imported open
+  buffer invalidate dependent results. Recheck those dependents against disk when the import closes.
+- Use canonical URIs without treating all URIs as filesystem paths. The stdio adapter handles `file:` URIs, and the service works with URI identities.
 - Maintain a line-start index. Use zero-based LSP positions with UTF-16 character units, matching JS string offsets; explicitly negotiate/declare the supported encoding. Test CRLF, astral characters, tabs, empty files, and EOF. The compiler's human-facing one-based `locate` output is not the protocol conversion API.
-- Debounce background checking, initially around 100–200 ms, and coalesce edits. Every result and delayed publication must still match the current document version and configuration revision. Never apply old offsets to new text.
-- Cancellation messages alone cannot interrupt a synchronous checker occupying the event loop. Bound parser work immediately; add cooperative checker budgets/yield points or isolate analysis in a replaceable worker when measurements require it. A browser worker restart must rebuild from the latest documents and configuration.
-- Keep stdout exclusively for framed JSON-RPC in the local process; send logs to stderr. Worker messages carry protocol traffic, without stdio framing. Unexpected compiler failures become bounded internal diagnostics/logs and do not kill the session.
+- Debounce background checking, initially around 100–200 ms, and coalesce edits. Publish results
+  only while the document version, dependency snapshots, and configuration revision still match.
+- Cancellation messages alone cannot interrupt a synchronous checker occupying the event loop. Bound parser work immediately; add cooperative checker budgets/yield points or isolate analysis in a replaceable worker when measurements require it. On restart, rebuild analysis from the buffers and configuration resent by the client.
+- Keep stdout exclusively for framed JSON-RPC in the local process; send logs to stderr. Unexpected compiler failures become bounded internal diagnostics/logs and do not kill the session.
 - Start with push diagnostics, including document versions. Preserve compiler codes, primary spans, related locations, and help text. Map diagnostics without spans to an explicit document-level fallback range; do not silently discard them or invent a precise source location.
 
 Use the [LSP specification](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/) as the baseline for synchronization, positions, lifecycle, and capability contracts; newer optional features should remain capability-gated.
@@ -135,7 +136,7 @@ Use the [LSP specification](https://microsoft.github.io/language-server-protocol
 | Formatting | Add a source formatter that preserves comments, strings, significant separators, and semantics. Require idempotence and parse/meaning preservation tests before enabling document formatting; range/on-type formatting follows later. AST pretty-printing that loses comments is insufficient. |
 | Workspace symbols and cross-file operations | Index each file independently first. Add cross-file definition/completion/rename only when compiler module resolution supplies the meaning; never merge all `.lm` files into one global scope. |
 
-Documentation comments need a small shared attachment rule: associate adjacent doc comments with written declarations and builtin metadata, independent of editor. Richer call/type hierarchies, code lenses for tests, and custom ownership visualizations can follow stable core features. Debugging requires a separate debugger protocol/runtime effort; an LSP does not supply it.
+Read declaration descriptions from the existing documentation index. Supply builtin descriptions through shared metadata. Richer call/type hierarchies, code lenses for tests, and custom ownership visualizations can follow stable core features. Debugging requires a separate debugger protocol/runtime effort; an LSP does not supply it.
 
 ## Zed integration
 
@@ -144,52 +145,44 @@ Extend the sibling `zed/zed-gleam` extension rather than starting another extens
 1. Define and test a real launch contract. Prefer `laminar-lsp --stdio` as the standalone distribution command; either update the extension or deliberately support `laminar lsp --stdio` through the compiler CLI. The existing `laminar lsp` invocation is a scaffold, not evidence that the current CLI implements it.
 2. Ship a compiled JS server bundle with a small Node launcher for the first release; use Bun for repository development/tests. Verify the bundle under the supported Node runtime. If runtime installation is troublesome, evaluate Bun standalone binaries with protocol smoke tests per target before choosing them for release.
 3. Resolve an explicit user-configured command first, then an installed server. Add automatic installation only after a real package/release exists. Do not rely on the scaffold's assumed GitHub asset names or substitute a compiler binary with no LSP support.
-4. Update the manifest to the supported Zed schema (`languages` and grammar `rev` in current documentation), audit the pinned extension API, and replace the absolute local grammar URL with a publishable pinned revision for distribution. Keep local grammar loading available for development.
+4. Verify the manifest keys against the supported Zed version, audit the pinned extension API, and replace the absolute local grammar URL with a publishable pinned revision for distribution. Keep local grammar loading available for development.
 5. Audit grammar/query coverage for today's functions, patterns, nominal/structural types, lenses, ownership modes, dependencies, and throws/catch syntax. Keep syntax highlighting, indentation, brackets, and outline useful before the server finishes checking.
 6. Remove or adapt inherited completion-label assumptions. Plain LSP labels/details are sufficient initially. Verify semantic-token and inlay-hint behavior with the supported Zed version/settings; provide setup instructions where opt-in is needed.
 7. Install as a dev extension and exercise opening, editing, navigation, completion, rename, project restart, and server failure/restart. Record exact setup commands and settings in a short integration guide when implemented.
 
-## Web editor and Monaco decision
+## Vim integration
 
-Keep the existing Run/Stop, program input, key handling, examples, output, and mode behavior while replacing only the editing surface. Introduce a controlled editor component with stable document identity and change callbacks. Dispose editors, models, clients, and workers on teardown; preserve cursor/undo state across React renders and avoid recreating the model on each keystroke.
-
-Run a small integration spike before committing to dependencies. The [Monaco language-client documentation](https://github.com/TypeFox/monaco-languageclient/blob/main/docs/introduction.md) describes both worker and WebSocket connections and explains that Monaco needs an LSP bridge. Its bridge also brings a VS Code API compatibility layer, so account for that dependency stack.
-
-Compare two concrete options:
-
-| Option | Tradeoff |
-| --- | --- |
-| Monaco plus `monaco-languageclient` | Preferred if the compatibility stack bundles cleanly and meets the page's load budget. Reuses client lifecycle and broad protocol support. Pin the client, editor/API layer, and worker dependencies as a tested set. |
-| Monaco plus a thin client built from `vscode-jsonrpc` and Monaco providers | Smaller surface to embed, but we own synchronization, capability mapping, cancellation, diagnostics, completion conversions, edits, hints, and lifecycle. Choose only after measuring the full client's cost and scoping that maintenance work. |
-
-Both options must talk to the same LSP handlers; do not create a second browser-only implementation of inference or completion. Keeping CodeJar temporarily is acceptable while the bridge is being evaluated, but matching IDE UI features there would require additional custom work.
-
-The spike must demonstrate diagnostics, hover, completion, and go to definition over a worker connection in both Vite development and production builds. Measure compressed JS size, cold startup, warm query latency, and edit responsiveness. Set an explicit load-budget decision from those measurements rather than guessing a package version or bundle size now. Check the deployed page's worker/CSP constraints and repeated mount/unmount behavior.
-
-Use a worker-local virtual document store; no backend service is required. The playground already has multi-file documents and bundled platforms, supplied through the module host. A remote WebSocket server is a future option for filesystem-dependent workloads, with session isolation and resource limits, rather than a requirement for launch.
-
-Running programs already happens in separate workers. Keep it that way.
-
-[Simpler pure mode](../done/simpler-pure-mode-plan.md) removes the mode pragma and the per-file mode. Do not build mode settings into the server. If pure files need support, pass the compiler's `pure` option for them.
+1. Choose one maintained LSP client that runs in Vim and record the supported Vim and client
+   versions. Include a minimal Vim configuration that detects `.lm` as Laminar, identifies the
+   workspace root, and launches the same stdio command as Zed.
+2. Verify diagnostics, document symbols, hover, and definition on unsaved buffers. Exercise a
+   standalone file and a multi-module platform application started from a nested directory.
+3. Verify completion and safe rename as they land. Check that restarting the server resyncs
+   open buffers and that closing a buffer clears its diagnostics.
 
 ## Delivery sequence and exit criteria
 
 ### 1. Establish source and analysis contracts (complex)
 
 - Add document snapshots/line mapping and precise source ranges/provenance.
-- Drive `analyzeProgram` from an editor module host with open buffers over disk, resolving platforms as the CLI does.
+- Drive `analyzeProgram` with an editor module host that overlays open buffers on disk. Set up
+  application and workspace root resolution and reuse the CLI's platform resolution for check-only
+  analysis.
 - Add initial declaration/occurrence observations and snapshot-owned type rendering.
 - Validate successful and erroneous source against existing compiler diagnostics, including a multi-module platform application.
 
-Exit: a service API can analyze a file without execution, report syntax/type errors, and answer basic declaration/type queries with exact source ranges. A malformed file cannot pass strict compilation through this API.
+**Exit criteria.** The service reports syntax and type errors and answers basic declaration and type
+queries with exact source ranges. Strict compilation still rejects malformed input.
 
-### 2. Deliver the first useful Zed server (complex)
+### 2. Deliver the first useful server for Zed and Vim (complex)
 
 - Implement stdio lifecycle, synchronization, push diagnostics, symbols, hover, and definition.
-- Add the development launcher and update the existing extension to start it reliably.
+- Add the development launcher, wire it into the existing Zed extension, and document a working Vim client configuration.
 - Support unsaved edits, cancellation/version checks, close cleanup, and configuration changes.
 
-Exit: editing a real `.lm` example in Zed gives updating errors, readable types, and correct jumps, including shadowing and forward references. Restarting the server recovers open documents without losing editor text.
+**Exit criteria.** Editing a real `.lm` example in either editor gives live diagnostics, document
+symbols, readable hover types, and correct jumps, including shadowing and forward references.
+Restarting the server recovers open documents with their unsaved text.
 
 ### 3. Complete source indexing and tolerant queries (complex)
 
@@ -197,23 +190,18 @@ Exit: editing a real `.lm` example in Zed gives updating errors, readable types,
 - Add conservative checking of intact units around syntax damage and context extraction for unfinished expressions.
 - Add completion, signature help, references, highlights, and safe rename, in that order.
 
-Exit: completion works while typing a partial name/call/field access; rename changes only the intended binding and refuses captures. An error in one function does not erase trustworthy facts for unrelated definitions.
+**Exit criteria.** Completion works while typing a partial name, call, or field access. Rename
+changes only the intended binding and refuses captures. An error in one function does not erase
+trustworthy facts for unrelated definitions.
 
-### 4. Prove and integrate the browser client (complex)
-
-- Implement the worker entry point and run the Monaco dependency/transport spike.
-- Record the client choice and measurements, then replace the CodeJar surface if the gate passes.
-- Verify shared feature fixtures through stdio and worker transports, and preserve playground execution/input behavior.
-
-Exit: Zed and the web editor agree on diagnostics, types, completions, and navigation for the same source. A static production build works without a language-server backend. The spike can run earlier alongside server development, but migration depends on its results.
-
-### 5. Add polish and distribute (simple)
+### 4. Add polish and distribute (complex)
 
 - Add semantic tokens, configurable hints, documentation, and selected structured code actions.
-- Implement formatting as a dedicated workstream with comment-preservation and semantic checks.
-- Measure and improve scheduling/memory, package the server, finish portable Zed grammar/server installation, and document supported versions/features.
+- Track the comment-preserving formatter separately from desktop distribution.
+- Measure scheduling and memory, package the server, finish portable Zed grammar/server installation, and document supported Zed and Vim versions and features.
 
-Exit: a fresh machine can install the documented server/extension and use it; all advertised features have client coverage, and unsupported requests fail cleanly. Formatting capability is enabled only after its separate acceptance criteria pass.
+**Exit criteria.** A fresh machine can install and use the server in Zed and Vim from the documented
+setup. Verify the features supported by each client and confirm unsupported requests fail cleanly.
 
 ## Validation and performance
 
@@ -224,17 +212,20 @@ Use existing Bun tests for pure service behavior and protocol fixtures for integ
 - Identity/range tests for nested shadowing, closures, borrowed patterns, type annotations, constructors, forward calls, mutual recursion, signature/implementation pairs, and flow-sensitive types before/after mutation or moves.
 - Rename collision/capture rejection, exclusion of strings/comments/unrelated fields, nonoverlapping edits, and stale-version refusal.
 - Protocol initialization/capabilities, document lifecycle, stale result suppression, cancellation, shutdown, and separation of logs from stdout. Exercise the actual spawned executable, not just handler calls.
-- Run shared requests through the browser worker and stdio server. Confirm production bundling imports no Node/Bun APIs into the browser service.
-- Browser checks for model disposal, reconnect/restart, example switching, keyboard shortcuts, focus/input isolation, and undo/redo. Manual Zed smoke checks supplement protocol tests.
-- When compiler internals change, run targeted frontend tests and `bun run typecheck`. When the editor/worker changes, also run `bun run web:build` and the browser integration checks. Record unrelated baseline failures explicitly.
+- Change an imported file in an unsaved buffer and verify the resulting diagnostic updates in
+  its dependents. Close the import and check that analysis uses its on-disk contents again.
+- Smoke-test both clients with the same standalone and multi-module platform fixtures. Check
+  startup, filetype detection, workspace roots, unsaved edits, navigation and restart.
+- When compiler internals change, run targeted frontend tests and `bun run typecheck`. Record
+  unrelated baseline failures explicitly.
 
 Benchmark representative small examples, a large real file, a generated file with hundreds of definitions, and adversarial malformed buffers. Initial goals on a documented development machine: warm hover/definition queries under 50 ms p95 and diagnostics under 250 ms after debounce for typical examples. These are proposed targets, not current measurements. Track cold start, full analysis time, maximum blocked interval, cancellation delay, and retained memory after repeated edits/closes. Introduce caching by dependency unit only once correctness and invalidation rules are covered; include source, policy/configuration, and dependency revisions in cache validity.
 
 ## Decisions and scope limits
 
-- **First release:** diagnostics across an application's modules, navigation within one file, stdio for Zed, worker transport for the playground, and the feature capabilities actually completed.
-- **Chosen direction:** one shared compiler-backed language service; reuse the parser recovery/highlighting work and existing Zed scaffold.
-- **Decision gates:** full Monaco language client versus a thin provider bridge; release runtime/package after launch testing; fine-grained analysis caching after benchmarks.
-- **Separate projects:** cross-file semantic rename, general parser holes, a comment-preserving production formatter (the playground has a basic one in `web/format-source.ts`), and debugger support. These may extend the service later without blocking useful Zed support now.
+- **First release** covers diagnostics across an application's modules, navigation within one file, and a shared stdio launch command for Zed and Vim.
+- **Service** is shared across clients and reuses compiler parser recovery, highlighting and the existing Zed scaffold.
+- **Decisions during implementation** include the supported Vim client, the release runtime and package after launch testing, and fine-grained caching after benchmarks.
+- **Follow-ups** include the [playground editor](../tasks/playground-language-server.md), cross-file semantic rename, general parser holes, a comment-preserving production formatter, and debugger support.
 
 The main implementation risk is losing source identity through transformations or retaining mutable inference state. Make exact ranges, provenance, and snapshot ownership the first milestone so every later IDE feature rests on the same reliable facts.
