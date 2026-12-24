@@ -118,6 +118,11 @@ export type AssemblyTSSection = {
     readonly module: string;
     readonly entry: string;
     readonly operations?: string;
+    /**
+     * ts-browser only: an HTML page inside `module`. The build copies it to `dist/` beside the
+     * compiled entry, so the product can be opened from any static server.
+     */
+    readonly page?: string;
     /** Coordinator-assigned generated binding file, relative to the assembly root. */
     readonly bindings?: string;
     readonly assets: readonly AssemblyAsset[];

@@ -1495,8 +1495,16 @@ The product binds that file through the generated `laminar_generated/host-adapte
 sinks (the ambient canvas target, diagnostics and the balance check), and `index.ts` calls
 `createProgram(hostOperations)` once per entry. The adapter is `abiVersion: 3` and has no
 `assembly.operations` field: the program never imports an operations module, so the adapter's `module` and
-`entry` are the only assembly fields. `host/ts-browser/form.ts`, the form builder, is shared the same way:
+`entry` are the only required assembly fields. `host/ts-browser/form.ts`, the form builder, is shared the same way:
 `index.ts` (`formModel`) and the playground view import it.
+
+A `ts-browser` assembly may also declare `"page"`, an `.html` file inside `module`, for example
+`"assembly": { "module": "host/ts-browser", "entry": "index.ts", "page": "index.html" }`. `tsc` does not
+emit HTML, so the build copies the staged page to `dist/<module>/<page>`, beside the compiled entry, and
+records it in the artifact. The product then opens from any static server. `page` is rejected with
+`assembly/unknown-field` on every other profile. A declared page that is not in `module` fails with
+`assembly/ts-missing-module`, and a name without an `.html` extension fails with `assembly/page-extension`.
+`laminar:default` declares a page that shows the program's output.
 
 Because `module` is the only directory the assembly compiles and stages, every file a `ts-browser` host shares
 with the playground must sit inside that directory, as `operations.ts` and `form.ts` do. A file outside it is

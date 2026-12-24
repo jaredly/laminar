@@ -105,6 +105,60 @@ for (const [target, entry, available] of [
     );
 }
 
+it.skipIf(!Bun.which('node'))(
+    'ships the ts-browser page in dist, the artifact inventory and the assembly cache',
+    () => {
+        const file = app('browser-page', smoke);
+        const destination = join(root, 'browser-page');
+        const cache = join(root, 'browser-page-cache');
+        const build = () =>
+            spawnSync(
+                process.execPath,
+                [
+                    command,
+                    'build',
+                    file,
+                    '--pure',
+                    '--target',
+                    'ts-browser',
+                    '-o',
+                    destination,
+                    ...strict,
+                ],
+                {
+                    encoding: 'utf8',
+                    cwd: root,
+                    env: { ...process.env, LAMINAR_ASSEMBLY_CACHE_DIR: cache },
+                },
+            );
+        const page = (base: string) =>
+            readFileSync(join(base, 'dist/host/ts-browser/index.html'), 'utf8');
+
+        const first = build();
+        expect(first.stderr).toBe('');
+        expect(first.status).toBe(0);
+        expect(first.stdout).toContain('cache miss');
+        const staged = readFileSync(join(destination, 'host/ts-browser/index.html'), 'utf8');
+        expect(page(destination)).toBe(staged);
+        expect(staged).toContain("import { run } from './index.js'");
+        expect(staged).toContain('textContent');
+        expect(staged).not.toContain('innerHTML');
+
+        const description = JSON.parse(readFileSync(join(destination, 'artifact.json'), 'utf8'));
+        expect(description.files).toContainEqual(
+            expect.objectContaining({ path: 'dist/host/ts-browser/index.html', role: 'source' }),
+        );
+
+        // Remove the compiled tree; the cached artifact must restore the page with it.
+        rmSync(join(destination, 'dist'), { recursive: true, force: true });
+        const second = build();
+        expect(second.status).toBe(0);
+        expect(second.stdout).toContain('cache hit');
+        expect(page(destination)).toBe(staged);
+    },
+    120_000,
+);
+
 it('emits linear IR and produces executable JS and direct Wasm modules', async () => {
     const file = app('value-passing', smoke);
     const linear = cli('emit', file, '--pure', '--target', 'linear', ...strict);

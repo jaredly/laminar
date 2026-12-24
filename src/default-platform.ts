@@ -143,7 +143,10 @@ const adapters = {
     'c-native': { symbol: 'app_run', assembly: { sources: ['host/c/main.c'] } },
     'go-native': { symbol: 'Run', assembly: { module: 'host/go' } },
     'ts-node': { symbol: 'run', assembly: { module: 'host/ts-node', entry: 'index.ts' } },
-    'ts-browser': { symbol: 'run', assembly: { module: 'host/ts-browser', entry: 'index.ts' } },
+    'ts-browser': {
+        symbol: 'run',
+        assembly: { module: 'host/ts-browser', entry: 'index.ts', page: 'index.html' },
+    },
     'wasm-direct-node': {
         symbol: 'run',
         operations: wasmConsole,

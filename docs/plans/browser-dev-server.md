@@ -160,7 +160,7 @@ incremental is out of scope.
 
 After phase 3 the command is useful as a live-reload server. Phases 4 to 6 add state-preserving swaps.
 
-### 1. A page in the browser product (simple)
+### 1. A page in the browser product (simple) — done
 
 - Add an optional `page` to the `ts-browser` assembly declaration (`src/boundary/assemble/manifest.ts`):
   an HTML file inside `module`. Reject it on every other profile.

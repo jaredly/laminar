@@ -64,6 +64,7 @@ export const tsBoundaryTarget: BoundaryTarget = {
             module: moduleStage,
             entry: stagedEntry,
             ...(operations ? { operations: joinRelative(moduleStage, operations) } : {}),
+            ...(browser && ts?.page ? { page: joinRelative(moduleStage, ts.page) } : {}),
             bindings: 'laminar_generated/program-bindings.json',
             executable: `dist/${stagedEntry.replace(/\.tsx?$/, '.js')}`,
             assets: shared.assets,
