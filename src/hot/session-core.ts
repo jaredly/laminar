@@ -199,7 +199,7 @@ export type HotSession = {
     reset(): void;
 };
 
-type HostedFingerprints = {
+export type HostedFingerprints = {
     platform: string;
     operations: Map<string, { fingerprint: string; scheme: IRScheme }>;
 };
@@ -298,7 +298,9 @@ type CellPlan = {
 };
 
 /** The hosted operations' scheme fingerprints, matched against the program's imports. */
-function hostedFingerprints(info: HotProgramInfo): HostedFingerprints | undefined {
+export function hostedFingerprints(
+    info: Pick<HotProgramInfo, 'program' | 'platform' | 'hosted'>,
+): HostedFingerprints | undefined {
     const platform = info.hosted?.platform ?? info.platform;
     if (!platform && !info.hosted) return undefined;
     const operations = new Map<string, { fingerprint: string; scheme: IRScheme }>();
@@ -395,19 +397,17 @@ export function definitionDisagreement(
 }
 
 /** Disagreements without those that would read the same as an earlier one. */
-const distinct = (found: HotDisagreement[]): HotDisagreement[] => [
+export const distinct = (found: HotDisagreement[]): HotDisagreement[] => [
     ...new Map(
         found.map((one) => [JSON.stringify([one.kind, one.name, one.oldType, one.newType]), one]),
     ).values(),
 ];
 
 /** A changed platform, or the hosted operations whose schemes changed or that are gone. */
-function hostedDisagreements(
-    current: HotDocument | undefined,
-    candidate: HotDocument,
+export function hostedDisagreements(
+    old: HostedFingerprints | undefined,
+    next: HostedFingerprints | undefined,
 ): HotDisagreement[] {
-    const old = current?.hosted;
-    const next = candidate.hosted;
     if (!old || !next || old.platform !== next.platform) {
         if (old?.platform === next?.platform) return [];
         return [
@@ -639,7 +639,7 @@ export class HotSessionCore implements HotSession {
         const candidate = hotDocument(loaded.info, source, path);
         const disagreements = distinct([
             ...this.#engine.disagreements(candidate),
-            ...hostedDisagreements(this.#document, candidate),
+            ...hostedDisagreements(this.#document?.hosted, candidate.hosted),
         ]);
 
         const old = this.#document?.fingerprints ?? new Map<string, string>();

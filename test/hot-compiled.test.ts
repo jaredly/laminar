@@ -1,0 +1,381 @@
+// `run --hot-reload` of compiled targets: the real CLI runs a program in a temporary directory
+// while the test edits its source (docs/plans/hot-reload-compiled.md). The programs go on when
+// they are given a line, so nothing here depends on how long a build takes. The tests need a
+// compiler: run them with `LAMINAR_EXEC=1` or `LAMINAR_BACKENDS=native`.
+import { afterAll, afterEach, describe, expect, it, setDefaultTimeout } from 'bun:test';
+import { spawn, spawnSync } from 'node:child_process';
+import {
+    cpSync,
+    mkdtempSync,
+    readdirSync,
+    readFileSync,
+    realpathSync,
+    renameSync,
+    rmSync,
+    writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { executionEnabled } from './backend/backends.ts';
+
+const repository = join(import.meta.dir, '..');
+const cli = join(repository, 'cli/laminar.ts');
+const root = realpathSync(mkdtempSync(join(tmpdir(), 'laminar-hot-compiled-')));
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+setDefaultTimeout(120_000);
+
+/** A loop on demo-io with a count that must survive, and a definition in another module. */
+const application = `app { pf: platform "./demo-io" }
+import pf.Console
+import Words
+
+type Seen := {total: Int}
+
+const label = "A"
+
+fn show(seen: Seen): String { "\${label} \${Words.word(seen.total)}" }
+
+fn loop(seen: Seen) {
+    let line = Console.getInput("")
+    if line == "" {
+        Console.print("end \${seen.total}")
+    } else {
+        Console.print("\${line}: \${show(seen)}")
+        loop(Seen.{total: seen.total + 1})
+    }
+}
+
+fn main() { loop(Seen.{total: 0}) }
+`;
+const words = `type Words := {}
+impl Words {
+    fn word(n: Int): String { "one \${n}" }
+}
+`;
+
+/** The text that a stream has given and that no wait has passed yet. */
+class Output {
+    private text = '';
+    private wake: () => void = () => {};
+    private ended = false;
+
+    constructor(stream: NodeJS.ReadableStream) {
+        stream.setEncoding('utf8');
+        stream.on('data', (chunk: string) => {
+            this.text += chunk;
+            this.wake();
+        });
+        stream.on('end', () => {
+            this.ended = true;
+            this.wake();
+        });
+    }
+
+    /** Waits for the text, and gives everything up to its end. */
+    async until(text: string): Promise<string> {
+        for (;;) {
+            const at = this.text.indexOf(text);
+            if (at >= 0) {
+                const passed = this.text.slice(0, at + text.length);
+                this.text = this.text.slice(at + text.length);
+                return passed;
+            }
+            if (this.ended) throw Error(`The output ended without "${text}":\n${this.text}`);
+            await new Promise<void>((resolve) => (this.wake = resolve));
+        }
+    }
+
+    /** What is left once the stream has ended. */
+    async rest(): Promise<string> {
+        while (!this.ended) await new Promise<void>((resolve) => (this.wake = resolve));
+        return this.text;
+    }
+}
+
+const running = new Set<ReturnType<typeof spawn>>();
+afterEach(() => {
+    for (const child of running) child.kill('SIGKILL');
+});
+
+/** A program that runs in a directory of its own, which also gets the harness's build files. */
+class Run {
+    readonly directory = mkdtempSync(join(root, 'run-'));
+    readonly file = join(this.directory, 'app.lm');
+    out!: Output;
+    err!: Output;
+    exited!: Promise<number | null>;
+    private child!: ReturnType<typeof spawn>;
+
+    constructor(files: Record<string, string>) {
+        const platform = join(repository, 'examples/platforms/demo-io');
+        cpSync(platform, join(this.directory, 'demo-io'), { recursive: true });
+        for (const [name, text] of Object.entries(files)) this.write(name, text);
+    }
+
+    start(args: string[]): this {
+        const child = spawn(process.execPath, args, {
+            cwd: this.directory,
+            env: { ...process.env, TMPDIR: this.directory, NO_COLOR: '1' },
+            stdio: ['pipe', 'pipe', 'pipe'],
+        });
+        running.add(child);
+        this.child = child;
+        this.out = new Output(child.stdout);
+        this.err = new Output(child.stderr);
+        this.exited = new Promise((resolve) =>
+            child.on('exit', (code) => {
+                running.delete(child);
+                resolve(code);
+            }),
+        );
+        return this;
+    }
+
+    hot(target: string, ...args: string[]): this {
+        return this.start([cli, 'run', this.file, '--hot-reload', '--target', target, ...args]);
+    }
+
+    /** Replaces a file in one step, as many editors do. */
+    write(name: string, text: string): void {
+        writeFileSync(join(this.directory, `${name}.new`), text);
+        renameSync(join(this.directory, `${name}.new`), join(this.directory, name));
+    }
+
+    edit(name: string, from: string, to: string): void {
+        const text = readFileSync(join(this.directory, name), 'utf8');
+        expect(text).toContain(from);
+        this.write(name, text.replaceAll(from, to));
+    }
+
+    /** Gives the program a line, and gives the line that it answers with. */
+    async say(line: string): Promise<string> {
+        this.child.stdin!.write(`${line}\n`);
+        return (await this.out.until('\n')).trimEnd();
+    }
+
+    /** Ends the program's input. */
+    end(): void {
+        this.child.stdin!.end();
+    }
+
+    kill(signal: NodeJS.Signals): void {
+        this.child.kill(signal);
+    }
+
+    /** What the harness left behind of its builds. */
+    leftovers(): string[] {
+        return readdirSync(this.directory).filter((name) => name.startsWith('laminar-hot-'));
+    }
+}
+
+const applied = 'reload applied';
+const kept = 'kept the running program';
+
+const targets = (['native'] as const).filter((target) => executionEnabled(target));
+
+describe.skipIf(!targets.length || process.platform === 'win32').each(targets)(
+    'hot reload of a %s program',
+    (target) => {
+        it('loads edits of bodies, constants and modules into a running loop', async () => {
+            const run = new Run({ 'app.lm': application, 'Words.lm': words }).hot(target);
+            expect(await run.say('a')).toBe('a: A one 0');
+
+            run.edit('app.lm', '"${label} $', '"${label}! $');
+            expect(await run.err.until(applied)).not.toContain('rejected');
+            expect(await run.err.until('\n')).toContain('changed: show');
+            expect(await run.say('b')).toBe('b: A! one 1');
+
+            run.edit('app.lm', 'label = "A"', 'label = "B"');
+            await run.err.until(applied);
+            expect(await run.say('c')).toBe('c: B! one 2');
+
+            run.edit('Words.lm', '"one', '"two');
+            await run.err.until(applied);
+            expect(await run.say('d')).toBe('d: B! two 3');
+
+            expect(await run.say('')).toBe('end 4');
+            expect(await run.exited).toBe(0);
+            expect(run.leftovers()).toEqual([]);
+            // Nothing was written beside the platform's own sources.
+            expect(readdirSync(join(run.directory, 'demo-io'))).not.toContain('laminar_generated');
+        });
+
+        it('keeps the program when an edit does not compile, and takes the next one', async () => {
+            const run = new Run({ 'app.lm': application, 'Words.lm': words }).hot(target);
+            expect(await run.say('a')).toBe('a: A one 0');
+
+            run.edit('app.lm', 'label = "A"', 'label = 5 +');
+            expect(await run.err.until('app.lm:')).toMatch(/reload rejected:\nparse error/);
+            expect(await run.say('b')).toBe('b: A one 1');
+
+            run.edit('app.lm', 'label = 5 +', 'label = "A"');
+            run.edit('Words.lm', '"one ${n}"', 'n');
+            expect(await run.err.until('Words.lm:')).toMatch(/reload rejected:\ntype error/);
+            expect(await run.say('c')).toBe('c: A one 2');
+
+            run.edit('Words.lm', '{ n }', '{ "good ${n}" }');
+            expect(await run.err.until(applied)).not.toContain('rejected');
+            expect(await run.say('d')).toBe('d: A good 3');
+
+            expect(await run.say('')).toBe('end 4');
+            expect(await run.exited).toBe(0);
+        });
+
+        it('watches a file that a rejected edit has begun to import', async () => {
+            const run = new Run({ 'app.lm': application, 'Words.lm': words }).hot(target);
+            expect(await run.say('a')).toBe('a: A one 0');
+            run.write('More.lm', 'type More := {}\nimpl More {\n    fn more(): String { 5 }\n}\n');
+            const text = application
+                .replace('import Words', 'import Words\nimport More')
+                .replace('"${label}', '"${More.more()}');
+            run.write('app.lm', text);
+            await run.err.until('reload rejected');
+            run.edit('More.lm', '5', '"more"');
+            await run.err.until(applied);
+            expect(await run.say('b')).toBe('b: more one 1');
+            expect(await run.say('')).toBe('end 2');
+            expect(await run.exited).toBe(0);
+        });
+
+        it('says why it cannot take a changed type, and goes on', async () => {
+            const run = new Run({ 'app.lm': application, 'Words.lm': words }).hot(target);
+            expect(await run.say('a')).toBe('a: A one 0');
+
+            // A definition with another type.
+            const retyped = application
+                .replace('show(seen: Seen)', 'show(seen: Seen, extra: Int)')
+                .replace('show(seen)}', 'show(seen, 1)}');
+            run.write('app.lm', retyped);
+            const definition = await run.err.until(kept);
+            expect(definition).toMatch(/\nshow\n {2}prev: .*Seen.*\n {2}new: {2}.*Seen.*Int.*\n/);
+            expect(await run.say('b')).toBe('b: A one 1');
+
+            // A type of the same name that holds something else.
+            const grown = application
+                .replace('{total: Int}', '{total: Int, more: Int}')
+                .replace('{total: 0}', '{total: 0, more: 0}')
+                .replace('seen.total + 1}', 'seen.total + 1, more: 0}');
+            run.write('app.lm', grown);
+            const nominal = await run.err.until(kept);
+            expect(nominal).toContain('\nSeen\n  prev: {total: Int}\n  new:  {more: Int, total');
+            expect(nominal).not.toContain('\nshow\n');
+            expect(await run.say('c')).toBe('c: A one 2');
+
+            // The program that runs is still the one to agree with.
+            run.write('app.lm', application.replace('"A"', '"B"'));
+            await run.err.until(applied);
+            expect(await run.say('d')).toBe('d: B one 3');
+
+            // The host that runs was built with its own platform.
+            const host = join('demo-io', { native: 'host/c/main.c' }[target]);
+            writeFileSync(
+                join(run.directory, host),
+                `${readFileSync(join(run.directory, host), 'utf8')}\n/* edited */\n`,
+            );
+            expect(await run.err.until(kept)).toContain('platform host/');
+            expect(await run.say('')).toBe('end 4');
+            expect(await run.exited).toBe(0);
+        });
+
+        it('runs an application of laminar:default', async () => {
+            // It has no input, so `wait` spins until an edit gives it another number.
+            const source = `const number = 1
+fn wait(last) { if number == last then wait(last) else number }
+fn loop(last, n) {
+    let now = wait(last)
+    Console.print("\${n}: \${now}")
+    if now == 0 then () else loop(now, n + 1)
+}
+fn main() { loop(0, 0) }
+`;
+            const run = new Run({ 'app.lm': source }).hot(target, '--optimize');
+            expect(await run.out.until('\n')).toBe('0: 1\n');
+            run.edit('app.lm', '= 1\n', '= 2\n');
+            expect(await run.out.until('\n')).toBe('1: 2\n');
+            run.edit('app.lm', '= 2\n', '= 0\n');
+            expect(await run.out.until('\n')).toBe('2: 0\n');
+            expect(await run.exited).toBe(0);
+            expect(run.leftovers()).toEqual([]);
+        });
+
+        it('ends with the status of the program', async () => {
+            const failing = application.replace('Console.print("end ${seen.total}")', 'fail(0)');
+            const text = `${failing}\nfn fail(n: Int): () { if 1 / n == 1 then fail(n) else () }\n`;
+            const run = new Run({ 'app.lm': text, 'Words.lm': words });
+            const plain = spawnSync(process.execPath, [cli, 'run', run.file, '--target', target], {
+                input: 'a\n\n',
+                encoding: 'utf8',
+                cwd: run.directory,
+            });
+            run.hot(target);
+            expect(await run.say('a')).toBe('a: A one 0');
+            run.end();
+            expect(await run.exited).toBe(plain.status);
+            expect(plain.status).not.toBe(0);
+            expect(run.leftovers()).toEqual([]);
+        });
+
+        it.each([
+            ['SIGTERM', 143],
+            ['SIGINT', 130],
+        ] as const)('passes on %s, and ends after the program', async (signal, status) => {
+            const run = new Run({ 'app.lm': application, 'Words.lm': words }).hot(target);
+            expect(await run.say('a')).toBe('a: A one 0');
+            run.kill(signal);
+            expect(await run.exited).toBe(status);
+            expect(run.leftovers()).toEqual([]);
+        });
+
+        it('restarts with the edit if that is confirmed, and not otherwise', async () => {
+            const run = new Run({ 'app.lm': application, 'Words.lm': words });
+            // The runner itself, with answers in place of a terminal: first no, then yes.
+            const harness = `
+import { readFileSync } from 'node:fs';
+import { runCompiledHot } from ${JSON.stringify(join(repository, 'src/hot/compiled/runner.ts'))};
+import { compiledHotTarget } from ${JSON.stringify(join(repository, 'src/hot/compiled/targets.ts'))};
+import { prepareProject } from ${JSON.stringify(join(repository, 'src/platform-project.ts'))};
+const [file, target] = process.argv.slice(2);
+const answers = [false, true];
+process.exit(await runCompiledHot({
+    file,
+    source: readFileSync(file, 'utf8'),
+    target: compiledHotTarget(target),
+    prepare: (text, options) => prepareProject({
+        file, text, sourceId: file, target, typeErrors: 'defer', writeGeneratedSources: false, ...options,
+    }),
+    describe: String,
+    async confirm(question) {
+        const answer = answers.shift();
+        process.stderr.write(question + answer + '\\n');
+        return answer;
+    },
+}));
+`;
+            run.write('harness.ts', harness);
+            run.start([join(run.directory, 'harness.ts'), run.file, target]);
+            expect(await run.say('a')).toBe('a: A one 0');
+            const grown = (more: string) =>
+                application
+                    .replace('{total: Int}', '{total: Int, more: Int}')
+                    .replace('{total: 0}', `{total: 0, more: ${more}}`)
+                    .replace('seen.total + 1}', 'seen.total + 1, more: 0}');
+            run.write('app.lm', grown('1'));
+            expect(await run.err.until('Restart and discard state? [y/N] false')).toContain('Seen');
+            await run.err.until(kept);
+            expect(await run.say('b')).toBe('b: A one 1');
+
+            run.write('app.lm', grown('2'));
+            await run.err.until('Restart and discard state? [y/N] true');
+            await run.err.until('restarted the program');
+            expect(await run.say('c')).toBe('c: A one 0');
+
+            // The new program takes edits as the first did.
+            run.edit('Words.lm', '"one', '"two');
+            await run.err.until(applied);
+            expect(await run.say('d')).toBe('d: A two 1');
+            expect(await run.say('')).toBe('end 2');
+            expect(await run.exited).toBe(0);
+            expect(run.leftovers()).toEqual([]);
+        });
+    },
+);

@@ -23,11 +23,26 @@ describe('hot reload CLI flags', () => {
     // Each case starts a CLI process, which loads the compiler before answering.
     setDefaultTimeout(60_000);
 
-    it('refuses an explicit target with no in-process hot support', () => {
-        const result = laminar(['run', example, '--repl', '--target', 'native']);
+    it.each([
+        [
+            '--repl',
+            'native',
+            '--repl runs the program in this process, so it needs --target reference',
+        ],
+        ['--repl', 'go', '--repl runs the program in this process, so it needs --target reference'],
+        ['--hot-reload', 'wasm', '--hot-reload takes --target reference or native, not wasm'],
+        ['--hot-reload', 'go', '--hot-reload does not support --target go yet'],
+    ])('refuses %s with --target %s', (flag, target, message) => {
+        const result = laminar(['run', example, '--pure', flag, '--target', target]);
         expect(result.status).toBe(1);
-        expect(result.stderr).toContain('reference');
-        expect(result.stderr).toContain('native');
+        expect(result.stderr).toContain(message);
+    });
+
+    it('refuses options that a compiled hot run has no use for', () => {
+        const args = ['--hot-reload', '--target', 'native', '--sanitize', '--time', '--optimize'];
+        const result = laminar(['run', example, ...args]);
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain('--hot-reload takes no --sanitize, --time\n');
     });
 
     it('rejects --repl outside run', () => {

@@ -632,6 +632,15 @@ export type PlatformArtifactOptions = {
 export function emitArtifact(project: PreparedPlatformProject, options: PlatformArtifactOptions) {
     const emitted = emitProject(project, options);
     writeInPlaceGeneratedSources(project, emitted);
+    return stageEmission(project, emitted, options);
+}
+
+/** Write an emission of the project, and the host files that it needs, to a directory. */
+export function stageEmission(
+    project: PreparedPlatformProject,
+    emitted: EmittedBoundary,
+    options: Pick<PlatformArtifactOptions, 'destination' | 'cache'>,
+) {
     const target = project.spec.target;
     const result = writeEmittedArtifact(
         emitted,
@@ -666,16 +675,21 @@ export function buildArtifact(project: PreparedPlatformProject, options: Platfor
     return result.value;
 }
 
-/** `run`: products needing an embedding host are refused before anything is built. */
-export function runProject(
-    project: PreparedPlatformProject,
-    options: Partial<PlatformArtifactOptions> & { args?: string[]; inheritStdio?: boolean } = {},
-): { status: number; stdout: string; stderr: string } {
+/** Refuse a product that needs an embedding host, which nothing here can run. */
+export function requireExecutable(project: PreparedPlatformProject): void {
     if (project.product === 'embedded')
         throw failure(
             'embedding-host',
             `Platform ${project.platform.id} produces a library for an external embedding host; use build or emit`,
         );
+}
+
+/** `run`: products needing an embedding host are refused before anything is built. */
+export function runProject(
+    project: PreparedPlatformProject,
+    options: Partial<PlatformArtifactOptions> & { args?: string[]; inheritStdio?: boolean } = {},
+): { status: number; stdout: string; stderr: string } {
+    requireExecutable(project);
     const { args, inheritStdio, ...artifactOptions } = options;
     const temporary = options.destination ? undefined : mkdtempSync(join(tmpdir(), 'laminar-run-'));
     try {

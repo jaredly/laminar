@@ -23,7 +23,7 @@ import { typeIdentifier } from '../src/module-path.ts';
  *                        [--optimize] [--sanitize]
  *   laminar run   <file> [--target native|wasm|go|reference|js|ts] [--optimize] [--sanitize]
  *                        [--ints default|exact] [--time]
- *   laminar run   <file> --hot-reload | --repl [--target reference]
+ *   laminar run   <file> --hot-reload [--target reference|native] | --repl
  *   laminar cache stats [--json] | clear [<store>...]
  *   laminar emit  <file> --target linear|js|ts [-o <path>] [--runtime ./some/runtime.ts] [--ints default|exact]
  *
@@ -111,15 +111,17 @@ const usage = `usage: laminar check <file> [--published]
        laminar run <file> [--target native|wasm|go|reference|js|ts] [--optimize]
        laminar build <file> [--target native|wasm|go|js|ts|ts-browser|wasm-direct-browser] -o <path> [--optimize]
        laminar test <file> [--target reference|native|go] [--filter <text>] [--dependencies]
-       laminar run <file> --hot-reload | --repl [--target reference]
+       laminar run <file> --hot-reload [--target reference|native] [--optimize]
+       laminar run <file> --repl [--target reference]
        laminar lsp [--stdio]          start the editor language server
        laminar cache stats [--json]   what the on-disk stores hold
        laminar cache clear [<store>...]   empty them (build: native C and Go builds; items: checked items)
        --no-cache: check without the on-disk item store ($LAMINAR_CACHE, default node_modules/.cache/laminar)
        --hot-reload re-checks and swaps top-level definitions in the running program;
-       --repl also attaches a terminal REPL. Both are in-process reference runs, with the
-       laminar:default, local:demo-io and local:text-game platform hosts. Compiled C, Go and
-       Wasm targets, and direct Wasm, are not hot-reloadable in the CLI.
+       --repl also attaches a terminal REPL. Both are in-process reference runs by default, with
+       the laminar:default, local:demo-io and local:text-game platform hosts. With --target
+       native, --hot-reload runs the compiled program with any platform, on Linux and macOS;
+       --repl needs reference. Other targets are not hot-reloadable in the CLI.
        applications: files without a header select laminar:default; an app header takes precedence.
            Use Console.print or Console.write with a String; main returns () and is not displayed.
            emit/build use -o <artifact-directory> for assembled targets; direct Wasm and JS use files.
@@ -145,6 +147,24 @@ const usage = `usage: laminar check <file> [--published]
              Syntax and import errors, usage errors, compiler bugs, unsupported backend
              features and exports without a valid signature still fail.
            strict: fail on any type error. \`check\` and \`rejects\` blocks are always strict.`;
+
+/** The target of a hot run. The default is `reference`, the only one with a prompt. */
+function hotReloadTarget(given = 'reference', repl: boolean): 'reference' | 'native' | 'go' {
+    const target = given === 'c' ? 'native' : given;
+    if (repl && target !== 'reference')
+        throw new CompileError(
+            'usage',
+            'usage',
+            `--repl runs the program in this process, so it needs --target reference, not ${target}; --hot-reload without it also takes native`,
+        );
+    if (target !== 'reference' && target !== 'native' && target !== 'go')
+        throw new CompileError(
+            'usage',
+            'usage',
+            `--hot-reload takes --target reference or native, not ${target}`,
+        );
+    return target;
+}
 
 function parseArgs(argv: string[]) {
     const [command, file, ...rest] = argv;
@@ -257,21 +277,25 @@ function parseArgs(argv: string[]) {
     }
     if (!command || !file || !['check', 'emit', 'build', 'run', 'test'].includes(command))
         throw new CompileError('usage', 'usage', usage);
-    // `--repl` is hot reload plus a prompt; both run the reference evaluator in this process.
+    // `--repl` is hot reload plus a prompt. It runs the reference evaluator in this process, as
+    // `--hot-reload` does unless a compiled target is given.
     if (flags.repl) flags.hotReload = true;
+    const hotTarget = flags.hotReload ? hotReloadTarget(flags.target, flags.repl) : undefined;
     if (flags.hotReload) {
         const hot = flags.repl ? '--repl' : '--hot-reload';
         if (command !== 'run')
             throw new CompileError('usage', 'usage', `${hot} needs run\n${usage}`);
+        const inProcess = hotTarget === 'reference';
         const rejected = [
-            flags.optimize && '--optimize',
+            inProcess && flags.optimize && '--optimize',
             flags.sanitize && '--sanitize',
             flags.time && '--time',
-            flags.adapter !== undefined && '--adapter',
+            inProcess && flags.adapter !== undefined && '--adapter',
             flags.platform !== undefined && '--platform',
             flags.output !== undefined && '-o',
-            flags.programArgs.length > 0 && 'program arguments after --',
-            flags.sourceRoot !== undefined && '--source-root',
+            inProcess && flags.programArgs.length > 0 && 'program arguments after --',
+            inProcess && flags.sourceRoot !== undefined && '--source-root',
+            !inProcess && flags.specializeLenses.length > 0 && '--specialize-lenses',
             flags.published && '--published',
             flags.dependencies && '--dependencies',
             flags.filter !== undefined && '--filter',
@@ -311,19 +335,13 @@ function parseArgs(argv: string[]) {
                       : []),
                   ...(command === 'emit' ? ['linear', 'js'] : []),
               ];
-    let target = flags.target ?? (command === 'test' || flags.hotReload ? 'reference' : 'native');
+    let target = hotTarget ?? flags.target ?? (command === 'test' ? 'reference' : 'native');
     if (target === 'c') target = 'native';
     if (!targets.includes(target))
         throw new CompileError(
             'usage',
             'usage',
             `Unknown target ${target}; expected ${targets.join(', ')}`,
-        );
-    if (flags.hotReload && target !== 'reference')
-        throw new CompileError(
-            'usage',
-            'usage',
-            `hot reload runs in-process and supports only --target reference in this landing, not ${target}`,
         );
     if (flags.exports.length && (command !== 'emit' || !flags.header))
         throw new CompileError('usage', 'usage', `--export needs emit and --header\n${usage}`);
@@ -453,6 +471,24 @@ function report(error: CompileError, file: string, argv: string[]): string {
     return error.render(file, { color: !!process.stderr.isTTY && !process.env.NO_COLOR });
 }
 
+/** Any error that a command ends with, as it prints it. */
+function describeError(error: unknown, file: string, argv: string[]): string {
+    if (error instanceof CompileError)
+        return error.stage === 'usage' && !error.sources
+            ? error.message
+            : report(error, file, argv);
+    // A reached trap in process reads as it does from a compiled program.
+    if (error instanceof BackendDiagnostic && error.source) {
+        const { file: at, span } = error.source;
+        return `laminar trap [${error.code}]: ${error.message}\n${at}:${span.start}-${span.end}`;
+    }
+    if (error instanceof BackendDiagnostic)
+        return `${file}: error [${error.code}]: ${error.message}`;
+    if (error instanceof Error && error.name === 'DistributionError')
+        return `${file}: error [${(error as Error & { code: string }).code}]: ${error.message}`;
+    return `${file}: ${(error as Error).message}`;
+}
+
 /**
  * The hot runner mounts the document's own directory, so a document whose imports reach outside
  * it (`../x`, an absolute path) keeps the filesystem-backed checked path.
@@ -480,9 +516,9 @@ async function main(argv: string[]): Promise<number> {
         file = args.file;
         const source = readFileSync(file, 'utf8');
         const canonical = realpathSync(file);
-        // Hot reload and the REPL run the reference evaluator in this process, with a terminal
-        // host; they never build a platform artifact.
-        if (args.repl || args.hotReload) {
+        // The REPL, and hot reload by default, run the reference evaluator in this process, with
+        // a terminal host; they never build a platform artifact.
+        if (args.hotReload && args.target === 'reference') {
             const { runHotCommand } = await import('../src/hot/cli-runner.ts');
             return runHotCommand({
                 file,
@@ -502,11 +538,9 @@ async function main(argv: string[]): Promise<number> {
                 ? localPlatformSelection(args.platform)
                 : undefined;
         const session = args.noCache ? undefined : sessionOf(itemCacheForCommand());
-        const bundled = usesDefaultPlatform(
-            source,
-            !standalone && args.platform === undefined,
-            session?.parse,
-        );
+        const isBundled = (text: string) =>
+            usesDefaultPlatform(text, !standalone && args.platform === undefined, session?.parse);
+        const bundled = isBundled(source);
         const platformApp = bundled || isPlatformApplication(source, session?.parse);
         if (args.adapter && !platformApp)
             throw new CompileError('usage', 'usage', '--adapter needs a platform application');
@@ -595,15 +629,13 @@ async function main(argv: string[]): Promise<number> {
                     pure: args.pure,
                 });
             }
-            const plainRequest: PlatformProjectRequest = {
+            const plainRequest = (text: string): PlatformProjectRequest => ({
                 file,
-                // Test mode ignores top-level expressions entirely: blanks keep offsets, so the
-                // project check never type-checks or runs them.
-                text: args.command === 'test' ? blankExpressions(source) : source,
+                text,
                 sourceId: canonical,
                 target,
                 adapterId: args.adapter,
-                defaultPlatform: bundled,
+                defaultPlatform: isBundled(text),
                 // Plain source checking previously needed no installed target toolchain.
                 resolveTarget: args.command === 'check' ? contractCheckTarget : undefined,
                 sourceRoot: args.sourceRoot,
@@ -613,19 +645,19 @@ async function main(argv: string[]): Promise<number> {
                 optimize: args.optimize,
                 onTypeErrors,
                 session,
-            };
+            });
             // A lockfile beside the application mounts the locked packages (cli/distribution):
             // the installed tree is re-verified against the lock before anything is checked.
             const locked = existsSync(join(dirname(canonical), 'laminar.lock.json'))
                 ? await import('./distribution/index.ts')
                 : undefined;
             const resolution = locked?.loadResolution(dirname(canonical));
-            const request = resolution
-                ? locked!.lockedRequest(resolution, plainRequest)
-                : plainRequest;
-            const prepare = (r: PlatformProjectRequest) => {
+            const prepare = (text: string, options: Partial<PlatformProjectRequest> = {}) => {
+                const plain = { ...plainRequest(text), ...options };
                 try {
-                    const prepared = prepareProject(r);
+                    const prepared = prepareProject(
+                        resolution ? locked!.lockedRequest(resolution, plain) : plain,
+                    );
                     return resolution ? locked!.withDistribution(prepared, resolution) : prepared;
                 } catch (error) {
                     throw resolution && error instanceof CompileError
@@ -633,7 +665,23 @@ async function main(argv: string[]): Promise<number> {
                         : error;
                 }
             };
-            const project = prepare(request);
+            if (args.hotReload) {
+                const { runCompiledHot } = await import('../src/hot/compiled/runner.ts');
+                const { compiledHotTarget } = await import('../src/hot/compiled/targets.ts');
+                return await runCompiledHot({
+                    file,
+                    source,
+                    target: compiledHotTarget(args.target as 'native' | 'go', args),
+                    optimize: args.optimize,
+                    args: args.programArgs,
+                    prepare: (text, options) =>
+                        prepare(text, { ...options, writeGeneratedSources: false }),
+                    describe: (error) => describeError(error, file, argv),
+                });
+            }
+            // Test mode ignores top-level expressions entirely: blanks keep offsets, so the
+            // project check never type-checks or runs them.
+            const project = prepare(args.command === 'test' ? blankExpressions(source) : source);
             if (args.command === 'test') {
                 const split = {
                     ...project.moduleOptions,
@@ -769,6 +817,12 @@ async function main(argv: string[]): Promise<number> {
             return 0;
         }
         if (platformApp) return await runPlatformCommand();
+        if (args.hotReload)
+            throw new CompileError(
+                'usage',
+                'usage',
+                `--hot-reload --target ${args.target} needs an application`,
+            );
         if (args.target === 'ts-browser' || args.target === 'wasm-direct-browser')
             throw new CompileError(
                 'usage',
@@ -981,21 +1035,7 @@ async function main(argv: string[]): Promise<number> {
             });
         });
     } catch (error) {
-        if (error instanceof CompileError && error.stage === 'usage' && !error.sources)
-            console.error(error.message);
-        else if (error instanceof CompileError) console.error(report(error, file, argv));
-        else if (error instanceof BackendDiagnostic && error.source)
-            // A reached trap in process reads as it does from a compiled program.
-            console.error(
-                `laminar trap [${error.code}]: ${error.message}\n${error.source.file}:${error.source.span.start}-${error.source.span.end}`,
-            );
-        else if (error instanceof BackendDiagnostic)
-            console.error(`${file}: error [${error.code}]: ${error.message}`);
-        else if (error instanceof Error && error.name === 'DistributionError')
-            console.error(
-                `${file}: error [${(error as Error & { code: string }).code}]: ${error.message}`,
-            );
-        else console.error(`${file}: ${(error as Error).message}`);
+        console.error(describeError(error, file, argv));
         return 1;
     }
 }

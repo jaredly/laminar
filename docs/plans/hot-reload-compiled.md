@@ -94,14 +94,18 @@ items 2 and 3 of [hot reload next steps](../tasks/hot-reload-next-steps.md) and 
   check that an in-flight tail loop, a stored function value and a constant take the new code
   while a loop's local survives; no-hot output is unchanged.
 
-### 2. Harness and CLI, driving C (complex)
+### 2. Harness and CLI, driving C (complex) — complete
 
-- `src/hot/compiled/`: `target.ts` (`CompiledHotTarget`: `buildHost(emitted, dir)`,
-  `buildModule(emitted, version, dir)`), `c.ts`, `agreement.ts`, `runner.ts`. Projects come from
-  `prepareProject(... writeGeneratedSources: false)`; staging from `emitArtifact`; compile commands
-  reuse the assembly driver's flag, environment and toolchain helpers (export them).
+- `src/hot/compiled/`: `target.ts` (`CompiledHotTarget`: `buildHost(emitted, directory)`,
+  `buildModule(emitted, {host, directory})`, where `host` is where the running host is staged and
+  `directory` a new one inside it), `targets.ts` (which targets there are; it refuses Go until
+  phase 3), `c.ts`, `agreement.ts`, `runner.ts`, `child.ts`, `watch.ts`, `terminal.ts` and
+  `signals.ts`. Projects come from `prepareProject(... writeGeneratedSources: false)`; staging
+  from `stageEmission`, which `emitArtifact` uses too; compile commands reuse the assembly
+  driver's flag, environment and toolchain helpers.
 - Poll the mtimes of every on-disk source in the checked module graph (so imported modules reload
-  too) each 250 ms. A build or check failure keeps the program running.
+  too), and of the platform's files, each 250 ms. A rejected edit adds the files it names. A
+  build or check failure keeps the program running.
 - stdio of the child is `inherit` ×3 plus the channel. Exit with the child's status; forward
   SIGINT/SIGTERM; remove the build directory at the end.
 - `cli/laminar.ts`: allow `--hot-reload` with `native`/`go`; `--repl` with them stays refused,
@@ -136,4 +140,8 @@ items 2 and 3 of [hot reload next steps](../tasks/hot-reload-next-steps.md) and 
 - Old modules are never unloaded; memory grows by one module per swap.
 - A constant whose builder traps ends the program at load, as it does at startup.
 - C random state restarts on swap (it is a function-local static).
+- An edit that imports a file which does not exist yet is rejected, and is tried again when a
+  watched file is saved, not when the missing one appears.
+- SIGINT sent to the harness alone, while a terminal with Ctrl-C enabled runs a program that
+  handles SIGINT itself, is taken for Ctrl-C and not passed on. SIGTERM always is.
 - Go needs cgo and a C compiler in hot mode, and the same Go toolchain for the whole session.
