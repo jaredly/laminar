@@ -136,12 +136,27 @@ What changed from the design above:
 - The statement bit of a handle is public (`SQLITE_PART_STMT_BIT`), because the repl's `!wrongkind` command
   forges a handle with it.
 
-### Phase 3: split `sqlite`'s ts-node host (simple)
+### Phase 3: split `sqlite`'s ts-node host (simple) — done
 
 - Create `sqlite_part.ts` and `sqlite_open.ts` with the same division and lifecycle. `host.ts` stays the
   manifest's `operations` module and re-exports both.
 - Update the matching test edits, and the check that every manifest symbol is exported: it reads
   `host.ts` as text and will not see `export * from`.
+
+What changed from the design above:
+
+- `sqlite_part.ts` is written to be copied unchanged into `sqlite-repl` (phase 4). Its exports are the 22
+  shared operations, `loadSqlite`, the host-side `openDatabase`, `closeDatabase`, `lend` and `unlend` (with
+  the repl's return values), and `connect`, `misuse`, `count`, `entryEnd` and `destroy`. `connect` and
+  `misuse` exist so that `sqlite_open.ts` can build `Db.open` and `Db.close` from the part; `host.ts`
+  re-exports them as well, and no manifest entry names them.
+- The ts-node `state` object is gone. `driver.ts` takes its leak counts from `entryEnd(fatal)` and then
+  calls `destroy()`.
+- `Db.close` now reports `Misuse` "connection in use" for a database an entry holds, as the C adapter
+  already does. The ts-node adapter used to close it. No test pins that case, and no test in the sqlite
+  shards reaches it. It can only arise from a dishonest host, which the sqlite-repl binds and this
+  platform does not. The change is confined to that case.
+- `sqlite_part.ts` declares only the `process` members it uses.
 
 ### Phase 4: move `sqlite-repl` onto the part (complex)
 

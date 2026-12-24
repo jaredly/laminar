@@ -295,20 +295,28 @@ describe('contract and layout', () => {
         expect(Object.keys(adapterManifest('ts-node').operations)).toEqual(operations);
         const sources: string[] = adapterManifest('c-native').assembly.sources;
         const c = sources.map((path) => readFileSync(join(platformDir, path), 'utf8'));
-        const ts = readFileSync(join(platformDir, 'host/ts/host.ts'), 'utf8');
+        // The ts-node operations are in three files. `host.ts` re-exports the other two, so a
+        // symbol must be defined in exactly one of the three.
+        const ts = ['host.ts', 'sqlite_part.ts', 'sqlite_open.ts'].map((name) =>
+            readFileSync(join(platformDir, 'host/ts', name), 'utf8'),
+        );
+        expect(ts[0]).toContain("export * from './sqlite_part.js';");
+        expect(ts[0]).toContain("export * from './sqlite_open.js';");
         for (const operation of operations) {
             // C: one source defines the symbol, and the same source puts it in the host table (as
-            // an initializer in the shell, by assignment in a part's bind function); ts-node: a missing export is only `f is not a function` at the first call
-            // (stage-0 finding F5), so it is checked here.
+            // an initializer in the shell, by assignment in a part's bind function).
+            // ts-node: a missing export is only `f is not a function` at the first call (stage-0
+            // finding F5), so it is checked here.
             const symbol = adapterManifest('c-native').operations[operation];
             const defining = c.filter((text) => text.includes(`static lm_status ${symbol}(`));
             expect([symbol, defining.length]).toEqual([symbol, 1]);
             expect(defining[0]).toMatch(new RegExp(`(\\.|->)${symbol} = ${symbol}\\b`));
-            expect(ts).toMatch(
-                new RegExp(
-                    `export (function|const) ${adapterManifest('ts-node').operations[operation]}\\b`,
-                ),
-            );
+            const tsSymbol = adapterManifest('ts-node').operations[operation];
+            const definition = new RegExp(`export (function|const) ${tsSymbol}\\b`);
+            expect([tsSymbol, ts.filter((text) => definition.test(text)).length]).toEqual([
+                tsSymbol,
+                1,
+            ]);
         }
     });
 
@@ -675,7 +683,7 @@ function addUnsafeOperations(w: Workspace): void {
     );
     edit(
         w,
-        'host/ts/host.ts',
+        'host/ts/sqlite_part.ts',
         'export function finalize(',
         `export function releaseStatement(handle: bigint): null {
     const s = findStmt(handle);
@@ -684,9 +692,13 @@ function addUnsafeOperations(w: Workspace): void {
     return null;
 }
 
-export const shut = (handle: bigint): null => close(handle);
-
 export function finalize(`,
+    );
+    edit(
+        w,
+        'host/ts/sqlite_open.ts',
+        'export function close(',
+        'export const shut = (handle: bigint): null => close(handle);\n\nexport function close(',
     );
 }
 
@@ -700,7 +712,7 @@ function forgetStatementRelease(w: Workspace): void {
     );
     edit(
         w,
-        'host/ts/host.ts',
+        'host/ts/sqlite_part.ts',
         "    if (!s) return fatal('finalize: stale statement handle');\n    release(s);",
         "    if (!s) return fatal('finalize: stale statement handle');",
     );
@@ -713,7 +725,12 @@ function forgetDatabaseClose(w: Workspace): void {
         '    release_db(d);\n    return outstanding;\n',
         '    return outstanding;\n',
     );
-    edit(w, 'host/ts/host.ts', '    slot.live = false;\n    guarded(() => slot.db.close());\n', '');
+    edit(
+        w,
+        'host/ts/sqlite_part.ts',
+        '    slot.live = false;\n    try {\n        slot.db.close();\n    } catch {\n        // already unusable; the handle is released either way\n    }\n',
+        '',
+    );
 }
 
 type Dishonest = {
@@ -1032,10 +1049,34 @@ describe('what invalidates a build', () => {
                 edit(
                     w,
                     'host/ts/host.ts',
+                    'export function line(',
+                    '// edited\nexport function line(',
+                ),
+            'host/ts/host.ts',
+        ],
+        [
+            'the ts-node part',
+            'ts',
+            (w) =>
+                edit(
+                    w,
+                    'host/ts/sqlite_part.ts',
                     'const TAG = 1n << 63n;',
                     '// edited\nconst TAG = 1n << 63n;',
                 ),
-            'host/ts/host.ts',
+            'host/ts/sqlite_part.ts',
+        ],
+        [
+            'the ts-node code for Db.open',
+            'ts',
+            (w) =>
+                edit(
+                    w,
+                    'host/ts/sqlite_open.ts',
+                    'export function open(',
+                    '// edited\nexport function open(',
+                ),
+            'host/ts/sqlite_open.ts',
         ],
         [
             'the ts-node driver',
@@ -1113,7 +1154,7 @@ describe('what invalidates a build', () => {
 //     Db.lm                  hosted busyTimeout :: (~Db, Int) ={Error, !Sql.Write}> ()
 //     platform.json          one operation per adapter
 //     host/c/sqlite_part.c   host_db_busy_timeout (sqlite3_busy_timeout)
-//     host/ts/host.ts        busyTimeout (PRAGMA busy_timeout)
+//     host/ts/sqlite_part.ts busyTimeout (PRAGMA busy_timeout)
 //
 // Nothing else changes: not the contract, the driver, the entry wrapper or any compiler file.
 // The extended platform is then built and run with the compiler of the commit that opened phase
@@ -1158,7 +1199,7 @@ function addBusyTimeout(w: Workspace): void {
     );
     edit(
         w,
-        'host/ts/host.ts',
+        'host/ts/sqlite_part.ts',
         '// ---- Stmt ---',
         `export function busyTimeout(handle: bigint, milliseconds: number): null {
     const found = findDb(handle);
@@ -1241,7 +1282,7 @@ describe('adding Db.busyTimeout needs declarations and adapter edits only', () =
         expect(changed.sort()).toEqual([
             'Db.lm',
             'host/c/sqlite_part.c',
-            'host/ts/host.ts',
+            'host/ts/sqlite_part.ts',
             'platform.json',
         ]);
         const [old, now] = [
