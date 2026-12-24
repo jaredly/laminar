@@ -768,9 +768,12 @@ export class Checker {
                     `Type ${node.name.text} holds a linear value, so it must be declared \`type linear ${node.name.text}\``,
                 );
         }
-        const declarations = [...inferencer.declarations].filter(
-            ([key, spot]) => this.declaredAt.get(key) !== spot,
-        );
+        // Only `reserveType` declares names, and only the group's own: so only its names can have changed.
+        const declarations = nodes.flatMap((node): [string, Spot][] => {
+            const key = `type ${node.name.text}`;
+            const spot = inferencer.declarations.get(key);
+            return spot === undefined || spot === this.declaredAt.get(key) ? [] : [[key, spot]];
+        });
         this.declaredAt = inferencer.declarations;
         this.installGroup(definitions, constructors, capabilities);
         return {

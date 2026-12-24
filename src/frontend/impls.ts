@@ -1261,8 +1261,14 @@ function replaceIds<T>(value: T, placeholders: ReadonlyMap<string, string>): T {
  * resolved in the scope it is declared in. Its parameters hide any type of their names.
  */
 export function resolveDecl(declared: TypeDecl, full: string, types: Scope['types']): TypeDecl {
-    const visible = new Map(types);
-    for (const param of declared.args ?? []) visible.delete(param.text);
+    // A copy only when a parameter hides a name: the scope is read, never written, and copying it
+    // for every declaration makes a file of types quadratic.
+    let visible: Scope['types'] = types;
+    if (declared.args?.length) {
+        const hiding = new Map(types);
+        for (const param of declared.args) hiding.delete(param.text);
+        visible = hiding;
+    }
     const name = { ...declared.name, text: full };
     return declared.type === 'nominal'
         ? { ...declared, name, backing: resolveType(declared.backing, visible) }
