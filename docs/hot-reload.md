@@ -167,7 +167,7 @@ definition: each version is the whole program.
 
 ### Options, output and exit status
 
-- Accepted with `--target native` or `go`: `--optimize`, `--source-root`, and program arguments
+- Accepted with `--target native` or `go`: `--optimize`, `--adapter`, `--source-root`, and program arguments
   after `--`.
 - Refused with a compiled target: `--repl`, `--sanitize`, `--time`, `--platform`, `-o`,
   `--specialize-lenses`, `--ints`, `--runtime`, `--export`, `--concrete`, `--published`,
