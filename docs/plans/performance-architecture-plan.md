@@ -389,7 +389,48 @@ equal types are the same frozen object.
 
 Compare lowered programs, diagnostics and emitted output with the baseline; they must be identical.
 
-**Result.** _Pending._
+**Result.** Complete, except for imports. `src/core/intern.ts` holds the table. A type's id, its `typeKey` and
+its form without effects are kept beside it. The table has two generations of 32,768 types: when the young
+one fills up it becomes the old one, and what the old one had that was not asked for since is let go. So the
+same object always means the same type, but different objects may be equal.
+
+- Types are interned where the checker finishes an elaboration, in one walk that replaces
+  `structuredClone` and `freezeTree`. It converts each solver type once instead of at every place state.
+  Lowered units get their types from there. The types that lowering builds itself are not interned.
+- `clonePlain` stops at interned types, and constant folding uses it too. `detachWithoutEffects` replaces
+  `eraseEffects` and four `structuredClone`s in the specializer. `canonicalElaboration` renames each type once.
+- An object with a type's `tag` is taken for a type, except in literals and constant values, which have tags
+  of their own.
+
+Against the branch with phases 1–5, 7 and 8, verification off, interleaved runs. The machine was mostly quiet,
+but a stage still varies by 10–20% between runs. Warm medians in ms:
+
+| Stage | `flow.lm` before | after | tea-ui form before | after |
+| --- | ---: | ---: | ---: | ---: |
+| check | 271 | 235 | 1,385 | 1,269 |
+| lower | 10.3 | 9.8 | 199 | 202 |
+| optimize | 18.7 | 7.7 | 184 | 97 |
+| emit TS | 13.1 | 11.5 | 140 | 149 |
+| emit Wasm | 70.9 | 50.1 | 911 | 643 |
+
+Optimize and Wasm are clear gains. Check is a small one. Lower and TS do not change beyond the noise.
+
+| Type objects kept (elaborations, lowered and optimized units) | Before | After |
+| --- | ---: | ---: |
+| `flow.lm` | 14,702 | 777 |
+| tea-ui form | 184,857 | 8,849 |
+
+**Declined: imported schemes.** Interning them in `importScheme` and `lowerTypedProgram` made a warm recheck of
+the form about 45 ms slower (232 to 278 ms), since every check imports them all again. Without it a recheck is
+as fast as before (minimum 197 and 200 ms). **Left to phase 13:** decoded items, whose types are not interned.
+
+Two tests changed. The optimizer's independence test now lets input and output share interned types, and
+nothing else. The changing-recursion test copies a type before it edits it.
+
+Diagnostics, elaborations, lowered and optimized IR, and emitted C, Go, TS and Wasm were identical to `ce2b728`
+over every `.lm` and `.fl` program and the whole emit snapshot. That was before imports were declined and the
+later phases merged. The final code was compared with the merged branch on a sample: one shard in twelve of the
+snapshot, and 114 IR rows. Both were identical.
 
 ## Phase 13 — Intern types in the item codec, specialization and layouts (complex) [item 11]
 

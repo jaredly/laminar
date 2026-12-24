@@ -22,7 +22,6 @@ import { freezeTree, semanticRecord, semanticUnion } from '../frontend/elaborate
 import { builtinTypes, preludeConstructors } from '../frontend/builtins.ts';
 import { BackendDiagnostic } from '../backend/target.ts';
 import { importScheme } from '../core/ir-scheme.ts';
-import { detachInterned } from '../core/intern.ts';
 import type { LoweringMemo } from '../cache-types.ts';
 
 // `importScheme` lives in core; re-exported here so existing import sites keep working.
@@ -1774,7 +1773,7 @@ export function lowerTypedProgram(
         schemaVersion: 1,
         phase: 'checked',
         ...(nominalTypes ? { nominalTypes: structuredClone(nominalTypes) } : {}),
-        imports: detachInterned(imports),
+        imports: structuredClone(imports),
         // Units are frozen and share only frozen (elaboration) or freshly built data, so they
         // need no detaching clone. The array itself is fresh so wrappers can be installed.
         units: definitions.map((e) => (lower ? lower(e) : lowerTypedUnit(e, imports))),
