@@ -133,13 +133,13 @@ impl Schema {
         match entries {
             [] -> Lookup.Missing
             [(k, value), ...rest] -> {
-                if k == key then {
+                if k == key {
                     match lookup(key, rest) {
                         Lookup.Missing -> Lookup.Found(value)
                         Lookup.Found(_) -> Lookup.Duplicated
                         Lookup.Duplicated -> Lookup.Duplicated
                     }
-                } else lookup(key, rest)
+                } else { lookup(key, rest) }
             }
         }
     }
@@ -147,7 +147,7 @@ impl Schema {
     fn knownKey(key: String, fields: List(Field)): Bool {
         match fields {
             [] -> false
-            [field, ...rest] -> if field.key == key then true else knownKey(key, rest)
+            [field, ...rest] -> if field.key == key { true } else { knownKey(key, rest) }
         }
     }
 
@@ -155,7 +155,7 @@ impl Schema {
         match fields {
             [] -> Option.None
             [field, ...rest] -> {
-                if field.key == key then Option.Some(field) else findField(key, rest)
+                if field.key == key { Option.Some(field) } else { findField(key, rest) }
             }
         }
     }
@@ -169,7 +169,7 @@ impl Schema {
         match entries {
             [] -> []
             [(key, _), ...rest] -> {
-                if knownKey(key, fields) then { unknownErrors(fields, path, rest) } else {
+                if knownKey(key, fields) { unknownErrors(fields, path, rest) } else {
                     [
                         error(child(path, key), "unknown", "no such field"),
                         ...unknownErrors(fields, path, rest),

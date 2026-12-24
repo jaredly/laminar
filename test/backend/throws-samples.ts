@@ -15,7 +15,7 @@ export const throwsSamples: { name: string; source: string }[] = [
 
 someFn :: (Int) ={HttpError}> Int
 fn someFn(input) {
-    if input < 12 then throw NotFound(23) else ()
+    if input < 12 { throw NotFound(23) } else { () }
     15
 }
 
@@ -33,7 +33,7 @@ fn fetch(input) {
     {
         name: 'a partial catch passes the rest through two layers',
         source: dual(`fn fail(n) {
-    if n < 1 then throw A(10) else if n < 2 then throw B("two") else if n < 3 then throw C else n * 1
+    if n < 1 { throw A(10) } else if n < 2 { throw B("two") } else if n < 3 { throw C } else { n * 1 }
 }
 fn middle(n) {
     try {
@@ -56,7 +56,7 @@ fn outer(n) {
     {
         name: 'a rest arm rethrows, and an arm throws',
         source: dual(`fn fail(n) {
-    if n < 1 then throw A else if n < 2 then throw B(1) else n * 1
+    if n < 1 { throw A } else if n < 2 { throw B(1) } else { n * 1 }
 }
 fn again(n) {
     try { fail(n) } catch {
@@ -97,7 +97,7 @@ fn run(n) {
 fn deep(stop) {
     let a = ~noisy("a", 1)
     let b = ~noisy("b", 2)
-    if stop then throw Stop else ()
+    if stop { throw Stop } else { () }
     a := 10
     b := 20
     ()
@@ -123,7 +123,7 @@ fn run(stop) {
         name: 'writes made before a throw stay',
         source: dual(`fn store(mut ~v, n) {
     v[0] := n + 0
-    if n > 5 then throw Big(n) else ()
+    if n > 5 { throw Big(n) } else { () }
     v[1] := n + 0
     ()
 }
@@ -147,7 +147,7 @@ fn poke(mut ~pair, n) {
     match ~pair {
         Pair(count, label) -> {
             count := n + 0
-            if n > 5 then throw Big else ()
+            if n > 5 { throw Big } else { () }
             label := "small"
             ()
         }
@@ -167,7 +167,7 @@ fn run(n) {
     },
     {
         name: 'a catch refills what the body emptied',
-        source: dual(`fn double(n) { if n > 5 then throw Big else n * 2 }
+        source: dual(`fn double(n) { if n > 5 { throw Big } else { n * 2 } }
 fn run(n) {
     let mut x = n + 0
     try {
@@ -192,7 +192,7 @@ fn finish(mut c) {
         Conn(n) -> recordOutput("closed \${n}")
     }
 }
-fn check(n) { if n > 5 then throw Big else () }
+fn check(n) { if n > 5 { throw Big } else { () } }
 fn run(n) {
     let mut c = Conn(n + 0)
     try {
@@ -215,7 +215,7 @@ fn run(n) {
     {
         name: 'heap values in scope are dropped on the way out',
         source: dual(`type List2 = [Nil, Link(String, List2)]
-fn check(n) { if n > 2 then throw Deep("at \${n}") else () }
+fn check(n) { if n > 2 { throw Deep("at \${n}") } else { () } }
 fn build(n, mut acc) {
     let note = "note \${n}"
     let mut extra = [:"extra \${n}", "x":]
@@ -250,8 +250,8 @@ fn safe(f, n) {
 }
 (
     twice(fn (x) { x * 2 }, 3),
-    safe(fn (x) { if x > 5 then throw Big else x * 2 }, 3),
-    safe(fn (x) { if x > 100 then throw Big else x * 2 }, 3),
+    safe(fn (x) { if x > 5 { throw Big } else { x * 2 } }, 3),
+    safe(fn (x) { if x > 100 { throw Big } else { x * 2 } }, 3),
 )
 `),
     },
@@ -265,7 +265,7 @@ fn run(stop) {
     let a = ~noisy(5)
     let mut task = fn () {
         a := 6
-        if stop then throw Stop else ()
+        if stop { throw Stop } else { () }
     }
     try { task() } catch {
         Stop -> recordOutput("caught")
@@ -284,14 +284,14 @@ fn run(stop) {
     recordOutput("ended \${x}")
 }
 fn consume(own ~h, stop) {
-    if stop then throw Stop else ()
+    if stop { throw Stop } else { () }
     h := "used"
     ()
 }
 fn run(early, stop) {
     try {
         let h = ~noisy("h")
-        if early then throw Early else ()
+        if early { throw Early } else { () }
         consume(~h, stop)
         recordOutput("done")
     } catch {
@@ -308,7 +308,7 @@ fn run(early, stop) {
     },
     {
         name: 'errors and dependencies together',
-        source: dual(`fn check(n) { if n > #limit() then throw Over(n) else n * 1 }
+        source: dual(`fn check(n) { if n > #limit() { throw Over(n) } else { n * 1 } }
 fn limit() { 5 }
 fn run(n) {
     inject limit = limit
@@ -322,7 +322,7 @@ fn run(n) {
     {
         name: 'recursion that throws from the bottom',
         source: dual(`fn count(n) {
-    if n > 50 then throw Bottom(n) else count(n + 1) + 1
+    if n > 50 { throw Bottom(n) } else { count(n + 1) + 1 }
 }
 try { count(0) } catch {
     Bottom(n) -> n
@@ -331,7 +331,7 @@ try { count(0) } catch {
     },
     {
         name: 'a tuple lens parameter is written back on the way out',
-        source: dual(`fn check(n) { if n > 5 then throw Big else () }
+        source: dual(`fn check(n) { if n > 5 { throw Big } else { () } }
 fn bump(mut ~(a, b), n) {
     a := n + 0
     check(n)
@@ -350,7 +350,7 @@ fn run(n) {
     },
     {
         name: 'a record field lens keeps what was written before a throw',
-        source: dual(`fn check(n) { if n > 5 then throw Big else () }
+        source: dual(`fn check(n) { if n > 5 { throw Big } else { () } }
 fn grow(mut ~world, n) {
     world.count := n + 0
     world.names[0] := "seen \${n}"
@@ -370,7 +370,7 @@ fn run(n) {
     },
     {
         name: 'a lens producer that throws before it yields',
-        source: dual(`fn check(n) { if n > 5 then throw Big else () }
+        source: dual(`fn check(n) { if n > 5 { throw Big } else { () } }
 fn checked(n) {
     check(n)
     n + 100
@@ -396,7 +396,7 @@ fn run(n) {
     {
         name: 'a definition passed where more may be thrown',
         source: dual(`fn double(n) { n * 2 }
-fn small(n) { if n > 5 then throw Big else n * 1 }
+fn small(n) { if n > 5 { throw Big } else { n * 1 } }
 fn apply(f, n) {
     try { f(n) } catch {
         Big -> 0 - 1
@@ -405,7 +405,7 @@ fn apply(f, n) {
 }
 choose :: (Bool) => (Int) ={[Big, Odd]}> mut Int
 fn choose(which) {
-    if which then double else small
+    if which { double } else { small }
 }
 fn run(which, n) {
     let f = choose(which)
@@ -417,7 +417,7 @@ fn run(which, n) {
     {
         name: 'a try inside a handler, and one inside a branch of a try',
         source: dual(`fn fail(n) {
-    if n < 1 then throw A("first \${n}") else if n < 2 then throw B("second \${n}") else "ok \${n}"
+    if n < 1 { throw A("first \${n}") } else if n < 2 { throw B("second \${n}") } else { "ok \${n}" }
 }
 fn run(n) {
     let mut log = "start"
@@ -456,7 +456,7 @@ fn run(n) {
         name: 'errors that carry heap data through several frames',
         source: dual(`type Trail = [Start, Step(String, Trail)]
 fn descend(n, mut trail) {
-    if n < 1 then throw Lost([:"a", "b":], trail) else descend(n - 1, Trail.Step("at \${n}", trail))
+    if n < 1 { throw Lost([:"a", "b":], trail) } else { descend(n - 1, Trail.Step("at \${n}", trail)) }
 }
 fn name(mut trail) {
     match trail {
@@ -483,8 +483,8 @@ fn run(n) {
     {
         name: 'half-built values of every kind are freed',
         source: dual(`type Tree = [Leaf, Node(Tree, String, Tree)]
-fn label(n) { if n > 5 then throw Big("big \${n}") else "node \${n}" }
-fn count(n) { if n > 5 then throw Big("count \${n}") else n * 1 }
+fn label(n) { if n > 5 { throw Big("big \${n}") } else { "node \${n}" } }
+fn count(n) { if n > 5 { throw Big("count \${n}") } else { n * 1 } }
 fn use(a, b, c) { "\${a} \${c}" }
 fn attempt(which, n) {
     try {
@@ -519,7 +519,7 @@ fn attempt(which, n) {
     },
     {
         name: 'closures that hold heap data are freed or shared correctly',
-        source: dual(`fn check(n) { if n > 5 then throw Big else () }
+        source: dual(`fn check(n) { if n > 5 { throw Big } else { () } }
 fn run(n) {
     let word = "one \${n}"
     let plain = fn (i) {
@@ -546,7 +546,7 @@ fn run(n) {
     },
     {
         name: 'a throw while other lens arguments are set up',
-        source: dual(`fn check(n) { if n > 5 then throw Big else n * 1 }
+        source: dual(`fn check(n) { if n > 5 { throw Big } else { n * 1 } }
 fn set(mut ~a, mut ~b, n) {
     a := "set \${n}"
     b := "also \${n}"
@@ -573,7 +573,7 @@ fn run(n) {
     {
         name: 'a shared value read before a throw is released',
         source: dual(`type Box = [Box(String)]
-fn check(n) { if n > 5 then throw Big else () }
+fn check(n) { if n > 5 { throw Big } else { () } }
 fn peek(box, n) {
     let copy = box
     let again = copy
@@ -600,7 +600,7 @@ fn run(n) {
         source: dual(`alias Svc = {get: (Int) ={[Big]}> Int}
 use :: (Int) ={Svc, [Big]}> Int
 fn use(n) { #get(n) }
-fn bounded(n) { if n > 5 then throw Big else n * 1 }
+fn bounded(n) { if n > 5 { throw Big } else { n * 1 } }
 fn run(n) {
     inject get = bounded
     try { use(n) } catch {
@@ -614,7 +614,7 @@ fn run(n) {
         name: 'a union that holds a throwing function',
         source: dual(`type Job = [Job(() ={[Big(String)], ![]}> Int)]
 fn make(n) {
-    Job(fn () { if n > 5 then throw Big("too big: \${n}") else n * 1 })
+    Job(fn () { if n > 5 { throw Big("too big: \${n}") } else { n * 1 } })
 }
 fn start(job) {
     match job {
@@ -632,10 +632,10 @@ fn start(job) {
         name: 'recursion under a signature with a plain result',
         source: dual(`count :: (Int) ={[Bottom(Int)]}> Int
 fn count(n) {
-    if n > 50 then throw Bottom(n) else count(n + 1) + 1
+    if n > 50 { throw Bottom(n) } else { count(n + 1) + 1 }
 }
 down :: (Int) => Int
-fn down(n) { if n > 0 then down(n - 1) else n * 1 }
+fn down(n) { if n > 0 { down(n - 1) } else { n * 1 } }
 fn caught() {
     try { count(0) } catch {
         Bottom(n) -> n

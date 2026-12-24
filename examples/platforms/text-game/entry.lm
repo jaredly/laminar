@@ -30,9 +30,9 @@ fn play(state: State): Int {
         Keys(keys) -> {
             let state = press(state, keys)
             // `fps == 0` is the event-driven mode: keys advance the frame, `step` never runs.
-            let state = if fps == 0 then state else step(state)
+            let state = if fps == 0 { state } else { step(state) }
             Screen.show(display(state))
-            if done(state) then 0 else play(state)
+            if done(state) { 0 } else { play(state) }
         }
     }
 }

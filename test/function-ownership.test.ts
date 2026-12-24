@@ -104,7 +104,7 @@ describe('written results', () => {
         ],
         [`${shared}f :: (String) => String\nfn f(s) { same(s) }\nf("a")`, 'accepted'],
         // Recursion is held to what the body really returns.
-        ['f :: (Int) => Int\nfn f(n) { if n == 0 then 0 else f(n - 1) }\nf(3)', 'accepted'],
+        ['f :: (Int) => Int\nfn f(n) { if n == 0 { 0 } else { f(n - 1) } }\nf(3)', 'accepted'],
         // A shared result cannot be linear.
         [`${ticket}f :: (Int) => Ticket\nfn f(n) { Ticket.(n) }\n0`, 'linear-plain'],
         [
@@ -192,7 +192,7 @@ fn reads(f) { f("r") }
 
     it.each([
         ['a writer where a reader goes', use('reads(take)'), 'mode-mismatch'],
-        ['in a branch', use('reads(if true then show else take)'), 'mode-mismatch'],
+        ['in a branch', use('reads(if true { show } else { take })'), 'mode-mismatch'],
         [
             'in a constructor',
             use('let o = Op.(take)\n 0', 'type Op = (String) ={![]}> String\n'),
@@ -250,7 +250,7 @@ fn reads(f) { f("r") }
             'a join decided before what it joins',
             use(
                 'let kept = [:1:]\n let mut z = through(echo, kept, true)\n z[0] := 9\n kept',
-                'sink :: ((Vector(Int)) => Vector(Int)) => Int\nfn sink(f) { 0 }\nfn echo(s) { s }\nfn through(h, keep, c) {\n if c then (if c then h(keep) else [:0:]) else (if sink(h) == 0 then [:0:] else [:0:])\n }\n',
+                'sink :: ((Vector(Int)) => Vector(Int)) => Int\nfn sink(f) { 0 }\nfn echo(s) { s }\nfn through(h, keep, c) {\n if c { (if c { h(keep) } else { [:0:] }) } else { (if sink(h) == 0 { [:0:] } else { [:0:] }) }\n }\n',
             ),
             'shared-into-mut',
         ],
@@ -343,7 +343,7 @@ describe('the kind of function a channel carries', () => {
         ['may drop it', 'let mut f = chanRecv(c)\n 0', 'Chan(a)'],
         [
             'calls it on one path',
-            'let mut f = chanRecv(c)\n if true then f() else 0',
+            'let mut f = chanRecv(c)\n if true { f() } else { 0 }',
             'Chan(once ()',
         ],
         ['copies it', 'let mut f = chanRecv(c)\n let mut g = dup(~f)\n (f(), g())', 'Chan(()'],

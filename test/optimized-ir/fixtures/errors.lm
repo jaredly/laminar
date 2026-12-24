@@ -32,7 +32,7 @@ fn digits(chars, total) {
 // a signature that lists errors is a limit on the body. without one they are inferred
 number :: (String) ={ParseError}> mut Int
 fn number(text) {
-    if text == "" then throw Empty else digits(String.charList(text), 0)
+    if text == "" { throw Empty } else { digits(String.charList(text), 0) }
 }
 
 // ---- catching some of them ----
@@ -100,7 +100,7 @@ fn twice(f, x) {
 }
 
 fn halve(n) {
-    if n % 2 != 0 then throw Odd(n * 1) else n / 2
+    if n % 2 != 0 { throw Odd(n * 1) } else { n / 2 }
 }
 
 // The entry reports failures as data; it cannot propagate checked errors.

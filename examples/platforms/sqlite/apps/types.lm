@@ -49,7 +49,7 @@ fn readBlobSize(mut ~s, i) {
 }
 
 fn columns(mut ~s, i, count) {
-    if i >= count then { () } else {
+    if i >= count { () } else {
         Console.line("  ${i} ${Stmt.columnName(~s, i)}: ${kind(Stmt.columnType(~s, i))}")
         columns(~s, i + 1, count)
     }

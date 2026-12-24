@@ -22,7 +22,7 @@ fn cellAt(sq, ~board) {!board[slot(sq)]}
 // who owns the line, or Empty if nobody does
 fn lineOwner(a, b, c, ~board) {
     let first = cellAt(a, ~board)
-    if !first != Empty && !first == cellAt(b, ~board) && !first == cellAt(c, ~board) then first else Empty
+    if !first != Empty && !first == cellAt(b, ~board) && !first == cellAt(c, ~board) { first } else { Empty }
 }
 fn winnerIn(lines, ~board) {
     match lines {
@@ -53,7 +53,7 @@ fn play(player, moves, ~board) {
     match moves {
         [] -> Draw
         [square, ...rest] -> {
-            if cellAt(!square, ~board) != Empty then play(player, rest, ~board) else {
+            if cellAt(!square, ~board) != Empty { play(player, rest, ~board) } else {
                 board[slot(square)] := !player
                 match winner(~board) {
                     Empty -> play(other(player), rest, ~board)

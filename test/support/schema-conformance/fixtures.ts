@@ -2116,7 +2116,7 @@ export const fixtures: readonly SchemaFixture[] = [
         },
         root: { path: '/app/Chain.lm', type: 'Chain' },
         laminarHelpers: `fn chainInput(n: Int): Schema.Input {
-    if n == 0 then { Schema.Input.ICase("End", []) } else {
+    if n == 0 { Schema.Input.ICase("End", []) } else {
         Schema.Input.ICase("Link", [Schema.Input.IInteger("1"), chainInput(n - 1)])
     }
 }`,

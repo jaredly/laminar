@@ -204,9 +204,9 @@ impl Facade { fn make() Text.("hidden member") }`,
                 '/app/Api.lm': `type Api = []
 impl Api {
  first :: (a, Bool) => String where [a.show : (a) => String]
- fn first(x, again) { if again then second(x, false) else x.show() }
+ fn first(x, again) { if again { second(x, false) } else { x.show() } }
  second :: (b, Bool) => String where [b.show : (b) => String]
- fn second(x, again) { if again then first(x, false) else 1 }
+ fn second(x, again) { if again { first(x, false) } else { 1 } }
 }`,
             },
             true,

@@ -100,7 +100,7 @@ describe('dependencies: inferred needs', () => {
             '() ={now: () ={!e}> mut a, ...b, !e}> mut String where Display(a), Display(String)',
         ],
         [
-            'fn loop(n) { if n > 0 then loop(n - #step) else 0 }',
+            'fn loop(n) { if n > 0 { loop(n - #step) } else { 0 } }',
             '(Int) ={step: Int, ...a, ![]}> mut Int',
         ],
     ])('%s', (source, expected) => {

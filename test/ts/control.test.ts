@@ -13,7 +13,7 @@ const guarded =
     'type Choice = [Left(Int), Right(Int)]\nfn choose(mut x) {match x {Left(1) -> 10; mut Left(n) -> n; mut Right(n) -> n}}\n(choose(Left(1)),choose(Left(2)),choose(Right(3)))';
 
 test('Boolean and exhaustive tag/string matches have source-shaped control flow', () => {
-    const boolean = code('fn choose(mut x) {if x then 1 else 2}\n(choose(true),choose(false))');
+    const boolean = code('fn choose(mut x) {if x { 1 } else { 2 }}\n(choose(true),choose(false))');
     expect(boolean).toContain('if (x)');
     expect(boolean).toContain('else');
     expect(boolean).toContain('return 1;');
@@ -32,7 +32,9 @@ test('Boolean and exhaustive tag/string matches have source-shaped control flow'
     expect(ordered).toContain('else if');
     expect(ordered).toContain('unmatched-case');
     // A non-tail branch assigns its destination without an expression IIFE.
-    const assigned = code('fn choose(mut x) {let mut a = if x then 1 else 2\n(a,3)}\nchoose(true)');
+    const assigned = code(
+        'fn choose(mut x) {let mut a = if x { 1 } else { 2 }\n(a,3)}\nchoose(true)',
+    );
     expect(assigned).toContain('if (matched)');
     expect(assigned).not.toContain('(()=>');
     expect(assigned.indexOf('function program')).toBeLessThan(
@@ -48,11 +50,11 @@ test('structured matches preserve guarded order, branch effects and deferred len
             { name: 'ordered payload guards', source: guarded },
             {
                 name: 'branch effect',
-                source: 'fn tick(mut x) {try {print(x)} catch {IoError(_) -> ()}\n()}\nfn choose(mut x) {if x then tick("yes") else tick("no")}\n(choose(false),choose(true))',
+                source: 'fn tick(mut x) {try {print(x)} catch {IoError(_) -> ()}\n()}\nfn choose(mut x) {if x { tick("yes") } else { tick("no") }}\n(choose(false),choose(true))',
             },
             {
                 name: 'non-tail branch tuple',
-                source: 'fn choose(mut x) {let mut a = if x then (1,2) else (3,4)\n(a,5)}\n(choose(true),choose(false))',
+                source: 'fn choose(mut x) {let mut a = if x { (1,2) } else { (3,4) }\n(a,5)}\n(choose(true),choose(false))',
             },
             {
                 name: 'deferred focus lens',

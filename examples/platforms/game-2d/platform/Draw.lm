@@ -32,7 +32,7 @@ impl Draw {
     // nothing.
     fn textWidth(text: String, size: Float): Float {
         let scale = textScale(size)
-        if scale <= 0.0 then {
+        if scale <= 0.0 {
             0.0
         } else {
             Float.fromInt(textChars(String.charList(text), 0)) * (8.0 * scale)
@@ -41,13 +41,13 @@ impl Draw {
 
     fn textScale(size: Float): Float {
         // Non-finite sizes (NaN or infinity) satisfy `size - size != 0.0`.
-        if size - size != 0.0 then {
+        if size - size != 0.0 {
             0.0
-        } else if size <= 0.0 then {
+        } else if size <= 0.0 {
             0.0
-        } else if size >= 4096.0 then {
+        } else if size >= 4096.0 {
             4096.0
-        } else if size < 1.0 then {
+        } else if size < 1.0 {
             1.0
         } else {
             try {

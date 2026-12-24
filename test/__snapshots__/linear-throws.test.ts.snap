@@ -645,7 +645,7 @@ caught
 exports[`printed linear IR of programs that throw a lens result after a branch that throws 1`] = `
 "
 fn pick(flag, ~a) ~{
-    if flag then () else throw Big(2)
+    if flag { () } else { throw Big(2) }
     a
 }
 fn run(flag) {
@@ -1057,7 +1057,7 @@ fn big(n) {
     7
 }
 fn choose(which) {
-    if which then small else big
+    if which { small } else { big }
 }
 fn run(which, n) {
     try {choose(which)(n)} catch {Big(_) -> 0}
@@ -1317,10 +1317,10 @@ exports[`printed linear IR of owned lenses that a throw ends a lens that only on
 "
 fn go(mut flag, mut now) {
     let a = ~connection(1)
-    if flag then {
+    if flag {
         check(now)
         end(~a)
-    } else ()
+    } else { () }
     say("after")
 }
 {

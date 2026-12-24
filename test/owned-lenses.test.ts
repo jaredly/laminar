@@ -193,17 +193,17 @@ it('will not move an empty lens', () => {
 });
 
 it('moves on one branch and ends at the edge of the others', () => {
-    expect(program('let conn = ~connection(1)\n if true then handle("a", ~conn) else ()\n 0')).toBe(
-        'ok',
-    );
+    expect(
+        program('let conn = ~connection(1)\n if true { handle("a", ~conn) } else { () }\n 0'),
+    ).toBe('ok');
     expect(
         program(
-            'let conn = ~connection(1)\n if true then handle("a", ~conn) else ()\n peek(~conn)',
+            'let conn = ~connection(1)\n if true { handle("a", ~conn) } else { () }\n peek(~conn)',
         ),
     ).toBe('use-after-move');
     expect(
         program(
-            'let conn = ~connection(1)\n if true then handle("a", ~conn) else { let n = conn\n () }\n 0',
+            'let conn = ~connection(1)\n if true { handle("a", ~conn) } else { let n = conn\n () }\n 0',
         ),
     ).toBe('unrestored-lens');
 });
@@ -232,7 +232,7 @@ it('makes a closure that holds a linear value or an owned lens linear', () => {
     );
     expect(
         program(
-            'let mut c = Conn.(1)\n let mut f = fn () { finish(c) }\n if true then f() else ()',
+            'let mut c = Conn.(1)\n let mut f = fn () { finish(c) }\n if true { f() } else { () }',
             conn,
         ),
     ).toBe('linear-unconsumed');
@@ -274,11 +274,11 @@ it('passes a linear closure only to a function that consumes it', () => {
         program('let mut c = Conn.(1)\n run(fn () { finish(c) })\n 0', `${conn}${definition}\n`);
     expect(run('fn run(mut task) { task() }')).toBe('ok');
     expect(run('fn run(mut task) { spawn(task) }')).toBe('ok');
-    expect(run('fn run(mut task) { if true then task() else task() }')).toBe('ok');
+    expect(run('fn run(mut task) { if true { task() } else { task() } }')).toBe('ok');
     expect(run('fn go(mut task) { task() }\nfn run(mut task) { go(task) }')).toBe('ok');
     // drops it, sometimes or always
     expect(run('fn run(mut task) { 0 }')).toBe('linear-unconsumed');
-    expect(run('fn run(mut task) { if true then task() else () }')).toBe('linear-unconsumed');
+    expect(run('fn run(mut task) { if true { task() } else { () } }')).toBe('linear-unconsumed');
     expect(run('fn drop(mut t) { 0 }\nfn run(mut task) { drop(task) }')).toBe('linear-unconsumed');
     // may reuse it
     expect(run('fn run(task) { task() }')).toBe('linear-unconsumed');
@@ -296,7 +296,7 @@ it('carries exactly-once callback evidence through function values', () => {
         `type linear Token = Int
 fn finish(mut t) { match t { mut Token.(n) -> n } }
 fn run(mut f) { f() }
-fn maybe(mut f) { if true then f() else 0 }
+fn maybe(mut f) { if true { f() } else { 0 } }
 {
     ${bind}
     let mut t = Token.(42)
@@ -306,7 +306,7 @@ fn maybe(mut f) { if true then f() else 0 }
         'let runner = run',
         'let runner = fn (mut f) { f() }',
         'let first = run\n let runner = first',
-        'let runner = if true then run else run',
+        'let runner = if true { run } else { run }',
         'let runner = fn (mut f) { let invoke = run\n invoke(f) }',
         'let invoke = run\n let runner = fn (mut f) { invoke(f) }',
         'let mut runner = maybe\n runner := run',
@@ -314,9 +314,9 @@ fn maybe(mut f) { if true then f() else 0 }
         expect(executeTypedProgram(checkSource(source(bind)))).toBe(42);
     for (const bind of [
         'let runner = maybe',
-        'let runner = if true then run else maybe',
+        'let runner = if true { run } else { maybe }',
         'let mut runner = run\n runner := maybe',
-        'let mut runner = run\n if true then {runner := maybe\n ()} else ()',
+        'let mut runner = run\n if true {runner := maybe\n ()} else { () }',
     ])
         expect(() => checkSource(source(bind))).toThrow('must be called exactly once');
 });
@@ -324,7 +324,7 @@ fn maybe(mut f) { if true then f() else 0 }
 it('drops callback evidence when a lens call may replace the function', () => {
     const use = (bind: string) =>
         code(`${conn}fn run(mut f) { f() }
-fn maybe(mut f) { if true then f() else 0 }
+fn maybe(mut f) { if true { f() } else { 0 } }
 fn clobber(mut ~f) { f := maybe }
 {
     ${bind}
@@ -429,7 +429,10 @@ it('keeps callback evidence on schemes imported by another checker', () => {
         return parsed.value as Linear;
     };
     const first = new Checker(undefined, 'first');
-    for (const source of ['fn run(mut f) { f() }', 'fn maybe(mut f) { if true then f() else 0 }'])
+    for (const source of [
+        'fn run(mut f) { f() }',
+        'fn maybe(mut f) { if true { f() } else { 0 } }',
+    ])
         first.publish(first.check(parse(source)));
     const second = new Checker(first.definitions, 'second');
     second.addType(parse('type linear Fd = Int') as unknown as TypeDecl);
@@ -504,7 +507,7 @@ it('reads a declared result as owned exactly when no lens is borrowed', () => {
 it('moves owned lenses through recursion and nested producers', () => {
     expect(
         code(
-            `${net}fn drain(n, own ~c) { if n == 0 then handle("a", ~c) else drain(n - 1, ~c) }\n0`,
+            `${net}fn drain(n, own ~c) { if n == 0 { handle("a", ~c) } else { drain(n - 1, ~c) } }\n0`,
         ),
     ).toBe('ok');
     const wrap = 'fn wrap(own ~c) ~c\n';
@@ -522,7 +525,7 @@ it('moves owned lenses through recursion and nested producers', () => {
 it('closes the older leaks that a linear closure would have gone through', () => {
     const base = `${conn}fn ignore(mut x) { 0 }\n`;
     expect(program('let _ = Conn.(1)\n 0', base)).toBe('linear-unconsumed');
-    expect(program('let mut c = Conn.(1)\n if true then finish(c) else ()', base)).toBe(
+    expect(program('let mut c = Conn.(1)\n if true { finish(c) } else { () }', base)).toBe(
         'linear-unconsumed',
     );
     expect(program('let mut c = Conn.(1)\n pass(c)', `${base}fn pass(mut x) { ignore(x) }\n`)).toBe(
@@ -547,7 +550,7 @@ it('runs a move on the reference evaluator', () => {
 });
 
 it('verifies in typed IR that each owned lens ends exactly once', () => {
-    const source = `${net}fn choose(flag, own ~c) { if flag then handle("a", ~c) else () }
+    const source = `${net}fn choose(flag, own ~c) { if flag { handle("a", ~c) } else { () } }
 { try {choose(true, ~connection(1))} catch {_ -> ()} }`;
     const forged = (edit: (cleanup: { kind: string }[]) => void) => {
         const program = structuredClone(

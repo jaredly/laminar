@@ -1189,7 +1189,7 @@ function decodeRecord(
                 ? `match ${bound[0]!.result} {
     Schema.Result.Ok(${
         bound[0]!.result
-    }) -> if Schema.isEmpty(${errors}) then Schema.Result.Ok(${construct}) else Schema.Result.Err(${errors})
+    }) -> if Schema.isEmpty(${errors}) { Schema.Result.Ok(${construct}) } else { Schema.Result.Err(${errors}) }
     Schema.Result.Err(_) -> Schema.Result.Err(${errors})
 }`
                 : `match (${bound.map((one) => one.result).join(', ')}) {
@@ -1197,7 +1197,7 @@ function decodeRecord(
         .map((one) => `Schema.Result.Ok(${one.result})`)
         .join(
             ', ',
-        )}) -> if Schema.isEmpty(${errors}) then Schema.Result.Ok(${construct}) else Schema.Result.Err(${errors})
+        )}) -> if Schema.isEmpty(${errors}) { Schema.Result.Ok(${construct}) } else { Schema.Result.Err(${errors}) }
     _ -> Schema.Result.Err(${errors})
 }`;
         resultText = `let ${errors} = Schema.concatAll([${groups.join(', ')}])\n${success}`;
@@ -1263,7 +1263,7 @@ function decodeUnion(
                 ? `match ${bound[0]!.result} {
     Schema.Result.Ok(${
         bound[0]!.result
-    }) -> if Schema.isEmpty(${errors}) then Schema.Result.Ok(${construct}) else Schema.Result.Err(${errors})
+    }) -> if Schema.isEmpty(${errors}) { Schema.Result.Ok(${construct}) } else { Schema.Result.Err(${errors}) }
     Schema.Result.Err(_) -> Schema.Result.Err(${errors})
 }`
                 : `match (${bound.map((one) => one.result).join(', ')}) {
@@ -1271,7 +1271,7 @@ function decodeUnion(
         .map((one) => `Schema.Result.Ok(${one.result})`)
         .join(
             ', ',
-        )}) -> if Schema.isEmpty(${errors}) then Schema.Result.Ok(${construct}) else Schema.Result.Err(${errors})
+        )}) -> if Schema.isEmpty(${errors}) { Schema.Result.Ok(${construct}) } else { Schema.Result.Err(${errors}) }
     _ -> Schema.Result.Err(${errors})
 }`;
         return [

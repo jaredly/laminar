@@ -182,7 +182,7 @@ fn paint(mut c) {
         expect(typeOf(`${color}${paint}`)).toBe('(mut Color) ={![]}> mut Int');
         expect(
             typeOf(
-                `${color}pick :: (mut Bool) => mut Color\nfn pick(mut b) { if b then Red else Blue }`,
+                `${color}pick :: (mut Bool) => mut Color\nfn pick(mut b) { if b { Red } else { Blue } }`,
             ),
         ).toBe('(mut Bool) ={![]}> mut Color');
         expect(
@@ -202,7 +202,7 @@ fn f() { (Red, [Green, Blue], {c: Red}) }`),
         ).toBe('(mut Tree) ={![]}> mut Int');
     });
     it('means the type a known parameter has', () => {
-        for (const use of ['paint(Red)', 'paint(if true then Red else Blue)'])
+        for (const use of ['paint(Red)', 'paint(if true { Red } else { Blue })'])
             expect(typeOf(`${color}${paint}${use}`)).toBe('Int');
         expect(typeOf(`${color}Color.Red == Blue`)).toBe('Bool');
         expect(
@@ -947,7 +947,7 @@ describe('recursive values', () => {
 type Named = {name: String, tree: Tree}
 build :: (Int) => mut Tree
 fn build(n) {
-    if n < 1 then Leaf else Node(build(n - 1), "node \${n}", build(n - 1))
+    if n < 1 { Leaf } else { Node(build(n - 1), "node \${n}", build(n - 1)) }
 }
 count :: (mut Tree) => mut Int
 fn count(mut t) {
@@ -959,7 +959,7 @@ fn count(mut t) {
     }
 }
 check :: (Int) => mut Tree
-fn check(n) { if n > 2 then throw Deep("at \${n}") else build(n + 0) }
+fn check(n) { if n > 2 { throw Deep("at \${n}") } else { build(n + 0) } }
 total :: (Int) => mut Int
 fn total(n) {
     try {
@@ -1014,14 +1014,14 @@ describe('records partly moved out of', () => {
     const source = `type Node = {name: String, tags: Vector(String), next: Option(Node)}
 build :: (Int) => mut Node
 fn build(i) {
-    if i < 1 then {
+    if i < 1 {
         Node.{name: "leaf \${i}", tags: [::], next: None}
     } else {
         Node.{name: "node \${i}", tags: [:"tag \${i}":], next: Some(build(i - 1))}
     }
 }
 boom :: (Int) ={[Deep(String)]}> mut String
-fn boom(i) { if i > 0 then throw Deep("at \${i}") else dup("fine") }
+fn boom(i) { if i > 0 { throw Deep("at \${i}") } else { dup("fine") } }
 partly :: (Int) => mut String
 fn partly(i) {
     let mut n = build(i + 0)
@@ -1062,7 +1062,7 @@ fn shared(i) {
 branch :: (Int) => mut String
 fn branch(i) {
     let mut n = build(i + 0)
-    if i > 1 then n.name else "other \${i}"
+    if i > 1 { n.name } else { "other \${i}" }
 }
 dropped :: (Int) => mut String
 fn dropped(i) {

@@ -321,7 +321,7 @@ impl Names {
             `import Model
 ${prelude}
 fn build(n: Int, acc: List(Schema.Input)): List(Schema.Input) {
-    if n == 0 then { acc } else { build(n - 1, [Schema.Input.IInteger("1"), ...acc]) }
+    if n == 0 { acc } else { build(n - 1, [Schema.Input.IInteger("1"), ...acc]) }
 }
 {
     match Schema.decode(Model.schema(), Schema.Input.IRecord([
@@ -718,7 +718,7 @@ ${descriptorText}
             `${recursiveModule}
 ${prelude}
 fn deepTree(n: Int): Schema.Input {
-    if n == 0 then { ${leaf(0)} } else { Schema.Input.ICase("Branch", [Schema.Input.IList([deepTree(n - 1)])]) }
+    if n == 0 { ${leaf(0)} } else { Schema.Input.ICase("Branch", [Schema.Input.IList([deepTree(n - 1)])]) }
 }
 {
     let input = deepTree(150)

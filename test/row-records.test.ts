@@ -311,7 +311,7 @@ const programs: [name: string, source: string, result: unknown][] = [
     ],
     [
         'recursion on an open record',
-        'fn count(mut m) {\n if dup(~m.n) > 0 then count({...m, -n = m.n - 1}) else m\n }\ncount({n: 3, s: "s"})',
+        'fn count(mut m) {\n if dup(~m.n) > 0 { count({...m, -n = m.n - 1}) } else { m }\n }\ncount({n: 3, s: "s"})',
         [0, 's'],
     ],
     // Nothing constrains these rows, so specialization makes them empty.

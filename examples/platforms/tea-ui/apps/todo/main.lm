@@ -15,7 +15,7 @@ fn init() { Model.{items: [], nextId: 1} }
 fn known(items: List(Item), id: Int): Bool {
     match items {
         [] -> false
-        [first, ...rest] -> if first.id == id then { true } else { known(rest, id) }
+        [first, ...rest] -> if first.id == id { true } else { known(rest, id) }
     }
 }
 
@@ -31,7 +31,7 @@ fn toggled(items: List(Item), id: Int): List(Item) {
         [] -> []
         [first, ...rest] -> {
             let tail = toggled(rest, id)
-            if first.id == id then {
+            if first.id == id {
                 [Item.{id: first.id, title: first.title, done: Bool.not(first.done)}, ...tail]
             } else { [first, ...tail] }
         }
@@ -43,7 +43,7 @@ fn renamed(items: List(Item), id: Int, title: String): List(Item) {
         [] -> []
         [first, ...rest] -> {
             let tail = renamed(rest, id, title)
-            if first.id == id then {
+            if first.id == id {
                 [Item.{id: first.id, title: title, done: first.done}, ...tail]
             } else { [first, ...tail] }
         }
@@ -55,7 +55,7 @@ fn without(items: List(Item), id: Int): List(Item) {
         [] -> []
         [first, ...rest] -> {
             let tail = without(rest, id)
-            if first.id == id then { tail } else { [first, ...tail] }
+            if first.id == id { tail } else { [first, ...tail] }
         }
     }
 }
@@ -65,7 +65,7 @@ fn open(items: List(Item)): List(Item) {
         [] -> []
         [first, ...rest] -> {
             let tail = open(rest)
-            if first.done then { tail } else { [first, ...tail] }
+            if first.done { tail } else { [first, ...tail] }
         }
     }
 }
@@ -73,7 +73,7 @@ fn open(items: List(Item)): List(Item) {
 fn doneCount(items: List(Item)): Int {
     match items {
         [] -> 0
-        [first, ...rest] -> (if first.done then { 1 } else { 0 }) + doneCount(rest)
+        [first, ...rest] -> (if first.done { 1 } else { 0 }) + doneCount(rest)
     }
 }
 
@@ -85,20 +85,20 @@ fn total(items: List(Item)): Int {
 }
 
 fn require(items: List(Item), id: Int): Int {
-    if known(items, id) then { id } else { throw Rejected("no task ${id}") }
+    if known(items, id) { id } else { throw Rejected("no task ${id}") }
 }
 
 update :: (Model, Msg) ={Ui.Error, ![]}> Model
 fn update(model, msg) {
     match msg {
         Msg.Add(title) -> {
-            if title == "" then { throw Rejected("title is empty") } else {
+            if title == "" { throw Rejected("title is empty") } else {
                 let item = Item.{id: model.nextId, title: title, done: false}
                 Model.{items: append(model.items, item), nextId: model.nextId + 1}
             }
         }
         Msg.ClearDone -> {
-            if doneCount(model.items) == 0 then { throw Rejected("nothing is done") } else {
+            if doneCount(model.items) == 0 { throw Rejected("nothing is done") } else {
                 Model.{items: open(model.items), nextId: model.nextId}
             }
         }
@@ -107,7 +107,7 @@ fn update(model, msg) {
             Model.{items: without(model.items, target), nextId: model.nextId}
         }
         Msg.Rename(id, title) -> {
-            if title == "" then { throw Rejected("title is empty") } else {
+            if title == "" { throw Rejected("title is empty") } else {
                 let target = require(model.items, id)
                 Model.{items: renamed(model.items, target, title), nextId: model.nextId}
             }

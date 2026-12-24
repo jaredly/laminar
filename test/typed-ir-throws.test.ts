@@ -11,7 +11,7 @@ import { referenceRun } from './backend/reference-run.ts';
 
 const header = `type Pair = [Pair(Int, Int)]
 fn say(mut text) {try {print(text)} catch {_ -> ()}}
-fn check(mut n) { if n > 5 then throw Big(1) else () }
+fn check(mut n) { if n > 5 { throw Big(1) } else { () } }
 `;
 
 function runs(body: string, output: string): void {

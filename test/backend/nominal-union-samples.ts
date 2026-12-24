@@ -58,7 +58,7 @@ fn depth(mut t) {
 }
 fn width(mut r) {
     match r {
-        mut Rope.Node(s) -> if s == "ab" then 2 else 3
+        mut Rope.Node(s) -> if s == "ab" { 2 } else { 3 }
         mut Rope.Leaf(a, b) -> width(a) + width(b)
     }
 }
@@ -696,7 +696,7 @@ fn f(mut c) {
 g :: (mut Bool) => mut P
 fn g(mut c) {
     let mut p = P.{a: "a\${1}", b: "b\${2}"}
-    let mut x = if c then p.a else "other\${3}"
+    let mut x = if c { p.a } else { "other\${3}" }
     p := P.{a: x, b: "z\${4}"}
     p
 }
@@ -723,7 +723,7 @@ go()`,
     },
     {
         name: 'a throw that drops a record partly moved out of',
-        source: `${chain}fn boom() { if true then throw Bad("boom\${1}") else "x" }
+        source: `${chain}fn boom() { if true { throw Bad("boom\${1}") } else { "x" } }
 go :: () => mut String
 fn go() {
     try {
@@ -743,7 +743,7 @@ go()`,
         name: 'fields rewritten through a recursive lens parameter',
         source: `${chain}deepen :: (mut ~Node, mut Int) => mut ()
 fn deepen(mut ~n, mut i) {
-    if dup(~i) < 1 then () else {
+    if dup(~i) < 1 { () } else {
         let mut name = n.name
         n.name := "\${name}+"
         deepen(~n, i - 1)

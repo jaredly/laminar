@@ -46,7 +46,7 @@ fn recover(n) {
 
 throwOwn :: (U32) ={HostError}> U32
 fn throwOwn(n) {
-    if n == 0 then n else throw BadRecord({code: n, message: "own"})
+    if n == 0 { n } else { throw BadRecord({code: n, message: "own"}) }
 }
 
 fatal :: () => ()
@@ -57,7 +57,7 @@ export const SECRET_MODULE = `
 type opaque Secret = { x: Int }
 impl Secret {
     make :: (Int) => Secret
-    fn make(x) { if x < 0 then Secret.{x: 0} else Secret.{x: x} }
+    fn make(x) { if x < 0 { Secret.{x: 0} } else { Secret.{x: x} } }
     reveal :: (Secret) => { x: Int }
     fn reveal(s) { let Secret.{x} = s\n {x: x} }
 }

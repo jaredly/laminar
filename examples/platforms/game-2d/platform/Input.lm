@@ -24,7 +24,7 @@ type Input = {
 fn contains(items: List(String), wanted: String): Bool {
     match items {
         [] -> false
-        [one, ...rest] -> if one == wanted then true else contains(rest, wanted)
+        [one, ...rest] -> if one == wanted { true } else { contains(rest, wanted) }
     }
 }
 

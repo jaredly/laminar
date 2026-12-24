@@ -133,9 +133,9 @@ test "forward" { assertEqual(before(2), 22) }`,
     it('checks a recursion group of a member and a top-level function', () => {
         const source = `type N = Int
 impl N {
-    fn even(n) { if ${again} == 0 then true else odd(n - 1) }
+    fn even(n) { if ${again} == 0 { true } else { odd(n - 1) } }
 }
-fn odd(n) { if ${again} == 0 then false else N.even(n - 1) }
+fn odd(n) { if ${again} == 0 { false } else { N.even(n - 1) } }
 test "parity" { assertEqual((N.even(10), odd(7)), (true, true)) }`;
         // In dual mode a parameter is shared, and arithmetic reads it.
         passes(source, mode);
@@ -276,7 +276,7 @@ describe('resolving names inside an impl', () => {
         constructors: 'Some((a, T.(b)))',
         injection: '{ inject a = b\n (#a, b) }',
         'a throw': 'throw E(a)',
-        conditions: 'if a then not b else a && b || -a',
+        conditions: 'if a { not b } else { a && b || -a }',
         'a block': '{ a\n b }',
     };
     const members = ['P.a', 'P.b'];
@@ -2191,7 +2191,7 @@ const member = P.zero()
 const spread = {...base, b: 2}
 const updated = {...base, a = 2}
 const list = [0, ...items]
-const chosen = if true then 1 else 2
+const chosen = if true { 1 } else { 2 }
 const matched = match 1 { _ -> 2 }
 const block = { let a = 1
  a + 1 }
@@ -2292,7 +2292,7 @@ describe('what a computed constant may do', () => {
             ],
             [
                 'calls it through a function of a group',
-                'fn f(n) { sleep(1)\n if n == 0 then 1 else c }\nconst c = f(0)',
+                'fn f(n) { sleep(1)\n if n == 0 { 1 } else { c } }\nconst c = f(0)',
             ],
             ['spawns a task', 'const c = { spawn(fn () ())\n 1 }'],
             ['reads a dependency', 'const c = #clock'],
@@ -2329,7 +2329,7 @@ test "t" { assertEqual((a, b, d), (1, 2, 1)) }`,
             'f()',
             'throw Boom',
             'try { f() + g() } catch { Boom -> 0 }',
-            'if true then 1 else f()',
+            'if true { 1 } else { f() }',
         ])
             expect(found(`${fail}const c = ${value}`, 'strict')).toEqual(['uncaught-error']);
     });
@@ -2377,7 +2377,7 @@ test "t" { assertEqual((a, b, d), (1, 2, 1)) }`,
     });
 
     it('lets an error that may escape pass while deferring, and stops where it does', () => {
-        const source = `${fail}const ok = if true then 1 else f()
+        const source = `${fail}const ok = if true { 1 } else { f() }
 test "completes" { assertEqual(ok, 1) }`;
         expect(found(source, 'strict')).toEqual(['uncaught-error']);
         expect(found(source, 'defer')).toEqual([]);

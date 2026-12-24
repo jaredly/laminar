@@ -37,7 +37,7 @@ type Program = {
 const programs: Program[] = [
     {
         name: 'an accumulator',
-        source: (n) => `fn sum(n, acc) { if n == 0 then acc else sum(n - 1, acc + n) }
+        source: (n) => `fn sum(n, acc) { if n == 0 { acc } else { sum(n - 1, acc + n) } }
 {sum(${n}, 0)}`,
         expected: (n) => (n * (n + 1)) / 2,
     },
@@ -46,7 +46,7 @@ const programs: Program[] = [
         name: 'permuted arguments',
         source: (
             n,
-        ) => `fn permute(n, a, b, c) { if n == 0 then (a, b, c) else permute(n - 1, c, a, b) }
+        ) => `fn permute(n, a, b, c) { if n == 0 { (a, b, c) } else { permute(n - 1, c, a, b) } }
 {permute(${n}, 1, 2, 3)}`,
         expected: (n) =>
             [
@@ -57,7 +57,7 @@ const programs: Program[] = [
     },
     {
         name: 'a unit function that counts down',
-        source: (n) => `fn countdown(n) { if n == 0 then () else countdown(n - 1) }
+        source: (n) => `fn countdown(n) { if n == 0 { () } else { countdown(n - 1) } }
 {countdown(${n})}`,
         expected: () => null,
     },
@@ -95,7 +95,7 @@ describe('self calls that stay calls on Wasm', () => {
     for (const [name, source, expected] of [
         [
             'its result is used',
-            dual('fn sum(n) { if n == 0 then 0 else dup(n) + sum(n - 1) }\n{sum(30)}'),
+            dual('fn sum(n) { if n == 0 { 0 } else { dup(n) + sum(n - 1) } }\n{sum(30)}'),
             465,
         ],
         [

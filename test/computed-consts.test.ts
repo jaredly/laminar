@@ -127,7 +127,7 @@ impl Limits { const scale = ${scale} }`,
     it('replays forward reads after eviction without following an untaken cycle', () => {
         const source = `fn viaFirst() { first }
 const first = second + 1
-const second = if true then 4 else viaFirst()`;
+const second = if true { 4 } else { viaFirst() }`;
         for (const maxUnits of [1, 10]) {
             const session = sessionOf(new ItemCache({ maxUnits }));
             const compile = () => checkSource(source, { session }).constants;
@@ -401,7 +401,7 @@ const forever = spin(0)`;
     it('charges steps to the constant that takes them', () => {
         // Each `count` takes about 1800 steps, so reading both would not fit in 1850.
         const source = `const both = heavy + other
-fn count(n: Int) { if n == 0 then 0 else count(n - 1) + 1 }
+fn count(n: Int) { if n == 0 { 0 } else { count(n - 1) + 1 } }
 const heavy = count(100)
 const other = count(100) + 1`;
         expect(named(values(source, {}, { maxSteps: 1850 }), 'both')).toEqual(int(201));
@@ -473,7 +473,7 @@ const a = 1`;
     it('stops at a value nested too deeply to keep', () => {
         const source = `type Chain = [End, Link(Chain)]
 fn chain(n: Int) {
-    if n == 0 then Chain.End else Chain.Link(chain(n - 1))
+    if n == 0 { Chain.End } else { Chain.Link(chain(n - 1)) }
 }
 const deep = chain(15000)`;
         const error = failure(source, {}, { maxSteps: 100_000_000 });
@@ -612,7 +612,7 @@ describe('finalizing constants', () => {
     };
     const unitOf = (typed: TypedProgram, name: string) =>
         typed.units.find((u) => u.definition?.endsWith(`%40source%40${name}`))!;
-    const source = `fn fib(n: Int) { if n < 2 then n else fib(n - 1) + fib(n - 2) }
+    const source = `fn fib(n: Int) { if n < 2 { n } else { fib(n - 1) + fib(n - 2) } }
 const size = fib(10)
 const word = "w\${size}"
 const table = [fib(3), fib(4)]
@@ -775,7 +775,7 @@ fn size(v) {
     Vector.size(~c)
 }
 fn spin(n, total) {
-    if n == 0 then total else {
+    if n == 0 { total } else {
         let t = table
         let s = shape
         spin(n - 1, total + size(t) + size(table))
@@ -796,7 +796,7 @@ fn size(v) {
     Vector.size(~c)
 }
 fn spin(n, total) {
-    if n == 0 then total else {
+    if n == 0 { total } else {
         let t = table
         let s = shape
         spin(n - 1, total + size(t) + size(table))
@@ -1025,7 +1025,7 @@ fn pair() { (table, table) }`,
         const big = `const table = [${Array.from({ length: 1000 }, (_, n) => n).join(', ')}]
 fn touch(xs) { 1 }
 fn spin(n, total) {
-    if n == 0 then total else spin(n - 1, total + touch(table) + touch(table))
+    if n == 0 { total } else { spin(n - 1, total + touch(table) + touch(table)) }
 }
 spin(300, 0)`;
 
@@ -1054,7 +1054,7 @@ fn size(v) {
     Vector.size(~c)
 }
 fn spin(n) {
-    if n == 0 then () else {
+    if n == 0 { () } else {
         let kept = names
         let word = greeting
         spin(n - 1)

@@ -108,7 +108,7 @@ f()`;
 
     it('an enclosing try does not catch an error thrown from its handler', () => {
         for (const outcome of outcomes(`type E = [Bad, Worse(Int)]
-fn f(n) { if n < 1 then throw Bad else throw Worse(2) }
+fn f(n) { if n < 1 { throw Bad } else { throw Worse(2) } }
 try { f(0) } catch { Bad -> f(1) }`)) {
             expect(outcome.stdout).toBe('');
             expect(outcome.result).toEqual({ tag: 'Worse', items: [2] });
@@ -258,7 +258,7 @@ describe('what cannot be compiled yet', () => {
         }
         return 'accepted';
     };
-    const throwing = 'fn f(n) { if n > 5 then throw Big else n * 1 }';
+    const throwing = 'fn f(n) { if n > 5 { throw Big } else { n * 1 } }';
     const library = (source: string) => () =>
         compileLibrary(source, { target: cTestTarget('test'), exports: [{ name: 'f' }] });
 

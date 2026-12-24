@@ -116,7 +116,7 @@ test('forwarding proof preserves payloads and rejects effectful handlers', () =>
 const routingSamples = [
     {
         name: 'narrow residual crosses two handlers',
-        source: 'alias E = [A, Z(Int)]\nfail :: () ={E}> mut Int\nfn fail() {throw Z(7)}\ntry {try {if false then fail() else throw Z(7)} catch {A() -> 0}} catch {Z(n) -> n}',
+        source: 'alias E = [A, Z(Int)]\nfail :: () ={E}> mut Int\nfn fail() {throw Z(7)}\ntry {try {if false { fail() } else { throw Z(7) }} catch {A() -> 0}} catch {Z(n) -> n}',
         result: 7,
     },
     {
@@ -126,7 +126,7 @@ const routingSamples = [
     },
     {
         name: 'payload survives tag injection and residual remapping',
-        source: 'alias E = [A, Z(String)]\nfail :: () ={E}> mut String\nfn fail() {throw Z("payload")}\ntry {try {if false then fail() else throw Z("payload")} catch {A() -> "a"}} catch {Z(n) -> n}',
+        source: 'alias E = [A, Z(String)]\nfail :: () ={E}> mut String\nfn fail() {throw Z("payload")}\ntry {try {if false { fail() } else { throw Z("payload") }} catch {A() -> "a"}} catch {Z(n) -> n}',
         result: 'payload',
     },
     {

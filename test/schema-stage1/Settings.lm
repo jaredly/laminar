@@ -38,7 +38,7 @@ impl Settings {
                     )
                     match (title, preview) {
                         (Schema.Result.Ok(title), Schema.Result.Ok(preview)) -> {
-                            if Schema.isEmpty(errors) then {
+                            if Schema.isEmpty(errors) {
                                 Schema.Result.Ok(Settings.{title: title, preview: preview})
                             } else {
                                 Schema.Result.Err(errors)

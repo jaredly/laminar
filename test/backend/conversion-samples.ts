@@ -40,7 +40,11 @@ export const conversionSamples: { name: string; source: string; expected: unknow
         source: main('let g = show\n (reads(g), owns(g))'),
         expected: ['x r', 'x o'],
     },
-    { name: 'branches join', source: main('owns(if true then take else show)'), expected: 'x o' },
+    {
+        name: 'branches join',
+        source: main('owns(if true { take } else { show })'),
+        expected: 'x o',
+    },
     {
         name: 'a record field',
         source: main('let r = {f: show}\n match r { {f: g} -> owns(g) }'),

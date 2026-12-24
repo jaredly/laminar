@@ -8,7 +8,7 @@
  */
 const header = `type Pair = [Pair(Int, Int)]
 fn say(text) {try {print(text)} catch {_ -> ()}}
-fn check(n) { if n > 5 then throw Big(1) else () }
+fn check(n) { if n > 5 { throw Big(1) } else { () } }
 fn value(n) {
     check(n + 0)
     7

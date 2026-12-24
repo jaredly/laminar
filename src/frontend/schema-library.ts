@@ -44,10 +44,10 @@ export function schemaLibrarySource(ints: 'default' | 'exact' = 'default'): stri
             ? `    fn decodeInt(found: Lookup(Input), path: List(String)): Result(Int, List(ValidationError)) {
         match integerText(found, path, false, "${schemaScalarExpected.Int}") {
             Result.Ok(text) -> {
-                if intTextFits(text) then {
+                if intTextFits(text) {
                     match String.charList(text) {
                         ['-', ...digits] -> {
-                            if digitsAtMost(digits, "${integerBounds('Int', 'exact').max}") then {
+                            if digitsAtMost(digits, "${integerBounds('Int', 'exact').max}") {
                                 Result.Ok(0 - accumulateInt(0, digits))
                             } else {
                                 // The magnitude is 2^63, whose negation is Int's minimum.
@@ -66,7 +66,7 @@ export function schemaLibrarySource(ints: 'default' | 'exact' = 'default'): stri
             : `    fn decodeInt(found: Lookup(Input), path: List(String)): Result(Int, List(ValidationError)) {
         match integerText(found, path, false, "${schemaScalarExpected.Int}") {
             Result.Ok(text) -> {
-                if intTextFits(text) then {
+                if intTextFits(text) {
                     match String.charList(text) {
                         ['-', ...digits] -> Result.Ok(0 - accumulateInt(0, digits))
                         digits -> Result.Ok(accumulateInt(0, digits))
@@ -255,13 +255,13 @@ impl Schema {
         match entries {
             [] -> Lookup.Missing
             [(k, value), ...rest] -> {
-                if k == key then {
+                if k == key {
                     match lookup(key, rest) {
                         Lookup.Missing -> Lookup.Found(value)
                         Lookup.Found(_) -> Lookup.Duplicated
                         Lookup.Duplicated -> Lookup.Duplicated
                     }
-                } else lookup(key, rest)
+                } else { lookup(key, rest) }
             }
         }
     }
@@ -269,7 +269,7 @@ impl Schema {
     fn knownKey(key: String, fields: List(Field)): Bool {
         match fields {
             [] -> false
-            [field, ...rest] -> if field.key == key then true else knownKey(key, rest)
+            [field, ...rest] -> if field.key == key { true } else { knownKey(key, rest) }
         }
     }
 
@@ -277,7 +277,7 @@ impl Schema {
         match fields {
             [] -> Option.None
             [field, ...rest] -> {
-                if field.key == key then Option.Some(field) else findField(key, rest)
+                if field.key == key { Option.Some(field) } else { findField(key, rest) }
             }
         }
     }
@@ -290,7 +290,7 @@ impl Schema {
         match entries {
             [] -> keys
             [(key, _), ...rest] -> {
-                if knownKey(key, fields) then { collectUnknownKeys(fields, rest, keys) } else {
+                if knownKey(key, fields) { collectUnknownKeys(fields, rest, keys) } else {
                     collectUnknownKeys(fields, rest, append(keys, key))
                 }
             }
@@ -303,8 +303,8 @@ impl Schema {
             [c, ...rest] -> match b {
                 [] -> false
                 [d, ...restB] -> {
-                    if Char.code(c) < Char.code(d) then { true } else {
-                        if Char.code(c) > Char.code(d) then { false } else { charsLess(rest, restB) }
+                    if Char.code(c) < Char.code(d) { true } else {
+                        if Char.code(c) > Char.code(d) { false } else { charsLess(rest, restB) }
                     }
                 }
             }
@@ -319,7 +319,7 @@ impl Schema {
         match sorted {
             [] -> [key]
             [s, ...rest] -> {
-                if keyLess(key, s) then { [key, s, ...rest] } else { [s, ...insertKey(rest, key)] }
+                if keyLess(key, s) { [key, s, ...rest] } else { [s, ...insertKey(rest, key)] }
             }
         }
     }
@@ -562,7 +562,7 @@ impl Schema {
                 Lookup.Found(value) -> Result.Ok(value)
                 Lookup.Missing -> match field.default {
                     Option.Some(input) -> Result.Ok(input)
-                    Option.None -> if isOptionDescriptor(field.schema) then {
+                    Option.None -> if isOptionDescriptor(field.schema) {
                         Result.Ok(Input.INone)
                     } else {
                         Result.Err([error(path, "${schemaErrorCodes.missing}", expected)])
@@ -656,7 +656,7 @@ impl Schema {
     fn unionCaseOf(tag: String, cases: List(UnionCase)): Option(UnionCase) {
         match cases {
             [] -> Option.None
-            [one, ...rest] -> if one.key == tag then Option.Some(one) else unionCaseOf(tag, rest)
+            [one, ...rest] -> if one.key == tag { Option.Some(one) } else { unionCaseOf(tag, rest) }
         }
     }
 
@@ -673,7 +673,7 @@ impl Schema {
                 Option.None -> Result.Err([error(path, "${schemaErrorCodes.unionTag}", expectedCases)])
                 Option.Some(chosen) -> {
                     let arity = itemCount(chosen.payload)
-                    if hasArity(items, arity) then { decodeCase(tag, items, path) } else {
+                    if hasArity(items, arity) { decodeCase(tag, items, path) } else {
                         Result.Err([arityError(path, arity)])
                     }
                 }
@@ -790,7 +790,7 @@ impl Schema {
 
     fn byteAt(at: Int, mut ~bytes: mut ~Vector(U8)): Result(U8, List(ValidationError)) {
         try {
-            if at >= 0 && at < Vector.size(~bytes) then {
+            if at >= 0 && at < Vector.size(~bytes) {
                 Result.Ok(dup(~bytes[at]))
             } else {
                 Result.Err(transportError("${schemaErrorCodes.transportTruncated}", "${schemaExpectedText.transport.moreBytes}"))
@@ -802,7 +802,7 @@ impl Schema {
 
     fn readU32(at: Int, mut ~bytes: mut ~Vector(U8)): Result(U32, List(ValidationError)) {
         try {
-            if at >= 0 && at + 4 <= Vector.size(~bytes) then {
+            if at >= 0 && at + 4 <= Vector.size(~bytes) {
                 let b0 = U32.fromInteger(dup(~bytes[at]))
                 let b1 = U32.fromInteger(dup(~bytes[at + 1]))
                 let b2 = U32.fromInteger(dup(~bytes[at + 2]))
@@ -820,7 +820,7 @@ impl Schema {
     }
 
     fn readU64At(at: Int, index: Int, acc: U64, mut ~bytes: mut ~Vector(U8)): U64 {
-        if index == 8 then acc else {
+        if index == 8 { acc } else {
             let byte = U64.fromInteger(dup(~bytes[at + index]))
             readU64At(at, index + 1, bitOr(acc, bitShiftLeft(byte, index * 8)), ~bytes)
         }
@@ -828,7 +828,7 @@ impl Schema {
 
     fn readU64(at: Int, mut ~bytes: mut ~Vector(U8)): Result(U64, List(ValidationError)) {
         try {
-            if at >= 0 && at + 8 <= Vector.size(~bytes) then {
+            if at >= 0 && at + 8 <= Vector.size(~bytes) {
                 Result.Ok(readU64At(at, 0, U64.fromInteger(0), ~bytes))
             } else {
                 Result.Err(transportError("${schemaErrorCodes.transportTruncated}", "${schemaExpectedText.transport.floatBytes}"))
@@ -839,13 +839,13 @@ impl Schema {
     }
 
     fn utf8Continue(at: Int, end: Int, mut ~bytes: mut ~Vector(U8)): Result(Int, List(ValidationError)) {
-        if at >= end then {
+        if at >= end {
             Result.Err(transportError("${schemaErrorCodes.transportMalformed}", "${schemaExpectedText.transport.validUtf8}"))
         } else {
             match byteAt(at, ~bytes) {
                 Result.Ok(byte) -> {
                     let value = Int.fromInteger(byte)
-                    if value >= 128 && value <= 191 then { Result.Ok(value) } else {
+                    if value >= 128 && value <= 191 { Result.Ok(value) } else {
                         Result.Err(transportError("${schemaErrorCodes.transportMalformed}", "${schemaExpectedText.transport.validUtf8}"))
                     }
                 }
@@ -863,18 +863,18 @@ impl Schema {
             Result.Err(errors) -> Result.Err(errors)
             Result.Ok(byte) -> {
                 let b0 = Int.fromInteger(byte)
-                if b0 < 128 then {
+                if b0 < 128 {
                     Result.Ok((b0, at + 1))
-                } else if b0 >= 194 && b0 <= 223 then {
+                } else if b0 >= 194 && b0 <= 223 {
                     match utf8Continue(at + 1, end, ~bytes) {
                         Result.Err(errors) -> Result.Err(errors)
                         Result.Ok(b1) -> Result.Ok(((b0 - 192) * 64 + (b1 - 128), at + 2))
                     }
-                } else if b0 >= 224 && b0 <= 239 then {
+                } else if b0 >= 224 && b0 <= 239 {
                     match utf8Continue(at + 1, end, ~bytes) {
                         Result.Err(errors) -> Result.Err(errors)
                         Result.Ok(b1) -> {
-                            if (b0 == 224 && b1 < 160) || (b0 == 237 && b1 > 159) then {
+                            if (b0 == 224 && b1 < 160) || (b0 == 237 && b1 > 159) {
                                 Result.Err(transportError("${schemaErrorCodes.transportMalformed}", "${schemaExpectedText.transport.validUtf8}"))
                             } else {
                                 match utf8Continue(at + 2, end, ~bytes) {
@@ -887,11 +887,11 @@ impl Schema {
                             }
                         }
                     }
-                } else if b0 >= 240 && b0 <= 244 then {
+                } else if b0 >= 240 && b0 <= 244 {
                     match utf8Continue(at + 1, end, ~bytes) {
                         Result.Err(errors) -> Result.Err(errors)
                         Result.Ok(b1) -> {
-                            if (b0 == 240 && b1 < 144) || (b0 == 244 && b1 > 143) then {
+                            if (b0 == 240 && b1 < 144) || (b0 == 244 && b1 > 143) {
                                 Result.Err(transportError("${schemaErrorCodes.transportMalformed}", "${schemaExpectedText.transport.validUtf8}"))
                             } else {
                                 match utf8Continue(at + 2, end, ~bytes) {
@@ -920,7 +920,7 @@ impl Schema {
         end: Int,
         mut ~bytes: mut ~Vector(U8),
     ): Result(String, List(ValidationError)) {
-        if at >= end then { Result.Ok("") } else {
+        if at >= end { Result.Ok("") } else {
             match utf8CodePoint(at, end, ~bytes) {
                 Result.Err(errors) -> Result.Err(errors)
                 Result.Ok(pair) -> {
@@ -942,7 +942,7 @@ impl Schema {
                 let start = at + 4
                 let end = start + Int.fromInteger(length)
                 try {
-                    if end > Vector.size(~bytes) then {
+                    if end > Vector.size(~bytes) {
                         Result.Err(transportError("${schemaErrorCodes.transportTruncated}", "${schemaExpectedText.transport.completeString}"))
                     } else {
                         match decodeUtf8At(start, end, ~bytes) {
@@ -958,7 +958,7 @@ impl Schema {
     }
 
     fn pow2(exponent: Int): Float {
-        if exponent == 0 then { 1.0 } else if exponent > 0 then {
+        if exponent == 0 { 1.0 } else if exponent > 0 {
             2.0 * pow2(exponent - 1)
         } else {
             0.5 * pow2(exponent + 1)
@@ -972,13 +972,13 @@ impl Schema {
         let sign = bitShiftRight(bits, 63) == U64.fromInteger(1)
         let exponent = Int.fromInteger(bitAnd(bitShiftRight(bits, 52), U64.fromInteger(2047)))
         let mantissa = Int.fromInteger(bitAnd(bits, U64.fromInteger(4503599627370495)))
-        let magnitude = if exponent == 0 then {
+        let magnitude = if exponent == 0 {
             Float.fromInt(mantissa) * pow2(0 - 1074)
         } else {
             Float.fromInt(mantissa + 4503599627370496) * pow2(exponent - 1075)
         }
-        if sign then {
-            if exponent == 0 && mantissa == 0 then { 0.0 * (0.0 - 1.0) } else {
+        if sign {
+            if exponent == 0 && mantissa == 0 { 0.0 * (0.0 - 1.0) } else {
                 0.0 - magnitude
             }
         } else {
@@ -991,7 +991,7 @@ impl Schema {
             Result.Err(errors) -> Parse.ParseErr(errors)
             Result.Ok(byte) -> {
                 let value = Int.fromInteger(byte)
-                if value == 0 then { Parse.ParseOk(Input.IBool(false), at + 1) } else if value == 1 then {
+                if value == 0 { Parse.ParseOk(Input.IBool(false), at + 1) } else if value == 1 {
                     Parse.ParseOk(Input.IBool(true), at + 1)
                 } else {
                     Parse.ParseErr(transportError("${schemaErrorCodes.transportMalformed}", "${schemaExpectedText.transport.boolByte}"))
@@ -1037,7 +1037,7 @@ impl Schema {
                 let exponent = Int.fromInteger(
                     bitAnd(bitShiftRight(bits, 52), U64.fromInteger(2047)),
                 )
-                if exponent == 2047 then {
+                if exponent == 2047 {
                     Parse.ParseErr(transportError("${schemaErrorCodes.transportMalformed}", "${schemaExpectedText.transport.finiteFloat}"))
                 } else {
                     Parse.ParseOk(Input.IFloat(floatFromBits(bits)), at + 8)
@@ -1061,7 +1061,7 @@ impl Schema {
         depth: Int,
         mut ~bytes: mut ~Vector(U8),
     ): Parse {
-        if count == 0 then { Parse.ParseOk(Input.IRecord(reverse(acc)), at) } else {
+        if count == 0 { Parse.ParseOk(Input.IRecord(reverse(acc)), at) } else {
             match parseText(at, ~bytes) {
                 Result.Err(errors) -> Parse.ParseErr(errors)
                 Result.Ok(pair) -> {
@@ -1086,7 +1086,7 @@ impl Schema {
             Result.Err(errors) -> Parse.ParseErr(errors)
             Result.Ok(count) -> {
                 let entries = Int.fromInteger(count)
-                if entries > transportLimit() then {
+                if entries > transportLimit() {
                     Parse.ParseErr(transportError("${schemaErrorCodes.transportTooLarge}", "${schemaExpectedText.transport.boundedRecord}"))
                 } else {
                     parseEntries(entries, at + 4, [], depth, ~bytes)
@@ -1098,7 +1098,7 @@ impl Schema {
     type Items = [ItemsOk(List(Input), Int), ItemsErr(List(ValidationError))]
 
     fn parseItems(count: Int, at: Int, acc: List(Input), depth: Int, mut ~bytes: mut ~Vector(U8)): Items {
-        if count == 0 then { Items.ItemsOk(reverse(acc), at) } else {
+        if count == 0 { Items.ItemsOk(reverse(acc), at) } else {
             match parseValue(at, depth + 1, ~bytes) {
                 Parse.ParseErr(errors) -> Items.ItemsErr(errors)
                 Parse.ParseOk(value, after) -> parseItems(count - 1, after, [value, ...acc], depth, ~bytes)
@@ -1112,7 +1112,7 @@ impl Schema {
             Result.Err(errors) -> Items.ItemsErr(errors)
             Result.Ok(count) -> {
                 let items = Int.fromInteger(count)
-                if items > transportLimit() then {
+                if items > transportLimit() {
                     Items.ItemsErr(transportError("${schemaErrorCodes.transportTooLarge}", what))
                 } else {
                     parseItems(items, at + 4, [], depth, ~bytes)
@@ -1142,30 +1142,30 @@ impl Schema {
     }
 
     fn parseValue(at: Int, depth: Int, mut ~bytes: mut ~Vector(U8)): Parse {
-        if depth > transportDepthLimit() then {
+        if depth > transportDepthLimit() {
             Parse.ParseErr(transportError("${schemaErrorCodes.transportDepth}", "${schemaExpectedText.transport.depth}"))
         } else {
             match byteAt(at, ~bytes) {
                 Result.Err(errors) -> Parse.ParseErr(errors)
                 Result.Ok(byte) -> {
                     let tag = Int.fromInteger(byte)
-                    if tag == ${schemaInputTags.bool.tag} then { parseBool(at + 1, depth, ~bytes) } else if tag == ${schemaInputTags.string.tag} then {
+                    if tag == ${schemaInputTags.bool.tag} { parseBool(at + 1, depth, ~bytes) } else if tag == ${schemaInputTags.string.tag} {
                         parseStringInput(at + 1, depth, ~bytes)
-                    } else if tag == ${schemaInputTags.integer.tag} then {
+                    } else if tag == ${schemaInputTags.integer.tag} {
                         parseIntegerInput(at + 1, depth, ~bytes)
-                    } else if tag == ${schemaInputTags.float.tag} then {
+                    } else if tag == ${schemaInputTags.float.tag} {
                         parseFloatInput(at + 1, depth, ~bytes)
-                    } else if tag == ${schemaInputTags.record.tag} then {
+                    } else if tag == ${schemaInputTags.record.tag} {
                         parseRecord(at + 1, depth, ~bytes)
-                    } else if tag == ${schemaInputTags.enum.tag} then {
+                    } else if tag == ${schemaInputTags.enum.tag} {
                         parseEnumInput(at + 1, depth, ~bytes)
-                    } else if tag == ${schemaInputTags.none.tag} then {
+                    } else if tag == ${schemaInputTags.none.tag} {
                         Parse.ParseOk(Input.INone, at + 1)
-                    } else if tag == ${schemaInputTags.some.tag} then {
+                    } else if tag == ${schemaInputTags.some.tag} {
                         parseSome(at + 1, depth, ~bytes)
-                    } else if tag == ${schemaInputTags.list.tag} then {
+                    } else if tag == ${schemaInputTags.list.tag} {
                         parseList(at + 1, depth, ~bytes)
-                    } else if tag == ${schemaInputTags.case.tag} then {
+                    } else if tag == ${schemaInputTags.case.tag} {
                         parseCase(at + 1, depth, ~bytes)
                     } else {
                         Parse.ParseErr(transportError("${schemaErrorCodes.transportTag}", "${schemaExpectedText.transport.tag}"))
@@ -1180,13 +1180,13 @@ impl Schema {
     fn decodeBytes(schema: Schema(a), mut ~bytes: mut ~Vector(U8)): Result(a, List(ValidationError)) {
         try {
             let size = Vector.size(~bytes)
-            if size > transportLimit() then {
+            if size > transportLimit() {
                 Result.Err(transportError("${schemaErrorCodes.transportTooLarge}", "${schemaExpectedText.transport.bytes}"))
             } else {
                 match parseValue(0, 0, ~bytes) {
                     Parse.ParseErr(errors) -> Result.Err(errors)
                     Parse.ParseOk(input, at) -> {
-                        if at == size then { decode(schema, input) } else {
+                        if at == size { decode(schema, input) } else {
                             Result.Err(transportError("${schemaErrorCodes.transportTrailing}", "${schemaExpectedText.transport.noTrailing}"))
                         }
                     }
@@ -1218,7 +1218,7 @@ impl Schema {
     fn decodeFloat(found: Lookup(Input), path: List(String)): Result(Float, List(ValidationError)) {
         match found {
             Lookup.Found(Input.IFloat(value)) -> {
-                if value * 0 == 0 then { Result.Ok(value) } else {
+                if value * 0 == 0 { Result.Ok(value) } else {
                     Result.Err([error(path, "${schemaErrorCodes.nonFinite}", "${schemaExpectedText.nonFinite}")])
                 }
             }
@@ -1241,7 +1241,7 @@ impl Schema {
     fn allDigits(chars: List(Char)): Bool {
         match chars {
             [] -> true
-            [char, ...rest] -> if isDigit(char) then allDigits(rest) else false
+            [char, ...rest] -> if isDigit(char) { allDigits(rest) } else { false }
         }
     }
 
@@ -1250,7 +1250,7 @@ impl Schema {
             [] -> false
             ['0'] -> true
             ['0', ..._] -> false
-            [first, ...rest] -> if first >= '1' && first <= '9' then allDigits(rest) else false
+            [first, ...rest] -> if first >= '1' && first <= '9' { allDigits(rest) } else { false }
         }
     }
 
@@ -1273,7 +1273,7 @@ impl Schema {
     }
 
     fn admittedInteger(text: String, unsigned: Bool): Bool {
-        if unsigned then canonicalInteger(text) && notNegative(text) else canonicalInteger(text)
+        if unsigned { canonicalInteger(text) && notNegative(text) } else { canonicalInteger(text) }
     }
 
     // \`name\` is the scalar being decoded (Int, U8, U32 or U64): the expected text of a mistyped,
@@ -1286,7 +1286,7 @@ impl Schema {
     ): Result(String, List(ValidationError)) {
         match found {
             Lookup.Found(Input.IInteger(text)) -> {
-                if admittedInteger(text, unsigned) then { Result.Ok(text) } else {
+                if admittedInteger(text, unsigned) { Result.Ok(text) } else {
                     Result.Err([error(path, "${schemaErrorCodes.canonicalInteger}", "${schemaExpectedText.canonicalInteger}")])
                 }
             }
@@ -1332,8 +1332,8 @@ ${decodeInt}
             [c, ...rest] -> match b {
                 [] -> false
                 [d, ...restB] -> {
-                    if Char.code(c) < Char.code(d) then { true } else {
-                        if Char.code(c) > Char.code(d) then { false } else { charAtMost(rest, restB) }
+                    if Char.code(c) < Char.code(d) { true } else {
+                        if Char.code(c) > Char.code(d) { false } else { charAtMost(rest, restB) }
                     }
                 }
             }
@@ -1342,8 +1342,8 @@ ${decodeInt}
 
     fn digitsAtMost(digits: List(Char), maxText: String): Bool {
         let bound = String.charList(maxText)
-        if charCount(digits) > charCount(bound) then { false } else {
-            if charCount(digits) < charCount(bound) then { true } else { charAtMost(digits, bound) }
+        if charCount(digits) > charCount(bound) { false } else {
+            if charCount(digits) < charCount(bound) { true } else { charAtMost(digits, bound) }
         }
     }
 
@@ -1363,7 +1363,7 @@ ${decodeInt}
     fn decodeU8(found: Lookup(Input), path: List(String)): Result(U8, List(ValidationError)) {
         match integerText(found, path, true, "${schemaIntegerRules.U8.scalar}") {
             Result.Ok(text) -> {
-                if integerFits(text, "${schemaIntegerRules.U8.bounds.max}") then {
+                if integerFits(text, "${schemaIntegerRules.U8.bounds.max}") {
                     Result.Ok(U8.fromInteger(accumulateInt(0, String.charList(text))))
                 } else {
                     Result.Err([error(path, "${schemaErrorCodes.integerRange}", "${schemaExpectedText.integerRange}")])
@@ -1376,7 +1376,7 @@ ${decodeInt}
     fn decodeU32(found: Lookup(Input), path: List(String)): Result(U32, List(ValidationError)) {
         match integerText(found, path, true, "${schemaIntegerRules.U32.scalar}") {
             Result.Ok(text) -> {
-                if integerFits(text, "${schemaIntegerRules.U32.bounds.max}") then {
+                if integerFits(text, "${schemaIntegerRules.U32.bounds.max}") {
                     Result.Ok(U32.fromInteger(accumulateInt(0, String.charList(text))))
                 } else {
                     Result.Err([error(path, "${schemaErrorCodes.integerRange}", "${schemaExpectedText.integerRange}")])
@@ -1389,7 +1389,7 @@ ${decodeInt}
     fn decodeU64(found: Lookup(Input), path: List(String)): Result(U64, List(ValidationError)) {
         match integerText(found, path, true, "${schemaIntegerRules.U64.scalar}") {
             Result.Ok(text) -> {
-                if integerFits(text, "${schemaIntegerRules.U64.bounds.max}") then {
+                if integerFits(text, "${schemaIntegerRules.U64.bounds.max}") {
                     Result.Ok(accumulateU64(U64.fromInteger(0), String.charList(text)))
                 } else {
                     Result.Err([error(path, "${schemaErrorCodes.integerRange}", "${schemaExpectedText.integerRange}")])
@@ -1403,20 +1403,20 @@ ${decodeInt}
     fn digitChar(digit: Int): Char { Char.fromCode(48 + digit) }
 
     fn showNonNegativeInt(n: Int): String {
-        if n < 10 then "\${digitChar(n)}" else "\${showNonNegativeInt(n / 10)}\${digitChar(n % 10)}"
+        if n < 10 { "\${digitChar(n)}" } else { "\${showNonNegativeInt(n / 10)}\${digitChar(n % 10)}" }
     }
 
     // Prints a negative value without negating it, so Int's minimum needs no special case:
     // its leading digit comes from the remainder, which is always small enough to negate.
     fn showNegativeInt(n: Int): String {
-        if n > -10 then { "-\${digitChar(0 - n)}" } else {
+        if n > -10 { "-\${digitChar(0 - n)}" } else {
             "\${showNegativeInt(n / 10)}\${digitChar(0 - (n % 10))}"
         }
     }
 
     fn showInt(value: Int): String {
         try {
-            if value < 0 then showNegativeInt(value) else showNonNegativeInt(value)
+            if value < 0 { showNegativeInt(value) } else { showNonNegativeInt(value) }
         } catch {
             _ -> "0"
         }
@@ -1424,7 +1424,7 @@ ${decodeInt}
 
     fn showNonNegativeU64(n: U64): String {
         let ten = U64.fromInteger(10)
-        if n < ten then "\${digitChar(Int.fromInteger(n))}" else "\${showNonNegativeU64(n / ten)}\${digitChar(Int.fromInteger(n % ten))}"
+        if n < ten { "\${digitChar(Int.fromInteger(n))}" } else { "\${showNonNegativeU64(n / ten)}\${digitChar(Int.fromInteger(n % ten))}" }
     }
 
     fn showU64(value: U64): String {

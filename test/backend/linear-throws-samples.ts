@@ -31,7 +31,7 @@ export function lowerDual(source: string): LinearProgram {
 
 /** What the pure-mode programs share. Its functions are left out of the snapshots. */
 export const throwingHeader = `fn say(text) {try {print(text)} catch {_ -> ()}}
-fn check(n) { if n > 5 then throw Big(1) else () }
+fn check(n) { if n > 5 { throw Big(1) } else { () } }
 fn logged(name, v) ~{lens x <- v
     try {print("end \${name} \${x}")} catch {_ -> ()}}
 fn bump(~x, n) {
@@ -190,7 +190,7 @@ fn run(n) {
 }
 (run(true, 1), run(true, 9), run(false, 9))`,
     'a lens result after a branch that throws': `fn pick(flag, ~a) ~{
-    if flag then () else throw Big(2)
+    if flag { () } else { throw Big(2) }
     a
 }
 fn run(flag) {
@@ -294,7 +294,7 @@ fn big(n) {
     7
 }
 fn choose(which) {
-    if which then small else big
+    if which { small } else { big }
 }
 fn run(which, n) {
     try {choose(which)(n)} catch {Big(_) -> 0}

@@ -1125,7 +1125,7 @@ fn back(schema: Schema(t), mut ~bytes: mut ~Vector(U8)): String {
         Schema.Result.Err(errors) -> detail(errors)
     }
 }
-fn chainText(n: Int): String { if n == 0 then { "End()" } else { "Link(1,\${chainText(n - 1)},)" } }
+fn chainText(n: Int): String { if n == 0 { "End()" } else { "Link(1,\${chainText(n - 1)},)" } }
 {
     let mut tree = ${literal(encoded.bytes!)}
     let mut chain = ${literal(chain64.bytes!)}

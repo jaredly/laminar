@@ -70,7 +70,7 @@ test('source error aliases survive both API and module checking and are reused i
 });
 
 test('exported structural aliases remain usable through generated declarations', () => {
-    const program = checkSource(dual('fn choose(x) {if x then Good(1) else Bad("no")}'));
+    const program = checkSource(dual('fn choose(x) {if x { Good(1) } else { Bad("no") }}'));
     const module = compileTs(program, { exports: [{ name: 'choose' }] });
     const build = buildTsPackage({
         packageName: '@laminar/rows',

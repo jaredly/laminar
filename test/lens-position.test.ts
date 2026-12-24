@@ -38,7 +38,7 @@ const samples: { name: string; source: string; expected: unknown }[] = [
     },
     {
         name: 'recursion',
-        source: 'fn count(mut ~(total, n), mut done) {if dup(~n) == 0 then done else {total := dup(~total) + dup(~n)\n n := dup(~n) - 1\n count(~(total, n), done)}}\n{let mut s = (0, 4)\n count(~s, ())\n s}',
+        source: 'fn count(mut ~(total, n), mut done) {if dup(~n) == 0 { done } else {total := dup(~total) + dup(~n)\n n := dup(~n) - 1\n count(~(total, n), done)}}\n{let mut s = (0, 4)\n count(~s, ())\n s}',
         expected: [10, 0],
     },
     {

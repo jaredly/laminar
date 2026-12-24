@@ -52,7 +52,7 @@ impl Json {
         match chars {
             [] -> []
             [char, ...rest] -> {
-                if isSpace(char) then skip(rest) else chars
+                if isSpace(char) { skip(rest) } else { chars }
             }
         }
     }
@@ -71,7 +71,7 @@ impl Json {
     }
 
     fn literal(word: String, chars: List(Char), value: Value): Reply {
-        if Text.startsWith(chars, Text.chars(word)) then {
+        if Text.startsWith(chars, Text.chars(word)) {
             Reply.Done(value, Text.drop(Text.length(word), chars))
         } else {
             Reply.Failed("expected ${word}")
@@ -116,9 +116,9 @@ impl Json {
         match fourHex(chars) {
             Option.None -> EscapeReply.EscapeFailed("expected four hex digits")
             Option.Some((code, rest)) -> {
-                if code >= 0xd800 && code <= 0xdbff then {
+                if code >= 0xd800 && code <= 0xdbff {
                     parseLowSurrogate(code, rest)
-                } else if code >= 0xdc00 && code <= 0xdfff then {
+                } else if code >= 0xdc00 && code <= 0xdfff {
                     EscapeReply.EscapeFailed("unpaired low surrogate")
                 } else {
                     EscapeReply.EscapeDone(Char.fromCode(code), rest)
@@ -132,7 +132,7 @@ impl Json {
             ['\\', 'u', ...rest] -> match fourHex(rest) {
                 Option.None -> EscapeReply.EscapeFailed("expected a low surrogate")
                 Option.Some((low, more)) -> {
-                    if low >= 0xdc00 && low <= 0xdfff then {
+                    if low >= 0xdc00 && low <= 0xdfff {
                         EscapeReply.EscapeDone(
                             Char.fromCode(0x10000 + (high - 0xd800) * 0x400 + (low - 0xdc00)),
                             more,
@@ -149,11 +149,11 @@ impl Json {
     fn fourHex(chars: List(Char)): Option((Int, List(Char))) { hexDigits(4, chars, 0) }
 
     fn hexDigits(count: Int, chars: List(Char), acc: Int): Option((Int, List(Char))) {
-        if count == 0 then { Option.Some((acc, chars)) } else {
+        if count == 0 { Option.Some((acc, chars)) } else {
             match chars {
                 [] -> Option.None
                 [char, ...rest] -> {
-                    if Text.isHexDigit(char) then {
+                    if Text.isHexDigit(char) {
                         hexDigits(count - 1, rest, acc * 16 + Text.hexValue(char))
                     } else {
                         Option.None
@@ -175,14 +175,14 @@ impl Json {
         match chars {
             [] -> (acc, [])
             [char, ...rest] -> {
-                if isNumberChar(char) then { takeNumberChars(rest, Schema.append(acc, char)) } else { (acc, chars) }
+                if isNumberChar(char) { takeNumberChars(rest, Schema.append(acc, char)) } else { (acc, chars) }
             }
         }
     }
 
     fn parseNumber(chars: List(Char)): Reply {
         let (token, rest) = takeNumberChars(chars, [])
-        if validJsonNumber(token) then {
+        if validJsonNumber(token) {
             Reply.Done(Value.JNumber(Text.text(token)), rest)
         } else {
             Reply.Failed("invalid number")
@@ -203,7 +203,7 @@ impl Json {
             [] -> false
             ['0', ...rest] -> afterInt(rest)
             [first, ...rest] -> {
-                if first >= '1' && first <= '9' then afterIntDigits(rest) else false
+                if first >= '1' && first <= '9' { afterIntDigits(rest) } else { false }
             }
         }
     }
@@ -212,7 +212,7 @@ impl Json {
         match chars {
             [] -> true
             [char, ...rest] -> {
-                if Text.isDigit(char) then afterIntDigits(rest) else afterInt(chars)
+                if Text.isDigit(char) { afterIntDigits(rest) } else { afterInt(chars) }
             }
         }
     }
@@ -223,7 +223,7 @@ impl Json {
             ['.', ...rest] -> match rest {
                 [] -> false
                 [first, ...more] -> {
-                    if Text.isDigit(first) then afterFraction(more) else false
+                    if Text.isDigit(first) { afterFraction(more) } else { false }
                 }
             }
             ['e', ...rest] -> exponent(rest)
@@ -238,7 +238,7 @@ impl Json {
             ['e', ...rest] -> exponent(rest)
             ['E', ...rest] -> exponent(rest)
             [char, ...rest] -> {
-                if Text.isDigit(char) then afterFraction(rest) else false
+                if Text.isDigit(char) { afterFraction(rest) } else { false }
             }
         }
     }
@@ -256,7 +256,7 @@ impl Json {
         match chars {
             [] -> false
             [first, ...rest] -> {
-                if Text.isDigit(first) then exponentRest(rest) else false
+                if Text.isDigit(first) { exponentRest(rest) } else { false }
             }
         }
     }
@@ -265,7 +265,7 @@ impl Json {
         match chars {
             [] -> true
             [char, ...rest] -> {
-                if Text.isDigit(char) then exponentRest(rest) else false
+                if Text.isDigit(char) { exponentRest(rest) } else { false }
             }
         }
     }
@@ -380,7 +380,7 @@ impl Json {
 
     fn escapeChar(char: Char): String {
         let code = Char.code(char)
-        if code == 34 then { "\\\"" } else if code == 92 then { "\\\\" } else if code == 10 then { "\\n" } else if code == 13 then { "\\r" } else if code == 9 then { "\\t" } else if code == 8 then { "\\b" } else if code == 12 then { "\\f" } else { "${char}" }
+        if code == 34 { "\\\"" } else if code == 92 { "\\\\" } else if code == 10 { "\\n" } else if code == 13 { "\\r" } else if code == 9 { "\\t" } else if code == 8 { "\\b" } else if code == 12 { "\\f" } else { "${char}" }
     }
 
     // ------------------------------------------------------------------------------------
@@ -403,7 +403,7 @@ impl Json {
             }
             Schema.Descriptor.IntegerKind(_) -> match value {
                 Value.JNumber(token) -> {
-                    if Text.canonicalInteger(token) then {
+                    if Text.canonicalInteger(token) {
                         Schema.Result.Ok(Schema.Input.IInteger(token))
                     } else {
                         Schema.Result.Err([
@@ -422,7 +422,7 @@ impl Json {
             }
             Schema.Descriptor.EnumKind(cases) -> match value {
                 Value.JString(name) -> {
-                    if caseKnown(cases, name) then {
+                    if caseKnown(cases, name) {
                         Schema.Result.Ok(Schema.Input.IEnum(name))
                     } else {
                         Schema.Result.Err([Schema.error(path, "enum-case", "a declared case")])
@@ -445,7 +445,7 @@ impl Json {
             Schema.unknownErrors(fields, path, entries),
             mappingErrors,
         )
-        if Schema.isEmpty(errors) then {
+        if Schema.isEmpty(errors) {
             Schema.Result.Ok(Schema.Input.IRecord(mapped))
         } else {
             Schema.Result.Err(errors)
@@ -534,7 +534,7 @@ impl Json {
             }
             Schema.Descriptor.IntegerKind(_) -> match input {
                 Schema.Input.IInteger(token) -> {
-                    if Text.canonicalInteger(token) then {
+                    if Text.canonicalInteger(token) {
                         Schema.Result.Ok(Value.JNumber(token))
                     } else {
                         Schema.Result.Err([
@@ -553,7 +553,7 @@ impl Json {
             }
             Schema.Descriptor.EnumKind(cases) -> match input {
                 Schema.Input.IEnum(name) -> {
-                    if caseKnown(cases, name) then {
+                    if caseKnown(cases, name) {
                         Schema.Result.Ok(Value.JString(name))
                     } else {
                         Schema.Result.Err([Schema.error(path, "enum-case", "a declared case")])
@@ -594,7 +594,7 @@ impl Json {
             Schema.unknownErrors(fields, path, entries),
             mappingErrors,
         )
-        if Schema.isEmpty(errors) then {
+        if Schema.isEmpty(errors) {
             Schema.Result.Ok(Value.JObject(mapped))
         } else {
             Schema.Result.Err(errors)
@@ -650,7 +650,7 @@ impl Json {
     fn caseKnown(cases: List(Schema.Case), name: String): Bool {
         match cases {
             [] -> false
-            [one, ...rest] -> if one.key == name then true else caseKnown(rest, name)
+            [one, ...rest] -> if one.key == name { true } else { caseKnown(rest, name) }
         }
     }
 }

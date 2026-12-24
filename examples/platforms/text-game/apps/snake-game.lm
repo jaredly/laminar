@@ -26,7 +26,7 @@ fn height(): Int { 10 }
 fn contains(body: List((Int, Int)), spot: (Int, Int)): Bool {
     match body {
         [] -> false
-        [segment, ...rest] -> if segment == spot then true else contains(rest, spot)
+        [segment, ...rest] -> if segment == spot { true } else { contains(rest, spot) }
     }
 }
 
@@ -52,7 +52,7 @@ fn randomFreeCell(body: List((Int, Int))): (Int, Int) {
         (-1, -1)
     } else {
         let spot = (Random.below(width()), Random.below(height()))
-        if contains(body, spot) then randomFreeCell(body) else spot
+        if contains(body, spot) { randomFreeCell(body) } else { spot }
     }
 }
 
@@ -100,19 +100,19 @@ fn crashed(head: (Int, Int), body: List((Int, Int))): Bool {
 
 fn cell(spot: (Int, Int), body: List((Int, Int)), food: (Int, Int)): String {
     match body {
-        [head, ..._] -> if spot == head then "O" else if contains(body, spot) then "o" else if spot == food then "*" else "."
+        [head, ..._] -> if spot == head { "O" } else if contains(body, spot) { "o" } else if spot == food { "*" } else { "." }
         [] -> "."
     }
 }
 
 fn rowText(x: Int, y: Int, body: List((Int, Int)), food: (Int, Int)): String {
-    if x >= width() then "" else "${cell((x, y), body, food)}${rowText(x + 1, y, body, food)}"
+    if x >= width() { "" } else { "${cell((x, y), body, food)}${rowText(x + 1, y, body, food)}" }
 }
 
 // One row per line, each terminated by a newline, exactly as Console.print did
 // in examples/snake.lm.
 fn rowsText(y: Int, body: List((Int, Int)), food: (Int, Int)): String {
-    if y >= height() then "" else "${rowText(0, y, body, food)}\n${rowsText(y + 1, body, food)}"
+    if y >= height() { "" } else { "${rowText(0, y, body, food)}\n${rowsText(y + 1, body, food)}" }
 }
 
 fn init(): State {
@@ -126,12 +126,12 @@ fn step(state: State): State {
             [] -> state
             [head, ..._] -> {
                 let next = advance(head, state.direction)
-                if crashed(next, state.body) then {
+                if crashed(next, state.body) {
                     State.{...state, over = true}
-                } else if next == state.food then {
+                } else if next == state.food {
                     let grown = [next, ...state.body]
                     let spot = randomFreeCell(grown)
-                    if spot == (-1, -1) then {
+                    if spot == (-1, -1) {
                         // The board is full: the game is won and ends here.
                         State.{...state, body = grown, score = state.score + 1, over = true}
                     } else {

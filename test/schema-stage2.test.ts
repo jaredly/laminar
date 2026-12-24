@@ -217,7 +217,7 @@ impl Settings {
     match Schema.decode(Settings.schema(), Schema.Input.IRecord([
         ("mode", Schema.Input.IEnum("Full")),
     ])) {
-        Schema.Result.Ok(value) -> if Settings.compact(value) then "compact" else "full"
+        Schema.Result.Ok(value) -> if Settings.compact(value) { "compact" } else { "full" }
         Schema.Result.Err(errors) -> Schema.errorsText(errors)
     }
 }`,
@@ -415,7 +415,7 @@ impl Token {
     derive schema { wire PublicWire }
     fn decodeWire(wire: PublicWire): Schema.Result(Token, List(Schema.ValidationError)) {
         let PublicWire.{n} = wire
-        if n > 0 then { Schema.Result.Ok(Token.(Int.fromInteger(n))) } else {
+        if n > 0 { Schema.Result.Ok(Token.(Int.fromInteger(n))) } else {
             Schema.Result.Err([Schema.error([], "zero-token", "a positive token")])
         }
     }

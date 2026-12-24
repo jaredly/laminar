@@ -64,7 +64,7 @@ test('Phase 3 named gates: strict batch, both Int modes, Bun and Node match eval
 test('deep self-tail calls through nominal focus cases retain iterative restoration', () => {
     const entries = [];
     const sources = [
-        'type Box(a) = [Box(a)]\nfn loop(mut n, mut ~box) {match ~box {Box(x) -> if dup(~n) == 0 then dup(~x) else loop(n - 1, ~Box(x))}}\n{let mut x = 7\n(loop(20000, ~Box(x)), x)}',
+        'type Box(a) = [Box(a)]\nfn loop(mut n, mut ~box) {match ~box {Box(x) -> if dup(~n) == 0 { dup(~x) } else { loop(n - 1, ~Box(x)) }}}\n{let mut x = 7\n(loop(20000, ~Box(x)), x)}',
         'type Box(a) = [Box(a)]\nfn loop(mut n, mut ~box) ~{match ~box {Box(x) -> match (dup(~n) == 0) {true -> x; false -> loop(n - 1, ~Box(x))}}}\n{let mut x = 7\nloop(20000, ~Box(x)) := 9\nx}',
         // A borrowed branch returns a field, whose write must reach its original owner on finish.
         'fn pick(mut ~a) ~{Some(a)}\n{let mut x = (1,2)\nlet mut before = dup(~x)\nlet mut backup = 0\n{let field = ~{match ~pick(~x) {Some((a,b)) -> a; None -> backup}}\nfield := 9}\n(before,x)}',

@@ -274,7 +274,7 @@ function keyProbeApp(): string {
             'fn join(keys: List(String), prefix: String): String {',
             '    match keys {',
             '        [] -> prefix',
-            '        [key, ...rest] -> join(rest, if prefix == "" then key else "${prefix},${key}")',
+            '        [key, ...rest] -> join(rest, if prefix == "" { key } else { "${prefix},${key}" })',
             '    }',
             '}',
             'fn display(state: State): String { "${state.count}:${join(state.keys, "")}" }',

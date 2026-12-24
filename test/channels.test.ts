@@ -43,7 +43,7 @@ const cases: [name: string, expected: string, body: string][] = [
     [
         'call in one branch only',
         'linear-unconsumed',
-        queued('let mut job = chanRecv(jobs)\n if true then job() else ()'),
+        queued('let mut job = chanRecv(jobs)\n if true { job() } else { () }'),
     ],
     [
         'wrap in a closure that is dropped',
@@ -80,7 +80,7 @@ const cases: [name: string, expected: string, body: string][] = [
         // It may drop a job, so its channel carries no job that must be called.
         'worker that calls it only sometimes',
         'linear-closure-mismatch',
-        `fn work(jobs, run) { let mut job = chanRecv(jobs)\n if run then job() else () }\n${queued('work(jobs, false)')}`,
+        `fn work(jobs, run) { let mut job = chanRecv(jobs)\n if run { job() } else { () } }\n${queued('work(jobs, false)')}`,
     ],
     [
         'generic forwarder',
@@ -124,33 +124,33 @@ const cases: [name: string, expected: string, body: string][] = [
     [
         'maybe-dropped, then sent: an ordinary closure is fine',
         'ok',
-        'fn maybe(mut t) { if false then t() else () }\nfn g(c, jobs, mut task) { if c then maybe(task) else chanSend(jobs, task) }\n0',
+        'fn maybe(mut t) { if false { t() } else { () } }\nfn g(c, jobs, mut task) { if c { maybe(task) } else { chanSend(jobs, task) } }\n0',
     ],
     [
         '...but it refuses a job that must run',
         'linear-unconsumed',
-        'fn maybe(mut t) { if false then t() else () }\nfn g(c, jobs, mut task) { if c then maybe(task) else chanSend(jobs, task) }\n{let jobs = chanNew()\n let conn = ~connection(1)\n g(true, jobs, fn () { handle(~conn) })}',
+        'fn maybe(mut t) { if false { t() } else { () } }\nfn g(c, jobs, mut task) { if c { maybe(task) } else { chanSend(jobs, task) } }\n{let jobs = chanNew()\n let conn = ~connection(1)\n g(true, jobs, fn () { handle(~conn) })}',
     ],
     [
         '...and one received from a channel',
         'linear-closure-mismatch',
-        'fn maybe(mut t) { if false then t() else () }\nfn g(c, jobs, mut task) { if c then maybe(task) else chanSend(jobs, task) }\n' +
+        'fn maybe(mut t) { if false { t() } else { () } }\nfn g(c, jobs, mut task) { if c { maybe(task) } else { chanSend(jobs, task) } }\n' +
             queued('let mut job = chanRecv(jobs)\n g(true, jobs, job)'),
     ],
     [
         'sent, then maybe-dropped',
         'ok',
-        'fn maybe(mut t) { if false then t() else () }\nfn g(c, jobs, mut task) { if c then chanSend(jobs, task) else maybe(task) }\n0',
+        'fn maybe(mut t) { if false { t() } else { () } }\nfn g(c, jobs, mut task) { if c { chanSend(jobs, task) } else { maybe(task) } }\n0',
     ],
     [
         'maybe-dropped, parameter received later',
         'ok',
-        'fn maybe(mut t) { if false then t() else () }\nfn g(jobs, c) { let mut job = chanRecv(jobs)\n maybe(job)\n if c then chanSend(jobs, fn () { () }) else () }\n0',
+        'fn maybe(mut t) { if false { t() } else { () } }\nfn g(jobs, c) { let mut job = chanRecv(jobs)\n maybe(job)\n if c { chanSend(jobs, fn () { () }) } else { () } }\n0',
     ],
     [
         'received, then handed to a known function that drops it',
         'linear-closure-mismatch',
-        'fn maybe(mut t) { if false then t() else () }\n' +
+        'fn maybe(mut t) { if false { t() } else { () } }\n' +
             queued('let mut job = chanRecv(jobs)\n maybe(job)'),
     ],
     [
@@ -173,7 +173,7 @@ const cases: [name: string, expected: string, body: string][] = [
         'dropped by a local function',
         'linear-unconsumed',
         queued(
-            'let mut maybe = fn (mut t) { if false then t() else () }\n let mut job = chanRecv(jobs)\n maybe(job)',
+            'let mut maybe = fn (mut t) { if false { t() } else { () } }\n let mut job = chanRecv(jobs)\n maybe(job)',
         ),
     ],
     // inside data

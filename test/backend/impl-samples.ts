@@ -93,9 +93,9 @@ impl G {
         [
             'recursion across the edge of the block',
             `type Walk = Int
-fn odd(mut n, mut seen) { if dup(~n) == 0 then (false, seen) else Walk.even(n - 1, ["odd", ...seen]) }
+fn odd(mut n, mut seen) { if dup(~n) == 0 { (false, seen) } else { Walk.even(n - 1, ["odd", ...seen]) } }
 impl Walk {
-    fn even(mut n, mut seen) { if dup(~n) == 0 then (true, seen) else odd(n - 1, ["even", ...seen]) }
+    fn even(mut n, mut seen) { if dup(~n) == 0 { (true, seen) } else { odd(n - 1, ["even", ...seen]) } }
     fn count(mut n) {
         let mut (found, seen) = even(n, [])
         (found, length(seen))
@@ -276,7 +276,7 @@ impl N {
     const label = "label"
     fn ignore(_) { 1 }
     fn spin(n, total) {
-        if n == 0 then total else {
+        if n == 0 { total } else {
             let _ = names
             let mut counted = dup(names)
             let kept = chain
@@ -294,7 +294,7 @@ N.spin(50, 0)`,
 const items = [:"held":]
 fn fail(n) {
     let kept = items
-    if n == 0 then throw Failed(message) else {
+    if n == 0 { throw Failed(message) } else {
         let r = fail(n - 1)
         let _ = kept
         r
@@ -369,7 +369,7 @@ impl Store {
         }
     }
     fn spin(n) {
-        if n == 0 then { 0 } else {
+        if n == 0 { 0 } else {
             let _ = all
             let mut kept = dup(names)
             kept[0] := "changed"
@@ -379,7 +379,7 @@ impl Store {
     }
     fn fail(n) {
         let mut held = dup(all)
-        if n == 0 then { throw Failed(names) } else { fail(n - 1) }
+        if n == 0 { throw Failed(names) } else { fail(n - 1) }
     }
 }
 {
@@ -399,8 +399,8 @@ impl Store {
         [
             // Evaluated once when compiling: no target runs these initializers.
             'computed constants are the values their initializers made, shared by each use',
-            `fn fib(n: Int) { if n < 2 then n else fib(n - 1) + fib(n - 2) }
-fn build(n: Int, acc) { if n == 0 then acc else build(n - 1, [fib(n), ...acc]) }
+            `fn fib(n: Int) { if n < 2 { n } else { fib(n - 1) + fib(n - 2) } }
+fn build(n: Int, acc) { if n == 0 { acc } else { build(n - 1, [fib(n), ...acc]) } }
 fn total(xs) { match xs { [] -> 0; [x, ...rest] -> x + total(rest) } }
 type Cell = {name: String, score: Int}
 const size = fib(15)
@@ -460,7 +460,7 @@ fn size(v) {
     Vector.size(~c)
 }
 fn scribble(n) {
-    if n == 0 then 0 else {
+    if n == 0 { 0 } else {
         let mut a = dup(grid)
         a[0][1] := dup(n)
         a[1] := [:dup(n), dup(n):]
@@ -535,14 +535,14 @@ fn open() {
     Vector.size(~copy) + second
 }
 fn raise(n) {
-    if n == 0 then throw Held(pairs) else raise(n - 1)
+    if n == 0 { throw Held(pairs) } else { raise(n - 1) }
 }
 fn later() {
     let kept = shape
     fn () { labels(kept) }
 }
 fn spin(n, total) {
-    if n == 0 then total else spin(n - 1, total + labels(shape) + pick(n) + open())
+    if n == 0 { total } else { spin(n - 1, total + labels(shape) + pick(n) + open()) }
 }
 {
     let f = later()

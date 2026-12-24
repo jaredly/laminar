@@ -59,7 +59,7 @@ describe('published libraries', () => {
             'fn logged(f) { print("calling")\n f() }',
             'fn nested(p) { p()() }',
             'fn quietly(g) 1',
-            'fn boom(x) { if x == 0 then throw Boom else throw Bad(x) }',
+            'fn boom(x) { if x == 0 { throw Boom } else { throw Bad(x) } }',
             'fn recover(f) { try f() catch { Boom -> 0 } }',
             'fn needy() #log(1)',
             'fn provide() {\n inject log = sleep\n needy()\n }',
@@ -101,8 +101,8 @@ describe('published libraries', () => {
 
     it('offers one signature for each member of a recursion group', () => {
         roundTrip([
-            'fn even(n) { if n == 0 then true else { sleep(1)\n odd(n - 1) } }',
-            'fn odd(n) { if n == 0 then false else even(n - 1) }',
+            'fn even(n) { if n == 0 { true } else { sleep(1)\n odd(n - 1) } }',
+            'fn odd(n) { if n == 0 { false } else { even(n - 1) } }',
         ]);
     });
 

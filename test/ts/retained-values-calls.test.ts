@@ -61,7 +61,7 @@ impl Probe {
     take :: (mut Bag) => Int
     fn take(mut b) { Vector.size(~b.nums) }
     boom :: (Int) ={Err}> Pt
-    fn boom(n) { if n < 0 then throw Bad(Pt.{x: n, y: 0}) else Pt.{x: n, y: n + 1} }
+    fn boom(n) { if n < 0 { throw Bad(Pt.{x: n, y: 0}) } else { Pt.{x: n, y: n + 1} } }
     bump :: (mut ~Pt) => ()
     fn bump(mut ~p) { p.x := p.x + 1000
  () }

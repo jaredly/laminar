@@ -44,14 +44,14 @@ const cases: [string, string, string][] = [
     ],
     ...[true, false].map((flag): [string, string, string] => [
         `a lens that one branch moves ends on every path (${flag})`,
-        `fn choose(flag) {let conn = ~connection(5)\n if flag then handle("a", ~conn) else recordOutput("kept")\n recordOutput("joined")}\n{choose(${flag})\n recordOutput("after")}`,
+        `fn choose(flag) {let conn = ~connection(5)\n if flag { handle("a", ~conn) } else { recordOutput("kept") }\n recordOutput("joined")}\n{choose(${flag})\n recordOutput("after")}`,
         flag
             ? lines(...used('a', 5), 'close 5', 'joined', 'after')
             : lines('kept', 'close 5', 'joined', 'after'),
     ]),
     ...[true, false].map((flag): [string, string, string] => [
         `an owned parameter that one branch passes on ends on every path (${flag})`,
-        `fn choose(flag, own ~c) {if flag then handle("a", ~c) else peek(~c)\n recordOutput("joined")}\n{choose(${flag}, ~connection(6))\n recordOutput("after")}`,
+        `fn choose(flag, own ~c) {if flag { handle("a", ~c) } else { peek(~c) }\n recordOutput("joined")}\n{choose(${flag}, ~connection(6))\n recordOutput("after")}`,
         flag
             ? lines(...used('a', 6), 'close 6', 'joined', 'after')
             : lines('peek 6', 'close 6', 'joined', 'after'),
@@ -78,7 +78,7 @@ const cases: [string, string, string][] = [
     ],
     [
         'a recursive holder ends it once',
-        'fn drain(n, own ~c) {if n == 0 then handle("a", ~c) else {peek(~c)\n drain(n - 1, ~c)}}\n{drain(2, ~connection(11))\n recordOutput("after")}',
+        'fn drain(n, own ~c) {if n == 0 { handle("a", ~c) } else {peek(~c)\n drain(n - 1, ~c)}}\n{drain(2, ~connection(11))\n recordOutput("after")}',
         lines('peek 11', 'peek 11', ...used('a', 11), 'close 11', 'after'),
     ],
     [
@@ -88,7 +88,7 @@ const cases: [string, string, string][] = [
     ],
     [
         'a handler chosen at run time takes the lens',
-        'fn one(own ~c) {handle("one", ~c)}\nfn two(own ~c) {handle("two", ~c)}\neach :: (mut Int, mut (own ~Int) => ()) => ()\nfn each(mut n, mut handler) {let conn = ~connection(n)\n handler(~conn)\n recordOutput("returned")}\n{each(13, if true then two else one)\n recordOutput("after")}',
+        'fn one(own ~c) {handle("one", ~c)}\nfn two(own ~c) {handle("two", ~c)}\neach :: (mut Int, mut (own ~Int) => ()) => ()\nfn each(mut n, mut handler) {let conn = ~connection(n)\n handler(~conn)\n recordOutput("returned")}\n{each(13, if true { two } else { one })\n recordOutput("after")}',
         lines(...used('two', 13), 'close 13', 'returned', 'after'),
     ],
     [
@@ -123,7 +123,7 @@ const cases: [string, string, string][] = [
     ],
     [
         'branches end the lenses they keep, newest first',
-        'fn go(x, y) {let a = ~connection(1)\n let b = ~connection(2)\n if x then {if y then handle("a", ~a) else handle("b", ~b)} else recordOutput("none")\n recordOutput("joined")}\n{go(true, true)\n go(true, false)\n go(false, false)}',
+        'fn go(x, y) {let a = ~connection(1)\n let b = ~connection(2)\n if x {if y { handle("a", ~a) } else { handle("b", ~b) }} else { recordOutput("none") }\n recordOutput("joined")}\n{go(true, true)\n go(true, false)\n go(false, false)}',
         lines(
             ...used('a', 1),
             'close 1',
@@ -141,7 +141,7 @@ const cases: [string, string, string][] = [
     ],
     [
         'each pass of a recursion has its own lens',
-        'fn each(n) {if n == 0 then () else {handle("a", ~connection(n))\n each(n - 1)}}\neach(3)',
+        'fn each(n) {if n == 0 { () } else {handle("a", ~connection(n))\n each(n - 1)}}\neach(3)',
         lines(...used('a', 3), 'close 3', ...used('a', 2), 'close 2', ...used('a', 1), 'close 1'),
     ],
     [
@@ -152,7 +152,7 @@ const cases: [string, string, string][] = [
     // C once read the moved lens's freed storage while joining the branches.
     ...[true, false].map((flag): [string, string, string] => [
         `one branch writes through a lens that the other moves (${flag})`,
-        `fn text(mut s) ~{lens v <- s\n recordOutput("end \${v}")}\nfn take(own ~v) {()}\nfn choose(flag) {let l = ~text("a\${1}")\n if flag then {l := "\${dup(~l)}+"\n ()} else take(~l)\n recordOutput("joined")}\nchoose(${flag})`,
+        `fn text(mut s) ~{lens v <- s\n recordOutput("end \${v}")}\nfn take(own ~v) {()}\nfn choose(flag) {let l = ~text("a\${1}")\n if flag {l := "\${dup(~l)}+"\n ()} else { take(~l) }\n recordOutput("joined")}\nchoose(${flag})`,
         flag ? lines('end a1+', 'joined') : lines('end a1', 'joined'),
     ]),
 ];

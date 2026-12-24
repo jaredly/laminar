@@ -290,7 +290,7 @@ impl X { derive schema }
             `import X
 {
     match Schema.decode(X.schema(), Schema.Input.IRecord([])) {
-        Schema.Result.Ok(value) -> if X.isNone(value) then "none" else "some"
+        Schema.Result.Ok(value) -> if X.isNone(value) { "none" } else { "some" }
         Schema.Result.Err(errors) -> Schema.errorsText(errors)
     }
 }`,

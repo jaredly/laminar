@@ -66,7 +66,7 @@ describe('inferred effects', () => {
 
     it('shares what a recursion group does', () => {
         const found = schemes(
-            'fn a(n) { if n == 0 then sleep(1) else b(n - 1) }\nfn b(n) { a(n) }',
+            'fn a(n) { if n == 0 { sleep(1) } else { b(n - 1) } }\nfn b(n) { a(n) }',
         );
         expect(found.a).toBe('(Int) ={!Sleep}> mut ()');
         expect(found.b).toBe('(Int) ={!Sleep}> mut ()');
@@ -280,7 +280,7 @@ fn defer(own ~c) { fn () end(~c) }
         ],
         // The branches that keep a lens another moved end it.
         [
-            'fn f(b) { let c = ~noisy()\n if b then { let mut g = defer(~c)\n spawn(g) } else () }',
+            'fn f(b) { let c = ~noisy()\n if b { let mut g = defer(~c)\n spawn(g) } else { () } }',
             '(Bool) ={![Sleep, Spawn]}> mut ()',
         ],
         // Lenses that meet are one.

@@ -76,7 +76,7 @@ describe('stateful closures cannot be shared', () => {
             // Dropping it would be safe, but only an exactly-once parameter is recognised.
             'a `mut` parameter that might not call it',
             `${counter}maybe(m)\n 0`,
-            'fn maybe(mut f) { if false then f() else [:1:] }\n',
+            'fn maybe(mut f) { if false { f() } else { [:1:] } }\n',
         ],
         ['a tuple that becomes plain', `${counter}let mut t = (m, 1)\n let p = t\n 0`, ''],
         ['a record that becomes plain', `${counter}let mut t = {f: m}\n let p = t\n 0`, ''],
@@ -101,7 +101,7 @@ describe('stateful closures cannot be shared', () => {
         expect(code(go(body))).toBe('shared-closure');
     });
     it.each([
-        ['a definition', `${counter}let mut r = if true then m else nine\n r()`],
+        ['a definition', `${counter}let mut r = if true { m } else { nine }\n r()`],
         [
             'a reusable closure',
             `${counter}let mut r = match true { true -> m\n false -> fn () { [:9:] } }\n r()`,

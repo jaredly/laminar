@@ -181,7 +181,7 @@ describe('indexed assignment checking', () => {
     it('still refuses a plain value in `mut` storage', () => {
         expect(
             code(
-                dual(`fn put(x, mut ~v) { v[0] := if dup(~v[1]) > 0 then x else x }
+                dual(`fn put(x, mut ~v) { v[0] := if dup(~v[1]) > 0 { x } else { x } }
 {
     let mut v = [:1, 2:]
     put(3, ~v)

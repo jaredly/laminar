@@ -1,6 +1,6 @@
 alias HttpError = [NotFound(Int), Unauthorized(String)]
 fn someFn(mut input) {
-    if input < 12 then throw NotFound(23) else ()
+    if input < 12 { throw NotFound(23) } else { () }
     15
 }
 try {

@@ -64,7 +64,7 @@ const accepted: [string, number][] = [
     ['try { throw A(false) } catch { A(true) -> 1\n A(false) -> 2 }', 2],
     ['try {try { throw A(false) } catch { A(true) -> 1 }} catch { A(_) -> 2 }', 2],
     [
-        'fn fail(mut b) { if b then throw A(true) else throw B }\ntry {try { fail(false) } catch { A(true) -> 1\n A(false) -> 2\n ...rest -> throw rest }} catch { B -> 3 }',
+        'fn fail(mut b) { if b { throw A(true) } else { throw B } }\ntry {try { fail(false) } catch { A(true) -> 1\n A(false) -> 2\n ...rest -> throw rest }} catch { B -> 3 }',
         3,
     ],
 ];
@@ -209,7 +209,7 @@ it('invalidates constructor exclusions after a mutable whole-value write', () =>
 });
 
 it('independently rejects a forged refutable function parameter', () => {
-    const p = structuredClone(checkSource('fn f(mut x) {if x then 1 else 2}\nf(true)'));
+    const p = structuredClone(checkSource('fn f(mut x) {if x { 1 } else { 2 }}\nf(true)'));
     const fn = p.units
         .flatMap((u) => u.functions)
         .find(

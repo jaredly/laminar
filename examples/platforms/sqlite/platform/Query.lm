@@ -16,7 +16,7 @@ impl Query {
 
     columns :: (mut ~Stmt, Int, Int) ={Db.Error, !Sql.Read}> List(Value)
     fn columns(mut ~stmt, index, count) {
-        if index >= count then { [] } else {
+        if index >= count { [] } else {
             let first = column(~stmt, index)
             [first, ...columns(~stmt, index + 1, count)]
         }
@@ -69,7 +69,7 @@ impl Query {
 
     rows :: (mut ~Stmt) ={Db.Error, !Sql.Read, !Sql.Write}> List(List(Value))
     fn rows(mut ~stmt) {
-        if Stmt.step(~stmt) then {
+        if Stmt.step(~stmt) {
             let first = row(~stmt)
             [first, ...rows(~stmt)]
         } else { [] }

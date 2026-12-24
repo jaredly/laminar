@@ -188,7 +188,7 @@ impl Token {
     derive schema { wire PublicWire }
     fn decodeWire(wire: PublicWire): Schema.Result(Token, List(Schema.ValidationError)) {
         let PublicWire.{n} = wire
-        if n > ${guard} then { Schema.Result.Ok(Token.(Int.fromInteger(n))) } else {
+        if n > ${guard} { Schema.Result.Ok(Token.(Int.fromInteger(n))) } else {
             Schema.Result.Err([Schema.error([], "small-token", "a larger token")])
         }
     }

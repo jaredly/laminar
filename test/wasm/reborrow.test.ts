@@ -94,7 +94,7 @@ const concreteOps = (source: string): string[] => {
 };
 
 const increment = (n: number) => `fn count(n, mut ~v) {
-    if n == 0 then dup(~v[0]) else {
+    if n == 0 { dup(~v[0]) } else {
         v[0] := dup(~v[0]) + 1
         count(n - 1, ~v)
     }
@@ -106,7 +106,7 @@ const increment = (n: number) => `fn count(n, mut ~v) {
 }`;
 
 const readOnly = (n: number) => `fn spin(n, mut ~v) {
-    if n == 0 then dup(~v[0]) else spin(n - 1, ~v)
+    if n == 0 { dup(~v[0]) } else { spin(n - 1, ~v) }
 }
 {
     let mut v = [:7:]
@@ -115,7 +115,7 @@ const readOnly = (n: number) => `fn spin(n, mut ~v) {
 }`;
 
 const alternating = (n: number) => `fn bounce(n, mut ~a, mut ~b) {
-    if n == 0 then dup(~a) + dup(~b) else {
+    if n == 0 { dup(~a) + dup(~b) } else {
         a := dup(~a) + 1
         b := dup(~b) + 10
         bounce(n - 1, ~b, ~a)
@@ -153,7 +153,7 @@ const typeChangingSwap = `type R = {a: Int}
 
 const focusAndAcquire = (n: number) => `fn add1(mut ~x) { x := dup(~x) + 1 }
 fn both(n, mut ~pair) {
-    if n == 0 then () else {
+    if n == 0 { () } else {
         match ~pair {
             (a, b) -> {
                 add1(~a)

@@ -82,7 +82,7 @@ const helpers = `import Model
 import Shape
 import Snapshot
 fn listOf(i: Int, mut ~bytes: mut ~Vector(U8), acc: List(Int)): List(Int) {
-    if i < 0 then { acc } else {
+    if i < 0 { acc } else {
         let byte = try { Int.fromInteger(dup(~bytes[i])) } catch { _ -> 0 - 3 }
         listOf(i - 1, ~bytes, [byte, ...acc])
     }
@@ -223,7 +223,7 @@ fn failure(input: Schema.Input): String {
         }
     } catch { _ -> "caught" }
 }
-fn blow(x: Float, times: Int): Float { if times == 0 then { x } else { blow(x * x, times - 1) } }
+fn blow(x: Float, times: Int): Float { if times == 0 { x } else { blow(x * x, times - 1) } }
 {
     let inf = blow(10.0, 10)
     [
@@ -243,7 +243,7 @@ const bigProgram = (count: number) => `import Model
 import Shape
 import Snapshot
 fn range(from: Int, to: Int, acc: List(Int)): List(Int) {
-    if to < from then { acc } else { range(from, to - 1, [to, ...acc]) }
+    if to < from { acc } else { range(from, to - 1, [to, ...acc]) }
 }
 // Built front to back and reversed, so every loop is a self tail call: the writer's own
 // limits, not the test's list construction, decide how long a list may be.
@@ -264,7 +264,7 @@ fn shapes(items: List(Int), acc: List(Schema.Input)): List(Schema.Input) {
     match items {
         [] -> reverseInputs(acc, [])
         [n, ...rest] -> {
-            let one = if even(n) then { Schema.Input.ICase("Zed", []) } else {
+            let one = if even(n) { Schema.Input.ICase("Zed", []) } else {
                 Schema.Input.ICase("Circle", [Schema.Input.IInteger("\${n}")])
             }
             shapes(rest, [one, ...acc])
@@ -272,7 +272,7 @@ fn shapes(items: List(Int), acc: List(Schema.Input)): List(Schema.Input) {
     }
 }
 fn checksum(i: Int, mut ~bytes: mut ~Vector(U8), sum: Int): Int {
-    if i == Vector.size(~bytes) then { sum } else {
+    if i == Vector.size(~bytes) { sum } else {
         let byte = try { Int.fromInteger(dup(~bytes[i])) } catch { _ -> 0 }
         let next = try { (sum * 31 + byte) % 1000003 } catch { _ -> 0 }
         checksum(i + 1, ~bytes, next)
@@ -430,12 +430,12 @@ const executeRecursive = (program: string, maxSteps = 2_000_000_000) =>
 
 const recursiveHelpers = `${recursiveImports}${helpers.replace(/^import .*\n/gmu, '')}
 fn chainInput(n: Int): Schema.Input {
-    if n == 0 then { Schema.Input.ICase("End", []) } else {
+    if n == 0 { Schema.Input.ICase("End", []) } else {
         Schema.Input.ICase("Link", [Schema.Input.IInteger("1"), chainInput(n - 1)])
     }
 }
 fn treeInput(n: Int): Schema.Input {
-    if n == 0 then { Schema.Input.ICase("Leaf", [Schema.Input.IInteger("1")]) } else {
+    if n == 0 { Schema.Input.ICase("Leaf", [Schema.Input.IInteger("1")]) } else {
         Schema.Input.ICase("Branch", [Schema.Input.IList([treeInput(n - 1)])])
     }
 }

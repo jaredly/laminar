@@ -56,7 +56,7 @@ impl Settings {
 /** The parity entry. `far` is an Int value whose admission depends on the integer policy. */
 const paritySource = (far: string) => `import Settings
 fn repeat(schema, n) {
-    if n == 0 then { "done" } else {
+    if n == 0 { "done" } else {
         let _ = match Schema.decode(schema, Schema.Input.IRecord([])) {
             Schema.Result.Ok(_) -> "ok"
             Schema.Result.Err(_) -> "bad"

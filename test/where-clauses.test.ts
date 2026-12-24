@@ -185,13 +185,13 @@ forward(Name.("ok"))`);
     it('forwards through recursion and mutual recursion', () => {
         succeeds(`${show}
 recur :: (a, Bool) => String where [a.show : (a) => String]
-fn recur(x, again) { if again then recur(x, false) else render(x) }
+fn recur(x, again) { if again { recur(x, false) } else { render(x) } }
 ${name}
 recur(Name.("ok"), true)`);
         succeeds(`first :: (a, Bool) => String where [a.show : (a) => String]
-fn first(x, again) { if again then second(x, false) else x.show() }
+fn first(x, again) { if again { second(x, false) } else { x.show() } }
 second :: (b, Bool) => String where [b.show : (b) => String]
-fn second(x, again) { if again then first(x, false) else x.show() }
+fn second(x, again) { if again { first(x, false) } else { x.show() } }
 ${name}
 first(Name.("ok"), true)`);
     });
@@ -276,7 +276,7 @@ forward :: (a) ={e}> () where [a.visit : (a) ={e}> ()]
 fn forward(x) run(x)
 type N = Int
 impl N { fn visit(n) { let x = #number
- if x == 0 then { throw Bad } else () } }
+ if x == 0 { throw Bad } else { () } } }
 { inject number = 1
  try forward(N.(1)) catch { Bad -> () } }`);
     });
@@ -438,7 +438,7 @@ describe('where clause evidence and specialization (phase 3)', () => {
         const source = `render :: (a) => String where [a.show : (a) => String]
 fn render(x) x.show()
 forward :: (b, Bool) => String where [b.show : (b) => String]
-fn forward(x, again) { if again then forward(x, false) else render(x) }
+fn forward(x, again) { if again { forward(x, false) } else { render(x) } }
 type Name = String
 impl Name { fn show(Name.(s)) s }
 type Box(a) = a
@@ -482,16 +482,16 @@ forward :: (a) ={e}> Int where [a.visit : (a) ={e}> Int]
 fn forward(x) run(x)
 type N = Int
 impl N { fn visit(n) { let x = #number
- if x == 0 then { throw Bad } else 3 } }
+ if x == 0 { throw Bad } else { 3 } } }
 { inject number = 3
  try forward(N.(1)) catch { Bad -> 0 } }`,
             3,
         ],
         [
             `first :: (a, Bool) => String where [a.show : (a) => String]
-fn first(x, again) { if again then second(x, false) else x.show() }
+fn first(x, again) { if again { second(x, false) } else { x.show() } }
 second :: (b, Bool) => String where [b.show : (b) => String]
-fn second(x, again) { if again then first(x, false) else x.show() }
+fn second(x, again) { if again { first(x, false) } else { x.show() } }
 type Name = String
 impl Name { fn show(Name.(s)) s }
 {let f = first

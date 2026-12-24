@@ -155,10 +155,10 @@ go()`,
     [
         'recursion under inject with a declaration',
         `f :: (mut Int) ={depth: Int}> Int
-fn f(mut n) { if !n > 0 then {
+fn f(mut n) { if !n > 0 {
     inject depth = !n
     f(n - 1)
-} else #depth }
+} else { #depth } }
 {
     inject depth = 100
     f(3)
@@ -294,7 +294,7 @@ pick()`,
     ],
     [
         'entries read in branches',
-        `fn f(c) { if c then #a else #b }
+        `fn f(c) { if c { #a } else { #b } }
 {
     inject a = "A"
     inject b = "B"
@@ -348,7 +348,7 @@ fn needy() { #a + 0 }
     ],
     [
         'inferred recursion',
-        'fn count(mut n) { if !n > 0 then count(n - #step) else !n }\n{\n    inject step = 2\n    count(7)\n}',
+        'fn count(mut n) { if !n > 0 { count(n - #step) } else { !n } }\n{\n    inject step = 2\n    count(7)\n}',
         -1,
     ],
     [

@@ -383,7 +383,7 @@ impl Access {
             '/app/Box.lm': `type Box = Int\nimpl Box {\n    fn get(Box.(x)) { ${body} }\n}\n`,
         });
         const text = 'import Access\nimport Box\ntry Access.read(Box.(3)) catch { _ -> 0 }\n';
-        const throwing = 'if !x == 3 then { throw Bad(x) } else x';
+        const throwing = 'if !x == 3 { throw Bad(x) } else { x }';
         const quiet = 'import Access\nimport Box\nAccess.read(Box.(3))\n';
         expect(outcome(change(cache, quiet, visit('x')).run.program)).toBe('3');
         expect(outcome(change(cache, text, visit(throwing)).run.program)).toBe('0');

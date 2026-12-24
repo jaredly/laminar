@@ -390,7 +390,7 @@ impl Visit {
         '/app/Counter.lm': `type Counter = Int
 impl Counter { fn visit(Counter.(n), mut ~x) {
  x := !x + dup(n)
- if #fail then { throw Failed(n) } else !x
+ if #fail { throw Failed(n) } else { !x }
 } }`,
     },
     source: `import Visit

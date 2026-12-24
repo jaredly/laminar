@@ -61,7 +61,7 @@ describe('reference semantics', () => {
         [] -> ()
         [h, ...t] -> {
             h := h + 10
-            if dup(~h) > 11 then throw Big(dup(~h)) else fail(~t)
+            if dup(~h) > 11 { throw Big(dup(~h)) } else { fail(~t) }
         }
     }
 }

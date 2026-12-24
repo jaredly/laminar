@@ -7,7 +7,7 @@ export function workload(
 ) {
     const list = `
 fn build(mut i, mut n, mut acc) {
-    if dup(~i) == dup(~n) then acc else build(dup(~i) + 1, n, [i, ...acc])
+    if dup(~i) == dup(~n) { acc } else { build(dup(~i) + 1, n, [i, ...acc]) }
 }
 fn total(mut xs, mut acc) {
     match xs {
@@ -34,7 +34,7 @@ fn bump(mut ~xs) {
     const tree = `
 type Tree = [Leaf, Node(Int, Tree, Tree)]
 fn build(mut d) {
-    if dup(~d) == 0 then Tree.Leaf else Tree.Node(0, build(dup(~d) - 1), build(d - 1))
+    if dup(~d) == 0 { Tree.Leaf } else { Tree.Node(0, build(dup(~d) - 1), build(d - 1)) }
 }
 fn total(mut xs) {
     match xs {
@@ -62,12 +62,12 @@ fn bump(mut ~xs) {
         style === 'owned'
             ? `
 fn updates(mut r, mut xs) {
-    if dup(~r) == 0 then xs else updates(r - 1, incr(xs))
+    if dup(~r) == 0 { xs } else { updates(r - 1, incr(xs)) }
 }
 `
             : `
 fn updates(mut r, mut ~xs) {
-    if dup(~r) == 0 then () else {
+    if dup(~r) == 0 { () } else {
         bump(~xs)
         updates(r - 1, ~xs)
     }

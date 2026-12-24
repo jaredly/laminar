@@ -12,17 +12,17 @@ export const mutualRecursionSamples: {
     [
         [
             'mutual functions',
-            `fn even(mut n) { if dup(~n) == 0 then true else odd(n - 1) }
-fn odd(mut n) { if dup(~n) == 0 then false else even(n - 1) }
+            `fn even(mut n) { if dup(~n) == 0 { true } else { odd(n - 1) } }
+fn odd(mut n) { if dup(~n) == 0 { false } else { even(n - 1) } }
 (even(10), odd(10))`,
             [true, false],
         ],
         [
             // Mutual tail calls are real calls, so how deep this goes is up to the stack.
             'a cycle of three',
-            `fn a(mut n, mut total) { if dup(~n) == 0 then total else b(n - 1, total + 1) }
-fn b(mut n, mut total) { if dup(~n) == 0 then total else c(n - 1, total + 10) }
-fn c(mut n, mut total) { if dup(~n) == 0 then total else a(n - 1, total + 100) }
+            `fn a(mut n, mut total) { if dup(~n) == 0 { total } else { b(n - 1, total + 1) } }
+fn b(mut n, mut total) { if dup(~n) == 0 { total } else { c(n - 1, total + 10) } }
+fn c(mut n, mut total) { if dup(~n) == 0 { total } else { a(n - 1, total + 100) } }
 a(300, 0)`,
             11100,
         ],
@@ -30,7 +30,7 @@ a(300, 0)`,
             'alternating recursive records and unions',
             `type Node = {value: Int, next: Link}
 type Link = [End, To(Node)]
-fn chain(mut n) { if dup(~n) == 0 then Link.End else linked(n) }
+fn chain(mut n) { if dup(~n) == 0 { Link.End } else { linked(n) } }
 fn linked(mut n) { Link.To(Node.{value: dup(~n), next: chain(n - 1)}) }
 fn sum(mut link) {
     match link {
@@ -97,7 +97,7 @@ fn counts(mut forest) {
         ],
         [
             'generic functions that swap their arguments',
-            `fn a(mut x, mut y, mut n) { if dup(~n) == 0 then (x, y) else b(y, x, n - 1) }
+            `fn a(mut x, mut y, mut n) { if dup(~n) == 0 { (x, y) } else { b(y, x, n - 1) } }
 fn b(mut p, mut q, mut n) { a(q, p, n - 1) }
 (a(1, "s", 2), b(true, 'c', 3))`,
             [
@@ -107,7 +107,7 @@ fn b(mut p, mut q, mut n) { a(q, p, n - 1) }
         ],
         [
             'a hidden type argument',
-            `fn a(mut n) { if dup(~n) == 0 then 0 else b([], n - 1) }
+            `fn a(mut n) { if dup(~n) == 0 { 0 } else { b([], n - 1) } }
 fn b(mut xs, mut n) {
     let _ = xs
     a(n)
@@ -132,7 +132,7 @@ fn again(mut ~pair, mut go) ~{first(~pair, go)}
         ],
         [
             'a pair that returns closures',
-            `fn adder(mut n) { if dup(~n) == 0 then same() else wrapped(n - 1) }
+            `fn adder(mut n) { if dup(~n) == 0 { same() } else { wrapped(n - 1) } }
 fn same() { fn (mut x) { x } }
 fn wrapped(mut n) {
     let mut inner = adder(n)
@@ -148,7 +148,7 @@ fn wrapped(mut n) {
             'cleanup of a throw across the cycle',
             `type Node = {name: String, next: Link}
 type Link = [End, To(Node)]
-fn build(mut n) { if dup(~n) == 0 then throw Done([:"deep":]) else wrap(n) }
+fn build(mut n) { if dup(~n) == 0 { throw Done([:"deep":]) } else { wrap(n) } }
 fn wrap(mut n) {
     let mut held = Link.To(Node.{name: "kept", next: Link.End})
     let mut rest = build(n - 1)
@@ -176,8 +176,8 @@ run()`,
     check(dup(~n))
     again(~v, n - 1)
 }
-fn again(mut ~v, mut n) { if dup(~n) == 0 then () else bump(~v, n) }
-fn check(mut n) { if dup(~n) == 2 then throw Low([:"two":]) else () }
+fn again(mut ~v, mut n) { if dup(~n) == 0 { () } else { bump(~v, n) } }
+fn check(mut n) { if dup(~n) == 2 { throw Low([:"two":]) } else { () } }
 {
     let mut count = 0
     let mut seen = try {
@@ -260,14 +260,14 @@ fn attempt(mut term) {
         [
             'errors through a closure and a catch that throws another',
             `fn a(mut n) {
-    if dup(~n) == 0 then 0 else {
+    if dup(~n) == 0 { 0 } else {
         let mut f = fn (mut x) {
             try { b(x) } catch { Bad -> throw Other([:"two", "errors":]) }
         }
         f(n - 1)
     }
 }
-fn b(mut n) { if dup(~n) == 0 then throw Bad else a(n - 1) }
+fn b(mut n) { if dup(~n) == 0 { throw Bad } else { a(n - 1) } }
 fn attempt(mut n) {
     try { a(n) } catch { mut Other(why) -> Vector.size(~why) }
 }
@@ -276,7 +276,7 @@ fn attempt(mut n) {
         ],
         [
             'a catch of what nothing in the cycle throws',
-            `fn a(mut n) { if dup(~n) == 0 then 3 else { try { b(n - 1) } catch { _ -> 0 } } }
+            `fn a(mut n) { if dup(~n) == 0 { 3 } else { try { b(n - 1) } catch { _ -> 0 } } }
 fn b(mut n) { a(n) }
 a(4)`,
             3,
@@ -296,7 +296,7 @@ a(4)`,
 export const entryFirstSample = {
     name: 'mutual recursion: an expression before the definitions it uses',
     source: `(even(10), odd(10))
-fn even(mut n) { if dup(~n) == 0 then true else odd(n - 1) }
-fn odd(mut n) { if dup(~n) == 0 then false else even(n - 1) }`,
+fn even(mut n) { if dup(~n) == 0 { true } else { odd(n - 1) } }
+fn odd(mut n) { if dup(~n) == 0 { false } else { even(n - 1) } }`,
     expected: [true, false],
 };

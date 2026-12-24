@@ -59,7 +59,7 @@ const cases = [
     ['capture snapshot', '{let mut x = 3\nlet f = fn () x\nx := 9\n(f(),x)}'],
     [
         'branch joins',
-        'fn choose(mut b) {let mut x = 3\nif b then !x else {x := 8\n!x}}\n(choose(true),choose(false))',
+        'fn choose(mut b) {let mut x = 3\nif b { !x } else {x := 8\n!x}}\n(choose(true),choose(false))',
     ],
     [
         'projected named record',

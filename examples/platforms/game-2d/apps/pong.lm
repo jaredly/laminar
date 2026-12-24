@@ -51,10 +51,10 @@ fn centerY(): Float { (heightF() - paddleH()) * 0.5 }
 fn maxY(): Float { heightF() - paddleH() }
 
 fn clamp(value: Float, low: Float, high: Float): Float {
-    if value < low then low else if value > high then high else value
+    if value < low { low } else if value > high { high } else { value }
 }
 
-fn absF(value: Float): Float { if value < 0.0 then 0.0 - value else value }
+fn absF(value: Float): Float { if value < 0.0 { 0.0 - value } else { value } }
 
 fn heldUp(input: Input): Bool {
     Input.held(input, "ArrowUp") || Input.held(input, "a") || Input.held(input, "ArrowLeft") || Input.held(input, "w")
@@ -86,7 +86,7 @@ fn resetBall(mut ~state: mut ~State, direction: Float) {
     state.ballX := widthF() * 0.5
     state.ballY := heightF() * 0.5
     state.ballVX := direction * 240.0
-    if dup(~state.ballVY) < 0.0 then {
+    if dup(~state.ballVY) < 0.0 {
         state.ballVY := 0.0 - 150.0
         ()
     } else {
@@ -99,13 +99,13 @@ fn resetBall(mut ~state: mut ~State, direction: Float) {
 step :: (mut ~State, Input) ={![]}> ()
 fn step(mut ~state: mut ~State, input: Input) {
     let dt = input.dt
-    if heldUp(input) then {
+    if heldUp(input) {
         state.leftY := dup(clamp(dup(~state.leftY) - 360.0 * dt, 0.0, maxY()))
         ()
     } else {
         ()
     }
-    if heldDown(input) then {
+    if heldDown(input) {
         state.leftY := dup(clamp(dup(~state.leftY) + 360.0 * dt, 0.0, maxY()))
         ()
     } else {
@@ -116,14 +116,14 @@ fn step(mut ~state: mut ~State, input: Input) {
     state.ballX := dup(~state.ballX) + dup(~state.ballVX) * dt
     state.ballY := dup(~state.ballY) + dup(~state.ballVY) * dt
 
-    if dup(~state.ballY) - ballR() < 0.0 then {
+    if dup(~state.ballY) - ballR() < 0.0 {
         state.ballY := dup(ballR())
         state.ballVY := dup(absF(dup(~state.ballVY)))
         ()
     } else {
         ()
     }
-    if dup(~state.ballY) + ballR() > heightF() then {
+    if dup(~state.ballY) + ballR() > heightF() {
         state.ballY := heightF() - ballR()
         state.ballVY := 0.0 - dup(absF(dup(~state.ballVY)))
         ()
@@ -131,14 +131,14 @@ fn step(mut ~state: mut ~State, input: Input) {
         ()
     }
 
-    if dup(~state.ballVX) < 0.0 && hitsPaddle(dup(~state.ballX), dup(~state.ballY), leftX(), dup(~state.leftY)) then {
+    if dup(~state.ballVX) < 0.0 && hitsPaddle(dup(~state.ballX), dup(~state.ballY), leftX(), dup(~state.leftY)) {
         state.ballX := leftX() + paddleW() + ballR()
         state.ballVX := dup(absF(dup(~state.ballVX)))
         ()
     } else {
         ()
     }
-    if dup(~state.ballVX) > 0.0 && hitsPaddle(dup(~state.ballX), dup(~state.ballY), rightX(), dup(~state.rightY)) then {
+    if dup(~state.ballVX) > 0.0 && hitsPaddle(dup(~state.ballX), dup(~state.ballY), rightX(), dup(~state.rightY)) {
         state.ballX := rightX() - ballR()
         state.ballVX := 0.0 - dup(absF(dup(~state.ballVX)))
         ()
@@ -146,10 +146,10 @@ fn step(mut ~state: mut ~State, input: Input) {
         ()
     }
 
-    if dup(~state.ballX) + ballR() < 0.0 then {
+    if dup(~state.ballX) + ballR() < 0.0 {
         state.rightScore := dup(~state.rightScore) + 1
         resetBall(~state, 1.0)
-    } else if dup(~state.ballX) - ballR() > widthF() then {
+    } else if dup(~state.ballX) - ballR() > widthF() {
         state.leftScore := dup(~state.leftScore) + 1
         resetBall(~state, 0.0 - 1.0)
     } else {

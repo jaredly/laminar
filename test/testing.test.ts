@@ -49,7 +49,7 @@ describe('test items', () => {
     });
     it('runs every test, whether or not an earlier one fails', () => {
         const source = `fn double(x) { x * 2 }
-test "passes" { if double(2) == 4 then () else panic("wrong") }
+test "passes" { if double(2) == 4 { () } else { panic("wrong") } }
 test "fails" { panic("boom \${double(1)}") }
 test "still runs" { () }`;
         expect(outcomes(source)).toEqual(['passes: ok', 'fails: panic: boom 2', 'still runs: ok']);
@@ -138,7 +138,7 @@ describe('panic', () => {
         [x, ..._] -> x * 1
     }
 }
-test "a" { if first([2]) == 2 then () else panic("wrong") }
+test "a" { if first([2]) == 2 { () } else { panic("wrong") } }
 test "b" {
     let _ = first([])
     ()
@@ -250,7 +250,7 @@ test "a" { same(([1, 2], (1, 2)), ([1], (1, 3))) }`);
 });
 
 describe('rejects', () => {
-    const bad = 'fn bad(n) {\n    if n == 0 then throw Zero else 1\n}\n';
+    const bad = 'fn bad(n) {\n    if n == 0 { throw Zero } else { 1 }\n}\n';
 
     it.each([
         ['one item', 'rejects "type-mismatch" { { 1 + "a" } }'],

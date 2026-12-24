@@ -242,7 +242,7 @@ describe('game-2d platform contract diagnostics', () => {
 // ---------------------------------------------------------------------------------------------
 
 const INPUT_STEP = `fn step(mut ~state: mut ~State, input: Input) {
-    let advance = if input.quit then 3 else if input.dt > 0.0 then 1 else 0
+    let advance = if input.quit { 3 } else if input.dt > 0.0 { 1 } else { 0 }
     state.ticks := state.ticks + advance
     ()
 }`;
@@ -278,7 +278,7 @@ const title = "trace"
 fps :: U32
 const fps = 20
 
-fn boolF(b: Bool): Float { if b then 1.0 else 0.0 }
+fn boolF(b: Bool): Float { if b { 1.0 } else { 0.0 } }
 fn u32F(n: U32): Float { Float.fromInt(Int.fromInteger(n)) }
 
 fn init(): State {
@@ -307,7 +307,7 @@ fn step(mut ~state: mut ~State, input: Input) {
     state.heldA := Input.held(input, "a")
     state.pressedA := Input.pressed(input, "a")
     state.releasedA := Input.released(input, "a")
-    if Input.pressed(input, "a") then {
+    if Input.pressed(input, "a") {
         state.presses := dup(~state.presses) + 1
         ()
     } else {
@@ -354,7 +354,7 @@ const fps = 60
 
 fn init(): State { State.{ticks: 0} }
 
-fn pow2(n: Int): Float { if n == 0 then 1.0 else pow2(n - 1) * 2.0 }
+fn pow2(n: Int): Float { if n == 0 { 1.0 } else { pow2(n - 1) * 2.0 } }
 
 fn step(mut ~state: mut ~State, _input: Input) {
     state.ticks := dup(~state.ticks) + 1
@@ -403,7 +403,7 @@ const fps = 60
 
 fn init(): State { State.{ticks: 0} }
 
-fn pow2(n: Int): Float { if n == 0 then 1.0 else pow2(n - 1) * 2.0 }
+fn pow2(n: Int): Float { if n == 0 { 1.0 } else { pow2(n - 1) * 2.0 } }
 
 fn step(mut ~state: mut ~State, _input: Input) {
     state.ticks := dup(~state.ticks) + 1

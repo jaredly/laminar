@@ -68,7 +68,7 @@ it('reads a reserved word inside a string as its letters', () => {
     for (const word of syntax.reserved) {
         const run = (source: string) => referenceRun(typedProgram(source), '').result;
         expect(run(`{"${word}"}`)).toBe(word);
-        expect(run(`{if true then "${word}" else ""}`)).toBe(word);
+        expect(run(`{if true { "${word}" } else { "" }}`)).toBe(word);
         // The head and the tail of an interpolation are string text too.
         expect(run(`{let x = "-"\n let y = "+"\n "${word}\${x}${word}\${y}${word}"}`)).toBe(
             `${word}-${word}+${word}`,

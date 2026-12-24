@@ -1156,7 +1156,7 @@ describe("what crosses: the program's own values", () => {
                 file,
                 original.slice(0, original.indexOf('view :: (Model)')) +
                     `fn nest(depth: Int, inner: Node(Msg)): Node(Msg) {
-    if depth == 0 then { inner } else { nest(depth - 1, Node.Column([inner])) }
+    if depth == 0 { inner } else { nest(depth - 1, Node.Column([inner])) }
 }
 
 view :: (Model) ={![]}> Node(Msg)
@@ -1468,7 +1468,7 @@ const variants: Variant[] = [
                 'Msg.Increment -> accepted(model, model.count + 1)',
                 'Msg.Increment -> accepted(model, true)',
             )
-            .replace('if model.count == 0 then', 'if false then')
+            .replace('if model.count == 0 {', 'if false {')
             .replace('accepted(model, model.count - 1)', 'accepted(model, false)')
             .replace(
                 'Msg.Double -> accepted(model, model.count * 2)',

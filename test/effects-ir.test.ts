@@ -62,7 +62,7 @@ describe('effects in typed IR', () => {
     it.each([
         'fn apply(g) g()\nfn h() apply(fn () sleep(1))\n{ h()\n apply(fn () 1) }',
         'fn later(g) { fn () g() }\nlater(fn () sleep(1))()',
-        'fn a(n, g) { if n == 0 then g() else b(n - 1, g) }\nfn b(n, g) a(n, g)\na(1, fn () sleep(1))',
+        'fn a(n, g) { if n == 0 { g() } else { b(n - 1, g) } }\nfn b(n, g) a(n, g)\na(1, fn () sleep(1))',
         'fn f() { spawn(fn () sleep(1)) }\nf()',
         'fn f() { let s = sleep\n s(1) }\nf()',
         'type T = [A(() ={!Sleep}> ())]\nfn y(t) { match t { T.A(f) -> f() } }\ny(T.A(fn () sleep(1)))',
