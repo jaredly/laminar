@@ -1,6 +1,8 @@
 # Performance architecture review
 
-Status: items 1–6 are implemented ([results](#items-16-as-implemented)). The rest are recommendations.
+Status: items 1–6 are implemented ([results](#items-16-as-implemented)). Item 10 landed separately
+([shared published schemes](../done/shared-published-schemes-plan.md)). The rest are planned in
+[finish the performance architecture review](../plans/performance-architecture-plan.md).
 Date: 2026-12-22. Base: `main` at `d051d0b1`. Apple M5 Pro, Bun 1.4.2, macOS arm64.
 
 This covers the compiler, the CLI, the edit loop, generated code on every target, the reference
