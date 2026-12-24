@@ -634,10 +634,11 @@ taught about writing one:
 - **A consuming operation that can fail still consumes.** `Db.close` always releases the handle and
   then reports a problem (`Misuse("statements outstanding: n")`), because the program has no handle
   to retry with.
-- **Generation-tagged handles.** A `uint64` handle carries a tag bit, a generation and a table index;
-  the adapter checks all three. A stale handle is a checked `Misuse` where the operation has an error
-  channel and an unexpected failure otherwise. Leaks are reported by the host at exit (`leaks: db=N
-  stmt=M`, exit 71 for a run that otherwise succeeded) and then reclaimed.
+- **Generation-tagged handles.** A `uint64` handle carries a tag bit, a resource-kind bit, a generation
+  and a table index; the adapter checks all four. A stale handle is a checked `Misuse` where the
+  operation has an error channel and an unexpected failure otherwise. The host reclaims what an entry
+  left open when the entry ends and reports it (`leaks: db=N stmt=M` on stderr, exit 71 for a run that
+  otherwise succeeded).
 - **Test the host with a dishonest platform.** A well-typed program cannot double-release, so the
   sqlite tests copy the platform and make it lie: an extra operation that spells a consuming call as a
   borrow, or an adapter that forgets to release. Each case must come out as documented misuse or a
@@ -658,6 +659,29 @@ taught about writing one:
   engine messages, never planner output or later wording. Where an adapter cannot match a rule it
   narrows what is advertised: ts-node cannot hand back a 64-bit `Int`, so `columnInt` reports a
   checked `Range` and exact values travel as text.
+- **Split the host into a part and a shell, and recommend it for new platforms.** The part holds the
+  hosted operations and a lifecycle: `create`, `bind` (it fills in its own entries of the operation
+  table), `count`, `entry_end(failed)` and `destroy`. For databases the host owns it also has `open`,
+  `lend`, `unlend` and `close`. The shell owns `main`, the entries, what is printed and the exit
+  status. It calls `create`, `bind`, then `entry_end` after each entry that ran, and `destroy` last. Put
+  `Db.open` and `Db.close` in their own file, which only a host that opens databases for the program
+  includes. `sqlite` does this in both adapters (`host/c/sqlite_part.*`, `host/ts/sqlite_part.ts`,
+  `sqlite_open.*`, `sqlite_open.ts`), and `sqlite-repl` reuses the part without the open and close
+  files.
+  - `entry_end(failed)` reclaims every live statement and every database the *program* opened (closing
+    rolls back an open transaction). Databases the *host* opened stay open. After a failed entry, a trap
+    or host failure that ran no Laminar cleanup, the part also rolls back their open transaction and
+    clears their lent flag, so the host can lend them again.
+  - It returns what it reclaimed and the shell decides whether that is a leak: messages and the exit
+    status stay in the shell.
+  - Call it only for an entry that ran. An entry refused as "entry is not available" never started, and
+    calling `entry_end` for it would reclaim the statements of the entry still running.
+  - Read the fatal message before `entry_end`. The C part keeps the message of the host failure that
+    ended the entry, and `entry_end` clears it. The ts-node part keeps none, so its shell prints the
+    thrown error.
+  - The part files are still copied between packages: a package may not read files outside its root,
+    and assembly rejects symlinks. `test/platforms/phase6-sqlite-repl.test.ts` checks that the copies
+    are byte-identical, so fix the `sqlite` copy and copy it over.
 
 ## Lending a host-owned resource to repeated entries
 
@@ -696,8 +720,9 @@ entry* (what a host may pass in, how often it may enter) is the compiler's.
   into the program. Hosts that want more concurrency use more instances (the
   [concurrency contract](done/platforms-phase6-concurrency-contract.md)).
 - **An unexpected failure is not cleaned up by the program.** A trap or a host failure runs no Laminar
-  cleanup: the host destroys a poisoned native instance, finalizes what the entry left, rolls back the
-  open transaction on the lent connection and continues with a fresh instance and the same handle.
+  cleanup: the host destroys a poisoned native instance, has the part's `entry_end(failed)` finalize
+  what the entry left and roll back the open transaction on the lent connection (see the part and shell
+  bullet under "Resources"), and continues with a fresh instance and the same handle.
   Checked errors, including a failing request's rollback, are ordinary data and poison nothing.
 
 The compiler work this took (`src/boundary/transfer.ts`, the C and TypeScript lowerings, the manifest

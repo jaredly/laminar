@@ -22,21 +22,23 @@ One refinement matters most. A platform today is two things in one package:
 So a composite re-exports **parts from many** platforms and takes a **shell from at most one**.
 It cannot merge two shells, and its contract and driver are always its own code.
 
-Re-exporting the Laminar modules is the easy half. The harder half is host code: today it cannot be
-reused without copying, because operations and `main` share files and there is no way to name another
-package's host sources.
+Re-exporting the Laminar modules is the easy half. The harder half is host code. Its operations are now
+in files that the shells do not own, but a package still cannot name another package's host sources, so
+reuse means copying them.
 
 ## Why this is worth doing
 
 The repo already has a composite built by copying. `sqlite-repl` is `sqlite`'s parts under a different
-shell:
+shell. The [split plan](../done/sqlite-part-split-plan.md) moved the operations out of `main.c` into
+files that both packages carry, and a test keeps those copies identical. Current state:
 
 | | `sqlite` and `sqlite-repl` |
 | --- | --- |
 | `Stmt.lm`, `Query.lm`, `Value.lm`, `Sql.lm` | identical |
-| `Db.lm` | the same, minus `open`, `close` and `withSecond` |
-| Vendored SQLite (about 10 MB) | identical |
-| `host/c/main.c` | 642 of the 876 lines in the repl's copy are SQLite operations; the rest is the shell |
+| `Db.lm` | the same apart from `open`, `close`, `withSecond` and comments |
+| Vendored SQLite (about 9.5 MB) | identical |
+| `host/c/sqlite_part.c`, `sqlite_part.h`, `sqlite_part_internal.h`, `host/ts/sqlite_part.ts` | identical, about 650 lines each; these hold the SQLite operations and the lifecycle |
+| `host/c/main.c` | the shell only: 83 lines in `sqlite`, 247 in `sqlite-repl`. Before the split, `sqlite-repl`'s 876-line `main.c` held 642 lines of SQLite operations |
 
 `Console.lm` is byte-identical in `portable-cli`, `async-cli`, `restricted` and `sqlite`.
 
@@ -86,15 +88,37 @@ The driver-opens version has a real failure. A trap runs no Laminar cleanup, so 
 mid-transaction its connection stayed open and locked. The trapping request returned 500, and the
 request after it got `409 database is locked`.
 
-Today each host's `main` handles this by knowing its own resources (`recover` in `sqlite-repl`). A shell
-that knows nothing about its parts cannot. So each part's host code needs a small lifecycle, which the
-shell drives blindly:
+Before the split, each host's `main` handled this by knowing its own resources (`recover` in
+`sqlite-repl`). A shell that knows nothing about its parts cannot. So each part's host code needs a small
+lifecycle, which the shell drives blindly. The sketch:
 
 - `create`: allocate the part's state.
 - `entry_end(ok | failed)`: reclaim whatever the entry left behind.
 - `destroy`: release everything and report leaks.
 
 This is also where a connection pool would live. It is the one genuinely new host-side contract here.
+
+**As built.** The [split plan](../done/sqlite-part-split-plan.md) implemented this for `sqlite` and
+`sqlite-repl`. The part has `create`, `bind`, `lend` and `unlend`, `open` and `close` for databases the
+host owns, `count`, `entry_end(failed)` and `destroy`. It differs from the sketch in these ways:
+
+- The part keeps the message of the host failure that ended an entry, and `entry_end` clears it, so the
+  shell reads it first. Only the C part does this. The ts-node part keeps no message, and its shell prints
+  the thrown error.
+- `entry_end` does not reclaim everything. Databases the host opened stay open. After a failed entry the
+  part only rolls back their transaction and clears their lent flag. The sketch's "whatever the entry left
+  behind" needed this distinction, because the repl's database belongs to the host.
+- The shell reports, and the part only counts. `entry_end` returns how much it reclaimed. The shell decides
+  what a leak means and sets the exit status, and `destroy` only releases. The sketch had `destroy` report
+  leaks.
+- The shell calls `entry_end` only for an entry that ran. An entry refused as "entry is not available", or
+  a request refused as "connection in use", never started. The sketch did not say this.
+- The part needed no code change to fit the second shell. Only comments were edited in `sqlite` before the
+  copy. But both shells were known in advance, so this shows the boundary holds for two known shells. It
+  does not show that a third would fit.
+- The one intended behavior change: `sqlite-repl` now finalizes a statement that a request left live when
+  that request ends, not when the database closes. A well-typed program cannot leave one live, so only a
+  dishonest host can see the difference.
 
 ### 4. Drivers nest only if written for it
 
@@ -237,9 +261,10 @@ It is only worth considering once several composites turn out to have the same d
 
 ## Suggested order
 
-1. **Split one platform by hand** ([plan](../plans/sqlite-part-split-plan.md)). Separate `sqlite`'s
-   operations from `main` in both hosts, move lifecycle into `create`/`entry_end`/`destroy`, and move
-   `sqlite-repl` onto identical part files. This tests the parts/shell split before any syntax exists.
+1. **Done: split one platform by hand** ([plan](../done/sqlite-part-split-plan.md)). `sqlite`'s
+   operations are out of `main` in both hosts, the lifecycle is `create`/`entry_end`/`destroy` (see
+   "As built" above), and `sqlite-repl` runs the same part files. This tested the parts/shell split before
+   any syntax exists.
 2. **Laminar-side composition** (complex). `uses`, qualified `exposes`, per-package identity and multiple
    owners. Useful for checking on its own.
 3. **Host-side composition, ts-node first** (complex). `part`, staging and the generated operations module.

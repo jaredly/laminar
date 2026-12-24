@@ -9,7 +9,7 @@ the connection for the duration of one call and can neither keep, duplicate, rel
 
 | Directory | Contents |
 | --- | --- |
-| `platform/` | The package: `Sql`, `Db`, `Stmt`, `Value`, `Query`, `Log` (public), `Driver`, the C embedding host with the vendored SQLite amalgamation, the ts-node embedding host |
+| `platform/` | The package: `Sql`, `Db`, `Stmt`, `Value`, `Query`, `Log` (public), `Driver`, the SQLite part (shared with `sqlite`), the C and ts-node embedding hosts (the shells), and the vendored SQLite amalgamation |
 | `apps/` | `repl.lm`, a small SQL request handler, and `trap.lm`, the same plus a deliberate trap |
 
 Tests: `test/platforms/phase6-sqlite-repl.test.ts` (CI job `platform-extensibility`). As in `sqlite`,
@@ -68,10 +68,15 @@ absent), requests on stdin, replies on stdout, diagnostics on stderr. The ts-nod
 standard input whole before the first request; the C host reads line by line. In a request, `\n`
 and `\\` are escapes for a newline and a backslash, and replies are escaped the same way.
 
+Each host is a shell over the SQLite part (`platform/host/c/sqlite_part.*`, `platform/host/ts/sqlite_part.ts`).
+The part gives the program no way to open or close a database. The shell opens the database, lends it to
+each request, calls `entry_end` after each request that ran, whether it ended normally or not, and closes
+the database at the end. The shell alone prints the protocol and the leak report.
+
 | Input line | Reply line(s) |
 | --- | --- |
 | a request | `ok <body>`, or `error <Case> <message>` for a checked error, or `fatal` |
-| `!close` | `closed <n>` (statements finalized), or `refused stale database handle` / `refused connection in use` |
+| `!close` | `closed <n>` (statements live when it closes: always 0, see below), or `refused stale database handle` / `refused connection in use` |
 | `!open` | `opened` (a new handle for the same file) |
 | `!stale <request>` | the request entered with the most recently closed handle and **without** the host's own check, as a buggy host would |
 | `!wrongkind <request>` | the request entered with a statement-kind forgery of the database handle |
@@ -83,8 +88,12 @@ The program's own reserved requests (in `repl.lm`) begin with `!`: `!ping`, `!ch
 Any other text is SQL: if its first statement returns columns the reply is the rows (`|` between
 values, `\n` between rows), otherwise every statement runs and the reply is `ok <changes>`.
 
-At the end the host closes what it opened. A statement still live on a connection is the program's
-leak: the close finalizes it, `leaks: db=0 stmt=N` goes to stderr and the exit status is 71.
+A statement that a request leaves live is finalized when that request ends, so no statement is live
+between requests and `!close` always reports `closed 0`. The leak is still counted: at the end
+`leaks: db=0 stmt=N` goes to stderr and the exit status is 71, even if `!close` ran first. A statement
+left by a request that trapped is also finalized when the request ends, and it is reported as
+`reclaimed: N statement(s)` on stderr without counting toward the exit status. At the end the host
+closes what it opened.
 
 ## Lifetime rules (what the gate pins)
 
@@ -119,7 +128,9 @@ leak: the close finalizes it, `leaks: db=0 stmt=N` goes to stderr and the exit s
 ## Differences from `sqlite`
 
 The `sqlite` and `sqlite-repl` packages share `Sql.lm`, `Value.lm`, `Stmt.lm`, `Query.lm`, the SQLite
-build wrapper and the vendored amalgamation byte for byte (the test asserts it; the files are copied
-because assembly rejects symlinks, and git stores the 9.7 MB once). The differences are the ones
-this stage is about: no `open`, `close`, `withSecond` or `Console`, the `Log` module, the handle
-scheme's resource-kind bit and 30-bit generation, per-connection lending, and the embedding hosts.
+part (`host/c/sqlite_part.c`, `sqlite_part.h`, `sqlite_part_internal.h` and `host/ts/sqlite_part.ts`), the
+SQLite build wrapper and the vendored amalgamation byte for byte. The test asserts it. The files are
+copied because a package may not read outside its root and assembly rejects symlinks; git stores the
+9.5 MB amalgamation once. The differences are the shells and the binding: no `open`, `close`,
+`withSecond` or `Console`, the `Log` module, `Db.lm` without the open and close declarations, the
+embedding hosts, and the entry policy.

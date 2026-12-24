@@ -1,6 +1,6 @@
 # Split the `sqlite` host into a reusable part and a shell
 
-Status: proposed. This is step 1 of the
+Status: done, 2026-12-24. This was step 1 of the
 [compound platforms spike](../spikes/compound-platforms.md#suggested-order).
 
 ## Goal
@@ -190,7 +190,7 @@ What changed from the design above:
   stderr and exit status on both adapters for two scripts covering traps, stale and forged handles, nested
   entries and closing.
 
-### Phase 5: documentation (simple)
+### Phase 5: documentation (simple) — done
 
 - Platform author guide, "Resources and vendored foreign code": describe the part/shell split and the
   `entry_end` rules, and recommend it for new platforms.
