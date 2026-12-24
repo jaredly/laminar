@@ -1,6 +1,6 @@
 # Layout facts, and breaking up the backend lowerers
 
-Status: proposed
+Status: complete
 Date: 2026-12-23
 Source: [architecture review](../spikes/architecture-review.md#suggested-order), steps 7 and 8
 (findings 8 and 7)
@@ -18,8 +18,8 @@ builds the tool for it. Line numbers are for `88d0f1f9`.
 
 - Step 6 ([shared schemes](shared-published-schemes-plan.md)) works in the frontend. Only phase 3 here
   edits the same files, so land step 6 before phase 3. The other phases do not depend on it.
-- [Wasm boxing](wasm-boxing-and-allocation-plan.md) and phases 5 and 6 of the
-  [TS benchmark plan](ts-benchmark-improvements-plan.md) change emitted code in these files. Do them
+- [Wasm boxing](../plans/wasm-boxing-and-allocation-plan.md) and phases 5 and 6 of the
+  [TS benchmark plan](../plans/ts-benchmark-improvements-plan.md) change emitted code in these files. Do them
   after the phases here for that backend, or finish them first. Do not interleave them.
 - Step 9 (one record per native) builds on phases 3 and 6.
 
@@ -93,7 +93,7 @@ is not a layout key.
 
 ## Part A: the gate
 
-### Phase 1: compare emitted code for all four targets (simple)
+### Phase 1: compare emitted code for all four targets (simple) — complete
 
 `scripts/emit-backend-snapshot.ts` already writes C and Go for 814 programs. It takes 41 s in one process.
 
@@ -120,7 +120,7 @@ is not a layout key.
 
 ## Part B: step 7
 
-### Phase 2: say what a layout is (simple)
+### Phase 2: say what a layout is (simple) — complete
 
 ```ts
 export type LayoutOrigin =
@@ -157,7 +157,7 @@ Tests: `concrete-ir`, `print-concrete`, `backend-reachable` (its hand-made layou
 `c/names`, `c/types`, `go/types`, `opaque-output`, `verification`. Add one that the verifier refuses a layout
 whose origin does not match its key.
 
-### Phase 3: one place for definition names (simple)
+### Phase 3: one place for definition names (simple) — complete
 
 Do this after step 6 lands.
 
@@ -182,11 +182,12 @@ Target layout, in `src/backends/wasm/lower/`:
 | `values.ts` | the printer, copy, equality, display and disposer made for each layout |
 | `natives.ts` | native operations |
 | `wire.ts` | bridge sizes, writers and readers, and the host wrapper |
+| `state.ts` | `FunctionState`, what is known at a point of one function, with slots, cleanup and deferred restores |
 | `patterns.ts` | `bind`, `condition`, `focus`, `endpoint` |
 | `instructions.ts`, `calls.ts`, `branches.ts` | one function per instruction |
 | `functions.ts`, `entries.ts` | code and wrappers; `main`, entry thunks, `reset` and constants |
 
-### Phase 4: the builder and shared state (simple)
+### Phase 4: the builder and shared state (simple) — complete
 
 - Make `Builder.body` private. Add `emit(one)`, `trap(code)` and `into(() => ...)`, which returns what was
   emitted inside it. `into` replaces the 28 places that swap `b.body` by hand, and most `new Builder(fn, [])`.
@@ -196,13 +197,13 @@ Target layout, in `src/backends/wasm/lower/`:
   list disposer. Keep the label names, which the snapshot text contains.
 - Add `WasmLowering`. Move `values.ts` out.
 
-### Phase 5: the bridge and the entries (simple)
+### Phase 5: the bridge and the entries (simple) — complete
 
 - Move `wire.ts` out, with one function per wire kind for size, write and read. The memo per wire type stays.
 - Move `entries.ts` out, with `main`, the entry thunks, `reset` and constants as separate functions.
 - `lowerWasm` becomes: check options, start a module, lower code, lower wrappers, add entries, finish.
 
-### Phase 6: natives as a table (simple)
+### Phase 6: natives as a table (simple) — complete
 
 - Replace the 352-line `native` with a record from native name to a function of `NativeCall`, which holds the
   builder, arguments, layouts, scalar reads, `box` and `checked`. Group arithmetic, comparison, bit, rounding
@@ -211,7 +212,7 @@ Target layout, in `src/backends/wasm/lower/`:
 - Keep the message for an unknown native. A test checks that the table's names match the Wasm imports in
   `runtime-imports.ts`. Step 9 can then derive one from the other.
 
-### Phase 7: one function per instruction (complex)
+### Phase 7: one function per instruction (complex) — complete
 
 - `lowerInstruction` is a switch that calls one function for each `op` and ends in `satisfies never`. Move
   `invoke` and `native` to `calls.ts`, and `case`, `case-focus`, `try` and `throw` to `branches.ts`.
@@ -238,9 +239,11 @@ Target layout, in `src/backends/ts/lower/`:
 | `plan.ts` | `planFunction` |
 | `function.ts` | `FunctionState`, the parameters, and the text around a body |
 | `places.ts` | slots, paths, symbolic views and cleanup |
-| `instructions.ts`, `calls.ts`, `branches.ts` | one function per instruction |
+| `patterns.ts` | binding and testing a pattern, and the two trees of a focus view |
+| `block.ts` | `BlockState`, how control leaves a block, and what a block or an instruction comes to |
+| `instructions.ts`, `lenses.ts`, `calls.ts`, `branches.ts` | one function per instruction |
 
-### Phase 8: everything outside a function body (simple)
+### Phase 8: everything outside a function body (simple) — complete
 
 - Move out `module.ts`, `exports.ts`, `hosted.ts` and `assemble.ts`. `emitOptimizedTs` becomes: prepare,
   lower definitions, lower exports, assemble.
@@ -248,7 +251,7 @@ Target layout, in `src/backends/ts/lower/`:
   the checks decides which message a user sees, so keep it.
 - `assemble.ts` has one function each for a program, a library, the reference interface and a hot module.
 
-### Phase 9: decide before printing (complex)
+### Phase 9: decide before printing (complex) — complete
 
 - `planFunction(module, unit, fn, definition)` returns a read-only `FunctionPlan`. It holds today's
   `functionPlan`, and what `functionCode` works out before printing: the fast reader, terminal moves, direct
@@ -260,7 +263,7 @@ Target layout, in `src/backends/ts/lower/`:
 - Test `planFunction` directly on small programs: a self tail call with a borrowed argument, an owned lens, a
   fast reader, and the same function with `debug`.
 
-### Phase 10: one function per instruction (complex)
+### Phase 10: one function per instruction (complex) — complete
 
 1. `block` returns `Rendered`, a list of statements, in place of text plus `blockTrees`. Where there is no
    tree today, it returns one `opaque` statement with the same text, so simplification sees what it does now
@@ -296,7 +299,7 @@ functions, in place of forwarding arrows. I checked the destructured members for
   error. In Go, constructs also share `phi`, `snapshot`, `defer` and `copyRead` with other families. With these
   and `literal` in a file of their own, only `block` is recursive.
 
-### Phase 11: C outside function bodies (complex)
+### Phase 11: C outside function bodies (complex) — complete
 
 - Add the four objects, and one function for each kind of declaration that `lowerC` writes before the code.
 - Turn `storage`, `unions`, `ownership`, `vectors`, `equality`, `print`, `natives` and `wrappers` into
@@ -307,7 +310,7 @@ functions, in place of forwarding arrows. I checked the destructured members for
 
 This phase is complex because of facts 10 and 11.
 
-### Phase 12: C function bodies (complex)
+### Phase 12: C function bodies (complex) — complete
 
 - `FunctionState` keeps the data in `FunctionContext`: values, lenses, places, locals, loans, handlers and so
   on. Its functions become imports, and `block` is passed in.
@@ -315,7 +318,7 @@ This phase is complex because of facts 10 and 11.
 - Split `lowerBranch` (352), `adapt` (195), `lowerCall` (172), `lowerConstruct` (265) and the native wrapper
   loop (445) by instruction or by step.
 
-### Phase 13: Go (complex)
+### Phase 13: Go (complex) — complete
 
 The same as phases 11 and 12, as two commits, using the C file and object names. Also split `simpleNative`
 (484 lines) and `lowerCall` (401). Go keeps `conversions.ts`, and what C has no need for, such as `pkg` and
@@ -325,7 +328,7 @@ Tests for phases 11 to 13: `test/c/` or `test/go/`, `backend-reachable`, `backen
 `captured-cleanup`, and `boundary/emit-golden`. At the end of each language, run its corpus lane with
 `test:native` or `test:go`.
 
-## Phase 14: finish (simple)
+## Phase 14: finish (simple) — complete
 
 - Run the whole comparison against the starting commit once more. Then compare the lowering times from phase 1:
   they should be no slower, beyond the noise between two runs of one commit.
@@ -339,3 +342,79 @@ Tests for phases 11 to 13: `test/c/` or `test/go/`, `backend-reachable`, `backen
   directories is over 150. A flat switch or table may be longer.
 - `LowerContext`, `FunctionContext` and their forwarding arrows are gone.
 - The comparison finds no difference in any target or variant.
+
+## Result
+
+- The four entry functions are now `lowerWasm` 8 lines, `emitOptimizedTs` 9, `lowerC` 38 and `lowerGo` 23.
+  The largest function in any `lower/` directory is `prepareModule` at 131 lines.
+- The comparison against main (5b0a64e5) finds no difference in any target or variant.
+- Lowering times over three alternating runs are the same within noise: C 1.27 s before and 1.29 s after,
+  Go 1.64 s and 1.61 s, TypeScript 0.55 s and 0.54 s, Wasm 1.45 s and 1.44 s (one fifth of the programs).
+
+## Found on the way
+
+- The Wasm `read:` layouts from `endpoint` take origin `aggregate`, as the plan says, but keep their made-up
+  key `[null,null,"data"]`, because keys keep their text. They are not in `program.layouts`, so the verifier
+  never checks the pair. Giving them a key derived from the origin needs the target identity in the Wasm
+  lowering; left for later.
+- `layoutReportingDescriptor` used to throw on a `read:` layout (`JSON.parse` of the missing type). It now
+  returns no descriptor. Nothing is known to reach that path.
+- `test/backend-lens-storage.test.ts` and `test/boundary/union-plan.test.ts` cast hand-made layouts to
+  `ConcreteLayout` without an origin. They type-check and do not read the origin, so they were left alone.
+- `random` is in the native table, but no runtime import has that name, so `requireImport` refuses it
+  before the table is read. Its branch cannot run. `test/wasm/natives.test.ts` lists it as the one known
+  difference between the table and the Wasm imports. Removing it is a separate change.
+- The old `cmp` and `bit` lookups read plain object literals, so a name such as `constructor` would have
+  matched `Object.prototype`. The table is a `Map`. `requireImport` refuses such names first, so nothing
+  reaches the difference.
+- `getInput` on a Wasm target without the `stdin` feature is refused by `requireImport`, not by the table.
+- The `String concatenation` and string negation refusals cannot be reached from source, because the
+  checker rejects `+` and `-` on strings first. They stay.
+- `values`, the type of each value in a TypeScript body, is in `FunctionPlan`, not in `FunctionState` as
+  phase 9 lists it. Printing only set each entry again to the type it already had, since the verifier
+  requires every value identity to be unique in its unit. The plan also gives the starting contents of
+  `placeTypes`, next to those of `typedPlaces` and `lensPlaces`.
+- Planning needs no names: a fast reader is planned as its parameters, field and types, and printed later.
+  So `planFunction` neither chooses a name nor counts a cast, and everything phase 9 lists as a planning
+  decision could be one.
+- `planFunction` collects the functionally backed focuses of the whole module again for each function, as
+  before. Collecting them once in `prepareModule` would give the same text.
+- `slot` in the TypeScript lowering had a branch for a stored lens after both cases of a stored lens had
+  returned. It could not run and was dropped.
+- A scope in the last position of a TypeScript closure is lowered as `return`, where every other form
+  passes on the closure's `delegate`. So an array or tuple is not moved into its use inside such a scope,
+  though it would be outside one. Kept, in `returnScope`.
+- Printing an action counts a cast in `debug`, so the cleanup of a block is printed once for each of the
+  two texts that hold it (`crossing`). A native call is also built twice, as a tree and as text. Building
+  either once would lower `castCount`.
+- The C lowerer has branches for `waitKey`, `random`, `readBytes`, `writeFile` and `writeBytes`, but no
+  runtime import has those names, so `requireImport` refuses them first. The branches moved unchanged.
+- In C, the `share` helper of a closure and `char_list` start with `body.pop()` on an empty body, which does
+  nothing. The `share` and `drop` helpers of a union spell their second arm `if` and later ones `else if`.
+  Both were kept.
+- In C, one `Storage` served every function, so a join also compared the cells of all earlier functions. It
+  now belongs to the function (`FunctionState.storage`). Those cells never differed, so the output is the
+  same.
+- In C, whether a forwarded lens can be returned as it is gets tried even where the body always throws,
+  and the answer is then not used. The trial can record mentions, so it stays (`lowerBody`).
+- The TypeScript lowering (`requiredDictionaries` in `lower/module.ts`, and `scalars.ts`) takes the name of
+  every global and native by cutting off its first seven characters, without testing it, and then asks
+  `needsNumeric`, which also tests for the prefix `bit`. So a user global whose text from index 7 starts with
+  `bit`, such as `abcdef/bitfoo`, gets numeric dictionaries. Kept with `withoutNativePrefix`, which keeps the
+  cut; a change of output, so for a later step.
+- `importName` accepts a bare name as well as a native, because the helper specs in `runtime-spec.ts` name
+  their natives bare (`native: '=='`). So `requireImport` also accepts a bare definition that matches a
+  registered name. Kept.
+- A Go platform application that interpolates a `Float`, or a `String` inside a tuple, does not build
+  (`undefined: formatNumber`, `undefined: quoteDisplay`). Only test programs add the string runtime
+  (`goStringRuntime` in `lowerGo`), and `boundaryProgram` does not. Fixing it changes emitted code, so it
+  is a separate change.
+- The Go lowerer has branches for `listen`, `accept`, `recv`, `send`, `closeHandle`, `readBytes`,
+  `writeBytes`, `writeFile`, `random` and `waitKey`, both checked and unchecked. No runtime import has those
+  names, so `requireImport` refuses them first. The branches moved unchanged. The unchecked `[]`, `slice` and
+  `swapElements` in `lens-natives.ts` cannot be reached either, since those natives always have an error ABI.
+- In Go, `raised0_value, raised0_error, raised0_failed := call` picks its first name when it is printed, not
+  when it is built: `placeLocals` rebinds each checked call after the locals are placed, and then spells
+  every expression again. A formatter that captures the choice looks right and passes the gate, but keeps
+  unused results.
+- In Go, one `Storage` served every function and wrapper, as in C. It now belongs to the function.

@@ -2,6 +2,7 @@
 import { decodeDeclarationIdentity } from './frontend/identity.ts';
 import type { SemanticType } from './frontend/elaborated.ts';
 import type { IRNominalType } from './typed-ir/typed-ir.ts';
+import type { ConcreteLayout } from './concrete-ir/concrete-ir.ts';
 
 /** Public spelling for diagnostic/result output; canonical IDs remain execution metadata. */
 export const reportingName = (name: string): string =>
@@ -31,15 +32,14 @@ export const reportingDescriptor = (
     descriptors: ReadonlyMap<string, ReportingDescriptor>,
 ) => (type.tag === 'con' ? descriptors.get(type.name) : undefined);
 
-/** Physical data layouts retain their semantic type key even for optimized wrappers. */
+/** Physical data layouts retain their semantic type for optimized wrappers. */
 export function layoutReportingDescriptor(
-    key: string,
+    layout: ConcreteLayout,
     descriptors: ReadonlyMap<string, ReportingDescriptor>,
 ) {
-    const parts = JSON.parse(key);
-    if (parts[2] !== 'data') return undefined;
-    const type = JSON.parse(parts[3]);
-    return type[0] === 'con' ? descriptors.get(type[1]) : undefined;
+    return layout.origin.kind === 'data'
+        ? reportingDescriptor(layout.origin.type, descriptors)
+        : undefined;
 }
 
 /** Metadata follows copies, never replaces the live payload or affects comparison. */

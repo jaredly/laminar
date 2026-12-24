@@ -10,6 +10,7 @@ import {
 import { OPENED } from '@/src/frontend/elaborated.ts';
 import { reportingName } from '@/src/reporting.ts';
 import { TsNames, genericName } from './names.ts';
+import { isConstructor, constructorPrefix } from '@/src/definition-names.ts';
 const q = JSON.stringify;
 const fail = (message: string): never => {
     throw new BackendDiagnostic('ts-unsupported', message);
@@ -36,7 +37,7 @@ export function tsTypes(
         scheme.quantified.forEach((_, k) => names.taken.add(genericName(k)));
     const nominalNames = new Map<string, string>();
     for (const i of imports) {
-        if (!i.definition.startsWith('constructor/')) continue;
+        if (!isConstructor(i.definition)) continue;
         const n = i.definition.split('/')[1]!;
         if (!nominalNames.has(n)) nominalNames.set(n, names.get(`nominal/${n}`, reportingName(n)));
     }
@@ -177,7 +178,7 @@ export function tsTypes(
             }
             for (const n of [...needed].sort()) {
                 if (rendered.has(n)) continue;
-                const scheme = imports.find((i) => i.definition.startsWith(`constructor/${n}/`))!;
+                const scheme = imports.find((i) => i.definition.startsWith(constructorPrefix(n)))!;
                 const f = scheme.type;
                 if (f.tag !== 'fn' || f.result.tag !== 'plain' || f.result.value.tag !== 'con')
                     return fail('Constructor scheme');

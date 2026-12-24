@@ -65,6 +65,7 @@ export function preparePlatformProject(input: PlatformProjectInput) {
         adapter.runtimeServices,
         modules,
         extras,
+        input.session?.parse,
     );
     const initial: SplitOptions = {
         graph: { ...graph, pure: input.pure },
@@ -109,7 +110,8 @@ export function preparePlatformProject(input: PlatformProjectInput) {
     const program = { ...lowered, units: [...lowered.units], imports: [...lowered.imports] };
     program.runtimeAuthority = runtimeAuthority;
     installRuntimeWrappers(program);
-    verifyTypedProgram(program);
+    // Assembly relies on a valid program, so this is not only an assertion for tests.
+    verifyTypedProgram(program, { verified: input.session?.verified });
     const foreignOperations = operations.filter((op) => !resolvedServices.has(op.id));
     const { exports, bindings } = deriveBindings({
         root: input.root,

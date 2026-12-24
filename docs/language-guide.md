@@ -512,6 +512,40 @@ fn describe(xs) {
 describe([3, 4])
 ```
 
+For a nominal union, put its type name before the arm block to give all the root constructor
+patterns the same context. The prefix also lets the checker infer the scrutinee type.
+
+```laminar
+type Decision := [Accept, Reject(String)]
+
+fn reason(decision) {
+    match decision Decision.{
+        Accept -> "accepted"
+        Reject(message) -> message
+    }
+}
+```
+
+Use an ordinary match with bare cases when the scrutinee already has a known nominal type.
+For example, the [schema CLI fixture](../test/schema-stage1/Cli.lm) declares
+`descriptor: Schema.Descriptor`, so its match can use `RecordKind` and `NominalKind` directly.
+
+```laminar
+fn fieldsOf(descriptor: Schema.Descriptor): List(Schema.Field) {
+    match descriptor {
+        RecordKind(fields) -> fields
+        NominalKind(_, _, inner) -> fieldsOf(inner)
+        _ -> []
+    }
+}
+```
+
+With an unannotated parameter, the same arms can follow `match descriptor Schema.Descriptor.{`.
+The prefix accepts a local or qualified type name and infers any type arguments. Nested
+constructor patterns use their own payload types. In the fixture's `placeholder` function,
+`match firstCase(cases)` uses bare `Some(name)` and `None` because `firstCase` returns
+`Option(String)`.
+
 Matches must be exhaustive, including payloads: `Case(1)` does not cover `Case(2)`. Integer,
 float, character, and string literal patterns need a catch-all. Boolean matches can cover
 `true` and `false` explicitly. `let` and parameter patterns must be irrefutable for their input

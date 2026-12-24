@@ -1,3 +1,4 @@
+import { factsOf } from '@/src/optimized-ir/facts.ts';
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { checkSource, compileTs } from '../backend/checked-source.ts';
@@ -40,7 +41,7 @@ test('functional focus permission consumes verified shapes and preserves the dis
     for (const name of ['bump', 'deep-update']) {
         const program = checkSource(exampleSource(name));
         const emitted = lowerTs(program);
-        const facts = emitted.optimized.facts.instructions.flatMap((i) => i.focus ?? []);
+        const facts = factsOf(emitted.optimized).instructions.flatMap((i) => i.focus ?? []);
         expect(facts.length).toBeGreaterThan(0);
         for (const fact of facts) {
             expect(focusBacking(fact, false)).toBe(fact.identityShaped ? 'functional' : 'runtime');

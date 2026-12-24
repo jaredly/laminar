@@ -60,6 +60,11 @@ import {
     irUnit,
 } from './typed-ir.ts';
 import { insertUnwind, pruneDeadCode } from '../ir-unwind.ts';
+import {
+    nativeDefinition,
+    constructorDefinition,
+    constructorDefinitionForKey,
+} from '../definition-names.ts';
 
 type Producing = Exclude<Instruction, { op: 'bind' | 'borrow' }>;
 type Operation = Producing extends infer I
@@ -75,8 +80,10 @@ export function defaultIRImports(): IRScheme[] {
         // Effectful services are imported only as checked platform operations.
         ...[...builtinTypes()]
             .filter(([n]) => !isHostService(n))
-            .map(([n, s]) => importScheme(`native/${n}`, s)),
-        ...[...preludeConstructors()].map(([n, s]) => importScheme(`constructor/${n}`, s)),
+            .map(([n, s]) => importScheme(nativeDefinition(n), s)),
+        ...[...preludeConstructors()].map(([n, s]) =>
+            importScheme(constructorDefinitionForKey(n), s),
+        ),
     ];
 }
 
@@ -306,6 +313,46 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
         path: [...b.path],
         permit: b.borrow,
     });
+    /** Mark what computed lenses hold only for code that has been pruned from their cleanups. */
+    const markUnreached = (block: IRBlock): void => {
+        /** Whether `slot` is in `hold`, perhaps through aliases that the cleanup made. */
+        const reaches = (slot: SlotRef, hold: SlotRef): boolean => {
+            if (slot.place !== hold.place || hold.path.some((step, i) => step !== slot.path[i]))
+                return false;
+            let permit = slot.permit;
+            while (permit && permit !== hold.permit)
+                permit = e.borrows.find((loan) => loan.id === permit)?.parent;
+            return permit === hold.permit;
+        };
+        const slots = (b: IRBlock): SlotRef[] => {
+            const of = (steps: Cleanup[] = []) => steps.flatMap((c) => ('slot' in c ? c.slot : []));
+            return [
+                ...b.instructions.flatMap((i) => [
+                    ...('slot' in i ? [i.slot] : []),
+                    ...(i.op === 'aslens' ? i.holds : []),
+                    ...(i.op === 'record'
+                        ? i.parts.flatMap((part) =>
+                              part.kind === 'spread' && 'slot' in part.source
+                                  ? part.source.slot
+                                  : [],
+                          )
+                        : []),
+                    ...(i.op === 'case' || i.op === 'case-focus'
+                        ? i.cases.flatMap((arm) => [...of(arm.setup), ...of(arm.restored)])
+                        : []),
+                    ...nestedBlocks(i).flatMap(slots),
+                ]),
+                ...of(b.cleanup),
+            ];
+        };
+        for (const i of block.instructions) {
+            nestedBlocks(i).forEach(markUnreached);
+            if (i.op !== 'aslens' || !i.holds.length) continue;
+            const used = slots(i.cleanup);
+            for (const hold of i.holds)
+                if (!used.some((slot) => reaches(slot, hold))) hold.unreached = true;
+        }
+    };
     const declaration = (p: Pat): BindingRecord =>
         e.bindings.find((b) => b.declaration === id(p)) ?? fail('Missing pattern declaration', p);
     const instance = (node: object): Instance => {
@@ -797,7 +844,7 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
         );
     };
     const constructorInstance = (typeName: string, tag: string, args: SemanticType[]): Instance =>
-        specialize(`constructor/${typeName}/${tag}`, args);
+        specialize(constructorDefinition(typeName, tag), args);
     const constructorArgumentTypes = (instance: Instance): SemanticType[] => {
         if (instance.type.tag !== 'fn') return fail('A constructor is not a function', e.source);
         return instance.type.args.map((argument) =>
@@ -888,7 +935,7 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
                     return fail('A vector default does not match its field type', e.source);
                 const element = expected.args[0]!;
                 const call = (native: '[::]' | '[:push:]', args: ValueId[]): ValueId => {
-                    const instance = specialize(`native/${native}`, [element]);
+                    const instance = specialize(nativeDefinition(native), [element]);
                     const callee = emitAt(
                         b,
                         origin,
@@ -927,7 +974,7 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
     };
     /** How the program uses the one constructor of the wrapper `t`. */
     const wrapperInstance = (t: SemanticType & { tag: 'con' }): Instance => {
-        const definition = `constructor/${t.name}/${t.name}`;
+        const definition = constructorDefinition(t.name, t.name);
         const scheme = findScheme(imports, definition) ?? fail('Missing wrapper', e.source);
         const made = scheme.type as SemanticType & { tag: 'fn' };
         const result = (made.result as { value: SemanticType & { tag: 'con' } }).value;
@@ -1688,6 +1735,7 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
     entry.result = linear(e.source, entry).id;
     pruneDeadCode(entry);
     functions.forEach((f) => pruneDeadCode(f.body));
+    [entry, ...functions.map((f) => f.body)].forEach(markUnreached);
     insertUnwind(entry, functions, types, catches);
     markUncaughtThrows(entry, false);
     return freezeTree({

@@ -72,6 +72,7 @@ import {
     scalarFailure,
     scalarNative,
 } from './runtime-values.ts';
+import { nativeDefinition, isNative } from './definition-names.ts';
 
 const EMPTY = Symbol('empty-place');
 type Variant = { kind: 'variant'; name: string; items: Data[] };
@@ -135,6 +136,11 @@ type Lens = {
     project(path: Step[]): Lens;
     /** It is only read, and may be of a shared value: replacing what it focuses is an error. */
     readOnly?: true;
+    /**
+     * The lens this one only forwards to, with nothing of its own to end. A reference to this
+     * one refers to that instead, so passing a lens on in a loop does not build a chain.
+     */
+    forwards?: Lens;
 };
 export type Argument = Data | Lens;
 /**
@@ -657,15 +663,18 @@ function* runTypedProgram(
         );
     };
     const reference = (f: Frame, r: SlotRef): Lens => {
-        const base = f.places.get(r.place) ?? error(`Unknown or retired place ${r.place}`);
+        const place = f.places.get(r.place) ?? error(`Unknown or retired place ${r.place}`);
+        const base = place.forwards ?? place;
         // References into a borrowed parameter do not own the caller's cleanup continuation.
-        return readingLike(
+        const whole = readingLike(
             view(
                 () => base.peek(),
                 (v) => base.replace(v),
-            ).project(r.path),
+            ),
             base,
         );
+        whole.forwards = base;
+        return whole.project(r.path);
     };
     const move = (v: Lens): Data => {
         const old = owned(v.peek());
@@ -1022,7 +1031,7 @@ function* runTypedProgram(
     const waits = new Set(['chanSend', 'chanRecv', 'sleep', 'getInput', 'waitKey']);
     /** Whether a native needs nothing of the host and has the same result every time. */
     const hostless = (name: string): boolean => {
-        const found = nativeSemantics(`native/${name}`);
+        const found = nativeSemantics(nativeDefinition(name));
         return !!found && !found.hostIo && !found.suspends && name !== 'heapsize';
     };
     const wait = function* (name: string, args: Argument[]): Run<Argument | Raised> {
@@ -1646,7 +1655,7 @@ function* runTypedProgram(
                 case 'global': {
                     const runtime = runtimeDefinition(program, i.instance.definition);
                     if (
-                        runtime.startsWith('native/') &&
+                        isNative(runtime) &&
                         (i.out.type.tag !== 'plain' || i.out.type.value.tag !== 'fn')
                     )
                         throw new BackendDiagnostic(
@@ -1658,7 +1667,7 @@ function* runTypedProgram(
                         i.out.type.tag === 'plain' && i.out.type.value.tag === 'fn'
                             ? i.out.type.value.throws
                             : undefined;
-                    if (runtime.startsWith('native/'))
+                    if (isNative(runtime))
                         result = {
                             kind: 'native',
                             name: requireImport(runtime, 'reference').name,

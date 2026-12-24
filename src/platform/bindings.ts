@@ -11,6 +11,7 @@ import {
 import { isCProfile, isDirectWasmProfile, isReferenceAbi } from '../boundary/types.ts';
 import type { BindingFileInput } from '../boundary/types.ts';
 import { fail, type LocalPlatform, type PlatformAdapter } from './manifest.ts';
+import { nativeDefinition } from '../definition-names.ts';
 
 /** A hosted operation the platform package declares, with where it is written. */
 export type HostedOperation = {
@@ -98,7 +99,7 @@ export function runtimeAuthorityFor(input: {
             try {
                 const service = createServiceBinding(declaration, platform.id, binding);
                 requireImport(
-                    `native/${service.behavior.name}`,
+                    nativeDefinition(service.behavior.name),
                     isCProfile(adapter.profile)
                         ? 'c'
                         : adapter.profile === 'go-native'

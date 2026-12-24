@@ -7,6 +7,7 @@ import {
     type TypedProgram,
 } from './typed-ir/typed-ir.ts';
 import { runtimeDefinition, verifyRuntimeAuthority } from './runtime-services.ts';
+import { isConstructor } from './definition-names.ts';
 export type ExecutionBehavior = {
     suspends: boolean;
     scheduler: boolean;
@@ -46,7 +47,7 @@ export function executionBehavior(
             behavior.operations.push(definition);
             return;
         }
-        if (foreignOperations.has(definition) || definition.startsWith('constructor/')) return;
+        if (foreignOperations.has(definition) || isConstructor(definition)) return;
         const unit = program.units.find((u) => u.definition === definition || u.id === definition);
         if (!unit) {
             behavior.unknown = true;

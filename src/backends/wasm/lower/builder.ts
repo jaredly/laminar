@@ -1,0 +1,156 @@
+import { wasmRecordSize } from '../layout.ts';
+import {
+    call,
+    get,
+    i32,
+    ins,
+    set,
+    type Instruction as I,
+    type ValueType,
+    type WasmFunction,
+} from '../syntax.ts';
+import {
+    add,
+    drop,
+    load,
+    op,
+    reborrowTargetName,
+    store,
+    transparentLensKind,
+    trap,
+} from '../runtime.ts';
+
+/**
+ * Builds one function body in order. Every instruction goes through `emit`, which takes a finished
+ * instruction, so an argument that emits (a `words` or `save` call) has already emitted before the
+ * instruction it belongs to is appended. Name such a value on its own line before the `emit`, so
+ * the order of the output is visible in the code.
+ */
+export class Builder {
+    private body: I[];
+
+    constructor(readonly fn: WasmFunction) {
+        this.body = fn.body;
+    }
+    emit(one: I): void {
+        this.body.push(one);
+    }
+    trap(code: number): void {
+        this.body.push(...trap(code));
+    }
+    /** Returns what `run` emits, which does not reach this body. Nests, so `run` may call `into`. */
+    into(run: () => void): I[] {
+        const saved = this.body;
+        this.body = [];
+        run();
+        const out = this.body;
+        this.body = saved;
+        return out;
+    }
+    local(type: ValueType = 'i32'): string {
+        const name = `v${this.fn.locals.length}`;
+        this.fn.locals.push({ name, type });
+        return name;
+    }
+    save(value: I, type: ValueType = 'i32'): I {
+        const name = this.local(type);
+        this.emit(set(name, value));
+        return get(name);
+    }
+    alloc(size: number): I {
+        return this.save(call('allocate', i32(Math.max(size, 8))));
+    }
+    words(values: I[]): I {
+        const p = this.alloc(wasmRecordSize(values.length));
+        values.forEach((v, n) => this.emit(store(p, v, n * 4)));
+        return p;
+    }
+    scalar(value: I, type: ValueType): I {
+        const p = this.alloc(8);
+        this.emit(ins(`${type}.store`, [p, value]));
+        return p;
+    }
+    /** Construct a descriptor other than a transparent borrow; use `reborrow` for kind 5. */
+    lens(kind: 0 | 1 | 2 | 3 | 4 | 6, target: I, n = 0, callback = 0, env = i32(0)): I {
+        return this.words([i32(kind), target, i32(n), i32(callback), env, i32(0)]);
+    }
+    /**
+     * A fresh transparent borrow of `target` (kind 5, no callback, its own finished flag).
+     *
+     * Invariant: a transparent descriptor's target is never another transparent descriptor.
+     * `reborrow_target` collapses one immediate kind-5 link, so `new -> borrowed -> destination`
+     * is built as `new -> destination` while `borrowed` stays intact for its other users. Reads
+     * and writes delegate to the target unchanged, so removing that hop preserves the location;
+     * the stored target pointer keeps later replacements of the location visible.
+     *
+     * Returning the incoming handle itself instead of a fresh descriptor would be wrong: the
+     * handle and its parent would share one finished flag, so finishing either would mark the
+     * other finished, `lens_finish` on the child would release the parent's borrow before its
+     * restoration ran, and a second finish would be silently skipped. Always allocate anew; the
+     * arena keeps the target alive for the whole execution.
+     */
+    reborrow(target: I): I {
+        return this.words([
+            i32(transparentLensKind),
+            call(reborrowTargetName, target),
+            i32(0),
+            i32(0),
+            i32(0),
+            i32(0),
+        ]);
+    }
+    own(value: I): I {
+        return this.lens(0, this.words([value]));
+    }
+    project(lens: I, n: number): I {
+        return this.lens(2, lens, n);
+    }
+    finish(lens: I): void {
+        this.emit(drop(call('lens_finish', lens)));
+    }
+}
+
+/** `block end { loop label { body } }`: `br end` leaves the loop, and `br label` runs it again. */
+export function blockLoop(b: Builder, end: string, label: string, body: I[]): void {
+    b.emit({
+        op: 'block',
+        args: [],
+        immediate: end,
+        then: [{ op: 'loop', args: [], immediate: label, then: body }],
+    });
+}
+
+/** A counted loop: `emit` gets the index, which runs from zero to `count` less one. */
+export function each(b: Builder, count: I, emit: (index: I) => void): void {
+    const k = b.local(),
+        label = `loop${b.fn.locals.length}`;
+    b.emit(set(k, i32(0)));
+    const body = b.into(() => {
+        b.emit(ins('br_if', [op('i32.ge_u', get(k), count)], label + 'end'));
+        emit(get(k));
+        b.emit(set(k, add(get(k), i32(1))));
+        b.emit(ins('br', [], label));
+    });
+    blockLoop(b, label + 'end', label, body);
+}
+
+/**
+ * Loop over the `cons` cells of a guest `List` (the prelude `nil | cons(head, tail)` union:
+ * a union box `[tag, pair]` whose pair is `[head, tail]`), calling `emit` with the pair's
+ * reference. It is a plain loop, never a recursive call, so stack use is independent of the
+ * list's length.
+ */
+export function eachCons(b: Builder, cons: number, head: I, emit: (pair: I) => void): void {
+    const node = b.local(),
+        pair = b.local(),
+        label = `chain${b.fn.locals.length}`;
+    b.emit(set(node, head));
+    const body = b.into(() => {
+        b.emit(ins('br_if', [op('i32.ne', load(get(node)), i32(cons))], label + 'end'));
+        b.emit(set(pair, load(get(node), 4)));
+        emit(get(pair));
+        b.emit(set(node, load(get(pair), 4)));
+        b.emit(ins('br', [], label));
+    });
+    blockLoop(b, label + 'end', label, body);
+}

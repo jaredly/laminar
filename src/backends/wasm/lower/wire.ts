@@ -1,0 +1,656 @@
+import type { ConcreteABI, ConcreteWrapper } from '@/src/concrete-ir/concrete-ir.ts';
+import { LM_WIRE_MAX_DEPTH } from '@/src/backend/boundary-wire.ts';
+import {
+    HEADER_BYTES,
+    HOST_IMPORT_NAME,
+    MAX_BRIDGE_FRAME_BYTES,
+    STATUS_DECLARED_ERROR,
+    STATUS_OK,
+    TRAP_WIRE_DEPTH,
+    fixedWidth,
+    type WasmWireRecord,
+    type WasmWireUnion,
+    type WasmWireValue,
+} from '../bridge.ts';
+import {
+    call,
+    func,
+    get,
+    i32,
+    i64,
+    iff,
+    ins,
+    set,
+    type Instruction as I,
+    type ValueType,
+} from '../syntax.ts';
+import { add, global, globalSet, load, op, ret, store, trap } from '../runtime.ts';
+import { Builder, each, eachCons } from './builder.ts';
+import {
+    type BridgeHelpers,
+    type WasmLowering,
+    constructorTag,
+    tag,
+    unit,
+    unsupported,
+} from './module.ts';
+
+type VectorWire = Extract<WasmWireValue, { readonly tag: 'vector' }>;
+type ScalarWire = Extract<WasmWireValue, { readonly tag: 'scalar' }>;
+
+// ---- Private bridge (boundary mode) -------------------------------------------------------
+// Every distinct wire type (structure plus concrete layout ids) gets a lazily generated trio
+// of helpers `bridge_size_N`, `bridge_write_N` and `bridge_read_N`. The frame cursor and end
+// live in two private mutable globals so the helpers recurse without multi-value returns.
+// Encoding is size-then-write into one arena frame.
+
+/** A vector of zero-width elements is capped at this many elements (mirrors `bridge.ts`). */
+const ZERO_WIDTH_ELEMENT_CAP = 2 ** 24;
+const frameCap = i64(BigInt(MAX_BRIDGE_FRAME_BYTES));
+const bridgeCursor = () => global('bridge_cursor');
+const bridgeEnd = () => global('bridge_end');
+const bridgeAdvance = (bytes: I) => globalSet('bridge_cursor', add(bridgeCursor(), bytes));
+const u32Wide = (value: I): I => op('i64.extend_i32_u', value);
+
+// Recursive nominals (`ref` wires) are named definitions: one helper trio per definition, called
+// by every position of it with the level one deeper. The level is an argument (`p1` of the
+// size and write helpers, `p0` of the read helper), never state, so nothing needs unwinding;
+// a definition's helper traps 9 when the level passes the cap.
+const resolveWire = (low: WasmLowering, wire: WasmWireValue): WasmWireValue =>
+    wire.tag === 'ref'
+        ? ((low.options.boundary?.definitions ?? [])[wire.id] ??
+          unsupported(`Unknown wire definition ${wire.id}`))
+        : wire;
+const maxDepth = (low: WasmLowering): number => low.options.boundary?.maxDepth ?? LM_WIRE_MAX_DEPTH;
+/** The level a helper of `wire` runs at when its caller is at `depth`. */
+const nextDepth = (wire: WasmWireValue, depth: I): I =>
+    wire.tag === 'ref' ? add(depth, i32(1)) : depth;
+const requireWireDepth = (low: WasmLowering, b: Builder, wire: WasmWireValue, depth: I): void => {
+    if (wire.tag === 'ref')
+        b.emit(iff(op('i32.gt_u', depth, i32(maxDepth(low))), trap(TRAP_WIRE_DEPTH)));
+};
+const bridgeHelpers = (low: WasmLowering, wire: WasmWireValue): BridgeHelpers => {
+    const key = wire.tag === 'ref' ? `ref:${wire.id}` : JSON.stringify(wire);
+    let entry = low.bridges.get(key);
+    if (!entry) low.bridges.set(key, (entry = { id: low.bridges.size }));
+    return entry;
+};
+
+/** The smallest encoded width of one value; mirrors `minimumWidth` in `bridge.ts`. */
+function bridgeMinWidth(
+    low: WasmLowering,
+    wire: WasmWireValue,
+    open: readonly number[] = [],
+): number {
+    switch (wire.tag) {
+        case 'scalar':
+            return fixedWidth(wire)!;
+        case 'string':
+        case 'bytes':
+        case 'vector':
+            return 4;
+        case 'record':
+            return wire.fields.reduce(
+                (sum, field) => sum + bridgeMinWidth(low, field.type, open),
+                0,
+            );
+        case 'union':
+            return Math.min(
+                ...wire.cases.map(
+                    (c) => 4 + c.payload.reduce((s, p) => s + bridgeMinWidth(low, p, open), 0),
+                ),
+            );
+        case 'ref':
+            // Mirrors `minimumWidth` in `bridge.ts`: nothing while its own definition is open.
+            return open.includes(wire.id)
+                ? 0
+                : bridgeMinWidth(low, resolveWire(low, wire), [...open, wire.id]);
+    }
+}
+
+/** Trap 7 unless `bytes` bytes remain between the cursor and the frame end. */
+function requireBridgeBytes(b: Builder, bytes: I): void {
+    b.emit(
+        iff(
+            op(
+                'i32.or',
+                op('i32.gt_u', bridgeCursor(), bridgeEnd()),
+                op('i32.lt_u', op('i32.sub', bridgeEnd(), bridgeCursor()), bytes),
+            ),
+            trap(7),
+        ),
+    );
+}
+
+/** The positional payload references of a union box `p`, for a case with `count` payloads. */
+const unionItems = (p: I, count: number): I[] =>
+    count === 0
+        ? []
+        : count === 1
+          ? [load(p, 4)]
+          : Array.from({ length: count }, (_, n) => load(load(p, 4), n * 4));
+
+/**
+ * The field tuple of a record value. A nominal record is a one-case union box `[tag, tuple]`
+ * (its concrete constructor is `wire.nominal`); any other record is the tuple itself.
+ */
+const recordFields = (wire: WasmWireRecord, p: I): I =>
+    wire.nominal !== undefined ? load(p, 4) : p;
+
+/** Encoded size (an i64 expression) of one boxed value. */
+export const bridgeSizeOf = (low: WasmLowering, wire: WasmWireValue, value: I, depth: I): I => {
+    const width = fixedWidth(wire);
+    return width === undefined
+        ? call(bridgeSize(low, wire), value, nextDepth(wire, depth))
+        : i64(BigInt(width));
+};
+
+/** Adds one encoded size to the running total, trapping 8 past the frame cap. */
+const grow = (b: Builder, total: string, amount: I): void => {
+    b.emit(set(total, op('i64.add', get(total), amount)));
+    b.emit(iff(op('i64.gt_u', get(total), frameCap), trap(8)));
+};
+
+function bridgeSize(low: WasmLowering, reference: WasmWireValue): string {
+    const entry = bridgeHelpers(low, reference);
+    if (entry.size) return entry.size;
+    const name = (entry.size = `bridge_size_${entry.id}`);
+    const wire = resolveWire(low, reference);
+    const fn = func(name, 2, ['i64']),
+        b = new Builder(fn),
+        p = get('p0'),
+        d = get('p1');
+    low.module.functions.push(fn);
+    requireWireDepth(low, b, reference, d);
+    const total = b.local('i64');
+    switch (wire.tag) {
+        case 'scalar':
+            b.emit(i64(BigInt(fixedWidth(wire)!)));
+            return name;
+        case 'string':
+        case 'bytes':
+            b.emit(op('i64.add', u32Wide(load(p, 4)), i64(4n)));
+            return name;
+        case 'vector':
+            sizeVector(low, b, wire, p, d, total);
+            break;
+        case 'record':
+            sizeRecord(low, b, wire, p, d, total);
+            break;
+        case 'union':
+            sizeUnion(low, b, wire, p, d, total);
+            return name;
+    }
+    b.emit(get(total));
+    return name;
+}
+
+/** A count, then each element. A list is walked along its cells. */
+function sizeVector(
+    low: WasmLowering,
+    b: Builder,
+    wire: VectorWire,
+    p: I,
+    d: I,
+    total: string,
+): void {
+    b.emit(set(total, i64(4n)));
+    if (wire.container === 'list')
+        eachCons(b, tag(low, 'cons'), p, (pair) =>
+            grow(b, total, bridgeSizeOf(low, wire.element, load(pair), d)),
+        );
+    else
+        each(b, load(p, 4), (k) =>
+            grow(
+                b,
+                total,
+                bridgeSizeOf(low, wire.element, load(add(load(p), op('i32.mul', k, i32(4)))), d),
+            ),
+        );
+}
+
+function sizeRecord(
+    low: WasmLowering,
+    b: Builder,
+    wire: WasmWireRecord,
+    p: I,
+    d: I,
+    total: string,
+): void {
+    b.emit(set(total, i64(0n)));
+    wire.fields.forEach((field, n) =>
+        grow(b, total, bridgeSizeOf(low, field.type, load(recordFields(wire, p), n * 4), d)),
+    );
+}
+
+/** Each case is tried by tag. A tag outside the declared cases is unreachable after type checking. */
+function sizeUnion(
+    low: WasmLowering,
+    b: Builder,
+    wire: WasmWireUnion,
+    p: I,
+    d: I,
+    total: string,
+): void {
+    for (const entry of wire.cases) {
+        const side = b.into(() => {
+            b.emit(set(total, i64(4n)));
+            unionItems(p, entry.payload.length).forEach((item, n) =>
+                grow(b, total, bridgeSizeOf(low, entry.payload[n]!, item, d)),
+            );
+            b.emit(ret(get(total)));
+        });
+        b.emit(iff(op('i32.eq', load(p), i32(constructorTag(low, entry.name))), side));
+    }
+    b.trap(4);
+}
+
+/** Write one boxed value of `wire`, which is `depth` levels deep, at the cursor. */
+export const bridgeWriteOf = (low: WasmLowering, wire: WasmWireValue, value: I, depth: I): I =>
+    call(bridgeWrite(low, wire), value, nextDepth(wire, depth));
+
+function bridgeWrite(low: WasmLowering, reference: WasmWireValue): string {
+    const entry = bridgeHelpers(low, reference);
+    if (entry.write) return entry.write;
+    const name = (entry.write = `bridge_write_${entry.id}`);
+    const wire = resolveWire(low, reference);
+    const fn = func(name, 2, []),
+        b = new Builder(fn),
+        p = get('p0'),
+        d = get('p1');
+    low.module.functions.push(fn);
+    requireWireDepth(low, b, reference, d);
+    switch (wire.tag) {
+        case 'scalar':
+            writeScalar(b, wire, p);
+            break;
+        case 'string':
+            writeString(b, p);
+            break;
+        case 'bytes':
+            writeBytes(b, p);
+            break;
+        case 'vector':
+            writeVector(low, b, wire, p, d);
+            break;
+        case 'record':
+            writeRecord(low, b, wire, p, d);
+            break;
+        case 'union':
+            writeUnion(low, b, wire, p, d);
+            break;
+    }
+    return name;
+}
+
+function writeScalar(b: Builder, wire: ScalarWire, p: I): void {
+    const put = (store: string, value: I, width: number) => {
+        b.emit(ins(store, [bridgeCursor(), value]));
+        b.emit(bridgeAdvance(i32(width)));
+    };
+    switch (wire.scalar) {
+        case 'unit':
+            break;
+        case 'bool':
+        case 'u8':
+            put('i32.store8', load(p), 1);
+            break;
+        case 'u32':
+            put('i32.store', load(p), 4);
+            break;
+        case 'int':
+        case 'u64':
+            put('i64.store', ins('i64.load', [p]), 8);
+            break;
+        case 'float':
+            put('f64.store', ins('f64.load', [p]), 8);
+            break;
+    }
+}
+
+function writeString(b: Builder, p: I): void {
+    const length = b.save(load(p, 4));
+    b.emit(store(bridgeCursor(), length));
+    b.emit(ins('memory.copy', [add(bridgeCursor(), i32(4)), load(p), length]));
+    b.emit(bridgeAdvance(add(i32(4), length)));
+}
+
+function writeBytes(b: Builder, p: I): void {
+    const count = b.save(load(p, 4));
+    b.emit(store(bridgeCursor(), count));
+    b.emit(bridgeAdvance(i32(4)));
+    each(b, count, (k) =>
+        b.emit(
+            ins('i32.store8', [
+                add(bridgeCursor(), k),
+                load(load(add(load(p), op('i32.mul', k, i32(4))))),
+            ]),
+        ),
+    );
+    b.emit(bridgeAdvance(count));
+}
+
+function writeVector(low: WasmLowering, b: Builder, wire: VectorWire, p: I, d: I): void {
+    if (wire.container === 'list') {
+        // The count prefix comes first on the wire, so count the chain, then write it.
+        const count = b.local();
+        b.emit(set(count, i32(0)));
+        eachCons(b, tag(low, 'cons'), p, () => b.emit(set(count, add(get(count), i32(1)))));
+        b.emit(store(bridgeCursor(), get(count)));
+        b.emit(bridgeAdvance(i32(4)));
+        eachCons(b, tag(low, 'cons'), p, (pair) =>
+            b.emit(bridgeWriteOf(low, wire.element, load(pair), d)),
+        );
+        return;
+    }
+    const count = b.save(load(p, 4));
+    b.emit(store(bridgeCursor(), count));
+    b.emit(bridgeAdvance(i32(4)));
+    each(b, count, (k) =>
+        b.emit(bridgeWriteOf(low, wire.element, load(add(load(p), op('i32.mul', k, i32(4)))), d)),
+    );
+}
+
+function writeRecord(low: WasmLowering, b: Builder, wire: WasmWireRecord, p: I, d: I): void {
+    wire.fields.forEach((field, n) =>
+        b.emit(bridgeWriteOf(low, field.type, load(recordFields(wire, p), n * 4), d)),
+    );
+}
+
+function writeUnion(low: WasmLowering, b: Builder, wire: WasmWireUnion, p: I, d: I): void {
+    for (const entry of wire.cases) {
+        const side = b.into(() => {
+            b.emit(store(bridgeCursor(), i32(entry.discriminator)));
+            b.emit(bridgeAdvance(i32(4)));
+            unionItems(p, entry.payload.length).forEach((item, n) =>
+                b.emit(bridgeWriteOf(low, entry.payload[n]!, item, d)),
+            );
+            b.emit(ins('return'));
+        });
+        b.emit(iff(op('i32.eq', load(p), i32(constructorTag(low, entry.name))), side));
+    }
+    b.trap(4);
+}
+
+/** Read one boxed value of `wire` at the cursor; unit needs no helper call. */
+export const bridgeReadOf = (low: WasmLowering, b: Builder, wire: WasmWireValue, depth: I): I =>
+    (wire.tag === 'scalar' && wire.scalar === 'unit') ||
+    // An empty record lowers to the unit layout and encodes as nothing.
+    (wire.tag === 'record' && wire.fields.length === 0 && wire.nominal === undefined)
+        ? unit
+        : b.save(call(bridgeRead(low, wire), nextDepth(wire, depth)));
+
+function bridgeRead(low: WasmLowering, reference: WasmWireValue): string {
+    const entry = bridgeHelpers(low, reference);
+    if (entry.read) return entry.read;
+    const name = (entry.read = `bridge_read_${entry.id}`);
+    const wire = resolveWire(low, reference);
+    const fn = func(name, 1),
+        b = new Builder(fn),
+        d = get('p0');
+    low.module.functions.push(fn);
+    requireWireDepth(low, b, reference, d);
+    switch (wire.tag) {
+        case 'scalar':
+            readScalar(b, wire);
+            break;
+        case 'string':
+            readString(b);
+            break;
+        case 'bytes':
+            readBytes(b);
+            break;
+        case 'vector':
+            readVector(low, b, wire, d);
+            break;
+        case 'record':
+            readRecord(low, b, wire, d);
+            break;
+        case 'union':
+            readUnion(low, b, wire, d);
+            break;
+    }
+    return name;
+}
+
+function readFixed(b: Builder, type: ValueType, loadOp: string, width: number): void {
+    requireBridgeBytes(b, i32(width));
+    const value = b.scalar(ins(loadOp, [bridgeCursor()]), type);
+    b.emit(bridgeAdvance(i32(width)));
+    b.emit(value);
+}
+
+function readScalar(b: Builder, wire: ScalarWire): void {
+    switch (wire.scalar) {
+        case 'unit':
+            b.emit(unit);
+            break;
+        case 'bool':
+        case 'u8':
+            readFixed(b, 'i32', 'i32.load8_u', 1);
+            break;
+        case 'u32':
+            readFixed(b, 'i32', 'i32.load', 4);
+            break;
+        case 'int':
+        case 'u64':
+            readFixed(b, 'i64', 'i64.load', 8);
+            break;
+        case 'float':
+            readFixed(b, 'f64', 'f64.load', 8);
+            break;
+    }
+}
+
+function readString(b: Builder): void {
+    requireBridgeBytes(b, i32(4));
+    const length = b.save(load(bridgeCursor()));
+    b.emit(bridgeAdvance(i32(4)));
+    requireBridgeBytes(b, length);
+    const bytes = b.save(call('allocate', length));
+    // The result is built first: its words come out before the copy and the advance.
+    const packed = b.words([bytes, length]);
+    b.emit(ins('memory.copy', [bytes, bridgeCursor(), length]));
+    b.emit(bridgeAdvance(length));
+    b.emit(packed);
+}
+
+function readBytes(b: Builder): void {
+    requireBridgeBytes(b, i32(4));
+    const count = b.save(load(bridgeCursor()));
+    b.emit(bridgeAdvance(i32(4)));
+    requireBridgeBytes(b, count);
+    // Guest Vector(U8) is unpacked: one boxed slot per byte.
+    const data = b.save(call('allocate', op('i32.mul', count, i32(4))));
+    each(b, count, (k) => {
+        const box = b.scalar(ins('i32.load8_u', [add(bridgeCursor(), k)]), 'i32');
+        b.emit(store(add(data, op('i32.mul', k, i32(4))), box));
+    });
+    // As for a string, the result is built before the advance.
+    const packed = b.words([data, count]);
+    b.emit(bridgeAdvance(count));
+    b.emit(packed);
+}
+
+function readVector(low: WasmLowering, b: Builder, wire: VectorWire, d: I): void {
+    requireBridgeBytes(b, i32(4));
+    const count = b.save(load(bridgeCursor()));
+    b.emit(bridgeAdvance(i32(4)));
+    const minimum = bridgeMinWidth(low, wire.element);
+    // A claimed count must fit the remaining bytes; zero-width elements get a cap.
+    b.emit(
+        iff(
+            minimum > 0
+                ? op(
+                      'i64.gt_u',
+                      op('i64.mul', u32Wide(count), i64(BigInt(minimum))),
+                      u32Wide(op('i32.sub', bridgeEnd(), bridgeCursor())),
+                  )
+                : op('i32.gt_u', count, i32(ZERO_WIDTH_ELEMENT_CAP)),
+            trap(7),
+        ),
+    );
+    if (wire.container === 'list') {
+        // Build the chain front to back: each new cell is linked through the previous
+        // cell's tail slot, so a list of any length decodes in O(1) stack. The tail
+        // slot starts at the root and ends holding a fresh `nil`.
+        const root = b.words([i32(0)]);
+        const tail = b.local();
+        b.emit(set(tail, root));
+        each(b, count, () => {
+            const head = bridgeReadOf(low, b, wire.element, d);
+            const pair = b.words([head, i32(0)]);
+            const cell = b.save(call('make_union', i32(tag(low, 'cons')), pair));
+            b.emit(store(get(tail), cell));
+            b.emit(set(tail, add(pair, i32(4))));
+        });
+        b.emit(store(get(tail), call('make_union', i32(tag(low, 'nil')), unit)));
+        b.emit(load(root));
+        return;
+    }
+    const data = b.save(call('allocate', op('i32.mul', count, i32(4))));
+    each(b, count, (k) => {
+        const item = bridgeReadOf(low, b, wire.element, d);
+        b.emit(store(add(data, op('i32.mul', k, i32(4))), item));
+    });
+    b.emit(b.words([data, count]));
+}
+
+function readRecord(low: WasmLowering, b: Builder, wire: WasmWireRecord, d: I): void {
+    const fields = wire.fields.map((field) => bridgeReadOf(low, b, field.type, d));
+    const tuple = fields.length ? b.words(fields) : unit;
+    // A nominal record wraps its tuple in the one-case union box.
+    b.emit(
+        wire.nominal !== undefined ? call('make_union', i32(tag(low, wire.nominal)), tuple) : tuple,
+    );
+}
+
+function readUnion(low: WasmLowering, b: Builder, wire: WasmWireUnion, d: I): void {
+    requireBridgeBytes(b, i32(4));
+    const discriminator = b.save(load(bridgeCursor()));
+    b.emit(bridgeAdvance(i32(4)));
+    for (const entry of wire.cases) {
+        const side = b.into(() => {
+            const items = entry.payload.map((payload) => bridgeReadOf(low, b, payload, d));
+            const reference =
+                items.length === 0 ? unit : items.length === 1 ? items[0]! : b.words(items);
+            const made = b.save(
+                call('make_union', i32(constructorTag(low, entry.name)), reference),
+            );
+            b.emit(ret(made));
+        });
+        b.emit(iff(op('i32.eq', discriminator, i32(entry.discriminator)), side));
+    }
+    // An unknown discriminator is a malformed frame.
+    b.trap(7);
+}
+
+/**
+ * The encoded size of a top-level bridge payload as an i32, trapping 8 past the frame cap.
+ * Nested helpers check as they accumulate; this covers fixed-width, string and bytes values.
+ */
+export function bridgeFrameSize(b: Builder, sizes: I[]): I {
+    const total = b.save(
+        sizes.reduce((sum, size) => op('i64.add', sum, size), i64(0n)),
+        'i64',
+    );
+    b.emit(iff(op('i64.gt_u', total, frameCap), trap(8)));
+    return b.save(op('i32.wrap_i64', total));
+}
+
+/** Trap 7 unless `[start, start + length)` lies inside linear memory and starts past zero. */
+export function guardBridgeFrame(b: Builder, start: I, length: I): void {
+    const memoryBytes = () => op('i32.shl', ins('memory.size'), i32(16));
+    b.emit(
+        iff(
+            op(
+                'i32.or',
+                op('i32.lt_u', start, i32(8)),
+                op(
+                    'i32.or',
+                    op('i32.gt_u', start, memoryBytes()),
+                    op('i32.gt_u', length, op('i32.sub', memoryBytes(), start)),
+                ),
+            ),
+            trap(7),
+        ),
+    );
+}
+
+/** Point the decoder at `[start, start + length)`. */
+export const bridgeFrame = (b: Builder, start: I, length: I): void => {
+    b.emit(globalSet('bridge_cursor', start));
+    b.emit(globalSet('bridge_end', add(start, length)));
+};
+/** Trap 7 unless the decoder consumed its frame exactly. */
+export const requireBridgeConsumed = (b: Builder): void => {
+    b.emit(iff(op('i32.ne', bridgeCursor(), bridgeEnd()), trap(7)));
+};
+/** Trap 8 when a frame length exceeds the cap (the loader enforces the same limit). */
+export const requireBridgeCap = (b: Builder, length: I): void => {
+    b.emit(iff(op('i32.gt_u', length, i32(MAX_BRIDGE_FRAME_BYTES)), trap(8)));
+};
+
+/**
+ * A hosted wrapper: encode the boxed arguments into an arena argument frame, call the private
+ * import, then decode its outcome. Status 0 returns a fresh boxed result; status 1 maps the
+ * one-based canonical discriminator to the concrete union tag by case name and sets `error`.
+ * The caller owns the wrapper's arguments, so they are not disposed here.
+ */
+export function lowerHostWrapper(
+    low: WasmLowering,
+    b: Builder,
+    wrapper: Extract<ConcreteWrapper, { kind: 'host' }>,
+    abi: ConcreteABI,
+    args: I[],
+): I {
+    const host = low.options.boundary?.hosts.find(
+        (entry) => entry.definition === wrapper.definition,
+    );
+    if (!host) return unsupported(`Missing bridge plan for hosted operation ${wrapper.definition}`);
+    if (host.parameters.length !== args.length || abi.arguments.length !== args.length)
+        return unsupported(`Hosted operation ${wrapper.definition} lost a parameter`);
+
+    const frameLength = bridgeFrameSize(
+        b,
+        host.parameters.map((wire, index) => bridgeSizeOf(low, wire, args[index]!, i32(0))),
+    );
+    const frame = b.save(call('allocate', frameLength));
+    b.emit(globalSet('bridge_cursor', frame));
+    host.parameters.forEach((wire, index) =>
+        b.emit(bridgeWriteOf(low, wire, args[index]!, i32(0))),
+    );
+
+    const response = b.save(call(HOST_IMPORT_NAME, i32(host.operationId), frame, frameLength));
+    guardBridgeFrame(b, response, i32(HEADER_BYTES));
+    const payloadLength = b.save(load(response));
+    const status = b.save(load(response, 4));
+    const payload = add(response, i32(HEADER_BYTES));
+    requireBridgeCap(b, payloadLength);
+    guardBridgeFrame(b, payload, payloadLength);
+
+    const ok = b.into(() => {
+        bridgeFrame(b, payload, payloadLength);
+        const result = b.save(bridgeReadOf(low, b, host.result, i32(0)));
+        requireBridgeConsumed(b);
+        b.emit(ret(result));
+    });
+    b.emit(iff(op('i32.eq', status, i32(STATUS_OK)), ok));
+
+    // A declared error's payload is a union value over the operation's error row; decoding
+    // it builds the same union box a program's own `raise` would, so unwinding is unchanged.
+    const declared = b.into(() => {
+        if (host.errors) {
+            bridgeFrame(b, payload, payloadLength);
+            const error = b.save(bridgeReadOf(low, b, host.errors, i32(0)));
+            requireBridgeConsumed(b);
+            b.emit(globalSet('error', error));
+            b.emit(ret(unit));
+        } else b.trap(7);
+    });
+    b.emit(iff(op('i32.eq', status, i32(STATUS_DECLARED_ERROR)), declared));
+
+    // Any other status is malformed.
+    b.trap(7);
+    return unit;
+}

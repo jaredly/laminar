@@ -15,6 +15,7 @@ import {
     type TypedProgram,
 } from './typed-ir/typed-ir.ts';
 import { ImportIndex } from './unit-cache.ts';
+import { isNative, constructorDefinition, isConstructor } from './definition-names.ts';
 
 /** Value IDs (including callees) and closure IDs are local. Follow their producers, even
  * when a global is passed to another function and never called in its own unit. */
@@ -140,7 +141,7 @@ export function constantKeys(
                     const t = nominal.get(name);
                     const cases = imports
                         .constructors(name)
-                        .map((tag) => imports.scheme(`constructor/${name}/${tag}`));
+                        .map((tag) => imports.scheme(constructorDefinition(name, tag)));
                     types.set(name, [t?.linear, t?.resource, cases]);
                     cases.forEach(visit);
                 }
@@ -169,7 +170,7 @@ export function constantKeys(
         } else {
             // The compiler version is already in the item keys and a session never outlives
             // its compiler. A user definition with only a scheme has no known implementation.
-            if (!runtime.startsWith('native/') && !id.startsWith('constructor/')) return undefined;
+            if (!isNative(runtime) && !isConstructor(id)) return undefined;
             const scheme = imports.scheme(id);
             if (!scheme) return undefined;
             node = { key: stableHash(JSON.stringify([runtime, scheme])), edges: new Set() };

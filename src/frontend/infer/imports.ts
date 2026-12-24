@@ -1,6 +1,7 @@
 import { mapType, type Scheme, type Solver, type Ty } from '../types.ts';
 import type { Capabilities } from '../capabilities.ts';
 import type { TypeDefinitions } from './context.ts';
+import { nativeDefinition, constructorDefinitionForKey } from '../../definition-names.ts';
 
 export type TypeEnvironment = ReadonlyMap<string, Scheme>;
 
@@ -86,12 +87,10 @@ export class SchemeImports {
         this.values = new ImportTable(
             solver,
             values ?? new Map(),
-            (name) => definitions?.get(name) ?? `native/${name}`,
+            (name) => definitions?.get(name) ?? nativeDefinition(name),
         );
-        this.constructors = new ImportTable(
-            solver,
-            constructors ?? new Map(),
-            (key) => `constructor/${key}`,
+        this.constructors = new ImportTable(solver, constructors ?? new Map(), (key) =>
+            constructorDefinitionForKey(key),
         );
     }
 }

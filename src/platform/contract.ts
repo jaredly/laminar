@@ -1,5 +1,6 @@
 import type { SourceUnit } from '../sources.ts';
-import { parseSource } from '../parse.ts';
+import type { CompileSession } from '../cache-types.ts';
+import { parseSource, type Parse } from '../parse.ts';
 import { isHeader, type Requirement } from '../frontend/ast.ts';
 import { moduleDirectory, normalizeModulePath, typeIdentifier } from '../module-path.ts';
 import {
@@ -41,8 +42,10 @@ export function resolvePlatformContract(input: {
     bundledDefault?: { linkImports: ReadonlyMap<string, string> };
     modules?: readonly string[];
     exports?: readonly string[];
+    session?: CompileSession;
 }): ResolvedPlatformContract {
-    const appHeaders = headerItems(input.root);
+    const parse: Parse = input.session?.parse ?? parseSource;
+    const appHeaders = headerItems(input.root, parse);
     const app = appHeaders.find((h) => h.type === 'app-header');
     const bundled =
         input.bundledDefault !== undefined &&
@@ -68,14 +71,14 @@ export function resolvePlatformContract(input: {
             'package-path',
             'Resolved contract does not match the selected local platform',
         );
-    const contractReport = parseSource(input.contract.text);
+    const contractReport = parse(input.contract.text);
     if (contractReport.items.some((item) => item.kind === 'valid' && !isHeader(item.value)))
         fail(
             input.contract,
             'contract-body',
             'The contract file contains headers only; put implementations in package type modules',
         );
-    const headers = headerItems(input.contract);
+    const headers = headerItems(input.contract, parse);
     const declaration = headers.find((h) => h.type === 'platform-header');
     const requirements = headers.find((h) => h.type === 'requires-header');
     const exposes = headers.find((h) => h.type === 'exposes-header');

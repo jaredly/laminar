@@ -11,7 +11,7 @@ export function wasmLayout(layout: ConcreteLayout): {
     alignment: 8;
     offsets: number[];
 } {
-    const lens = JSON.parse(layout.key)[2] === 'lens';
+    const lens = layout.origin.kind === 'lens';
     const words = lens ? 6 : layout.kind === 'record' ? layout.fields.length : 2;
     return {
         size: wasmRecordSize(words),

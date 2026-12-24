@@ -4,6 +4,7 @@
 import { beforeAll, describe, expect, test } from 'bun:test';
 import type { Parser } from 'web-tree-sitter';
 import { grammar as strict } from '../../../src/frontend/laminar-parser.ts';
+import { syntax } from '../../../src/frontend/laminar-syntax.ts';
 import { readSourceLayout } from '../../lexer.ts';
 import { loadGenerated } from './laminar-build.ts';
 import { compareChoices, compareNodes, loadDebugParser, strictPicks } from './laminar-choices.ts';
@@ -66,12 +67,11 @@ describe('tree-sitter takes the alternative that the strict matcher takes', () =
             'fn f(x: Int, mut y: Int) { x }',
         ])
             expect(differences(text)).toEqual([]);
-        // The assignment is alternative 31 of Linear, and infix the one after it.
         const assign = 'a.b := 3';
-        expect(
-            strictPicks(assign)!.find((p) => p.rule === 'Linear' && p.end === assign.length)
-                ?.option,
-        ).toBe(31);
+        const choice = strictPicks(assign)!.find(
+            (p) => p.rule === 'Linear' && p.end === assign.length,
+        );
+        expect(syntax.labels?.Linear?.[choice!.option]).toBe('assignment_expression');
     });
 
     test('for the snippets and random texts, unless an action refused the first match', () => {

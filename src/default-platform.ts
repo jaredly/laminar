@@ -5,7 +5,7 @@ import { tsTarget } from './backend/target.ts';
 import type { BoundaryProfile } from './boundary/types.ts';
 import type { CheckOptions, GraphOptions } from './check-options.ts';
 import { MemoryModuleHost } from './modules.ts';
-import { parseSource } from './parse.ts';
+import { parseSource, type Parse } from './parse.ts';
 import { isHeader } from './frontend/ast.ts';
 import {
     defaultPlatformId,
@@ -48,6 +48,7 @@ export function assemblePromptRoot(
     application: SourceUnit,
     prompt: PromptSource,
     linkImports = '',
+    parse?: Parse,
 ): { text: string; layout: PromptLayout } {
     const document = application.text;
     const imports = prompt.imports ?? '';
@@ -58,7 +59,7 @@ export function assemblePromptRoot(
     let insertionLength = 0;
     let importOffset = 0;
     if (importsText || linkImports) {
-        const where = importInsertionPoint(application);
+        const where = importInsertionPoint(application, parse);
         const separator = where.needsNewline ? '\n' : '';
         const inserted = `${separator}${linkImports}${importsText}`;
         insertionAt = where.at;
@@ -83,8 +84,12 @@ export function assemblePromptRoot(
 }
 
 /** An authored platform always takes precedence over the caller's fallback policy. */
-export function usesDefaultPlatform(text: string, fallback = false): boolean {
-    const headers = parseSource(text).items.flatMap((item) =>
+export function usesDefaultPlatform(
+    text: string,
+    fallback = false,
+    parse: Parse = parseSource,
+): boolean {
+    const headers = parse(text).items.flatMap((item) =>
         item.kind === 'valid' && isHeader(item.value) ? [item.value] : [],
     );
     const app = headers.find((header) => header.type === 'app-header');
@@ -171,7 +176,12 @@ export function prepareDefaultPlatform(
         } = {},
 ) {
     // Append instead of prepending a synthetic header or imports; authored spans stay intact.
-    const assembled = assemblePromptRoot(application, options.prompt ?? {});
+    const assembled = assemblePromptRoot(
+        application,
+        options.prompt ?? {},
+        '',
+        options.session?.parse,
+    );
     let entry = 'laminarDefaultRun';
     while (assembled.text.includes(entry)) entry += 'Internal';
     const driver = `DefaultDriver${entry}`;

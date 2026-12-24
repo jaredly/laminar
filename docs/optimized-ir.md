@@ -46,25 +46,25 @@ evaluation requires a backend. To migrate a consumer of the old vocabulary,
 `expandNativeProgram(optimized.body)` returns an independent deterministic body;
 run `verifyTypedProgram` before using it. Linear tooling uses this adapter.
 
-Do not modify `optimized.body`, clone its fact maps onto another graph, or cache
-facts by printed IDs. The runtime-frozen envelope and its identity-bound facts are
-one verified object. Rewrites require a fresh optimization/analysis boundary.
+Do not modify `optimized.body`, apply its facts to another graph, or cache facts by
+printed IDs. The envelope is frozen at runtime, and `factsOf(optimized)` computes each
+fact from the frozen body when it is first read. Rewrites require a fresh
+optimization/analysis boundary.
 
 ## Program and fact ownership
 
 `optimizeTypedProgram(TypedProgram)` returns a versioned `OptimizedProgram`
-with a generic typed semantic body and facts bound to that exact body. The checked
+with a generic typed semantic body; `factsOf` gives the facts of that exact body. The checked
 input remains the reference artifact: no mutation of its graph, binding/origin
 tables, constraints, nominal registry, quantifiers, exports, dependencies, or entry
 order. Compiler result `program` continues to mean that input; `optimized` is a
 separate inspection field. The initial output is an independent immutable clone.
 
-`verifyOptimizedProgram` must first run typed verification, then validate the
-version, graph identity, and every identity referenced by facts, including nested
-cleanup, capture, arm setup/restoration, and exceptional edges. Foreign facts and
-facts retained after rewriting a body are invalid, even if IDs happen to match.
+`verifyOptimizedProgram` validates the version, runs typed verification, and checks
+that the program is frozen whole. Facts are not part of the program, so it has none to
+check: `factsOf` is a function of the body, and a rewritten body has facts of its own.
 Unknown is an explicit analysis result that forbids the associated elision. A
-rewrite recomputes affected facts initially; there is no incremental cache contract.
+rewrite recomputes all facts; there is no incremental cache contract.
 Freezing must protect collections as well as ordinary objects; readonly TypeScript
 types or `Object.freeze(new Map())` alone do not enforce map immutability.
 

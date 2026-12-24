@@ -27,6 +27,11 @@ import {
     lensSpecializationSelectors,
     specializeLensCall,
 } from '../specialize/lens-specialization.ts';
+import { nativeDefinition } from '../definition-names.ts';
+
+const NATIVE_FST = nativeDefinition('fst');
+const NATIVE_SLICE = nativeDefinition('slice');
+const NATIVE_INDEX = nativeDefinition('[]');
 
 export type ValueRepresentation =
     | { kind: 'data'; layout: LayoutId }
@@ -349,14 +354,14 @@ export function inferRepresentations(
         type: SemanticFlow,
     ): ValueRepresentation => {
         if (type.tag === 'plain') return typeRep(type.value);
-        if (name === 'native/fst' && args[0])
+        if (name === NATIVE_FST && args[0])
             return {
                 kind: 'lens',
                 shape: retype(reps.project(shape(args[0]), 0), type.read, type.write),
             };
         // An element focus is a thin pointer into the vector's buffer.
         // So is a slice focus, a vector header of its own over part of the buffer.
-        if (name === 'native/[]' || name === 'native/slice')
+        if (name === NATIVE_INDEX || name === NATIVE_SLICE)
             return { kind: 'lens', shape: reps.thin(type.read, type.write) };
         return fail(`No returned-lens representation contract for ${name}`);
     };

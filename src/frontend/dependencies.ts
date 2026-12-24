@@ -161,7 +161,8 @@ function expressionTypeNames(tree: unknown, found: string[]): void {
         else if (node.wrapper) found.push(node.name as string);
     }
     for (const [key, value] of Object.entries(tree)) {
-        if ((key === 'typ' || key === 'ann') && value) typeNames(value as Type, found);
+        if ((key === 'typ' || key === 'ann' || key === 'matchType') && value)
+            typeNames(value as Type, found);
         else expressionTypeNames(value, found);
     }
 }

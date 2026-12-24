@@ -6,6 +6,7 @@ import { builtinTypes } from './builtins.ts';
 import { builtinSourceInventory, type BuiltinSourceEntry } from './builtin-table.ts';
 import { isBuiltinTypeName, isPreludeTypeName } from './type-names.ts';
 import type { Scheme } from './types.ts';
+import { nativeDefinition } from '../definition-names.ts';
 
 /** The inventory data lives in `builtin-table.ts`; re-exported here for existing import sites. */
 export { builtinSourceInventory, movedBuiltinNames } from './builtin-table.ts';
@@ -53,7 +54,7 @@ export function builtinMemberBindings(): Map<string, { scheme: Scheme; definitio
                           `${entry.owner}.${entry.member}`,
                           {
                               scheme: schemes.get(entry.native)!,
-                              definition: `native/${entry.native}`,
+                              definition: nativeDefinition(entry.native),
                           },
                       ] as const,
                   ]
@@ -76,7 +77,7 @@ export function builtinSourceBindings(): Map<string, { scheme: Scheme; definitio
                           entry.native,
                           {
                               scheme: schemes.get(entry.native)!,
-                              definition: `native/${entry.native}`,
+                              definition: nativeDefinition(entry.native),
                           },
                       ] as const,
                   ],
