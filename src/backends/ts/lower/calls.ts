@@ -2,7 +2,7 @@ import { runtimeDefinition } from '@/src/runtime-services.ts';
 import { borrowedCompletionOrder } from '@/src/typed-ir/place-semantics.ts';
 import { reportingDescriptor } from '@/src/reporting.ts';
 import type { SemanticFlow, SemanticType } from '@/src/frontend/elaborated.ts';
-import type { Instance } from '@/src/typed-ir/typed-ir.ts';
+import type { Instance, IRValue } from '@/src/typed-ir/typed-ir.ts';
 import { BackendDiagnostic } from '@/src/backend/target.ts';
 import { printExpression, type Expression } from '../syntax.ts';
 import {
@@ -18,7 +18,15 @@ import {
 import type { FunctionState } from './function.ts';
 import { hostedReference } from './hosted.ts';
 import { fail, tableKey, type TsModule } from './module.ts';
-import { closeFn, finishLens, materialize, pendingEntry, unwindActions, wrap } from './places.ts';
+import {
+    closeFn,
+    finishLens,
+    materialize,
+    pendingEntry,
+    storedArgument,
+    unwindActions,
+    wrap,
+} from './places.ts';
 import { effectiveUnwind } from './plan.ts';
 import { isNative } from '@/src/definition-names.ts';
 
@@ -119,7 +127,7 @@ function prepareArguments(
             const t = typeOf(a, k);
             return t?.tag === 'flow' &&
                 (options.debug || facts?.materialization[k] !== 'scalar-identity')
-                ? `${f.name(a)}.replace(${cast(materialize(`(${cast(f.name(a) + '.peek()', type(t.read))})`, t.read), type(t.write), true)});`
+                ? `${f.name(a)}.replace(${cast(materialize(`(${cast(f.name(a) + '.peek()', type(t.read))})`, t.read), type(t.write), true)}${storedArgument(f.m, 'updated', t.read)});`
                 : '';
         })
         .join('');
@@ -214,6 +222,11 @@ export function lowerCall(b: BlockState, i: CallInstruction): Outcome {
     const { f } = b;
     const signature = signatureOf(f, i);
     if (i.op === 'call' && i.detached) return spawnTask(f, i, signature);
+    const fields = i.op === 'native' && f.m.vectorAccess?.copiedFields(i);
+    if (fields)
+        return i.out.type.tag === 'flow'
+            ? readElement(b, i, signature, i.out.type.read)
+            : copyFields(f, i, fields.length);
     const initialize = prepareArguments(f, i, (_, k) => signature?.args[k]);
     const text = invocationText(f, i, signature);
     const finish = finishArguments(f, i, signature);
@@ -226,6 +239,43 @@ export function lowerCall(b: BlockState, i: CallInstruction): Outcome {
             : guardedLens(f, i, call);
     if (tree) return { kind: 'value', value: tree, source: text };
     return opaque(initialize ? wrap(f.m, `${initialize}return ${text};`) : text);
+}
+
+/** The element itself, where a lens on it would only be read by the `copyFields` that follows. */
+function readElement(
+    b: BlockState,
+    i: CallInstruction,
+    signature: Signature | undefined,
+    element: SemanticType,
+): Outcome {
+    const { f } = b;
+    const { exact, js, cast, flow, type, typeArgs } = f.m;
+    const [index, vector] = i.args.map((a) => f.name(a));
+    const lens = cast(vector!, flow(signature!.args[1]!), true);
+    const source = `rt.readElement${typeArgs([type(element)])}(${index},${lens},${exact})`;
+    const out: IRValue = { id: i.out.id, type: { tag: 'plain', value: element } };
+    if (effectiveUnwind(f.m, i).length || i.uncaught) {
+        const call = { initialize: '', finish: '', text: source, tree: undefined };
+        return guardedValue(b, i, call, element, out);
+    }
+    b.push({
+        kind: 'local',
+        id: out.id,
+        spelling: f.spelling(out.id),
+        type: js ? undefined : type(element),
+        value: { kind: 'opaque', source },
+    });
+    return done;
+}
+
+/** A fresh tuple of the scalars in an element that `readElement` named. */
+function copyFields(f: FunctionState, i: CallInstruction, count: number): Outcome {
+    const { cast, flow } = f.m;
+    const element = f.name(i.args[0]!);
+    const typed = i.out.type.tag === 'plain' && i.out.type.value.tag === 'tuple';
+    const base = typed ? element : `(${cast(element, 'readonly unknown[]', true)})`;
+    const copy = `[${Array.from({ length: count }, (_, k) => `${base}[${k}]`)}]`;
+    return opaque(typed ? copy : cast(copy, flow(i.out.type), true));
 }
 
 function spawnTask(f: FunctionState, i: Of<'call'>, signature: Signature | undefined): Outcome {
@@ -313,12 +363,13 @@ function guardedValue(
     i: CallInstruction,
     { initialize, finish, text, tree }: Invocation,
     t: SemanticType,
+    out: IRValue = i.out,
 ): Outcome {
     const { f } = b;
     const descriptor = reportingDescriptor(t, f.m.descriptors);
     b.emit(initialize);
-    b.declare(i.out);
-    const target = f.reference(i.out.id);
+    b.declare(out);
+    const target = f.reference(out.id);
     const value = tree && !descriptor ? tree : { kind: 'opaque' as const, source: text };
     b.push({
         kind: 'try',

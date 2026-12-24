@@ -6,6 +6,7 @@ import {
     type SlotRef,
     type UnwindStep,
 } from '@/src/typed-ir/typed-ir.ts';
+import type { SymbolicView } from '../views.ts';
 import type { FunctionState } from './function.ts';
 import { fail, type TsModule } from './module.ts';
 
@@ -74,6 +75,32 @@ export function slot(f: FunctionState, s: SlotRef, t: SemanticType, w: SemanticT
     }
     if (storage) return `rt.borrow${typeArgs([type(t), type(w)])}(${storage},${q(pathOf(f, s))})`;
     return `rt.project${typeArgs([type(t), type(w)])}(rt.ref${typeArgs(['unknown', 'unknown'])}(()=>${f.name(s.place)},v=>{${f.name(s.place)}=v}),${q(pathOf(f, s))})`;
+}
+
+/**
+ * The argument, for a store of a value of type `t`, that spares a vector the walk for holes. The
+ * verifier only lets a complete value out of a place, and only lets a loan end with its place full.
+ */
+export function storedArgument(
+    m: TsModule,
+    stored: 'complete' | 'updated',
+    t: SemanticType,
+): string {
+    return m.sparesWalk(t) ? `,${q(stored)}` : '';
+}
+
+/** Writes `value` at a physical path of the payload that a focus keeps in its own variable. */
+export function writeFocus(
+    f: FunctionState,
+    focus: Extract<SymbolicView, { kind: 'focus' }>,
+    path: readonly (string | number)[],
+    value: string,
+): string {
+    const { cast, type } = f.m;
+    const root = f.name(focus.place);
+    return focus.owned && path.length === 1
+        ? `(${cast(root, 'unknown[]', true)})[${path[0]}]=${value};`
+        : `${root}=${cast(`rt.setPath(${root},${q(path)},${value})`, `${type(focus.read)} | Empty`)};`;
 }
 
 /** The value `v`, copied down to the leaves of `t`, in the shape a callee is given. */
@@ -208,14 +235,13 @@ export function restoreView(
             : finishView(f, id);
     if (v?.kind === 'root') {
         const root = f.symbolicPlaces.get(v.root);
-        if (root?.kind === 'focus')
-            return `${f.name(v.root)}=${cast(`rt.setPath(${f.name(v.root)},${q(v.path)},${value})`, `${type(root.read)} | Empty`)};`;
+        if (root?.kind === 'focus') return writeFocus(f, root, v.path, value);
     }
     if (v?.kind !== 'aggregate')
         // Generic aggregate ABI types exclude Empty at each child. The
         // verified shape maps the complete rebuilt value to that ABI;
         // TS cannot reduce Exclude<T, Empty> for a quantified T.
-        return `${f.name(id)}.replace(${cast(value, 'never', true)});${finishLens(f.m, f.name(id))}`;
+        return `${f.name(id)}.replace(${cast(value, 'never', true)}${storedArgument(f.m, 'updated', written)});${finishLens(f.m, f.name(id))}`;
     // The aggregate wrapper has no storage or host effects of its own.
     // Keep source-order writes and then source-order child completion.
     return `{const restored=${cast(value, type(written))};${v.items

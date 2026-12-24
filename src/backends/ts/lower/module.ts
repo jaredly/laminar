@@ -12,11 +12,13 @@ import type {
 } from '@/src/optimized-ir/optimized-ir.ts';
 import { factsOf } from '@/src/optimized-ir/facts.ts';
 import {
+    mapSemantic,
     nestedBlocks,
     type IRBlock,
     type IRUnit,
     type Instruction,
 } from '@/src/typed-ir/typed-ir.ts';
+import { scalarCopyType } from '@/src/typed-ir/place-semantics.ts';
 import type { SemanticType } from '@/src/frontend/elaborated.ts';
 import type { TsBoundaryOptions } from '@/src/backend/boundary-plan.ts';
 import type { EmitCache } from '@/src/emit-cache.ts';
@@ -165,6 +167,8 @@ export type TsModule = {
     readonly library: boolean;
     readonly suspending: boolean;
     readonly symbolicViews: boolean;
+    /** Whether a store of a complete value of this type may say so, and be spared a walk. */
+    readonly sparesWalk: (type: SemanticType) => boolean;
     readonly descriptors: ReturnType<typeof reportingDescriptors>;
     /** Asked for once: those of a program that is not frozen are computed again for each call. */
     readonly facts: ProgramIndex;
@@ -241,6 +245,23 @@ function indexFacts(facts: ProgramIndex) {
             facts.instructions.flatMap((f) => (f.focus ?? []).map((v) => [v.arm, v] as const)),
         ),
     };
+}
+
+/** Whether looking for a hole in a value of this type means looking inside it. */
+function holdsParts(t: SemanticType): boolean {
+    return t.tag === 'con'
+        ? t.name !== 'Vector' && t.name !== 'Chan' && !scalarCopyType(t)
+        : t.tag !== 'fn' && !(t.tag === 'tuple' && !t.items.length);
+}
+
+/** Whether the type mentions no type or row variable. */
+function isConcrete(t: SemanticType): boolean {
+    let concrete = true;
+    mapSemantic(t, (id) => {
+        concrete = false;
+        return { tag: 'variable', id, rigid: false };
+    });
+    return concrete;
 }
 
 /** Whether the program needs the scheduler: a task native or a detached call. */
@@ -522,7 +543,9 @@ export function prepareModule(optimized: OptimizedProgram, options: TsOptions): 
                     U64: 'numU64',
                 }[t.name] ?? fail(`No dictionary for ${t.name}`))
               : fail('Non-numeric dictionary');
-    const scalars = scalarLowering(exact, flow, dictionary, cast, suspending, js);
+    const sparesWalk = (t: SemanticType): boolean =>
+        symbolicViews && !suspending && holdsParts(t) && isConcrete(t);
+    const scalars = scalarLowering(exact, flow, dictionary, cast, suspending, js, sparesWalk);
     return {
         optimized,
         program,
@@ -533,6 +556,7 @@ export function prepareModule(optimized: OptimizedProgram, options: TsOptions): 
         library,
         suspending,
         symbolicViews,
+        sparesWalk,
         descriptors,
         ...indexes,
         moduleNames,

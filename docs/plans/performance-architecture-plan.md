@@ -114,7 +114,7 @@ remember what they accepted, in a `WeakSet` (for representations, a `WeakMap` fr
 
 **Result.** _Pending._
 
-## Phase 5 — Cheaper writes and tuple copies in TS (complex) [item 9]
+## Phase 5 — Cheaper writes and tuple copies in TS (complex) [item 9] — complete
 
 - `Vector.put` and the constructor run `full(value)`, which walks the stored value. Let lowering, which
   knows the element type and whether the value is complete, choose an entry point that skips the walk.
@@ -124,7 +124,50 @@ remember what they accepted, in a `WeakSet` (for representations, a `WeakMap` fr
 - Phase 5 of the [TS benchmark plan](ts-benchmark-improvements-plan.md): inline fixed-width copies of
   complete scalar tuples.
 
-**Result.** _Pending._
+**Result.** Done; 14 tests in `test/ts/vector-writes.test.ts`. Medians of 11 interleaved runs of
+`bench/algorithms` at size 256, user CPU on Bun, against `ce2b728`, with identical output:
+
+| Fixture | Before, ms | After, ms |
+| --- | ---: | ---: |
+| sort, random, 32 batches | 1,079 | 678 |
+| sort, sorted, 32 | 980 | 620 |
+| AVL, sorted, 4 | 1,717 | 1,695 |
+| AVL, random, 8 | 1,301 | 1,259 |
+| heap, 32 | 980 | 1,002 |
+| queue 64 / hash map 16 / Adler 128 / zlib 32 | 553 / 373 / 140 / 346 | 550 / 371 / 137 / 355 |
+
+Only mergesort (1.6×) moved beyond noise. Small programs that stress one path, ms per run:
+
+| | Bun before | Bun after | Node before | Node after |
+| --- | ---: | ---: | ---: | ---: |
+| Cons onto a list held in a vector, 3,000 writes | 1,130–1,220 | 10–12 | not recorded | not recorded |
+| Write one field beside a 500-element list | 1,130 | 103 | not recorded | not recorded |
+| Two field writes to a tuple | 101 | 64 | 185 | 195 |
+| Four field writes to a matched payload | 89 | 59 | 85 | 86 |
+
+So the gain from in-place field writes is on Bun only. A numeric fill did not change clearly on either.
+
+- **Writes skip the walk.** The verifier lets only complete values leave a place, so lowering marks a write
+  `complete`, or `updated` when complete parts were written into what the lens held. After `updated`, an
+  element counts as whole only if it was before. In one mergesort batch the walks fell from 12,676 to 7,814.
+- **Field writes.** `setPath` rebuilds in one pass. A write to a matched payload happens in place when the
+  match built that array itself and the arm never uses the whole place.
+- **Tuple copies.** `dup(~v[i])` of a proven complete scalar tuple prints its fields after one read. In the
+  same batch `rt.copy` calls fell from 4,608 to 256.
+- **Size.** AVL source 105,714 → 108,040 bytes, minified bundle 29,066 → 29,636. Mergesort source
+  83,218 → 83,742, minified 24,937 → 24,769. AVL pays about 2% and does not get measurably faster.
+
+This also fixed two miscompiles already in `ce2b728`, where TS aliased a tuple that the reference copies:
+a fast reader stayed trusted after a write that changed the type at the vector's place, and when its caller
+was also used as a first-class value. Both have regression tests.
+
+Declined:
+
+- Types that mention a type variable, and debug, unoptimized and suspending builds, keep the walk.
+- Tuples inside vectors or behind runtime lenses are not written in place: nothing proves them private.
+- Tuples outside a proven vector read still go through `rt.copy`, which is cheaper now. Library, reference
+  and host-module builds do no vector analysis, so they get no field copies.
+- Immutable pairs are not shared.
 
 ## Phase 6 — Smaller standalone TS runtime (complex) [item 9]
 

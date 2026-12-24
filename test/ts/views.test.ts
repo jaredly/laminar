@@ -49,7 +49,11 @@ test('functional focus permission consumes verified shapes and preserves the dis
         }
         expect(focusBacking(undefined, false)).toBe('runtime');
         expect(emitted.code).not.toContain('const held=rt.cell');
-        expect(emitted.code).toContain('rt.setPath');
+        // The payload that the arm built is written in place, except where a task may suspend.
+        expect(emitted.code).toContain('as unknown as unknown[])[');
+        // `deep-update` also gives views away, and those payloads are still rebuilt.
+        expect(emitted.code.includes('rt.setPath')).toBe(name === 'deep-update');
+        expect(lowerTs(program, { suspending: true }).code).toContain('rt.setPath');
         expect(lowerTs(program, { optimization: { optimize: false } }).code).toContain(
             'const held=rt.cell',
         );

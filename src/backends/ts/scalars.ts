@@ -18,6 +18,8 @@ export function scalarLowering(
     cast: (value: string, type: string) => string,
     suspending = false,
     javascript = false,
+    /** Whether a push of a value of this type may say that it is complete. */
+    sparesWalk: (t: SemanticType) => boolean = () => false,
 ) {
     const literal = (v: EncodedLiteral | boolean | string | null): string => {
         if (v === null || typeof v !== 'object') return q(v);
@@ -140,8 +142,11 @@ export function scalarLowering(
         else if (n === 'charList') e = `stringChars(${a})`;
         else if (n === 'print') e = `(rt.print(${a}),null)`;
         else if (n === '[::]') e = 'new Vector([])';
-        else if (n === '[:push:]') e = `rt.push(${a},${b})`;
-        else if (n === 'array') e = `rt.array(${a},${b})`;
+        else if (n === '[:push:]') {
+            const pushed = t.args[1];
+            const complete = pushed?.tag === 'plain' && sparesWalk(pushed.value);
+            e = `rt.push(${a},${b}${complete ? ',true' : ''})`;
+        } else if (n === 'array') e = `rt.array(${a},${b})`;
         else if (n === 'size')
             e = exact ? `BigInt(rt.read(${a}).items.length)` : `rt.read(${a}).items.length`;
         else if (n === '[]') e = `rt.element(${a},${b},${exact})`;

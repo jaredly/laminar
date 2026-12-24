@@ -27,6 +27,11 @@ export type SymbolicView =
           write: SemanticType;
           ownership: ViewOwnership;
           close: string;
+          /**
+           * The payload is an array that the arm built for itself and never hands out whole, so
+           * its own elements can be written in place. What they hold may still be shared.
+           */
+          owned: boolean;
           adapter?: { name: string; source: string };
       }
     | {

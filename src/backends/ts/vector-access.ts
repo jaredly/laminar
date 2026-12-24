@@ -74,11 +74,18 @@ export type VectorAccessAnalysis = {
      * borrowed adapter, with no preparation and no caller-side finish.
      */
     transparentArgument(call: Instruction, position: number): boolean;
+    /**
+     * Phase 5: the types of the fields, all scalars, when an index operation only feeds the `dup`
+     * right after it. Asked with either of the two. The element is then read without a lens, and
+     * copied field by field.
+     */
+    copiedFields(instruction: Instruction): readonly SemanticType[] | undefined;
     /** The `acquire` value whose `rt.borrow` adapter lowering may be skipped. */
     transparentAcquire(value: ValueId): boolean;
 };
 
 const NATIVE_ARRAY = nativeDefinition('array');
+const NATIVE_DUP = nativeDefinition('dup');
 const NATIVE_INDEX = nativeDefinition('[]');
 const NATIVE_LT = nativeDefinition('<');
 const VECTOR = 'Vector';
@@ -529,6 +536,18 @@ function nativeArrayElement(
         : undefined;
 }
 
+/**
+ * Whether what is lent is still a vector of `element`. A write may change the type of its place, and
+ * then the place no longer holds what it was bound to.
+ */
+const lendsVectorOf = (
+    acquire: Instruction & { op: 'acquire' },
+    element: SemanticType | undefined,
+): boolean => {
+    const lent = vectorElement(valueOfFlow(acquire.out.type));
+    return !!lent && !!element && typeKey(lent) === typeKey(element);
+};
+
 type State = { kind: 'bottom' } | { kind: 'unknown' } | { kind: 'type'; type: SemanticType };
 
 const BOTTOM: State = { kind: 'bottom' };
@@ -551,10 +570,12 @@ function actualState(
     if (index === undefined) return UNKNOWN;
     if ((info.invalidated.get(place) ?? []).some((event) => event < index)) return UNKNOWN;
     const seed = seeded.get(place);
-    if (seed) return { kind: 'type', type: seed };
+    if (seed) return lendsVectorOf(acquire, seed) ? { kind: 'type', type: seed } : UNKNOWN;
     if (!info.defId || !info.fn) return UNKNOWN;
     const parameter = info.paramByPlace.get(place);
     if (parameter === undefined) return UNKNOWN;
+    if (!lendsVectorOf(acquire, vectorElement(info.fn.parameters[parameter]!.pattern.type)))
+        return UNKNOWN;
     const state = states.get(`${info.defId}#${parameter}`);
     return state ?? BOTTOM;
 }
@@ -625,7 +646,24 @@ export function analyzeVectorAccess(
             vectorParameters.set(`${def.id}#${index}`, { def, index });
         });
 
+    // A definition used beyond the direct calls above (first-class, exported, detached) could be
+    // given a lens on anything, so nothing is known of its parameters.
+    const openDefinitions = new Set<string>(options.exported);
+    for (const [id, entries] of globalsByDefinition)
+        for (const { info, global } of entries) {
+            const computational = info.uses.computational.get(global.out.id) ?? 0;
+            if (computational > (info.calleeCount.get(global.out.id) ?? 0)) openDefinitions.add(id);
+        }
+    for (const info of roots)
+        for (const instruction of info.order.keys()) {
+            if (instruction.op !== 'call' || !(instruction.detached || instruction.share)) continue;
+            const callee = info.producer.get(instruction.callee);
+            if (callee?.op === 'global') openDefinitions.add(callee.instance.definition);
+        }
+
     const states = new Map<string, State>();
+    for (const [key, { def }] of vectorParameters)
+        if (openDefinitions.has(def.id)) states.set(key, UNKNOWN);
     const merge = (key: string, contribution: State): boolean => {
         if (contribution.kind === 'bottom') return false;
         const current = states.get(key) ?? BOTTOM;
@@ -766,19 +804,6 @@ export function analyzeVectorAccess(
         return value;
     };
 
-    // A definition used beyond its direct call sites (first-class, exported, indirectly invoked)
-    // could receive an opaque lens, so no parameter is trusted.
-    const firstClassDefinition = new Set<string>();
-    for (const [id, entries] of globalsByDefinition)
-        for (const entry of entries) {
-            const computational = entry.info.uses.computational.get(entry.global.out.id) ?? 0;
-            const callees = entry.info.calleeCount.get(entry.global.out.id) ?? 0;
-            if (computational > callees) {
-                firstClassDefinition.add(id);
-                break;
-            }
-        }
-
     // Every non-owned lens parameter of a direct definition is a candidate trust target.
     const lensParameterKeys = new Map<string, { def: DefinitionRecord; index: number }>();
     for (const def of definitions.values()) {
@@ -795,7 +820,7 @@ export function analyzeVectorAccess(
     const untrusted = new Set<string>();
     for (const [key, { def }] of lensParameterKeys) {
         parameterTrusted.set(key, false);
-        if (firstClassDefinition.has(def.id) || options.exported?.has(def.id)) untrusted.add(key);
+        if (openDefinitions.has(def.id)) untrusted.add(key);
     }
     // Each direct call edge into a lens parameter contributes: the actual must be a plain
     // acquire, otherwise that path may be opaque.
@@ -952,6 +977,41 @@ export function analyzeVectorAccess(
         });
     }
 
+    // Phase 5: `dup(~v[i])`, where `v` is a trusted parameter that lends tuples of scalars.
+    const copied = new Map<Instruction, readonly SemanticType[]>();
+    const copyElement = (
+        info: RootInfo,
+        read: Instruction,
+        next: Instruction | undefined,
+    ): void => {
+        if (read.op !== 'native' || read.instance.definition !== NATIVE_INDEX) return;
+        if (next?.op !== 'native' || next.instance.definition !== NATIVE_DUP) return;
+        if (next.args[0] !== read.out.id) return;
+        if (info.uses.computational.get(read.out.id) !== 1) return;
+        if (info.uses.cleanup.get(read.out.id)) return;
+        const parent = info.producer.get(read.args[1]!);
+        if (parent?.op !== 'acquire' || !slotEmptyNoPermit(parent.slot)) return;
+        if (info.uses.computational.get(parent.out.id) !== 1) return;
+        const { place } = parent.slot;
+        if (invalidAt(info, place, info.order.get(read)) || !callerPlaceEligible(info, place))
+            return;
+        const parameter = info.paramByPlace.get(place)!;
+        if (!lendsVectorOf(parent, vectorElement(info.fn!.parameters[parameter]!.pattern.type)))
+            return;
+        const state = states.get(`${info.defId}#${parameter}`);
+        if (state?.kind !== 'type' || state.type.tag !== 'tuple') return;
+        const { items } = state.type;
+        if (!items.length || !items.every(scalarCopyType)) return;
+        copied.set(read, items);
+        copied.set(next, items);
+        transparentAcquires.add(parent.out.id);
+    };
+    for (const info of roots)
+        for (const block of allBlocks(info.root))
+            block.instructions.forEach((read, k) =>
+                copyElement(info, read, block.instructions[k + 1]),
+            );
+
     const tupleCallSite = (
         info: RootInfo,
         call: Instruction & { op: 'call' },
@@ -986,10 +1046,14 @@ export function analyzeVectorAccess(
         const place = parent.slot.place;
         if (invalidAt(info, place, info.order.get(parent))) return { reason: 'unproven-caller' };
         let element = seeded.get(place);
-        if (!element) {
+        if (element) {
+            if (!lendsVectorOf(parent, element)) return { reason: 'unproven-caller' };
+        } else {
             if (!info.defId || !info.fn) return { reason: 'unproven-caller' };
             const parameter = info.paramByPlace.get(place);
             if (parameter === undefined) return { reason: 'unproven-caller' };
+            if (!lendsVectorOf(parent, vectorElement(info.fn.parameters[parameter]!.pattern.type)))
+                return { reason: 'unproven-caller' };
             const state = states.get(`${info.defId}#${parameter}`);
             if (state?.kind !== 'type') return { reason: 'unproven-caller' };
             element = state.type;
@@ -1084,6 +1148,7 @@ export function analyzeVectorAccess(
         decisions,
         fastReader: (definition) => fast.get(definition),
         transparentArgument: (call, position) => transparentCalls.get(call)?.has(position) === true,
+        copiedFields: (instruction) => copied.get(instruction),
         transparentAcquire: (value) => transparentAcquires.has(value),
     };
 }
