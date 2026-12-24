@@ -267,3 +267,33 @@ test('the command line builds, runs and tests an application of a composite', ()
     expect([tested.status, tested.stderr]).toEqual([0, '']);
     expect(tested.stdout).toContain('arithmetic');
 });
+
+test('same-named effects of two packages are named by their package in diagnostics', () => {
+    // `fs` and `net` both declare `Log.Write`; the application grants only one of them.
+    const w = workspace(
+        LOGS,
+        `app { pf: platform "../logs" }
+import pf.FsLog
+import pf.NetLog
+main :: () ={!FsLog.Write}> ()
+fn main() {
+    NetLog.line(Loud("a"), "b")
+}
+`,
+    );
+    let diagnostics: { code: string; message: string }[] = [];
+    try {
+        w.check('wasm');
+    } catch (error) {
+        diagnostics = (error as { diagnostics: typeof diagnostics }).diagnostics.map(
+            ({ code, message }) => ({ code, message }),
+        );
+    }
+    expect(diagnostics).toEqual([
+        {
+            code: 'undeclared-effect',
+            message:
+                'This can perform `local:net/Log.Write`, which is not among the effects allowed here: `!local:fs/Log.Write`',
+        },
+    ]);
+});
