@@ -95,44 +95,53 @@ const failures = (boundary: CBoundaryOptions | undefined): Functions => [
     },
 ];
 
-/** The reference-counted heap. */
+/**
+ * The reference-counted heap. One word ahead of each payload holds how many holders it has,
+ * above a low byte for the allocator (`lm_block_new`), which is zero for a block of its own.
+ * Owned data has exactly one holder; a shared read adds one and each holder's drop removes one.
+ */
+const holder = 256;
+/** The header of what a constant holds: no holder's count can bring it to zero. */
+const permanent = 'UINT64_MAX / 2';
+/** Between any holder's count and a constant's. */
+const permanentFrom = 'UINT64_MAX / 4';
+
 const allocator = ({ boundary, constants }: RuntimeOptions): Functions => [
     {
-        // Every allocation carries a reference count ahead of its payload. Owned data has
-        // exactly one reference; a shared read adds one and each holder's drop removes one.
         name: 'allocate_context',
         signature: 'void *allocate_context(size_t size)',
         body: [
             // The header must not wrap the request around to a small allocation.
             {
-                head: 'if (size > SIZE_MAX - 2 * sizeof(size_t))',
+                head: 'if (size > SIZE_MAX - sizeof(uint64_t))',
                 body: ['laminar_out_of_memory("a heap allocation");'],
             },
-            // What a constant holds is no one's to count or free: no instance owns it, and
-            // no holder's count can reach zero.
+            // What a constant holds is no one's to count or free, and no instance owns it.
             ...(constants
                 ? [
                       {
                           head: 'if (lm_permanent)',
                           body: [
-                              'size_t *kept = malloc(size + 2 * sizeof *kept);',
+                              'uint64_t *kept = malloc(size + sizeof *kept);',
                               {
                                   head: 'if (!kept)',
                                   body: ['laminar_out_of_memory("a heap allocation");'],
                               },
-                              '*kept = SIZE_MAX / 2;',
-                              'return kept + 2;',
+                              `*kept = ${permanent};`,
+                              'return kept + 1;',
                           ],
                       },
                   ]
                 : []),
             boundary
-                ? 'size_t *context = lm_runtime_alloc(size + 2 * sizeof *context);'
-                : 'size_t *context = malloc(size + 2 * sizeof *context);',
+                ? 'uint64_t *context = lm_block_new(size + sizeof *context);'
+                : 'uint64_t *context = malloc(size + sizeof *context);',
             { head: 'if (!context)', body: ['laminar_out_of_memory("a heap allocation");'] },
-            ...(boundary ? [] : ['++live_contexts;']),
-            '*context = 1;',
-            'return context + 2;',
+            // A block from the pool arrives with its size class in the header.
+            ...(boundary
+                ? [`*context += ${holder};`]
+                : ['++live_contexts;', `*context = ${holder};`]),
+            'return context + 1;',
         ],
     },
     {
@@ -141,15 +150,15 @@ const allocator = ({ boundary, constants }: RuntimeOptions): Functions => [
         // A constant's count is never written, so holders on any thread only read it.
         body: constants
             ? [
-                  'size_t *refs = (size_t *)context - 2;',
-                  { head: 'if (*refs < SIZE_MAX / 4)', body: ['++*refs;'] },
+                  'uint64_t *refs = (uint64_t *)context - 1;',
+                  { head: `if (*refs < ${permanentFrom})`, body: [`*refs += ${holder};`] },
               ]
-            : ['++((size_t *)context)[-2];'],
+            : [`((uint64_t *)context)[-1] += ${holder};`],
     },
     {
         name: 'unique_context',
         signature: '_Bool unique_context(void *context)',
-        body: ['return ((size_t *)context)[-2] == 1;'],
+        body: [`return ((uint64_t *)context)[-1] / ${holder} == 1;`],
     },
     {
         // An allocation with one owner, to hold a new value of `size` bytes.
@@ -172,9 +181,9 @@ const allocator = ({ boundary, constants }: RuntimeOptions): Functions => [
                       {
                           head: 'if (lm_permanent)',
                           body: [
-                              'size_t *outgrown = (size_t *)context - 2;',
+                              'uint64_t *outgrown = (uint64_t *)context - 1;',
                               {
-                                  head: 'if (*outgrown == SIZE_MAX / 2)',
+                                  head: `if (*outgrown == ${permanent})`,
                                   body: ['free(outgrown);'],
                               },
                               'return;',
@@ -187,15 +196,16 @@ const allocator = ({ boundary, constants }: RuntimeOptions): Functions => [
                     boundary || constants ? 'if (!context)' : 'if (!context || live_contexts == 0)',
                 body: ['abort();'],
             },
-            'size_t *refs = (size_t *)context - 2;',
+            'uint64_t *refs = (uint64_t *)context - 1;',
             // A constant is never released: its count is far above any holder's.
-            ...(constants ? [{ head: 'if (*refs >= SIZE_MAX / 4)', body: ['return;'] }] : []),
+            ...(constants ? [{ head: `if (*refs >= ${permanentFrom})`, body: ['return;'] }] : []),
             ...(constants && !boundary
                 ? [{ head: 'if (live_contexts == 0)', body: ['abort();'] }]
                 : []),
-            { head: 'if (--*refs)', body: ['return;'] },
+            `*refs -= ${holder};`,
+            { head: `if (*refs >= ${holder})`, body: ['return;'] },
             ...(boundary ? [] : ['--live_contexts;']),
-            boundary ? 'lm_runtime_free(refs);' : 'free(refs);',
+            boundary ? 'lm_block_free(refs);' : 'free(refs);',
         ],
     },
 ];

@@ -911,8 +911,8 @@ spin(${turns}, 0)`;
             expect(code).toMatch(
                 /return \w*share\w*\(table_pool\);|return vector_share_\w+\(table_pool\);/,
             );
-            expect(code).toContain('*kept = SIZE_MAX / 2;');
-            expect(code).toContain('if (*refs < SIZE_MAX / 4)');
+            expect(code).toContain('*kept = UINT64_MAX / 2;');
+            expect(code).toContain('if (*refs < UINT64_MAX / 4)');
         });
 
         it('builds each constant once, in a sync.Once, in Go', () => {
