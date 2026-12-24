@@ -239,6 +239,7 @@ Target layout, in `src/backends/ts/lower/`:
 | `plan.ts` | `planFunction` |
 | `function.ts` | `FunctionState`, the parameters, and the text around a body |
 | `places.ts` | slots, paths, symbolic views and cleanup |
+| `patterns.ts` | binding and testing a pattern, and the two trees of a focus view |
 | `instructions.ts`, `calls.ts`, `branches.ts` | one function per instruction |
 
 ### Phase 8: everything outside a function body (simple) — complete
@@ -249,7 +250,7 @@ Target layout, in `src/backends/ts/lower/`:
   the checks decides which message a user sees, so keep it.
 - `assemble.ts` has one function each for a program, a library, the reference interface and a hot module.
 
-### Phase 9: decide before printing (complex)
+### Phase 9: decide before printing (complex) — complete
 
 - `planFunction(module, unit, fn, definition)` returns a read-only `FunctionPlan`. It holds today's
   `functionPlan`, and what `functionCode` works out before printing: the fast reader, terminal moves, direct
@@ -360,3 +361,14 @@ Tests for phases 11 to 13: `test/c/` or `test/go/`, `backend-reachable`, `backen
 - `getInput` on a Wasm target without the `stdin` feature is refused by `requireImport`, not by the table.
 - The `String concatenation` and string negation refusals cannot be reached from source, because the
   checker rejects `+` and `-` on strings first. They stay.
+- `values`, the type of each value in a TypeScript body, is in `FunctionPlan`, not in `FunctionState` as
+  phase 9 lists it. Printing only set each entry again to the type it already had, since the verifier
+  requires every value identity to be unique in its unit. The plan also gives the starting contents of
+  `placeTypes`, next to those of `typedPlaces` and `lensPlaces`.
+- Planning needs no names: a fast reader is planned as its parameters, field and types, and printed later.
+  So `planFunction` neither chooses a name nor counts a cast, and everything phase 9 lists as a planning
+  decision could be one.
+- `planFunction` collects the functionally backed focuses of the whole module again for each function, as
+  before. Collecting them once in `prepareModule` would give the same text.
+- `slot` in the TypeScript lowering had a branch for a stored lens after both cases of a stored lens had
+  returned. It could not run and was dropped. `body.ts` keeps `block` until phase 10.

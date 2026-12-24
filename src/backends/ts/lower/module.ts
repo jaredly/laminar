@@ -27,7 +27,7 @@ import { tsTypes } from '../types.ts';
 import { analyzeVectorAccess } from '../vector-access.ts';
 import { identifier } from '../syntax.ts';
 
-const fail = (message: string): never => {
+export const fail = (message: string): never => {
     throw new BackendDiagnostic('ts-unsupported', message);
 };
 const taskNatives = new Set(nativeNamesInCategory('task'));
