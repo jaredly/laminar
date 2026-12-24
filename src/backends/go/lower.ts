@@ -22,11 +22,15 @@ export function lowerGo(program: ConcreteProgram, options: GoOptions = {}): GoFi
     addResultAdapters(low);
     const functions = [...lowerCodes(low), printInt];
     helpers.push(printNumber);
-    if (marshal) return boundaryProgram(low, marshal, functions);
+    // A Char is printed as the string it makes, and so is a String inside a printed union (an
+    // error of a boundary entry). Both paths define the runtime that those prints call.
+    const printsStrings = program.layouts.some((l) => l.kind === 'string' || l.kind === 'char');
+    if (marshal) {
+        if (printsStrings) helpers.push(...goStringRuntime());
+        return boundaryProgram(low, marshal, functions);
+    }
     const { main, tests } = testProgram(low, options.dispatch);
-    // A Char is printed as the string it makes.
-    if (program.layouts.some((l) => l.kind === 'string' || l.kind === 'char'))
-        helpers.push(...goStringRuntime());
+    if (printsStrings) helpers.push(...goStringRuntime());
     return low.registry.finish({
         packageName: 'main',
         imports: ['fmt', 'math', 'strconv', 'strings'],

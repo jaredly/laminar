@@ -136,7 +136,29 @@ test would otherwise measure zero hashing for the verify stage, not the verifier
 - `bench:playground` prints 0 elaborations for a cached session, and its median includes JIT warm-up.
   Count with a fresh session, and discard warm-up runs or label the figures.
 
-**Result.** _Pending._
+**Result.** Complete.
+
+- **`canonical`:** now `canonicalText` in `verify-representations.ts`. Keys are sorted at every level by a
+  replacer, and the text is stringified once. For a 179-byte name nested 8 deep, the old function gave
+  8931 characters for 1795 of plain JSON (about 5×, growing 4× per level). The new text is linear, and
+  equal for reordered keys. Test: "compares a deeply nested type in text linear in its size".
+- **Go:** `printString` was not missing a dependency edge. Its mention was recorded by the union printer
+  that uses it, and reachability kept it once it was defined. The definition was missing: the boundary path
+  of `lowerGo` returned before it pushed `goStringRuntime()`. The test path already pushed it when the program
+  had a String or Char layout. Both paths now push it under that condition, and reachability still prunes the
+  rest. The plan's program was ill-typed (a shared value into `mut` storage, and a bare `v[i]` read), so the
+  repro uses `dup(i)` and `dup(~v[i])`; it prints 4950 on `reference` and `go`. It failed on the base
+  commit. Test: `test/go/string-runtime.test.ts` (runs in the Go lane, `bun run test:go`).
+- **`bench:playground`:** the cached session reported 0 elaborations, and its median included warm-up. The
+  script now reports two sessions, each with two discarded warm-up runs and the median of five. A fresh
+  session per run gives the cost of a first check, with its elaborations. One shared session gives the cost
+  of a repeat check, with its elaborations.
+
+| `draw.lm` playground check | Before (cached, first run dropped) | After: fresh session | After: shared session |
+| --- | ---: | ---: | ---: |
+| median ms | 258 (samples 209–289) | 2152 and 2914 in two runs (164 elaborations) | 261 (0 elaborations) |
+
+The fresh-session figure varies a lot on the shared machine, so both runs are shown.
 
 ## Phase 5 — Cheaper writes and tuple copies in TS (complex) [item 9]
 

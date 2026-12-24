@@ -38,6 +38,18 @@ const NATIVE_FST = nativeDefinition('fst');
 const NATIVE_SLICE = nativeDefinition('slice');
 const NATIVE_INDEX = nativeDefinition('[]');
 
+/**
+ * The text of `value` with object keys sorted at every level, stringified once. Stringifying each
+ * level's children again would escape them again, so a type nested `n` deep would grow about 4^n.
+ */
+export function canonicalText(value: unknown): string {
+    return JSON.stringify(value, (_key, x) =>
+        x && typeof x === 'object' && !Array.isArray(x)
+            ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+            : x,
+    );
+}
+
 const verifiedRepresentations = new VerifiedMemo();
 
 /**
@@ -59,17 +71,7 @@ function checkRepresentations(source: SpecializedProgram, analysis: Representati
     const fail = (message: string): never => {
         throw new BackendDiagnostic('invalid-representation-analysis', message);
     };
-    const same = (a: unknown, b: unknown): boolean => canonical(a) === canonical(b);
-    function canonical(value: unknown): string {
-        if (Array.isArray(value)) return JSON.stringify(value.map(canonical));
-        if (value && typeof value === 'object')
-            return JSON.stringify(
-                Object.entries(value)
-                    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-                    .map(([k, v]) => [k, canonical(v)]),
-            );
-        return JSON.stringify(value);
-    }
+    const same = (a: unknown, b: unknown): boolean => canonicalText(a) === canonicalText(b);
     const requireEqual = (a: unknown, b: unknown, message: string) => {
         if (!same(a, b)) fail(message);
     };
