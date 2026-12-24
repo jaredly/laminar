@@ -1,5 +1,6 @@
 import type { IRScheme } from '../core/ir-scheme.ts';
 import type { WordType } from '../scalars.ts';
+import { keyOnce } from '../core/intern.ts';
 import { lensFits } from '../core/semantic.ts';
 import {
     semanticRecord,
@@ -546,7 +547,7 @@ export type TypedProgram = {
      */
     phase: 'checked' | 'specialized';
     ints?: 'default' | 'exact';
-    /** `eraseEffects` has run, so the types no longer say what anything performs. */
+    /** `detachWithoutEffects` has run, so the types no longer say what anything performs. */
     effectsErased?: true;
     nominalTypes?: IRNominalType[];
     imports: IRScheme[];
@@ -627,22 +628,6 @@ export function mapSemanticFlow(
               ...(type.effects ? { effects: type.effects } : {}),
           };
 }
-/**
- * Remove every effect set, in place, saying whether there was one. Effects change nothing
- * about a compiled program, so nothing from preparation onwards may tell types apart by them.
- */
-export function eraseEffects(value: unknown): boolean {
-    if (!value || typeof value !== 'object') return false;
-    const node = value as Record<string, unknown>;
-    let erased = false;
-    if (node.effects && Array.isArray((node.effects as { includes?: unknown }).includes)) {
-        delete node.effects;
-        erased = true;
-    }
-    for (const [key, child] of Object.entries(node))
-        if (key !== 'runtimeAuthority') erased = eraseEffects(child) || erased;
-    return erased;
-}
 /** A type as text, with everything it says except effects. */
 export const withoutEffects = (type: unknown): string | undefined =>
     JSON.stringify(type, (key, value) => (key === 'effects' ? undefined : value));
@@ -650,7 +635,8 @@ export const withoutEffects = (type: unknown): string | undefined =>
  * Types are structural; property insertion order, solver-local identities and effects do not
  * participate. So no specialization or layout depends on what a function performs.
  */
-export function typeKey(type: SemanticType): string {
+export const typeKey = (type: SemanticType): string => keyOnce(type, writeTypeKey);
+function writeTypeKey(type: SemanticType): string {
     switch (type.tag) {
         case 'variable':
             return JSON.stringify(['variable', type.id, type.rigid]);

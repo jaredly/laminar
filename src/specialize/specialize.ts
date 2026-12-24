@@ -8,6 +8,7 @@ import type { OptimizedProgram, OptimizationOptions } from '../optimized-ir/opti
 import type { OptimizationMemo } from '../cache-types.ts';
 import type { SemanticFlow } from '../frontend/elaborated.ts';
 import { comparableUnions, linearUnions, requirements } from '../frontend/constraints.ts';
+import { detachWithoutEffects } from '../core/intern.ts';
 import { stableHash } from '../stable-hash.ts';
 import { freezeTree, type SemanticType } from '../frontend/elaborated.ts';
 import {
@@ -22,7 +23,6 @@ import {
     eraseRecords,
     mapSemantic,
     typeKey,
-    eraseEffects,
     type Instance,
     type IRScheme,
     type IRUnit,
@@ -249,15 +249,12 @@ export function specializeOptimizedProgram(
     // Verifying the optimized program also verifies its body.
     if (verifyIR) verifyOptimizedProgram(optimized);
     // Effects change nothing about a compiled program, so instances never differ by them.
-    const input = structuredClone(optimized.body);
-    const runtimeAuthority = structuredClone(input.runtimeAuthority);
-    if (eraseEffects(input)) input.effectsErased = true;
-    if (runtimeAuthority) input.runtimeAuthority = runtimeAuthority;
-    const detached = structuredClone(input);
+    const { value: bare, erased } = detachWithoutEffects(optimized.body);
+    const input: TypedProgram = erased ? { ...bare, effectsErased: true } : bare;
     // Layouts are derived from these, so they must say what the specialized program does.
     // That includes the unions a declared one holds; its units keep theirs, which may be open.
     const unions = new UnionEraser(input.imports);
-    const declared = unions.types(lowerImportNeeds(detached.imports));
+    const declared = unions.types(lowerImportNeeds(input.imports));
     const nominal = comparableUnions(input.imports, new Map(), input.nominalTypes);
     const linear = linearUnions(input.imports);
     const config = targetConfig(target),
@@ -312,10 +309,8 @@ export function specializeOptimizedProgram(
                 'invalid-specialization-arguments',
                 `Wrong type argument count for ${source}`,
             );
-        args = args.map(concrete);
-        // A root's arguments come from the caller, whose program may still say them.
-        args = structuredClone(args);
-        eraseEffects(args);
+        // A root's arguments come from the caller, whose program may still say effects.
+        args = detachWithoutEffects(args.map(concrete)).value;
         for (const b of scheme.bounds ?? []) {
             if (!requirements(b.predicate, args[b.parameter]!, nominal, (name) => linear.has(name)))
                 throw new BackendDiagnostic(
@@ -372,7 +367,8 @@ export function specializeOptimizedProgram(
             usedImports.add(source);
             return record;
         }
-        const copy = structuredClone(unit!);
+        // `rewrite` below copies what is inside these.
+        const copy = { ...unit!, signature: { ...unit!.signature } };
         // Canonical operations survive cloning and substitution. Identity-bound generic
         // facts do not: representation inference derives new instance-local annotations.
         copy.id = record.id;
@@ -421,7 +417,7 @@ export function specializeOptimizedProgram(
             phase: 'specialized',
             ...(input.runtimeAuthority ? { runtimeAuthority: input.runtimeAuthority } : {}),
             ...(input.effectsErased ? { effectsErased: true as const } : {}),
-            ...(retainsOpaque ? { nominalTypes: structuredClone(input.nominalTypes) } : {}),
+            ...(retainsOpaque ? { nominalTypes: input.nominalTypes } : {}),
             imports: input.imports.filter(
                 (i) =>
                     (retainsOpaque && isConstructor(i.definition)) ||
@@ -458,7 +454,7 @@ export function specializeOptimizedProgram(
     // Taken last, to hold every union the instances reach.
     const generic = freezeTree(
         eraseRecords({
-            ...detached,
+            ...input,
             imports: [...declared, ...unions.constructors()],
         }),
     );

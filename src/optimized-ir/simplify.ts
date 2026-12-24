@@ -62,7 +62,8 @@ function simplifyRoot(root: IRBlock): void {
                 if (
                     source &&
                     'out' in source &&
-                    withoutEffects(source.out.type) === withoutEffects(i.out.type)
+                    (source.out.type === i.out.type ||
+                        withoutEffects(source.out.type) === withoutEffects(i.out.type))
                 ) {
                     replaceValue(root, i.out.id, i.value);
                     b.instructions = b.instructions.filter((v) => v !== i);

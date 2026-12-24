@@ -563,6 +563,7 @@ function checkTypedProgram(
             : fillsPosition(arm, whole);
     const eq = (a: SemanticType, b: SemanticType, origin?: string) => {
         validType(a);
+        if (a === b) return;
         validType(b);
         if (typeKey(a) !== typeKey(b))
             fail(`Type mismatch: ${typeKey(a)} versus ${typeKey(b)}`, origin);

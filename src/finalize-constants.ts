@@ -28,6 +28,7 @@ import { evaluateConstants } from './eval-constants.ts';
 import { freezeTree, type SemanticType } from './frontend/elaborated.ts';
 import { BackendDiagnostic } from './backend/target.ts';
 import { countUses } from './optimized-ir/native.ts';
+import { clonePlain } from './optimized-ir/walk.ts';
 import {
     irPlain,
     nestedBlocks,
@@ -229,7 +230,7 @@ function folded(
         return false;
     });
     if (!pending) return [unit, undefined];
-    const copy = structuredClone(unit);
+    const copy = clonePlain(unit);
     const reads: [string, ConstantValue][] = [];
     for (const root of roots(copy)) {
         const callees = new Set<ValueId>();

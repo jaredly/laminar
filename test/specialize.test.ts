@@ -112,6 +112,8 @@ it('diagnoses changing-specialization recursion in verified generic IR', () => {
     if (global.op !== 'global' || call.op !== 'call' || global.instance.type.tag !== 'fn')
         throw Error('Expected call');
     const original = global.instance.arguments[0]!.type;
+    // One object with every equal type of the program, so change a copy.
+    global.instance.type = structuredClone(global.instance.type);
     const unit = { tag: 'tuple' as const, items: [] };
     const pair = { tag: 'tuple' as const, items: [original, unit] };
     global.instance.arguments[0]!.type = pair;

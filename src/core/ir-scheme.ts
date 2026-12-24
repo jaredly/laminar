@@ -2,6 +2,7 @@
 // Both live in core so the runtime services and the lowering can share them without one
 // importing the other.
 import { BackendDiagnostic } from './errors.ts';
+import { internType } from './intern.ts';
 import {
     REPLACEABLE_NAME,
     effectSealer,
@@ -125,6 +126,12 @@ export function importScheme(definition: string, scheme: Scheme): IRScheme {
         type: type(scheme.body),
     };
     effects.seal(definition, schemeEffects(scheme.effects));
+    // The types are whole only now, so this is where they are interned.
+    imported.type = internType(imported.type);
+    imported.constraints?.forEach((c) => {
+        c.receiver = internType(c.receiver);
+        c.type = internType(c.type);
+    });
     return imported;
 }
 

@@ -20,6 +20,7 @@ import {
     type Step,
     type TypeVariableId,
 } from '../core/semantic.ts';
+import { detachInterned } from '../core/intern.ts';
 import { normalizeBorrowed } from './normalize-borrowed.ts';
 import { normalizeVectors } from './normalize-vectors.ts';
 import type { Decl, Linear, WrittenName } from './ast.ts';
@@ -437,7 +438,17 @@ export class ElaborationBuilder {
         const bodyEffects = effectSealer(),
             signatureEffects = effectSealer();
         let effects = bodyEffects;
+        /**
+         * What each solver type became. Every state of a place says its type again. The types
+         * share one effect sealer, so this is emptied when `effects` changes.
+         */
+        const converted = new Map<Ty, SemanticType>();
         const type = (t: Ty): SemanticType => {
+            let made = converted.get(t);
+            if (!made) converted.set(t, (made = typeOf(t)));
+            return made;
+        };
+        const typeOf = (t: Ty): SemanticType => {
             t = rawType(t);
             switch (t.tag) {
                 case 'meta': {
@@ -664,8 +675,10 @@ export class ElaborationBuilder {
                 ...(scheme.callsOnce && { callsOnce: scheme.callsOnce }),
                 type: (() => {
                     effects = signatureEffects;
+                    converted.clear();
                     const published = type(scheme.body);
                     effects = bodyEffects;
+                    converted.clear();
                     return published;
                 })(),
                 bodyType: body,
@@ -678,11 +691,12 @@ export class ElaborationBuilder {
         };
         bodyEffects.seal(this.context.id, (ids) => solver.effects.generalize(ids));
         signatureEffects.seal(this.context.id, schemeEffects(scheme.effects));
-        const detached = structuredClone(result);
-        // Keep the indexed source objects used by the legacy occurrence-type map.
-        detached.source = source;
-        detached.declaration = declaration;
-        return freezeTree(detached);
+        return Object.freeze({
+            ...detachInterned(result),
+            // Keep the indexed source objects used by the legacy occurrence-type map.
+            source: freezeTree(source),
+            declaration: freezeTree(declaration),
+        });
     }
 }
 

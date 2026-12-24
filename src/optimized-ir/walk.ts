@@ -5,6 +5,7 @@ import {
     type IRUnit,
     type Instruction,
 } from '../typed-ir/typed-ir.ts';
+import { isInterned } from '../core/intern.ts';
 
 /** Semantic order, including cleanup/handler bodies; functions are separate roots.
  * Captures, arm setup/restoration, loans and unwind edges live in the full node index. */
@@ -27,11 +28,15 @@ export function walkProgram(
 /** Canonical property order, preserving semantic array order and shared identities.
  * Typed IR is a serializable DTO. Reject mutable collection/prototype extensions
  * rather than claiming Object.freeze(Map/Set/Date) makes them immutable. */
-export function graphNodes(value: object): object[] {
+export function graphNodes(
+    value: object,
+    /** What to leave out, with all it holds. */
+    skip: (node: object) => boolean = () => false,
+): object[] {
     const nodes: object[] = [];
     const seen = new Set<object>();
     const visit = (value: unknown) => {
-        if (!value || typeof value !== 'object' || seen.has(value)) return;
+        if (!value || typeof value !== 'object' || seen.has(value) || skip(value)) return;
         const prototype = Object.getPrototypeOf(value);
         if (!Array.isArray(value) && prototype !== Object.prototype && prototype !== null)
             throw new Error('Optimized IR requires plain DTO objects and arrays');
@@ -62,6 +67,7 @@ export function freezeFresh<T>(value: T): T {
 /**
  * A mutable copy of plain data, in one walk, keeping which objects are the same one. It rejects
  * what `graphNodes` rejects, where `structuredClone` would silently drop a custom prototype.
+ * An interned type is not copied: it is frozen, and a pass replaces a type rather than edit it.
  */
 export function clonePlain<T>(value: T): T {
     const copies = new Map<object, object>();
@@ -71,6 +77,7 @@ export function clonePlain<T>(value: T): T {
         if (!node || typeof node !== 'object') return node;
         const known = copies.get(node);
         if (known) return known;
+        if (isInterned(node)) return node;
         if (Array.isArray(node)) {
             const items: unknown[] = new Array(node.length);
             copies.set(node, items);

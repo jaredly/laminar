@@ -13,6 +13,7 @@
 // different environments give the same elaboration if they used the same names. A global that is
 // not used was never listed (`PlaceEnvironment.use`). Nothing else is touched, and the result is
 // as valid as the original: every id that anything refers to is still there, and means what it did.
+import { detachInterned, isInterned } from '../core/intern.ts';
 import { freezeTree, type Elaboration } from './elaborated.ts';
 
 /** Elaborations that were made canonical, or restored from ones that were. */
@@ -62,6 +63,8 @@ export function canonicalElaboration(elaboration: Elaboration): Elaboration {
     // Number the ids in the order they are met, a series at a time.
     const next = new Map<string, number>();
     const names = new Map<string, string>();
+    // A type is one object wherever it occurs, so it is gone through once.
+    const met = new Set<object>();
     const meet = (value: unknown): void => {
         if (typeof value === 'string') {
             if (numbered(value) && !names.has(value)) {
@@ -71,15 +74,26 @@ export function canonicalElaboration(elaboration: Elaboration): Elaboration {
                 names.set(value, `${prefix}${series}${index}`);
             }
         } else if (value && typeof value === 'object') {
+            if (isInterned(value)) {
+                if (met.has(value)) return;
+                met.add(value);
+            }
             if (Array.isArray(value)) for (const child of value) meet(child);
             else
                 for (const [key, child] of Object.entries(value)) if (!SYNTAX.has(key)) meet(child);
         }
     };
     meet(trimmed);
+    const renamed = new Map<object, unknown>();
     const rename = (value: unknown): unknown => {
         if (typeof value === 'string') return names.get(value) ?? value;
         if (!value || typeof value !== 'object') return value;
+        if (!isInterned(value)) return copy(value);
+        let made = renamed.get(value);
+        if (!made) renamed.set(value, (made = detachInterned(copy(value))));
+        return made;
+    };
+    const copy = (value: object): unknown => {
         if (Array.isArray(value)) return value.map(rename);
         const out: Record<string, unknown> = {};
         for (const key of Object.keys(value)) {

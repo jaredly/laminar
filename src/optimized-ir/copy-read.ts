@@ -6,6 +6,7 @@ import {
     type IRUnit,
     type TypedProgram,
 } from '../typed-ir/typed-ir.ts';
+import { isInterned } from '../core/intern.ts';
 import { scalarCopyType } from '../typed-ir/place-semantics.ts';
 import { countUses } from './native.ts';
 import { graphNodes } from './walk.ts';
@@ -69,7 +70,8 @@ function rewriteRoot(root: IRBlock): void {
 function retireReadLoans(unit: IRUnit): void {
     for (const loan of [...unit.loans].reverse()) {
         if (loan.owners || unit.loans.some((l) => l.parent === loan.id)) continue;
-        const nodes = graphNodes(unit) as Record<string, unknown>[];
+        // Types are shared and frozen, and hold no loan.
+        const nodes = graphNodes(unit, isInterned) as Record<string, unknown>[];
         const borrowers = nodes.filter((n) => n.op === 'borrow' && n.loan === loan.id);
         if (borrowers.length !== 1) continue;
         const borrow = borrowers[0]!;

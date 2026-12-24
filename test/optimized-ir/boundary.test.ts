@@ -21,6 +21,7 @@ import {
 } from '@/src/concrete-ir/lower-concrete.ts';
 import { goTarget } from '@/src/backend/target.ts';
 import { cTestTarget } from '@/test/backend/test-target.ts';
+import { isInterned } from '@/src/core/intern.ts';
 import { prepareProgram, optimizeTypedProgram } from '@/src/optimized-ir/optimize.ts';
 import { verifyOptimizedProgram } from '@/src/optimized-ir/verify.ts';
 import { printOptimizedProgram } from '@/src/optimized-ir/print.ts';
@@ -45,8 +46,12 @@ for (const witness of witnesses) {
         verifyOptimizedProgram(output);
         // Passes may rewrite the body; disabling them keeps the independent no-op clone.
         expect(optimizeTypedProgram(original, { optimize: false }).body).toEqual(original);
-        const originals = new Set(graphNodes(original));
-        expect(graphNodes(output.body).every((node) => !originals.has(node))).toBe(true);
+        // Equal types are one frozen object everywhere (`src/core/intern.ts`). Nothing else is shared.
+        const originals = new Set(graphNodes(original, isInterned));
+        expect(originals.size).toBeGreaterThan(0);
+        expect(graphNodes(output.body, isInterned).every((node) => !originals.has(node))).toBe(
+            true,
+        );
         expect(graphNodes(output).every(Object.isFrozen)).toBe(true);
         expect(() => output.body.units.pop()).toThrow();
         expect(() => Array.prototype.pop.call(factsOf(output).instructions)).toThrow();
