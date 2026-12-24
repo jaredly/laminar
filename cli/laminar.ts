@@ -16,6 +16,7 @@ import { typeIdentifier } from '../src/module-path.ts';
  * Laminar compiler command.
  *
  *   laminar lsp [--stdio]
+ *   laminar dev   <file> [--port <n>] [--adapter <id>] [--page <file.html>] [--no-cache]
  *   laminar check <file> [--published]
  *   laminar emit  <file> [--target native|wasm|go|ts|ts-browser|wasm-direct-browser] [-o <path>]
  *                        [--export <name,...> --header <path>] [--concrete]
@@ -113,6 +114,8 @@ const usage = `usage: laminar check <file> [--published]
        laminar test <file> [--target reference|native|go] [--filter <text>] [--dependencies]
        laminar run <file> --hot-reload | --repl [--target reference]
        laminar lsp [--stdio]          start the editor language server
+       laminar dev <file> [--port <n>] [--adapter <id>] [--page <file.html>] [--no-cache]
+                                      serve a ts-browser application on 127.0.0.1 and reload the page on each edit
        laminar cache stats [--json]   what the on-disk stores hold
        laminar cache clear [<store>...]   empty them (build: native C and Go builds; items: checked items)
        --no-cache: check without the on-disk item store ($LAMINAR_CACHE, default node_modules/.cache/laminar)
@@ -253,6 +256,8 @@ function parseArgs(argv: string[]) {
                     '--specialize-lenses requires definition names or *',
                 );
             flags.specializeLenses.push(...names.split(',').map((n) => n.trim()));
+        } else if (arg === '--port' || arg === '--page') {
+            throw new CompileError('usage', 'usage', `${arg} needs dev\n${usage}`);
         } else throw new CompileError('usage', 'usage', `Unknown option ${arg}\n${usage}`);
     }
     if (!command || !file || !['check', 'emit', 'build', 'run', 'test'].includes(command))
@@ -466,6 +471,90 @@ function mountableImports(source: string): boolean {
     );
 }
 
+const devUsage =
+    'usage: laminar dev <file> [--port <n>] [--adapter <id>] [--page <file.html>] [--no-cache]';
+
+/** The arguments of `laminar dev`: a single application, and the flags that apply to serving it. */
+function parseDevArgs(argv: string[]) {
+    const [file, ...rest] = argv;
+    if (!file || file.startsWith('-')) throw new CompileError('usage', 'usage', devUsage);
+    const args = {
+        file,
+        port: undefined as number | undefined,
+        adapter: undefined as string | undefined,
+        page: undefined as string | undefined,
+        noCache: false,
+    };
+    for (let i = 0; i < rest.length; i++) {
+        const arg = rest[i]!;
+        // The value of a flag is the next argument, which may not itself be a flag.
+        const value = (): string => {
+            const next = rest[i + 1];
+            i++;
+            if (next === undefined || next.startsWith('-'))
+                throw new CompileError('usage', 'usage', `${arg} needs a value\n${devUsage}`);
+            return next;
+        };
+        if (arg === '--port') {
+            const port = value();
+            if (!/^\d{1,5}$/.test(port) || Number(port) > 65535)
+                throw new CompileError(
+                    'usage',
+                    'usage',
+                    `--port needs a port number from 0 to 65535, got ${port}`,
+                );
+            args.port = Number(port);
+        } else if (arg === '--adapter') args.adapter = value();
+        else if (arg === '--page') args.page = value();
+        else if (arg === '--no-cache') args.noCache = true;
+        else if (arg.startsWith('-'))
+            throw new CompileError('usage', 'usage', `dev takes no ${arg}\n${devUsage}`);
+        else
+            throw new CompileError(
+                'usage',
+                'usage',
+                `dev takes one application; ${arg} is extra\n${devUsage}`,
+            );
+    }
+    return args;
+}
+
+/**
+ * Serves an application for the browser until interrupted. The page is the platform's, or the one
+ * given by `--page`; without either the build is refused before anything is served.
+ */
+async function runDev(argv: string[]): Promise<number> {
+    const args = parseDevArgs(argv);
+    const { DevSession } = await import('../src/dev/session.ts');
+    const { startDevServer } = await import('../src/dev/server.ts');
+    const { prepareApplication } = await import('./distribution/prepare.ts');
+    const session = new DevSession({
+        file: args.file,
+        adapterId: args.adapter,
+        page: args.page,
+        prepare: prepareApplication,
+        session: args.noCache ? undefined : sessionOf(itemCacheForCommand()),
+    });
+    const server = await startDevServer({
+        session,
+        port: args.port,
+        verify(build) {
+            if (!build.page)
+                throw new CompileError(
+                    'usage',
+                    'dev/page',
+                    `The adapter ${build.project.adapter.id} declares no page; pass --page <file.html> to serve one`,
+                );
+        },
+    });
+    await new Promise<void>((stop) => {
+        process.once('SIGINT', stop);
+        process.once('SIGTERM', stop);
+    });
+    await server.close();
+    return 0;
+}
+
 async function main(argv: string[]): Promise<number> {
     if (argv[0] === 'cache') return runCacheCommand(argv.slice(1));
     let file = '<source>';
@@ -476,6 +565,7 @@ async function main(argv: string[]): Promise<number> {
             const { runStdio } = await import('../src/lsp/node.ts');
             return runStdio();
         }
+        if (argv[0] === 'dev') return await runDev(argv.slice(1));
         const args = parseArgs(argv);
         file = args.file;
         const source = readFileSync(file, 'utf8');

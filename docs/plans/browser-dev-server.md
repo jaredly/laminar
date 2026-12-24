@@ -187,7 +187,7 @@ diagnostics, and keeps the last good build.
 - Tests against a temporary copy of tea-ui: editing the entry, a dependency and a platform module; a
   broken edit then a fix; a missing import then its creation; an atomic rename; a burst of edits.
 
-### 3. Server, client and command (simple)
+### 3. Server, client and command (simple) — done
 
 - `src/dev/server.ts`: the URL table over `Bun.serve`, the socket, and the `Host`/`Origin` checks.
 - `src/dev/client.ts`: connect, reconnect, reload, and show diagnostics as text (never as HTML).

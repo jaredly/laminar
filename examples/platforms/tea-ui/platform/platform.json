@@ -23,7 +23,8 @@
             "product": "embedded",
             "assembly": {
                 "module": "host/ts-browser",
-                "entry": "index.ts"
+                "entry": "index.ts",
+                "page": "index.html"
             }
         },
         {

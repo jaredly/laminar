@@ -9,8 +9,8 @@ import { isIgnoredInTree, walkTree, type Input } from './inputs.ts';
 import type { DevResult, DevSession } from './session.ts';
 
 export type WatchOptions = {
-    /** Called after each build, whether or not it succeeded. */
-    onResult(result: DevResult): void;
+    /** Called after each build, whether or not it succeeded, with the time the build took. */
+    onResult(result: DevResult, milliseconds: number): void;
     /** How long there must be no events before a build. */
     debounceMs?: number;
 };
@@ -132,11 +132,13 @@ export function watch(session: DevSession, options: WatchOptions): { close(): vo
     function look(): void {
         refresh();
         if (!session.stale()) return;
+        const started = performance.now();
         const result = session.rebuild();
+        const milliseconds = performance.now() - started;
         refresh();
         // Edits made during the build, however many, are one more build.
         if (session.stale()) schedule();
-        onResult(result);
+        onResult(result, milliseconds);
     }
 
     refresh();
