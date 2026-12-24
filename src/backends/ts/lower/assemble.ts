@@ -8,7 +8,7 @@ import {
     unionAdapters,
     unionsIn,
 } from '../wire.ts';
-import { functionCode } from './body.ts';
+import { functionCode } from './instructions.ts';
 import { tableKey, type TsModule } from './module.ts';
 import type { lowerExports } from './exports.ts';
 

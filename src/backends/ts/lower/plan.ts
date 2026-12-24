@@ -177,7 +177,7 @@ function endsLenses(fn: IRFunction, instructions: readonly Instruction[]): boole
     );
 }
 
-// Mirror only the constructs that block() lowers in tail position. Ordinary
+// Mirror only the constructs that `lowerReturned` lowers in tail position. Ordinary
 // nested calls/injections restore themselves and do not require exit machinery.
 function planExit(
     m: TsModule,

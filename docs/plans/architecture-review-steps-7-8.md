@@ -240,7 +240,8 @@ Target layout, in `src/backends/ts/lower/`:
 | `function.ts` | `FunctionState`, the parameters, and the text around a body |
 | `places.ts` | slots, paths, symbolic views and cleanup |
 | `patterns.ts` | binding and testing a pattern, and the two trees of a focus view |
-| `instructions.ts`, `calls.ts`, `branches.ts` | one function per instruction |
+| `block.ts` | `BlockState`, how control leaves a block, and what a block or an instruction comes to |
+| `instructions.ts`, `lenses.ts`, `calls.ts`, `branches.ts` | one function per instruction |
 
 ### Phase 8: everything outside a function body (simple) — complete
 
@@ -371,4 +372,10 @@ Tests for phases 11 to 13: `test/c/` or `test/go/`, `backend-reachable`, `backen
 - `planFunction` collects the functionally backed focuses of the whole module again for each function, as
   before. Collecting them once in `prepareModule` would give the same text.
 - `slot` in the TypeScript lowering had a branch for a stored lens after both cases of a stored lens had
-  returned. It could not run and was dropped. `body.ts` keeps `block` until phase 10.
+  returned. It could not run and was dropped.
+- A scope in the last position of a TypeScript closure is lowered as `return`, where every other form
+  passes on the closure's `delegate`. So an array or tuple is not moved into its use inside such a scope,
+  though it would be outside one. Kept, in `returnScope`.
+- Printing an action counts a cast in `debug`, so the cleanup of a block is printed once for each of the
+  two texts that hold it (`crossing`). A native call is also built twice, as a tree and as text. Building
+  either once would lower `castCount`.

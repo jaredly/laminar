@@ -1,7 +1,7 @@
 import type { SemanticFlow, SemanticType } from '@/src/frontend/elaborated.ts';
 import type { IRFunction, IRUnit } from '@/src/typed-ir/typed-ir.ts';
 import { localNames, type TsNames } from '../names.ts';
-import { printExpression, printStatements, type Expression, type Statement } from '../syntax.ts';
+import { printExpression, type Expression } from '../syntax.ts';
 import type { SymbolicView } from '../views.ts';
 import { tableKey, type TsModule } from './module.ts';
 import { bind } from './patterns.ts';
@@ -68,23 +68,6 @@ export class FunctionState {
     name(id: string): string {
         return printExpression(this.reference(id));
     }
-}
-
-/**
- * What a block became. One that could not be left as statements is `printed`: a single opaque
- * statement, which no later simplification looks into.
- */
-export type Rendered = Statement[];
-
-export const printed = (source: string): Rendered => [{ kind: 'opaque', source }];
-
-/**
- * The text of a block that returns. Its statements end in more than opaque text, so one opaque
- * statement alone is a `printed` block, whose text already ends as it must.
- */
-export function blockText(block: Rendered): string {
-    const [only] = block;
-    return block.length === 1 && only!.kind === 'opaque' ? only!.source : printStatements(block);
 }
 
 /** The whole body of a proven reader. */
