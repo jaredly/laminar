@@ -234,7 +234,7 @@ diagnostics, and keeps the last good build.
   hosted operations still bound; an old `Vector` and an old `LaminarThrow` recognised by new code; a
   generation that fails to instantiate.
 
-### 6. tea-ui repaints on a swap (simple)
+### 6. tea-ui repaints on a swap (simple) — done
 
 - Add an entry `platformView(model): Step`, which renders the model it is given. Without it the host
   could only show a new `view` after the next message.

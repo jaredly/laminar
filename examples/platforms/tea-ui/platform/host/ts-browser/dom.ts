@@ -1,12 +1,13 @@
 // DOM mounting. This is the only file that touches the DOM, and it is type-checked (the
-// `ts-browser` build compiles it with the DOM library); the gate exercises the DOM-free renderer in
-// vdom.ts, which builds the same tree, and a test drives `mount` against a minimal stand-in
-// document. Do not read "mounted in a browser" into anything here.
+// `ts-browser` build compiles it with the DOM library). The gate exercises the DOM-free renderer in
+// vdom.ts, which builds the same tree; the Chromium tests in test/dev/browser.test.ts run `mount` in a
+// real page, under `laminar dev`.
 //
 // Each button and checkbox gets its own event listener that closes over the actual `Msg` the view
 // holds for it and hands that object to `App.send`: no `data-*` lookup, no JSON, no decoding. The
 // handler's event and message types are the DOM's and the generated program's, so a mismatch fails the
 // build. A listener lives only as long as the element it is on; a repaint replaces both.
+import { hot } from '../../laminar_generated/program.js';
 import type { App } from './index.js';
 import { toVirtual, type VNode } from './vdom.js';
 
@@ -30,7 +31,8 @@ function build(
 /**
  * Render the app's current view into `root` and keep it current: a click on a button, or a change of a
  * checkbox, sends the `Msg` value the view holds for it and the whole tree is rebuilt from the new
- * view. Returns a function that stops reacting.
+ * view. When `laminar dev` swaps in a new build, the view is rendered again from the model the host
+ * holds, so that a changed `view` shows without a message. Returns a function that stops reacting.
  */
 export function mount(root: HTMLElement, app: App): () => void {
     let live = true;
@@ -49,7 +51,13 @@ export function mount(root: HTMLElement, app: App): () => void {
     };
     app.start();
     paint();
+    // A repaint replaces every element, so every action on the screen is the new view's own.
+    const unsubscribe = hot?.onSwap(() => {
+        app.refresh();
+        paint();
+    });
     return () => {
         live = false;
+        unsubscribe?.();
     };
 }

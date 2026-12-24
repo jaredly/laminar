@@ -1,7 +1,7 @@
 // `laminar dev` in a real browser (docs/plans/browser-dev-server.md): pages of the counter are opened
-// from a dev server, clicked and edited on disk, and each edit swaps the code or reloads the page.
-// Until the counter repaints on a swap, new code shows at the next click. Each step waits for the
-// page's own load event or for a state it expects, never for a fixed time.
+// from a dev server, clicked and edited on disk, and each edit swaps the code or reloads the page. A
+// swap repaints the counter from the model it holds, so new text shows without a click. Each step
+// waits for the page's own load event or for a state it expects, never for a fixed time.
 //
 // A missing Chromium is a visible skip; the browser CI job sets LAMINAR_REQUIRE_BROWSER=1, which
 // makes it a failure (see test/platforms/wasm-direct-browser.test.ts).
@@ -131,6 +131,8 @@ suite('laminar dev in Chromium', () => {
         project.edit(teaUiMain, '"count: ', '"total: ');
         project.edit(teaUiMain, 'model.count * 2', 'model.count * 5');
         await waitForGeneration(page, 2);
+        await waitForText(page, 'total: 2 (2 handled)');
+        // The new `update` runs on the next click.
         await button(page, 'x2').click();
         await waitForText(page, 'total: 10 (3 handled)');
         expect(await isMarked(page)).toBe(true);
@@ -138,8 +140,32 @@ suite('laminar dev in Chromium', () => {
         // Again, from a build that was itself swapped in.
         project.edit(teaUiMain, '"total: ', '"sum: ');
         await waitForGeneration(page, 3);
+        await waitForText(page, 'sum: 10 (3 handled)');
         await button(page, '-').click();
         await waitForText(page, 'sum: 9 (4 handled)');
+        expect(await isMarked(page)).toBe(true);
+        expect(errors).toEqual([]);
+        await page.close();
+    });
+
+    test('an edit of view repaints the page at once, keeping the count, and a changed button sends its new message', async () => {
+        const { project, page, errors } = await counter();
+        project.edit(teaUiMain, '"count: ', '"now ');
+        await waitForGeneration(page, 2);
+        // No click: the text is the new view's, with the count the page held.
+        await waitForText(page, 'now 2 (2 handled)');
+        expect(await isMarked(page)).toBe(true);
+
+        // The x2 button of the new view sends Increment: the count goes up by one, not doubled.
+        project.edit(
+            teaUiMain,
+            'Node.Button("x2", Msg.Double)',
+            'Node.Button("x2", Msg.Increment)',
+        );
+        await waitForGeneration(page, 3);
+        await waitForText(page, 'now 2 (2 handled)');
+        await button(page, 'x2').click();
+        await waitForText(page, 'now 3 (3 handled)');
         expect(await isMarked(page)).toBe(true);
         expect(errors).toEqual([]);
         await page.close();
@@ -155,9 +181,10 @@ suite('laminar dev in Chromium', () => {
         await button(page, '+').click();
         await waitForText(page, 'count: 3 (3 handled)');
 
-        // The fix swaps, and takes the overlay away.
+        // The fix swaps, takes the overlay away and repaints with the count it held.
         project.edit(teaUiMain, 'model.count + "x"}', 'model.count + 100}');
         await waitForOverlay(page, false);
+        await waitForText(page, 'count: 103 (3 handled)');
         await button(page, '+').click();
         await waitForText(page, 'count: 104 (4 handled)');
 
@@ -215,6 +242,7 @@ suite('laminar dev in Chromium', () => {
         await until(() => logs.some((line) => line.startsWith('generation 3 ')));
         release.resolve();
         await waitForGeneration(page, 3);
+        await waitForText(page, 'sum: 2 (2 handled)');
         await button(page, 'x2').click();
         await waitForText(page, 'sum: 4 (3 handled)');
         expect(await isMarked(page)).toBe(true);

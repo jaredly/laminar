@@ -2,8 +2,8 @@
 // `createProgram({})` (tea-ui has no hosted operation), holds the current model as the program's own
 // value, calls the program's entries (`platformStart`, `platformStep`, and `platformSave` and
 // `platformLoad` for persistence and the trace) and exposes the view through a DOM-free renderer
-// (vdom.ts). `mount` (dom.ts) puts that tree into a real element; it is type-checked here and not
-// executed by any test.
+// (vdom.ts). `mount` (dom.ts) puts that tree into a real element, and repaints it when `laminar dev`
+// swaps in new code; the Chromium tests in test/dev/browser.test.ts drive it.
 //
 // `App.command` takes the same JSON commands as the terminal host's standard input (see
 // host/ts-node/driver.ts) and returns the same `Frame`, so one command script drives both hosts
@@ -114,6 +114,14 @@ export class App {
     /** Load saved snapshot bytes (`platformLoad`). */
     restore(bytes: Uint8Array, op = 'restore'): Frame {
         return this.#loop.restore(bytes, op);
+    }
+
+    /**
+     * Renders the current model again with the program's `platformView`: a repaint after a code swap. It
+     * sends no message and leaves the model as it is. Does nothing before the first entry.
+     */
+    refresh(): void {
+        this.#loop.refresh();
     }
 
     /** Send a message value, as the one a button in the view holds or a generated constructor builds. */

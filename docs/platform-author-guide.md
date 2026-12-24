@@ -804,6 +804,9 @@ Stage 7 ([`go-http`](../examples/platforms/go-http/Readme.md) `-concurrency`,
   type-checked) and the terminal host (`ts-node`, standard input) take the same JSON commands and return the same
   frame, so one corpus compares them. Shared host code is copied (assembly does not follow symlinks) and a test pins
   the copies identical.
+- **A view of a held model, without `update`.** `platformView(model)` renders a model the host already
+  holds and returns status 0 with the same model. The tea-ui browser host calls it after a code swap under `laminar
+  dev` (docs/plans/browser-dev-server.md, phase 6), so a changed `view` shows without a message.
 
 ### What `derive schema` carries
 
