@@ -14,6 +14,7 @@ import {
 } from '../core/semantic.ts';
 import type { Ty } from './types.ts';
 import { isBuiltinTypeName } from './type-names.ts';
+import { isConstructor } from '../definition-names.ts';
 
 // The constraint vocabulary lives in core; re-exported here so existing import sites keep
 // working.
@@ -197,7 +198,7 @@ function structuralUnions(
     }
     const variants = constructors.flatMap(({ definition, type }) => {
         if (
-            !definition.startsWith('constructor/') ||
+            !isConstructor(definition) ||
             type.tag !== 'fn' ||
             type.result.tag !== 'plain' ||
             type.result.value.tag !== 'con'

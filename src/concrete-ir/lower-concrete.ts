@@ -43,6 +43,11 @@ import type {
     ConcreteField,
 } from './concrete-ir.ts';
 import { verifyConcreteProgram } from './verify-concrete.ts';
+import { nativeDefinition } from '../definition-names.ts';
+
+const NATIVE_FST = nativeDefinition('fst');
+const NATIVE_SLICE = nativeDefinition('slice');
+const NATIVE_INDEX = nativeDefinition('[]');
 
 type Contract = {
     target: string;
@@ -126,7 +131,7 @@ export function lowerConcreteProgram(
         if (variant) return variant.result;
         if (
             g.descriptor.kind === 'native' &&
-            c.target === 'native/[]' &&
+            c.target === NATIVE_INDEX &&
             c.result.kind === 'lens'
         ) {
             const argument = c.arguments[1];
@@ -146,7 +151,7 @@ export function lowerConcreteProgram(
         }
         if (
             g.descriptor.kind === 'native' &&
-            c.target === 'native/slice' &&
+            c.target === NATIVE_SLICE &&
             c.result.kind === 'lens'
         ) {
             const argument = c.arguments[2];
@@ -161,7 +166,7 @@ export function lowerConcreteProgram(
                 ]),
             };
         }
-        if (g.descriptor.kind !== 'native' || c.target !== 'native/fst' || c.result.kind !== 'lens')
+        if (g.descriptor.kind !== 'native' || c.target !== NATIVE_FST || c.result.kind !== 'lens')
             return undefined;
         const argument = c.arguments[0]!;
         if (argument.kind !== 'lens') return undefined;

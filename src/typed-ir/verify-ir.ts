@@ -58,6 +58,16 @@ import { runtimeImportErrors } from '../runtime-imports.ts';
 import { isHostService } from '../host-services.ts';
 import { runtimeErrors } from '../runtime-errors.ts';
 import type { VerifiedUnits } from './verified-units.ts';
+import {
+    nativeDefinition,
+    isNative,
+    withoutNativePrefix,
+    constructorDefinition,
+    isConstructor,
+} from '../definition-names.ts';
+
+const NATIVE_SLICE = nativeDefinition('slice');
+const NATIVE_DUP = nativeDefinition('dup');
 
 type Revisions = Map<string, number>;
 type Slot = {
@@ -396,7 +406,7 @@ export function verifyTypedProgram(
         return (
             !!result &&
             result.tag === 'con' &&
-            i.definition === `constructor/${result.name}/${name}`
+            i.definition === constructorDefinition(result.name, name)
         );
     };
     /** The cases of a nominal type over a union, as the row of a structural one. */
@@ -686,7 +696,7 @@ export function verifyTypedProgram(
         if (imported.opaqueResult) {
             const t = imported.type;
             if (
-                !imported.definition.startsWith('constructor/') ||
+                !isConstructor(imported.definition) ||
                 t.tag !== 'fn' ||
                 t.result.tag !== 'plain' ||
                 t.result.value.tag !== 'con'
@@ -700,9 +710,9 @@ export function verifyTypedProgram(
         }
         if (definitions.has(imported.definition)) fail('Duplicate import');
         closedScheme(imported, imported.definition);
-        if (imported.definition.startsWith('native/')) {
+        if (isNative(imported.definition)) {
             if (
-                imported.definition === 'native/slice' &&
+                imported.definition === NATIVE_SLICE &&
                 (imported.type.tag !== 'fn' ||
                     imported.type.result.tag !== 'flow' ||
                     imported.type.result.replaceable !== false)
@@ -740,8 +750,8 @@ export function verifyTypedProgram(
         }
         // Effectful runtime services are reachable only through checked platform operations.
         if (
-            imported.definition.startsWith('native/') &&
-            isHostService(imported.definition.slice('native/'.length))
+            isNative(imported.definition) &&
+            isHostService(withoutNativePrefix(imported.definition))
         )
             fail(`Native import ${imported.definition} bypasses platform authority`);
         definitions.set(imported.definition, imported);
@@ -1900,7 +1910,7 @@ export function verifyTypedProgram(
                         break;
                     }
                     case 'global':
-                        if (i.instance.definition.startsWith('constructor/'))
+                        if (isConstructor(i.instance.definition))
                             fail('Constructor signature used as a global value');
                         if (i.instance.definition === INDEX_DEFINITION) indexCallees.add(i.out.id);
                         fits(irPlain(instantiate(i.instance)), i.out.type);
@@ -1927,7 +1937,7 @@ export function verifyTypedProgram(
                             fail('Scalar read requires a scalar result', i.origin);
                         if (!full(s, i.slot)) fail('Use after move', i.origin);
                         fits(irPlain(focus(s, i.slot)), i.out.type);
-                        if (i.copy.definition !== 'native/dup')
+                        if (i.copy.definition !== NATIVE_DUP)
                             fail('Scalar read requires dup', i.origin);
                         const f = functionType(instantiate(i.copy));
                         const arg = f.args[0];
@@ -2120,7 +2130,7 @@ export function verifyTypedProgram(
                     case 'native': {
                         // The direct form is deliberately a subset: the optimizer only produces
                         // supported non-detached, non-shared natives whose instance is the call.
-                        if (!i.instance.definition.startsWith('native/'))
+                        if (!isNative(i.instance.definition))
                             fail('A direct native call names a non-native definition', i.origin);
                         if (i.share || i.detached)
                             fail('A direct native call is neither shared nor detached', i.origin);

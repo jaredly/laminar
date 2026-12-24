@@ -61,6 +61,7 @@ import { desugarPlain } from './desugar-plain.ts';
 import { normalizeNeeds } from './normalize-needs.ts';
 import { normalizeAssignments } from './normalize-assignments.ts';
 import type { Names } from './impls.ts';
+import { nativeDefinition, constructorDefinitionForKey } from '../definition-names.ts';
 
 /** Checked metadata, separate from implementation elaborations. Names are supplied by a coordinator.
  * Visibility, imported spelling and alias closure are resolved by the module layer. */
@@ -161,7 +162,10 @@ function elsewhere<T extends object>(declared: T): T {
     return copy;
 }
 /** The natives a checker finds by their definitions, rather than by scanning every definition. */
-const INDEXED_NATIVES = ['native/not', 'native/dup', 'native/size'] as const;
+const NATIVE_NOT = nativeDefinition('not');
+const NATIVE_DUP = nativeDefinition('dup');
+const NATIVE_SIZE = nativeDefinition('size');
+const INDEXED_NATIVES = [NATIVE_NOT, NATIVE_DUP, NATIVE_SIZE] as const;
 
 /** Owns persistent definition schemes. A failed check never publishes a definition. */
 export class Checker {
@@ -243,7 +247,7 @@ export class Checker {
                           .filter(([name]) => !isHostService(name))
                           .map(
                               ([name, scheme]) =>
-                                  [name, { scheme, definition: `native/${name}` }] as const,
+                                  [name, { scheme, definition: nativeDefinition(name) }] as const,
                           ),
                   );
         for (const [name, binding] of this.platformSelection?.bindings ?? [])
@@ -458,7 +462,7 @@ export class Checker {
             type = this.types.get(name) ?? this.implementationTypes.get(name);
         const made = importedConstructors.get(scheme);
         if (made?.key === key && made.type === type) return made.entry;
-        const entry = importScheme(`constructor/${key}`, scheme);
+        const entry = importScheme(constructorDefinitionForKey(key), scheme);
         if (type && type.kind !== 'alias') {
             if (type.linear) entry.linearResult = true;
             if (type.opaque) entry.opaqueResult = true;
@@ -1104,7 +1108,7 @@ export class Checker {
                     : `${this.unitId}/expression/${this.nextExpression++}`;
             // Operator syntax follows native identity even for an explicit custom environment,
             // which deliberately does not install the qualified source prelude.
-            const negate = this.natives.get('native/not')?.values().next().value;
+            const negate = this.natives.get(NATIVE_NOT)?.values().next().value;
             if (negate !== 'Bool.not') {
                 const syntax = (node: any): any => {
                     if (!node || typeof node !== 'object') return node;
@@ -1119,7 +1123,7 @@ export class Checker {
             }
             ast = normalizeAssignments(
                 normalizeNeeds(ast),
-                new Set([...this.natives.get('native/dup')!, ...this.natives.get('native/size')!]),
+                new Set([...this.natives.get(NATIVE_DUP)!, ...this.natives.get(NATIVE_SIZE)!]),
             );
             const { ast: rewritten, plainBinders } = desugarPlain(ast);
             const inferencer = new Inferencer(

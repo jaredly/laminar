@@ -60,6 +60,11 @@ import {
     irUnit,
 } from './typed-ir.ts';
 import { insertUnwind, pruneDeadCode } from '../ir-unwind.ts';
+import {
+    nativeDefinition,
+    constructorDefinition,
+    constructorDefinitionForKey,
+} from '../definition-names.ts';
 
 type Producing = Exclude<Instruction, { op: 'bind' | 'borrow' }>;
 type Operation = Producing extends infer I
@@ -75,8 +80,10 @@ export function defaultIRImports(): IRScheme[] {
         // Effectful services are imported only as checked platform operations.
         ...[...builtinTypes()]
             .filter(([n]) => !isHostService(n))
-            .map(([n, s]) => importScheme(`native/${n}`, s)),
-        ...[...preludeConstructors()].map(([n, s]) => importScheme(`constructor/${n}`, s)),
+            .map(([n, s]) => importScheme(nativeDefinition(n), s)),
+        ...[...preludeConstructors()].map(([n, s]) =>
+            importScheme(constructorDefinitionForKey(n), s),
+        ),
     ];
 }
 
@@ -837,7 +844,7 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
         );
     };
     const constructorInstance = (typeName: string, tag: string, args: SemanticType[]): Instance =>
-        specialize(`constructor/${typeName}/${tag}`, args);
+        specialize(constructorDefinition(typeName, tag), args);
     const constructorArgumentTypes = (instance: Instance): SemanticType[] => {
         if (instance.type.tag !== 'fn') return fail('A constructor is not a function', e.source);
         return instance.type.args.map((argument) =>
@@ -928,7 +935,7 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
                     return fail('A vector default does not match its field type', e.source);
                 const element = expected.args[0]!;
                 const call = (native: '[::]' | '[:push:]', args: ValueId[]): ValueId => {
-                    const instance = specialize(`native/${native}`, [element]);
+                    const instance = specialize(nativeDefinition(native), [element]);
                     const callee = emitAt(
                         b,
                         origin,
@@ -967,7 +974,7 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
     };
     /** How the program uses the one constructor of the wrapper `t`. */
     const wrapperInstance = (t: SemanticType & { tag: 'con' }): Instance => {
-        const definition = `constructor/${t.name}/${t.name}`;
+        const definition = constructorDefinition(t.name, t.name);
         const scheme = findScheme(imports, definition) ?? fail('Missing wrapper', e.source);
         const made = scheme.type as SemanticType & { tag: 'fn' };
         const result = (made.result as { value: SemanticType & { tag: 'con' } }).value;

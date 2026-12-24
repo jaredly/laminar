@@ -29,6 +29,11 @@ import type {
     ConcreteWrapper,
     ConcreteInstruction,
 } from './concrete-ir.ts';
+import { nativeDefinition } from '../definition-names.ts';
+
+const NATIVE_FST = nativeDefinition('fst');
+const NATIVE_SLICE = nativeDefinition('slice');
+const NATIVE_INDEX = nativeDefinition('[]');
 
 /** Verify detached concrete records, their ABI references, and their correspondence to verified IR. */
 export function verifyConcreteProgram(p: ConcreteProgram): void {
@@ -316,7 +321,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
         if (variant) return variant.result;
         if (
             descriptor.kind === 'native' &&
-            descriptor.definition === 'native/[]' &&
+            descriptor.definition === NATIVE_INDEX &&
             contract.result.kind === 'lens'
         ) {
             const arg = contract.arguments[1];
@@ -336,7 +341,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
         }
         if (
             descriptor.kind === 'native' &&
-            descriptor.definition === 'native/slice' &&
+            descriptor.definition === NATIVE_SLICE &&
             contract.result.kind === 'lens'
         ) {
             const arg = contract.arguments[2];
@@ -353,7 +358,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
         }
         if (
             descriptor.kind !== 'native' ||
-            descriptor.definition !== 'native/fst' ||
+            descriptor.definition !== NATIVE_FST ||
             contract.result.kind !== 'lens'
         )
             return undefined;

@@ -72,6 +72,7 @@ import {
     scalarFailure,
     scalarNative,
 } from './runtime-values.ts';
+import { nativeDefinition, isNative } from './definition-names.ts';
 
 const EMPTY = Symbol('empty-place');
 type Variant = { kind: 'variant'; name: string; items: Data[] };
@@ -1030,7 +1031,7 @@ function* runTypedProgram(
     const waits = new Set(['chanSend', 'chanRecv', 'sleep', 'getInput', 'waitKey']);
     /** Whether a native needs nothing of the host and has the same result every time. */
     const hostless = (name: string): boolean => {
-        const found = nativeSemantics(`native/${name}`);
+        const found = nativeSemantics(nativeDefinition(name));
         return !!found && !found.hostIo && !found.suspends && name !== 'heapsize';
     };
     const wait = function* (name: string, args: Argument[]): Run<Argument | Raised> {
@@ -1654,7 +1655,7 @@ function* runTypedProgram(
                 case 'global': {
                     const runtime = runtimeDefinition(program, i.instance.definition);
                     if (
-                        runtime.startsWith('native/') &&
+                        isNative(runtime) &&
                         (i.out.type.tag !== 'plain' || i.out.type.value.tag !== 'fn')
                     )
                         throw new BackendDiagnostic(
@@ -1666,7 +1667,7 @@ function* runTypedProgram(
                         i.out.type.tag === 'plain' && i.out.type.value.tag === 'fn'
                             ? i.out.type.value.throws
                             : undefined;
-                    if (runtime.startsWith('native/'))
+                    if (isNative(runtime))
                         result = {
                             kind: 'native',
                             name: requireImport(runtime, 'reference').name,

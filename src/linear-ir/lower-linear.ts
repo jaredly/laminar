@@ -20,7 +20,6 @@ import {
     type Step,
 } from '../frontend/elaborated.ts';
 import { scalarNativeNames } from '../runtime-values.ts';
-import { importName } from '../runtime-imports.ts';
 import {
     decodeLiteral,
     irUnit,
@@ -85,6 +84,7 @@ import {
     placeShape,
     directLens,
 } from '../typed-ir/place-semantics.ts';
+import { nativeName } from '../definition-names.ts';
 
 /** What a place holds. Moving part of a value out takes it apart. */
 type Held =
@@ -1731,8 +1731,8 @@ class Lowering {
 
     private global(i: Instruction & { op: 'global' }): string {
         const definition = this.runtime(i.instance.definition);
-        if (definition.startsWith('native/')) {
-            const name = importName(definition);
+        const name = nativeName(definition);
+        if (name !== undefined) {
             if (i.out.type.tag !== 'plain' || i.out.type.value.tag !== 'fn')
                 return unsupported('native constants', i.origin);
             if (!(linearNatives as readonly string[]).includes(name))

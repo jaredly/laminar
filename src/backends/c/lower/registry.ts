@@ -1,8 +1,8 @@
 import { Declaration, reachableNames } from '@/src/backend/reachable.ts';
-import { importName } from '@/src/runtime-imports.ts';
 import type { Statement, TranslationUnit } from '../syntax.ts';
 import type { Names } from './names.ts';
 import { markUnusedParameters } from './unused.ts';
+import { nativeName } from '../../../definition-names.ts';
 
 export type UnionHelperKind =
     | 'drop'
@@ -45,7 +45,7 @@ export class Registry {
     ) {}
 
     readonly usesImport = (name: string): boolean =>
-        this.imports.some((d) => importName(d) === name);
+        this.imports.some((d) => nativeName(d) === name);
     /** The next number for a helper function made for a lens context or restoration. */
     readonly nextHelper = (): number => this.helperCount++;
     /** The next number for the name of a raised error value. */

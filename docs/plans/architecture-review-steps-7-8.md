@@ -389,3 +389,11 @@ Tests for phases 11 to 13: `test/c/` or `test/go/`, `backend-reachable`, `backen
   same.
 - In C, whether a forwarded lens can be returned as it is gets tried even where the body always throws,
   and the answer is then not used. The trial can record mentions, so it stays (`lowerBody`).
+- The TypeScript lowering (`requiredDictionaries` in `lower/module.ts`, and `scalars.ts`) takes the name of
+  every global and native by cutting off its first seven characters, without testing it, and then asks
+  `needsNumeric`, which also tests for the prefix `bit`. So a user global whose text from index 7 starts with
+  `bit`, such as `abcdef/bitfoo`, gets numeric dictionaries. Kept with `withoutNativePrefix`, which keeps the
+  cut; a change of output, so for a later step.
+- `importName` accepts a bare name as well as a native, because the helper specs in `runtime-spec.ts` name
+  their natives bare (`native: '=='`). So `requireImport` also accepts a bare definition that matches a
+  registered name. Kept.

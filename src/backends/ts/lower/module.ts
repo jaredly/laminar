@@ -26,11 +26,17 @@ import { scalarLowering } from '../scalars.ts';
 import { tsTypes } from '../types.ts';
 import { analyzeVectorAccess } from '../vector-access.ts';
 import { identifier } from '../syntax.ts';
+import { isNative, nativeName, withoutNativePrefix } from '../../../definition-names.ts';
 
 export const fail = (message: string): never => {
     throw new BackendDiagnostic('ts-unsupported', message);
 };
 const taskNatives = new Set(nativeNamesInCategory('task'));
+/** Whether a definition is a native that the runtime runs as a task. */
+const isTaskNative = (definition: string): boolean => {
+    const name = nativeName(definition);
+    return name !== undefined && taskNatives.has(name);
+};
 const arithmetic = new Set(nativeNamesInCategory('arithmetic'));
 const needsNumeric = (n: string) =>
     arithmetic.has(n) || n.startsWith('bit') || ['toU8', 'toU32', 'toU64', 'toInt'].includes(n);
@@ -244,8 +250,7 @@ function detectsTasks(program: TsModule['program']): boolean {
             (i) =>
                 (i.op === 'call' && i.detached) ||
                 ((i.op === 'global' || i.op === 'native') &&
-                    runtimeDefinition(program, i.instance.definition).startsWith('native/') &&
-                    taskNatives.has(runtimeDefinition(program, i.instance.definition).slice(7))),
+                    isTaskNative(runtimeDefinition(program, i.instance.definition))),
         ),
     );
 }
@@ -319,8 +324,7 @@ function checkReachable(
     for (const i of reachable) {
         const task =
             (i.op === 'global' || i.op === 'native') &&
-            runtimeDefinition(program, i.instance.definition).startsWith('native/') &&
-            taskNatives.has(runtimeDefinition(program, i.instance.definition).slice(7));
+            isTaskNative(runtimeDefinition(program, i.instance.definition));
         if ((i.op === 'call' && i.detached) || task) {
             if (!suspending)
                 throw new BackendDiagnostic(
@@ -331,7 +335,7 @@ function checkReachable(
         }
         if (
             (i.op === 'global' || i.op === 'native') &&
-            runtimeDefinition(program, i.instance.definition).startsWith('native/')
+            isNative(runtimeDefinition(program, i.instance.definition))
         )
             requireImport(runtimeDefinition(program, i.instance.definition), 'ts');
     }
@@ -347,7 +351,7 @@ function requiredDictionaries(units: Map<string, IRUnit>): Map<string, Set<strin
             for (const i of [...walk(u.entry), ...u.functions.flatMap((f) => walk(f.body))]) {
                 if (i.op !== 'global' && i.op !== 'native') continue;
                 const instance = i.instance;
-                const wanted = needsNumeric(instance.definition.slice(7))
+                const wanted = needsNumeric(withoutNativePrefix(instance.definition))
                     ? instance.arguments.map((a) => a.parameter)
                     : [...(required.get(instance.definition) ?? [])];
                 for (const p of wanted) {

@@ -5,6 +5,7 @@ import { comparableUnions, type Nominal } from './constraints.ts';
 import type { TypeEnvironment } from './infer/imports.ts';
 import type { TypeDefinition, TypeHeader } from './infer/context.ts';
 import { isBuiltinTypeName } from './type-names.ts';
+import { constructorDefinitionForKey } from '../definition-names.ts';
 
 /** Types, and the constructors of those whose representation is known, by type and tag. */
 export type DeclaredTypes = {
@@ -53,7 +54,7 @@ export class Capabilities {
         const added = comparableUnions(
             // Each type is as it was made: its variables are compared only with each other.
             [...constructors].map(([key, { body }]) => ({
-                definition: `constructor/${key}`,
+                definition: constructorDefinitionForKey(key),
                 type: body,
             })),
             abstractCapabilities(types),

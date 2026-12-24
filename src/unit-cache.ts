@@ -40,13 +40,12 @@ import type {
     LoweringMemo,
     OptimizationMemo,
 } from './cache-types.ts';
+import { constructorKeyOf } from './definition-names.ts';
 
 export { LOWERING_VERSION, OPTIMIZER_VERSION };
 
 /** One thing lowering asked of the imports: what it asked, about what, and what it was told. */
 type Read = readonly [kind: 'scheme' | 'constructors', name: string, answer: string];
-
-const CONSTRUCTOR = 'constructor/';
 
 /** The imports of a program, indexed, so that a lookup does not scan them. */
 export class ImportIndex {
@@ -58,8 +57,8 @@ export class ImportIndex {
     constructor(imports: readonly IRScheme[]) {
         for (const entry of imports) {
             if (!this.#schemes.has(entry.definition)) this.#schemes.set(entry.definition, entry);
-            if (!entry.definition.startsWith(CONSTRUCTOR)) continue;
-            const rest = entry.definition.slice(CONSTRUCTOR.length);
+            const rest = constructorKeyOf(entry.definition);
+            if (rest === undefined) continue;
             for (let at = rest.indexOf('/'); at >= 0; at = rest.indexOf('/', at + 1)) {
                 const name = rest.slice(0, at);
                 const tag = rest.slice(at + 1);

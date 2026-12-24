@@ -29,6 +29,7 @@ import {
     scalarNativeNames,
     type ScalarNativeName,
 } from '@/src/runtime-values.ts';
+import { nativeDefinition } from '../../definition-names.ts';
 
 export type JsHost = {
     /** Where `write` and `print` go. */
@@ -116,7 +117,7 @@ export function createRuntime(host: JsHost = {}) {
     /** Whether the source can catch an error from this native, which its type says. */
     const scalar = (name: ScalarNativeName): Native => {
         const value = (args: unknown[]) => scalarNative(name, (n) => args[n], trap);
-        if (!runtimeImportErrors(`native/${name}`).length) return (...args) => value(args);
+        if (!runtimeImportErrors(nativeDefinition(name)).length) return (...args) => value(args);
         return (...args) => {
             const failed = scalarFailure(name, (n) => args[n]);
             return failed ? raised(failed.label, failed.payload) : ok(value(args));

@@ -4,6 +4,7 @@ import { mapSemantic, typeKey } from '../typed-ir/typed-ir.ts';
 import { BackendDiagnostic } from '../backend/target.ts';
 import { decodeDeclarationIdentity } from '../frontend/identity.ts';
 import type { ConcreteLayout } from './concrete-ir.ts';
+import { constructorDefinition, isConstructor } from '../definition-names.ts';
 export type NominalLayoutDefinition = {
     name: string;
     parameters: string[];
@@ -76,7 +77,7 @@ export function constructorArity(
     label: string,
 ): number | undefined {
     if (union === undefined) return undefined;
-    const found = imports.find((s) => s.definition === `constructor/${union}/${label}`);
+    const found = imports.find((s) => s.definition === constructorDefinition(union, label));
     return found?.type.tag === 'fn' ? found.type.args.length : undefined;
 }
 /** Field name of a scattered lens's pointer to field `i` of variant `k`. */
@@ -157,7 +158,7 @@ export function deriveNominalLayoutDefinitions(
                   )
                 : false;
     for (const scheme of imports) {
-        if (!scheme.definition.startsWith('constructor/')) continue;
+        if (!isConstructor(scheme.definition)) continue;
         const name = constructorName(scheme.definition);
         const t = scheme.type;
         if (t.tag !== 'fn' || t.result.tag !== 'plain' || t.result.value.tag !== 'con')

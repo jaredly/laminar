@@ -25,6 +25,9 @@ import {
     type ValueId,
 } from '../typed-ir/typed-ir.ts';
 import { alsoDropping } from '../ir-unwind.ts';
+import { nativeDefinition } from '../definition-names.ts';
+
+const NATIVE_DUP = nativeDefinition('dup');
 
 type Entry = { name: string; type: SemanticType };
 type FunctionType = SemanticType & { tag: 'fn' };
@@ -106,7 +109,7 @@ export const lowerImportNeeds = (imports: IRScheme[]): IRScheme[] =>
 const throwsKey = (t: FunctionType): string => (t.throws ? typeKey(t.throws) : '');
 
 export function lowerNeeds(program: TypedProgram, imports: readonly IRScheme[]): TypedProgram {
-    const dup = imports.find((i) => i.definition === 'native/dup');
+    const dup = imports.find((i) => i.definition === NATIVE_DUP);
     let usedDup = false;
 
     const lowerUnit = (unit: IRUnit): IRUnit => {
@@ -514,7 +517,7 @@ export function lowerNeeds(program: TypedProgram, imports: readonly IRScheme[]):
         ...program,
         imports: lowerImportNeeds([
             ...program.imports,
-            ...(usedDup && !present.has('native/dup') ? [dup!] : []),
+            ...(usedDup && !present.has(NATIVE_DUP) ? [dup!] : []),
         ]),
         units,
     };

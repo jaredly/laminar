@@ -1,5 +1,5 @@
 import { runtimeDefinition } from '@/src/runtime-services.ts';
-import { importName, requireImport } from '@/src/runtime-imports.ts';
+import { requireImport } from '@/src/runtime-imports.ts';
 import type { CBoundaryOptions } from '@/src/backend/boundary-plan.ts';
 import type { ConcreteProgram } from '@/src/concrete-ir/concrete-ir.ts';
 import { verifyConcreteProgram } from '@/src/concrete-ir/verify-concrete.ts';
@@ -10,6 +10,7 @@ import { Code } from './code.ts';
 import { Layouts } from './layouts.ts';
 import { Names } from './names.ts';
 import { Registry } from './registry.ts';
+import { isNative, withoutNativePrefix } from '../../../definition-names.ts';
 
 /** A host export: the program entry at `entry` becomes the public C function `symbol`. */
 export type CExport = { symbol: string; entry: number };
@@ -41,7 +42,7 @@ export function startModule(program: ConcreteProgram, options: COptions): CLower
     const imports: string[] = [];
     for (const entry of program.semantic.program.imports) {
         const definition = runtimeDefinition(program.semantic.program, entry.definition);
-        if (!definition.startsWith('native/')) continue;
+        if (!isNative(definition)) continue;
         requireImport(
             definition,
             'c',
@@ -53,7 +54,7 @@ export function startModule(program: ConcreteProgram, options: COptions): CLower
     const layouts = new Layouts(program);
     const names = new Names(layouts, [
         ...(options.exports ?? []).map((e) => e.symbol),
-        ...imports.flatMap((d) => importReserved[importName(d)] ?? []),
+        ...imports.flatMap((d) => importReserved[withoutNativePrefix(d)] ?? []),
     ]);
     return {
         layouts,

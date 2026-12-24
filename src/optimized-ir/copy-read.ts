@@ -9,6 +9,9 @@ import {
 import { scalarCopyType } from '../typed-ir/place-semantics.ts';
 import { countUses } from './native.ts';
 import { graphNodes } from './walk.ts';
+import { nativeDefinition } from '../definition-names.ts';
+
+const NATIVE_DUP = nativeDefinition('dup');
 
 /** Only a direct reference with one copy consumer is removed. Other values, captures,
  * unknown/scoped lens results, and any outstanding exceptional use retain the graph. */
@@ -32,7 +35,7 @@ function rewriteRoot(root: IRBlock): void {
                     lens = definitions.get(i.args[0]!);
                 if (
                     callee?.op !== 'global' ||
-                    callee.instance.definition !== 'native/dup' ||
+                    callee.instance.definition !== NATIVE_DUP ||
                     lens?.op !== 'acquire' ||
                     lens.out.type.tag !== 'flow' ||
                     typeKey(lens.out.type.read) !== typeKey(lens.out.type.write) ||

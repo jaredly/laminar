@@ -4,7 +4,7 @@ import {
     maxCollectionLength,
 } from '@/src/resource-limits.ts';
 import { runtimeDefinition } from '@/src/runtime-services.ts';
-import { requireImport } from '@/src/runtime-imports.ts';
+import { importName, requireImport } from '@/src/runtime-imports.ts';
 import {
     call,
     f64,
@@ -72,7 +72,7 @@ export function lowerNative(
 ): I {
     definition = runtimeDefinition(low.program.semantic.program, definition);
     requireImport(definition, 'wasm', low.program.target);
-    const name = definition.startsWith('native/') ? definition.slice(7) : definition;
+    const name = importName(definition);
     const kind = argLayouts.length ? layout(low, argLayouts[0]).kind : 'unit';
     const t = argLayouts.length ? scalarType(low, argLayouts[0]) : 'i32';
     const a = args[0],

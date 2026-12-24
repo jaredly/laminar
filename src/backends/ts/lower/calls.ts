@@ -20,6 +20,7 @@ import { hostedReference } from './hosted.ts';
 import { fail, tableKey, type TsModule } from './module.ts';
 import { closeFn, finishLens, materialize, pendingEntry, unwindActions, wrap } from './places.ts';
 import { effectiveUnwind } from './plan.ts';
+import { isNative } from '../../../definition-names.ts';
 
 const q = JSON.stringify;
 
@@ -43,7 +44,7 @@ export function globalReference(m: TsModule, i: Instance): string {
         typeArgs,
     } = m;
     const resolved = runtimeDefinition(program, i.definition);
-    if (resolved.startsWith('native/')) return native({ ...i, definition: resolved });
+    if (isNative(resolved)) return native({ ...i, definition: resolved });
     // A selected platform's hosted operation is an ordinary import from the host module;
     // it never becomes a runtime native or an executable Laminar body.
     const hostSymbol = options.hostOperations?.get(i.definition);
