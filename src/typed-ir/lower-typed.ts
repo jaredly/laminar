@@ -306,6 +306,46 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
         path: [...b.path],
         permit: b.borrow,
     });
+    /** Mark what computed lenses hold only for code that has been pruned from their cleanups. */
+    const markUnreached = (block: IRBlock): void => {
+        /** Whether `slot` is in `hold`, perhaps through aliases that the cleanup made. */
+        const reaches = (slot: SlotRef, hold: SlotRef): boolean => {
+            if (slot.place !== hold.place || hold.path.some((step, i) => step !== slot.path[i]))
+                return false;
+            let permit = slot.permit;
+            while (permit && permit !== hold.permit)
+                permit = e.borrows.find((loan) => loan.id === permit)?.parent;
+            return permit === hold.permit;
+        };
+        const slots = (b: IRBlock): SlotRef[] => {
+            const of = (steps: Cleanup[] = []) => steps.flatMap((c) => ('slot' in c ? c.slot : []));
+            return [
+                ...b.instructions.flatMap((i) => [
+                    ...('slot' in i ? [i.slot] : []),
+                    ...(i.op === 'aslens' ? i.holds : []),
+                    ...(i.op === 'record'
+                        ? i.parts.flatMap((part) =>
+                              part.kind === 'spread' && 'slot' in part.source
+                                  ? part.source.slot
+                                  : [],
+                          )
+                        : []),
+                    ...(i.op === 'case' || i.op === 'case-focus'
+                        ? i.cases.flatMap((arm) => [...of(arm.setup), ...of(arm.restored)])
+                        : []),
+                    ...nestedBlocks(i).flatMap(slots),
+                ]),
+                ...of(b.cleanup),
+            ];
+        };
+        for (const i of block.instructions) {
+            nestedBlocks(i).forEach(markUnreached);
+            if (i.op !== 'aslens' || !i.holds.length) continue;
+            const used = slots(i.cleanup);
+            for (const hold of i.holds)
+                if (!used.some((slot) => reaches(slot, hold))) hold.unreached = true;
+        }
+    };
     const declaration = (p: Pat): BindingRecord =>
         e.bindings.find((b) => b.declaration === id(p)) ?? fail('Missing pattern declaration', p);
     const instance = (node: object): Instance => {
@@ -1688,6 +1728,7 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
     entry.result = linear(e.source, entry).id;
     pruneDeadCode(entry);
     functions.forEach((f) => pruneDeadCode(f.body));
+    [entry, ...functions.map((f) => f.body)].forEach(markUnreached);
     insertUnwind(entry, functions, types, catches);
     markUncaughtThrows(entry, false);
     return freezeTree({

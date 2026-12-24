@@ -35,6 +35,7 @@ import {
     constructorsOfType,
     nominalCase,
     nestedBlocks,
+    subpatterns,
     focusViewType,
     type FocusArm,
     type Instruction,
@@ -2156,6 +2157,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                         const patternPlaces = (p: IRPattern): void => {
                             if (p.kind === 'bind') local.add(p.slot.place);
                             else if (p.kind === 'others') patternPlaces(p.inner);
+                            else if (p.kind === 'record') subpatterns(p).forEach(patternPlaces);
                             else if (
                                 p.kind === 'tuple' ||
                                 p.kind === 'constructor' ||
@@ -2177,7 +2179,15 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                                     instruction.op === 'acquire'
                                 )
                                     refs.push(instruction.slot);
-                                else if (instruction.op === 'scope') scan(instruction.body);
+                                else if (instruction.op === 'record') {
+                                    for (const part of instruction.parts)
+                                        if (part.kind === 'spread' && 'slot' in part.source)
+                                            refs.push(part.source.slot);
+                                } else if (
+                                    instruction.op === 'scope' ||
+                                    instruction.op === 'inject'
+                                )
+                                    scan(instruction.body);
                                 else if (instruction.op === 'try') {
                                     scan(instruction.body);
                                     scan(instruction.handler);
@@ -2221,11 +2231,31 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                                     return { ...r, permit };
                                 }),
                         );
-                        const keys = (rs: SlotRef[]) =>
-                            normalized(rs)
-                                .map((r) => JSON.stringify([r.place, r.path, r.permit ?? null]))
-                                .sort();
-                        if (JSON.stringify(keys(held)) !== JSON.stringify(keys(i.holds)))
+                        // As in the checker, a cleanup holds the whole of each binding it names,
+                        // though it may use only a field of it: `doc` for `doc.title := v`.
+                        const within = (outer: SlotRef, inner: SlotRef) =>
+                            outer.place === inner.place &&
+                            (outer.permit ?? null) === (inner.permit ?? null) &&
+                            prefix(outer.path, inner.path);
+                        const names = (r: SlotRef) =>
+                            u.bindings.some((b) => {
+                                // A projection is one use of a field, not a name.
+                                if (b.kind === 'projection') return false;
+                                const named = { place: b.place, path: b.path, permit: b.borrow };
+                                return within(named, r) && within(r, named);
+                            });
+                        // Only a cleanup that has lost code after something that always throws
+                        // may hold what it does not use, and it has to say so.
+                        const cut = (b: IRBlock): boolean =>
+                            !!b.diverges || b.instructions.some((v) => nestedBlocks(v).some(cut));
+                        const accounted = (h: (typeof i.holds)[number]) =>
+                            held.some((r) => within(h, r))
+                                ? !h.unreached
+                                : !!h.unreached && cut(i.cleanup);
+                        if (
+                            !held.every((r) => i.holds.some((h) => within(h, r))) ||
+                            !i.holds.every((h) => names(h) && accounted(h))
+                        )
                             fail('Temporary cleanup dependency protection mismatch');
                         i.holds.forEach((r) => {
                             lexicalPlace(r.place);
