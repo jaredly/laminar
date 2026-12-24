@@ -1108,7 +1108,7 @@ grammar.add('Pat', [
         ({ of, name, node }: { of: Id; name: Id; node: Node }): Pat => ({
             type: 'constructor',
             name: name.text,
-            of: { type: 'id', text: of.text, loc: of.loc } as Id,
+            of: dottedName([of]),
             args: [],
             loc: node.loc,
             tagAt: { loc: name.loc, ...endOf(name) },
@@ -1126,7 +1126,7 @@ grammar.add('Pat', [
         ({ of, name, args, node }: { of: Id; name: Id; args: Pat[]; node: Node }): Pat => ({
             type: 'constructor',
             name: name.text,
-            of: { type: 'id', text: of.text, loc: of.loc } as Id,
+            of: dottedName([of]),
             args,
             loc: node.loc,
             tagAt: { loc: name.loc, ...endOf(name) },
@@ -3561,6 +3561,7 @@ function wrapped(
         name?: string;
         text?: string;
         loc: number;
+        end?: number;
     },
     args: any[],
     loc: number,
@@ -3570,7 +3571,12 @@ function wrapped(
     return {
         type: 'constructor',
         name,
-        of: { type: 'id', text: name, loc: type.loc },
+        of: {
+            type: 'id',
+            text: name,
+            loc: type.loc,
+            ...endOf(type),
+        },
         wrapper: true,
         args: [inner],
         loc,

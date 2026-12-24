@@ -122,7 +122,10 @@ export function normalizeBorrowed(source: Linear): Linear {
         if (c.type === 'case' && c.value.type === 'lens') {
             const owner = fresh(c.loc);
             const cases = c.cases.map((arm: any) => borrow(arm.pat, arm.body));
-            return letNode(owner, c.value, { ...c, value: copy(owner), cases }, c.loc, true);
+            const value = c.matchType
+                ? { ...owner, loc: c.value.lens.loc, end: c.value.lens.end }
+                : copy(owner);
+            return letNode(owner, c.value, { ...c, value, cases }, c.loc, true);
         }
         return c;
     };

@@ -169,8 +169,8 @@ Pat {
     re"^[0-9]+$" -> ({type: "number", value: +(node as Id).text, int: (node as Id).text, loc: node.loc})
     re"^0x[0-9a-fA-F]+$" -> ({type: "number", value: Number((node as Id).text), int: String(BigInt((node as Id).text)), loc: node.loc})
     name:re"^[A-Z]" -> ({type: "constructor", name: name.text, args: [], loc: node.loc})
-    @constructor_pattern ["" of:re"^[A-Z]" "." name:re"^[A-Z]"] -> ({type: "constructor", name: name.text, of: {type: "id", text: of.text, loc: of.loc} as Id, args: [], loc: node.loc, tagAt: {loc: name.loc, ...endOf(name)}})
-    @constructor_pattern ["" of:re"^[A-Z]" "." name:re"^[A-Z]" ["(," ...args:Pat]] -> ({type: "constructor", name: name.text, of: {type: "id", text: of.text, loc: of.loc} as Id, args, loc: node.loc, tagAt: {loc: name.loc, ...endOf(name)}})
+    @constructor_pattern ["" of:re"^[A-Z]" "." name:re"^[A-Z]"] -> ({type: "constructor", name: name.text, of: dottedName([of]), args: [], loc: node.loc, tagAt: {loc: name.loc, ...endOf(name)}})
+    @constructor_pattern ["" of:re"^[A-Z]" "." name:re"^[A-Z]" ["(," ...args:Pat]] -> ({type: "constructor", name: name.text, of: dottedName([of]), args, loc: node.loc, tagAt: {loc: name.loc, ...endOf(name)}})
     @wrapper_pattern ["" of:re"^[A-Z]" "." ["(," ...args:Pat]] -> wrapped(of, args, node.loc)
     ["" of:re"^[A-Z]" "." ["("]] -> wrapped(of, [], node.loc)
     @wrapper_pattern ["" of:re"^[A-Z]" "." ["{," ...fields:PatField]] -> wrapped(of, [precord(fields, node.loc)], node.loc)
@@ -747,10 +747,10 @@ function isTypeHead(head: { type: string; of?: unknown; args?: unknown[] }): boo
 }
 
 // `Name.(a, b)` wraps the tuple of what is written, and `Name.()` wraps `()`.
-function wrapped(type: { name?: string; text?: string; loc: number }, args: any[], loc: number): any {
+function wrapped(type: { name?: string; text?: string; loc: number; end?: number }, args: any[], loc: number): any {
     const name = (type.name ?? type.text)!
     const inner = args.length === 1 ? args[0] : {type: "tuple", items: args, loc}
-    return {type: "constructor", name, of: {type: "id", text: name, loc: type.loc}, wrapper: true, args: [inner], loc}
+    return {type: "constructor", name, of: {type: "id", text: name, loc: type.loc, ...endOf(type)}, wrapper: true, args: [inner], loc}
 }
 
 // `T.(x)` or `T.{...}`, from what follows the dot.
