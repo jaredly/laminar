@@ -9,6 +9,7 @@ import {
     Project,
     bad,
     good,
+    programText,
     servedText,
     sharedSession,
     ledgerIn,
@@ -93,7 +94,7 @@ async function start(project: Project, options: Partial<DevSessionOptions> = {})
     return { session, first, results, next };
 }
 
-const program = (result: DevResult) => servedText(good(result), 'laminar_generated/program.js');
+const program = (result: DevResult) => programText(good(result));
 
 it('builds for the entry, a dependency, a platform module and a host file', async () => {
     const project = ledgerIn(temporary);

@@ -1,6 +1,7 @@
-// `laminar dev` in a real browser (docs/plans/browser-dev-server.md, phase 3): a page of the counter
-// is opened from a dev server, clicked, edited on disk, broken and fixed. Each step waits for the
-// page's own load event or for the text it expects, never for a fixed time.
+// `laminar dev` in a real browser (docs/plans/browser-dev-server.md): pages of the counter are opened
+// from a dev server, clicked and edited on disk, and each edit swaps the code or reloads the page.
+// Until the counter repaints on a swap, new code shows at the next click. Each step waits for the
+// page's own load event or for a state it expects, never for a fixed time.
 //
 // A missing Chromium is a visible skip; the browser CI job sets LAMINAR_REQUIRE_BROWSER=1, which
 // makes it a failure (see test/platforms/wasm-direct-browser.test.ts).
@@ -32,6 +33,15 @@ setDefaultTimeout(120_000);
 
 const temporary = temporaryDirectory();
 const cache = sharedSession();
+
+/** Waits for something in this process, such as a line in the server's log. */
+async function until(condition: () => boolean): Promise<void> {
+    const deadline = Date.now() + 30_000;
+    while (!condition()) {
+        if (Date.now() > deadline) throw new Error(`Never came true: ${condition}`);
+        await Bun.sleep(5);
+    }
+}
 
 suite('laminar dev in Chromium', () => {
     let browser: Browser;
@@ -76,58 +86,250 @@ suite('laminar dev in Chromium', () => {
             { timeout: 30_000 },
         );
 
-    test('the counter repaints and reloads on edits, shows a broken edit as an overlay, and recovers', async () => {
-        const project = teaUiIn(temporary);
-        const { server } = start(project.path(teaUiMain));
-        const page = await browser.newPage();
-        const pageErrors: string[] = [];
-        page.on('pageerror', (error) => pageErrors.push(String(error)));
-        await page.goto(server.url, { waitUntil: 'load' });
-        expect(page.url()).toBe(`${server.url}host/ts-browser/index.html`);
-
-        const plus = page.getByRole('button', { name: '+' });
-        await plus.click();
-        await plus.click();
-        await waitForText(page, 'count: 2 (2 handled)');
-
-        // An edit to the view reloads the page with the new text, and the count starts again.
-        await page.evaluate(() => {
-            (window as unknown as { marker: string }).marker = 'before the edit';
-        });
-        let reloaded = loaded(page);
-        project.edit(teaUiMain, '"count: ', '"total: ');
-        await reloaded;
-        expect(
-            await page.evaluate(() => (window as unknown as { marker?: string }).marker),
-        ).toBeUndefined();
-        await waitForText(page, 'total: 0 (0 handled)');
-
-        // A type error shows the diagnostics in an overlay; the page keeps running.
-        project.edit(teaUiMain, 'model.count}', 'model.count + "x"}');
-        await page.waitForFunction(
-            () => document.querySelector('[data-laminar-dev]') !== null,
-            undefined,
-            {
-                timeout: 30_000,
-            },
+    /** The generation that the page runs, from the session its host and its client share. */
+    async function waitForGeneration(page: Page, generation: number) {
+        const session = await page.evaluateHandle(
+            async () => (await import('/laminar_generated/dev-session.js' as string)).session,
         );
+        await page.waitForFunction(
+            ({ session, generation }) => session.generation === generation,
+            { session, generation },
+            { timeout: 30_000 },
+        );
+    }
+    const waitForOverlay = (page: Page, shown: boolean) =>
+        page.waitForFunction(
+            (wanted) => (document.querySelector('[data-laminar-dev]') !== null) === wanted,
+            shown,
+            { timeout: 30_000 },
+        );
+    const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+
+    /** The counter in a page of its own, at 2, and marked so that a page load shows. */
+    async function counter() {
+        const project = teaUiIn(temporary);
+        const { server, logs } = start(project.path(teaUiMain));
+        const page = await browser.newPage();
+        const errors: string[] = [];
+        page.on('pageerror', (error) => errors.push(String(error)));
+        await page.goto(server.url, { waitUntil: 'load' });
+        await button(page, '+').click();
+        await button(page, '+').click();
+        await waitForText(page, 'count: 2 (2 handled)');
+        await mark(page);
+        return { project, server, logs, page, errors };
+    }
+    const mark = (page: Page) =>
+        page.evaluate(() => void ((window as unknown as { marker: boolean }).marker = true));
+    const isMarked = (page: Page) =>
+        page.evaluate(() => (window as unknown as { marker?: boolean }).marker === true);
+
+    test('an edit of code replaces it without a page load, and keeps the state', async () => {
+        const { project, server, page, errors } = await counter();
+        expect(page.url()).toBe(`${server.url}host/ts-browser/index.html`);
+        // Two edits in one build.
+        project.edit(teaUiMain, '"count: ', '"total: ');
+        project.edit(teaUiMain, 'model.count * 2', 'model.count * 5');
+        await waitForGeneration(page, 2);
+        await button(page, 'x2').click();
+        await waitForText(page, 'total: 10 (3 handled)');
+        expect(await isMarked(page)).toBe(true);
+
+        // Again, from a build that was itself swapped in.
+        project.edit(teaUiMain, '"total: ', '"sum: ');
+        await waitForGeneration(page, 3);
+        await button(page, '-').click();
+        await waitForText(page, 'sum: 9 (4 handled)');
+        expect(await isMarked(page)).toBe(true);
+        expect(errors).toEqual([]);
+        await page.close();
+    });
+
+    test('a broken edit is an overlay over the running page, and fixing it keeps the state', async () => {
+        const { project, page, errors } = await counter();
+        project.edit(teaUiMain, 'model.count}', 'model.count + "x"}');
+        await waitForOverlay(page, true);
         const diagnostics = await overlayText(page);
         expect(diagnostics).toContain('main.lm');
         expect(diagnostics).toContain('Dismiss');
-        await plus.click();
-        await waitForText(page, 'total: 1 (1 handled)');
+        await button(page, '+').click();
+        await waitForText(page, 'count: 3 (3 handled)');
 
-        // Escape dismisses the overlay without reloading the page.
+        // The fix swaps, and takes the overlay away.
+        project.edit(teaUiMain, 'model.count + "x"}', 'model.count + 100}');
+        await waitForOverlay(page, false);
+        await button(page, '+').click();
+        await waitForText(page, 'count: 104 (4 handled)');
+
+        // Escape dismisses the overlay, and the page still follows the next build.
+        project.edit(teaUiMain, 'model.count + 100}', 'model.count + "x"}');
+        await waitForOverlay(page, true);
         await page.keyboard.press('Escape');
         expect(await overlayText(page)).toBeNull();
-
-        // Fixing the edit reloads the page, which is then the new build with no overlay.
-        reloaded = loaded(page);
         project.edit(teaUiMain, 'model.count + "x"}', 'model.count}');
+        await waitForGeneration(page, 3);
+        await button(page, '+').click();
+        await waitForText(page, 'count: 5 (5 handled)');
+        expect(await isMarked(page)).toBe(true);
+        expect(errors).toEqual([]);
+        await page.close();
+    });
+
+    test('a field added to Model, and an edit of the host, reload the page', async () => {
+        const { project, page, errors } = await counter();
+        let reloaded = loaded(page);
+        project.edit('apps/counter/Model.lm', 'handled: Int = 0,', 'handled: Int = 0, n: Int = 5,');
+        project.edit(teaUiMain, 'handled: 0}', 'handled: 0, n: 5}');
+        project.edit(teaUiMain, 'handled: model.handled + 1}', 'handled: model.handled + 1, n: 5}');
+        await reloaded;
+        expect(await isMarked(page)).toBe(false);
+        await waitForText(page, 'count: 0 (0 handled)');
+
+        await mark(page);
+        reloaded = loaded(page);
+        project.edit(
+            'platform/host/ts-browser/dom.ts',
+            'app.start();',
+            'root.title = "edited"; app.start();',
+        );
+        await reloaded;
+        expect(await isMarked(page)).toBe(false);
+        await waitForText(page, 'count: 0 (0 handled)');
+        expect(await page.locator('#app').getAttribute('title')).toBe('edited');
+        expect(errors).toEqual([]);
+        await page.close();
+    });
+
+    test('an edit that overtakes the import of the one before it is what the page ends on', async () => {
+        const { project, logs, page, errors } = await counter();
+        const held = Promise.withResolvers<void>();
+        const release = Promise.withResolvers<void>();
+        await page.route('**/@laminar/gen/2.js', async (route) => {
+            held.resolve();
+            await release.promise;
+            await route.continue();
+        });
+        project.edit(teaUiMain, '"count: ', '"total: ');
+        await held.promise;
+        project.edit(teaUiMain, '"total: ', '"sum: ');
+        await until(() => logs.some((line) => line.startsWith('generation 3 ')));
+        release.resolve();
+        await waitForGeneration(page, 3);
+        await button(page, 'x2').click();
+        await waitForText(page, 'sum: 4 (3 handled)');
+        expect(await isMarked(page)).toBe(true);
+        expect(errors).toEqual([]);
+        await page.close();
+    });
+
+    test('a generation that does not load reloads the page', async () => {
+        const { project, page } = await counter();
+        const logged: string[] = [];
+        page.on('console', (message) => logged.push(message.text()));
+        await page.route('**/@laminar/gen/2.js', (route) => route.abort(), { times: 1 });
+        const reloaded = loaded(page);
+        project.edit(teaUiMain, '"count: ', '"total: ');
         await reloaded;
         await waitForText(page, 'total: 0 (0 handled)');
-        expect(await overlayText(page)).toBeNull();
-        expect(pageErrors).toEqual([]);
+        expect(await isMarked(page)).toBe(false);
+        expect(logged.join('\n')).toContain('Generation 2 did not load');
+        await page.close();
+    });
+
+    test('a host that fails to follow a swap, and to save its state, is reloaded', async () => {
+        const { project, page } = await counter();
+        const logged: string[] = [];
+        page.on('console', (message) => logged.push(message.text()));
+        await page.evaluate(async () => {
+            const { hot } = await import('/laminar_generated/program.js' as string);
+            hot.onSwap(() => {
+                throw new Error('cannot repaint');
+            });
+            hot.preserve(() => {
+                throw new Error('cannot save');
+            });
+        });
+        const reloaded = loaded(page);
+        project.edit(teaUiMain, '"count: ', '"total: ');
+        await reloaded;
+        await waitForText(page, 'total: 0 (0 handled)');
+        expect(await isMarked(page)).toBe(false);
+        expect(logged.join('\n')).toMatch(/cannot repaint[^]*cannot save/);
+        await page.close();
+    });
+
+    test('a page that missed the reload for an edited host reloads at the next message', async () => {
+        const project = teaUiIn(temporary);
+        const { server } = start(project.path(teaUiMain));
+        const page = await browser.newPage();
+        const lost = Promise.withResolvers<void>();
+        let losing = true;
+        await page.routeWebSocket(/@laminar\/socket/, (socket) => {
+            const upstream = socket.connectToServer();
+            upstream.onMessage((message) => {
+                if (losing && JSON.parse(String(message)).kind === 'reload') {
+                    losing = false;
+                    lost.resolve();
+                } else socket.send(message);
+            });
+        });
+        await page.goto(server.url, { waitUntil: 'load' });
+        await waitForText(page, 'count: 0 (0 handled)');
+        await mark(page);
+        project.edit(
+            'platform/host/ts-browser/dom.ts',
+            'app.start();',
+            'root.title = "new"; app.start();',
+        );
+        await lost.promise;
+        expect(await isMarked(page)).toBe(true);
+        const reloaded = loaded(page);
+        project.edit(teaUiMain, '"count: ', '"total: ');
+        await reloaded;
+        await waitForText(page, 'total: 0 (0 handled)');
+        expect(await page.locator('#app').getAttribute('title')).toBe('new');
+        await page.close();
+    });
+
+    test('a page that was loading while the host was edited does not keep the old host', async () => {
+        const project = teaUiIn(temporary);
+        const { server, logs } = start(project.path(teaUiMain));
+        const page = await browser.newPage();
+        const held = Promise.withResolvers<void>();
+        const release = Promise.withResolvers<void>();
+        // The HTML and the host's modules are of generation 1, and the session is of generation 2.
+        // The client starts after that build, so no message about it reaches this page.
+        await page.route(
+            '**/@laminar/client.js*',
+            async (route) => {
+                await release.promise;
+                await route.continue();
+            },
+            { times: 1 },
+        );
+        await page.route(
+            '**/laminar_generated/dev-session.js',
+            async (route) => {
+                held.resolve();
+                await release.promise;
+                await route.continue();
+            },
+            { times: 1 },
+        );
+        await page.goto(server.url, { waitUntil: 'commit' });
+        await held.promise;
+        await page.waitForFunction(
+            () => performance.getEntriesByName(new URL('dom.js', location.href).href).length > 0,
+        );
+        project.edit(
+            'platform/host/ts-browser/dom.ts',
+            'app.start();',
+            'root.title = "new"; app.start();',
+        );
+        await until(() => logs.some((line) => line.startsWith('generation 2 ')));
+        release.resolve();
+        await page.waitForFunction(() => document.getElementById('app')?.title === 'new');
+        await waitForText(page, 'count: 0 (0 handled)');
         await page.close();
     });
 
@@ -144,6 +346,13 @@ suite('laminar dev in Chromium', () => {
                 ),
             undefined,
             { timeout: 30_000 },
+        );
+        // It runs from the start for each build.
+        const reloaded = loaded(page);
+        writeFileSync(file, 'Console.print("hello again")\n');
+        await reloaded;
+        await page.waitForFunction(() =>
+            document.getElementById('output')?.textContent?.includes('hello again'),
         );
         await page.close();
     });

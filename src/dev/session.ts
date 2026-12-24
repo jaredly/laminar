@@ -3,12 +3,14 @@
  * application into the files a page loads, again and again. It knows about neither HTTP nor the
  * browser; `watch.ts` calls it when something it read has changed.
  */
+import { randomUUID } from 'node:crypto';
 import { readFileSync, realpathSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
 import { missingHostModules } from '../backends/ts/assembly.ts';
 import { tsHostAdapterFiles, tsProgramFiles } from '../backends/ts/boundary.ts';
+import { runtimeSupportFiles } from '../backends/ts/build.ts';
 import { joinRelative } from '../boundary/assemble/path.ts';
-import { canonicalJson, type ValidatedBoundary } from '../boundary/index.ts';
+import { canonicalJson, isReferenceAbi, type ValidatedBoundary } from '../boundary/index.ts';
 import { hostInterpreterSource } from '../boundary-targets.ts';
 import type { CompileSession } from '../cache-types.ts';
 import { COMPILER_VERSION } from '../compiler-version.ts';
@@ -26,7 +28,9 @@ import {
 } from '../platform-project.ts';
 import { SourceRegistry } from '../sources.ts';
 import { stableHash, stableHashBytes } from '../stable-hash.ts';
+import { emitGeneration, facadeFiles, generationPath, sessionFile } from './facade.ts';
 import { BuildInputs, type Input } from './inputs.ts';
+import { swapKey } from './swap-key.ts';
 
 export type ServedFile = { readonly type: string; readonly body: string | Uint8Array };
 
@@ -44,6 +48,15 @@ export type DevBuild = {
     readonly entry: string;
     /** `program` if nothing but Laminar code differs from the last good build. */
     readonly scope: 'program' | 'all';
+    /**
+     * A page of one build can swap to another if the two have the same key, however many builds lie
+     * between them. It covers the values a host can hold (`swap-key.ts`) and also everything that
+     * is not Laminar code, which a swap does not replace. Absent if the program has no generations
+     * (ABI 1 and 2), so that a page must reload for each build.
+     */
+    readonly swapKey?: string;
+    /** Why no other build has this `swapKey`, if the program is one the key does not understand. */
+    readonly unswappable?: string;
     readonly project: PreparedPlatformProject;
     readonly boundary: ValidatedBoundary;
 };
@@ -66,21 +79,6 @@ export type DevSessionOptions = {
 };
 
 type SourceFile = { readonly path: string; readonly text: string };
-
-/**
- * The generated program, with the modules it and its host import. The page's program is the
- * product's for now, so a new build needs a new page.
- */
-function programFiles(
-    boundary: ValidatedBoundary,
-    project: PreparedPlatformProject,
-): readonly SourceFile[] {
-    return tsProgramFiles(boundary, {
-        // As `build` without `--optimize`.
-        optimization: { optimize: false },
-        optimizationMemo: project.moduleOptions.optimization,
-    });
-}
 
 const decoder = new TextDecoder();
 const isScript = (path: string) => /\.[mc]?tsx?$/.test(path) && !/\.d\.[mc]?ts$/.test(path);
@@ -124,7 +122,20 @@ function stripTypes({ path, text }: SourceFile): string {
     }
 }
 
+const script = (body: string): ServedFile => ({ type: 'text/javascript;charset=utf-8', body });
+
+let facade: ReadonlyMap<string, ServedFile> | undefined;
+/** The modules that are the same for every page with generations, made once. */
+const servedFacade = () =>
+    (facade ??= new Map(
+        facadeFiles()
+            .filter(({ path }) => isScript(path))
+            .map((source) => [compiledPath(source.path), script(stripTypes(source))]),
+    ));
+
 export class DevSession {
+    /** Tells this session's generations from those of another, which count from 1 as well. */
+    readonly id: string = randomUUID();
     readonly #options: DevSessionOptions;
     readonly #session: CompileSession;
     #inputs = new BuildInputs();
@@ -193,19 +204,77 @@ export class DevSession {
         });
         const boundary = validateProject(project);
         const host = this.#hostFiles(project, boundary, reads);
-        const files = new Map(host.files);
-        for (const source of [
-            ...programFiles(boundary, project),
-            ...schemaArtifactFiles(project.profile, project.resolvedSchemas),
-            ...tsHostAdapterFiles(boundary, hostInterpreterSource),
-        ])
-            files.set(compiledPath(source.path), this.#script(source));
-
         const { page, entry, surroundings } = host;
+        const generation = (this.#last?.generation ?? 0) + 1;
+        const program = this.#programFiles(project, boundary, generation, surroundings);
+        const files = new Map([...host.files, ...program.files]);
+        const { swapKey, unswappable } = program;
+
         const scope = this.#last && surroundings === this.#surroundings ? 'program' : 'all';
         this.#surroundings = surroundings;
-        const generation = (this.#last?.generation ?? 0) + 1;
-        return (this.#last = { generation, files, page, entry, scope, project, boundary });
+        return (this.#last = {
+            generation,
+            files,
+            page,
+            entry,
+            scope,
+            swapKey,
+            unswappable,
+            project,
+            boundary,
+        });
+    }
+
+    /** The generated program, with the modules it and its host import. */
+    #programFiles(
+        project: PreparedPlatformProject,
+        boundary: ValidatedBoundary,
+        generation: number,
+        surroundings: string,
+    ): Pick<DevBuild, 'files' | 'swapKey' | 'unswappable'> {
+        const options = {
+            // As `build` without `--optimize`.
+            optimization: { optimize: false },
+            optimizationMemo: project.moduleOptions.optimization,
+        };
+        const schemas = schemaArtifactFiles(project.profile, project.resolvedSchemas);
+        const served = (sources: readonly SourceFile[]) =>
+            sources.map((source) => [compiledPath(source.path), this.#script(source)] as const);
+        if (!isReferenceAbi(boundary.abiVersion))
+            return { files: new Map(served([...tsProgramFiles(boundary, options), ...schemas])) };
+
+        const { program, bindings, suspending } = emitGeneration(boundary, options);
+        const perBuild: SourceFile[] = [
+            { path: 'laminar_generated/bindings.ts', text: bindings! },
+            ...schemas,
+            ...tsHostAdapterFiles(boundary, hostInterpreterSource),
+        ];
+        const support = Object.entries(runtimeSupportFiles()).map(([name, text]) => ({
+            path: `laminar_generated/${name}`,
+            text,
+        }));
+        let key: string;
+        let unswappable: string | undefined;
+        try {
+            const values = swapKey({ boundary, suspending, files: [...support, ...perBuild] });
+            key = stableHash(canonicalJson({ values, surroundings }));
+        } catch (error) {
+            unswappable = error instanceof Error ? error.message : String(error);
+            key = `generation-${generation}`;
+        }
+        const session = sessionFile({ server: this.id, generation, swapKey: key });
+        const files = new Map([
+            ...servedFacade(),
+            ...served(perBuild),
+            // By one name for all generations, so that only the last one's text is remembered.
+            [
+                compiledPath(generationPath(generation)),
+                this.#script({ path: 'laminar_generated/program.ts', text: program }),
+            ] as const,
+            // Plain JavaScript as it is.
+            [compiledPath(session.path), script(session.text)] as const,
+        ]);
+        return { files, swapKey: key, unswappable };
     }
 
     /** The files that are not made from Laminar code, and a hash of all that they depend on. */
@@ -269,6 +338,6 @@ export class DevSession {
             stripped = { text: source.text, code: stripTypes(source) };
             this.#stripped.set(source.path, stripped);
         }
-        return { type: 'text/javascript;charset=utf-8', body: stripped.code };
+        return script(stripped.code);
     }
 }

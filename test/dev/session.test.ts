@@ -17,6 +17,7 @@ import {
     Project,
     bad,
     good,
+    programText,
     servedText,
     sharedSession,
     ledgerIn,
@@ -38,22 +39,27 @@ const open = (project: Project, options: Partial<DevSessionOptions> = {}) =>
 const PROGRAM = 'laminar_generated/program.js';
 
 describe('a build', () => {
-    it('serves the modules of a product, without types, at the paths of its dist/', async () => {
+    it('serves the modules of a product, with the facade as its program, at the paths of its dist/', async () => {
         const build = good(
             new DevSession({ file: teaUiIn(temporary).path(teaUiMain), session: cache }).rebuild(),
         );
         expect(build.generation).toBe(1);
         expect(build.scope).toBe('all');
-        expect(build.page).toBeUndefined();
+        expect(build.page).toBe('host/ts-browser/index.html');
         expect(build.entry).toBe('host/ts-browser/index.js');
         expect([...build.files.keys()].sort()).toEqual([
+            '@laminar/gen/1.js',
             'host/ts-browser/dom.js',
+            'host/ts-browser/index.html',
             'host/ts-browser/index.js',
             'host/ts-browser/vdom.js',
             'host/ts-browser/view.js',
             'laminar_generated/bindings.js',
+            'laminar_generated/dev-session.js',
             'laminar_generated/errors.js',
+            'laminar_generated/hot-runtime.js',
             PROGRAM,
+            'laminar_generated/runtime.js',
             'laminar_generated/schema/model.js',
             'laminar_generated/schema/msg.js',
         ]);
@@ -64,6 +70,7 @@ describe('a build', () => {
         for (const path of build.files.keys()) {
             const code = servedText(build, path);
             out.write(path, code);
+            if (!path.endsWith('.js')) continue;
             for (const { path: target } of new Bun.Transpiler({ loader: 'js' }).scanImports(code))
                 expect([...build.files.keys()]).toContain(join(dirname(path), target));
         }
@@ -71,6 +78,9 @@ describe('a build', () => {
         const program = (await import(out.path(PROGRAM))).createProgram({});
         const step = program.platformStart();
         expect(JSON.stringify(step)).toContain('count: 0 (0 handled)');
+        const { session } = await import(out.path('laminar_generated/dev-session.js'));
+        const { swapKey } = build;
+        expect(session).toMatchObject({ server: expect.any(String), generation: 1, swapKey });
     });
 
     it('does as little again as it can, and says whether only Laminar code changed', () => {
@@ -81,8 +91,8 @@ describe('a build', () => {
         const second = good(session.rebuild());
         expect(second.generation).toBe(2);
         expect(second.scope).toBe('program');
-        expect(servedText(second, PROGRAM)).toContain(' OVER ');
-        expect(servedText(first, PROGRAM)).not.toContain(' OVER ');
+        expect(programText(second)).toContain(' OVER ');
+        expect(programText(first)).not.toContain(' OVER ');
         expect(session.last).toBe(second);
 
         // The platform's own Laminar code is no different, its contract included.
@@ -115,6 +125,62 @@ describe('a build', () => {
         bad(session.rebuild());
         project.edit(ledgerMain, ' over ${1 + "x"} $', ' over $');
         expect(good(session.rebuild())).toMatchObject({ generation: 2, scope: 'all' });
+    });
+});
+
+describe('the swap key', () => {
+    it('is kept by edits of code, and by nothing that a swap would leave out', () => {
+        const project = ledgerIn(temporary);
+        const session = open(project);
+        const keyAfter = (edit: () => void): string => {
+            edit();
+            const { swapKey, unswappable } = good(session.rebuild());
+            expect(unswappable).toBeUndefined();
+            return swapKey!;
+        };
+        const key = keyAfter(() => {});
+        expect(keyAfter(() => project.edit(ledgerMain, ' over $', ' OVER $'))).toBe(key);
+
+        // The host, and then the host as it was.
+        const host = 'platform/host/ts-browser/host.ts';
+        const text = project.read(host);
+        const hostKey = keyAfter(() => project.write(host, `${text}\nexport const added = 1;\n`));
+        expect(hostKey).not.toBe(key);
+        expect(keyAfter(() => project.edit(ledgerMain, ' OVER $', ' Over $'))).toBe(hostKey);
+        expect(keyAfter(() => project.write(host, text))).toBe(key);
+
+        // A type that the host holds.
+        const state = keyAfter(() =>
+            project.edit('apps/ledger/State.lm', 'State := {', 'State := { extra: Int = 5,'),
+        );
+        expect(state).not.toBe(key);
+    });
+
+    it('is new for every build of a program that it does not understand', () => {
+        const session = open(ledgerIn(temporary), {
+            prepare: (request) => {
+                const project = prepareProject(request);
+                const validate = () => {
+                    const validated = project.validate();
+                    if (!validated.ok) return validated;
+                    const { program } = validated.value;
+                    // The key looks for the types that a signature names; printing does not.
+                    const value = {
+                        ...validated.value,
+                        program: { ...program, nominalTypes: [] },
+                    };
+                    return { ...validated, value };
+                };
+                return { ...project, validate };
+            },
+        });
+        const first = good(session.rebuild());
+        const second = good(session.rebuild());
+        expect(first.unswappable).toContain('The layout of the type');
+        expect(second.unswappable).toBe(first.unswappable);
+        expect(first.swapKey).toBeString();
+        expect(second.swapKey).toBeString();
+        expect(second.swapKey).not.toBe(first.swapKey);
     });
 });
 
@@ -269,10 +335,10 @@ describe('inputs', () => {
             },
         });
         const build = good(session.rebuild());
-        expect(servedText(build, PROGRAM)).not.toContain(' OVER ');
+        expect(programText(build)).not.toContain(' OVER ');
         expect(session.stale()).toBe(true);
         during = () => {};
-        expect(servedText(good(session.rebuild()), PROGRAM)).toContain(' OVER ');
+        expect(programText(good(session.rebuild()))).toContain(' OVER ');
         expect(session.stale()).toBe(false);
     });
 });
@@ -332,12 +398,15 @@ it('builds a program of the default platform, which has a page', () => {
     const build = good(session.rebuild());
     expect(build.page).toBe('host/ts-browser/index.html');
     expect(build.files.has(build.entry)).toBe(true);
-    expect(servedText(build, PROGRAM)).toContain('hi there');
+    // It is of ABI 1, which has no generations.
+    expect(build.swapKey).toBeUndefined();
+    expect([...build.files.keys()].filter((path) => /@laminar|dev-session/.test(path))).toEqual([]);
+    expect(programText(build)).toContain('hi there');
     project.edit('Greeting.lm', 'hi there', 'goodbye');
     expect(session.stale()).toBe(true);
     const next = good(session.rebuild());
     expect(next.scope).toBe('program');
-    expect(servedText(next, PROGRAM)).toContain('goodbye');
+    expect(programText(next)).toContain('goodbye');
 });
 
 it('builds an application whose packages a lockfile mounts', async () => {
@@ -385,7 +454,7 @@ it('builds an application whose packages a lockfile mounts', async () => {
     await installProject(project.path('locked'), options);
     expect(session.stale()).toBe(true);
     const build = good(session.rebuild());
-    expect(servedText(build, PROGRAM)).toContain('total');
+    expect(programText(build)).toContain('total');
     expect(build.files.has(build.entry)).toBe(true);
     project.edit('locked/main.lm', '{state.name}: $', '{state.name} = $');
     expect(session.stale()).toBe(true);

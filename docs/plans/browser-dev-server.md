@@ -54,7 +54,9 @@ hashes:
 - the full declared layout of every nominal type reachable from an export or operation signature,
   **including opaque types** and types inside function types and error payloads;
 - whether the program was emitted in suspending mode, which changes how a held closure is called;
-- the text of the generated files a host imports (`bindings`, `schema/*`, `host-adapter`, `errors`).
+- the text of the generated files a host imports (`bindings`, `schema/*`, `host-adapter`, `errors`);
+- everything that is not Laminar code (host files, page, manifest). A swap does not replace these, so a
+  page that is behind an edit of them must reload, even if it missed the message that said so.
 
 Private helpers can change signature, appear or disappear freely. This is more permissive than the
 playground's TypeScript engine, where any changed or removed definition asks for a restart.
@@ -108,14 +110,16 @@ Neither existing fingerprint can be the key alone; I tested both:
 | `/<host module>/*.js` | the platform's host TypeScript, stripped |
 | `/laminar_generated/program.js` | the facade: `createProgram`, `hot`, and the runtime's re-exports |
 | `/laminar_generated/{bindings,errors,host-adapter,schema/*}.js` | generated, stripped |
-| `/@laminar/gen/<n>.js` | generation `n`; immutable |
+| `/laminar_generated/dev-session.js` | the page's session, naming the generation it starts with |
+| `/@laminar/gen/<n>.js` | generation `n`; the last eight are kept |
 | `/@laminar/client.js` | socket, swap or reload, overlay; injected into the page |
 
 Server messages. Nothing is sent by the page beyond opening the socket.
 
 ```ts
 type DevMessage =
-    | { kind: 'hello' | 'update'; server: string; generation: number; swapKey: string }
+    // No swap key: a program that only reloads.
+    | { kind: 'hello' | 'update'; server: string; generation: number; swapKey?: string }
     | { kind: 'reload'; reason: string }
     | { kind: 'error'; diagnostics: string };
 ```
@@ -212,7 +216,7 @@ diagnostics, and keeps the last good build.
     reached only through a function type, to an error payload; a changed export or hosted operation;
     a program that starts using tasks.
 
-### 5. Generations and the facade (complex)
+### 5. Generations and the facade (complex) — done
 
 - Emitter: a reference-interface option that makes `createProgram` accept a runtime instead of creating
   one, and imports the runtime module instead of inlining it. Extend `reference` in
@@ -229,7 +233,6 @@ diagnostics, and keeps the last good build.
 - Tests without a browser: the prototype above; two instances; a held closure from an old generation;
   hosted operations still bound; an old `Vector` and an old `LaminarThrow` recognised by new code; a
   generation that fails to instantiate.
-- Landed: the emitter, `hot`, and the facade (`src/dev/facade.ts`, `src/dev/hot-runtime.ts`). The wiring into the session, server and client remains.
 
 ### 6. tea-ui repaints on a swap (simple)
 

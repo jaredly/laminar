@@ -71,3 +71,10 @@ export function servedText(build: DevBuild, path: string): string {
     if (body === undefined) throw new Error(`${path} is not served`);
     return typeof body === 'string' ? body : new TextDecoder().decode(body);
 }
+
+/** The program itself: a generation behind the facade, or a product's module if it has none. */
+export const programPath = (build: DevBuild): string =>
+    build.swapKey === undefined
+        ? 'laminar_generated/program.js'
+        : `@laminar/gen/${build.generation}.js`;
+export const programText = (build: DevBuild): string => servedText(build, programPath(build));

@@ -5,12 +5,21 @@ import { afterAll, afterEach, describe, expect, it, setDefaultTimeout } from 'bu
 import { randomBytes } from 'node:crypto';
 import http from 'node:http';
 import { rmSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { CompileError } from '@/src/frontend.ts';
 import { DevSession } from '@/src/dev/session.ts';
 import { injectClient, startDevServer, type DevServer } from '@/src/dev/server.ts';
 import type { DevMessage } from '@/src/dev/protocol.ts';
 import type { DevBuild } from '@/src/dev/session.ts';
-import { sharedSession, teaUiIn, teaUiMain, temporaryDirectory } from './helpers.ts';
+import {
+    Project,
+    ledgerIn,
+    ledgerMain,
+    sharedSession,
+    teaUiIn,
+    teaUiMain,
+    temporaryDirectory,
+} from './helpers.ts';
 
 setDefaultTimeout(120_000);
 
@@ -25,17 +34,28 @@ afterEach(async () => {
 afterAll(() => rmSync(temporary, { recursive: true, force: true }));
 
 const PAGE = 'host/ts-browser/index.html';
+const PAGE_SOURCE = `platform/${PAGE}`;
 // The URL in the page is an attribute, so its `&` is written `&amp;`.
-const CLIENT = /\/@laminar\/client\.js\?server=([0-9a-f-]+)&(?:amp;)?generation=(\d+)/;
+const CLIENT =
+    /\/@laminar\/client\.js\?server=([0-9a-f-]+)&(?:amp;)?generation=(\d+)(?:&(?:amp;)?swapKey=(\w+))?"/;
 
 /** A copy of tea-ui (fresh unless given), served on a free port unless another is asked for. */
 function serve(
     project = teaUiIn(temporary),
-    options: { port?: number; verify?: (build: DevBuild) => void } = { port: 0 },
+    options: {
+        port?: number;
+        verify?: (build: DevBuild) => void;
+        file?: string;
+        page?: string;
+    } = { port: 0 },
 ) {
     const logs: string[] = [];
     const server = startDevServer({
-        session: new DevSession({ file: project.path(teaUiMain), session: cache }),
+        session: new DevSession({
+            file: project.path(options.file ?? teaUiMain),
+            page: options.page,
+            session: cache,
+        }),
         port: options.port,
         verify: options.verify,
         log: (line) => logs.push(line),
@@ -217,14 +237,18 @@ describe('the page', () => {
         const graph = await moduleGraph(base, `/${PAGE}`);
         const paths = [...graph.keys()].map((url) => new URL(url).pathname).sort();
         expect(paths).toEqual([
+            '/@laminar/gen/1.js',
             '/host/ts-browser/dom.js',
             `/${PAGE}`,
             '/host/ts-browser/index.js',
             '/host/ts-browser/vdom.js',
             '/host/ts-browser/view.js',
             '/laminar_generated/bindings.js',
+            '/laminar_generated/dev-session.js',
             '/laminar_generated/errors.js',
+            '/laminar_generated/hot-runtime.js',
             '/laminar_generated/program.js',
+            '/laminar_generated/runtime.js',
             '/laminar_generated/schema/model.js',
         ]);
         for (const [url, type] of graph)
@@ -278,32 +302,37 @@ describe('the paths it refuses', () => {
 });
 
 describe('the socket', () => {
-    it('says hello with the server id and generation the page was given', async () => {
+    it('says hello with the server id, generation and swap key the page was given', async () => {
         const { server, base } = serve();
         const html = await (await fetch(`${base}/${PAGE}`)).text();
-        const [, id, generation] = html.match(CLIENT)!;
+        const [, id, generation, swapKey] = html.match(CLIENT)!;
         const socket = socketTo(server.port);
         const hello = await socket.next((m) => m.kind === 'hello', 'hello');
         expect(hello).toEqual({
             kind: 'hello',
             server: id,
             generation: Number(generation),
-            swapKey: '',
+            swapKey,
         });
         expect(generation).toBe('1');
+        expect(swapKey).toBeString();
+        // The program's own session says the same.
+        const session = await (await fetch(`${base}/laminar_generated/dev-session.js`)).text();
+        for (const text of [id, swapKey]) expect(session).toContain(`"${text}"`);
     });
 
-    it('reloads each page on an edit, and reports a broken edit while the last good build still serves', async () => {
+    it('updates each page on an edit of code, and reports a broken edit while the last good build still serves', async () => {
         const { project, server, base, logs } = serve();
         const socket = socketTo(server.port);
-        await socket.next((m) => m.kind === 'hello', 'hello');
+        const hello = await socket.next((m) => m.kind === 'hello', 'hello');
+        const update = (generation: number) =>
+            ({ ...hello, kind: 'update', generation }) as DevMessage;
 
         project.edit(teaUiMain, '"count: ', '"total: ');
-        const reload = await socket.next((m) => m.kind === 'reload', 'a reload');
-        expect(reload).toMatchObject({ kind: 'reload' });
+        expect(await socket.next(() => true, 'an update')).toEqual(update(2));
         const page = await (await fetch(`${base}/${PAGE}`)).text();
         expect(page.match(CLIENT)![2]).toBe('2');
-        expect(logs.some((line) => /generation 2 in \d+ ms/.test(line))).toBe(true);
+        expect(logs.some((line) => /generation 2 in \d+ ms, swapping$/.test(line))).toBe(true);
 
         project.edit(teaUiMain, 'model.count}', 'model.count + "x"}');
         const error = await socket.next((m) => m.kind === 'error', 'an error');
@@ -314,9 +343,9 @@ describe('the socket', () => {
         expect(still.match(CLIENT)![2]).toBe('2');
 
         project.edit(teaUiMain, 'model.count + "x"}', 'model.count}');
-        expect(
-            await socket.next((m) => m.kind === 'reload', 'a reload after the fix'),
-        ).toMatchObject({ kind: 'reload', reason: 'build recovered' });
+        expect(await socket.next((m) => m.kind !== 'error', 'an update after the fix')).toEqual(
+            update(3),
+        );
         const fixed = await (await fetch(`${base}/${PAGE}`)).text();
         expect(fixed.match(CLIENT)![2]).toBe('3');
     });
@@ -332,8 +361,11 @@ describe('the socket', () => {
         await socket.next((m) => m.kind === 'hello', 'hello');
 
         project.edit(teaUiMain, '"count: ', '"total: ');
-        await socket.next((m) => m.kind === 'reload', 'a reload for generation 2');
-        const accepted = await (await fetch(`${base}/laminar_generated/program.js`)).text();
+        await socket.next((m) => m.kind === 'update', 'generation 2');
+        const session = () =>
+            fetch(`${base}/laminar_generated/dev-session.js`).then((r) => r.text());
+        const accepted = await session();
+        expect(accepted).toContain('gen/2.js');
 
         project.edit(teaUiMain, '"total: ', '"sum: ');
         const refused = await socket.next((m) => m.kind === 'error', 'the refusal');
@@ -342,13 +374,14 @@ describe('the socket', () => {
         // is the one that was accepted.
         const page = await (await fetch(`${base}/${PAGE}`)).text();
         expect(page.match(CLIENT)![2]).toBe('2');
-        expect(await (await fetch(`${base}/laminar_generated/program.js`)).text()).toBe(accepted);
+        expect(await session()).toBe(accepted);
+        expect((await fetch(`${base}/@laminar/gen/3.js`)).status).toBe(404);
         expect(await fetch(`${base}/`, { redirect: 'manual' }).then((r) => r.status)).toBe(302);
 
         project.edit(teaUiMain, '"sum: ', '"fixed: ');
         expect(
-            await socket.next((m) => m.kind === 'reload', 'a reload after the fix'),
-        ).toMatchObject({ kind: 'reload' });
+            await socket.next((m) => m.kind !== 'error', 'an update after the fix'),
+        ).toMatchObject({ kind: 'update', generation: 4 });
         const fixed = await (await fetch(`${base}/${PAGE}`)).text();
         expect(fixed.match(CLIENT)![2]).toBe('4');
     });
@@ -377,6 +410,90 @@ describe('the socket', () => {
             kind: 'reload',
         });
         expect(await fetch(`${base}/`, { redirect: 'manual' }).then((r) => r.status)).toBe(302);
+    });
+
+    it('reloads each page when the host or a type it holds changes, and says so', async () => {
+        const { project, server, logs } = serve();
+        const socket = socketTo(server.port);
+        const next = () => socket.next(() => true, 'a message');
+        const hello = await next();
+        const helloNow = () => socketTo(server.port).next((m) => m.kind === 'hello', 'hello');
+
+        project.edit('apps/counter/Model.lm', 'handled: Int = 0,', 'handled: Int = 0, n: Int = 5,');
+        // The constructor needs the field, so this and the next edit are one build.
+        project.edit(teaUiMain, 'handled: 0}', 'handled: 0, n: 5}');
+        project.edit(teaUiMain, 'handled: model.handled + 1}', 'handled: model.handled + 1, n: 5}');
+        const types = 'the types that the host sees changed';
+        expect(await next()).toEqual({ kind: 'reload', reason: types });
+        expect(logs.at(-1)).toMatch(/^generation 2 in \d+ ms, reloading, since the types/);
+        const second = await helloNow();
+        expect(second).toMatchObject({ kind: 'hello', generation: 2 });
+        const key = (message: DevMessage) => (message as { swapKey?: string }).swapKey;
+        expect(key(second)).not.toBe(key(hello));
+
+        const dom = 'platform/host/ts-browser/dom.ts';
+        const text = project.read(dom);
+        const host = 'the host, the page or the platform changed';
+        project.write(dom, `${text}\nexport const added = 1;\n`);
+        expect(await next()).toEqual({ kind: 'reload', reason: host });
+        // A page that missed that message is told of a key that is not its own, from now on.
+        project.edit(teaUiMain, '"count: ', '"total: ');
+        const update = await next();
+        expect(update).toMatchObject({ kind: 'update', generation: 4 });
+        expect(key(update)).not.toBe(key(second));
+        expect(await helloNow()).toEqual({ ...update, kind: 'hello' } as DevMessage);
+
+        project.edit(PAGE_SOURCE, '<title>Counter', '<title>The counter');
+        expect(await next()).toEqual({ kind: 'reload', reason: host });
+    });
+
+    it('always reloads a program without generations', async () => {
+        const project = new Project(dirname(teaUiIn(temporary).path('hello/x')));
+        project.write('hello.lm', 'Console.print("one")\n');
+        const { server, base } = serve(project, { port: 0, file: 'hello.lm' });
+        const page = await (await fetch(base)).text();
+        const [, , generation, swapKey] = page.match(CLIENT)!;
+        expect(generation).toBe('1');
+        expect(swapKey).toBeUndefined();
+        const socket = socketTo(server.port);
+        const hello = await socket.next((m) => m.kind === 'hello', 'hello');
+        expect(Object.keys(hello).sort()).toEqual(['generation', 'kind', 'server']);
+        expect((await fetch(`${base}/laminar_generated/dev-session.js`)).status).toBe(404);
+        for (const [from, to] of [
+            ['one', 'two'],
+            ['two', 'three'],
+        ] as const) {
+            project.edit('hello.lm', from, to);
+            const message = await socket.next(() => true, 'a message');
+            expect(message).toMatchObject({ kind: 'reload' });
+        }
+    });
+
+    it('serves the last eight generations, for a page that is just behind', async () => {
+        const project = ledgerIn(temporary);
+        project.write('page.html', '<!doctype html>\n<p>ledger</p>\n');
+        const page = project.path('page.html');
+        const { server, base } = serve(project, { port: 0, file: ledgerMain, page });
+        const socket = socketTo(server.port);
+        const first = await (await fetch(`${base}/@laminar/gen/1.js`)).text();
+        const status = async (n: number) => (await fetch(`${base}/@laminar/gen/${n}.js`)).status;
+        let at = ' over $';
+        for (let generation = 2; generation <= 9; generation++) {
+            if (generation === 9)
+                expect(await (await fetch(`${base}/@laminar/gen/1.js`)).text()).toBe(first);
+            const next = ` over ${generation} $`;
+            project.edit(ledgerMain, at, next);
+            at = next;
+            await socket.next(
+                (m) => m.kind === 'update' && m.generation === generation,
+                `generation ${generation}`,
+            );
+        }
+        expect([await status(1), await status(2), await status(9)]).toEqual([404, 200, 200]);
+        expect(await status(10)).toBe(404);
+        const newest = await fetch(`${base}/@laminar/gen/9.js`);
+        expect(newest.headers.get('cache-control')).toBe('no-store');
+        expect(newest.headers.get('content-type')).toStartWith('text/javascript');
     });
 
     it('closes its sockets and stops listening on close', async () => {

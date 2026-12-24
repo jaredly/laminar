@@ -1,11 +1,11 @@
-// The HTTP and WebSocket server of `laminar dev` (docs/plans/browser-dev-server.md, phase 3). It
-// serves the files of the session's last good build from memory, injects the page's client, and
-// tells each page about every build. Each successful rebuild reloads the page; swapping comes later.
-import { randomUUID } from 'node:crypto';
+// The HTTP and WebSocket server of `laminar dev` (docs/plans/browser-dev-server.md). It serves the
+// files of the session's last good build from memory, injects the page's client, and tells each page
+// about every build. The client decides from that whether its page swaps or reloads.
 import { readFileSync } from 'node:fs';
 import { CompileError } from '../frontend.ts';
-import type { DevMessage } from './protocol.ts';
-import type { DevBuild, DevResult, DevSession } from './session.ts';
+import { generationPath } from './facade.ts';
+import type { BuildId, DevMessage } from './protocol.ts';
+import type { DevBuild, DevResult, DevSession, ServedFile } from './session.ts';
 import { watch } from './watch.ts';
 
 export const DEFAULT_PORT = 5180;
@@ -14,6 +14,8 @@ const PORTS_TRIED = 20;
 const HOST = '127.0.0.1';
 const CLIENT_PATH = '/@laminar/client.js';
 const SOCKET_PATH = '/@laminar/socket';
+/** How many generations are served, for a page that asks for one just as the next is built. */
+const GENERATIONS_KEPT = 8;
 
 export type DevServerOptions = {
     session: DevSession;
@@ -108,13 +110,23 @@ function bind(
     );
 }
 
+/** Why the pages of `previous` cannot swap to `next`, or `undefined` if they can. */
+function reloadReason(previous: DevBuild | undefined, next: DevBuild): string | undefined {
+    if (!previous) return 'this is the first good build';
+    if (next.swapKey === undefined) return 'a program of this platform runs from the start';
+    if (next.swapKey === previous.swapKey) return undefined;
+    const unknown = next.unswappable ?? previous.unswappable;
+    if (unknown) return `it is not known what a page may keep: ${unknown}`;
+    if (next.scope === 'all') return 'the host, the page or the platform changed';
+    return 'the types that the host sees changed';
+}
+
 /**
  * Builds the session once, checks that build, binds a port and starts serving. The first build may
  * fail: the server then serves a page with only the client, which recovers when a build succeeds.
  */
 export function startDevServer(options: DevServerOptions): DevServer {
     const { session, log = (line: string) => console.log(line) } = options;
-    const id = randomUUID();
     const sockets = new Set<Socket>();
     /** The diagnostics of the last attempt, if it failed. */
     let failure: string | undefined;
@@ -123,12 +135,22 @@ export function startDevServer(options: DevServerOptions): DevServer {
      * that `verify` refused, so it is not used for serving.
      */
     let accepted: DevBuild | undefined;
+    /** The modules of the last accepted generations by their paths, oldest first. */
+    const generations = new Map<string, ServedFile>();
+    const accept = (build: DevBuild) => {
+        accepted = build;
+        const path = generationPath(build.generation).replace(/\.ts$/, '.js');
+        const module = build.files.get(path);
+        if (module) generations.set(path, module);
+        if (generations.size > GENERATIONS_KEPT)
+            generations.delete(generations.keys().next().value!);
+    };
 
     const first = session.rebuild();
     if (first.ok) {
         // Nothing is bound yet, so a refused first build leaves nothing running.
         options.verify?.(first.build);
-        accepted = first.build;
+        accept(first.build);
         log(`built generation ${first.build.generation}`);
     } else {
         failure = first.diagnostics;
@@ -136,8 +158,17 @@ export function startDevServer(options: DevServerOptions): DevServer {
         log(first.diagnostics);
     }
 
-    const generation = () => accepted?.generation ?? 0;
-    const clientUrl = () => `${CLIENT_PATH}?server=${id}&generation=${generation()}`;
+    /** What the pages are told of the build that is served, and what a page is served with. */
+    const current = (): BuildId => ({
+        server: session.id,
+        generation: accepted?.generation ?? 0,
+        swapKey: accepted?.swapKey,
+    });
+    const clientUrl = () => {
+        const { server, generation, swapKey } = current();
+        const query = `server=${server}&generation=${generation}`;
+        return `${CLIENT_PATH}?${query}${swapKey === undefined ? '' : `&swapKey=${swapKey}`}`;
+    };
     const send = (socket: Socket, message: DevMessage) => socket.send(JSON.stringify(message));
     const broadcast = (message: DevMessage) => {
         for (const socket of sockets) send(socket, message);
@@ -197,14 +228,15 @@ export function startDevServer(options: DevServerOptions): DevServer {
         if (url.pathname === CLIENT_PATH)
             return page(clientScript(), 'text/javascript;charset=utf-8');
 
-        // Only the files of the last accepted build, by the decoded path; nothing is read from disk.
+        // Only the files of the last accepted build and a few generations before it, by the decoded
+        // path; nothing is read from disk.
         let key: string;
         try {
             key = decodeURIComponent(url.pathname).slice(1);
         } catch {
             return notFound();
         }
-        const file = build?.files.get(key);
+        const file = build?.files.get(key) ?? generations.get(key);
         if (!file) return notFound();
         if (key === build!.page) {
             const html =
@@ -220,12 +252,7 @@ export function startDevServer(options: DevServerOptions): DevServer {
             websocket: {
                 open(socket) {
                     sockets.add(socket);
-                    send(socket, {
-                        kind: 'hello',
-                        server: id,
-                        generation: generation(),
-                        swapKey: '',
-                    });
+                    send(socket, { kind: 'hello', ...current() });
                     if (failure !== undefined)
                         send(socket, { kind: 'error', diagnostics: failure });
                 },
@@ -264,11 +291,13 @@ export function startDevServer(options: DevServerOptions): DevServer {
             broadcast({ kind: 'error', diagnostics: refused });
             return;
         }
-        accepted = result.build;
-        const recovered = failure !== undefined;
+        const reason = reloadReason(accepted, result.build);
+        accept(result.build);
         failure = undefined;
-        log(`generation ${result.build.generation} in ${ms} ms`);
-        broadcast({ kind: 'reload', reason: recovered ? 'build recovered' : 'source changed' });
+        const outcome = reason === undefined ? 'swapping' : `reloading, since ${reason}`;
+        log(`generation ${result.build.generation} in ${ms} ms, ${outcome}`);
+        if (reason === undefined) broadcast({ kind: 'update', ...current() });
+        else broadcast({ kind: 'reload', reason });
     };
     const watcher = watch(session, { onResult });
 

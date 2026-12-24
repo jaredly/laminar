@@ -1,11 +1,16 @@
-// The script `laminar dev` injects into every served page (docs/plans/browser-dev-server.md,
-// phase 3). It is served stripped of types, so it imports nothing at run time: its only import is
-// the message type. The server id and generation of the page come from its own URL.
-import type { DevMessage } from './protocol.ts';
+// The script `laminar dev` injects into every served page (docs/plans/browser-dev-server.md). It
+// swaps in each new build that the page can run, and reloads the page for any other. It is served
+// stripped of types: its static imports are types only, and what it runs it imports by URL.
+import type { DevSession } from './hot-runtime.ts';
+import type { BuildId, DevMessage } from './protocol.ts';
 
-const self = new URL(import.meta.url);
-const server = self.searchParams.get('server') ?? '';
-const generation = Number(self.searchParams.get('generation'));
+const query = new URL(import.meta.url).searchParams;
+/** The build that the page's HTML came from. The rest of the page may be of a later one. */
+const served: BuildId = {
+    server: query.get('server') ?? '',
+    generation: Number(query.get('generation')),
+    swapKey: query.get('swapKey') ?? undefined,
+};
 
 const RELOAD_RECORD = 'laminar-dev-reloads';
 const RELOAD_WINDOW_MS = 10_000;
@@ -90,29 +95,105 @@ function showOverlay(text: string): void {
     window.addEventListener('keydown', onKey);
 }
 
+const report = (what: string, error: unknown) => console.error(`[laminar dev] ${what}`, error);
+
+let session: DevSession | undefined;
+/**
+ * Resolves when `session` is set, or stays unset: a program without a swap key has none. The host's
+ * own import of this URL gives it the same module, whichever of the two is first.
+ */
+const loaded: Promise<void> = (async () => {
+    if (served.swapKey === undefined) return;
+    try {
+        const url = new URL('/laminar_generated/dev-session.js', location.href).href;
+        session = ((await import(url)) as { session: DevSession }).session;
+    } catch (error) {
+        report('The program did not load.', error);
+    }
+})();
+
 function reloadPage(): void {
     hideOverlay();
-    if (mayReload()) location.reload();
-    else
+    if (mayReload()) {
+        const saved = session?.save() ?? {};
+        if ('error' in saved) report('The host failed to save its state.', saved.error);
+        location.reload();
+    } else
         showOverlay(
             'Laminar dev stopped reloading this page: it reloaded several times in a row without ' +
                 'reaching the server. Check the terminal, then reload the page by hand.',
         );
 }
 
+/** The newest build announced and not yet looked at. */
+let wanted: BuildId | undefined;
+/** Whether the last attempt of the server failed, so that the overlay is to stay. */
+let broken = false;
+let advancing = false;
+
+/** Whether the page can run `build` without a reload. */
+function canRun(build: BuildId): boolean {
+    if (build.server !== served.server) return false;
+    if (!session) return build.generation === served.generation;
+    // The host's modules may be as old as the HTML, and its values are the session's.
+    return [served, session].every(
+        ({ server, swapKey }) => server === build.server && swapKey === build.swapKey,
+    );
+}
+
+/** Makes `build` run, and says whether it does. False too if a newer one overtook it. */
+async function run(build: BuildId): Promise<boolean> {
+    if (!canRun(build)) return false;
+    // The session knows what runs, which may be newer than the HTML.
+    if (!session || build.generation <= session.generation) return true;
+    let module;
+    try {
+        module = await import(new URL(`/@laminar/gen/${build.generation}.js`, location.href).href);
+    } catch (error) {
+        // The server keeps only the last few, so it may be too old by now.
+        if (!wanted) report(`Generation ${build.generation} did not load.`, error);
+        return false;
+    }
+    if (wanted) return false;
+    const result = session.swap(build.generation, module);
+    if (result.kind === 'failed') {
+        report(`Generation ${build.generation} did not start.`, result.error);
+        return false;
+    }
+    const errors = result.kind === 'swapped' ? result.listenerErrors : [];
+    for (const error of errors) report('A listener of hot.onSwap failed.', error);
+    return errors.length === 0;
+}
+
+/** Brings the page to the newest build, one at a time. */
+async function advance(): Promise<void> {
+    if (advancing) return;
+    advancing = true;
+    await loaded;
+    while (wanted) {
+        const build = wanted;
+        wanted = undefined;
+        if (await run(build)) {
+            settled();
+            if (!broken) hideOverlay();
+        } else if (!wanted) reloadPage();
+    }
+    advancing = false;
+}
+
 function receive(message: DevMessage): void {
     switch (message.kind) {
         case 'hello':
         case 'update':
-            // A different server (restarted) or generation (an edit made while loading, or while
-            // the socket was down) means this page is out of date.
-            if (message.server !== server || message.generation !== generation) reloadPage();
-            else settled();
+            broken = false;
+            wanted = message;
+            void advance();
             return;
         case 'reload':
             reloadPage();
             return;
         case 'error':
+            broken = true;
             showOverlay(message.diagnostics);
             return;
     }
