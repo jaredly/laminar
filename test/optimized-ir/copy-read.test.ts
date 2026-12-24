@@ -1,11 +1,11 @@
+import { factsOf } from '@/src/optimized-ir/facts.ts';
 import * as runtime from '@/src/backends/ts/runtime.ts';
 import * as numeric from '@/src/backends/ts/numeric.ts';
 import { expect, test } from 'bun:test';
 import { checkSource, compileLinear, compileSource } from '../backend/checked-source.ts';
 import { prepareProgram } from '@/src/optimized-ir/optimize.ts';
 import { useIndex } from '@/src/optimized-ir/native.ts';
-import { verifyOptimizedProgram } from '@/src/optimized-ir/verify.ts';
-import { graphNodes, walkProgram } from '@/src/optimized-ir/walk.ts';
+import { walkProgram } from '@/src/optimized-ir/walk.ts';
 import { expandNativeProgram } from '@/src/optimized-ir/expand.ts';
 import { verifyTypedProgram } from '@/src/typed-ir/verify-ir.ts';
 import { compileTsJavaScript } from '@/src/backends/ts/javascript.ts';
@@ -200,20 +200,11 @@ test('generic equality copies and both effect-polymorphic callback calls remain 
     );
     expect(callbacks).toHaveLength(2);
     expect(twice.functions[0]!.type.tag === 'fn' && twice.functions[0]!.type.throws).toBeDefined();
-    const copy = deep.facts.instructions.find((f) => f.instruction.op === 'copy-read')!;
+    const copy = factsOf(deep).instructions.find((f) => f.instruction.op === 'copy-read')!;
     expect(copy.effects).toEqual(['mutable-read', 'debug-fullness', 'language-copy']);
     const broken = structuredClone(deep.body);
     const forged = instructions(broken).find((i) => i.op === 'copy-read')!;
     if (forged.op !== 'copy-read') throw Error('Missing generic copy');
     forged.op = 'scalar-read';
     expect(() => verifyTypedProgram(broken)).toThrow('scalar result');
-});
-
-test('the computational/cleanup use index is verified against the exact body', () => {
-    const original = prepareProgram(checkSource('try {1 + (1 / 0)} catch {DivisionByZero -> 3}'));
-    const forged = structuredClone(original);
-    const use = forged.facts.uses.flatMap((u) => u.values)[0]!;
-    Object.assign(use, { computational: use.computational + 1 });
-    graphNodes(forged).reverse().forEach(Object.freeze);
-    expect(() => verifyOptimizedProgram(forged)).toThrow('stale use index');
 });

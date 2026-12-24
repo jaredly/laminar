@@ -3,7 +3,7 @@ import { stableHash } from '../stable-hash.ts';
 import { BackendDiagnostic, targetKey, type TargetConfig } from '../backend/target.ts';
 import { freezeTree, type SemanticType } from '../frontend/elaborated.ts';
 import { mapSemantic, typeKey } from '../typed-ir/typed-ir.ts';
-import type { ConcreteLayout, ConcreteField, ConcreteABI } from './concrete-ir.ts';
+import type { ConcreteLayout, ConcreteField, ConcreteABI, LayoutOrigin } from './concrete-ir.ts';
 
 export const concreteName = (prefix: string, key: string): string => `${prefix}_${stableHash(key)}`;
 export type { NominalLayoutDefinition } from './layout-definitions.ts';
@@ -14,6 +14,40 @@ import {
     scatterVariants,
     type NominalLayoutDefinition,
 } from './layout-definitions.ts';
+
+/**
+ * The parts of a physical layout's key that its origin implies. Keys are opaque to consumers, but
+ * this is the one place that spells them, and the verifier uses it too.
+ */
+function layoutKeyParts(
+    origin: LayoutOrigin,
+    definitions: readonly NominalLayoutDefinition[],
+): unknown[] {
+    switch (origin.kind) {
+        case 'data': {
+            const schema = layoutSchemaKey(definitions, origin.type);
+            return ['data', typeKey(origin.type), ...(schema ? [schema] : [])];
+        }
+        case 'aggregate':
+            return ['aggregate', origin.items];
+        case 'lens':
+            return ['lens', origin.shape];
+        case 'environment':
+            return ['environment', origin.captures];
+        case 'callable':
+            return ['callable', origin.abis];
+        case 'synthetic':
+            throw new BackendDiagnostic('invalid-layout', 'A synthetic layout has no physical key');
+    }
+}
+
+/** The key of the physical layout with `origin` on `targetIdentity`. */
+export const physicalLayoutKey = (
+    targetIdentity: string,
+    origin: LayoutOrigin,
+    definitions: readonly NominalLayoutDefinition[],
+): string =>
+    JSON.stringify(['physical-layout', targetIdentity, ...layoutKeyParts(origin, definitions)]);
 
 /**
  * The fields of a scattered constructor lens over `readType` (a union stored by value): the
@@ -47,8 +81,8 @@ export class ConcreteLayoutTable {
     readonly abis = new Map<string, ConcreteABI>();
     readonly targetIdentity: string;
     private active: string[] = [];
-    private schemaKey: string;
     private nominal: Map<string, NominalLayoutDefinition>;
+    private nominalList: NominalLayoutDefinition[];
     constructor(
         target: TargetConfig,
         definitions: readonly NominalLayoutDefinition[] = [],
@@ -61,8 +95,10 @@ export class ConcreteLayoutTable {
                 'Layout budget must be a positive integer',
             );
         this.targetIdentity = targetKey(target);
-        this.schemaKey = definitions.length ? layoutDefinitionsKey(definitions) : '';
+        // Validates the definitions.
+        if (definitions.length) layoutDefinitionsKey(definitions);
         this.nominal = new Map(definitions.map((d) => [d.name, structuredClone(d)]));
+        this.nominalList = [...this.nominal.values()];
         if (this.nominal.size !== definitions.length)
             throw new BackendDiagnostic(
                 'invalid-layout-definition',
@@ -89,8 +125,8 @@ export class ConcreteLayoutTable {
             );
         }
     }
-    record(keyParts: unknown[], kind: ConcreteLayout['kind'], fields: ConcreteField[]): string {
-        const key = JSON.stringify(['physical-layout', this.targetIdentity, ...keyParts]);
+    record(origin: LayoutOrigin, kind: ConcreteLayout['kind'], fields: ConcreteField[]): string {
+        const key = physicalLayoutKey(this.targetIdentity, origin, this.nominalList);
         const id = concreteName('layout', key);
         if (!this.layouts.has(id)) {
             if (this.layouts.size >= this.maxLayouts)
@@ -98,7 +134,16 @@ export class ConcreteLayoutTable {
                     'layout-budget',
                     `Layout budget exceeded: ${this.active.join(' -> ')}`,
                 );
-            this.layouts.set(id, freezeTree({ id, key, kind, fields: structuredClone(fields) }));
+            this.layouts.set(
+                id,
+                freezeTree({
+                    id,
+                    key,
+                    origin: structuredClone(origin),
+                    kind,
+                    fields: structuredClone(fields),
+                }),
+            );
         }
         return id;
     }
@@ -153,7 +198,7 @@ export class ConcreteLayoutTable {
         if (type.tag === 'tuple' && containsCallable(type)) {
             const items = type.items.map((t) => this.dataType(t));
             return this.record(
-                ['aggregate', items],
+                { kind: 'aggregate', items },
                 'record',
                 items.map((layout, i) => ({ name: `item${i}`, kind: 'value', layout })),
             );
@@ -161,11 +206,12 @@ export class ConcreteLayoutTable {
         mapSemantic(type, (id) => {
             throw new BackendDiagnostic('unsolved-layout', `Unsolved concrete data type ${id}`);
         });
-        const typeIdentity = typeKey(type),
-            schema = this.schemaKey ? layoutSchemaKey([...this.nominal.values()], type) : '',
-            parts = ['data', typeIdentity, ...(schema ? [schema] : [])];
-        const key = JSON.stringify(['physical-layout', this.targetIdentity, ...parts]),
-            id = concreteName('layout', key);
+        const origin: LayoutOrigin = { kind: 'data', type },
+            typeIdentity = typeKey(type),
+            id = concreteName(
+                'layout',
+                physicalLayoutKey(this.targetIdentity, origin, this.nominalList),
+            );
         // All recursive references use forward names. finish() checks only by-value edges.
         if (this.active.includes(id)) return id;
         if (this.layouts.has(id)) return id;
@@ -207,7 +253,7 @@ export class ConcreteLayoutTable {
                 'Function data needs an explicit callable representation',
             );
         this.active.pop();
-        return this.record(parts, kind, fields);
+        return this.record(origin, kind, fields);
     }
     /** Independently check all by-value edges, including cycles passing through indirect roots. */
     finish(): { layouts: ConcreteLayout[]; abis: ConcreteABI[]; forward: string[] } {

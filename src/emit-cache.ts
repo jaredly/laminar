@@ -104,7 +104,7 @@ function unkeyedText(unit: IRUnit): string | undefined {
 /**
  * The key of an optimized program, or `undefined` if it has no cheap one: a text that two
  * programs share only if every backend emits the same from both. The facts of an optimized
- * program (`program.facts`) are a function of its body and need not be hashed.
+ * program (`factsOf`) are a function of its body and need not be hashed.
  */
 export function optimizedProgramKey(
     optimized: OptimizedProgram,

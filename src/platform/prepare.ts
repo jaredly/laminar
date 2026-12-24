@@ -55,9 +55,12 @@ export type PlatformProjectInput = Pick<GraphOptions, 'sourceRoot' | 'pure'> &
         session?: CompileSession;
     };
 
-export function preparePlatformProject(input: PlatformProjectInput) {
+export type PlatformCheckInput = Omit<PlatformProjectInput, 'target' | 'bindings' | 'assembly'>;
+
+/** Resolve the platform and check its application and modules before lowering or assembly. */
+export function analyzePlatformProject(input: PlatformCheckInput) {
     const resolved = resolvePlatformContract(input);
-    const { platform, modules, entryNames } = resolved;
+    const { platform, modules } = resolved;
     const { parts, graph, extras, contractAliases } = platformGraph(input, resolved);
     const adapter = selectPlatformAdapter(platform, input.config, input.profile, input.adapterId);
     const { resolvedServices, slots, compilerBindings } = resolveRuntimeServices(
@@ -65,6 +68,7 @@ export function preparePlatformProject(input: PlatformProjectInput) {
         adapter.runtimeServices,
         modules,
         extras,
+        input.session?.parse,
     );
     const initial: SplitOptions = {
         graph: { ...graph, pure: input.pure },
@@ -86,6 +90,13 @@ export function preparePlatformProject(input: PlatformProjectInput) {
         contractAliases,
         compilerBindings,
     });
+    return { checked, split, resolved, extras, adapter, resolvedServices, slots };
+}
+
+export function preparePlatformProject(input: PlatformProjectInput) {
+    const { checked, split, resolved, extras, adapter, resolvedServices, slots } =
+        analyzePlatformProject(input);
+    const { platform, entryNames } = resolved;
     const { operations, hostedNames } = hostedOperations(checked, platform);
     const runtimeAuthority: RuntimeAuthority = runtimeAuthorityFor({
         config: input.config,
@@ -109,7 +120,8 @@ export function preparePlatformProject(input: PlatformProjectInput) {
     const program = { ...lowered, units: [...lowered.units], imports: [...lowered.imports] };
     program.runtimeAuthority = runtimeAuthority;
     installRuntimeWrappers(program);
-    verifyTypedProgram(program);
+    // Assembly relies on a valid program, so this is not only an assertion for tests.
+    verifyTypedProgram(program, { verified: input.session?.verified });
     const foreignOperations = operations.filter((op) => !resolvedServices.has(op.id));
     const { exports, bindings } = deriveBindings({
         root: input.root,

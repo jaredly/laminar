@@ -42,6 +42,20 @@ it('does not repair invalid source or change empty input', () => {
     expect(formatSource('// only a comment')).toBe('// only a comment\n');
 });
 
+it('preserves a complete or unfinished enum match prefix', () => {
+    const source = 'match  value   Schema.Descriptor.{BoolKind(_) -> 1;_ -> 0}';
+    const formatted = formatSource(source);
+    expect(formatted).toBe(
+        'match value Schema.Descriptor.{\n    BoolKind(_) -> 1;\n    _ -> 0\n}\n',
+    );
+    expect(parseSource(formatted).diagnostics).toEqual([]);
+    expect(formatSource(formatted)).toBe(formatted);
+    expect(formatSource('match  value   Schema.Descriptor.')).toBe(
+        'match value Schema.Descriptor.\n',
+    );
+    expect(() => formatSource('match value Schema.Descriptor.{')).toThrow();
+});
+
 it('preserves doc-comment blocks before, between and after declarations', () => {
     const source = [
         '/// The dependency.',

@@ -1,5 +1,6 @@
 import { ModuleHostError, type ModuleHost } from '../modules.ts';
 import type { GraphOptions } from '../check-options.ts';
+import type { CompileSession } from '../cache-types.ts';
 import { moduleDirectory } from '../module-path.ts';
 import type { SourceUnit } from '../sources.ts';
 import { platformModuleOptions, type PlatformModuleOptions } from './module-options.ts';
@@ -31,6 +32,7 @@ export function platformGraph(
         sourceRoot?: string;
         linkedModules?: readonly string[];
         linkStart?: number;
+        session?: CompileSession;
         bundledDefault?: { linkImports: ReadonlyMap<string, string> };
     },
     resolved: ResolvedPlatformContract,
@@ -86,7 +88,7 @@ export function platformGraph(
     graph.validateHeaders = (source, found) => {
         if (source.id !== input.root.id || found.length !== 1 || found[0]?.type !== 'app-header')
             fail(source, 'header-context', 'Only the application root may select a platform');
-        headerItems(source);
+        headerItems(source, input.session?.parse);
     };
     // Contract type names resolve in the platform scope, independently of application
     // spelling. Fresh compiler-only aliases cannot be named by application source.

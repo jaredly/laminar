@@ -1,4 +1,4 @@
-# Editor grammar workflow: tree-sitter and Zed
+# Tree-sitter editor grammar workflow
 
 The Zed extension gets its Laminar grammar and queries from two places. The grammar and its queries
 come from `src/frontend/laminar.cst` and `src/frontend/laminar-editor.ts` in this repo, through
@@ -11,6 +11,29 @@ pinned in `zed-gleam/extension.toml`. This document is the procedure for changin
 > Pushing there would send Laminar changes to someone else's project. Commit locally only. The
 > generator never commits or pushes. Before anyone pushes, `origin` has to be replaced with a
 > repository that you own, and that choice belongs to the user.
+
+## Vim
+
+The Vim package lives in `editors/vim`. It uses Vim text properties to display captures from the
+generated Tree-sitter highlight query. It needs Vim with text properties, jobs and timers, plus
+`python3` and a C compiler on your path.
+
+From the Laminar checkout, install the pinned CLI, generate the parser and link the package into
+Vim's package directory:
+
+```sh
+bun install
+bun run tree-sitter -- --out editors/vim/support/languages/tree-sitter-laminar
+mkdir -p "$HOME/.vim/pack/laminar/start"
+ln -s "$PWD/editors/vim" "$HOME/.vim/pack/laminar/start/laminar"
+```
+
+Open an `.lm` file in Vim. After changing the Laminar grammar or highlight query, rerun the
+generation command above. The parser, generated queries and compiled cache are ignored by Git.
+
+For diagnostics, document symbols, hover and go to definition through the shared language server,
+see [editors/vim/README.md](../editors/vim/README.md) and the
+[language server guide](language-server.md).
 
 ## Which files are generated
 

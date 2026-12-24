@@ -2,6 +2,7 @@
 // `splitOptions` divides it once, at the entry, into the three groups the checker reads. Nothing
 // past the entry sees the bag. Imports here stay foundational so this module is free of checker
 // code.
+import type { Parse } from './parse.ts';
 import { CompileError } from './core/errors.ts';
 import type { SourceUnit } from './sources.ts';
 import type { HeaderItem } from './frontend/ast.ts';
@@ -108,6 +109,8 @@ export type SplitOptions = {
     graph: GraphOptions;
     check: CheckOptions;
     authority: PlatformAuthority;
+    /** The host's memo of `parseSource`; absent when there is none. */
+    parse?: Parse;
     /** What the check layer may use of the host's cache; absent when there is none. */
     groupMemo?: GroupMemo;
     /** What lowering may use of the host's cache; absent when there is none. */

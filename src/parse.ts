@@ -29,6 +29,9 @@ export type ParseOptions = ReaderOptions & {
     grammarLimits?: MatchLimits;
 };
 
+/** `parseSource`, or a session's memo of it, whose reports are shared and must not be changed. */
+export type Parse = typeof parseSource;
+
 export function parseSource(source: string, options: ParseOptions = {}): ParseReport {
     const read = readSourceLayoutTolerant(source, undefined, options);
     const found: Diagnostic[] = read.errors.map((error) => ({

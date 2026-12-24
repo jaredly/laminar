@@ -1674,6 +1674,7 @@ export function printType(
     names = new Map<number, string>(),
     /** Mark where `t`'s own arrow lists errors and effects, and report the effect terms. */
     spanned?: (effects: string[]) => void,
+    displayName: (name: string) => string = (name) => name,
 ): string {
     /** Row parameters print as the records they stand for; labels a record shows are implied. */
     const rows = new Map(
@@ -1809,7 +1810,10 @@ export function printType(
             }
             case 'con':
                 if (t.name === OPENED) return show(t.args[0]!);
-                return t.name + (t.args.length ? `(${t.args.map((a) => show(a)).join(', ')})` : '');
+                return (
+                    displayName(t.name) +
+                    (t.args.length ? `(${t.args.map((a) => show(a)).join(', ')})` : '')
+                );
             case 'tuple':
                 return `(${t.items.map((a) => show(a)).join(', ')})`;
             case 'record': {

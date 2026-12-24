@@ -31,6 +31,11 @@ import {
     lensSpecializationSelectors,
     specializeLensCall,
 } from '../specialize/lens-specialization.ts';
+import { nativeDefinition } from '../definition-names.ts';
+
+const NATIVE_FST = nativeDefinition('fst');
+const NATIVE_SLICE = nativeDefinition('slice');
+const NATIVE_INDEX = nativeDefinition('[]');
 
 /** Independent validation of serialized analysis against semantic IR; never invokes inference. */
 export function verifyRepresentations(
@@ -705,8 +710,8 @@ export function verifyRepresentations(
                                     fail('Wrong native call target');
                                 if (
                                     v.kind === 'lens' &&
-                                    (option.definition === 'native/[]' ||
-                                        option.definition === 'native/slice')
+                                    (option.definition === NATIVE_INDEX ||
+                                        option.definition === NATIVE_SLICE)
                                 ) {
                                     if (i.out.type.tag !== 'flow')
                                         return fail('Native lens result type mismatch');
@@ -723,7 +728,7 @@ export function verifyRepresentations(
                                     };
                                 }
                                 if (v.kind === 'lens') {
-                                    if (option.definition !== 'native/fst' || !args[0])
+                                    if (option.definition !== NATIVE_FST || !args[0])
                                         return fail('Missing native returned-lens contract');
                                     const r = projectedShape(lens(args[0]), [0]);
                                     // Re-derive the projected shape with the call's semantic endpoints.

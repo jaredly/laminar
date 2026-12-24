@@ -23,6 +23,7 @@ import {
     type ServiceBindingInput,
     type TaskServiceSlot,
 } from './runtime-service-table.ts';
+import { nativeDefinition, isNative, withoutNativePrefix } from './definition-names.ts';
 
 export const RUNTIME_SERVICE_VERSION = 1;
 export {
@@ -145,7 +146,7 @@ export function validateServiceBinding(binding: RuntimeServiceBinding, checkEffe
         throw Error(
             `Runtime service ${binding.service} signature/ownership does not match its template`,
         );
-    const semantics = nativeSemantics(`native/${name}`)!;
+    const semantics = nativeSemantics(nativeDefinition(name))!;
     if (
         canonicalJson(binding.behavior) !==
         canonicalJson({ ...semantics, scheduler: semantics.category === 'task' })
@@ -180,7 +181,7 @@ export function createServiceBinding(
     const name = services.get(input.service);
     if (!name || input.version !== 1)
         throw Error(`Unsupported runtime service ${input.service}@${input.version}`);
-    const semantics = nativeSemantics(`native/${name}`)!;
+    const semantics = nativeSemantics(nativeDefinition(name))!;
     const binding: RuntimeServiceBinding = {
         operation: operation.definition,
         ownerId,
@@ -230,7 +231,7 @@ export function verifyRuntimeAuthority(program: TypedProgram): void {
             !inventory.has(entry.definition)
         )
             throw Error('Imported operation is absent from selected platform inventory');
-        if (entry.definition.startsWith('native/') && isHostService(entry.definition.slice(7)))
+        if (isNative(entry.definition) && isHostService(withoutNativePrefix(entry.definition)))
             throw Error(
                 nativeSemantics(entry.definition)?.category === 'task'
                     ? 'Ambient task native bypasses platform authority'
@@ -289,7 +290,7 @@ export function freezePlatformSelection(
 export function runtimeDefinition(program: TypedProgram, definition: string): string {
     const binding = program.runtimeAuthority?.bindings.find((b) => b.operation === definition);
     return binding && binding.service !== 'task.spawn'
-        ? `native/${services.get(binding.service)!}`
+        ? nativeDefinition(services.get(binding.service)!)
         : definition;
 }
 

@@ -35,6 +35,9 @@ import type { CheckOptions, PlatformAuthority } from './check-options.ts';
 import { stableHash } from './stable-hash.ts';
 import { EmitCache } from './emit-cache.ts';
 import { UnitIRCache } from './unit-cache.ts';
+import { VerifiedUnits } from './typed-ir/verified-units.ts';
+import { ParseMemo } from './parse-memo.ts';
+import type { Parse } from './parse.ts';
 import type { Scheme } from './frontend/types.ts';
 import type { TypeDecl } from './frontend/ast.ts';
 
@@ -90,6 +93,10 @@ export class ItemCache {
     readonly units: UnitIRCache;
     /** What the backends make of the programs those make (Phase 5). */
     readonly emitted: EmitCache;
+    /** The syntax of the texts that were checked. */
+    readonly parses = new ParseMemo();
+    /** The lowered units that were verified. */
+    readonly verified = new VerifiedUnits();
     readonly #entries = new Map<string, CheckedItem>();
     readonly #maxDefinitions: number;
     #backing: ItemBacking | undefined;
@@ -189,6 +196,7 @@ export class ItemCache {
         this.#entries.clear();
         this.units.clear();
         this.emitted.clear();
+        this.parses.clear();
         this.#weight = 0;
     }
 
@@ -370,7 +378,9 @@ export function groupMemoOf(cache: ItemCache): GroupMemo {
  */
 export function sessionOf(cache: ItemCache): CompileSession {
     return {
+        parse: cache.parses.parse,
         check: groupMemoOf(cache),
+        verified: cache.verified,
         lowering: cache.units,
         optimization: cache.units,
         emit: cache.emitted,
@@ -378,16 +388,18 @@ export function sessionOf(cache: ItemCache): CompileSession {
 }
 
 /**
- * The narrow views a session gives the checker and the lowerer, from the `session` option of an
+ * The narrow views a session gives the module graph, the checker and the lowerer, from the `session` option of an
  * entry. Absent for a host with no cache.
  */
 export function sessionMemos(session: CompileSession | undefined): {
+    parse?: Parse;
     groupMemo?: GroupMemo;
     lowering?: LoweringMemo;
     optimization?: OptimizationMemo;
 } {
     return session
         ? {
+              parse: session.parse,
               groupMemo: session.check,
               lowering: session.lowering,
               optimization: session.optimization,

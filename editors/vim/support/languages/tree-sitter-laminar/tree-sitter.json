@@ -1,0 +1,13 @@
+{
+    "grammars": [
+        {
+            "name": "laminar",
+            "scope": "source.laminar",
+            "file-types": ["lm"],
+            "highlights": "queries/highlights.scm"
+        }
+    ],
+    "metadata": {
+        "version": "0.0.0"
+    }
+}

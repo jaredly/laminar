@@ -3,6 +3,8 @@ import type { SemanticType } from '../frontend/elaborated.ts';
 import { mapSemantic, typeKey } from '../typed-ir/typed-ir.ts';
 import { BackendDiagnostic } from '../backend/target.ts';
 import { decodeDeclarationIdentity } from '../frontend/identity.ts';
+import type { ConcreteLayout } from './concrete-ir.ts';
+import { constructorDefinition, isConstructor } from '../definition-names.ts';
 export type NominalLayoutDefinition = {
     name: string;
     parameters: string[];
@@ -63,14 +65,19 @@ export const spellNominal = (name: string, args: readonly string[]): string[] =>
         }),
     ];
 };
-/** How many arguments the case `label` takes in the union whose layout has `key`. */
+/** The nominal type a layout holds, if it holds a constructor's type: the union's name. */
+export const layoutTypeName = (layout: ConcreteLayout): string | undefined =>
+    layout.origin.kind === 'data' && layout.origin.type.tag === 'con'
+        ? layout.origin.type.name
+        : undefined;
+/** How many arguments the case `label` takes in the union `union`. */
 export function constructorArity(
     imports: readonly { definition: string; type: SemanticType }[],
-    key: string,
+    union: string | undefined,
     label: string,
 ): number | undefined {
-    const union = JSON.parse(JSON.parse(key)[3])[1] as string;
-    const found = imports.find((s) => s.definition === `constructor/${union}/${label}`);
+    if (union === undefined) return undefined;
+    const found = imports.find((s) => s.definition === constructorDefinition(union, label));
     return found?.type.tag === 'fn' ? found.type.args.length : undefined;
 }
 /** Field name of a scattered lens's pointer to field `i` of variant `k`. */
@@ -151,7 +158,7 @@ export function deriveNominalLayoutDefinitions(
                   )
                 : false;
     for (const scheme of imports) {
-        if (!scheme.definition.startsWith('constructor/')) continue;
+        if (!isConstructor(scheme.definition)) continue;
         const name = constructorName(scheme.definition);
         const t = scheme.type;
         if (t.tag !== 'fn' || t.result.tag !== 'plain' || t.result.value.tag !== 'con')

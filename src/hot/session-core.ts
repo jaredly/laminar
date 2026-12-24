@@ -237,11 +237,10 @@ export type HotStartedCell =
 
 /**
  * What runs the code of a hot session. The engine owns the loaded definitions and the tables they
- * resolve through. Its current document is the last one given to `load`, or to a `swap` that
- * succeeded.
+ * resolve through. Its current document is the last one that `load` or `swap` accepted; without
+ * one it can still run prompt cells and take a swap.
  *
- * A `HotFailure` becomes the result of the session's method. An error that an engine throws
- * escapes from that method, and the session stays as it was when it called the engine.
+ * `load` and `swap` throw when a document cannot be loaded. The session reports it.
  */
 export interface HotEngine {
     /** Forget the current document and all that is loaded. */
@@ -250,28 +249,27 @@ export interface HotEngine {
      * Load a document's definitions after a `reset`. Gives its entry, paused, when it has one
      * and does not run its expressions as cells.
      */
-    load(document: HotDocument): { ok: true; execution?: HotExecution } | HotFailure;
-    /** Every reason the candidate cannot replace the current document. Changes nothing. */
+    load(document: HotDocument): HotExecution | undefined;
+    /**
+     * Every reason the candidate's definitions cannot replace the current ones. The session adds
+     * those of the host, and drops repeats. Changes nothing.
+     */
     disagreements(candidate: HotDocument): HotDisagreement[];
     /**
-     * Register the candidate's definitions for the running code to call. When this fails or
-     * throws, the current document stays.
+     * Register the candidate's definitions for the running code to call, and start an empty REPL
+     * table over them. When this throws, the current document stays. The definitions of the prompt
+     * need no loading here: a cell registers all that its ledger declares.
      */
-    swap(candidate: HotDocument): { ok: true } | HotFailure;
-    /** Whether the session has an entry after a swap; `running` is whether it had one before. */
-    entryAfterSwap(running: boolean, candidate: HotDocument): boolean;
-    /**
-     * Start an empty REPL table over the current document's and register the prompt definitions
-     * that survived. Each survivor is checked only when it is read from the iterable. The session
-     * has already adopted the document, so a failure here does not undo the load or swap.
-     */
-    refreshRepl(survivors: Iterable<ReplPreparedCell>): { ok: true } | HotFailure;
+    swap(candidate: HotDocument): void;
     /**
      * Start a cell of the document. It is the document's own entry, so unlike a prompt cell it
      * may wait for input and has no step limit. An error in starting it is its outcome.
      */
     startDocumentCell(prepared: ReplPreparedExpression): HotStartedCell;
-    /** Run a prompt cell to its end. It faults if it would wait: the program owns input. */
+    /**
+     * Run a prompt cell to its end. It faults if it would wait, since the program owns input, or
+     * if it runs past the session's step limit.
+     */
     runPromptCell(prepared: ReplPreparedExpression): ReplOutcome;
 }
 
@@ -396,8 +394,15 @@ export function definitionDisagreement(
     };
 }
 
+/** Disagreements without those that would read the same as an earlier one. */
+const distinct = (found: HotDisagreement[]): HotDisagreement[] => [
+    ...new Map(
+        found.map((one) => [JSON.stringify([one.kind, one.name, one.oldType, one.newType]), one]),
+    ).values(),
+];
+
 /** A changed platform, or the hosted operations whose schemes changed or that are gone. */
-export function hostedDisagreements(
+function hostedDisagreements(
     current: HotDocument | undefined,
     candidate: HotDocument,
 ): HotDisagreement[] {
@@ -428,7 +433,7 @@ export function hostedDisagreements(
     return found;
 }
 
-export const messageOf = (error: unknown): string =>
+const messageOf = (error: unknown): string =>
     error instanceof Error ? error.message : String(error);
 
 export class HotSessionCore implements HotSession {
@@ -501,12 +506,13 @@ export class HotSessionCore implements HotSession {
         this.#entry = document.entry;
         this.#cells = document.cells;
         this.#cellSerial = document.cells.length;
-        const result = this.#engine.load(document);
-        if (!result.ok) {
-            this.#status = this.#statusOf('failed', result.message);
-            return result;
+        try {
+            this.#execution = this.#engine.load(document);
+        } catch (error) {
+            this.#engine.reset();
+            this.#status = this.#statusOf('failed', messageOf(error));
+            return { ok: false, message: messageOf(error) };
         }
-        this.#execution = result.execution;
         if (document.cells.length) {
             // The cells are the document's entry; each starts when the one before it ends.
             this.#entry = true;
@@ -631,7 +637,10 @@ export class HotSessionCore implements HotSession {
         const loaded = this.#options.loadDocument(source, path);
         if (!loaded.ok) return { ok: false, message: loaded.message };
         const candidate = hotDocument(loaded.info, source, path);
-        const disagreements = this.#engine.disagreements(candidate);
+        const disagreements = distinct([
+            ...this.#engine.disagreements(candidate),
+            ...hostedDisagreements(this.#document, candidate),
+        ]);
 
         const old = this.#document?.fingerprints ?? new Map<string, string>();
         const changed = [...new Set([...old.keys(), ...candidate.fingerprints.keys()])]
@@ -667,13 +676,13 @@ export class HotSessionCore implements HotSession {
         const { candidate, changed, survivors, declared, cellPlan } = pending;
 
         // The engine registers the candidate first: if that fails, nothing here has changed.
-        const swapped = this.#engine.swap(candidate);
-        if (!swapped.ok) return swapped;
+        try {
+            this.#engine.swap(candidate);
+        } catch (error) {
+            return { ok: false, message: messageOf(error) };
+        }
         this.#document = candidate;
-        this.#entry = this.#engine.entryAfterSwap(this.#entry, candidate);
-        // A failure from here on leaves the candidate adopted, but not its cells.
-        const refreshed = this.#engine.refreshRepl(this.#prepareSurvivors(survivors));
-        if (!refreshed.ok) return refreshed;
+        this.#entry = candidate.entry;
         const cells = cellPlan ? this.#adoptCells(cellPlan, candidate.source) : undefined;
 
         return {
@@ -695,8 +704,6 @@ export class HotSessionCore implements HotSession {
         if (!started.ok) return started;
         const replay = this.#replayLedger(this.#document!, accepted);
         if (replay.kind === 'aborted') return { ok: false, message: replay.message };
-        const refreshed = this.#engine.refreshRepl(this.#prepareSurvivors(replay.survivors));
-        if (!refreshed.ok) return refreshed;
         return {
             ok: true,
             status: this.status(),
@@ -858,16 +865,5 @@ export class HotSessionCore implements HotSession {
     #replayLedger(document: HotDocument, accepted: readonly ReplFragment[]) {
         const check = this.#checker(document.checkSource, document.path);
         return replayReplLedger(accepted, check, this.#limits);
-    }
-
-    /** Check each survivor on top of the current document and the survivors before it. */
-    *#prepareSurvivors(survivors: readonly ReplFragment[]): Generator<ReplPreparedCell> {
-        const check = this.#checker(this.#document?.checkSource ?? '', this.#document?.path);
-        for (const [index, { id, text }] of survivors.entries())
-            yield prepareReplCell(
-                survivors.slice(0, index),
-                { id, text },
-                { check, limits: this.#limits },
-            );
     }
 }

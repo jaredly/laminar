@@ -602,6 +602,11 @@ export function analyze(source: string, options: UnitCheckOptions) {
             cause,
         });
     }
+    // An expression, test or function reports the signature before it when it is checked. Here are
+    // those that another signature or the end of the file leaves with nothing.
+    for (const { item, pending } of prepared.items)
+        if (pending && item.type === 'decl') reportProblem(orphaned(pending), pending.loc);
+    if (prepared.orphan) reportProblem(orphaned(prepared.orphan), prepared.orphan.loc);
     /** By the position of the item, whatever order they are checked in. */
     const checked = new Map<number, AnalysisDefinition>();
     /**

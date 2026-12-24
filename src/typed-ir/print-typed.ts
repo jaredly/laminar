@@ -22,14 +22,22 @@ const call = (name: Node | string, args: (Node | string)[]): Node => l.l('', [na
 const typed = (name: Node | string, type: Node): Node => l.l(':', [name, type]);
 const quote = (text: string): Node => l.l('"', [text]);
 
-function semanticType(t: SemanticType, names: ReadonlyMap<string, string>): Node {
-    const semantic = (t: SemanticType) => semanticType(t, names);
-    const flow = (t: SemanticFlow) => semanticFlow(t, names);
+type TypeDisplay = (name: string, kind: 'type' | 'variable') => string;
+
+function semanticType(
+    t: SemanticType,
+    names: ReadonlyMap<string, string>,
+    display?: TypeDisplay,
+): Node {
+    const semantic = (t: SemanticType) => semanticType(t, names, display);
+    const flow = (t: SemanticFlow) => semanticFlow(t, names, display);
     switch (t.tag) {
         case 'variable':
-            return l.i(names.get(t.id) ?? t.id);
+            return l.i(names.get(t.id) ?? display?.(t.id, 'variable') ?? t.id);
         case 'con':
-            return t.args.length ? call(t.name, t.args.map(semantic)) : l.i(t.name);
+            return t.args.length
+                ? call(display?.(t.name, 'type') ?? t.name, t.args.map(semantic))
+                : l.i(display?.(t.name, 'type') ?? t.name);
         case 'tuple':
             return tuple(t.items.map(semantic));
         case 'record':
@@ -58,8 +66,12 @@ function semanticType(t: SemanticType, names: ReadonlyMap<string, string>): Node
             );
     }
 }
-function semanticFlow(t: SemanticFlow, names: ReadonlyMap<string, string>): Node {
-    const semantic = (t: SemanticType) => semanticType(t, names);
+function semanticFlow(
+    t: SemanticFlow,
+    names: ReadonlyMap<string, string>,
+    display?: TypeDisplay,
+): Node {
+    const semantic = (t: SemanticType) => semanticType(t, names, display);
     return t.tag === 'plain'
         ? words(...(t.mode ? [t.mode] : []), semantic(t.value))
         : words(
@@ -83,6 +95,27 @@ export function printSemanticType(type: SemanticType, quantified: readonly strin
         ]),
     );
     return stringify(semanticType(type, names));
+}
+
+/** Display a solved occurrence, using stable names for all type variables it mentions. */
+export function printSemanticFlow(
+    flow: SemanticFlow,
+    displayName: (name: string) => string,
+): string {
+    const names = new Map<string, string>();
+    return stringify(
+        semanticFlow(flow, names, (name, kind) => {
+            if (kind === 'type') return displayName(name);
+            const existing = names.get(name);
+            if (existing) return existing;
+            const index = names.size;
+            const variable =
+                String.fromCharCode(97 + (index % 26)) +
+                (index >= 26 ? Math.floor(index / 26) : '');
+            names.set(name, variable);
+            return variable;
+        }),
+    );
 }
 
 function literal(v: EncodedLiteral | string | boolean | null): Node {
@@ -309,7 +342,11 @@ export function ltyped(program: TypedProgram): Node {
                         'backing',
                         place(i.backing),
                         'holds',
-                        tuple(i.holds.map(slot)),
+                        tuple(
+                            i.holds.map((h) =>
+                                h.unreached ? words('unreached', slot(h)) : slot(h),
+                            ),
+                        ),
                         'deferred',
                         block(i.cleanup),
                     );

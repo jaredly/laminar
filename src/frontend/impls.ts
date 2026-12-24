@@ -1355,9 +1355,17 @@ export function resolveItem<Item extends Linear>(
 ): Item {
     const { types } = scope;
     /** A reference to the value `name`, in place of `node`. */
-    const reference = (name: string, node: { loc: Loc; end?: Loc }): Linear => {
+    const reference = (
+        name: string,
+        node: { loc: Loc; end?: Loc; sourceName?: Id['sourceName'] },
+    ): Linear => {
         const at = { loc: node.loc, ...(node.end === undefined ? {} : { end: node.end }) };
-        const id: Linear = { type: 'id', text: name, ...at };
+        const id: Linear = {
+            type: 'id',
+            text: name,
+            ...at,
+            ...(node.sourceName && { sourceName: node.sourceName }),
+        };
         if (!constants.names.has(name)) return id;
         constants.used?.(name, at);
         return { type: 'apply', fn: id, args: [], constant: name, ...at };
@@ -1507,6 +1515,7 @@ export function resolveItem<Item extends Linear>(
                 return {
                     ...n,
                     value: term(n.value, visible),
+                    ...(n.matchType ? { matchType: resolveId(n.matchType, types) } : {}),
                     cases: n.cases.map((c) => linearArm(c, visible)),
                 };
         }
@@ -1600,6 +1609,7 @@ export function resolveItem<Item extends Linear>(
                 return {
                     ...n,
                     value: term(n.value, visible),
+                    ...(n.matchType ? { matchType: resolveId(n.matchType, types) } : {}),
                     cases: n.cases.map((c) => lensArm(c, visible)),
                 };
         }

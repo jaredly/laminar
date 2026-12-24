@@ -8,6 +8,7 @@ it('follows recursive layout and ABI dependencies without rooting unused cycles'
                 {
                     id: 'node',
                     key: '',
+                    origin: { kind: 'synthetic' },
                     kind: 'record',
                     fields: [
                         { name: 'next', kind: 'pointer', layout: 'node' },
@@ -15,10 +16,11 @@ it('follows recursive layout and ABI dependencies without rooting unused cycles'
                         { name: 'opaque', kind: 'pointer' },
                     ],
                 },
-                { id: 'unit', key: '', kind: 'unit', fields: [] },
+                { id: 'unit', key: '', origin: { kind: 'synthetic' }, kind: 'unit', fields: [] },
                 {
                     id: 'dead',
                     key: '',
+                    origin: { kind: 'synthetic' },
                     kind: 'record',
                     fields: [{ name: 'next', kind: 'pointer', layout: 'dead' }],
                 },

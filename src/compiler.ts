@@ -7,12 +7,12 @@ import { runtimeExportNames } from './backends/ts/runtimeExportNames.ts';
 import type { TypedProgram } from './typed-ir/typed-ir.ts';
 export { CompileError, checkSource } from './frontend.ts';
 export type { CompileStage, SourceLocation } from './frontend.ts';
-export type { TsExport, TsOptions } from './backends/ts/lower.ts';
+export type { TsExport, TsOptions } from './backends/ts/lower/module.ts';
 
 /** Compile generic TypedProgram directly to standalone TypeScript. */
 export function compileTs(
     program: TypedProgram,
-    options: import('./backends/ts/lower.ts').TsOptions = {},
+    options: import('./backends/ts/lower/module.ts').TsOptions = {},
 ) {
     const lowered = lowerTs(program, { runtimeExports: runtimeExportNames(), ...options });
     return {

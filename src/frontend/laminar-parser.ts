@@ -87,6 +87,13 @@ export const grammar = new Grammar(
     { statement: ['\n', ' ', ':'], value: ['\n', ':', ' '] },
 );
 
+function sourceName(token: { text: string; loc: number; end?: number }) {
+    return {
+        loc: token.loc,
+        end: token.end ?? token.loc + token.text.length,
+    };
+}
+
 grammar.add('File', [
     // File:1
     option(list('\n', many('items', 'TopItem')), ({ items }: { items: TopItem[] }): File => items),
@@ -105,6 +112,7 @@ grammar.add('TopItem', [
         ({ name, body, node }: { name: Id; body: Linear; node: Node }): TopItem => ({
             type: 'test',
             name: name.text,
+            sourceName: sourceName(name),
             body,
             loc: node.loc,
         }),
@@ -1108,9 +1116,10 @@ grammar.add('Pat', [
         ({ of, name, node }: { of: Id; name: Id; node: Node }): Pat => ({
             type: 'constructor',
             name: name.text,
-            of: { type: 'id', text: of.text, loc: of.loc } as Id,
+            of: dottedName([of]),
             args: [],
             loc: node.loc,
+            tagAt: { loc: name.loc, ...endOf(name) },
         }),
     ),
     // Pat:9
@@ -1125,9 +1134,10 @@ grammar.add('Pat', [
         ({ of, name, args, node }: { of: Id; name: Id; args: Pat[]; node: Node }): Pat => ({
             type: 'constructor',
             name: name.text,
-            of: { type: 'id', text: of.text, loc: of.loc } as Id,
+            of: dottedName([of]),
             args,
             loc: node.loc,
+            tagAt: { loc: name.loc, ...endOf(name) },
         }),
     ),
     // Pat:10
@@ -1179,6 +1189,7 @@ grammar.add('Pat', [
         type: 'id',
         text: text.text,
         loc: node.loc,
+        sourceName: sourceName(text),
     })),
     // Pat:16
     option(
@@ -1326,7 +1337,15 @@ grammar.add('PatPart', [
 
 grammar.add('PathPart', [
     // PathPart:1
-    option(list('', lit('.'), b('name', /^[A-Z]/)), ({ name }: { name: Id }): PathPart => name),
+    option(
+        list('', lit('.'), b('name', 'NominalTypeSegment')),
+        ({ name }: { name: Id }): PathPart => name,
+    ),
+]);
+
+grammar.add('NominalTypeSegment', [
+    // NominalTypeSegment:1
+    option(b('name', /^[A-Z]/), ({ name }: { name: Id }): Id => name),
 ]);
 
 grammar.add('TypePart', [
@@ -1795,7 +1814,12 @@ grammar.add(
         // PatField:3
         option(b('name', 'id'), ({ name, node }: { name: Id; node: Node }): PatField => ({
             name: name.text,
-            pat: { type: 'id', text: name.text, loc: node.loc } as Pat,
+            pat: {
+                type: 'id',
+                text: name.text,
+                loc: node.loc,
+                sourceName: sourceName(name),
+            } as Pat,
             loc: node.loc,
         })),
     ],
@@ -2247,6 +2271,7 @@ grammar.add('Lens', [
         type: 'id',
         text: text.text,
         loc: node.loc,
+        sourceName: sourceName(text),
     })),
     // Lens:3
     option(list('', b('one', 'Lens')), ({ one }: { one: Lens }): Lens => one),
@@ -2299,7 +2324,7 @@ grammar.add('Lens', [
         ),
         ({ of, name, args }: { of: Id; name: Id; args: Term[] }): Lens => ({
             type: 'apply',
-            fn: memberOf(constructorNamed(of), name.text, of.loc),
+            fn: memberOf(constructorNamed(of), name, of.loc),
             args,
             loc: of.loc,
         }),
@@ -2483,6 +2508,25 @@ grammar.add('Lens', [
             type: 'case',
             value,
             cases,
+            loc: node.loc,
+        }),
+    ),
+    // Lens:26
+    option(
+        list(' ', lit('match'), b('value', 'Term'), b('prefix', 'LensPrefixedMatch')),
+        ({
+            value,
+            prefix,
+            node,
+        }: {
+            value: Term;
+            prefix: { names: Id[]; cases: LensCase[] };
+            node: Node;
+        }): Lens => ({
+            type: 'case',
+            value,
+            matchType: dottedName(prefix.names),
+            cases: prefix.cases,
             loc: node.loc,
         }),
     ),
@@ -2727,6 +2771,7 @@ function dottedPat(first: Id, second: Id, parts: PatPart[], loc: number): Pat {
         of: dottedName(names),
         args: last?.kind === 'args' ? last.args : [],
         loc,
+        tagAt: { loc: name.loc, ...endOf(name) },
     };
 }
 
@@ -2744,7 +2789,7 @@ function dottedLens(first: Id, second: Id, parts: LensPart[]): Lens {
         const type = qualified({ name: dottedName(names).text, loc: first.loc }, member.text);
         return {
             type: 'apply',
-            fn: memberOf(type, last.name.text, first.loc),
+            fn: memberOf(type, last.name, first.loc),
             args: last.args,
             loc: first.loc,
         };
@@ -2768,8 +2813,14 @@ function constructorNamed(name: { text: string; loc: number }): Linear & { type:
     };
 }
 
-function memberOf(target: Linear, name: string, loc: number): Linear {
-    return { type: 'field', target, name, loc };
+function memberOf(target: Linear, name: Id, loc: number): Linear {
+    return {
+        type: 'field',
+        target,
+        name: name.text,
+        sourceName: sourceName(name),
+        loc,
+    };
 }
 
 function handleLensOps(target: Lens, ops: LensOp[], loc: number): Lens {
@@ -2845,6 +2896,7 @@ grammar.add('Linear', [
         type: 'id',
         text: text.text,
         loc: node.loc,
+        sourceName: sourceName(text),
     })),
     // Linear:8
     option(
@@ -2857,7 +2909,12 @@ grammar.add('Linear', [
                 invented: true,
                 loc: node.loc,
             } as Id,
-            args: [{ type: 'lens', lens: value }],
+            args: [
+                {
+                    type: 'lens',
+                    lens: { ...value, sourceName: sourceName(value) },
+                },
+            ],
             loc: node.loc,
         }),
     ),
@@ -2875,7 +2932,11 @@ grammar.add('Linear', [
             args: [
                 {
                     type: 'lens',
-                    lens: handleLensOps(target, ops, node.loc),
+                    lens: handleLensOps(
+                        { ...target, sourceName: sourceName(target) },
+                        ops,
+                        node.loc,
+                    ),
                 },
             ],
             loc: node.loc,
@@ -2976,6 +3037,25 @@ grammar.add('Linear', [
     ),
     // Linear:22
     option(
+        list(' ', lit('match'), b('value', 'Term'), b('prefix', 'LinearPrefixedMatch')),
+        ({
+            value,
+            prefix,
+            node,
+        }: {
+            value: Term;
+            prefix: { names: Id[]; cases: LinearCase[] };
+            node: Node;
+        }): Linear => ({
+            type: 'case',
+            value,
+            matchType: dottedName(prefix.names),
+            cases: prefix.cases,
+            loc: node.loc,
+        }),
+    ),
+    // Linear:23
+    option(
         list(' ', lit('try'), b('body', 'Linear'), lit('catch'), b('cases', 'CatchArms')),
         ({ body, cases, node }: { body: Linear; cases: CatchArms; node: Node }): Linear => ({
             type: 'try',
@@ -2984,7 +3064,7 @@ grammar.add('Linear', [
             loc: node.loc,
         }),
     ),
-    // Linear:23
+    // Linear:24
     option(
         list(' ', lit('throw'), rest('value', 'Linear', false)),
         ({ value, node }: { value: Linear; node: Node }): Linear => ({
@@ -2993,14 +3073,14 @@ grammar.add('Linear', [
             loc: node.loc,
         }),
     ),
-    // Linear:24
+    // Linear:25
     option(wrapper('[', null), ({ node }: { node: Node }): Linear => ({
         type: 'constructor',
         name: 'nil',
         args: [],
         loc: node.loc,
     })),
-    // Linear:25
+    // Linear:26
     option(
         wrapper('[', list(',', many('items', 'Linear'))),
         ({ items, node }: { items: Linear[]; node: Node }): Linear =>
@@ -3017,7 +3097,7 @@ grammar.add('Linear', [
                 node.loc,
             ),
     ),
-    // Linear:26
+    // Linear:27
     option(
         wrapper(
             '[',
@@ -3026,7 +3106,7 @@ grammar.add('Linear', [
         ({ items, tail, node }: { items: Linear[]; tail: Linear; node: Node }): Linear =>
             spread(econs([...items, tail], node.loc)),
     ),
-    // Linear:27
+    // Linear:28
     option(
         wrapper('[:', list(',', many('items', 'Linear'))),
         ({ items, node }: { items: Linear[]; node: Node }): Linear => ({
@@ -3035,7 +3115,7 @@ grammar.add('Linear', [
             loc: node.loc,
         }),
     ),
-    // Linear:28
+    // Linear:29
     option(
         list(
             ' ',
@@ -3062,13 +3142,14 @@ grammar.add('Linear', [
         }): Linear => ({
             type: 'fn',
             name: name.text,
+            sourceName: sourceName(name),
             args,
             ann,
             body,
             loc: node.loc,
         }),
     ),
-    // Linear:29
+    // Linear:30
     option(
         list(
             ' ',
@@ -3089,12 +3170,13 @@ grammar.add('Linear', [
         }): Linear => ({
             type: 'fn',
             name: name.text,
+            sourceName: sourceName(name),
             args,
             body,
             loc: node.loc,
         }),
     ),
-    // Linear:30
+    // Linear:31
     option(
         list(
             ' ',
@@ -3114,7 +3196,7 @@ grammar.add('Linear', [
             node: Node;
         }): Linear => ({ type: 'fn', args, ann, body, loc: node.loc }),
     ),
-    // Linear:31
+    // Linear:32
     option(
         list(' ', lit('fn'), wrapper('(', list(',', many('args', 'FnArg'))), b('body', 'Term')),
         ({ args, body, node }: { args: FnArg[]; body: Term; node: Node }): Linear => ({
@@ -3124,7 +3206,7 @@ grammar.add('Linear', [
             loc: node.loc,
         }),
     ),
-    // Linear:32
+    // Linear:33
     option(
         list(' ', b('lens', 'Lens'), lit(':='), rest('value', 'Linear', false)),
         ({ lens, value, node }: { lens: Lens; value: Linear; node: Node }): Linear => ({
@@ -3134,34 +3216,34 @@ grammar.add('Linear', [
             loc: node.loc,
         }),
     ),
-    // Linear:33
+    // Linear:34
     option(
         list(' ', b('left', 'Linear'), manyItems('right', [b('op', 'op'), b('right', 'Linear')])),
         ({ left, right }: { left: Linear; right: { op: Op; right: Linear }[] }): Linear =>
             partition(left, right),
     ),
-    // Linear:34
+    // Linear:35
     option(
         list(' ', lit('not'), rest('parts', 'IfPart', true)),
         ({ parts, node }: { parts: IfPart[]; node: Node }): Linear =>
             infixOf([{ kind: 'not', loc: node.loc }, ...parts], node.loc),
     ),
-    // Linear:35
+    // Linear:36
     option(
         list(' ', b('left', 'Linear'), rest('parts', 'IfPart', true)),
         ({ left, parts, node }: { left: Linear; parts: IfPart[]; node: Node }): Linear =>
             infixOf([{ kind: 'value', value: left, loc: left.loc }, ...parts], node.loc),
     ),
-    // Linear:36
+    // Linear:37
     option(
         list(' ', lit('if'), rest('parts', 'IfPart', true)),
         ({ parts, node }: { parts: IfPart[]; node: Node }): Linear => ifExpr(parts, node.loc),
     ),
-    // Linear:37
-    option(list(' ', b('one', 'Linear')), ({ one }: { one: Linear }): Linear => one),
     // Linear:38
-    option(list('\n', b('one', 'Linear')), ({ one }: { one: Linear }): Linear => one),
+    option(list(' ', b('one', 'Linear')), ({ one }: { one: Linear }): Linear => one),
     // Linear:39
+    option(list('\n', b('one', 'Linear')), ({ one }: { one: Linear }): Linear => one),
+    // Linear:40
     option(
         list(
             '\n',
@@ -3186,7 +3268,7 @@ grammar.add('Linear', [
             loc: node.loc,
         }),
     ),
-    // Linear:40
+    // Linear:41
     option(
         list(
             '\n',
@@ -3205,7 +3287,7 @@ grammar.add('Linear', [
             node: Node;
         }): Linear => ({ type: 'let', pat, value, body, loc: node.loc }),
     ),
-    // Linear:41
+    // Linear:42
     option(
         list(
             '\n',
@@ -3238,7 +3320,7 @@ grammar.add('Linear', [
             loc: node.loc,
         }),
     ),
-    // Linear:42
+    // Linear:43
     option(
         list('\n', b('value', 'Linear'), rest('body', 'Linear', false)),
         ({ value, body, node }: { value: Linear; body: Linear; node: Node }): Linear => ({
@@ -3512,6 +3594,7 @@ function wrapped(
         name?: string;
         text?: string;
         loc: number;
+        end?: number;
     },
     args: any[],
     loc: number,
@@ -3521,7 +3604,12 @@ function wrapped(
     return {
         type: 'constructor',
         name,
-        of: { type: 'id', text: name, loc: type.loc },
+        of: {
+            type: 'id',
+            text: name,
+            loc: type.loc,
+            ...endOf(type),
+        },
         wrapper: true,
         args: [inner],
         loc,
@@ -3622,6 +3710,7 @@ function handleSuffixes(head: Linear, suffixes: LinearOps[]): Linear {
                     type: 'field',
                     target: head,
                     name: name.text,
+                    sourceName: sourceName(name),
                     loc: head.loc,
                     ...endOf(name),
                 };
@@ -3743,6 +3832,108 @@ grammar.add(
     ],
     { layout: 'value' },
 );
+
+grammar.add('LinearPrefixedMatch', [
+    // LinearPrefixedMatch:1
+    option(
+        list(
+            '',
+            b('name', 'NominalTypeSegment'),
+            lit('.'),
+            wrapper('{', list('\n', many('cases', 'LinearCase'))),
+        ),
+        ({
+            name,
+            cases,
+        }: {
+            name: Id;
+            cases: LinearCase[];
+        }): { names: Id[]; cases: LinearCase[] } => ({ names: [name], cases }),
+    ),
+    // LinearPrefixedMatch:2
+    option(
+        list(
+            '',
+            b('name', 'NominalTypeSegment'),
+            lit('.'),
+            wrapper('{', list(';', many('cases', 'LinearCase'))),
+        ),
+        ({
+            name,
+            cases,
+        }: {
+            name: Id;
+            cases: LinearCase[];
+        }): { names: Id[]; cases: LinearCase[] } => ({ names: [name], cases }),
+    ),
+    // LinearPrefixedMatch:3
+    option(
+        list(
+            '',
+            b('name', 'NominalTypeSegment'),
+            lit('.'),
+            rest('tail', 'LinearPrefixedMatch', false),
+        ),
+        ({
+            name,
+            tail,
+        }: {
+            name: Id;
+            tail: { names: Id[]; cases: LinearCase[] };
+        }): { names: Id[]; cases: LinearCase[] } => ({
+            names: [name, ...tail.names],
+            cases: tail.cases,
+        }),
+    ),
+]);
+
+grammar.add('LensPrefixedMatch', [
+    // LensPrefixedMatch:1
+    option(
+        list(
+            '',
+            b('name', 'NominalTypeSegment'),
+            lit('.'),
+            wrapper('{', list('\n', many('cases', 'LensCase'))),
+        ),
+        ({ name, cases }: { name: Id; cases: LensCase[] }): { names: Id[]; cases: LensCase[] } => ({
+            names: [name],
+            cases,
+        }),
+    ),
+    // LensPrefixedMatch:2
+    option(
+        list(
+            '',
+            b('name', 'NominalTypeSegment'),
+            lit('.'),
+            wrapper('{', list(';', many('cases', 'LensCase'))),
+        ),
+        ({ name, cases }: { name: Id; cases: LensCase[] }): { names: Id[]; cases: LensCase[] } => ({
+            names: [name],
+            cases,
+        }),
+    ),
+    // LensPrefixedMatch:3
+    option(
+        list(
+            '',
+            b('name', 'NominalTypeSegment'),
+            lit('.'),
+            rest('tail', 'LensPrefixedMatch', false),
+        ),
+        ({
+            name,
+            tail,
+        }: {
+            name: Id;
+            tail: { names: Id[]; cases: LensCase[] };
+        }): { names: Id[]; cases: LensCase[] } => ({
+            names: [name, ...tail.names],
+            cases: tail.cases,
+        }),
+    ),
+]);
 
 grammar.add('LinearCase', [
     // LinearCase:1
