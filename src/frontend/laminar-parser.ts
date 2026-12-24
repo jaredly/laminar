@@ -71,7 +71,6 @@ export const grammar = new Grammar(
             'linear',
             'not',
             'if',
-            'then',
             'else',
             '~',
             '<-',
@@ -3329,27 +3328,17 @@ grammar.add('IfPart', [
         loc: node.loc,
     })),
     // IfPart:3
-    option(list('', lit('throw')), ({ node }: { node: Node }): IfPart => ({
-        kind: 'throw',
-        loc: node.loc,
-    })),
-    // IfPart:4
-    option(list('', lit('then')), ({ node }: { node: Node }): IfPart => ({
-        kind: 'then',
-        loc: node.loc,
-    })),
-    // IfPart:5
     option(list('', lit('else')), ({ node }: { node: Node }): IfPart => ({
         kind: 'else',
         loc: node.loc,
     })),
-    // IfPart:6
+    // IfPart:4
     option(list('', b('op', 'op')), ({ op, node }: { op: Op; node: Node }): IfPart => ({
         kind: 'op',
         op,
         loc: node.loc,
     })),
-    // IfPart:7
+    // IfPart:5
     option(
         list('', b('one', 'BraceBlock')),
         ({ one, node }: { one: Linear; node: Node }): IfPart => ({
@@ -3359,7 +3348,7 @@ grammar.add('IfPart', [
             loc: node.loc,
         }),
     ),
-    // IfPart:8
+    // IfPart:6
     option(list('', b('one', 'Linear')), ({ one, node }: { one: Linear; node: Node }): IfPart => ({
         kind: 'value',
         value: one,

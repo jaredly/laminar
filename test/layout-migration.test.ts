@@ -59,7 +59,7 @@ test('migration keeps invalid syntax invalid and does not enable newline records
     for (const source of [
         '{x: 1\n y: 2}',
         'fn f(x) {let y =\n y}',
-        'fn f(x) {if x then 1}',
+        'fn f(x) {if x {1} else 2}',
         'fn f(x) {match x {_ => 2}}',
     ]) {
         expect(parse(source).type).toBe('failure');

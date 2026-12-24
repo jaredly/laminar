@@ -3,7 +3,7 @@
 
 @config {
     defaultLayout: statement
-    reserved: [import inject let lens mut linear not if then else ~ <- = := case :: => _ @ alias]
+    reserved: [import inject let lens mut linear not if else ~ <- = := case :: => _ @ alias]
 }
 
 function sourceName(token: { text: string; loc: number; end?: number }) {
@@ -689,8 +689,8 @@ Linear {
     // `not` may start an infix expression or follow `&&`/`||`; it negates up to the next of those.
     @logical_expression [" " "not" ...parts:**IfPart] -> infixOf([{kind: "not", loc: node.loc}, ...parts], node.loc)
     @logical_expression [" " left:Linear ...parts:**IfPart] -> infixOf([{kind: "value", value: left, loc: left.loc}, ...parts], node.loc)
-    // `if c then a else b` is a match on the Bool; each part may be an infix expression. Without
-    // `then`, the branches are braced blocks and `else` may be left out.
+    // `if cond { yes } else { no }` is a match on the Bool; each condition may be an infix
+    // expression and each branch a braced block. `else if` chains, and `else` may be left out.
     @if_expression [" " "if" ...parts:**IfPart] -> ifExpr(parts, node.loc)
     [" " one:Linear] -> one
     ["\n" one:Linear] -> one
@@ -701,8 +701,8 @@ Linear {
     ["\n" value:Linear ...body:*Linear] -> ({type: "let", pat: {type: "drop", loc:node.loc}, value, body,loc:node.loc})
 }
 
-// A lone `{ ... }`. An `if` without `then` takes one as the block of each branch, so `IfPart`
-// asks for it by name, ahead of the other expressions, instead of looking at what was written.
+// A lone `{ ... }`. An `if` takes one as the block of each branch, so `IfPart` asks for it by
+// name, ahead of the other expressions, instead of looking at what was written.
 BraceBlock:Linear {
     @record_expression ["{"] -> ({type: "record", fields: [], loc: node.loc})
     @record_expression ["{," first:SoleRecordItem ...items:RecordItem] -> erecord([first, ...items], node.loc)
@@ -718,8 +718,6 @@ BraceBlock:Linear {
 IfPart {
     ["" "not"] -> ({kind: "not", loc: node.loc})
     ["" "if"] -> ({kind: "if", loc: node.loc})
-    ["" "throw"] -> ({kind: "throw", loc: node.loc})
-    ["" "then"] -> ({kind: "then", loc: node.loc})
     ["" "else"] -> ({kind: "else", loc: node.loc})
     ["" op:op] -> ({kind: "op", op, loc: node.loc})
     ["" one:BraceBlock] -> ({kind: "value", value: one, braced: true, loc: node.loc})

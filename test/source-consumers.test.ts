@@ -39,18 +39,21 @@ it('marks a lone brace block as braced, and nothing else', () => {
         expect(ifPart(plain)).toMatchObject({ kind: 'value', braced: false });
 });
 
-it('takes braced blocks as the branches of an `if` without `then`', () => {
+it('takes braced blocks as the branches of an `if`', () => {
     const items = (source: string) => parseSource(source).items.map((item) => item.kind);
     expect(items('fn f(c) { if c { 1 } else { 2 } }')).toEqual(['valid']);
     expect(items('fn f(c) { if c {} else {} }')).toEqual(['valid']);
-    expect(items('fn f(c) { if c then 1 else 2 }')).toEqual(['valid']);
+    expect(items('fn f(c) { if c { 1 }\nelse { 2 } }')).toEqual(['valid']);
+    expect(parseSource('fn f(c) { if c then 1 else 2 }').diagnostics.map((d) => d.message)).toEqual(
+        ['`if` branches use braces, not `then`'],
+    );
     // Wrapped, adjoined or spread over several atoms, a `{ }` is not a block of its own.
     for (const source of [
         'fn f(c) { if c ({ 1 }) else { 2 } }',
         'fn f(c) { if c { 1 }.x else { 2 } }',
     ])
         expect(parseSource(source).diagnostics.map((d) => d.message)).toEqual([
-            '`if` needs `then`, or a `{...}` block after its condition',
+            '`if` needs a `{...}` block after its condition',
         ]);
 });
 

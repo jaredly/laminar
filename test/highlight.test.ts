@@ -98,7 +98,10 @@ test('highlighting remains independent of AST actions, including action-rejected
         throw new Error('AST parser invoked');
     };
     try {
-        expect(roles('fn f(x) { if x then 1 }')).toContainEqual(['f', 'function-declaration']);
+        expect(roles('fn f(x) { if x { 1 } else 2 }')).toContainEqual([
+            'f',
+            'function-declaration',
+        ]);
         expect(roles('fn incomplete(x')).toContainEqual(['x', 'parameter-declaration']);
     } finally {
         grammar.parse = original;
@@ -148,9 +151,12 @@ test('recognized boolean spellings get grammar labels without coloring names con
         'false',
         'keyword',
     ]);
-    const source = 'fn f(x) { if x then 1 else 2 }';
-    expect(roles(source)).toContainEqual(['then', 'keyword']);
+    const source = 'fn f(x) { if not x { 1 } else if x { 2 } else { 3 } }';
+    expect(roles(source)).toContainEqual(['if', 'keyword']);
+    expect(roles(source)).toContainEqual(['not', 'keyword']);
     expect(roles(source)).toContainEqual(['else', 'keyword']);
+    // `then` is an ordinary name now, not a keyword.
+    expect(roles('fn f() { then }')).toContainEqual(['then', 'identifier']);
 });
 
 test('`impl` and `const` are keywords where they start an item, and nowhere else', () => {

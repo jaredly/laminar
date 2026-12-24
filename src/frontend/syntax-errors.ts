@@ -550,8 +550,14 @@ function explain(path: Part[], trace: Trace, v: Source): Explanation {
             return { message: `an operand is missing after ${operatorAt()}`, at };
         if (fault.reason === 'Expected an operand before an operator')
             return { message: `an operand is missing before ${operatorAt()}`, at };
+        if (fault.reason === '`if` branches use braces, not `then`')
+            return {
+                message: '`if` branches use braces, not `then`',
+                at,
+                help: ['write `if condition { ... } else { ... }`'],
+            };
         const help = fault.reason.startsWith('`if`')
-            ? ['add `else`, or write the branch as a block: `if condition { ... }`']
+            ? ['write each branch as a block: `if condition { ... } else { ... }`']
             : [];
         return { message: fault.reason, at, help };
     }

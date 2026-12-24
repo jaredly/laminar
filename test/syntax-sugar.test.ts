@@ -37,6 +37,8 @@ const cases: [string, ReferenceValue][] = [
     ['{if {a: 1} == {a: 1} {1} else {2}}', 1],
     ['{if true {}\n 4}', 4],
     ['{if false {()}\n 5}', 5],
+    ['{if false { 1 }\nelse { 2 }}', 2],
+    ['{if false { 1 }\nelse if true { 2 }\nelse { 3 }}', 2],
 ];
 
 it('evaluates the sugar in the reference evaluator', () => {
@@ -99,8 +101,8 @@ it('runs a block without `else` only when its condition holds', () => {
 
 it.each([
     ['a value where there is no `else`', '{if true {1}}'],
-    ['`then` without `else`', '{if true then ()}'],
-    ['neither `then` nor a block', '{if true}'],
+    ['`then` in an `if`', '{if true then ()}'],
+    ['no braced branch', '{if true}'],
     ['a bare `else` after a block', '{if true {1} else 2}'],
 ])('rejects %s', (_, source) => {
     expect(() => checkSource(source)).toThrow();

@@ -64,7 +64,8 @@ it('compares string literal patterns by content and drops the matched string', (
 });
 
 it('reads a reserved word inside a string as its letters', () => {
-    expect(syntax.reserved).toContain('then');
+    expect(syntax.reserved).not.toContain('then');
+    expect(syntax.reserved).toContain('else');
     for (const word of syntax.reserved) {
         const run = (source: string) => referenceRun(typedProgram(source), '').result;
         expect(run(`{"${word}"}`)).toBe(word);

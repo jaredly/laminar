@@ -1219,10 +1219,8 @@ function decodeEnum(
     const name = emit.fresh('case');
     const select = node.cases.length
         ? `${node.cases
-              .map(
-                  (one) => `if ${name} == ${q(one.name)} then Option.Some(${typeName}.${one.name})`,
-              )
-              .join(' else ')} else Option.None`
+              .map((one) => `if ${name} == ${q(one.name)} { Option.Some(${typeName}.${one.name}) }`)
+              .join(' else ')} else { Option.None }`
         : 'Option.None';
     return `Schema.decodeEnumValue(${value}, [], ${literal(
         node.validation.caseError.expected,
@@ -1290,7 +1288,7 @@ function decodeUnion(
     )}, ${literal(node.validation.tagError.expected)})])`;
     const chain = node.cases.length
         ? `${node.cases
-              .map((one) => `if ${tag} == ${q(one.name)} then {\n${indent(caseBody(one), 4)}\n}`)
+              .map((one) => `if ${tag} == ${q(one.name)} {\n${indent(caseBody(one), 4)}\n}`)
               .join(' else ')} else {\n${indent(unknown, 4)}\n}`
         : unknown;
     return `Schema.decodeUnionValue(${value}, [], descriptor, ${literal(
