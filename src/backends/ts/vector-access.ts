@@ -1,5 +1,5 @@
 /**
- * Phase 2 of docs/plans/ts-benchmark-improvements-plan.md: prove, from the optimized IR alone,
+ * Phase 2 of docs/done/ts-benchmark-improvements-plan.md: prove, from the optimized IR alone,
  * that a function is a read-only "vector field reader" whose element storage is trusted. The
  * result is a decision per reader-shaped definition; production lowering is unchanged until
  * phase 3 consumes it.

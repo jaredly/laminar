@@ -1,5 +1,5 @@
 /**
- * Phase 1 measurement helper for docs/plans/ts-benchmark-improvements-plan.md.
+ * Phase 1 measurement helper for docs/done/ts-benchmark-improvements-plan.md.
  *
  * Explicitly invoked, never by `bun test`:
  *
@@ -324,7 +324,7 @@ const fixtureIds: Record<BenchmarkWorkload, string> = {
     'avl-tree': 'avl-tree-sorted-256',
     mergesort: 'sort-random-256',
 };
-const phase = { phase: 1, plan: 'docs/plans/ts-benchmark-improvements-plan.md' };
+const phase = { phase: 1, plan: 'docs/done/ts-benchmark-improvements-plan.md' };
 
 const runtime = runtimeSource();
 const environment = {

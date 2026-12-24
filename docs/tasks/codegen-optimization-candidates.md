@@ -15,7 +15,7 @@ before starting it.
 - Skip range checks and `-0` normalization where analysis proves them unnecessary.
 - Specialize hot definitions to pass fewer dictionaries.
 
-Separate plans cover [vector reads, tuple copies and runtime size in TypeScript](../plans/ts-benchmark-improvements-plan.md),
+Separate plans cover [vector reads, tuple copies and runtime size in TypeScript](../done/ts-benchmark-improvements-plan.md),
 [direct Wasm](../plans/wasm-boxing-and-allocation-plan.md), [mergesort](../plans/mergesort-lowering-plan.md)
 and [box reuse](../plans/owned-box-reuse.md).
 

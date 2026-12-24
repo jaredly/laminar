@@ -1,4 +1,4 @@
-// Phase 5 of docs/plans/performance-architecture-plan.md: stores that skip the walk for holes, focus
+// Phase 5 of docs/done/performance-architecture-plan.md: stores that skip the walk for holes, focus
 // payloads written in place, and element copies made field by field.
 import { describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { checkSource } from '../backend/checked-source.ts';

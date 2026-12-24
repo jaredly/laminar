@@ -1,4 +1,4 @@
-// Phases 1 and 3 of docs/plans/ts-benchmark-improvements-plan.md. These fixtures describe the
+// Phases 1 and 3 of docs/done/ts-benchmark-improvements-plan.md. These fixtures describe the
 // vector field reads the AVL tree and mergesort benchmarks depend on. Phase 1 locked down
 // observable semantics; Phase 3 additionally asserts that eligible readers emit one checked
 // element read with no element lens, field adapter, tuple reconstruction or write-back, while

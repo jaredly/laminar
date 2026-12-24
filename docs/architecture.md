@@ -49,7 +49,7 @@ Caching follows one rule ([phase-owned-caches.md](done/phase-owned-caches.md)): 
   and drops the place's later cleanup, so the value is not copied at its last use (and, in C, not retained). It runs
   in `specializeOptimizedProgram` after the copy-read and native-call canonicalization, only when the passes are
   enabled. A moved value keeps its `shared` mode, and the verifier checks use after move from its own loan state.
-  It declines places with a loan or lens, captures, lens parameters, and reads inside `try`.
+  It moves out of a place only after every lens of it has ended, and declines captures and places with a loan.
 - **Interned types.** `src/core/intern.ts` returns one frozen `SemanticType` for equal types, within the table's
   two generations. Equal types are usually the same object, but code must still compare by identity first and
   structurally second, since hand-built and decoded IR are not interned. A type's id and `typeKey` are kept beside

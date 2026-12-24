@@ -2,7 +2,7 @@
 
 > **Closed 2026-12-22.** Every active phase but 10 is complete. Phase 10's candidates moved to the
 > [code generation optimization task](../tasks/codegen-optimization-candidates.md) and the
-> [TypeScript benchmark improvements plan](../plans/ts-benchmark-improvements-plan.md).
+> [TypeScript benchmark improvements plan](ts-benchmark-improvements-plan.md).
 
 Status (2026-12-02): **Phases 0–6, 8 and 9 complete. Resume at Phase 10.** Phase 7
 is deferred pending need in a [separate provisional plan](../plans/ts-per-definition-integers-plan.md).

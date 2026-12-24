@@ -1,4 +1,4 @@
-// Phase 2 of docs/plans/ts-benchmark-improvements-plan.md. These tests pin the read-only
+// Phase 2 of docs/done/ts-benchmark-improvements-plan.md. These tests pin the read-only
 // eligibility analysis against the real AVL and mergesort benchmarks and an otherwise
 // identical opaque caller. They never assert emitted output: phase 2 must not change lowering.
 import { describe, expect, it, setDefaultTimeout } from 'bun:test';

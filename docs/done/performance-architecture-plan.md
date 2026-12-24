@@ -1,11 +1,12 @@
 # Finish the performance architecture review
 
-Status: in progress, 2026-12-24. Implements what is left of the
+Status: complete, 2026-12-24, except new Wasm loops, which wait for a fix in the Wasm backend
+(phase 2, "The Wasm bug"). Implements what is left of the
 [performance architecture review](../spikes/performance-architecture-review.md): items 7, 8, 11 and 12, the TS half of item 9,
 its remaining bugs, and "Keep these measured".
 
 Already done, so not here: items 1–6; item 10, by
-[shared published schemes](../done/shared-published-schemes-plan.md) (`3ad1356c`, schemes are imported on
+[shared published schemes](shared-published-schemes-plan.md) (`3ad1356c`, schemes are imported on
 first lookup); the constants test timeout and the stale optimized-IR tests, by
 [the test failure task](../tasks/existing-test-failures.md).
 
@@ -392,7 +393,7 @@ At 64,000, one string allocates 0.7 MB instead of 2.2 GB.
 ## Phases 9–11 — Wasm boxing (not in this plan) [item 9]
 
 The Wasm half of item 9 is being done separately, in the
-[Wasm boxing plan](wasm-boxing-and-allocation-plan.md). Nothing here changes `src/backends/wasm/`. Phase 1
+[Wasm boxing plan](../plans/wasm-boxing-and-allocation-plan.md). Nothing here changes `src/backends/wasm/`. Phase 1
 reaches Wasm only through the specialized IR that it consumes.
 
 ## Phase 12 — Intern types in typed and optimized IR (complex) [item 11]

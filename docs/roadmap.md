@@ -35,7 +35,7 @@ duplicate logs/handoffs are not separate tasks.
 
 - [ ] [Mergesort lowering](plans/mergesort-lowering-plan.md) — Formerly "Borrowed iterators". The benchmark tests pass again, and Go now loops a throwing self call with a unit result. C still recurses in `merge`, and both targets recurse when a value-returning self call is nested. Then: direct element access, new measurements, and a decision on cursors.
 
-- [ ] [TypeScript benchmark improvements](plans/ts-benchmark-improvements-plan.md) (4/6) — Phases 1–4 are implemented and verified: scalar vector reads without tuple rebuild/write-back, eligibility checks, redundant argument preparation and empty reborrows. Phase 5 (owned tuple copies) and phase 6 (standalone runtime size) remain. Evidence is in the [benchmark spike](spikes/ts-wasm-bench-results.md).
+- [x] [TypeScript benchmark improvements](done/ts-benchmark-improvements-plan.md) (6/6) — Phases 5 (tuple copies and vector stores) and 6 (a minimal runtime, by `compileTs(program, { runtime: 'minimal' })`) finished with the [performance architecture plan](done/performance-architecture-plan.md).
 
 ## Not started
 

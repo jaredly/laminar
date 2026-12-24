@@ -2,7 +2,7 @@
 // summed, a string appended to, and a vector read by index. Each runs at n and 2n elements on every
 // target, and the test counts work or memory, never time. Linear growth doubles a count and
 // quadratic growth quadruples it, so a bound of 3 separates them. Wasm stays at 1,000 elements or
-// fewer: `sum(~v, i + 1, ...)` over a vector overflows the Wasm stack at about 4,000 elements, a
+// fewer: `sum` over a list overflows the Wasm stack at about 4,000 elements, a
 // known bug in that backend that the repository owner has yet to decide on.
 import { describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
@@ -242,7 +242,7 @@ describe('TypeScript counts runtime calls', () => {
 });
 
 describe('Wasm counts memory', () => {
-    // Wasm sizes stay at or below 1,000: `sum` over a vector overflows the stack at about 4,000 (a known Wasm bug).
+    // Wasm sizes stay at or below 1,000: `sum` over a list overflows the stack at about 4,000 (a known Wasm bug).
     for (const name of ['list', 'vector'] as Name[])
         test(`${name} grows linearly`, () => {
             const { source, expected } = programs[name];

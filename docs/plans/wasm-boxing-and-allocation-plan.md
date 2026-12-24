@@ -175,7 +175,7 @@ Introduce a Wasm-local analysis of producer and consumer relationships.
 Include normal uses, cleanup edges and exceptional paths. Reuse the existing
 concrete layouts and their recorded origin, comparing layout identity and origin
 rather than spelling or byte size. The
-[TypeScript benchmark improvements](ts-benchmark-improvements-plan.md) already
+[TypeScript benchmark improvements](../done/ts-benchmark-improvements-plan.md) already
 implement analogous checked-read and transparent-argument paths for reference.
 Keep the analysis conservative when a location escapes or an unknown call
 intervenes.

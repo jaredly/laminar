@@ -392,7 +392,7 @@ not performance guarantees across the suite.
 
 ## Phase 1 baseline: TypeScript vector-read traffic
 
-Baseline for [the TypeScript benchmark improvements plan](../plans/ts-benchmark-improvements-plan.md),
+Baseline for [the TypeScript benchmark improvements plan](../done/ts-benchmark-improvements-plan.md),
 taken at revision `88b2c24` with uncommitted phase 1 tests, Bun 1.4.2, default integers.
 Reproduce with `bun test/ts/measure-vector-reads.ts`; it writes a fresh
 `test/ts/results/vector-reads-<timestamp>/results.json` with fixture hashes, the runtime hash,
@@ -440,7 +440,7 @@ here.
 
 ## Phase 3: checked reads without write-back
 
-Phase 3 of [the TypeScript benchmark improvements plan](../plans/ts-benchmark-improvements-plan.md)
+Phase 3 of [the TypeScript benchmark improvements plan](../done/ts-benchmark-improvements-plan.md)
 emits an eligible reader as one checked `rt.readElement` (vector-field) or one
 `rt.scalarRead` over the borrowed tuple (tuple-field), with no element lens, field adapter,
 tuple reconstruction or generic scalar copy. Ineligible readers, debug and optimization-disabled
@@ -491,7 +491,7 @@ working tree. Times include startup, parsing and output. The host was uncontroll
 
 ## Phase 4: transparent call arguments
 
-Phase 4 of [the TypeScript benchmark improvements plan](../plans/ts-benchmark-improvements-plan.md)
+Phase 4 of [the TypeScript benchmark improvements plan](../done/ts-benchmark-improvements-plan.md)
 stops creating a borrowed adapter, an identity `replace(peek())` preparation and a caller-side
 finish for a direct call argument that is already the caller's own lens parameter. The analysis
 in [vector-access.ts](../../src/backends/ts/vector-access.ts) marks an `(call, position)` only

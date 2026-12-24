@@ -4,7 +4,7 @@ Status: items 1–8, 10, 11 and 12 are implemented, and item 9 is implemented fo
 its Wasm half is in the [Wasm boxing plan](../plans/wasm-boxing-and-allocation-plan.md). Items 1–6 are
 [results](#items-16-as-implemented). Item 10 landed separately
 ([shared published schemes](../done/shared-published-schemes-plan.md)). The other work, and each phase's measurements,
-are in [finish the performance architecture review](../plans/performance-architecture-plan.md). Its phase 14
+are in [finish the performance architecture review](../done/performance-architecture-plan.md). Its phase 14
 implements the "Keep these measured" section.
 Date: 2026-12-22. Base: `main` at `d051d0b1`. Apple M5 Pro, Bun 1.4.2, macOS arm64.
 
@@ -40,8 +40,6 @@ last-use moves (item 7), which has the largest effect on generated code. **Longe
 
 ## Recommendations in order
 
-| # | Change | Helps | Size | Evidence |
-| ---: | --- | --- | --- | --- |
 | # | Change | Helps | Size | Evidence | Status |
 | ---: | --- | --- | --- | --- | --- |
 | 1 | Make optimizer `facts` lazy, and drop the unused ones | C, Go, Wasm, TS compile | simple | prototype | done |

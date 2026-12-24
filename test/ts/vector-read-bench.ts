@@ -1,5 +1,5 @@
 /**
- * Phase 1 of docs/plans/ts-benchmark-improvements-plan.md: lower the real benchmark corpus with
+ * Phase 1 of docs/done/ts-benchmark-improvements-plan.md: lower the real benchmark corpus with
  * the benchmark's own platform, so vector-reads.test.ts and measure-vector-reads.ts inspect the
  * same generated code. Keeping this outside the test file lets the explicitly invoked
  * measurement helper import it without registering tests.
