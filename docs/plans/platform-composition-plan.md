@@ -241,7 +241,7 @@ As built:
 - Go builds and runs the same composite as C and ts-node. Direct Wasm runs composites, but it carries no
   resources on any platform and refuses one with `boundary/resource-abi`.
 
-### Phase 4: real packages, playground and bundles (simple)
+### Phase 4: real packages, playground and bundles (simple) — done
 
 - Add a test fixture that composes the real `go-http` and `sqlite` platforms with the contract above and a
   driver that opens the database for each request. Give it a stub adapter and only check it: the two share no
@@ -256,6 +256,35 @@ As built:
 - When two packages have a same-named effect, diagnostics print
   `package/local%3Ab/Log.lm:Log.Write`. Print the package id and the name
   instead, for example `local:b/Log.Write`, and leave unambiguous names as they are.
+
+As built:
+
+- The real `go-http` and `sqlite` platforms are used by relative path from `test/platforms/web-sqlite/`. Its
+  `Driver` opens `:memory:` for each request, lends the database to the application's `handle`, closes it on
+  every exit and maps `Http.Error` and `Db.Error` to responses. The stub adapter lists the 25 hosted operations of
+  its listed modules. The `ok` application checks. The `open` application fails with `undeclared-effect`.
+  `test/platforms/web-sqlite.test.ts` has 2 tests.
+- `test/platforms/composite-wrap/files.ts` holds `kv`, which exposes `Db`, and `store`, which lists `Db` and exposes
+  `Store` and `Log`. `Store` is `type linear opaque Store := {db: Db}`. Its `Driver` opens it and closes it on every
+  exit. It runs on ts-node and C with the same output and status (3). The application is rejected with
+  `import-path` (`pf.Db`), `opaque-representation` (`store.db`) and `undeclared-effect` (an application that opens a
+  store). `test/platforms/composite-wrap.test.ts` has 5 tests.
+  - The plan's `mut Store.({db: db}) -> db` did not compile as a parameter or lens: it gave `shared-into-mut` and
+    `linear-unconsumed`. `close` takes `mut Store.({db: db})`. `put` and `get` take `mut ~store` and use `~store.db`.
+  - Hosted values are `Int`s and `String` arguments. A string result would need an owned host buffer, which this
+    fixture avoids.
+  - The store's `open` effect is `Store.Open`, and only `Driver` holds it. The application's `main` does not, so the
+    contract leaves it out.
+- The playground's `prepareBundledPlatform` passes a `loadPackage` over the bundled files. A test registers the
+  test-only packages `kv` and `store`; the visible examples are unchanged. The test is in `test/web-platforms.test.ts`.
+- `refuseCompositeBundle` in `cli/distribution/install.ts` refuses a `platform.lm` with a `uses` header with
+  `distribution/composite-platform`. `openBundle` calls it for platform bundles. The `dist pack` command calls it
+  before writing, for any directory. `test/platforms/composite-bundle.test.ts` has 4 tests.
+- `displayEffect` qualifies a platform package's effect as `<package id>/<path>`, as in `local:net/Log.Write`. Other
+  sources keep the source id. `test/platforms/composite-build.test.ts` checks the diagnostic for two `Log.Write`
+  effects, and the `effect-identities` assertion now expects the new form.
+- Pre-existing failures at the starting commit, unchanged: the three `the dotted grammar` tests in
+  `test/impl.test.ts` and the `infer/` import-layer test in `test/infer-layout.test.ts`.
 
 ### Phase 5: move `sqlite` to one error case (complex) — done
 
