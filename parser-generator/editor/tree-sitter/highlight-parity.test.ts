@@ -132,6 +132,24 @@ describe('what the editor shows', () => {
         }
     });
 
+    test('enum match prefixes are types before the arm block is finished', () => {
+        const header = 'match value Schema.Descriptor.';
+        const prefixTypes: [string, HighlightRole][] = [
+            ['Schema', 'type'],
+            ['Descriptor', 'type'],
+        ];
+        const typeWords = (spans: readonly (readonly [string, HighlightRole | undefined])[]) =>
+            spans.filter(([, role]) => role === 'type');
+        for (const text of [header + '{BoolKind(_) -> 1; _ -> 0}', header + '{']) {
+            const web = highlightSource(text).spans.map(
+                ({ start, end, role }) => [text.slice(start, end), role] as const,
+            );
+            expect(typeWords(web)).toEqual(prefixTypes);
+            expect(typeWords(roles(text))).toEqual(prefixTypes);
+        }
+        expect(typeWords(roles(header))).toEqual(prefixTypes);
+    });
+
     test('strings, with escapes and interpolation', () => {
         expect(roles('"\\ta \\u{41}$ ${f("\\n")}\\q"')).toEqual([
             ['"', 'string'],

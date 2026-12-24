@@ -1,5 +1,7 @@
 # Enum match shorthand
 
+All three phases are complete.
+
 Allow `match value EnumType.{ ... }` to name the enum once for the whole match. Use
 `match value { ... }` with bare cases when the checker already knows the scrutinee type.
 In Laminar, these enums are nominal types declared over a union, such as
@@ -51,7 +53,7 @@ and `None` from the declared `Option(String)` result. A version with an unannota
   Case names alone do not pick an enum from the types in scope. The new prefix applies to
   `match` expressions, including borrowed and lens-valued matches.
 
-## Phase 1 — Parse the block prefix (simple)
+## Phase 1 — Parse the block prefix (simple, complete)
 
 - Add the prefixed alternatives to the `Linear` and `Lens` match rules in
   [laminar.cst](../../src/frontend/laminar.cst), reusing the existing dotted type-name
@@ -63,7 +65,7 @@ and `None` from the declared `Option(String)` result. A version with an unannota
   name, a multi-segment name, a call or member access as the scrutinee, both separators,
   and incomplete input after the trailing dot. Run the parser reconciliation and recovery tests.
 
-## Phase 2 — Resolve and check the prefix (complex)
+## Phase 2 — Resolve and check the prefix (complex, complete)
 
 - Treat the prefix as a type reference during dependency collection in
   [dependencies.ts](../../src/frontend/dependencies.ts) and through module resolution.
@@ -89,7 +91,7 @@ and `None` from the declared `Option(String)` result. A version with an unannota
   missing coverage. Add a nested payload or nested match on a different enum and confirm
   that an unprefixed match on an already typed enum still resolves all arms.
 
-## Phase 3 — Verify tooling and document usage (simple)
+## Phase 3 — Verify tooling and document usage (simple, complete)
 
 - Update the [language guide](../language-guide.md#control-flow-and-patterns) with both
   forms. Use the schema CLI example to show where the annotation makes the prefix

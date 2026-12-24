@@ -347,7 +347,7 @@ Tests for phases 11 to 13: `test/c/` or `test/go/`, `backend-reachable`, `backen
 
 - The four entry functions are now `lowerWasm` 8 lines, `emitOptimizedTs` 9, `lowerC` 38 and `lowerGo` 23.
   The largest function in any `lower/` directory is `prepareModule` at 131 lines.
-- The comparison against main (d03808b0) finds no difference in any target or variant.
+- The comparison against main (5b0a64e5) finds no difference in any target or variant.
 - Lowering times over three alternating runs are the same within noise: C 1.27 s before and 1.29 s after,
   Go 1.64 s and 1.61 s, TypeScript 0.55 s and 0.54 s, Wasm 1.45 s and 1.44 s (one fifth of the programs).
 

@@ -1515,6 +1515,7 @@ export function resolveItem<Item extends Linear>(
                 return {
                     ...n,
                     value: term(n.value, visible),
+                    ...(n.matchType ? { matchType: resolveId(n.matchType, types) } : {}),
                     cases: n.cases.map((c) => linearArm(c, visible)),
                 };
         }
@@ -1608,6 +1609,7 @@ export function resolveItem<Item extends Linear>(
                 return {
                     ...n,
                     value: term(n.value, visible),
+                    ...(n.matchType ? { matchType: resolveId(n.matchType, types) } : {}),
                     cases: n.cases.map((c) => lensArm(c, visible)),
                 };
         }
