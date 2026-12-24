@@ -25,6 +25,19 @@ export const globalSet = (name: string, value: I) => ins('global.set', [value], 
 export const drop = (value: I) => op('drop', value);
 export const ret = (value: I) => op('return', value);
 export const trap = (code: number): I[] => [call('trap', i32(code)), ins('unreachable')];
+/**
+ * Adds any named runtime helpers missing from a module. Pruning omits unreachable helpers from a
+ * lowered program; tests that inspect or drive a helper directly use this to restore it.
+ */
+export function ensureRuntimeFunctions(module: WasmModule, names: readonly string[]): void {
+    const existing = new Set(module.functions.map((fn) => fn.name));
+    const missing = names.filter((name) => !existing.has(name));
+    if (!missing.length) return;
+    const temporary: WasmModule = { ...module, functions: [] };
+    runtime(temporary);
+    for (const fn of temporary.functions) if (missing.includes(fn.name)) module.functions.push(fn);
+}
+
 export function runtime(module: WasmModule): void {
     // An execution-scoped arena. Every pointer is aligned to eight bytes; address 8 is unit.
     const allocate = func('allocate', 1);

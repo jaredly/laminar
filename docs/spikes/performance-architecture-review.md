@@ -246,7 +246,7 @@ values.
 
 ### 9. Wasm and TS representation (complex)
 
-The [Wasm boxing plan](../plans/wasm-boxing-and-allocation-plan.md) is still the right next step for
+The [Wasm boxing plan](../done/wasm-boxing-and-allocation-plan.md) is still the right next step for
 AVL-like code: every scalar place is an allocation and every field access goes through a lens
 descriptor. Do item 7 first, because it changes which values escape.
 

@@ -15,6 +15,7 @@ import {
     type WasmModule,
 } from '@/src/backends/wasm/syntax.ts';
 import {
+    ensureRuntimeFunctions,
     reborrowTarget,
     reborrowTargetName,
     transparentLensKind,
@@ -28,6 +29,7 @@ import {
     type ConcreteInstruction,
 } from '@/src/concrete-ir/concrete-ir.ts';
 import { referenceRun } from '../backend/reference-run.ts';
+import { addCounterGlobal, instrumentFunctionEntry } from './wasm-counters.ts';
 
 /**
  * A reborrow passes a borrowed location through another borrow. In a self tail call the same
@@ -299,16 +301,13 @@ type Counters = Record<CounterName, number>;
 
 const countedModule = (source: string, optimize = true) => {
     const module = lowerWasm(compile(source, optimize).concrete(), memory);
+    // Pruning drops runtime helpers the program does not call; restore them so their counters stay 0.
+    ensureRuntimeFunctions(module, COUNTER_NAMES);
     for (const name of COUNTER_NAMES) {
         const counter = `count_${name}`;
-        module.globals.push({ name: counter, value: 0, mutable: true });
-        module.exports.push({ name: counter, kind: 'global', value: counter });
-        const fn = module.functions.find((candidate) => candidate.name === name);
-        if (!fn) throw Error(`Missing runtime function ${name}`);
+        addCounterGlobal(module, counter);
         // Count every entry, including recursive calls through transparent descriptors.
-        fn.body.unshift(
-            ins('global.set', [ins('i32.add', [ins('global.get', [], counter), i32(1)])], counter),
-        );
+        instrumentFunctionEntry(module, name, counter);
     }
     return module;
 };
@@ -327,32 +326,45 @@ const countRun = (source: string, optimize = true): { results: unknown[]; counte
 
 /**
  * Exact visit counts for the fixed one-element-vector increment loop after canonicalizing
- * reborrows at construction. `lens_get` is now linear: consecutive 64-iteration steps add 896
- * (optimized) or 1088 (unoptimized), so the 256/128 ratio is 2. `allocate`, `lens_set` and
- * `lens_finish` are unchanged, since flattening removes forwarding hops rather than
- * descriptors or completion. Phase 3 adds a growth-ratio bound; these literals stay exact
- * regression guards.
+ * reborrows at construction. `lens_get` stays linear: consecutive 64-iteration steps add 256
+ * (optimized) or 704 (unoptimized), so the 256/128 ratio is 2. Phase 3 lowered the scalar `n`
+ * parameter, scalar reads and scalar arithmetic to raw locals, and deferred restoration
+ * environments snapshot only the raw scalars their cleanup names. Phase 4 resolves the
+ * short-lived element accesses directly: the optimized loop builds no element or projection
+ * descriptor and no reborrow descriptor per pass, and its `lens_finish` count is zero. These
+ * literals stay exact regression guards, and the growth ratio bound below guards linearity.
+ * Phase 5 stores Vector(Int) inline: an optimized pass still allocates the same boxes, but the
+ * escaped result read materializes one fresh scalar box instead of sharing the vector slot's
+ * box (+1 total). Unoptimized native calls still cross a boxed callable, so each pass
+ * materializes one box for the inline scalar read that the old slot box could share.
  *
- * Pre-change baselines (same fixture, revision 67ff554) for the historical record. Their
- * 256/128 `lens_get` ratio was about 3.8, the quadratic chain this change removes:
- *   optimized    N=64 {lens_get: 5134, lens_set: 323, lens_finish: 391, allocate: 1761}
- *                N=128 {lens_get: 18446, lens_set: 643, lens_finish: 775, allocate: 3489}
- *                N=256 {lens_get: 69646, lens_set: 1283, lens_finish: 1543, allocate: 6945}
- *   unoptimized  N=64 {lens_get: 5328, lens_set: 323, lens_finish: 585, allocate: 3121}
- *                N=128 {lens_get: 18832, lens_set: 643, lens_finish: 1161, allocate: 6193}
- *                N=256 {lens_get: 70416, lens_set: 1283, lens_finish: 2313, allocate: 12337}
+ * Pre-Phase-4 baselines (same fixture) for the historical record:
+ *   optimized    N=64 {lens_get: 649, lens_set: 257, lens_finish: 391, allocate: 924}
+ *                N=128 {lens_get: 1289, lens_set: 513, lens_finish: 775, allocate: 1820}
+ *                N=256 {lens_get: 2569, lens_set: 1025, lens_finish: 1543, allocate: 3612}
+ *   unoptimized  N=64 {lens_get: 1103, lens_set: 323, lens_finish: 585, allocate: 2865}
+ *                N=128 {lens_get: 2191, lens_set: 643, lens_finish: 1161, allocate: 5681}
+ *                N=256 {lens_get: 4367, lens_set: 1283, lens_finish: 2313, allocate: 11313}
+ * Pre-Phase-3 baselines for the historical record:
+ *   optimized    N=64 {lens_get: 909, lens_set: 323, lens_finish: 391, allocate: 1761}
+ *                N=128 {lens_get: 1805, lens_set: 643, lens_finish: 775, allocate: 3489}
+ *                N=256 {lens_get: 3597, lens_set: 1283, lens_finish: 1543, allocate: 6945}
+ *   unoptimized  N=64 {lens_get: 1103, lens_set: 323, lens_finish: 585, allocate: 3121}
+ *                N=128 {lens_get: 2191, lens_set: 643, lens_finish: 1161, allocate: 6193}
+ *                N=256 {lens_get: 4367, lens_set: 1283, lens_finish: 2313, allocate: 12337}
+ * The pre-reborrow-flattening record (revision 67ff554) had a quadratic lens_get ratio near 3.8.
  */
 const INCREMENT_COUNTS: Record<'64' | '128' | '256', Counters> = {
-    '64': { lens_get: 909, lens_set: 323, lens_finish: 391, allocate: 1761 },
-    '128': { lens_get: 1805, lens_set: 643, lens_finish: 775, allocate: 3489 },
-    '256': { lens_get: 3597, lens_set: 1283, lens_finish: 1543, allocate: 6945 },
+    '64': { lens_get: 259, lens_set: 129, lens_finish: 0, allocate: 210 },
+    '128': { lens_get: 515, lens_set: 257, lens_finish: 0, allocate: 402 },
+    '256': { lens_get: 1027, lens_set: 513, lens_finish: 0, allocate: 786 },
 };
 
 /** The same fixture with optimization disabled, for a mode-independent record. */
 const INCREMENT_COUNTS_UNOPTIMIZED: Record<'64' | '128' | '256', Counters> = {
-    '64': { lens_get: 1103, lens_set: 323, lens_finish: 585, allocate: 3121 },
-    '128': { lens_get: 2191, lens_set: 643, lens_finish: 1161, allocate: 6193 },
-    '256': { lens_get: 4367, lens_set: 1283, lens_finish: 2313, allocate: 12337 },
+    '64': { lens_get: 713, lens_set: 195, lens_finish: 194, allocate: 2279 },
+    '128': { lens_get: 1417, lens_set: 387, lens_finish: 386, allocate: 4519 },
+    '256': { lens_get: 2825, lens_set: 771, lens_finish: 770, allocate: 8999 },
 };
 
 describe('increment loop work after reborrow flattening', () => {
@@ -419,6 +431,7 @@ const internalModule = (source: string): WasmModule => {
     const module = lowerWasm(compile(source).concrete(), memory);
     if (!module.functions.some((fn) => fn.name === reborrowTargetName))
         module.functions.push(reborrowTarget());
+    ensureRuntimeFunctions(module, ['lens_get', 'lens_set']);
     for (const name of [reborrowTargetName, 'lens_get', 'lens_set'] as const)
         module.exports.push({ name, kind: 'function', value: name });
     return module;
@@ -590,6 +603,7 @@ const insertProbes = (body: I[]): I[] => {
  */
 const probeModule = (source: string): { module: WasmModule; callbackSlot: number } => {
     const module = lowerWasm(compile(source).concrete(), memory);
+    ensureRuntimeFunctions(module, ['lens_get', 'lens_set', 'lens_finish']);
     for (const name of PROBE_GLOBALS) module.globals.push({ name, value: 0, mutable: true });
     module.globals.push({ name: RESTORE_COUNT, value: 0, mutable: true });
     const main = module.functions.find((fn) => fn.name === 'main');
@@ -637,10 +651,12 @@ const runProbe = (source: string) => {
 };
 
 describe('reborrow construction on Wasm', () => {
-    for (const [label, source] of [
-        ['increment', increment(3)],
-        ['focus', focusAndAcquire(3)],
-    ] as const)
+    it('records no transparent descriptor in the directly resolved increment loop', () => {
+        const { pointers } = runProbe(increment(3));
+        expect(pointers).toEqual([]);
+    });
+
+    for (const [label, source] of [['focus', focusAndAcquire(3)]] as const)
         it(`records canonical transparent descriptors in the ${label} loop`, () => {
             const { pointers, bad, exports } = runProbe(source);
             expect(pointers.length).toBeGreaterThan(0);
@@ -657,7 +673,7 @@ describe('reborrow construction on Wasm', () => {
         });
 
     it('finishes a recorded child twice without touching its target', () => {
-        const { exports, pointers } = runProbe(increment(3));
+        const { exports, pointers } = runProbe(focusAndAcquire(3));
         let view = new DataView(exports.memory.buffer);
         const index = pointers.findIndex((pointer) => {
             const target = view.getUint32(pointer + 4, true);
@@ -678,7 +694,7 @@ describe('reborrow construction on Wasm', () => {
     });
 
     it('runs a deferred restoration exactly once and a transparent child never runs it', () => {
-        const { exports, callbackSlot } = runProbe(increment(3));
+        const { exports, callbackSlot } = runProbe(focusAndAcquire(3));
         const inner = makeDescriptor(exports, 0);
         const owner = makeDescriptor(exports, 4, { target: inner, callback: callbackSlot });
         const child = makeDescriptor(exports, transparentLensKind, { target: owner });
@@ -725,9 +741,9 @@ describe('reborrow work growth on Wasm', () => {
         });
 });
 
-// Measured with a generous limit: optimized `readOnly(20000)` reaches 64 arena pages (4 MiB).
+// Phase 4 resolves the element read directly, so the final-read loop no longer allocates per
+// iteration: `readOnly(20000)` uses one arena page, far past recursive stack depth.
 const STACK_ITERATIONS = 20_000;
-const STACK_MEMORY_PAGES = 72;
 
 describe('reborrow stack bound on Wasm', () => {
     const compileRead = (maxMemoryPages: number) =>
@@ -736,19 +752,35 @@ describe('reborrow stack bound on Wasm', () => {
             optimization: { optimize: true },
         });
 
-    it('survives a final-read loop far past recursive stack depth', () => {
-        // Measure first with a generous limit, then require the chosen limit to have headroom.
-        const measured = runWasm(compileRead(4096).bytes);
+    it('survives a final-read loop far past recursive stack depth with one arena page', () => {
+        const measured = runWasm(compileRead(1).bytes);
         const pages =
             (measured.instance.exports as unknown as ProbeExports).memory.buffer.byteLength / 65536;
-        expect(pages).toBeLessThanOrEqual(STACK_MEMORY_PAGES - 4);
+        expect(pages).toBeLessThanOrEqual(1);
 
-        const result = runWasm(compileRead(STACK_MEMORY_PAGES).bytes);
+        const result = runWasm(compileRead(1).bytes);
         expect(successfulValue(result.results[0])).toEqual([7, 7]);
     });
 
-    it('traps as arena exhaustion, not a stack overflow, when memory is too small', () => {
-        // 8 pages is far below the measured 64, so the arena trap fires long before any stack.
-        expect(() => runWasm(compileRead(8).bytes)).toThrow(/Laminar trap 1/);
+    it('traps as arena exhaustion when a loop still retains per-iteration storage', () => {
+        // The increment loop still allocates per pass; 8 pages is far below its total.
+        const source = checkedEntry(
+            dual(`fn count(n, mut ~v) {
+    if n == 0 then dup(~v[0]) else {
+        v[0] := dup(~v[0]) + 1
+        count(n - 1, ~v)
+    }
+}
+{
+    let mut v = [:0:]
+    let last = count(${STACK_ITERATIONS}, ~v)
+    (last, dup(~v[0]))
+}`),
+        );
+        const compiled = compileWasmSource(source, {
+            maxMemoryPages: 8,
+            optimization: { optimize: true },
+        });
+        expect(() => runWasm(compiled.bytes)).toThrow(/Laminar trap 1/);
     });
 });

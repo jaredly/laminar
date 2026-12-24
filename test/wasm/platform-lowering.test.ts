@@ -8,6 +8,8 @@ import type { Validation, ValidatedBoundary } from '@/src/boundary/index.ts';
 import { buildBoundaryFixture, type BuildBoundaryFixtureInput } from '@/test/boundary/fixture.ts';
 import { wasmTarget } from '@/src/backend/target.ts';
 import { emitWasm } from '@/src/backends/wasm/emit.ts';
+import { encodeWasm } from '@/src/backends/wasm/encode.ts';
+import { lowerWasm } from '@/src/backends/wasm/lower.ts';
 import {
     BRIDGE_VERSION,
     readArgumentFrame,
@@ -241,6 +243,32 @@ function hostedPlan(source = HOSTED_RUN, throws = false) {
 }
 
 describe('wasm-direct-node: entry thunks and the bridge', () => {
+    it('keeps loader-facing exports, the versioned bridge and reproducible bytes after pruning', () => {
+        const plan = echoPlan();
+        const module = lowerWasm(plan.concrete, { boundary: plan.boundary });
+        const names = module.exports.map((entry) => entry.name);
+        expect(names).toEqual(
+            expect.arrayContaining([
+                'memory',
+                'allocate',
+                'reset',
+                'bridge_version',
+                ...plan.boundary.entries.map((_, index) => `entry_${index}`),
+            ]),
+        );
+        // Standalone main is replaced in boundary mode; unused runtime lens helpers are pruned.
+        expect(names).not.toContain('main');
+        expect(module.functions.some((fn) => fn.name === 'lens_finish')).toBe(false);
+        expect(module.functions.some((fn) => fn.name === 'entry_0')).toBe(true);
+        expect(module.functions.some((fn) => fn.name.startsWith('bridge_'))).toBe(true);
+        const bytes = emitWasm(plan.concrete, { boundary: plan.boundary });
+        expect(encodeWasm(module)).toEqual(bytes);
+        expect(emitWasm(plan.concrete, { boundary: plan.boundary })).toEqual(bytes);
+        expect(WebAssembly.validate(bytes)).toBe(true);
+        const loader = instantiate(plan);
+        expect(loader.call(4, [])).toEqual({ status: 0, value: 42n });
+    });
+
     it('round-trips a parameterized string entry and can be reset and called again', () => {
         const plan = echoPlan();
         const loader = instantiate(plan);
