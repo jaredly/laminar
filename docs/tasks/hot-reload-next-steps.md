@@ -9,8 +9,14 @@ This brief covers the next three steps, in recommended order:
 
 1. **Compiled TypeScript in the CLI** — the existing TS engine, wired into `--hot-reload`/`--repl`.
 2. **A compiled-backend control channel** — the shared machinery any out-of-process target needs.
+   Done for C and Go (see below).
 3. **C native, then Go (or Wasm instead of Go)** — the emitter/runtime work for each, with an
-   honest recommendation about which is worth doing.
+   honest recommendation about which is worth doing. C and Go are done; Wasm remains.
+
+**Status.** C and Go hot reload from the CLI is done: `laminar run app.lm --hot-reload --target
+native` and `--target go`. See [docs/hot-reload.md](../hot-reload.md#compiled-programs) for what it
+does and its limits. Still open: `--repl` on compiled targets, TypeScript in the CLI (item 1), and
+Wasm (item 3).
 
 The first is a small, self-contained landing. The others are runtime projects; the ordering below
 is a recommendation, not a settled decision.
@@ -68,6 +74,11 @@ type change offers a full restart.
 
 ## 2. The compiled-backend control channel — medium, design first
 
+**Done for C and Go.** The channel that was built is smaller than the protocol sketched below: one
+inherited descriptor (`LAMINAR_HOT_FD`), a line `load <version> <path>`, and the replies `loaded` and
+`failed`. There is no `eval`, `status` or socket, and no REPL over it yet. Remaining work: a REPL
+client for compiled programs, which needs the protocol above.
+
 All remaining targets are **out-of-process**: a compiled program owns its own memory and has no
 in-process evaluator or definition table. Sharing the CLI loop with them requires a channel, not
 just a new session:
@@ -106,6 +117,9 @@ socket/handshake shape. The reference/TS sessions already model the protocol; th
 transport and the dynamic-code story.
 
 ## 3. C native, then Go — or Wasm instead of Go
+
+**Done: C native and Go.** Both are in [docs/hot-reload.md](../hot-reload.md#compiled-programs). The
+text below is the original brief, kept for the reasoning. Wasm is still open.
 
 ### C native — recommended first compiled target
 
@@ -191,11 +205,10 @@ host-held-state contract.
 2. **A convincing browser demo** (small): a file-backed game on demo-io, or a minimal
    retained-values host. This closes the gap between the automated tick program and the task's
    "a cell changes the game" wording.
-3. **Compiled control channel design** (design only): protocol over a local socket/stdio, poll
+3. **Compiled control channel design** (design only; done for C and Go, see above): protocol over a local socket/stdio, poll
    hook in platform hosts, definition table in generated code, dynamic-code loading per target.
-4. **C native** on one OS (large): prove the table + shared-object swap + control channel.
-5. **Wasm** (medium/large) or **Go** (large, constrained): pick one. Wasm has fewer platform
-   constraints; Go needs a deliberate decision about plugin support.
+4. **C native** on one OS (large): done. It is tested on Linux only; macOS is not tested.
+5. **Wasm** (medium/large) or **Go** (large, constrained): Go is done; Wasm remains open.
 
 ## Open questions
 
@@ -227,4 +240,4 @@ host-held-state contract.
 
 ## Plan
 
-The C and Go parts are planned in [hot reload for C and Go](../plans/hot-reload-compiled.md).
+The C and Go parts are planned in [hot reload for C and Go](../done/hot-reload-compiled.md).

@@ -146,7 +146,7 @@ items 2 and 3 of [hot reload next steps](../tasks/hot-reload-next-steps.md) and 
   - An edit takes about 0.9 s to be in use with Go and 0.55 s with C, for a small program on
     `demo-io`. Both include the poll interval.
 
-### 4. Documentation (simple)
+### 4. Documentation (simple) — complete
 
 - `docs/hot-reload.md` (enabling, support matrix, compiled section, limits, safety),
   `docs/backend-feature-matrix.md`, `docs/architecture.md`, `docs/platform-author-guide.md` and

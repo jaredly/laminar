@@ -1,5 +1,5 @@
 /**
- * The Go runtime of hot reload (docs/plans/hot-reload-compiled.md): `hot.go`, a file of the
+ * The Go runtime of hot reload (docs/done/hot-reload-compiled.md): `hot.go`, a file of the
  * bindings package, which the host and every module share. `lower/hot.ts` generates the program
  * text that uses it.
  */

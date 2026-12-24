@@ -1,5 +1,5 @@
 // When a new version of a compiled program can take over from the running one, and which files
-// the harness notices (docs/plans/hot-reload-compiled.md). No compiler is needed.
+// the harness notices (docs/done/hot-reload-compiled.md). No compiler is needed.
 import { afterAll, describe, expect, it } from 'bun:test';
 import {
     cpSync,

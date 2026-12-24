@@ -1,4 +1,4 @@
-/** What the harness of a compiled target needs of its toolchain (docs/plans/hot-reload-compiled.md). */
+/** What the harness of a compiled target needs of its toolchain (docs/done/hot-reload-compiled.md). */
 import { join } from 'node:path';
 import { write } from '@/src/backend/boundary-assemble.ts';
 import type { EmittedBoundary } from '@/src/boundary/emit/types.ts';

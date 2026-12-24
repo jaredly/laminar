@@ -1,6 +1,6 @@
 /**
  * Hot reload for compiled targets: which functions of a program can be replaced while it runs,
- * and the index each has in the table of function pointers (docs/plans/hot-reload-compiled.md).
+ * and the index each has in the table of function pointers (docs/done/hot-reload-compiled.md).
  *
  * Every version of the program is compiled whole. A replaceable function starts by asking the
  * current table for its slot, and calls what it finds there if that is another function.

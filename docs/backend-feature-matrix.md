@@ -69,7 +69,7 @@ explain the non-obvious cells.
 | Feature | Reference | Linear / JS | TypeScript | C | Go | Direct Wasm |
 | --- | --- | --- | --- | --- | --- | --- |
 | Explicit platforms & hosted operations (`app { pf: platform ... }`) | Partial¹⁶ | No¹⁷ | Yes | Yes | Yes | Yes¹⁸ |
-| Hot reload & live REPL | Yes | No | Partial¹⁹ | No | No | No |
+| Hot reload & live REPL | Yes | No | Partial¹⁹ | Partial²⁴ | Partial²⁴ | No |
 | Compiled test execution (`laminar test --target ...`) | Yes | No | No²⁰ | Yes | Yes | No²⁰ |
 | Public library/host exports | No | No | Yes²¹ | Yes²¹ | No²² | No²³ |
 
@@ -124,8 +124,8 @@ explain the non-obvious cells.
     `wasm-direct-browser` (embedded page product). Standalone `wasm` has no platform adapter
     unless the application's manifest selects one.
 19. In the playground only (`Compiled TypeScript` swaps definitions and runs REPL cells); the
-    CLI `--hot-reload`/`--repl` flags run the reference evaluator only. Direct Wasm, C and Go
-    are not hot-reloadable.
+    CLI `--hot-reload`/`--repl` flags run the reference evaluator only. Direct Wasm is not
+    hot-reloadable.
 20. CLI `laminar test --target` accepts `reference`, `native` and `go` only. TypeScript and
     Wasm have Bun test suites (`test/ts/`, `test/wasm/`) and compiled-test helpers, but the CLI
     test command is not routed to them.
@@ -136,6 +136,8 @@ explain the non-obvious cells.
     adapter entries are a separate mechanism and do work on Go.
 23. Standalone Wasm has no public library exports. Explicit platforms expose entry wrappers
     through the generated loader (`wasm-direct-node`/`wasm-direct-browser`).
+24. CLI `run --hot-reload --target native` or `--target go` swaps whole-program versions into the
+    running process, with no REPL. See [hot reload](hot-reload.md#compiled-programs).
 
 ## Host boundary and platform profiles
 

@@ -1,5 +1,5 @@
 /**
- * `run --hot-reload` for compiled targets (docs/plans/hot-reload-compiled.md). The program runs
+ * `run --hot-reload` for compiled targets (docs/done/hot-reload-compiled.md). The program runs
  * as a process of its own. This harness watches its sources, compiles each edit as a whole new
  * version, and has the process load it. An edit that cannot be loaded changes nothing.
  */

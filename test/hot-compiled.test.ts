@@ -1,5 +1,5 @@
 // `run --hot-reload` of compiled targets: the real CLI runs a program in a temporary directory
-// while the test edits its source (docs/plans/hot-reload-compiled.md). The programs go on when
+// while the test edits its source (docs/done/hot-reload-compiled.md). The programs go on when
 // they are given a line, so nothing here depends on how long a build takes. The tests need a
 // compiler: run them with `LAMINAR_EXEC=1` or `LAMINAR_BACKENDS=native,go`.
 import { afterAll, afterEach, describe, expect, it, setDefaultTimeout } from 'bun:test';

@@ -1,5 +1,5 @@
 // Hot reload in generated C: a running host loads modules made from edited source. The host and
-// the modules are built and driven as docs/plans/hot-reload-compiled.md describes. The tests
+// the modules are built and driven as docs/done/hot-reload-compiled.md describes. The tests
 // that need a compiler run with `LAMINAR_EXEC=1` or `LAMINAR_BACKENDS=native`.
 import { afterAll, describe, expect, it } from 'bun:test';
 import { spawnSync } from 'node:child_process';

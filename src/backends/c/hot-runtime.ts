@@ -1,5 +1,5 @@
 /**
- * The C runtime of hot reload (docs/plans/hot-reload-compiled.md): `hot.h`, which the host and
+ * The C runtime of hot reload (docs/done/hot-reload-compiled.md): `hot.h`, which the host and
  * every module include, and `hot.c`, which is part of the host only. `lower/hot.ts` generates
  * the tables and the functions that read them.
  */

@@ -1,6 +1,6 @@
 /**
  * Whether a new version of a compiled program can take over from the running one
- * (docs/plans/hot-reload-compiled.md). Code that is in the middle of a call may return into the
+ * (docs/done/hot-reload-compiled.md). Code that is in the middle of a call may return into the
  * new version, and values that the old version made are read by the new one, so what both name
  * must mean the same. The answer is conservative: anything else needs a restart.
  */

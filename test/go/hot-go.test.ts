@@ -1,5 +1,5 @@
 // Hot reload in generated Go: a running host loads plugins made from edited source, as
-// docs/plans/hot-reload-compiled.md describes. The host is `hot-host/main.go`, which runs several
+// docs/done/hot-reload-compiled.md describes. The host is `hot-host/main.go`, which runs several
 // instances. The tests that need a toolchain run with `LAMINAR_EXEC=1` or `LAMINAR_BACKENDS=go`.
 import { afterAll, describe, expect, it } from 'bun:test';
 import { cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
