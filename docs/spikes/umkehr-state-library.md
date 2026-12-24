@@ -1,7 +1,7 @@
 # An umkehr-style state library for Laminar
 
 Status: research note and proposal (not an implementation plan)
-Plan: [undo library](../plans/undo-library-plan.md) covers stage 1
+Plan: [undo library](../done/undo-library-plan.md) covers stage 1
 Date: 2026-12-24
 Base: Laminar `main` at `d03808b`; [umkehr](https://github.com/jaredly/umkehr) at `dfd1e3c`
 

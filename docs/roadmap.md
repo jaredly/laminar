@@ -39,7 +39,7 @@ duplicate logs/handoffs are not separate tasks.
 
 ## Not started
 
-- [ ] [Undo library](plans/undo-library-plan.md) — Phases 1–5: `Seq` and `History` modules with undo, redo, preview and branching, a randomized test on every backend, a direct Wasm miscompile it uncovered, and a todo example. First stage of the [umkehr-style state library](spikes/umkehr-state-library.md).
+- [ ] [Direct Wasm skips cleanups in looped calls](tasks/wasm-looped-call-skips-cleanup.md) — A self tail call inside a branch skips the cleanups of the blocks around it, so a lens held across the call never ends.
 
 - [ ] [Allocation counters and cost benchmarks](plans/allocation-counters-plan.md) — Phases 1–3: count allocations, copies and releases in compiled C, use the counts in tests, then add a small cost benchmark. Supplies the measurements that the benchmark and box-reuse plans need.
 

@@ -9,7 +9,7 @@ branching history, without compiler support. It has two modules:
   itself.
 
 The [todo example](../examples/state/main.lm) puts both together. The
-[undo library plan](plans/undo-library-plan.md) records how it was built, and the
+[undo library plan](done/undo-library-plan.md) records how it was built, and the
 [umkehr note](spikes/umkehr-state-library.md) explains where it is going. The playground does not offer
 the todo example, because it imports `lib/`, which the playground cannot load.
 

@@ -5,7 +5,7 @@ Status: complete (2026-12-24). All five phases are done. This is stage 1 of the
 
 ## Outcome
 
-Two library modules, usable by any Laminar program, with no compiler changes:
+Two library modules, usable by any Laminar program, with no new compiler features:
 
 - **`Seq(k, a)`**: an ordered collection whose items have permanent ids and are edited by id.
 - **`History(e)`**: commit, preview, undo, redo and jump over a branching history, for any state type
@@ -138,9 +138,7 @@ Phases 1 to 5 are done. Phases 1 to 3 went in order, and phase 5 needed phase 2.
 ### Phase 1: `Seq` (simple) — complete
 
 Done in `lib/state/Seq.lm`, with its tests in the module. The separate-files limitation did not arise: the
-test item type `Item` and its `apply` sit in the same file, so no `test/state/` fixture was needed. The
-prototype's `apply` already left the sequence unchanged on `None`, so only the `Bump` test type and the
-not-`!` fix in `distinct` were needed.
+test item type `Item` and its `apply` sit in the same file, so no `test/state/` fixture was needed.
 
 Port the prototype's `Seq.lm` to `lib/state/Seq.lm`. Make it opaque with `derive eq`, and add
 `fromRows` and `rows`. Give public members `///` comments.
@@ -211,16 +209,12 @@ gave a wrong answer with no trap.
 The fix is in `condition` in `src/backends/wasm/lower.ts`. The other backends were not affected.
 `test/wasm/tail-calls.test.ts` has regression tests that do not use this library.
 
-**Still open:**
+Two things to know:
 
-- ~~Phase 3's fixture must pass on Wasm.~~ Done: `test/wasm/state-random.test.ts` passes, with the memory limit
-  raised to 1024 pages.
-- `random.lm` prints `31 26` with `--optimize`. Without it, the two seeds together need about 17.8 MB,
-  and Wasm stops with trap 1 at its default limit of 16 MiB, because it frees nothing during a run. Each
-  seed fits alone. The Wasm test should run one seed at a time or set `maxMemoryPages`.
-- A separate bug, not fixed here: when a self tail call loops on Wasm, the cleanups of the blocks around
-  the call are skipped. A lens with a cleanup, held across such a call, never runs it. See `tailSelfCall`
-  in the same file.
+- Wasm frees nothing during a run. The randomized test needs most of the default 16 MiB, so its Wasm
+  version raises the limit.
+- The work also found a [separate bug](../tasks/wasm-looped-call-skips-cleanup.md), still open: a looped
+  self tail call can skip cleanups.
 
 ### Phase 5: Todo example and documentation (simple) — complete
 
