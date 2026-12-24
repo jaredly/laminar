@@ -1,7 +1,8 @@
 # Platforms built from other platforms: the Laminar side
 
-> Status: proposed, 2026-12-24. Step 2 of the [compound platforms spike](../spikes/compound-platforms.md).
-> Step 1, [splitting the `sqlite` host](../done/sqlite-part-split-plan.md), is done.
+> Status: done, 2026-12-24. Step 2 of the [compound platforms spike](../spikes/compound-platforms.md#suggested-order).
+> Step 1, [splitting the `sqlite` host](sqlite-part-split-plan.md), is done. Step 3, reusing a dependency's
+> host files, is next.
 
 ## Goal
 
@@ -313,7 +314,7 @@ What changed:
   in `close()` when one was garbage collected first. This was already possible; the change in allocation
   made the `errors` program hit it every time.
 
-### Phase 6: documentation (simple)
+### Phase 6: documentation (simple) — done
 
 - Platform author guide: a "Building a platform from others" section covering `uses` and its module lists, `exposes`, visibility,
   wrapping a dependency's type (a wrapper around a resource must be `linear`, and any public `unwrap` is callable
