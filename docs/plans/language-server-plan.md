@@ -28,6 +28,7 @@ The implementation lives in `ts/`; paths below are relative to that repository u
 | [`src/frontend/check.ts`](../../src/frontend/check.ts), [`infer.ts`](../../src/frontend/infer.ts), and [`elaborated.ts`](../../src/frontend/elaborated.ts) | Schemes, definition/binding IDs, inference state, and elaboration provide useful raw material. There is no complete public editor index of source occurrences, scopes, and types. Add source-level observations at the points where the compiler resolves and checks names. |
 | [`src/frontend/ast.ts`](../../src/frontend/ast.ts) | Many nodes have a start `loc`, but exact end offsets and identifier selection ranges are not uniformly available. Navigation and edits need exact ranges and source provenance through desugaring. |
 | [`src/highlight.ts`](../../src/highlight.ts) | `highlightSource` works without a valid AST or checker. Preserve this fallback while semantic analysis is unavailable. Its grammatical roles are not proof of symbol identity. |
+| [`editors/vim`](../../editors/vim) | The Vim package detects `.lm` as filetype `laminar` and displays Tree-sitter captures with Vim text properties. Reuse that filetype for LSP registration and keep the existing [Vim grammar setup](../tree-sitter-workflow.md#vim). |
 | Sibling `zed/zed-gleam` | A Laminar extension scaffold already associates `.lm` files and launches `laminar lsp`. It contains a release downloader and completion label code inherited from an older setup. Audit these against the new executable and Laminar syntax. |
 | Sibling `zed/tree-sitter-laminar` | Keep Tree-sitter for Zed's syntax features and use the [editor grammar workflow](../tree-sitter-workflow.md) to check and regenerate the grammar and queries. |
 
@@ -152,13 +153,22 @@ Extend the sibling `zed/zed-gleam` extension rather than starting another extens
 
 ## Vim integration
 
+Build on the existing [Vim package](../../editors/vim). Tree-sitter supplies syntax highlighting
+before the LSP client attaches and during server restarts. The shared language server supplies
+diagnostics and compiler-backed queries.
+
 1. Choose one maintained LSP client that runs in Vim and record the supported Vim and client
-   versions. Include a minimal Vim configuration that detects `.lm` as Laminar, identifies the
-   workspace root, and launches the same stdio command as Zed.
-2. Verify diagnostics, document symbols, hover, and definition on unsaved buffers. Exercise a
-   standalone file and a multi-module platform application started from a nested directory.
+   versions. Document how to register the server for the package's `laminar` filetype, identify
+   the workspace root, and launch the same stdio command as Zed.
+2. Verify diagnostics, document symbols, hover, and definition on unsaved buffers with the Vim
+   package enabled. Exercise a standalone file and a multi-module platform application started
+   from a nested directory.
 3. Verify completion and safe rename as they land. Check that restarting the server resyncs
-   open buffers and that closing a buffer clears its diagnostics.
+   open buffers and that closing a buffer clears its diagnostics. Check that diagnostic updates
+   coexist with the Tree-sitter text properties.
+4. When adding semantic tokens, verify how they layer with the existing Vim highlighting before
+   enabling them in the documented setup. Include a buffer with non-ASCII text to exercise Vim's
+   byte columns and the client's conversion from LSP positions.
 
 ## Delivery sequence and exit criteria
 
