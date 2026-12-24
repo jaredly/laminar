@@ -63,9 +63,8 @@ export function emitPlatformSource(
             'boundary',
             validated.diagnostics.map((d) => `${d.code}: ${d.message}`).join('\n'),
         );
-    const generation = { optimization: { optimize: false } };
     if (profile === 'go-native') {
-        const go = emitGoBoundarySource(validated.value, generation);
+        const go = emitGoBoundarySource(validated.value);
         return {
             code:
                 banner('//', 'laminar_generated/bindings/bindings.go', go.bindings) +
@@ -75,7 +74,7 @@ export function emitPlatformSource(
             concrete: go.concrete,
         };
     }
-    const c = emitCBoundarySource(validated.value, generation);
+    const c = emitCBoundarySource(validated.value);
     return {
         code: [
             banner('/*', 'generated/bindings.h', c.header),

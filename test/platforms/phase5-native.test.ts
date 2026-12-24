@@ -125,6 +125,7 @@ function sharedBuild(target: 'native' | 'go', optimize: boolean): Built {
     const artifact = buildArtifact(project, {
         destination,
         optimize,
+        optimization: { optimize },
         cache: { mode: 'disabled' },
     });
     const built = { artifact, destination };

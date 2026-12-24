@@ -8,7 +8,7 @@ import { specializeOptimizedProgram } from '@/src/specialize/specialize.ts';
 import { verifyTypedProgram } from '@/src/typed-ir/verify-ir.ts';
 import { executeTypedProgram } from '@/src/eval-typed.ts';
 import { runWasm } from '@/src/backends/wasm/run.ts';
-import type { Cleanup, IRBlock, TypedProgram } from '@/src/typed-ir/typed-ir.ts';
+import type { Cleanup, Instruction, IRBlock, TypedProgram } from '@/src/typed-ir/typed-ir.ts';
 
 function specialized(source: string, optimize = true): TypedProgram {
     const optimized = prepareProgram(checkSource(source), { optimize });
@@ -91,11 +91,68 @@ describe('which reads become moves', () => {
                 drops: 1,
             },
             {
-                name: 'a borrowed place',
+                name: 'a borrowed place, after the lens has ended',
                 source: `fn f(v: Vector(Int)) {(Vector.size(~v), v)}\nf([:1:])`,
+                copies: 0,
+                moves: 1,
+                drops: 0,
+            },
+            {
+                name: 'a borrowed place whose value is not used until the lens has ended',
+                source: `fn f(v: Vector(Int)) {(v, Vector.size(~v))}\nf([:1:])`,
+                copies: 0,
+                moves: 1,
+                drops: 0,
+            },
+            {
+                name: 'a borrowed place whose value is used while there is still a lens to come',
+                source: `fn f(v: Vector(Int)) {(Some(v), Vector.size(~v))}\nf([:1:])`,
                 copies: 1,
                 moves: 0,
                 drops: 1,
+            },
+            {
+                name: 'a place that a match borrows',
+                source: `type T := [A(Vector(Int)), B]
+fn f(v: T) {(match ~v {A(x) -> Vector.size(~x)\nB -> 0}, v)}\nf(T.A([:1:]))`,
+                copies: 1,
+                moves: 0,
+                drops: 1,
+            },
+            {
+                name: 'a dead place, dropped before a tail call',
+                source: `fn f(n: Int, v: List(Int)) {if n == 0 then 0 else f(n - 1, [n])}\nf(2, [1])`,
+                copies: 0,
+                moves: 1,
+                drops: 1,
+            },
+            {
+                name: 'a dead place, before a call that is not a tail call',
+                source: `fn f(n: Int, v: List(Int)) {if n == 0 then 0 else 1 + f(n - 1, [n])}\nf(2, [1])`,
+                copies: 0,
+                moves: 0,
+                drops: 1,
+            },
+            {
+                name: 'a dead place, before a call of another function',
+                source: `fn g(n: Int) {n}\nfn f(n: Int, v: List(Int)) {if n == 0 then 0 else g(n)}\nf(2, [1])`,
+                copies: 0,
+                moves: 0,
+                drops: 1,
+            },
+            {
+                name: 'a borrowed place, dropped before a tail call',
+                source: `fn f(v: Vector(Int), n: Int) {if n == 0 then n else f([:1:], n - Vector.size(~v))}\nf([:1:], 3)`,
+                copies: 0,
+                moves: 1,
+                drops: 1,
+            },
+            {
+                name: 'an Int that would be dropped after a tail call',
+                source: `fn f(xs: List(Int), n: Int) {match xs {[] -> n\n[v, ...t] -> f(t, n + v)}}\nf([1], 0)`,
+                copies: 0,
+                moves: 1,
+                drops: 0,
             },
             {
                 name: 'a read inside a try',
@@ -403,6 +460,129 @@ fn fill(v: List(Int), n: Int) {
             [4, 5],
         ],
     },
+    {
+        name: 'places that are dead before a tail call',
+        source: `${size}
+type Bad = [Odd(List(String))]
+fn labels(xs: List(Int), old: List(Int), acc: List(String)) {
+    match xs {
+        [] -> acc
+        [h, ...t] -> {
+            let label = "item \${h}"
+            let other = "\${label}!"
+            labels(t, [h], if other == label then acc else [label, ...acc])
+        }
+    }
+}
+fn some(n: Int, v: List(String), kept: List(String)) {
+    if n == 0 then (v, kept) else if n == 3 then some(n - 1, ["three"], v) else {
+        let m = size(v) + n
+        if m > 100 then ([], []) else some(n - 1, ["\${m}"], kept)
+    }
+}
+fn checked(xs: List(Int), last: List(String), n: Int) {
+    match xs {
+        [] -> last
+        [h, ...t] -> {
+            let next = "\${h}"
+            if h == 7 then throw Odd([next, ...last]) else checked(t, [next], n + size(last))
+        }
+    }
+}
+fn caught(xs: List(Int)) {try {checked(xs, ["none"], 0)} catch {Odd(all) -> all}}
+fn later(fs: List(() => Int), f: () => Int, acc: Int) {
+    match fs {
+        [] -> acc
+        [g, ...t] -> {
+            let sum = f() + g()
+            later(t, fn () {sum}, acc + sum)
+        }
+    }
+}
+{
+    let kept = ["k\${1}"]
+    let one = size(kept)
+    (labels([1, 2, 3], [], []), some(5, kept, []), some(2, kept, kept), caught([1, 2]), caught([1, 7, 2]), later([fn () {one}, fn () {one + 1}], fn () {10}, 0), kept)
+}`,
+        expected: [
+            ['item 3', 'item 2', 'item 1'],
+            [['2'], ['5']],
+            [['2'], ['k1']],
+            ['2'],
+            ['7', '1'],
+            24,
+            ['k1'],
+        ],
+    },
+    {
+        name: 'shared places that are lent and then moved',
+        source: `${size}
+type State = {v: Vector(Int), names: List(String)}
+fn total(~v: ~Vector(Int), n: Int): Int {Vector.size(~v) + n}
+fn sum(v: Vector(Int), i: Int, acc: Int) {
+    if i == Vector.size(~v) then acc else sum(v, i + 1, acc + v[i])
+}
+fn over(v: Vector(Int), i: Int, acc: Int) {
+    if i > Vector.size(~v) then acc else over(v, i + 1, acc + v[i])
+}
+fn each(vs: List(Vector(Int)), acc: Int) {
+    match vs {
+        [] -> acc
+        [v, ...t] -> each(t, acc + Vector.size(~v) + total(~v, 1))
+    }
+}
+fn swap(v: Vector(Int), w: Vector(Int), n: Int) {
+    if n == 0 then (v, w) else swap(w, v, n - Vector.size(~v) + Vector.size(~w) - 1)
+}
+fn pair(v: Vector(Int)) {(v, total(~v, 1), v, total(~v, 2))}
+fn part(s: State) {(total(~s.v, 1), s, total(~s.v, 2), s)}
+fn arm(b: Bool, v: Vector(Int)) {
+    let n = total(~v, 0)
+    if b then (v, n) else ([:7:], total(~v, 5))
+}
+fn failing(v: Vector(Int), i: Int) {
+    try {(v[i], over(v, 0, 0))} catch {IndexOutOfBounds(_) -> (total(~v, 0), i)}
+}
+{
+    let v = [:1, 2, 3:]
+    let s = {v: v, names: ["a\${1}"]}
+    let summed = try {sum(v, 0, 0)} catch {IndexOutOfBounds(_) -> 0 - 1}
+    (summed, each([v, [:4:]], 0), swap(v, [:5, 6, 7:], 3), pair(v), part(s), arm(true, v), arm(false, v), failing(v, 1), failing(v, 9), v, s.names)
+}`,
+        expected: [
+            6,
+            10,
+            [
+                [5, 6, 7],
+                [1, 2, 3],
+            ],
+            [[1, 2, 3], 4, [1, 2, 3], 5],
+            [4, [['a1'], [1, 2, 3]], 5, [['a1'], [1, 2, 3]]],
+            [[1, 2, 3], 3],
+            [[7], 8],
+            [3, 1],
+            [3, 9],
+            [1, 2, 3],
+            ['a1'],
+        ],
+    },
+    {
+        name: 'loops whose first arm goes on',
+        source: `fn sum(xs: List(Int), acc: Int) {
+    match xs {
+        [h, ...t] -> sum(t, acc + h)
+        [] -> acc
+    }
+}
+fn len(xs: List(Int), acc: Int) {
+    match xs {
+        [_, ...t] -> len(t, acc + 1)
+        [] -> acc
+    }
+}
+(sum([1, 2, 3], 0), len([1, 2, 3], 0))`,
+        expected: [6, 3],
+    },
 ];
 
 for (const { name, source, expected } of programs)
@@ -419,10 +599,102 @@ for (const { name, source, expected } of programs)
             );
     });
 
+describe('what the verifier refuses to move out of a shared place', () => {
+    const forged = (
+        source: string,
+        change: (block: IRBlock, read: number, acquire: number) => void,
+    ): (() => void) => {
+        const program = structuredClone(prepareProgram(checkSource(source)).body);
+        verifyTypedProgram(program);
+        const { body } = program.units.find((u) => u.shared)!.functions[0]!;
+        const at = (op: string) => body.instructions.findIndex((i) => i.op === op);
+        change(body, at('copy-read'), at('acquire'));
+        return () => verifyTypedProgram(program);
+    };
+    /** Make the read a move, which leaves nothing for the function to drop. */
+    const move = (block: IRBlock, at: number, mode?: 'shared'): void => {
+        const read = block.instructions[at]!;
+        if (read.op !== 'copy-read' || read.out.type.tag !== 'plain') throw Error('Not a copy');
+        const { origin, slot } = read;
+        const type = {
+            tag: 'plain',
+            value: read.out.type.value,
+            ...(mode ? { mode } : {}),
+        } as const;
+        block.instructions[at] = { op: 'move', origin, slot, out: { id: read.out.id, type } };
+        block.cleanup = block.cleanup.filter(
+            (step) => step.kind !== 'drop-place' || step.slot.place !== slot.place,
+        );
+    };
+    /** Put the instruction at `from` where `to` is. */
+    const shift = (block: IRBlock, from: number, to: number): void => {
+        block.instructions.splice(to, 0, ...block.instructions.splice(from, 1));
+    };
+    const after = 'fn f(v: Vector(Int)) {(Vector.size(~v), v)}\nf([:1:])';
+
+    test('nothing, once every lens of it has ended', () => {
+        expect(forged(after, (block, read) => move(block, read, 'shared'))).not.toThrow();
+    });
+    test('while there is a lens of it', () => {
+        const early = forged(after, (block, read, acquire) => {
+            move(block, read, 'shared');
+            shift(block, read, acquire + 1);
+        });
+        expect(early).toThrow('Moved out of a read-only place');
+    });
+    test('before a lens is made of it', () => {
+        const early = forged(after, (block, read, acquire) => {
+            move(block, read, 'shared');
+            shift(block, read, acquire);
+        });
+        expect(early).toThrow('Use after move');
+    });
+    test('as an owned value', () => {
+        const owned = forged(after, (block, read) => move(block, read));
+        expect(owned).toThrow('Moved out of a read-only place as an owned value');
+    });
+    test('while a loan of it is open', () => {
+        const source = `type T := [A(Vector(Int)), B]
+fn f(v: T) {(match ~v {A(x) -> Vector.size(~x)\nB -> 0}, v)}\nf(T.A([:1:]))`;
+        const inside = forged(source, (block, read) => {
+            move(block, read, 'shared');
+            const [moved] = block.instructions.splice(read, 1) as [Instruction & { op: 'move' }];
+            const matched = block.instructions.find((i) => i.op === 'scope')!.body;
+            const focus = matched.instructions.find((i) => i.op === 'case-focus')!;
+            focus.cases[0]!.body.instructions.unshift(moved);
+        });
+        expect(inside).toThrow('Moved out of a read-only place');
+    });
+    test('if the place is the parameter of a lens', () => {
+        const source = `fn g(~v: ~Vector(Int)) {(Vector.size(~v), dup(~v))}
+fn f(v: Vector(Int)) {(g(~v), v)}\nf([:1:])`;
+        const program = structuredClone(prepareProgram(checkSource(source)).body);
+        const g = program.units
+            .flatMap((u) => u.functions)
+            .find((f) => f.parameters[0]!.lensPlace)!;
+        const at = g.body.instructions.findIndex((i) => i.op === 'copy-read');
+        move(g.body, at, 'shared');
+        expect(() => verifyTypedProgram(program)).toThrow('Moved out of a read-only place');
+    });
+});
+
 test('C builds an accumulated list in a loop, without another reference to it', () => {
     const { code } = compileSource(`${build}\nbuild(3, [])`, { target: cTestTarget() });
     expect(code).toContain('for (;;)');
     expect(code).not.toContain('share_List_Int');
+});
+
+test('C loops where a place is dead, or was lent, before the call', () => {
+    const loops = (source: string): number => {
+        const { code } = compileSource(source, { target: cTestTarget() });
+        return code.match(/for \(;;\)/g)?.length ?? 0;
+    };
+    const dead = `fn f(n: Int, v: List(Int), acc: Int) {if n == 0 then acc else f(n - 1, [n], acc + n)}`;
+    expect(loops(`${dead}\nf(3, [], 0)`)).toBe(1);
+    const lent = `fn f(v: Vector(Int), i: Int, acc: Int) {
+    if i == Vector.size(~v) then acc else f(v, i + 1, acc + v[i])
+}`;
+    expect(loops(`${lent}\ntry {f([:1, 2:], 0, 0)} catch {IndexOutOfBounds(_) -> 0}`)).toBe(1);
 });
 
 test('Wasm memory grows with the length of an accumulated list, not its square', () => {
@@ -433,4 +705,24 @@ test('Wasm memory grows with the length of an accumulated list, not its square',
         return (instance.exports.memory as WebAssembly.Memory).buffer.byteLength;
     };
     expect(memory(2000)).toBeLessThanOrEqual(2.5 * memory(1000));
+});
+
+test('Wasm does not copy a vector for each element that a loop reads', () => {
+    const memory = (length: number): number => {
+        const { bytes } = compileWasmSource(`fn sum(v: Vector(Int), i: Int, acc: Int) {
+    if i == Vector.size(~v) then acc else sum(v, i + 1, acc + v[i])
+}
+try {sum(Vector.array(${length}, 3), 0, 0)} catch {_ -> 0}`);
+        const { instance, results } = runWasm(bytes);
+        expect(results).toEqual([length * 3]);
+        return (instance.exports.memory as WebAssembly.Memory).buffer.byteLength;
+    };
+    expect(memory(4000)).toBeLessThanOrEqual(2.5 * memory(2000));
+});
+
+test('Wasm keeps a loop whose arm drops what another arm moves', () => {
+    const { bytes } = compileWasmSource(
+        'fn f(n: Int, v: List(Int)) {if n == 0 then v else f(n - 1, [n])}\nf(20000, [])',
+    );
+    expect(runWasm(bytes).results).toEqual([[1]]);
 });
