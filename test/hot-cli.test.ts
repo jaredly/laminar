@@ -12,6 +12,7 @@ import {
     type HotCliInput,
     type HotCliOutput,
     type HotCliOptions,
+    type HotReplLink,
 } from '../src/hot/cli.ts';
 import type { ReplCheckedResult, ReplChecker } from '../src/repl.ts';
 import type { SourceRegistry } from '../src/sources.ts';
@@ -552,6 +553,109 @@ it('animates a text game, hot-swaps display and fps, and ends on q', () => {
     expect(frames.at(-1)).toContain('SCORE: 0');
     expect(text()).toContain('hot reload applied');
     expect(text()).not.toContain('runtime error');
+});
+
+/** A REPL in another terminal whose lines are submitted by the test, mid-run. */
+function scriptedLink(answers: string[] = []) {
+    const lines: string[] = [];
+    let text = '';
+    const link: HotReplLink = {
+        poll: () => lines.shift(),
+        line: () => lines.shift(),
+        ask: (question) => {
+            text += question;
+            return answers.shift();
+        },
+        write: (chunk) => void (text += chunk),
+        error: (chunk) => void (text += chunk),
+    };
+    return { link, submit: (line: string) => void lines.push(line), text: () => text };
+}
+
+it('serves a linked REPL while a text game waits, leaving the terminal to the game', () => {
+    // `fps = 0` waits for a key, which must not keep the REPL waiting too.
+    const watched: Watched = {
+        text: snakeSource.replace('const fps = 8', 'const fps = 0'),
+        version: 0,
+    };
+    const loader = textGameLoader(watched);
+    const repl = scriptedLink();
+    const terminal = capture();
+    const input = scriptedInput({
+        frames: [
+            () => {
+                repl.submit('width() + 1');
+                return [];
+            },
+            [],
+            // The game's own key, not a way into the REPL.
+            [':'],
+            () => {
+                repl.submit(':quit');
+                return [];
+            },
+        ],
+    });
+    const status = run({
+        source: watched.text,
+        host: {
+            ...loader,
+            makeCellChecker: (source) =>
+                playgroundPromptChecker(source, { path: snakePath, typeErrors: 'defer' }),
+        },
+        input,
+        output: terminal.output,
+        link: repl.link,
+        repl: true,
+    });
+    expect(status).toBe(0);
+    expect(repl.text()).toBe('21 : Int\n');
+    expect(terminal.text()).toBe('');
+    // The first frame, and the one the `:` key advanced to.
+    expect(loader.frames.length).toBe(2);
+    expect(input.calls).toEqual(['frame:50', 'frame:50', 'frame:50', 'frame:50']);
+});
+
+it('asks a linked REPL before a restart, and tells both terminals how the program ended', () => {
+    const watched: Watched = { text: snakeSource, version: 0 };
+    const loader = textGameLoader(watched);
+    const repl = scriptedLink(['y']);
+    const terminal = capture();
+    const retyped = snakeSource
+        .replace('    over: Bool,', '    extra: Int,\n    over: Bool,')
+        .replace('over: false}', 'extra: 1, over: false}');
+    expect(retyped).not.toBe(snakeSource);
+    let clock = 0;
+    const input = scriptedInput({
+        frames: [
+            () => {
+                watched.text = retyped;
+                watched.version += 1;
+                repl.submit(':reload');
+                clock += 125;
+                return [];
+            },
+            () => {
+                clock += 125;
+                return ['q'];
+            },
+        ],
+    });
+    const status = run({
+        source: watched.text,
+        host: loader,
+        input,
+        output: terminal.output,
+        link: repl.link,
+        repl: true,
+        now: () => clock,
+        reloadIntervalMs: Infinity,
+    });
+    expect(status).toBe(0);
+    expect(repl.text()).toContain('Restart and discard state? [y/N] ');
+    expect(repl.text()).toContain('hot reload applied');
+    expect(repl.text()).toEndWith('exit status 0\n');
+    expect(terminal.text()).toBe('exit status 0\n');
 });
 
 it('reuses computed constants across CLI reloads and prompt checks', () => {

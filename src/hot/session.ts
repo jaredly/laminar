@@ -199,7 +199,9 @@ class ReferenceEngine implements HotEngine {
                 unitFingerprints: this.#unitFingerprints,
                 live: this.#tracker,
             },
-            ...(maxSteps !== undefined ? { maxSteps } : {}),
+            // Only a prompt cell is limited, as in the compiled engine: a program may run for hours,
+            // and its host can stop it at any poll.
+            maxSteps: maxSteps ?? Infinity,
             pollEvery,
             ...(stdout ? { stdout } : {}),
             ...(foreign ? { foreign } : {}),

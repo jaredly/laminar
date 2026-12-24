@@ -39,6 +39,10 @@ bun run laminar run examples/platforms/text-game/apps/snake-game.lm --target nat
 
 # Reference engine with hot reload: the same game, swappable while it runs.
 bun run laminar run examples/platforms/text-game/apps/snake-game.lm --hot-reload
+
+# The same with a live REPL. The game uses this terminal, so this prints a command that attaches
+# the REPL from another one, and the game starts once it has.
+bun run laminar run examples/platforms/text-game/apps/snake-game.lm --repl
 ```
 
 The Go and C adapters are POSIX-only; **Windows is unsupported** for those native builds.
@@ -98,7 +102,7 @@ same-type edit.
 | File | Role |
 | --- | --- |
 | `platform.lm` | The contract: `State`, `fps`, `init`, `step`, `onKey`, `display`, `done`; exposes `Random`. |
-| `platform.json` | Inventory (`Screen`, `Input`, `Random`), entry `platformRun`, `link.imports` from `entry.lm`, one `ts-node` adapter, ABI 1, executable product. |
+| `platform.json` | `usesStdio`, inventory (`Screen`, `Input`, `Random`), entry `platformRun`, `link.imports` from `entry.lm`, one `ts-node` adapter, ABI 1, executable product. |
 | `Screen.lm` | `Screen.show :: (String)`: one complete frame; the host replaces the previous one. |
 | `Input.lm` | `Input.wait :: (U32)`: one frame's keys at `fps`; `fps == 0` waits for a key; end of input is `Closed`. |
 | `Random.lm` | `Random.below :: (Int)`: a pseudo-random integer in `[0, n)`, seeded from `LAMINAR_SEED` or the clock. |

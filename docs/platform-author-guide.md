@@ -25,7 +25,7 @@ A platform is a package of ordinary Laminar modules plus a manifest and host cod
 | Public modules (`Console.lm`, `Random.lm`, ...) | Types, effects, checked errors and **hosted operations**: bodyless `hosted name :: signature` declarations inside an `impl`. |
 | `Driver.lm` | Platform code that calls the application's `main` and maps outcomes (checked errors, success) to an exit status. The platform never imports the application. |
 | `entry.lm` | A wrapper appended to the application root by the manifest's `link`; it passes `main` to the driver. Only the wrapper crosses the host ABI. |
-| `platform.json` | The module inventory, the entry wrappers and, per adapter, the profile, the ABI version and the symbol each hosted operation and entry is bound to. |
+| `platform.json` | The module inventory, the entry wrappers and, per adapter, the profile, the ABI version and the symbol each hosted operation and entry is bound to. `"usesStdio": true` says the platform reads or draws on the terminal itself, so `laminar run --repl` puts its prompt [in another terminal](hot-reload.md#a-repl-in-its-own-terminal). |
 | `host/<adapter>/...` | The adapters: foreign code implementing every hosted operation and owning process startup. |
 
 An application selects a platform with `app { pf: platform "../path" }` and imports its public

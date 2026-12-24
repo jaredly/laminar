@@ -27,6 +27,8 @@ import { createBrowserHostAdapter } from '../browser-host-adapter.ts';
 import { runHotCli, type HotCliHost } from './cli.ts';
 import type { HotDocumentLoader, HotProgramInfo } from './session-core.ts';
 import { readKeyOrUndefined, readLineOrUndefined } from './node-terminal.ts';
+import { attachCommand } from './repl-client.ts';
+import { openReplSocket, type ReplSocket } from './repl-socket.ts';
 import { openTimedInput, parseSeedText, type TimedInput } from './timed-input.ts';
 
 export type HotCommandRequest = {
@@ -108,9 +110,43 @@ function renderDiagnostics(
 }
 
 /**
+ * Open the REPL's socket, say how to attach and wait until someone does. An interrupt while
+ * waiting returns its exit status, so the caller can remove the socket.
+ */
+async function awaitRepl(platform: string): Promise<{ link: ReplSocket } | { status: number }> {
+    const link = await openReplSocket();
+    const signals = { SIGINT: 130, SIGTERM: 143, SIGHUP: 129 } as const;
+    const remove: (() => void)[] = [];
+    // These handlers must not outlive the wait: the hot loop never yields to run them, and a
+    // signal with a handler no longer stops the process.
+    const interrupted = new Promise<{ status: number }>((resolve) => {
+        for (const [signal, status] of Object.entries(signals)) {
+            const handler = (): void => resolve({ status });
+            process.once(signal, handler);
+            remove.push(() => process.off(signal, handler));
+        }
+    });
+    process.stderr.write(
+        `${platform} uses this terminal, so the REPL needs its own. In a new terminal, run:\n\n` +
+            `  ${attachCommand(link.path)}\n\n` +
+            'The program starts when the REPL attaches.\n',
+    );
+    try {
+        const result = await Promise.race([link.attached().then(() => ({ link })), interrupted]);
+        if ('status' in result) link.close();
+        return result;
+    } catch (error) {
+        link.close();
+        throw error;
+    } finally {
+        for (const one of remove) one();
+    }
+}
+
+/**
  * Run one document with hot reload and, optionally, a terminal REPL. Returns the process status.
  */
-export function runHotCommand(request: HotCommandRequest): number {
+export async function runHotCommand(request: HotCommandRequest): Promise<number> {
     const file = resolve(request.file);
     // The document's own directory is the mount unless it lives under the repository examples,
     // where the virtual tree mirrors `examples/` so `./platforms/<name>` headers keep working.
@@ -178,13 +214,20 @@ export function runHotCommand(request: HotCommandRequest): number {
         for (const [id, operation] of adapter.foreign) foreign.set(id, operation);
     };
 
+    /** The REPL's own terminal, once one is attached. */
+    let link: ReplSocket | undefined;
+    /** Whether the document's platform uses stdio, from the latest check. */
+    let usesStdio = false;
+
     const checkOptions = (documentPath: string) => ({
         typeErrors: 'defer' as const,
         path: documentPath,
         // A main-less document's expressions run as REPL cells, not as an implicit `main`.
         cells: true,
         onTypeErrors: (errors: CompileError): void => {
-            process.stderr.write(`${errors.render()}\n`);
+            const text = `${errors.render()}\n`;
+            if (link) link.error(text);
+            else process.stderr.write(text);
         },
         pure: request.pure,
     });
@@ -213,6 +256,7 @@ export function runHotCommand(request: HotCommandRequest): number {
                 message: `hot reload needs a Node host for ${platform}; only ${defaultPlatformId}, ${demoIoPlatformId} and ${textGamePlatformId} are available in this landing`,
             };
         selectForeign(platform, checked);
+        usesStdio = checked.hosted?.usesStdio ?? false;
 
         const entry =
             checked.cells.length > 0 ||
@@ -233,8 +277,21 @@ export function runHotCommand(request: HotCommandRequest): number {
         return { ok: true, info };
     };
 
+    // The first load says which platform this is, before anything runs; the session then takes
+    // that same result.
+    let first: ReturnType<HotDocumentLoader> | undefined = loadDocument(request.source, path);
+    if (request.repl && first.ok && usesStdio) {
+        const waited = await awaitRepl(first.info.platform ?? defaultPlatformId);
+        if ('status' in waited) return waited.status;
+        link = waited.link;
+    }
+
     const host: HotCliHost = {
-        loadDocument,
+        loadDocument: (source, documentPath) => {
+            const loaded = first ?? loadDocument(source, documentPath);
+            first = undefined;
+            return loaded;
+        },
         makeCellChecker: (source, documentPath) =>
             // A cell's deferred type error is reported as that cell's outcome when it runs, so the
             // checker need not also print it, once for every check of every later cell.
@@ -264,11 +321,13 @@ export function runHotCommand(request: HotCommandRequest): number {
                 write: (text) => process.stdout.write(text),
                 error: (text) => process.stderr.write(text),
             },
+            ...(link ? { link } : {}),
             repl: request.repl,
             hotReload: request.watch ?? true,
         });
     } finally {
         // Restore the terminal even if the loop exits through Ctrl-C or an error.
         timedInput?.close();
+        link?.close();
     }
 }

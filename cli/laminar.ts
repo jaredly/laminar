@@ -24,6 +24,7 @@ import { typeIdentifier } from '../src/module-path.ts';
  *   laminar run   <file> [--target native|wasm|go|reference|js|ts] [--optimize] [--sanitize]
  *                        [--ints default|exact] [--time]
  *   laminar run   <file> --hot-reload | --repl [--target reference]
+ *   laminar attach <socket>
  *   laminar cache stats [--json] | clear [<store>...]
  *   laminar emit  <file> --target linear|js|ts [-o <path>] [--runtime ./some/runtime.ts] [--ints default|exact]
  *
@@ -112,12 +113,14 @@ const usage = `usage: laminar check <file> [--published]
        laminar build <file> [--target native|wasm|go|js|ts|ts-browser|wasm-direct-browser] -o <path> [--optimize]
        laminar test <file> [--target reference|native|go] [--filter <text>] [--dependencies]
        laminar run <file> --hot-reload | --repl [--target reference]
+       laminar attach <socket>        attach a REPL to a waiting or running --repl program
        laminar lsp [--stdio]          start the editor language server
        laminar cache stats [--json]   what the on-disk stores hold
        laminar cache clear [<store>...]   empty them (build: native C and Go builds; items: checked items)
        --no-cache: check without the on-disk item store ($LAMINAR_CACHE, default node_modules/.cache/laminar)
        --hot-reload re-checks and swaps top-level definitions in the running program;
-       --repl also attaches a terminal REPL. Both are in-process reference runs, with the
+       --repl also attaches a terminal REPL; a platform that uses the terminal itself prints an
+       \`laminar attach\` command to run in another one, and starts once it attaches. Both are in-process reference runs, with the
        laminar:default, local:demo-io and local:text-game platform hosts. Compiled C, Go and
        Wasm targets, and direct Wasm, are not hot-reloadable in the CLI.
        applications: files without a header select laminar:default; an app header takes precedence.
@@ -476,6 +479,11 @@ async function main(argv: string[]): Promise<number> {
             const { runStdio } = await import('../src/lsp/node.ts');
             return runStdio();
         }
+        if (argv[0] === 'attach') {
+            if (argv.length !== 2) throw new Error('usage: laminar attach <socket>');
+            const { runReplClient } = await import('../src/hot/repl-client.ts');
+            return await runReplClient(argv[1]!);
+        }
         const args = parseArgs(argv);
         file = args.file;
         const source = readFileSync(file, 'utf8');
@@ -484,7 +492,7 @@ async function main(argv: string[]): Promise<number> {
         // host; they never build a platform artifact.
         if (args.repl || args.hotReload) {
             const { runHotCommand } = await import('../src/hot/cli-runner.ts');
-            return runHotCommand({
+            return await runHotCommand({
                 file,
                 source,
                 repl: args.repl,
@@ -587,7 +595,7 @@ async function main(argv: string[]): Promise<number> {
                 splitDocumentCells(source)
             ) {
                 const { runHotCommand } = await import('../src/hot/cli-runner.ts');
-                return runHotCommand({
+                return await runHotCommand({
                     file,
                     source,
                     repl: false,

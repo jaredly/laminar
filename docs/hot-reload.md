@@ -28,16 +28,40 @@ platform's file and console operations on Node) and `local:text-game` (a frame l
 terminal reader) are also available. Other explicit platforms are refused because no Node host
 exists for them (for example `demo-net`). When a text game asks for a frame, the CLI waits on the
 terminal for that frame's window (or for a key when `fps = 0`) and repaints one complete frame in
-place; editing `display` or `fps` applies on the next frame without restarting the game. A running
-game owns the terminal, so with `fps > 0` the REPL prompt is effectively unavailable; `fps = 0`
-is the documented pause a REPL can use, and at a frame boundary a first `:` key opens the prompt.
+place; editing `display` or `fps` applies on the next frame without restarting the game. A game
+owns the terminal, so its REPL runs [in another one](#a-repl-in-its-own-terminal).
 Hot mode always uses the platform the program's own header selects; the `--platform` compiler
 parameter is refused by hot mode. The REPL accepts
 multiline cells (a blank line submits an incomplete multi-line cell); `:help`, `:reload`, `:status`
 and `:quit` are available, and `:reload` re-reads the entry file immediately.
 
-Nothing runs in hot mode unless it is selected: the playground backend choice or the CLI flag. No
-listener, socket or binding is created.
+### A REPL in its own terminal
+
+A platform that reads or draws on the terminal itself sets `"usesStdio": true` in its
+`platform.json`, as `local:text-game` does. `--repl` then leaves that terminal to the program: it
+prints a command to run in a new terminal, and the program starts when the REPL attaches.
+
+```
+$ bun run laminar run examples/platforms/text-game/apps/snake-game.lm --repl
+local:text-game uses this terminal, so the REPL needs its own. In a new terminal, run:
+
+  bun /path/to/cli/laminar.ts attach /tmp/laminar-repl-x1y2z3/repl.sock
+
+The program starts when the REPL attaches.
+```
+
+- Prompt output, reload messages and restart questions go to the REPL. There is no `:` escape in the
+  program's terminal: every key belongs to the program.
+- Cells run while the program waits for a frame, at any `fps`, and at poll yields.
+- Ctrl-D detaches and leaves the program running; the same command attaches again. `:quit` ends the
+  program. One REPL may be attached at a time.
+- `laminar attach` also takes piped lines: `echo 'fps' | laminar attach <socket>`.
+- A restart question pauses the program until it is answered. With no REPL attached the answer is no.
+- Only frame waits can be interrupted. While a program is blocked reading a line or a single key
+  from stdin, cells wait until that read returns.
+
+Nothing runs in hot mode unless it is selected: the playground backend choice or the CLI flag. The
+only listener is the Unix socket of a REPL in its own terminal.
 
 ## What a hot swap does
 
@@ -107,9 +131,11 @@ silently restarts the program.
 
 - Hot reload and the REPL are **local and explicitly enabled**: a playground backend choice or a
   CLI flag. There is no ambient listener.
+- A REPL in its own terminal is served on a Unix socket in a new directory that only the current
+  user can enter. Both are removed when the program ends, unless a signal kills it.
 - In the browser, the program runs in a worker on the page; nothing is exposed to the network.
-- In the CLI, the REPL reads and writes the process's own terminal (stdin/stdout). A program's
-  output and the prompt share that terminal.
+- Otherwise the CLI's REPL reads and writes the process's own terminal (stdin/stdout), which a
+  program's output and the prompt share.
 - A REPL attached to a running server is a remote-code-execution surface for anyone with access to
   that terminal. Do not expose an interactive `--repl` session to untrusted users.
 
@@ -128,6 +154,7 @@ silently restarts the program.
 - The CLI watches the **entry file** with mtime polling (checked at safe points, throttled to about
   250 ms). Imported modules are re-read when a load or swap happens, but editing a dependency alone
   does not trigger a reload.
+- A program has no step limit in hot mode; only a prompt cell does.
 - A busy loop has no host request to pause on; hot mode inserts poll yields (every 1,000 evaluator
   steps by default), so a swap applies at the next yield.
 - `demo-net` and other compiled-only platforms have no Node host, so CLI hot runs and `--repl`

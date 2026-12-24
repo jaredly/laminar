@@ -90,6 +90,9 @@ test('loads and validates config with duplicate bindings rejected', () => {
         ),
     ).toThrow('Duplicate');
     expect(() => loadPlatformConfig(source('{}'))).toThrow('Invalid');
+    expect(() =>
+        loadPlatformConfig(source(JSON.stringify({ ...platform, usesStdio: 'yes' }))),
+    ).toThrow('Invalid');
 });
 test('rejects removed configuration fields with migration guidance', () => {
     const config = (mutate: (json: any) => void) => {

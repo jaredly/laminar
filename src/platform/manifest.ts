@@ -67,6 +67,11 @@ export type LocalPlatform = {
     modules?: readonly string[];
     entries?: readonly string[];
     link?: PlatformLink;
+    /**
+     * The platform reads or draws on the terminal itself, so nothing else may share it:
+     * `laminar run --repl` then puts the prompt in another terminal. Default false.
+     */
+    usesStdio?: boolean;
 };
 export function fail(source: SourceUnit, code: string, message: string): never {
     throw CompileError.inSources(new SourceRegistry([source]), [
@@ -271,6 +276,7 @@ export function loadPlatformConfig(source: SourceUnit): LocalPlatform {
                 Array.isArray(data.link.imports) &&
                 data.link.imports.every((x: unknown) => typeof x === 'string')
             )) ||
+        (data.usesStdio !== undefined && typeof data.usesStdio !== 'boolean') ||
         !Array.isArray(data.adapters) ||
         !data.adapters.every(
             (x: any) =>

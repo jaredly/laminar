@@ -1,8 +1,8 @@
 import { afterAll, describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 const cli = join(import.meta.dir, '../cli/laminar.ts');
 const root = join(import.meta.dir, '..');
@@ -67,4 +67,74 @@ describe('hot reload CLI flags', () => {
         expect(result.status).toBe(0);
         expect(result.stdout).toContain('hello from demo-io');
     });
+
+    // The game needs a terminal, and the REPL a second process, so this runs both for real.
+    it.skipIf(process.platform === 'win32')(
+        'runs a text game and its REPL in separate terminals',
+        async () => {
+            let screen = '';
+            const game = Bun.spawn(
+                [
+                    process.execPath,
+                    cli,
+                    'run',
+                    join(root, 'examples/platforms/text-game/apps/smoke.lm'),
+                    '--repl',
+                ],
+                {
+                    cwd: root,
+                    terminal: {
+                        cols: 400,
+                        rows: 40,
+                        data: (_, bytes) => void (screen += Buffer.from(bytes).toString()),
+                    },
+                },
+            );
+            const shows = async (text: string): Promise<void> => {
+                for (let tries = 0; !screen.includes(text); tries++) {
+                    if (tries > 1_500 || game.exitCode !== null)
+                        throw new Error(`the game never showed ${text}: ${screen}`);
+                    await Bun.sleep(20);
+                }
+            };
+            const attach = async (path: string, input: string) => {
+                const client = Bun.spawn([process.execPath, cli, 'attach', path], {
+                    stdin: new Blob([input]),
+                    stdout: 'pipe',
+                    stderr: 'pipe',
+                });
+                const [stdout, stderr, status] = await Promise.all([
+                    new Response(client.stdout).text(),
+                    new Response(client.stderr).text(),
+                    client.exited,
+                ]);
+                return { stdout, stderr, status };
+            };
+            try {
+                await shows('when the REPL attaches');
+                expect(screen).not.toContain('count: 0');
+                const socket = /attach (\S+repl\.sock)/.exec(screen)![1]!;
+
+                // Leaving the REPL leaves the game running, and the REPL can come back.
+                expect(await attach(socket, 'fps + 41\n')).toEqual({
+                    stdout: '41 : U32\n',
+                    stderr: 'detached; the program is still running\n',
+                    status: 0,
+                });
+                await shows('count: 0');
+                game.terminal!.write('x');
+                await shows('count: 1');
+                expect(await attach(socket, ':quit\n')).toEqual({
+                    stdout: '',
+                    stderr: 'the program ended\n',
+                    status: 0,
+                });
+                expect(await game.exited).toBe(0);
+                expect(existsSync(dirname(socket))).toBe(false);
+            } finally {
+                game.kill();
+                game.terminal!.close();
+            }
+        },
+    );
 });

@@ -2,6 +2,7 @@
     "schemaVersion": 1,
     "id": "local:text-game",
     "root": ".",
+    "usesStdio": true,
     "modules": ["Screen", "Input", "Random"],
     "entries": ["platformRun"],
     "link": {
