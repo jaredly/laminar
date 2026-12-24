@@ -1,14 +1,14 @@
-// The HTTP and WebSocket server of `laminar dev` (docs/plans/browser-dev-server.md). It serves the
+// The HTTP and WebSocket server of `laminar dev` (docs/done/browser-dev-server.md). It serves the
 // files of the session's last good build from memory, injects the page's client, and tells each page
 // about every build. The client decides from that whether its page swaps or reloads.
 import { readFileSync } from 'node:fs';
-import { CompileError } from '../frontend.ts';
-import { generationPath } from './facade.ts';
-import { createHostChecker, type HostChecker } from './host-check.ts';
-import { mirrorBuild } from './mirror.ts';
+import { CompileError } from '../../src/frontend.ts';
+import { generationPath } from '../../src/dev/facade.ts';
+import { createHostChecker, type HostChecker } from '../../src/dev/host-check.ts';
+import { mirrorBuild } from '../../src/dev/mirror.ts';
 import type { BuildId, DevMessage } from './protocol.ts';
-import type { DevBuild, DevResult, DevSession, ServedFile } from './session.ts';
-import { watch } from './watch.ts';
+import type { DevBuild, DevResult, DevSession, ServedFile } from '../../src/dev/session.ts';
+import { watch } from '../../src/dev/watch.ts';
 
 export const DEFAULT_PORT = 5180;
 /** How many consecutive ports, from the default, an unspecified port may try. */

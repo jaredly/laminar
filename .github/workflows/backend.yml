@@ -117,7 +117,7 @@ jobs:
   # Browser gates in a real Chromium (driven by playwright-core), in this job because it is the one
   # that installs a browser: the wasm-direct-browser product (Stage 3 phase 4), whose loader is
   # imported by a page from an in-process HTTP server, and `laminar dev` (test/dev/browser.test.ts,
-  # docs/plans/browser-dev-server.md). The browser is installed here and LAMINAR_REQUIRE_BROWSER=1
+  # docs/done/browser-dev-server.md). The browser is installed here and LAMINAR_REQUIRE_BROWSER=1
   # makes a missing Chromium a failure, never a skip. The regression job leaves browser.test.ts out
   # (test/run-tier.ts), so it runs once.
   direct-wasm-browser:

@@ -1,5 +1,5 @@
 /**
- * The messages of the `laminar dev` socket (docs/plans/browser-dev-server.md), shared by the server
+ * The messages of the `laminar dev` socket (docs/done/browser-dev-server.md), shared by the server
  * and the page's client. It has no imports: the client is served to browsers and must not pull in
  * anything else.
  */

@@ -1,5 +1,5 @@
 /**
- * The compile session of `laminar dev` (docs/plans/browser-dev-server.md): builds a `ts-browser`
+ * The compile session of `laminar dev` (docs/done/browser-dev-server.md): builds a `ts-browser`
  * application into the files a page loads, again and again. It knows about neither HTTP nor the
  * browser; `watch.ts` calls it when something it read has changed.
  */

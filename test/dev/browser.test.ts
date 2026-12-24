@@ -1,4 +1,4 @@
-// `laminar dev` in a real browser (docs/plans/browser-dev-server.md): pages of the counter are opened
+// `laminar dev` in a real browser (docs/done/browser-dev-server.md): pages of the counter are opened
 // from a dev server, clicked and edited on disk, and each edit swaps the code or reloads the page. A
 // swap repaints the counter from the model it holds, so new text shows without a click. Each step
 // waits for the page's own load event or for a state it expects, never for a fixed time.
@@ -10,7 +10,7 @@ import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright-core';
 import { DevSession } from '@/src/dev/session.ts';
-import { startDevServer, type DevServer } from '@/src/dev/server.ts';
+import { startDevServer, type DevServer } from '@/cli/dev/server.ts';
 import { findChromium } from '../browser/chromium.ts';
 import { sharedSession, teaUiIn, teaUiMain, temporaryDirectory } from './helpers.ts';
 

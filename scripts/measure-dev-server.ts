@@ -1,4 +1,4 @@
-// Save-to-swap timing of `laminar dev` (docs/plans/browser-dev-server.md, phase 9). For each of the
+// Save-to-swap timing of `laminar dev` (docs/done/browser-dev-server.md, phase 9). For each of the
 // counter, form and todo applications of tea-ui, this copies the application and its platform to a
 // temporary directory, starts the dev server on it, opens the page in headless Chromium and writes
 // seven edits to the application's `view`. Each edit adds a marker to the first text of the view.
@@ -16,7 +16,7 @@ import { join } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright-core';
 import { findChromium } from '../test/browser/chromium.ts';
 import { DevSession } from '../src/dev/session.ts';
-import { startDevServer } from '../src/dev/server.ts';
+import { startDevServer } from '../cli/dev/server.ts';
 
 const apps = ['counter', 'form', 'todo'] as const;
 const EDITS = 7;

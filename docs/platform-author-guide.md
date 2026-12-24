@@ -806,7 +806,7 @@ Stage 7 ([`go-http`](../examples/platforms/go-http/Readme.md) `-concurrency`,
   the copies identical.
 - **A view of a held model, without `update`.** `platformView(model)` renders a model the host already
   holds and returns status 0 with the same model. The tea-ui browser host calls it after a code swap under `laminar
-  dev` (docs/plans/browser-dev-server.md, phase 6), so a changed `view` shows without a message.
+  dev` (docs/done/browser-dev-server.md, phase 6), so a changed `view` shows without a message.
 
 ### What `derive schema` carries
 
@@ -1035,8 +1035,7 @@ const unsubscribe = hot?.onSwap(() => {
   not served. Declare it as an `assets` entry, or put its content in a module.
 - **The package mirror.** Each build's `laminar_generated/` declarations are written into the platform package,
   as `build` writes them, so that `tsc` and an editor resolve the host's imports. The package's `program.ts`
-  holds the page's facade instead of the program. In a checked-in platform, running `laminar dev` rewrites
-  those files.
+  holds the page's facade instead of the program. If you check those files in, `laminar dev` changes them; `laminar build` writes the program back.
 
 ### Ownership and borrows
 

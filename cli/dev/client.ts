@@ -1,7 +1,7 @@
-// The script `laminar dev` injects into every served page (docs/plans/browser-dev-server.md). It
+// The script `laminar dev` injects into every served page (docs/done/browser-dev-server.md). It
 // swaps in each new build that the page can run, and reloads the page for any other. It is served
 // stripped of types: its static imports are types only, and what it runs it imports by URL.
-import type { DevSession } from './hot-runtime.ts';
+import type { DevSession } from '../../src/dev/hot-runtime.ts';
 import type { BuildId, DevMessage } from './protocol.ts';
 
 const query = new URL(import.meta.url).searchParams;

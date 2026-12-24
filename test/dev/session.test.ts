@@ -1,4 +1,4 @@
-// The compile session of `laminar dev` (docs/plans/browser-dev-server.md, phase 2): what it
+// The compile session of `laminar dev` (docs/done/browser-dev-server.md, phase 2): what it
 // serves, what it says when a build fails, and what it holds to be an input. test/dev/watch.test.ts
 // has the events.
 import { afterAll, describe, expect, it, setDefaultTimeout } from 'bun:test';

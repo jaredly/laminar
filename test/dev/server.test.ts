@@ -1,4 +1,4 @@
-// The server of `laminar dev` (docs/plans/browser-dev-server.md, phase 3): what it serves, the
+// The server of `laminar dev` (docs/done/browser-dev-server.md, phase 3): what it serves, the
 // headers and hosts it accepts, and what a page is told about each build. Each server here runs on
 // a copy of tea-ui, and every wait is for a message or a response, never for a fixed time.
 import { afterAll, afterEach, describe, expect, it, setDefaultTimeout } from 'bun:test';
@@ -8,8 +8,8 @@ import { rmSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { CompileError } from '@/src/frontend.ts';
 import { DevSession } from '@/src/dev/session.ts';
-import { injectClient, startDevServer, type DevServer } from '@/src/dev/server.ts';
-import type { DevMessage } from '@/src/dev/protocol.ts';
+import { injectClient, startDevServer, type DevServer } from '@/cli/dev/server.ts';
+import type { DevMessage } from '@/cli/dev/protocol.ts';
 import type { DevBuild } from '@/src/dev/session.ts';
 import {
     Project,

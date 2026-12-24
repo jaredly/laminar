@@ -1,6 +1,6 @@
 /**
  * Runs the newest build of a program behind exports that never change
- * (docs/plans/browser-dev-server.md, phase 5). The page loads this file, so it imports nothing.
+ * (docs/done/browser-dev-server.md, phase 5). The page loads this file, so it imports nothing.
  *
  * Each build is a complete *generation* of the program. A page has one session, which makes the
  * program instances the host asks for and, on a swap, instantiates the next generation for each of

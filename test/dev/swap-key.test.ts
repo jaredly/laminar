@@ -1,4 +1,4 @@
-// The swap key (docs/plans/browser-dev-server.md, phase 4): what a page may keep across a new
+// The swap key (docs/done/browser-dev-server.md, phase 4): what a page may keep across a new
 // build. Every case checks two versions of an application on a copy of a platform's example, in
 // one session, and compares their keys. `retained-values` is used where the application's type is
 // one the platform cannot see into, `tea-ui` for a model, its messages and generated schemas, and

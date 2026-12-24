@@ -1,4 +1,4 @@
-// The arguments of `laminar dev` and its clean exit (docs/plans/browser-dev-server.md, phase 3).
+// The arguments of `laminar dev` and its clean exit (docs/done/browser-dev-server.md, phase 3).
 // Each case runs the CLI in a child process, as a user would, and waits for what it prints.
 import { afterAll, describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { rmSync, writeFileSync } from 'node:fs';

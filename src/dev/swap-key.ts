@@ -1,5 +1,5 @@
 /**
- * The swap key of one build of a browser program (docs/plans/browser-dev-server.md). A page may
+ * The swap key of one build of a browser program (docs/done/browser-dev-server.md). A page may
  * give values made by an older build to a newer one only if every such value means the same to
  * both, which is so when their keys are equal. Nothing here is a check that a value is valid: a
  * difference that is left out lets new code misread old values, while one too many only costs a

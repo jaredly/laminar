@@ -1,6 +1,6 @@
 /**
  * Writes the declarations of an accepted build into the platform package, so that an editor and
- * `tsc` resolve a host's imports of `laminar_generated/` without a build (docs/plans/browser-dev-server.md,
+ * `tsc` resolve a host's imports of `laminar_generated/` without a build (docs/done/browser-dev-server.md,
  * phase 8). It is what `build` mirrors, but with the facade as `program.ts`, and it writes only the
  * files whose bytes differ. The package's `laminar_generated/` is ignored by the watcher, so these
  * writes start no build.

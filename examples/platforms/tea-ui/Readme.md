@@ -55,7 +55,7 @@ across an edit of the application:
 
 Browser tests of this are in `test/dev/browser.test.ts` (Chromium; set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to a
 Chromium, or `LAMINAR_REQUIRE_BROWSER=1` to fail when none is found). See
-[the browser dev server plan](../../../docs/plans/browser-dev-server.md).
+[the browser dev server plan](../../../docs/done/browser-dev-server.md).
 
 Tests: `test/platforms/phase6-tea-ui.test.ts` with the shared corpus `test/platforms/tea-ui-corpus.ts` (CI job
 `platform-extensibility`; it needs Node and the pinned TypeScript compiler only). Hosts are trusted foreign code and

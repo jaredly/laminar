@@ -93,7 +93,7 @@ anything other than `y`/`yes` cancels and keeps the old definitions.
 
 `laminar dev` serves a `ts-browser` application to a page on this machine. Each save is built as a
 new *generation* of the program. The page then swaps to it when it can keep its values, and reloads
-when it cannot. The design is in the [browser dev server plan](plans/browser-dev-server.md). The host
+when it cannot. The design is in the [browser dev server plan](done/browser-dev-server.md). The host
 side is in the [platform author guide](platform-author-guide.md#hot-swap-under-laminar-dev).
 
 ```sh
@@ -149,8 +149,7 @@ removes them.
 
 **Generated files.** Each build writes its `laminar_generated/` declarations into the platform package,
 as `build` does, so that editors and `tsc` resolve a host's imports without a build. The package's
-`program.ts` receives the page's facade rather than the program. In a checked-in platform, running
-`laminar dev` rewrites those files. A bundled or locked package is not written.
+`program.ts` receives the page's facade rather than the program. If you check those files in, `laminar dev` changes them; `laminar build` writes the program back. A bundled or locked package is not written.
 
 **Serving.** The server listens on `127.0.0.1` only. It answers a request only when the `Host` is
 `127.0.0.1` or `localhost` with its port, and the page's WebSocket only when the `Origin` is the same.

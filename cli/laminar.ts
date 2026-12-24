@@ -526,7 +526,7 @@ function parseDevArgs(argv: string[]) {
 async function runDev(argv: string[]): Promise<number> {
     const args = parseDevArgs(argv);
     const { DevSession } = await import('../src/dev/session.ts');
-    const { startDevServer } = await import('../src/dev/server.ts');
+    const { startDevServer } = await import('./dev/server.ts');
     const { prepareApplication } = await import('./distribution/prepare.ts');
     const session = new DevSession({
         file: args.file,

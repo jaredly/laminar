@@ -1,6 +1,6 @@
 /**
  * Type checks the host's TypeScript, and the declarations that a host imports, for an accepted
- * build of `laminar dev` (docs/plans/browser-dev-server.md, phase 8). The pinned `tsc` runs in a child
+ * build of `laminar dev` (docs/done/browser-dev-server.md, phase 8). The pinned `tsc` runs in a child
  * process, one check at a time: a newer build supersedes a check that is still running, and the
  * result of a superseded check is dropped. Nothing waits for it, so a page is never held up by it.
  */

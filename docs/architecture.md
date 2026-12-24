@@ -28,12 +28,12 @@ Checking is one graph-first pipeline. `checkSource`, `checkSourceWithItems`, `ch
 
 [Typed IR](done/typed-ir.md), [optimized IR](optimized-ir.md), [representations](done/representations.md), [concrete IR](done/concrete-ir.md), and the [backend contract](done/backend-contract.md) describe the phase boundaries. The older pointer evaluator and legacy decomposition have been removed; the path above is the only checking and lowering path in `src/frontend/` and `cli/`. The interactive hot-reload runtime is separate from this compile pipeline: `src/hot/` holds the session, which `session-core.ts` shares between a reference engine (`session.ts`) and a compiled TypeScript engine (`ts-session.ts`), and the CLI adapters, and `web/hot.worker.ts` with `web/hot-driver.ts` is the browser side (see [hot reload and the live REPL](hot-reload.md)).
 
-`src/dev/` is the browser dev server behind `laminar dev`, which runs outside the compile pipeline and calls
-into it. `session.ts` builds a `ts-browser` application into the files a page loads, one generation per
-build; `swap-key.ts` decides which generations a page may swap to; `facade.ts` emits the stable module a host
-imports; `server.ts` serves those files and the socket over `Bun.serve`; `client.ts` runs in the page; and
-`host-check.ts` and `mirror.ts` check the host and write its declarations into the platform package. See
-[browser pages](hot-reload.md#browser-pages-laminar-dev).
+`laminar dev`, the browser dev server, runs outside the compile pipeline and calls into it. In `src/dev/`,
+`session.ts` builds a `ts-browser` application into the files a page loads, one generation per build;
+`swap-key.ts` decides which generations a page may swap to; `facade.ts` emits the stable module a host
+imports; and `host-check.ts` and `mirror.ts` check the host and write its declarations into the platform
+package. In `cli/dev/`, since nothing under `src/` uses the network, `server.ts` serves the files and the
+socket, and `client.ts` runs in the page. See [browser pages](hot-reload.md#browser-pages-laminar-dev).
 
 ## Backend lowering
 

@@ -1,5 +1,5 @@
 /**
- * The modules of a browser program under `laminar dev` (docs/plans/browser-dev-server.md, phase 5).
+ * The modules of a browser program under `laminar dev` (docs/done/browser-dev-server.md, phase 5).
  * Where a product has one `laminar_generated/program.ts`, a page has:
  *
  *     laminar_generated/program.ts       the facade the host imports, with a product's exports

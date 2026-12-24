@@ -193,8 +193,8 @@ diagnostics, and keeps the last good build.
 
 ### 3. Server, client and command (simple) — done
 
-- `src/dev/server.ts`: the URL table over `Bun.serve`, the socket, and the `Host`/`Origin` checks.
-- `src/dev/client.ts`: connect, reconnect, reload, and show diagnostics as text (never as HTML).
+- `cli/dev/server.ts`: the URL table over `Bun.serve`, the socket, and the `Host`/`Origin` checks.
+- `cli/dev/client.ts`: connect, reconnect, reload, and show diagnostics as text (never as HTML).
 - `laminar dev <file> [--port <n>] [--adapter <id>] [--page <file>]`. `--page` replaces the platform's
   page and is served at the same URL. With neither, fail and say how to supply one. If the default port is
   taken use the next; if an explicit one is, fail.

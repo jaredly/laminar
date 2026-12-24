@@ -1,4 +1,4 @@
-// The host type check and the mirror of `laminar dev` (docs/plans/browser-dev-server.md, phase 8):
+// The host type check and the mirror of `laminar dev` (docs/done/browser-dev-server.md, phase 8):
 // the checker's runs and their results, what a page is told, and what is written into the platform
 // package. The checker is tested with a stand-in `tsc` where a run must hang or start; the server
 // tests use the pinned compiler on a copy of tea-ui. Waits are for a message or a file, never a time.
@@ -7,8 +7,8 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { dirname, join } from 'node:path';
 import { createHostChecker, type HostChecker, type HostTypeResult } from '@/src/dev/host-check.ts';
 import { mirrorBuild } from '@/src/dev/mirror.ts';
-import type { DevMessage } from '@/src/dev/protocol.ts';
-import { startDevServer, type DevServer } from '@/src/dev/server.ts';
+import type { DevMessage } from '@/cli/dev/protocol.ts';
+import { startDevServer, type DevServer } from '@/cli/dev/server.ts';
 import { DevSession, type DevBuild, type SourceFile } from '@/src/dev/session.ts';
 import { emitArtifact, emitProject, prepareProject } from '@/src/platform-project.ts';
 import { sharedSession, teaUiIn, teaUiMain, temporaryDirectory } from './helpers.ts';

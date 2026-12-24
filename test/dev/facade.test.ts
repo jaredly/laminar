@@ -1,4 +1,4 @@
-// Generations behind a facade (docs/plans/browser-dev-server.md, phase 5), without a browser. A
+// Generations behind a facade (docs/done/browser-dev-server.md, phase 5), without a browser. A
 // page is a directory laid out as the server's URLs are, holding the emitted files with their types
 // stripped, and importing the host runs it. Each page has modules of its own, as a tab does.
 import { afterAll, describe, expect, it, setDefaultTimeout } from 'bun:test';

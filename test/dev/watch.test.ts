@@ -1,4 +1,4 @@
-// The watcher of `laminar dev` (docs/plans/browser-dev-server.md, phase 2). Nothing here sleeps to
+// The watcher of `laminar dev` (docs/done/browser-dev-server.md, phase 2). Nothing here sleeps to
 // let something happen: a test waits for the next result, or for the watcher to have looked.
 import { afterAll, afterEach, expect, it, setDefaultTimeout } from 'bun:test';
 import { mkdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
