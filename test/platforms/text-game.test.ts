@@ -391,3 +391,42 @@ describe('text-game platform', () => {
         expect(parseSeedText(undefined)).toBeUndefined();
     });
 });
+
+describe('prepareProject argument validation', () => {
+    const request = () => ({
+        file: smoke,
+        text: readFileSync(smoke, 'utf8'),
+        sourceId: smoke,
+        target: 'ts',
+        typeErrors: 'strict' as const,
+        resolveTarget: () => tsTarget('text-game'),
+    });
+
+    it('rejects a missing text with a clear argument error instead of a lexer TypeError', () => {
+        let caught: unknown;
+        try {
+            prepareProject({ ...request(), text: undefined as never });
+        } catch (error) {
+            caught = error;
+        }
+        expect(caught).toBeInstanceOf(TypeError);
+        expect((caught as Error).message).toBe(
+            'prepareProject: request.text must be a string (received undefined)',
+        );
+    });
+
+    it('rejects non-string text and other missing required string fields', () => {
+        expect(() => prepareProject({ ...request(), text: 42 as never })).toThrow(
+            'prepareProject: request.text must be a string (received number)',
+        );
+        expect(() => prepareProject({ ...request(), target: undefined as never })).toThrow(
+            'prepareProject: request.target must be a string (received undefined)',
+        );
+        expect(() => prepareProject({ ...request(), file: null as never })).toThrow(
+            'prepareProject: request.file must be a string (received null)',
+        );
+        expect(() => prepareProject(null as never)).toThrow(
+            'prepareProject: request must be an object',
+        );
+    });
+});

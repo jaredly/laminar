@@ -1347,6 +1347,23 @@ hot CLI does not always, so a piped `--hot-reload` run is event-driven, one fram
 interactive game uses `/dev/tty`, where the flag applies in both runtimes, so this only affects
 scripted pipes.
 
+### Scripted play
+
+`laminar run` forwards piped stdin to the application (a TTY run inherits the terminal), so from
+the repository root:
+
+```sh
+printf 'xyz' | bun run laminar run examples/platforms/text-game/apps/smoke.lm --target ts
+printf 'aawwwwdsswwddss' | bun run laminar run examples/platforms/text-game/apps/sobokan.lm --target ts
+```
+
+The same commands work with `--target go` and `--target native` (POSIX-only). A pipe is read to
+EOF and delivered as one key batch for event-driven (`fps = 0`) apps: `press` applies every key
+before one frame, so piped runs show the initial and final frames rather than one per move. Arrow
+keys can be piped as ANSI escapes (`printf '\033[A'`). Tests and scripts that need captured
+control can call `prepareProject` -> `buildArtifact` -> `runArtifact` with `stdin` and
+`environment`; the package Readme documents the return and throw shapes.
+
 ### The duplication rule
 
 Assembly compiles only the adapter directory, so the reader cannot be imported from `src/`: the
