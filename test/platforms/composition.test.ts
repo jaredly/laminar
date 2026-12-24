@@ -62,24 +62,24 @@ const platform = (
 };
 
 const LOG =
-    'type Log := []\nimpl Log {\n    effect Write\n    hosted line :: (String) ={!Write}> ()\n}\n';
+    'type Log = []\nimpl Log {\n    effect Write\n    hosted line :: (String) ={!Write}> ()\n}\n';
 /** `File` uses the private `Path`, and `Log`; `Extra` does not parse. */
 const FS: Files = {
     ...platform('/fs', { exposes: 'File, Log', modules: ['File', 'Log', 'Path', 'Extra'] }),
     '/fs/File.lm':
         'import Log\nimport Path\ntype resource File\nimpl File {\n    hosted open :: (String) => mut File\n    hosted close :: (mut File) => ()\n    root :: () => Path\n    fn root() { {name: "/"} }\n}\n',
     '/fs/Log.lm': LOG,
-    '/fs/Path.lm': 'type Path := {name: String}\n',
-    '/fs/Extra.lm': 'type Extra := ((\n',
+    '/fs/Path.lm': 'type Path = {name: String}\n',
+    '/fs/Extra.lm': 'type Extra = ((\n',
 };
 const NET: Files = {
     ...platform('/net', { exposes: 'Net, Log', modules: ['Net', 'Log'] }),
-    '/net/Net.lm': 'type Net := []\nimpl Net {\n    hosted port :: () => Int\n}\n',
+    '/net/Net.lm': 'type Net = []\nimpl Net {\n    hosted port :: () => Int\n}\n',
     '/net/Log.lm': LOG,
 };
 const FS_USES = '    fs: "../fs" [File, Log, Path]';
 const NET_USES = '    net: "../net" [Net, Log]';
-const SHOP = 'type Shop := []\nimpl Shop {\n    fn id(x) { x }\n}\n';
+const SHOP = 'type Shop = []\nimpl Shop {\n    fn id(x) { x }\n}\n';
 
 /** The composite at `/shop`, with `body` as its own module. */
 const shop = (
@@ -181,7 +181,7 @@ test('a composite loads its own and its listed modules, and no other', () => {
 
 test('modules of the same name in two packages stay apart', () => {
     const body =
-        'import fs.Log as FsLog\nimport net.Log\ntype Shop := []\nimpl Shop {\n    both :: () ={!FsLog.Write, !Log.Write}> ()\n    fn both() {\n        FsLog.line("a")\n        Log.line("b")\n    }\n}\n';
+        'import fs.Log as FsLog\nimport net.Log\ntype Shop = []\nimpl Shop {\n    both :: () ={!FsLog.Write, !Log.Write}> ()\n    fn both() {\n        FsLog.line("a")\n        Log.line("b")\n    }\n}\n';
     const { checked } = check(
         shop('Shop, fs.Log as FsLog, net.Log', body, undefined, {
             requires: 'main :: () ={!FsLog.Write, !Log.Write}> Int',
@@ -250,7 +250,7 @@ test('an application and its libraries cannot name what a composite uses', () =>
     ])
         expect(
             failure(
-                { ...files, '/app/Lib.lm': `import ${path}\ntype Lib := []\n` },
+                { ...files, '/app/Lib.lm': `import ${path}\ntype Lib = []\n` },
                 `import ./Lib\n${MAIN}`,
             ),
         ).toMatchObject({ code: 'import-path', in: '/app/Lib.lm', at: 'i', message });
@@ -306,7 +306,7 @@ test('every unlisted module that is reached is reported at the entry that lacks 
     // A module that its own package does not declare can never be listed.
     const files = shop();
     files['/fs/Path.lm'] = `import ./Hidden\n${files['/fs/Path.lm']}`;
-    files['/fs/Hidden.lm'] = 'type Hidden := []\n';
+    files['/fs/Hidden.lm'] = 'type Hidden = []\n';
     expect(failure(files)).toMatchObject({
         code: 'platform/unlisted-module',
         at: 'fs',
@@ -386,7 +386,7 @@ const MID: Files = {
         modules: ['Mid'],
     }),
     '/mid/Mid.lm':
-        'import fs.File\nimport fs.Log\ntype linear opaque Mid := File\nimpl Mid {\n    open :: (String) => mut Mid\n    fn open(path) { Mid.(File.open(path)) }\n    close :: (mut Mid) => ()\n    fn close(mut mid) {\n        match mid { mut Mid.(file) -> File.close(file) }\n    }\n}\n',
+        'import fs.File\nimport fs.Log\ntype linear opaque Mid = File\nimpl Mid {\n    open :: (String) => mut Mid\n    fn open(path) { Mid.(File.open(path)) }\n    close :: (mut Mid) => ()\n    fn close(mut mid) {\n        match mid { mut Mid.(file) -> File.close(file) }\n    }\n}\n',
 };
 
 test('packages must be distinct, separate and free of cycles', () => {
@@ -484,7 +484,7 @@ test('a nested composite needs its own entry for each package below it', () => {
 
 test('two routes to one package give one type', () => {
     const body =
-        'import fs.File\nimport mid.Mid\ntype Shop := []\nimpl Shop {\n    close :: (mut Mid) => ()\n    fn close(mut mid) { Mid.close(mid) }\n    open :: () => mut Mid\n    fn open() { Mid.wrap(File.open("a")) }\n}\n';
+        'import fs.File\nimport mid.Mid\ntype Shop = []\nimpl Shop {\n    close :: (mut Mid) => ()\n    fn close(mut mid) { Mid.close(mid) }\n    open :: () => mut Mid\n    fn open() { Mid.wrap(File.open("a")) }\n}\n';
     const files = {
         ...shop('Shop', body, `    mid: "../mid" [Mid]\n${FS_USES}`),
         ...MID,
@@ -509,7 +509,7 @@ test('a link import may name a private own module, from the application root onl
     linked(files, `import pf.Shop\n${MAIN}`);
     expect(() =>
         linked(
-            { ...files, '/app/Lib.lm': 'import pf.Shop\ntype Lib := []\n' },
+            { ...files, '/app/Lib.lm': 'import pf.Shop\ntype Lib = []\n' },
             `import ./Lib\n${MAIN}`,
         ),
     ).toThrow('Private platform module Shop');
@@ -530,7 +530,7 @@ test('a module cannot leave its package through a symlink', () => {
 const FS_OPERATIONS = ['local:fs/File.open', 'local:fs/File.close', 'local:fs/Log.line'];
 
 test('the adapter implements exactly the hosted functions of own and listed modules', () => {
-    const OWN = 'type Shop := []\nimpl Shop {\n    hosted ring :: () => ()\n}\n';
+    const OWN = 'type Shop = []\nimpl Shop {\n    hosted ring :: () => ()\n}\n';
     const prepare = (operations: string[], uses = `${FS_USES}\n${NET_USES}`, more: Files = {}) =>
         preparePlatformProject({
             ...input({
@@ -572,7 +572,7 @@ test('the adapter implements exactly the hosted functions of own and listed modu
         'unknown `fs.Log.line`, `FsLog.line`, `local:fs/Extra.shred`',
     );
     // Nothing calls it, so listing it is all it takes.
-    const extra = { '/fs/Extra.lm': 'type Extra := []\nimpl Extra { hosted shred :: () => () }\n' };
+    const extra = { '/fs/Extra.lm': 'type Extra = []\nimpl Extra { hosted shred :: () => () }\n' };
     prepare(all, undefined, extra);
     const listed = `    fs: "../fs" [File, Log, Path, Extra]\n${NET_USES}`;
     expect(refusal(all, listed, extra)).toBe('missing `local:fs/Extra.shred`');

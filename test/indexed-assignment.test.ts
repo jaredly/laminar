@@ -62,7 +62,7 @@ const orderedOutput = [
 const orderedText = 'destination\nsource\nvalue\nouter\ninner\nlast\n';
 
 // A vector held in a field, whose index and value read the vector too.
-const field = dual(`type Queue = {items: Vector(Int), head: Int}
+const field = dual(`alias Queue = {items: Vector(Int), head: Int}
 {
     let mut q = {items: [:2, 0, 7:], head: 0}
     q.items[dup(~q.items[0])] := dup(~q.items[2]) + Vector.size(~q.items)
@@ -181,7 +181,7 @@ describe('indexed assignment checking', () => {
     it('still refuses a plain value in `mut` storage', () => {
         expect(
             code(
-                dual(`fn put(x, mut ~v) { v[0] := if dup(~v[1]) > 0 then x else x }
+                dual(`fn put(x, mut ~v) { v[0] := if dup(~v[1]) > 0 { x } else { x } }
 {
     let mut v = [:1, 2:]
     put(3, ~v)

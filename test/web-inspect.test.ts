@@ -204,7 +204,7 @@ it('names an operator builtin by its spelling', () => {
 
 it('reports a declared case with no throw site', () => {
     const source =
-        'fail :: (Bool) ={[Boom, Zap]}> Int\nfn fail(x) { if x then throw Boom else 1 }\n{0}';
+        'fail :: (Bool) ={[Boom, Zap]}> Int\nfn fail(x) { if x { throw Boom } else { 1 } }\n{0}';
     const result = inspectSource(source, 'c');
     const item = result.items[0]!;
     expect(item.throws?.map((thrown) => thrown.name)).toEqual(['Boom', 'Zap']);
@@ -216,7 +216,7 @@ it('reports a declared case with no throw site', () => {
 
 it('follows an uncaught `try` back to the original throw', () => {
     const source =
-        'fn two(n) { if n < 1 then throw A else throw B }\nfn f(n) {\n try { two(n) } catch {\n A -> 0\n }\n}\n{0}';
+        'fn two(n) { if n < 1 { throw A } else { throw B } }\nfn f(n) {\n try { two(n) } catch {\n A -> 0\n }\n}\n{0}';
     const result = inspectSource(source, 'c');
     const f = result.items[1]!;
     expect(f.throws).toEqual([{ name: 'B', type: 'B' }]);
@@ -240,7 +240,7 @@ describe('thrown errors that arrive through a function a call is given', () => {
     const boom = 'fn boom() { throw Boom }\n';
     const apply = 'fn apply(f) { f() }\n';
     const log =
-        'type Log = {log: () ={[Boom]}> Int}\nwork :: () ={Log, [Boom]}> Int\nfn work() { #log() }\n';
+        'alias Log = {log: () ={[Boom]}> Int}\nwork :: () ={Log, [Boom]}> Int\nfn work() { #log() }\n';
     /** Each route of `h`'s Boom, as the panel words its steps, then how it ends. */
     const routes = (source: string) => {
         const result = inspectSource(`${source}\n{1}`, 'c');

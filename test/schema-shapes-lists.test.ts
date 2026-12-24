@@ -25,16 +25,16 @@ const shapes = (text: string) =>
 const identity = declarationIdentity('/app/Msg.lm', ['Msg']);
 const fingerprint = (text: string) => schemaFingerprint(identity, shapes(text));
 
-const base = `type Msg := [
+const base = `type Msg = [
     Quit,
     Move(Int, Int),
     Say(String),
 ]
 impl Msg { derive schema }
 `;
-const withRecord = `type Row := {names: List(String), count: Int}
+const withRecord = `type Row = {names: List(String), count: Int}
 impl Row { derive schema }
-type opaque Msg := {rows: List(Row), note: Option(List(Int))}
+type opaque Msg = {rows: List(Row), note: Option(List(Int))}
 impl Msg { derive schema }
 `;
 
@@ -121,7 +121,7 @@ describe('list and union schema shapes (platform unions 01, stage 3)', () => {
 // ---- Recursive types (platform unions 04, stage 5) ----
 
 describe('recursive schema shapes and fingerprints', () => {
-    const tree = `type Tree := [
+    const tree = `type Tree = [
     Leaf(Int),
     Branch(List(Tree)),
 ]
@@ -194,8 +194,8 @@ impl Tree { derive schema }
 
     it('does not depend on where a mutual cycle is entered, but tells its members apart', () => {
         const pair = (order: 'A first' | 'B first') => {
-            const a = 'type opaque A := [AEnd, AMore(B)]\nimpl A { derive schema }\n';
-            const b = 'type opaque B := {items: List(A), n: Int}\nimpl B { derive schema }\n';
+            const a = 'type opaque A = [AEnd, AMore(B)]\nimpl A { derive schema }\n';
+            const b = 'type opaque B = {items: List(A), n: Int}\nimpl B { derive schema }\n';
             return order === 'A first' ? a + b : b + a;
         };
         const shapesOf = (order: 'A first' | 'B first') =>

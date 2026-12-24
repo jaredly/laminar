@@ -16,9 +16,9 @@
 // A solution in 15 moves: a a w w w w d s s w w d d s s
 app { pf: platform "../" }
 
-type Direction := [Up, Down, Left, Right]
+type Direction = [Up, Down, Left, Right]
 
-type State := {
+type State = {
     player: (Int, Int),
     boxes: List((Int, Int)),
     moves: Int,
@@ -46,7 +46,7 @@ fn isGoal(spot: (Int, Int)): Bool {
 fn contains(boxes: List((Int, Int)), spot: (Int, Int)): Bool {
     match boxes {
         [] -> false
-        [box, ...rest] -> if box == spot then true else contains(rest, spot)
+        [box, ...rest] -> if box == spot { true } else { contains(rest, spot) }
     }
 }
 
@@ -54,7 +54,7 @@ fn contains(boxes: List((Int, Int)), spot: (Int, Int)): Bool {
 fn moveBox(boxes: List((Int, Int)), from: (Int, Int), to: (Int, Int)): List((Int, Int)) {
     match boxes {
         [] -> []
-        [box, ...rest] -> if box == from then [to, ...rest] else [box, ...moveBox(rest, from, to)]
+        [box, ...rest] -> if box == from { [to, ...rest] } else { [box, ...moveBox(rest, from, to)] }
     }
 }
 
@@ -80,13 +80,13 @@ fn advance(spot: (Int, Int), dir: Direction): (Int, Int) {
 // cell and the player takes its place. A move that changes anything counts.
 fn tryMove(state: State, dir: Direction): State {
     let dest = advance(state.player, dir)
-    if isWall(dest) then state else {
-        if contains(state.boxes, dest) then {
+    if isWall(dest) { state } else {
+        if contains(state.boxes, dest) {
             let beyond = advance(dest, dir)
-            if isWall(beyond) || contains(state.boxes, beyond) then state else {
+            if isWall(beyond) || contains(state.boxes, beyond) { state } else {
                 let boxes = moveBox(state.boxes, dest, beyond)
                 let moved = State.{...state, player = dest, boxes = boxes, moves = state.moves + 1}
-                if solved(boxes) then State.{...moved, won = true} else moved
+                if solved(boxes) { State.{...moved, won = true} } else { moved }
             }
         } else {
             State.{...state, player = dest, moves = state.moves + 1}
@@ -121,9 +121,9 @@ fn cell(x: Int, y: Int, state: State): String {
     if isWall(spot) {
         "#"
     } else if contains(state.boxes, spot) {
-        if isGoal(spot) then "*" else "$"
+        if isGoal(spot) { "*" } else { "$" }
     } else if spot == state.player {
-        if isGoal(spot) then "+" else "@"
+        if isGoal(spot) { "+" } else { "@" }
     } else if isGoal(spot) {
         "."
     } else {
@@ -132,11 +132,11 @@ fn cell(x: Int, y: Int, state: State): String {
 }
 
 fn rowText(x: Int, y: Int, state: State): String {
-    if x >= width() then "" else "${cell(x, y, state)}${rowText(x + 1, y, state)}"
+    if x >= width() { "" } else { "${cell(x, y, state)}${rowText(x + 1, y, state)}" }
 }
 
 fn rowsText(y: Int, state: State): String {
-    if y >= height() then "" else "${rowText(0, y, state)}\n${rowsText(y + 1, state)}"
+    if y >= height() { "" } else { "${rowText(0, y, state)}\n${rowsText(y + 1, state)}" }
 }
 
 fn display(state: State): String {

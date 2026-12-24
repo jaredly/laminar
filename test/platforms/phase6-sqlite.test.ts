@@ -340,7 +340,7 @@ describe('contract and layout', () => {
             [
                 'declares a hosted operation',
                 '',
-                'type Local := []\nimpl Local {\n    hosted write :: (String) => ()\n}\n',
+                'type Local = []\nimpl Local {\n    hosted write :: (String) => ()\n}\n',
                 'platform/unauthorized-hosted',
             ],
             [
@@ -1170,7 +1170,7 @@ describe('what invalidates a build', () => {
 // (`Db(Failure)`), which it rejects with `boundary/unsupported-type`.
 // ---------------------------------------------------------------------------------------------
 
-const EARLIER_COMPILER = 'd03808b04dac2e50bfd660dd6fee80a61b38dda8';
+const EARLIER_COMPILER = '934695bd392aa0a2302f84937a02f368a99aa110';
 
 function addBusyTimeout(w: Workspace): void {
     edit(
@@ -1415,7 +1415,7 @@ describe.skipIf(!earlierAvailable)(
             // the part files: what is built below comes from the workspace.
             const old = join(earlier(), 'examples/platforms/sqlite/platform');
             const db = readFileSync(join(old, 'Db.lm'), 'utf8');
-            expect(db).toContain('type Error = [Syntax(String), ');
+            expect(db).toContain('alias Error = [Syntax(String), ');
             expect(db).not.toContain('busyTimeout');
             expect(existsSync(join(old, 'host/c/sqlite_part.c'))).toBe(false);
         });

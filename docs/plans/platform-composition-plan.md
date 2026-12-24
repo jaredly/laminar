@@ -307,7 +307,7 @@ What changed:
   a second function. **A compiler bug makes this necessary:** in a function over an open union, a nested
   pattern such as `Db(Busy)` next to a `_` arm makes the TypeScript emitter print code that `tsc` rejects
   (`Object is of type 'unknown'`). C, `catch` arms and closed unions are unaffected. Not fixed here.
-- The compiler for the `busyTimeout` proof is `d03808b0`. `sqlite-repl`'s test keeps the commit that opened
+- The compiler for the `busyTimeout` proof is `934695bd`. `sqlite-repl`'s test keeps the commit that opened
   phase 6, which still rejects that platform with `boundary/lens`.
 - The ts-node part keeps statements that compile to nothing until their database closes. Node 24.14 crashes
   in `close()` when one was garbage collected first. This was already possible; the change in allocation

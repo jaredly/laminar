@@ -161,7 +161,7 @@ fn quiet(own ~c) ()`;
 
 it('follows a recursion group, and puts effects in the inspection', () => {
     // `heapsize` is supplied by the test-only legacy platform, like the other removed names.
-    const source = `fn a(n) { if n == 0 then heapsize() else b(n - 1) }
+    const source = `fn a(n) { if n == 0 { heapsize() } else { b(n - 1) } }
 fn b(n) { a(n) }
 b(1)`;
     expect(routes(source, 'b', 'Heap').sort()).toEqual([

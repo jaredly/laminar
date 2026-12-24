@@ -22,8 +22,8 @@ exposes [Db]
     // A key-value connection. `open` refuses the name `locked`, and `get` of an unknown key is `Missing`.
     'kv/Db.lm': `type resource Db
 impl Db {
-    type Failure = [Denied(String), Missing]
-    type Error = [Kv(Failure)]
+    alias Failure = [Denied(String), Missing]
+    alias Error = [Kv(Failure)]
     hosted open :: (String) ={Error}> mut Db
     hosted close :: (mut Db) => ()
     hosted put :: (mut ~Db, String, Int) ={Error}> ()
@@ -80,7 +80,7 @@ exposes [Store, Log]
             },
         ],
     }),
-    'store/Log.lm': `type Log := []
+    'store/Log.lm': `type Log = []
 impl Log {
     effect Write
     hosted line :: (String) ={!Write}> ()
@@ -90,10 +90,10 @@ impl Log {
     'store/Store.lm': `import kv.Db
 import Log
 
-type linear opaque Store := {db: Db}
+type linear opaque Store = {db: Db}
 
 impl Store {
-    type Error = [Failed(String), Missing(String)]
+    alias Error = [Failed(String), Missing(String)]
     effect Open
 
     // Opens the connection and wraps it. The effect is the store's own, so a contract grants it or not.
@@ -137,7 +137,7 @@ impl Store {
     'store/Driver.lm': `import Log
 import Store
 
-type Driver := []
+type Driver = []
 
 impl Driver {
     // Opens the store, lends it to \`entry\`, closes it on every exit, and turns a checked error into an exit status.

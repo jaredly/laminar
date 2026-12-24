@@ -80,7 +80,7 @@ describe('an uncaught top-level error in the TypeScript target', () => {
     const outputThenFail = `fn say(s) {
     try { print(s) } catch { _ -> () }
 }
-type E := [Failed(Int)]
+type E = [Failed(Int)]
 fn f() { throw Failed(2) }
 say("before")
 f()`;
@@ -93,7 +93,7 @@ f()`;
     });
 
     it('reports a direct top-level throw', () => {
-        for (const outcome of outcomes('type E := [Failed(Int)]\nthrow Failed(2)')) {
+        for (const outcome of outcomes('type E = [Failed(Int)]\nthrow Failed(2)')) {
             expect(outcome.stdout).toBe('');
             expect(outcome.result).toEqual({ tag: 'Failed', items: [2] });
         }
@@ -107,8 +107,8 @@ f()`;
     });
 
     it('an enclosing try does not catch an error thrown from its handler', () => {
-        for (const outcome of outcomes(`type E := [Bad, Worse(Int)]
-fn f(n) { if n < 1 then throw Bad else throw Worse(2) }
+        for (const outcome of outcomes(`type E = [Bad, Worse(Int)]
+fn f(n) { if n < 1 { throw Bad } else { throw Worse(2) } }
 try { f(0) } catch { Bad -> f(1) }`)) {
             expect(outcome.stdout).toBe('');
             expect(outcome.result).toEqual({ tag: 'Worse', items: [2] });
@@ -150,7 +150,7 @@ try { f(0) } catch { Bad -> f(1) }`)) {
 // top-level error and exit nonzero. The same `leave` path serves the inline `main` and the
 // dispatch-mode `test_N` wrapper, so both are exercised.
 describe('an uncaught top-level error in the compiled targets', () => {
-    const source = `type E := [Failed(Int)]
+    const source = `type E = [Failed(Int)]
 fn f() { throw Failed(2) }
 fn say(s) { () }
 say("before")
@@ -258,7 +258,7 @@ describe('what cannot be compiled yet', () => {
         }
         return 'accepted';
     };
-    const throwing = 'fn f(n) { if n > 5 then throw Big else n * 1 }';
+    const throwing = 'fn f(n) { if n > 5 { throw Big } else { n * 1 } }';
     const library = (source: string) => () =>
         compileLibrary(source, { target: cTestTarget('test'), exports: [{ name: 'f' }] });
 

@@ -28,33 +28,33 @@ exposes [Conn, Entry, Log, Term]
             },
         ],
     }),
-    'fs/Entry.lm': 'type Entry := {name: String}\n',
+    'fs/Entry.lm': 'type Entry = {name: String}\n',
     'fs/Conn.lm': `import Entry
 type resource Conn
 impl Conn {
-    type Failure = [NotFound, Denied(String)]
-    type Error = [Fs(Failure)]
+    alias Failure = [NotFound, Denied(String)]
+    alias Error = [Fs(Failure)]
     hosted open :: (String) ={Error}> mut Conn
     hosted entry :: (mut ~Conn) => Entry
     hosted close :: (mut Conn) => ()
 }
 `,
-    'fs/Log.lm': `type Log := []
+    'fs/Log.lm': `type Log = []
 impl Log {
     effect Write
-    type Level = [Quiet, Loud(Int)]
+    alias Level = [Quiet, Loud(Int)]
     hosted line :: (Level, String) ={!Write}> ()
 }
 `,
-    'fs/Term.lm': `type Term := []
+    'fs/Term.lm': `type Term = []
 impl Term {
     effect Show
-    type Error = [IoError({message: String, operation: String, resource: String})]
+    alias Error = [IoError({message: String, operation: String, resource: String})]
     hosted show :: (String) ={Error, !Show}> ()
 }
 `,
     // Hosted, but private, and no composite here lists it.
-    'fs/Extra.lm': `type Extra := []
+    'fs/Extra.lm': `type Extra = []
 impl Extra {
     hosted shred :: () => ()
 }
@@ -73,21 +73,21 @@ exposes [Conn, Entry, Log]
         entries: [],
         adapters: [],
     }),
-    'net/Entry.lm': 'type Entry := {port: Int}\n',
+    'net/Entry.lm': 'type Entry = {port: Int}\n',
     'net/Conn.lm': `import Entry
 type resource Conn
 impl Conn {
-    type Failure = [NotFound, Reset(Int)]
-    type Error = [Net(Failure)]
+    alias Failure = [NotFound, Reset(Int)]
+    alias Error = [Net(Failure)]
     hosted open :: (Int) ={Error}> mut Conn
     hosted entry :: (mut ~Conn) => Entry
     hosted close :: (mut Conn) => ()
 }
 `,
-    'net/Log.lm': `type Log := []
+    'net/Log.lm': `type Log = []
 impl Log {
     effect Write
-    type Level = [Quiet, Loud(String)]
+    alias Level = [Quiet, Loud(String)]
     hosted line :: (Level, String) ={!Write}> ()
 }
 `,
@@ -173,7 +173,7 @@ exposes [
             },
         ],
     }),
-    'shop/Log.lm': `type Log := []
+    'shop/Log.lm': `type Log = []
 impl Log {
     effect Write
     hosted line :: (String) ={!Write}> ()
@@ -186,7 +186,7 @@ import fs.Log as FsLog
 import fs.Term
 import net.Conn as Socket
 import net.Log as NetLog
-type Driver := []
+type Driver = []
 impl Driver {
     run :: (() ={File.Error, Socket.Error, Term.Error, !Log.Write, !FsLog.Write, !NetLog.Write, !Term.Show}> ()) ={!Log.Write, !FsLog.Write, !NetLog.Write, !Term.Show}> Int
     fn run(main) {

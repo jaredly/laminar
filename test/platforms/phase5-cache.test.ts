@@ -179,16 +179,16 @@ describe('Config changes invalidate generated artifacts', () => {
             ).replace('import pf.Rgb', 'import pf.Rgb\nimport ./Token'),
             main: MAIN_WITH('token'),
             extra: {
-                'PublicWire.lm': `type PublicWire := {n: U8}\n\nimpl PublicWire {\n    derive schema\n}\n`,
+                'PublicWire.lm': `type PublicWire = {n: U8}\n\nimpl PublicWire {\n    derive schema\n}\n`,
                 'Token.lm': `import ./PublicWire
 
-type opaque Token := Int
+type opaque Token = Int
 
 impl Token {
     derive schema { wire PublicWire }
     fn decodeWire(wire: PublicWire): Schema.Result(Token, List(Schema.ValidationError)) {
         let PublicWire.{n} = wire
-        if n > ${guard} then { Schema.Result.Ok(Token.(Int.fromInteger(n))) } else {
+        if n > ${guard} { Schema.Result.Ok(Token.(Int.fromInteger(n))) } else {
             Schema.Result.Err([Schema.error([], "small-token", "a larger token")])
         }
     }

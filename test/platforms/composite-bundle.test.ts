@@ -87,7 +87,7 @@ test('a platform without uses still packs and opens', () => {
                 entries: ['main'],
                 adapters: [],
             }),
-            'Log.lm': 'type Log := []\n',
+            'Log.lm': 'type Log = []\n',
         },
         'local:plain',
     );

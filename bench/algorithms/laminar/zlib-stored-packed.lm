@@ -1,21 +1,21 @@
 fn readBytesValues(i, mut ~v) {
-    if i == Vector.size(~v) then () else {
+    if i == Vector.size(~v) { () } else {
         v[i] := U8.fromInteger(readInt())
         readBytesValues(i + 1, ~v)
     }
 }
 fn byteDigest(i, mut ~v, acc) {
-    if i == Vector.size(~v) then acc else byteDigest(i + 1, ~v, (acc * 131 + Int.fromInteger(dup(~v[i])) + 3) % 1000000007)
+    if i == Vector.size(~v) { acc } else { byteDigest(i + 1, ~v, (acc * 131 + Int.fromInteger(dup(~v[i])) + 3) % 1000000007) }
 }
 // Deliberately narrow zlib milestone: one final stored block, <=65535 bytes.
 fn adler(i, a, b, mut ~bytes) {
-    if i == Vector.size(~bytes) then b * 65536 + a else {
+    if i == Vector.size(~bytes) { b * 65536 + a } else {
         let next = (a + Int.fromInteger(dup(~bytes[i]))) % 65521
         adler(i + 1, next, (b + next) % 65521, ~bytes)
     }
 }
 fn copyBytes(i, n, from, to, mut ~src, mut ~dst) {
-    if i == n then () else { dst[to + i] := dup(~src[from + i])
+    if i == n { () } else { dst[to + i] := dup(~src[from + i])
                             copyBytes(i + 1, n, from, to, ~src, ~dst) }
 }
 fn encode(mut ~bytes) {
@@ -38,14 +38,14 @@ fn encode(mut ~bytes) {
     out
 }
 fn decode(mut ~stream) {
-    if Vector.size(~stream) < 11 then None else {
+    if Vector.size(~stream) < 11 { None } else {
         let n = Int.fromInteger(dup(~stream[3])) + Int.fromInteger(dup(~stream[4])) * 256
         let complement = Int.fromInteger(dup(~stream[5])) + Int.fromInteger(dup(~stream[6])) * 256
-        if Int.fromInteger(dup(~stream[0])) != 120 || Int.fromInteger(dup(~stream[1])) != 1 || Int.fromInteger(dup(~stream[2])) != 1 || n + complement != 65535 || n + 11 != Vector.size(~stream) then None else {
+        if Int.fromInteger(dup(~stream[0])) != 120 || Int.fromInteger(dup(~stream[1])) != 1 || Int.fromInteger(dup(~stream[2])) != 1 || n + complement != 65535 || n + 11 != Vector.size(~stream) { None } else {
             let mut bytes = Vector.array(n, U8.fromInteger(0))
             copyBytes(0, n, 7, 0, ~stream, ~bytes)
             let d = Int.fromInteger(dup(~stream[n + 7])) * 16777216 + Int.fromInteger(dup(~stream[n + 8])) * 65536 + Int.fromInteger(dup(~stream[n + 9])) * 256 + Int.fromInteger(dup(~stream[n + 10]))
-            if adler(0, 1, 0, ~bytes) == d then Some(bytes) else None
+            if adler(0, 1, 0, ~bytes) == d { Some(bytes) } else { None }
         }
     }
 }
@@ -59,7 +59,7 @@ fn kernel(mut ~bytes) {
     (encoded, d)
 }
 fn batch(b, mut ~bytes, acc) {
-    if b == 1 then {
+    if b == 1 {
         let (out, d) = kernel(~bytes)
         (out, (acc + d) % 1000000007)
     } else {

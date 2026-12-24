@@ -5,6 +5,8 @@ import {
     children,
     layout,
     literal,
+    scalarKind,
+    scalarRead,
     tag,
     text,
     unit,
@@ -12,15 +14,28 @@ import {
     variantLayout,
     type WasmLowering,
 } from './module.ts';
-import type { FunctionState } from './state.ts';
+import {
+    lensValue,
+    pointerWord,
+    readScalar,
+    saveScalarPlace,
+    type FunctionState,
+    type LoweredValue,
+} from './state.ts';
 import { disposer, equality } from './values.ts';
 
 /** Puts the parts of `input`, a value of layout `id`, in the places that a pattern names. */
 export function bind(f: FunctionState, p: IRPattern, input: I, id: string): void {
     const { low, b } = f;
     if (p.kind === 'bind') {
-        f.places.set(p.slot.place, b.own(input));
-        f.placeTypes.set(p.slot.place, id);
+        if (p.slot.path.length === 0 && f.scalarCandidates.has(p.slot.place)) {
+            const placeLayout = f.scalarCandidates.get(p.slot.place)!;
+            saveScalarPlace(f, p.slot.place, placeLayout, scalarRead(low, placeLayout, input));
+            f.placeTypes.set(p.slot.place, placeLayout);
+        } else {
+            f.places.set(p.slot.place, lensValue(b.own(input)));
+            f.placeTypes.set(p.slot.place, id);
+        }
     } else if (p.kind === 'tuple')
         p.items.forEach((p, n) => bind(f, p, load(input, n * 4), children(low, id)[n]));
     else if (p.kind === 'constructor') {
@@ -29,8 +44,43 @@ export function bind(f: FunctionState, p: IRPattern, input: I, id: string): void
         if (p.items.length === 1) bind(f, p.items[0], payload, v);
         else p.items.forEach((p, n) => bind(f, p, load(payload, n * 4), children(low, v)[n]));
     } else if (p.kind === 'others') bind(f, p.inner, input, id);
-    else if (p.kind === 'drop') b.emit(drop(call(disposer(low, id), input)));
-    else if (p.kind !== 'literal') unsupported(`Pattern ${p.kind}`);
+    else if (p.kind === 'drop') {
+        if (!scalarKind(low, id)) b.emit(drop(call(disposer(low, id), input)));
+    } else if (p.kind !== 'literal') unsupported(`Pattern ${p.kind}`);
+}
+
+/**
+ * Puts the parts of a lowered value in the places a pattern names. A scalar place candidate takes
+ * the raw scalar directly, so no box is built merely to read it back. Other patterns materialize
+ * the value at this consuming edge as before.
+ */
+export function bindLowered(f: FunctionState, p: IRPattern, input: LoweredValue, id: string): void {
+    if (p.kind === 'bind' && p.slot.path.length === 0 && f.scalarCandidates.has(p.slot.place)) {
+        const placeLayout = f.scalarCandidates.get(p.slot.place)!;
+        saveScalarPlace(f, p.slot.place, placeLayout, readScalar(f, input, 'pattern input'));
+        f.placeTypes.set(p.slot.place, placeLayout);
+        return;
+    }
+    if (input.kind === 'inline') {
+        if (p.kind === 'drop' || p.kind === 'literal') return;
+        if (p.kind === 'tuple') {
+            const layouts = children(f.low, id);
+            p.items.forEach((item, n) => {
+                const field = input.fields[n];
+                if (!item) return;
+                if (!field) unsupported('Inline tuple pattern is wider than its storage');
+                bindLowered(f, item, field, layouts[n] ?? field.layout);
+            });
+            return;
+        }
+    }
+    if (p.kind === 'literal') return;
+    if (
+        p.kind === 'drop' &&
+        (scalarKind(f.low, id) || input.kind === 'scalar' || input.kind === 'unit')
+    )
+        return;
+    bind(f, p, pointerWord(f, input, 'pattern input'), id);
 }
 
 /** Whether `input`, a value of layout `id`, matches a pattern, as an i32. */

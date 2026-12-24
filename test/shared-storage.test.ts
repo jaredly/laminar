@@ -117,7 +117,7 @@ const execute = (source: string, name: 'native' | 'go'): string => {
         rmSync(directory, { recursive: true });
     }
 };
-const tree = `type Tree := [Leaf(Float), Node(Tree, Tree)]
+const tree = `type Tree = [Leaf(Float), Node(Tree, Tree)]
 fn sum(t) {
     match t {
         Tree.Leaf(n) -> n

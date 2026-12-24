@@ -49,13 +49,13 @@ reported, and aborts the run (not a trap), and no `try` catches it.
   parameter (`shared-into-mut`); copy it first. `let mut ys = dup(xs)` edits a copy of shared `xs`.
 - Writing to a shared value is `plain-lens`; to a constant, `constant-place`.
 - Written function types: `(A) => B` shared positions; `(mut A) => mut B` owned positions.
-- `type linear T := Backing`: owned, exactly-once consumption; no copy/drop; `let mut`, `mut`
-  parameters. Containing nominal types must be linear too. No linear aliases.
+- `type linear T = Backing`: owned, exactly-once consumption; no copy/drop; `let mut`, `mut`
+  parameters. Containing nominal types must be linear too. `alias` takes no `linear`/`opaque`.
 - `once (...) => ...`: owned callback callable once or droppable. `linear (...) => ...`: must
   call once. A closure that captures a `mut` value is single-use.
 
 After a branch, anything consumed on ANY path is unavailable until replenished. Closures capture
-at creation; never borrow an outer binding from inside a closure. Borrowed aliases cannot escape
+at creation; never borrow an outer binding from inside a closure. Borrowed views cannot escape
 into tasks.
 
 ## Lenses and swap semantics
@@ -72,9 +72,9 @@ into tasks.
   `let mut x = 1` then `let old = x := 2` returns 1; `x := x + 1` returns unit.
   Append `()` to promise unit when the old value is not read first.
 - Returning lens: `fn first(mut ~(a, b)) { ~a }`. Call as `~first(~pair)` or `first(~pair) := value`.
-- `let alias = ~place` exclusively borrows owner UNTIL BLOCK EXIT. Use an inner block, end it,
+- `let view = ~place` exclusively borrows owner UNTIL BLOCK EXIT. Use an inner block, end it,
   then read owner. Every borrowed focus must be full on return/scope exit/checked throw.
-- `let (a, b) = ~pair`, `let {x, y} = ~r`, `match ~xs { ... }`: aliases into contents.
+- `let (a, b) = ~pair`, `let {x, y} = ~r`, `match ~xs { ... }`: borrowed views into contents.
 - Borrowed match preserves selected constructor and payload types; no union `...rest` arm.
 - No overlapping lens args in one call; different indices of ONE vector count as overlapping.
 - Fixed lens `=A` or `A/=B`: inspect/update parts, cannot replace whole assembled value.
@@ -102,13 +102,13 @@ into tasks.
 | Remove field | `{...r, -x}` |
 | Change field type | `{...r, -x = value}` |
 | Structural case | `Ok(value)`, `Empty`; type `[Ok(a), Empty, ...r]` |
-| Alias | `type Name(a) = T`; no new identity, no recursion |
-| Nominal | `type Name(a) := T`; closed backing, recursive data allowed |
+| Alias | `alias Name(a) = T`; no new identity, no recursion; no `linear`/`opaque` |
+| Nominal | `type Name(a) = T`; closed backing, recursive data allowed; `:=` is never a type declaration |
 | Scalar wrapper | `UserId.(7)`; pattern `UserId.(n)` |
 | Nominal record | `Point.{x: 1, y: 2}`; pattern `Point.{x, y}` |
 | Nominal union | `Color.Red`, `Tree.Node(left, right)`; patterns same forms |
-| Opaque | `type opaque T := ...`; representation private to file; `derive eq` in own impl for equality |
-| Conditional | `if c then a else b`; or `if c {a} else {b}`; same-line `} else` |
+| Opaque | `type opaque T = ...`; representation private to file; `derive eq` in own impl for equality |
+| Conditional | `if c { a } else { b }`; `else if` chains; `else`/`else if` same-line after `}` or next line; NO `then` |
 | No else | `if c { ... }` requires unit/nonreturning branch |
 | Match | `match v { A(x) -> expr; B -> expr }`; newline arms also supported |
 | Catch-all | `_ -> body` drops; `other -> other` retains whole type |
@@ -145,7 +145,7 @@ qualify to avoid order dependence. Existing structural variables never auto-wrap
   type; none for aliases, imports, builtins, or prelude types. Members call each other by plain name.
 - Known nominal `r.m(a)` = `T.m(r, a)`; NO auto-borrow. Use `Vector.size(~v)`, NOT `v.size()`.
 - `r.m` alone is a field, not a bound method. `T.m` obtains member value; `(r.m)(args)` calls field.
-- `collections/Stack.lm` must declare `type Stack ... := ...`. Public = matching type + impl
+- `collections/Stack.lm` must declare `type Stack ... = ...`. Public = matching type + impl
   members recursively; all other definitions private; no top-level executable expressions.
 - Imports BEFORE other items: `import collections/Stack as S exposing [push, empty]`.
   Unquoted path, no `.lm`; bare from source root, `./` / `../` relative. Exact case; no cycles.
@@ -155,8 +155,8 @@ qualify to avoid order dependence. Existing structural variables never auto-wrap
   compile time by the reference evaluator: may call functions, no effects/dependencies, errors must
   be caught in strict checking; functions/linear values are refused. A shared read, not a place:
   `~name` views it read-only; `let mut m = dup(name)` gives an owned copy.
-- Namespace: `type Math := []` plus `impl Math { ... }`.
-- Nominal record defaults: `type Settings := {width: Int = 800, title: String}`;
+- Namespace: `type Math = []` plus `impl Math { ... }`.
+- Nominal record defaults: `type Settings = {width: Int = 800, title: String}`;
   `Settings.{title: "Hi"}` fills width. Only nongeneric, nonlinear nominal records; closed
   literals only (no const references/calls). No implicit Option default; no default-filling spreads.
 
@@ -181,7 +181,7 @@ qualify to avoid order dependence. Existing structural variables never auto-wrap
   `={e, []}>` = dependency row, no throws; lone `={e}>` can cover needs AND throws.
   `![]` explicitly forbids effects. Effects aren't exceptions.
 - Nominal backing / dependency function type: bare `=>` = no needs/throws; stored nominal
-  function types MUST state effects, e.g. `type Job := [Run(() ={![]}> ())]`.
+  function types MUST state effects, e.g. `type Job = [Run(() ={![]}> ())]`.
 - `effect Name` declares an identity; explicit platforms declare hosted operations/contracts.
   Apps select `app { pf: platform "../path" }` then `import pf.Console`; follow the contract.
 - On a platform whose `main` is `() -> ()`, omit `main` and write one or more top-level
@@ -230,6 +230,6 @@ fn increment(~x) { x := x + 1 }
 - `test "name" { assertEqual(actual, expected) }`.
 - `rejects "use-after-move" { let mut x = 1` newline `(x, x) }` checks rejection.
 - Before emitting code: decide `mut` for every value you update or read twice; count owned
-  uses; replenish every lens; scope aliases; qualify nominal constructors; use index lenses;
+  uses; replenish every lens; scope borrowed views; qualify nominal constructors; use index lenses;
   handle inferred throws; use current builtin names; run strict checker. Do not declare
   unimplemented host APIs to bypass errors.

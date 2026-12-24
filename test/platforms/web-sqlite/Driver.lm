@@ -3,7 +3,7 @@ import http.Log
 import sql.Db
 import sql.Sql
 
-type Driver := []
+type Driver = []
 
 // Opens the database at `path` for one request, lends it to `handler`, closes it on every exit,
 // and turns each checked error into a response. Nothing escapes: the host gets plain data.

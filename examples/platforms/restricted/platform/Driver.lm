@@ -2,7 +2,7 @@ import Console
 import Fs
 import Privileged // platform-internal: the driver could use it, an application cannot import it
 
-type Driver := {}
+type Driver = {}
 impl Driver {
     // The application callback is supplied by the linking wrapper, so the platform never imports
     // the application. Exit codes: 0 success, 66 file not found, 69 unreadable, 74 output failed.

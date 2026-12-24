@@ -38,7 +38,7 @@ const code = (source: string) => {
     return 'accepted';
 };
 
-const ticket = 'type linear Ticket := Int\nfn close(mut h) { match h { Ticket.(_) -> () } }\n';
+const ticket = 'type linear Ticket = Int\nfn close(mut h) { match h { Ticket.(_) -> () } }\n';
 const shared = 'fn same(s) { s }\n';
 const owned = 'fn make(s) { "x ${s}" }\n';
 /** `value` must be owned here. */
@@ -104,7 +104,7 @@ describe('written results', () => {
         ],
         [`${shared}f :: (String) => String\nfn f(s) { same(s) }\nf("a")`, 'accepted'],
         // Recursion is held to what the body really returns.
-        ['f :: (Int) => Int\nfn f(n) { if n == 0 then 0 else f(n - 1) }\nf(3)', 'accepted'],
+        ['f :: (Int) => Int\nfn f(n) { if n == 0 { 0 } else { f(n - 1) } }\nf(3)', 'accepted'],
         // A shared result cannot be linear.
         [`${ticket}f :: (Int) => Ticket\nfn f(n) { Ticket.(n) }\n0`, 'linear-plain'],
         [
@@ -130,16 +130,16 @@ describe('written results', () => {
 
     // A function whose written result matches fits the written slot.
     it.each([
-        ['union field', 'type Op := (String) ={![]}> String\n', 'Op.(F)'],
-        ['union field, owned', 'type Op := (String) ={![]}> mut String\n', 'Op.(G)'],
+        ['union field', 'type Op = (String) ={![]}> String\n', 'Op.(F)'],
+        ['union field, owned', 'type Op = (String) ={![]}> mut String\n', 'Op.(G)'],
         [
             'alias',
-            'type R = (String) => String\nr :: (R) => ()\nfn r(f) { f("a")\n  () }\n',
+            'alias R = (String) => String\nr :: (R) => ()\nfn r(f) { f("a")\n  () }\n',
             'r(F)',
         ],
         [
             'alias, owned',
-            'type R = (String) => mut String\nr :: (R) => ()\nfn r(f) { f("a")\n  () }\n',
+            'alias R = (String) => mut String\nr :: (R) => ()\nfn r(f) { f("a")\n  () }\n',
             'r(G)',
         ],
     ])('%s', (_, types, use) => {
@@ -151,11 +151,11 @@ describe('written results', () => {
     });
 
     it.each([
-        ['type Op := () ={![]}> Ticket\n0', 'linear-plain'],
-        ['type R = () => Ticket\n0', 'linear-plain'],
-        ['type Op := () ={![]}> mut Ticket\n0', 'accepted'],
-        ['type Tree := [Leaf(Int), Node(() ={![]}> Tree)]\n0', 'accepted'],
-        ['type Op(a) := [Op(() ={![]}> a)]\n0', 'accepted'],
+        ['type Op = () ={![]}> Ticket\n0', 'linear-plain'],
+        ['alias R = () => Ticket\n0', 'linear-plain'],
+        ['type Op = () ={![]}> mut Ticket\n0', 'accepted'],
+        ['type Tree = [Leaf(Int), Node(() ={![]}> Tree)]\n0', 'accepted'],
+        ['type Op(a) = [Op(() ={![]}> a)]\n0', 'accepted'],
     ])('checks a result written in a type declaration: %s', (source, expected) => {
         expect(code(`${ticket}${source}`)).toBe(expected);
     });
@@ -169,7 +169,7 @@ describe('written results', () => {
 });
 
 describe('using a function as another type of function', () => {
-    const fns = `type linear Ticket := Int
+    const fns = `type linear Ticket = Int
 fn show(s) { "x \${s}" }
 fn take(mut s) { "x \${s}" }
 fn same(s) { s }
@@ -192,10 +192,10 @@ fn reads(f) { f("r") }
 
     it.each([
         ['a writer where a reader goes', use('reads(take)'), 'mode-mismatch'],
-        ['in a branch', use('reads(if true then show else take)'), 'mode-mismatch'],
+        ['in a branch', use('reads(if true { show } else { take })'), 'mode-mismatch'],
         [
             'in a constructor',
-            use('let o = Op.(take)\n 0', 'type Op := (String) ={![]}> String\n'),
+            use('let o = Op.(take)\n 0', 'type Op = (String) ={![]}> String\n'),
             'mode-mismatch',
         ],
         [
@@ -250,7 +250,7 @@ fn reads(f) { f("r") }
             'a join decided before what it joins',
             use(
                 'let kept = [:1:]\n let mut z = through(echo, kept, true)\n z[0] := 9\n kept',
-                'sink :: ((Vector(Int)) => Vector(Int)) => Int\nfn sink(f) { 0 }\nfn echo(s) { s }\nfn through(h, keep, c) {\n if c then (if c then h(keep) else [:0:]) else (if sink(h) == 0 then [:0:] else [:0:])\n }\n',
+                'sink :: ((Vector(Int)) => Vector(Int)) => Int\nfn sink(f) { 0 }\nfn echo(s) { s }\nfn through(h, keep, c) {\n if c { (if c { h(keep) } else { [:0:] }) } else { (if sink(h) == 0 { [:0:] } else { [:0:] }) }\n }\n',
             ),
             'shared-into-mut',
         ],
@@ -260,7 +260,7 @@ fn reads(f) { f("r") }
 });
 
 describe('written kinds', () => {
-    const fns = `type linear Ticket := Int
+    const fns = `type linear Ticket = Int
 fn spend(mut t) { match t { mut Ticket.(n) -> n } }
 fn two() { 2 }
 `;
@@ -300,20 +300,20 @@ fn two() { 2 }
         ],
         [
             'a linear union field',
-            'type linear J := linear () ={![]}> mut Int\nfn main() {\n match J.(two) {\n  mut J.(f) -> f()\n }\n }',
+            'type linear J = linear () ={![]}> mut Int\nfn main() {\n match J.(two) {\n  mut J.(f) -> f()\n }\n }',
             'accepted',
         ],
         [
             'a linear field in a union that is not',
-            'type J := linear () ={![]}> Int\n0',
+            'type J = linear () ={![]}> Int\n0',
             'linear-field',
         ],
         [
             'a once field',
-            'type J := once () ={![]}> mut Int\nfn main() {\n match J.(two) {\n  mut J.(f) -> f()\n }\n }',
+            'type J = once () ={![]}> mut Int\nfn main() {\n match J.(two) {\n  mut J.(f) -> f()\n }\n }',
             'accepted',
         ],
-        ['an alias', 'type R = linear () => Int\nk :: (R) => R\nfn k(mut f) { f }\n0', 'accepted'],
+        ['an alias', 'alias R = linear () => Int\nk :: (R) => R\nfn k(mut f) { f }\n0', 'accepted'],
         [
             'a vector',
             'k :: (mut Vector(once () => Int)) => mut Vector(once () => Int)\nfn k(mut v) { v }\n0',
@@ -343,7 +343,7 @@ describe('the kind of function a channel carries', () => {
         ['may drop it', 'let mut f = chanRecv(c)\n 0', 'Chan(a)'],
         [
             'calls it on one path',
-            'let mut f = chanRecv(c)\n if true then f() else 0',
+            'let mut f = chanRecv(c)\n if true { f() } else { 0 }',
             'Chan(once ()',
         ],
         ['copies it', 'let mut f = chanRecv(c)\n let mut g = dup(~f)\n (f(), g())', 'Chan(()'],
@@ -356,7 +356,7 @@ describe('the kind of function a channel carries', () => {
         expect(inferred(body)).toContain(expected);
     });
 
-    const fns = `type linear Ticket := Int
+    const fns = `type linear Ticket = Int
 fn spend(mut t) { match t { mut Ticket.(n) -> n } }
 fn two() { 2 }
 `;

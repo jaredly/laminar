@@ -17,12 +17,12 @@ import { contractCheckTarget } from '@/src/platform-target.ts';
 import { buildBoundaryFixture } from './fixture.ts';
 import { boundaryEffectAliases } from './helpers.ts';
 
-/** Nominal records (`type X := {...}`) are single-case union layouts the direct Wasm wire model
+/** Nominal records (`type X = {...}`) are single-case union layouts the direct Wasm wire model
  * leaves to a later stage; the direct-Wasm variants declare them as structural aliases. */
 const structuralRecords = (source: string): string =>
     source.replace(/type (Inner|Empty|Payload) := /g, 'type $1 = ');
 
-const SCALAR_MODULE = `type Lookup := {}
+const SCALAR_MODULE = `type Lookup = {}
 impl Lookup {
     plain :: (mut Int) => mut Int
     fn plain(mut n) { n }
@@ -32,8 +32,8 @@ appPlain :: (mut Int) => mut Int
 fn appPlain(mut n) { Lookup.plain(n) }
 `;
 
-const UNION_LIST_MODULE = `type HostError = [Broken(String), Rejected([Found(String), Missing])]
-type Lookup := {}
+const UNION_LIST_MODULE = `alias HostError = [Broken(String), Rejected([Found(String), Missing])]
+type Lookup = {}
 impl Lookup {
     bytes :: (mut [Bytes(Vector(U8)), Empty]) => mut [Bytes(Vector(U8)), Empty]
     fn bytes(mut value) { value }
@@ -55,11 +55,11 @@ appNested :: (mut [Outer([Inner(String, Int), Nothing]), Bare(String)]) => mut [
 fn appNested(mut value) { Lookup.nested(value) }
 `;
 
-const RECURSIVE_MODULE = `type HostError = [Broken(String), Bad(Lookup.Tree)]
-type Lookup := {}
+const RECURSIVE_MODULE = `alias HostError = [Broken(String), Bad(Lookup.Tree)]
+type Lookup = {}
 impl Lookup {
-    type Tree := [Leaf(Int), Branch(List(Tree))]
-    type Chain := [End, Link(Int, Chain)]
+    type Tree = [Leaf(Int), Branch(List(Tree))]
+    type Chain = [End, Link(Int, Chain)]
     tree :: (mut Tree) => mut Tree
     fn tree(mut t) { t }
     chain :: (mut Chain) => mut Chain
@@ -84,12 +84,12 @@ fn echoTree(mut t) { t }
 `;
 
 const HOSTED_MODULE = `
-type HostError = [BadRecord({code: U32, message: String}), Empty]
-type Host := {}
+alias HostError = [BadRecord({code: U32, message: String}), Empty]
+type Host = {}
 impl Host {
-    type Inner := { x: U32 }
-    type Empty := {}
-    type Payload := {
+    type Inner = { x: U32 }
+    type Empty = {}
+    type Payload = {
         u8: U8,
         u32: U32,
         i: Int,

@@ -38,7 +38,7 @@ for (const [name, source, expected] of [
     ],
     [
         'a linear callable union field',
-        'type linear J := linear () ={![]}> mut Int\nfn two() { 2 }\nmatch J.(two) { mut J.(f) -> f() }',
+        'type linear J = linear () ={![]}> mut Int\nfn two() { 2 }\nmatch J.(two) { mut J.(f) -> f() }',
         2,
     ],
 ] as const)

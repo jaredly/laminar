@@ -159,7 +159,7 @@ fn connection(mut n) ~{
     say("close \${dup(~fd)}")
 }
 fn end(own ~c) { say("end \${dup(~c)}") }
-fn check(mut now) { if now then throw Bad else () }
+fn check(mut now) { if now { throw Bad } else { () } }
 `;
     const programs: Record<string, string> = {
         'an owned parameter is ended on the way out': `fn use(own ~c, mut now) {
@@ -171,10 +171,10 @@ fn check(mut now) { if now then throw Bad else () }
 }`,
         'a lens that only one branch gives away': `fn go(mut flag, mut now) {
     let a = ~connection(1)
-    if flag then {
+    if flag {
         check(now)
         end(~a)
-    } else ()
+    } else { () }
     say("after")
 }
 {

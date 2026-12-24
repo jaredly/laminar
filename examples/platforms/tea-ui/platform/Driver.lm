@@ -2,7 +2,7 @@ import Node
 import Snapshot
 import Ui
 
-type Driver := []
+type Driver = []
 
 // The model/update/view loop as pure steps over native values. The host holds the model between
 // calls as an ordinary `Model` value and passes it back with each message; nothing about a model
@@ -30,8 +30,8 @@ type Driver := []
 // `Driver` is exposed because the linking wrapper calls it, so everything public here is callable
 // by an application; nothing privileged lives on it.
 impl Driver {
-    type Step(m, n) = {status: Int, model: m, view: Node(n), message: String}
-    type Saved = {status: Int, bytes: Vector(U8), message: String}
+    alias Step(m, n) = {status: Int, model: m, view: Node(n), message: String}
+    alias Saved = {status: Int, bytes: Vector(U8), message: String}
 
     // The first model: `init`, and its view.
     fn start(init: () ={![]}> model, view: (model) ={![]}> Node(msg)): Step(model, msg) {

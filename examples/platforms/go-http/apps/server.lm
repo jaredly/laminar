@@ -101,7 +101,7 @@ handle :: (mut Http.Request) ={Http.Error, !Log.Write}> Http.Response
 fn handle(mut request) {
     let path = dup(~request.path)
     let method = dup(~request.method)
-    if method == "POST" then {
+    if method == "POST" {
         match path {
             "/echo" -> echo(request)
             "/text" -> describe(request)

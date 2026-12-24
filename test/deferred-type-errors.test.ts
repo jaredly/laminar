@@ -228,7 +228,7 @@ function inProcess(run: (stdout: (text: string) => void) => void, expected: Case
 // Stage 3: what has no interface is poisoned, and whatever uses it recovers.
 const inferred = `fn bad() { 1 + true }
 `;
-const badType = `type Bad := Missing
+const badType = `type Bad = Missing
 `;
 const missing: Record<string, Case> = {
     'unused inferred definition': {
@@ -297,7 +297,7 @@ ping(1)`,
     },
     'unused failed type': { source: `${badType}1`, diagnostics: ['unknown-type'] },
     'definitions that mention a failed type': {
-        source: `${badType}type Holds := Bad
+        source: `${badType}type Holds = Bad
 fn make(mut x) { Bad.(x) }
 take :: (mut Holds) => mut Int
 fn take(mut x) { 1 }
@@ -353,7 +353,7 @@ fine()`,
         trap: 'unbound-name',
     },
     'member of an impl that is refused': {
-        source: `type T := Int
+        source: `type T = Int
 impl T {
     const Big = 1
     fn two() { 2 }
@@ -375,7 +375,7 @@ const say = `fn say(mut s) {
     try { print(s) } catch { _ -> () }
 }
 `;
-const dual = `type linear Tok := Int
+const dual = `type linear Tok = Int
 ${say}fn close(mut t) {
     let Tok.(_) = t
     ()
@@ -672,7 +672,7 @@ fn f(mut t, b) { if b { close(t) } else { missing } }
         linear: false,
     },
 };
-const color = `type Color := [Red, Green(Int), Blue]
+const color = `type Color = [Red, Green(Int), Blue]
 fn pick(mut c) {
     match c {
         Color.Red -> 1
@@ -811,7 +811,7 @@ test "untaken" { if false { missing } }`,
         const { program } = checkSourceWithItems('import Lib\nLib.fine(false)', {
             typeErrors: 'defer',
             host: new MemoryModuleHost({
-                '/app/Lib.lm': `type Lib := Int
+                '/app/Lib.lm': `type Lib = Int
 impl Lib {
     fn fine(mut b) { if b { missing } else { 2 } }
 }`,
@@ -907,7 +907,7 @@ describe('signed stubs', () => {
     );
 
     it('keeps dual-mode ownership contracts', () => {
-        const source = `type linear Token := Int
+        const source = `type linear Token = Int
 bad :: (mut Token) => Int
 fn bad(mut t) { "no" }
 shared :: (a) => a
@@ -995,7 +995,7 @@ describe('a constant that failed to check', () => {
 });
 
 describe('modules', () => {
-    const lib = `type Lib := Int
+    const lib = `type Lib = Int
 impl Lib {
     broken :: (mut Int) => mut Lib
     fn broken(mut x) { x }
@@ -1138,7 +1138,7 @@ test "also good" { () }`,
 
 describe('missing interfaces between modules', () => {
     const files = {
-        '/app/Lib.lm': `type Lib := Int
+        '/app/Lib.lm': `type Lib = Int
 impl Lib {
     fn broken() { 1 + true }
     fn fine() { 2 }
@@ -1146,18 +1146,18 @@ impl Lib {
     fn take(mut x) { 1 }
 }`,
         '/app/Mid.lm': `import Lib
-type Mid := Int
+type Mid = Int
 impl Mid {
     fn through() { Lib.broken() }
     fn fine() { Lib.fine() }
 }`,
-        '/app/Leak.lm': `type Secret := Int
-type Leak := Int
+        '/app/Leak.lm': `type Secret = Int
+type Leak = Int
 impl Leak {
     fn leak() { Secret.(1) }
     fn fine() { 5 }
 }`,
-        '/app/Hollow.lm': `type Hollow := Missing
+        '/app/Hollow.lm': `type Hollow = Missing
 impl Hollow {
     fn one() { 1 }
     self :: (mut Hollow) => mut Int
@@ -1248,7 +1248,7 @@ other()`;
     });
 
     it('recovers a declaration named as a built-in', () => {
-        const source = 'type Int := Bool\n1';
+        const source = 'type Int = Bool\n1';
         expect(
             String(executeTypedProgram(check('fn fst(mut x) { x }\n2', ['duplicate-definition']))),
         ).toBe('2');
@@ -1261,7 +1261,7 @@ other()`;
         const results = checkTests('import Lib\ntest "mine" { () }', {
             ...options(),
             host: new MemoryModuleHost({
-                '/app/Lib.lm': 'type Lib := Int\ntest "theirs" { 1 + true }\n',
+                '/app/Lib.lm': 'type Lib = Int\ntest "theirs" { 1 + true }\n',
             }),
             dependencies: true,
         });
@@ -1279,7 +1279,7 @@ other()`;
 
     it('exports no host function for a poisoned member', () => {
         expect(() =>
-            compileLibrary(`type main := Int\n1`, {
+            compileLibrary(`type main = Int\n1`, {
                 ...options(),
                 target: cTestTarget('test'),
                 exports: [{ name: 'nothing' }],
@@ -1292,10 +1292,10 @@ other()`;
 // beyond the entry's empty row. Checking accepts it, and the reference evaluator runs it as an
 // uncaught error that names the case and payload. Strict mode and `rejects` still refuse it.
 describe('top-level uncaught errors', () => {
-    const source = `type Gone := [Gone]
+    const source = `type Gone = [Gone]
 fn f() { throw Gone }
 f()`;
-    const payload = `type Failed := [Failed(Int)]
+    const payload = `type Failed = [Failed(Int)]
 fn f() { throw Failed(2) }
 f()`;
 
@@ -1341,7 +1341,7 @@ f()`;
 
     it('still reports other deferred type errors beside an accepted throw', () => {
         const checked = checkSourceWithItems(
-            `type Gone := [Gone]
+            `type Gone = [Gone]
 fn f() { throw Gone }
 fn bad() { 1 + true }
 f()`,
@@ -1355,7 +1355,7 @@ f()`,
 
     it('a caught top-level throw still works and runs', () => {
         const checked = checkSourceWithItems(
-            `type E := [Gone]
+            `type E = [Gone]
 fn f() { throw Gone }
 try { f() } catch { Gone -> 0 }`,
             { typeErrors: 'defer' },
@@ -1367,7 +1367,7 @@ try { f() } catch { Gone -> 0 }`,
     it('a rejects block still rejects an uncaught top-level throw', () => {
         const [rejection] = checkTests(
             `rejects "uncaught-error" {
-    type E := [Gone]
+    type E = [Gone]
     fn f() { throw Gone }
     f()
 }`,
@@ -1378,7 +1378,7 @@ try { f() } catch { Gone -> 0 }`,
 
     it('a test body that throws is a failing test, not a compile error', () => {
         const reports = runTests(
-            `type E := [Gone]
+            `type E = [Gone]
 test "throws" { throw Gone }`,
             { typeErrors: 'defer' },
         );
@@ -1387,7 +1387,7 @@ test "throws" { throw Gone }`,
 
     it('a definition that throws still infers its throws row', () => {
         const checked = checkSourceWithItems(
-            `type E := [Gone]
+            `type E = [Gone]
 fn f() { throw Gone }
 1`,
             { typeErrors: 'defer' },
@@ -1403,7 +1403,7 @@ fn f() { throw Gone }
             `fn say(mut s) {
     try { print(s) } catch { _ -> () }
 }
-type E := [Failed(Int)]
+type E = [Failed(Int)]
 fn f() { throw Failed(2) }
 say("before")
 f()`,
@@ -1468,7 +1468,7 @@ describe('what still blocks emission', () => {
                 throw new Error('invariant');
             });
             try {
-                const source = { checkGroup: bad, addTypes: 'type T := Int\n', checkTest: '' };
+                const source = { checkGroup: bad, addTypes: 'type T = Int\n', checkTest: '' };
                 expect(code(defer(`${source[method]}test "t" { () }\n1 + true`))).toContain(
                     'internal',
                 );
@@ -1590,7 +1590,7 @@ fn go() { apply(thing) }`),
 
     it('rejects a dependency the parameter does not provide', () => {
         expect(
-            defer(`type Clock = {now: () => mut Int}
+            defer(`alias Clock = {now: () => mut Int}
 apply :: (mut () ={[A]}> mut Int) => mut Int
 fn apply(mut g) { 1 }
 fn thing() { #now()

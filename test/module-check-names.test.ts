@@ -18,7 +18,7 @@ const expand = (text: string) => expandImpls(unitItems(text).items);
 describe('UnitNames', () => {
     it('records the first expansion, and rewrites a later one without recording it', () => {
         const names = unitNames();
-        const file = 'type T := Dep\nimpl T { fn get() { 1 } }\nfn f() { 1 }\n';
+        const file = 'type T = Dep\nimpl T { fn get() { 1 } }\nfn f() { 1 }\n';
         const first = expand(file);
         const rewritten = names.transform(first);
         const written = names.written!;
@@ -53,7 +53,7 @@ describe('UnitNames', () => {
         const names = unitNames();
         let error: unknown;
         try {
-            names.transform(expand('fn fst(x) { x }\nfn f() { 1 }\ntype Int := Bool\n'));
+            names.transform(expand('fn fst(x) { x }\nfn f() { 1 }\ntype Int = Bool\n'));
         } catch (e) {
             error = e;
         }

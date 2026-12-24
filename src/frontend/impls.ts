@@ -346,7 +346,7 @@ export function expandImpls(
                 `\`${full}\` is an alias, which is not a type of its own, so it cannot have an \`impl\``,
             );
             error.related.push({ loc: declared.loc, label: 'the alias is declared here' });
-            error.help.push('declare it with `:=` to make it a type of its own');
+            error.help.push('declare it with `type Name = ...` to make it a type of its own');
             return error;
         }
         const first = implemented.get(full);

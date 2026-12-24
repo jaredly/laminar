@@ -1,8 +1,10 @@
 // External scanner template for generated Laminar tree-sitter grammars.
 //
-// It has no Laminar rule names. It classifies the gap between two atoms exactly as
+// It has no Laminar rule names. It classifies the gap between two atoms as
 // `structureSourceSequence` in parser-generator/lexer.ts does, and lexes operators and
-// attached angle brackets the way `readId`/`angleOpener` do. A generated grammar supplies
+// attached angle brackets the way `readId`/`angleOpener` do. As in the layout engine (see
+// `gapRank` in layout-cursor.ts), a newline directly before `else` continues the conditional
+// and so is a space. A generated grammar supplies
 // "ops.h" and lists the externals in this order:
 //
 //   _tight _colon _sp _comma _semi _newline _lt_open _gt_close _op _error_sentinel
@@ -238,6 +240,25 @@ static Gap skip_gap(TSLexer *lexer, bool keep, bool doc) {
     return gap;
 }
 
+static bool is_id_char(int32_t c) {
+    return c == '_' || c == '\'' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+           (c >= '0' && c <= '9') || c >= 128;
+}
+
+// Whether the next input is the keyword `else`, reading past it as lookahead. The scanner's
+// token end stays where it was marked.
+static bool peek_else(TSLexer *lexer) {
+    if (lexer->lookahead != 'e') return false;
+    advance(lexer, false);
+    if (lexer->lookahead != 'l') return false;
+    advance(lexer, false);
+    if (lexer->lookahead != 's') return false;
+    advance(lexer, false);
+    if (lexer->lookahead != 'e') return false;
+    advance(lexer, false);
+    return !is_id_char(lexer->lookahead);
+}
+
 static int gap_class(const Gap *gap) {
     if (gap->semi) return SEMI;
     if (gap->comma) return COMMA;
@@ -288,6 +309,10 @@ bool SCANNER_ENTRY(_external_scanner_scan)(void *payload, TSLexer *lexer,
     bool at_closer = gap.pending < 0 && (next == ')' || next == ']' || next == '}' ||
                                          (next == '>' && valid_symbols[GT_CLOSE]));
     if (gap_valid && !at_closer) {
+        // A newline directly before `else` continues the conditional: it ranks as a space.
+        if (gap.newline && !gap.semi && !gap.comma && !gap.colon && gap.pending < 0 &&
+            next == 'e' && peek_else(lexer))
+            gap.newline = false;
         int cls = gap_class(&gap);
         if (!valid_symbols[cls]) return false;
         // The end was marked after the last piece of trivia, or at the start for an empty gap.

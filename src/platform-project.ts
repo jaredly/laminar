@@ -317,17 +317,55 @@ export type PreparedPlatformProject = ReturnType<typeof preparePlatformProject> 
     fingerprints: readonly { id: string; fingerprint: string }[];
 };
 
+function requiredStringArgument(
+    request: PlatformProjectRequest,
+    field: 'file' | 'sourceId' | 'target' | 'text',
+): string {
+    const value = (request as unknown as Partial<Record<string, unknown>>)[field];
+    if (typeof value !== 'string')
+        throw new TypeError(
+            `prepareProject: request.${field} must be a string (received ${
+                value === null ? 'null' : typeof value
+            })`,
+        );
+    return value;
+}
+
 /**
  * Check a platform application and everything it needs to assemble. The adapter is
  * selected before the target is resolved, so an unsupported selection fails before any tool runs.
+ *
+ * Preparation writes nothing. When `writeGeneratedSources` is not `false`, the returned project
+ * records `generatedSourceRoot`, the package directory that `emitArtifact` and `buildArtifact`
+ * mirror generated host files into.
+ *
+ * @returns A `PreparedPlatformProject` with the checked/lowered project, the linked `root` and
+ *   `linkStart`, the platform `packageRoot`, the resolved `profile` and `product`, assembly
+ *   `files`, and cache `fingerprints`. There is no `.ok` flag: a failure throws instead.
+ * @throws {TypeError} When `request` is not an object or a required string field (`file`,
+ *   `text`, `sourceId`, `target`) is missing or not a string.
+ * @throws {CompileError} For platform usage errors (missing package files, an invalid manifest,
+ *   contract, header or adapter; `stage: 'usage'` with `platform/*` codes), check errors
+ *   (the first diagnostic's stage and code), or an invalid assembly declaration
+ *   (`stage: 'build'`, code `assembly/invalid-declaration`).
+ * @throws {BackendDiagnostic} When a target that probes a toolchain (`native`, `go`) is not
+ *   available and no `resolveTarget` is supplied. A filesystem error (for example `ENOENT`)
+ *   escapes when `file` cannot be resolved.
  */
 export function prepareProject(request: PlatformProjectRequest): PreparedPlatformProject {
+    const input: unknown = request;
+    if (input === null || typeof input !== 'object')
+        throw new TypeError('prepareProject: request must be an object');
+    const file = requiredStringArgument(request, 'file');
+    const text = requiredStringArgument(request, 'text');
+    const sourceId = requiredStringArgument(request, 'sourceId');
+    const targetName = requiredStringArgument(request, 'target');
     // Canonical paths on both sides: module hosts report real paths, so symlinked checkouts or
     // temporary directories must not make the package look like it escapes its own root.
     const application: SourceUnit = {
-        id: request.sourceId,
-        path: realpathSync(resolve(request.file)),
-        text: request.text,
+        id: sourceId,
+        path: realpathSync(resolve(file)),
+        text,
     };
     const sourceRoot =
         request.sourceRoot && existsSync(request.sourceRoot)
@@ -336,8 +374,8 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
     if (usesDefaultPlatform(application.text, request.defaultPlatform, request.session?.parse)) {
         // In-process runners use the same runtime-service inventory as the TS node adapter,
         // but do not assemble its host. Direct Wasm and linear validate imports when lowering.
-        const inProcess = ['reference', 'linear', 'js', 'wasm'].includes(request.target);
-        const profile = inProcess ? 'ts-node' : profileForTarget(request.target);
+        const inProcess = ['reference', 'linear', 'js', 'wasm'].includes(targetName);
+        const profile = inProcess ? 'ts-node' : profileForTarget(targetName);
         const prepared = prepareDefaultPlatform(application, {
             profile,
             resolveTarget: request.resolveTarget ?? (inProcess ? undefined : resolveProfileTarget),
@@ -365,7 +403,7 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
         undefined,
         request.session?.parse,
     );
-    const profile = profileForTarget(request.target);
+    const profile = profileForTarget(targetName);
     // Adapter availability is decided here, before any target probing or tool invocation.
     const adapter = selectPlatformAdapter(configured, config, profile, request.adapterId);
     const { link, root, linkStart } = linkSource();
@@ -676,7 +714,23 @@ export function emitArtifact(project: PreparedPlatformProject, options: Platform
     return result.value;
 }
 
-/** `build`: compile the foreign host and generated code, restoring complete cached artifacts. */
+/**
+ * `build`: compile the foreign host and generated code, restoring complete cached artifacts.
+ * Emits the project, mirrors generated host files when `project.generatedSourceRoot` is set,
+ * then publishes into `options.destination`. Failure is reported by throwing, not by an `.ok`
+ * flag.
+ *
+ * @returns The published `CompletedArtifact`: absolute `root`, parsed `description`, output
+ *   `files`, deterministic `assemblyFingerprint`, and `cacheStatus` (`'hit'`, `'miss'`,
+ *   `'disabled'`, or `'bypassed'` when the build is not cache-eligible).
+ * @throws {CompileError} `stage: 'build'` with code `boundary` for a boundary validation failure,
+ *   `generated-source` when mirroring generated sources fails, or `assembly` when toolchain
+ *   resolution, staging, compilation, verification, or publishing fails (toolchain
+ *   unavailability is reported as `assembly`; the message joins all diagnostics).
+ * @throws {Error} For an unexpected internal driver failure, or an error other than a
+ *   `ToolchainError` thrown by a caller-supplied `options.resolver`. Default target probing
+ *   happens earlier in `prepareProject`, not here.
+ */
 export function buildArtifact(project: PreparedPlatformProject, options: PlatformArtifactOptions) {
     const emitted = emitProject(project, options);
     writeInPlaceGeneratedSources(project, emitted);
@@ -695,17 +749,35 @@ export function buildArtifact(project: PreparedPlatformProject, options: Platfor
     return result.value;
 }
 
-/** `run`: products needing an embedding host are refused before anything is built. */
+/**
+ * `run`: products needing an embedding host are refused before anything is built. Builds into
+ * `options.destination` when given, otherwise into a temporary directory removed on return.
+ *
+ * @returns `{ status, stdout, stderr }`. `status` is the child's numeric exit code, or `70`
+ *   when it terminated without one (for example by signal). With `inheritStdio: true` (a
+ *   terminal run) the child owns the terminal and `stdout`/`stderr` are empty strings; in the
+ *   captured default they hold UTF-8 output. `stdin` is delivered as captured input, and
+ *   `environment` replaces the child's environment when set.
+ * @throws {CompileError} `stage: 'usage'`, code `platform/embedding-host` for an embedded
+ *   product; any `buildArtifact` failure; and `stage: 'build'`, code `artifact-run` when
+ *   `runArtifact` returns `ok: false` (its diagnostics are joined into the message).
+ */
 export function runProject(
     project: PreparedPlatformProject,
-    options: Partial<PlatformArtifactOptions> & { args?: string[]; inheritStdio?: boolean } = {},
+    options: Partial<PlatformArtifactOptions> & {
+        args?: string[];
+        inheritStdio?: boolean;
+        stdin?: string;
+        environment?: NodeJS.ProcessEnv;
+        timeout?: number;
+    } = {},
 ): { status: number; stdout: string; stderr: string } {
     if (project.product === 'embedded')
         throw failure(
             'embedding-host',
             `Platform ${project.platform.id} produces a library for an external embedding host; use build or emit`,
         );
-    const { args, inheritStdio, ...artifactOptions } = options;
+    const { args, inheritStdio, stdin, environment, timeout, ...artifactOptions } = options;
     const temporary = options.destination ? undefined : mkdtempSync(join(tmpdir(), 'laminar-run-'));
     try {
         const artifact = buildArtifact(project, {
@@ -714,7 +786,13 @@ export function runProject(
         });
         // Interactive products inherit the terminal so frames animate while the child runs;
         // the captured form (tests, pipes) keeps the child's output in the result.
-        const run = runArtifact(artifact, { args: args ?? [], inheritStdio });
+        const run = runArtifact(artifact, {
+            args: args ?? [],
+            inheritStdio,
+            ...(stdin === undefined ? {} : { stdin }),
+            ...(environment === undefined ? {} : { environment }),
+            ...(timeout === undefined ? {} : { timeout }),
+        });
         if (!run.ok)
             throw new CompileError(
                 'build',

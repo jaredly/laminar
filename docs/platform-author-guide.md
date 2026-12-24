@@ -75,7 +75,7 @@ At a hosted signature the boundary accepts:
 - closed, nonempty **structural unions** whose cases carry positional payloads of the above (several
   values, records, other unions), as a parameter or a result, in a record or in a checked-error payload
   (see [the second boundary](#the-second-boundary-unions-and-where-compiler-work-begins));
-- **declared nominal sums** (`type Msg := [Add(String), Done]`, `type Node(m) := [Text(String), Column(List(Node(m)))]`)
+- **declared nominal sums** (`type Msg = [Add(String), Done]`, `type Node(m) = [Text(String), Column(List(Node(m)))]`)
   and **recursive types**, a type that contains itself through a union case or a list
   (see [Recursive types and nominal sums](#recursive-types-and-nominal-sums-at-the-boundary));
 - checked-error rows: closed unions whose cases carry any of the above (including several fields);
@@ -107,7 +107,7 @@ two direct Wasm profiles take the same JavaScript values):
 | `Vector(t)` | yes | yes (`Array`) | yes (same) |
 | `List(t)` | yes | yes (`Array`; `List(U8)` is a `number[]`) | yes (same) |
 | closed record (structural) | yes | yes (plain object) | yes (same) |
-| nominal record or non-recursive nominal sum (`type T := ...`) | yes | yes (a record is a plain object, a sum `{ tag, items }`) | yes (same) |
+| nominal record or non-recursive nominal sum (`type T = ...`) | yes | yes (a record is a plain object, a sum `{ tag, items }`) | yes (same) |
 | closed union, checked-error payloads | yes | yes (`{ tag, items }`, `items` omitted when nullary) | yes (same) |
 | recursive type (depth cap 1000) | yes | yes (the same objects and `{ tag, items }` unions) | yes (same; the cap is measured on V8 only) |
 | `Option(t)` | no (`boundary/unsupported-nominal`); a nominal sum on `ts-node` | no (`boundary/unsupported-nominal`) | no (same) |
@@ -464,7 +464,7 @@ a missing toolchain is reported as `UNAVAILABLE` and never counted as parity, an
 
 ### Recursive types and nominal sums at the boundary
 
-A declared nominal sum (`type Msg := [Add(String), Done, Remove(Int)]`) crosses exactly as the structural
+A declared nominal sum (`type Msg = [Add(String), Done, Remove(Int)]`) crosses exactly as the structural
 union with the same cases: the same tags, the same constructors and `__is_`/`__get_` helpers, the same
 `{tag, items}` form in TypeScript, with cases ordered by name. A nominal sum and a structural union with the
 same cases are different types (different fingerprints), as nominal and structural records already are. A
@@ -472,11 +472,11 @@ sum whose cases are all nullary is still a union on the wire. A nominal *record*
 single-record form.
 
 A type that reaches itself crosses too, **if the cycle can end**: it must pass through a union case that
-does not recurse or through a list (whose empty value ends it). `Tree := [Leaf(Int), Branch(List(Tree))]`,
-`Chain := [End, Link(Int, Chain)]`, a mutually recursive pair, a recursive record with a list of itself
-(`Dir := {name: String, kids: List(Dir)}`) and a generic such as `Node(Msg)` (the tea-ui view) are all
+does not recurse or through a list (whose empty value ends it). `type Tree = [Leaf(Int), Branch(List(Tree))]`,
+`type Chain = [End, Link(Int, Chain)]`, a mutually recursive pair, a recursive record with a list of itself
+(`type Dir = {name: String, kids: List(Dir)}`) and a generic such as `Node(Msg)` (the tea-ui view) are all
 accepted, as parameter, result, record field, union payload, list element or checked-error payload. A cycle
-with no way out (`type T := {next: T}`) has no finite value and stays `boundary/recursive-type`
+with no way out (`type T = {next: T}`) has no finite value and stays `boundary/recursive-type`
 ("no case without recursion"). Pathological *distinct* nesting of declarations is `boundary/type-too-deep`.
 
 | | C | Go | TypeScript |
@@ -537,7 +537,7 @@ What still needs compiler work:
 | a closed, nonempty payload union (parameter, result, in a record or an error payload) | accepted | none: supported |
 | an open union, a union with no cases | `boundary/open-union`, `boundary/empty-union` | not planned: list every case |
 | a recursive type whose cycle can end (through a union case or a list), and a declared nominal sum | accepted | none: supported (depth cap 1000 levels; see above) |
-| a recursive type whose cycle cannot end (`type T := {next: T}`) | `boundary/recursive-type` | not planned: it has no finite value; add a union case or a list |
+| a recursive type whose cycle cannot end (`type T = {next: T}`) | `boundary/recursive-type` | not planned: it has no finite value; add a union case or a list |
 | a type nested more than 64 declarations deep without repeating | `boundary/type-too-deep` | not planned |
 | `List(t)` or `Vector(t)` of anything transferable | accepted | none: supported |
 | `Option(t)` | `boundary/unsupported-nominal` on C and Go; accepted on the TypeScript profiles as a nominal sum (`TransferPolicy.allowOption`, a stop-gap so tea-ui's `Model` can hold options) | `Option`'s own public form and its special-casing: [task 07](tasks/07-boundary-option.md) |
@@ -860,8 +860,8 @@ Stage 7 ([`go-http`](../examples/platforms/go-http/Readme.md) `-concurrency`,
   holds one must be given the field. Option, scalar, enum and record defaults are as before.
 - **Recursion.** A type that reaches itself, through a field, a payload, a list or an option, is accepted when
   something on the cycle ends it: a union case that does not recurse, a list (its empty value) or an option (`None`).
-  `type Tree := [Leaf(Int), Branch(List(Tree))]`, `type Chain := [End, Link(Int, Chain)]` and a mutually recursive
-  pair all derive; `type T := {next: T}` and `type T := [Node(T)]` have no finite value and are `schema-cycle`
+  `type Tree = [Leaf(Int), Branch(List(Tree))]`, `type Chain = [End, Link(Int, Chain)]` and a mutually recursive
+  pair all derive; `type T = {next: T}` and `type T = [Node(T)]` have no finite value and are `schema-cycle`
   ("refers to itself with no union case, list or option that ends the recursion", with the cycle). The generated
   `Descriptor` is finite: the first occurrence of each type on a path is expanded and a type met again below it is
   `Schema.Descriptor.RefKind(name)`, a reference to the nearest enclosing `NominalKind` of that name, so a
@@ -1230,7 +1230,7 @@ The same method gates the extensibility proof for `sqlite` (a new operation afte
 exists): `Db.busyTimeout` is one `hosted` line in `Db.lm`, one manifest entry per adapter and one
 function in each of the two adapters (C and ts-node), and the test asserts exactly those four files
 change before building and running the result with a compiler that predates the change. That is a later
-commit than the walkthrough's, `d03808b04dac2e50bfd660dd6fee80a61b38dda8`: `Db.Error` is
+commit than the walkthrough's, `934695bd392aa0a2302f84937a02f368a99aa110`: `Db.Error` is
 `[Db(Failure)]`, a union inside an error, which the compiler that opened phase 6 rejects with
 `boundary/unsupported-type`.
 
@@ -1375,6 +1375,23 @@ hot CLI does not always, so a piped `--hot-reload` run is event-driven, one fram
 interactive game uses `/dev/tty`, where the flag applies in both runtimes, so this only affects
 scripted pipes.
 
+### Scripted play
+
+`laminar run` forwards piped stdin to the application (a TTY run inherits the terminal), so from
+the repository root:
+
+```sh
+printf 'xyz' | bun run laminar run examples/platforms/text-game/apps/smoke.lm --target ts
+printf 'aawwwwdsswwddss' | bun run laminar run examples/platforms/text-game/apps/sobokan.lm --target ts
+```
+
+The same commands work with `--target go` and `--target native` (POSIX-only). A pipe is read to
+EOF and delivered as one key batch for event-driven (`fps = 0`) apps: `press` applies every key
+before one frame, so piped runs show the initial and final frames rather than one per move. Arrow
+keys can be piped as ANSI escapes (`printf '\033[A'`). Tests and scripts that need captured
+control can call `prepareProject` -> `buildArtifact` -> `runArtifact` with `stdin` and
+`environment`; the package Readme documents the return and throw shapes.
+
 ### The duplication rule
 
 Assembly compiles only the adapter directory, so the reader cannot be imported from `src/`: the
@@ -1419,7 +1436,7 @@ exposes [Draw, Input, Driver]
 
 - **Repeatable entries, host-owned loop.** The platform exports three wrappers:
   `platformConfig(): Driver.Config`, `platformStart(Input): Driver.Frame(State)` and
-  `platformStep(State, Input): Driver.Frame(State)`, where `Frame(s) := {state, done}`. The
+  `platformStep(State, Input): Driver.Frame(State)`, where `Frame(s) = {state, done}`. The
   adapter declares `"product": "executable"` with `"entryPolicy": "repeatable"`. The linked SDL2
   host supplies `main`, so `laminar run` can launch it from a temporary build directory. Frame 0
   calls `platformStart` with a zeroed Input; each later frame calls `platformStep` with the
@@ -1440,7 +1457,7 @@ exposes [Draw, Input, Driver]
   and annotate value requirements (`width :: U32` above `const width = 800`); an unannotated
   integer literal infers `Int`. Because the module and effect share a name, the contract spells the
   Draw effect `!Draw.Draw`.
-- **Drawing is hosted draw calls, not a scene value.** `Draw` declares `Color := {r, g, b, a}`,
+- **Drawing is hosted draw calls, not a scene value.** `Draw` declares `type Color = {r, g, b, a}`,
   `effect Draw` and five hosted operations: `clear(Color)`, `rect(x, y, width, height, filled,
   color)`, `circle(x, y, radius, filled, color)`, `line(x1, y1, x2, y2, thickness, color)` and
   `triangle(x1, y1, x2, y2, x3, y3, filled, color)` (plus pure helpers `rgb`, `rgba` and named

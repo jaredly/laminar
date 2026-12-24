@@ -156,7 +156,7 @@ describe('lists: validation', () => {
     it('accepts the documented declarations from checked source', () => {
         const fixture = buildFixture({
             modules: {
-                '/app/Host.lm': `type Host := {}
+                '/app/Host.lm': `type Host = {}
 impl Host {
     search :: (String) => List({id: Int, name: String})
     fn search(q) { [] }

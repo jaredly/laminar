@@ -174,6 +174,7 @@ export const laminarEditor: EditorMetadata = {
         items: [
             { rule: 'Linear', when: 'fn', path: 'name', kind: 'function', context: 'fn' },
             { rule: 'FileItem', when: 'const', path: 'name', kind: 'constant', context: 'const' },
+            { rule: 'TypeDecl', when: 'alias', path: 'name', kind: 'type', context: 'alias' },
             { rule: 'TypeDecl', path: 'name', kind: 'type', context: 'type' },
             { rule: 'ImplItem', path: 'name', kind: 'impl', context: 'impl' },
             { rule: 'FileItem', when: '::', path: 'name', kind: 'signature' },

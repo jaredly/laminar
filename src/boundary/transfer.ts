@@ -733,7 +733,7 @@ function resolvePayload(
 }
 
 /**
- * Resolve a declared nominal sum (`type Msg := [Add(String), Done]`) onto the union wire shape.
+ * Resolve a declared nominal sum (`type Msg = [Add(String), Done]`) onto the union wire shape.
  * Each case's payload is read from the program's checked constructors, with the type's arguments
  * filled in, and cases are ordered and numbered exactly like a structural union's. The result
  * carries the nominal's identity, so it never coincides with a structural union of the same
@@ -1206,8 +1206,8 @@ export function checkSignature(
 }
 
 /**
- * A cycle needs a way out. In a recursive group where no value can be built (`type T := {next:
- * T}`, `type U := [Only(U)]`, or a group whose every union case leads back into it), no host or
+ * A cycle needs a way out. In a recursive group where no value can be built (`type T = {next:
+ * T}`, `type U = [Only(U)]`, or a group whose every union case leads back into it), no host or
  * program value exists to transfer. Reported once per group, at the position that closed it.
  */
 function reportUnproductiveCycles(

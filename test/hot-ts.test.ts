@@ -128,7 +128,7 @@ test('a changed signature registers a second table key and leaves the old entry'
 });
 
 test('a suspended self-tail loop delegates to the swapped body at its next iteration', () => {
-    const first = programOf('fn loop(mut n) { if dup(~n) == 0 then 0 else loop(n - 1) }\n\n()');
+    const first = programOf('fn loop(mut n) { if dup(~n) == 0 { 0 } else { loop(n - 1) } }\n\n()');
     const rt = createTsRuntime();
     const defs: HotTsDefinitions = Object.create(null);
     compileHotTs(first, { rt, defs }).register();
@@ -136,7 +136,7 @@ test('a suspended self-tail loop delegates to the swapped body at its next itera
 
     // Same signature, so the loop's own table key is replaced. The compiled loop must notice and
     // continue in the new body rather than finishing its old one.
-    const second = programOf('fn loop(mut n) { if dup(~n) == 0 then 7 else loop(n - 1) }\n\n()');
+    const second = programOf('fn loop(mut n) { if dup(~n) == 0 { 7 } else { loop(n - 1) } }\n\n()');
     registerHotTsProgram(second, { rt, defs });
 
     expect(rt.runProgram(oldLoop(3))).toBe(7);
