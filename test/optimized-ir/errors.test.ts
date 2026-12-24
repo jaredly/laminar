@@ -1,3 +1,4 @@
+import { factsOf } from '@/src/optimized-ir/facts.ts';
 import { expect, test } from 'bun:test';
 import { checkSource, compileSource } from '../backend/checked-source.ts';
 import { prepareProgram } from '@/src/optimized-ir/optimize.ts';
@@ -6,8 +7,6 @@ import {
     errorRowMapping,
     forwardingErrorRoutes,
 } from '@/src/optimized-ir/errors.ts';
-import { verifyOptimizedProgram } from '@/src/optimized-ir/verify.ts';
-import { graphNodes } from '@/src/optimized-ir/walk.ts';
 import { concreteBlocks, type ConcreteBlock } from '@/src/concrete-ir/concrete-ir.ts';
 import { verifyConcreteProgram } from '@/src/concrete-ir/verify-concrete.ts';
 import { lowerTs } from '@/src/backends/ts/lower.ts';
@@ -20,23 +19,18 @@ import { executionEnabled } from '../backend/backends.ts';
 import { exampleSource } from './aggregate-fixtures.ts';
 import { observe } from './observations.ts';
 
-const freeze = <T extends object>(value: T) => {
-    graphNodes(value).reverse().forEach(Object.freeze);
-    return value;
-};
-
 test('checked-edge summaries preserve contracts, partial handlers, callback rows and deferred cleanup', () => {
     const original = checkSource(exampleSource('errors'));
     const before = JSON.stringify(original),
         p = prepareProgram(original);
     const digits = p.body.units.find((u) => u.id.endsWith('%40digits'))!.functions[0]!;
-    const edges = p.facts.checked.edges.filter(
+    const edges = factsOf(p).checked.edges.filter(
         (e) =>
             e.instruction.origin === digits.body.origin || e.possible.cases.includes('NotADigit'),
     );
     expect(edges.length).toBeGreaterThan(0);
     expect(
-        p.facts.checked.edges.some(
+        factsOf(p).checked.edges.some(
             (e) =>
                 e.cleanup.some(
                     (c) => c.observation === 'discard' && c.release === 'elide-observation',
@@ -44,7 +38,7 @@ test('checked-edge summaries preserve contracts, partial handlers, callback rows
         ),
     ).toBe(true);
     expect(
-        p.facts.checked.handlers.some(
+        factsOf(p).checked.handlers.some(
             (h) =>
                 h.caught.cases.includes('Empty') &&
                 h.residual.cases.includes('NotADigit') &&
@@ -52,17 +46,17 @@ test('checked-edge summaries preserve contracts, partial handlers, callback rows
         ),
     ).toBe(true);
     const twice = p.body.units.find((u) => u.id.endsWith('%40twice'))!;
-    const callback = p.facts.checked.edges.filter(
+    const callback = factsOf(p).checked.edges.filter(
         (e) => 'out' in e.instruction && e.instruction.out.id.startsWith(twice.id + '/'),
     );
     expect(callback.filter((e) => e.possible.open)).toHaveLength(2);
     expect(
-        p.facts.checked.summaries.some(
+        factsOf(p).checked.summaries.some(
             (s) => s.root !== digits.body && !s.possible.cases.length && !s.possible.open,
         ),
     ).toBe(true);
     expect(
-        p.facts.checked.edges.some(
+        factsOf(p).checked.edges.some(
             (e) => e.release.some((s) => s.kind === 'release') && e.cleanupErrors === 'unknown',
         ),
     ).toBe(true);
@@ -98,13 +92,13 @@ test('semantic row composition cancels injections and residuals while preserving
     expect(errorRowMapping(['Missing'], ['A']).kind).toBe('unknown');
 });
 
-test('forwarding proof preserves payloads and rejects effectful handlers and forged facts', () => {
+test('forwarding proof preserves payloads and rejects effectful handlers', () => {
     const p = prepareProgram(
         checkSource(
             'type E = [A, B(Int)]\nfail :: () ={E}> mut Int\nfn fail() {throw B(7)}\ntry {try {fail()} catch {A() -> 0}} catch {B(n) -> n}',
         ),
     );
-    const h = p.facts.checked.handlers.find((h) => h.caught.cases.includes('B'))!;
+    const h = factsOf(p).checked.handlers.find((h) => h.caught.cases.includes('B'))!;
     expect(h.forwarding.map((r) => r.name)).toEqual(['B']);
     expect(h.forwarding[0]!.mapping.kind).toBe('identity');
     const bad = structuredClone(h.instruction.handler);
@@ -117,11 +111,6 @@ test('forwarding proof preserves payloads and rejects effectful handlers and for
     expect(forwardingErrorRoutes(bad, h.instruction.caught.id, [{ name: 'B', arity: 1 }])).toEqual(
         [],
     );
-    const forged = freeze({
-        ...p,
-        facts: { ...p.facts, checked: { ...p.facts.checked, edges: [] } },
-    });
-    expect(() => verifyOptimizedProgram(forged)).toThrow('checked-error');
 });
 
 const routingSamples = [

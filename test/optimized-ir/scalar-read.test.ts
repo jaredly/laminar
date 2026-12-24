@@ -1,3 +1,4 @@
+import { factsOf } from '@/src/optimized-ir/facts.ts';
 import { expect, test } from 'bun:test';
 import { checkSource, compileLinear, compileSource } from '../backend/checked-source.ts';
 import { compileTsJavaScript } from '@/src/backends/ts/javascript.ts';
@@ -6,11 +7,9 @@ import { createRuntime, EMPTY } from '@/src/backends/ts/runtime.ts';
 import { prepareProgram } from '@/src/optimized-ir/optimize.ts';
 import { expandNativeProgram } from '@/src/optimized-ir/expand.ts';
 import { printOptimizedProgram } from '@/src/optimized-ir/print.ts';
-import { verifyOptimizedProgram } from '@/src/optimized-ir/verify.ts';
-import { graphNodes, walkProgram } from '@/src/optimized-ir/walk.ts';
+import { walkProgram } from '@/src/optimized-ir/walk.ts';
 import { verifyTypedProgram } from '@/src/typed-ir/verify-ir.ts';
 import type { Instruction, TypedProgram } from '@/src/typed-ir/typed-ir.ts';
-import type { OptimizedProgram } from '@/src/optimized-ir/optimized-ir.ts';
 import { goTarget } from '@/src/backend/target.ts';
 import { cTestTarget } from '@/test/backend/test-target.ts';
 import { expectRun, selectedBackends } from '../backend/backends.ts';
@@ -159,33 +158,22 @@ test('fullness diagnostics remain in scalar reads and projected snapshots', () =
     expect(createRuntime().scalarRead(EMPTY)).toBe(EMPTY);
 });
 
-test('facts describe reads and ordered scoped obligations, rejecting stale nested identities', () => {
+test('facts describe reads and ordered scoped obligations', () => {
     const optimized = prepareProgram(checkSource(witnesses[0]!.source));
-    const fact = optimized.facts.instructions.find((f) => f.instruction.op === 'scalar-read')!;
+    const fact = factsOf(optimized).instructions.find((f) => f.instruction.op === 'scalar-read')!;
     expect(fact.effects).toEqual(['mutable-read', 'debug-fullness']);
     expect(fact.completion).toBe('empty');
     expect(fact.escape).toBe('none');
     const scoped = prepareProgram(
         checkSource(cases.find(([name]) => name === 'scoped restoration remains owned')![1]),
     );
-    const owner = scoped.facts.instructions.find((f) => f.instruction.op === 'aslens')!;
+    const owner = factsOf(scoped).instructions.find((f) => f.instruction.op === 'aslens')!;
     expect(Array.isArray(owner.completion)).toBe(true);
     expect(
-        scoped.facts.instructions
-            .filter((f) => f.instruction.op === 'call')
+        factsOf(scoped)
+            .instructions.filter((f) => f.instruction.op === 'call')
             .every((f) => f.effects === 'unknown'),
     ).toBe(true);
-    const stale = {
-        ...scoped,
-        facts: {
-            ...scoped.facts,
-            instructions: scoped.facts.instructions.map((f) =>
-                f === owner ? { ...f, completion: structuredClone(f.completion) } : f,
-            ),
-        },
-    } as OptimizedProgram;
-    graphNodes(stale).reverse().forEach(Object.freeze);
-    expect(() => verifyOptimizedProgram(stale)).toThrow('instruction facts');
 });
 
 test('the verifier rejects illegal reads, moved slots and forged copy contracts', () => {
@@ -265,8 +253,10 @@ test('a scalar reborrow cannot finish incoming restoration when arithmetic traps
 
 test('aggregate completion is ordered; incoming and joined restoration stay unknown', () => {
     const optimized = prepareProgram(checkSource('dup(~({lens a <- 1\na},{lens b <- 2\nb}))'));
-    const scoped = optimized.facts.instructions.filter((f) => f.instruction.op === 'aslens');
-    const aggregate = optimized.facts.instructions.find((f) => f.instruction.op === 'lens-tuple')!;
+    const scoped = factsOf(optimized).instructions.filter((f) => f.instruction.op === 'aslens');
+    const aggregate = factsOf(optimized).instructions.find(
+        (f) => f.instruction.op === 'lens-tuple',
+    )!;
     expect(aggregate.provenance).toEqual({
         kind: 'aggregate',
         children: scoped.map((f) => f.provenance),
@@ -286,7 +276,7 @@ test('aggregate completion is ordered; incoming and joined restoration stay unkn
         { optimize: false },
     );
     expect(
-        incoming.facts.instructions.some(
+        factsOf(incoming).instructions.some(
             (f) =>
                 f.provenance !== 'unknown' &&
                 f.provenance.kind === 'reborrow' &&
@@ -294,8 +284,8 @@ test('aggregate completion is ordered; incoming and joined restoration stay unkn
         ),
     ).toBe(true);
     expect(
-        incoming.facts.instructions
-            .filter((f) => f.instruction.op === 'call')
+        factsOf(incoming)
+            .instructions.filter((f) => f.instruction.op === 'call')
             .every((f) => f.completion === 'unknown' && f.escape === 'unknown'),
     ).toBe(true);
     const joined = prepareProgram(
@@ -304,8 +294,8 @@ test('aggregate completion is ordered; incoming and joined restoration stay unkn
         ),
     );
     expect(
-        joined.facts.instructions
-            .filter((f) => f.instruction.op === 'case')
+        factsOf(joined)
+            .instructions.filter((f) => f.instruction.op === 'case')
             .every((f) => f.completion === 'unknown'),
     ).toBe(true);
 });

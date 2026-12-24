@@ -6,7 +6,7 @@ import type { OptimizedProgram, OptimizationOptions } from './optimized-ir.ts';
 import { simplifyUnit } from './simplify.ts';
 import { canonicalizeUnitCopyReads } from './copy-read.ts';
 import { canonicalizeUnitNativeCalls } from './native.ts';
-import { freezeFresh, graphNodes, indexProgram } from './walk.ts';
+import { clonePlain, freezeFresh } from './walk.ts';
 import { verifyOptimizedProgram } from './verify.ts';
 
 /**
@@ -14,9 +14,7 @@ import { verifyOptimizedProgram } from './verify.ts';
  * each read that unit alone (see `src/unit-cache.ts`), then frozen whole.
  */
 function optimizeUnit(unit: IRUnit, passes: boolean): IRUnit {
-    // Validate before cloning: structuredClone can silently erase custom prototypes.
-    graphNodes(unit);
-    const clone = structuredClone(unit);
+    const clone = clonePlain(unit);
     if (passes) {
         // Alias cleanup must precede recognizers so newly direct operations are
         // canonical in this envelope, rather than only on a second optimization.
@@ -24,8 +22,7 @@ function optimizeUnit(unit: IRUnit, passes: boolean): IRUnit {
         canonicalizeUnitCopyReads(clone);
         canonicalizeUnitNativeCalls(clone);
     }
-    for (const node of graphNodes(clone).reverse()) Object.freeze(node);
-    return clone;
+    return freezeFresh(clone);
 }
 
 /**
@@ -33,7 +30,8 @@ function optimizeUnit(unit: IRUnit, passes: boolean): IRUnit {
  *
  * Units are prepared one at a time, and one the caller's `OptimizationMemo` (`src/unit-cache.ts`)
  * lowered is prepared once: later programs share the frozen result. Only what is whole-program
- * is made for every program: the clone of everything but the units, and the facts (`indexProgram`).
+ * is made for every program: the clone of everything but the units. Facts are not made here: a
+ * backend that reads any asks `factsOf`.
  * Without a memo every unit is prepared fresh. The memo is explicit: nothing global links a unit
  * to the cache that lowered it.
  */
@@ -44,10 +42,8 @@ export function optimizeTypedProgram(
 ): OptimizedProgram {
     if (verifyIR) verifyTypedProgram(input);
     const passes = options.optimize !== false;
-    const shell = { ...input, units: [] };
-    graphNodes(shell);
     const body: TypedProgram = {
-        ...structuredClone(shell),
+        ...clonePlain({ ...input, units: [] }),
         units: input.units.map((unit) => {
             const build = () => optimizeUnit(unit, passes);
             return optimization ? optimization.optimize(unit, passes, build) : build();
@@ -58,7 +54,6 @@ export function optimizeTypedProgram(
         version: 3,
         body,
         passesEnabled: passes,
-        facts: indexProgram(body),
     };
     freezeFresh(result);
     if (verifyIR) verifyOptimizedProgram(result);

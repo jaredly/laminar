@@ -47,6 +47,7 @@ import {
     unionsIn,
 } from './wire.ts';
 import { countUses } from '@/src/optimized-ir/native.ts';
+import { factsOf } from '@/src/optimized-ir/facts.ts';
 import { nativeNamesInCategory } from '@/src/native-semantics.ts';
 import { definitionTableKey, unitSchemeFingerprint } from '@/src/runtime/fingerprint.ts';
 import type { EmitCache, EmitKind } from '@/src/emit-cache.ts';
@@ -270,8 +271,9 @@ const tsKind: EmitKind<{ code: string; castCount: number }> = {
 function emitOptimizedTs(optimized: OptimizedProgram, options: TsOptions): TsLowered {
     if (verifyIR) verifyOptimizedProgram(optimized);
     const program = optimized.body;
-    const instructionFacts = new Map(optimized.facts.instructions.map((f) => [f.instruction, f]));
-    const checkedEdges = new Map(optimized.facts.checked.edges.map((e) => [e.instruction, e]));
+    const facts = factsOf(optimized);
+    const instructionFacts = new Map(facts.instructions.map((f) => [f.instruction, f]));
+    const checkedEdges = new Map(facts.checked.edges.map((e) => [e.instruction, e]));
     const effectiveUnwind = (i: Instruction): readonly UnwindStep[] =>
         options.debug || !optimized.passesEnabled
             ? 'unwind' in i
@@ -279,9 +281,7 @@ function emitOptimizedTs(optimized: OptimizedProgram, options: TsOptions): TsLow
                 : []
             : (checkedEdges.get(i)?.release ?? ('unwind' in i ? (i.unwind ?? []) : []));
     const focusFacts = new Map(
-        optimized.facts.instructions.flatMap((f) =>
-            (f.focus ?? []).map((v) => [v.arm, v] as const),
-        ),
+        facts.instructions.flatMap((f) => (f.focus ?? []).map((v) => [v.arm, v] as const)),
     );
     const symbolicViews = optimized.passesEnabled && !options.debug;
     if (program.ints && options.ints && program.ints !== options.ints)
@@ -861,7 +861,7 @@ function emitOptimizedTs(optimized: OptimizedProgram, options: TsOptions): TsLow
             continuations: new Set(),
             cells: new Set(f.captures.map((c) => c.place)),
         };
-        const storage = optimized.facts.storage.find((s) => s.root === f.body)!;
+        const storage = facts.storage.find((s) => s.root === f.body)!;
         (options.debug ? storage.debugCells : storage.releaseCells).forEach((p) =>
             plan.cells.add(p),
         );
@@ -967,11 +967,11 @@ function emitOptimizedTs(optimized: OptimizedProgram, options: TsOptions): TsLow
         const fastBody = fast ? fastReaderBody(fast) : undefined;
         const terminalMoves = new Set<Instruction>();
         if (!options.debug && !plan.tail && !plan.pending && !plan.owned) {
-            const storage = optimized.facts.storage.find((s) => s.root === f.body)!;
+            const storage = facts.storage.find((s) => s.root === f.body)!;
             storage.releaseTerminalMoves.forEach((i) => terminalMoves.add(i));
             storage.releaseDirectPlaces.forEach((place) => plan.cells.delete(place));
         }
-        const storageFacts = optimized.facts.storage.find((s) => s.root === f.body)!;
+        const storageFacts = facts.storage.find((s) => s.root === f.body)!;
         const typedPlaces = new Map(
             !options.debug && !plan.tail && !plan.owned
                 ? storageFacts.releaseTypedPlaces.map((p) => [p.place, p.type] as const)
