@@ -1,5 +1,7 @@
-import { expect, it } from 'bun:test';
+import { expect, it, spyOn } from 'bun:test';
 import { typedProgram } from './backend/typed-program.ts';
+import { checkSource } from './backend/checked-source.ts';
+import { moduleOptions } from './backend/module-fixtures.ts';
 import { backendCorpus } from './backend/corpus.ts';
 import { specializeProgram } from '../src/specialize/specialize.ts';
 import { lowerConcreteProgram, compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
@@ -510,4 +512,70 @@ it('independently rejects forged local known-callee provenance', () => {
     if (call.callee?.kind !== 'closure') throw Error('Missing known closure');
     call.callee = { ...call.callee, function: 'forged' };
     expect(() => verifyConcreteProgram(c)).toThrow('Call callee provenance changed');
+});
+
+it('hashes in proportion to the number of modules', () => {
+    /** The number of characters `run` hashes. All hashing encodes its text first. */
+    const hashedBy = <T>(run: () => T): { value: T; length: number } => {
+        let length = 0;
+        const encode = TextEncoder.prototype.encode;
+        const spy = spyOn(TextEncoder.prototype, 'encode').mockImplementation(function (
+            this: TextEncoder,
+            text?: string,
+        ) {
+            length += text?.length ?? 0;
+            return encode.call(this, text);
+        });
+        try {
+            return { value: run(), length };
+        } finally {
+            spy.mockRestore();
+        }
+    };
+    const work = (n: number) => {
+        // Names of one width keep every module the same size.
+        const names = Array.from({ length: n }, (_, k) => `M${k + 10}`);
+        const files = Object.fromEntries(
+            names.map((name) => [
+                `/app/${name}.lm`,
+                `type ${name} := [Leaf(Int), Node(${name}, ${name})]
+impl ${name} {
+    fn apply(f, x) { f(x) }
+    fn sum(t) { match t {
+        ${name}.Leaf(v) -> ${name}.apply(fn (y) { y + 1 }, v)
+        ${name}.Node(l, r) -> ${name}.sum(l) + ${name}.sum(r)
+    } }
+}`,
+            ]),
+        );
+        const program = checkSource(
+            [
+                ...names.map((name) => `import ${name}`),
+                names.map((name) => `${name}.sum(${name}.Leaf(1))`).join(' + '),
+            ].join('\n'),
+            moduleOptions(files),
+        );
+        const semantic = specializeProgram(program, target, [
+            { unit: program.units.at(-1)!.id, arguments: [] },
+        ]);
+        const analysis = inferRepresentations(semantic);
+        const lowered = hashedBy(() => lowerConcreteProgram(semantic, analysis));
+        const verified = hashedBy(() => verifyConcreteProgram(lowered.value));
+        // Under `LAMINAR_VERIFY_IR` lowering also verifies its output, which `lower` includes.
+        return { lower: lowered.length, verify: verified.length, code: lowered.value.code.length };
+    };
+    const small = work(8),
+        large = work(16);
+    // The program itself doubles: the entry is the one piece of code no module adds.
+    expect(large.code - 1).toBe(2 * (small.code - 1));
+    for (const stage of ['lower', 'verify'] as const) {
+        expect(small[stage]).toBeGreaterThan(0);
+        expect(large[stage] / small[stage]).toBeLessThan(2.2);
+    }
+});
+
+it('independently rejects the graph key of another program', () => {
+    const p = JSON.parse(JSON.stringify(compile('1'))) as ConcreteProgram;
+    p.graphKey = compile('fn id(mut x) x\nid(1)').graphKey;
+    expect(() => verifyConcreteProgram(p)).toThrow('Concrete graph cache identity mismatch');
 });

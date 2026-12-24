@@ -1,3 +1,4 @@
+import { stableHash } from '../stable-hash.ts';
 import { forwardingErrorRoutes } from '../optimized-ir/errors.ts';
 import { erasedCases } from '../lowering/erase-unions.ts';
 import { focusShape } from '../optimized-ir/focus.ts';
@@ -407,18 +408,23 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
         else if (t.tag === 'tuple') t.items.forEach(discoverType);
     };
     p.analysis.layouts.forEach((l) => discoverType(l.type));
-    const graphKey = JSON.stringify([
-        layoutDefinitionsKey(
-            relevantDefinitions(
-                p.analysis.layoutDefinitions,
-                p.analysis.layouts.map((l) => l.type),
+    const graphKey = stableHash(
+        JSON.stringify([
+            layoutDefinitionsKey(
+                relevantDefinitions(
+                    p.analysis.layoutDefinitions,
+                    p.analysis.layouts.map((l) => l.type),
+                ),
             ),
-        ),
-        p.analysis.variants.map((v) => v.key).sort(),
-        [...typeGroups]
-            .map((t) => [JSON.stringify(['type', t]), [...(contracts.get(t)?.keys() ?? [])].sort()])
-            .sort((a, b) => (String(a[0]) < String(b[0]) ? -1 : 1)),
-    ]);
+            p.analysis.variants.map((v) => v.key).sort(),
+            [...typeGroups]
+                .map((t) => [
+                    JSON.stringify(['type', t]),
+                    [...(contracts.get(t)?.keys() ?? [])].sort(),
+                ])
+                .sort((a, b) => (String(a[0]) < String(b[0]) ? -1 : 1)),
+        ]),
+    );
     if (p.graphKey !== graphKey) fail('Concrete graph cache identity mismatch');
     const codeName = (variant: string) =>
         concreteName('code', JSON.stringify([target, graphKey, variant]));
