@@ -5,4 +5,5 @@ export * from './archive.ts';
 export * from './fetch.ts';
 export * from './install.ts';
 export * from './manifest.ts';
+export * from './prepare.ts';
 export * from './resolve.ts';

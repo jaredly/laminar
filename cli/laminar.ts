@@ -6,6 +6,7 @@ import {
 } from '../src/compiler-core.ts';
 import { defaultPlatformSelection, usesDefaultPlatform } from '../src/default-platform.ts';
 import { blankExpressions, splitDocumentCells } from '../src/document-cells.ts';
+import { describeError } from '../src/describe-error.ts';
 import { parseSource } from '../src/parse.ts';
 import { runWasm } from '../src/backends/wasm/run.ts';
 import { basename, dirname, relative, resolve } from 'node:path';
@@ -74,7 +75,6 @@ import {
 } from '../src/compiler.ts';
 import type { TypeErrorMode } from '../src/frontend.ts';
 import { detectTarget, targetNames, type TargetName } from '../src/backend/host.ts';
-import { BackendDiagnostic } from '../src/backend/target.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { readLine } from '../src/hot/node-terminal.ts';
 import { nodeHost } from '../src/node-host.ts';
@@ -100,7 +100,7 @@ import {
     emitArtifact,
     isPlatformApplication,
     localPlatformSelection,
-    prepareProject,
+    validateProject,
     runProject,
     type PlatformProjectRequest,
 } from '../src/platform-project.ts';
@@ -595,7 +595,7 @@ async function main(argv: string[]): Promise<number> {
                     pure: args.pure,
                 });
             }
-            const plainRequest: PlatformProjectRequest = {
+            const request: PlatformProjectRequest = {
                 file,
                 // Test mode ignores top-level expressions entirely: blanks keep offsets, so the
                 // project check never type-checks or runs them.
@@ -614,26 +614,8 @@ async function main(argv: string[]): Promise<number> {
                 onTypeErrors,
                 session,
             };
-            // A lockfile beside the application mounts the locked packages (cli/distribution):
-            // the installed tree is re-verified against the lock before anything is checked.
-            const locked = existsSync(join(dirname(canonical), 'laminar.lock.json'))
-                ? await import('./distribution/index.ts')
-                : undefined;
-            const resolution = locked?.loadResolution(dirname(canonical));
-            const request = resolution
-                ? locked!.lockedRequest(resolution, plainRequest)
-                : plainRequest;
-            const prepare = (r: PlatformProjectRequest) => {
-                try {
-                    const prepared = prepareProject(r);
-                    return resolution ? locked!.withDistribution(prepared, resolution) : prepared;
-                } catch (error) {
-                    throw resolution && error instanceof CompileError
-                        ? locked!.explainDiagnostics(error, resolution)
-                        : error;
-                }
-            };
-            const project = prepare(request);
+            const { prepareApplication } = await import('./distribution/prepare.ts');
+            const project = prepareApplication(request);
             if (args.command === 'test') {
                 const split = {
                     ...project.moduleOptions,
@@ -670,14 +652,7 @@ async function main(argv: string[]): Promise<number> {
                 return 0;
             }
             if (args.command === 'emit' && args.concrete && !directWasm) {
-                const validated = project.validate();
-                if (!validated.ok)
-                    throw new CompileError(
-                        'build',
-                        'boundary',
-                        validated.diagnostics.map((d) => `${d.code}: ${d.message}`).join('\n'),
-                    );
-                const concrete = compileBoundary(validated.value, {
+                const concrete = compileBoundary(validateProject(project), {
                     optimization: { optimize: args.optimize },
                     optimizationMemo: project.moduleOptions.optimization,
                 }).concrete;
@@ -981,21 +956,7 @@ async function main(argv: string[]): Promise<number> {
             });
         });
     } catch (error) {
-        if (error instanceof CompileError && error.stage === 'usage' && !error.sources)
-            console.error(error.message);
-        else if (error instanceof CompileError) console.error(report(error, file, argv));
-        else if (error instanceof BackendDiagnostic && error.source)
-            // A reached trap in process reads as it does from a compiled program.
-            console.error(
-                `laminar trap [${error.code}]: ${error.message}\n${error.source.file}:${error.source.span.start}-${error.source.span.end}`,
-            );
-        else if (error instanceof BackendDiagnostic)
-            console.error(`${file}: error [${error.code}]: ${error.message}`);
-        else if (error instanceof Error && error.name === 'DistributionError')
-            console.error(
-                `${file}: error [${(error as Error & { code: string }).code}]: ${error.message}`,
-            );
-        else console.error(`${file}: ${(error as Error).message}`);
+        console.error(describeError(error, file, (e) => report(e, file, argv)));
         return 1;
     }
 }

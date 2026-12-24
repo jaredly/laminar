@@ -88,8 +88,14 @@ export function memoryInputMaterializer(options: {
     };
 }
 
-/** Disk input materializer rooted at the caller's assembly root. Symlinks are rejected. */
-export function diskInputMaterializer(root: string): InputMaterializer {
+/**
+ * Disk input materializer rooted at the caller's assembly root. Symlinks are rejected. A tree
+ * leaves out the entries whose name `ignores` accepts.
+ */
+export function diskInputMaterializer(
+    root: string,
+    ignores?: (name: string) => boolean,
+): InputMaterializer {
     const rootPath = resolve(root);
     const absolute = (path: string, allowRoot = false): string => {
         const normalized = normalizeInputPath(path, allowRoot);
@@ -125,6 +131,7 @@ export function diskInputMaterializer(root: string): InputMaterializer {
                 );
             }
             for (const name of names) {
+                if (ignores?.(name)) continue;
                 const child = relative === '.' ? name : `${relative}/${name}`;
                 const stat = lstatSync(absolute(child));
                 if (stat.isSymbolicLink())

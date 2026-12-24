@@ -170,7 +170,7 @@ After phase 3 the command is useful as a live-reload server. Phases 4 to 6 add s
 - Document the field in the platform author guide.
 - Tests: manifest validation, the staged path, the page in the artifact inventory.
 
-### 2. The compile session (complex)
+### 2. The compile session (complex) — done
 
 `src/dev/session.ts`: no HTTP and no browser. `rebuild()` returns the files to serve, or rendered
 diagnostics, and keeps the last good build.

@@ -33,26 +33,10 @@ export const tsBoundaryTarget: BoundaryTarget = {
         const moduleStage = ts ? ts.module : 'host';
         const entry = ts?.entry ?? 'main.ts';
         const operations = ts?.operations;
-        const { program, bindings } = emitTsBoundarySource(boundary, runtimeSource('.js'), options);
         const files: EmittedFile[] = [
-            textFile('laminar_generated/program.ts', 'source', program),
-            // program.ts imports the runtime's throw vocabulary from a sibling file.
-            ...Object.entries(runtimeSupportFiles()).map(([name, text]) =>
-                textFile(`laminar_generated/${name}`, 'source', text),
-            ),
-            ...(bindings ? [textFile('laminar_generated/bindings.ts', 'binding', bindings)] : []),
+            ...tsProgramFiles(boundary, options),
             textFile('laminar_generated/program-bindings.json', 'binding', ctx.bindingsJson),
-            // ABI 3 hands operations to `createProgram`; the plain-value adapter spares a host
-            // from writing engine values (docs/plans/ts-browser-shared-host-ops.md).
-            ...(isReferenceAbi(boundary.abiVersion) && needsHostAdapter(boundary)
-                ? [
-                      textFile(
-                          'laminar_generated/host-adapter.ts',
-                          'source',
-                          generateHostAdapter(boundary, ctx.hostInterpreterSource()),
-                      ),
-                  ]
-                : []),
+            ...tsHostAdapterFiles(boundary, ctx.hostInterpreterSource),
         ];
         const stagedEntry = joinRelative(moduleStage, entry);
         const recipe: AssemblyRecipe = {
@@ -78,6 +62,35 @@ export const tsBoundaryTarget: BoundaryTarget = {
         return { files, recipe };
     },
 };
+
+/** The generated program, with the modules it and its host import. */
+export function tsProgramFiles(
+    boundary: ValidatedBoundary,
+    options: SourceOptions = {},
+): EmittedFile[] {
+    const { program, bindings } = emitTsBoundarySource(boundary, runtimeSource('.js'), options);
+    return [
+        textFile('laminar_generated/program.ts', 'source', program),
+        // program.ts imports the runtime's throw vocabulary from a sibling file.
+        ...Object.entries(runtimeSupportFiles()).map(([name, text]) =>
+            textFile(`laminar_generated/${name}`, 'source', text),
+        ),
+        ...(bindings ? [textFile('laminar_generated/bindings.ts', 'binding', bindings)] : []),
+    ];
+}
+
+/**
+ * ABI 3 hands operations to `createProgram`; the plain-value adapter spares a host from writing
+ * engine values (docs/plans/ts-browser-shared-host-ops.md).
+ */
+export function tsHostAdapterFiles(
+    boundary: ValidatedBoundary,
+    hostInterpreterSource: () => string,
+): EmittedFile[] {
+    if (!isReferenceAbi(boundary.abiVersion) || !needsHostAdapter(boundary)) return [];
+    const text = generateHostAdapter(boundary, hostInterpreterSource());
+    return [textFile('laminar_generated/host-adapter.ts', 'source', text)];
+}
 
 /**
  * Emit TypeScript using caller-supplied runtime source. For a copy ABI with hosted operations,

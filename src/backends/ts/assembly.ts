@@ -137,6 +137,24 @@ function invokeTs(
     return undefined;
 }
 
+/** The modules an assembly declares, by staged path, that are not among the host's files. */
+export function missingHostModules(
+    declared: { entry: string; operations?: string; page?: string },
+    staged: readonly string[],
+): InputProblem[] {
+    const labelled = [
+        ['entry', declared.entry],
+        ['operation module', declared.operations],
+        ['page', declared.page],
+    ] as const;
+    return labelled
+        .filter(([, path]) => path && !staged.includes(path))
+        .map(([label, path]) => ({
+            code: 'assembly/ts-missing-module',
+            message: `TypeScript ${label} ${JSON.stringify(path)} is not in the declared host module`,
+        }));
+}
+
 const toolchainOf = (ctx: AssemblyBuildContext): ResolvedToolchain => {
     if (!ctx.toolchain) throw Error('A probed build requires a resolved toolchain');
     return ctx.toolchain;
@@ -188,17 +206,12 @@ export const tsAssemblyDriver: AssemblyDriver = {
                 entries.push(staged(file.inputPath, file.stagedPath, 'source', file.bytes));
             }
             const page = recipe.profile === 'ts-browser' ? recipe.page : undefined;
-            for (const [label, path] of [
-                ['entry', recipe.entry],
-                ['operation module', recipe.operations],
-                ['page', page],
-            ] as const) {
-                if (path && !entries.some((entry) => entry.stagedPath === path))
-                    problems.push({
-                        code: 'assembly/ts-missing-module',
-                        message: `TypeScript ${label} ${JSON.stringify(path)} is not in the declared host module`,
-                    });
-            }
+            problems.push(
+                ...missingHostModules(
+                    { entry: recipe.entry, operations: recipe.operations, page },
+                    entries.map((entry) => entry.stagedPath),
+                ),
+            );
             if (inputs?.bindings) {
                 const destination = stageHostPath(inputs.bindings);
                 if (!entries.some((entry) => entry.stagedPath === destination)) {
