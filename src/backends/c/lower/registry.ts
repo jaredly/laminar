@@ -61,7 +61,8 @@ export class Registry {
         kind: UnionHelperKind,
         id: string,
         result: () => string,
-        generate: (body: Statement[]) => void,
+        /** Given the function's own name, for a body that calls it. */
+        generate: (body: Statement[], self: string) => void,
         parameter: () => string = () => this.names.type(id),
     ): string =>
         this.helper(
@@ -69,8 +70,8 @@ export class Registry {
             id,
             result,
             () => `${parameter()} value`,
-            (body) => {
-                generate(body);
+            (body, self) => {
+                generate(body, self);
                 markUnusedParameters(body, ['value']);
             },
         );
@@ -105,7 +106,7 @@ export class Registry {
         id: string,
         result: () => string,
         parameters: () => string,
-        generate: (body: Statement[]) => void,
+        generate: (body: Statement[], self: string) => void,
     ): string {
         const { refs, spelling, use } = this.names;
         const key = `${kind}:${id}`;
@@ -121,7 +122,7 @@ export class Registry {
             const signature = `${returned}${returned.endsWith('*') ? '' : ' '}${name}(${parameters()})`;
             this.declarations.push(new Declaration(name, signature + ';'));
             const body: Statement[] = [];
-            generate(body);
+            generate(body, name);
             this.helpers.push({ name, signature, body });
         });
         return name;

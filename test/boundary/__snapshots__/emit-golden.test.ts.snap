@@ -988,10 +988,10 @@ exports[`emitBoundary golden output recursive on c-native 1`] = `
       "sha256": "10681dbd1e7782a0765fe55530ab911578816e2b3e3f52a0ab4eaf24987fdc02",
     },
     {
-      "bytes": 42860,
+      "bytes": 43016,
       "path": "generated/program.c",
       "role": "source",
-      "sha256": "dc360ef1ebfc9092b15bbced29e83df9130dce7f3b04fd0657d7b49ac021eede",
+      "sha256": "acadc2f5c5a50a345305dd6f9935e7dfade42033ffe58d17a4d8694e7b8007e5",
     },
     {
       "bytes": 1074,
@@ -1003,7 +1003,7 @@ exports[`emitBoundary golden output recursive on c-native 1`] = `
       "bytes": 1528,
       "path": "build/recipe.json",
       "role": "recipe",
-      "sha256": "7a89085639e3a5ddb24c892a85a72bc8e3909395c47b9bda6b5495ef55800266",
+      "sha256": "2f894b2552213abc2e1c7ea39a68c1a587bf4e70c62adef9c2711c9d83dd353d",
     },
   ],
   "loweringFingerprint": "sha256:9ee526f1a56048358aed749f771b6de8a60bad16e6e8ae68130d6701f1cb9223",
@@ -1034,7 +1034,7 @@ exports[`emitBoundary golden output recursive on c-native 1`] = `
       {
         "path": "generated/program.c",
         "role": "source",
-        "sha256": "dc360ef1ebfc9092b15bbced29e83df9130dce7f3b04fd0657d7b49ac021eede",
+        "sha256": "acadc2f5c5a50a345305dd6f9935e7dfade42033ffe58d17a4d8694e7b8007e5",
       },
       {
         "path": "generated/bindings.json",

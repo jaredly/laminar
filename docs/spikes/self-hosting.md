@@ -16,10 +16,10 @@ the result.**
 
 - **Laminar can already express compiler code.** A byte lexer, a unification-based type inferencer and a
   generic hash map all pass strict checking.
-- **A port today would be slower.** Compiled to C, those programs take 2.2–3.5× as long as the same
-  programs handwritten in TypeScript and run on Bun.
-- **The current compiler could not build it.** Emitting C grows roughly with the square of program size:
-  1,380 lines did not finish in 100 seconds. A two-line trial fix brought that to 11 seconds.
+- **A port today would not be clearly faster.** Compiled to C, the lexer takes 0.4× as long as the same program
+  handwritten in TypeScript and run on Bun, but the type inferencer takes 3.3× as long.
+- **The compiler is still too slow to build it.** Emitting C for 1,380 lines takes about 10 seconds. It took over
+  100 before the fix to blocker 1.
 - **The safety gain is real but partial.** Laminar would rule out several kinds of bug the compiler has
   had. It would not catch wrong output, which is the more serious risk.
 
@@ -30,19 +30,22 @@ stages 2–5× faster in the existing TypeScript.
 
 ## Would it be faster?
 
-Not with today's generated code. Each pair below runs the same algorithm and prints the same digest.
+It depends on the code. Each pair below runs the same algorithm and prints the same digest.
 Times are per iteration, from the difference between a short and a long run, so startup is excluded.
 
 | Program | TypeScript on Bun | Laminar → C | Laminar → Go |
 | --- | ---: | ---: | ---: |
-| Lex 2.1 MB and intern identifiers | 24 ms | 54 ms (2.2×) | 115 ms (4.8×) |
-| Build an AST and infer its types | 7.2 ms | 25 ms (3.5×) | 18 ms (2.5×) |
+| Lex 2.2 MB and intern identifiers | 30 ms | 12 ms (0.4×) | 142 ms (4.8×) |
+| Build an AST and infer its types | 8.8 ms | 29 ms (3.3×) | 24 ms (2.8×) |
+
+The lexer took 65 ms in C until its main loop compiled to a loop (blocker 3). It works on bytes and integers, where C does
+well. The type inferencer builds and walks trees, which is closer to most of a compiler.
 
 The TypeScript versions are small and suit a JIT well. The real compiler, with many object shapes and heavy use
 of `Map`, is probably further from its best, so a port may compare better than this. That is a guess until
 a real component is ported.
 
-Where the C time goes in the type inferencer:
+Where the C time goes in the type inferencer, from an earlier run in which it took 25 ms:
 
 - **Allocation is not the main cost.** `malloc` and `free` are about 30% of instructions, but replacing them
   with a simple pool allocator only improved 25 to 21 ms. Never freeing at all gave 23 ms.
@@ -131,13 +134,19 @@ still show the scale of the problem. Today the compiler runs from source with no
 Edits matter more than cold builds. With a warm cache, re-checking 1,380 lines took 1.5 s, whether or not
 anything had changed. Self-hosting needs a compile that costs what changed, not what exists.
 
-### 3. Some loops overflow the C stack (complex, planned)
+### 3. Some loops overflow the C stack (partly fixed)
 
-The lexer crashes between 32 KB and 128 KB of input at the usual 8 MB stack limit. Its main loop can throw and calls itself from
-inside nested `if` branches, a shape the C backend does not turn into a loop. The
-[mergesort plan](../plans/mergesort-lowering-plan.md) covers this. Building a 200,000-element list with an
-accumulator also crashes, which moving values at last use would fix. Go does not have the problem, as its
-stacks grow.
+Three things used stack for every step at the usual 8 MB limit:
+
+- **Fixed: calls in nested branches.** The lexer crashed between 32 KB and 128 KB of input, because its main loop calls
+  itself from inside nested `if` branches. Both C and Go now compile that shape to a loop.
+- **Fixed: freeing a long list.** Each element was freed by a nested call, so a million-element list crashed. The last
+  field of the same type is now freed by a loop. Other recursive fields, such as a tree's left side, still nest.
+- **Open: values dropped after the call.** `list.lm` builds a 200,000-element list with a shared accumulator and crashes,
+  because the old value is dropped after each call. Moving values at last use would fix it. Until then, an
+  accumulator declared `mut` is moved rather than shared, and its loop does not grow the stack.
+
+Go still uses stack for calls that are not loops, but its limit is 1 GB.
 
 Laminar has no `for` or `while`, so every loop in the compiler depends on this.
 
@@ -190,7 +199,7 @@ should become integer ids into a vector, as in the probe. Interning types
 (item 11 of the performance review) moves the TypeScript in that direction now.
 
 **Which target?** C, with Go as a fallback. C gives the fastest startup, and the project controls its allocation
-and layout. Go had the better time on the type inferencer, does not overflow, and has tasks, but
+and layout. Go had the better time on the type inferencer, overflows far later, and has tasks, but
 gives less room to improve.
 
 **How to bootstrap?** Check in the generated C for a recent version of the compiler, so that building needs only
@@ -215,7 +224,7 @@ Each step is useful if the work stops there. Only the last one commits to replac
 | Step | Work | Difficulty | Continue when |
 | --- | --- | --- | --- |
 | 1 | **Done.** Fix the `graphKey` hashing and add a test that compile work grows linearly | simple | 1,380 lines emit in about 11 s, and doubling the program doubles the time |
-| 2 | Finish C loops; move values at last use | complex | Both crashing probes run in the default stack |
+| 2 | **Partly done.** Finish C loops (done); move values at last use | complex | `list.lm` also runs in the default stack |
 | 3 | Reuse lowering and C output for unchanged modules | complex | A one-module edit to 1,380 lines rebuilds in under 5 s |
 | 4 | Add string access and building, then write maps, sets, growable vectors and sort in Laminar | mixed | The probes use the library with no loss of speed |
 | 5 | Break the type-import cycle in the TypeScript | simple, long | `test/import-rules.test.ts` enforces it |
@@ -255,7 +264,7 @@ else.
 - Probe times are medians of 7 process runs. Per-iteration figures subtract a 1-iteration run from an
   11-iteration one (lexer), or 5 from 45 (type inferencer). The emitted TypeScript figure is one run each of 1 and
   9 iterations, on Node.
-- The C lexer was timed with an unlimited stack, since it crashes otherwise.
+- The C programs were timed with an unlimited stack, which the lexer needed before blocker 3 was partly fixed.
 - Laminar programs were built with `--optimize --type-errors strict`.
 - Compile times are single runs of the CLI with `--no-cache`. The test modules are copies of one another, so real
   code may scale differently.
