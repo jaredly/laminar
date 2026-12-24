@@ -9,30 +9,18 @@ import { expression as code, type Leaf, type Data } from '../storage.ts';
 import type { Statement } from '../syntax.ts';
 import type { Opened, FunctionContext } from './function.ts';
 import type { IRPattern } from '@/src/typed-ir/typed-ir.ts';
-import type { LowerContext } from './context.ts';
+import type { GoLowering } from './module.ts';
+import { goText } from './code.ts';
+import { nothing } from './function.ts';
+import { unsupported } from './layouts.ts';
+import { read } from './storage.ts';
 
-/** Projections and bindings: binding patterns, opening focus arms and putting their storage back. Moved verbatim out of `lowerGo`; `ctx` and `fn` carry what these bodies read. */
-export function projectionFamily(ctx: LowerContext, fn: FunctionContext) {
-    const {
-        dot,
-        endpoint,
-        go,
-        goText,
-        layout,
-        payload,
-        read,
-        star,
-        storage,
-        sumParts,
-        tagOf,
-        tagValue,
-        type,
-        unit,
-        unitLeaf,
-        unsupported,
-        variant,
-        zero,
-    } = ctx;
+/** Projections and bindings: binding patterns, opening focus arms and putting their storage back. */
+export function projectionFamily(low: GoLowering, fn: FunctionContext) {
+    const { endpoint, layout, sumParts, tagOf, variant } = low.layouts;
+    const { tagValue, type } = low.names;
+    const { dot, go, payload, star, zero } = low.code;
+    const { storage } = fn;
     const {
         defer,
         fresh,
@@ -88,7 +76,7 @@ export function projectionFamily(ctx: LowerContext, fn: FunctionContext) {
                 view,
                 readOnly: true,
                 finish: (output) => {
-                    storage.put(view, nothing());
+                    storage.put(view, nothing(low));
                     owner.finish(output);
                 },
             });
@@ -101,7 +89,7 @@ export function projectionFamily(ctx: LowerContext, fn: FunctionContext) {
             finish: (output) => {
                 storage.put(owner.view, opened.close(storage.get(view), to, output));
                 // The view is gone with the focus, so no join has to carry it.
-                storage.put(view, nothing());
+                storage.put(view, nothing(low));
                 owner.finish(output);
             },
         });
@@ -113,7 +101,6 @@ export function projectionFamily(ctx: LowerContext, fn: FunctionContext) {
             : data.address
               ? snapshot(data, data.layout, body)
               : data;
-    const nothing = (): Data => ({ ...unitLeaf, layout: unit.id });
     /** An lvalue for the storage behind a leaf's address. */
     const through = (leaf: Leaf): Expr => {
         const text = String(leaf.address);
@@ -123,7 +110,7 @@ export function projectionFamily(ctx: LowerContext, fn: FunctionContext) {
     const { settle, writeBack } = focusWriter<Leaf>({
         layout,
         storage,
-        read,
+        read: (data, id) => read(low, data, id),
         through,
         assign: (lvalue, value) => go`${lvalue} = ${value}`,
     });
@@ -153,7 +140,7 @@ export function projectionFamily(ctx: LowerContext, fn: FunctionContext) {
         // What matched a literal is not part of the view, and goes back as it was.
         if (p.kind === 'literal' || (p.kind === 'tuple' && !p.items.length)) {
             const kept = held();
-            return { view: nothing(), close: () => kept };
+            return { view: nothing(low), close: () => kept };
         }
         if (p.kind === 'tuple') {
             const parts = storage.parts(data);
@@ -193,7 +180,7 @@ export function projectionFamily(ctx: LowerContext, fn: FunctionContext) {
                 locals.declaration(
                     box,
                     goText`*${type(v.layout)}`,
-                    dot(read(whole, from), `v${n}`),
+                    dot(read(low, whole, from), `v${n}`),
                     { pure: true },
                 ),
             );
@@ -212,7 +199,7 @@ export function projectionFamily(ctx: LowerContext, fn: FunctionContext) {
                 ...(data.heap ? { heap: true } : {}),
             };
         } else {
-            const value = () => payload(read(whole, from), from, n);
+            const value = () => payload(read(low, whole, from), from, n);
             contents = !p.items.length
                 ? { expression: zero(v.layout), layout: v.layout }
                 : inPlace
@@ -236,7 +223,7 @@ export function projectionFamily(ctx: LowerContext, fn: FunctionContext) {
                     ? items[0]!.view
                     : items.length
                       ? items.map((o) => o.view)
-                      : nothing(),
+                      : nothing(low),
             close: (view, to, output) => {
                 const m = tagOf(to, p.name),
                     w = variant(to, m);
@@ -261,7 +248,7 @@ export function projectionFamily(ctx: LowerContext, fn: FunctionContext) {
                 return defer(
                     to,
                     (at) => {
-                        let contents = read(made, w.layout);
+                        let contents = read(low, made, w.layout);
                         if (w.boxed) {
                             const box = fresh();
                             at.push(
@@ -317,7 +304,7 @@ export function projectionFamily(ctx: LowerContext, fn: FunctionContext) {
                     ? items[0]!.view
                     : items.length
                       ? items.map((o) => o.view)
-                      : nothing(),
+                      : nothing(low),
             close: (view, _, output) => {
                 const views = items.length > 1 ? storage.parts(view) : [view];
                 items.forEach((o, k) => {
@@ -357,7 +344,6 @@ export function projectionFamily(ctx: LowerContext, fn: FunctionContext) {
     return {
         enterFocus,
         copied,
-        nothing,
         fieldLayout,
         settle,
         open,

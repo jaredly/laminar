@@ -17,47 +17,21 @@ import { fingerprint } from '../types.ts';
 import { borrowedCompletionOrder } from '@/src/typed-ir/place-semantics.ts';
 import type { Statement } from '../syntax.ts';
 import { forwardable as forwardLens, quiet } from '@/src/backend/lens-forward.ts';
-import type { LowerContext } from './context.ts';
+import type { GoLowering } from './module.ts';
+import { goText } from './code.ts';
+import { unsupported } from './layouts.ts';
+import { simpleNative } from './natives.ts';
+import { flush, incoming, read } from './storage.ts';
+import { swapElements, vectorAt, vectorSlice, vectorUnsliced, writeBytes } from './vectors.ts';
+import { takesEnvironment } from './wrappers.ts';
 
-/** Calls and adapters: forwarding a lens through a call and adapting input and output backing. Moved verbatim out of `lowerGo`; `ctx` and `fn` carry what these bodies read. */
-export function callFamily(ctx: LowerContext, fn: FunctionContext) {
-    const {
-        backingTypes,
-        callCode,
-        codes,
-        declarePackage,
-        dot,
-        element,
-        endpoint,
-        field,
-        flush,
-        go,
-        goText,
-        incoming,
-        joinCode,
-        layout,
-        nativeCodes,
-        nativeParameters,
-        nextHelper,
-        nextRaised,
-        packageNames,
-        program,
-        read,
-        resultAdapters,
-        simpleNative,
-        star,
-        storage,
-        swapElements,
-        type,
-        unsupported,
-        use,
-        vectorAt,
-        vectorSlice,
-        vectorUnsliced,
-        wrapperUsesEnvironment,
-        writeBytes,
-        zero,
-    } = ctx;
+/** Calls and adapters: forwarding a lens through a call and adapting input and output backing. */
+export function callFamily(low: GoLowering, fn: FunctionContext) {
+    const { element, endpoint, layout, program } = low.layouts;
+    const { codes, natives, resultAdapters, type, use } = low.names;
+    const { callCode, dot, go, joinCode, member, star, zero } = low.code;
+    const { backingTypes, nextHelper, nextRaised } = low.registry;
+    const { storage } = fn;
     const {
         checkedResults,
         closureLens,
@@ -128,30 +102,30 @@ export function callFamily(ctx: LowerContext, fn: FunctionContext) {
                 const r = `read${n}`;
                 const w = output ? `write${n}` : r;
                 live.set(path, {
-                    expression: go`${name}.${field(w)}`,
-                    address: go`&${name}.${field(w)}`,
+                    expression: go`${name}.${member(w)}`,
+                    address: go`&${name}.${member(w)}`,
                     layout:
                         output?.kind === 'pointer' && output.layout ? output.layout : input.layout,
                 });
                 fieldTypes.push(type(input.layout));
-                fields.push(goText`${field(r)} ${type(input.layout)}`);
-                const initial = read(d, input.layout);
+                fields.push(goText`${member(r)} ${type(input.layout)}`);
+                const initial = read(low, d, input.layout);
                 if (!same(initial, zero(input.layout)))
-                    init.push(go`${name}.${field(r)} = ${initial}`);
+                    init.push(go`${name}.${member(r)} = ${initial}`);
                 if (output?.kind === 'pointer' && output.layout) {
                     fieldTypes.push(type(output.layout));
-                    fields.push(goText`${field(w)} ${type(output.layout)}`);
+                    fields.push(goText`${member(w)} ${type(output.layout)}`);
                     // Every adapter creates (or resets) its backing before
                     // filling the read fields. Replacement fields start zero.
                 }
-                return go`${type(id)}{read: &${name}.${field(r)}${output ? go`, replacement: &${name}.${field(w)}` : ''}}`;
+                return go`${type(id)}{read: &${name}.${member(r)}${output ? go`, replacement: &${name}.${member(w)}` : ''}}`;
             }
             return go`${type(id)}{${joinCode(
                 l.fields
                     .filter((f) => f.name.startsWith('item'))
                     .map(
                         (f, i) =>
-                            go`${field(f.name)}: ${build((f as { layout: string }).layout, path ? path + '.' + i : String(i))}`,
+                            go`${member(f.name)}: ${build((f as { layout: string }).layout, path ? path + '.' + i : String(i))}`,
                     ),
                 ', ',
             )}}`;
@@ -167,9 +141,9 @@ export function callFamily(ctx: LowerContext, fn: FunctionContext) {
                 .join('_')
                 .replace(/[^A-Za-z_0-9]/g, '_')
                 .slice(0, 50);
-            backingType = packageNames.unique(`Backing_${label}_${fingerprint(backingKey)}`);
+            backingType = low.names.package.unique(`Backing_${label}_${fingerprint(backingKey)}`);
             backingTypes.set(backingKey, backingType);
-            declarePackage(
+            low.registry.declare(
                 backingType,
                 goText`type ${backingType} struct {\n${joinCode(
                     fields.map((f) => go`\t${f}`),
@@ -225,7 +199,7 @@ export function callFamily(ctx: LowerContext, fn: FunctionContext) {
                 if (lens.readOnly) return lens.finish(body);
                 const result = defer(
                     endpoint(id, 'replacement'),
-                    () => read(outputs(arg, id), endpoint(id, 'replacement')),
+                    () => read(low, outputs(arg, id), endpoint(id, 'replacement')),
                     body,
                 );
                 storage.put(lens.view, result);
@@ -239,7 +213,7 @@ export function callFamily(ctx: LowerContext, fn: FunctionContext) {
             layout,
             parameters,
             enclosingFinishes,
-            incoming,
+            incoming: (expression: Expr, id: string) => incoming(low, storage, expression, id),
             count: countStatements,
         },
         dialect: {
@@ -247,7 +221,8 @@ export function callFamily(ctx: LowerContext, fn: FunctionContext) {
             // Go's own flushParameters queues a deferred write-back, which a trial must not.
             flushTrial: (body: Statement[]) =>
                 parameters.forEach(
-                    (p) => p.readOnly || flush(p.expression, p.layout, storage.get(p.view), body),
+                    (p) =>
+                        p.readOnly || flush(low, p.expression, p.layout, storage.get(p.view), body),
                 ),
             mark: () => () => {},
         },
@@ -334,7 +309,7 @@ export function callFamily(ctx: LowerContext, fn: FunctionContext) {
                                 runtimeDefinition(program.semantic.program, w.definition),
                                 'go',
                             ).name,
-                        ) && isIntegerStorage(layout(nativeParameters(w)[0]!).kind)
+                        ) && isIntegerStorage(layout(low.layouts.abi(w.abi).arguments[0]!).kind)
                     )
                 ) {
                     values.set(
@@ -350,6 +325,7 @@ export function callFamily(ctx: LowerContext, fn: FunctionContext) {
                                 });
                                 return (
                                     simpleNative(
+                                        low,
                                         requireImport(
                                             runtimeDefinition(
                                                 program.semantic.program,
@@ -359,7 +335,7 @@ export function callFamily(ctx: LowerContext, fn: FunctionContext) {
                                         ).name,
                                         args,
                                         id,
-                                        nativeParameters(w),
+                                        low.layouts.abi(w.abi).arguments,
                                     ) ?? unsupported(goText`Native import ${w.definition}`)
                                 );
                             },
@@ -376,7 +352,7 @@ export function callFamily(ctx: LowerContext, fn: FunctionContext) {
                 if (native?.name === 'dup') {
                     const lens = lenses.get(i.args[0]!)!;
                     duplicate = copyRead(storage.get(lens.view), id, body, name, !!i.share);
-                    expr = () => read(duplicate!, id);
+                    expr = () => read(low, duplicate!, id);
                     adapters.push({ finish: lens.finish });
                 } else if (native?.name === 'size') {
                     const lens = lenses.get(i.args[0]!)!,
@@ -384,7 +360,7 @@ export function callFamily(ctx: LowerContext, fn: FunctionContext) {
                     // The local exists only if something reads it: Go rejects unused
                     // locals, and an unused length has no effect to preserve.
                     // The read happens here, where the view has its current contents.
-                    const length = go`int64(len(${read(storage.get(lens.view), vector)}))`;
+                    const length = go`int64(len(${read(low, storage.get(lens.view), vector)}))`;
                     const at: Statement[] = [];
                     body.push(at);
                     let materialized = false;
@@ -405,7 +381,7 @@ export function callFamily(ctx: LowerContext, fn: FunctionContext) {
                     const lens = lenses.get(i.args[2]!)!,
                         vector = endpoint(outputLayouts.get(i.args[2]!)!, 'read');
                     body.push(
-                        go`${swapElements(vector)}(${read(storage.get(lens.view), vector)}, ${value(i.args[0]!)}, ${value(i.args[1]!)})`,
+                        go`${swapElements(low, vector)}(${read(low, storage.get(lens.view), vector)}, ${value(i.args[0]!)}, ${value(i.args[1]!)})`,
                     );
                     values.set(i.out.id, () => zero(id));
                     lens.finish(body);
@@ -414,7 +390,7 @@ export function callFamily(ctx: LowerContext, fn: FunctionContext) {
                     const lens = lenses.get(i.args[1]!)!,
                         vector = endpoint(outputLayouts.get(i.args[1]!)!, 'read');
                     body.push(
-                        go`${writeBytes(vector)}(${value(i.args[0]!)}, ${read(storage.get(lens.view), vector)})`,
+                        go`${writeBytes(low, vector)}(${value(i.args[0]!)}, ${read(low, storage.get(lens.view), vector)})`,
                     );
                     values.set(i.out.id, () => zero(id));
                     lens.finish(body);
@@ -431,7 +407,7 @@ export function callFamily(ctx: LowerContext, fn: FunctionContext) {
                         locals.declaration(
                             original,
                             type(vector),
-                            go`${vectorSlice(vector)}(${read(storage.get(parent.view), vector)}, ${value(i.args[0]!)}, ${value(i.args[1]!)})`,
+                            go`${vectorSlice(low, vector)}(${read(low, storage.get(parent.view), vector)}, ${value(i.args[0]!)}, ${value(i.args[1]!)})`,
                         ),
                         locals.declaration(header, type(vector), original),
                         locals.declaration(at, goText`*${type(vector)}`, locals.address(header)),
@@ -446,8 +422,8 @@ export function callFamily(ctx: LowerContext, fn: FunctionContext) {
                         finish: (body) => {
                             const d = storage.get(view);
                             if (Array.isArray(d) || !same(d.address, at))
-                                body.push(go`*${at} = ${read(d, vector)}`);
-                            body.push(go`${vectorUnsliced(vector)}(*${at}, ${original})`);
+                                body.push(go`*${at} = ${read(low, d, vector)}`);
+                            body.push(go`${vectorUnsliced(low, vector)}(*${at}, ${original})`);
                             parent.finish(body);
                         },
                     });
@@ -463,7 +439,7 @@ export function callFamily(ctx: LowerContext, fn: FunctionContext) {
                         locals.declaration(
                             at,
                             goText`*${type(item)}`,
-                            go`${vectorAt(vector)}(${read(storage.get(parent.view), vector)}, ${value(i.args[0]!)})`,
+                            go`${vectorAt(low, vector)}(${read(low, storage.get(parent.view), vector)}, ${value(i.args[0]!)})`,
                         ),
                     );
                     const view = storage.own({
@@ -481,7 +457,7 @@ export function callFamily(ctx: LowerContext, fn: FunctionContext) {
                                 !reading.lenses.has(i.out.id) &&
                                 (Array.isArray(d) || !same(d.address, at))
                             )
-                                body.push(go`*${at} = ${read(d, item)}`);
+                                body.push(go`*${at} = ${read(low, d, item)}`);
                             parent.finish(body);
                         },
                     });
@@ -531,7 +507,7 @@ export function callFamily(ctx: LowerContext, fn: FunctionContext) {
                                       args,
                                   )
                                 : direct
-                                  ? go`${direct}(${wrapperUsesEnvironment(w.id) ? dot(value(calleeId()), 'environment') : 'nil'}${joinCode(
+                                  ? go`${direct}(${takesEnvironment(low.layouts, w.id) ? dot(value(calleeId()), 'environment') : 'nil'}${joinCode(
                                         args.map((a) => go`, ${a}`),
                                         '',
                                     )})`
@@ -540,24 +516,25 @@ export function callFamily(ctx: LowerContext, fn: FunctionContext) {
                                         '',
                                     )})`;
                     } else if (w?.kind === 'host') {
-                        expr = go`${use(nativeCodes.get(w.id)!)}(nil${joinCode(
+                        expr = go`${use(natives.get(w.id)!)}(nil${joinCode(
                             args.map((a) => go`, ${a}`),
                             '',
                         )})`;
                     } else if (w?.kind === 'native') {
                         expr = abi.error
-                            ? go`${use(nativeCodes.get(w.id)!)}(nil${joinCode(
+                            ? go`${use(natives.get(w.id)!)}(nil${joinCode(
                                   args.map((a) => go`, ${a}`),
                                   '',
                               )})`
                             : (simpleNative(
+                                  low,
                                   requireImport(
                                       runtimeDefinition(program.semantic.program, w.definition),
                                       'go',
                                   ).name,
                                   args,
                                   id,
-                                  nativeParameters(w),
+                                  low.layouts.abi(w.abi).arguments,
                               ) ?? unsupported(goText`Native import ${w.definition}`));
                     } else {
                         return unsupported(goText`Wrapper kind ${w?.kind}`);
@@ -618,7 +595,7 @@ export function callFamily(ctx: LowerContext, fn: FunctionContext) {
                     } else values.set(i.out.id, () => zero(id));
                 } else if (duplicate) {
                     dataValues.set(i.out.id, duplicate);
-                    values.set(i.out.id, () => read(duplicate!, id));
+                    values.set(i.out.id, () => read(low, duplicate!, id));
                 } else if (isLens) {
                     declare(id, code(expr), body, name);
                     values.set(i.out.id, name);

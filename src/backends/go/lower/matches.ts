@@ -29,34 +29,21 @@ import { goBytes } from '../strings.ts';
 import { forwardedErrorCleanup } from '@/src/optimized-ir/errors.ts';
 import type { JoinGroup } from '../writeback.ts';
 import type { ConcreteBlock } from '@/src/concrete-ir/concrete-ir.ts';
-import type { LowerContext } from './context.ts';
+import type { GoLowering } from './module.ts';
+import { goText } from './code.ts';
+import { converted } from './conversions.ts';
+import { nothing } from './function.ts';
+import { unsupported } from './layouts.ts';
+import { print } from './print.ts';
+import { read } from './storage.ts';
 
-/** Matching and branching: patterns, error unwinding, and joining the storage state of arms. Moved verbatim out of `lowerGo`; `ctx` and `fn` carry what these bodies read. */
-export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
-    const {
-        converted,
-        dot,
-        endpoint,
-        go,
-        goText,
-        hostImports,
-        joinCode,
-        layout,
-        nextRaised,
-        payload,
-        pkg,
-        print,
-        read,
-        storage,
-        tagOf,
-        tagValue,
-        type,
-        unit,
-        unitLeaf,
-        unsupported,
-        variant,
-        zero,
-    } = ctx;
+/** Matching and branching: patterns, error unwinding, and joining the storage state of arms. */
+export function matchFamily(low: GoLowering, fn: FunctionContext) {
+    const { endpoint, layout, tagOf, unit, variant } = low.layouts;
+    const { tagValue, type } = low.names;
+    const { dot, go, joinCode, payload, zero } = low.code;
+    const { hostImports, nextRaised, pkg } = low.registry;
+    const { storage } = fn;
     const {
         bind,
         block,
@@ -73,7 +60,6 @@ export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
         lenses,
         loans,
         locals,
-        nothing,
         outputLayouts,
         own,
         phi,
@@ -88,7 +74,7 @@ export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
     const lensMaps = lensMapPair(loans, held);
     const matches = (p: IRPattern, data: Data, id: string): Expr => {
         if (p.kind === 'literal')
-            return go`${read(data, id)} == ${layout(id).kind === 'string' && typeof p.value === 'string' ? goBytes(p.value) : literal(p.value, unit.id)}`;
+            return go`${read(low, data, id)} == ${layout(id).kind === 'string' && typeof p.value === 'string' ? goBytes(p.value) : literal(p.value, unit.id)}`;
         const fields = layout(id).fields as { layout: string }[];
         if (p.kind === 'tuple')
             return (
@@ -120,7 +106,7 @@ export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
                 ) || 'true'
             );
         }
-        const contents = payload(read(data, id), id, n);
+        const contents = payload(read(low, data, id), id, n);
         const items =
             p.items.length === 1
                 ? [matches(p.items[0]!, { expression: contents, layout: v.layout }, v.layout)]
@@ -136,7 +122,7 @@ export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
                   );
         return joinCode(
             [
-                go`${dot(read(data, id), 'tag')} == ${tagValue(id, n)}`,
+                go`${dot(read(low, data, id), 'tag')} == ${tagValue(id, n)}`,
                 ...items.filter((m) => !same(m, 'true')),
             ],
             ' && ',
@@ -161,7 +147,7 @@ export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
             tests.every((p) => p.kind === 'literal' && typeof p.value === 'boolean') &&
             (tests[0] as { value: boolean }).value !== (tests[1] as { value: boolean }).value
         ) {
-            const condition = read(data, id);
+            const condition = read(low, data, id);
             body.push({
                 kind: 'if',
                 arms: [
@@ -196,7 +182,7 @@ export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
             const selector =
                 tags && !Array.isArray(data) && data.scattered
                     ? code(data.scattered.lens)
-                    : read(data, id);
+                    : read(low, data, id);
             const cases: { label?: Expr; body: Statement[] }[] = labels.map((label, n) => ({
                 label,
                 body: arms[n]!.nested,
@@ -223,7 +209,7 @@ export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
                 p.kind === 'literal' &&
                 typeof p.value === 'boolean'
             ) {
-                const condition = read(data, id);
+                const condition = read(low, data, id);
                 return {
                     condition: p.value ? condition : go`!(${condition})`,
                     body: arms[n]!.nested,
@@ -282,11 +268,7 @@ export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
                 (held.get(step.slot.place) ?? unsupported('Missing owned lens')).finish(way);
                 held.delete(step.slot.place);
             } else if (step.kind === 'drop-place') {
-                if (places.has(step.slot.place))
-                    storage.put(ref(step.slot), {
-                        ...unitLeaf,
-                        layout: unit.id,
-                    });
+                if (places.has(step.slot.place)) storage.put(ref(step.slot), nothing(low));
             } else if (step.kind === 'discard') lenses.get(step.value)?.finish(way);
         }
         if (uncaught) {
@@ -297,7 +279,7 @@ export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
             pkg('os');
             pkg('fmt');
             exit.push('fmt.Print("laminar uncaught error: ")');
-            print(error, from, exit);
+            print(low, error, from, exit);
             exit.push('fmt.Println()', 'os.Exit(1)');
             storage.reset(saved);
             lensMaps.restore(pendingLenses);
@@ -321,7 +303,7 @@ export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
             return;
         }
         if (handler) {
-            way.push(locals.assign(handler.error, converted(error, from, handler.layout)));
+            way.push(locals.assign(handler.error, converted(low, error, from, handler.layout)));
             way.push(locals.assign(handler.failed, 'true'));
             handler.edges.push({
                 nested: way,
@@ -333,7 +315,7 @@ export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
             flushParameters(way);
             const thrown =
                 own.error ?? unsupported('A function that cannot throw has an error to pass on');
-            exit.push(go`return ${zero(own.result)}, ${converted(error, from, thrown)}, true`);
+            exit.push(go`return ${zero(own.result)}, ${converted(low, error, from, thrown)}, true`);
         }
         storage.reset(saved);
         lensMaps.restore(pendingLenses);
@@ -449,7 +431,7 @@ export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
                     body.push(succeeded.nested);
                     if (succeeded.data) {
                         dataValues.set(i.out.id, succeeded.data);
-                        values.set(i.out.id, () => read(succeeded.data!, id));
+                        values.set(i.out.id, () => read(low, succeeded.data!, id));
                     } else values.set(i.out.id, () => zero(id));
                     return undefined;
                 }
@@ -457,7 +439,7 @@ export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
                 storage.reset(before);
                 const arrivals = handler.edges;
                 if (arrivals.length) {
-                    forgetGone(storage, nothing, arrivals, entering);
+                    forgetGone(storage, () => nothing(low), arrivals, entering);
                     storage.reset(before);
                     joinStorage(arrivals, before, declarations, undefined, true);
                 }
@@ -468,7 +450,7 @@ export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
                 values.set(i.caught.id, handler.error);
                 const handled = side(i.handler);
                 const reaching = [succeeded, handled].filter((v) => v.reaches);
-                forgetGone(storage, nothing, reaching, entering);
+                forgetGone(storage, () => nothing(low), reaching, entering);
                 const result = reaching.length
                     ? phi(
                           id,
@@ -499,7 +481,7 @@ export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
                 );
                 if (result) {
                     dataValues.set(i.out.id, result);
-                    values.set(i.out.id, () => read(result, id));
+                    values.set(i.out.id, () => read(low, result, id));
                 } else values.set(i.out.id, () => zero(id));
                 return undefined;
             }
@@ -536,10 +518,7 @@ export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
                             if (a.kind !== 'drop-place')
                                 return unsupported('Invalid branch normalization');
 
-                            storage.put(ref(a.slot), {
-                                ...unitLeaf,
-                                layout: unit.id,
-                            });
+                            storage.put(ref(a.slot), nothing(low));
                         });
                     const merge = (
                         arms: {
@@ -707,7 +686,7 @@ export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
                         ended.push(lens);
                     }
                 });
-                forgetEnded(storage, nothing, joining, ended);
+                forgetEnded(storage, () => nothing(low), joining, ended);
                 storage.reset(before);
                 if (joining.length) joinStorage(joining, before, body, group);
                 body.push(group.boundary);
@@ -720,7 +699,7 @@ export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
                 );
                 if (joining.length) {
                     dataValues.set(i.out.id, joinedData);
-                    values.set(i.out.id, () => read(joinedData, id));
+                    values.set(i.out.id, () => read(low, joinedData, id));
                 } else values.set(i.out.id, () => zero(id));
                 return undefined;
             }

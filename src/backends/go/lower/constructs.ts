@@ -7,35 +7,20 @@ import { variantPointers } from '@/src/backend/lens-storage.ts';
 import { boxLayout } from '@/src/backend/storage.ts';
 import type { Statement } from '../syntax.ts';
 import type { PendingJoin, JoinGroup } from '../writeback.ts';
-import type { LowerContext } from './context.ts';
+import type { GoLowering } from './module.ts';
+import { goText } from './code.ts';
+import { display } from './display.ts';
+import { nothing } from './function.ts';
+import { unsupported } from './layouts.ts';
+import { duplicate } from './ownership.ts';
+import { read } from './storage.ts';
 
-/** Constructing, projecting and moving values. Moved verbatim out of `lowerGo`; `ctx` and `fn` carry what these bodies read. */
-export function constructFamily(ctx: LowerContext, fn: FunctionContext) {
-    const {
-        copyValue,
-        display,
-        dot,
-        endpoint,
-        field,
-        go,
-        goText,
-        joinCode,
-        layout,
-        onlyCase,
-        payload,
-        reachesHeap,
-        read,
-        storage,
-        sumParts,
-        tagOf,
-        tagValue,
-        type,
-        unit,
-        unitLeaf,
-        unsupported,
-        variant,
-        zero,
-    } = ctx;
+/** Constructing, projecting and moving values. */
+export function constructFamily(low: GoLowering, fn: FunctionContext) {
+    const { endpoint, layout, onlyCase, reaches, sumParts, tagOf, variant } = low.layouts;
+    const { tagValue, type } = low.names;
+    const { dot, go, joinCode, member, payload, zero } = low.code;
+    const { storage } = fn;
     const {
         block,
         constants,
@@ -123,7 +108,7 @@ export function constructFamily(ctx: LowerContext, fn: FunctionContext) {
             () => {
                 pending.materialized = true;
                 items().forEach((input) =>
-                    input.body.push(locals.assign(name, read(input.data, id))),
+                    input.body.push(locals.assign(name, read(low, input.data, id))),
                 );
                 return zero(id);
             },
@@ -150,7 +135,15 @@ export function constructFamily(ctx: LowerContext, fn: FunctionContext) {
                 ),
             );
         }
-        const result = defer(id, () => read(data, id), body, name, false, false, !!data.address);
+        const result = defer(
+            id,
+            () => read(low, data, id),
+            body,
+            name,
+            false,
+            false,
+            !!data.address,
+        );
         if (data.constructed) {
             const variantLayout = variant(id, tagOf(id, data.constructed.name)).layout;
             return {
@@ -179,16 +172,16 @@ export function constructFamily(ctx: LowerContext, fn: FunctionContext) {
                 ? data.map((d, n) =>
                       copy(d, (layout(layoutId).fields[n] as { layout: string }).layout),
                   )
-                : reachesHeap(layoutId)
+                : reaches(layoutId)
                   ? defer(
                         layoutId,
-                        () => copyValue(read(data, layoutId), layoutId),
+                        () => duplicate(low, read(low, data, layoutId), layoutId),
                         body,
                         fresh(),
                         true,
                     )
                   : data;
-        return !shared && reachesHeap(id) ? copy(source, id) : source;
+        return !shared && reaches(id) ? copy(source, id) : source;
     };
 
     const lowerConstruct = (
@@ -222,7 +215,7 @@ export function constructFamily(ctx: LowerContext, fn: FunctionContext) {
                         [
                             goBytes(i.head),
                             ...i.parts.flatMap((part) => [
-                                display(outputLayouts.get(part.value)!, value(part.value)),
+                                display(low, outputLayouts.get(part.value)!, value(part.value)),
                                 goBytes(part.tail),
                             ]),
                         ].filter((piece) => !same(piece, '""')),
@@ -253,7 +246,7 @@ export function constructFamily(ctx: LowerContext, fn: FunctionContext) {
                               ? value(i.items[0]!)
                               : go`${type(v.layout)}{${joinCode(
                                     i.items.map(
-                                        (it, k) => go`${field(l.fields[k]!.name)}: ${value(it)}`,
+                                        (it, k) => go`${member(l.fields[k]!.name)}: ${value(it)}`,
                                     ),
                                     ', ',
                                 )}}`;
@@ -282,7 +275,7 @@ export function constructFamily(ctx: LowerContext, fn: FunctionContext) {
                     } else {
                         const items = i.items.map(value);
                         const fieldInits = items.map(
-                            (item, idx) => go`${field(l.fields[idx]!.name)}: ${item}`,
+                            (item, idx) => go`${member(l.fields[idx]!.name)}: ${item}`,
                         );
                         return locals.aggregate(
                             go`${type(id)}{${joinCode(fieldInits, ', ')}}`,
@@ -302,7 +295,7 @@ export function constructFamily(ctx: LowerContext, fn: FunctionContext) {
                     i.out.type.tag === 'plain' && i.out.type.mode === 'shared',
                 );
                 dataValues.set(i.out.id, copied);
-                values.set(i.out.id, () => read(copied, id));
+                values.set(i.out.id, () => read(low, copied, id));
                 return undefined;
             }
             case 'move': {
@@ -314,12 +307,9 @@ export function constructFamily(ctx: LowerContext, fn: FunctionContext) {
                     !Array.isArray(contents) && contents.scattered
                         ? contents
                         : snapshot(contents, id, body, name);
-                storage.put(ref(i.slot), {
-                    ...unitLeaf,
-                    layout: unit.id,
-                });
+                storage.put(ref(i.slot), nothing(low));
                 dataValues.set(i.out.id, moved);
-                values.set(i.out.id, () => read(moved, id));
+                values.set(i.out.id, () => read(low, moved, id));
                 return undefined;
             }
             case 'acquire':
@@ -360,11 +350,11 @@ export function constructFamily(ctx: LowerContext, fn: FunctionContext) {
                     items.length === 0
                         ? zero(v.layout)
                         : items.length === 1
-                          ? read(items[0]!, v.layout)
+                          ? read(low, items[0]!, v.layout)
                           : go`${type(v.layout)}{${joinCode(
                                 items.map(
                                     (d, k) =>
-                                        go`${field(l.fields[k]!.name)}: ${read(d, (l.fields[k] as { layout: string }).layout)}`,
+                                        go`${member(l.fields[k]!.name)}: ${read(low, d, (l.fields[k] as { layout: string }).layout)}`,
                                 ),
                                 ', ',
                             )}}`;
@@ -393,7 +383,7 @@ export function constructFamily(ctx: LowerContext, fn: FunctionContext) {
                                 direct,
                                 type(id),
                                 go`${type(id)}{tag: ${tagValue(union, n)}${joinCode(
-                                    pointers.map((p, k) => go`, ${field(p.name)}: ${live[k]!}`),
+                                    pointers.map((p, k) => go`, ${member(p.name)}: ${live[k]!}`),
                                     '',
                                 )}}`,
                                 { pure: true },
@@ -457,7 +447,7 @@ export function constructFamily(ctx: LowerContext, fn: FunctionContext) {
                 } else storage.put(lens.view, datum(i.value));
                 lens.finish(body);
                 dataValues.set(i.out.id, old);
-                values.set(i.out.id, () => read(old, id));
+                values.set(i.out.id, () => read(low, old, id));
                 return undefined;
             }
             case 'aslens': {

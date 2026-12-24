@@ -15,14 +15,23 @@ import type { SemanticFlow } from '@/src/frontend/elaborated.ts';
 import type { ErrorRoute } from '@/src/optimized-ir/errors.ts';
 import type { IRFunction, IRPattern, SlotRef, UnwindStep } from '@/src/typed-ir/typed-ir.ts';
 import type { GoLocals } from '../locals.ts';
-import type { Cell, Data, Expression, Leaf, View } from '../storage.ts';
+import type { Cell, Data, Expression, Leaf, Storage, View } from '../storage.ts';
 import type { Statement } from '../syntax.ts';
 import type { JoinGroup, PendingJoin, Writeback } from '../writeback.ts';
+import type { GoLowering } from './module.ts';
 
 export type { Completion, Lowerable } from '@/src/backend/lens-forward.ts';
 export type Lens = SharedLens<Leaf>;
 export type ForwardPlan = SharedPlan<Leaf>;
 export const noFinish = (_body: Statement[]) => {};
+/**
+ * What a place holds once its value has moved out or been dropped. It is spelled, and its type
+ * mentioned, only if something reads it.
+ */
+export const nothing = ({ code, layouts, names }: GoLowering): Leaf => {
+    const { id } = layouts.unit;
+    return { expression: () => code.zero(id), key: `${names.spelling(id)}{}`, layout: id };
+};
 /** Where an error goes: the nearest `try` being lowered, or out of the function. */
 export type Handler = {
     label: string;
@@ -58,6 +67,7 @@ export type FunctionContext = {
     /** The function being lowered. */
     c: ConcreteProgram['code'][number];
     locals: GoLocals;
+    storage: Storage;
     checkedResults: { name: string; bind: (needed: boolean) => void }[];
     parameterNames: string[];
     bindingName: (slot: SlotRef) => string | undefined;
@@ -114,7 +124,6 @@ export type FunctionContext = {
     snapshot: (data: Data, id: string, body: Statement[], name?: string) => Data;
     copyRead: (data: Data, id: string, body: Statement[], name: string, shared: boolean) => Data;
     copied: (data: Data, body: Statement[]) => Data;
-    nothing: () => Data;
     fieldLayout: (id: string, n: number) => string;
     settle: (before: Data, after: Data, body: Statement[]) => Data;
     open: (

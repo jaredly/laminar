@@ -7,36 +7,15 @@ import {
 import type { View, Expression, Data } from '../storage.ts';
 import type { Statement } from '../syntax.ts';
 import type { Lens, FunctionContext, Lowerable, Lowered } from './function.ts';
-import type { LowerContext } from './context.ts';
+import type { GoLowering } from './module.ts';
+import { flush, incoming, read, sumWriteBack } from './storage.ts';
 
-/** Closures and restoration: lenses as runtime lens structs. Moved verbatim out of `lowerGo`; `ctx` and `fn` carry what these bodies read. */
-export function closureFamily(ctx: LowerContext, fn: FunctionContext) {
-    const {
-        callableEntries,
-        codes,
-        dot,
-        endpoint,
-        field,
-        flush,
-        go,
-        incoming,
-        joinCode,
-        layout,
-        nativeCodes,
-        program,
-        read,
-        resultAdapters,
-        star,
-        storage,
-        sumParts,
-        sumWriteBack,
-        tagValue,
-        type,
-        unit,
-        use,
-        variant,
-        zero,
-    } = ctx;
+/** Closures and restoration: lenses as runtime lens structs. */
+export function closureFamily(low: GoLowering, fn: FunctionContext) {
+    const { endpoint, layout, program, sumParts, unit, variant } = low.layouts;
+    const { callables, codes, natives, resultAdapters, tagValue, type, use } = low.names;
+    const { dot, go, joinCode, member, star, zero } = low.code;
+    const { storage } = fn;
     const { declare, flushParameters, fresh, lenses, locals, values } = fn;
     const homogeneous = (id: string): boolean => sharedHomogeneous(layout, id);
     const sameStorage = (a: Data, b: Data): boolean => sharedSameStorage(storage, a, b);
@@ -55,7 +34,7 @@ export function closureFamily(ctx: LowerContext, fn: FunctionContext) {
                       ? go`${type(v.layout)}{${joinCode(
                             pointers.map(
                                 (p) =>
-                                    go`${field(`item${p.index}`)}: ${star(dot(expression, p.name))}`,
+                                    go`${member(`item${p.index}`)}: ${star(dot(expression, p.name))}`,
                             ),
                             ', ',
                         )}}`
@@ -80,7 +59,7 @@ export function closureFamily(ctx: LowerContext, fn: FunctionContext) {
         after: (body: Statement[]) => void,
         readOnly = false,
     ): Lens => {
-        const view = incoming(name, id);
+        const view = incoming(low, storage, name, id);
         return {
             view,
             ...(readOnly ? { readOnly } : {}),
@@ -113,7 +92,7 @@ export function closureFamily(ctx: LowerContext, fn: FunctionContext) {
                 }
                 if (readOnly) {
                     // Its producer may have more to restore; what it focuses is as it was.
-                    const held = read(storage.get(view), endpoint(id, 'replacement'));
+                    const held = read(low, storage.get(view), endpoint(id, 'replacement'));
                     body.push({
                         kind: 'if',
                         arms: [
@@ -130,12 +109,12 @@ export function closureFamily(ctx: LowerContext, fn: FunctionContext) {
                 }
                 const replacement = declare(
                     endpoint(id, 'replacement'),
-                    read(storage.get(view), endpoint(id, 'replacement')),
+                    read(low, storage.get(view), endpoint(id, 'replacement')),
                     body,
                 );
                 const fallback: Statement[] = [];
-                if (sumParts(id)) sumWriteBack(name, id, replacement, fallback);
-                else flush(name, id, storage.get(view), fallback);
+                if (sumParts(id)) sumWriteBack(low, name, id, replacement, fallback);
+                else flush(low, name, id, storage.get(view), fallback);
                 body.push({
                     kind: 'if',
                     arms: [
@@ -169,14 +148,14 @@ export function closureFamily(ctx: LowerContext, fn: FunctionContext) {
                 // The focus is a union copy; each field pointer addresses the matching member.
                 const focus = declare(
                     scattered.union,
-                    read(storage.get(view), scattered.union),
+                    read(low, storage.get(view), scattered.union),
                     body,
                 );
                 locals.mutable(focus);
                 return go`${type(id)}{tag: ${dot(focus, 'tag')}, ${joinCode(
                     scattered.pointers.map((p) => {
-                        const member = dot(focus, `v${p.variant}`);
-                        return go`${field(p.name)}: &${p.name.includes('_') ? dot(member, `item${p.index}`) : member}`;
+                        const held = dot(focus, `v${p.variant}`);
+                        return go`${member(p.name)}: &${p.name.includes('_') ? dot(held, `item${p.index}`) : held}`;
                     }),
                     ', ',
                 )}}`;
@@ -184,7 +163,11 @@ export function closureFamily(ctx: LowerContext, fn: FunctionContext) {
             const l = layout(id),
                 input = l.fields.find((f) => f.name === 'read');
             if (input?.kind === 'pointer' && input.layout) {
-                const name = declare(input.layout, read(storage.get(view), input.layout), body);
+                const name = declare(
+                    input.layout,
+                    read(low, storage.get(view), input.layout),
+                    body,
+                );
                 const output = l.fields.find((f) => f.name === 'replacement');
                 const write =
                     output?.kind === 'pointer' && output.layout
@@ -197,7 +180,7 @@ export function closureFamily(ctx: LowerContext, fn: FunctionContext) {
                     .filter((f) => f.name.startsWith('item'))
                     .map(
                         (f, n) =>
-                            go`${field(f.name)}: ${build(storage.project(view, [n]), (f as { layout: string }).layout)}`,
+                            go`${member(f.name)}: ${build(storage.project(view, [n]), (f as { layout: string }).layout)}`,
                     ),
                 ', ',
             )}}`;
@@ -245,16 +228,13 @@ export function closureFamily(ctx: LowerContext, fn: FunctionContext) {
                         callable.entries.map((e) => {
                             const w = program.wrappers.find((w) => w.id === e.wrapper)!;
                             if (w.kind === 'invoke') {
-                                return go`, ${field(e.field)}: ${use(callableEntries.get(w.id) ?? codes.get(w.code)!)}`;
+                                return go`, ${member(e.field)}: ${use(callables.get(w.id) ?? codes.get(w.code)!)}`;
                             }
                             if (w.kind === 'adapt-lens-result') {
-                                return go`, ${field(e.field)}: ${use(String(resultAdapters.get(w.id)))}`;
+                                return go`, ${member(e.field)}: ${use(String(resultAdapters.get(w.id)))}`;
                             }
-                            if (
-                                (w.kind === 'native' || w.kind === 'host') &&
-                                nativeCodes.has(w.id)
-                            ) {
-                                return go`, ${field(e.field)}: ${use(nativeCodes.get(w.id)!)}`;
+                            if ((w.kind === 'native' || w.kind === 'host') && natives.has(w.id)) {
+                                return go`, ${member(e.field)}: ${use(natives.get(w.id)!)}`;
                             }
                             return '';
                         }),
@@ -267,7 +247,7 @@ export function closureFamily(ctx: LowerContext, fn: FunctionContext) {
                     return (
                         w.kind === 'invoke' ||
                         w.kind === 'adapt-lens-result' ||
-                        ((w.kind === 'native' || w.kind === 'host') && nativeCodes.has(w.id))
+                        ((w.kind === 'native' || w.kind === 'host') && natives.has(w.id))
                     );
                 });
                 if (!i.captures.length && !hasEntries) {
