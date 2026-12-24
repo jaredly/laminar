@@ -1,0 +1,13 @@
+type Item := {title: String, done: Bool}
+impl Item {
+    type Edit := [Replace(Item), Title(String), Done(Bool)]
+    impl Edit {
+        fn apply(edit: Edit, mut ~item: mut ~Item): Option(Edit) {
+            match edit {
+                Edit.Replace(v) -> Some(Edit.Replace(item := dup(v)))
+                Edit.Title(v) -> Some(Edit.Title(item.title := dup(v)))
+                Edit.Done(v) -> Some(Edit.Done(item.done := dup(v)))
+            }
+        }
+    }
+}

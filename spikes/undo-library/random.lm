@@ -1,0 +1,78 @@
+import Seq
+import History
+import Item
+import State
+
+fn item(title) { Item.{title: title, done: false} }
+// Pseudorandom, so every backend runs the same script.
+fn next(seed: Int): Int { (seed * 16807) % 2147483647 }
+fn roll(seed: Int, sides: Int): Int { try { (seed / 65536) % sides } catch { _ -> 0 } }
+
+fn anchor(seed: Int): Option(Int) {
+    let n = roll(seed, 6)
+    if n == 0 then None else Some(n)
+}
+fn choose(seed: Int): State.Edit {
+    let id = roll(next(seed), 5) + 1
+    let more = next(next(seed))
+    let n = roll(seed, 6)
+    if n == 0 then State.Edit.Title("t${more}") else {
+        if n == 1 then State.Edit.Items(Insert(id, anchor(more), item("i${more}"))) else {
+            if n == 2 then State.Edit.Items(Remove(id)) else {
+                if n == 3 then State.Edit.Items(Move(id, anchor(more))) else {
+                    if n == 4 then State.Edit.Items(At(id, Title("n${more}"))) else {
+                        State.Edit.Items(At(id, Done(roll(more, 2) == 0)))
+                    }
+                }
+            }
+        }
+    }
+}
+fn saved(snapshots: List((Int, State)), id: Int): Option(State) {
+    match snapshots {
+        [] -> None
+        [(key, state), ...rest] -> if key == id then Some(state) else saved(rest, id)
+    }
+}
+// Every node must always show the state it had when it was made.
+fn walk(steps: Int, seed: Int, mut ~state: mut ~State, mut ~history: mut ~History(State.Edit), snapshots: List((Int, State))): Int {
+    if steps == 0 then !history.next else {
+        let kind = roll(seed, 10)
+        let a = next(seed)
+        let b = next(a)
+        if kind < 4 then { let _ = History.commit(~state, ~history, [choose(a), choose(b)])
+         () } else {
+            if kind < 6 then { let _ = History.undo(~state, ~history)
+             () } else {
+                if kind < 7 then { let _ = History.redo(~state, ~history)
+                 () } else {
+                    if kind < 8 then { assert(History.jump(~state, ~history, roll(a, !history.next)))
+                     () } else {
+                        History.preview(~state, ~history, [choose(a), choose(b)])
+                        History.cancel(~state, ~history)
+                    }
+                }
+            }
+        }
+        let here = !history.here
+        let now = !state
+        match saved(snapshots, here) {
+            Some(expected) -> {
+                assertEqual(now, expected)
+                walk(steps - 1, next(b), ~state, ~history, snapshots)
+            }
+            None -> walk(steps - 1, next(b), ~state, ~history, [(here, now), ...snapshots])
+        }
+    }
+}
+fn play(seed: Int, steps: Int): Int {
+    let first = State.{title: "list", items: Seq.([(1, item("milk"))])}
+    let mut state = dup(first)
+    let mut history = History.empty()
+    walk(steps, seed, ~state, ~history, [(0, first)])
+}
+test "every node keeps its state" {
+    assertEqual(play(7, 120) > 15, true)
+    assertEqual(play(12345, 120) > 15, true)
+}
+try { Console.print("${play(7, 120)} ${play(12345, 120)}") } catch { _ -> Console.print("FAILED") }

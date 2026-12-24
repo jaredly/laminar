@@ -1,0 +1,236 @@
+# Undo library
+
+Status: proposed (2026-12-24), not started. This is stage 1 of the
+[umkehr-style state library note](../spikes/umkehr-state-library.md).
+
+## Outcome
+
+Two library modules, usable by any Laminar program, with no compiler changes:
+
+- **`Seq(k, a)`**: an ordered collection whose items have permanent ids and are edited by id.
+- **`History(e)`**: commit, preview, undo, redo and jump over a branching history, for any state type
+  whose edits can apply themselves.
+
+A todo example shows how an application writes its `Edit` types. A randomized test checks both
+modules on the reference evaluator, native C, Go, TypeScript and direct Wasm.
+
+**Out of scope:** `derive edit`, the `edit` expression, a UI platform, saving history, and CRDTs. Those
+are later stages in the note. The experimental `js` target is also out, because it does not support
+shared reads yet.
+
+## Evidence
+
+A working prototype is in [`spikes/undo-library/`](../../spikes/undo-library). I ran its randomized
+test, [`random.lm`](../../spikes/undo-library/random.lm), on five targets:
+
+| Target | Result |
+| --- | --- |
+| Reference, native, Go, TypeScript | Pass, with the same node counts (`31 26`) |
+| Direct Wasm | **Stops with trap 5. This is a compiler bug; see phase 4.** |
+
+I also broke the prototype in two ways: a wrong inverse for `Move`, and siblings lost on undo. The test
+catches both. Phases 1 to 3 are therefore mostly porting and finishing, not design.
+
+## Design decisions
+
+1. **The code lives in `lib/state/`.** Laminar has no package mechanism, but a relative import such as
+   `import ../../lib/state/Seq` works. `examples/` is wrong for it, because examples are illustrations
+   and are listed in the playground.
+
+2. **An edit applies itself and returns its inverse, or `None`.** The contract is one member:
+
+   ```text
+   apply :: (Edit, mut ~State) => Option(Edit)
+   ```
+
+   `None` means there was nothing to change, such as an item that no longer exists. **An `apply` that
+   returns `None` must leave the state untouched.** This replaces the `Nothing` edit in the note's
+   first prototype, which every type would have had to carry. A clause's bare `=>` also guarantees
+   that `apply` cannot throw or perform effects.
+
+3. **A batch skips edits that return `None`.** The rest still apply and undo together. If none apply,
+   `commit` returns `false` and adds nothing to the history. The alternative, all or nothing, would
+   make one stale id discard a user's whole action.
+
+4. **Positions are ids, not indices.** `Insert` and `Move` say which item to go after, where `None` means
+   first. So `Seq` has one way to refer to an item, which a CRDT layer can reuse.
+
+5. **The caller supplies ids, of any comparable type `k`.** The library has no source of randomness,
+   and a CRDT layer will want its own ids. Inserting an id that is present returns `None`.
+
+6. **The history is a tree stored from the current node outwards** (a zipper). Undo and redo then need
+   no search, and no map type, which Laminar lacks. Each edge holds one list of edits, always leading
+   away from the current node. Crossing the edge replaces it with its inverse.
+
+7. **Redo goes to the child visited last.** umkehr keeps a separate redo trail and clears it on a jump,
+   so redo does nothing afterwards. Here the children are kept in order of last visit, which gives the
+   same result after a plain undo and a useful one after a jump.
+
+8. **A preview replaces the one before it.** umkehr's previews accumulate. Replacing suits dragging,
+   where each event carries the complete value. Every other operation cancels the preview first.
+
+9. **Both types are `opaque`.** This protects unique ids and the tree's structure. `Seq` derives
+   equality. I checked that this works for generic types.
+
+10. **Changes to a `Seq`'s structure copy its list.** Editing an item with `At` happens in place. This
+    is simple, and fine for lists a person edits. A faster structure can replace it later without
+    changing the interface.
+
+## Interfaces
+
+Phases should keep these shapes. Every operation on `History` that applies edits carries
+`where [e.apply : (e, mut ~s) => Option(e)]`.
+
+```text
+type opaque Seq(k, a) := List((k, a))
+Seq.Edit(k, a, e) := [Insert(k, Option(k), a), Remove(k), Move(k, Option(k)), At(k, e)]
+
+Seq.empty    :: () => Seq(k, a)
+Seq.fromRows :: (List((k, a))) => Option(Seq(k, a))       // None if an id repeats
+Seq.rows     :: (~Seq(k, a)) => List((k, a))
+Seq.apply    :: (Edit(k, a, e), mut ~Seq(k, a)) => Option(Edit(k, a, e))
+                where [e.apply : (e, mut ~a) => Option(e)]
+```
+
+```text
+type opaque History(e) := {
+    here: Int, above: List(History.Crumb(e)), below: List(History.Branch(e)),
+    shown: List(e), next: Int,
+}
+History.Branch(e) := {id: Int, down: List(e), below: List(Branch(e))}
+History.Crumb(e)  := {id: Int, up: List(e), others: List(Branch(e))}
+
+History.empty    :: () => History(e)
+History.commit   :: (mut ~s, mut ~History(e), List(e)) => Bool     // false if nothing applied
+History.preview  :: (mut ~s, mut ~History(e), List(e)) => ()
+History.cancel   :: (mut ~s, mut ~History(e)) => ()
+History.undo     :: (mut ~s, mut ~History(e)) => Bool              // false at the root
+History.redo     :: (mut ~s, mut ~History(e)) => Bool              // false at a leaf
+History.jump     :: (mut ~s, mut ~History(e), Int) => Bool         // false for an unknown node
+History.current  :: (~History(e)) => Int
+History.canUndo  :: (~History(e)) => Bool
+History.canRedo  :: (~History(e)) => Bool
+```
+
+The root is node 0, and each commit takes the next number.
+
+**One rule for callers:** an edit computed from the current value, such as "add one to the count", must
+be computed after `cancel`. Otherwise it is based on the previewed value, which `commit` then undoes.
+Document this on `preview` and `commit`.
+
+### Things that cost time in the prototype
+
+- Keep `Seq`, `History` and the application's types in **separate files**. In one file, `edit.apply(...)`
+  depends on every member called `apply`, which makes them one recursive group and is rejected with a
+  misleading `type-mismatch`.
+- Give each recursive generic function a separate `::` signature. Inline annotations are not enough.
+- In a type's backing, write nested types in full: `List(History.Crumb(e))`.
+- A field and a member cannot share a name, so there can be no `undo` field beside `History.undo`.
+- A `match` on an owned place empties it. Refill it in every arm, including `[]`.
+- Test on TypeScript with small numbers. Default integers trap above 2^53, which rules out the usual
+  random number constants.
+
+## Phases
+
+Phases 1 to 3 go in order. Phase 4 is independent and can start at any time. Phase 5 needs phase 2.
+
+### Phase 1: `Seq` (simple)
+
+Port `spikes/undo-library/Seq.lm` to `lib/state/Seq.lm`. Make it opaque with `derive eq`, and add
+`fromRows` and `rows`. Give public members `///` comments.
+
+Put unit tests in the module itself. For each kind of edit, check the result, that applying the inverse
+restores the original, and that applying *its* inverse redoes the change. Also cover:
+
+- every case that returns `None`: an unknown id, an unknown `after`, a repeated id, moving an item after
+  itself, and an inner edit that returns `None`; the sequence must be unchanged each time;
+- removing and moving the first, middle and last item, including a move that changes nothing.
+
+**Done when** `bun run laminar test lib/state/Seq.lm --type-errors strict` passes on `reference`, `native`
+and `go`.
+
+### Phase 2: `History` (simple)
+
+Port `spikes/undo-library/History.lm` to `lib/state/History.lm`. Make it opaque, keep its helpers
+(`run`, `rise`, `descend`, `pick`, `holds`, `travel`) documented as internal, and add `current`,
+`canUndo` and `canRedo`.
+
+Test it with a tiny state defined in the test file, so that a failure points at `History` and not `Seq`:
+
+- a batch undoes and redoes as one step, in the right order when two edits touch the same field;
+- a batch with some skipped edits, and one where all are skipped;
+- commit after undo keeps the old branch reachable by `jump`;
+- redo after a jump goes to the child visited last;
+- jump to the current node, an ancestor, a descendant, a cousin and an unknown id;
+- each operation cancels an active preview, and a preview never changes the tree.
+
+**Done when** these pass on `reference`, `native` and `go`.
+
+### Phase 3: Randomized test on every backend (simple)
+
+Turn `spikes/undo-library/random.lm` into a fixture under `test/state/`, with a Bun test that runs it. The
+property is: **whenever a node is current and nothing is previewed, the state equals what it was when
+that node was created.** Keep `jump`'s result asserted. Without that, the test misses lost branches.
+
+- Print the node counts, and require identical output from every backend.
+- Follow the existing lanes: `reference` and TypeScript in the ordinary test, native and Go behind
+  `executionEnabled` in `test/backend/backends.ts`. Put Wasm in `test/wasm/`, once phase 4 has landed.
+- Keep it at about 120 steps for each of two seeds. Reference and TypeScript took about 4 seconds each
+  and native and Go about 20, including compilation, with three or four running at once.
+- Confirm that the test fails with each of these temporary changes, and record it in the commit message:
+  `Move` returning the wrong position, undo dropping sibling branches, `run` returning inverses in the
+  wrong order, and `cancel` doing nothing.
+
+**Done when** the test passes on `reference`, `ts`, `native` and `go`, and all four changes are caught.
+
+### Phase 4: Fix the direct Wasm trap (complex)
+
+[`wasm-trap.lm`](../../spikes/undo-library/wasm-trap.lm) finishes on the reference evaluator and
+TypeScript, but stops on Wasm:
+
+```sh
+bun run laminar run spikes/undo-library/wasm-trap.lm --target wasm --type-errors strict
+```
+
+Trap 5 comes from the generated copy, equality and print functions in `src/backends/wasm/lower.ts`. It
+means that a union value has a tag matching none of its type's cases. So something **wrote or reused
+memory incorrectly before that point**, and the function that traps is probably not at fault.
+
+What is known:
+
+- It happens on the first `jump` to the root after one commit, on the second pass of `walk`.
+- Removing the `assertEqual`, the copy `!state`, the lookup of the saved state, or the call to `roll`
+  (which contains a `try`) makes it go away.
+- `commit`, `undo`, `redo` and `jump` all work in short straight-line programs.
+
+These suggest, but do not show, a problem with values that live across passes of a loop, or with error
+state after a `try`. Begin by reducing the program further. Then compare it with the fixed
+[stale error bug](../done/wasm-stale-error-in-handlers.md) and the
+[reborrow flattening](../done/wasm-reborrow-flattening-plan.md) work.
+
+If this is not fixed, the library is still useful, but it must be documented as unsupported on Wasm.
+
+**Done when** the program finishes on Wasm, a small regression test that does not use this library is in
+`test/wasm/`, and phase 3's fixture passes there.
+
+### Phase 5: Todo example and documentation (simple)
+
+- Add `examples/state/` with `Item.lm`, `State.lm` and a `main.lm` that imports from `lib/state/`. It plays
+  a short scripted session on the default platform: add, rename, reorder, preview, undo, branch and
+  jump, printing the list after each step. A clickable version belongs to stage 3 of the note.
+- Check that the playground handles it. It has no module loader, so the example should either be hidden
+  by `web/example-catalog.ts` or fail with a clear message. Update `test/web-examples.test.ts`.
+- Add `docs/state-library.md`: how to write an `Edit` type, the rule about `None`, the rule about previews,
+  and the separate-files limitation. Link it from the language guide's modules section.
+- Extend the formatter test in `test/web-format.test.ts` to cover `lib/`, and give `lib/**/*.lm` an owner in
+  `test/changed.ts`, so an edit there does not select the full suite.
+- Delete `spikes/undo-library/` once phase 4's regression test exists, and update the links to it.
+
+**Done when** a test checks the example's output, and `bun run typecheck` and `bun run format:check` pass.
+
+## Risks
+
+- **Writing `Edit` types by hand is tedious.** That is expected, and the example will show how much. It is
+  the evidence for deciding on `derive edit`.
+- **The design may change once CRDTs use it.** Ids, `None` and the single `apply` were chosen with that in
+  mind, but nothing here proves they are enough.

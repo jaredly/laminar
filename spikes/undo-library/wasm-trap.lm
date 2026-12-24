@@ -1,0 +1,56 @@
+// Direct Wasm stops with trap 5 (a union tag that matches no case). It finishes on the others.
+// See docs/plans/undo-library-plan.md, phase 4.
+import Seq
+import History
+import Item
+import State
+
+fn item(title) { Item.{title: title, done: false} }
+fn next(seed: Int): Int { (seed * 16807) % 2147483647 }
+fn roll(seed: Int, sides: Int): Int { try { (seed / 65536) % sides } catch { _ -> 0 } }
+
+fn saved(snapshots: List((Int, State)), id: Int): Option(State) {
+    match snapshots {
+        [] -> None
+        [(key, state), ...rest] -> if key == id then Some(state) else saved(rest, id)
+    }
+}
+fn walk(steps: Int, seed: Int, mut ~state: mut ~State, mut ~history: mut ~History(State.Edit), snapshots: List((Int, State))): Int {
+    if steps == 0 then !history.next else {
+        let kind = roll(seed, 10)
+        Console.print("${steps} kind ${kind}")
+        let a = next(seed)
+        let b = next(a)
+        if kind < 4 then { let _ = History.commit(~state, ~history, [State.Edit.Title("x")])
+         () } else {
+            if kind < 6 then { ()
+             () } else {
+                if kind < 7 then { ()
+                 () } else {
+                    if kind < 8 then { let _ = History.jump(~state, ~history, 0)
+                     () } else {
+                        ()
+                    }
+                }
+            }
+        }
+        Console.print("did")
+        let here = !history.here
+        let now = !state
+        Console.print("copied")
+        match saved(snapshots, here) {
+            Some(expected) -> {
+                assertEqual(now, expected)
+                walk(steps - 1, next(b), ~state, ~history, snapshots)
+            }
+            None -> walk(steps - 1, next(b), ~state, ~history, snapshots)
+        }
+    }
+}
+fn play(seed: Int, steps: Int): Int {
+    let first = State.{title: "list", items: Seq.([(1, item("milk"))])}
+    let mut state = dup(first)
+    let mut history = History.empty()
+    walk(steps, seed, ~state, ~history, [(0, first)])
+}
+try { Console.print("${play(7, 5)}") } catch { _ -> Console.print("FAILED") }
