@@ -81,11 +81,11 @@ passes disabled. Regenerate affected snapshots and checked-in emitted examples b
 **Result.** Done, in `src/optimized-ir/last-use.ts`, with passes enabled. For the list program
 (`build` then `sum`):
 
-| | Before | After |
-| --- | ---: | ---: |
+|                                                        |                    Before |                     After |
+| ------------------------------------------------------ | ------------------------: | ------------------------: |
 | Wasm memory at 250 / 500 / 1,000 / 2,000 elements, MiB | 3.0 / 11.8 / 46.3 / 184.2 | 0.13 / 0.25 / 0.50 / 1.00 |
-| C, 200,000 elements | SIGSEGV | runs in constant stack |
-| C at `-O2`, 2,000 rounds of 20,000 elements | 1.3 s | 0.54 s |
+| C, 200,000 elements                                    |                   SIGSEGV |    runs in constant stack |
+| C at `-O2`, 2,000 rounds of 20,000 elements            |                     1.3 s |                    0.54 s |
 
 Go emits the same text as before for this program: it never counted references, so its loop already fired.
 
@@ -135,14 +135,14 @@ allowed yet**, because of a bug in that backend (below).
   cannot be the move. If its value is only used after the last lens has ended, the read is delayed until just
   before that use. Without this, Wasm still copied the vector at each step.
 
-| Program | Before | After |
-| --- | ---: | ---: |
-| C, `sum(v, i + 1, acc + v[i])` over 100,000 elements | SIGSEGV | loop |
-| C `-O2`, the same, 5,000 rounds of 10,000 | 1,373 ms | 878 ms |
-| C, list walk with a dead `List` parameter, 100,000 elements | SIGSEGV | loop |
-| C `-O2`, the same, 1,000 rounds of 10,000 | 337 ms | 186 ms |
-| Wasm memory, the vector loop at 500 / 1,000 elements, MiB | 1.44 / 4.75 | 0.50 / 0.94 |
-| Wasm memory, the vector loop at 2,000 / 4,000 elements, MiB | traps | 1.81 / 3.56 |
+| Program                                                     |      Before |       After |
+| ----------------------------------------------------------- | ----------: | ----------: |
+| C, `sum(v, i + 1, acc + v[i])` over 100,000 elements        |     SIGSEGV |        loop |
+| C `-O2`, the same, 5,000 rounds of 10,000                   |    1,373 ms |      878 ms |
+| C, list walk with a dead `List` parameter, 100,000 elements |     SIGSEGV |        loop |
+| C `-O2`, the same, 1,000 rounds of 10,000                   |      337 ms |      186 ms |
+| Wasm memory, the vector loop at 500 / 1,000 elements, MiB   | 1.44 / 4.75 | 0.50 / 0.94 |
+| Wasm memory, the vector loop at 2,000 / 4,000 elements, MiB |       traps | 1.81 / 3.56 |
 
 Times are single samples on a shared machine. The emitted C and Wasm of the eight workloads tried in
 `bench/algorithms/` did not change: they pass `mut ~` lenses, which this does not touch.
@@ -192,13 +192,13 @@ verified after `freezeTree`, so the backend's check is answered from memory.
 
 Full verifications for `examples/unions.lm` to Wasm (`LAMINAR_VERIFY_IR=1`, second compile in a process):
 
-| Verifier | Before | After |
-| --- | ---: | ---: |
-| typed | 14 | 8 |
-| optimized | 3 | 1 |
-| representations | 4 | 2 |
-| concrete | 2 | 1 |
-| total | 23 | 12 |
+| Verifier        | Before | After |
+| --------------- | -----: | ----: |
+| typed           |     14 |     8 |
+| optimized       |      3 |     1 |
+| representations |      4 |     2 |
+| concrete        |      2 |     1 |
+| total           |     23 |    12 |
 
 Compile time was 256 ms before (one sample) and 227–343 ms after (three samples) on the shared machine. The
 timing difference is within noise, so the count is the result. The review measured 15 typed calls; the same
@@ -235,9 +235,9 @@ test would otherwise measure zero hashing for the verify stage, not the verifier
   session per run gives the cost of a first check, with its elaborations. One shared session gives the cost
   of a repeat check, with its elaborations.
 
-| `draw.lm` playground check | Before (cached, first run dropped) | After: fresh session | After: shared session |
-| --- | ---: | ---: | ---: |
-| median ms | 258 (samples 209–289) | 2152 and 2914 in two runs (164 elaborations) | 261 (0 elaborations) |
+| `draw.lm` playground check | Before (cached, first run dropped) |                         After: fresh session | After: shared session |
+| -------------------------- | ---------------------------------: | -------------------------------------------: | --------------------: |
+| median ms                  |              258 (samples 209–289) | 2152 and 2914 in two runs (164 elaborations) |  261 (0 elaborations) |
 
 The fresh-session figure varies a lot on the shared machine, so both runs are shown.
 
@@ -273,12 +273,12 @@ contract, or update every boundary that constructs one. Handle an operand that a
 **Result.** Done, in `src/backends/c/strings.ts`. `go(n, "")` with
 `fn go(n, s) {if n == 0 then s else go(n - 1, "${s}x")}`, passes on, `clang -O2`, best of 5:
 
-| Appends | Before | After |
-| ---: | ---: | ---: |
-| 16,000 | 2.76 ms | 0.07 ms |
-| 32,000 | 14.7 ms | 0.13 ms |
-| 64,000 | 98.8 ms | 0.29 ms |
-| 1,000,000 | not measured | 5.0 ms |
+|   Appends |       Before |   After |
+| --------: | -----------: | ------: |
+|    16,000 |      2.76 ms | 0.07 ms |
+|    32,000 |      14.7 ms | 0.13 ms |
+|    64,000 |      98.8 ms | 0.29 ms |
+| 1,000,000 | not measured |  5.0 ms |
 
 - **The string struct does not change.** The heap header is two words, to keep the payload aligned, and only
   the first held anything. A string's capacity goes in the second, so no string grows by a byte. No host
@@ -292,7 +292,7 @@ contract, or update every boundary that constructs one. Handle an operand that a
 - **It needs the optimizer passes**, which the CLI now runs by default. Without them the caller still holds a
   reference to the string, so the append copies it and stays quadratic (63 ms at 16,000, 933 ms at 64,000).
 
-## Phase 8 — Append without copying in Go (complex) [item 12]
+## Phase 8 — Append without copying in Go (complex) [item 12] — complete
 
 A Go string is an immutable view of bytes, so bytes past its end can be filled without anyone seeing. Add
 a runtime `appendString` that keeps the most recent append buffer. If the left operand is exactly that
@@ -302,7 +302,27 @@ Run the tests under the race detector.
 
 **Accept when** growth is linear, as for phase 7.
 
-**Result.** _Pending._
+**Result.** Done, in `src/backends/go/strings.ts`. The loop is phase 7's `go(n, "")`; the others append to two
+or five strings in turn. Best of 5:
+
+| Appends | One, before | One, after | Two, before | Two, after | Five, before | Five, after |
+| ------: | ----------: | ---------: | ----------: | ---------: | -----------: | ----------: |
+|  16,000 |     37.9 ms |    0.46 ms |     82.4 ms |    0.72 ms |       207 ms |      227 ms |
+|  32,000 |      147 ms |    1.06 ms |      308 ms |    1.97 ms |       735 ms |      795 ms |
+|  64,000 |      564 ms |    2.41 ms |    1,145 ms |    3.10 ms |     3,198 ms |    3,333 ms |
+
+At 64,000, one string allocates 0.7 MB instead of 2.2 GB.
+
+- **`"${s}x"` calls `appendString1(s, "x")`**, which Go inlines. Under 256 bytes it is a plain `+`: 2,000,000
+  rounds of short interpolations take 96 ms, against 98 ms before. A longer string goes to `extendString`.
+  An interpolation that does not start with a string is unchanged.
+- **Four buffers, not one.** A single buffer would thrash on two loops in turn. The one used longest ago is
+  replaced. Five or more strings in turn never find theirs, and cost what they did before (the last column).
+- **A miss copies to the exact size.** A buffer doubles only when its text is appended to again. A long string
+  that is appended to repeatedly can therefore hold up to about twice its text in spare room.
+- **A `sync.Pool` holds the buffers, not one atomic pointer.** Taking them is just as exclusive, but tasks on
+  different processors keep their own, and the garbage collector drops idle ones, so nothing is kept for good.
+- Tests vet the program and run four tasks that append to one shared string under the race detector.
 
 ## Phases 9–11 — Wasm boxing (not in this plan) [item 9]
 
