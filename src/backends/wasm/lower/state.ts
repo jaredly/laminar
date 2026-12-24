@@ -34,7 +34,7 @@ import { disposer } from './values.ts';
  * address 8.
  */
 export type BoxedValue = { readonly kind: 'boxed'; readonly layout: string; readonly pointer: I };
-export type LensValue = { readonly kind: 'lens'; readonly pointer: I };
+export type LensValue = { readonly kind: 'lens'; readonly pointer: I; readonly noFinish?: boolean };
 export type ScalarValue = {
     readonly kind: 'scalar';
     readonly layout: string;
@@ -49,7 +49,8 @@ export const boxedValue = (layout: string, pointer: I): BoxedValue => ({
     layout,
     pointer,
 });
-export const lensValue = (pointer: I): LensValue => ({ kind: 'lens', pointer });
+export const lensValue = (pointer: I, noFinish = false): LensValue =>
+    noFinish ? { kind: 'lens', pointer, noFinish: true } : { kind: 'lens', pointer };
 export const scalarValue = (layout: string, type: ValueType, value: I): ScalarValue => ({
     kind: 'scalar',
     layout,
@@ -188,7 +189,7 @@ export function saveValue(f: FunctionState, value: LoweredValue): LoweredValue {
         case 'boxed':
             return boxedValue(value.layout, f.b.save(value.pointer));
         case 'lens':
-            return lensValue(f.b.save(value.pointer));
+            return lensValue(f.b.save(value.pointer), value.noFinish);
         case 'unit':
             return unitValue(f.b.save(value.pointer));
         case 'scalar':
@@ -221,6 +222,18 @@ export type TailLoop = {
     readonly call: string;
 };
 
+/** A proven direct location: the slot address of an element reference in a vector buffer. */
+export type DirectAccess = { readonly layout: string; readonly address: I };
+
+/** A checked index producer that is lowered to a direct slot address instead of a lens. */
+export type DirectIndexPlan = {
+    readonly index: string;
+    readonly parent: string;
+    readonly adapters: readonly string[];
+    readonly elementLayout: string;
+    readonly vectorLayout: string;
+};
+
 /** A bound place kept in a typed Wasm local instead of a place cell and lens. */
 export type ScalarPlace = {
     readonly layout: string;
@@ -246,8 +259,17 @@ export class FunctionState {
     scalarPlaces = new Map<string, ScalarPlace>();
     /** Scalar loop parameters that the self-tail jump updates directly. */
     readonly loopScalarPlaces = new Set<string>();
-    /** Definitions omitted because they only feed a rewritten self tail call. */
+    /** Definitions omitted because they only feed a rewritten self tail call or direct call. */
     skipInstructions: ReadonlySet<string> = new Set();
+    /** Checked accesses proven to lower directly without element or projection descriptors. */
+    directIndex: ReadonlyMap<string, DirectIndexPlan> = new Map();
+    elidedAcquires: ReadonlySet<string> = new Set();
+    unstablePlaces: ReadonlySet<string> = new Set();
+    /** False inside a deferred restoration callback, which keeps the generic path. */
+    allowDirect = true;
+    directValues = new Map<string, DirectAccess>();
+    directPlaces = new Map<string, DirectAccess>();
+    directLoans = new Map<string, DirectAccess>();
     /** The layout of each value, and of what each place holds now. */
     readonly types: Map<string, string>;
     placeTypes: Map<string, string>;
@@ -271,6 +293,7 @@ export class FunctionState {
         if (outer) {
             this.scalarCandidates = outer.scalarCandidates;
             this.scalarPlaceLayouts = outer.scalarPlaceLayouts;
+            this.allowDirect = false;
         }
     }
 
@@ -493,11 +516,12 @@ export function clean(f: FunctionState, cleanup: readonly (Cleanup | UnwindStep)
     const { low, b } = f;
     for (const c of cleanup) {
         if (c.kind === 'release') {
+            if (f.directLoans.has(c.loan)) continue;
             const lens = f.loans.get(c.loan);
-            if (lens) b.finish(lens.pointer);
+            if (lens && !lens.noFinish) b.finish(lens.pointer);
         } else if (c.kind === 'end') {
             const lens = f.places.get(c.slot.place);
-            if (lens) b.finish(lens.pointer);
+            if (lens && !lens.noFinish) b.finish(lens.pointer);
         } else if (c.kind === 'drop-place') {
             if (c.slot.path.length === 0 && f.scalarPlaceLayouts.has(c.slot.place)) continue;
             const lens = ref(f, c.slot),
@@ -513,8 +537,12 @@ export function clean(f: FunctionState, cleanup: readonly (Cleanup | UnwindStep)
             );
             b.emit(drop(call('lens_set', lens.pointer, unit)));
         } else if (c.kind === 'discard') {
-            if (f.lensValues.has(c.value)) b.finish(lensPointer(value(f, c.value), 'discard lens'));
-            else if (f.types.has(c.value)) {
+            if (f.directValues.has(c.value)) continue;
+            if (f.lensValues.has(c.value)) {
+                const lens = lensPointer(value(f, c.value), 'discard lens');
+                const held = value(f, c.value);
+                if (held.kind !== 'lens' || !held.noFinish) b.finish(lens);
+            } else if (f.types.has(c.value)) {
                 const held = value(f, c.value);
                 // A scalar's logical disposer is a no-op; discarding it needs no box.
                 if (held.kind === 'scalar') continue;

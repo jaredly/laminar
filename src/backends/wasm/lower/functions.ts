@@ -7,6 +7,7 @@ import {
 } from '@/src/concrete-ir/concrete-ir.ts';
 import { drop, global, load } from '../runtime.ts';
 import { call, func, get, i32, iff, ins, set, type Instruction as I } from '../syntax.ts';
+import { analyzeDirectAccess } from './access.ts';
 import { Builder } from './builder.ts';
 import { lowerBlock } from './instructions.ts';
 import {
@@ -62,8 +63,14 @@ function lowerCode(low: WasmLowering, c: ConcreteCode, constant: boolean): void 
     const scalarPlaces = eligibleScalarPlaces(low, c);
     f.scalarCandidates = scalarPlaces;
     f.scalarPlaceLayouts = scalarPlaces;
+    const access = analyzeDirectAccess(low, c);
+    f.directIndex = access.directIndex;
+    f.elidedAcquires = access.elidedAcquires;
+    f.unstablePlaces = access.unstablePlaces;
     const selfCall = tailSelfCall(low, c);
-    if (selfCall !== undefined) f.skipInstructions = skippedTailCallees(c, selfCall);
+    const skipped = new Set<string>(access.skipDefinitions);
+    if (selfCall !== undefined) for (const id of skippedTailCallees(c, selfCall)) skipped.add(id);
+    if (skipped.size) f.skipInstructions = skipped;
     let tailParameters: TailParameter[] | undefined;
     if (selfCall === undefined) bindParameters(f, c);
     else tailParameters = prepareTailParameters(f, c);

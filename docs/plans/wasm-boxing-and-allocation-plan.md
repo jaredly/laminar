@@ -148,6 +148,8 @@ errors agree with the evaluator and the previous backend.
 
 ## Phase 4 — Resolve short-lived accesses directly
 
+**Status: complete.**
+
 Introduce a Wasm-local analysis of producer and consumer relationships.
 Include normal uses, cleanup edges and exceptional paths. Reuse the
 existing concrete layouts. Keep the analysis conservative when a location

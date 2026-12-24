@@ -335,6 +335,20 @@ updates separate typed loop locals from staged next operands, boxing the result 
 boundary. Deferred restoration environments snapshot only the raw scalars their cleanup names.
 The boxed ABI, table and indirect-call signatures are unchanged.
 
+Short-lived accesses are resolved directly when the Wasm-local analysis proves their complete
+lifetime. A checked `[]` followed by an immediate scalar read or static tuple projection loads
+the reference from the existing vector buffer without constructing an element or projection
+descriptor; it keeps the original i64 unsigned bounds comparison (including negative indices)
+and the same `IndexOutOfBounds` payload. A scalar element assignment replaces the slot
+reference rather than mutating a possibly shared scalar box, and `Vector.swapElements` checks
+both indices before exchanging two scalar references; equal indices leave the vector unchanged.
+`Vector.size` reads the length directly and boxes only when the result reaches a boxed edge.
+Small readers that project one scalar from a known lens are inlined at direct call sites with
+their argument layout and completion order preserved. Temporary transparent borrows whose
+finish is a no-op are elided, while computed lenses, deferred restoration, changing layouts,
+aggregate reconstruction, opaque owners, indirect calls and escaping uses retain the generic
+lens path. Explicit cleanup and restoration still run exactly once.
+
 Every concrete function takes an environment reference followed by boxed arguments and
 returns one boxed reference. Indirect calls use a `funcref` table; slot zero is null. Core
 Wasm signatures distinguish arity, while verified concrete IR retains the full layout

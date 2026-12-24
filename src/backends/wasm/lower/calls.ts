@@ -1,13 +1,13 @@
 import type { ConcreteInstruction } from '@/src/concrete-ir/concrete-ir.ts';
-import { global, globalSet, load } from '../runtime.ts';
+import { load } from '../runtime.ts';
 import { call, f64, i32, i64, iff, ins, set, type Instruction as I } from '../syntax.ts';
 import { layout, raise, scalarKind, scalarType, table, unit, unsupported } from './module.ts';
 import { resolveRawNative, type RawNativeCall } from './natives.ts';
+import { lowerDirectCall } from './direct.ts';
+import { emitFailure, failureEdge, finishAll } from './failure.ts';
 import {
     boxedPointer,
-    clean,
     defer,
-    lensOf,
     lensValue,
     pointerWord,
     readScalar,
@@ -27,6 +27,8 @@ type NativeInstruction = Extract<CallInstruction, { op: 'native' }>;
 
 export function lowerCall(f: FunctionState, i: CallInstruction): LoweredValue {
     if (i.detached) return unsupported('Detached tasks');
+    const direct = lowerDirectCall(f, i);
+    if (direct) return direct;
     if (i.op === 'native') {
         const raw = lowerNativeInstruction(f, i);
         if (raw) return raw;
@@ -157,31 +159,4 @@ function callWrapper(f: FunctionState, i: DirectCall, args: I[]): I {
     const wrapper = f.low.wrapperDefinitions.get(i.wrapper)!;
     const env = i.op === 'invoke' ? member(f, i.callee, 'environment') : i32(0);
     return call(f.low.wrappers.get(wrapper.id)!, env, ...args);
-}
-
-/** The branch taken when the call left an error: unwind, then trap or go to the handler. */
-function failureEdge(f: FunctionState, i: CallInstruction, adapters: string[]): void {
-    const failure = f.b.into(() => emitFailure(f, i, adapters));
-    f.b.emit(iff(global('error'), failure));
-}
-
-/**
- * Runs the error edge after the pending error is set in the `error` global: ends call adapters,
- * runs the unwind cleanups with the error cleared, restores it, then traps or branches to the
- * nearest handler, exactly as after a boxed wrapper call.
- */
-function emitFailure(f: FunctionState, i: CallInstruction, adapters: string[]): void {
-    const { b } = f;
-    // Cleanups are user code, so none may run with this error pending.
-    const pending = b.save(global('error'));
-    b.emit(globalSet('error', i32(0)));
-    finishAll(f, adapters);
-    clean(f, i.unwind ?? []);
-    b.emit(globalSet('error', pending));
-    if (i.uncaught) b.trap(4);
-    else b.emit(ins('br', [], f.handler));
-}
-
-function finishAll(f: FunctionState, lenses: string[]): void {
-    for (const id of lenses) f.b.finish(lensOf(value(f, id), 'call adapter').pointer);
 }

@@ -981,7 +981,7 @@ const prepareWorkload = (workload: Workload): { source: string; prepared: Prepar
     }
 };
 
-const measureWorkload = (definition: WorkloadCase): WorkloadMeasurement => {
+export const measureWorkload = (definition: WorkloadCase): WorkloadMeasurement => {
     const fixture = fixtureById(definition.fixtureId);
     if (fixture.workload !== definition.workload)
         throw Error(`${definition.fixtureId} is ${fixture.workload}, not ${definition.workload}`);

@@ -3,6 +3,7 @@ import { drop } from '../runtime.ts';
 import { call, get, i32, type Instruction as I } from '../syntax.ts';
 import { lowerCase, lowerThrow, lowerTry } from './branches.ts';
 import { lowerCall } from './calls.ts';
+import { directScalarRead, directSwapToken } from './direct.ts';
 import { layout, literal, literalScalar, table, tag, text, unit, unsupported } from './module.ts';
 import { bindLowered, endpoint } from './patterns.ts';
 import {
@@ -13,7 +14,6 @@ import {
     defer,
     dropPointer,
     lensOf,
-    lensPointer,
     lensValue,
     pointerWord,
     ref,
@@ -69,6 +69,15 @@ export function lowerBlock(f: FunctionState, block: ConcreteBlock): LoweredValue
 
 function lowerBorrow(f: FunctionState, i: Of<'borrow'>): void {
     const loan = f.low.loans.get(i.loan) ?? unsupported('Missing loan');
+    const direct = f.directValues.get(i.lens);
+    if (direct) {
+        if (loan.owners) {
+            f.directPlaces.set(loan.place, direct);
+            f.placeTypes.set(loan.place, endpoint(f.low, f.types.get(i.lens)!));
+        }
+        f.directLoans.set(i.loan, direct);
+        return;
+    }
     const lens = lensOf(value(f, i.lens), 'borrow lens');
     if (loan.owners) {
         f.places.set(loan.place, lens);
@@ -123,6 +132,8 @@ function lowerInstruction(f: FunctionState, i: ValueInstruction): LoweredValue {
                 const place = f.scalarPlaces.get(i.slot.place);
                 if (place) return scalarValue(place.layout, place.type, get(place.local));
             }
+            const direct = directScalarRead(f, i);
+            if (direct) return direct;
             const slot = ref(f, i.slot);
             return valueFromPointer(
                 f.low,
@@ -130,14 +141,22 @@ function lowerInstruction(f: FunctionState, i: ValueInstruction): LoweredValue {
                 call(clone(f.low, i.out.layout), call('lens_get', slot.pointer)),
             );
         }
-        case 'acquire':
+        case 'acquire': {
+            if (f.allowDirect && f.elidedAcquires.has(i.out.id) && i.slot.path.length === 0) {
+                const base = f.places.get(i.slot.place);
+                if (base) return lensValue(base.pointer, true);
+            }
             return valueFromPointer(f.low, i.out, f.b.reborrow(ref(f, i.slot).pointer));
+        }
         case 'lens-tuple':
             return valueFromPointer(f.low, i.out, lensTuple(f, i.items));
         case 'lens-construct':
             return valueFromPointer(f.low, i.out, lowerLensConstruct(f, i));
-        case 'swap':
+        case 'swap': {
+            const direct = directSwapToken(f, i);
+            if (direct) return direct;
             return valueFromPointer(f.low, i.out, lowerSwap(f, i));
+        }
         case 'give':
             return lowerGive(f, i);
         case 'scope': {
@@ -226,10 +245,10 @@ function lowerLensConstruct(f: FunctionState, i: Of<'lens-construct'>): I {
 
 function lowerSwap(f: FunctionState, i: Of<'swap'>): I {
     const { b } = f;
-    const lens = lensPointer(value(f, i.lens), 'swap lens');
-    const result = b.save(call('lens_get', lens));
-    b.emit(drop(call('lens_set', lens, pointerWord(f, value(f, i.value), 'swap value'))));
-    b.finish(lens);
+    const lens = lensOf(value(f, i.lens), 'swap lens');
+    const result = b.save(call('lens_get', lens.pointer));
+    b.emit(drop(call('lens_set', lens.pointer, pointerWord(f, value(f, i.value), 'swap value'))));
+    if (!lens.noFinish) b.finish(lens.pointer);
     return result;
 }
 
