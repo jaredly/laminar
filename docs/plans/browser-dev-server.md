@@ -199,7 +199,7 @@ diagnostics, and keeps the last good build.
 - Tests: the served module graph, a cross-origin socket refused, an unknown path refused, and one
   Chromium test (`test/browser/chromium.ts`): open the counter, click, edit, see the new text.
 
-### 4. The swap key (complex)
+### 4. The swap key (complex) — done
 
 - `src/dev/swap-key.ts`: a pure function of a `ValidatedBoundary` and its generated files, as defined
   above. Walk nominal types through the program's constructor imports (`nominalCase` in

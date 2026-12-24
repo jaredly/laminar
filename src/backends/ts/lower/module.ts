@@ -140,7 +140,13 @@ export type TsOptions = {
     optimizationMemo?: OptimizationMemo;
 };
 
-export type TsLowered = { code: string; castCount: number; optimized: OptimizedProgram };
+export type TsLowered = {
+    code: string;
+    castCount: number;
+    /** Whether every function returns a run for a scheduler, as `TsOptions.suspending` says. */
+    suspending: boolean;
+    optimized: OptimizedProgram;
+};
 
 /** An export that the module publishes, with the definition it wraps. */
 export type ExportedUnit = { readonly spec: TsExport; readonly unit: IRUnit };
