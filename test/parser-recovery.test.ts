@@ -130,6 +130,104 @@ test('two bad match/catch arms are diagnosed independently, preserving valid lat
     }
 });
 
+test('a match prefix retains the local type and qualified tag spans in semicolon-separated arms', () => {
+    const text = 'match value Decision.{ Accept -> 1; Decision.Reject(_) -> 2 }';
+    const report = parseSource(text);
+    expect(report.diagnostics).toEqual([]);
+    expect(report.items[0]).toMatchObject({
+        kind: 'valid',
+        value: {
+            type: 'case',
+            value: { type: 'id', text: 'value' },
+            matchType: {
+                type: 'id',
+                text: 'Decision',
+                loc: text.indexOf('Decision'),
+                end: text.indexOf('.{'),
+            },
+            cases: [
+                { pat: { type: 'constructor', name: 'Accept' } },
+                {
+                    pat: {
+                        type: 'constructor',
+                        name: 'Reject',
+                        of: { text: 'Decision' },
+                        tagAt: { loc: text.indexOf('Reject'), end: text.indexOf('(_)') },
+                    },
+                },
+            ],
+        },
+    });
+});
+
+test('a dotted match prefix follows a member call and takes newline-separated arms', () => {
+    const text = 'match app.box.get() Api.V1.Decision.{\nAccept -> 1\nReject(_) -> 2\n}';
+    const report = parseSource(text);
+    expect(report.diagnostics).toEqual([]);
+    expect(report.items[0]).toMatchObject({
+        kind: 'valid',
+        value: {
+            type: 'case',
+            value: {
+                type: 'apply',
+                fn: { type: 'field', name: 'get', target: { type: 'field', name: 'box' } },
+            },
+            matchType: {
+                type: 'id',
+                text: 'Api.V1.Decision',
+                loc: text.indexOf('Api'),
+                end: text.indexOf('.{'),
+            },
+            cases: [{ pat: { name: 'Accept' } }, { pat: { name: 'Reject' } }],
+        },
+    });
+});
+
+test('a prefixed lens-valued match can borrow a field as its scrutinee', () => {
+    const report = parseSource('(match ~r.tag Choice.{ A -> left; B -> right }) := 2');
+    expect(report.diagnostics).toEqual([]);
+    expect(report.items[0]).toMatchObject({
+        kind: 'valid',
+        value: {
+            type: 'assign',
+            lens: {
+                type: 'case',
+                value: { type: 'lens', lens: { type: 'field', name: 'tag' } },
+                matchType: { text: 'Choice' },
+                cases: [{ body: { text: 'left' } }, { body: { text: 'right' } }],
+            },
+        },
+    });
+});
+
+test('a record wrapper still parses inside and outside a prefixed match header', () => {
+    const report = parseSource('Point.{ x: 3 }\nmatch Point.{ x: 3 } Choice.{ _ -> 1 }');
+    expect(report.diagnostics).toEqual([]);
+    const wrappedPoint = {
+        type: 'constructor',
+        name: 'Point',
+        wrapper: true,
+        args: [{ type: 'record', fields: [{ name: 'x' }] }],
+    };
+    expect(report.items).toMatchObject([
+        { kind: 'valid', value: wrappedPoint },
+        {
+            kind: 'valid',
+            value: { type: 'case', value: wrappedPoint, matchType: { text: 'Choice' } },
+        },
+    ]);
+});
+
+test('an unfinished match prefix is rejected without losing the following item', () => {
+    const header = 'match value Api.Decision.';
+    const report = parseSource(header + '\nfn later() { 1 }');
+    expect(report.complete).toBe(true);
+    expect(report.items.map((item) => item.kind)).toEqual(['invalid', 'valid']);
+    expect(report.diagnostics).toMatchObject([
+        { stage: 'parse', primary: { span: { start: header.length - 1, end: header.length } } },
+    ]);
+});
+
 test('diagnostic caps, reader work limits and item limits remain explicit', () => {
     const text = Array.from({ length: 30 }, () => 'fn f() { let x 2 }').join('\n');
     const report = parseSource(text);

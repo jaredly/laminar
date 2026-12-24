@@ -169,8 +169,8 @@ Pat {
     re"^[0-9]+$" -> ({type: "number", value: +(node as Id).text, int: (node as Id).text, loc: node.loc})
     re"^0x[0-9a-fA-F]+$" -> ({type: "number", value: Number((node as Id).text), int: String(BigInt((node as Id).text)), loc: node.loc})
     name:re"^[A-Z]" -> ({type: "constructor", name: name.text, args: [], loc: node.loc})
-    @constructor_pattern ["" of:re"^[A-Z]" "." name:re"^[A-Z]"] -> ({type: "constructor", name: name.text, of: {type: "id", text: of.text, loc: of.loc} as Id, args: [], loc: node.loc})
-    @constructor_pattern ["" of:re"^[A-Z]" "." name:re"^[A-Z]" ["(," ...args:Pat]] -> ({type: "constructor", name: name.text, of: {type: "id", text: of.text, loc: of.loc} as Id, args, loc: node.loc})
+    @constructor_pattern ["" of:re"^[A-Z]" "." name:re"^[A-Z]"] -> ({type: "constructor", name: name.text, of: {type: "id", text: of.text, loc: of.loc} as Id, args: [], loc: node.loc, tagAt: {loc: name.loc, ...endOf(name)}})
+    @constructor_pattern ["" of:re"^[A-Z]" "." name:re"^[A-Z]" ["(," ...args:Pat]] -> ({type: "constructor", name: name.text, of: {type: "id", text: of.text, loc: of.loc} as Id, args, loc: node.loc, tagAt: {loc: name.loc, ...endOf(name)}})
     @wrapper_pattern ["" of:re"^[A-Z]" "." ["(," ...args:Pat]] -> wrapped(of, args, node.loc)
     ["" of:re"^[A-Z]" "." ["("]] -> wrapped(of, [], node.loc)
     @wrapper_pattern ["" of:re"^[A-Z]" "." ["{," ...fields:PatField]] -> wrapped(of, [precord(fields, node.loc)], node.loc)
@@ -208,7 +208,11 @@ PatPart {
 
 // The rest of a dotted type name, as in `...G.R`.
 PathPart {
-    ["" "." name:re"^[A-Z]"] -> name
+    ["" "." name:NominalTypeSegment] -> name
+}
+
+NominalTypeSegment:Id {
+    @type_identifier name:re"^[A-Z]" -> name
 }
 
 // What may follow the first two names of a dotted type. The right of a `/` is read from the
@@ -443,6 +447,7 @@ Lens {
     @block ["{\n" value:Term ...body:*Lens] -> ({type: "let", pat: {type: "drop", loc:node.loc}, value, body, loc: node.loc})
     @match_expression [" " "match" value:Term ["{\n" ...cases:LensCase]] -> ({type: "case", value, cases,loc:node.loc})
     @match_expression [" " "match" value:Term ["{;" ...cases:LensCase]] -> ({type: "case", value, cases,loc:node.loc})
+    @match_expression [" " "match" value:Term prefix:LensPrefixedMatch] -> ({type: "case", value, matchType: dottedName(prefix.names), cases: prefix.cases, loc: node.loc})
 }
 
 // `r.x` lexes flat, as `r`, `.`, `x`, so the dot and the name arrive as separate suffixes.
@@ -586,7 +591,7 @@ function dottedPat(first: Id, second: Id, parts: PatPart[], loc: number): Pat {
     if (at + (last ? 1 : 0) < parts.length) fault("this cannot follow a pattern", parts[at + 1])
     if (last?.kind === "wraps") return wrapped(dottedName(names), last.args, loc)
     const name = names.pop()!
-    return {type: "constructor", name: name.text, of: dottedName(names), args: last?.kind === "args" ? last.args : [], loc}
+    return {type: "constructor", name: name.text, of: dottedName(names), args: last?.kind === "args" ? last.args : [], loc, tagAt: {loc: name.loc, ...endOf(name)}}
 }
 
 // A dotted lens with parentheses: a case of lenses, what wraps one, or a call of a member.
@@ -667,6 +672,7 @@ Linear {
     @string ["\"" head:chars ...interp:**LinearInterp] -> ({type: "string", head: head.text, interp,loc:node.loc})
     @match_expression [" " "match" value:Term ["{\n" ...cases:LinearCase]] -> ({type: "case", value, cases,loc:node.loc})
     @match_expression [" " "match" value:Term ["{;" ...cases:LinearCase]] -> ({type: "case", value, cases,loc:node.loc})
+    @match_expression [" " "match" value:Term prefix:LinearPrefixedMatch] -> ({type: "case", value, matchType: dottedName(prefix.names), cases: prefix.cases, loc: node.loc})
     @try_expression [" " "try" body:Linear "catch" cases:CatchArms] -> ({type: "try", body, cases, loc: node.loc})
     @throw_expression [" " "throw" ...value:*Linear] -> ({type: "throw", value, loc: node.loc})
 
@@ -820,6 +826,20 @@ FnArg @layout(value) {
     [" " [":" pat:Pat ["(," ...args:Type]] ["" "=" needs:Needs ">"] ...body:*Type] -> ({pat, typ: {type: "fn", args, needs, body} as Type})
     [" " "mut" [":" pat:Pat ["(," ...args:Type]] "=>" ...body:*Type] -> ({pat, typ: {type: "fn", args, body} as Type, mut: true})
     [" " "mut" [":" pat:Pat ["(," ...args:Type]] ["" "=" needs:Needs ">"] ...body:*Type] -> ({pat, typ: {type: "fn", args, needs, body} as Type, mut: true})
+}
+
+// The tight sequence `G.R.{ ... }` includes the block, so each name passes what
+// follows its dot to the same rule until the arm block is reached.
+LinearPrefixedMatch:{names:Id[],cases:LinearCase[]} {
+    ["" name:NominalTypeSegment "." ["{\n" ...cases:LinearCase]] -> ({names: [name], cases})
+    ["" name:NominalTypeSegment "." ["{;" ...cases:LinearCase]] -> ({names: [name], cases})
+    ["" name:NominalTypeSegment "." ...tail:*LinearPrefixedMatch] -> ({names: [name, ...tail.names], cases: tail.cases})
+}
+
+LensPrefixedMatch:{names:Id[],cases:LensCase[]} {
+    ["" name:NominalTypeSegment "." ["{\n" ...cases:LensCase]] -> ({names: [name], cases})
+    ["" name:NominalTypeSegment "." ["{;" ...cases:LensCase]] -> ({names: [name], cases})
+    ["" name:NominalTypeSegment "." ...tail:*LensPrefixedMatch] -> ({names: [name, ...tail.names], cases: tail.cases})
 }
 
 // `...name -> body` binds a structural union without the cases earlier arms handle.

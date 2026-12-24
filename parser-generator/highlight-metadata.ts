@@ -42,6 +42,7 @@ export const laminarCaptures: CaptureSpec[] = [
     { rule: 'ImplItem', bindings: { name: 'type' } },
     { rule: 'EffectTerm', bindings: { name: 'type' } },
     { rule: 'TypePart', bindings: { name: 'type' } },
+    { rule: 'NominalTypeSegment', bindings: { name: 'type' } },
     { rule: 'NeedsItem', bindings: { name: 'type', first: 'type', second: 'type' } },
     { rule: 'ImportItem', bindings: { alias: 'type' } },
     // Like `fn` above, so that an unfinished constant is still taken for one.
