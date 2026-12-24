@@ -6,19 +6,17 @@
 #include <errno.h>
 #include <string.h>
 typedef struct laminar_string { size_t length; unsigned char bytes[]; } laminar_string;
-typedef struct { unsigned char *bytes; size_t length; size_t capacity; } string_builder;
-typedef struct Callable_Value_196fc0868a Callable_Value_196fc0868a;
+typedef struct { unsigned char *bytes; size_t length; size_t capacity; laminar_string *extended; } string_builder;
 typedef struct Unit Unit;
 typedef laminar_string *String;
 typedef struct Tuple_Int_String Tuple_Int_String;
-typedef Unit (*Func_to_Unit_67b7c9ce73)(void *);
-struct Callable_Value_196fc0868a { void *environment; Func_to_Unit_67b7c9ce73 dispose; };
 struct Unit { unsigned char inhabitant; };
 struct Tuple_Int_String { int64_t item0; String item1; };
 static size_t live_contexts = 0;
 void laminar_out_of_memory(const char *operation);
 void *allocate_context(size_t size);
 void release_context(void *context);
+laminar_string *string_allocate(size_t capacity);
 laminar_string *string_new(const char *bytes, size_t length);
 void string_drop(laminar_string *s);
 void print_string(laminar_string *s);
@@ -38,14 +36,19 @@ Tuple_Int_String entry(void *environment) {
     (void)environment;
     return main_2(NULL);
 }
+laminar_string *string_allocate(size_t capacity) {
+    if (capacity > SIZE_MAX - sizeof(laminar_string)) {
+        laminar_out_of_memory("string construction");
+    }
+    laminar_string *s = allocate_context(sizeof *s + capacity);
+    ((size_t *)s)[-1] = capacity;
+    return s;
+}
 laminar_string *string_new(const char *bytes, size_t length) {
     if (!length) {
         return NULL;
     }
-    if (length > SIZE_MAX - sizeof(laminar_string)) {
-        laminar_out_of_memory("string construction");
-    }
-    laminar_string *s = allocate_context(sizeof *s + length);
+    laminar_string *s = string_allocate(length);
     s->length = length;
     memcpy(s->bytes, bytes, length);
     return s;

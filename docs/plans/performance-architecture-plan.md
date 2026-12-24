@@ -211,7 +211,7 @@ is an explicit build choice for applications; `compileTs` consumers keep the ful
 
 **Result.** _Pending._
 
-## Phase 7 — Append to uniquely owned strings in C (complex) [item 12]
+## Phase 7 — Append to uniquely owned strings in C (complex) [item 12] — complete
 
 After phase 1, in `"${s}x"` and string concatenation the first operand can be the only reference. Give
 `laminar_string` a capacity. When the first part of an interpolation is a string whose cell is unique,
@@ -221,7 +221,28 @@ contract, or update every boundary that constructs one. Handle an operand that a
 
 **Accept when** 16,000 to 64,000 appends grow time about 4×, not 11×.
 
-**Result.** _Pending._
+**Result.** Done, in `src/backends/c/strings.ts`. `go(n, "")` with
+`fn go(n, s) {if n == 0 then s else go(n - 1, "${s}x")}`, passes on, `clang -O2`, best of 5:
+
+| Appends | Before | After |
+| ---: | ---: | ---: |
+| 16,000 | 2.76 ms | 0.07 ms |
+| 32,000 | 14.7 ms | 0.13 ms |
+| 64,000 | 98.8 ms | 0.29 ms |
+| 1,000,000 | not measured | 5.0 ms |
+
+- **The string struct does not change.** The heap header is two words, to keep the payload aligned, and only
+  the first held anything. A string's capacity goes in the second, so no string grows by a byte. No host
+  sees either: hosts get copies or the `laminar_string_*` accessors.
+- **The check is at run time.** `builder_string` takes over the cell of the first text in an interpolation
+  when its count is 1. A string given twice, or held by a list or closure, has a higher count, and a
+  constant's count is never 1. An instance's strings stay with it, so no other thread counts them.
+- **Strings under 64 bytes are still copied**, to their exact size, so they never hold spare room. A longer
+  string that was appended to can hold up to as many spare bytes as it has text.
+- Every part is evaluated before the first is appended, so a throw between parts never sees a builder.
+- **It needs `--optimize`** for `run` and `build`. Without the passes the caller still holds a reference to the
+  string, so the append copies it and stays quadratic (63 ms at 16,000, 933 ms at 64,000),
+  as phase 1 describes.
 
 ## Phase 8 — Append without copying in Go (complex) [item 12]
 

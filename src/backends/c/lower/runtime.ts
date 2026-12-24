@@ -100,6 +100,7 @@ const allocator = ({ boundary, constants }: RuntimeOptions): Functions => [
     {
         // Every allocation carries a reference count ahead of its payload. Owned data has
         // exactly one reference; a shared read adds one and each holder's drop removes one.
+        // The count takes two words to keep the payload aligned. The second is a string's.
         name: 'allocate_context',
         signature: 'void *allocate_context(size_t size)',
         body: [
