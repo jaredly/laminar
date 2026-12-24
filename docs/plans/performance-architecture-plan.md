@@ -1,7 +1,7 @@
 # Finish the performance architecture review
 
 Status: in progress, 2026-12-24. Implements what is left of the
-[performance architecture review](../spikes/performance-architecture-review.md): items 7–9, 11 and 12,
+[performance architecture review](../spikes/performance-architecture-review.md): items 7, 8, 11 and 12, the TS half of item 9,
 its remaining bugs, and "Keep these measured".
 
 Already done, so not here: items 1–6; item 10, by
@@ -11,7 +11,7 @@ first lookup); the constants test timeout and the stale optimized-IR tests, by
 
 Each phase is reviewed and committed on its own. A phase records its measurements and anything it
 declined under **Result**. Independent tracks can run at the same time: A (phases 1, 2, 7, 8),
-B (3, 4), C (5, 6), D (9, 10, 11), E (12, 13). Phase 14 is last.
+B (3, 4), C (5, 6), D (12, 13). Phase 14 is last.
 
 ## Decisions
 
@@ -157,25 +157,11 @@ Run the tests under the race detector.
 
 **Result.** _Pending._
 
-## Phase 9 — Measure Wasm allocation, and separate scalars from addresses (complex) [item 9]
+## Phases 9–11 — Wasm boxing (not in this plan) [item 9]
 
-Phases 1 and 2 of the [Wasm boxing plan](wasm-boxing-and-allocation-plan.md). The representation change
-must reproduce the baseline binaries byte for byte.
-
-**Result.** _Pending._
-
-## Phase 10 — Keep scalar work and loop state in Wasm locals (complex) [item 9]
-
-Phase 3 of the [Wasm boxing plan](wasm-boxing-and-allocation-plan.md).
-
-**Result.** _Pending._
-
-## Phase 11 — Direct field and element reads in Wasm (complex) [item 9]
-
-Phase 4 of the [Wasm boxing plan](wasm-boxing-and-allocation-plan.md). Its phases 5–7 are not part of the
-review's item 9 and stay in that plan.
-
-**Result.** _Pending._
+The Wasm half of item 9 is being done separately, in the
+[Wasm boxing plan](wasm-boxing-and-allocation-plan.md). Nothing here changes `src/backends/wasm/`. Phase 1
+reaches Wasm only through the specialized IR that it consumes.
 
 ## Phase 12 — Intern types in typed and optimized IR (complex) [item 11]
 
