@@ -118,7 +118,7 @@ The prototype did not cover renaming in `exposes`, runtime services, diamonds, n
 
 Phases 1–4 are in order. Phase 5 is independent. Phase 6 is last.
 
-### Phase 1: syntax (simple)
+### Phase 1: syntax (simple) — done
 
 - In `laminar.cst`, add a `uses` header (one or more `alias: "path" [Module, ...]` entries, one-line and
   multi-line, like `requires`) and contract exposures: `Name`, `alias.Name`, `alias.Name as Other`. Leave the `Exposures`
@@ -129,6 +129,18 @@ Phases 1–4 are in order. Phase 5 is independent. Phase 6 is last.
   phase 2 removes. Existing contracts must behave the same.
 - Tests: parsing and errors for each form, duplicate aliases, a missing, empty or duplicated module list, an alias that is
   not a lowercase name, and the label and tree-sitter golden tests under `parser-generator/`.
+
+As built:
+
+- The nodes are `uses-header` (`entries: {alias, path, modules, loc}[]`) and `exposes-header`
+  (`items: {alias?, name, as?, loc}[]`, which replaces `names`).
+- A missing module list, `a.b.Name` and `Name as Other` are syntax errors. `resolvePlatformContract` reports
+  the rest where it is written: an empty `uses {}` (`platform/uses-entry`), `platform/uses-alias`,
+  `platform/duplicate-alias`, an empty or repeated module list (`platform/uses-modules`) and
+  `platform/module-name`.
+- Phase 2 removes two errors, `platform/unsupported-uses` and `platform/unsupported-exposure`. Until it does, an
+  alias in `exposes` that no `uses` entry declares gets the second one, and names that clash across
+  aliases are not compared.
 
 ### Phase 2: package graph and module resolution (complex)
 

@@ -1,13 +1,20 @@
 import type { SourceUnit } from '../sources.ts';
 import type { CompileSession } from '../cache-types.ts';
 import { parseSource, type Parse } from '../parse.ts';
-import { isHeader, type Requirement } from '../frontend/ast.ts';
+import {
+    isHeader,
+    type Exposure,
+    type Id,
+    type Requirement,
+    type UsesEntry,
+} from '../frontend/ast.ts';
 import { moduleDirectory, normalizeModulePath, typeIdentifier } from '../module-path.ts';
 import {
     defaultPlatformAlias,
     defaultPlatformId,
     defaultPlatformRoot,
     fail,
+    failAt,
     failRequirement,
     loadPlatformConfig,
     type LocalPlatform,
@@ -29,6 +36,70 @@ export type ResolvedPlatformContract = {
     modules: readonly string[];
     entryNames: readonly string[];
 };
+
+const idSpan = (id: Id) => ({ start: id.loc, end: id.loc + Math.max(id.text.length, 1) });
+
+function checkAliasName(contract: SourceUnit, alias: Id): void {
+    if (!/^[a-z][a-zA-Z0-9_]*$/.test(alias.text))
+        failAt(
+            contract,
+            idSpan(alias),
+            'uses-alias',
+            `Platform alias \`${alias.text}\` must start with a lowercase letter`,
+        );
+}
+function checkModuleName(contract: SourceUnit, name: Id): void {
+    if (!typeIdentifier.test(name.text))
+        failAt(
+            contract,
+            idSpan(name),
+            'module-name',
+            `Module name \`${name.text}\` must start with an uppercase letter`,
+        );
+}
+/** The names of `uses` entries, without loading the platforms they point at. */
+function checkUses(contract: SourceUnit, entries: readonly UsesEntry[]): void {
+    const aliases = new Map<string, Id>();
+    for (const { alias, modules } of entries) {
+        checkAliasName(contract, alias);
+        const earlier = aliases.get(alias.text);
+        if (earlier)
+            failAt(
+                contract,
+                idSpan(alias),
+                'duplicate-alias',
+                `Duplicate platform alias \`${alias.text}\``,
+                [{ span: idSpan(earlier), label: 'first used here', sourceId: contract.id }],
+            );
+        aliases.set(alias.text, alias);
+        if (!modules.length)
+            failAt(
+                contract,
+                idSpan(alias),
+                'uses-modules',
+                `\`${alias.text}\` must list at least one module to bring in`,
+            );
+        const listed = new Map<string, Id>();
+        for (const name of modules) {
+            checkModuleName(contract, name);
+            const first = listed.get(name.text);
+            if (first)
+                failAt(
+                    contract,
+                    idSpan(name),
+                    'uses-modules',
+                    `\`${alias.text}\` lists \`${name.text}\` more than once`,
+                    [{ span: idSpan(first), label: 'first listed here', sourceId: contract.id }],
+                );
+            listed.set(name.text, name);
+        }
+    }
+}
+function checkUsedExposure(contract: SourceUnit, { alias, name, as }: Exposure): void {
+    if (alias) checkAliasName(contract, alias);
+    checkModuleName(contract, name);
+    if (as) checkModuleName(contract, as);
+}
 
 /**
  * Validate the application header, the contract source and the config against each other:
@@ -82,12 +153,35 @@ export function resolvePlatformContract(input: {
     const declaration = headers.find((h) => h.type === 'platform-header');
     const requirements = headers.find((h) => h.type === 'requires-header');
     const exposes = headers.find((h) => h.type === 'exposes-header');
-    if (!declaration || !requirements || !exposes || headers.length !== 3)
+    const uses = headers.find((h) => h.type === 'uses-header');
+    if (!declaration || !requirements || !exposes || headers.length !== (uses ? 4 : 3))
         fail(
             input.contract,
             'contract-header',
             'Contract requires platform, requires and exposes headers',
         );
+    if (uses) {
+        const keyword = { start: uses.loc, end: uses.loc + 'uses'.length };
+        if (!uses.entries.length)
+            failAt(
+                input.contract,
+                keyword,
+                'uses-entry',
+                'A `uses` header needs at least one entry',
+            );
+        checkUses(input.contract, uses.entries);
+        failAt(input.contract, keyword, 'unsupported-uses', '`uses` headers are not supported yet');
+    }
+    for (const item of exposes.items) {
+        if (!item.alias) continue;
+        checkUsedExposure(input.contract, item);
+        failAt(
+            input.contract,
+            { start: item.loc, end: idSpan(item.as ?? item.name).end },
+            'unsupported-exposure',
+            'Exposing a module of another platform is not supported yet',
+        );
+    }
     const configured = loadPlatformConfig(input.config);
     if (
         configured.id !== declaration.name ||
@@ -132,7 +226,7 @@ export function resolvePlatformContract(input: {
     }
     const platform: LocalPlatform = {
         ...configured,
-        exposes: exposes.names.map((n) => n.text),
+        exposes: exposes.items.map((item) => item.name.text),
         requirements: requirements.items.map((r) =>
             r.kind === 'type'
                 ? { kind: 'type', name: r.name.text, derives: r.derives.map((d) => d.text) }

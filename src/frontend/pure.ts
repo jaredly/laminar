@@ -224,6 +224,7 @@ export function rewritePure(source: File) {
                 for (const req of n.items) if (req.kind === 'value') annotation(req.ann, req.loc);
                 break;
             case 'app-header':
+            case 'uses-header':
             case 'exposes-header':
             case 'platform-header':
                 break;

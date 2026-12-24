@@ -266,9 +266,45 @@ exposes [Console, File]
       name: (upper_identifier "Model")
       derives: (lower_identifier "schema")))
   (exposes_header
-    names: (exposed_names
-      names: (upper_identifier "Console")
-      names: (upper_identifier "File"))))
+    items: (exposed_module
+      name: (upper_identifier "Console"))
+    items: (exposed_module
+      name: (upper_identifier "File"))))
+
+===
+a header that uses other platforms
+===
+uses {
+    http: "../go-http/platform" [Http, Log]
+    sql: "../sqlite/platform" [Sql]
+}
+exposes [http.Http, sql.Log as SqlLog, Driver]
+---
+(source_file
+  (uses_header
+    entries: (uses_entry
+      alias: (lower_identifier "http")
+      path: (string_content "../go-http/platform")
+      modules: (exposed_names
+        names: (upper_identifier "Http")
+        names: (upper_identifier "Log")))
+    entries: (uses_entry
+      alias: (lower_identifier "sql")
+      path: (string_content "../sqlite/platform")
+      modules: (exposed_names
+        names: (upper_identifier "Sql"))))
+  (exposes_header
+    items: (exposed_module
+      module: (used_module
+        alias: (lower_identifier "http")
+        name: (upper_identifier "Http")))
+    items: (exposed_module
+      module: (used_module
+        alias: (lower_identifier "sql")
+        name: (upper_identifier "Log"))
+      target: (upper_identifier "SqlLog"))
+    items: (exposed_module
+      name: (upper_identifier "Driver"))))
 
 ===
 a top-level expression

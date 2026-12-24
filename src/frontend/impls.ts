@@ -215,6 +215,7 @@ export function expandImpls(
             item.type === 'app-header' ||
             item.type === 'platform-header' ||
             item.type === 'requires-header' ||
+            item.type === 'uses-header' ||
             item.type === 'exposes-header'
         )
             throw new TypeDiagnostic(

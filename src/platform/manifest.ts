@@ -80,6 +80,25 @@ export function fail(source: SourceUnit, code: string, message: string): never {
         },
     ]);
 }
+/** A contract error at one span of the contract source. */
+export function failAt(
+    contract: SourceUnit,
+    span: { start: number; end: number },
+    code: string,
+    message: string,
+    related: Diagnostic['related'] = [],
+): never {
+    throw CompileError.inSources(new SourceRegistry([contract]), [
+        {
+            stage: 'usage',
+            code: `platform/${code}`,
+            message,
+            primary: { sourceId: contract.id, span },
+            related,
+            help: [],
+        },
+    ]);
+}
 /** A contract error whose primary location is one requirement in the contract source. */
 export function failRequirement(
     contract: SourceUnit,
@@ -89,19 +108,13 @@ export function failRequirement(
     related: Diagnostic['related'] = [],
 ): never {
     const end = requirement.name.loc + requirement.name.text.length;
-    throw CompileError.inSources(new SourceRegistry([contract]), [
-        {
-            stage: 'usage',
-            code: `platform/${code}`,
-            message,
-            primary: {
-                sourceId: contract.id,
-                span: { start: requirement.loc, end: Math.max(end, requirement.loc + 1) },
-            },
-            related,
-            help: [],
-        },
-    ]);
+    failAt(
+        contract,
+        { start: requirement.loc, end: Math.max(end, requirement.loc + 1) },
+        code,
+        message,
+        related,
+    );
 }
 /**
  * JSON.parse silently keeps the last of duplicate keys; this config format refuses them. The

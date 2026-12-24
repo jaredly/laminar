@@ -167,15 +167,21 @@ export type Requirement =
     | { kind: 'value'; name: Id; ann: Type; loc: Loc };
 /** One or more capability names after `derives`; the parser's helper rule yields a list. */
 export type Derivation = Id[];
+/** `alias: "path" [Module, ...]`: the modules a contract brings in from another platform. */
+export type UsesEntry = { alias: Id; path: Id; modules: Id[]; loc: Loc };
+/** `Name`, `alias.Name` or `alias.Name as Other` in an `exposes` header. */
+export type Exposure = { alias?: Id; name: Id; as?: Id; loc: Loc };
 export type HeaderItem =
     | { type: 'app-header'; alias: Id; path: string; loc: Loc }
     | { type: 'platform-header'; name: string; loc: Loc }
     | { type: 'requires-header'; items: Requirement[]; loc: Loc }
-    | { type: 'exposes-header'; names: Id[]; loc: Loc };
+    | { type: 'uses-header'; entries: UsesEntry[]; loc: Loc }
+    | { type: 'exposes-header'; items: Exposure[]; loc: Loc };
 export const isHeader = (item: TopItem): item is HeaderItem =>
     item.type === 'app-header' ||
     item.type === 'platform-header' ||
     item.type === 'requires-header' ||
+    item.type === 'uses-header' ||
     item.type === 'exposes-header';
 export type File = TopItem[];
 /** An item of a program. */

@@ -10,6 +10,10 @@ export const snippets: readonly string[] = [
     'import pf.Console exposing [line]',
     'import pf.Console as C exposing [line, read]',
     'requires {main: Int}',
+    'uses {}',
+    'uses {sql: "../sqlite" [Db]}',
+    'exposes [sql.Db]',
+    'exposes [sql.Db as Store]',
     'impl x {let 0x1 = 1\nA}',
     // Type declarations
     'type linear Box(a) = a',
