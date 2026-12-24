@@ -260,12 +260,38 @@ diagnostics, and keeps the last good build.
 - Mirror generated files into the platform's `laminar_generated/`, as `build` does, but with the facade
   as `program.ts`, so editors resolve the imports without a second emission.
 
-### 9. Documentation and CI (simple)
+### 9. Documentation and CI (simple) — done
 
-- A section in `docs/hot-reload.md` and a row in its support table, `docs/platform-author-guide.md`
-  (`page` and `hot`), CLI usage, and the backend feature matrix.
-- Run the Chromium tests in the existing browser CI job, with a missing browser as a failure.
-- Record measured save-to-swap times for `counter`, `form` and `todo` against the target.
+- `docs/hot-reload.md` has a section on `laminar dev` and new rows in its support table.
+  `docs/platform-author-guide.md` has "Hot swap under `laminar dev`" (`hot`, with tea-ui's `mount`),
+  and its `page` paragraph links to it. The usage text, `Readme.md`, one line of `CLAUDE.md`, a
+  `src/dev/` entry in `docs/architecture.md` and the backend feature matrix name the command.
+- CI: `test/dev/browser.test.ts` runs in the `direct-wasm-browser` job with `LAMINAR_REQUIRE_BROWSER=1`.
+  The regression lane (`test:reference`) runs the rest of `test/dev/` and leaves the browser file out:
+  `test/run-tier.ts` ignores it for a run with no path or filter, since Bun's ignore also drops a file
+  that is named. The tea-ui comment in `backend.yml` now says that `mount` runs in Chromium.
+- Timings: `bun run bench:dev-server` (`scripts/measure-dev-server.ts`). It copies tea-ui to a temporary
+  directory, starts the server for `counter`, `form` and `todo`, and opens each in headless Chromium. Each
+  application gets seven `view` edits, and the first is dropped, so six swaps per application. A save is
+  timed from the write to the first paint of the new text, in the page. The build time is the `in N ms` the
+  server logs. Run on a 4-core cloud container with nothing else running; Bun 1.4.5, Chromium from
+  `/opt/pw-browsers`.
+
+| Run | Application | Save to swap, median (max) | Build, median (max) |
+| --- | --- | ---: | ---: |
+| 1 | counter | 472 ms (497) | 405 ms (430) |
+| 1 | form | 647 ms (863) | 574 ms (793) |
+| 1 | todo | 572 ms (630) | 498 ms (555) |
+| 1 | all 18 swaps | **572 ms (863)** | 498 ms (793) |
+| 2 | counter | 489 ms (546) | 428 ms (478) |
+| 2 | form | 715 ms (830) | 644 ms (748) |
+| 2 | todo | 622 ms (747) | 545 ms (669) |
+| 2 | all 18 swaps | **622 ms (830)** | 545 ms (748) |
+
+The target of under 600 ms is **missed**. Run 1 has 7 of 18 swaps at or over 600 ms, and run 2 has 9
+of 18. The build is most of the time: its median is 498 and 545 ms, and the rest of the save-to-swap
+median is about 75 ms, which covers the watcher's 40 ms debounce, the swap and the paint. Nothing was
+tuned for these numbers.
 
 ## Out of scope
 

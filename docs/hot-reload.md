@@ -5,7 +5,8 @@ platform host state (files, a board, a score, a counter) and its retained values
 that later calls or iterates through a changed definition changes. The REPL uses the same runtime:
 a prompt cell is checked and run against the live program and its host, not against a fresh copy.
 
-The design and phase history are in the [hot-reload plan](done/hot-reload.md).
+The design and phase history are in the [hot-reload plan](done/hot-reload.md). A browser page is
+updated by a different mechanism, `laminar dev`, described [below](#browser-pages-laminar-dev).
 
 ## Enabling it
 
@@ -88,13 +89,85 @@ names each disagreement (definition, old type → new type):
 In the CLI the disagreements are printed and the prompt asks `Restart and discard state? [y/N]`;
 anything other than `y`/`yes` cancels and keeps the old definitions.
 
+## Browser pages: `laminar dev`
+
+`laminar dev` serves a `ts-browser` application to a page on this machine. Each save is built as a
+new *generation* of the program. The page then swaps to it when it can keep its values, and reloads
+when it cannot. The design is in the [browser dev server plan](plans/browser-dev-server.md). The host
+side is in the [platform author guide](platform-author-guide.md#hot-swap-under-laminar-dev).
+
+```sh
+bun cli/laminar.ts dev examples/platforms/tea-ui/apps/counter/main.lm
+```
+
+```text
+built generation 1
+serving http://127.0.0.1:5180/
+```
+
+- `--port <n>`: serve on exactly this port (0 picks a free one). Without it the server uses 5180,
+  or the next free port up to 5199. A port given explicitly that is in use is an error.
+- `--adapter <id>`: build the `ts-browser` adapter with this id, from the platform's `platform.json`.
+- `--page <file.html>`: serve this HTML in place of the platform's page, at the same URL. With neither
+  this nor a page in the platform, the command stops before serving and says so.
+- `--no-cache`: check without the on-disk item store, as for the other commands.
+
+`laminar dev` builds `ts-browser` only. Other backends are listed in the table below.
+
+**What swaps.** A build swaps when every value the page holds means the same to it. The *swap key*
+(`src/dev/swap-key.ts`) covers the adapter's exports and hosted operations, the layout of every type
+they reach (opaque types included), the generated declarations a host imports, and the files that are
+not Laminar code. Function bodies, private helpers and `view` text can change freely.
+
+**What reloads.** A build reloads the page when the key differs, and the terminal says why:
+
+- the host, the page or the platform changed: a TypeScript file of the host, the page, `platform.json`,
+  or another non-Laminar file of the platform;
+- the types that the host sees changed: a field added to `Model`, for example, or a changed export or
+  hosted operation. A doc comment on a field of such a type reaches the generated schema, so editing one
+  reloads too;
+- a program of this platform runs from the start: ABI 1 and 2 programs have no generations, so each
+  build reloads;
+- it is not known what a page may keep, with the reason after the colon.
+
+**What keeps state.** On a swap the page keeps the values the host holds (in tea-ui, the model), and the
+host repaints from them in its `onSwap` listener. On a reload the page starts again, except that a host
+which saved its state with `hot.preserve` gets it back as `hot.restored`, once. A reload made by hand
+starts fresh. tea-ui starts from `init` when its saved model no longer loads.
+
+**Errors.** A change that does not build (a syntax error, a type error, or a build the server refuses)
+is printed in the terminal. The page keeps running the last build that worked and shows the diagnostics
+in an overlay. The overlay goes away when a build succeeds. Escape or its button hides it, and it stays
+hidden until its text changes. Until the first build succeeds, the page shows only the overlay. Unlike
+`run` and `build`, `laminar dev` checks types strictly, so a type error stops the build rather than
+waiting to trap.
+
+**Host type errors.** After a build whose host files or generated declarations changed, the host's
+TypeScript is checked with the pinned `tsc` (`noEmit`, `isolatedModules`). Its errors go to the terminal
+and to the overlay, which says the page still runs. They never reload a page, and a later clean check
+removes them.
+
+**Generated files.** Each build writes its `laminar_generated/` declarations into the platform package,
+as `build` does, so that editors and `tsc` resolve a host's imports without a build. The package's
+`program.ts` receives the page's facade rather than the program. In a checked-in platform, running
+`laminar dev` rewrites those files. A bundled or locked package is not written.
+
+**Serving.** The server listens on `127.0.0.1` only. It answers a request only when the `Host` is
+`127.0.0.1` or `localhost` with its port, and the page's WebSocket only when the `Origin` is the same.
+It serves from memory, and only what the last build produced: the platform's TypeScript modules (types
+removed), the page, the assets the assembly declares, and the generated modules. Any other file a host
+imports, such as JSON or CSS, is not served unless it is declared as an asset. The last eight
+generations are kept, for a page that is one build behind.
+
 ## Backend support
 
 | Backend | Playground | CLI |
 | --- | --- | --- |
 | Reference interpreter | hot swap and live REPL | `--hot-reload` / `--repl` (in process) |
-| Compiled TypeScript | hot swap and live REPL | not hot-reloadable here; the CLI flags run reference only |
+| Compiled TypeScript | hot swap and live REPL | `--hot-reload` runs the reference evaluator only |
+| Compiled TypeScript in a browser page (`ts-browser`) | not applicable: the playground has its own worker | `laminar dev` swaps a build the page can keep, and reloads otherwise |
 | Direct Wasm | no hot reload: the edit shows the explicit note, Run restarts | not hot-reloadable |
+| Direct Wasm in a browser page (`wasm-direct-browser`) | not applicable | not served by `laminar dev`, which builds `ts-browser` only |
 | Native C, Go | not in-browser | not hot-reloadable |
 
 Native and Go are **out of scope**, not merely unimplemented: a compiled process has no in-process

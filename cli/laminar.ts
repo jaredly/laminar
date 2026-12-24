@@ -115,7 +115,7 @@ const usage = `usage: laminar check <file> [--published]
        laminar run <file> --hot-reload | --repl [--target reference]
        laminar lsp [--stdio]          start the editor language server
        laminar dev <file> [--port <n>] [--adapter <id>] [--page <file.html>] [--no-cache]
-                                      serve a ts-browser application on 127.0.0.1 and reload the page on each edit
+                                      serve a ts-browser application on 127.0.0.1; each edit swaps or reloads the page
        laminar cache stats [--json]   what the on-disk stores hold
        laminar cache clear [<store>...]   empty them (build: native C and Go builds; items: checked items)
        --no-cache: check without the on-disk item store ($LAMINAR_CACHE, default node_modules/.cache/laminar)

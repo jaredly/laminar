@@ -28,6 +28,13 @@ Checking is one graph-first pipeline. `checkSource`, `checkSourceWithItems`, `ch
 
 [Typed IR](done/typed-ir.md), [optimized IR](optimized-ir.md), [representations](done/representations.md), [concrete IR](done/concrete-ir.md), and the [backend contract](done/backend-contract.md) describe the phase boundaries. The older pointer evaluator and legacy decomposition have been removed; the path above is the only checking and lowering path in `src/frontend/` and `cli/`. The interactive hot-reload runtime is separate from this compile pipeline: `src/hot/` holds the session, which `session-core.ts` shares between a reference engine (`session.ts`) and a compiled TypeScript engine (`ts-session.ts`), and the CLI adapters, and `web/hot.worker.ts` with `web/hot-driver.ts` is the browser side (see [hot reload and the live REPL](hot-reload.md)).
 
+`src/dev/` is the browser dev server behind `laminar dev`, which runs outside the compile pipeline and calls
+into it. `session.ts` builds a `ts-browser` application into the files a page loads, one generation per
+build; `swap-key.ts` decides which generations a page may swap to; `facade.ts` emits the stable module a host
+imports; `server.ts` serves those files and the socket over `Bun.serve`; `client.ts` runs in the page; and
+`host-check.ts` and `mirror.ts` check the host and write its declarations into the platform package. See
+[browser pages](hot-reload.md#browser-pages-laminar-dev).
+
 ## Backend lowering
 
 Each target's lowering lives in `src/backends/<target>/lower/`, one file per concern, with `lower.ts` in the target directory as its entry point. Lowering is top-level functions over a few named state objects, not methods on one context. Each target has a module object for the whole program (`WasmLowering`, `CLowering`, `GoLowering`, `TsModule`) and a `FunctionState` for what is known at one point of one function. TypeScript adds `BlockState` (`block.ts`) and a read-only `FunctionPlan` (`plan.ts`), which holds what can be decided before printing; the `FunctionState` holds what printing changes. Each instruction is one function, grouped by kind (`calls.ts`, `branches.ts`, and so on), and `instructions.ts` switches on the instruction's `op` and ends in `satisfies never`. Lowering a nested block is passed in as a `LowerBlock`, because instructions hold blocks, which keeps the import graph free of cycles. C and Go use the same file and object names (`names.ts`, `layouts.ts`, `code.ts`, `registry.ts`, `state.ts`), so the two can be compared file by file.

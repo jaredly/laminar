@@ -18,7 +18,7 @@ for comparing the backends at a glance. The detailed and authoritative sources r
 | --- | --- | --- | --- |
 | **Reference** | `reference` (`run`, `test`) | Typed IR, interpreted by `src/eval-typed.ts`; behavioral oracle | Playground reference interpreter; `foreign` hooks for platform operations |
 | **Linear / JS** | `linear` (`emit`), `js` (`emit`, `run`) | Typed IR → verified linear IR → printed IR or JavaScript runtime; no concrete layouts or target config | Value-passing only |
-| **TypeScript** | `ts` (`check`, `emit`, `build`, `run`), `ts-browser` (`emit`, `build` for platforms) | Optimized typed IR → standalone TypeScript module; keeps definitions generic | `ts-node`, `ts-browser` |
+| **TypeScript** | `ts` (`check`, `emit`, `build`, `run`), `ts-browser` (`emit`, `build`, `dev` for platforms) | Optimized typed IR → standalone TypeScript module; keeps definitions generic | `ts-node`, `ts-browser` |
 | **C** | `native` (alias `c`) | Concrete IR → C11, compiled by `clang` | `c-native` |
 | **Go** | `go` | Concrete IR → Go | `go-native` |
 | **Direct Wasm** | `wasm` (`check`, `emit`, `build`, `run`), `wasm-direct-browser` (`emit`, `build` for platforms) | Concrete IR → Wasm binary emitted in TypeScript; no external assembler | `wasm-node` (standalone/runner), `wasm-direct-node`, `wasm-direct-browser` |
@@ -123,9 +123,11 @@ explain the non-obvious cells.
 18. Through the direct profiles `wasm-direct-node` (authored Node host) and
     `wasm-direct-browser` (embedded page product). Standalone `wasm` has no platform adapter
     unless the application's manifest selects one.
-19. In the playground only (`Compiled TypeScript` swaps definitions and runs REPL cells); the
-    CLI `--hot-reload`/`--repl` flags run the reference evaluator only. Direct Wasm, C and Go
-    are not hot-reloadable.
+19. In the playground, `Compiled TypeScript` swaps definitions and runs REPL cells; the CLI
+    `--hot-reload`/`--repl` flags run the reference evaluator only. `laminar dev` swaps a `ts-browser`
+    program in a page when the page can keep its values, and reloads otherwise (see
+    [browser pages](hot-reload.md#browser-pages-laminar-dev)). Direct Wasm, C and Go are not
+    hot-reloadable.
 20. CLI `laminar test --target` accepts `reference`, `native` and `go` only. TypeScript and
     Wasm have Bun test suites (`test/ts/`, `test/wasm/`) and compiled-test helpers, but the CLI
     test command is not routed to them.

@@ -993,6 +993,51 @@ named is still staged and typechecked, never imported by the program); `LmHostOp
 authored host entry supplies. If an operation needs the instance's `values` (for example to build a vector), it reads
 them lazily from the instance at call time, so there is still no program/host import cycle.
 
+### Hot swap under `laminar dev`
+
+[`laminar dev`](hot-reload.md#browser-pages-laminar-dev) builds each change of an ABI 3 program as a complete
+*generation* and points the page at the newest one. The generated program module exports `hot`, which is
+`undefined` in a product. A host that does nothing keeps working, and a host that wants swaps writes
+`hot?.`. The type is `LmHot`, which the generated `bindings.ts` declares:
+
+```ts
+export interface LmHot {
+    onSwap(listener: () => void): () => void;
+    preserve(save: () => string | undefined): void;
+    readonly restored: string | undefined;
+}
+```
+
+tea-ui's browser host uses all three in `mount` (`host/ts-browser/dom.ts`):
+
+```ts
+app.startFrom(hot?.restored);
+paint();
+// Only the mounted app's model is kept; after the returned function runs, nothing is.
+hot?.preserve(() => (live ? app.savedText() : undefined));
+// A repaint replaces every element, so every action on the screen is the new view's own.
+const unsubscribe = hot?.onSwap(() => {
+    app.refresh();
+    paint();
+});
+```
+
+- **A swap** keeps the host's values, which mean the same to the new build because the swap keys are equal.
+  The host repaints from them in `onSwap`. Each call into the program runs the newest build, so a host that
+  ignores `hot` still gets new code on its next call. A closure the program returned from an older build
+  keeps that build's code until the program returns a new one.
+- **A reload** happens when a listener throws, or when a build fails to load or start. Before any reload that
+  the dev client makes, `preserve`'s `save` runs, and its text is `restored` on the next page. A `save` that
+  throws is reported, and the reload goes ahead without it.
+- **ABI 1 and 2** programs have no generations, so every build reloads the page.
+- **What is served.** `laminar dev` serves the host's TypeScript modules (types removed), the page, the assets
+  the assembly declares, and the generated modules. Another file that a host imports, such as JSON or CSS, is
+  not served. Declare it as an `assets` entry, or put its content in a module.
+- **The package mirror.** Each build's `laminar_generated/` declarations are written into the platform package,
+  as `build` writes them, so that `tsc` and an editor resolve the host's imports. The package's `program.ts`
+  holds the page's facade instead of the program. In a checked-in platform, running `laminar dev` rewrites
+  those files.
+
 ### Ownership and borrows
 
 Ownership comes from the checked signature, in both directions (a host calling an entry, and a program calling a
@@ -1507,7 +1552,8 @@ emit HTML, so the build copies the staged page to `dist/<module>/<page>`, beside
 records it in the artifact. The product then opens from any static server. `page` is rejected with
 `assembly/unknown-field` on every other profile. A declared page that is not in `module` fails with
 `assembly/ts-missing-module`, and a name without an `.html` extension fails with `assembly/page-extension`.
-`laminar:default` declares a page that shows the program's output.
+`laminar:default` declares a page that shows the program's output. `laminar dev` serves the same page, at the same
+path, and swaps code under it; see [hot swap under `laminar dev`](#hot-swap-under-laminar-dev).
 
 Because `module` is the only directory the assembly compiles and stages, every file a `ts-browser` host shares
 with the playground must sit inside that directory, as `operations.ts` and `form.ts` do. A file outside it is
