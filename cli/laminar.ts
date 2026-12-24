@@ -132,6 +132,7 @@ const usage = `usage: laminar check <file> [--published]
            --specialize-lenses <names|*>, --sanitize and run --time (on supported targets).
            Direct Wasm applications also support emit --concrete and --specialize-lenses;
            bundled native/go tests support --optimize, and native tests support --sanitize.
+       --optimize: build with the target toolchain's own optimizer (-O2 for C). Laminar's passes always run.
        emit --export <name,...> --header <path>: emit a C library instead of an application.
        --target ts: [--ints default|exact]
        all: [--source-root <directory>] (default: entry directory)
@@ -610,7 +611,6 @@ async function main(argv: string[]): Promise<number> {
                 ints: args.ints,
                 typeErrors,
                 pure: args.pure,
-                optimize: args.optimize,
                 onTypeErrors,
                 session,
             };
@@ -678,7 +678,6 @@ async function main(argv: string[]): Promise<number> {
                         validated.diagnostics.map((d) => `${d.code}: ${d.message}`).join('\n'),
                     );
                 const concrete = compileBoundary(validated.value, {
-                    optimization: { optimize: args.optimize },
                     optimizationMemo: project.moduleOptions.optimization,
                 }).concrete;
                 const text = printConcreteProgram(concrete) + '\n';
@@ -711,7 +710,6 @@ async function main(argv: string[]): Promise<number> {
                     project.checked.graph.sources,
                     {
                         exitCode: true,
-                        optimization: { optimize: args.optimize },
                         optimizationMemo: project.moduleOptions.optimization,
                         specializeLenses: args.specializeLenses.map(
                             (name) => project.checked.rootScope.values.get(name) ?? name,

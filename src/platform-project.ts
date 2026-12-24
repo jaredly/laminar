@@ -46,6 +46,7 @@ import { createFilesystemModuleHost } from './module-filesystem.ts';
 import type { ModuleHost } from './modules.ts';
 import { parseSource, type Parse } from './parse.ts';
 import { generatedSourceFiles, writeGeneratedSources } from './platform-generated.ts';
+import type { OptimizationOptions } from './optimized-ir/optimized-ir.ts';
 import { profileForTarget } from './platform-target.ts';
 import { loadPlatformConfig, selectPlatformAdapter } from './platform/manifest.ts';
 import { preparePlatformProject } from './platform/prepare.ts';
@@ -129,7 +130,6 @@ export type PlatformProjectRequest = Pick<GraphOptions, 'sourceRoot' | 'pure'> &
         target: string;
         adapterId?: string;
         defaultPlatform?: boolean;
-        optimize?: boolean;
         /** Supply a target without probing a foreign toolchain (tool-free emission). */
         resolveTarget?: (profile: BoundaryProfile) => TargetConfig;
         /**
@@ -564,7 +564,7 @@ function attachAssembly(
 
 export function emitProject(
     project: PreparedPlatformProject,
-    options: { optimize?: boolean } = {},
+    options: { optimization?: OptimizationOptions } = {},
 ): EmittedBoundary {
     const validated = project.validate();
     if (!validated.ok)
@@ -574,7 +574,7 @@ export function emitProject(
             validated.diagnostics.map((d) => `${d.code}: ${d.message}`).join('\n'),
         );
     return emitBoundary(validated.value, defaultBoundaryTargets, {
-        optimization: { optimize: options.optimize ?? false },
+        optimization: options.optimization,
         optimizationMemo: project.moduleOptions.optimization,
         additionalFingerprints: project.fingerprints,
         product: project.product,
@@ -619,7 +619,10 @@ const describe = (result: Extract<AssemblyResult, { ok: false }>): string =>
 
 export type PlatformArtifactOptions = {
     destination: string;
+    /** Have the target's toolchain optimize: `-O2` for C. */
     optimize?: boolean;
+    /** The compiler's passes, which run unless this turns them off. */
+    optimization?: OptimizationOptions;
     cache?: CachePolicy;
     resolver?: ToolchainResolver;
 };

@@ -111,7 +111,7 @@ const build = (
         destination,
         resolver: throwingResolver,
         cache: options.cache ?? noCache,
-        ...(options.optimize !== undefined ? { optimize: options.optimize } : {}),
+        optimization: { optimize: options.optimize },
     });
 
 const cli = (args: string[], options: { cache?: string; path?: string } = {}) =>

@@ -484,7 +484,6 @@ function build(
         built = buildArtifact(
             prepareProject(
                 request(file, target, {
-                    optimize: mode.optimize,
                     typeErrors: mode.typeErrors,
                     ...extra,
                 }),
@@ -492,6 +491,7 @@ function build(
             {
                 destination: join(buildRoot, String(buildCounter++)),
                 optimize: mode.optimize,
+                optimization: { optimize: mode.optimize },
                 cache: { mode: 'disabled' },
             },
         );

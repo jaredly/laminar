@@ -94,8 +94,9 @@ What differs from the design above, or is still open:
 - `setup` is for a `case` that gives a lens; the verifier refuses it otherwise. The edge drop goes in the
   arm's block cleanup.
 - One arm that cannot move the place (an owned copy, a read inside `try`) no longer declines the others.
-- **Passes are off by default in the CLI.** `laminar run` and `build` pass `optimize: false` unless given
-  `--optimize`, so there the 1,000-element program still traps on Wasm and 200,000 still overflows in C.
+- **The CLI now runs the passes by default.** `laminar run`, `build` and `emit` used to skip them unless
+  given `--optimize`. That flag now only sets the toolchain's own optimization (`-O2` for C), so both
+  programs work without it.
   Nothing is canonicalized in that mode, so the pass has nothing to follow. Whether that should change is a
   separate decision.
 - **Wasm still overflows its stack in `sum` at about 4,000 elements.** Its tail loop needs an empty block
@@ -240,9 +241,8 @@ contract, or update every boundary that constructs one. Handle an operand that a
 - **Strings under 64 bytes are still copied**, to their exact size, so they never hold spare room. A longer
   string that was appended to can hold up to as many spare bytes as it has text.
 - Every part is evaluated before the first is appended, so a throw between parts never sees a builder.
-- **It needs `--optimize`** for `run` and `build`. Without the passes the caller still holds a reference to the
-  string, so the append copies it and stays quadratic (63 ms at 16,000, 933 ms at 64,000),
-  as phase 1 describes.
+- **It needs the optimizer passes**, which the CLI now runs by default. Without them the caller still holds a
+  reference to the string, so the append copies it and stays quadratic (63 ms at 16,000, 933 ms at 64,000).
 
 ## Phase 8 — Append without copying in Go (complex) [item 12]
 

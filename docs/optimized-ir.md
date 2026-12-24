@@ -36,6 +36,8 @@ specialization roots; `compileConcreteProgram` accepts the original typed body.
 The web inspector exposes separate `typed` and `optimized` views, plus linear,
 concrete and target views where supported.
 
+The passes run by default everywhere, the CLI and the web playground included. The CLI's
+`--optimize` is separate: it asks the target's toolchain to optimize (`-O2` for C).
 `{ optimize: false }` disables rewrites, including instance-level recognition,
 while retaining cloning, verification and conservative fact construction. It is
 passed under `optimization` in compiler/lowerer options. Debug, integer and
