@@ -10,42 +10,21 @@ import type { Lowered, Lowerable, Lens, ForwardPlan, FunctionContext } from './f
 import { Declaration } from '@/src/backend/reachable.ts';
 import type { Data } from '../storage.ts';
 import { forwardable as forwardLens, quiet } from '@/src/backend/lens-forward.ts';
-import type { LowerContext } from './context.ts';
+import { cText } from './code.ts';
+import { isDirect } from './equality.ts';
+import { unsupported } from './layouts.ts';
+import { simpleNative } from './natives.ts';
+import { duplicate, shareValue } from './ownership.ts';
+import { incoming, noFinish, read } from './storage.ts';
+import { takesEnvironment, wrapperFunction } from './wrappers.ts';
+import type { CLowering } from './module.ts';
 
-/** Calls and adapters: forwarding a lens through a call and adapting input and output backing. Moved verbatim out of `lowerC`; `ctx` and `fn` carry what these bodies read. */
-export function callFamily(ctx: LowerContext, fn: FunctionContext) {
-    const {
-        auxTypes,
-        backingTypes,
-        cText,
-        cc,
-        dot,
-        duplicate,
-        endpoint,
-        incoming,
-        isDirect,
-        joinCode,
-        layout,
-        member,
-        nextHelper,
-        nextRaised,
-        noFinish,
-        packageNames,
-        program,
-        read,
-        refs,
-        returns,
-        shareValue,
-        simpleNative,
-        star,
-        storage,
-        takesEnvironment,
-        type,
-        unsupported,
-        use,
-        wrapperFunction,
-        zero,
-    } = ctx;
+/** Calls and adapters: forwarding a lens through a call and adapting input and output backing. */
+export function callFamily(low: CLowering, fn: FunctionContext) {
+    const { endpoint, layout, program } = low.layouts;
+    const { refs, returns, type, use } = low.names;
+    const { cc, dot, joinCode, member, star, zero } = low.code;
+    const { auxTypes, backingTypes, nextHelper, nextRaised } = low.registry;
     const {
         cell,
         closureLens,
@@ -63,6 +42,7 @@ export function callFamily(ctx: LowerContext, fn: FunctionContext) {
         reading,
         runtimeLens,
         sameStorage,
+        storage,
         value,
         values,
         variables,
@@ -73,7 +53,7 @@ export function callFamily(ctx: LowerContext, fn: FunctionContext) {
             layout,
             parameters,
             enclosingFinishes,
-            incoming,
+            incoming: (expression: Expr, id: string) => incoming(low, storage, expression, id),
             count: countStatements,
         },
         dialect: {
@@ -185,7 +165,7 @@ export function callFamily(ctx: LowerContext, fn: FunctionContext) {
                 fieldLayouts.push(input.layout);
                 // Heap backing is not zeroed; stack backing is, so only a nonzero
                 // value needs writing there.
-                const initial = read(d, input.layout);
+                const initial = read(low, d, input.layout);
                 if (escapes || !same(initial, zero(input.layout)))
                     init.push(cc`${access} = ${initial};`);
                 if (output?.kind === 'pointer' && output.layout) {
@@ -222,7 +202,7 @@ export function callFamily(ctx: LowerContext, fn: FunctionContext) {
         const backingKey = fields.join(' ');
         let backingType = backingTypes.get(backingKey);
         if (!backingType) {
-            backingType = packageNames.unique(
+            backingType = low.names.package.unique(
                 `Backing_${fieldTypes
                     .join('_')
                     .replace(/[^A-Za-z_0-9]/g, '_')
@@ -282,7 +262,7 @@ export function callFamily(ctx: LowerContext, fn: FunctionContext) {
                 // Copy before freeing backing; subsequent versions never reference freed memory.
                 const result = declare(
                     endpoint(id, 'replacement'),
-                    read(outputs(arg, id), endpoint(id, 'replacement')),
+                    read(low, outputs(arg, id), endpoint(id, 'replacement')),
                     body,
                 );
                 storage.put(lens.view, {
@@ -336,13 +316,13 @@ export function callFamily(ctx: LowerContext, fn: FunctionContext) {
                 let args: Expr[] = [];
                 if (native?.name === 'dup') {
                     const lens = lenses.get(i.args[0]!)!;
-                    const source = read(storage.get(lens.view), id);
-                    expr = i.share ? shareValue(source, id) : duplicate(source, id);
+                    const source = read(low, storage.get(lens.view), id);
+                    expr = i.share ? shareValue(low, source, id) : duplicate(low, source, id);
                     adapters.push({ finish: lens.finish });
                 } else if (native?.name === 'size') {
                     const lens = lenses.get(i.args[0]!)!,
                         vector = endpoint(outputLayouts.get(i.args[0]!)!, 'read');
-                    expr = cc`(int64_t)${dot(read(storage.get(lens.view), vector), 'length')}`;
+                    expr = cc`(int64_t)${dot(read(low, storage.get(lens.view), vector), 'length')}`;
                     adapters.push({ finish: lens.finish });
                 } else if (native?.name === 'fst') {
                     const parent = lenses.get(i.args[0]!)!;
@@ -375,8 +355,8 @@ export function callFamily(ctx: LowerContext, fn: FunctionContext) {
                     )
                         expr =
                             i.field === undefined
-                                ? cc`${wrapperFunction(i.wrapper!)}(${
-                                      takesEnvironment(i.wrapper!)
+                                ? cc`${wrapperFunction(low, i.wrapper!)}(${
+                                      takesEnvironment(low.layouts, i.wrapper!)
                                           ? dot(value(calleeId()), 'environment')
                                           : 'NULL'
                                   }${joinCode(
@@ -391,13 +371,13 @@ export function callFamily(ctx: LowerContext, fn: FunctionContext) {
                         // A hosted operation has a generated trampoline that reads
                         // the current instance and calls the host table. It always
                         // returns its ABI's `returns` shape.
-                        expr = cc`${wrapperFunction(w.id)}(NULL${joinCode(
+                        expr = cc`${wrapperFunction(low, w.id)}(NULL${joinCode(
                             args.map((a) => cc`, ${a}`),
                             '',
                         )})`;
                     } else if (w?.kind === 'native') {
                         if (abi.error) {
-                            expr = cc`${wrapperFunction(w.id)}(NULL${joinCode(
+                            expr = cc`${wrapperFunction(low, w.id)}(NULL${joinCode(
                                 args.map((a) => cc`, ${a}`),
                                 '',
                             )})`;
@@ -422,7 +402,7 @@ export function callFamily(ctx: LowerContext, fn: FunctionContext) {
                                 op === 'not';
                             effect = !pure && op !== 'heapsize' && op !== '[::]';
                             expr =
-                                simpleNative(op, args, id, abi.arguments) ??
+                                simpleNative(low, op, args, id, abi.arguments) ??
                                 unsupported(cText`Native import ${w.definition}`);
                         }
                     } else return unsupported('Disposer invocation');

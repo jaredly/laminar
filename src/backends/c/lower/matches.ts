@@ -19,36 +19,20 @@ import { cBytes } from '../strings.ts';
 import type { Lowered, Lowerable, Lens, Handler, FunctionContext } from './function.ts';
 import type { Data, Cell } from '../storage.ts';
 import type { ConcreteBlock } from '@/src/concrete-ir/concrete-ir.ts';
-import type { LowerContext } from './context.ts';
+import { cText } from './code.ts';
+import { unsupported } from './layouts.ts';
+import { drop } from './ownership.ts';
+import { print } from './print.ts';
+import { noFinish, read } from './storage.ts';
+import { converted } from './unions.ts';
+import type { CLowering } from './module.ts';
 
-/** Matching and branching: patterns, error unwinding, and joining the storage state of arms. Moved verbatim out of `lowerC`; `ctx` and `fn` carry what these bodies read. */
-export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
-    const {
-        cText,
-        cc,
-        converted,
-        dot,
-        drop,
-        endpoint,
-        field,
-        joinCode,
-        layout,
-        nextRaised,
-        noFinish,
-        payload,
-        print,
-        read,
-        returns,
-        storage,
-        tagOf,
-        tagValue,
-        type,
-        unit,
-        unsupported,
-        use,
-        variant,
-        zero,
-    } = ctx;
+/** Matching and branching: patterns, error unwinding, and joining the storage state of arms. */
+export function matchFamily(low: CLowering, fn: FunctionContext) {
+    const { endpoint, layout, tagOf, unit, variant } = low.layouts;
+    const { returns, tagValue, type, use } = low.names;
+    const { cc, dot, field, joinCode, payload, zero } = low.code;
+    const { nextRaised } = low.registry;
     const {
         bind,
         block,
@@ -76,6 +60,7 @@ export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
         runtimeLens,
         sharedValues,
         spelled,
+        storage,
         value,
         values,
         variables,
@@ -237,14 +222,14 @@ export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
                 held.delete(step.slot.place);
             } else if (step.kind === 'drop-place') {
                 if (!places.has(step.slot.place)) continue;
-                drop(storage.get(ref(step.slot)), way);
+                drop(low, storage.get(ref(step.slot)), way);
                 storage.put(ref(step.slot), { expression: zero(unit.id), layout: unit.id });
             } else if (step.kind === 'discard') {
                 const lens = lenses.get(step.value),
                     expression = spelled(values.get(step.value));
                 if (lens) lens.finish(way);
                 else if (expression !== undefined)
-                    drop({ expression, layout: outputLayouts.get(step.value)! }, way);
+                    drop(low, { expression, layout: outputLayouts.get(step.value)! }, way);
             }
         }
         if (uncaught) {
@@ -252,7 +237,7 @@ export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
             // unwind above and stop the process. `exit` works from a dispatch
             // wrapper too, where `return` has no status to give.
             exit.push('fputs("laminar uncaught error: ", stdout);');
-            print(error, from, exit);
+            print(low, error, from, exit);
             exit.push("putchar('\\n');", 'fflush(stdout);', 'exit(1);');
             storage.reset(saved);
             lensMaps.restore(pendingLenses);
@@ -276,7 +261,7 @@ export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
             return;
         }
         if (handler) {
-            way.push(locals.assign(handler.error, converted(error, from, handler.layout)));
+            way.push(locals.assign(handler.error, converted(low, error, from, handler.layout)));
             handler.edges.push({
                 nested: way,
                 state: storage.snapshot(),
@@ -288,7 +273,7 @@ export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
             const thrown =
                 own.error ?? unsupported('A function that cannot throw has an error to pass on');
             exit.push(
-                cc`return (${returns(own)}){.failed = true, .as.error = ${converted(error, from, thrown)}};`,
+                cc`return (${returns(own)}){.failed = true, .as.error = ${converted(low, error, from, thrown)}};`,
             );
         }
         storage.reset(saved);
@@ -301,7 +286,8 @@ export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
         into: Statement[],
     ): Data => {
         const variable = declare(layout, zero(layout), into);
-        for (const { data, body } of inputs) body.push(locals.assign(variable, read(data, layout)));
+        for (const { data, body } of inputs)
+            body.push(locals.assign(variable, read(low, data, layout)));
         return { expression: variable, layout };
     };
     /**
@@ -455,9 +441,15 @@ export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
                     subject =
                         !Array.isArray(owner) && owner.scattered && tagged
                             ? owner.scattered.lens
-                            : declare(subjectLayout, read(owner, subjectLayout), body, undefined, {
-                                  pure: true,
-                              });
+                            : declare(
+                                  subjectLayout,
+                                  read(low, owner, subjectLayout),
+                                  body,
+                                  undefined,
+                                  {
+                                      pure: true,
+                                  },
+                              );
                 }
                 /** Bind what the arm's pattern names, as the arm starts. */
                 const select = (arm: (typeof i.cases)[number], nested: Statement[]) => {
@@ -488,7 +480,7 @@ export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
                         actions?.forEach((a) => {
                             if (a.kind !== 'drop-place')
                                 return unsupported('Invalid branch normalization');
-                            drop(storage.get(ref(a.slot)), output);
+                            drop(low, storage.get(ref(a.slot)), output);
                             storage.put(ref(a.slot), {
                                 expression: zero(unit.id),
                                 layout: unit.id,
@@ -566,7 +558,7 @@ export function matchFamily(ctx: LowerContext, fn: FunctionContext) {
                             storage.reset(a.state);
                             a.nested.push(
                                 locals.assign(selected, String(a.index)),
-                                locals.assign(focus, read(storage.get(a.lens.view), input)),
+                                locals.assign(focus, read(low, storage.get(a.lens.view), input)),
                             );
                         });
                     storage.reset(before);

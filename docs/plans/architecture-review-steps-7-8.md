@@ -299,7 +299,7 @@ functions, in place of forwarding arrows. I checked the destructured members for
   error. In Go, constructs also share `phi`, `snapshot`, `defer` and `copyRead` with other families. With these
   and `literal` in a file of their own, only `block` is recursive.
 
-### Phase 11: C outside function bodies (complex)
+### Phase 11: C outside function bodies (complex) — complete
 
 - Add the four objects, and one function for each kind of declaration that `lowerC` writes before the code.
 - Turn `storage`, `unions`, `ownership`, `vectors`, `equality`, `print`, `natives` and `wrappers` into
@@ -379,3 +379,11 @@ Tests for phases 11 to 13: `test/c/` or `test/go/`, `backend-reachable`, `backen
 - Printing an action counts a cast in `debug`, so the cleanup of a block is printed once for each of the
   two texts that hold it (`crossing`). A native call is also built twice, as a tree and as text. Building
   either once would lower `castCount`.
+- The C lowerer has branches for `waitKey`, `random`, `readBytes`, `writeFile` and `writeBytes`, but no
+  runtime import has those names, so `requireImport` refuses them first. The branches moved unchanged.
+- In C, the `share` helper of a closure and `char_list` start with `body.pop()` on an empty body, which does
+  nothing. The `share` and `drop` helpers of a union spell their second arm `if` and later ones `else if`.
+  Both were kept.
+- In C, one `Storage` served every function, so a join also compared the cells of all earlier functions. It
+  now belongs to the function (`FunctionContext.storage`). Those cells never differed, so the output is the
+  same.

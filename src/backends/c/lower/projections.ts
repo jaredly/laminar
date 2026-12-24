@@ -9,34 +9,17 @@ import type { Leaf, Data } from '../storage.ts';
 import type { Statement } from '../syntax.ts';
 import type { Opened, FunctionContext } from './function.ts';
 import type { IRPattern } from '@/src/typed-ir/typed-ir.ts';
-import type { LowerContext } from './context.ts';
+import { cText } from './code.ts';
+import { unsupported } from './layouts.ts';
+import { drop, reaches, shareValue } from './ownership.ts';
+import { read } from './storage.ts';
+import type { CLowering } from './module.ts';
 
-/** Projections and bindings: binding patterns, opening focus arms and putting their storage back. Moved verbatim out of `lowerC`; `ctx` and `fn` carry what these bodies read. */
-export function projectionFamily(ctx: LowerContext, fn: FunctionContext) {
-    const {
-        cText,
-        cc,
-        dot,
-        drop,
-        endpoint,
-        layout,
-        payload,
-        reaches,
-        read,
-        shareValue,
-        star,
-        storage,
-        sumParts,
-        tagOf,
-        tagValue,
-        type,
-        unit,
-        unsupported,
-        use,
-        variant,
-        variantField,
-        zero,
-    } = ctx;
+/** Projections and bindings: binding patterns, opening focus arms and putting their storage back. */
+export function projectionFamily(low: CLowering, fn: FunctionContext) {
+    const { endpoint, layout, sumParts, tagOf, unit, variant } = low.layouts;
+    const { tagValue, type, use } = low.names;
+    const { cc, dot, payload, star, variantField, zero } = low.code;
     const {
         cell,
         declare,
@@ -48,13 +31,14 @@ export function projectionFamily(ctx: LowerContext, fn: FunctionContext) {
         outputLayouts,
         places,
         setup,
+        storage,
     } = fn;
     /** An lvalue for the storage behind a leaf's address. */
     const through = (leaf: Leaf): Expr => leaf.lvalue ?? star(leaf.address!);
     const { writeBack, settle } = focusWriter<Leaf>({
         layout,
         storage,
-        read,
+        read: (data, id) => read(low, data, id),
         through,
         assign: (lvalue, value) => cc`${lvalue} = ${value};`,
     });
@@ -80,8 +64,8 @@ export function projectionFamily(ctx: LowerContext, fn: FunctionContext) {
             };
             if (v.boxed) {
                 const taken =
-                    dynamic && reaches(v.layout)
-                        ? cc`(${use('unique_context')}(${variantField(data.expression, n)}) ? ${contents.expression} : ${shareValue(contents.expression, v.layout)})`
+                    dynamic && reaches(low.layouts, v.layout)
+                        ? cc`(${use('unique_context')}(${variantField(data.expression, n)}) ? ${contents.expression} : ${shareValue(low, contents.expression, v.layout)})`
                         : contents.expression;
                 contents = {
                     expression: declare(v.layout, taken, body),
@@ -94,7 +78,7 @@ export function projectionFamily(ctx: LowerContext, fn: FunctionContext) {
                 p.items.forEach((item, k) =>
                     bind(item, storage.parts(contents)[k]!, body, dynamic),
                 );
-        } else if (p.kind === 'drop' || p.kind === 'literal') drop(data, body);
+        } else if (p.kind === 'drop' || p.kind === 'literal') drop(low, data, body);
     };
     /** A copy of what `data` holds now, which later writes to its storage leave alone. */
     const copied = (data: Data, body: Statement[]): Data =>
@@ -159,7 +143,7 @@ export function projectionFamily(ctx: LowerContext, fn: FunctionContext) {
             matched ??
             (!Array.isArray(data) && data.layout === from
                 ? data.expression
-                : declare(from, read(data, from), body));
+                : declare(from, read(low, data, from), body));
         let contents: Leaf = { expression: payload(whole, from, n), layout: v.layout };
         let box: string | undefined;
         if (v.boxed) {
@@ -216,7 +200,7 @@ export function projectionFamily(ctx: LowerContext, fn: FunctionContext) {
                 if (inPlace && closed.every((c, k) => c === parts[k])) return data;
                 let made: Expr = !closed.length
                     ? zero(w.layout)
-                    : read(closed.length === 1 ? closed[0]! : closed, w.layout);
+                    : read(low, closed.length === 1 ? closed[0]! : closed, w.layout);
                 // The view is made of copies, so the new payload may go in the old
                 // box, which has a single owner and is not read again.
                 let kept = false;

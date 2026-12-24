@@ -13,7 +13,7 @@ import type {
 import type { SemanticFlow } from '@/src/frontend/elaborated.ts';
 import type { ErrorRoute } from '@/src/optimized-ir/errors.ts';
 import type { IRFunction, IRPattern, SlotRef, UnwindStep } from '@/src/typed-ir/typed-ir.ts';
-import type { Cell, Data, Leaf, View } from '../storage.ts';
+import type { Cell, Data, Leaf, Storage, View } from '../storage.ts';
 import type { Statement } from '../syntax.ts';
 
 export type { Completion, Lowerable } from '@/src/backend/lens-forward.ts';
@@ -50,6 +50,9 @@ export type Lowered = { expr: Expr; pure: boolean; removable: boolean; effect: b
 export type FunctionContext = {
     /** The function being lowered. */
     c: ConcreteProgram['code'][number];
+    storage: Storage;
+    /** Whether the program is built with optimization. */
+    optimize: boolean | undefined;
     // A value nothing reads is never spelled, so it mentions no types.
     values: Map<string, Expr | (() => Expr)>;
     lenses: Map<string, Lens>;

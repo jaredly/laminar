@@ -14,41 +14,16 @@ import {
 import type { View, Data } from '../storage.ts';
 import type { Statement } from '../syntax.ts';
 import { Declaration } from '@/src/backend/reachable.ts';
-import type { LowerContext } from './context.ts';
+import { cText } from './code.ts';
+import { flush, incoming, read, sumValue, sumWriteBack } from './storage.ts';
+import type { CLowering } from './module.ts';
 
-/** Closures and restoration: lenses as heap-allocated runtime lens structs. Moved verbatim out of `lowerC`; `ctx` and `fn` carry what these bodies read. */
-export function closureFamily(ctx: LowerContext, fn: FunctionContext) {
-    const {
-        auxTypes,
-        cText,
-        cc,
-        codes,
-        declarations,
-        disposers,
-        dot,
-        endpoint,
-        flush,
-        helpers,
-        incoming,
-        joinCode,
-        layout,
-        member,
-        nativeCodes,
-        nextHelper,
-        optimize,
-        program,
-        read,
-        refs,
-        resultAdapters,
-        storage,
-        sumParts,
-        sumValue,
-        sumWriteBack,
-        type,
-        unit,
-        use,
-        zero,
-    } = ctx;
+/** Closures and restoration: lenses as heap-allocated runtime lens structs. */
+export function closureFamily(low: CLowering, fn: FunctionContext) {
+    const { endpoint, layout, program, sumParts, unit } = low.layouts;
+    const { codes, disposers, natives, refs, resultAdapters, type, use } = low.names;
+    const { cc, dot, joinCode, member, zero } = low.code;
+    const { auxTypes, declarations, helpers, nextHelper } = low.registry;
     const {
         cell,
         declare,
@@ -57,6 +32,8 @@ export function closureFamily(ctx: LowerContext, fn: FunctionContext) {
         lenses,
         locals,
         mentionDeclared,
+        optimize,
+        storage,
         value,
         values,
         variables,
@@ -94,7 +71,7 @@ export function closureFamily(ctx: LowerContext, fn: FunctionContext) {
                 // the matching member of that copy (valid whichever constructor it holds).
                 const r = `focus${path}`;
                 contextFields.push(cText`${type(scattered.union)} ${r};`);
-                initial.push(cc`${ctx}->${r} = ${read(storage.get(view), scattered.union)};`);
+                initial.push(cc`${ctx}->${r} = ${read(low, storage.get(view), scattered.union)};`);
                 return cc`(${type(id)}){.tag=${ctx}->${r}.tag, ${joinCode(
                     scattered.pointers.map(
                         (p) =>
@@ -109,7 +86,7 @@ export function closureFamily(ctx: LowerContext, fn: FunctionContext) {
                 const r = `focus${path}`,
                     output = l.fields.find((f) => f.name === 'replacement');
                 contextFields.push(cText`${type(input.layout)} ${r};`);
-                initial.push(cc`${ctx}->${r} = ${read(storage.get(view), input.layout)};`);
+                initial.push(cc`${ctx}->${r} = ${read(low, storage.get(view), input.layout)};`);
                 if (output?.kind === 'pointer' && output.layout)
                     contextFields.push(cText`${type(output.layout)} ${r}out;`);
                 return cc`(${type(id)}){.read=&${ctx}->${r}${output ? cc`, .replacement=&${ctx}->${r}out` : ''}}`;
@@ -210,14 +187,14 @@ export function closureFamily(ctx: LowerContext, fn: FunctionContext) {
         after: (body: Statement[]) => void,
         readOnly = false,
     ): Lens => {
-        const view = incoming(name, id);
+        const view = incoming(low, storage, name, id);
         return {
             view,
             ...(readOnly ? { readOnly } : {}),
             finish: (body) => {
                 if (readOnly) {
                     // Its producer may have more to restore; what it focuses is as it was.
-                    const held = read(storage.get(view), endpoint(id, 'replacement'));
+                    const held = read(low, storage.get(view), endpoint(id, 'replacement'));
                     body.push({
                         head: cc`if (${dot(name, 'restore')})`,
                         body: [cc`${dot(name, 'restore')}(${dot(name, 'context')}, ${held});`],
@@ -237,7 +214,7 @@ export function closureFamily(ctx: LowerContext, fn: FunctionContext) {
                     body.push({
                         head: cc`if (${dot(name, 'restore')})`,
                         body: [
-                            cc`${dot(name, 'restore')}(${dot(name, 'context')}, ${sumValue(name, id)});`,
+                            cc`${dot(name, 'restore')}(${dot(name, 'context')}, ${sumValue(low, name, id)});`,
                         ],
                     });
                     after(body);
@@ -245,7 +222,7 @@ export function closureFamily(ctx: LowerContext, fn: FunctionContext) {
                 }
                 const replacement = declare(
                     endpoint(id, 'replacement'),
-                    read(storage.get(view), endpoint(id, 'replacement')),
+                    read(low, storage.get(view), endpoint(id, 'replacement')),
                     body,
                 );
                 body.push(
@@ -259,8 +236,8 @@ export function closureFamily(ctx: LowerContext, fn: FunctionContext) {
                         head: 'else',
                         body: (() => {
                             const b: Statement[] = [];
-                            if (sumParts(id)) sumWriteBack(name, id, replacement, b);
-                            else flush(name, id, storage.get(view), b);
+                            if (sumParts(id)) sumWriteBack(low, name, id, replacement, b);
+                            else flush(low, name, id, storage.get(view), b);
                             return b;
                         })(),
                     },
@@ -300,8 +277,8 @@ export function closureFamily(ctx: LowerContext, fn: FunctionContext) {
                             ? cc`, .${member(e.field)}=${use(codes.get(w.code)!)}`
                             : w.kind === 'adapt-lens-result'
                               ? cc`, .${member(e.field)}=${use(resultAdapters.get(w.id)!)}`
-                              : (w.kind === 'native' || w.kind === 'host') && nativeCodes.has(w.id)
-                                ? cc`, .${member(e.field)}=${use(nativeCodes.get(w.id)!)}`
+                              : (w.kind === 'native' || w.kind === 'host') && natives.has(w.id)
+                                ? cc`, .${member(e.field)}=${use(natives.get(w.id)!)}`
                                 : '';
                     })
                     .join('');

@@ -5,34 +5,16 @@ import type { Statement } from '../syntax.ts';
 import type { Expr } from '@/src/backend/imperative/code.ts';
 import type { Data } from '../storage.ts';
 import type { FunctionContext, Lowerable, Lowered } from './function.ts';
-import type { LowerContext } from './context.ts';
+import { unsupported } from './layouts.ts';
+import { drop, duplicate, shareValue } from './ownership.ts';
+import { noFinish, read } from './storage.ts';
+import type { CLowering } from './module.ts';
 
-/** Constructing, projecting and moving values. Moved verbatim out of `lowerC`; `ctx` and `fn` carry what these bodies read. */
-export function constructFamily(ctx: LowerContext, fn: FunctionContext) {
-    const {
-        cc,
-        dot,
-        drop,
-        duplicate,
-        endpoint,
-        joinCode,
-        layout,
-        member,
-        noFinish,
-        payload,
-        read,
-        shareValue,
-        storage,
-        sumParts,
-        tagOf,
-        tagValue,
-        type,
-        unit,
-        unsupported,
-        use,
-        variant,
-        zero,
-    } = ctx;
+/** Constructing, projecting and moving values. */
+export function constructFamily(low: CLowering, fn: FunctionContext) {
+    const { endpoint, layout, sumParts, tagOf, unit, variant } = low.layouts;
+    const { tagValue, type, use } = low.names;
+    const { cc, dot, joinCode, member, payload, zero } = low.code;
     const {
         block,
         cell,
@@ -49,6 +31,7 @@ export function constructFamily(ctx: LowerContext, fn: FunctionContext) {
         reading,
         ref,
         rememberHome,
+        storage,
         through,
         value,
         values,
@@ -79,7 +62,7 @@ export function constructFamily(ctx: LowerContext, fn: FunctionContext) {
                     view,
                     finish: (output) => {
                         const result = block(i.cleanup, output);
-                        drop({ expression: result, layout: i.cleanup.layout }, output);
+                        drop(low, { expression: result, layout: i.cleanup.layout }, output);
                     },
                 });
                 return undefined;
@@ -174,17 +157,17 @@ export function constructFamily(ctx: LowerContext, fn: FunctionContext) {
             case 'scalar-read': {
                 // Language scalars include immutable String. Its C backing
                 // still requires owned-copy or shared-retain semantics.
-                const source = read(storage.get(ref(i.slot)), id);
+                const source = read(low, storage.get(ref(i.slot)), id);
                 expr =
                     i.out.type.tag === 'plain' && i.out.type.mode === 'shared'
-                        ? shareValue(source, id)
-                        : duplicate(source, id);
+                        ? shareValue(low, source, id)
+                        : duplicate(low, source, id);
                 break;
             }
             case 'move':
                 removable = true;
                 rememberHome(ref(i.slot));
-                expr = read(storage.get(ref(i.slot)), id);
+                expr = read(low, storage.get(ref(i.slot)), id);
                 storage.put(ref(i.slot), {
                     expression: zero(unit.id),
                     layout: unit.id,
@@ -221,10 +204,10 @@ export function constructFamily(ctx: LowerContext, fn: FunctionContext) {
                 const contents = (): Expr => {
                     const items = fields.map((f) => storage.get(f.view));
                     if (items.length === 0) return zero(v.layout);
-                    if (items.length === 1) return read(items[0]!, v.layout);
+                    if (items.length === 1) return read(low, items[0]!, v.layout);
                     const types = layout(v.layout).fields;
                     return cc`(${type(v.layout)}){${joinCode(
-                        items.map((d, k) => read(d, (types[k] as { layout: string }).layout)),
+                        items.map((d, k) => read(low, d, (types[k] as { layout: string }).layout)),
                         ', ',
                     )}}`;
                 };
@@ -287,7 +270,7 @@ export function constructFamily(ctx: LowerContext, fn: FunctionContext) {
             case 'swap': {
                 const lens = lenses.get(i.lens)!;
                 const contents = storage.get(lens.view);
-                expr = read(contents, id);
+                expr = read(low, contents, id);
                 // The old value is only read here; an unused one is just dropped.
                 declare(id, expr, body, name, { pure: true });
                 const live =
