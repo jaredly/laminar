@@ -7,7 +7,7 @@
  * - A cell runs on a fresh scheduler runtime over the live REPL table, and its declarations are
  *   compiled against a long-lived REPL runtime so a later cell can call them.
  * - Agreement is conservative: every definition the current program has must still exist in the
- *   candidate with the same scheme fingerprint. The reference engine can prove liveness; the
+ *   candidate with the same scheme fingerprint, which covers the declarations of its nominal types. The reference engine can prove liveness; the
  *   compiled engine cannot yet, so any change or removal asks for a full reload.
  */
 import { BackendDiagnostic } from '../backend/target.ts';
@@ -130,13 +130,7 @@ class CompiledTsEngine implements HotEngine {
         const found: HotDisagreement[] = [];
         for (const [definition, fingerprint] of this.#document?.fingerprints ?? [])
             if (candidate.fingerprints.get(definition) !== fingerprint)
-                found.push(
-                    definitionDisagreement(
-                        definition,
-                        this.#document?.units.get(definition),
-                        candidate.units.get(definition),
-                    ),
-                );
+                found.push(definitionDisagreement(definition, this.#document, candidate));
         return found;
     }
 

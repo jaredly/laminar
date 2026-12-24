@@ -29,12 +29,15 @@ import {
 import type { SourceRegistry } from '../sources.ts';
 import { locate } from '../diagnostics.ts';
 import { matchDocumentCells, type DocumentCell } from '../document-cells.ts';
+import type { SemanticType } from '../core/semantic.ts';
 import type { IRUnit, IRScheme, TypedProgram } from '../typed-ir/typed-ir.ts';
 import {
     definitionDisplayName,
+    NominalLayouts,
     programDefinitionFingerprints,
     readableSignature,
     schemeFingerprint,
+    type SchemeShape,
 } from '../runtime/fingerprint.ts';
 import type {
     HotCellChange,
@@ -211,6 +214,8 @@ export type HotDocument = {
     path: string | undefined;
     platform: string | undefined;
     fingerprints: ReadonlyMap<string, string>;
+    /** How its program declares nominal types. */
+    layouts: NominalLayouts;
     units: ReadonlyMap<string, IRUnit>;
     hosted: HostedFingerprints | undefined;
     /** Whether the loader gave it an entry to run. */
@@ -298,14 +303,20 @@ type CellPlan = {
 };
 
 /** The hosted operations' scheme fingerprints, matched against the program's imports. */
-function hostedFingerprints(info: HotProgramInfo): HostedFingerprints | undefined {
+function hostedFingerprints(
+    info: HotProgramInfo,
+    layouts: NominalLayouts,
+): HostedFingerprints | undefined {
     const platform = info.hosted?.platform ?? info.platform;
     if (!platform && !info.hosted) return undefined;
     const operations = new Map<string, { fingerprint: string; scheme: IRScheme }>();
     for (const operation of info.hosted?.operations ?? []) {
         const scheme = info.program.imports.find((entry) => entry.definition === operation.id);
         if (scheme)
-            operations.set(operation.id, { fingerprint: schemeFingerprint(scheme), scheme });
+            operations.set(operation.id, {
+                fingerprint: schemeFingerprint(scheme, layouts),
+                scheme,
+            });
     }
     return { platform: platform ?? '', operations };
 }
@@ -366,31 +377,70 @@ const emptyProgram = (): TypedProgram => ({
 function hotDocument(info: HotProgramInfo, source: string, path: string | undefined): HotDocument {
     const units = new Map<string, IRUnit>();
     for (const unit of info.program.units) if (unit.definition) units.set(unit.definition, unit);
+    const layouts = new NominalLayouts(info.program.imports);
     return {
         info,
         source,
         path,
         platform: info.hosted?.platform ?? info.platform,
-        fingerprints: programDefinitionFingerprints(info.program),
+        fingerprints: programDefinitionFingerprints(info.program, layouts),
+        layouts,
         units,
-        hosted: hostedFingerprints(info),
+        hosted: hostedFingerprints(info, layouts),
         entry: info.entry ?? info.program.units.some((unit) => !unit.definition),
         cells: info.cells ?? [],
         checkSource: info.checkSource ?? source,
     };
 }
 
-/** A definition whose scheme changed, or that the candidate does not have. */
+/**
+ * What follows the old and the new reading of a type: each nominal type it reaches whose
+ * declaration changed. The type alone may read the same on both sides.
+ */
+export function changedDeclarations(
+    type: SemanticType,
+    old: NominalLayouts,
+    next: NominalLayouts,
+): { old: string; next: string } {
+    const changed = old.changed(type, next);
+    const suffix = (layouts: NominalLayouts) => {
+        const declared = changed.flatMap((name) => layouts.readable(name) ?? []);
+        return declared.length ? `, with ${declared.join('; ')}` : '';
+    };
+    return { old: suffix(old), next: suffix(next) };
+}
+
+/** A definition whose scheme or its types' declarations changed, or that the candidate lacks. */
 export function definitionDisagreement(
     definition: string,
-    oldUnit: IRUnit | undefined,
-    newUnit: IRUnit | undefined,
+    current: HotDocument | undefined,
+    candidate: HotDocument,
 ): HotDisagreement {
+    return schemeDisagreement(
+        definitionDisplayName(definition),
+        current?.units.get(definition)?.signature,
+        candidate.units.get(definition)?.signature,
+        current?.layouts,
+        candidate.layouts,
+    );
+}
+
+function schemeDisagreement(
+    name: string,
+    old: SchemeShape | undefined,
+    next: SchemeShape | undefined,
+    oldLayouts: NominalLayouts | undefined,
+    nextLayouts: NominalLayouts,
+): HotDisagreement {
+    const declared =
+        old && next && oldLayouts
+            ? changedDeclarations(old.type, oldLayouts, nextLayouts)
+            : { old: '', next: '' };
     return {
         kind: 'definition',
-        name: definitionDisplayName(definition),
-        ...(oldUnit ? { oldType: readableSignature(oldUnit.signature) } : {}),
-        ...(newUnit ? { newType: readableSignature(newUnit.signature) } : {}),
+        name,
+        ...(old ? { oldType: readableSignature(old) + declared.old } : {}),
+        ...(next ? { newType: readableSignature(next) + declared.next } : {}),
     };
 }
 
@@ -423,12 +473,15 @@ function hostedDisagreements(
     for (const [id, operation] of old.operations) {
         const replacement = next.operations.get(id);
         if (replacement?.fingerprint === operation.fingerprint) continue;
-        found.push({
-            kind: 'definition',
-            name: hostedDisplayName(id),
-            oldType: readableSignature(operation.scheme),
-            ...(replacement ? { newType: readableSignature(replacement.scheme) } : {}),
-        });
+        found.push(
+            schemeDisagreement(
+                hostedDisplayName(id),
+                operation.scheme,
+                replacement?.scheme,
+                current!.layouts,
+                candidate.layouts,
+            ),
+        );
     }
     return found;
 }

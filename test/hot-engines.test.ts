@@ -1,6 +1,8 @@
 // The reference and compiled TypeScript hot sessions behave the same, also in failures and the state
 // that each leaves behind. The one difference is on purpose, and is at the end.
 import { describe, expect, it, setDefaultTimeout } from 'bun:test';
+import { checkSource } from '../src/compiler.ts';
+import { defaultPlatformSelection } from '../src/default-platform.ts';
 import { createHotSession } from '../src/hot/session.ts';
 import type { HotProgramInfo, HotSession, HotStep } from '../src/hot/session-core.ts';
 import { createTsHotSession } from '../src/hot/ts-session.ts';
@@ -351,6 +353,139 @@ fn main() {
         // Each cell has the whole limit, and the document still has none.
         expect(session.evalCell([], { id: 'd', text: 'count(50)' })).toMatchObject({ value: '0' });
         expect(next(session)).toMatchObject({ kind: 'cell', outcome: { value: '0' } });
+    });
+});
+
+/** A session over plain sources with an entry, stopped at a safe point inside its calls. */
+function startedPlain(engine: Engine, source: string, polls = 4): HotSession {
+    const options = {
+        loadDocument: (text: string) => ({
+            ok: true as const,
+            info: { program: checkSource(text, { platform: defaultPlatformSelection() }) },
+        }),
+    };
+    const session =
+        engine === 'ts'
+            ? createTsHotSession({ ...options, hostOperations: {} })
+            : createHotSession({ ...options, pollEvery: 5 });
+    expect(session.start(source, path).ok).toBe(true);
+    // Compiled code has no polls: there the program runs to its end.
+    if (engine === 'ts') expect(session.advance().kind).toBe('complete');
+    else for (let i = 0; i < polls; i++) expect(session.advance().kind).toBe('poll');
+    return session;
+}
+
+describe.each(engines)('a changed nominal declaration (%s)', (engine) => {
+    /** A loop that holds a `P`, and what makes and reads one. */
+    const program = (types: string, made: string, shown: string) => `${types}
+fn make(): P { ${made} }
+fn show(p: P): Int { ${shown} }
+fn go(p: P, n: Int): Int { if n == 0 then { show(p) } else { go(p, n - 1) } }
+go(make(), 3)
+`;
+    const before = program('type P := {a: Int}', 'P.{a: 1}', 'p.a');
+
+    it('is a disagreement that shows both declarations', () => {
+        const session = startedPlain(engine, before);
+        const after = program('type P := {a: String, b: Int}', 'P.{a: "x", b: 7}', 'p.b');
+        expect(check(session, after).disagreements).toContainEqual({
+            kind: 'definition',
+            name: 'go',
+            oldType: expect.stringMatching(/P.* with @source@P := {a: Int}$/),
+            newType: expect.stringMatching(/P.* with @source@P := {a: String, b: Int}$/),
+        });
+    });
+
+    it('still swaps a body, and a type that nothing uses', () => {
+        const extra = (held: string) => `type P := {a: Int}\ntype Unused := ${held}`;
+        const session = startedPlain(engine, program(extra('Int'), 'P.{a: 1}', 'p.a'));
+        const checked = check(session, program(extra('String'), 'P.{a: 1}', 'p.a + 10'));
+        expect(checked.disagreements).toEqual([]);
+        expect(session.applySwap(checked.token)).toMatchObject({ ok: true, changed: [] });
+        if (engine === 'reference') expect(next(session)).toEqual({ kind: 'complete', value: 11 });
+    });
+
+    it.each([
+        [
+            'nested',
+            (t: string) => `type Inner := {x: ${t}}\ntype P := {inner: Inner}`,
+            (v: string) => `P.{inner: Inner.{x: ${v}}}`,
+            '@source@Inner := {x: Int}',
+        ],
+        [
+            'nested in a type argument',
+            (t: string) => `type Inner := {x: ${t}}\ntype P := {inner: List(Inner)}`,
+            (v: string) => `P.{inner: [Inner.{x: ${v}}]}`,
+            '@source@Inner := {x: Int}',
+        ],
+        [
+            'recursive',
+            (t: string) => `type P := [End, More(${t}, P)]`,
+            (v: string) => `P.More(${v}, P.End)`,
+            '@source@P := [End, More(Int, @source@P)]',
+        ],
+        [
+            'opaque',
+            (t: string) => `type opaque P := ${t}`,
+            (v: string) => `P.(${v})`,
+            '@source@P := Int',
+        ],
+        [
+            'generic',
+            (t: string) => `type Box(a) := {held: a, tag: ${t}}\ntype P := {box: Box(Int)}`,
+            (v: string) => `P.{box: Box.{held: 1, tag: ${v}}}`,
+            '@source@Box(a) := {held: a, tag: Int}',
+        ],
+    ])('is seen when it is %s', (_name, types, made, declared) => {
+        const source = (type: string, value: string, shown = '1') =>
+            program(types(type), made(value), shown);
+        const session = startedPlain(engine, source('Int', '1'));
+        expect(check(session, source('Int', '2', '2')).disagreements).toEqual([]);
+        const found = check(session, source('String', '"x"')).disagreements;
+        expect(found.find((one) => one.name === 'go')?.oldType).toEndWith(`, with ${declared}`);
+    });
+});
+
+describe('a changed nominal declaration (reference)', () => {
+    const types = ['type P := {a: Int}', 'type P := {a: String, b: Int}'] as const;
+
+    it('is a disagreement when only a value inside a live body has the type', () => {
+        const source = (type: string, made: string, read: string) => `${type}
+fn wait(n: Int): Int { if n == 0 then { 0 } else { wait(n - 1) } }
+fn run(n: Int): Int {
+    let p = ${made}
+    let waited = wait(n)
+    p.${read} + waited
+}
+run(20)
+`;
+        const session = startedPlain('reference', source(types[0], 'P.{a: 1}', 'a'), 6);
+        const { disagreements } = check(session, source(types[1], 'P.{a: "x", b: 7}', 'b'));
+        expect(disagreements).toContainEqual({
+            kind: 'type',
+            name: 'run',
+            oldType: '@source@P, with @source@P := {a: Int}',
+            newType: '@source@P, with @source@P := {a: String, b: Int}',
+        });
+        expect(disagreements.every((one) => one.kind === 'type')).toBe(true);
+    });
+
+    it('leaves an old entry on the definitions that read its values', () => {
+        // Nothing has called `show` when the swap comes, so it is not live.
+        const source = (type: string, made: string, read: string) => `${type}
+fn wait(n: Int): Int { if n == 0 then { 0 } else { wait(n - 1) } }
+fn show(p: P): Int { p.${read} }
+{
+    let p = ${made}
+    let waited = wait(20)
+    show(p) + waited
+}
+`;
+        const session = startedPlain('reference', source(types[0], 'P.{a: 1}', 'a'), 6);
+        const checked = check(session, source(types[1], 'P.{a: "x", b: 7}', 'b'));
+        expect(checked.disagreements).toEqual([]);
+        expect(session.applySwap(checked.token)).toMatchObject({ ok: true, changed: ['show'] });
+        expect(next(session)).toEqual({ kind: 'complete', value: 1 });
     });
 });
 

@@ -7,6 +7,8 @@
  * fingerprint is structural (`typeKey`), with quantified variables renamed by their position in
  * the scheme so that renaming or reordering a checker's internal ids does not change it.
  * Effects are excluded by `typeKey` itself; `needs` and `throws` are part of the function type.
+ * `typeKey` gives only the name of a nominal type, so where values outlive the program that made
+ * them, a fingerprint also covers the declarations of those types (`NominalLayouts`).
  *
  * This module is browser-safe: it reads typed IR and semantic types only.
  */
@@ -16,11 +18,15 @@ import {
     type Elaboration,
 } from '../frontend/elaborated.ts';
 import type { SemanticEffects, SemanticFlow, SemanticType } from '../core/semantic.ts';
+import { constructorDefinition } from '../definition-names.ts';
 import { decodeDeclarationIdentity } from '../frontend/identity.ts';
 import { stableHash } from '../stable-hash.ts';
 import { printSemanticType } from '../typed-ir/print-typed.ts';
 import {
+    constructorsOfType,
+    findScheme,
     flowKey,
+    irPlain,
     mapSemantic,
     mapSemanticFlow,
     nestedBlocks,
@@ -32,6 +38,7 @@ import {
     type IRUnit,
     type Instance,
     type Instruction,
+    type Schemes,
     type TypedProgram,
     type UnwindStep,
 } from '../typed-ir/typed-ir.ts';
@@ -49,9 +56,14 @@ const alphaRenamer = (quantified: readonly string[] | undefined) => {
     };
 };
 
-/** The canonical fingerprint of a definition's scheme type. */
-export function schemeFingerprint(scheme: SchemeShape): string {
-    return typeKey(mapSemantic(scheme.type, alphaRenamer(scheme.quantified)));
+/**
+ * The canonical fingerprint of a definition's scheme type. With `layouts` it also covers the
+ * declarations of the nominal types the scheme reaches.
+ */
+export function schemeFingerprint(scheme: SchemeShape, layouts?: NominalLayouts): string {
+    const key = typeKey(mapSemantic(scheme.type, alphaRenamer(scheme.quantified)));
+    const layout = layouts?.fingerprint(scheme.type);
+    return layout === undefined ? key : `${key}@${layout}`;
 }
 
 /**
@@ -101,6 +113,87 @@ function walkSemantic(
         }
     };
     walk(type);
+}
+
+/**
+ * How a program declares its nominal types: the cases of each and what they hold, read from the
+ * constructors it imports. An opaque type has constructors there too. A type without any, such
+ * as `Int` or a host resource, has no layout, and its name says all there is.
+ */
+export class NominalLayouts {
+    readonly #imports: Schemes;
+    /** By type name; undefined for a type with no constructors. */
+    readonly #layouts = new Map<string, { key: string; names: Set<string> } | undefined>();
+
+    constructor(imports: Schemes) {
+        this.#imports = imports;
+    }
+
+    /** A hash of the declarations a type reaches, or nothing when it reaches none. */
+    fingerprint(type: SemanticType): string | undefined {
+        const reached = [...this.#reach(type)].sort();
+        return reached.length
+            ? stableHash(JSON.stringify(reached.map((name) => [name, this.#layout(name)!.key])))
+            : undefined;
+    }
+
+    /** The nominal types a type reaches here that `next` declares differently, sorted by name. */
+    changed(type: SemanticType, next: NominalLayouts): string[] {
+        return [...this.#reach(type)]
+            .filter((name) => this.#layout(name)!.key !== next.#layout(name)?.key)
+            .sort();
+    }
+
+    /** A type's declaration as it could be written, or nothing for one with no constructors. */
+    readable(name: string): string | undefined {
+        const tags = constructorsOfType(this.#imports, name);
+        let head = name;
+        const cases = tags.map((tag) => {
+            const { type, quantified } = this.#scheme(name, tag);
+            if (type.tag !== 'fn') return { tag, held: '' };
+            const print = (f: SemanticFlow) =>
+                printSemanticType(f.tag === 'plain' ? f.value : f.read, quantified);
+            head = print(type.result);
+            return { tag, held: type.args.map(print).join(', ') };
+        });
+        if (!cases.length) return undefined;
+        const wrapper = cases.length === 1 && cases[0]!.tag === name && cases[0]!.held;
+        const body = cases.map(({ tag, held }) => (held ? `${tag}(${held})` : tag)).join(', ');
+        return `${head} := ${wrapper || `[${body}]`}`;
+    }
+
+    #scheme(name: string, tag: string) {
+        return findScheme(this.#imports, constructorDefinition(name, tag))!;
+    }
+
+    #layout(name: string) {
+        if (this.#layouts.has(name)) return this.#layouts.get(name);
+        const tags = constructorsOfType(this.#imports, name);
+        const names = new Set<string>();
+        const key = tags.map((tag) => {
+            const scheme = this.#scheme(name, tag);
+            walkSemantic(scheme.type, { con: (held) => names.add(held), effects: () => {} });
+            return [tag, schemeFingerprint(scheme)];
+        });
+        const layout = tags.length ? { key: JSON.stringify(key), names } : undefined;
+        this.#layouts.set(name, layout);
+        return layout;
+    }
+
+    /** The names of the types with a layout that a type mentions, and those they hold in turn. */
+    #reach(type: SemanticType): Set<string> {
+        const reached = new Set<string>();
+        const pending: string[] = [];
+        walkSemantic(type, { con: (name) => pending.push(name), effects: () => {} });
+        for (let name = pending.pop(); name !== undefined; name = pending.pop()) {
+            if (reached.has(name)) continue;
+            const layout = this.#layout(name);
+            if (!layout) continue;
+            reached.add(name);
+            pending.push(...layout.names);
+        }
+        return reached;
+    }
 }
 
 /**
@@ -185,9 +278,9 @@ export function definitionInterfaceFingerprint(
         : undefined;
 }
 
-/** The canonical fingerprint of a unit's declared signature. */
-export function unitSchemeFingerprint(unit: IRUnit): string {
-    return schemeFingerprint(unit.signature);
+/** The canonical fingerprint of a unit's declared signature (see `schemeFingerprint`). */
+export function unitSchemeFingerprint(unit: IRUnit, layouts?: NominalLayouts): string {
+    return schemeFingerprint(unit.signature, layouts);
 }
 
 /** The canonical fingerprint of one semantic type, as a scheme's variables name them. */
@@ -208,11 +301,18 @@ export function definitionTableKey(definition: string, fingerprint: string): str
     return `${definition}\0${fingerprint}`;
 }
 
-/** Each definition unit's scheme fingerprint, by definition identity. */
-export function programDefinitionFingerprints(program: TypedProgram): Map<string, string> {
+/**
+ * Each definition unit's scheme fingerprint, by definition identity. It covers the layouts of the
+ * nominal types the scheme reaches: values made before a swap are passed to code from after it.
+ */
+export function programDefinitionFingerprints(
+    program: TypedProgram,
+    layouts = new NominalLayouts(program.imports),
+): Map<string, string> {
     const fingerprints = new Map<string, string>();
     for (const unit of program.units)
-        if (unit.definition) fingerprints.set(unit.definition, unitSchemeFingerprint(unit));
+        if (unit.definition)
+            fingerprints.set(unit.definition, unitSchemeFingerprint(unit, layouts));
     return fingerprints;
 }
 
@@ -264,14 +364,14 @@ export function definitionDisplayName(definition: string): string {
  */
 function collectTypeUniverse(
     unit: IRUnit,
-    record: (fingerprint: string, type: SemanticType) => void,
+    record: (fingerprint: string, type: SemanticFlow) => void,
 ): void {
     const quantified = unit.signature.quantified;
     const type = (t: SemanticType) => {
-        record(typeFingerprint(t, quantified), t);
+        record(typeFingerprint(t, quantified), irPlain(t));
     };
     const flow = (t: SemanticFlow) => {
-        record(flowFingerprint(t, quantified), t.tag === 'flow' ? t.read : t.value);
+        record(flowFingerprint(t, quantified), t);
     };
     const pattern = (p: IRPattern): void => {
         type(p.type);
@@ -377,9 +477,9 @@ export function collectTypeFingerprints(unit: IRUnit): Set<string> {
     return found;
 }
 
-/** The same universe rendered as types, so a disagreement can show what a live value had. */
-export function collectTypeFingerprintTypes(unit: IRUnit): Map<string, SemanticType> {
-    const found = new Map<string, SemanticType>();
+/** The same universe as types, so a disagreement can compare and show what a live value had. */
+export function collectTypeFingerprintTypes(unit: IRUnit): Map<string, SemanticFlow> {
+    const found = new Map<string, SemanticFlow>();
     collectTypeUniverse(unit, (fingerprint, type) => {
         if (!found.has(fingerprint)) found.set(fingerprint, type);
     });

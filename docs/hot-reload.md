@@ -43,7 +43,9 @@ listener, socket or binding is created.
 
 A hot program resolves every top-level definition through a **definition table** keyed by the
 definition's identity and a fingerprint of its scheme type (argument and result types, `needs`,
-`throws`; effects are ignored, and quantified variables are alpha-normalised).
+`throws`; effects are ignored, and quantified variables are alpha-normalised). Swap agreement also
+covers the declarations of every nominal type the scheme reaches, including nested, recursive and
+opaque ones, since values made before a swap are read by code from after it.
 
 - A body edit with the same types is applied at the next safe point (a host request, or a poll
   yield in a busy loop). The running program is not restarted.
@@ -77,8 +79,9 @@ definition's identity and a fingerprint of its scheme type (argument and result 
 ## Type disagreement
 
 A swap is refused when a live definition's scheme fingerprint changed, when a value type a live
-frame depends on no longer occurs, or when a hosted operation's scheme changed. The confirmation
-names each disagreement (definition, old type → new type):
+frame depends on no longer occurs or is declared differently, or when a hosted operation's scheme
+changed. The confirmation names each disagreement (definition, old type → new type). When a nominal
+type's declaration changed, both sides also show it: `(P) -> Int, with P := {a: Int}`.
 
 - **Cancel** keeps the running program, its state and the old definitions.
 - **Continue** performs a **full reload**: a fresh runtime starts the new document and discards the

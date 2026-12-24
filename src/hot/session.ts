@@ -18,12 +18,14 @@ import {
     collectTypeFingerprintTypes,
     collectTypeFingerprints,
     definitionDisplayName,
+    type NominalLayouts,
     readableType,
     referencedDefinitions,
 } from '../runtime/fingerprint.ts';
 import { DefinitionTable } from '../runtime/definition-table.ts';
 import type { HotDisagreement } from './protocol.ts';
 import {
+    changedDeclarations,
     definitionDisagreement,
     HotSessionCore,
     type HotDocument,
@@ -56,7 +58,10 @@ class ReferenceEngine implements HotEngine {
     #replTable = this.#programTable.overlay();
     #unitFingerprints = new WeakMap<IRUnit, ReadonlyMap<string, string>>();
     #liveDefinitions = new Map<string, Set<string>>();
-    #liveTypes = new Map<string, Set<string>>();
+    /** By scope, then by the version of its code that made the values. */
+    #liveTypes = new Map<string, Map<IRUnit, Set<string>>>();
+    /** How the program each unit came from declares its nominal types. */
+    #unitLayouts = new WeakMap<IRUnit, NominalLayouts>();
     /** Whether a document's definitions are being evaluated, which makes nothing live. */
     #loading = false;
 
@@ -69,7 +74,7 @@ class ReferenceEngine implements HotEngine {
             leave: () => {},
             closure: (definition, unit, generation) =>
                 this.#recordLiveDefinition(definition, unit, generation),
-            type: (scope, fingerprint) => this.#recordLiveType(scope, fingerprint),
+            type: (scope, fingerprint, unit) => this.#recordLiveType(scope, fingerprint, unit),
         };
     }
 
@@ -80,6 +85,7 @@ class ReferenceEngine implements HotEngine {
         this.#unitFingerprints = new WeakMap();
         this.#liveDefinitions = new Map();
         this.#liveTypes = new Map();
+        this.#unitLayouts = new WeakMap();
         this.#loading = false;
     }
 
@@ -134,28 +140,52 @@ class ReferenceEngine implements HotEngine {
         for (const [definition, live] of this.#liveDefinitions) {
             const next = candidate.fingerprints.get(definition);
             if (next === undefined) continue;
-            const oldUnit = this.#document?.units.get(definition);
-            const newUnit = candidate.units.get(definition);
             for (const old of live)
-                if (old !== next) found.push(definitionDisagreement(definition, oldUnit, newUnit));
+                if (old !== next)
+                    found.push(definitionDisagreement(definition, this.#document, candidate));
         }
 
         for (const [scope, live] of this.#liveTypes) {
-            const oldUnit = this.#document?.units.get(scope);
             const newUnit = candidate.units.get(scope);
             // Only definition scopes: an expression unit has no counterpart to compare with.
-            if (!oldUnit || !newUnit) continue;
+            if (!this.#document?.units.has(scope) || !newUnit) continue;
             const universe = collectTypeFingerprints(newUnit);
-            const oldTypes = collectTypeFingerprintTypes(oldUnit);
-            for (const old of live) {
-                if (universe.has(old)) continue;
-                const type = oldTypes.get(old);
-                found.push({
-                    kind: 'type',
-                    name: definitionDisplayName(scope),
-                    ...(type ? { oldType: readableType(type, oldUnit.signature.quantified) } : {}),
-                });
-            }
+            for (const [unit, fingerprints] of live)
+                found.push(
+                    ...this.#typeDisagreements(scope, unit, fingerprints, universe, candidate),
+                );
+        }
+        return found;
+    }
+
+    /** The types that one version of a scope made and that the candidate drops or redeclares. */
+    #typeDisagreements(
+        scope: string,
+        unit: IRUnit,
+        live: ReadonlySet<string>,
+        universe: ReadonlySet<string>,
+        candidate: HotDocument,
+    ): HotDisagreement[] {
+        const found: HotDisagreement[] = [];
+        const { quantified } = unit.signature;
+        const layouts = this.#unitLayouts.get(unit)!;
+        const types = collectTypeFingerprintTypes(unit);
+        for (const fingerprint of live) {
+            const kept = universe.has(fingerprint);
+            const flow = types.get(fingerprint)!;
+            // A lens is written with a type of its own, which may name others.
+            const held = flow.tag === 'plain' ? [flow.value] : [flow.read, flow.write];
+            const redeclared = held.find((one) => layouts.changed(one, candidate.layouts).length);
+            if (kept && !redeclared) continue;
+            const type = redeclared ?? held[0]!;
+            const text = readableType(type, quantified);
+            const declared = changedDeclarations(type, layouts, candidate.layouts);
+            found.push({
+                kind: 'type',
+                name: definitionDisplayName(scope),
+                oldType: text + declared.old,
+                ...(kept ? { newType: text + declared.next } : {}),
+            });
         }
         return found;
     }
@@ -169,6 +199,7 @@ class ReferenceEngine implements HotEngine {
                     table: this.#programTable,
                     definitionsOnly: true,
                     unitFingerprints: this.#unitFingerprints,
+                    unitLayouts: this.#unitLayouts,
                     live: this.#tracker,
                 },
                 maxSteps: this.#maxSteps,
@@ -197,6 +228,7 @@ class ReferenceEngine implements HotEngine {
                 table,
                 definitions,
                 unitFingerprints: this.#unitFingerprints,
+                unitLayouts: this.#unitLayouts,
                 live: this.#tracker,
             },
             ...(maxSteps !== undefined ? { maxSteps } : {}),
@@ -244,9 +276,12 @@ class ReferenceEngine implements HotEngine {
         }
     }
 
-    #recordLiveType(scope: string, fingerprint: string): void {
-        if (this.#loading) return;
-        addToSet(this.#liveTypes, scope, fingerprint);
+    #recordLiveType(scope: string, fingerprint: string, unit: IRUnit): void {
+        // Types are compared by definition of the document. Those of a cell have no counterpart.
+        if (this.#loading || !this.#document?.units.has(scope)) return;
+        let versions = this.#liveTypes.get(scope);
+        if (!versions) this.#liveTypes.set(scope, (versions = new Map()));
+        addToSet(versions, unit, fingerprint);
     }
 }
 

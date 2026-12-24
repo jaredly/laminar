@@ -54,9 +54,9 @@ import { LaminarThrow } from './runtime/errors.ts';
 import type { DefinitionTable } from './runtime/definition-table.ts';
 import {
     flowFingerprint,
+    NominalLayouts,
     programDefinitionFingerprints,
     typeFingerprint,
-    unitSchemeFingerprint,
 } from './runtime/fingerprint.ts';
 import {
     charList,
@@ -235,7 +235,8 @@ export type LiveTracker = {
     enter(definition: string, unit?: IRUnit, generation?: ReadonlyMap<string, string>): void;
     leave(definition: string): void;
     closure(definition: string, unit?: IRUnit, generation?: ReadonlyMap<string, string>): void;
-    type(scope: string, fingerprint: string): void;
+    /** The unit is the version of the scope's code that made the value. */
+    type(scope: string, fingerprint: string, unit: IRUnit): void;
 };
 /**
  * Resolve and register definitions through a table instead of the program's own map, and report
@@ -254,6 +255,8 @@ export type RuntimeLink = {
      * session shares one across loads; a single run may omit it.
      */
     unitFingerprints?: WeakMap<IRUnit, ReadonlyMap<string, string>>;
+    /** Filled, when given, with how the program of each unit loaded declares its nominal types. */
+    unitLayouts?: WeakMap<IRUnit, NominalLayouts>;
 };
 /**
  * Evaluate the program's constants (`IRUnit.constant`) instead of running it, each once, in
@@ -452,7 +455,10 @@ function* runTypedProgram(
     const pollEvery = options.pollEvery;
     // A `global` instance of a program definition resolves with that definition's own scheme
     // fingerprint, not the instantiated call type, so generic code shares one table entry.
-    const definitionFingerprints = link ? programDefinitionFingerprints(program) : undefined;
+    const layouts = link && new NominalLayouts(program.imports);
+    const definitionFingerprints = layouts && programDefinitionFingerprints(program, layouts);
+    if (layouts && link.unitLayouts)
+        for (const unit of program.units) link.unitLayouts.set(unit, layouts);
     // Code from an earlier load (a closure, or a frame a path kept alive) must resolve the
     // fingerprints it was compiled against, so the generation is recorded per unit, not read
     // from whatever program a later run happens to execute inside.
@@ -1585,7 +1591,11 @@ function* runTypedProgram(
             if (i.op === 'bind') {
                 bind(f, i.pattern, owned(data(take(f, i.value))));
                 if (live && liveScope)
-                    live.type(liveScope, typeFingerprint(i.pattern.type, u.signature.quantified));
+                    live.type(
+                        liveScope,
+                        typeFingerprint(i.pattern.type, u.signature.quantified),
+                        u,
+                    );
                 continue;
             }
             if (i.op === 'borrow') {
@@ -1893,6 +1903,7 @@ function* runTypedProgram(
                             live.type(
                                 liveScope,
                                 flowFingerprint(i.caught.type, u.signature.quantified),
+                                u,
                             );
                         inner = yield* enter(executeBlock(u, i.handler, f));
                         if (isRaised(inner)) return inner;
@@ -1982,7 +1993,7 @@ function* runTypedProgram(
             if (i.out.type.tag === 'plain') mark(result, i.out.type.value);
             f.values.set(i.out.id, result);
             if (live && liveScope)
-                live.type(liveScope, flowFingerprint(i.out.type, u.signature.quantified));
+                live.type(liveScope, flowFingerprint(i.out.type, u.signature.quantified), u);
         }
         const result = take(f, b.result);
         const retire = () => {
@@ -2107,7 +2118,12 @@ function* runTypedProgram(
             value.reusable = true;
             definitions.set(u.definition, value);
             // The table is keyed by what this definition *is*, not by its source text.
-            if (link) link.table.register(u.definition, unitSchemeFingerprint(u), value);
+            if (link)
+                link.table.register(
+                    u.definition,
+                    definitionFingerprints!.get(u.definition)!,
+                    value,
+                );
         }
         if (constants) {
             // Every constant, used or not, in program order. Nothing else runs.
