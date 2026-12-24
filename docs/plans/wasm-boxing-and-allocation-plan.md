@@ -43,6 +43,8 @@ and 82% of the binaries. Wrappers alone account for less than 6% each.
 
 ## Phase 1 — Attribute costs and establish controls
 
+**Status: complete.**
+
 Add a test-only measurement helper under `test/wasm/`. Reuse the counter
 helper from the reborrow work if available. Instrument the folded
 [Wasm module](../../src/backends/wasm/syntax.ts) between `lowerWasm` and

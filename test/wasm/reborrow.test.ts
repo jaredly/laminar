@@ -28,6 +28,7 @@ import {
     type ConcreteInstruction,
 } from '@/src/concrete-ir/concrete-ir.ts';
 import { referenceRun } from '../backend/reference-run.ts';
+import { addCounterGlobal, instrumentFunctionEntry } from './wasm-counters.ts';
 
 /**
  * A reborrow passes a borrowed location through another borrow. In a self tail call the same
@@ -301,14 +302,9 @@ const countedModule = (source: string, optimize = true) => {
     const module = lowerWasm(compile(source, optimize).concrete(), memory);
     for (const name of COUNTER_NAMES) {
         const counter = `count_${name}`;
-        module.globals.push({ name: counter, value: 0, mutable: true });
-        module.exports.push({ name: counter, kind: 'global', value: counter });
-        const fn = module.functions.find((candidate) => candidate.name === name);
-        if (!fn) throw Error(`Missing runtime function ${name}`);
+        addCounterGlobal(module, counter);
         // Count every entry, including recursive calls through transparent descriptors.
-        fn.body.unshift(
-            ins('global.set', [ins('i32.add', [ins('global.get', [], counter), i32(1)])], counter),
-        );
+        instrumentFunctionEntry(module, name, counter);
     }
     return module;
 };

@@ -390,6 +390,52 @@ The host was uncontrolled, and these two inputs were chosen to expose work
 in sorting and auditing. Treat the numbers as directions for experiments,
 not performance guarantees across the suite.
 
+## Phase 1 baseline: direct Wasm boxing and allocation costs
+
+Baseline for [the Wasm boxing and allocation plan](../plans/wasm-boxing-and-allocation-plan.md),
+at revision `37a596c2` with the phase 1 test-only measurement helper in the working tree, Bun
+1.4.2, seed 1729. Reproduce with `bun test/wasm/measure-costs.ts --json` (normal compilation) and
+`bun --preload=./test/setup.ts test/wasm/measure-costs.ts --json` (test-preload verified
+compilation), or regenerate `test/wasm/cost-baselines.json` with `--capture-baseline`. Both
+settings produced byte-identical, valid binaries and equal counts/results for every case. The
+counted module is a copy instrumented between `lowerWasm` and `encodeWasm`; ordinary binaries and
+the production host stay counter-free, and counted and ordinary runs agree.
+
+Allocation sites are classified by capture category: scalar boxes, place cells, lens
+descriptors, tuples, vector data, restoration environments, and an unclassified bucket. Host
+calls to the exported allocator (for example `read_line` input frames) are reported separately as
+`external`. Category entries plus `external` reconcile with allocator entries; category bytes
+reconcile with requested and aligned bytes including the eight-byte header. Counters are i32 with
+an overflow flag that stayed clear. Timings below are single descriptive observations, not
+assertions.
+
+| Workload (size 256) | Input hash | Batches | Binary bytes | Code bytes | Generated bodies | Wrapper bodies | Allocations | Aligned bytes | Peak heap offset | Peak memory pages | `lens_get` | `lens_set` | `lens_finish` |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Random sort | `de8d9111b174` | 1 | 30,894 | 28,150 | 22,275 in 14 | 1,733 in 92 | 219,349 | 6,063,120 | 6,063,224 | 93 | 130,430 | 23,767 | 42,148 |
+| Sorted AVL | `2df42d4fde92` | 1 | 58,668 | 55,405 | 48,831 in 24 | 2,009 in 117 | 4,648,401 | 103,347,256 | 103,347,384 | 1,577 | 2,949,790 | 637,616 | 865,619 |
+| Random sort | `720d879af240` | 8 | 30,894 | 28,150 | 22,275 in 14 | 1,733 in 92 | 1,517,114 | 44,006,928 | 44,007,032 | 672 | 970,892 | 158,342 | 330,002 |
+| Sorted AVL | `8235f043b061` | 2 | 58,668 | 55,405 | 48,831 in 24 | 2,009 in 117 | 9,212,193 | 205,082,400 | 205,082,528 | 3,130 | 5,872,934 | 1,263,674 | 1,728,412 |
+
+The one-batch allocation totals and memory capacity match the spike's original table. Every
+workload is dominated by lens descriptors: 79,384 in random sort one batch (36.2% of entries) and
+1,663,892 in sorted AVL one batch (35.8%). Scalar boxes, place cells, tuples, restoration
+environments, vector data and unclassified entries are the remaining Wasm sites; sort one batch
+also has 516 external host allocations (2,813 requested bytes, 8,256 aligned bytes), and AVL has
+1,416 (7,492 requested bytes, 22,656 aligned bytes). At these sizes high-water bytes equal
+cumulative aligned bytes because the arena has not begun reuse; both are recorded separately.
+Restoration callbacks and disposer calls are also counted, while lowered dynamic wrapper calls
+are zero for these workloads.
+
+The three small fixtures plus the last-iteration retention fixture vary iterations (0, 1, 8, 64)
+independently of their fixed data size (8 for the vector fixtures). Their full expected results,
+output and caught-error payloads are recorded in `test/wasm/cost-baselines.json`. At 64
+iterations the scalar recurrence makes 1,231 allocations (22,816 aligned bytes), the vector
+read/swap loop 3,199 (72,368), the pair-copy loop 2,013 (51,880), and the last-iteration fixture
+1,200 (22,432); the last fixture also records `built\n` output and the `IndexOutOfBounds` catch
+payload. Ordinary compile observations were about 311 ms for sort and 808 ms for AVL; verified
+compilation was about 1,186 ms and 4,202 ms. Ordinary execution observations were 5.2, 32.1,
+14.1 and 63.6 ms for the four workload cases.
+
 ## Phase 1 baseline: TypeScript vector-read traffic
 
 Baseline for [the TypeScript benchmark improvements plan](../plans/ts-benchmark-improvements-plan.md),
