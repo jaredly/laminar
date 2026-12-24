@@ -377,7 +377,7 @@ the same session:
 The two-case shape meets its target. Fifteen runs of each size, after a longer warm-up, have medians of 73 µs at 200, 77 µs at
 800 and 94 µs at 1,600. What still grows is copying maps when a group is declared (decision 7).
 
-### Phase 6: Tests and display names (simple)
+### Phase 6: Tests and display names (simple) — complete
 
 - In `src/module-check.ts`, remember the result of `named` for each definition, so that a definition
   shared by every test is given display names once.
@@ -385,6 +385,65 @@ The two-case shape meets its target. Fifteen runs of each size, after a longer w
   for cached tests already does this with `shared`.
 - Measure what a fork costs after phase 2. If copying its maps is still over 5% of the time for a file of
   tests, let a fork read through to its parent and hold only its own additions.
+
+Deviations:
+- The memo for `named` is a `WeakMap` made inside `nameDefinitions`, so it lives for one unit's analysis. Its
+  result depends on the unit's reporter, the program's sources and its keyer, all fixed for that call, so a
+  definition is named the same way for every test in the unit, and a unit never shares with another.
+- Naming alone could not share anything: `analyzeUnit` qualified every definition again for each test (new
+  objects with the unit's source id and paths), so the tests never held the same object. `qualifyDefinition`
+  in `analyzeUnit` now keeps one copy per definition for the unit, which the naming memo then shares. This
+  was not in the plan.
+- `checkTest` no longer returns `imports`. Every test, cached or checked, now takes the file's `imports` and
+  `nominalTypes` from one `sharedByTests()`, made the first time a test needs them. A test's fork reads the
+  same tables, and all definitions are checked before any test, so the file's checker does not change between
+  tests. Checked with a temporary assertion, not kept: after each checked test body, the fork's `imports` and
+  `nominalTypes` equal the file's, by JSON. That held in `module-integration`, `compiled-single-build`, `infer`,
+  `mutual-recursion`, `method-calls` and `module-interfaces`, and in 50 tests of the benchmark's test shape.
+- The test for the names is in `test/module-check-names.test.ts`. It checks that one definition is the same
+  object in every test, and that its display names equal those of a one-test program.
+
+Fork cost, measured after phase 2 (CPU profile, `bun --cpu-prof` on the test shape at 200 pairs, six runs of
+one checked file, 1,440 ms in all, inclusive shares of that total):
+- `fork` as a whole: 17.2%. Its parts: the `Checker` constructor 13.3%, which installs the prelude again (a
+  fresh set of schemes, each published, cloned and frozen), and then `inherit` 3.5%, which replaces every table
+  the constructor filled. Map copies and `structuredClone` of `declaredNames` are 0.4%.
+- Copying the maps (`inherit`, the clone and the copied maps), which is what the threshold is about: about 4%,
+  under 5%. So a fork does not read through to its parent, and nothing was made more complex.
+- The constructor's prelude work is the bigger cost, and it is thrown away by `inherit`. Skipping it for a fork is
+  a small change, but it is not in this phase, so it is left for later.
+
+Benchmark (`bun run bench:check-scaling`, run alone; ms per declaration, best of two). The rows are from one
+session, with the code before this phase, a `git archive` of HEAD, run alongside the current tree at the same load
+(about 5 on 18 cores). Before:
+
+| Shape            | 50   | 100  | 200  |
+| ---------------- | ---- | ---- | ---- |
+| test, before     | 1.15 | 1.14 | 1.39 |
+| test, before     | 1.09 | 1.23 | 1.40 |
+
+After, the final full run, alone (the one-line and five-line rows are the same within noise between the two sessions):
+
+| Shape       | 50   | 100  | 200  | 400  | 800  |
+| ----------- | ---- | ---- | ---- | ---- | ---- |
+| one-line    | -    | 0.40 | 0.42 | 0.33 | 0.32 |
+| five-line   | -    | 1.01 | 0.95 | 0.92 | 0.90 |
+| two-case    | -    | 0.12 | 0.10 | 0.10 | 0.11 |
+| test        | 0.98 | 0.94 | 0.96 | -    | -    |
+
+The test shape's ratio of 200 to 50 is 0.98, against 1.2 to 1.3 before, so it meets the target of at most 1.25.
+Before this, a run in the tree at higher load (load about 10) gave 1.4 to 1.5 at both sizes, so single runs vary.
+
+Comparison (`tmp/p4`, rerun after this phase, against the code before phase 1): diagnostics and canonical
+elaborations are the same for 548 of 548 checks of the examples, 1,632 of 1,632 mutated examples, and 14,264 of
+14,266 programs from the test files. The two that differ are the ones phase 4 lists. Caveats: the comparison reads
+only the program's own elaborations, not the test elaborations this phase changes, and only 156 of the 14,266
+programs have a `test` block within their first 200 characters, which is how the script keys them. So it does not
+exercise test elaborations; the focused test and the test files in the verification list do.
+
+Verification: `verify.sh` passes, with one timeout. `codes/constant-budget.lm` in `diagnostics` took 5.5 s under
+load 15 and failed its 5 s limit. Run alone it passes in 2.6 s. The other test files also pass: `deferred-type-errors`,
+`module-check-outcomes`, `option-split`, `parser-recovery`, `computed-consts`, `module-scopes`.
 
 ### Phase 7: Measure and close (simple)
 

@@ -499,8 +499,18 @@ export function analyzeUnit(
             sourcePath: source.path,
             diagnostic: place(recovered.diagnostic),
         });
-        const qualifyDefinition = (definition: AnalysisDefinition) =>
-            isElaboration(definition) ? qualify(definition) : qualifyRecovery(definition);
+        // A definition that several tests use is qualified once, so they all hold the same copy.
+        const qualified = new WeakMap<AnalysisDefinition, AnalysisDefinition>();
+        const qualifyDefinition = (definition: AnalysisDefinition): AnalysisDefinition => {
+            let result = qualified.get(definition);
+            if (!result) {
+                result = isElaboration(definition)
+                    ? qualify(definition)
+                    : qualifyRecovery(definition);
+                qualified.set(definition, result);
+            }
+            return result;
+        };
         return {
             ...result,
             executable: result.executable.map(qualifyDefinition),
@@ -961,6 +971,14 @@ export function analyze(source: string, options: UnitCheckOptions) {
           }
     )[] = [];
     const names = new Map<string, number>();
+    /**
+     * What every test reports: the imports and nominal types of the file's own checker. Each test
+     * checks on a fork and changes neither, and all definitions are checked before any test, so they
+     * are made once, the first time a test needs them.
+     */
+    let shared: { imports: Checker['imports']; nominalTypes: Checker['nominalTypes'] } | undefined;
+    const sharedByTests = () =>
+        (shared ??= { imports: checker.imports, nominalTypes: checker.nominalTypes });
     /** The whole of an expression or test is the recovery region of what is wrong in it. */
     const trap = (order: number, item: FlatTopItem, cause: Diagnostic) => {
         const loc = (item as { loc: number }).loc;
@@ -975,14 +993,11 @@ export function analyze(source: string, options: UnitCheckOptions) {
                 name: item.name,
                 location: locate(source, loc),
                 elaborations: [...definitions, trapped],
-                imports: checker.imports,
-                nominalTypes: checker.nominalTypes,
+                ...sharedByTests(),
             });
         else checked.set(order, trapped);
     };
     if (defer) for (const { order, item, cause } of dropped) trap(order, item, cause);
-    /** What each test restored from the cache reports, which is the same for all of them. */
-    let shared: { imports: Checker['imports']; nominalTypes: Checker['nominalTypes'] } | undefined;
     for (const { item, pending, index } of prepared.items) {
         if (item.type === 'rejects') {
             const rejection = options.rejection?.();
@@ -1046,16 +1061,11 @@ export function analyze(source: string, options: UnitCheckOptions) {
                     ? cached?.restore(position, checker, { kind: 'test', loc: item.loc })
                     : undefined;
                 if (restored) {
-                    // Every test is checked on a copy of the same checker.
-                    shared ??= {
-                        imports: checker.fork(`${unitId}/test`).imports,
-                        nominalTypes: checker.nominalTypes,
-                    };
                     tests.push({
                         name: item.name,
                         location: locate(source, item.loc),
                         elaborations: [...definitions, restored[0]![1]],
-                        ...shared,
+                        ...sharedByTests(),
                     });
                     continue;
                 }
@@ -1069,7 +1079,7 @@ export function analyze(source: string, options: UnitCheckOptions) {
                     result = salvage(error, () => checker.checkTest(item));
                     if (!result) throw error;
                 }
-                const { checked: test, imports } = result;
+                const { checked: test } = result;
                 const elaboration = cached
                     ? canonicalElaboration(test.elaboration)
                     : test.elaboration;
@@ -1079,8 +1089,7 @@ export function analyze(source: string, options: UnitCheckOptions) {
                     name: item.name,
                     location: locate(source, item.loc),
                     elaborations: [...definitions, elaboration],
-                    imports,
-                    nominalTypes: checker.nominalTypes,
+                    ...sharedByTests(),
                 });
                 continue;
             }

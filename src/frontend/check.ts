@@ -1016,7 +1016,6 @@ export class Checker {
      */
     checkTest(test: TestItem): {
         checked: CheckedExpression;
-        imports: IRScheme[];
     } {
         const checker = this.fork(`${this.unitId}/test/${test.loc}`);
         checker.recovery = this.recovery;
@@ -1048,7 +1047,7 @@ export class Checker {
                 },
             ],
         });
-        return { checked, imports: checker.imports };
+        return { checked };
     }
 
     /**
