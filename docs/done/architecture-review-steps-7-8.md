@@ -1,6 +1,6 @@
 # Layout facts, and breaking up the backend lowerers
 
-Status: proposed
+Status: complete
 Date: 2026-12-23
 Source: [architecture review](../spikes/architecture-review.md#suggested-order), steps 7 and 8
 (findings 8 and 7)
@@ -18,8 +18,8 @@ builds the tool for it. Line numbers are for `88d0f1f9`.
 
 - Step 6 ([shared schemes](shared-published-schemes-plan.md)) works in the frontend. Only phase 3 here
   edits the same files, so land step 6 before phase 3. The other phases do not depend on it.
-- [Wasm boxing](wasm-boxing-and-allocation-plan.md) and phases 5 and 6 of the
-  [TS benchmark plan](ts-benchmark-improvements-plan.md) change emitted code in these files. Do them
+- [Wasm boxing](../plans/wasm-boxing-and-allocation-plan.md) and phases 5 and 6 of the
+  [TS benchmark plan](../plans/ts-benchmark-improvements-plan.md) change emitted code in these files. Do them
   after the phases here for that backend, or finish them first. Do not interleave them.
 - Step 9 (one record per native) builds on phases 3 and 6.
 
@@ -328,7 +328,7 @@ Tests for phases 11 to 13: `test/c/` or `test/go/`, `backend-reachable`, `backen
 `captured-cleanup`, and `boundary/emit-golden`. At the end of each language, run its corpus lane with
 `test:native` or `test:go`.
 
-## Phase 14: finish (simple)
+## Phase 14: finish (simple) — complete
 
 - Run the whole comparison against the starting commit once more. Then compare the lowering times from phase 1:
   they should be no slower, beyond the noise between two runs of one commit.
@@ -342,6 +342,14 @@ Tests for phases 11 to 13: `test/c/` or `test/go/`, `backend-reachable`, `backen
   directories is over 150. A flat switch or table may be longer.
 - `LowerContext`, `FunctionContext` and their forwarding arrows are gone.
 - The comparison finds no difference in any target or variant.
+
+## Result
+
+- The four entry functions are now `lowerWasm` 8 lines, `emitOptimizedTs` 9, `lowerC` 38 and `lowerGo` 23.
+  The largest function in any `lower/` directory is `prepareModule` at 131 lines.
+- The comparison against main (d03808b0) finds no difference in any target or variant.
+- Lowering times over three alternating runs are the same within noise: C 1.27 s before and 1.29 s after,
+  Go 1.64 s and 1.61 s, TypeScript 0.55 s and 0.54 s, Wasm 1.45 s and 1.44 s (one fifth of the programs).
 
 ## Found on the way
 
