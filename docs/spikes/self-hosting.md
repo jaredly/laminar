@@ -7,7 +7,7 @@ Base: `main` at `94bf3e7`. Intel Xeon 2.1 GHz, 4 cores, Linux; Bun 1.4.5, clang 
 
 Should the Laminar compiler be written in Laminar? The goal is a safer and faster compiler. This looks
 at what the language can do today, what a port would gain, and what stands in the way. The test programs
-are in [`spikes/self-hosting/`](../../spikes/self-hosting/README.md).
+are in [`self-hosting/`](self-hosting/README.md), with a script that repeats most of these measurements.
 
 ## Recommendation
 

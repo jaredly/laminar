@@ -1,4 +1,4 @@
-app { pf: platform "../../examples/platforms/demo-io" }
+app { pf: platform "../../../examples/platforms/demo-io" }
 import pf.Console
 type Key := String
 impl Key {

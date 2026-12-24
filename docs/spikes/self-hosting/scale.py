@@ -1,13 +1,13 @@
 """Write N-module programs, each module a copy of hm.lm, to measure how compile time scales.
 
-python3 spikes/self-hosting/scale.py <new directory inside the repository> 1 2 4 8
+python3 docs/spikes/self-hosting/scale.py <new directory inside the repository> 1 2 4 8
 bun run laminar emit <directory>/mod4/main.lm --target native --no-cache -o <output>
 """
 import os
 import sys
 
 here = os.path.dirname(os.path.abspath(__file__))
-platform = os.path.join(here, '../../examples/platforms/demo-io')
+platform = os.path.join(here, '../../../examples/platforms/demo-io')
 body = open(os.path.join(here, 'hm.lm')).read().split('\n', 2)[2]
 body = body[: body.index('fn digits')]
 for n in map(int, sys.argv[2:]):
