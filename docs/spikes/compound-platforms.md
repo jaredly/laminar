@@ -237,16 +237,18 @@ It is only worth considering once several composites turn out to have the same d
 
 ## Suggested order
 
-1. **Split one platform by hand** (simple). Separate `sqlite`'s operations from `main` in both hosts, move
-   lifecycle into `create`/`entry_end`/`destroy`, and rebuild `sqlite-repl` from the same files. This tests
-   the parts/shell split before any syntax exists.
+1. **Split one platform by hand** ([plan](../plans/sqlite-part-split-plan.md)). Separate `sqlite`'s
+   operations from `main` in both hosts, move lifecycle into `create`/`entry_end`/`destroy`, and move
+   `sqlite-repl` onto identical part files. This tests the parts/shell split before any syntax exists.
 2. **Laminar-side composition** (complex). `uses`, qualified `exposes`, per-package identity and multiple
    owners. Useful for checking on its own.
 3. **Host-side composition, ts-node first** (complex). `part`, staging and the generated operations module.
 4. **HTTP shell for ts-node, then `web-sqlite`** (simple). The first point where your example runs for real.
 5. **C** (complex): per-part contexts. **Go** (complex): module merging. Do these when a composite needs them.
 
-Step 1 is worth doing even if the rest never happens, because it removes the existing duplication.
+Step 1 is worth doing even if the rest never happens: it turns two diverging host forks into identical
+files that a test keeps in step. It cannot remove the second copy, because a package may not read files
+outside its own root. That takes steps 2 and 3.
 
 ## Decisions for you
 
