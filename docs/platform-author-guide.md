@@ -643,7 +643,7 @@ Each entry gives a package an alias, a path and the modules to take from it.
   ```
 
 - **The selected platform's lists cover the whole build.** A module from a package two levels down is listed in
-  the entry of the direct dependency that exposes it.
+  the entry of a platform that exposes it. If none does, that package needs a `uses` entry of its own.
 - **Paths are relative to `platform.lm`.** An entry does not say `platform`, as an `app` header does: `uses`
   does not select a platform, only an application does.
 
@@ -698,8 +698,10 @@ typedef __typeof__(((lm_kv_open_outcome *)0)->as.declared.error) kv_error;
 ```
 
 Go names the same type `Lm` plus the symbol in camel case, so `kv`'s outcome is `bindings.LmKvOpenOutcome`, as
-`go-http`'s host uses `bindings.LmLineOutcome`. For the other forms, see the [table of generated names](#what-a-union-is-at-the-boundary)
-and read `laminar_generated/bindings.ts` for the exact TypeScript spelling.
+`go-http`'s host uses `bindings.LmLineOutcome`. TypeScript on ABI 1 and 2 also names types by symbol:
+an argument of the operation bound to `fs_line` is `LmFsLineArg0`. On ABI 3 a nominal type keeps its own name, such as
+`Entry`. If several packages declare an `Entry`, each is named after its package: `Entry_local_fs` and `Entry_local_net`.
+For the other forms, see the [table of generated names](#what-a-union-is-at-the-boundary).
 
 ### Wrapping a dependency's type
 
@@ -708,7 +710,7 @@ A composite can hide a dependency's resource behind its own type. `store` does t
 ```laminar
 import kv.Db
 
-type linear opaque Store := {db: Db}
+type linear opaque Store = {db: Db}
 ```
 
 - **A wrapper around a resource must be `linear`.** Without it, the check reports `linear-field` and asks for
@@ -719,14 +721,14 @@ type linear opaque Store := {db: Db}
   and `get`. A function that returns the inner resource hands it to every application that can call it, so do not
   write one.
 - **To withhold an operation, give it its own effect.** `store` declares `effect Open` and `open :: (String) ={Error, !Open}> mut Store`,
-  and the contract lists `!Store.Open` only for the driver, so an application that opens a store is refused with
-  `undeclared-effect`. `sqlite` does the same with `!Sql.Open`, which `web-sqlite` leaves out.
+  and its contract does not give that effect to `main`. The driver can open a store, but an application that tries is
+  refused with `undeclared-effect`. `sqlite` does the same with `!Sql.Open`, which `web-sqlite` leaves out.
 - **One error case per library.** `sqlite` puts all of its failures under one case named after itself:
 
   ```laminar
   impl Db {
-      type Failure = [Syntax(String), Constraint(String), Busy, Misuse(String), Io(String), Range(String)]
-      type Error = [Db(Failure)]
+      alias Failure = [Syntax(String), Constraint(String), Busy, Misuse(String), Io(String), Range(String)]
+      alias Error = [Db(Failure)]
       // ...
   }
   ```
@@ -1366,8 +1368,8 @@ exists): `Db.busyTimeout` is one `hosted` line in `Db.lm`, one manifest entry pe
 function in each of the two adapters (C and ts-node), and the test asserts exactly those four files
 change before building and running the result with a compiler that predates the change. That is a later
 commit than the walkthrough's, `934695bd392aa0a2302f84937a02f368a99aa110`: `Db.Error` is
-`[Db(Failure)]`, a union inside an error, which the compiler that opened phase 6 rejects with
-`boundary/unsupported-type`.
+`[Db(Failure)]`, a union inside an error, which the compiler that opened phase 6 cannot carry
+(and it cannot read today's `alias` declarations).
 
 ## Blocking input, files and random numbers: `demo-io`
 
