@@ -469,6 +469,19 @@ test('pulls configuration on initialization and applies pushed configuration upd
             settings: { laminar: { sourceRoot: 'b' } },
         });
         expect((await lsp.diagnostic(mainUri, 1, pushedStart)).diagnostics).toEqual([]);
+
+        const raceStart = lsp.reports.length;
+        lsp.setConfiguration({ sourceRoot: 'b' });
+        lsp.write(
+            { method: 'workspace/didChangeConfiguration', params: { settings: null } },
+            {
+                method: 'workspace/didChangeConfiguration',
+                params: { settings: { laminar: { sourceRoot: 'a' } } },
+            },
+        );
+        expect((await lsp.diagnostic(mainUri, 1, raceStart)).diagnostics).toMatchObject([
+            { code: 'type-mismatch' },
+        ]);
         await lsp.shutdown();
     } finally {
         lsp.dispose();
