@@ -99,6 +99,7 @@ function describeUncaught(value: unknown): string {
     return String(value);
 }
 
+//#region tasks
 /** Host services only the runtime's driver can answer. */
 export type HostRequest =
     | { op: 'input' }
@@ -128,6 +129,7 @@ const isRun = (value: unknown): value is Run<unknown> =>
     typeof value === 'object' &&
     typeof (value as Run<unknown>).next === 'function' &&
     typeof (value as Run<unknown>).throw === 'function';
+//#endregion
 
 /** Storage is erased inside this facade; read and write endpoints are independent.
  * A suspending lens can finish lazily, because restoration may run generated cleanup. */
@@ -139,7 +141,11 @@ export interface Lens<R, W = R> {
      * written in, so it has none unless they do. A lens may ignore it.
      */
     replace(value: W | Empty, stored?: 'complete' | 'updated'): R | Empty;
-    finish(): void | Run<void>;
+    finish():
+        | void
+        //#region tasks
+        | Run<void>;
+    //#endregion
 }
 
 type TupleValue<T extends readonly unknown[]> = T extends readonly [] ? null : T;
@@ -211,10 +217,16 @@ export type RuntimeOptions = {
 };
 
 export function createRuntime(options: RuntimeOptions = {}) {
-    const debug = options.debug ?? false;
-    const suspending = options.suspending ?? false;
     // Vectors made from other vectors take over what those know about their elements.
-    const transfers = !debug && !suspending;
+    let transfers = true;
+    //#region debug
+    const debug = options.debug ?? false;
+    if (debug) transfers = false;
+    //#endregion
+    //#region tasks
+    const suspending = options.suspending ?? false;
+    if (suspending) transfers = false;
+    //#endregion
     let host: TsHost = {};
     let disposed = 0;
     type ClosureState = {
@@ -240,8 +252,10 @@ export function createRuntime(options: RuntimeOptions = {}) {
         }
         if (value instanceof Vector)
             return new Vector(value.items.map(copy), transfers && value.complete) as T;
+        //#region tasks
         // A channel handle is shared, like a host resource, never duplicated.
         if (value instanceof Channel) return value as T;
+        //#endregion
         if (value instanceof Char) return value;
         if (Array.isArray(value)) return value.map(copy) as T;
         if (typeof value === 'function') return value;
@@ -250,21 +264,23 @@ export function createRuntime(options: RuntimeOptions = {}) {
         return result as T;
     };
     const dispose = (value: unknown): void => {
+        //#region debug
         if (!debug) return;
         if (typeof value === 'function') {
             const state = closures.get(value);
             if (!state) return;
             // A shared closure has no affinity: dropping one holder observes nothing.
             if (!state.shared) {
-                if (debug && state.used) trap('affine-twice');
-                if (debug && state.linear) trap('owned-lens-leak');
+                if (state.used) trap('affine-twice');
+                if (state.linear) trap('owned-lens-leak');
                 state.used = true;
             }
             state.captures.forEach(dispose);
             disposed++;
-            if (debug) options.onDisposeClosure?.();
+            options.onDisposeClosure?.();
         } else if (value && typeof value === 'object' && !(value instanceof Char))
             Object.values(value).forEach(dispose);
+        //#endregion
     };
     // Factory parameters snapshot moved capture values. Copies rebuild fresh affine state.
     const closure = <C extends readonly unknown[], A extends unknown[], R>(
@@ -283,8 +299,10 @@ export function createRuntime(options: RuntimeOptions = {}) {
         };
         const fn = factory(...captures);
         const result = (...args: A): R => {
+            //#region debug
             if (debug && !shared && state.used) trap('affine-twice');
             if (!shared) state.used = true;
+            //#endregion
             return fn(...args);
         };
         closures.set(result, state);
@@ -301,6 +319,7 @@ export function createRuntime(options: RuntimeOptions = {}) {
             needs = before;
         }
     };
+    //#region tasks
     /** Invoke a callable with one convention: user generators delegate; plain natives return. */
     const call = function* callImpl<R>(
         fn: (...args: never[]) => unknown,
@@ -319,15 +338,26 @@ export function createRuntime(options: RuntimeOptions = {}) {
             needs = before;
         }
     };
+    //#endregion
+    let bind =
+        <A extends unknown[], R>(context: ReadonlyMap<string, unknown>, fn: (...args: A) => R) =>
+        (...args: A): R =>
+            under(context, () => fn(...args));
+    //#region tasks
+    if (suspending)
+        bind = (<A extends unknown[], R>(
+            context: ReadonlyMap<string, unknown>,
+            fn: (...args: A) => R,
+        ) =>
+            function* (...args: A): Run<R> {
+                return (yield* underRun(context, call(fn, args))) as R;
+            }) as unknown as typeof bind;
+    //#endregion
     const supply = <A extends unknown[], R>(
         fn: (...args: A) => R,
         context = new Map(needs),
     ): ((...args: A) => R) => {
-        const result = (suspending
-            ? function* (...args: A): Run<R> {
-                  return (yield* underRun(context, call(fn, args))) as R;
-              }
-            : (...args: A): R => under(context, () => fn(...args))) as unknown as (...args: A) => R;
+        const result = bind(context, fn);
         const state = closures.get(fn);
         if (state) {
             closures.set(result, state);
@@ -335,13 +365,17 @@ export function createRuntime(options: RuntimeOptions = {}) {
         }
         return result;
     };
+    //#region tasks
     /** Finish a lens, delegating any suspending restoration. */
     const endLens = function* endLensImpl<R, W>(lens: Lens<R, W>): Run<void> {
         const pending = lens.finish();
         if (isRun(pending)) yield* pending;
     } as <R, W>(lens: Lens<R, W>) => Run<void>;
+    //#endregion
     const checkFull = <T>(value: T | Empty, code = 'empty-place'): T => {
+        //#region debug
         if (debug && !full(value)) trap(code);
+        //#endregion
         return value as T;
     };
     const ref = <R, W = R>(
@@ -397,23 +431,31 @@ export function createRuntime(options: RuntimeOptions = {}) {
         references.set(result, { base, path: steps });
         return result;
     };
-    const scoped = <R, W>(inner: Lens<R, W>, close: () => void | Run<void>): Lens<R, W> => {
+    const scoped = <R, W>(
+        inner: Lens<R, W>,
+        close: () => ReturnType<Lens<R, W>['finish']>,
+    ): Lens<R, W> => {
+        //#region debug
         let finished = false;
+        //#endregion
         return {
             peek: () => inner.peek(),
             replace: (value, stored) => inner.replace(value, stored),
             finish() {
+                //#region debug
                 if (debug && finished) trap('restoration-twice');
                 finished = true;
+                //#endregion
                 const ended = inner.finish();
+                //#region tasks
                 if (isRun(ended))
                     return (function* () {
                         yield* ended;
                         const next = close();
                         if (isRun(next)) yield* next;
                     })();
-                const next = close();
-                return isRun(next) ? next : undefined;
+                //#endregion
+                return close();
             },
         };
     };
@@ -457,16 +499,17 @@ export function createRuntime(options: RuntimeOptions = {}) {
         },
         // Aggregate children restore in source order, unlike a call's borrowed arguments.
         finish() {
-            if (!suspending) {
-                for (const item of items) item.finish();
-                return;
-            }
-            return (function* () {
-                for (const item of items) {
-                    const ended = item.finish();
-                    if (isRun(ended)) yield* ended;
-                }
-            })();
+            //#region tasks
+            if (suspending)
+                return (function* () {
+                    for (const item of items) {
+                        const ended = item.finish();
+                        if (isRun(ended)) yield* ended;
+                    }
+                })();
+            //#endregion
+            for (const item of items) item.finish();
+            return undefined;
         },
     });
     const tupleLens = <const L extends readonly unknown[]>(
@@ -513,11 +556,13 @@ export function createRuntime(options: RuntimeOptions = {}) {
         lens.finish();
         return logical(old) as R | null;
     };
+    //#region tasks
     const swapAsync = function* swapAsyncImpl<R, W>(lens: Lens<R, W>, value: W): Run<R | null> {
         const old = lens.replace(value);
         yield* endLens(lens);
         return logical(old) as R | null;
     } as <R, W>(lens: Lens<R, W>, value: W) => Run<R | null>;
+    //#endregion
     const finishBorrowed = (lenses: readonly Lens<unknown, never>[]): void => {
         for (let index = lenses.length - 1; index >= 0; index--) lenses[index].finish();
     };
@@ -533,12 +578,14 @@ export function createRuntime(options: RuntimeOptions = {}) {
                 held.delete(name);
                 return lens;
             },
+            //#region tasks
             /** Remove an owned lens without ending it, so a suspending caller can. */
             take(name: string) {
                 const lens = held.get(name);
                 held.delete(name);
                 return lens;
             },
+            //#endregion
             end(name: string) {
                 const lens = held.get(name);
                 held.delete(name);
@@ -548,10 +595,13 @@ export function createRuntime(options: RuntimeOptions = {}) {
                 }
             },
             checkExit() {
+                //#region debug
                 if (debug && held.size) trap('owned-lens-leak');
+                //#endregion
             },
         };
     };
+    //#region tasks
     const endOwned = function* endOwnedImpl(
         state: ReturnType<typeof ownedLenses>,
         name: string,
@@ -561,6 +611,8 @@ export function createRuntime(options: RuntimeOptions = {}) {
         checkFull(lens.peek());
         yield* endLens(lens);
     } as (state: ReturnType<typeof ownedLenses>, name: string) => Run<void>;
+    //#endregion
+    //#region debug
     const affine = <Args extends unknown[], Result>(fn: (...args: Args) => Result) => {
         let used = false;
         const consume = () => {
@@ -578,6 +630,7 @@ export function createRuntime(options: RuntimeOptions = {}) {
             },
         };
     };
+    //#endregion
     const int = (value: number, exact: boolean): number | bigint => (exact ? BigInt(value) : value);
     const index = (value: number | bigint, parent: Vector<unknown>, exact: boolean): number => {
         if (value < 0 || value >= parent.items.length)
@@ -681,7 +734,7 @@ export function createRuntime(options: RuntimeOptions = {}) {
             service('stdout')(text);
             return null;
         });
-    const injectSync = <R>(name: string, value: unknown, body: () => R): R => {
+    let inject = <R>(name: string, value: unknown, body: () => R): R => {
         let result: R;
         try {
             result = under(new Map(needs).set(name, value), body);
@@ -692,6 +745,7 @@ export function createRuntime(options: RuntimeOptions = {}) {
         dispose(value);
         return result;
     };
+    //#region tasks
     const injectGen = function* injectGenImpl<R>(
         name: string,
         value: unknown,
@@ -706,14 +760,16 @@ export function createRuntime(options: RuntimeOptions = {}) {
             throw error;
         }
     } as <R>(name: string, value: unknown, body: () => Run<R>) => Run<R>;
+    //#endregion
 
-    const getInputSync = (prompt: string): string => {
+    let getInput = (prompt: string): string => {
         write(prompt, 'getInput');
         return hostCall('getInput', 'stdin', () => service('stdin')());
     };
-    const waitKeySync = (milliseconds: number | bigint): string =>
+    let waitKey = (milliseconds: number | bigint): string =>
         hostCall('waitKey', 'stdin', () => service('key')(Number(milliseconds)));
 
+    //#region tasks
     const chanNew = <T = unknown>(): Channel<T> => new Channel<T>();
     const chanSend = function* chanSendImpl<T>(channel: Channel<T>, value: T): Run<null> {
         yield { op: 'send', channel, value };
@@ -888,6 +944,13 @@ export function createRuntime(options: RuntimeOptions = {}) {
         }
     };
 
+    if (suspending) {
+        inject = injectGen as unknown as typeof inject;
+        getInput = getInputTask as unknown as typeof getInput;
+        waitKey = waitKeyTask as unknown as typeof waitKey;
+    }
+    //#endregion
+
     let rng = 0;
     return {
         // Shared immutable path operations also serve compiler-local symbolic views.
@@ -911,11 +974,8 @@ export function createRuntime(options: RuntimeOptions = {}) {
                 dispose(value);
             };
         },
-        inject: (suspending ? injectGen : injectSync) as unknown as <R>(
-            name: string,
-            value: unknown,
-            body: () => R,
-        ) => R,
+        inject,
+        //#region tasks
         call,
         endLens,
         endOwned,
@@ -928,6 +988,7 @@ export function createRuntime(options: RuntimeOptions = {}) {
         spawnTask,
         runProgram,
         scheduleProgram,
+        //#endregion
         element,
         readElement,
         slice,
@@ -971,12 +1032,8 @@ export function createRuntime(options: RuntimeOptions = {}) {
             return v;
         },
         write,
-        getInput: (suspending ? getInputTask : getInputSync) as unknown as (
-            prompt: string,
-        ) => string,
-        waitKey: (suspending ? waitKeyTask : waitKeySync) as unknown as (
-            milliseconds: number | bigint,
-        ) => string,
+        getInput,
+        waitKey,
         random: (bound: number | bigint, exact: boolean): number | bigint => {
             if (bound < 1 || bound >= 2 ** 32)
                 throw new LaminarThrow({ tag: 'InvalidRandomBound', items: [bound] });
@@ -986,6 +1043,7 @@ export function createRuntime(options: RuntimeOptions = {}) {
             rng = (rng ^ (rng << 5)) >>> 0;
             return int(rng % Number(bound), exact);
         },
+        //#region files
         readBytes: (path: string): Vector<number> =>
             new Vector(
                 Array.from(hostCall('readBytes', path, () => service('readFileSync')(path))),
@@ -1015,6 +1073,7 @@ export function createRuntime(options: RuntimeOptions = {}) {
             if (checked) dispose(v);
             return result;
         },
+        //#endregion
         copy,
         dispose,
         closure,
@@ -1040,8 +1099,10 @@ export function createRuntime(options: RuntimeOptions = {}) {
         restored: (value: unknown): void => {
             checkFull(value, 'restored-empty');
         },
-        affine,
         ownedLenses,
+        //#region debug
+        affine,
+        //#endregion
     };
 }
 

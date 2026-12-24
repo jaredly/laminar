@@ -142,7 +142,13 @@ export type TsOptions = {
     optimizationMemo?: OptimizationMemo;
 };
 
-export type TsLowered = { code: string; castCount: number; optimized: OptimizedProgram };
+export type TsLowered = {
+    code: string;
+    castCount: number;
+    /** What the code uses of the optional parts of the runtime (`../runtime-groups.ts`). */
+    runtimeNames: readonly string[];
+    optimized: OptimizedProgram;
+};
 
 /** An export that the module publishes, with the definition it wraps. */
 export type ExportedUnit = { readonly spec: TsExport; readonly unit: IRUnit };
@@ -153,8 +159,8 @@ type Scalars = ReturnType<typeof scalarLowering>;
 /**
  * What lowering reads and grows for one module. The helpers that work on it are top-level
  * functions, or the closures made once by `prepareModule` where the helper needs the naming and
- * casting state they close over. Only `casts`, `moduleNames`, `typeNames` and `hostShims` change
- * after preparation.
+ * casting state they close over. Only `casts`, `runtimeNames`, `moduleNames`, `typeNames` and
+ * `hostShims` change after preparation.
  */
 export type TsModule = {
     readonly optimized: OptimizedProgram;
@@ -179,6 +185,9 @@ export type TsModule = {
     readonly typeNames: Map<string, string>;
     /** The number of `cast`s so far. Each erased cast counts twice. */
     readonly casts: { count: number };
+    /** The names of the optional runtime parts printed so far, which `uses` records and returns. */
+    readonly runtimeNames: ReadonlySet<string>;
+    readonly uses: (name: string) => string;
     readonly cast: (value: string, type: string, erased?: boolean) => string;
     readonly annotation: (type: string) => string;
     readonly typeArgs: (types: readonly string[]) => string;
@@ -464,6 +473,11 @@ export function prepareModule(optimized: OptimizedProgram, options: TsOptions): 
     if (options.registerOnly && !hot)
         throw new BackendDiagnostic('ts-hot', 'registerOnly requires hot emission');
     const casts = { count: 0 };
+    const runtimeNames = new Set<string>();
+    const uses = (name: string): string => {
+        runtimeNames.add(name);
+        return name;
+    };
     const cast = (value: string, type: string, erased = false): string => {
         casts.count += erased ? 2 : 1;
         return js ? value : `${value} as ${erased ? 'unknown as ' : ''}${type}`;
@@ -478,6 +492,11 @@ export function prepareModule(optimized: OptimizedProgram, options: TsOptions): 
     const exportSpecs = options.exports ?? [];
     const library = exportSpecs.length > 0;
     const suspending = options.suspending ?? detectsTasks(program);
+    if (suspending) uses('suspending');
+    if (options.debug) uses('debug');
+    // A platform's host and bindings may use any part of the runtime. No group provides this name,
+    // so they get all of it.
+    if (options.reference || options.boundary || options.hostModule) uses('platform');
     // Phase 3: a reader proven eligible by the TypeScript-specific analysis emits a direct
     // checked read instead of an element lens, tuple reconstruction and generic scalar copy.
     // Library/reference/host-module builds, exported definitions, debug, optimization-disabled
@@ -521,6 +540,7 @@ export function prepareModule(optimized: OptimizedProgram, options: TsOptions): 
             names: moduleNames,
             typeNames,
             typeAliases: program.typeAliases,
+            uses,
         },
     );
     const reachable = [...units.values(), ...(library ? [] : roots)].flatMap((u) => [
@@ -534,18 +554,18 @@ export function prepareModule(optimized: OptimizedProgram, options: TsOptions): 
     const dictionary = (t: SemanticType): string =>
         t.tag === 'variable'
             ? 'num_' + name(t.id)
-            : t.tag === 'con'
-              ? ({
-                    Int: exact ? 'numExact' : 'numInt',
-                    Float: 'numFloat',
-                    U8: 'numU8',
-                    U32: 'numU32',
-                    U64: 'numU64',
-                }[t.name] ?? fail(`No dictionary for ${t.name}`))
-              : fail('Non-numeric dictionary');
+            : t.tag !== 'con'
+              ? fail('Non-numeric dictionary')
+              : t.name === 'Float' || (t.name === 'Int' && !exact)
+                ? `num${t.name}`
+                : t.name === 'Int'
+                  ? uses('numExact')
+                  : ['U8', 'U32', 'U64'].includes(t.name)
+                    ? uses(`num${t.name}`)
+                    : fail(`No dictionary for ${t.name}`);
     const sparesWalk = (t: SemanticType): boolean =>
         symbolicViews && !suspending && holdsParts(t) && isConcrete(t);
-    const scalars = scalarLowering(exact, flow, dictionary, cast, suspending, js, sparesWalk);
+    const scalars = scalarLowering(exact, flow, dictionary, cast, uses, suspending, js, sparesWalk);
     return {
         optimized,
         program,
@@ -562,6 +582,8 @@ export function prepareModule(optimized: OptimizedProgram, options: TsOptions): 
         moduleNames,
         typeNames,
         casts,
+        runtimeNames,
+        uses,
         cast,
         annotation,
         typeArgs,

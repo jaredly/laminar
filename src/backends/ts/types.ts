@@ -25,6 +25,8 @@ export function tsTypes(
         readonly names?: TsNames;
         readonly typeNames?: ReadonlyMap<string, string>;
         readonly typeAliases?: readonly { name: string; type: SemanticType }[];
+        /** Told the names used of the optional parts of the runtime (`TsModule.uses`). */
+        readonly uses?: (name: string) => void;
     } = {},
 ) {
     const names = options.names ?? new TsNames();
@@ -106,6 +108,7 @@ export function tsTypes(
                     ? (typeNames.get(t.id) ?? names.get(t.id, 'T'))
                     : 'unknown';
             case 'con':
+                if (t.name === 'Chan') options.uses?.('Channel');
                 return t.name === 'Vector'
                     ? `Vector<${type(t.args[0]!)}>`
                     : t.name === 'Chan'

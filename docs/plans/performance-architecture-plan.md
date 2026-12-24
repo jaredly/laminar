@@ -296,12 +296,34 @@ Declined:
   and host-module builds do no vector analysis, so they get no field copies.
 - Immutable pairs are not shared.
 
-## Phase 6 — Smaller standalone TS runtime (complex) [item 9]
+## Phase 6 — Smaller standalone TS runtime (complex) [item 9] — complete
 
 Phase 6 of the [TS benchmark plan](ts-benchmark-improvements-plan.md), as written there. Minimal assembly
 is an explicit build choice for applications; `compileTs` consumers keep the full runtime.
 
-**Result.** _Pending._
+**Result.** Done; 7 tests in `test/ts/runtime-groups.test.ts`. `compileTs(program, { runtime: 'minimal' })`
+leaves out the parts of the runtime that lowering did not record as used. Bytes, with the same program text
+in every column:
+
+| | Before (`b7e645bd`) | Full, now | Minimal |
+| --- | ---: | ---: | ---: |
+| Common prefix | 54,691 | 54,804 | 36,840 |
+| Mergesort, source | 83,413 | 83,526 | 65,595 |
+| AVL, source | 107,711 | 107,824 | 89,893 |
+| Mergesort, minified bundle | 24,750 | 24,785 | 19,403 |
+| AVL, minified bundle | 29,617 | 29,653 | 24,239 |
+
+So the prefix shrinks by 33% and the bundles by 22% and 18%. Speed does not change: a fresh Bun process on 16
+values takes 26.1 ms before and 25.7 ms with the minimal bundle for mergesort (AVL 49.2 and 48.9), Node 37.0
+and 36.7 (AVL 55.7 and 55.8), and runs at size 256 are also within noise. Assembling the runtime costs about
+0.15 ms per compile in either mode.
+
+- **Four groups.** `tasks` (13,150 bytes of source: generators, scheduler, channels), `words` (2,055: BigInt
+  arithmetic for exact `Int` and the word types), `debug` (1,637) and `files` (1,122). They are marked by
+  `//#region` in the runtime, which stays one file, and listed in `src/backends/ts/runtime-groups.ts`.
+- **The surface is one option of `compileTs`.** No CLI command has a flag for it, and none changed its output.
+
+The [TS benchmark plan](ts-benchmark-improvements-plan.md) has the decisions, and what was declined.
 
 ## Phase 7 — Append to uniquely owned strings in C (complex) [item 12] — complete
 

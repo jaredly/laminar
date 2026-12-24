@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { BackendDiagnostic } from '@/src/backend/target.ts';
+import { withRuntimeGroups, type RuntimeGroup } from './runtime-groups.ts';
 
 export type TsSample = {
     name: string;
@@ -275,17 +276,22 @@ export function writeSupportFiles(directory: string): void {
  * The runtime source a generated module carries. `extension` is how the module's relative imports
  * are spelled: `.ts` for a standalone module that Bun, Node or `tsc --noEmit` consume directly,
  * `.js` for a boundary program compiled by the assembly's `tsc` alongside its `./bindings.js`.
+ * `groups` leaves out the optional parts it does not list (`selectRuntimeGroups`).
  */
-export function runtimeSource(extension: '.ts' | '.js' = '.ts'): string {
+export function runtimeSource(
+    extension: '.ts' | '.js' = '.ts',
+    groups?: readonly RuntimeGroup[],
+): string {
     const main = mainRuntimeSource();
     if (!main.includes(inRepoErrorsImport))
         throw new BackendDiagnostic(
             'ts-build',
             `TS runtime no longer imports ${inRepoErrorsImport}; update runtimeSource()`,
         );
-    return (
+    return withRuntimeGroups(
         main.replace(inRepoErrorsImport, `'./errors${extension}'`) +
-        '\n' +
-        numericRuntimeSource().replace(/^import \{[\s\S]*?\} from '\.\/runtime\.ts';\n/, '')
+            '\n' +
+            numericRuntimeSource().replace(/^import \{[\s\S]*?\} from '\.\/runtime\.ts';\n/, ''),
+        groups,
     );
 }

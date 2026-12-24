@@ -47,6 +47,7 @@ export const numFloat: Num<number> = {
         op === '+' ? a + b : op === '-' ? a - b : op === '*' ? a * b : op === '/' ? a / b : a % b,
     neg: (a) => -a,
 };
+//#region words
 const bigNum = (bits: number, signed: boolean): Num<bigint> => {
     const wrap = (n: bigint) => (signed ? BigInt.asIntN(bits, n) : BigInt.asUintN(bits, n));
     return {
@@ -106,6 +107,7 @@ export const wordBits = <T extends number | bigint>(
     const value = BigInt.asUintN(bits, n);
     return (typeof a === 'bigint' ? value : Number(value)) as T;
 };
+//#endregion
 export const scalarEqual = (a: unknown, b: unknown): boolean => {
     if (a instanceof Vector || b instanceof Vector)
         return a instanceof Vector && b instanceof Vector && scalarEqual(a.items, b.items);

@@ -16,6 +16,8 @@ export function scalarLowering(
     flow: (t: SemanticFlow) => string,
     dictionary: (t: SemanticType) => string,
     cast: (value: string, type: string) => string,
+    /** Records and returns the name of an optional part of the runtime (`TsModule.uses`). */
+    uses: (name: string) => string,
     suspending = false,
     javascript = false,
     /** Whether a push of a value of this type may say that it is complete. */
@@ -135,7 +137,7 @@ export function scalarLowering(
                 e = `${dictionary(ot)}.bits(${q(n)},${a},${t.args.length > 1 ? b : '0'})`;
             else {
                 if (ot?.tag !== 'con') return fail('Word type');
-                e = `wordBits(${q(n)},${a},${t.args.length > 1 ? b : '0'},${ot.name === 'U8' ? 8 : ot.name === 'U32' ? 32 : 64})`;
+                e = `${uses('wordBits')}(${q(n)},${a},${t.args.length > 1 ? b : '0'},${ot.name === 'U8' ? 8 : ot.name === 'U32' ? 32 : 64})`;
             }
         } else if (n === 'fst' || n === 'snd')
             e = `rt.project(rt.ref(()=>${a}.peek(),v=>{${a}.replace(v)}),[${n === 'fst' ? 0 : 1}])`;
@@ -156,9 +158,10 @@ export function scalarLowering(
         else if (n === 'getInput') e = `rt.getInput(${a})`;
         else if (n === 'waitKey') e = `rt.waitKey(${a})`;
         else if (n === 'random') e = cast(`rt.random(${a},${exact})`, exact ? 'bigint' : 'number');
-        else if (n === 'readBytes') e = `rt.readBytes(${a})`;
-        else if (n === 'writeBytes') e = `rt.writeBytes(${a},rt.read(${b}),false,${exact})`;
-        else if (n === 'writeFile') e = `rt.writeBytes(${a},${b},true,${exact})`;
+        else if (n === 'readBytes') e = `rt.${uses('readBytes')}(${a})`;
+        else if (n === 'writeBytes')
+            e = `rt.${uses('writeBytes')}(${a},rt.read(${b}),false,${exact})`;
+        else if (n === 'writeFile') e = `rt.${uses('writeBytes')}(${a},${b},true,${exact})`;
         else if (n === 'dup') e = `rt.copy(rt.read(${a}))`;
         else return fail(`Native ${n} is not supported in Phase 1`);
         return { kind: 'opaque', source: e };

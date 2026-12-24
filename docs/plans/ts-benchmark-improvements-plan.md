@@ -10,7 +10,7 @@ can proceed independently.
 > 2026-12-24 as phase 5 of the
 > [performance architecture plan](performance-architecture-plan.md), which has its
 > results; sharing immutable pairs was declined. Phase 6 (standalone runtime size)
-> remains. Evidence, adapter counts and timing tables
+> was finished the same day. Evidence, adapter counts and timing tables
 > are in [the spike](../spikes/ts-wasm-bench-results.md); the measurement helper
 > is `test/ts/measure-vector-reads.ts`. Commits: Phase 1 `0b091e4`, Phase 2
 > `d2d9652`, Phase 3 `61c1690`, Phase 4 `9dcbb69` plus `970961a`. Cumulative
@@ -258,7 +258,7 @@ both observations with the evaluator. Include duplicates and original
 positions, empty inputs and odd-length runs. Reject specialization that
 increases bundle size without a measurable benefit.
 
-## Phase 6 — Reduce standalone runtime size independently
+## Phase 6 — Reduce standalone runtime size independently — complete
 
 The spike measured a common 51,862-byte TS prefix. The complete source was
 87,232 bytes for sort and 130,733 for AVL. Minified JS bundles were 25,684
@@ -296,6 +296,54 @@ after phase 1 without waiting for phases 2–5.
 compiler with full assembly. The synchronous builds omit unused services.
 There are no missing types, duplicate class identities or accidental public
 API changes. Record any compile-time cost of selection.
+
+**Result.** Done. The sizes and times before and after are in phase 6 of the
+[performance architecture plan](performance-architecture-plan.md): the common
+prefix goes from 54,691 to 36,840 bytes, the minified sort bundle from 24,750 to
+19,403 and the AVL bundle from 29,617 to 24,239. Startup time does not change
+measurably. Selection costs nothing measurable at compile time.
+
+Decisions:
+
+- **The choice is `compileTs(program, { runtime: 'minimal' })`.** The default is
+  `full`, whose exports are unchanged. The CLI has no flag yet: its `--runtime`
+  already names an external runtime directory, and its commands keep the full
+  runtime. A minimal module starts with a comment that names its groups, which
+  labels retained artifacts.
+- **Groups are regions of the one runtime file.** `//#region tasks` marks what
+  only that group needs. A minimal build drops the region and a full build drops
+  only the marker. The in-repo runtime, embedded JS and external imports use the
+  file as it is, so there is still one definition of `Vector`, `EMPTY` and
+  `LaminarThrow`.
+- **No references are left over.** A test type-checks all 16 combinations of
+  groups with strict tsc.
+- **Lowering records the name where it prints it**, with `m.uses('wordBits')`.
+  Suspending and debug modes record the option they pass to `createRuntime`.
+- **A name that no group provides selects the full runtime.** Builds for a
+  platform (`hostModule`, `boundary`, `reference`) record such a name on
+  purpose, since their host code may use any part.
+- **The closure over dependencies is there, but no group needs another today.**
+- **Reserved names do not depend on the selection**, so the program text below
+  the runtime is identical in both modes.
+
+Two applications in one bundle take 16,605 minified bytes with a minimal runtime
+each, 27,236 with a full one each, and 13,938 when they share one full runtime
+module (a small recursive program; one alone is 8,401 minimal and 13,709 full). So
+a second application costs 8,204, 13,527 or 229 bytes, and several applications
+in one bundle should share the runtime instead.
+
+Declined:
+
+- **Finer groups.** The largest candidates left in the prefix are value display
+  (3,775 bytes of source), `resultProtocol` (1,639), slices (1,176) and the text
+  of uncaught errors (1,172). Bundlers already drop the first two when unused, so
+  they would shrink the source only. Dependency injection, `random` and
+  synchronous input are about 500 bytes or less each.
+- **Dropping the file methods of `TsHost`.** A host written for the full runtime
+  must still fit.
+
+Checked source can no longer reach the runtime's file services, because files come
+from a platform. The file case is therefore tested by calling the runtime directly.
 
 ## Regression matrix
 
