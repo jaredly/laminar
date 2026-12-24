@@ -87,8 +87,10 @@ export function failAt(
     code: string,
     message: string,
     related: Diagnostic['related'] = [],
+    /** The other sources `related` points into. */
+    sources: readonly SourceUnit[] = [],
 ): never {
-    throw CompileError.inSources(new SourceRegistry([contract]), [
+    throw CompileError.inSources(new SourceRegistry([contract, ...sources]), [
         {
             stage: 'usage',
             code: `platform/${code}`,

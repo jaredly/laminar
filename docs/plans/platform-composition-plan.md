@@ -142,7 +142,7 @@ As built:
   alias in `exposes` that no `uses` entry declares gets the second one, and names that clash across
   aliases are not compared.
 
-### Phase 2: package graph and module resolution (complex)
+### Phase 2: package graph and module resolution (complex) — done
 
 - Add `src/platform/packages.ts`. Starting from the selected package, it resolves `uses` recursively into
   packages with an id, root, manifest, contract, alias table and an exposed-name table that points at the
@@ -167,6 +167,29 @@ As built:
   nested composite, two same-named modules, `uses` through a symlink, and an application or library that tries
   a dependency's alias. All existing platform tests selected by the change must pass unmodified, apart from
   any that pin the accidental alias in decision 6.
+
+As built:
+
+- `packages.ts` also reads the contract headers. `resolvePackages` returns every package, each with its alias
+  table and exposed names. `resolvePlatformContract` keeps what concerns the application.
+- An entry may list any name its platform exposes, including one re-exported from a deeper package, or a private
+  module of its own. Decision 5 needs this, since importing `mid.FsLog` means listing it. That one listing
+  also covers the module for the whole build. A deeper module that no used platform exposes still needs its own entry.
+- Unlisted modules are collected while the graph loads, through a new `validateGraph` graph option, so one check
+  reports them all, along with other loading errors. Each error is at the alias of the entry that should list the
+  module, or of the entry that led to it, and points at the `import`. If a nested contract's own list is
+  incomplete, the error is in that contract. An unlisted module in `exposes` is reported at the exposure.
+- A dependency's module that is missing from its package's `modules` can never be listed. The error says so.
+- `resolveImport` now returns the source and the name to bind, which is how a renamed exposure binds.
+- Two directories where one contains the other are `platform/nested-package`. Other new codes are
+  `unknown-alias`, `unknown-module`, `private-module` and `package-loader-required` (a caller without
+  `loadPackage`, which is the playground until phase 4).
+- `laminar check` calls a new `checkProject`, and the editor uses the same disk loader, `packageLoader`. For
+  a composite, `check` covers sources and requirements but not the adapter's operation and entry tables, its
+  assembly or its runtime services from dependencies. `build`, `run`, `emit` and `test` stop with
+  `platform/unsupported-composite` in `preparePlatformProject`. Phase 3 removes that error and the special case
+  in `checkProject`.
+- No existing test relied on the accidental alias of decision 6.
 
 ### Phase 3: several owners in one build (complex)
 

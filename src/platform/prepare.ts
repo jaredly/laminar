@@ -14,9 +14,10 @@ import type { TargetConfig } from '../backend/target.ts';
 import { validateBoundary } from '../boundary/validate.ts';
 import { sessionMemos } from '../item-cache.ts';
 import type { CompileSession } from '../cache-types.ts';
-import { selectPlatformAdapter } from './manifest.ts';
+import { failAt, selectPlatformAdapter } from './manifest.ts';
 import { resolvePlatformContract } from './contract.ts';
 import { platformGraph } from './inventory.ts';
+import type { LoadPackage } from './packages.ts';
 import { checkWithSlots, resolveRuntimeServices } from './check.ts';
 import { resolveSchemaRequirements } from './schemas.ts';
 import {
@@ -45,6 +46,8 @@ export type PlatformProjectInput = Pick<GraphOptions, 'sourceRoot' | 'pure'> &
         target: TargetConfig;
         bindings?: BindingFileInput;
         assembly?: AssemblyInput;
+        /** Reads the packages that a contract's `uses` names; see `LoadPackage`. */
+        loadPackage?: LoadPackage;
         /** Trusted `link.imports` names the linker injects into the application root. */
         linkedModules?: readonly string[];
         /** End of the application text (including injected imports), before appended link source. */
@@ -97,6 +100,15 @@ export function preparePlatformProject(input: PlatformProjectInput) {
     const { checked, split, resolved, extras, adapter, resolvedServices, slots } =
         analyzePlatformProject(input);
     const { platform, entryNames } = resolved;
+    // Operation names, owners and fingerprints below know one package only.
+    const [used] = resolved.packages.selected.uses.values();
+    if (used)
+        failAt(
+            input.contract,
+            { start: used.entry.loc, end: used.entry.loc + used.entry.alias.text.length },
+            'unsupported-composite',
+            'A platform that uses other platforms can only be checked; building, running and testing its applications is not supported yet',
+        );
     const { operations, hostedNames } = hostedOperations(checked, platform);
     const runtimeAuthority: RuntimeAuthority = runtimeAuthorityFor({
         config: input.config,

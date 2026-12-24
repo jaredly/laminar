@@ -152,7 +152,7 @@ test('the names of a uses header are checked where they are written', () => {
     }
     // Two platforms may bring in modules of the same name.
     expect(failure(contractText('uses {\n    a: "../x" [Log]\n    b: "../y" [Log]\n}')).code).toBe(
-        'platform/unsupported-uses',
+        'platform/package-loader-required',
     );
 });
 
@@ -171,15 +171,15 @@ test('the names of a qualified exposure are checked where they are written', () 
     });
 });
 
-test('composition is refused until packages are resolved', () => {
+test('a contract that uses platforms needs a host that can load them', () => {
     expect(failure(contractText('uses { sql: "../x" [Db] }'))).toMatchObject({
-        code: 'platform/unsupported-uses',
+        code: 'platform/package-loader-required',
         at: 'uses',
     });
     for (const exposure of ['sql.Db', 'sql.Db as Store'])
         expect(failure(contractText('', `exposes [Console, ${exposure}]`))).toMatchObject({
-            code: 'platform/unsupported-exposure',
-            at: exposure,
+            code: 'platform/unknown-alias',
+            at: 'sql',
         });
     // The project coordinator reports the same error.
     expect(() =>
@@ -189,5 +189,5 @@ test('composition is refused until packages are resolved', () => {
             profile: 'c-native',
             target: cNativeTarget,
         }),
-    ).toThrow('not supported yet');
+    ).toThrow('cannot be loaded here');
 });

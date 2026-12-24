@@ -100,6 +100,7 @@ import {
     emitArtifact,
     isPlatformApplication,
     localPlatformSelection,
+    checkProject,
     prepareProject,
     runProject,
     type PlatformProjectRequest,
@@ -623,17 +624,22 @@ async function main(argv: string[]): Promise<number> {
             const request = resolution
                 ? locked!.lockedRequest(resolution, plainRequest)
                 : plainRequest;
-            const prepare = (r: PlatformProjectRequest) => {
+            const explained = <T>(using: (r: PlatformProjectRequest) => T): T => {
                 try {
-                    const prepared = prepareProject(r);
-                    return resolution ? locked!.withDistribution(prepared, resolution) : prepared;
+                    return using(request);
                 } catch (error) {
                     throw resolution && error instanceof CompileError
                         ? locked!.explainDiagnostics(error, resolution)
                         : error;
                 }
             };
-            const project = prepare(request);
+            if (args.command === 'check') {
+                explained(checkProject);
+                console.log(`${file}: ok`);
+                return 0;
+            }
+            const prepared = explained(prepareProject);
+            const project = resolution ? locked!.withDistribution(prepared, resolution) : prepared;
             if (args.command === 'test') {
                 const split = {
                     ...project.moduleOptions,
@@ -664,10 +670,6 @@ async function main(argv: string[]): Promise<number> {
                       });
                 process.stdout.write(formatReports(reports, file));
                 return reports.some((r) => r.failure) ? 1 : 0;
-            }
-            if (args.command === 'check') {
-                console.log(`${file}: ok`);
-                return 0;
             }
             if (args.command === 'emit' && args.concrete && !directWasm) {
                 const validated = project.validate();

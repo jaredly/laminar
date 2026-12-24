@@ -50,6 +50,7 @@ import {
     buildArtifact,
     emitArtifact,
     emitProject,
+    checkProject,
     prepareProject,
     runProject,
     type PlatformProjectRequest,
@@ -1076,6 +1077,25 @@ describe('commands', () => {
         );
         const testRun = await run('cli/laminar.ts', ['test', tested]);
         expect([testRun.status, testRun.stdout]).toEqual([0, expect.stringContaining('locked')]);
+
+        // `check` refuses what a build would: the program's errors, and the adapter's tables.
+        const wrong = join(directory, 'wrong.lm');
+        writeFileSync(wrong, `${readFileSync(file, 'utf8')}\nfn extra() { 1 + "a" }\n`);
+        expect((await run('cli/laminar.ts', ['check', wrong])).status).toBe(1);
+        const manifest = join(directory, 'laminar_modules/platform/platform.json');
+        const original = readFileSync(manifest, 'utf8');
+        const edited = JSON.parse(original);
+        for (const adapter of edited.adapters) adapter.operations = {};
+        writeFileSync(manifest, JSON.stringify(edited));
+        const unbound = lockedRequest(loadResolution(directory, { verify: false }), {
+            file,
+            text: readFileSync(file, 'utf8'),
+            sourceId: file,
+            target: 'ts',
+            typeErrors: 'strict' as const,
+        });
+        expect(() => checkProject(unbound)).toThrow('must implement every hosted operation');
+        writeFileSync(manifest, original);
 
         // An edited installed file stops every command before it checks the application.
         const console_ = join(directory, 'laminar_modules/platform/Console.lm');
