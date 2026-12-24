@@ -18,6 +18,7 @@ import type { ConstantEntry } from './constants.ts';
 import type { EmitCache } from './emit-cache.ts';
 import type { AnalysisDefinition } from './frontend/elaborated.ts';
 import type { Parse } from './parse.ts';
+import type { VerifiedUnits } from './typed-ir/verified-units.ts';
 import type { IRUnit, IRScheme } from './typed-ir/typed-ir.ts';
 
 /** Bytes by key: what a store (a directory, IndexedDB, a prebuilt bundle, memory) holds. */
@@ -155,6 +156,8 @@ export interface CompileSession {
     readonly parse: Parse;
     /** What the checker sees: `GroupMemo`, the check layer's memo. */
     readonly check: GroupMemo;
+    /** The units that platform assembly need not verify again. */
+    readonly verified: VerifiedUnits;
     readonly lowering: LoweringMemo;
     readonly optimization: OptimizationMemo;
     readonly emit: EmitMemo;

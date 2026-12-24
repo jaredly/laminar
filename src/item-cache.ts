@@ -35,6 +35,7 @@ import type { CheckOptions, PlatformAuthority } from './check-options.ts';
 import { stableHash } from './stable-hash.ts';
 import { EmitCache } from './emit-cache.ts';
 import { UnitIRCache } from './unit-cache.ts';
+import { VerifiedUnits } from './typed-ir/verified-units.ts';
 import { ParseMemo } from './parse-memo.ts';
 import type { Parse } from './parse.ts';
 import type { Scheme } from './frontend/types.ts';
@@ -94,6 +95,8 @@ export class ItemCache {
     readonly emitted: EmitCache;
     /** The syntax of the texts that were checked. */
     readonly parses = new ParseMemo();
+    /** The lowered units that were verified. */
+    readonly verified = new VerifiedUnits();
     readonly #entries = new Map<string, CheckedItem>();
     readonly #maxDefinitions: number;
     #backing: ItemBacking | undefined;
@@ -377,6 +380,7 @@ export function sessionOf(cache: ItemCache): CompileSession {
     return {
         parse: cache.parses.parse,
         check: groupMemoOf(cache),
+        verified: cache.verified,
         lowering: cache.units,
         optimization: cache.units,
         emit: cache.emitted,
