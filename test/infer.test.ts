@@ -597,7 +597,7 @@ pick(2)`,
     it('expands aliases structurally, including parameters and lens types', () => {
         expect(
             definition(
-                `type pair(a, b) = (a, b)
+                `alias pair(a, b) = (a, b)
 swap :: (mut pair(a, b)) => mut pair(b, a)
 fn swap(mut (a, b)) (b, a)`,
                 'swap',
@@ -605,7 +605,7 @@ fn swap(mut (a, b)) (b, a)`,
         ).toBe('(mut (a, b)) ={![]}> mut (b, a)');
         expect(
             definition(
-                `type counter = mut ~Float
+                `alias counter = mut ~Float
 inc :: (counter) => mut ()
 fn inc(mut ~x) {x := x + 1}`,
                 'inc',
@@ -613,14 +613,14 @@ fn inc(mut ~x) {x := x + 1}`,
         ).toBe('(mut ~Float) ={![]}> mut ()');
     });
     it('rejects malformed declarations and uses', () => {
-        rejectsFile('type t = (a, Float)', 'unknown-type');
-        rejectsFile('type t = List(t)', 'recursive-alias');
+        rejectsFile('alias t = (a, Float)', 'unknown-type');
+        rejectsFile('alias t = List(t)', 'recursive-alias');
         rejectsFile('type T := [A(b)]', 'unknown-type');
-        rejectsFile('type t(a, a) = a', 'duplicate-type-parameter');
-        rejectsFile('type Float = Bool', 'duplicate-type');
+        rejectsFile('alias t(a, a) = a', 'duplicate-type-parameter');
+        rejectsFile('alias Float = Bool', 'duplicate-type');
         rejectsFile('type Other := [Higher, Higher]', 'duplicate-case');
         rejectsFile(
-            'type pair(a, b) = (a, b)\nf :: (mut pair(Float)) => mut Float\nfn f(mut x) 1',
+            'alias pair(a, b) = (a, b)\nf :: (mut pair(Float)) => mut Float\nfn f(mut x) 1',
             'type-arity',
         );
         rejectsFile('f :: (mut Missing) => mut Float\nfn f(mut x) 1', 'unknown-type');

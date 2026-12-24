@@ -49,7 +49,7 @@ const temp = (prefix: string): string => {
 // ---------------------------------------------------------------------------------------------
 
 const CATCH_ALL = 'catch { Stop -> (); IndexOutOfBounds(_) -> (); InvalidSlice(_) -> () }';
-const MODULE = `type Err = [Bad(Probe.Pt)]
+const MODULE = `alias Err = [Bad(Probe.Pt)]
 type Probe := {}
 impl Probe {
     type Pt := {x: Int, y: Int}

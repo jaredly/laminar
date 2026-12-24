@@ -1590,7 +1590,7 @@ fn go() { apply(thing) }`),
 
     it('rejects a dependency the parameter does not provide', () => {
         expect(
-            defer(`type Clock = {now: () => mut Int}
+            defer(`alias Clock = {now: () => mut Int}
 apply :: (mut () ={[A]}> mut Int) => mut Int
 fn apply(mut g) { 1 }
 fn thing() { #now()

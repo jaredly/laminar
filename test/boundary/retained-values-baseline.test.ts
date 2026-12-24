@@ -44,7 +44,7 @@ afterAll(() => {
 // The data fixture: shared and owned compound values, a call-scoped lens, a checked error.
 // ---------------------------------------------------------------------------------------------
 
-const MODULE = `type Err = [Bad(String)]
+const MODULE = `alias Err = [Bad(String)]
 type Probe := {}
 impl Probe {
     type Pt := {x: Int, y: Int}

@@ -2,5 +2,5 @@
 type Stepper := []
 
 impl Stepper {
-    type Error = [Rejected(String)]
+    alias Error = [Rejected(String)]
 }

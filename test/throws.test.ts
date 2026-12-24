@@ -42,7 +42,7 @@ const code = (source: string) => {
     return 'accepted';
 };
 
-const errors = 'type HttpError = [NotFound(Int), Unauthorized(String)]\n';
+const errors = 'alias HttpError = [NotFound(Int), Unauthorized(String)]\n';
 const both = '[NotFound(Int), Unauthorized(String)]';
 
 describe('throws: signatures', () => {
@@ -55,7 +55,7 @@ describe('throws: signatures', () => {
     ])('%s', (source, expected) => expect(scheme(source)).toBe(expected));
 
     it('lists needs and errors together', () => {
-        const source = `${errors}type Clock = {now: () => Int}\nf :: (Int) ={Clock, HttpError}> Int\nfn f(x) { x + #now() }`;
+        const source = `${errors}alias Clock = {now: () => Int}\nf :: (Int) ={Clock, HttpError}> Int\nfn f(x) { x + #now() }`;
         expect(scheme(source)).toBe(`(Int) ={now: () ={!e}> Int, ...a, ${both}, !e}> Int`);
     });
     it('merges unions, which may share no case', () => {
@@ -308,7 +308,7 @@ describe('throws: lenses that end are ended', () => {
         expect(signed('={e, []}>')).toBe('accepted');
     });
     it('lets a callback signed to throw nothing use any dependency', () => {
-        const source = `type Clock = {now: () => Int}
+        const source = `alias Clock = {now: () => Int}
 m :: (mut ~Int, (mut Int) ={e, []}> mut Int) ={e}> ()
 fn m(mut ~x, f) {
     x := f(x)

@@ -240,7 +240,7 @@ describe('thrown errors that arrive through a function a call is given', () => {
     const boom = 'fn boom() { throw Boom }\n';
     const apply = 'fn apply(f) { f() }\n';
     const log =
-        'type Log = {log: () ={[Boom]}> Int}\nwork :: () ={Log, [Boom]}> Int\nfn work() { #log() }\n';
+        'alias Log = {log: () ={[Boom]}> Int}\nwork :: () ={Log, [Boom]}> Int\nfn work() { #log() }\n';
     /** Each route of `h`'s Boom, as the panel words its steps, then how it ends. */
     const routes = (source: string) => {
         const result = inspectSource(`${source}\n{1}`, 'c');

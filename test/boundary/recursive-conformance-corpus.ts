@@ -9,7 +9,7 @@ import { buildBoundaryFixture } from './fixture.ts';
 // ---------------------------------------------------------------------------------------------
 // The corpus. Types declared in an impl are public; the checked-error alias names `Lookup.Tree`.
 
-export const CORPUS = `type HostError = [Broken(String), Bad(Lookup.Tree)]
+export const CORPUS = `alias HostError = [Broken(String), Bad(Lookup.Tree)]
 type Lookup := {}
 impl Lookup {
     type Tree := [Leaf(Int), Branch(List(Tree))]

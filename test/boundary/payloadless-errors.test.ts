@@ -24,7 +24,7 @@ it.skipIf(!backendAvailable('go'))(
             modules: {
                 '/app/Console.lm': `type Console := {}
 impl Console {
-    type Error = [OutputFailed]
+    alias Error = [OutputFailed]
     line :: () ={Error, !Stdout}> ()
     fn line() { () }
 }`,

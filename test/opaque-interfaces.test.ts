@@ -78,7 +78,7 @@ describe('opaque imported interfaces', () => {
         for (const extra of [
             'fn leak() { Hidden.("secret") }',
             'fn leak(x: Hidden) { x }',
-            'type Leak = List(Hidden)',
+            'alias Leak = List(Hidden)',
             'fn leak() { throw Secret(Hidden.("secret")) }',
             'fn leak() { take(#secret) }',
         ])
@@ -136,7 +136,7 @@ impl Api {
 
     it('carries opaque constants through imported and exposed constant aliases', () => {
         const p = checkProgram(
-            root('import Token as T exposing [value]\nconst alias = value\nT.read(alias)'),
+            root('import Token as T exposing [value]\nconst copy = value\nT.read(copy)'),
             options({
                 '/app/Token.lm': `type opaque Token := String
 impl Token {
@@ -185,9 +185,9 @@ ${result}`;
         const files = {
             '/app/Token.lm': `type opaque Token := String
 type Hidden := Int
-type Ignore(a) = Token
+alias Ignore(a) = Token
 impl Token {
- type Alias = Ignore(Hidden)
+ alias Alias = Ignore(Hidden)
  fn make() { Token.("secret") }
  fn read(Token.(text)) { text }
 }`,
@@ -211,7 +211,7 @@ impl Token {
             ),
             options({
                 '/app/Token.lm':
-                    'type opaque Token := []\ntype Private = [Yes(Int), No]\nimpl Token { type Alias = Private }',
+                    'type opaque Token := []\nalias Private = [Yes(Int), No]\nimpl Token { alias Alias = Private }',
             }),
         );
         expect(executeTypedProgram(p)).toBe(3);
@@ -221,7 +221,7 @@ impl Token {
         const files = {
             '/app/Token.lm': token,
             '/app/Left.lm':
-                'import Token as T\ntype Left := []\nimpl Left { type Alias = T\nfn make() { T.make("secret") } }',
+                'import Token as T\ntype Left := []\nimpl Left { alias Alias = T\nfn make() { T.make("secret") } }',
             '/app/Right.lm':
                 'import Token\ntype Right := []\nimpl Right { fn read(x: Token) { Token.reveal(x) } }',
         };

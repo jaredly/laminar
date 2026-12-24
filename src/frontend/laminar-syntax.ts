@@ -41,6 +41,7 @@ export const syntax: SyntaxDescription = {
         '=>',
         '_',
         '@',
+        'alias',
     ],
     keywords: [
         'import',
@@ -48,6 +49,7 @@ export const syntax: SyntaxDescription = {
         'exposing',
         'fn',
         'type',
+        'alias',
         'impl',
         'const',
         'test',
@@ -149,6 +151,8 @@ export const syntax: SyntaxDescription = {
         TypeParams: ['type_parameters', 'type_parameters'],
         TypeArgs: ['type_arguments', 'type_arguments'],
         TypeDecl: [
+            'type_declaration',
+            'type_declaration',
             'type_declaration',
             'type_declaration',
             'type_declaration',
@@ -526,6 +530,14 @@ export const syntax: SyntaxDescription = {
         ],
         TypeDecl: [
             list(' ', lit('type'), lit('resource'), b('name', 'id')),
+            list(' ', lit('alias'), b('name', 'id'), lit('='), rest('alias', 'Type', false)),
+            list(
+                ' ',
+                lit('alias'),
+                list('', b('name', 'id'), b('args', 'TypeParams')),
+                lit('='),
+                rest('alias', 'Type', false),
+            ),
             list(' ', lit('type'), b('name', 'id'), lit('='), rest('alias', 'Type', false)),
             list(
                 ' ',

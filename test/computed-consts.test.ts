@@ -704,7 +704,7 @@ use()`;
 
     it('gives a test program the type aliases and hosted declarations of its program', () => {
         const text =
-            'type Failure = [Empty, Bad(Int)]\nconst size = 21 * 2\ntest "a" { assertEqual(size, 42) }';
+            'alias Failure = [Empty, Bad(Int)]\nconst size = 21 * 2\ntest "a" { assertEqual(size, 42) }';
         const production = lowerCheckedUnits(analyzeProgram(programSource(text, {}), {}));
         const [test] = checkProgramTests(programSource(text, {}), {});
         expect(test && 'program' in test).toBe(true);

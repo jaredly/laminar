@@ -38,7 +38,7 @@ function outcome(source: string, mode: 'dual' | 'pure' = 'dual') {
 }
 
 const state = `type Load := [Full(Vector(Int)), Empty]
-type State = {n: Int, v: Vector(Int), load: Load, name: String}
+alias State = {n: Int, v: Vector(Int), load: Load, name: String}
 fn draw(~s: ~State): Int { dup(~s.n) + Vector.size(~s.v) + dup(~s.v[0]) }
 fn held(~s: ~State): Int { match ~s.load { Load.Full(v) -> dup(~v[0])
   Empty -> 0 } }
@@ -209,7 +209,7 @@ fn choose(c: Bool, a: Vector(Int), mut ~b: mut ~Vector(Int)): Int {
         // turns into another form where the two can meet.
         name: 'lenses of a union built from parts of a shared value',
         source: `type Item := [A(String), B(String, Int), C]
-type Pair = (Item, (String, Int))
+alias Pair = (Item, (String, Int))
 fn text(~x: ~Item): String { match ~x {
   Item.A(s) -> dup(~s)
   B(s, n) -> "\${dup(~s)}\${dup(~n)}"

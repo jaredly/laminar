@@ -99,7 +99,7 @@ fn loose(h, mut ~v: mut ~Vector(Int)) { h(~v) }
     },
     {
         name: 'a reader held in a record',
-        source: `type R = {f: (mut ~Int) => Int}
+        source: `alias R = {f: (mut ~Int) => Int}
 ${peek}fn use(r: R, mut ~n: mut ~Int) { (r.f)(~n) }
 { let mut n = 4
   let a = use({f: peek}, ~n)

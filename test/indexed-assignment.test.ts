@@ -62,7 +62,7 @@ const orderedOutput = [
 const orderedText = 'destination\nsource\nvalue\nouter\ninner\nlast\n';
 
 // A vector held in a field, whose index and value read the vector too.
-const field = dual(`type Queue = {items: Vector(Int), head: Int}
+const field = dual(`alias Queue = {items: Vector(Int), head: Int}
 {
     let mut q = {items: [:2, 0, 7:], head: 0}
     q.items[dup(~q.items[0])] := dup(~q.items[2]) + Vector.size(~q.items)

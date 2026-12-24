@@ -4,7 +4,7 @@
 // ---- throwing and catching ----
 
 // any structural union can be thrown, and an alias names a set of cases
-type ParseError = [Empty, NotADigit(String)]
+alias ParseError = [Empty, NotADigit(String)]
 
 fn digit(c) {
     match c {

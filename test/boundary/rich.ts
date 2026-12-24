@@ -5,7 +5,7 @@ import { boundaryEffectAliases, cNativeTarget } from './helpers.ts';
 const cTarget = cNativeTarget;
 
 export const HOST_MODULE = `
-type HostError = [BadRecord({code: U32, message: String}), Empty]
+alias HostError = [BadRecord({code: U32, message: String}), Empty]
 type Host := {}
 impl Host {
     type Inner := { x: U32 }

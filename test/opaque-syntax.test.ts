@@ -45,7 +45,7 @@ describe('opaque declaration syntax and metadata', () => {
     });
     it('preserves ordinary identifiers and transparent declarations', () => {
         expect(diagnostics('fn opaque(derive) { derive }\nopaque(1)')).toEqual([]);
-        expect(diagnostics('type opaque = Int\nfn derive(x: opaque) { x }')).toEqual([]);
+        expect(diagnostics('alias opaque = Int\nfn derive(x: opaque) { x }')).toEqual([]);
         const nodes = items('type Plain := Int\ntype linear Resource := Int');
         expect(nodes[0]).not.toHaveProperty('opaque');
         expect(nodes[1]).toMatchObject({ linear: true });
@@ -121,7 +121,7 @@ type opaque Peer := [Next(Outer)]`;
             'derive eq',
         ])
             expect(diagnostics(source).map((d) => d.code)).toEqual(['invalid-derive']);
-        expect(diagnostics('type T = Int\nimpl T { derive eq }')[0]?.code).toBe('impl-alias');
+        expect(diagnostics('alias T = Int\nimpl T { derive eq }')[0]?.code).toBe('impl-alias');
         const source = 'type opaque T := Int\nimpl T {\nderive eq\nderive eq\n}';
         const [error] = diagnostics(source);
         expect(error?.primary?.span.start).toBe(source.lastIndexOf('derive eq'));

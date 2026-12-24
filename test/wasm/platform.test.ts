@@ -119,7 +119,7 @@ function echoBoundary(): ValidatedBoundary {
 
 const CONSOLE_MODULE = (throws = false) => `type Console := {}
 impl Console {
-    ${throws ? 'type OutputError = [OutputFailed]' : ''}
+    ${throws ? 'alias OutputError = [OutputFailed]' : ''}
     line :: (String) ={${throws ? 'OutputError, ' : ''}!Stdout}> ()
     fn line(text) { () }
 }`;
@@ -1162,7 +1162,7 @@ describe('wasm-direct-node: generated loader codec vs bridge.ts (differential fu
 // Compound entries, outcomes, declarations and aliasing on a real binary
 
 const COMPOUND_ROW = '{id: Int, tag: String}';
-const COMPOUND_SOURCE = `type HostError = [Broken(String), Pair(Int, String), Plain]
+const COMPOUND_SOURCE = `alias HostError = [Broken(String), Pair(Int, String), Plain]
 type Lookup := {}
 impl Lookup {
     sum :: (Vector(Int)) => Int
@@ -1586,7 +1586,7 @@ exposes [Console, Driver]
 const CONSOLE_LM = `type Console := {}
 impl Console {
     effect Stdout
-    type OutputError = [OutputFailed]
+    alias OutputError = [OutputFailed]
     hosted line :: (String) ={OutputError, !Stdout}> ()
 }
 `;

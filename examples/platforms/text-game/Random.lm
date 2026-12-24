@@ -2,7 +2,7 @@ type Random := {}
 impl Random {
     effect Draw
 
-    type Error = [InvalidRandomBound(Int)]
+    alias Error = [InvalidRandomBound(Int)]
 
     // A pseudo-random integer in [0, n) for n in [1, 2^32). xorshift32 (13, 17, 5) seeded from
     // LAMINAR_SEED when set (decimal digits only, modulo 2^32; invalid or zero becomes 2463534242),

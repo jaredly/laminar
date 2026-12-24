@@ -85,7 +85,7 @@ describe('declaring', () => {
         expect(typeOf(`${tree}${total}`)).toBe('(mut Tree) ={![]}> mut Int');
     });
     it('keeps recursion to nominal types', () => {
-        expect(code('type Loop = [End, Next(Loop)]')).toBe('recursive-alias');
+        expect(code('alias Loop = [End, Next(Loop)]')).toBe('recursive-alias');
         expect(
             code(`fn f(mut x) {
     match x {
@@ -115,14 +115,14 @@ describe('declaring', () => {
         expect(code('type t := Int')).toBe('type-name-case');
     });
     it('resolves an alias where the type is declared', () => {
-        const source = `type Mode = [Fast, Slow]
+        const source = `alias Mode = [Fast, Slow]
 type Job := [Run(Mode)]
 `;
         expect(typeOf(`${source}Job.Run(Fast)`)).toBe('Job');
         expect(code(`${source}Job.Run(Medium)`)).toBe('type-mismatch');
     });
     it('keeps the declared order, an alias in it counting where it is named', () => {
-        const p = typedProgram(`type Rest = [Zed, Alpha]
+        const p = typedProgram(`alias Rest = [Zed, Alpha]
 type T := [Mid, Zulu, ...Rest]
 T.Mid`);
         const layout = deriveNominalLayoutDefinitions(p.imports).find((d) => d.name === 'T')!;
@@ -419,7 +419,7 @@ match T.make() T.{
     });
 
     it('points to a bad prefix, missing case, or incompatible scrutinee', () => {
-        const invalid = `${color}type Alias = [Red]
+        const invalid = `${color}alias Alias = [Red]
 type Record := {red: Bool}
 type Scalar := Int
 `;
@@ -492,7 +492,7 @@ describe('wrappers', () => {
     it('is written with `.(x)` or `.{...}`, and a union by its cases', () => {
         expect(code(`${id}UserId.UserId(7)`)).toBe('wrapper-form');
         expect(code(`${color}Color.(7)`)).toBe('wrapper-form');
-        expect(code('type A = Int\nA.(1)')).toBe('not-nominal');
+        expect(code('alias A = Int\nA.(1)')).toBe('not-nominal');
     });
     it('says how to build one where a tag of its name is left over', () => {
         const error = failure(`${id}f :: (mut UserId) => mut Int

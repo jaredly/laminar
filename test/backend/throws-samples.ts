@@ -11,7 +11,7 @@ ${source}`;
 export const throwsSamples: { name: string; source: string }[] = [
     {
         name: 'the example at the top of the plan',
-        source: dual(`type HttpError = [NotFound(Int), Unauthorized(String)]
+        source: dual(`alias HttpError = [NotFound(Int), Unauthorized(String)]
 
 someFn :: (Int) ={HttpError}> Int
 fn someFn(input) {
@@ -597,7 +597,7 @@ fn run(n) {
     },
     {
         name: 'a dependency that lists what it throws',
-        source: dual(`type Svc = {get: (Int) ={[Big]}> Int}
+        source: dual(`alias Svc = {get: (Int) ={[Big]}> Int}
 use :: (Int) ={Svc, [Big]}> Int
 fn use(n) { #get(n) }
 fn bounded(n) { if n > 5 then throw Big else n * 1 }
@@ -686,7 +686,7 @@ fn nested() {
     },
     {
         name: 'a throw from an `if` without `else`',
-        source: dual(`type HttpError = [
+        source: dual(`alias HttpError = [
     NotFound(Int),
     Unauthorized(String)
 ]

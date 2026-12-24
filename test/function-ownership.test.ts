@@ -134,12 +134,12 @@ describe('written results', () => {
         ['union field, owned', 'type Op := (String) ={![]}> mut String\n', 'Op.(G)'],
         [
             'alias',
-            'type R = (String) => String\nr :: (R) => ()\nfn r(f) { f("a")\n  () }\n',
+            'alias R = (String) => String\nr :: (R) => ()\nfn r(f) { f("a")\n  () }\n',
             'r(F)',
         ],
         [
             'alias, owned',
-            'type R = (String) => mut String\nr :: (R) => ()\nfn r(f) { f("a")\n  () }\n',
+            'alias R = (String) => mut String\nr :: (R) => ()\nfn r(f) { f("a")\n  () }\n',
             'r(G)',
         ],
     ])('%s', (_, types, use) => {
@@ -152,7 +152,7 @@ describe('written results', () => {
 
     it.each([
         ['type Op := () ={![]}> Ticket\n0', 'linear-plain'],
-        ['type R = () => Ticket\n0', 'linear-plain'],
+        ['alias R = () => Ticket\n0', 'linear-plain'],
         ['type Op := () ={![]}> mut Ticket\n0', 'accepted'],
         ['type Tree := [Leaf(Int), Node(() ={![]}> Tree)]\n0', 'accepted'],
         ['type Op(a) := [Op(() ={![]}> a)]\n0', 'accepted'],
@@ -313,7 +313,7 @@ fn two() { 2 }
             'type J := once () ={![]}> mut Int\nfn main() {\n match J.(two) {\n  mut J.(f) -> f()\n }\n }',
             'accepted',
         ],
-        ['an alias', 'type R = linear () => Int\nk :: (R) => R\nfn k(mut f) { f }\n0', 'accepted'],
+        ['an alias', 'alias R = linear () => Int\nk :: (R) => R\nfn k(mut f) { f }\n0', 'accepted'],
         [
             'a vector',
             'k :: (mut Vector(once () => Int)) => mut Vector(once () => Int)\nfn k(mut v) { v }\n0',

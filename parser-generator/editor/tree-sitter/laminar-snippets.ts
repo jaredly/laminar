@@ -20,7 +20,9 @@ export const snippets: readonly string[] = [
     'type linear opaque Box(a) = a',
     'type linear opaque Box := Int',
     'type linear opaque Box(a) := a',
-    'type Box<a> = a',
+    'alias Box<a> = a',
+    'type LegacyBox = Int',
+    'type LegacyPair(a, b) = (a, b)',
     // Types
     'x :: Box<a>',
     'x :: a/=b',
@@ -58,7 +60,7 @@ export const snippets: readonly string[] = [
     'x :: a/b![]',
     'x :: []/A.B![]',
     'x :: () ={...e}> []',
-    'type x = () ={![A.B\n...e\n...f]}> []/=()/{}',
+    'alias x = () ={![A.B\n...e\n...f]}> []/=()/{}',
     // Patterns
     'fn x(1.5) ~A',
     'fn x(own ~A: ~A) ()',

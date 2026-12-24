@@ -107,7 +107,7 @@ exposes [Console]
 const consoleModule = `type Console := {}
 impl Console {
     effect Stdout
-    type Error = [IoError({message: String, operation: String, resource: String})]
+    alias Error = [IoError({message: String, operation: String, resource: String})]
     hosted print :: (String) ={Error, !Stdout}> ()
     hosted write :: (String) ={Error, !Stdout}> ()
 }

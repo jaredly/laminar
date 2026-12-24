@@ -156,7 +156,7 @@ describe('boundary fixture', () => {
     });
 
     it('keeps effects, ownership and error metadata in the validated description', () => {
-        const console = `type ReadError = [NotFound(Int), Bad({msg: String}), Empty]
+        const console = `alias ReadError = [NotFound(Int), Bad({msg: String}), Empty]
 type Console := {}
 impl Console {
     read :: (mut Int) ={ReadError, !Stdout}> mut String
@@ -198,11 +198,11 @@ fn main() {
 impl Console {
     type Inner := { s: String }
     type Outer := { n: U32, i: Inner }
-    type Alias = Outer
+    alias Alias = Outer
     echo :: (mut Outer) => mut Outer
     fn echo(mut o) { o }
-    alias :: (mut Alias) => mut Alias
-    fn alias(mut a) { a }
+    copy :: (mut Alias) => mut Alias
+    fn copy(mut a) { a }
 }`;
         const fixture = buildFixture({
             modules: {
@@ -215,14 +215,14 @@ fn main() {
             },
             operations: [
                 { module: '/app/Console.lm', name: 'Console.echo', ownerId: 'cli' },
-                { module: '/app/Console.lm', name: 'Console.alias', ownerId: 'cli' },
+                { module: '/app/Console.lm', name: 'Console.copy', ownerId: 'cli' },
             ],
         });
         const result = validateFixture(fixture);
         expect(result.ok).toBe(true);
         if (!result.ok) return;
-        const [echo, alias] = result.value.operations;
-        expect(echo!.wire).toEqual(alias!.wire);
+        const [echo, copy] = result.value.operations;
+        expect(echo!.wire).toEqual(copy!.wire);
         const outerNode = [...result.value.wireTypes.nodes.values()].find(
             (node) => node.shape.tag === 'record' && node.shape.nominalId?.includes('Outer'),
         )!;

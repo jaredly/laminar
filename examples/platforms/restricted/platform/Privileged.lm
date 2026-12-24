@@ -4,7 +4,7 @@
 type Privileged := {}
 impl Privileged {
     effect Write
-    type Error = [WriteFailed(String)]
+    alias Error = [WriteFailed(String)]
 
     hosted writeFile :: (String, String) ={Error, !Write}> ()
 }

@@ -346,7 +346,7 @@ describe('nominal sums: validation', () => {
         const boundary = validated(
             sourceFixture(
                 `    type Reason := [Busy, Denied(String)]
-    type HostError = [Failed(Reason), Other]
+    alias HostError = [Failed(Reason), Other]
     at :: (Int) ={HostError}> Int
     fn at(n) { n }`,
             ),

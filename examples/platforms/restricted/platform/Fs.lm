@@ -7,7 +7,7 @@ impl Fs {
 
     // `NotFound` carries the path; `Unreadable` carries the reason (a directory, a permission
     // failure, content that is not valid UTF-8). Drivers differ in wording; tests compare cases.
-    type Error = [NotFound(String), Unreadable(String)]
+    alias Error = [NotFound(String), Unreadable(String)]
 
     hosted readFile :: (String) ={Error, !Read}> String
 }

@@ -30,7 +30,7 @@ impl Console {
     effect Stdout
     effect Stdin
 
-    type Error = [IoError({message: String, operation: String, resource: String})]
+    alias Error = [IoError({message: String, operation: String, resource: String})]
 
     hosted print :: (String) ={Error, !Stdout}> ()
     hosted write :: (String) ={Error, !Stdout}> ()
@@ -45,7 +45,7 @@ impl File {
     effect Read
     effect Write
 
-    type Error = [InvalidByte({index: Int, value: Int})]
+    alias Error = [InvalidByte({index: Int, value: Int})]
 
     hosted readBytes :: (String) ={Console.Error, !Read}> Vector(U8)
     hosted writeFile :: (String, Vector(Int)) ={Console.Error, Error, !Write}> ()
@@ -56,7 +56,7 @@ const randomModule = `type Random := {}
 impl Random {
     effect Draw
 
-    type Error = [InvalidRandomBound(Int)]
+    alias Error = [InvalidRandomBound(Int)]
 
     hosted below :: (Int) ={Error, !Draw}> Int
 }`;
@@ -98,7 +98,7 @@ type Network := {}
 impl Network {
     effect Network
 
-    type Error = [InvalidPort(Int), InvalidHandle({handle: Int, operation: String})]
+    alias Error = [InvalidPort(Int), InvalidHandle({handle: Int, operation: String})]
 
     hosted listen :: (Int) ={Console.Error, [InvalidPort(Int)], !Network}> mut Int
     hosted accept :: (Int) ={Console.Error, [InvalidHandle({handle: Int, operation: String})], !Network}> mut Int

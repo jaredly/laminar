@@ -138,7 +138,7 @@ describe('schemaMembers', () => {
         const settings = `type Settings := {title: String}
 impl Settings {
     derive schema
-    type Alias = Settings
+    alias Alias = Settings
 }
 `;
         const checked = run('import Settings\n1', { '/app/Settings.lm': settings });

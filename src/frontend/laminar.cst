@@ -3,7 +3,7 @@
 
 @config {
     defaultLayout: statement
-    reserved: [import inject let lens mut linear not if then else ~ <- = := case :: => _ @]
+    reserved: [import inject let lens mut linear not if then else ~ <- = := case :: => _ @ alias]
 }
 
 function sourceName(token: { text: string; loc: number; end?: number }) {
@@ -126,6 +126,8 @@ TypeDecl {
         backing: {type: "constr", name: {type: "id", text: "U64", invented: true, loc: node.loc}, loc: node.loc},
         loc: node.loc,
     })
+    @type_declaration [" " "alias" name:id "=" ...alias:*Type] -> ({type: "type-alias", name, alias, loc: node.loc})
+    @type_declaration [" " "alias" ["" name:id args:TypeParams] "=" ...alias:*Type] -> ({type: "type-alias", name, args, alias, loc: node.loc})
     @type_declaration [" " "type" name:id "=" ...alias:*Type] -> ({type: "type-alias", name, alias, loc: node.loc})
     @type_declaration [" " "type" ["" name:id args:TypeParams] "=" ...alias:*Type] -> ({type: "type-alias", name, args, alias, loc: node.loc})
     @type_declaration [" " "type" "linear" name:id "=" ...alias:*Type] -> ({type: "type-alias", name, alias, linear: true, loc: node.loc})

@@ -195,7 +195,7 @@ type Wrapped := Int`);
     it('groups types through arguments, rows and function types', () => {
         const prepared = prepare(`
 type Expr(a) := [Value(a), Block(List(Stmt(a)))]
-type Leaf = Int
+alias Leaf = Int
 type Stmt(a) := [Bind(String, Expr(a)), Run((Leaf) ={![]}> Expr(a))]
 type linear Held := Int`);
         expect(typeGroups(prepared)).toEqual([['Leaf'], ['Expr', 'Stmt'], ['Held']]);
@@ -333,41 +333,41 @@ sum(Link.To(Node.{value: 1, next: To(Node.{value: 2, next: End})}))`,
 
     it('takes an alias named before it is declared, across a nominal boundary', () => {
         const family = [
-            'type Children(a) = List(Node(a))',
+            'alias Children(a) = List(Node(a))',
             'type Node(a) := {value: a, children: Children(a)}',
         ];
         for (const source of bothOrders(family, 'Node.{value: 1, children: []}'))
             expect(() => run(source)).not.toThrow();
         // An alias of a prelude type is expanded again to be kept for presentation.
         for (const alias of [
-            'type L = List(Int)',
-            'type L(a) = Option(a)',
-            'type L = Option(List(Int))',
+            'alias L = List(Int)',
+            'alias L(a) = Option(a)',
+            'alias L = Option(List(Int))',
         ])
             expect(() => run(`${alias}\n1`)).not.toThrow();
-        expect(() => run('type A = B\ntype B = (Int, C)\ntype C = Int\n1')).not.toThrow();
+        expect(() => run('alias A = B\nalias B = (Int, C)\nalias C = Int\n1')).not.toThrow();
     });
 
     it('takes a case order from an alias declared later', () => {
-        const checker = declare('type T := [First, ...Rest]\ntype Rest = [Second, Third]');
+        const checker = declare('type T := [First, ...Rest]\nalias Rest = [Second, Third]');
         const t = checker.typeDefinitions.get('T')!;
         expect(t.kind === 'nominal' && t.cases).toEqual(['First', 'Second', 'Third']);
     });
 
     it('refuses an alias that expands to itself, and shows how', () => {
         for (const source of [
-            'type A = A',
-            'type A = List(A)',
-            'type A = B\ntype B = A',
-            'type A(x) = (x, B(x))\ntype B(y) = {next: A(y)}',
-            'type A = [Wrap(B), End]\ntype B = (Int) => A',
-            'type N := [Node(A)]\ntype A = (N, B)\ntype B = Vector(A)',
+            'alias A = A',
+            'alias A = List(A)',
+            'alias A = B\nalias B = A',
+            'alias A(x) = (x, B(x))\nalias B(y) = {next: A(y)}',
+            'alias A = [Wrap(B), End]\nalias B = (Int) => A',
+            'type N := [Node(A)]\nalias A = (N, B)\nalias B = Vector(A)',
         ])
             expect(declarationFailure(source).code).toBe('recursive-alias');
-        expect(declarationFailure('type A = B\ntype B = C\ntype C = A').message).toContain(
+        expect(declarationFailure('alias A = B\nalias B = C\nalias C = A').message).toContain(
             'A -> B -> C -> A',
         );
-        expect(declarationFailure('type A = Missing').code).toBe('unknown-type');
+        expect(declarationFailure('alias A = Missing').code).toBe('unknown-type');
     });
 
     it('checks the arity of a type declared later', () => {
@@ -385,7 +385,7 @@ sum(Link.To(Node.{value: 1, next: To(Node.{value: 2, next: End})}))`,
             'type A(t, u) := [X(B(t, t)), E]\ntype B(t, u) := [Y(A(t, u))]',
             'type A(t, u) := [X(B(u, t)), E]\ntype B(t, u) := [Y(A(t, u))]',
             // Through an alias that swaps them.
-            'type A(t, u) := [X(S(t, u)), E]\ntype S(a, b) = B(b, a)\ntype B(t, u) := [Y(A(t, u))]',
+            'type A(t, u) := [X(S(t, u)), E]\nalias S(a, b) = B(b, a)\ntype B(t, u) := [Y(A(t, u))]',
             // On an edge that no member takes to itself.
             'type A(t) := [X(B(t)), E]\ntype B(t) := [Y(C(t))]\ntype C(t) := [Z(A((t, t)))]',
         ];
@@ -401,7 +401,7 @@ sum(Link.To(Node.{value: 1, next: To(Node.{value: 2, next: End})}))`,
         ).not.toThrow();
         // An alias that leaves its argument out makes no edge.
         expect(() =>
-            declare('type A := [X(Phantom(B(Int)))]\ntype Phantom(t) = Int\ntype B(t) := [Y(A)]'),
+            declare('type A := [X(Phantom(B(Int)))]\nalias Phantom(t) = Int\ntype B(t) := [Y(A)]'),
         ).not.toThrow();
     });
 
@@ -419,7 +419,7 @@ sum(Link.To(Node.{value: 1, next: To(Node.{value: 2, next: End})}))`,
             expect(declarationFailure(source).code).toBe('linear-field');
         for (const source of [
             'type A := [X(B), E]\ntype linear B := [Y(A)]',
-            'type A := [X(Wrap), E]\ntype Wrap = (Int, B)\ntype linear B := [Y(A)]',
+            'type A := [X(Wrap), E]\nalias Wrap = (Int, B)\ntype linear B := [Y(A)]',
             'type A := (B, Int)\ntype linear B := [Y(A), N]',
         ])
             expect(declarationFailure(source).code).toBe('linear-field');

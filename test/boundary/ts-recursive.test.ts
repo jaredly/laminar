@@ -38,7 +38,7 @@ const temp = (prefix: string): string => {
     return root;
 };
 
-const HOST_MODULE = `type HostError = [Broken(String), Bad(Lookup.Tree)]
+const HOST_MODULE = `alias HostError = [Broken(String), Bad(Lookup.Tree)]
 type Lookup := {}
 impl Lookup {
     type Tree := [Leaf(Int), Branch(List(Tree))]

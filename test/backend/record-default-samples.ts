@@ -59,7 +59,7 @@ type C := {
     {
         name: 'nested defaults and construction through an alias',
         source: `type P := {x: Int = 1, y: Int = 2, req: Int}
-type A = P
+alias A = P
 fn make(): A { {req: 3} }
 { let a = make()
  (a.x, a.y, a.req) }`,

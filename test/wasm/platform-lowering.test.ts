@@ -213,7 +213,7 @@ function echoPlan() {
 
 const CONSOLE_MODULE = (throws = false) => `type Console := {}
 impl Console {
-    ${throws ? 'type OutputError = [OutputFailed]' : ''}
+    ${throws ? 'alias OutputError = [OutputFailed]' : ''}
     line :: (String) ={${throws ? 'OutputError, ' : ''}!Stdout}> ()
     fn line(text) { () }
 }`;
@@ -376,7 +376,7 @@ impl Console {
         const result = validate({
             root: '/app/main.lm',
             modules: {
-                '/app/main.lm': `type Failure = [Boom]
+                '/app/main.lm': `alias Failure = [Boom]
 run :: () ={Failure}> ()
 fn run() { throw Boom }
 `,
@@ -392,7 +392,7 @@ fn run() { throw Boom }
         const result = validate({
             root: '/app/main.lm',
             modules: {
-                '/app/Console.lm': `type Failure = [Boom(String)]
+                '/app/Console.lm': `alias Failure = [Boom(String)]
 type Console := {}
 impl Console {
     line :: () ={Failure}> ()

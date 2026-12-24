@@ -248,17 +248,17 @@ describe('unions: signatures', () => {
     const identity = 'fn f(mut x) {\n    x\n}';
 
     it('parses every shape of union type', () => {
-        expect(parsed('type S = []')).toMatchObject({ alias: { type: 'union', cases: [] } });
-        expect(parsed('type S = [A]')).toMatchObject({
+        expect(parsed('alias S = []')).toMatchObject({ alias: { type: 'union', cases: [] } });
+        expect(parsed('alias S = [A]')).toMatchObject({
             alias: { cases: [{ name: 'A', args: [] }] },
         });
-        expect(parsed('type S = [A(Int, Bool)]')).toMatchObject({
+        expect(parsed('alias S = [A(Int, Bool)]')).toMatchObject({
             alias: { cases: [{ name: 'A', args: [{}, {}] }] },
         });
-        expect(parsed('type S = [...r]')).toMatchObject({
+        expect(parsed('alias S = [...r]')).toMatchObject({
             alias: { cases: [], rest: { text: 'r' } },
         });
-        expect(parsed('type S = [A, B(String), ..._]')).toMatchObject({
+        expect(parsed('alias S = [A, B(String), ..._]')).toMatchObject({
             alias: { cases: [{ name: 'A' }, { name: 'B' }], rest: { text: '_' } },
         });
         expect(() => parsed('type S = [...r, A]')).toThrow('must be the last part');
@@ -350,7 +350,7 @@ ${arms}
         expect(typeOf('f :: () => mut [A, B]\nfn f() {\n    A\n}\nf()')).toBe('[A, B]');
     });
     it('splices an alias parameter', () => {
-        const shapes = 'type Shape(r) = [Circle(Int), ...r]\n';
+        const shapes = 'alias Shape(r) = [Circle(Int), ...r]\n';
         expect(typeOf(`${shapes}f :: (mut Shape([Square])) => mut Int\n${constant}`)).toBe(
             '(mut [Circle(Int), Square]) ={![]}> mut Int',
         );
@@ -384,10 +384,10 @@ ${arms}
         expect(code('type T(r) := [Wrap([A, ...r])]')).toBe('open-union-in-union');
     });
     it('shares tags between a type of its own and structural ones', () => {
-        expect(() => typeOf('type T := [A]\ntype S = [A, B]\nT.A')).not.toThrow();
-        expect(() => typeOf('type S = [A, B]\ntype T := [A]\nT.A')).not.toThrow();
+        expect(() => typeOf('type T := [A]\nalias S = [A, B]\nT.A')).not.toThrow();
+        expect(() => typeOf('alias S = [A, B]\ntype T := [A]\nT.A')).not.toThrow();
         expect(() => typeOf('type T := [A([B]), B]\nT.B')).not.toThrow();
-        expect(code('type S = [A, A]')).toBe('duplicate-case');
+        expect(code('alias S = [A, A]')).toBe('duplicate-case');
     });
 });
 

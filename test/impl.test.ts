@@ -466,7 +466,7 @@ describe('structural diagnostics', () => {
     });
 
     it('refuses an impl of an alias', () => {
-        const source = `type N = Int\n${block('N')}${uses('N')}`;
+        const source = `alias N = Int\n${block('N')}${uses('N')}`;
         const found = only(source);
         expect(found.code).toBe('impl-alias');
         expect(found.help.join(' ')).toContain(':=');
@@ -629,7 +629,7 @@ impl T {
         ['member-shadows', 'type T := Int\nfn a() 1\nimpl T { fn a() 2 }'],
         ['orphan-declaration', 'type T := Int\nimpl T {\n a :: () => Int\n }'],
         ['orphan-declaration', 'type T := Int\na :: () => Int\nimpl T {}'],
-        ['impl-alias', 'type T = Int\nimpl T { fn a() 1 }'],
+        ['impl-alias', 'alias T = Int\nimpl T { fn a() 1 }'],
         ['duplicate-impl', 'type T := Int\nimpl T {}\nimpl T { fn a() 1 }'],
         ['impl-without-type', 'impl Nope { fn a() 1 }'],
         ['impl-without-type', 'fn uses() { Nope.a() }\nimpl Nope { fn a() 1 }'],
@@ -940,7 +940,7 @@ test "lenses" {
             `type G := Int
 impl G {
     type Box(a) := [Boxed(a)]
-    type Two(a) = (Box(a), Box(a))
+    alias Two(a) = (Box(a), Box(a))
     type Item := Int
 
     impl Box {
@@ -1100,12 +1100,12 @@ test "recursive" {
         passes(
             `type G := Int
 impl G {
-    type Two(a) = (a, a)
-    type Ints = Two(Int)
-    type Wrapped = {both: Ints}
-    type Colors = [Red, Green]
-    type More = [Blue, ...Colors]
-    type Base = {x: Int}
+    alias Two(a) = (a, a)
+    alias Ints = Two(Int)
+    alias Wrapped = {both: Ints}
+    alias Colors = [Red, Green]
+    alias More = [Blue, ...Colors]
+    alias Base = {x: Int}
 
     sum :: (Wrapped) => Int
     fn sum(w) {
@@ -1235,10 +1235,10 @@ describe('errors that name a nested type', () => {
         ['type-arity', `${deep}f :: (G.R(Int)) => ()\nfn f(q) ()`, 'Type G.R expects 0 arguments'],
         [
             'recursive-alias',
-            'type G := Int\nimpl G { type A = (B, Int)\n type B = List(A) }',
+            'type G := Int\nimpl G { alias A = (B, Int)\n alias B = List(A) }',
             'G.A -> G.B -> G.A',
         ],
-        ['recursive-alias', 'type G := Int\nimpl G { type A = List(A) }', 'G.A -> G.A'],
+        ['recursive-alias', 'type G := Int\nimpl G { alias A = List(A) }', 'G.A -> G.A'],
         [
             'changing-type-recursion',
             'type W(a) := [E, M(W.N(List(a)))]\nimpl W { type N(a) := [F(W(a))] }',
@@ -1307,8 +1307,8 @@ describe('a case and a nested type of one name', () => {
     it.each([
         ['a nested type after its parent', 'type T := [N, M]\nimpl T { type N := Int }'],
         ['an impl before its type', 'impl T { type N := Int }\ntype T := [N, M]'],
-        ['a nested alias', 'type T := [N, M]\nimpl T { type N = Int }'],
-        ['a spliced case', 'type C = [N]\ntype T := [M, ...C]\nimpl T { type N := Int }'],
+        ['a nested alias', 'type T := [N, M]\nimpl T { alias N = Int }'],
+        ['a spliced case', 'alias C = [N]\ntype T := [M, ...C]\nimpl T { type N := Int }'],
         ['a type the case holds', 'type T := [N(T.N), M]\nimpl T { type N := Int }'],
         ['one recursion group', 'type T := [N(T.N), M]\nimpl T { type N := [Back(T), No] }'],
         ['depth three', 'type T := Int\nimpl T { type U := [V]\n impl U { type V := Int } }'],
@@ -1340,7 +1340,7 @@ type V := [N, U]`,
     });
 
     it('does not count what a structural alias holds', () => {
-        expect(codes('type T := Int\nimpl T { type N = [N, M] }')).toEqual([]);
+        expect(codes('type T := Int\nimpl T { alias N = [N, M] }')).toEqual([]);
     });
 });
 
@@ -1376,10 +1376,10 @@ fn g(x) ()`,
     });
 
     it('must start with a capital, not an underscore', () => {
-        expect(codes('type G := Int\nimpl G { type _T = Int }')).toEqual(['type-name-case']);
+        expect(codes('type G := Int\nimpl G { alias _T = Int }')).toEqual(['type-name-case']);
     });
 
-    it.each(['type pair = (Int, Int)', 'type pair := (Int, Int)'])(
+    it.each(['alias pair = (Int, Int)', 'type pair := (Int, Int)'])(
         'must be capitalized: %s',
         (declared) => {
             const name = declared.split(' ')[1]!;
@@ -1399,12 +1399,12 @@ fn h(p) ()`;
 
     it('leaves a type parameter alone that has the name of a refused nested type', () => {
         expect(
-            codes('type G := Int\nimpl G {\n type a = Int\n type Box(a) := [Boxed(a)]\n }'),
+            codes('type G := Int\nimpl G {\n alias a = Int\n type Box(a) := [Boxed(a)]\n }'),
         ).toEqual(['type-name-case']);
     });
 
     it('leaves a lowercase alias at the top of a file alone', () => {
-        expect(codes('type pair = (Int, Int)')).toEqual([]);
+        expect(codes('alias pair = (Int, Int)')).toEqual([]);
     });
 
     it('may not be the name of a top-level type', () => {
@@ -1418,7 +1418,7 @@ fn g() N.f()`;
         expect(only(source).code).toBe('member-shadows');
         expect(marked(source)).toEqual([3, '6: the top-level one is here']);
         expect(fileCode(source)).toBe('member-shadows');
-        expect(codes('type N := Int\nimpl N { type N = Int }')).toEqual(['member-shadows']);
+        expect(codes('type N := Int\nimpl N { alias N = Int }')).toEqual(['member-shadows']);
     });
 
     it('shares no namespace with values', () => {
@@ -1524,7 +1524,7 @@ describe('nested impls', () => {
     });
 
     it('refuses an impl of a nested alias', () => {
-        const source = wrap(`type A = Int\n ${block('A')}`, uses('A'));
+        const source = wrap(`alias A = Int\n ${block('A')}`, uses('A'));
         const found = only(source);
         expect(found.code).toBe('impl-alias');
         expect(found.message).toContain('`N.A`');
@@ -1591,7 +1591,7 @@ fn d() 4`,
             `type G := Int
 impl G {
     type R := [A(R)]
-    type S = (R, {x: R, ...R}, [B(R), ...R])
+    alias S = (R, {x: R, ...R}, [B(R), ...R])
     f :: (R, S) => R
     fn f(R.A(r): R, s): R { match r { R.A(x) -> R.A(x) } }
 }`,
@@ -1666,7 +1666,7 @@ describe('rejects blocks with nested types', () => {
         ['member-shadows', 'type T := Int\nimpl T { type R := Int\n impl R { type R := Int } }'],
         ['type-name-case', 'type T := Int\nimpl T { type Int := String }'],
         ['impl-without-type', 'type T := Int\nimpl T { impl R {} }'],
-        ['recursive-alias', 'type T := Int\nimpl T { type A = List(A) }'],
+        ['recursive-alias', 'type T := Int\nimpl T { alias A = List(A) }'],
     ])('can expect %s of the last impl', (code, body) => {
         expect(block(code, body)).toBe('ok');
     });
@@ -2495,7 +2495,7 @@ describe('the signature of a constant', () => {
     );
 
     it('is not shown as a function when it is a lens by an alias', () => {
-        const found = errors('type L = mut ~Int\nx :: L\nconst x = 1');
+        const found = errors('alias L = mut ~Int\nx :: L\nconst x = 1');
         expect(found.map((d) => d.code)).toEqual(['annotation-mismatch']);
         expect(found[0]!.message).toContain('the constant `x`');
     });
@@ -2983,7 +2983,7 @@ describe('what a diagnostic about an impl or a constant marks', () => {
         errors(source, mode).map((d) => source.slice(d.primary!.span.start, d.primary!.span.end));
 
     it('takes the name of an `impl` with its keyword', () => {
-        expect(underlined('type N = Int\nimpl   N {}')).toEqual(['impl   N']);
+        expect(underlined('alias N = Int\nimpl   N {}')).toEqual(['impl   N']);
         expect(underlined('impl Missing {}')).toEqual(['impl Missing']);
         expect(underlined('type N := Int\nimpl N {}\nimpl N {}')).toEqual(['impl N']);
     });

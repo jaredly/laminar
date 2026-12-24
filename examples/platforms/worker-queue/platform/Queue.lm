@@ -10,7 +10,7 @@ impl Queue {
 
     // `topic` selects the handler's behavior; `body` is free text; `id` numbers messages from 1;
     // `attempt` counts deliveries of this message from 1 (a `Retry` delivers it again).
-    type Message = {topic: String, body: String, id: Int, attempt: Int}
+    alias Message = {topic: String, body: String, id: Int, attempt: Int}
 
     // Queues a message. `Closed` once shutdown has begun; `Invalid` for an empty topic.
     hosted publish :: (String, String) ={Worker.Error, !Publish}> ()

@@ -522,7 +522,7 @@ fn main() {
             source(
                 '(String) ={Error, !Stdout}> ()',
                 '()',
-                '    type Error = [Failed([Blob(Vector(U8)), Nil])]\n',
+                '    alias Error = [Failed([Blob(Vector(U8)), Nil])]\n',
             ),
         );
         expect(inError.c.bytesLayout).toBe(directLayout.c.bytesLayout);

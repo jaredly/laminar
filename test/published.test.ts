@@ -146,14 +146,14 @@ describe('published libraries', () => {
     });
 
     it('counts what a structural alias leaves out, where an export uses it', () => {
-        const text = `type Job = () => ()\n${library('f :: (Job) ={![]}> ()\nfn f(j) ()')}`;
+        const text = `alias Job = () => ()\n${library('f :: (Job) ={![]}> ()\nfn f(j) ()')}`;
         expect(check(text)[0]?.message).toContain('in the alias `Job`');
-        const nested = library('type Job = () => ()');
+        const nested = library('alias Job = () => ()');
         expect(check(nested)[0]?.message).toStartWith('Published `Lib.Job`');
     });
 
     it('accepts a fully specified library, and leaves private definitions to infer', () => {
-        const text = `type Job = () ={![]}> ()
+        const text = `alias Job = () ={![]}> ()
 fn helper() sleep(1)
 type Lib := Int
 impl Lib {

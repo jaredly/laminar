@@ -86,7 +86,7 @@ function buildStepper(site: string): void {
     });
 }
 
-const HOSTED_SOURCE = `type StepError = [Rejected(String), Negative]
+const HOSTED_SOURCE = `alias StepError = [Rejected(String), Negative]
 type Hooks := {}
 impl Hooks {
     gate :: (Int) ={StepError}> Int

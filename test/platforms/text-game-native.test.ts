@@ -225,7 +225,7 @@ function randomApp(expression: string, name: string): string {
         [
             'app { pf: platform "../" }',
             'import pf.Random',
-            'type State = {value: Int}',
+            'alias State = {value: Int}',
             'fps :: U32',
             'const fps = 0',
             `fn init(): State { {value: Random.below(${expression})} }`,
@@ -242,7 +242,7 @@ function pacingApp(): string {
     return createApp(
         [
             'app { pf: platform "../" }',
-            'type State = {count: Int}',
+            'alias State = {count: Int}',
             'fps :: U32',
             'const fps = 20',
             'fn init(): State { {count: 0} }',

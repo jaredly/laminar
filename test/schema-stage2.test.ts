@@ -322,7 +322,7 @@ impl Inner {
     fn nOf(value: Inner): U8 { let Inner.{n} = value
  n }
 }
-type Alias = Inner
+alias Alias = Inner
 type opaque Settings := {inner: Alias}
 impl Settings {
     derive schema

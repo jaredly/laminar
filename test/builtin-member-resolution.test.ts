@@ -191,7 +191,7 @@ for (const [source, code] of [
     ['Option.size', 'unknown-member'],
     ['impl Vector { fn extra() { 1 } }', 'impl-without-type'],
     ['impl List { fn extra() { 1 } }', 'impl-without-type'],
-    ['type A = Vector(Int)\nimpl A { fn extra() { 1 } }', 'impl-alias'],
+    ['alias A = Vector(Int)\nimpl A { fn extra() { 1 } }', 'impl-alias'],
     ['type Vector := Int', 'duplicate-type'],
     ['type List := Int', 'duplicate-type'],
 ] as const) {

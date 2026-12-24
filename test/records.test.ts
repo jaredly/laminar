@@ -71,7 +71,7 @@ describe('records: parsing', () => {
                 },
             ],
         });
-        const [alias] = parseFile('type P = {x: Int, y: Bool}');
+        const [alias] = parseFile('alias P = {x: Int, y: Bool}');
         expect(alias).toMatchObject({ alias: { type: 'record' } });
     });
 });
@@ -88,10 +88,10 @@ describe('records: types', () => {
     });
     it('checks annotations and aliases', () => {
         const src =
-            'type P = {x: Int, y: Bool}\nf :: (mut P) => mut Int\nfn f(mut {x, y: _}) { x }\nf({y: false, x: 3})';
+            'alias P = {x: Int, y: Bool}\nf :: (mut P) => mut Int\nfn f(mut {x, y: _}) { x }\nf({y: false, x: 3})';
         expect(typeOf(src)).toBe('Int');
         expect(
-            code('type P = {x: Int}\nf :: (mut P) => mut Int\nfn f(mut {x}) { x }\nf({x: true})'),
+            code('alias P = {x: Int}\nf :: (mut P) => mut Int\nfn f(mut {x}) { x }\nf({x: true})'),
         ).toBe('type-mismatch');
     });
     it('rejects mismatches', () => {
@@ -217,7 +217,7 @@ type X := {
         });
     });
     it('rejects defaults outside a nominal record backing', () => {
-        expect(code('type S = {a: Int = 5}')).toBe('default-position');
+        expect(code('alias S = {a: Int = 5}')).toBe('default-position');
         expect(code('type X := [A({a: Int = 5})]')).toBe('default-position');
         expect(code('type X := ({a: Int = 5}, Int)')).toBe('default-position');
         expect(code('fn f(mut x: {a: Int = 5}) { x }')).toBe('default-position');
@@ -249,7 +249,7 @@ describe('records: applying field defaults', () => {
     });
     it('fills a contextual literal and construction through an alias', () => {
         const src = `type P := {x: Int = 1, y: Int = 2, req: Int}
-type A = P
+alias A = P
 fn make(): A { {req: 3} }
 {let mut a = make()
 (a.x, a.y, a.req)}`;

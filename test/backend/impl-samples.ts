@@ -578,8 +578,8 @@ fn spin(n, total) {
             'cases and fields spliced from nested types',
             `type G := Int
 impl G {
-    type Colors = [Red, Named(String)]
-    type Fields = {name: String}
+    alias Colors = [Red, Named(String)]
+    alias Fields = {name: String}
 }
 type More := [Blue, ...G.Colors]
 type Wide := {size: Int, ...G.Fields}

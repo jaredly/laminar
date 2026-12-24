@@ -71,7 +71,7 @@ for (const [profile, reason] of Object.entries(unavailable)) {
 // ---------------------------------------------------------------------------------------------
 // The corpus.
 
-const CORPUS = `type HostError = [Broken(String), Rejected([Found(String), Missing])]
+const CORPUS = `alias HostError = [Broken(String), Rejected([Found(String), Missing])]
 type Lookup := {}
 impl Lookup {
     lookup :: (String) ={HostError}> [Found(String), Missing]

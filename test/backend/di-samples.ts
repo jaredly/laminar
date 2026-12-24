@@ -179,7 +179,7 @@ fn g() { (f(), #b) }
     ],
     [
         'a closed parameter called with more entries',
-        `type Clock = {now: String}
+        `alias Clock = {now: String}
 f :: (() ={Clock}> mut String) ={Clock, a: String}> (String, String)
 fn f(g) { (#a, g()) }
 fn tick() { "tick \${#now}" }
@@ -223,7 +223,7 @@ main()`,
     [
         'dual: a callback that takes `mut`, written and stored',
         `fn first(mut v) { v[0] := "changed"\n v }
-type IndexError = [IndexOutOfBounds({index: Int, length: Int})]
+alias IndexError = [IndexOutOfBounds({index: Int, length: Int})]
 ap :: (mut (mut Vector(String)) ={IndexError}> Vector(String)) ={step: (mut Vector(String)) ={IndexError}> Vector(String), IndexError}> (Vector(String), Vector(String))
 fn ap(mut f) {
     let v = [:"a", "b":]

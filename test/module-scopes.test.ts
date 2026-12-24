@@ -9,7 +9,7 @@ impl Stack {
  Stack.([item, ...items]) }
  fn of(items) { fill(empty, items) }
  type Box := { value: Int }
- type Count = Int
+ alias Count = Int
 }
 fn fill(stack, items) { match items { [] -> stack
  [item, ...rest] -> fill(Stack.push(stack, item), rest) } }`;
@@ -133,7 +133,7 @@ it('resolves nested type member scopes and imported union patterns', () => {
 it('keeps imported aliases bound to their defining scope', () => {
     check('import Counts exposing [Count]\ntype Number = String\nfn f(x: Count) { x + 1 }\nf(2)', {
         '/app/Counts.lm':
-            'type Counts := Int\ntype Number = Int\nimpl Counts { type Count = Number }',
+            'type Counts := Int\nalias Number = Int\nimpl Counts { alias Count = Number }',
     });
 });
 it('applies file member shadowing and rejects foreign aliases', () => {

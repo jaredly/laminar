@@ -105,7 +105,7 @@ describe('import grammar and graph', () => {
     it('requires matching top-level nominal declarations and forbids module expressions', () => {
         for (const text of [
             'type Other := Int',
-            'type Stack = Int',
+            'alias Stack = Int',
             'impl Stack { type Stack := Int }',
         ])
             code(() => graph('import Stack', { '/app/Stack.lm': text }), 'module-type');
@@ -209,12 +209,12 @@ it('checks filesystem spelling before realpath and canonicalizes symlink routes'
     try {
         mkdirSync(join(dir, 'lib'));
         writeFileSync(join(dir, 'lib', 'Stack.lm'), module('Stack'));
-        symlinkSync(join(dir, 'lib'), join(dir, 'alias'));
+        symlinkSync(join(dir, 'lib'), join(dir, 'link'));
         const host = createFilesystemModuleHost();
         const source = {
             id: join(dir, 'main.lm'),
             path: join(dir, 'main.lm'),
-            text: 'import lib/Stack\nimport alias/Stack',
+            text: 'import lib/Stack\nimport link/Stack',
         };
         const result = loadModuleGraph(source, { host, sourceRoot: dir });
         expect(result.order).toHaveLength(2);
@@ -303,8 +303,8 @@ it('detects filesystem symlink cycles by canonical identity', () => {
     const dir = mkdtempSync(join(tmpdir(), 'laminar-module-cycle-'));
     try {
         mkdirSync(join(dir, 'lib'));
-        writeFileSync(join(dir, 'lib', 'Stack.lm'), 'import alias/Stack\ntype Stack := Int');
-        symlinkSync(join(dir, 'lib'), join(dir, 'alias'));
+        writeFileSync(join(dir, 'lib', 'Stack.lm'), 'import link/Stack\ntype Stack := Int');
+        symlinkSync(join(dir, 'lib'), join(dir, 'link'));
         code(
             () =>
                 loadModuleGraph(

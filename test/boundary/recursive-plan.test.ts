@@ -381,7 +381,7 @@ describe('recursive marshalling plan', () => {
 
     it('plans a recursive value in a checked-error payload', () => {
         const planned = plansOf(`    type Tree := [Leaf(Int), Branch(List(Tree))]
-    type HostError = [Bad(Tree), Other]
+    alias HostError = [Bad(Tree), Other]
     at :: (Int) ={HostError}> ()
     fn at(n) { () }`);
         const bad = signature(planned).errors.cases.find((entry) => entry.name === 'Bad')!;

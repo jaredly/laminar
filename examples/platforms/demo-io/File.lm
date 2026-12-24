@@ -7,7 +7,7 @@ impl File {
 
     // I/O failures are `Console.Error`'s `IoError`: one case name cannot appear twice in a
     // function's error list, so a program that uses both modules sees a single `IoError`.
-    type Error = [InvalidByte({index: Int, value: Int})]
+    alias Error = [InvalidByte({index: Int, value: Int})]
 
     // The bytes of a file, packed. Nothing is decoded.
     hosted readBytes :: (String) ={Console.Error, !Read}> Vector(U8)

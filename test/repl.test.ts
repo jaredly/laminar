@@ -71,7 +71,7 @@ describe('incremental definitions', () => {
 
     it('defines types and uses them in later cells', () => {
         const s = new Session();
-        const declared = s.submit('type Point := {x: Int, y: Int}\ntype Id = Int');
+        const declared = s.submit('type Point := {x: Int, y: Int}\nalias Id = Int');
         expect(declared.kind === 'declared' && declared.declared).toEqual([
             { name: 'Point', kind: 'type' },
             { name: 'Id', kind: 'type' },

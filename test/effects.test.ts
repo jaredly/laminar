@@ -94,7 +94,7 @@ describe('written effects', () => {
         ['f :: () ={!Heap}> ()\nfn f() sleep(1)', 'undeclared-effect'],
         ['f :: () ={!Sleep, !Heap}> ()\nfn f() sleep(1)', 'accepted'],
         ['f :: () ={!Nope}> ()\nfn f() 1', 'unknown-effect'],
-        ['type Io = [Sleep, Heap]\nf :: () ={!Io}> ()\nfn f() sleep(1)', 'accepted'],
+        ['alias Io = [Sleep, Heap]\nf :: () ={!Io}> ()\nfn f() sleep(1)', 'accepted'],
         // A limit on what a parameter may be given survives generalization.
         [
             'quiet :: (() ={![]}> ()) => ()\nfn quiet(g) g()\nfn h() quiet(fn () sleep(1))',
@@ -315,7 +315,7 @@ fn defer(own ~c) { fn () end(~c) }
             'type T := [A((own ~Int!Sleep) ={![]}> ())]\nfn z() T.A(fn (own ~c) ())',
             'undeclared-effect',
         ],
-        ['type Io = [Sleep]\nf :: (own ~Int!Io) ={!Io}> ()\nfn f(own ~c) ()', 'accepted'],
+        ['alias Io = [Sleep]\nf :: (own ~Int!Io) ={!Io}> ()\nfn f(own ~c) ()', 'accepted'],
     ])('%s', (source, expected) => expect(code(lenses + source)).toBe(expected));
 
     it.each([

@@ -2,7 +2,7 @@
 type Input := {}
 impl Input {
     effect Read
-    type Error = [Closed]
+    alias Error = [Closed]
     // One frame at `fps` frames per second; the keys received, in order.
     // `fps == 0` waits until at least one key. End of input is `Closed`.
     hosted wait :: (U32) ={Error, !Read}> List(String)

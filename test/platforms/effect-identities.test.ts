@@ -24,7 +24,7 @@ impl Hidden { effect Secret }
 type Console := {}
 impl Console {
  effect Stdout
- type Output = [Stdout]
+ alias Output = [Stdout]
  hosted line :: (String) ={!Output}> ()
 }`;
 const platform: LocalPlatform = {

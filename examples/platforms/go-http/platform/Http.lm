@@ -11,7 +11,7 @@
 type Http := []
 
 impl Http {
-    type Request = {
+    alias Request = {
         method: String,
         path: String,
         query: String,
@@ -19,11 +19,11 @@ impl Http {
         body: Vector(U8),
     }
 
-    type Response = {status: Int, headers: String, body: Vector(U8)}
+    alias Response = {status: Int, headers: String, body: Vector(U8)}
 
     // Checked errors a handler may throw. The driver maps each to a status and a plain-text body:
     // BadRequest 400, Forbidden 403, NotFound 404, MethodNotAllowed 405, Conflict 409, Internal 500.
-    type Error = [
+    alias Error = [
         BadRequest(String),
         Conflict(String),
         Forbidden(String),

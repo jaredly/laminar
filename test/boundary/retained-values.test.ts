@@ -46,7 +46,7 @@ import { cNativeTarget, goNativeTarget } from './helpers.ts';
 // vectors, bytes, tuples, and every supported argument mode.
 // ---------------------------------------------------------------------------------------------
 
-const MODULE = `type Err = [Bad(String)]
+const MODULE = `alias Err = [Bad(String)]
 type Probe := {}
 impl Probe {
     type Id := {n: Int}

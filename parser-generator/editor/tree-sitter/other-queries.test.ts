@@ -153,7 +153,7 @@ describe('outline.scm and tags.scm', () => {
     // One item of each kind, and a function and a constant inside an impl.
     const items = [
         'const answer = 42',
-        'type Box(a) = {value: a}',
+        'alias Box(a) = {value: a}',
         'type Opt := Option(Int)',
         'effect Log',
         'add :: (Int, Int) => Int',
@@ -195,7 +195,7 @@ describe('outline.scm and tags.scm', () => {
             .matches.map((m) => m.find((c) => c.name === 'context')?.text ?? '-')
             .sort();
         expect(contexts).toEqual(
-            ['-', 'const', 'const', 'effect', 'fn', 'fn', 'impl', 'test', 'type', 'type'].sort(),
+            ['-', 'alias', 'const', 'const', 'effect', 'fn', 'fn', 'impl', 'test', 'type'].sort(),
         );
     });
 

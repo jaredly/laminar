@@ -61,6 +61,7 @@ export const laminarKeywords = [
     'exposing',
     'fn',
     'type',
+    'alias',
     'impl',
     'const',
     'test',

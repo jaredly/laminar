@@ -2457,7 +2457,7 @@ export const fixtures: readonly SchemaFixture[] = [
                     inner: {
                         n: 9,
                     },
-                    alias: {
+                    other: {
                         n: 4,
                     },
                     local: {
@@ -2469,10 +2469,10 @@ export const fixtures: readonly SchemaFixture[] = [
                 },
                 bytes: [
                     5, 4, 0, 0, 0, 5, 0, 0, 0, 105, 110, 110, 101, 114, 5, 1, 0, 0, 0, 1, 0, 0, 0,
-                    110, 3, 1, 0, 0, 0, 57, 5, 0, 0, 0, 97, 108, 105, 97, 115, 5, 1, 0, 0, 0, 1, 0,
-                    0, 0, 110, 3, 1, 0, 0, 0, 52, 5, 0, 0, 0, 108, 111, 99, 97, 108, 5, 1, 0, 0, 0,
-                    5, 0, 0, 0, 105, 110, 110, 101, 114, 5, 1, 0, 0, 0, 1, 0, 0, 0, 110, 3, 1, 0, 0,
-                    0, 55, 5, 0, 0, 0, 116, 105, 116, 108, 101, 2, 7, 0, 0, 0, 65, 108, 105, 97,
+                    110, 3, 1, 0, 0, 0, 57, 5, 0, 0, 0, 111, 116, 104, 101, 114, 5, 1, 0, 0, 0, 1,
+                    0, 0, 0, 110, 3, 1, 0, 0, 0, 52, 5, 0, 0, 0, 108, 111, 99, 97, 108, 5, 1, 0, 0,
+                    0, 5, 0, 0, 0, 105, 110, 110, 101, 114, 5, 1, 0, 0, 0, 1, 0, 0, 0, 110, 3, 1, 0,
+                    0, 0, 55, 5, 0, 0, 0, 116, 105, 116, 108, 101, 2, 7, 0, 0, 0, 65, 108, 105, 97,
                     115, 101, 100,
                 ],
             },
@@ -2486,7 +2486,7 @@ export const fixtures: readonly SchemaFixture[] = [
                         inner: {
                             n: 9,
                         },
-                        alias: {
+                        other: {
                             n: 256,
                         },
                         local: {
@@ -2497,7 +2497,7 @@ export const fixtures: readonly SchemaFixture[] = [
                         title: 'x',
                     },
                 },
-                errors: [{ code: 'integer-range', path: ['alias', 'n'] }],
+                errors: [{ code: 'integer-range', path: ['other', 'n'] }],
             },
             {
                 name: 'local-nested-error',
@@ -2507,7 +2507,7 @@ export const fixtures: readonly SchemaFixture[] = [
                         inner: {
                             n: 9,
                         },
-                        alias: {
+                        other: {
                             n: 4,
                         },
                         local: {
@@ -2528,7 +2528,7 @@ export const fixtures: readonly SchemaFixture[] = [
                         inner: {
                             n: 9,
                         },
-                        alias: {
+                        other: {
                             n: 4,
                         },
                         local: {

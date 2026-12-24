@@ -38,7 +38,7 @@ impl UserId { derive schema }
 type Inner := {level: U8, enabled: Bool = true}
 impl Inner { derive schema }
 
-type Coord = Inner
+alias Coord = Inner
 
 type opaque Settings := {
     title: String = "Untitled",

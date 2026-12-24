@@ -54,7 +54,7 @@ const code = (source: string) => {
 };
 
 const aliases =
-    'type Http = {get: (String) => String, put: (String, String) => String}\ntype Clock = {now: () => String}\n';
+    'alias Http = {get: (String) => String, put: (String, String) => String}\nalias Clock = {now: () => String}\n';
 
 describe('dependencies: syntax', () => {
     it('writes function types as record fields without extra parentheses', () => {
@@ -215,7 +215,7 @@ describe('`mut` in written function types', () => {
         ['type Op := (String) ={![]}> String\n' + reads + 'Op.(show)', 'accepted'],
         ['type Op := (mut String) ={![]}> String\n' + takes + 'Op.(take)', 'accepted'],
         [
-            'type Op = {run: (mut String) => String}\nx :: (Op) => String\nfn x(o) { match o { {run: r} -> r("a") } }\n1',
+            'alias Op = {run: (mut String) => String}\nx :: (Op) => String\nfn x(o) { match o { {run: r} -> r("a") } }\n1',
             'accepted',
         ],
         // A signature must agree with its definition about `mut`.

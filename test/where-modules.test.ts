@@ -32,7 +32,7 @@ render(T.("third")) }`,
         const p = check(
             `import Render exposing [render]
 import Text as T
-type Alias = T
+alias Alias = T
 fn use(x: Alias) render(x)
 use(T.("alias"))`,
             { '/app/Render.lm': renderer, '/app/Text.lm': text },

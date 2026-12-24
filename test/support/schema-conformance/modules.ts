@@ -52,7 +52,7 @@ impl UserId { derive schema }
 type Inner := {level: U8, enabled: Bool = true}
 impl Inner { derive schema }
 
-type Coord = Inner
+alias Coord = Inner
 
 type opaque Settings := {
     title: String = "Untitled",
@@ -212,10 +212,10 @@ impl Inner { derive schema }
 export const CROSS_OUTER_MODULE = `import Inner
 type Local := {inner: Inner}
 impl Local { derive schema }
-type Alias = Inner
+alias Alias = Inner
 type opaque Settings := {
     inner: Inner,
-    alias: Alias,
+    other: Alias,
     local: Local,
     title: String,
 }

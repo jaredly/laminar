@@ -205,7 +205,7 @@ const ROW = '{name: String, tags: Vector(String), point: {x: Int, y: Float}, ok:
 const PICK = '[Found(String), Missing]';
 const PAIR = '[Pair(String, Int), None]';
 
-const HOST_MODULE = `type HostError = [Broken(String), Listed(Vector(String)), Plain]
+const HOST_MODULE = `alias HostError = [Broken(String), Listed(Vector(String)), Plain]
 type Lookup := {}
 impl Lookup {
     echoRow :: (mut ${ROW}) => mut ${ROW}
@@ -584,7 +584,7 @@ const LIST_EXPORTS = [
     'run_failing',
 ];
 
-const LIST_MODULE = `type HostError = [Broken(String), Listed(Vector(String))]
+const LIST_MODULE = `alias HostError = [Broken(String), Listed(Vector(String))]
 type Lookup := {}
 impl Lookup {
     rows :: (mut Int) => mut List(${LIST_ROW})
@@ -840,7 +840,7 @@ const NOMINAL_EXPORTS = [
     'run_reflect',
     'run_failing',
 ];
-const NOMINAL_MODULE = `type HostError = [Bad(Lookup.Point), Plain]
+const NOMINAL_MODULE = `alias HostError = [Bad(Lookup.Point), Plain]
 type Lookup := {}
 impl Lookup {
     type Point := {x: Int, y: Int}
@@ -1042,7 +1042,7 @@ const RECURSIVE_EXPORTS = [
     'run_reflect',
     'run_failing',
 ];
-const RECURSIVE_MODULE = `type HostError = [Broken(String), Bad(Lookup.Tree)]
+const RECURSIVE_MODULE = `alias HostError = [Broken(String), Bad(Lookup.Tree)]
 type Lookup := {}
 impl Lookup {
     type Tree := [Leaf(Int), Branch(List(Tree))]

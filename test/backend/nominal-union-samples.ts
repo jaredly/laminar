@@ -105,7 +105,7 @@ fn height(mut s) {
     },
     {
         name: 'a payload that is a closed union, through an alias',
-        source: `type Mode = [Fast, Slow(Int)]
+        source: `alias Mode = [Fast, Slow(Int)]
 type Job := [Idle, Run(Mode, Vector(Mode))]
 fn cost(mut m) {
     match m {
@@ -809,8 +809,8 @@ fn rename(mut ~s) {
     {
         name: 'a parameterized record at two instances, holding structural unions',
         source: `type Box(a) := {v: a, w: [Some(a), Nope]}
-type S = Box([Fast(String)])
-type V = Box(Vector(String))
+alias S = Box([Fast(String)])
+alias V = Box(Vector(String))
 turn :: (mut ~S) => mut ()
 fn turn(mut ~b) {
     let mut v = b.v

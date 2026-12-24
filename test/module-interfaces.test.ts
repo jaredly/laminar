@@ -32,7 +32,7 @@ it('rejects private nominal leaks through aliases, fields and case payloads', ()
     leak('type Hidden := Int\ntype Api := { secret: Hidden }');
     leak('type Hidden := Int\ntype Api := [Secret(Hidden)]');
     leak(
-        'type Api := Int\ntype Hidden := Int\ntype Secret = List(Hidden)\nimpl Api { type Exposed = Secret }',
+        'type Api := Int\ntype Hidden := Int\nalias Secret = List(Hidden)\nimpl Api { alias Exposed = Secret }',
     );
 });
 it('rejects private nominal leaks in inferred needs and errors', () => {
@@ -48,7 +48,7 @@ it('permits private aliases, unused private types and calls to private helpers',
         'import Api exposing [Count]\ntype Number = String\nfn f(x: Count) { Api.make(x) }\nf(4)',
         {
             '/app/Api.lm':
-                'type Api := Int\ntype Hidden := Int\ntype Number = Int\nfn helper(x) { x + 1 }\nimpl Api { type Count = Number\n fn make(x: Count) { helper(x) } }',
+                'type Api := Int\ntype Hidden := Int\nalias Number = Int\nfn helper(x) { x + 1 }\nimpl Api { alias Count = Number\n fn make(x: Count) { helper(x) } }',
         },
     );
     expect(executeTypedProgram(p)).toBe(5);
@@ -179,7 +179,7 @@ it('keeps needs and thrown labels structural across imports', () => {
 it('expands unused alias arguments before checking public nominal reachability', () => {
     program('import Api', {
         '/app/Api.lm':
-            'type Api := []\ntype Hidden := Int\ntype Ignore(a) = Int\nimpl Api { type Count = Ignore(Hidden) }',
+            'type Api := []\ntype Hidden := Int\nalias Ignore(a) = Int\nimpl Api { alias Count = Ignore(Hidden) }',
     });
 });
 it('publishes no leaking interface and still diagnoses independent branches', () => {

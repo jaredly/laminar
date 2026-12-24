@@ -187,7 +187,7 @@ fn leaf(mut n) {
     },
     {
         name: 'a signature closing a union wider than the body builds',
-        source: `type Light = [Red, Amber, Green]
+        source: `alias Light = [Red, Amber, Green]
 start :: () => mut Light
 fn start() {
     Red

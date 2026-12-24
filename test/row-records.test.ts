@@ -144,7 +144,7 @@ describe('row records: signatures', () => {
         expect(scheme('f :: (mut {x: Int, ..._}) => mut Int\nfn f(mut {x}) { x }')).toBe(
             '(mut {x: Int, ...a}) ={![]}> mut Int where Droppable(a)',
         );
-        const named = 'type Named(r) = {name: String, ...r}\n';
+        const named = 'alias Named(r) = {name: String, ...r}\n';
         expect(
             scheme(`${named}f :: (mut Named({age: Int})) => mut Int\nfn f(mut m) { m.age }`),
         ).toBe('(mut {age: Int, name: String}) ={![]}> mut Int');

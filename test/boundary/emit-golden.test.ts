@@ -32,7 +32,7 @@ appPlain :: (mut Int) => mut Int
 fn appPlain(mut n) { Lookup.plain(n) }
 `;
 
-const UNION_LIST_MODULE = `type HostError = [Broken(String), Rejected([Found(String), Missing])]
+const UNION_LIST_MODULE = `alias HostError = [Broken(String), Rejected([Found(String), Missing])]
 type Lookup := {}
 impl Lookup {
     bytes :: (mut [Bytes(Vector(U8)), Empty]) => mut [Bytes(Vector(U8)), Empty]
@@ -55,7 +55,7 @@ appNested :: (mut [Outer([Inner(String, Int), Nothing]), Bare(String)]) => mut [
 fn appNested(mut value) { Lookup.nested(value) }
 `;
 
-const RECURSIVE_MODULE = `type HostError = [Broken(String), Bad(Lookup.Tree)]
+const RECURSIVE_MODULE = `alias HostError = [Broken(String), Bad(Lookup.Tree)]
 type Lookup := {}
 impl Lookup {
     type Tree := [Leaf(Int), Branch(List(Tree))]
@@ -84,7 +84,7 @@ fn echoTree(mut t) { t }
 `;
 
 const HOSTED_MODULE = `
-type HostError = [BadRecord({code: U32, message: String}), Empty]
+alias HostError = [BadRecord({code: U32, message: String}), Empty]
 type Host := {}
 impl Host {
     type Inner := { x: U32 }

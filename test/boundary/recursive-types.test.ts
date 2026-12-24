@@ -279,7 +279,7 @@ describe('recursive types: acceptance', () => {
     it('accepts a recursive value in a checked error payload', () => {
         const boundary = validated(
             `    type Tree := [Leaf(Int), Branch(List(Tree))]
-    type HostError = [Failed(Tree), Other]
+    alias HostError = [Failed(Tree), Other]
     at :: (mut Int) ={HostError}> mut Int
     fn at(mut n) { n }`,
         );

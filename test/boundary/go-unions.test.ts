@@ -23,7 +23,7 @@ afterEach(() => {
     goCache = undefined;
 });
 
-const HOST_MODULE = `type HostError = [Broken(String), Rejected([Found(String), Missing])]
+const HOST_MODULE = `alias HostError = [Broken(String), Rejected([Found(String), Missing])]
 type Lookup := {}
 impl Lookup {
     lookup :: (String) ={HostError}> [Found(String), Missing]

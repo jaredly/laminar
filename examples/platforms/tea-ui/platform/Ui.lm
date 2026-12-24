@@ -3,5 +3,5 @@
 type Ui := []
 
 impl Ui {
-    type Error = [Rejected(String)]
+    alias Error = [Rejected(String)]
 }
