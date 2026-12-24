@@ -9,6 +9,7 @@ import {
     fail,
     failRequirement,
     loadPlatformConfig,
+    type BundledDefault,
     type LocalPlatform,
 } from './manifest.ts';
 import { headerItems } from './link.ts';
@@ -38,7 +39,7 @@ export function resolvePlatformContract(input: {
     root: SourceUnit;
     contract: SourceUnit;
     config: SourceUnit;
-    bundledDefault?: { linkImports: ReadonlyMap<string, string> };
+    bundledDefault?: BundledDefault;
     modules?: readonly string[];
     exports?: readonly string[];
 }): ResolvedPlatformContract {

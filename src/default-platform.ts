@@ -206,7 +206,10 @@ ${entry}()
 
     const prepared = preparePlatformProject({
         root,
-        bundledDefault: { linkImports: new Map([['Driver', driver]]) },
+        bundledDefault: {
+            linkImports: new Map([['Driver', driver]]),
+            entryName: 'platformRun',
+        },
         contract: source('platform.lm', contract),
         config,
         profile,

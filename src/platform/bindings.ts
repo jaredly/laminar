@@ -1,6 +1,8 @@
 import type { CheckedProgram } from '../modules.ts';
 import type { FileItem } from '../frontend/ast.ts';
-import type { SourceUnit } from '../sources.ts';
+import { SourceRegistry, type SourceUnit } from '../sources.ts';
+import { CompileError } from '../core/errors.ts';
+import type { Diagnostic } from '../diagnostics.ts';
 import type { TargetConfig } from '../backend/target.ts';
 import { requireImport } from '../runtime-imports.ts';
 import {
@@ -10,6 +12,8 @@ import {
 } from '../runtime-services.ts';
 import { isCProfile, isDirectWasmProfile, isReferenceAbi } from '../boundary/types.ts';
 import type { BindingFileInput } from '../boundary/types.ts';
+import { backendForProfile, backendLabel, symbolProblem } from '../boundary/bindings.ts';
+import { foreignName } from './foreign-names.ts';
 import { fail, type LocalPlatform, type PlatformAdapter } from './manifest.ts';
 
 /** A hosted operation the platform package declares, with where it is written. */
@@ -116,10 +120,73 @@ export function runtimeAuthorityFor(input: {
     };
 }
 
+/** A hosted operation or entry to bind, with its symbol when the adapter's table states one. */
+type NamedBinding = {
+    name: string;
+    stated: string | undefined;
+    loc: { sourceId: string; span: { start: number; end: number } };
+};
+
+/** The symbol of each binding: the stated one, or the one derived from its Laminar name. */
+function foreignSymbols(
+    config: SourceUnit,
+    checked: CheckedProgram,
+    adapter: PlatformAdapter,
+    bindings: readonly NamedBinding[],
+): string[] {
+    const backend = backendForProfile(adapter.profile);
+    const language = backendLabel(backend);
+    const diagnostics: Diagnostic[] = [];
+    const report = (binding: NamedBinding, message: string, related: Diagnostic['related'] = []) =>
+        diagnostics.push({
+            stage: 'usage',
+            code: 'platform/foreign-name',
+            message,
+            primary: binding.loc,
+            related,
+            help: [],
+        });
+    const used = new Map<string, NamedBinding>();
+    const symbols = bindings.map((binding) => {
+        const { name, stated } = binding;
+        const symbol = stated ?? foreignName(name, adapter.profile);
+        if (symbol === undefined) {
+            report(
+                binding,
+                `\`${name}\` has no ${language} name: each part must have a letter or digit and only letters, digits and \`_\`; rename it`,
+            );
+            return '';
+        }
+        // The boundary validates stated symbols, with the binding diagnostics.
+        const problem = stated === undefined && symbolProblem(symbol, backend);
+        if (problem)
+            report(
+                binding,
+                `The ${language} name of \`${name}\` is \`${symbol}\`, which is ${problem === 'reserved' ? 'reserved' : 'not a valid name there'}; rename \`${name}\``,
+            );
+        const previous = used.get(symbol);
+        if (previous && (stated === undefined || previous.stated === undefined))
+            report(
+                binding,
+                `\`${previous.name}\` and \`${name}\` have the same ${language} name \`${symbol}\`; rename one of them`,
+                [{ ...previous.loc, label: `\`${previous.name}\` is here` }],
+            );
+        else used.set(symbol, binding);
+        return symbol;
+    });
+    if (diagnostics.length)
+        throw CompileError.inSources(
+            new SourceRegistry([...checked.graph.sources.list(), config]),
+            diagnostics,
+        );
+    return symbols;
+}
+
 /**
  * The foreign operation and entry bindings: the entry wrappers resolved in the application
- * root, and, unless the caller supplied a bindings file, the selected adapter's symbol tables
- * as a parsed bindings file. Each hosted operation and each entry must be bound exactly once.
+ * root, and, unless the caller supplied a bindings file, a parsed bindings file with the symbol
+ * of each hosted operation and entry. Symbols come from the adapter's tables, which must then be
+ * complete, or from the Laminar names (`foreignName`) when the adapter omits a table.
  */
 export function deriveBindings(input: {
     root: SourceUnit;
@@ -127,6 +194,8 @@ export function deriveBindings(input: {
     checked: CheckedProgram;
     adapter: PlatformAdapter;
     entryNames: readonly string[];
+    /** The names foreign entry symbols derive from, parallel to `entryNames`. */
+    publicEntryNames: readonly string[];
     foreignOperations: readonly HostedOperation[];
     hostedNames: ReadonlyMap<string, string>;
     bindings: BindingFileInput | undefined;
@@ -160,39 +229,52 @@ export function deriveBindings(input: {
     });
     let bindings = input.bindings;
     if (!bindings) {
-        const symbols = adapter.operations ?? {};
+        const stated = adapter.operations;
         if (
-            Object.keys(symbols).length !== foreignOperations.length ||
-            foreignOperations.some((op) => !symbols[hostedNames.get(op.id)!])
+            stated &&
+            (Object.keys(stated).length !== foreignOperations.length ||
+                foreignOperations.some((op) => !stated[hostedNames.get(op.id)!]))
         )
             fail(
                 config,
                 'operation-bindings',
                 'Selected adapter must implement every hosted operation exactly once',
             );
-        const exported = adapter.exports ?? {};
+        const exported = adapter.exports;
         if (
-            Object.keys(exported).length !== entryNames.length ||
-            entryNames.some((name) => !exported[name])
+            exported &&
+            (Object.keys(exported).length !== entryNames.length ||
+                entryNames.some((name) => !exported[name]))
         )
             fail(
                 config,
                 'entry-bindings',
                 'Selected adapter must bind every entry wrapper exactly once',
             );
+        const symbols = foreignSymbols(config, checked, adapter, [
+            ...foreignOperations.map((op) => {
+                const name = hostedNames.get(op.id)!;
+                return { name, stated: stated?.[name], loc: op.loc! };
+            }),
+            ...entryNames.map((name, i) => ({
+                name: input.publicEntryNames[i]!,
+                stated: exported?.[name],
+                loc: { sourceId: config.id, span: { start: 0, end: 1 } },
+            })),
+        ]);
         bindings = {
             kind: 'parsed',
             source: config,
             file: {
                 schemaVersion: 1,
                 abiVersion: adapter.abiVersion,
-                hosted: foreignOperations.map((op) => ({
+                hosted: foreignOperations.map((op, i) => ({
                     operation: op.id,
-                    symbol: symbols[hostedNames.get(op.id)!]!,
+                    symbol: symbols[i]!,
                 })),
                 exports: exports.map((entry, i) => ({
                     definition: entry.definition,
-                    symbol: exported[entryNames[i]!]!,
+                    symbol: symbols[foreignOperations.length + i]!,
                 })),
             },
         };

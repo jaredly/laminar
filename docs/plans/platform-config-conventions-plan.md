@@ -1,6 +1,6 @@
 # Plan: platform config by convention
 
-Status: proposed.
+Status: in progress. Phase 1 is complete.
 
 `platform.json` makes a platform author write down names and paths that Laminar could decide. The
 worst case is the symbol tables: every adapter maps every hosted operation and entry to an arbitrary
@@ -165,7 +165,16 @@ must be rebuilt.
 Each phase leaves the repo working. Phases 1 to 3 change names and phases 4 and 5 change the file
 format, so the plan can stop after phase 3 and still deliver the main request.
 
-### Phase 1: derive names when the tables are absent (complex)
+### Phase 1: derive names when the tables are absent (complex) — complete
+
+As built, this differs from the bullets below in three ways:
+
+- `playgroundHosted` reads the symbols the coordinator already resolved (`project.spec.bindings`)
+  instead of calling `foreignName` again, so the two cannot disagree.
+- JavaScript reserved words are now reserved symbols for TypeScript and direct Wasm, as C keywords
+  are for C. An entry named `delete` could not be exported under its own name.
+- A TypeScript contextual word such as `get` or `from` still passes as an entry name, but the
+  emitter exports it as `_kw_get`. Hosted operations are not affected.
 
 - Add `src/platform/foreign-names.ts` with `foreignName(laminarName, profile)`, the only
   implementation of the rule.

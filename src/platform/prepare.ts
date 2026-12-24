@@ -14,7 +14,7 @@ import type { TargetConfig } from '../backend/target.ts';
 import { validateBoundary } from '../boundary/validate.ts';
 import { sessionMemos } from '../item-cache.ts';
 import type { CompileSession } from '../cache-types.ts';
-import { selectPlatformAdapter } from './manifest.ts';
+import { selectPlatformAdapter, type BundledDefault } from './manifest.ts';
 import { resolvePlatformContract } from './contract.ts';
 import { platformGraph } from './inventory.ts';
 import { checkWithSlots, resolveRuntimeServices } from './check.ts';
@@ -32,7 +32,7 @@ export type PlatformProjectInput = Pick<GraphOptions, 'sourceRoot' | 'pure'> &
     Pick<CheckOptions, 'ints' | 'typeErrors' | 'onTypeErrors'> & {
         root: SourceUnit;
         /** The caller mounted the bundled package, possibly selected without a source header. */
-        bundledDefault?: { linkImports: ReadonlyMap<string, string> };
+        bundledDefault?: BundledDefault;
         /** Host-resolved platform.lm, whose directory is the canonical package root. */
         contract: SourceUnit;
         config: SourceUnit;
@@ -117,6 +117,7 @@ export function preparePlatformProject(input: PlatformProjectInput) {
         checked,
         adapter,
         entryNames,
+        publicEntryNames: resolved.bundled ? [input.bundledDefault!.entryName] : entryNames,
         foreignOperations,
         hostedNames,
         bindings: input.bindings,

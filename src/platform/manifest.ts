@@ -18,6 +18,16 @@ import {
 export const defaultPlatformId = 'laminar:default';
 export const defaultPlatformRoot = '/@laminar/default';
 export const defaultPlatformAlias = 'pf';
+/** What the coordinator supplies when it mounts the bundled package itself. */
+export type BundledDefault = {
+    /** Fresh application-root aliases of the package modules the link source uses. */
+    linkImports: ReadonlyMap<string, string>;
+    /**
+     * The entry's fixed Laminar name, which hosts see. The linked definition may have another
+     * name, because the application can already use this one.
+     */
+    entryName: string;
+};
 export type PlatformRequirement =
     | { kind: 'type'; name: string; derives?: readonly string[] }
     | { kind: 'value'; name: string; signature: string };

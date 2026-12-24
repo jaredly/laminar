@@ -3,7 +3,7 @@ import type { GraphOptions } from '../check-options.ts';
 import { moduleDirectory } from '../module-path.ts';
 import type { SourceUnit } from '../sources.ts';
 import { platformModuleOptions, type PlatformModuleOptions } from './module-options.ts';
-import { fail } from './manifest.ts';
+import { fail, type BundledDefault } from './manifest.ts';
 import type { ResolvedPlatformContract } from './contract.ts';
 import { headerItems } from './link.ts';
 
@@ -31,7 +31,7 @@ export function platformGraph(
         sourceRoot?: string;
         linkedModules?: readonly string[];
         linkStart?: number;
-        bundledDefault?: { linkImports: ReadonlyMap<string, string> };
+        bundledDefault?: BundledDefault;
     },
     resolved: ResolvedPlatformContract,
 ): PlatformGraph {

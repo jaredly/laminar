@@ -544,6 +544,17 @@ function emitOptimizedTs(optimized: OptimizedProgram, options: TsOptions): TsLow
         : new Set<string>();
     const exportNames = new Set<string>();
     const wrappers: string[] = [];
+    /**
+     * The program imports its hosted operations from a module of the host. The first entry call
+     * checks that they all exist. Importing the program is too early for that: a host module that
+     * imports the program back has not run yet.
+     */
+    const checksHost =
+        library &&
+        !js &&
+        !options.reference &&
+        options.hostModule !== undefined &&
+        !!options.hostOperations?.size;
     const factoryExports: string[] = [];
     for (const spec of exportSpecs) {
         const unit = exportedUnit(spec)!;
@@ -677,8 +688,8 @@ function emitOptimizedTs(optimized: OptimizedProgram, options: TsOptions): TsLow
               ? toPublic(publicResult, `(${internal})`)
               : internal;
         const body = options.entryGuard
-            ? `if (entryActive) throw new LifecycleError('entry is not available'); entryActive = true; try { return ${run}; } finally { entryActive = false; }`
-            : `return ${run};`;
+            ? `${checksHost ? '__lm_check_host(); ' : ''}if (entryActive) throw new LifecycleError('entry is not available'); entryActive = true; try { return ${run}; } finally { entryActive = false; }`
+            : `${checksHost ? '__lm_check_host(); ' : ''}return ${run};`;
         // The reference interface (ABI 3) builds the program inside a factory: the wrapper is a
         // local function the factory returns, bound to that instance's runtime and entry guard.
         if (options.reference) factoryExports.push(`${q(spec.name)}: ${publicName}`);
@@ -2731,10 +2742,25 @@ ${head} ${id}${generic}()${annotation(suspending ? `Run<${result}>` : result)} {
                       .map((p) => `type ${name(p)} = unknown;`),
               )
               .join('\n')}\n`;
-    const hostImport =
-        library && !js && !options.reference && options.hostModule && options.hostOperations?.size
-            ? `import * as __laminar_host from ${q(options.hostModule)};\n`
-            : '';
+    const hostImport = checksHost
+        ? `import * as __laminar_host from ${q(options.hostModule!)};\n`
+        : '';
+    // Every bound operation, by symbol, whether or not the program calls it: C and Go hosts must
+    // supply them all too. `in` also sees an export its module has not initialized yet.
+    const boundOperations = [...(options.hostOperations ?? [])].map(([id, symbol]) => [
+        symbol,
+        authoredDefinitionName(id) ?? id,
+    ]);
+    const hostCheck = checksHost
+        ? `let __lm_host_checked = false;
+function __lm_check_host(): void {
+    if (__lm_host_checked) return;
+    const missing = Object.entries(${q(Object.fromEntries(boundOperations))}).filter(([symbol]) => !(symbol in __laminar_host));
+    if (missing.length) throw new TypeError(missing.map(([symbol, name]) => 'the host does not export \`' + symbol + '\` for \`' + name + '\`').join('; '));
+    __lm_host_checked = true;
+}
+`
+        : '';
     const unionPlans = options.boundary?.unions ?? [];
     const publicTypes = new Set<string>();
     const publicRecords = new Set<string>();
@@ -2806,6 +2832,6 @@ ${head} ${id}${generic}()${annotation(suspending ? `Run<${result}>` : result)} {
     }
     const code = hot
         ? `${definitions}\n${registration}\n${entry}`
-        : `${typeImport}${hostImport}${declarationsPart}${adapters}const rt = createRuntime({debug:${options.debug ?? false}${suspending ? ',suspending:true' : ''}});\n${definitions}\n${guardState}${wrappers.join('\n')}\n${entry}\n${libraryEntry}`;
+        : `${typeImport}${hostImport}${declarationsPart}${adapters}const rt = createRuntime({debug:${options.debug ?? false}${suspending ? ',suspending:true' : ''}});\n${definitions}\n${hostCheck}${guardState}${wrappers.join('\n')}\n${entry}\n${libraryEntry}`;
     return { code, castCount, optimized };
 }
