@@ -72,7 +72,8 @@ export const movedHostServiceNames = new Map<string, { operation: string; platfo
 ]);
 import { constructorKey, tagOf, typeOf, decodeDeclarationIdentity } from './identity.ts';
 export { constructorKey, tagOf, typeOf } from './identity.ts';
-import { comparableUnions, type Capture } from './constraints.ts';
+import { Capabilities } from './capabilities.ts';
+import type { Capture } from './constraints.ts';
 import {
     ElaborationBuilder,
     type Elaboration,
@@ -258,6 +259,11 @@ export class Group {
             return definition?.kind === 'nominal' ? definition : undefined;
         };
     }
+    private known?: Capabilities;
+    /** What is known of every type in `published`, which a checker has worked out already. */
+    get capabilities(): Capabilities {
+        return (this.known ??= this.published.capabilities ?? Capabilities.of(this.published));
+    }
     /** Whether there is more than one member, so that something waits for all of them. */
     get mutual(): boolean {
         return this.members.length > 1;
@@ -358,12 +364,13 @@ export class Inferencer implements InferVisitContext {
                 matching: (why, work) => this.matching(why, work),
                 recordDefaults: (node) =>
                     this.builder.recordDefaults.find((d) => d.node === nodeId(node))?.fields ?? [],
-                defaultChecker: (typeDefinitions, constructors) => {
+                defaultChecker: ({ types, constructors }, capabilities) => {
                     const checker = new Inferencer(
                         new Group({
                             values: group.published.values,
                             constructors,
-                            types: typeDefinitions as TypeDefinitions,
+                            types: types as TypeDefinitions,
+                            capabilities,
                         }),
                         { id: 'unit/field-default' },
                         this.options,
@@ -383,6 +390,7 @@ export class Inferencer implements InferVisitContext {
             () => this.annotations,
             group.published.types ?? new Map(),
             group.imports.constructors,
+            () => group.capabilities,
             this.declarations,
         );
         this.annotations = new AnnotationResolver(this, this.nominal);
@@ -897,11 +905,7 @@ export class Inferencer implements InferVisitContext {
         this.solver.finishBounds(
             scheme,
             new Map(),
-            comparableUnions(
-                this.nominal.constructorTypes(),
-                this.nominal.abstractCapabilities,
-                this.nominal.nominalIdentities,
-            ),
+            this.group.capabilities,
             this.nominal.declaredLinear,
         );
         this.solver.clearBounds();
@@ -1366,14 +1370,14 @@ export class Inferencer implements InferVisitContext {
             if (contracts[i]) m.scheme = contracts[i]!.finish();
         });
         if (group.mutual) Inferencer.retainArguments(group);
-        const unions = comparableUnions(
-            first.nominal.constructorTypes(),
-            first.nominal.abstractCapabilities,
-            first.nominal.nominalIdentities,
-        );
         solver.defaultNumbers(members.map((m) => [m.scheme, m.bodyVariables]));
         for (const m of members)
-            solver.finishBounds(m.scheme, m.bodyVariables, unions, m.nominal.declaredLinear);
+            solver.finishBounds(
+                m.scheme,
+                m.bodyVariables,
+                group.capabilities,
+                m.nominal.declaredLinear,
+            );
         solver.clearBounds();
         const results = members.map((m) => m.publish());
         return {
@@ -3295,7 +3299,7 @@ export class Inferencer implements InferVisitContext {
         this.solver.finishBounds(
             { quantified: [], body: tuple() },
             new Map(),
-            comparableUnions([], this.nominal.abstractCapabilities, this.nominal.nominalIdentities),
+            this.group.capabilities,
             this.nominal.declaredLinear,
         );
         this.solver.clearBounds();

@@ -311,7 +311,7 @@ phase in the same session:
 | test, before       | 2.02 | 2.31 | 3.21 | -    | -    |
 | test               | 0.92 | 0.96 | 1.10 | -    | -    |
 
-### Phase 5: Extend facts about types (complex)
+### Phase 5: Extend facts about types (complex) — complete
 
 - Keep the capabilities of published types on the `Checker` and give them to each `Inferencer`. The
   callers in `finishGroup` and `recoverySignature` then read them and compute nothing.
@@ -323,6 +323,59 @@ phase in the same session:
 - Keep `comparableUnions` for whole programs. Add a test that over the examples the extended summaries
   equal what it computes from scratch.
 - Extend the constructor import list the same way. `dropRequirements` rebuilds it for every member.
+
+`Capabilities` (`src/frontend/capabilities.ts`) holds what `comparableUnions` finds for a set of types. It never
+changes: `extended` makes those of a larger set, solving only for the new group, so a checker shares its
+own with its forks. The checker's doors forget them whenever a type or constructor changes, and declaring or
+restoring a group puts back the extended ones. `comparableUnions` takes the finished facts as one more
+argument, so there is one solver. `Group.capabilities` is what `finishGroup`, `recoverySignature`,
+`typeDeclarations` and the checker for field defaults read.
+
+**Is an earlier type final?** Yes for every type whose names are all in scope: functions, parameters, opaque and
+abstract types, uninhabited types and recursive groups. Linearity is no part of these facts; it is read from
+the definition. The exception is a type that names one not in scope, which counts as not
+comparable. Declaring that name later changes the answer, and can close a cycle through the older type.
+`Capabilities` remembers such names, and solves for everything again if a group declares one. No program
+reaches this: `rejects` blocks also hide whatever refers to a hidden type, and an interface cannot leak a private one.
+None did in the 16,446 checks below. A direct caller of `fork` or `importInterface` can, and the tests do.
+Importing an interface after the first use, or one that replaces a type, also starts again.
+
+Deviations:
+- The constructor import list is not extended but remembered for each constructor, beside the definition
+  that gives its flags, for every checker that holds the scheme. `dropRequirements` looks up only the wrappers it
+  takes apart. The imports are frozen, since they are now shared.
+- `acceptsAsArgument` reads `Group.capabilities` too. `isCompatible` gives it types without constructors, so
+  they are worked out from those, as before.
+- `test/infer-layout.test.ts` lists the new module as one that `nominal` and `imports` may import.
+
+One order changed. If the parameters that a recursive group needs comparable are found in more than one pass, a later
+type that holds the group may list its own in another order, and so may the `Comparable` bounds of a function that
+compares it. Solving for all types together let the later type see the group half done. The bounds are the
+same set, a restored check lists them as a cold one does, and nothing in the examples or tests shows it.
+
+`test/type-capabilities.test.ts` compares the two after every declared, restored, forked and checked group of the
+examples, cold and then from a cache, order included.
+
+Diagnostics and canonical elaborations are the same as before phase 1 for all 548 checks of the examples, all 1,632 of
+mutated examples, and 14,264 of the 14,266 programs in the tests; the other two are the ones phase 4 lists. No
+snapshot changed.
+
+Benchmark (`bun run bench:check-scaling`, best of two; ms per declaration), with the code before this phase in
+the same session:
+
+| Shape              | 50   | 100  | 200  | 400  | 800  |
+| ------------------ | ---- | ---- | ---- | ---- | ---- |
+| one-line, before   | -    | 0.30 | 0.33 | 0.24 | 0.24 |
+| one-line           | -    | 0.29 | 0.29 | 0.23 | 0.22 |
+| five-line, before  | -    | 0.79 | 0.73 | 0.70 | 0.72 |
+| five-line          | -    | 0.70 | 0.70 | 0.68 | 0.65 |
+| two-case, before   | -    | 0.18 | 0.25 | 0.43 | 0.85 |
+| two-case           | -    | 0.08 | 0.08 | 0.08 | 0.08 |
+| test, before       | 0.82 | 0.89 | 1.09 | -    | -    |
+| test               | 0.85 | 0.85 | 1.06 | -    | -    |
+
+The two-case shape meets its target. Fifteen runs of each size, after a longer warm-up, have medians of 73 µs at 200, 77 µs at
+800 and 94 µs at 1,600. What still grows is copying maps when a group is declared (decision 7).
 
 ### Phase 6: Tests and display names (simple)
 

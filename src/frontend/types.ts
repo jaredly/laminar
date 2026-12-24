@@ -44,7 +44,7 @@ import {
     requirements,
     predicateErrors,
     isNumberPredicate,
-    type comparableUnions,
+    type NominalFacts,
 } from './constraints.ts';
 
 // The solver type vocabulary lives in core; re-exported here so existing import sites keep
@@ -496,7 +496,7 @@ export class Solver {
     finishBounds(
         scheme: Scheme,
         bodyVariables: Map<number, Ty>,
-        unions: ReturnType<typeof comparableUnions>,
+        unions: NominalFacts,
         linear: (name: string) => boolean,
     ): void {
         const bounds: Bound[] = [],

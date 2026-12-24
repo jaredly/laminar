@@ -45,7 +45,7 @@ const allowedImports: Record<string, readonly string[]> = {
         '../../lowering/pattern-coverage',
         '../../pattern-coverage',
         '../ast',
-        '../constraints',
+        '../capabilities',
         '../dependencies',
         '../hints',
         '../identity',
@@ -60,7 +60,7 @@ const allowedImports: Record<string, readonly string[]> = {
         'context',
         'imports',
     ],
-    imports: ['../types', 'context'],
+    imports: ['../capabilities', '../types', 'context'],
     effects: [
         '../../effect-sightings',
         '../../effects',

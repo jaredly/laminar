@@ -38,6 +38,8 @@ export type Nominal = {
     equalityImpossible?: boolean;
     equalityRequired?: Set<number>;
 };
+/** What is known of the nominal types in scope, by name. */
+export type NominalFacts = { get(name: string): Nominal | undefined };
 type NominalIdentity = { name: string; opaque?: boolean; deriveEq?: { loc: number } };
 type Constructor = { definition: string; type: SemanticType };
 
@@ -54,7 +56,7 @@ type Shape<V> =
 export function requirements<V>(
     predicate: Predicate,
     type: Shape<V>,
-    nominal: ReadonlyMap<string, Nominal>,
+    nominal: NominalFacts,
     linear: (name: string) => boolean,
 ): V[] | undefined {
     if (isNumberPredicate(predicate)) {
@@ -132,16 +134,22 @@ export function requirements<V>(
  * Compute two monotone fixed points over the same nominal graph. Structural function
  * containment drives ownership; equality additionally seeds non-opted-in opaque
  * types as unavailable. Recursive parameter obligations can only grow in either pass.
+ * Only the types given are solved for. `known` has the finished facts of any other they hold.
  */
 export function comparableUnions(
     constructors: readonly { definition: string; type: SemanticType | Ty }[],
     imported: ReadonlyMap<string, Nominal> = new Map(),
     identities: readonly NominalIdentity[] = [],
+    known: NominalFacts['get'] = () => undefined,
 ): Map<string, Nominal> {
     const structural = structuralUnions(
         constructors,
         imported,
         identities.map(({ name }) => ({ name })),
+        (name) => {
+            const found = known(name);
+            return found && { impossible: found.impossible, required: found.required };
+        },
     );
     const equality = structuralUnions(
         constructors,
@@ -155,6 +163,7 @@ export function comparableUnions(
             ]),
         ),
         identities,
+        known,
     );
     return new Map(
         [...structural].map(([name, s]) => [
@@ -171,7 +180,8 @@ export function comparableUnions(
 function structuralUnions(
     constructors: readonly { definition: string; type: SemanticType | Ty }[],
     imported: ReadonlyMap<string, Nominal>,
-    identities: readonly NominalIdentity[] = [],
+    identities: readonly NominalIdentity[],
+    known: NominalFacts['get'],
 ): Map<string, Nominal> {
     const unions = new Map<string, Nominal>(
         [...imported].map(([name, summary]) => [
@@ -198,6 +208,7 @@ function structuralUnions(
             unions.set(result.name, { impossible: false, required: new Set() });
         return [{ result, fields: type.args.flatMap((a) => (a.tag === 'plain' ? [a.value] : [])) }];
     });
+    const facts: NominalFacts = { get: (name) => unions.get(name) ?? known(name) };
     let changed = true;
     while (changed) {
         changed = false;
@@ -208,7 +219,7 @@ function structuralUnions(
                 const needed = requirements<string | number>(
                     'Comparable',
                     field,
-                    unions,
+                    facts,
                     () => false,
                 );
                 if (!needed) {

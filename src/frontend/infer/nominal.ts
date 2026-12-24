@@ -3,7 +3,7 @@ import { coversPatterns, coveredConstructors } from '../../pattern-coverage.ts';
 import { sourceDomain, sourcePattern } from '../../lowering/pattern-coverage.ts';
 import { caseHints, known as knownHint, payloadMatcher, type Hint } from '../hints.ts';
 import { isBuiltinTypeName } from '../type-names.ts';
-import { comparableUnions } from '../constraints.ts';
+import type { Capabilities, DeclaredTypes } from '../capabilities.ts';
 import { stronglyConnected, typeNames } from '../dependencies.ts';
 import { constructorKey, typeOf, tagOf, decodeDeclarationIdentity } from '../identity.ts';
 import { isLinear } from '../linear.ts';
@@ -36,7 +36,7 @@ import type {
     TypeHeader,
 } from './context.ts';
 import { listed } from './context.ts';
-import type { ImportTable, TypeEnvironment } from './imports.ts';
+import type { ImportTable } from './imports.ts';
 
 /** The tags that mean a case of a builtin type where nothing says what they are. */
 const preludeDefaults: Record<string, string> = Object.assign(Object.create(null), {
@@ -60,7 +60,6 @@ export interface NominalHost {
     valueType(node: object): Ty | undefined;
     /** The fields that construction at `node` filled from their defaults. */
     recordDefaults(node: Term): readonly { name: string; value: LiteralValue }[];
-    /** A fresh checker over `typeDefinitions` and `constructors`, for one field default. */
     /** The type each node was checked at, which may be a lens or a read. */
     nodeType(node: object): FlowTy | undefined;
     /** Run `check` once every type is known. */
@@ -71,10 +70,8 @@ export interface NominalHost {
     fitKind(value: Ty, expected: Ty | undefined): Ty;
     /** Do `work`, and if two types turn out to differ, say why they had to match. */
     matching<T>(why: (mismatch: Mismatch) => Reason | undefined, work: () => T): T;
-    defaultChecker(
-        typeDefinitions: ReadonlyMap<string, TypeDefinition | TypeHeader>,
-        constructors: TypeEnvironment,
-    ): DefaultChecker;
+    /** A fresh checker over these types and constructors, for one field default. */
+    defaultChecker(declared: DeclaredTypes, capabilities: Capabilities): DefaultChecker;
 }
 
 /**
@@ -114,6 +111,8 @@ export class NominalResolver implements TypeScope {
         private readonly annotationsOf: () => AnnotationResolver,
         typeDefinitions: TypeDefinitions,
         constructors: ImportTable,
+        /** What is known of the types in scope before any that are being declared. */
+        private readonly capabilities: () => Capabilities,
         /** Where each type was declared, by `type X`. */
         private readonly declarations: Map<string, Spot>,
     ) {
@@ -138,6 +137,8 @@ export class NominalResolver implements TypeScope {
     typeDeclarations(nodes: readonly TypeDecl[]): {
         definitions: Map<string, TypeDefinition>;
         constructors: Map<string, Scheme>;
+        /** Of these types and of every other in scope. */
+        capabilities: Capabilities;
     } {
         const previous = this.typeDefinitions;
         const reserved = new Map(previous);
@@ -260,12 +261,21 @@ export class NominalResolver implements TypeScope {
                 const name = node.name.text;
                 definitions.set(name, this.nominalDefinition(node, params, backing, constructors));
             }
+            let whole: Required<DeclaredTypes> | undefined;
+            /** Every type and constructor in scope, with those of the group. */
+            const everything = () =>
+                (whole ??= {
+                    types: new Map<string, TypeDefinition | TypeHeader>([
+                        ...reserved,
+                        ...definitions,
+                    ]),
+                    constructors: new Map([...this.constructors.published, ...constructors]),
+                });
+            const capabilities = this.capabilities().extended(
+                { types: definitions, constructors },
+                everything,
+            );
             // Defaults are checked once, with every type and constructor of the group known.
-            const checkedTypes = new Map<string, TypeDefinition | TypeHeader>([
-                ...reserved,
-                ...definitions,
-            ]);
-            const checkedConstructors = new Map([...this.constructors.published, ...constructors]);
             for (const { node, backing, defaults } of nominals) {
                 if (!defaults.length) continue;
                 const definition = definitions.get(node.name.text);
@@ -280,7 +290,7 @@ export class NominalResolver implements TypeScope {
                     if (
                         fieldType &&
                         isLinear(fieldType, (name) => {
-                            const found = checkedTypes.get(name);
+                            const found = everything().types.get(name);
                             return found !== undefined && found.kind !== 'alias' && !!found.linear;
                         })
                     )
@@ -306,32 +316,21 @@ export class NominalResolver implements TypeScope {
                         field.name,
                         field.value,
                         field.type,
-                        checkedTypes,
-                        checkedConstructors,
+                        everything(),
+                        capabilities,
                     );
                 }
                 definition.defaults = checked;
             }
-            const summaries = comparableUnions(
-                this.constructorTypes(constructors),
-                this.abstractCapabilities,
-                [
-                    ...this.nominalIdentities,
-                    ...[...definitions].map(([name, definition]) => ({
-                        name,
-                        ...definition,
-                    })),
-                ],
-            );
             for (const { node } of nominals)
-                if (node.deriveEq && summaries.get(node.name.text)?.equalityImpossible)
+                if (node.deriveEq && capabilities.get(node.name.text)?.equalityImpossible)
                     this.context.error(
                         'impossible-derive',
                         node.deriveEq.loc,
                         'Cannot derive eq: the backing contains functions or opaque data without derived equality',
                     );
-            this.refuseLinearResults(constructors);
-            return { definitions, constructors };
+            this.refuseLinearResults(capabilities);
+            return { definitions, constructors, capabilities };
         } finally {
             this.typeDefinitions = previous;
             this.annotations.inferOmitted = true;
@@ -352,47 +351,6 @@ export class NominalResolver implements TypeScope {
         } finally {
             this.annotations.resolvingAlias = previous;
         }
-    }
-
-    get nominalIdentities() {
-        return [...this.typeDefinitions].flatMap(([name, definition]) =>
-            definition.kind !== 'alias' ? [{ name, ...definition }] : [],
-        );
-    }
-
-    /**
-     * The type of every constructor in scope and of those `declared` now. Each is as it was
-     * published: what reads them compares a type's variables only with others of the same type.
-     */
-    constructorTypes(declared: TypeEnvironment = new Map()) {
-        return [...this.constructors.published, ...declared].map(([name, s]) => ({
-            definition: `constructor/${name}`,
-            type: s.body,
-        }));
-    }
-
-    /** Abstract imports supply the same structural facts as their hidden constructors. */
-    get abstractCapabilities() {
-        return new Map(
-            [...this.typeDefinitions].flatMap(([name, definition]) =>
-                definition.kind === 'abstract'
-                    ? [
-                          [
-                              name,
-                              {
-                                  impossible: definition.capabilities.impossible,
-                                  required: new Set(definition.capabilities.required),
-                                  equalityImpossible:
-                                      definition.capabilities.equalityImpossible ?? true,
-                                  equalityRequired:
-                                      definition.capabilities.equalityRequired &&
-                                      new Set(definition.capabilities.equalityRequired),
-                              },
-                          ] as const,
-                      ]
-                    : [],
-            ),
-        );
     }
 
     /** Check what a declaration says of itself, before anything it refers to is read. */
@@ -513,10 +471,10 @@ export class NominalResolver implements TypeScope {
         name: string,
         value: Linear,
         field: Type,
-        typeDefinitions: ReadonlyMap<string, TypeDefinition | TypeHeader>,
-        constructors: TypeEnvironment,
+        declared: DeclaredTypes,
+        capabilities: Capabilities,
     ): LiteralValue {
-        const checker = this.host.defaultChecker(typeDefinitions, constructors);
+        const checker = this.host.defaultChecker(declared, capabilities);
         try {
             checker.infer({
                 type: 'fn',
@@ -737,15 +695,11 @@ export class NominalResolver implements TypeScope {
      * Check what the written types of a declaration require, which nothing else will. A type
      * parameter is checked where a value of it is made.
      */
-    private refuseLinearResults(declared: Map<string, Scheme>): void {
+    private refuseLinearResults(capabilities: Capabilities): void {
         this.solver.finishBounds(
             { quantified: [], body: tuple() },
             new Map(),
-            comparableUnions(
-                this.constructorTypes(declared),
-                this.abstractCapabilities,
-                this.nominalIdentities,
-            ),
+            capabilities,
             this.declaredLinear,
         );
     }

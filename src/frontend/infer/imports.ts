@@ -1,4 +1,5 @@
 import { mapType, type Scheme, type Solver, type Ty } from '../types.ts';
+import type { Capabilities } from '../capabilities.ts';
 import type { TypeDefinitions } from './context.ts';
 
 export type TypeEnvironment = ReadonlyMap<string, Scheme>;
@@ -11,6 +12,8 @@ export type Published = {
     /** The stable identity of each value; one without is a native of the same name. */
     definitions?: ReadonlyMap<string, string>;
     types?: TypeDefinitions;
+    /** What is known of `types`, if it has been worked out. */
+    capabilities?: Capabilities;
 };
 
 /** A published scheme in the variables of the solver that uses it. */

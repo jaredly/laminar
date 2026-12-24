@@ -16,6 +16,7 @@ import {
     type TypeDefinitions,
     type TypeEnvironment,
 } from './infer.ts';
+import { Capabilities } from './capabilities.ts';
 import type { Published } from './infer/imports.ts';
 import { preludeConstructors, preludeTypes } from './builtins.ts';
 import type { ResolvedPlatformSelection } from '../runtime-services.ts';
@@ -123,6 +124,15 @@ export type GroupDelta =
 const published = new WeakSet<object>();
 /** The copy of each published declaration whose effect limits were moved to `NOWHERE`. */
 const relocated = new WeakMap<object, object>();
+/**
+ * The typed-IR import of each published constructor, for every checker that holds it. The import
+ * also says what the constructor's type is declared as, so it stands only beside that definition:
+ * the file that declares an opaque type holds another one than its importers do.
+ */
+const importedConstructors = new WeakMap<
+    Scheme,
+    { key: string; type: TypeDefinition | undefined; entry: IRScheme }
+>();
 
 /** A published copy of `declared`, which is itself if it was published already. */
 function publish<T extends object>(declared: T): T {
@@ -166,6 +176,11 @@ export class Checker {
     /** What each type's declaration derives to build and match it, by type and tag. */
     private constructors = new Map<string, Scheme>();
     private types = new Map<string, TypeDefinition>();
+    /**
+     * What is known of `types`, once something has asked. A door that changes the types forgets
+     * it, and `installGroup` puts back what it was extended to.
+     */
+    private knownCapabilities?: Capabilities;
     private implementationTypes = new Map<string, TypeDefinition>();
     private implementationConstructors = new Map<string, Scheme>();
     private definitionIds = new Map<string, string>();
@@ -264,17 +279,46 @@ export class Checker {
         this.refuseOpen(key, scheme);
         const table = implementation ? this.implementationConstructors : this.constructors;
         table.set(key, publish(scheme));
+        if (!implementation) this.knownCapabilities = undefined;
     }
     private uninstallConstructor(key: string): void {
-        this.constructors.delete(key);
+        if (this.constructors.delete(key)) this.knownCapabilities = undefined;
     }
     /** The type door, for the type definitions of `type` declarations and the prelude. */
     private installType(name: string, definition: TypeDefinition, implementation = false): void {
         const table = implementation ? this.implementationTypes : this.types;
         table.set(name, publish(definition));
+        if (!implementation) this.knownCapabilities = undefined;
     }
     private uninstallType(name: string): void {
-        this.types.delete(name);
+        if (this.types.delete(name)) this.knownCapabilities = undefined;
+    }
+    /** Installs a group of the source's own types, whose `capabilities` extend those known. */
+    private installGroup(
+        types: Iterable<readonly [string, TypeDefinition]>,
+        constructors: Iterable<readonly [string, Scheme]>,
+        capabilities: Capabilities,
+    ): void {
+        for (const [name, definition] of types) {
+            this.installType(name, definition);
+            this.localTypes.add(name);
+        }
+        for (const [key, scheme] of constructors) {
+            this.installConstructor(key, scheme);
+            this.localConstructors.add(key);
+        }
+        this.knownCapabilities = capabilities;
+    }
+    /**
+     * What is known of every type in scope. Interfaces are imported one at a time, in an order
+     * that need not put a type after those it holds, so theirs are worked out together, the first
+     * time anything asks.
+     */
+    get capabilities(): Capabilities {
+        return (this.knownCapabilities ??= Capabilities.of({
+            types: this.types,
+            constructors: this.constructors,
+        }));
     }
     private refuseOpen(name: string, scheme: Scheme, loc = NOWHERE): void {
         if (published.has(scheme)) return;
@@ -316,6 +360,7 @@ export class Checker {
             constructors: this.constructors,
             definitions: this.definitionIds,
             types: this.types,
+            capabilities: this.capabilities,
         };
     }
 
@@ -405,28 +450,28 @@ export class Checker {
                     : [],
         );
     }
+    /** The typed-IR import of the constructor `key`, made once however many bodies ask. */
+    private constructorImport(key: string): IRScheme | undefined {
+        const scheme = this.constructors.get(key) ?? this.implementationConstructors.get(key);
+        if (!scheme) return undefined;
+        const name = typeOf(key),
+            type = this.types.get(name) ?? this.implementationTypes.get(name);
+        const made = importedConstructors.get(scheme);
+        if (made?.key === key && made.type === type) return made.entry;
+        const entry = importScheme(`constructor/${key}`, scheme);
+        if (type && type.kind !== 'alias') {
+            if (type.linear) entry.linearResult = true;
+            if (type.opaque) entry.opaqueResult = true;
+        }
+        importedConstructors.set(scheme, { key, type, entry: freezeTree(entry) });
+        return entry;
+    }
     private constructorImports(): IRScheme[] {
-        return [...new Map([...this.implementationConstructors, ...this.constructors])].map(
-            ([name, scheme]) => {
-                const entry = importScheme(`constructor/${name}`, scheme);
-                const t = entry.type;
-                if (
-                    t.tag === 'fn' &&
-                    t.result.tag === 'plain' &&
-                    t.result.value.tag === 'con' &&
-                    this.declaredLinear(t.result.value.name)
-                )
-                    entry.linearResult = true;
-                if (t.tag === 'fn' && t.result.tag === 'plain' && t.result.value.tag === 'con') {
-                    const definition =
-                        this.types.get(t.result.value.name) ??
-                        this.implementationTypes.get(t.result.value.name);
-                    if (definition && definition.kind !== 'alias' && definition.opaque)
-                        entry.opaqueResult = true;
-                }
-                return entry;
-            },
-        );
+        const keys = new Set([
+            ...this.implementationConstructors.keys(),
+            ...this.constructors.keys(),
+        ]);
+        return [...keys].map((key) => this.constructorImport(key)!);
     }
     /** Method names required by already published values, for syntactic dependency edges. */
     get methodClauses(): ReadonlyMap<string, readonly string[]> {
@@ -517,7 +562,11 @@ export class Checker {
         const refused = (node: string, error: TypeDiagnostic) =>
             Object.assign(error, { siteId: node });
         const lost = new Set<string>();
-        const imports = this.constructorImports();
+        /** What the wrapper `type` holds. */
+        const held = (type: SemanticType & { tag: 'con' }) => {
+            const wrapper = this.constructorImport(constructorKey(type.name, type.name));
+            return wrapper && nominalCase([wrapper], type, type.name)?.[0];
+        };
         for (const scope of elaboration.scopes) {
             const owned = new Set(
                 elaboration.bindings
@@ -581,7 +630,7 @@ export class Checker {
                     const state = arm.find((s) => s.place === after.place)!;
                     for (const path of after.empty) {
                         if (state.empty.some((p) => p.every((v, i) => path[i] === v))) continue;
-                        const type = project(state.type, path, imports);
+                        const type = project(state.type, path, held);
                         if (!type) continue;
                         variables(type).forEach((id) => lost.add(id));
                         if (isLinear(type, this.declaredLinear))
@@ -700,7 +749,8 @@ export class Checker {
             declarations: this.declaredAt,
             allowEntryThrows: this.allowEntryThrows,
         });
-        const { definitions, constructors } = inferencer.nominal.typeDeclarations(nodes);
+        const { definitions, constructors, capabilities } =
+            inferencer.nominal.typeDeclarations(nodes);
         this.refuseCaseNamedTypes(nodes, definitions, constructors, inferencer.declarations);
         // A member of the group may hold one declared after it, so all flags count.
         const linear = (name: string) =>
@@ -722,14 +772,7 @@ export class Checker {
             ([key, spot]) => this.declaredAt.get(key) !== spot,
         );
         this.declaredAt = inferencer.declarations;
-        for (const [name, definition] of definitions) {
-            this.installType(name, definition);
-            this.localTypes.add(name);
-        }
-        for (const [key, scheme] of constructors) {
-            this.installConstructor(key, scheme);
-            this.localConstructors.add(key);
-        }
+        this.installGroup(definitions, constructors, capabilities);
         return {
             kind: 'types',
             types: [...definitions].map(([name]) => [name, this.types.get(name)!]),
@@ -839,14 +882,12 @@ export class Checker {
         const { types, constructors, declarations } = delta;
         for (const [key, scheme] of constructors) this.refuseOpen(key, scheme);
         this.declaredAt = new Map([...this.declaredAt, ...declarations]);
-        for (const [name, definition] of types) {
-            this.installType(name, definition);
-            this.localTypes.add(name);
-        }
-        for (const [key, scheme] of constructors) {
-            this.installConstructor(key, scheme);
-            this.localConstructors.add(key);
-        }
+        const group = { types: new Map(types), constructors: new Map(constructors) };
+        const capabilities = this.capabilities.extended(group, () => ({
+            types: new Map([...this.types, ...types]),
+            constructors: new Map([...this.constructors, ...constructors]),
+        }));
+        this.installGroup(types, constructors, capabilities);
         return true;
     }
 
@@ -943,6 +984,7 @@ export class Checker {
             this.installType(name, definition, true);
         for (const [key, scheme] of from.implementationConstructors)
             this.installConstructor(key, scheme, true);
+        this.knownCapabilities = from.capabilities;
     }
     private forget({ values, types }: { values: Set<string>; types: Set<string> }): void {
         const mentions = (type: Ty): boolean => {
@@ -1378,7 +1420,8 @@ export class Checker {
 function project(
     type: SemanticType,
     path: Step[],
-    imports: readonly IRScheme[],
+    /** What a wrapper holds, by its type. */
+    held: (type: SemanticType & { tag: 'con' }) => SemanticType | undefined,
 ): SemanticType | undefined {
     if (!path.length) return type;
     const [step] = path;
@@ -1388,7 +1431,7 @@ function project(
                 ? undefined
                 : type.name === OPENED
                   ? type.args[1]
-                  : nominalCase(imports, type, type.name)?.[0]
+                  : held(type)
             : typeof step === 'string'
               ? type.tag === 'record'
                   ? type.fields.find((f) => f.name === step)?.type
@@ -1396,7 +1439,7 @@ function project(
               : type.tag === 'tuple'
                 ? type.items[step!]
                 : undefined;
-    return item && project(item, path.slice(1), imports);
+    return item && project(item, path.slice(1), held);
 }
 
 function variables(type: SemanticType): string[] {
