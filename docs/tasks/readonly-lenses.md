@@ -48,3 +48,5 @@ With an immutable lens, you are not allowed to do so (which already follows from
 
 Plan: [readonly-lenses-plan.md](../done/readonly-lenses-plan.md)
 
+
+Follow-up: [read-only lenses in hosted operations](../plans/hosted-readonly-lenses-plan.md)
