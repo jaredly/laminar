@@ -30,7 +30,15 @@ export type Pat =
      * `UserId.(x)` and `Point.{...}`, which build or take apart a type that wraps something
      * other than a union; `name` is then the type's, and `args` is what it wraps.
      */
-    | { type: 'constructor'; name: string; of?: Id; wrapper?: true; args: Pat[]; loc: Loc }
+    | {
+          type: 'constructor';
+          name: string;
+          of?: Id;
+          wrapper?: true;
+          args: Pat[];
+          loc: Loc;
+          tagAt?: { loc: Loc; end?: Loc };
+      }
     /**
      * A record with at least these fields; field order is never significant. `rest` binds the
      * others; without it an owned pattern drops them. `exact` is set by `normalizeBorrowed`:
@@ -269,7 +277,7 @@ export type Lens =
      * type it is not replaceable as a whole (see docs/done/scattered-constructor-lenses.md).
      */
     | { type: 'constructor'; name: string; of?: Id; wrapper?: true; args: Lens[]; loc: Loc }
-    | { type: 'case'; value: Term; cases: LensCase[]; loc: Loc };
+    | { type: 'case'; value: Term; matchType?: Id; cases: LensCase[]; loc: Loc };
 
 export type Term = Linear | { type: 'lens'; lens: Lens };
 
@@ -413,7 +421,7 @@ export type Linear =
           loc: Loc;
           spread?: true;
       }
-    | { type: 'case'; value: Term; cases: LinearCase[]; loc: Loc }
+    | { type: 'case'; value: Term; matchType?: Id; cases: LinearCase[]; loc: Loc }
     /** `throw e`: leaves with the structural union `e`, caught by a `try` or by a caller. */
     | { type: 'throw'; value: Linear; loc: Loc }
     /** `try body catch {...}`: the arms match what `body` throws. The rest is thrown on. */
