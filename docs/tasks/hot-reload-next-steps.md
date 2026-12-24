@@ -224,3 +224,7 @@ host-held-state contract.
 - The CLI and browser remain thin clients of one protocol; no third semantics.
 - `docs/hot-reload.md` gets the expanded backend matrix and the local-only/security note for the
   compiled control channel.
+
+## Plan
+
+The C and Go parts are planned in [hot reload for C and Go](../plans/hot-reload-compiled.md).
