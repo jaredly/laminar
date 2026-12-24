@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { editable } from '../editable.ts';
 import { checkSource, compileTs } from '../backend/checked-source.ts';
 import { checkedEntry } from '@/src/entry-boundary.ts';
 import { executeTypedProgram } from '@/src/eval-typed.ts';
@@ -117,7 +118,7 @@ const numeric = [
 ] as const;
 
 function changingProgram(): TypedProgram {
-    const p = structuredClone(
+    const p = editable(
         checkSource(
             'loop :: (mut a, mut Int) => mut Int\nfn loop(mut x, mut n) {if dup(~n) == 0 then 7 else loop(x, n - 1)}\nloop(true, 12)',
         ),
@@ -171,7 +172,7 @@ function changingProgram(): TypedProgram {
 }
 
 function swappingProgram(): TypedProgram {
-    const p = structuredClone(
+    const p = editable(
         checkSource(
             'fn loop(mut x, mut y, mut n) {let mut a = dup(~x) + dup(~x)\nlet mut b = dup(~y) + dup(~y)\nif dup(~n) == 0 then "${a} ${b}" else loop(x, y, n - 1)}\nloop(2, 1.5, 5)',
         ),

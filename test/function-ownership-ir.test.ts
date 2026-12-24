@@ -1,5 +1,6 @@
 /** The typed IR verifier refuses a function used with ownership it was not checked for. */
 import { describe, expect, it } from 'bun:test';
+import { editable } from './editable.ts';
 import { checkSource } from './backend/checked-source.ts';
 import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
 import type { SemanticType } from '../src/frontend/elaborated.ts';
@@ -12,7 +13,7 @@ const claiming = (
     program: TypedProgram,
     edit: (type: SemanticType & { tag: 'fn' }) => void,
 ): TypedProgram => {
-    const copy = structuredClone(program) as TypedProgram;
+    const copy = editable(program) as TypedProgram;
     const unit = copy.units.find((u) => u.definition)!;
     edit(unit.signature.type as SemanticType & { tag: 'fn' });
     return copy;

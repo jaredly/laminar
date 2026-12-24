@@ -5,6 +5,7 @@
  * not even what it read, since other holders of the value could see it.
  */
 import { describe, expect, it } from 'bun:test';
+import { editable } from './editable.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { runWasm } from '../src/backends/wasm/run.ts';
 import { cTestTarget } from './backend/test-target.ts';
@@ -646,7 +647,7 @@ fn fails(~s: ~State): Int { draw(~s) + dup(~s.v[9]) }
 });
 
 describe('the typed IR', () => {
-    const program = (source: string) => structuredClone(checkSource(dual(state + source)));
+    const program = (source: string) => editable(checkSource(dual(state + source)));
     const instructions = (b: IRBlock): Instruction[] =>
         b.instructions.flatMap((i) => [i, ...nestedBlocks(i).flatMap(instructions)]);
     const body = (p: ReturnType<typeof program>, name: string) =>

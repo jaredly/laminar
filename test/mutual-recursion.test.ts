@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { editable } from './editable.ts';
 import { entryFirstSample, mutualRecursionSamples } from './backend/mutual-recursion-samples.ts';
 import { backendAvailable, expectRun, selectedBackends } from './backend/backends.ts';
 import { legacyTaskSelection, needsLegacyTaskBindings } from './platforms/test-host.ts';
@@ -925,7 +926,7 @@ const refuses = (
     change: (forged: TypedProgram) => void,
     message: RegExp | string = /./,
 ) => {
-    const forged = structuredClone(program) as TypedProgram;
+    const forged = editable(program) as TypedProgram;
     change(forged);
     expect(() => verifyTypedProgram(forged)).toThrow(message);
 };
@@ -1023,7 +1024,7 @@ fn c(z, n) { a(z, n) }
     });
 
     it('rejects a cycle that asks for a new type at each turn', () => {
-        const program = structuredClone(
+        const program = editable(
             lowered(`a :: (mut x) => Float
 fn a(mut x) { b(x) }
 b :: (mut y) => Float

@@ -1,4 +1,5 @@
 import { expect, it } from 'bun:test';
+import { editable } from './editable.ts';
 import { typedProgram as parse } from './backend/typed-program.ts';
 import { backendCorpus } from './backend/corpus.ts';
 import { specializeProgram } from '../src/specialize/specialize.ts';
@@ -103,17 +104,13 @@ it('fails with the definition chain instead of returning a partial graph', () =>
     ).toThrow(/budget 1 exceeded: .* -> .*id/);
 });
 it('diagnoses changing-specialization recursion in verified generic IR', () => {
-    const p = structuredClone(
-        parse('loop :: (mut a) => mut Float\nfn loop(mut x) loop(x)\nloop(1)'),
-    );
+    const p = editable(parse('loop :: (mut a) => mut Float\nfn loop(mut x) loop(x)\nloop(1)'));
     const body = p.units[0]!.functions[0]!.body;
     const global = body.instructions.find((i) => i.op === 'global')!;
     const call = body.instructions.find((i) => i.op === 'call')!;
     if (global.op !== 'global' || call.op !== 'call' || global.instance.type.tag !== 'fn')
         throw Error('Expected call');
     const original = global.instance.arguments[0]!.type;
-    // One object with every equal type of the program, so change a copy.
-    global.instance.type = structuredClone(global.instance.type);
     const unit = { tag: 'tuple' as const, items: [] };
     const pair = { tag: 'tuple' as const, items: [original, unit] };
     global.instance.arguments[0]!.type = pair;
