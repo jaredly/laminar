@@ -10,7 +10,7 @@ import { Code } from './code.ts';
 import { Layouts } from './layouts.ts';
 import { Names } from './names.ts';
 import { Registry } from './registry.ts';
-import { isNative, withoutNativePrefix } from '../../../definition-names.ts';
+import { isNative, withoutNativePrefix } from '@/src/definition-names.ts';
 
 /** A host export: the program entry at `entry` becomes the public C function `symbol`. */
 export type CExport = { symbol: string; entry: number };

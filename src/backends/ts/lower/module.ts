@@ -26,7 +26,7 @@ import { scalarLowering } from '../scalars.ts';
 import { tsTypes } from '../types.ts';
 import { analyzeVectorAccess } from '../vector-access.ts';
 import { identifier } from '../syntax.ts';
-import { isNative, nativeName, withoutNativePrefix } from '../../../definition-names.ts';
+import { isNative, nativeName, withoutNativePrefix } from '@/src/definition-names.ts';
 
 export const fail = (message: string): never => {
     throw new BackendDiagnostic('ts-unsupported', message);

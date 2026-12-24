@@ -1,3 +1,4 @@
+import { isNative } from '@/src/definition-names.ts';
 import type { GoBoundaryOptions } from '@/src/backend/boundary-plan.ts';
 import type { ConcreteProgram } from '@/src/concrete-ir/concrete-ir.ts';
 import { verifyConcreteProgram } from '@/src/concrete-ir/verify-concrete.ts';
@@ -35,7 +36,7 @@ export function startModule(program: ConcreteProgram): GoLowering {
     const imports: string[] = [];
     for (const entry of program.semantic.program.imports) {
         const definition = runtimeDefinition(program.semantic.program, entry.definition);
-        if (!definition.startsWith('native/')) continue;
+        if (!isNative(definition)) continue;
         requireImport(
             definition,
             'go',

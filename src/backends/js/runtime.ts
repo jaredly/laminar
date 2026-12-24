@@ -29,7 +29,7 @@ import {
     scalarNativeNames,
     type ScalarNativeName,
 } from '@/src/runtime-values.ts';
-import { nativeDefinition } from '../../definition-names.ts';
+import { nativeDefinition } from '@/src/definition-names.ts';
 
 export type JsHost = {
     /** Where `write` and `print` go. */

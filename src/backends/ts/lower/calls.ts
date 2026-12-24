@@ -20,7 +20,7 @@ import { hostedReference } from './hosted.ts';
 import { fail, tableKey, type TsModule } from './module.ts';
 import { closeFn, finishLens, materialize, pendingEntry, unwindActions, wrap } from './places.ts';
 import { effectiveUnwind } from './plan.ts';
-import { isNative } from '../../../definition-names.ts';
+import { isNative } from '@/src/definition-names.ts';
 
 const q = JSON.stringify;
 

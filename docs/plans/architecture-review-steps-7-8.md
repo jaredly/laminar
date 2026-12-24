@@ -157,7 +157,7 @@ Tests: `concrete-ir`, `print-concrete`, `backend-reachable` (its hand-made layou
 `c/names`, `c/types`, `go/types`, `opaque-output`, `verification`. Add one that the verifier refuses a layout
 whose origin does not match its key.
 
-### Phase 3: one place for definition names (simple)
+### Phase 3: one place for definition names (simple) — complete
 
 Do this after step 6 lands.
 

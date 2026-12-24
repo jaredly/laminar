@@ -4,7 +4,7 @@ import { BackendDiagnostic } from '@/src/backend/target.ts';
 import { printExpression, type Expression } from './syntax.ts';
 import { requireImport } from '@/src/runtime-imports.ts';
 import { nativeNamesInCategory } from '@/src/native-semantics.ts';
-import { withoutNativePrefix } from '../../definition-names.ts';
+import { withoutNativePrefix } from '@/src/definition-names.ts';
 const q = JSON.stringify;
 const fail = (message: string): never => {
     throw new BackendDiagnostic('ts-unsupported', message);

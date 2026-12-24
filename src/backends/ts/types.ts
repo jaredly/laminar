@@ -10,7 +10,7 @@ import {
 import { OPENED } from '@/src/frontend/elaborated.ts';
 import { reportingName } from '@/src/reporting.ts';
 import { TsNames, genericName } from './names.ts';
-import { isConstructor, constructorPrefix } from '../../definition-names.ts';
+import { isConstructor, constructorPrefix } from '@/src/definition-names.ts';
 const q = JSON.stringify;
 const fail = (message: string): never => {
     throw new BackendDiagnostic('ts-unsupported', message);

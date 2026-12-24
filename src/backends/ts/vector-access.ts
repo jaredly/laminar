@@ -35,7 +35,7 @@ import {
 } from '@/src/typed-ir/typed-ir.ts';
 import type { SemanticType, SemanticFlow } from '@/src/frontend/elaborated.ts';
 import type { OptimizedProgram } from '@/src/optimized-ir/optimized-ir.ts';
-import { nativeDefinition } from '../../definition-names.ts';
+import { nativeDefinition } from '@/src/definition-names.ts';
 
 /**
  * A recognized reader. `valueParameter` is the parameter index of the borrowed value container

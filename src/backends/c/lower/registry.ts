@@ -2,7 +2,7 @@ import { Declaration, reachableNames } from '@/src/backend/reachable.ts';
 import type { Statement, TranslationUnit } from '../syntax.ts';
 import type { Names } from './names.ts';
 import { markUnusedParameters } from './unused.ts';
-import { nativeName } from '../../../definition-names.ts';
+import { nativeName } from '@/src/definition-names.ts';
 
 export type UnionHelperKind =
     | 'drop'
