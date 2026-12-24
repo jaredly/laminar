@@ -1229,7 +1229,10 @@ The claim "a platform author adds a host operation with `src/` unchanged" is enf
 The same method gates the extensibility proof for `sqlite` (a new operation after the platform
 exists): `Db.busyTimeout` is one `hosted` line in `Db.lm`, one manifest entry per adapter and one
 function in each of the two adapters (C and ts-node), and the test asserts exactly those four files
-change before building and running the result with the pristine compiler.
+change before building and running the result with a compiler that predates the change. That is a later
+commit than the walkthrough's, `d03808b04dac2e50bfd660dd6fee80a61b38dda8`: `Db.Error` is
+`[Db(Failure)]`, a union inside an error, which the compiler that opened phase 6 rejects with
+`boundary/unsupported-type`.
 
 ## Blocking input, files and random numbers: `demo-io`
 

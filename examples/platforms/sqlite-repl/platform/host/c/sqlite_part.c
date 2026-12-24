@@ -119,27 +119,29 @@ static lm_view own_bytes(const void *data, size_t length, lm_owner *owner) {
 
 lm_status sqlite_part_declare(db_error *e, lm_owner *owner, unsigned tag, const char *text) {
     memset(e, 0, sizeof *e);
-    e->tag = tag;
+    e->tag = E_DB;
+    db_failure *f = &e->as.c1.v0;
+    f->tag = tag;
     if (tag == E_BUSY) {
-        e->as.c1.reserved = 0;
+        f->as.c1.reserved = 0;
         return LM_STATUS_DECLARED_ERROR;
     }
     lm_view v = own_bytes(text, strlen(text), owner);
     switch (tag) {
     case E_CONSTRAINT:
-        e->as.c2.v0 = v;
+        f->as.c2.v0 = v;
         break;
     case E_IO:
-        e->as.c3.v0 = v;
+        f->as.c3.v0 = v;
         break;
     case E_MISUSE:
-        e->as.c4.v0 = v;
+        f->as.c4.v0 = v;
         break;
     case E_RANGE:
-        e->as.c5.v0 = v;
+        f->as.c5.v0 = v;
         break;
     default:
-        e->as.c6.v0 = v;
+        f->as.c6.v0 = v;
         break;
     }
     return LM_STATUS_DECLARED_ERROR;

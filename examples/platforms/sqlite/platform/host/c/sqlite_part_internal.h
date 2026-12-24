@@ -11,11 +11,15 @@
 
 /* ---- outcomes ----------------------------------------------------------------------------- */
 
-/* The tags of `Db.Error`. */
+/* `Db.Error` has one case, `Db`, around a `Db.Failure`. A union's tags number its cases by name. */
+enum { E_DB = 1 };
+/* The tags of `Db.Failure`. */
 enum { E_BUSY = 1, E_CONSTRAINT = 2, E_IO = 3, E_MISUSE = 4, E_RANGE = 5, E_SYNTAX = 6 };
 
 typedef __typeof__(((lm_db_exec_outcome *)0)->as.declared.error) db_error;
+typedef __typeof__(((db_error *)0)->as.c1.v0) db_failure;
 
+/* `tag` is the `Db.Failure` case. */
 lm_status sqlite_part_declare(db_error *e, lm_owner *owner, unsigned tag, const char *text);
 lm_status sqlite_part_declare_f(db_error *e, lm_owner *owner, unsigned tag, const char *format,
                                 ...);
