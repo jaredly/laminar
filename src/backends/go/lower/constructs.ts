@@ -3,12 +3,13 @@ import { homeTracker } from '@/src/backend/lens-focus.ts';
 import { variantPointers } from '@/src/backend/lens-storage.ts';
 import { decodeLiteral, isEncodedChar, isEncodedWord } from '@/src/typed-ir/typed-ir.ts';
 import { expression as code, type Data } from '../storage.ts';
-import { goBytes } from '../strings.ts';
+import { goAppendString, goBytes, goExtendDeclarations, goExtendString } from '../strings.ts';
 import type { Statement } from '../syntax.ts';
 import { copyRead, snapshot } from './copies.ts';
 import { display } from './display.ts';
 import { unsupported } from './layouts.ts';
 import { literal } from './literals.ts';
+import type { GoLowering } from './module.ts';
 import type { Operands } from './operands.ts';
 import { through } from './projections.ts';
 import {
@@ -37,19 +38,36 @@ export function lowerConstant(f: FunctionState, i: Of<'constant'>): Lowered {
 
 /** Parts were evaluated in source order; concatenation consumes them. */
 export const lowerString = (f: FunctionState, i: Of<'string'>, { value }: Operands): Lowered => ({
-    expr: () =>
-        f.low.code.joinCode(
-            [
-                goBytes(i.head),
-                ...i.parts.flatMap((part) => [
-                    display(f.low, f.outputLayouts.get(part.value)!, value(part.value)),
-                    goBytes(part.tail),
-                ]),
-            ].filter((piece) => !same(piece, '""')),
-            ' + ',
-        ) || '""',
+    expr: () => {
+        const { go, joinCode } = f.low.code;
+        const pieces = [
+            goBytes(i.head),
+            ...i.parts.flatMap((part) => [
+                display(f.low, f.outputLayouts.get(part.value)!, value(part.value)),
+                goBytes(part.tail),
+            ]),
+        ].filter((piece) => !same(piece, '""'));
+        const first = i.head === '' ? i.parts[0] : undefined;
+        const extendsString =
+            first &&
+            pieces.length > 1 &&
+            f.low.layouts.layout(f.outputLayouts.get(first.value)!).kind === 'string' &&
+            !String(value(first.value)).startsWith('"');
+        return extendsString
+            ? go`${appendString(f.low, pieces.length - 1)}(${joinCode(pieces, ', ')})`
+            : joinCode(pieces, ' + ') || '""';
+    },
     removable: true,
 });
+
+/** The function that adds `count` parts to the end of a string, declared when first called. */
+function appendString(low: GoLowering, count: number): string {
+    const { declareOnce, hostFunction, hostImports } = low.registry;
+    hostImports.add('strings').add('sync').add('unsafe');
+    for (const [name, text, uses] of goExtendDeclarations) declareOnce(name, text, uses);
+    hostFunction('extendString', () => goExtendString);
+    return hostFunction(`appendString${count}`, () => goAppendString(count));
+}
 
 export function lowerConstruct(
     f: FunctionState,

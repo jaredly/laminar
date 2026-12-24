@@ -97,6 +97,86 @@ export function goStringRuntime(): GoFunction[] {
     ];
 }
 
+/**
+ * `appendString<n>`, which `"${s}x"` calls with the n parts that follow `s`. It is small enough for
+ * Go to inline, so a short string costs what `+` does, never holds spare room, and stays on the
+ * stack where it can. For a longer one, finding its buffer costs less than copying it.
+ */
+export function goAppendString(count: number): GoFunction {
+    const parts = Array.from({ length: count }, (_, n) => `part${n}`);
+    return {
+        signature: `func appendString${count}(s, ${parts.join(', ')} string) string`,
+        uses: ['extendString'],
+        body: [
+            { head: 'if len(s) < 256', body: [`return s + ${parts.join(' + ')}`] },
+            `return extendString(s, ${parts.join(', ')})`,
+        ],
+    };
+}
+
+/**
+ * `extendString` spares a loop that appends from copying all its text each time. A Go string stays
+ * an immutable view of bytes; the bytes after its end can hold more text.
+ *
+ * Each builder in an `appendCache` is the only writer of its array. It writes only after its own
+ * length, and every string made from the array ends at or before that length, so bytes that a
+ * string can see are never written again. Only the string that ends exactly there is extended in
+ * place. An older one, or the second of two appends to the same string, is copied: its next byte
+ * is taken. The builder keeps its array alive, so a string that starts at the same address is in
+ * the same array.
+ *
+ * A cache belongs to the goroutine that took it from the pool until it is put back, so tasks never
+ * append to the same array at once. A string may be read by another task meanwhile: the bytes
+ * written are not its own. The garbage collector empties the pool, so an idle buffer is not kept.
+ *
+ * A copy has no spare room. A buffer doubles only when its text is appended to again, so appends
+ * that never find theirs cost what `+` does. Four buffers let a few loops append in turn; the one
+ * used longest ago is replaced, so a string appended to once does not displace a growing one.
+ */
+export const goExtendDeclarations: readonly (readonly [string, string, string[]])[] = [
+    ['appendCache', 'type appendCache [4]*strings.Builder', [importNode('strings')]],
+    ['appendCaches', 'var appendCaches sync.Pool', [importNode('sync')]],
+];
+export const goExtendString: GoFunction = {
+    signature: 'func extendString(s string, parts ...string) string',
+    uses: [importNode('strings'), importNode('unsafe'), 'appendCache', 'appendCaches'],
+    body: [
+        'added := 0',
+        { head: 'for _, part := range parts', body: ['added += len(part)'] },
+        { head: 'if added == 0', body: ['return s'] },
+        'cache, _ := appendCaches.Get().(*appendCache)',
+        { head: 'if cache == nil', body: ['cache = new(appendCache)'] },
+        'var buffer *strings.Builder',
+        'at := 0',
+        {
+            head: 'for ; at < len(cache) && cache[at] != nil; at++',
+            body: [
+                'text := cache[at].String()',
+                {
+                    head: 'if len(text) == len(s) && unsafe.StringData(text) == unsafe.StringData(s)',
+                    body: ['buffer = cache[at]', 'break'],
+                },
+            ],
+        },
+        {
+            head: 'if buffer == nil',
+            body: [
+                'at = min(at, len(cache)-1)',
+                'buffer = new(strings.Builder)',
+                'buffer.Grow(len(s) + added)',
+                'buffer.WriteString(s)',
+            ],
+        },
+        'copy(cache[1:at+1], cache[:at])',
+        'cache[0] = buffer',
+        'buffer.Grow(added)',
+        { head: 'for _, part := range parts', body: ['buffer.WriteString(part)'] },
+        'out := buffer.String()',
+        'appendCaches.Put(cache)',
+        'return out',
+    ],
+};
+
 /** What `goPart` mentions: a package or a package-level function. */
 export function goPartUses(kind: string): string[] {
     switch (kind) {
