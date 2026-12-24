@@ -114,7 +114,8 @@ function diagnosticsOf(
 }
 
 export function createHostChecker(options: HostCheckOptions): HostChecker {
-    const root = realpathSync(mkdtempSync(join(tmpdir(), 'laminar-dev-check-')));
+    /** Made by the first check, so a server that does not get to run leaves nothing behind. */
+    let root: string | undefined;
     const command = options.command ?? pinnedTsc();
     const runs = new Set<Run>();
     let counter = 0;
@@ -130,20 +131,17 @@ export function createHostChecker(options: HostCheckOptions): HostChecker {
     };
 
     const start = (build: DevBuild): Run | undefined => {
-        const directory = join(root, `check-${counter++}`);
-        writeProgram(directory, build.sources);
-        const args = [
-            ...command,
-            '--project',
-            join(directory, 'tsconfig.json'),
-            '--pretty',
-            'false',
-        ];
+        let directory: string | undefined;
         let child: Bun.Subprocess<'ignore', 'pipe', 'pipe'>;
         try {
+            root ??= realpathSync(mkdtempSync(join(tmpdir(), 'laminar-dev-check-')));
+            directory = join(root, `check-${counter++}`);
+            writeProgram(directory, build.sources);
+            const project = join(directory, 'tsconfig.json');
+            const args = [...command, '--project', project, '--pretty', 'false'];
             child = Bun.spawn(args, { cwd: directory, stdout: 'pipe', stderr: 'pipe' });
         } catch (error) {
-            rmSync(directory, { recursive: true, force: true });
+            if (directory) rmSync(directory, { recursive: true, force: true });
             if (!failureLogged) {
                 failureLogged = true;
                 options.log(`could not run tsc to check the host: ${String(error)}`);
@@ -166,7 +164,7 @@ export function createHostChecker(options: HostCheckOptions): HostChecker {
                 child.exited,
             ]);
             runs.delete(run);
-            rmSync(directory, { recursive: true, force: true });
+            rmSync(run.directory, { recursive: true, force: true });
             if (run.superseded || closed) return;
             const diagnostics = diagnosticsOf(`${stdout}${stderr}`, status, run.packageRoot);
             if (diagnostics === undefined) {
@@ -202,7 +200,7 @@ export function createHostChecker(options: HostCheckOptions): HostChecker {
             const pending = [...runs];
             for (const run of pending) supersede(run);
             await Promise.all(pending.map((run) => run.finished));
-            rmSync(root, { recursive: true, force: true });
+            if (root) rmSync(root, { recursive: true, force: true });
         },
     };
 }

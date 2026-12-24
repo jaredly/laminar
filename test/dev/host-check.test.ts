@@ -157,6 +157,22 @@ describe('the host checker', () => {
         expect(results).toEqual([]);
     });
 
+    it('logs once, and stays harmless, when the sources cannot be written', async () => {
+        const logs: string[] = [];
+        const checker = createHostChecker({
+            report: () => expect.unreachable(),
+            log: (line) => logs.push(line),
+        });
+        checkers.push(checker);
+        // A file where a directory has to be.
+        const sources = [source('host', ''), source('host/index.ts', CLEAN_HOST)];
+        checker.check(fakeBuild(temporary, 1, sources));
+        checker.check(fakeBuild(temporary, 2, sources));
+        expect(logs).toHaveLength(1);
+        expect(checker.started).toBe(0);
+        await checker.close();
+    });
+
     it('logs once, and stays harmless, when tsc cannot be run', async () => {
         const root = join(temporary, 'checker-missing');
         mkdirSync(root, { recursive: true });
