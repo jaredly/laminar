@@ -172,7 +172,7 @@ diagnostics and compiler-backed queries.
 
 ## Delivery sequence and exit criteria
 
-### 1. Establish source and analysis contracts (complex)
+### 1. Establish source and analysis contracts (complex, complete)
 
 - Add document snapshots/line mapping and precise source ranges/provenance.
 - Drive `analyzeProgram` with an editor module host that overlays open buffers on disk. Set up
@@ -183,6 +183,19 @@ diagnostics and compiler-backed queries.
 
 **Exit criteria.** The service reports syntax and type errors and answers basic declaration and type
 queries with exact source ranges. Strict compilation still rejects malformed input.
+
+The language service owns versioned document snapshots, UTF-16 positions, diagnostic locations and
+rendered types. It provides a syntax outline for functions, signatures, constants, types and tests.
+Successful checks supply local binding and value occurrence identities, including qualified module
+members and flow-sensitive types. Invalid projects retain syntax outlines. Partial checking, complete
+type and constructor occurrences, and lexical scope queries follow in Phase 3.
+
+The filesystem adapter checks local and bundled platform applications through the compiler's shared
+platform selection and check path. It checks open imports against their unsaved contents and maps
+locations around injected linker text. Workspace configuration can select the application, import
+root, adapter and profile. Automatic discovery looks for an ancestor application that loads the
+document.
+
 
 ### 2. Deliver the first useful server for Zed and Vim (complex)
 

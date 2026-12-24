@@ -1,9 +1,13 @@
 // import { Patd } from '../expr1.ts';
 
+/** A name token from the original source, carried through AST rewrites. */
+export type WrittenName = { loc: Loc; end: Loc };
+
 export type Id = {
     type: 'id';
     text: string;
     loc: Loc;
+    sourceName?: WrittenName;
     /** A name the grammar wrote, such as the `dup` of `!x`, which always means the builtin. */
     invented?: true;
     /**
@@ -200,7 +204,13 @@ export type DeriveItem = { type: 'derive'; name: Id; clauses: DeriveClause[]; lo
 /** `const name = value`, at the top of a file or in an `impl`. */
 export type ConstItem = { type: 'const'; name: Id; value: Linear; loc: Loc; end?: Loc };
 /** `test "name" { body }`, which only a test run executes. */
-export type TestItem = { type: 'test'; name: string; body: Linear; loc: Loc };
+export type TestItem = {
+    type: 'test';
+    name: string;
+    sourceName?: WrittenName;
+    body: Linear;
+    loc: Loc;
+};
 /**
  * `rejects "code" { items }`: the last of the items, a signature counting with its function,
  * must be refused with that code, and with `message` somewhere in what it says. The items
@@ -260,7 +270,7 @@ export type Lens =
           method?: MethodCandidate;
       }
     /** Field `name` of the record focused by `target`. */
-    | { type: 'field'; target: Lens; name: string; loc: Loc }
+    | { type: 'field'; target: Lens; name: string; loc: Loc; sourceName?: WrittenName }
     /** Element `index` of the vector focused by `target`. */
     | { type: 'index'; target: Lens; index: Term; loc: Loc }
     | { type: 'tuple'; items: Lens[]; loc: Loc }
@@ -366,6 +376,7 @@ export type Linear =
     | {
           type: 'fn';
           name?: string | null;
+          sourceName?: WrittenName;
           args: FnArg[];
           ann?: Type | null;
           body: Term;
@@ -379,7 +390,7 @@ export type Linear =
       }
     | { type: 'index'; target: Linear; index: Term; loc: Loc }
     /** Move field `name` out of a variable's record: `r.x`, `r.a.b`. */
-    | { type: 'field'; target: Linear; name: string; loc: Loc }
+    | { type: 'field'; target: Linear; name: string; loc: Loc; sourceName?: WrittenName }
     /** `detached`: the call runs as its own task and its result is not waited for (`spawn`). */
     | {
           type: 'apply';

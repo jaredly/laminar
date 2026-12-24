@@ -55,9 +55,12 @@ export type PlatformProjectInput = Pick<GraphOptions, 'sourceRoot' | 'pure'> &
         session?: CompileSession;
     };
 
-export function preparePlatformProject(input: PlatformProjectInput) {
+export type PlatformCheckInput = Omit<PlatformProjectInput, 'target' | 'bindings' | 'assembly'>;
+
+/** Resolve the platform and check its application and modules before lowering or assembly. */
+export function analyzePlatformProject(input: PlatformCheckInput) {
     const resolved = resolvePlatformContract(input);
-    const { platform, modules, entryNames } = resolved;
+    const { platform, modules } = resolved;
     const { parts, graph, extras, contractAliases } = platformGraph(input, resolved);
     const adapter = selectPlatformAdapter(platform, input.config, input.profile, input.adapterId);
     const { resolvedServices, slots, compilerBindings } = resolveRuntimeServices(
@@ -86,6 +89,13 @@ export function preparePlatformProject(input: PlatformProjectInput) {
         contractAliases,
         compilerBindings,
     });
+    return { checked, split, resolved, extras, adapter, resolvedServices, slots };
+}
+
+export function preparePlatformProject(input: PlatformProjectInput) {
+    const { checked, split, resolved, extras, adapter, resolvedServices, slots } =
+        analyzePlatformProject(input);
+    const { platform, entryNames } = resolved;
     const { operations, hostedNames } = hostedOperations(checked, platform);
     const runtimeAuthority: RuntimeAuthority = runtimeAuthorityFor({
         config: input.config,

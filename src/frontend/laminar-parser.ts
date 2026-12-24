@@ -87,6 +87,13 @@ export const grammar = new Grammar(
     { statement: ['\n', ' ', ':'], value: ['\n', ':', ' '] },
 );
 
+function sourceName(token: { text: string; loc: number; end?: number }) {
+    return {
+        loc: token.loc,
+        end: token.end ?? token.loc + token.text.length,
+    };
+}
+
 grammar.add('File', [
     // File:1
     option(list('\n', many('items', 'TopItem')), ({ items }: { items: TopItem[] }): File => items),
@@ -105,6 +112,7 @@ grammar.add('TopItem', [
         ({ name, body, node }: { name: Id; body: Linear; node: Node }): TopItem => ({
             type: 'test',
             name: name.text,
+            sourceName: sourceName(name),
             body,
             loc: node.loc,
         }),
@@ -1179,6 +1187,7 @@ grammar.add('Pat', [
         type: 'id',
         text: text.text,
         loc: node.loc,
+        sourceName: sourceName(text),
     })),
     // Pat:16
     option(
@@ -1795,7 +1804,12 @@ grammar.add(
         // PatField:3
         option(b('name', 'id'), ({ name, node }: { name: Id; node: Node }): PatField => ({
             name: name.text,
-            pat: { type: 'id', text: name.text, loc: node.loc } as Pat,
+            pat: {
+                type: 'id',
+                text: name.text,
+                loc: node.loc,
+                sourceName: sourceName(name),
+            } as Pat,
             loc: node.loc,
         })),
     ],
@@ -2247,6 +2261,7 @@ grammar.add('Lens', [
         type: 'id',
         text: text.text,
         loc: node.loc,
+        sourceName: sourceName(text),
     })),
     // Lens:3
     option(list('', b('one', 'Lens')), ({ one }: { one: Lens }): Lens => one),
@@ -2299,7 +2314,7 @@ grammar.add('Lens', [
         ),
         ({ of, name, args }: { of: Id; name: Id; args: Term[] }): Lens => ({
             type: 'apply',
-            fn: memberOf(constructorNamed(of), name.text, of.loc),
+            fn: memberOf(constructorNamed(of), name, of.loc),
             args,
             loc: of.loc,
         }),
@@ -2744,7 +2759,7 @@ function dottedLens(first: Id, second: Id, parts: LensPart[]): Lens {
         const type = qualified({ name: dottedName(names).text, loc: first.loc }, member.text);
         return {
             type: 'apply',
-            fn: memberOf(type, last.name.text, first.loc),
+            fn: memberOf(type, last.name, first.loc),
             args: last.args,
             loc: first.loc,
         };
@@ -2768,8 +2783,14 @@ function constructorNamed(name: { text: string; loc: number }): Linear & { type:
     };
 }
 
-function memberOf(target: Linear, name: string, loc: number): Linear {
-    return { type: 'field', target, name, loc };
+function memberOf(target: Linear, name: Id, loc: number): Linear {
+    return {
+        type: 'field',
+        target,
+        name: name.text,
+        sourceName: sourceName(name),
+        loc,
+    };
 }
 
 function handleLensOps(target: Lens, ops: LensOp[], loc: number): Lens {
@@ -2845,6 +2866,7 @@ grammar.add('Linear', [
         type: 'id',
         text: text.text,
         loc: node.loc,
+        sourceName: sourceName(text),
     })),
     // Linear:8
     option(
@@ -2857,7 +2879,12 @@ grammar.add('Linear', [
                 invented: true,
                 loc: node.loc,
             } as Id,
-            args: [{ type: 'lens', lens: value }],
+            args: [
+                {
+                    type: 'lens',
+                    lens: { ...value, sourceName: sourceName(value) },
+                },
+            ],
             loc: node.loc,
         }),
     ),
@@ -2875,7 +2902,11 @@ grammar.add('Linear', [
             args: [
                 {
                     type: 'lens',
-                    lens: handleLensOps(target, ops, node.loc),
+                    lens: handleLensOps(
+                        { ...target, sourceName: sourceName(target) },
+                        ops,
+                        node.loc,
+                    ),
                 },
             ],
             loc: node.loc,
@@ -3062,6 +3093,7 @@ grammar.add('Linear', [
         }): Linear => ({
             type: 'fn',
             name: name.text,
+            sourceName: sourceName(name),
             args,
             ann,
             body,
@@ -3089,6 +3121,7 @@ grammar.add('Linear', [
         }): Linear => ({
             type: 'fn',
             name: name.text,
+            sourceName: sourceName(name),
             args,
             body,
             loc: node.loc,
@@ -3622,6 +3655,7 @@ function handleSuffixes(head: Linear, suffixes: LinearOps[]): Linear {
                     type: 'field',
                     target: head,
                     name: name.text,
+                    sourceName: sourceName(name),
                     loc: head.loc,
                     ...endOf(name),
                 };
