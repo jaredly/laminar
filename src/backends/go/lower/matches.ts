@@ -1,717 +1,165 @@
-import { type Cell, expression as code, type Expression, type Data } from '../storage.ts';
-import {
-    noFinish,
-    type Lens,
-    type Handler,
-    type FunctionContext,
-    type Lowerable,
-    type Lowered,
-} from './function.ts';
-import { scalarTypes } from '@/src/scalars.ts';
 import { same, type Expr } from '@/src/backend/imperative/code.ts';
-import {
-    forgetEnded,
-    forgetGone,
-    irrefutable,
-    joinData,
-    lensMapPair,
-} from '@/src/backend/lens-joins.ts';
-import {
-    isEncodedWord,
-    isEncodedInt,
-    isEncodedChar,
-    type UnwindStep,
-    type IRPattern,
-} from '@/src/typed-ir/typed-ir.ts';
-import { goSyntax, goChar, type Statement } from '../syntax.ts';
-import { goScalars } from '../types.ts';
+import { irrefutable } from '@/src/backend/lens-joins.ts';
+import type { IRPattern } from '@/src/typed-ir/typed-ir.ts';
+import { expression as code, type Data } from '../storage.ts';
 import { goBytes } from '../strings.ts';
-import { forwardedErrorCleanup } from '@/src/optimized-ir/errors.ts';
-import type { JoinGroup } from '../writeback.ts';
-import type { ConcreteBlock } from '@/src/concrete-ir/concrete-ir.ts';
-import type { GoLowering } from './module.ts';
-import { goText } from './code.ts';
-import { converted } from './conversions.ts';
-import { nothing } from './function.ts';
-import { unsupported } from './layouts.ts';
-import { print } from './print.ts';
+import type { Statement } from '../syntax.ts';
+import { literal } from './literals.ts';
+import type { FunctionState } from './state.ts';
 import { read } from './storage.ts';
 
-/** Matching and branching: patterns, error unwinding, and joining the storage state of arms. */
-export function matchFamily(low: GoLowering, fn: FunctionContext) {
-    const { endpoint, layout, tagOf, unit, variant } = low.layouts;
-    const { tagValue, type } = low.names;
-    const { dot, go, joinCode, payload, zero } = low.code;
-    const { hostImports, nextRaised, pkg } = low.registry;
-    const { storage } = fn;
-    const {
-        bind,
-        block,
-        closureLens,
-        consumed,
-        dataValues,
-        enclosingFinishes,
-        enterFocus,
-        flushParameters,
-        forwardable,
-        fresh,
-        handlers,
-        held,
-        lenses,
-        loans,
-        locals,
-        outputLayouts,
-        own,
-        phi,
-        places,
-        reading,
-        ref,
-        returned,
-        runtimeLens,
-        snapshot,
-        values,
-    } = fn;
-    const lensMaps = lensMapPair(loans, held);
-    const matches = (p: IRPattern, data: Data, id: string): Expr => {
-        if (p.kind === 'literal')
-            return go`${read(low, data, id)} == ${layout(id).kind === 'string' && typeof p.value === 'string' ? goBytes(p.value) : literal(p.value, unit.id)}`;
-        const fields = layout(id).fields as { layout: string }[];
-        if (p.kind === 'tuple')
-            return (
-                joinCode(
-                    p.items.map((p, i) => matches(p, storage.parts(data)[i]!, fields[i]!.layout)),
-                    ' && ',
-                ) || 'true'
-            );
-        if (p.kind !== 'constructor') return 'true';
-        const n = tagOf(id, p.name),
-            v = variant(id, n);
-        if (!Array.isArray(data) && data.constructed) {
-            if (data.constructed.name !== p.name) return 'false';
-            const contents = data.constructed.payload;
-            const checks =
-                p.items.length === 1
-                    ? [matches(p.items[0]!, contents, v.layout)]
-                    : p.items.map((item, k) =>
-                          matches(
-                              item,
-                              storage.parts(contents)[k]!,
-                              (layout(v.layout).fields[k] as { layout: string }).layout,
-                          ),
-                      );
-            return (
-                joinCode(
-                    checks.filter((c) => !same(c, 'true')),
-                    ' && ',
-                ) || 'true'
-            );
-        }
-        const contents = payload(read(low, data, id), id, n);
-        const items =
+/** Whether `data`, a value of layout `id`, matches a pattern. `true` where no test is needed. */
+function matches(f: FunctionState, p: IRPattern, data: Data, id: string): Expr {
+    const { low, storage } = f;
+    const { layout, tagOf, unit, variant } = low.layouts;
+    const { dot, go, joinCode, payload } = low.code;
+    if (p.kind === 'literal')
+        return go`${read(low, data, id)} == ${layout(id).kind === 'string' && typeof p.value === 'string' ? goBytes(p.value) : literal(low, p.value, unit.id)}`;
+    const fields = layout(id).fields as { layout: string }[];
+    if (p.kind === 'tuple')
+        return (
+            joinCode(
+                p.items.map((p, i) => matches(f, p, storage.parts(data)[i]!, fields[i]!.layout)),
+                ' && ',
+            ) || 'true'
+        );
+    if (p.kind !== 'constructor') return 'true';
+    const n = tagOf(id, p.name),
+        held = variant(id, n).layout;
+    const itemLayout = (k: number) => (layout(held).fields[k] as { layout: string }).layout;
+    const needed = (checks: Expr[]) => checks.filter((check) => !same(check, 'true'));
+    if (!Array.isArray(data) && data.constructed) {
+        if (data.constructed.name !== p.name) return 'false';
+        const contents = data.constructed.payload;
+        const checks =
             p.items.length === 1
-                ? [matches(p.items[0]!, { expression: contents, layout: v.layout }, v.layout)]
+                ? [matches(f, p.items[0]!, contents, held)]
                 : p.items.map((item, k) =>
-                      matches(
-                          item,
-                          {
-                              expression: dot(contents, `item${k}`),
-                              layout: (layout(v.layout).fields[k] as { layout: string }).layout,
-                          },
-                          (layout(v.layout).fields[k] as { layout: string }).layout,
-                      ),
+                      matches(f, item, storage.parts(contents)[k]!, itemLayout(k)),
                   );
-        return joinCode(
-            [
-                go`${dot(read(low, data, id), 'tag')} == ${tagValue(id, n)}`,
-                ...items.filter((m) => !same(m, 'true')),
-            ],
-            ' && ',
-        );
-    };
+        return joinCode(needed(checks), ' && ') || 'true';
+    }
+    const contents = payload(read(low, data, id), id, n);
+    const items =
+        p.items.length === 1
+            ? [matches(f, p.items[0]!, { expression: contents, layout: held }, held)]
+            : p.items.map((item, k) =>
+                  matches(
+                      f,
+                      item,
+                      { expression: dot(contents, `item${k}`), layout: itemLayout(k) },
+                      itemLayout(k),
+                  ),
+              );
+    return joinCode(
+        [go`${dot(read(low, data, id), 'tag')} == ${low.names.tagValue(id, n)}`, ...needed(items)],
+        ' && ',
+    );
+}
 
-    const emitMatch = (
-        patterns: IRPattern[],
-        data: Data,
-        id: string,
-        arms: { nested: Statement[] }[],
-        body: Statement[],
-    ) => {
-        // A catch-all ends ordered matching. Later arms cannot run.
-        const wildcard = patterns.findIndex(irrefutable);
-        const count = wildcard < 0 ? patterns.length : wildcard + 1;
-        patterns = patterns.slice(0, count);
-        const tests = patterns.slice(0, wildcard < 0 ? count : count - 1);
-        if (
-            layout(id).kind === 'bool' &&
-            tests.length === 2 &&
-            tests.every((p) => p.kind === 'literal' && typeof p.value === 'boolean') &&
-            (tests[0] as { value: boolean }).value !== (tests[1] as { value: boolean }).value
-        ) {
-            const condition = read(low, data, id);
-            body.push({
-                kind: 'if',
-                arms: [
-                    {
-                        condition: (tests[0] as { value: boolean }).value
-                            ? condition
-                            : go`!(${condition})`,
-                        body: arms[0]!.nested,
-                    },
-                    { body: arms[1]!.nested },
-                ],
-            });
-            return;
-        }
-        const strings =
-            layout(id).kind === 'string' &&
-            tests.every((p) => p.kind === 'literal' && typeof p.value === 'string');
-        const tags =
-            layout(id).kind === 'union' &&
-            (Array.isArray(data) || !data.constructed) &&
-            tests.every((p) => p.kind === 'constructor' && p.items.every(irrefutable));
-        const labels = tests.map((p) =>
-            strings && p.kind === 'literal'
-                ? goBytes(p.value as string)
-                : tags && p.kind === 'constructor'
-                  ? tagValue(id, tagOf(id, p.name))
-                  : '',
-        );
-        // Duplicate labels need ordered matching, which Go switches reject.
-        if (tests.length && (strings || tags) && new Set(labels).size === labels.length) {
-            // A scattered lens carries the same tag, so match on it without rebuilding the union.
-            const selector =
-                tags && !Array.isArray(data) && data.scattered
-                    ? code(data.scattered.lens)
-                    : read(low, data, id);
-            const cases: { label?: Expr; body: Statement[] }[] = labels.map((label, n) => ({
-                label,
-                body: arms[n]!.nested,
-            }));
-            if (wildcard >= 0) cases.push({ body: arms[count - 1]!.nested });
-            else if (!tags || labels.length !== layout(id).fields.length)
-                cases.push({ body: ['panic("unmatched case")'] });
-            body.push({
-                kind: 'switch',
-                subject: tags ? dot(selector, 'tag') : selector,
-                cases,
-            });
-            return;
-        }
-        // A leading catch-all needs no test at all.
-        if (irrefutable(patterns[0]!)) {
-            body.push(arms[0]!.nested);
-            return;
-        }
-        const chain: { condition?: Expr; body: Statement[] }[] = patterns.map((p, n) => {
-            if (irrefutable(p)) return { body: arms[n]!.nested };
-            if (
-                layout(id).kind === 'bool' &&
-                p.kind === 'literal' &&
-                typeof p.value === 'boolean'
-            ) {
-                const condition = read(low, data, id);
-                return {
-                    condition: p.value ? condition : go`!(${condition})`,
-                    body: arms[n]!.nested,
-                };
-            }
-            return { condition: matches(p, data, id), body: arms[n]!.nested };
+type BoolLiteral = Extract<IRPattern, { kind: 'literal' }> & { value: boolean };
+const isBool = (p: IRPattern): p is BoolLiteral =>
+    p.kind === 'literal' && typeof p.value === 'boolean';
+
+/**
+ * Arms in order, as the simplest structure that keeps the semantics. A catch-all ends ordered
+ * matching (later arms cannot run) and becomes the `else` or `default`; a Bool match tests its
+ * condition once; a match on tags or strings is a `switch`. Only a match that can fall through
+ * keeps an unmatched-case panic.
+ */
+export function emitMatch(
+    f: FunctionState,
+    patterns: IRPattern[],
+    arms: Statement[][],
+    data: Data,
+    id: string,
+    body: Statement[],
+): void {
+    const { low } = f;
+    const { layout } = low.layouts;
+    const { go } = low.code;
+    const wildcard = patterns.findIndex(irrefutable);
+    const count = wildcard < 0 ? patterns.length : wildcard + 1;
+    const used = patterns.slice(0, count);
+    const tests = used.slice(0, wildcard < 0 ? count : count - 1);
+    const test = (p: BoolLiteral): Expr => {
+        const condition = read(low, data, id);
+        return p.value ? condition : go`!(${condition})`;
+    };
+    const [first, second] = tests;
+    if (
+        layout(id).kind === 'bool' &&
+        tests.length === 2 &&
+        isBool(first!) &&
+        isBool(second!) &&
+        first.value !== second.value
+    ) {
+        body.push({
+            kind: 'if',
+            arms: [{ condition: test(first), body: arms[0]! }, { body: arms[1]! }],
         });
-        if (wildcard < 0) chain.push({ body: ['panic("unmatched case")'] });
-        body.push({ kind: 'if', arms: chain });
-    };
-    const literal = (v: unknown, id: string): Expr => {
-        if (v === null) return zero(id);
-        if (typeof v === 'boolean') return v ? 'true' : 'false';
-        if (isEncodedInt(v)) return goSyntax.scalar(BigInt(v.int));
-        if (isEncodedWord(v)) return `${goScalars[scalarTypes[v.type].storage]}(${v.word})`;
-        if (isEncodedChar(v)) return goChar(v.char);
-        if (typeof v === 'number') {
-            const s = String(v);
-            return s.includes('.') || s.includes('e') || s.includes('E') ? s : go`${s}.0`;
-        }
-        if (v && typeof v === 'object' && 'number' in v) {
-            pkg('math');
-            return {
-                NaN: 'math.NaN()',
-                Infinity: 'math.Inf(1)',
-                '-Infinity': 'math.Inf(-1)',
-                '-0': 'math.Copysign(0, -1)',
-            }[String((v as { number: string }).number)]!;
-        }
-        return unsupported('Literal');
-    };
-    /**
-     * Leave for the handler with `error`, of the union `from`, after what `before` and the
-     * unwind list do. This is a path of its own: nothing it does to storage or to the
-     * pending lenses is seen by the code that follows.
-     */
-    const leave = (
-        error: Expr,
-        from: string,
-        steps: readonly UnwindStep[],
-        output: Statement[],
-        before?: (body: Statement[]) => void,
-        uncaught = false,
-    ): void => {
-        const saved = storage.snapshot(),
-            pendingLenses = lensMaps.snapshot();
-        const way: Statement[] = [],
-            exit: Statement[] = [];
-        output.push(way, exit);
-        before?.(way);
-        for (const step of steps) {
-            if (step.kind === 'release') {
-                loans.get(step.loan)?.finish(way);
-                loans.delete(step.loan);
-            } else if (step.kind === 'end') {
-                (held.get(step.slot.place) ?? unsupported('Missing owned lens')).finish(way);
-                held.delete(step.slot.place);
-            } else if (step.kind === 'drop-place') {
-                if (places.has(step.slot.place)) storage.put(ref(step.slot), nothing(low));
-            } else if (step.kind === 'discard') lenses.get(step.value)?.finish(way);
-        }
-        if (uncaught) {
-            // Nothing in the program can catch this: report the value after the
-            // unwind above and stop the process. `os.Exit` works from a dispatch
-            // wrapper too, where a plain `return` would only end the wrapper.
-            hostImports.add('os');
-            pkg('os');
-            pkg('fmt');
-            exit.push('fmt.Print("laminar uncaught error: ")');
-            print(low, error, from, exit);
-            exit.push('fmt.Println()', 'os.Exit(1)');
-            storage.reset(saved);
-            lensMaps.restore(pendingLenses);
-            return;
-        }
-        const handler = handlers[handlers.length - 1];
-        const forwarded =
-            handler &&
-            forwardedErrorCleanup(
-                handler.forwarding,
-                layout(from).fields.map((f) => f.name),
-            );
-        if (handler && forwarded) {
-            // Compose source -> caught -> residual -> outer before allocating a
-            // caught value. The original payload and ownership move directly.
-            handlers.pop();
-            leave(error, from, forwarded, way);
-            handlers.push(handler);
-            storage.reset(saved);
-            lensMaps.restore(pendingLenses);
-            return;
-        }
-        if (handler) {
-            way.push(locals.assign(handler.error, converted(low, error, from, handler.layout)));
-            way.push(locals.assign(handler.failed, 'true'));
-            handler.edges.push({
-                nested: way,
-                state: storage.snapshot(),
-                lenses: [loans, held].map((map) => new Map(map)),
-            });
-            exit.push(goText`break ${handler.label}`);
-        } else {
-            flushParameters(way);
-            const thrown =
-                own.error ?? unsupported('A function that cannot throw has an error to pass on');
-            exit.push(go`return ${zero(own.result)}, ${converted(low, error, from, thrown)}, true`);
-        }
-        storage.reset(saved);
-        lensMaps.restore(pendingLenses);
-    };
+        return;
+    }
+    if (emitSwitch(f, tests, arms, wildcard >= 0, data, id, body)) return;
+    // A leading catch-all needs no test at all.
+    if (irrefutable(used[0]!)) {
+        body.push(arms[0]!);
+        return;
+    }
+    const chain: { condition?: Expr; body: Statement[] }[] = used.map((p, n) => {
+        if (irrefutable(p)) return { body: arms[n]! };
+        const condition =
+            layout(id).kind === 'bool' && isBool(p) ? test(p) : matches(f, p, data, id);
+        return { condition, body: arms[n]! };
+    });
+    if (wildcard < 0) chain.push({ body: ['panic("unmatched case")'] });
+    body.push({ kind: 'if', arms: chain });
+}
 
-    /**
-     * One storage state for the cells in `before` after any of several paths, each of which
-     * gets the assignments that make it agree. `declarations` is where new variables go.
-     * Within a `try` (`scoped`), what the paths agree on may still be local to its body, so
-     * only what was there before is kept as it is.
-     */
-    const joinStorage = (
-        paths: { nested: Statement[]; state: Map<Cell, Data> }[],
-        before: Map<Cell, Data>,
-        declarations: Statement[],
-        group?: JoinGroup,
-        scoped = false,
-    ): void => {
-        joinData(storage, paths, before, {
-            keep: scoped ? 'scoped' : 'versions',
-            adapter: 'Storage version join requires an adapter',
-            unsupported,
-            phi: (layout, inputs) => phi(layout, inputs, declarations, group),
-        });
-    };
-
-    const lowerBranch = (
-        i: Lowerable,
-        body: Statement[],
-        id: string,
-        value: (id: string) => Expr,
-        datum: (id: string) => Data,
-    ): Lowered | undefined => {
-        let expr!: Expression;
-        let constructed: { name: string; payload: Data } | undefined;
-        /** Scope, throw, try and case instructions. */
-        switch (i.op) {
-            case 'scope': {
-                const result = block(i.body, body);
-                if (lenses.has(i.body.result)) {
-                    lenses.set(i.out.id, lenses.get(i.body.result)!);
-                    return undefined;
-                }
-                values.set(i.out.id, result);
-                const data = dataValues.get(i.body.result);
-                if (data) dataValues.set(i.out.id, data);
-                return undefined;
-            }
-            case 'throw': {
-                // Taken before anything on the way out can write where it came from.
-                const from = outputLayouts.get(i.value)!,
-                    thrown = fresh();
-                if (layout(from).kind === 'unit') {
-                    // There are no values of an empty union, so this never runs.
-                    body.push('panic("unreachable")');
-                } else {
-                    body.push(locals.declaration(thrown, type(from), value(i.value)));
-                    locals.mutable(thrown);
-                    leave(thrown, from, i.unwind, body, undefined, !!i.uncaught);
-                }
-                values.set(i.out.id, () => zero(id));
-                return undefined;
-            }
-            case 'try': {
-                const caught = i.caught.layout;
-                const handler: Handler = {
-                    label: goText`caught${nextRaised()}`,
-                    error: fresh(),
-                    failed: fresh(),
-                    layout: caught,
-                    forwarding: i.forwarding,
-                    edges: [],
-                };
-                /** Declared here, so both sides of the join can assign them. */
-                const declarations: Statement[] = [
-                    locals.declaration(handler.error, type(caught), zero(caught)),
-                    locals.declaration(handler.failed, 'bool', 'false'),
-                    // Nothing may read the error, as under `catch { _ -> ... }`.
-                    go`_ = ${handler.error}`,
-                ];
-                locals.mutable(handler.error);
-                locals.mutable(handler.failed);
-                body.push(declarations);
-                const before = storage.snapshot(),
-                    entering = lensMaps.snapshot();
-                /** A side of the `try`: what it does, then how it leaves. */
-                const side = (lowered: ConcreteBlock) => {
-                    const nested: Statement[] = [];
-                    const result = block(lowered, nested);
-                    const data = lowered.diverges
-                        ? undefined
-                        : (dataValues.get(lowered.result) ?? {
-                              expression: result,
-                              layout: id,
-                              key: fresh(),
-                          });
-                    return {
-                        nested,
-                        data,
-                        state: storage.snapshot(),
-                        lenses: lensMaps.snapshot(),
-                        reaches: !lowered.diverges,
-                    };
-                };
-                handlers.push(handler);
-                const succeeded = side(i.body);
-                handlers.pop();
-                if (!handler.edges.length) {
-                    // No checked edge reaches this handler. Keep the successful
-                    // body's storage state and skip the unreachable handler before
-                    // it can request declarations or callable/conversion helpers.
-                    declarations.length = 0;
-                    body.push(succeeded.nested);
-                    if (succeeded.data) {
-                        dataValues.set(i.out.id, succeeded.data);
-                        values.set(i.out.id, () => read(low, succeeded.data!, id));
-                    } else values.set(i.out.id, () => zero(id));
-                    return undefined;
-                }
-                // The handler starts from whatever its ways in leave.
-                storage.reset(before);
-                const arrivals = handler.edges;
-                if (arrivals.length) {
-                    forgetGone(storage, () => nothing(low), arrivals, entering);
-                    storage.reset(before);
-                    joinStorage(arrivals, before, declarations, undefined, true);
-                }
-                lensMaps.restore(arrivals[0]?.lenses ?? entering);
-                for (const map of [loans, held])
-                    for (const key of [...map.keys()])
-                        if (!entering.some((was) => was.has(key))) map.delete(key);
-                values.set(i.caught.id, handler.error);
-                const handled = side(i.handler);
-                const reaching = [succeeded, handled].filter((v) => v.reaches);
-                forgetGone(storage, () => nothing(low), reaching, entering);
-                const result = reaching.length
-                    ? phi(
-                          id,
-                          reaching.map((v) => ({ data: v.data!, body: v.nested })),
-                          declarations,
-                      )
-                    : undefined;
-                storage.reset(before);
-                if (reaching.length) {
-                    joinStorage(reaching, before, declarations, undefined, true);
-                    lensMaps.restore(reaching[0]!.lenses);
-                }
-                // A label nothing breaks to is an error in Go.
-                body.push(
-                    {
-                        head: arrivals.length ? goText`${handler.label}: for` : 'for',
-                        body: [
-                            succeeded.nested,
-                            ...(succeeded.reaches
-                                ? [arrivals.length ? goText`break ${handler.label}` : 'break']
-                                : []),
-                        ],
-                    },
-                    {
-                        kind: 'if',
-                        arms: [{ condition: handler.failed, body: handled.nested }],
-                    },
-                );
-                if (result) {
-                    dataValues.set(i.out.id, result);
-                    values.set(i.out.id, () => read(low, result, id));
-                } else values.set(i.out.id, () => zero(id));
-                return undefined;
-            }
-            case 'case':
-            case 'case-focus': {
-                /** What the arms are chosen by, and its layout. */
-                let subject: () => Data, subjectLayout: string;
-                if (i.op === 'case') {
-                    subject = () => datum(i.value);
-                    subjectLayout = outputLayouts.get(i.value)!;
-                } else {
-                    const owner = storage.get(lenses.get(i.value)!.view);
-                    subjectLayout = endpoint(outputLayouts.get(i.value)!, 'read');
-                    const held =
-                        !Array.isArray(owner) && owner.scattered
-                            ? owner
-                            : snapshot(owner, subjectLayout, body);
-                    subject = () => held;
-                }
-                /** Bind what the arm's pattern names, as the arm starts. */
-                const select = (arm: (typeof i.cases)[number], nested: Statement[]) => {
-                    if ('place' in arm) return enterFocus(i.value, arm, subject(), nested);
-                    bind(arm.pattern, datum(i.value), nested);
-                };
-                if (i.lensJoin) {
-                    const before = storage.snapshot();
-                    const readOnly = reading.lenses.has(i.out.id);
-                    const selected = fresh();
-                    const input = endpoint(id, 'read');
-                    const focusInputs: { data: Data; body: Statement[] }[] = [];
-                    const joined = storage.own(phi(input, focusInputs, body));
-                    const normalize = (actions: (typeof i.cases)[number]['setup']) =>
-                        actions?.forEach((a) => {
-                            if (a.kind !== 'drop-place')
-                                return unsupported('Invalid branch normalization');
-
-                            storage.put(ref(a.slot), nothing(low));
-                        });
-                    const merge = (
-                        arms: {
-                            nested: Statement[];
-                            state: Map<Cell, Data>;
-                        }[],
-                        into: Statement[],
-                    ) =>
-                        // Even one selected arm is a C scope: changed versions must
-                        // be materialized outside it before later restoration uses them.
-                        joinData(storage, arms, before, {
-                            keep: 'owner',
-                            adapter: 'Branch owner storage requires an adapter',
-                            unsupported,
-                            phi: (layout, inputs) => phi(layout, inputs, into),
-                        });
-                    const arms = i.cases.map((arm, n) => {
-                        storage.reset(before);
-                        const nested: Statement[] = [];
-                        select(arm, nested);
-                        block(arm.body, nested);
-                        normalize(arm.setup);
-                        const lens = lenses.get(arm.body.result)!;
-                        const forward = returned.has(i.out.id)
-                            ? forwardable(lens, arm, outputLayouts.get(arm.body.result)!, id)
-                            : undefined;
-                        return {
-                            nested,
-                            state: storage.snapshot(),
-                            lens,
-                            arm,
-                            index: n,
-                            forward,
-                        };
-                    });
-                    let forwardedJoin: string | undefined;
-                    if (arms.every((a) => a.forward !== undefined)) {
-                        // Every arm is a runtime lens that restores itself: the result is
-                        // whichever one ran, with no selector and no copied contents.
-                        forwardedJoin = fresh();
-                        body.push(locals.declaration(forwardedJoin, type(id), zero(id)));
-                        locals.mutable(forwardedJoin);
-                        const enclosing = [...enclosingFinishes];
-                        arms.forEach((a) => {
-                            const plan = a.forward!;
-                            let struct: Expr;
-                            if (plan.kind === 'struct') struct = plan.expression!;
-                            else {
-                                storage.reset(a.state);
-                                const whole: Lens = {
-                                    readOnly,
-                                    view: a.lens.view,
-                                    finish: (output) => {
-                                        a.lens.finish(output);
-                                        for (let k = enclosing.length - 1; k >= 0; k--)
-                                            enclosing[k]!(output);
-                                    },
-                                };
-                                struct = closureLens(whole, id, a.nested, true);
-                            }
-                            a.state = plan.after;
-                            a.nested.push(locals.assign(forwardedJoin!, struct));
-                        });
-                        enclosing.forEach((f) => consumed.add(f));
-                    } else {
-                        body.push(locals.declaration(selected, 'int', '0'));
-                        arms.forEach((a) => {
-                            a.nested.push(locals.assign(selected, String(a.index)));
-                            storage.reset(a.state);
-                            focusInputs.push({
-                                data: storage.get(a.lens.view),
-                                body: a.nested,
-                            });
-                        });
-                    }
-                    storage.reset(before);
-                    merge(arms, body);
-                    emitMatch(
-                        i.cases.map((arm) => arm.pattern),
-                        subject(),
-                        subjectLayout,
-                        arms,
-                        body,
-                    );
-                    if (forwardedJoin) {
-                        lenses.set(i.out.id, {
-                            ...runtimeLens(forwardedJoin, id, noFinish, readOnly),
-                            forwarded: { expression: forwardedJoin, rest: noFinish },
-                        });
-                        return undefined;
-                    }
-                    lenses.set(i.out.id, {
-                        view: joined,
-                        readOnly,
-                        finish: (output) => {
-                            const current = storage.snapshot();
-                            const replacement = storage.get(joined);
-                            const restored = arms.map((arm) => {
-                                storage.reset(arm.state);
-                                before.forEach((_, cell) => (cell.data = current.get(cell)!));
-                                if (!readOnly) storage.put(arm.lens.view, replacement);
-                                const nested: Statement[] = [];
-                                arm.lens.finish(nested);
-                                normalize(arm.arm.restored);
-                                return { nested, state: storage.snapshot() };
-                            });
-                            storage.reset(current);
-                            merge(restored, output);
-                            output.push({
-                                kind: 'if',
-                                arms: [
-                                    ...restored.map((arm, n) => ({
-                                        condition: go`(${selected} == ${n})`,
-                                        body: arm.nested,
-                                    })),
-                                    { body: ['panic("unmatched case")'] },
-                                ],
-                            });
-                        },
-                    });
-                    return undefined;
-                }
-                const resultInputs: { data: Data; body: Statement[] }[] = [];
-                const group: JoinGroup = { boundary: [] };
-                const joinedData = phi(id, resultInputs, body);
-                const before = storage.snapshot();
-                // Each arm starts with the same lenses, and ends or moves on its own.
-                const lensesBefore = lensMaps.snapshot(),
-                    gone = lensesBefore.map(() => new Set<string>());
-                const arms = i.cases.map((arm) => {
-                    storage.reset(before);
-                    lensMaps.restore(lensesBefore);
-                    const nested: Statement[] = [];
-                    select(arm, nested);
-                    const result = block(arm.body, nested);
-                    // An arm that always throws says nothing about what follows.
-                    if (!arm.body.diverges) {
-                        resultInputs.push({
-                            data: dataValues.get(arm.body.result) ?? {
-                                expression: result,
-                                layout: id,
-                                key: fresh(),
-                            },
-                            body: nested,
-                        });
-                        lensMaps.maps.forEach((map, n) => {
-                            for (const [key] of lensesBefore[n]!)
-                                if (!map.has(key)) gone[n]!.add(key);
-                        });
-                    }
-                    return {
-                        nested,
-                        state: storage.snapshot(),
-                        diverges: !!arm.body.diverges,
-                    };
-                });
-                const joining = arms.filter((arm) => !arm.diverges);
-                // A lens that ended or moved leaves nothing to join. Its new holder may
-                // be writing its storage, so no arm may be left reading it.
-                const ended: Lens[] = [];
-                lensesBefore.forEach((map, n) => {
-                    for (const [key, lens] of map) {
-                        if (!gone[n]!.has(key)) continue;
-                        lensMaps.maps[n]!.delete(key);
-                        ended.push(lens);
-                    }
-                });
-                forgetEnded(storage, () => nothing(low), joining, ended);
-                storage.reset(before);
-                if (joining.length) joinStorage(joining, before, body, group);
-                body.push(group.boundary);
-                emitMatch(
-                    i.cases.map((arm) => arm.pattern),
-                    subject(),
-                    subjectLayout,
-                    arms,
-                    group.boundary,
-                );
-                if (joining.length) {
-                    dataValues.set(i.out.id, joinedData);
-                    values.set(i.out.id, () => read(low, joinedData, id));
-                } else values.set(i.out.id, () => zero(id));
-                return undefined;
-            }
-        }
-        return { expr, constructed };
-    };
-    return {
-        matches,
-        emitMatch,
-        literal,
-        leave,
-        joinStorage,
-        lowerBranch,
-    };
+/** Matches on a string or a tag with a `switch`, if that is all that `tests` test. */
+function emitSwitch(
+    { low }: FunctionState,
+    tests: IRPattern[],
+    arms: Statement[][],
+    /** The arm after the tests is a catch-all. */
+    wildcard: boolean,
+    data: Data,
+    id: string,
+    body: Statement[],
+): boolean {
+    const { layout, tagOf } = low.layouts;
+    const strings =
+        layout(id).kind === 'string' &&
+        tests.every((p) => p.kind === 'literal' && typeof p.value === 'string');
+    const tags =
+        layout(id).kind === 'union' &&
+        (Array.isArray(data) || !data.constructed) &&
+        tests.every((p) => p.kind === 'constructor' && p.items.every(irrefutable));
+    const labels = tests.map((p) =>
+        strings && p.kind === 'literal'
+            ? goBytes(p.value as string)
+            : tags && p.kind === 'constructor'
+              ? low.names.tagValue(id, tagOf(id, p.name))
+              : '',
+    );
+    // Duplicate labels need ordered matching, which Go switches reject.
+    if (!tests.length || !(strings || tags) || new Set(labels).size !== labels.length) return false;
+    // A scattered lens carries the same tag, so match on it without rebuilding the union.
+    const selector =
+        tags && !Array.isArray(data) && data.scattered
+            ? code(data.scattered.lens)
+            : read(low, data, id);
+    const cases: { label?: Expr; body: Statement[] }[] = labels.map((label, n) => ({
+        label,
+        body: arms[n]!,
+    }));
+    if (wildcard) cases.push({ body: arms[tests.length]! });
+    else if (!tags || labels.length !== layout(id).fields.length)
+        cases.push({ body: ['panic("unmatched case")'] });
+    body.push({
+        kind: 'switch',
+        subject: tags ? low.code.dot(selector, 'tag') : selector,
+        cases,
+    });
+    return true;
 }

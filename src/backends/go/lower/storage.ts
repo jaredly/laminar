@@ -260,3 +260,6 @@ export function flush(
         body,
     );
 }
+
+/** The end of a lens that restores nothing. Compared by identity. */
+export const noFinish = (_body: Statement[]): void => {};

@@ -318,7 +318,7 @@ This phase is complex because of facts 10 and 11.
 - Split `lowerBranch` (352), `adapt` (195), `lowerCall` (172), `lowerConstruct` (265) and the native wrapper
   loop (445) by instruction or by step.
 
-### Phase 13: Go (complex)
+### Phase 13: Go (complex) — complete
 
 The same as phases 11 and 12, as two commits, using the C file and object names. Also split `simpleNative`
 (484 lines) and `lowerCall` (401). Go keeps `conversions.ts`, and what C has no need for, such as `pkg` and
@@ -397,3 +397,16 @@ Tests for phases 11 to 13: `test/c/` or `test/go/`, `backend-reachable`, `backen
 - `importName` accepts a bare name as well as a native, because the helper specs in `runtime-spec.ts` name
   their natives bare (`native: '=='`). So `requireImport` also accepts a bare definition that matches a
   registered name. Kept.
+- A Go platform application that interpolates a `Float`, or a `String` inside a tuple, does not build
+  (`undefined: formatNumber`, `undefined: quoteDisplay`). Only test programs add the string runtime
+  (`goStringRuntime` in `lowerGo`), and `boundaryProgram` does not. Fixing it changes emitted code, so it
+  is a separate change.
+- The Go lowerer has branches for `listen`, `accept`, `recv`, `send`, `closeHandle`, `readBytes`,
+  `writeBytes`, `writeFile`, `random` and `waitKey`, both checked and unchecked. No runtime import has those
+  names, so `requireImport` refuses them first. The branches moved unchanged. The unchecked `[]`, `slice` and
+  `swapElements` in `lens-natives.ts` cannot be reached either, since those natives always have an error ABI.
+- In Go, `raised0_value, raised0_error, raised0_failed := call` picks its first name when it is printed, not
+  when it is built: `placeLocals` rebinds each checked call after the locals are placed, and then spells
+  every expression again. A formatter that captures the choice looks right and passes the gate, but keeps
+  unused results.
+- In Go, one `Storage` served every function and wrapper, as in C. It now belongs to the function.

@@ -1,468 +1,323 @@
-import { noFinish, type FunctionContext, type Lowerable, type Lowered } from './function.ts';
 import { same, type Expr } from '@/src/backend/imperative/code.ts';
-import { isEncodedWord, isEncodedChar, decodeLiteral } from '@/src/typed-ir/typed-ir.ts';
-import { goBytes } from '../strings.ts';
-import { expression as code, type Expression, type Data } from '../storage.ts';
+import { homeTracker } from '@/src/backend/lens-focus.ts';
 import { variantPointers } from '@/src/backend/lens-storage.ts';
-import { boxLayout } from '@/src/backend/storage.ts';
+import { decodeLiteral, isEncodedChar, isEncodedWord } from '@/src/typed-ir/typed-ir.ts';
+import { expression as code, type Data } from '../storage.ts';
+import { goBytes } from '../strings.ts';
 import type { Statement } from '../syntax.ts';
-import type { PendingJoin, JoinGroup } from '../writeback.ts';
-import type { GoLowering } from './module.ts';
-import { goText } from './code.ts';
+import { copyRead, snapshot } from './copies.ts';
 import { display } from './display.ts';
-import { nothing } from './function.ts';
 import { unsupported } from './layouts.ts';
-import { duplicate } from './ownership.ts';
-import { read } from './storage.ts';
+import { literal } from './literals.ts';
+import type { Operands } from './operands.ts';
+import { through } from './projections.ts';
+import {
+    fresh,
+    newBox,
+    nothing,
+    ref,
+    type FunctionState,
+    type Lens,
+    type LowerBlock,
+    type Lowered,
+    type Of,
+} from './state.ts';
+import { noFinish, read } from './storage.ts';
 
-/** Constructing, projecting and moving values. */
-export function constructFamily(low: GoLowering, fn: FunctionContext) {
-    const { endpoint, layout, onlyCase, reaches, sumParts, tagOf, variant } = low.layouts;
+export function lowerConstant(f: FunctionState, i: Of<'constant'>): Lowered {
+    const expr = literal(f.low, i.value, i.out.layout);
+    f.constants.add(String(expr));
+    if (i.value === null || isEncodedChar(i.value) || isEncodedWord(i.value))
+        return { expr, unnamed: true };
+    // The shared passes fold Ints, Floats and Bools; others are text.
+    const scalar =
+        typeof i.value === 'boolean' ? i.value : (decodeLiteral(i.value) as number | bigint);
+    return { expr: f.locals.scalar(String(expr), scalar), unnamed: true };
+}
+
+/** Parts were evaluated in source order; concatenation consumes them. */
+export const lowerString = (f: FunctionState, i: Of<'string'>, { value }: Operands): Lowered => ({
+    expr: () =>
+        f.low.code.joinCode(
+            [
+                goBytes(i.head),
+                ...i.parts.flatMap((part) => [
+                    display(f.low, f.outputLayouts.get(part.value)!, value(part.value)),
+                    goBytes(part.tail),
+                ]),
+            ].filter((piece) => !same(piece, '""')),
+            ' + ',
+        ) || '""',
+    removable: true,
+});
+
+export function lowerConstruct(
+    f: FunctionState,
+    i: Of<'construct'>,
+    body: Statement[],
+    { datum, value }: Operands,
+): Lowered {
+    const { layout, onlyCase, tagOf, variant } = f.low.layouts;
+    const { tagValue, type } = f.low.names;
+    const { go, joinCode, member, zero } = f.low.code;
+    const id = i.out.layout,
+        n = tagOf(id, i.name),
+        v = variant(id, n);
+    const payload: Data =
+        i.items.length === 0
+            ? { expression: zero(v.layout), layout: v.layout }
+            : i.items.length === 1
+              ? datum(i.items[0]!)
+              : i.items.map(datum);
+    const construction: Statement[] = [];
+    body.push(construction);
+    return {
+        expr: () => {
+            const { fields } = layout(v.layout);
+            let contents =
+                i.items.length === 0
+                    ? zero(v.layout)
+                    : i.items.length === 1
+                      ? value(i.items[0]!)
+                      : go`${type(v.layout)}{${joinCode(
+                            i.items.map(
+                                (item, k) => go`${member(fields[k]!.name)}: ${value(item)}`,
+                            ),
+                            ', ',
+                        )}}`;
+            if (v.boxed) contents = newBox(f, v.layout, contents, construction);
+            return go`${type(id)}{tag: ${tagValue(id, n)}, v${n}: ${contents}}`;
+        },
+        constructed: { name: i.name, payload },
+        // Naming a wrapper's box does nothing, and reaching into
+        // it may leave the wrapper itself unread.
+        removable: !!onlyCase(id),
+    };
+}
+
+export function lowerTuple(f: FunctionState, i: Of<'tuple'>, { datum, value }: Operands): Lowered {
+    const { go, joinCode, member } = f.low.code;
+    const { type } = f.low.names;
+    const { layout } = i.out;
+    f.dataValues.set(i.out.id, i.items.map(datum));
+    const expr = () => {
+        const { fields } = f.low.layouts.layout(layout);
+        if (!fields.length) return go`${type(layout)}{}`;
+        const items = i.items.map(value);
+        const named = items.map((item, k) => go`${member(fields[k]!.name)}: ${item}`);
+        return f.locals.aggregate(go`${type(layout)}{${joinCode(named, ', ')}}`, items);
+    };
+    return { expr, removable: true };
+}
+
+export function lowerRead(
+    f: FunctionState,
+    i: Of<'copy-read' | 'scalar-read'>,
+    body: Statement[],
+    name: string,
+): void {
+    const { id, layout, type } = i.out;
+    const shared = type.tag === 'plain' && type.mode === 'shared';
+    const copy = copyRead(f, f.storage.get(ref(f, i.slot)), layout, body, name, shared);
+    f.dataValues.set(id, copy);
+    f.values.set(id, () => read(f.low, copy, layout));
+}
+
+export function lowerMove(f: FunctionState, i: Of<'move'>, body: Statement[], name: string): void {
+    const { id, layout } = i.out;
+    const view = ref(f, i.slot);
+    const contents = f.storage.get(view);
+    homeTracker(f).rememberHome(view);
+    // A scattered lens is read through its pointers when matched, so there is
+    // no union to copy out now.
+    const moved =
+        !Array.isArray(contents) && contents.scattered
+            ? contents
+            : snapshot(f, contents, layout, body, name);
+    f.storage.put(view, nothing(f.low));
+    f.dataValues.set(id, moved);
+    f.values.set(id, () => read(f.low, moved, layout));
+}
+
+export function lowerAsLens(
+    f: FunctionState,
+    i: Of<'aslens'>,
+    { datum }: Operands,
+    lowerBlock: LowerBlock,
+): void {
+    const view = f.storage.own(datum(i.initial));
+    f.places.set(i.backing, view);
+    f.lenses.set(i.out.id, {
+        view,
+        finish: (output) => void lowerBlock(f, i.cleanup, output),
+    });
+}
+
+export function lowerAcquire(f: FunctionState, i: Of<'acquire'>): void {
+    f.lensSlots.set(i.out.id, i.slot);
+    f.lenses.set(i.out.id, {
+        view: ref(f, i.slot),
+        finish: noFinish,
+        readOnly: f.reading.lenses.has(i.out.id),
+    });
+}
+
+/** A tuple of lenses that need no restoration needs none itself. */
+export function lowerLensTuple(f: FunctionState, i: Of<'lens-tuple'>): void {
+    const { lenses } = f;
+    lenses.set(i.out.id, {
+        view: i.items.map((v) => lenses.get(v)!.view),
+        readOnly: f.reading.lenses.has(i.out.id),
+        finish: i.items.every((v) => lenses.get(v)!.finish === noFinish)
+            ? noFinish
+            : (body) => i.items.forEach((v) => lenses.get(v)!.finish(body)),
+    });
+}
+
+/**
+ * A constructor of lenses has no storage of its own. Its temporary
+ * holds the value built from the field lenses' current contents (a
+ * read, not a move: ownership stays explicit in the IR), and
+ * restoration checks the tag and writes each payload field back.
+ */
+export function lowerLensConstruct(
+    f: FunctionState,
+    i: Of<'lens-construct'>,
+    body: Statement[],
+): void {
+    const { low, storage } = f;
+    const { endpoint, tagOf, variant } = low.layouts;
     const { tagValue, type } = low.names;
-    const { dot, go, joinCode, member, payload, zero } = low.code;
-    const { storage } = fn;
-    const {
-        block,
-        constants,
-        dataValues,
-        fresh,
-        home,
-        inPlaceCells,
-        lensSlots,
-        lenses,
-        literal,
-        locals,
-        outputLayouts,
-        pendingJoins,
-        places,
-        reading,
-        ref,
-        rememberHome,
-        through,
-        values,
-    } = fn;
-    // Reserve the original sequencing point before a value is demanded. A
-    // delayed load still precedes the calls/restoration that followed it in IR.
-    const defer = (
-        id: string,
-        compute: (into: Statement[]) => Expr,
-        body: Statement[],
-        name = fresh(),
-        pure = false,
-        inline = false,
-        load = false,
-    ): Exclude<Data, Data[]> => {
-        locals.reference(name);
-        const at: Statement[] = [];
-        body.push(at);
-        let materialized = false;
-        return {
-            layout: id,
-            key: name,
-            expression: () => {
-                if (!materialized) {
-                    materialized = true;
-                    const expr = compute(at);
-                    at.push(
-                        locals.declaration(name, type(id), expr, {
-                            pure,
-                            inline,
-                            load,
-                            zeroInitial: same(expr, zero(id)),
-                        }),
-                    );
-                }
-                return name;
-            },
-        };
-    };
-    const phi = (
-        id: string,
-        inputs: { data: Data; body: Statement[] }[] | (() => { data: Data; body: Statement[] }[]),
-        body: Statement[],
-        group?: JoinGroup,
-    ): Data => {
-        const items = () => (typeof inputs === 'function' ? inputs() : inputs);
-        const l = layout(id);
-        if (
-            l.kind === 'record' &&
-            l.fields.length &&
-            l.fields.every((f) => f.kind === 'value' && f.name.startsWith('item'))
-        )
-            return l.fields.map((f, n) =>
-                phi(
-                    (f as { layout: string }).layout,
-                    () =>
-                        items().map((input) => ({
-                            data: storage.parts(input.data)[n]!,
-                            body: input.body,
-                        })),
-                    body,
-                    group,
-                ),
-            );
-        const name = fresh();
-        const pending = { group, inputs: items, materialized: false };
-        const result = defer(
-            id,
-            () => {
-                pending.materialized = true;
-                items().forEach((input) =>
-                    input.body.push(locals.assign(name, read(low, input.data, id))),
-                );
-                return zero(id);
-            },
-            body,
-            name,
-        );
-        if (group) pendingJoins.set(result, pending as PendingJoin);
-        return result;
-    };
-
-    const snapshot = (data: Data, id: string, body: Statement[], name = fresh()): Data => {
-        if (layout(id).kind === 'unit') return { expression: zero(id), layout: id };
-        if (Array.isArray(data)) {
-            const wrapped = onlyCase(id);
-            return data.map((d, n) =>
-                snapshot(
-                    d,
-                    wrapped
-                        ? n
-                            ? boxLayout(id)
-                            : wrapped.layout
-                        : (layout(id).fields[n] as { layout: string }).layout,
-                    body,
-                ),
-            );
-        }
-        const result = defer(
-            id,
-            () => read(low, data, id),
-            body,
-            name,
-            false,
-            false,
-            !!data.address,
-        );
-        if (data.constructed) {
-            const variantLayout = variant(id, tagOf(id, data.constructed.name)).layout;
-            return {
-                ...result,
-                constructed: {
-                    name: data.constructed.name,
-                    payload: snapshot(data.constructed.payload, variantLayout, body),
-                },
-            };
-        }
-        return result;
-    };
-
-    /** Language copy at this sequencing point, shared by canonical reads and
-     * opaque native dup. Heap leaves must copy before a later write can run. */
-    const copyRead = (
-        data: Data,
-        id: string,
-        body: Statement[],
-        name: string,
-        shared: boolean,
-    ): Data => {
-        const source = snapshot(data, id, body, name);
-        const copy = (data: Data, layoutId: string): Data =>
-            Array.isArray(data)
-                ? data.map((d, n) =>
-                      copy(d, (layout(layoutId).fields[n] as { layout: string }).layout),
-                  )
-                : reaches(layoutId)
-                  ? defer(
-                        layoutId,
-                        () => duplicate(low, read(low, data, layoutId), layoutId),
-                        body,
-                        fresh(),
-                        true,
-                    )
-                  : data;
-        return !shared && reaches(id) ? copy(source, id) : source;
-    };
-
-    const lowerConstruct = (
-        i: Lowerable,
-        body: Statement[],
-        id: string,
-        name: string,
-        value: (id: string) => Expr,
-        datum: (id: string) => Data,
-    ): Lowered | undefined => {
-        let expr!: Expression;
-        let constructed: { name: string; payload: Data } | undefined;
-        /** Constructing, projecting and moving values. */
-        switch (i.op) {
-            case 'constant':
-                expr = literal(i.value, id);
-                constants.add(String(expr));
-                // The shared passes fold Ints, Floats and Bools; others are text.
-                if (i.value !== null && !isEncodedChar(i.value) && !isEncodedWord(i.value))
-                    expr = locals.scalar(
-                        String(expr),
-                        typeof i.value === 'boolean'
-                            ? i.value
-                            : (decodeLiteral(i.value) as number | bigint),
-                    );
-                break;
-            case 'string':
-                // Parts were evaluated in source order; concatenation consumes them.
-                expr = () =>
-                    joinCode(
-                        [
-                            goBytes(i.head),
-                            ...i.parts.flatMap((part) => [
-                                display(low, outputLayouts.get(part.value)!, value(part.value)),
-                                goBytes(part.tail),
-                            ]),
-                        ].filter((piece) => !same(piece, '""')),
-                        ' + ',
-                    ) || '""';
-                break;
-            case 'construct': {
-                const variantLayout = variant(id, tagOf(id, i.name)).layout;
-                constructed = {
-                    name: i.name,
-                    payload:
-                        i.items.length === 0
-                            ? { expression: zero(variantLayout), layout: variantLayout }
-                            : i.items.length === 1
-                              ? datum(i.items[0]!)
-                              : i.items.map(datum),
-                };
-                const construction: Statement[] = [];
-                body.push(construction);
-                expr = () => {
-                    const n = tagOf(id, i.name),
-                        v = variant(id, n),
-                        l = layout(v.layout);
-                    let contents =
-                        i.items.length === 0
-                            ? zero(v.layout)
-                            : i.items.length === 1
-                              ? value(i.items[0]!)
-                              : go`${type(v.layout)}{${joinCode(
-                                    i.items.map(
-                                        (it, k) => go`${member(l.fields[k]!.name)}: ${value(it)}`,
-                                    ),
-                                    ', ',
-                                )}}`;
-                    if (v.boxed) {
-                        const box = fresh();
-                        construction.push(
-                            locals.declaration(
-                                box,
-                                goText`*${type(v.layout)}`,
-                                go`new(${type(v.layout)})`,
-                            ),
-                        );
-                        construction.push(go`*${box} = ${contents}`);
-                        contents = box;
-                    }
-                    return go`${type(id)}{tag: ${tagValue(id, n)}, v${n}: ${contents}}`;
-                };
-                break;
-            }
-            case 'tuple': {
-                dataValues.set(i.out.id, i.items.map(datum));
-                expr = () => {
-                    const l = layout(id);
-                    if (!l.fields.length) {
-                        return go`${type(id)}{}`;
-                    } else {
-                        const items = i.items.map(value);
-                        const fieldInits = items.map(
-                            (item, idx) => go`${member(l.fields[idx]!.name)}: ${item}`,
-                        );
-                        return locals.aggregate(
-                            go`${type(id)}{${joinCode(fieldInits, ', ')}}`,
-                            items,
-                        );
-                    }
-                };
-                break;
-            }
-            case 'copy-read':
-            case 'scalar-read': {
-                const copied = copyRead(
-                    storage.get(ref(i.slot)),
-                    id,
-                    body,
-                    name,
-                    i.out.type.tag === 'plain' && i.out.type.mode === 'shared',
-                );
-                dataValues.set(i.out.id, copied);
-                values.set(i.out.id, () => read(low, copied, id));
-                return undefined;
-            }
-            case 'move': {
-                const contents = storage.get(ref(i.slot));
-                rememberHome(ref(i.slot));
-                // A scattered lens is read through its pointers when matched, so there is
-                // no union to copy out now.
-                const moved =
-                    !Array.isArray(contents) && contents.scattered
-                        ? contents
-                        : snapshot(contents, id, body, name);
-                storage.put(ref(i.slot), nothing(low));
-                dataValues.set(i.out.id, moved);
-                values.set(i.out.id, () => read(low, moved, id));
-                return undefined;
-            }
-            case 'acquire':
-                lensSlots.set(i.out.id, i.slot);
-                lenses.set(i.out.id, {
-                    view: ref(i.slot),
-                    finish: noFinish,
-                    readOnly: reading.lenses.has(i.out.id),
-                });
-                return undefined;
-            case 'lens-tuple':
-                if (i.items.every((v) => lenses.get(v)!.finish === noFinish)) {
-                    lenses.set(i.out.id, {
-                        view: i.items.map((v) => lenses.get(v)!.view),
-                        readOnly: reading.lenses.has(i.out.id),
-                        finish: noFinish,
-                    });
-                    return undefined;
-                }
-                lenses.set(i.out.id, {
-                    view: i.items.map((v) => lenses.get(v)!.view),
-                    readOnly: reading.lenses.has(i.out.id),
-                    finish: (body) => i.items.forEach((v) => lenses.get(v)!.finish(body)),
-                });
-                return undefined;
-            case 'lens-construct': {
-                // The temporary holds the value built from the field lenses' current
-                // contents (a read: ownership stays explicit in the IR); restoration
-                // checks the tag and writes each payload field back.
-                const union = endpoint(id, 'read');
-                const n = tagOf(union, i.name),
-                    v = variant(union, n);
-                if (v.boxed) return unsupported('Constructor lens over a boxed variant');
-                const fields = i.items.map((item) => lenses.get(item)!);
-                const l = layout(v.layout);
-                const items = fields.map((f) => storage.get(f.view));
-                const contents: Expr =
-                    items.length === 0
-                        ? zero(v.layout)
-                        : items.length === 1
-                          ? read(low, items[0]!, v.layout)
-                          : go`${type(v.layout)}{${joinCode(
-                                items.map(
-                                    (d, k) =>
-                                        go`${member(l.fields[k]!.name)}: ${read(low, d, (l.fields[k] as { layout: string }).layout)}`,
-                                ),
-                                ', ',
-                            )}}`;
-                const view = storage.own({
-                    expression: go`${type(union)}{tag: ${tagValue(union, n)}, v${n}: ${contents}}`,
-                    layout: union,
-                });
-                // Over a scattered layout, field lenses that are addresses into storage that
-                // outlives the frame need no temporary: the lens is the tag and those
-                // addresses, and whoever restores it writes through them.
-                const scattered = sumParts(id);
-                let direct: string | undefined;
-                if (scattered) {
-                    const pointers = variantPointers(scattered, n);
-                    let leaves: Data[] = fields.map((f) => storage.get(f.view));
-                    if (pointers.length > 1 && leaves.length === 1)
-                        leaves = storage.parts(leaves[0]!);
-                    const live = leaves.map((d) =>
-                        !Array.isArray(d) && d.address && d.heap ? d.address : undefined,
-                    );
-                    if (leaves.length === pointers.length && live.every((a) => a !== undefined)) {
-                        // Unused when the arm needs a callback instead, so prunable.
-                        direct = fresh();
-                        body.push(
-                            locals.declaration(
-                                direct,
-                                type(id),
-                                go`${type(id)}{tag: ${tagValue(union, n)}${joinCode(
-                                    pointers.map((p, k) => go`, ${member(p.name)}: ${live[k]!}`),
-                                    '',
-                                )}}`,
-                                { pure: true },
-                            ),
-                        );
-                    }
-                }
-                lenses.set(i.out.id, {
-                    ...(direct ? { forwarded: { expression: direct, rest: noFinish } } : {}),
-                    view,
-                    readOnly: reading.lenses.has(i.out.id),
-                    finish: (output) => {
-                        // Nothing was put in the temporary, so the fields hold what they did.
-                        if (reading.lenses.has(i.out.id))
-                            return fields.forEach((f) => f.finish(output));
-                        const replacement = storage.get(view);
-                        if (Array.isArray(replacement))
-                            return unsupported('Constructor lens replacement shape');
-                        const target = code(replacement.expression);
-                        output.push({
-                            kind: 'if',
-                            arms: [
-                                {
-                                    condition: go`${dot(target, 'tag')} != ${tagValue(union, n)}`,
-                                    body: ['panic("constructor lens tag mismatch")'],
-                                },
-                            ],
-                        });
-                        const inner: Data = {
-                            expression: payload(target, union, n),
-                            layout: v.layout,
-                        };
-                        const parts = fields.length === 1 ? [inner] : storage.parts(inner);
-                        fields.forEach((f, k) => storage.put(f.view, parts[k]!));
-                        fields.forEach((f) => f.finish(output));
+    const { dot, go, payload } = low.code;
+    const union = endpoint(i.out.layout, 'read');
+    const n = tagOf(union, i.name),
+        v = variant(union, n);
+    if (v.boxed) return unsupported('Constructor lens over a boxed variant');
+    const fields = i.items.map((item) => f.lenses.get(item)!);
+    const contents = lensContents(f, fields, v.layout);
+    const view = storage.own({
+        expression: go`${type(union)}{tag: ${tagValue(union, n)}, v${n}: ${contents}}`,
+        layout: union,
+    });
+    const direct = scatteredLens(f, i, fields, tagValue(union, n), n, body);
+    const readOnly = f.reading.lenses.has(i.out.id);
+    f.lenses.set(i.out.id, {
+        ...(direct ? { forwarded: { expression: direct, rest: noFinish } } : {}),
+        view,
+        readOnly,
+        finish: (output) => {
+            // Nothing was put in the temporary, so the fields hold what they did.
+            if (readOnly) return fields.forEach((field) => field.finish(output));
+            const replacement = storage.get(view);
+            if (Array.isArray(replacement))
+                return unsupported('Constructor lens replacement shape');
+            const target = code(replacement.expression);
+            output.push({
+                kind: 'if',
+                arms: [
+                    {
+                        condition: go`${dot(target, 'tag')} != ${tagValue(union, n)}`,
+                        body: ['panic("constructor lens tag mismatch")'],
                     },
-                });
-                return undefined;
-            }
-            case 'swap': {
-                const lens = lenses.get(i.lens)!;
-                const contents = storage.get(lens.view);
-                const old = snapshot(contents, id, body, name);
-                const live =
-                    Array.isArray(lens.view) || !inPlaceCells.has(lens.view.cell)
-                        ? undefined
-                        : !Array.isArray(contents) && contents.address
-                          ? contents
-                          : home(lens.view);
-                if (
-                    live &&
-                    !Array.isArray(live) &&
-                    live.address &&
-                    live.layout === outputLayouts.get(i.value)
-                ) {
-                    // The box is the storage and nothing else can observe it, so the
-                    // store happens here (after the old value's reserved read) and the
-                    // field goes back to reading the box.
-                    body.push(go`${through(live)} = ${value(i.value)}`);
-                    storage.put(lens.view, live);
-                } else storage.put(lens.view, datum(i.value));
-                lens.finish(body);
-                dataValues.set(i.out.id, old);
-                values.set(i.out.id, () => read(low, old, id));
-                return undefined;
-            }
-            case 'aslens': {
-                const view = storage.own(datum(i.initial));
-                places.set(i.backing, view);
-                lenses.set(i.out.id, {
-                    view,
-                    finish: (output) => {
-                        block(i.cleanup, output);
-                    },
-                });
-                return undefined;
-            }
-        }
-        return { expr, constructed };
-    };
-    return { defer, phi, snapshot, copyRead, lowerConstruct };
+                ],
+            });
+            const inner: Data = { expression: payload(target, union, n), layout: v.layout };
+            const parts = fields.length === 1 ? [inner] : storage.parts(inner);
+            fields.forEach((field, k) => storage.put(field.view, parts[k]!));
+            fields.forEach((field) => field.finish(output));
+        },
+    });
+}
+
+/** What the field lenses of a constructor hold now, as its payload, of layout `id`. */
+function lensContents({ low, storage }: FunctionState, fields: Lens[], id: string): Expr {
+    const { go, joinCode, member, zero } = low.code;
+    const items = fields.map((field) => storage.get(field.view));
+    if (items.length === 0) return zero(id);
+    if (items.length === 1) return read(low, items[0]!, id);
+    const types = low.layouts.layout(id).fields;
+    return go`${low.names.type(id)}{${joinCode(
+        items.map(
+            (d, k) =>
+                go`${member(types[k]!.name)}: ${read(low, d, (types[k] as { layout: string }).layout)}`,
+        ),
+        ', ',
+    )}}`;
+}
+
+/**
+ * Over a scattered layout, field lenses that are addresses into storage
+ * that outlives the frame need no temporary: the lens is the tag and
+ * those addresses, and whoever restores it writes through them.
+ */
+function scatteredLens(
+    f: FunctionState,
+    i: Of<'lens-construct'>,
+    fields: Lens[],
+    tag: string,
+    n: number,
+    body: Statement[],
+): string | undefined {
+    const { storage } = f;
+    const { type } = f.low.names;
+    const { go, joinCode, member } = f.low.code;
+    const id = i.out.layout;
+    const scattered = f.low.layouts.sumParts(id);
+    if (!scattered) return undefined;
+    const pointers = variantPointers(scattered, n);
+    let leaves: Data[] = fields.map((field) => storage.get(field.view));
+    if (pointers.length > 1 && leaves.length === 1) leaves = storage.parts(leaves[0]!);
+    const live = leaves.map((d) =>
+        !Array.isArray(d) && d.address && d.heap ? d.address : undefined,
+    );
+    if (leaves.length !== pointers.length || live.some((a) => a === undefined)) return undefined;
+    const direct = fresh(f);
+    body.push(
+        f.locals.declaration(
+            direct,
+            type(id),
+            go`${type(id)}{tag: ${tag}${joinCode(
+                pointers.map((p, k) => go`, ${member(p.name)}: ${live[k]!}`),
+                '',
+            )}}`,
+            // Unused when the arm needs a callback instead, so prunable.
+            { pure: true },
+        ),
+    );
+    return direct;
+}
+
+export function lowerSwap(
+    f: FunctionState,
+    i: Of<'swap'>,
+    body: Statement[],
+    name: string,
+    { datum, value }: Operands,
+): void {
+    const { low, storage } = f;
+    const { id, layout } = i.out;
+    const lens = f.lenses.get(i.lens)!;
+    const contents = storage.get(lens.view);
+    const old = snapshot(f, contents, layout, body, name);
+    const live =
+        Array.isArray(lens.view) || !f.inPlaceCells.has(lens.view.cell)
+            ? undefined
+            : !Array.isArray(contents) && contents.address
+              ? contents
+              : homeTracker(f).home(lens.view);
+    if (
+        live &&
+        !Array.isArray(live) &&
+        live.address &&
+        live.layout === f.outputLayouts.get(i.value)
+    ) {
+        // The box is the storage and nothing else can observe it, so the
+        // store happens here (after the old value's reserved read) and the
+        // field goes back to reading the box.
+        body.push(low.code.go`${through(low, live)} = ${value(i.value)}`);
+        storage.put(lens.view, live);
+    } else storage.put(lens.view, datum(i.value));
+    lens.finish(body);
+    f.dataValues.set(id, old);
+    f.values.set(id, () => read(low, old, layout));
 }
