@@ -1,6 +1,6 @@
 # Undo library
 
-Status: proposed (2026-12-24). Phase 4 is complete; the others are not started. This is stage 1 of the
+Status: proposed (2026-12-24). Phases 1 and 4 are complete; the others are not started. This is stage 1 of the
 [umkehr-style state library note](../spikes/umkehr-state-library.md).
 
 ## Outcome
@@ -134,7 +134,12 @@ Document this on `preview` and `commit`.
 
 Phases 1 to 3 go in order. Phase 4 is done. Phase 5 needs phase 2.
 
-### Phase 1: `Seq` (simple)
+### Phase 1: `Seq` (simple) — complete
+
+Done in `lib/state/Seq.lm`, with its tests in the module. The separate-files limitation did not arise: the
+test item type `Item` and its `apply` sit in the same file, so no `test/state/` fixture was needed. The
+prototype's `apply` already left the sequence unchanged on `None`, so only the `Bump` test type and the
+not-`!` fix in `distinct` were needed.
 
 Port `spikes/undo-library/Seq.lm` to `lib/state/Seq.lm`. Make it opaque with `derive eq`, and add
 `fromRows` and `rows`. Give public members `///` comments.
