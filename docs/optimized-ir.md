@@ -495,8 +495,17 @@ read of a place into a `move` and removes the drops that would follow. It runs o
 only there is a type known to be counted storage rather than a machine scalar. The move keeps the
 read's `shared` mode, so a consumer still treats the storage as held by others too: no backend may
 write it on the strength of the move alone. An arm that does not read the place drops it as it ends,
-so every path that joins agrees. Owned copies, borrowed or captured places, reads inside `try`, and
-places whose scope gives a lens are left as they were.
+so every path that joins agrees. Owned copies, captured places, places with a loan, reads inside `try`,
+and places whose scope gives a lens are left as they were.
+
+A place in `IRUnit.shared`, which read-only lenses are of, is moved from only once each such lens was
+consumed by a call that gives data. A read whose value is not used until then is delayed to that use.
+The typed verifier checks this from its own state: no lens value or open loan may reach the place, and
+what is moved must be `shared`.
+
+The pass also empties a dead place before a self tail call that its drop would otherwise follow, if that
+leaves nothing at all after the call. Only copyable values are dropped early, since disposing of one runs
+no user code. Wasm does not get new loops from this yet; see the comment at the call of `moveLastUses`.
 
 Representation inference computes fresh value and call annotations for each
 specialized instance and each lens topology variant. A scalar read has its
