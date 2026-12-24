@@ -202,7 +202,7 @@ Target layout, in `src/backends/wasm/lower/`:
 - Move `entries.ts` out, with `main`, the entry thunks, `reset` and constants as separate functions.
 - `lowerWasm` becomes: check options, start a module, lower code, lower wrappers, add entries, finish.
 
-### Phase 6: natives as a table (simple)
+### Phase 6: natives as a table (simple) — complete
 
 - Replace the 352-line `native` with a record from native name to a function of `NativeCall`, which holds the
   builder, arguments, layouts, scalar reads, `box` and `checked`. Group arithmetic, comparison, bit, rounding
@@ -350,3 +350,12 @@ Tests for phases 11 to 13: `test/c/` or `test/go/`, `backend-reachable`, `backen
   returns no descriptor. Nothing is known to reach that path.
 - `test/backend-lens-storage.test.ts` and `test/boundary/union-plan.test.ts` cast hand-made layouts to
   `ConcreteLayout` without an origin. They type-check and do not read the origin, so they were left alone.
+- `random` is in the native table, but no runtime import has that name, so `requireImport` refuses it
+  before the table is read. Its branch cannot run. `test/wasm/natives.test.ts` lists it as the one known
+  difference between the table and the Wasm imports. Removing it is a separate change.
+- The old `cmp` and `bit` lookups read plain object literals, so a name such as `constructor` would have
+  matched `Object.prototype`. The table is a `Map`. `requireImport` refuses such names first, so nothing
+  reaches the difference.
+- `getInput` on a Wasm target without the `stdin` feature is refused by `requireImport`, not by the table.
+- The `String concatenation` and string negation refusals cannot be reached from source, because the
+  checker rejects `+` and `-` on strings first. They stay.

@@ -1,12 +1,4 @@
 import {
-    maxCollectionBytes,
-    maxCollectionLength,
-    arrayResourceMessage,
-} from '@/src/resource-limits.ts';
-import { reportingName } from '@/src/reporting.ts';
-import { runtimeDefinition } from '@/src/runtime-services.ts';
-import { requireImport } from '@/src/runtime-imports.ts';
-import {
     concreteBlocks,
     type ConcreteBlock,
     type ConcreteCode,
@@ -23,11 +15,9 @@ import {
 
 import {
     call,
-    f64,
     func,
     get,
     i32,
-    i64,
     iff,
     ins,
     set,
@@ -35,7 +25,7 @@ import {
     type WasmFunction,
     type WasmModule,
 } from './syntax.ts';
-import { load, store, op, at, add, global, globalSet, drop, ret } from './runtime.ts';
+import { load, store, op, global, globalSet, drop } from './runtime.ts';
 import {
     checkOptions,
     finishModule,
@@ -46,8 +36,6 @@ import {
     layout,
     lensLayout,
     literal,
-    scalarRead,
-    scalarType,
     table,
     tag,
     text,
@@ -56,13 +44,11 @@ import {
     variantLayout,
 } from './lower/module.ts';
 
-/**
- * Direct concrete-IR lowering. Values use an execution-scoped, boxed wasm32 representation.
- * All computation and control flow execute in Wasm; the host only formats scalar output.
- */ import { Builder, blockLoop, each } from './lower/builder.ts';
+import { Builder } from './lower/builder.ts';
 import { clone, disposer, display, equality } from './lower/values.ts';
 import { addEntries } from './lower/entries.ts';
 import { lowerHostWrapper } from './lower/wire.ts';
+import { lowerNative } from './lower/natives.ts';
 
 /**
  * Direct concrete-IR lowering. Values use an execution-scoped, boxed wasm32 representation.
@@ -78,375 +64,10 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
 
 /**
  * Lowers the concrete code and the wrappers into `low.module`. The closures here share one scope
- * (`native` and `block` take the function context), so they stay together until their phases move
- * them out.
+ * (`block` takes the function context), so they stay together until their phases move them out.
  */
 function lowerFunctions(low: WasmLowering): void {
     const program = low.program;
-    function raise(b: Builder, name: string, payload = unit): void {
-        const spelling = low.tagNames.find((n) => reportingName(n) === name) ?? name;
-        b.emit(globalSet('error', call('make_union', i32(tag(low, spelling)), payload)));
-    }
-    function native(
-        b: Builder,
-        definition: string,
-        args: I[],
-        argLayouts: string[],
-        result: string,
-    ): I {
-        definition = runtimeDefinition(program.semantic.program, definition);
-        requireImport(definition, 'wasm', program.target);
-        const name = definition.startsWith('native/') ? definition.slice(7) : definition;
-        const kind = argLayouts.length ? layout(low, argLayouts[0]).kind : 'unit';
-        const t = argLayouts.length ? scalarType(low, argLayouts[0]) : 'i32';
-        const a = args[0],
-            c = args[1];
-        const x = a && scalarRead(low, argLayouts[0], a),
-            y = c && scalarRead(low, argLayouts[1], c);
-        const box = (value: I, type = scalarType(low, result)) => b.scalar(value, type);
-        const checked = (condition: I, error: string, payload?: () => I) => {
-            const failure = b.into(() => {
-                const data = payload
-                    ? payload()
-                    : [
-                            'InvalidCharCode',
-                            'InvalidArrayLength',
-                            'InvalidRandomBound',
-                            'IntConversion',
-                        ].includes(error)
-                      ? a
-                      : error === 'NegativeShift'
-                        ? c
-                        : error === 'AssertionFailed'
-                          ? text(
-                                low,
-                                b,
-                                name === 'assert' ? 'The condition is false' : 'assertEqual failed',
-                            )
-                          : error === 'ResourceLimit'
-                            ? text(low, b, arrayResourceMessage)
-                            : unit;
-                raise(b, error, data);
-                b.emit(ret(unit));
-            });
-            b.emit(iff(condition, failure));
-        };
-        if (name === 'charList') {
-            const cursor = b.local(),
-                end = b.save(add(load(a), load(a, 4))),
-                code = b.local(),
-                byte = b.local();
-            const nil = b.save(call('make_union', i32(tag(low, 'nil')), unit)),
-                root = b.words([nil]),
-                tail = b.local();
-            b.emit(set(cursor, load(a)));
-            b.emit(set(tail, root));
-            const body = b.into(() => {
-                b.emit(ins('br_if', [op('i32.ge_u', get(cursor), end)], 'charsEnd'));
-                b.emit(set(byte, ins('i32.load8_u', [get(cursor)])));
-                b.emit(set(cursor, add(get(cursor), i32(1))));
-                const decode = (count: number, mask: number): I[] => {
-                    const nested: I[] = [set(code, op('i32.and', get(byte), i32(mask)))];
-                    for (let n = 1; n < count; n++)
-                        nested.push(
-                            set(
-                                code,
-                                op(
-                                    'i32.or',
-                                    op('i32.shl', get(code), i32(6)),
-                                    op('i32.and', ins('i32.load8_u', [get(cursor)]), i32(63)),
-                                ),
-                            ),
-                            set(cursor, add(get(cursor), i32(1))),
-                        );
-                    return nested;
-                };
-                b.emit(
-                    iff(
-                        op('i32.lt_u', get(byte), i32(128)),
-                        [set(code, get(byte))],
-                        [
-                            iff(op('i32.lt_u', get(byte), i32(224)), decode(2, 31), [
-                                iff(
-                                    op('i32.lt_u', get(byte), i32(240)),
-                                    decode(3, 15),
-                                    decode(4, 7),
-                                ),
-                            ]),
-                        ],
-                    ),
-                );
-                const character = b.scalar(get(code), 'i32'),
-                    pair = b.words([character, nil]),
-                    node = b.save(call('make_union', i32(tag(low, 'cons')), pair));
-                b.emit(store(get(tail), node));
-                b.emit(set(tail, at(pair, 1)));
-                b.emit(ins('br', [], 'chars'));
-            });
-            blockLoop(b, 'charsEnd', 'chars', body);
-            return load(root);
-        }
-        if (name === '[::]') return b.words([i32(0), i32(0)]);
-        if (name === '[:push:]') {
-            const old = b.save(load(a, 4)),
-                n = b.save(add(old, i32(1)));
-            const data = b.save(call('allocate', op('i32.mul', n, i32(4))));
-            b.emit(ins('memory.copy', [data, load(a), op('i32.mul', old, i32(4))]));
-            b.emit(store(add(data, op('i32.mul', old, i32(4))), c));
-            return b.words([data, n]);
-        }
-        if (name === 'array') {
-            checked(op('i64.lt_s', x, i64(0n)), 'InvalidArrayLength');
-            checked(
-                op(
-                    'i64.gt_u',
-                    x,
-                    i64(BigInt(Math.min(maxCollectionLength, Math.floor(maxCollectionBytes / 4)))),
-                ),
-                'ResourceLimit',
-            );
-            const n = b.save(op('i32.wrap_i64', x)),
-                data = b.save(call('allocate', op('i32.mul', n, i32(4))));
-            each(b, n, (k) =>
-                b.emit(
-                    store(add(data, op('i32.mul', k, i32(4))), call(clone(low, argLayouts[1]), c)),
-                ),
-            );
-            return b.words([data, n]);
-        }
-        if (name === 'size') return box(op('i64.extend_i32_u', load(call('lens_get', a), 4)));
-        if (name === '[]' || name === 'swapElements' || name === 'slice') {
-            const lens = args[name === '[]' ? 1 : 2],
-                vector = b.save(call('lens_get', lens));
-            const length = op('i64.extend_i32_u', load(vector, 4));
-            if (name === 'slice') {
-                checked(
-                    op('i32.or', op('i64.gt_u', x, y), op('i64.gt_u', y, length)),
-                    'InvalidSlice',
-                    () => {
-                        const count = b.scalar(length, 'i64');
-                        return b.words([c, count, a]);
-                    },
-                );
-                return b.own(
-                    b.words([
-                        add(load(vector), op('i32.mul', op('i32.wrap_i64', x), i32(4))),
-                        op('i32.wrap_i64', op('i64.sub', y, x)),
-                    ]),
-                );
-            }
-            checked(op('i64.ge_u', x, length), 'IndexOutOfBounds', () => {
-                const count = b.scalar(length, 'i64');
-                return b.words([a, count]);
-            });
-            const address = add(load(vector), op('i32.mul', op('i32.wrap_i64', x), i32(4)));
-            if (name === '[]') return b.lens(0, address);
-            checked(op('i64.ge_u', y, length), 'IndexOutOfBounds', () => {
-                const count = b.scalar(length, 'i64');
-                return b.words([c, count]);
-            });
-            const other = add(load(vector), op('i32.mul', op('i32.wrap_i64', y), i32(4))),
-                old = b.save(load(address));
-            b.emit(store(address, load(other)));
-            b.emit(store(other, old));
-            return unit;
-        }
-        if (name === 'dup') return call(clone(low, result), call('lens_get', a));
-        if (name === 'fst') return b.project(a, 0);
-        if (name === 'random') {
-            checked(
-                op('i32.or', op('i64.eqz', x), op('i64.ge_u', x, i64(4294967296n))),
-                'InvalidRandomBound',
-            );
-            b.emit(
-                globalSet(
-                    'rng',
-                    op('i32.xor', global('rng'), op('i32.shl', global('rng'), i32(13))),
-                ),
-            );
-            b.emit(
-                globalSet(
-                    'rng',
-                    op('i32.xor', global('rng'), op('i32.shr_u', global('rng'), i32(17))),
-                ),
-            );
-            b.emit(
-                globalSet(
-                    'rng',
-                    op('i32.xor', global('rng'), op('i32.shl', global('rng'), i32(5))),
-                ),
-            );
-            return box(
-                op('i64.extend_i32_u', op('i32.rem_u', global('rng'), op('i32.wrap_i64', x))),
-            );
-        }
-        if (name === 'heapsize') return box(i64(0n));
-        if (name === 'not') return box(op('i32.eqz', x));
-        if (name === '==' || name === '!=' || name === 'assertEqual') {
-            const eq = call(equality(low, argLayouts[0]), a, c);
-            if (name === 'assertEqual') {
-                checked(op('i32.eqz', eq), 'AssertionFailed');
-                return unit;
-            }
-            return box(name === '==' ? eq : op('i32.eqz', eq));
-        }
-        if (name === 'assert') {
-            checked(op('i32.eqz', x), 'AssertionFailed');
-            return unit;
-        }
-        if (name === 'panic') {
-            raise(b, 'Panic', a);
-            b.emit(ret(unit));
-            return unit;
-        }
-        if (name === 'getInput') {
-            if (!low.module.imports.some((i) => i.name === 'read_line'))
-                low.module.imports.push({
-                    module: 'laminar',
-                    name: 'read_line',
-                    params: [],
-                    results: ['i32'],
-                });
-            b.emit(call('write_string', load(a), load(a, 4)));
-            return call('read_line');
-        }
-        if (name === 'print' || name === 'write') {
-            if (kind !== 'string') unsupported(`${name} requires String`);
-            b.emit(call('write_string', load(a), load(a, 4)));
-            if (name === 'print') b.emit(call('putchar', i32(10)));
-            return unit;
-        }
-        if (['+', '-', '*', '/', '%', '~-'].includes(name)) {
-            if (kind === 'string') return unsupported('String concatenation');
-            const base = { '+': 'add', '-': 'sub', '*': 'mul', '/': 'div', '%': 'rem' }[name];
-            if (name === '~-') {
-                let value =
-                    t === 'f64'
-                        ? op('f64.neg', x)
-                        : op(`${t}.sub`, t === 'i64' ? i64(0n) : i32(0), x);
-                if (kind === 'u8') value = op('i32.and', value, i32(255));
-                return box(value);
-            }
-            const signed = kind === 'i64',
-                float = t === 'f64';
-            if ((name === '/' || name === '%') && !float) {
-                checked(op(`${t}.eqz`, y), 'DivisionByZero');
-                if (signed) {
-                    // Wasm traps on MIN/-1; Laminar wraps that one quotient.
-                    const out = b.local('i64');
-                    b.emit(
-                        iff(
-                            op('i64.eq', y, i64(-1n)),
-                            [set(out, name === '/' ? op('i64.sub', i64(0n), x) : i64(0n))],
-                            [set(out, op(`i64.${base}_s`, x, y))],
-                        ),
-                    );
-                    return box(get(out));
-                }
-            }
-            let value =
-                float && name === '%'
-                    ? call('remainder', x, y)
-                    : op(`${t}.${base}${['/', '%'].includes(name) && !float ? '_u' : ''}`, x, y);
-            if (kind === 'u8') value = op('i32.and', value, i32(255));
-            return box(value);
-        }
-        const cmp: Record<string, string> = { '<': 'lt', '>': 'gt', '<=': 'le', '>=': 'ge' };
-        if (cmp[name])
-            return box(
-                op(`${t}.${cmp[name]}${t === 'f64' ? '' : kind === 'i64' ? '_s' : '_u'}`, x, y),
-            );
-        if (name === 'toFloat') return box(op('f64.convert_i64_s', x));
-        if (name === 'charCode') return box(op('i64.extend_i32_u', x));
-        if (name === 'charFromCode') {
-            checked(
-                op(
-                    'i32.or',
-                    op('i64.gt_u', x, i64(0x10ffffn)),
-                    op('i32.and', op('i64.ge_u', x, i64(0xd800n)), op('i64.le_u', x, i64(0xdfffn))),
-                ),
-                'InvalidCharCode',
-            );
-            return box(op('i32.wrap_i64', x));
-        }
-        if (['round', 'floor', 'ceil', 'trunc'].includes(name)) {
-            const rounded = b.save(
-                name === 'round'
-                    ? op(
-                          'f64.add',
-                          op('f64.floor', x),
-                          op(
-                              'f64.convert_i64_s',
-                              op(
-                                  'i64.extend_i32_u',
-                                  op('f64.ge', op('f64.sub', x, op('f64.floor', x)), f64(0.5)),
-                              ),
-                          ),
-                      )
-                    : op(`f64.${name}`, x),
-                'f64',
-            );
-            checked(
-                op(
-                    'i32.or',
-                    op('f64.ne', rounded, rounded),
-                    op(
-                        'i32.or',
-                        op('f64.lt', rounded, f64(-(2 ** 63))),
-                        op('f64.ge', rounded, f64(2 ** 63)),
-                    ),
-                ),
-                'IntConversion',
-            );
-            return box(op('i64.trunc_f64_s', rounded));
-        }
-        if (['toU8', 'toU32', 'toU64', 'toInt'].includes(name)) {
-            const to = scalarType(low, result);
-            let value =
-                t === to ? x : to === 'i64' ? op('i64.extend_i32_u', x) : op('i32.wrap_i64', x);
-            if (layout(low, result).kind === 'u8') value = op('i32.and', value, i32(255));
-            return box(value);
-        }
-        const bit: Record<string, string> = {
-            bitAnd: 'and',
-            bitOr: 'or',
-            bitXor: 'xor',
-            bitShiftLeft: 'shl',
-            bitShiftRight: 'shr_u',
-            bitRotateLeft: 'rotl',
-            bitRotateRight: 'rotr',
-        };
-        if (name === 'bitNot')
-            return box(op(`${t}.xor`, x, t === 'i64' ? i64(-1n) : i32(kind === 'u8' ? 255 : -1)));
-        if (bit[name]) {
-            const width = kind === 'u8' ? 8 : t === 'i32' ? 32 : 64;
-            let rhs = y;
-            if (name.startsWith('bitShift') || name.startsWith('bitRotate')) {
-                if (name.startsWith('bitShift'))
-                    checked(op('i64.lt_s', y, i64(0n)), 'NegativeShift');
-                rhs = t === 'i32' ? op('i32.wrap_i64', y) : y;
-            }
-            let value = op(`${t}.${bit[name]}`, x, rhs);
-            if (name.startsWith('bitShift'))
-                value = op(
-                    'select',
-                    t === 'i32' ? i32(0) : i64(0n),
-                    value,
-                    op('i64.ge_u', y, i64(BigInt(width))),
-                );
-            if (kind === 'u8' && name.startsWith('bitRotate')) {
-                const count = op('i32.and', rhs, i32(7)),
-                    back = op('i32.sub', i32(8), count);
-                value =
-                    name === 'bitRotateLeft'
-                        ? op('i32.or', op('i32.shl', x, count), op('i32.shr_u', x, back))
-                        : op('i32.or', op('i32.shr_u', x, count), op('i32.shl', x, back));
-            }
-            if (kind === 'u8') value = op('i32.and', value, i32(255));
-            return box(value);
-        }
-        return unsupported(`Native import ${definition}`);
-    }
 
     type Context = {
         b: Builder;
@@ -1076,7 +697,7 @@ function lowerFunctions(low: WasmLowering): void {
         const args = abi.arguments.map((_, n) => get(`p${n + 1}`));
         if (w.kind === 'invoke') b.emit(call(low.codes.get(w.code)!, get('p0'), ...args));
         else if (w.kind === 'native')
-            b.emit(native(b, w.definition, args, abi.arguments, abi.result));
+            b.emit(lowerNative(low, b, w.definition, args, abi.arguments, abi.result));
         else if (w.kind === 'dispose') {
             w.captures.forEach((id, n) =>
                 b.emit(drop(call(disposer(low, id), load(get('p0'), n * 4)))),

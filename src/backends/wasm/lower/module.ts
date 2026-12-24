@@ -9,6 +9,7 @@ import { BackendDiagnostic, targetConfig, wasmEncoderVersion } from '@/src/backe
 import { verifyIR } from '@/src/verification.ts';
 import { verifyConcreteProgram } from '@/src/concrete-ir/verify-concrete.ts';
 import {
+    call,
     f64,
     i32,
     i64,
@@ -24,7 +25,7 @@ import {
     HOST_IMPORT_NAME,
     type WasmBoundary,
 } from '../bridge.ts';
-import { reborrowTarget, reborrowTargetName, runtime } from '../runtime.ts';
+import { globalSet, reborrowTarget, reborrowTargetName, runtime } from '../runtime.ts';
 import type { Builder } from './builder.ts';
 
 export type WasmOptions = {
@@ -99,11 +100,16 @@ export const tag = (low: WasmLowering, name: string): number => {
 
 /**
  * The concrete tag for a checked-error case name. The canonical case name is the host-facing
- * identity; the concrete union's tag numbering is independent, so resolve it exactly as
- * `raise` does (through the reporting name).
+ * identity; the concrete union's tag numbering is independent, so the name is resolved through
+ * the reporting name.
  */
 export const constructorTag = (low: WasmLowering, name: string): number =>
     tag(low, low.tagNames.find((n) => reportingName(n) === name) ?? name);
+
+/** Sets the error global to a checked-error case with `payload`. The caller then returns. */
+export function raise(low: WasmLowering, b: Builder, name: string, payload: I): void {
+    b.emit(globalSet('error', call('make_union', i32(constructorTag(low, name)), payload)));
+}
 
 /** The index of a static function in the table, from one. Slot zero is null. */
 export const table = (low: WasmLowering, name: string): number => {
