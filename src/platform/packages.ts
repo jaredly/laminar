@@ -22,6 +22,7 @@ export type LoadPackage = (root: string) => PackageSource | undefined;
 
 /** A module, by the package that declares it. */
 export type ModuleRef = { owner: PlatformPackage; name: string };
+export type LoadedModule = ModuleRef & { source: SourceUnit };
 /** One `uses` entry, resolved. */
 export type UsedPackage = {
     entry: UsesEntry;
@@ -61,9 +62,15 @@ export type ContractHeaders = {
 
 const idSpan = (id: Id) => ({ start: id.loc, end: id.loc + Math.max(id.text.length, 1) });
 
-/** How a message written for `from`'s author names a module: `Db`, or `local:sqlite/Db`. */
+/**
+ * How the files of package `from` name what package `owner` declares: `Db.exec` for its own, and
+ * `local:sqlite/Db.exec` for another's. Ids are unique in a build and never change with an alias,
+ * so this is the spelling of an adapter's tables and of messages.
+ */
+export const qualifiedName = (owner: string, name: string, from: string): string =>
+    owner === from ? name : `${owner}/${name}`;
 export const moduleLabel = (ref: ModuleRef, from: PlatformPackage): string =>
-    ref.owner === from ? `\`${ref.name}\`` : `\`${ref.owner.id}/${ref.name}\``;
+    `\`${qualifiedName(ref.owner.id, ref.name, from.id)}\``;
 
 /** A package that uses no other, from its manifest alone. */
 export function standalonePackage(manifest: LocalPlatform): PlatformPackages {

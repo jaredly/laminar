@@ -14,7 +14,7 @@ import type { TargetConfig } from '../backend/target.ts';
 import { validateBoundary } from '../boundary/validate.ts';
 import { sessionMemos } from '../item-cache.ts';
 import type { CompileSession } from '../cache-types.ts';
-import { failAt, selectPlatformAdapter } from './manifest.ts';
+import { selectPlatformAdapter } from './manifest.ts';
 import { resolvePlatformContract } from './contract.ts';
 import { platformGraph } from './inventory.ts';
 import type { LoadPackage } from './packages.ts';
@@ -63,14 +63,14 @@ export type PlatformCheckInput = Omit<PlatformProjectInput, 'target' | 'bindings
 /** Resolve the platform and check its application and modules before lowering or assembly. */
 export function analyzePlatformProject(input: PlatformCheckInput) {
     const resolved = resolvePlatformContract(input);
-    const { platform, modules } = resolved;
-    const { parts, graph, extras, contractAliases } = platformGraph(input, resolved);
+    const { platform } = resolved;
+    const { parts, graph, declared, contractAliases } = platformGraph(input, resolved);
     const adapter = selectPlatformAdapter(platform, input.config, input.profile, input.adapterId);
     const { resolvedServices, slots, compilerBindings } = resolveRuntimeServices(
         input.config,
+        platform,
         adapter.runtimeServices,
-        modules,
-        extras,
+        declared,
         input.session?.parse,
     );
     const initial: SplitOptions = {
@@ -93,26 +93,17 @@ export function analyzePlatformProject(input: PlatformCheckInput) {
         contractAliases,
         compilerBindings,
     });
-    return { checked, split, resolved, extras, adapter, resolvedServices, slots };
+    return { checked, split, resolved, declared, adapter, resolvedServices, slots };
 }
 
 export function preparePlatformProject(input: PlatformProjectInput) {
-    const { checked, split, resolved, extras, adapter, resolvedServices, slots } =
+    const { checked, split, resolved, declared, adapter, resolvedServices, slots } =
         analyzePlatformProject(input);
-    const { platform, entryNames } = resolved;
-    // Operation names, owners and fingerprints below know one package only.
-    const [used] = resolved.packages.selected.uses.values();
-    if (used)
-        failAt(
-            input.contract,
-            { start: used.entry.loc, end: used.entry.loc + used.entry.alias.text.length },
-            'unsupported-composite',
-            'A platform that uses other platforms can only be checked; building, running and testing its applications is not supported yet',
-        );
+    const { platform, packages, entryNames } = resolved;
     const { operations, hostedNames } = hostedOperations(checked, platform);
     const runtimeAuthority: RuntimeAuthority = runtimeAuthorityFor({
         config: input.config,
-        platform,
+        packages,
         adapter,
         target: input.target,
         checked,
@@ -145,7 +136,7 @@ export function preparePlatformProject(input: PlatformProjectInput) {
         hostedNames,
         bindings: input.bindings,
     });
-    const resources = authorizedResources(checked, extras);
+    const resources = authorizedResources(checked, declared);
     const spec = boundarySpec({
         config: input.config,
         platform,
@@ -162,13 +153,14 @@ export function preparePlatformProject(input: PlatformProjectInput) {
     return {
         checked,
         platform,
+        packages,
         adapter,
         program,
         operations,
         exports,
         /** Schemas required by `derives schema`, with canonical identities and fingerprints. */
         resolvedSchemas: schemaArtifacts,
-        /** Canonical identities of resources the package authorizes for the foreign boundary. */
+        /** Canonical identities of resources the platform authorizes for the foreign boundary. */
         authorizedResources: resources,
         spec,
         runtimeAuthority,

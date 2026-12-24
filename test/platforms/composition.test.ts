@@ -2,15 +2,7 @@
 // file may import, and where every mistake is reported.
 import { expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import {
-    cpSync,
-    existsSync,
-    mkdirSync,
-    mkdtempSync,
-    rmSync,
-    symlinkSync,
-    writeFileSync,
-} from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -20,7 +12,7 @@ import type { Diagnostic } from '@/src/diagnostics.ts';
 import type { SourceRegistry } from '@/src/sources.ts';
 import { analyzeFileDocument } from '@/src/language-service/filesystem.ts';
 import { documentSnapshot } from '@/src/language-service/documents.ts';
-import { checkProject, prepareProject } from '@/src/platform-project.ts';
+import { prepareProject } from '@/src/platform-project.ts';
 import { contractCheckTarget } from '@/src/platform-target.ts';
 import { analyzePlatformProject, preparePlatformProject } from '@/src/platform/prepare.ts';
 import { cNativeTarget } from '../boundary/helpers.ts';
@@ -37,6 +29,8 @@ const platform = (
         requires?: string;
         exposes: string;
         modules: string[];
+        /** What the adapter implements. */
+        operations?: string[];
         link?: { imports: string[]; source: string };
     },
 ): Files => {
@@ -50,8 +44,20 @@ const platform = (
             modules: options.modules,
             entries: ['main'],
             link: options.link,
-            adapters: [{ id: `${id}/c`, profile: 'c-native', abiVersion: 1 }],
+            adapters: [
+                {
+                    id: `${id}/c`,
+                    profile: 'c-native',
+                    abiVersion: 2,
+                    operations: Object.fromEntries(
+                        (options.operations ?? []).map((name, i) => [name, `host_${i}`]),
+                    ),
+                    exports: { main: 'app_main' },
+                    assembly: { sources: ['host.c'] },
+                },
+            ],
         }),
+        [`${directory}/host.c`]: '/* checked, never compiled */\n',
     };
 };
 
@@ -521,20 +527,75 @@ test('a module cannot leave its package through a symlink', () => {
     });
 });
 
-test('only checking works for a composite until builds know several packages', () => {
-    const prepare = (files: Files) =>
-        preparePlatformProject({ ...input(files), target: cNativeTarget });
-    try {
-        prepare(shop());
-        throw Error('expected the composite to be refused');
-    } catch (error) {
-        if (!(error instanceof CompileError)) throw error;
-        expect(describe(error.diagnostics, error.sources!)).toMatchObject([
-            { code: 'platform/unsupported-composite', in: '/shop/platform.lm', at: 'fs' },
-        ]);
-    }
+const FS_OPERATIONS = ['local:fs/File.open', 'local:fs/File.close', 'local:fs/Log.line'];
+
+test('the adapter implements exactly the hosted functions of own and listed modules', () => {
+    const OWN = 'type Shop := []\nimpl Shop {\n    hosted ring :: () => ()\n}\n';
+    const prepare = (operations: string[], uses = `${FS_USES}\n${NET_USES}`, more: Files = {}) =>
+        preparePlatformProject({
+            ...input({
+                ...shop('Shop, fs.Log as FsLog', OWN, uses, { operations }),
+                ...more,
+            }),
+            target: cNativeTarget,
+        });
+    const refusal = (...args: Parameters<typeof prepare>) => {
+        try {
+            prepare(...args);
+        } catch (error) {
+            if (!(error instanceof CompileError)) throw error;
+            const [found] = describe(error.diagnostics, error.sources!);
+            expect(found).toMatchObject({
+                code: 'platform/operation-bindings',
+                in: '/shop/platform.json',
+            });
+            return found!.message.replace(/^.*exactly once; /, '');
+        }
+        throw Error('expected the adapter to be refused');
+    };
+    const all = ['Shop.ring', ...FS_OPERATIONS, 'local:net/Net.port', 'local:net/Log.line'];
+    const { operations, spec, runtimeAuthority } = prepare(all);
+    // The declaring package owns an operation, whatever the platform calls its module.
+    expect(operations.map((one) => one.ownerId).sort()).toEqual([
+        'local:fs',
+        'local:fs',
+        'local:fs',
+        'local:net',
+        'local:net',
+        'local:shop',
+    ]);
+    expect([spec.ownerId, runtimeAuthority.ownerId]).toEqual(['local:shop', 'local:shop']);
+    expect(runtimeAuthority.dependencies).toEqual(['local:fs', 'local:net']);
+    expect(refusal(all.slice(2))).toBe('missing `Shop.ring`, `local:fs/File.open`');
+    // An alias, a new name in `exposes` and an unlisted module are not names of an operation.
+    expect(refusal([...all, 'fs.Log.line', 'FsLog.line', 'local:fs/Extra.shred'])).toBe(
+        'unknown `fs.Log.line`, `FsLog.line`, `local:fs/Extra.shred`',
+    );
+    // Nothing calls it, so listing it is all it takes.
+    const extra = { '/fs/Extra.lm': 'type Extra := []\nimpl Extra { hosted shred :: () => () }\n' };
+    prepare(all, undefined, extra);
+    const listed = `    fs: "../fs" [File, Log, Path, Extra]\n${NET_USES}`;
+    expect(refusal(all, listed, extra)).toBe('missing `local:fs/Extra.shred`');
+    prepare([...all, 'local:fs/Extra.shred'], listed, extra);
+    // A module of a deeper package has one name, by whichever entry it is listed.
+    const nested = `    mid: "../mid" [Mid, FsLog]\n    fs: "../fs" [File, Path]`;
+    const deep = {
+        ...MID,
+        ...platform('/shop', {
+            uses: nested,
+            exposes: 'mid.FsLog',
+            modules: ['Shop'],
+            operations: ['Shop.ring', ...FS_OPERATIONS],
+        }),
+    };
+    prepare([], undefined, deep);
     // The program's own errors come first.
-    expect(() => prepare(shop('Shop', `import fs.Path\n${SHOP}`))).toThrow('Private platform');
+    expect(() =>
+        preparePlatformProject({
+            ...input(shop('Shop', `import fs.Path\n${SHOP}`)),
+            target: cNativeTarget,
+        }),
+    ).toThrow('Private platform');
 });
 
 function writeTree(root: string, files: Files) {
@@ -568,16 +629,14 @@ test('packages are found on disk by their real directories', () => {
     };
     try {
         // One package by its own path and through a link: still one package.
-        write(shop('Shop, a.File', SHOP, `    a: "../fs" [File, Log]\n    b: "../link" [Path]`));
+        const uses = `    a: "../fs" [File, Log]\n    b: "../link" [Path]`;
+        write(shop('Shop, a.File', SHOP, uses, { operations: FS_OPERATIONS }));
         write({ '/app/main.lm': APP + MAIN });
         symlinkSync('fs', join(root, 'link'));
-        checkProject(request());
-        expect(diagnose(() => prepareProject(request()))).toMatchObject([
-            { code: 'platform/unsupported-composite' },
-        ]);
-        expect(diagnose(() => checkProject(request(`${APP}import a.File\n${MAIN}`)))).toMatchObject(
-            [{ message: 'Unknown package a' }],
-        );
+        prepareProject(request());
+        expect(
+            diagnose(() => prepareProject(request(`${APP}import a.File\n${MAIN}`))),
+        ).toMatchObject([{ message: 'Unknown package a' }]);
         // The editor finds the same packages.
         const uri = pathToFileURL(file).href;
         const document = documentSnapshot(uri, 1, `${APP}import pf.File\n${MAIN}`);
@@ -586,11 +645,11 @@ test('packages are found on disk by their real directories', () => {
         // A real copy is a second package with the same id.
         rmSync(join(root, 'link'));
         cpSync(join(root, 'fs'), join(root, 'link'), { recursive: true });
-        expect(diagnose(() => checkProject(request()))).toMatchObject([
+        expect(diagnose(() => prepareProject(request()))).toMatchObject([
             { code: 'platform/duplicate-package', at: '../link' },
         ]);
         rmSync(join(root, 'link'), { recursive: true });
-        expect(diagnose(() => checkProject(request()))).toMatchObject([
+        expect(diagnose(() => prepareProject(request()))).toMatchObject([
             { code: 'platform/package-path', at: '../link' },
         ]);
     } finally {
@@ -598,36 +657,27 @@ test('packages are found on disk by their real directories', () => {
     }
 });
 
-test('the command line checks an application of a composite and refuses to build or run it', () => {
+test('`check` covers the adapter of a composite as it does any other', () => {
     const root = mkdtempSync(join(tmpdir(), 'laminar-composition-cli-'));
     const cli = (...args: string[]) =>
         spawnSync(process.execPath, [join(import.meta.dir, '../../cli/laminar.ts'), ...args], {
             encoding: 'utf8',
         });
     try {
-        writeTree(root, { ...shop('Shop, fs.File'), '/app/main.lm': APP + MAIN });
+        const uses = '    fs: "../fs" [File, Log, Path]';
+        const write = (operations: string[]) =>
+            writeTree(root, shop('Shop, fs.File', SHOP, uses, { operations }));
+        write(FS_OPERATIONS);
+        writeTree(root, { '/app/main.lm': APP + MAIN });
         const file = join(root, 'app/main.lm');
         expect(cli('check', file)).toMatchObject({ status: 0, stderr: '' });
-        const output = join(root, 'out');
-        for (const args of [
-            ['build', file, '--target', 'native', '-o', output],
-            ['emit', file, '--target', 'native', '-o', output],
-            ['run', file, '--target', 'native'],
-            ['test', file, '--target', 'native'],
-        ]) {
-            const { status, stderr } = cli(...args);
-            expect([args[0], status]).toEqual([args[0], 1]);
-            expect(stderr).toContain('platform/unsupported-composite');
-            expect(stderr).toContain('not supported yet');
-        }
-        expect(existsSync(output)).toBe(false);
-        writeFileSync(file, `${APP}fn main() { "no" }\n`);
-        expect(cli('check', file).status).toBe(1);
-        // A platform that uses no other is still checked down to its adapter's tables.
-        writeFileSync(file, `app { pf: platform "../net" }\n${MAIN}`);
-        const plain = cli('check', file);
-        expect(plain.status).toBe(1);
-        expect(plain.stderr).toContain('platform/operation-bindings');
+        write(FS_OPERATIONS.slice(1));
+        const { status, stderr } = cli('check', file);
+        expect(status).toBe(1);
+        expect(stderr).toContain('missing `local:fs/File.open`');
+        write(FS_OPERATIONS);
+        rmSync(join(root, 'shop/host.c'));
+        expect(cli('check', file).stderr).toContain('host.c');
     } finally {
         rmSync(root, { recursive: true, force: true });
     }

@@ -11,19 +11,28 @@ import {
 import { isCProfile, isDirectWasmProfile, isReferenceAbi } from '../boundary/types.ts';
 import type { BindingFileInput } from '../boundary/types.ts';
 import { fail, type LocalPlatform, type PlatformAdapter } from './manifest.ts';
+import { qualifiedName, type LoadedModule, type PlatformPackages } from './packages.ts';
+import { declaringPackage, decodeDefinitionIdentity } from '../frontend/identity.ts';
 import { nativeDefinition } from '../definition-names.ts';
 
-/** A hosted operation the platform package declares, with where it is written. */
+/** A hosted operation a platform package declares, with where it is written. */
 export type HostedOperation = {
     id: string;
+    /** The package that declares it, whichever platform is selected. */
     ownerId: string;
     signature: CheckedProgram['hostedDeclarations'][number]['type'];
     loc: { sourceId: string; span: { start: number; end: number } } | undefined;
 };
 
+function operationOwner(definition: string): string {
+    const owner = declaringPackage(decodeDefinitionIdentity(definition)?.sourceId);
+    if (owner === undefined) throw Error(`No platform package declares ${definition}`);
+    return owner;
+}
+
 /**
- * The hosted operations of a checked program, and their `Module.name` spellings (what an
- * adapter's `operations` table is keyed by).
+ * The hosted operations of a checked program, and the names an adapter's `operations` table is
+ * keyed by: `Module.name`, after the package's id if that is not the selected one (`qualifiedName`).
  */
 export function hostedOperations(
     checked: CheckedProgram,
@@ -44,9 +53,13 @@ export function hostedOperations(
                     if (id) {
                         hostedNames.set(
                             id,
-                            name.startsWith(`${unit.typeName}.`)
-                                ? name
-                                : `${unit.typeName}.${name}`,
+                            qualifiedName(
+                                operationOwner(id),
+                                name.startsWith(`${unit.typeName}.`)
+                                    ? name
+                                    : `${unit.typeName}.${name}`,
+                                platform.id,
+                            ),
                         );
                         hostedMarks.set(id, {
                             sourceId: unit.source.id,
@@ -60,7 +73,7 @@ export function hostedOperations(
     }
     const operations = checked.hostedDeclarations.map((entry) => ({
         id: entry.definition,
-        ownerId: platform.id,
+        ownerId: operationOwner(entry.definition),
         signature: entry.type,
         loc: hostedMarks.get(entry.definition),
     }));
@@ -73,7 +86,7 @@ export function hostedOperations(
  */
 export function runtimeAuthorityFor(input: {
     config: SourceUnit;
-    platform: LocalPlatform;
+    packages: PlatformPackages;
     adapter: PlatformAdapter;
     target: TargetConfig;
     checked: CheckedProgram;
@@ -81,10 +94,13 @@ export function runtimeAuthorityFor(input: {
     resolvedServices: ReadonlyMap<string, ServiceBindingInput>;
     slots: RuntimeAuthority['slots'];
 }): RuntimeAuthority {
-    const { config, platform, adapter, checked, operations, resolvedServices } = input;
+    const { config, adapter, checked, operations, resolvedServices } = input;
+    const { selected, all } = input.packages;
+    const dependencies = all.filter((one) => one !== selected).map((one) => one.id);
     return {
         schemaVersion: 1,
-        ownerId: platform.id,
+        ownerId: selected.id,
+        ...(dependencies.length ? { dependencies } : {}),
         slots: input.slots,
         operations: operations.map((op) => ({
             id: op.id,
@@ -97,7 +113,10 @@ export function runtimeAuthorityFor(input: {
             if (!declaration)
                 fail(config, 'runtime-services', `Missing checked runtime operation ${id}`);
             try {
-                const service = createServiceBinding(declaration, platform.id, binding);
+                const service = createServiceBinding(declaration, operationOwner(id), binding, [
+                    selected.id,
+                    ...dependencies,
+                ]);
                 requireImport(
                     nativeDefinition(service.behavior.name),
                     isCProfile(adapter.profile)
@@ -117,10 +136,36 @@ export function runtimeAuthorityFor(input: {
     };
 }
 
+/** What is wrong with a table that must bind each expected name once, or `undefined`. */
+function tableProblem(
+    table: Readonly<Record<string, string>>,
+    expected: readonly string[],
+): string | undefined {
+    const known = new Set(expected);
+    const list = (label: string, names: string[]) =>
+        names.length ? [`${label} ${names.map((name) => `\`${name}\``).join(', ')}`] : [];
+    const problems = [
+        ...list(
+            'missing',
+            expected.filter((name) => !Object.hasOwn(table, name) || !table[name]),
+        ),
+        ...list(
+            'unknown',
+            Object.keys(table).filter((name) => !known.has(name)),
+        ),
+        ...list(
+            'repeated',
+            expected.filter((name, i) => expected.indexOf(name) !== i),
+        ),
+    ];
+    return problems.length ? problems.join('; ') : undefined;
+}
+
 /**
  * The foreign operation and entry bindings: the entry wrappers resolved in the application
  * root, and, unless the caller supplied a bindings file, the selected adapter's symbol tables
- * as a parsed bindings file. Each hosted operation and each entry must be bound exactly once.
+ * as a parsed bindings file. Each hosted operation of the platform's own and listed modules, and
+ * each entry, must be bound exactly once.
  */
 export function deriveBindings(input: {
     root: SourceUnit;
@@ -162,24 +207,23 @@ export function deriveBindings(input: {
     let bindings = input.bindings;
     if (!bindings) {
         const symbols = adapter.operations ?? {};
-        if (
-            Object.keys(symbols).length !== foreignOperations.length ||
-            foreignOperations.some((op) => !symbols[hostedNames.get(op.id)!])
-        )
+        const wrongOperations = tableProblem(
+            symbols,
+            foreignOperations.map((op) => hostedNames.get(op.id)!),
+        );
+        if (wrongOperations)
             fail(
                 config,
                 'operation-bindings',
-                'Selected adapter must implement every hosted operation exactly once',
+                `Selected adapter must implement every hosted operation exactly once; ${wrongOperations}`,
             );
         const exported = adapter.exports ?? {};
-        if (
-            Object.keys(exported).length !== entryNames.length ||
-            entryNames.some((name) => !exported[name])
-        )
+        const wrongEntries = tableProblem(exported, entryNames);
+        if (wrongEntries)
             fail(
                 config,
                 'entry-bindings',
-                'Selected adapter must bind every entry wrapper exactly once',
+                `Selected adapter must bind every entry wrapper exactly once; ${wrongEntries}`,
             );
         bindings = {
             kind: 'parsed',
@@ -202,16 +246,16 @@ export function deriveBindings(input: {
 }
 
 /**
- * Canonical identities of the resources the package authorizes for the foreign boundary. This
- * comes only from declarations owned by this platform package, never from a path convention or
+ * Canonical identities of the resources the platform authorizes for the foreign boundary. This
+ * comes only from declarations in its own and its listed modules, never from a path convention or
  * an adapter symbol. Private resources count: a hosted signature may name one even when
  * application source cannot.
  */
 export function authorizedResources(
     checked: CheckedProgram,
-    packageSources: readonly SourceUnit[],
+    declared: readonly LoadedModule[],
 ): string[] {
-    const platformSourceIds = new Set(packageSources.map((source) => source.id));
+    const platformSourceIds = new Set(declared.map(({ source }) => source.id));
     const authorized = new Set<string>();
     for (const [unit, analysis] of checked.analyses) {
         if (!platformSourceIds.has(unit.source.id)) continue;

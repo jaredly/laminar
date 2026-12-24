@@ -7,16 +7,16 @@ import { platformModuleOptions, type PlatformModuleOptions } from './module-opti
 import { fail, failAt } from './manifest.ts';
 import type { ResolvedPlatformContract } from './contract.ts';
 import { headerItems } from './link.ts';
-import type { ModuleRef } from './packages.ts';
+import type { LoadedModule, ModuleRef } from './packages.ts';
 
 const refKey = ({ owner, name }: ModuleRef): string => `${owner.id}\0${name}`;
 
-/** The module graph a platform application is checked in, with the package's own sources. */
+/** The module graph a platform application is checked in, with the platform's modules. */
 export type PlatformGraph = {
     parts: PlatformModuleOptions;
     graph: GraphOptions;
-    /** The selected package's own module sources, parallel to its module inventory. */
-    extras: readonly SourceUnit[];
+    /** The selected package's own inventory, then every module its `uses` lists. */
+    declared: readonly LoadedModule[];
     /** Module name -> the compiler-only alias contract type names resolve through. */
     contractAliases: ReadonlyMap<string, string>;
 };
@@ -81,18 +81,20 @@ export function platformGraph(
             throw error;
         }
     };
-    const extras = modules.map((name) =>
-        loadOr(
+    const own = modules.map((name): LoadedModule => ({
+        owner: selected,
+        name,
+        source: loadOr(
             () => parts.loadModule({ owner: selected, name }, input.contract),
             (error) => fail(input.config, error.code, error.message),
         ),
-    );
-    const listed = new Map<string, SourceUnit>();
+    }));
+    const listed = new Map<string, LoadedModule>();
     for (const used of selected.uses.values())
         for (const { written, ...ref } of used.listed.values())
-            listed.set(
-                refKey(ref),
-                loadOr(
+            listed.set(refKey(ref), {
+                ...ref,
+                source: loadOr(
                     () => parts.loadModule(ref, input.contract, used),
                     (error) =>
                         failAt(
@@ -102,10 +104,11 @@ export function platformGraph(
                             error.message,
                         ),
                 ),
-            );
+            });
     // The complete own inventory and every listed module are loaded, imported or not. Private
     // ones are still invisible to source outside their package.
-    graph.additionalSources = [...extras, ...listed.values()];
+    const declared = [...own, ...listed.values()];
+    graph.additionalSources = declared.map(({ source }) => source);
     graph.validateHeaders = (source, found) => {
         if (source.id !== input.root.id || found.length !== 1 || found[0]?.type !== 'app-header')
             fail(source, 'header-context', 'Only the application root may select a platform');
@@ -116,8 +119,7 @@ export function platformGraph(
     let contractPrefix = 'PlatformContract';
     while (input.root.text.includes(contractPrefix)) contractPrefix += 'Internal';
     type RootImport = NonNullable<GraphOptions['rootImports']>[number];
-    const rootImports = extras.flatMap((source, i) => {
-        const name = modules[i]!;
+    const rootImports = own.flatMap(({ name, source }, i) => {
         const imports: RootImport[] = [{ source, alias: `${contractPrefix}${i}` }];
         if (bundled && platform.exposes.includes(name))
             imports.push({ source, alias: name, defaultImport: true });
@@ -131,8 +133,8 @@ export function platformGraph(
         if (ref.owner === selected) continue;
         const alias = `${contractPrefix}${contractAliases.size}`;
         contractAliases.set(name, alias);
-        rootImports.push({ source: listed.get(refKey(ref))!, alias });
+        rootImports.push({ source: listed.get(refKey(ref))!.source, alias });
     }
     graph.rootImports = rootImports;
-    return { parts, graph, extras, contractAliases };
+    return { parts, graph, declared, contractAliases };
 }

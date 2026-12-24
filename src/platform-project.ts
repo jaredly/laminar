@@ -48,13 +48,8 @@ import { parseSource, type Parse } from './parse.ts';
 import { generatedSourceFiles, writeGeneratedSources } from './platform-generated.ts';
 import { profileForTarget } from './platform-target.ts';
 import { loadPlatformConfig, selectPlatformAdapter } from './platform/manifest.ts';
-import {
-    analyzePlatformProject,
-    preparePlatformProject,
-    type PlatformCheckInput,
-} from './platform/prepare.ts';
+import { preparePlatformProject } from './platform/prepare.ts';
 import type { LoadPackage } from './platform/packages.ts';
-import { resolveSchemaRequirements } from './platform/schemas.ts';
 import { headerItems, linkApplication } from './platform/link.ts';
 import { freezePlatformSelection, type ResolvedPlatformSelection } from './runtime-services.ts';
 import { SourceRegistry, type SourceUnit } from './sources.ts';
@@ -322,71 +317,6 @@ export type PreparedPlatformProject = ReturnType<typeof preparePlatformProject> 
     fingerprints: readonly { id: string; fingerprint: string }[];
 };
 
-/** The compiler's input for an application of a local platform, and its link source. */
-function localProjectInput(
-    request: PlatformProjectRequest,
-    local: ReturnType<typeof readLocalPlatformApplication>,
-    sourceRoot: string | undefined,
-) {
-    const { contract, config, configured } = local;
-    const profile = profileForTarget(request.target);
-    // Adapter availability is decided here, before any target probing or tool invocation.
-    const adapter = selectPlatformAdapter(configured, config, profile, request.adapterId);
-    const { link, root, linkStart } = local.linkSource();
-    const input = {
-        root,
-        contract,
-        config,
-        host: request.moduleHost ?? createFilesystemModuleHost(),
-        loadPackage: packageLoader(),
-        profile,
-        adapterId: adapter.id,
-        sourceRoot,
-        ints: request.ints,
-        pure: request.pure,
-        typeErrors: request.typeErrors,
-        onTypeErrors: request.onTypeErrors,
-        session: request.session,
-        linkedModules: configured.link?.imports ?? [],
-        linkStart,
-    } satisfies PlatformCheckInput;
-    return { link, input };
-}
-
-/** What a request names, by canonical paths; `prepareProject` says why. */
-const requestSources = (request: PlatformProjectRequest) => ({
-    application: {
-        id: request.sourceId,
-        path: realpathSync(resolve(request.file)),
-        text: request.text,
-    } satisfies SourceUnit,
-    sourceRoot:
-        request.sourceRoot && existsSync(request.sourceRoot)
-            ? realpathSync(request.sourceRoot)
-            : request.sourceRoot,
-});
-
-/**
- * `check`: everything `prepareProject` refuses is refused here. The exception is an application
- * of a platform that uses other platforms, which cannot be prepared yet: its sources are checked
- * and requirements are checked, but its adapter's tables and assembly are not.
- */
-export function checkProject(request: PlatformProjectRequest): void {
-    const { application, sourceRoot } = requestSources(request);
-    const parse = request.session?.parse;
-    if (!usesDefaultPlatform(application.text, request.defaultPlatform, parse)) {
-        const local = readLocalPlatformApplication(application, undefined, parse);
-        if (headerItems(local.contract, parse).some((header) => header.type === 'uses-header')) {
-            const { input } = localProjectInput(request, local, sourceRoot);
-            const { checked, resolved } = analyzePlatformProject(input);
-            const { platform, requirementItems } = resolved;
-            resolveSchemaRequirements(checked, platform, requirementItems, input.contract);
-            return;
-        }
-    }
-    prepareProject(request);
-}
-
 /**
  * Check a platform application and everything it needs to assemble. The adapter is
  * selected before the target is resolved, so an unsupported selection fails before any tool runs.
@@ -394,7 +324,15 @@ export function checkProject(request: PlatformProjectRequest): void {
 export function prepareProject(request: PlatformProjectRequest): PreparedPlatformProject {
     // Canonical paths on both sides: module hosts report real paths, so symlinked checkouts or
     // temporary directories must not make the package look like it escapes its own root.
-    const { application, sourceRoot } = requestSources(request);
+    const application: SourceUnit = {
+        id: request.sourceId,
+        path: realpathSync(resolve(request.file)),
+        text: request.text,
+    };
+    const sourceRoot =
+        request.sourceRoot && existsSync(request.sourceRoot)
+            ? realpathSync(request.sourceRoot)
+            : request.sourceRoot;
     if (usesDefaultPlatform(application.text, request.defaultPlatform, request.session?.parse)) {
         // In-process runners use the same runtime-service inventory as the TS node adapter,
         // but do not assemble its host. Direct Wasm and linear validate imports when lowering.
@@ -422,34 +360,71 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
             prepared.linkStart,
         );
     }
-    const local = readLocalPlatformApplication(application, undefined, request.session?.parse);
-    const { packageRoot, contract, config, configured } = local;
-    const { link, input } = localProjectInput(request, local, sourceRoot);
-    const target = request.resolveTarget?.(input.profile) ?? resolveProfileTarget(input.profile);
-    const prepared = preparePlatformProject({ ...input, target });
-    const { root, linkStart } = input;
+    const { packageRoot, contract, config, configured, linkSource } = readLocalPlatformApplication(
+        application,
+        undefined,
+        request.session?.parse,
+    );
+    const profile = profileForTarget(request.target);
+    // Adapter availability is decided here, before any target probing or tool invocation.
+    const adapter = selectPlatformAdapter(configured, config, profile, request.adapterId);
+    const { link, root, linkStart } = linkSource();
+    const target = request.resolveTarget?.(profile) ?? resolveProfileTarget(profile);
+    const prepared = preparePlatformProject({
+        root,
+        contract,
+        config,
+        host: request.moduleHost ?? createFilesystemModuleHost(),
+        loadPackage: packageLoader(),
+        profile,
+        adapterId: adapter.id,
+        target,
+        sourceRoot,
+        ints: request.ints,
+        pure: request.pure,
+        typeErrors: request.typeErrors,
+        onTypeErrors: request.onTypeErrors,
+        session: request.session,
+        linkedModules: configured.link?.imports ?? [],
+        linkStart,
+    });
 
-    const moduleSources = (configured.modules ?? []).map((name) => [
-        name,
-        readText(join(packageRoot, `${name}.lm`), `module ${name}`),
-    ]);
+    // Another package counts in full, including the modules nothing lists. Its link source and
+    // host files are never used, so they do not count.
+    const dependencies = prepared.packages.all
+        .filter((one) => one !== prepared.packages.selected)
+        .map((one) => packageContents(one.root, one.contract!, one.config!, one.modules));
     return attachAssembly(
         prepared,
         root,
         packageRoot,
         {
-            contract: contract.text,
-            // Canonical parsed config, not raw text: reformatting platform.json must not
-            // invalidate the cache, but any recipe change must.
-            config: JSON.parse(config.text),
-            modules: moduleSources,
+            ...packageContents(packageRoot, contract, config, configured.modules ?? []),
             link,
+            ...(dependencies.length ? { dependencies } : {}),
         },
         request.writeGeneratedSources === false ? undefined : packageRoot,
         undefined,
         linkStart,
     );
 }
+
+/** What a package contributes to the build key. */
+const packageContents = (
+    root: string,
+    contract: SourceUnit,
+    config: SourceUnit,
+    modules: readonly string[],
+) => ({
+    contract: contract.text,
+    // Canonical parsed config, not raw text: reformatting platform.json must not
+    // invalidate the cache, but any recipe change must.
+    config: JSON.parse(config.text) as unknown,
+    modules: modules.map((name) => [
+        name,
+        readText(join(root, `${name}.lm`), `module ${name}`, config),
+    ]),
+});
 
 /** Filesystem-facing inputs shared by the CLI and editor platform check. */
 export type PlatformFiles = {
@@ -552,7 +527,7 @@ function attachAssembly(
     prepared: ReturnType<typeof preparePlatformProject>,
     root: SourceUnit,
     packageRoot: string,
-    packageContents: object,
+    contents: object,
     generatedSourceRoot?: string,
     materializer?: ReturnType<typeof diskInputMaterializer>,
     linkStart: number = root.text.length,
@@ -595,7 +570,7 @@ function attachAssembly(
     const fingerprints = [
         {
             id: 'platform-package',
-            fingerprint: stableHash(canonicalJson(packageContents)),
+            fingerprint: stableHash(canonicalJson(contents)),
         },
         {
             id: 'platform-runtime-services',

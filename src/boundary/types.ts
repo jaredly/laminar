@@ -449,8 +449,8 @@ export type WireShape =
     | { tag: 'string' }
     | { tag: 'bytes' }
     /**
-     * A platform-owned opaque handle. The host sees only a `uint64`-shaped scalar; Laminar
-     * source never names the representation.
+     * A platform-owned opaque handle; its owner is the package that declares it. The host sees
+     * only a `uint64`-shaped scalar; Laminar source never names the representation.
      */
     | { tag: 'resource'; ownerId: string; identity: string }
     | {

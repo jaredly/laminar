@@ -191,7 +191,7 @@ As built:
   in `checkProject`.
 - No existing test relied on the accidental alias of decision 6.
 
-### Phase 3: several owners in one build (complex)
+### Phase 3: several owners in one build (complex) — done
 
 - `hostedOperations` takes each operation's `ownerId` from its declaring source, and names it as in
   decision 10. `deriveBindings` covers the operations of the composite's own and listed modules, and its error lists the
@@ -210,6 +210,36 @@ As built:
   dependency, both `Log` modules, an error from each part, `lm_destroy`, and one runtime service declared by a
   dependency. One package also has a hosted module that the composite neither lists nor implements; listing it
   without an implementation must fail. Editing any dependency file must change the build key. A foreign owner must still be refused.
+
+As built:
+
+- Every owner comes from the identity of the declaration itself, through one helper (`declaringPackage` in
+  `src/frontend/identity.ts`). There is no separate path for composites. The boundary validator also refuses an
+  operation whose `ownerId` is not its declaring package, and an operation or resource of an unlisted module
+  never reaches it.
+- `qualifiedName` in `src/platform/packages.ts` spells the names of decision 10 for the `operations` table, the
+  `runtimeServices` table and every message. A binding error reads
+  ``Selected adapter must implement every hosted operation exactly once; missing `local:fs/File.open`; unknown `fs.Log.line` ``;
+  the one for entries has the same form.
+- `RuntimeAuthority.dependencies` holds the other packages and is absent when there are none, as is
+  `dependencies` in the `platform-package` fingerprint. So nothing changes for a platform that uses no other:
+  its generated files, bindings and build keys are as before. A dependency counts with its contract, its parsed
+  manifest and its whole module inventory, listed or not. Its host files and link source are never used and do
+  not count.
+- `platform/unsupported-composite` and `checkProject` are gone. `check` calls `prepareProject` again, so a
+  composite's tables, runtime services and assembly inputs are checked as any platform's are.
+- How a host file refers to a dependency's types. No name depends on which package declares a type, except in
+  the last case, so equal names in two packages do not collide:
+  - C: by the symbol the adapter gives the operation. `host_fs_open` has `lm_fs_open_outcome`, and an argument
+    of `host_fs_line` that needs a type has `lm_fs_line_arg0`. An error type has no name of its own; a host
+    writes `typedef __typeof__(((lm_fs_open_outcome *)0)->as.declared.error) fs_error;`.
+  - Go: the same by symbol, `LmFsOpenOutcome` and `LmFsLineArg0`.
+  - TypeScript, ABI 1 and 2: by symbol, `LmFsLineArg0`.
+  - TypeScript, ABI 3, which exports nominal types under their own names: `Entry` stays `Entry` while one
+    package declares it. When several do, each is named after its package, `Entry_local_fs` and
+    `Entry_local_net`. (Equal names within one package still get a fingerprint, as before.)
+- Go builds and runs the same composite as C and ts-node. Direct Wasm runs composites, but it carries no
+  resources on any platform and refuses one with `boundary/resource-abi`.
 
 ### Phase 4: real packages, playground and bundles (simple)
 

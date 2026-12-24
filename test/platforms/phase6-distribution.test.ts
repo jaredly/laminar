@@ -50,7 +50,6 @@ import {
     buildArtifact,
     emitArtifact,
     emitProject,
-    checkProject,
     prepareProject,
     runProject,
     type PlatformProjectRequest,
@@ -1094,7 +1093,7 @@ describe('commands', () => {
             target: 'ts',
             typeErrors: 'strict' as const,
         });
-        expect(() => checkProject(unbound)).toThrow('must implement every hosted operation');
+        expect(() => prepareProject(unbound)).toThrow('must implement every hosted operation');
         writeFileSync(manifest, original);
 
         // An edited installed file stops every command before it checks the application.

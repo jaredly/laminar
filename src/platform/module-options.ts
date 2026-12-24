@@ -1,6 +1,7 @@
 import { ModuleHostError, type ModuleHost } from '../modules.ts';
 import type { GraphOptions, PlatformAuthority } from '../check-options.ts';
 import type { Diagnostic } from '../diagnostics.ts';
+import { packageSourceId } from '../frontend/identity.ts';
 import { importFilename, normalizeModulePath } from '../module-path.ts';
 import type { SourceUnit } from '../sources.ts';
 import type { LocalPlatform } from './manifest.ts';
@@ -86,7 +87,7 @@ export function platformModuleOptions(
                 `Canonical import escapes package: ${written}`,
             );
         const loaded = owner
-            ? { ...found, id: `package/${encodeURIComponent(owner.id)}/${within(owner, found)}` }
+            ? { ...found, id: packageSourceId(owner.id, within(owner, found)) }
             : found;
         const known = owners.get(loaded.id);
         if (known !== undefined && known !== (owner ?? 'application'))
