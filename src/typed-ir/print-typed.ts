@@ -309,7 +309,11 @@ export function ltyped(program: TypedProgram): Node {
                         'backing',
                         place(i.backing),
                         'holds',
-                        tuple(i.holds.map(slot)),
+                        tuple(
+                            i.holds.map((h) =>
+                                h.unreached ? words('unreached', slot(h)) : slot(h),
+                            ),
+                        ),
                         'deferred',
                         block(i.cleanup),
                     );
