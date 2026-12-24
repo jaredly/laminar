@@ -3,39 +3,31 @@
 type opaque Seq(k, a) := List((k, a))
 impl Seq {
     derive eq
-
     /// The edits that `apply` understands. `Insert` puts an item after `after`, where `None`
     /// means first. `Move` takes an item out and puts it after `after`. `At` edits the item's value
     /// with the value's own `apply`.
     type Edit(k, a, e) := [
-        Insert(k, Option(k), a),
-        Remove(k),
-        Move(k, Option(k)),
-        At(k, e),
+        Insert(k, Option(k), a), Remove(k), Move(k, Option(k)), At(k, e)
     ]
-
     /// An empty sequence.
-    fn empty() { Seq.([]) }
-
+    fn empty() {Seq.([])}
     /// A sequence from `rows` in order. `None` if an id repeats.
     fromRows :: (List((k, a))) => Option(Seq(k, a))
-    fn fromRows(rows) { if distinct(rows) then Some(Seq.(rows)) else None }
-
+    fn fromRows(rows) {if distinct(rows) then Some(Seq.(rows)) else None}
     /// The items in order, as `(id, value)` pairs.
     rows :: (~Seq(k, a)) => List((k, a))
     fn rows(~seq) {
         let Seq.(found) = !seq
         found
     }
-
     /// Applies `edit` and returns its inverse. Returns `None`, and leaves `seq` unchanged, when the
     /// edit has nothing to change.
-    apply :: (Edit(k, a, e), mut ~Seq(k, a)) => Option(Edit(k, a, e)) where [e.apply : (e, mut ~a) => Option(e)]
+    apply :: (Edit(k, a, e), mut ~Seq(k, a)) => Option(Edit(k, a, e)) where [e.apply: (e, mut ~a) => Option(e)]
     fn apply(edit, mut ~seq) {
         match edit {
             Edit.Insert(id, after, value) -> {
                 let Seq.(rows) = !seq
-                if has(rows, id) then { None } else {
+                if has(rows, id) then {None} else {
                     match place(rows, after, id, value) {
                         None -> None
                         Some(next) -> {
@@ -77,7 +69,6 @@ impl Seq {
             }
         }
     }
-
     /// Whether `rows` holds `id`. Internal.
     has :: (List((k, a)), k) => Bool
     fn has(rows, id) {
@@ -86,7 +77,6 @@ impl Seq {
             [(key, _), ...rest] -> if key == id then true else has(rest, id)
         }
     }
-
     /// Whether no id repeats in `rows`. Internal.
     distinct :: (List((k, a))) => Bool
     fn distinct(rows) {
@@ -95,7 +85,6 @@ impl Seq {
             [(id, _), ...rest] -> not has(rest, id) && distinct(rest)
         }
     }
-
     /// `rows` with the item inserted after `after`, or `None` if `after` is not there. Internal.
     place :: (List((k, a)), Option(k), k, a) => Option(List((k, a)))
     fn place(rows, after, id, value) {
@@ -104,7 +93,7 @@ impl Seq {
             Some(target) -> match rows {
                 [] -> None
                 [(key, here), ...rest] -> {
-                    let below = if key == target then { place(rest, None, id, value) } else { place(rest, after, id, value) }
+                    let below = if key == target then {place(rest, None, id, value)} else {place(rest, after, id, value)}
                     match below {
                         Some(placed) -> Some([(key, here), ...placed])
                         None -> None
@@ -113,34 +102,36 @@ impl Seq {
             }
         }
     }
-
     /// An item removed from a sequence: the rows left, the id before it, and its value. Internal.
     type Taken(k, a) := {rows: List((k, a)), after: Option(k), value: a}
-
     /// The rows without `id`, the id before it (`None` for the first), and its value. Internal.
     take :: (List((k, a)), k, Option(k)) => Option(Taken(k, a))
     fn take(rows, id, after) {
         match rows {
             [] -> None
-            [(key, value), ...rest] -> if key == id then { Some(Taken.{rows: rest, after: after, value: value}) } else {
+            [(key, value), ...rest] -> if key == id then {
+                Some(Taken.{rows: rest, after: after, value: value})
+            } else {
                 match take(rest, id, Some(key)) {
                     None -> None
-                    Some(found) -> Some(Taken.{rows: [(key, value), ...found.rows], after: found.after, value: found.value})
+                    Some(found) -> Some(
+                        Taken.{
+                            rows: [(key, value), ...found.rows], after: found.after, value: found.value
+                        }
+                    )
                 }
             }
         }
     }
-
     /// Applies `edit` to the value with `id`, in place. `None` if there is no such item. Internal.
-    at :: (mut ~List((k, a)), k, e) => Option(e) where [e.apply : (e, mut ~a) => Option(e)]
+    at :: (mut ~List((k, a)), k, e) => Option(e) where [e.apply: (e, mut ~a) => Option(e)]
     fn at(mut ~rows, id, edit) {
         match ~rows {
             [] -> None
-            [(key, value), ...rest] -> if !key == id then { edit.apply(~value) } else { at(~rest, id, edit) }
+            [(key, value), ...rest] -> if !key == id then {edit.apply(~value)} else {at(~rest, id, edit)}
         }
     }
 }
-
 // Test items. `Item` is a value with its own `apply`: `Bump` adds to it, and refuses, leaving it
 // unchanged, when the result would be negative.
 type Item := Int
@@ -148,15 +139,14 @@ type Bump := Int
 impl Bump {
     fn apply(Bump.(by), mut ~item) {
         let Item.(n) = !item
-        if n + by < 0 then { None } else {
+        if n + by < 0 then {None} else {
             item := Item.(n + by)
             Some(Bump.(0 - by))
         }
     }
 }
-
 item :: (Int) => Item
-fn item(n) { Item.(n) }
+fn item(n) {Item.(n)}
 seqOf :: (List((Int, Item))) => mut Seq(Int, Item)
 fn seqOf(rows) {
     match Seq.fromRows(rows) {
@@ -164,9 +154,10 @@ fn seqOf(rows) {
         None -> panic("test rows repeat an id")
     }
 }
-
 // Applies `edit` to `before`, and checks the result, the inverse, and the inverse of the inverse.
-check :: (List((Int, Item)), List((Int, Item)), Seq.Edit(Int, Item, Bump)) => ()
+check :: (
+    List((Int, Item)), List((Int, Item)), Seq.Edit(Int, Item, Bump)
+) => ()
 fn check(before, after, edit) {
     let mut seq = seqOf(before)
     match Seq.apply(edit, ~seq) {
@@ -185,7 +176,6 @@ fn check(before, after, edit) {
         }
     }
 }
-
 // Applies `edit`, which must be refused, and checks that `rows` is unchanged.
 refuses :: (List((Int, Item)), Seq.Edit(Int, Item, Bump)) => ()
 fn refuses(rows, edit) {
@@ -193,110 +183,140 @@ fn refuses(rows, edit) {
     assertEqual(Seq.apply(edit, ~seq), None)
     assertEqual(Seq.rows(~seq), rows)
 }
-
 test "an empty sequence has no rows" {
     let mut seq = Seq.empty()
     assertEqual(Seq.rows(~seq), [])
 }
-
 test "fromRows keeps the order of its rows" {
     let mut seq = seqOf([(3, item(30)), (1, item(10)), (2, item(20))])
-    assertEqual(Seq.rows(~seq), [(3, item(30)), (1, item(10)), (2, item(20))])
+    assertEqual(
+        Seq.rows(~seq), [(3, item(30)), (1, item(10)), (2, item(20))]
+    )
 }
-
 test "fromRows refuses a repeated id" {
-    assertEqual(Seq.fromRows([(1, item(10)), (2, item(20)), (1, item(30))]), None)
+    assertEqual(
+        Seq.fromRows([(1, item(10)), (2, item(20)), (1, item(30))]), None
+    )
 }
-
 test "sequences compare by their rows" {
     assert(seqOf([(1, item(10))]) == seqOf([(1, item(10))]))
     assert(seqOf([(1, item(10))]) != seqOf([(1, item(11))]))
-    assert(seqOf([(1, item(10)), (2, item(20))]) != seqOf([(2, item(20)), (1, item(10))]))
+    assert(
+        seqOf([(1, item(10)), (2, item(20))]) != seqOf([(2, item(20)), (1, item(10))])
+    )
 }
-
 test "insert at the front" {
-    check([(1, item(10)), (2, item(20))], [(3, item(30)), (1, item(10)), (2, item(20))], Seq.Edit.Insert(3, None, item(30)))
+    check(
+        [(1, item(10)), (2, item(20))], [(3, item(30)), (1, item(10)), (2, item(20))], Seq.Edit.Insert(3, None, item(30))
+    )
 }
-
 test "insert in the middle" {
-    check([(1, item(10)), (2, item(20))], [(1, item(10)), (3, item(30)), (2, item(20))], Seq.Edit.Insert(3, Some(1), item(30)))
+    check(
+        [(1, item(10)), (2, item(20))], [(1, item(10)), (3, item(30)), (2, item(20))], Seq.Edit.Insert(3, Some(1), item(30))
+    )
 }
-
 test "insert at the end" {
-    check([(1, item(10)), (2, item(20))], [(1, item(10)), (2, item(20)), (3, item(30))], Seq.Edit.Insert(3, Some(2), item(30)))
+    check(
+        [(1, item(10)), (2, item(20))], [(1, item(10)), (2, item(20)), (3, item(30))], Seq.Edit.Insert(3, Some(2), item(30))
+    )
 }
-
 test "insert into an empty sequence" {
-    check([], [(1, item(10))], Seq.Edit.Insert(1, None, item(10)))
+    check(
+        [], [(1, item(10))], Seq.Edit.Insert(1, None, item(10))
+    )
 }
-
 test "remove the first item" {
-    check([(1, item(10)), (2, item(20)), (3, item(30))], [(2, item(20)), (3, item(30))], Seq.Edit.Remove(1))
+    check(
+        [(1, item(10)), (2, item(20)), (3, item(30))], [(2, item(20)), (3, item(30))], Seq.Edit.Remove(1)
+    )
 }
-
 test "remove the middle item" {
-    check([(1, item(10)), (2, item(20)), (3, item(30))], [(1, item(10)), (3, item(30))], Seq.Edit.Remove(2))
+    check(
+        [(1, item(10)), (2, item(20)), (3, item(30))], [(1, item(10)), (3, item(30))], Seq.Edit.Remove(2)
+    )
 }
-
 test "remove the last item" {
-    check([(1, item(10)), (2, item(20)), (3, item(30))], [(1, item(10)), (2, item(20))], Seq.Edit.Remove(3))
+    check(
+        [(1, item(10)), (2, item(20)), (3, item(30))], [(1, item(10)), (2, item(20))], Seq.Edit.Remove(3)
+    )
 }
-
-test "remove the only item" {
-    check([(1, item(10))], [], Seq.Edit.Remove(1))
-}
-
+test "remove the only item" {check([(1, item(10))], [], Seq.Edit.Remove(1))}
 test "move the first item to the end" {
-    check([(1, item(10)), (2, item(20)), (3, item(30))], [(2, item(20)), (3, item(30)), (1, item(10))], Seq.Edit.Move(1, Some(3)))
+    check(
+        [(1, item(10)), (2, item(20)), (3, item(30))], [(2, item(20)), (3, item(30)), (1, item(10))], Seq.Edit.Move(1, Some(3))
+    )
 }
-
 test "move the middle item to the front" {
-    check([(1, item(10)), (2, item(20)), (3, item(30))], [(2, item(20)), (1, item(10)), (3, item(30))], Seq.Edit.Move(2, None))
+    check(
+        [(1, item(10)), (2, item(20)), (3, item(30))], [(2, item(20)), (1, item(10)), (3, item(30))], Seq.Edit.Move(2, None)
+    )
 }
-
 test "move the last item after the first" {
-    check([(1, item(10)), (2, item(20)), (3, item(30))], [(1, item(10)), (3, item(30)), (2, item(20))], Seq.Edit.Move(3, Some(1)))
+    check(
+        [(1, item(10)), (2, item(20)), (3, item(30))], [(1, item(10)), (3, item(30)), (2, item(20))], Seq.Edit.Move(3, Some(1))
+    )
 }
-
 test "a move that changes nothing still returns its inverse" {
-    check([(1, item(10)), (2, item(20)), (3, item(30))], [(1, item(10)), (2, item(20)), (3, item(30))], Seq.Edit.Move(2, Some(1)))
-    check([(1, item(10)), (2, item(20)), (3, item(30))], [(1, item(10)), (2, item(20)), (3, item(30))], Seq.Edit.Move(1, None))
+    check(
+        [(1, item(10)), (2, item(20)), (3, item(30))], [(1, item(10)), (2, item(20)), (3, item(30))], Seq.Edit.Move(2, Some(1))
+    )
+    check(
+        [(1, item(10)), (2, item(20)), (3, item(30))], [(1, item(10)), (2, item(20)), (3, item(30))], Seq.Edit.Move(1, None)
+    )
 }
-
 test "at edits the first item" {
-    check([(1, item(10)), (2, item(20)), (3, item(30))], [(1, item(15)), (2, item(20)), (3, item(30))], Seq.Edit.At(1, Bump.(5)))
+    check(
+        [(1, item(10)), (2, item(20)), (3, item(30))], [(1, item(15)), (2, item(20)), (3, item(30))], Seq.Edit.At(1, Bump.(5))
+    )
 }
-
 test "at edits the middle item" {
-    check([(1, item(10)), (2, item(20)), (3, item(30))], [(1, item(10)), (2, item(25)), (3, item(30))], Seq.Edit.At(2, Bump.(5)))
+    check(
+        [(1, item(10)), (2, item(20)), (3, item(30))], [(1, item(10)), (2, item(25)), (3, item(30))], Seq.Edit.At(2, Bump.(5))
+    )
 }
-
 test "at edits the last item" {
-    check([(1, item(10)), (2, item(20)), (3, item(30))], [(1, item(10)), (2, item(20)), (3, item(35))], Seq.Edit.At(3, Bump.(5)))
+    check(
+        [(1, item(10)), (2, item(20)), (3, item(30))], [(1, item(10)), (2, item(20)), (3, item(35))], Seq.Edit.At(3, Bump.(5))
+    )
 }
-
 test "an unknown id is refused and leaves the sequence unchanged" {
     refuses([(1, item(10)), (2, item(20))], Seq.Edit.Remove(9))
-    refuses([(1, item(10)), (2, item(20))], Seq.Edit.Move(9, None))
-    refuses([(1, item(10)), (2, item(20))], Seq.Edit.At(9, Bump.(5)))
+    refuses(
+        [(1, item(10)), (2, item(20))], Seq.Edit.Move(9, None)
+    )
+    refuses(
+        [(1, item(10)), (2, item(20))], Seq.Edit.At(9, Bump.(5))
+    )
 }
-
 test "an unknown after is refused and leaves the sequence unchanged" {
-    refuses([(1, item(10)), (2, item(20))], Seq.Edit.Insert(3, Some(9), item(30)))
-    refuses([(1, item(10)), (2, item(20))], Seq.Edit.Move(1, Some(9)))
+    refuses(
+        [(1, item(10)), (2, item(20))], Seq.Edit.Insert(3, Some(9), item(30))
+    )
+    refuses(
+        [(1, item(10)), (2, item(20))], Seq.Edit.Move(1, Some(9))
+    )
 }
-
 test "a repeated id is refused and leaves the sequence unchanged" {
-    refuses([(1, item(10)), (2, item(20))], Seq.Edit.Insert(2, None, item(50)))
-    refuses([(1, item(10)), (2, item(20))], Seq.Edit.Insert(1, Some(2), item(50)))
+    refuses(
+        [(1, item(10)), (2, item(20))], Seq.Edit.Insert(2, None, item(50))
+    )
+    refuses(
+        [(1, item(10)), (2, item(20))], Seq.Edit.Insert(1, Some(2), item(50))
+    )
 }
-
 test "moving an item after itself is refused and leaves the sequence unchanged" {
-    refuses([(1, item(10)), (2, item(20)), (3, item(30))], Seq.Edit.Move(2, Some(2)))
+    refuses(
+        [(1, item(10)), (2, item(20)), (3, item(30))], Seq.Edit.Move(2, Some(2))
+    )
 }
-
 test "an inner edit that is refused leaves the sequence unchanged" {
-    refuses([(1, item(10)), (2, item(20)), (3, item(30))], Seq.Edit.At(1, Bump.(-11)))
-    refuses([(1, item(10)), (2, item(20)), (3, item(30))], Seq.Edit.At(2, Bump.(-25)))
-    refuses([(1, item(10)), (2, item(20)), (3, item(30))], Seq.Edit.At(3, Bump.(-31)))
+    refuses(
+        [(1, item(10)), (2, item(20)), (3, item(30))], Seq.Edit.At(1, Bump.(-11))
+    )
+    refuses(
+        [(1, item(10)), (2, item(20)), (3, item(30))], Seq.Edit.At(2, Bump.(-25))
+    )
+    refuses(
+        [(1, item(10)), (2, item(20)), (3, item(30))], Seq.Edit.At(3, Bump.(-31))
+    )
 }
