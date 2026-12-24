@@ -16,7 +16,7 @@
 //   5. rejection     the lens shapes that stay unsupported, ABI 1/2 unchanged
 //   6. typecheck     host code against the declarations
 //   7. functions     closures, view handlers, host functions, `once`, opaque carriers, tasks
-//                    (phase 3 of docs/plans/ts-boundary-functions-plan.md)
+//                    (phase 3 of docs/done/ts-boundary-functions-plan.md)
 import { afterAll, describe, expect, it } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

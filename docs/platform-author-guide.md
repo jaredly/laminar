@@ -916,7 +916,8 @@ type, no language syntax and no session primitive.
   host reads and narrows it directly and `tsc` checks the access: `step.status`, `model.items[0].nextId`,
   `if (node.tag === 'Column') ... node.items[0]`. Distinct nominals stay distinct types even when their layout is
   the same. A declared opaque type is only `LmOpaque<"Name">`: it is carried and passed back, never inspected, and no
-  field, constructor or `values.host` entry is published for it.
+  field, constructor or `values.host` entry is published for it. An opaque type may contain functions: the host
+  carries it without looking inside, and functions put into it and taken back out work.
 - **Optional helpers**, never required: `Name.of` / `Name.fields` for a record, `Name.Case(...)` constructors and
   `Name__is.Case` guards for a union, `LmList.nil/cons/isNil/isCons/iterate/toArray/fromArray` (a list is never turned
   into an array unless you ask), and `values.vector`. A name is the type's source name; two instantiations of one
@@ -960,7 +961,7 @@ contract:
 - A fatal host exception, a trap and an undeclared failure keep today's behavior: no snapshot, rollback or new
   poisoning. The entry guard still resets and the next entry runs.
 - The entry overlap guard is kept: a hosted operation that calls back into an entry of the same instance gets a
-  `LifecycleError`.
+  `LifecycleError`. A direct call to a function value skips that guard; see Functions below.
 
 ### One program, built once: `createProgram`
 
@@ -985,7 +986,8 @@ state = step.state;                              // handed back unchanged on the
 missing operation fails at creation, not at the first call). Two instances of one imported module are independent:
 each has its own operations and guard, and no module-cache busting is needed. Plain data is not tied to an instance,
 so either program takes the very object; closures, resources and borrowed places are bound to their runtime and must
-stay with the instance that made them. An ABI 3 platform needs no operations module in its manifest (a file that is
+stay with the instance that made them; a function made by the instance follows the same rule and the host may
+keep it for as long as the instance lives. An ABI 3 platform needs no operations module in its manifest (a file that is
 named is still staged and typechecked, never imported by the program); `LmHostOperations` types the object the
 authored host entry supplies. If an operation needs the instance's `values` (for example to build a vector), it reads
 them lazily from the instance at call time, so there is still no program/host import cycle.
@@ -1002,7 +1004,9 @@ hosted operation), and the generated declarations repeat the mode on each parame
 | `=> mut Bag` owned result | The host is its sole owner |
 | `(mut ~Pt) => ()` borrowed argument | Lend a place, then end it. See below |
 | `(mut ~Canvas)` borrowed resource | The bare `bigint` handle, call-scoped, exactly as under ABI 2 |
-| `own ~x` owned lens, `=> ~T` lens result, a read-only `~T` argument, function values, open generics, dependency rows | Still rejected with a `boundary/*` code that names the alternative |
+| a function type, as a parameter, result or nested in data | An ordinary typed JavaScript function; see Functions below |
+| `own ~x` owned lens, `=> ~T` lens result, a read-only `~T` argument, open generics, dependency rows | Still rejected with a `boundary/*` code that names the alternative |
+| a `linear`, throwing or open-effect-row function, or a function with a dependency row | Still rejected with `boundary/function-linear`, `boundary/function-throws`, `boundary/function-effects` or `boundary/unsupported-needs`; see Functions below |
 
 A borrowed non-resource argument (`mut ~T`, `T` with equal read and write types and a replaceable place) is a
 call-scoped place of storage. The host lends one with `values.borrow(value)`, which holds the very value (no copy),
@@ -1032,6 +1036,50 @@ program's `catch` by reference. A hosted operation that declares checked cases a
 is an `invalid-value` trap (ABI 1 and 2 fall through to a plain `TypeError`). An exported wrapper that can throw is
 `boundary/wrapper-throws`: program-level failures travel as ordinary result data (tea-ui's `Step.status`).
 
+### Functions
+
+A function crosses ABI 3 as itself: no handle, wrapper, token or registry. Its declared type is an ordinary
+TypeScript function type over the runtime types above, and passing one costs nothing. Functions cross in both
+directions and in any position: parameters, results, records, unions, lists, tuples, vectors and nested inside
+other function types. A function the host supplies is trusted to match its Laminar type, as a hosted operation
+is, and the host may keep a function for as long as the program instance lives. A view type holding its handlers
+looks like this:
+
+```laminar
+type View(s) := [Text(String), Column(List(View(s))), Button(String, (mut ~s) ={![]}> ())]
+```
+
+```ts
+const place = program.values.borrow(model);
+handler(place);                              // the function held by the Button
+model = program.values.finish(place);
+```
+
+Generated spellings: unit positions print as `null`; a `mut ~T` parameter prints as `LmBorrow<T>` (the
+call-scoped borrow above); and a `once` function prints as `LmOnce<F>`, an alias of `F` that documents the
+rule that it may be called at most once or dropped. Reusable and `once` functions cross; a debug build traps a
+second call to a `once` closure. `linear` functions stay rejected with `boundary/function-linear`. `LmOnce<F>`
+is emitted only when a boundary uses a `once` function, and boundaries without functions generate byte-identical
+declarations. A declared opaque type may contain functions: the host carries it without looking inside, and
+functions put into it and taken back out work.
+
+As everywhere on ABI 3, nothing is checked at run time; the generated types and these rules state the contract:
+
+- **Direct calls skip the entry guard.** Call a function either from inside a hosted operation or when no entry
+  is running, and never start an entry from inside a function call. The guard still rejects a hosted operation
+  that calls back into an entry of the same instance.
+- **Programs that use tasks or channels are rejected** with `boundary/suspending` at the function type, because
+  their functions compile to generators and cannot be called directly.
+- **Functions that can throw checked errors are rejected** with `boundary/function-throws`; return the failure
+  as data.
+- **Effect rows must be closed and visible.** A function parameter must state its effects (`={![]}>` for
+  none); an open row (`={}>`) is rejected with `boundary/function-effects`. A returned function may leave
+  effects to inference. A hosted operation receiving a function must declare that function's effects among its
+  own, or it is rejected with `boundary/hidden-effects`. Dependency rows (`boundary/unsupported-needs`) and
+  unresolved type variables (`boundary/unresolved-parameter`) are rejected as elsewhere at the boundary.
+- **Only ABI 3 changes.** ABI 1 and 2, C, Go and Wasm still reject a function type with
+  `boundary/function-field`.
+
 ### Independent of schemas
 
 Reference passing does not need a derived schema, a codec or a storage declaration. The `retained-values` example's
@@ -1048,8 +1096,10 @@ profile fails with `boundary/unsupported-abi` at validation and `abi-version` at
 profile. Reference ABIs for C, Go and Wasm would need their own backend work (their values are not JS objects, and a
 host cannot hold them without a lifetime manager); it is possible follow-up work, and nothing here implies that it is planned or that parity exists.
 Also unchanged and still rejected: `Char`, owned lenses and escaping lens results (the draft
-[return-borrow plan](plans/return-borrow-annotations-plan.md) is not implemented), function values and closures,
-unresolved generics and dependency rows. `Option(t)` crosses on the TypeScript profiles only, as before.
+[return-borrow plan](plans/return-borrow-annotations-plan.md) is not implemented), `linear` functions and
+functions that can throw checked errors or leave an open effect row (see [Functions](#functions) above),
+unresolved generics and dependency rows, and a program that uses tasks or channels when its boundary holds a
+function (`boundary/suspending`). `Option(t)` crosses on the TypeScript profiles only, as before.
 
 ### Migrating an ABI 1/2 TypeScript adapter
 

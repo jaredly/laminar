@@ -1,4 +1,4 @@
-// Phase 2 of docs/plans/ts-boundary-functions-plan.md: the generated TypeScript declarations for
+// Phase 2 of docs/done/ts-boundary-functions-plan.md: the generated TypeScript declarations for
 // function types on the reference interface (ABI 3). Validation and planning produce a `fn` type
 // plan; the bindings module prints it as an ordinary TypeScript function type, `LmOnce<F>` for
 // `once`, `LmBorrow<T>` for `mut ~T` and `null` for unit. Boundaries without functions must emit

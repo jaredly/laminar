@@ -155,7 +155,7 @@ model = program.values.finish(place);
 This ran correctly in ordinary and optimized builds, on a copy of `tea-ui` with two embedded counters and a
 "swap" button. To get past the check, the test hid the view inside a `type opaque`, which the by-reference
 interface (ABI 3) carries without looking inside. The
-[plan for functions across the TypeScript boundary](../plans/ts-boundary-functions-plan.md) removes the need
+[plan for functions across the TypeScript boundary](../done/ts-boundary-functions-plan.md) removes the need
 for that trick by admitting function types and generating proper TypeScript types for them.
 
 The host loop is then: render the view, and on an event borrow the model, call the handler, finish the borrow
@@ -236,7 +236,7 @@ Validation errors can live in the model.
    this way, UI or not.
 2. **Add list helpers** (simple): `map`, `filter`, `append`, and an "update the matching item" that lends a lens.
 3. **Let functions cross the TypeScript boundary**, following
-   [the plan](../plans/ts-boundary-functions-plan.md).
+   [the plan](../done/ts-boundary-functions-plan.md).
 4. **Build a `View(s)` platform next to `tea-ui`** (complex): keys, attributes, text input, `focus` and
    `embed`, with the host calling handlers directly. Leave out async and rejection.
 5. **Port the notebook to it** (complex). Its old browser checks for focus, caret, composition and row

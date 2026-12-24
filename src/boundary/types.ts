@@ -501,7 +501,7 @@ export type WireShape =
      */
     | { tag: 'opaque'; nominalId: string }
     /**
-     * A function, which crosses as itself (docs/plans/ts-boundary-functions-plan.md). The shape is
+     * A function, which crosses as itself (docs/done/ts-boundary-functions-plan.md). The shape is
      * its whole calling convention: it throws nothing, needs nothing and is never `linear`, because
      * validation refuses those before a node exists.
      */

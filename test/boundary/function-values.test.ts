@@ -1,4 +1,4 @@
-// Phases 1 and 2 of docs/plans/ts-boundary-functions-plan.md: function types on the reference
+// Phases 1 and 2 of docs/done/ts-boundary-functions-plan.md: function types on the reference
 // interface (ABI 3). Validation and fingerprints only: generated declarations are covered in
 // test/boundary/function-bindings.test.ts and running programs are phase 3.
 //

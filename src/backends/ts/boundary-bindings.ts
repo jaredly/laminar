@@ -121,7 +121,7 @@ export function generateTsBindings(plan: TsBoundaryOptions): string | undefined 
 // ---------------------------------------------------------------------------------------------
 
 /**
- * Decisions 3 to 5 of docs/plans/ts-boundary-functions-plan.md (keeping functions, `once`
+ * Decisions 3 to 5 of docs/done/ts-boundary-functions-plan.md (keeping functions, `once`
  * functions and direct calls), included only when the boundary carries a function type so that a
  * boundary without one generates byte-identical declarations.
  */

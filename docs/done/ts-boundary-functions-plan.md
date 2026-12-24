@@ -1,6 +1,6 @@
 # Functions across the TypeScript boundary
 
-Status: phases 1 to 3 complete; phase 4 not started. Written 2026-12-24 against `d03808b0`.
+Status: complete (phases 1 to 4). Written 2026-12-24 against `d03808b0`.
 
 ## Goal
 
@@ -36,7 +36,7 @@ So the work is in admitting, describing and testing these types, not in a new ca
 
 ## Relation to the existing plan
 
-[Function values across the platform boundary](boundary-function-values-plan.md) proposes callback handles
+[Function values across the platform boundary](../plans/boundary-function-values-plan.md) proposes callback handles
 with a registry, generation-tagged tokens and call counting on every profile. This plan replaces it **for the
 TypeScript profiles**. C and Go still need an answer for how a host calls a closure and keeps its captures
 alive, so that plan stays open for them.
@@ -190,13 +190,17 @@ Update the existing tests that expect `boundary/function-field` for ABI 3, keepi
   `retained-values-baseline`, and the ABI 1/2 cases of `function-values`) are ABI 1 or unchanged ABI 1/2
   checks; no ABI 3 expectation of `boundary/function-field` remained after phase 2.
 
-### Phase 4: document it (simple)
+### Phase 4: document it (simple) — complete
 
 - Update the ABI 3 table and the "still rejected" lists in the
   [platform author guide](../platform-author-guide.md#passing-values-by-reference-on-typescript-abi-3), with the
   borrow, call and finish example.
 - Say there that an opaque type may contain functions.
 - Narrow the older plan and its [roadmap](../roadmap.md) entry to C and Go.
+
+**As built:** the guide's ABI 3 section now has a "Functions" subsection covering decisions 1 to 9, the
+ownership table and availability list are updated, and opaque types containing functions are described. The
+older plan and its roadmap entry are scoped to C and Go, and this plan is archived in `docs/done/`.
 
 ## Test commands
 

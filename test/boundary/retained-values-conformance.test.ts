@@ -351,7 +351,7 @@ describe('ABI 1 and 2 products keep their module exports and static host import'
 });
 
 // ---------------------------------------------------------------------------------------------
-// 5. Functions across the reference interface (phase 3 of ts-boundary-functions-plan.md)
+// 5. Functions across the reference interface (phase 3 of docs/done/ts-boundary-functions-plan.md)
 // ---------------------------------------------------------------------------------------------
 
 const FUNCTION_ENTRIES = [

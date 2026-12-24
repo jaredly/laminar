@@ -695,7 +695,7 @@ function resolveValue(
 }
 
 /**
- * Resolve a function type (decisions 4 and 6 to 8 of docs/plans/ts-boundary-functions-plan.md). The
+ * Resolve a function type (decisions 4 and 6 to 8 of docs/done/ts-boundary-functions-plan.md). The
  * host calls it, or the program calls one the host wrote, with nothing in between: so its type
  * must say everything a call does, and every position follows the rules an exported entry's do.
  * Each independent problem is reported.
