@@ -1,0 +1,181 @@
+# Borrow shared parameters
+
+Status: proposed, 2026-12-24. Nothing here is implemented. It covers item 7, "Move at last use", of the
+[performance review](../spikes/performance-architecture-review.md) and the rest of blocker 3 in the
+[self-hosting research](../spikes/self-hosting.md).
+
+## Outcome
+
+Passing, matching and returning immutable values stops costing a reference count per step in C, and a
+deep copy per step in direct Wasm. No source changes are needed. Go and TypeScript output keeps its behavior.
+
+Done when:
+
+- `docs/spikes/self-hosting/hm.lm` takes at most 0.8× its time before this plan in C;
+- `list.lm` builds and sums 200,000 elements in an 8 MB stack;
+- building a list with an accumulator in direct Wasm uses memory in proportion to its length.
+
+## Today
+
+A plain parameter is shared: immutable, and readable any number of times. The caller nevertheless gives
+the callee a reference of its own. For
+
+```lm
+fn look(xs: List(Int)) { match xs {
+    [] -> 0
+    [x, ...t] -> x + look(t)
+} }
+```
+
+the optimized IR is, in outline:
+
+```text
+fn look($p0) {
+    %1 = copy-read $p0            // add a reference in C, clone in Wasm
+    %2 = case %1 { cons($p1, $p2) -> {
+        %6 = copy-read $p2        // and again, for the call
+        %7 = call look(%6)
+        ... cleanup { drop $p1, drop $p2 }
+    } }
+    cleanup { drop $p0 }
+}
+```
+
+So each step adds and drops several references, copies the matched cell's fields out of its box, and
+leaves work after the call, which keeps it from becoming a loop.
+
+`mut` parameters are moved and `~` parameters are pointers. Neither has this cost, and neither changes.
+
+### What it is worth
+
+Hand-edited C for `hm.lm`, giving the same digest and freeing everything it allocated:
+
+| Per iteration | Before the block pool | With a prototype of the pool |
+| --- | ---: | ---: |
+| Generated code | 28 ms | 14 ms |
+| Shared parameters borrowed, fields read in place, some last uses moved | 26 ms | 10 ms |
+
+The gain is about a quarter now that allocation is cheaper. The parts were not measured separately.
+
+Rewriting `hm.lm` with `~` parameters is not a substitute. The best version ran 26% fewer instructions, but took
+about 12% longer. I did not find out why.
+
+## Design decisions
+
+- **The types decide.** Every parameter whose mode is `shared` is borrowed. No analysis is needed for
+  correctness: a function that stores, returns or captures one adds a reference at that point. Nothing can
+  write to the value, and the caller keeps it alive until the call returns or throws.
+- **One convention for every Laminar function.** The mode is part of a function's type, so calls through
+  function values, closures and evidence use the same rule as direct calls.
+- **The caller ends temporaries.** A fresh value passed to a shared parameter is dropped by the caller after
+  the call, and by the call's `unwind` steps if it throws. `discard` already expresses that.
+- **Say it in the IR.** Add `borrow-read` to the optimized IR: the value in a place, without a reference of its
+  own. Backends lower it to the place itself. `copy-read` keeps its meaning. Hiding the rule in the C
+  backend would be less work, but the verifier could not check it and Wasm could not share it.
+- **Handing over is an optimization, for direct calls only.** See phase 4. When unsure, borrow.
+- **Natives keep taking ownership** at first. Their wrappers are written that way, and few are hot.
+- **Values may live longer.** Today a callee can free a list as it walks it, if it holds the only reference.
+  When borrowed, the whole list lives until the call returns. Phase 4 restores this where it matters most.
+
+### Effect on owned box reuse
+
+[Owned box reuse](owned-box-reuse.md) rewrites a box in place when a consuming match holds its only
+reference. Its example, `fn incr(xs)`, takes a shared parameter, so phase 2 alone would mean it is never
+unique. Phase 4 must hand over parameters that a match takes apart to rebuild. Land phase 4 before that
+plan, and add its `incr` example to phase 4's tests.
+
+## Rules for `borrow-read`
+
+The verifier enforces these on the optimized IR, and again on the concrete IR:
+
+1. The place must be a shared binding: a parameter, a local, a capture, or a binding made by a borrowed match.
+2. The place may not be moved, dropped or assigned while the borrowed value can still be used.
+3. The value may be a `case` subject, an argument at a shared position, or the operand of a read. It may not be
+   constructed into a value, returned, thrown, captured or put in a `mut` place. Those need `copy-read`.
+4. A `case` on a borrowed value binds borrowed places. Their blocks do not drop them.
+5. A shared parameter's place is never dropped by its function.
+
+## Phases
+
+### Phase 1: read in place when matching (complex)
+
+- Add `borrow-read` to the typed IR's instruction set, its printers, walkers and verifier, and to
+  `src/eval-typed.ts`, which must treat it as a plain read.
+- In `src/optimized-ir/`, turn the `copy-read` that feeds a `case` into a `borrow-read`, and remove the arm's
+  drops of what it binds. Leave it alone if an arm assigns or moves out of a binding.
+- In C, bind the arm's places to the fields inside the box, in place of the `unique_context` copy in
+  `bind` (`src/backends/c/lower/projections.ts`). In Wasm, load them without `clone`.
+- Go and TypeScript lower `borrow-read` as they do `copy-read`.
+
+Exit: `look` above has one `retain` per step in C, for its call. Results match the reference on the shared
+corpus with the sanitizers on.
+
+### Phase 2: borrow shared parameters (complex)
+
+- Remove `drop-place` for shared parameters from function cleanups and unwinds, and pass `borrow-read` values
+  at shared positions.
+- Drop temporaries in the caller, after the call and in its `unwind`. Cover an owned value given to a shared
+  parameter, which is a temporary too.
+- Mark the convention on `ConcreteABI` parameters, so that `verify-concrete.ts` can compare caller, callee and
+  wrapper. Bump the ABI and cache versions.
+- Adapt everything that calls a Laminar function or is called as one: native and host wrappers, closure
+  entries, evidence, task spawns, platform entries (`boundary-marshal.ts`) and C library exports
+  (`exports.ts`). An export still takes ownership from C, so its wrapper drops after the call.
+
+All of this has to land together, since a mixed convention leaks or frees twice.
+
+Exit: `look` has no retain or release in C and compiles without cleanup after the call. The boundary
+conformance tests pass with the block pool both off and on.
+
+### Phase 3: move at last use (complex)
+
+- When a `copy-read` of a whole, owned, uncaptured local is its last use on every path, make it a `move` and
+  remove the later drop. Start from the backward liveness in `src/optimized-ir/permissions.ts`.
+- Do straight-line code and `case` arms first, then calls that may throw: the `unwind` of any call after the
+  move must no longer drop the place.
+- Leave places with an open loan alone.
+
+Exit: in `hm.lm`, `Ty.Fn(tx, r)` takes `tx` without a retain. Disposal counts match the reference.
+
+### Phase 4: hand over parameters that are kept (complex)
+
+- For each function, mark a shared parameter `handed` if every path stores or returns it, or if a match takes it
+  apart to rebuild the same type. Solve recursive groups to a fixed point, starting from borrowed.
+- Direct calls to it pass a reference. The callee drops or moves it, as `mut` parameters do now.
+- Function values keep the borrowed convention, through a wrapper that adds the reference.
+
+This is what turns `build(n - 1, [n, ...acc])` into a loop: with a borrowed `acc`, the caller would have to
+drop the new list after the call.
+
+Exit: `list.lm` runs in the default stack, and `build` compiles to a loop in C with no retain.
+
+### Phase 5: measure and document (simple)
+
+- Run `docs/spikes/self-hosting/measure.py` and the `avl-tree`, `hash-map` and `mergesort` benchmarks in C before
+  and after. Measure peak memory too, because values may live longer.
+- Run the Wasm list-building sizes from the performance review (250 to 2,000 elements).
+- Update the self-tail-call section of [compiler.md](../done/compiler.md), the self-hosting research and the
+  performance review.
+
+## Tests
+
+- **Counts, not timings.** Assert retains, releases and live blocks for small programs. The
+  [allocation counters plan](allocation-counters-plan.md), phase 1, provides these and should land first.
+- **Under the sanitizers,** in `test/`, for C, with the reference as the expected result:
+  - a parameter returned, stored in two values, or captured by a closure that outlives the call;
+  - a temporary argument, and an owned one, to a call that returns and to one that throws;
+  - a throw between a value's last use and the end of its scope;
+  - the same value passed twice to one call;
+  - calls through a closure, a method, evidence and a hosted operation.
+- **Forged IR.** The verifier rejects a borrowed value that is returned, stored, or used after its place is
+  dropped, and a caller and callee that disagree about a parameter.
+- **Random programs.** Run the differential tests in `test/extended` for C and Wasm.
+
+## Risks
+
+- **Phase 2 is large.** Every wrapper must agree at once. Count the affected call sites before starting, and split off
+  any wrapper kind that can switch to an adapter first.
+- **Memory use can rise** between phases 2 and 4, as described above.
+- **Code that observes disposal.** The reference evaluator checks disposal counts. Where an order change is
+  visible only in debug facts, update the expected facts. If a program's own output could change, stop and
+  reconsider.

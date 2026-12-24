@@ -3,6 +3,7 @@
 Status: research and recommendation (not an implementation plan)
 Date: 2026-12-24
 Update (2026-12-24): blocker 1, quadratic C emission, is fixed. Its section describes the state before.
+The C runtime now has a block pool, and the performance section has new times.
 Base: `main` at `94bf3e7`. Intel Xeon 2.1 GHz, 4 cores, Linux; Bun 1.4.5, clang 18.1.3.
 
 Should the Laminar compiler be written in Laminar? The goal is a safer and faster compiler. This looks
@@ -16,8 +17,8 @@ the result.**
 
 - **Laminar can already express compiler code.** A byte lexer, a unification-based type inferencer and a
   generic hash map all pass strict checking.
-- **A port today would not be clearly faster.** Compiled to C, the lexer takes 0.4× as long as the same program
-  handwritten in TypeScript and run on Bun, but the type inferencer takes 3.3× as long.
+- **A port today would not be clearly faster.** Compiled to C, the lexer takes half as long as the same program
+  handwritten in TypeScript and run on Bun, but the type inferencer takes twice as long.
 - **The compiler is still too slow to build it.** Emitting C for 1,380 lines takes about 10 seconds. It took over
   100 before the fix to blocker 1.
 - **The safety gain is real but partial.** Laminar would rule out several kinds of bug the compiler has
@@ -35,8 +36,8 @@ Times are per iteration, from the difference between a short and a long run, so 
 
 | Program | TypeScript on Bun | Laminar → C | Laminar → Go |
 | --- | ---: | ---: | ---: |
-| Lex 2.2 MB and intern identifiers | 30 ms | 12 ms (0.4×) | 142 ms (4.8×) |
-| Build an AST and infer its types | 8.8 ms | 29 ms (3.3×) | 24 ms (2.8×) |
+| Lex 2.2 MB and intern identifiers | 29 ms | 15 ms (0.5×) | 169 ms (5.8×) |
+| Build an AST and infer its types | 7.4 ms | 15 ms (2.0×) | 18 ms (2.4×) |
 
 The lexer took 65 ms in C until its main loop compiled to a loop (blocker 3). It works on bytes and integers, where C does
 well. The type inferencer builds and walks trees, which is closer to most of a compiler.
@@ -45,12 +46,16 @@ The TypeScript versions are small and suit a JIT well. The real compiler, with m
 of `Map`, is probably further from its best, so a port may compare better than this. That is a guess until
 a real component is ported.
 
-Where the C time goes in the type inferencer, from an earlier run in which it took 25 ms:
+An earlier version of this document said that allocation was not the main cost in the type inferencer. That was
+wrong. It rested on swapping `malloc` for a pool with `LD_PRELOAD`, which missed what Laminar itself did for
+each value in a platform program: a 32-byte header and a linked list of everything allocated.
 
-- **Allocation is not the main cost.** `malloc` and `free` are about 30% of instructions, but replacing them
-  with a simple pool allocator only improved 25 to 21 ms. Never freeing at all gave 23 ms.
-- **Much of the rest is in the generated functions**, including reference-count updates, drops and error checks after
-  calls. Moving values at their last use (item 7 of the performance review) targets part of this.
+- **Allocation was the largest cost.** The C runtime now keeps small blocks in a pool on each instance
+  (`src/backends/c/pool.ts`), with an 8-byte header. That took the type inferencer from 27 to 15 ms.
+- **Reference counting is the next one.** Immutable parameters are counted at every call, though the caller
+  keeps them alive anyway. In hand-edited C, borrowing them instead took a prototype with a pool from 14 to 10 ms.
+  See the [plan](../plans/borrowed-shared-parameters-plan.md).
+- **Rewriting the program with `~` parameters does not help.** It was slightly slower.
 
 Two gains do not depend on generated code quality:
 
@@ -224,7 +229,7 @@ Each step is useful if the work stops there. Only the last one commits to replac
 | Step | Work | Difficulty | Continue when |
 | --- | --- | --- | --- |
 | 1 | **Done.** Fix the `graphKey` hashing and add a test that compile work grows linearly | simple | 1,380 lines emit in about 11 s, and doubling the program doubles the time |
-| 2 | **Partly done.** Finish C loops (done); move values at last use | complex | `list.lm` also runs in the default stack |
+| 2 | **Partly done.** Finish C loops (done); [borrow shared parameters and move values at last use](../plans/borrowed-shared-parameters-plan.md) | complex | `list.lm` also runs in the default stack |
 | 3 | Reuse lowering and C output for unchanged modules | complex | A one-module edit to 1,380 lines rebuilds in under 5 s |
 | 4 | Add string access and building, then write maps, sets, growable vectors and sort in Laminar | mixed | The probes use the library with no loss of speed |
 | 5 | Break the type-import cycle in the TypeScript | simple, long | `test/import-rules.test.ts` enforces it |
@@ -268,7 +273,6 @@ else.
 - Laminar programs were built with `--optimize --type-errors strict`.
 - Compile times are single runs of the CLI with `--no-cache`. The test modules are copies of one another, so real
   code may scale differently.
-- Allocators were swapped with `LD_PRELOAD`. Instruction shares come from Callgrind.
 - Source counts are text searches over `src/`, so treat them as approximate. The generated parser was
   left out of all but the `map.get(key)!` count. The import cycle was found from
   static `import` and `export` statements in `src/`, `cli/` and `parser-generator/`.
