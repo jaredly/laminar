@@ -52,10 +52,12 @@ it('flags the read of a plain binding as a shared read', () => {
     expect(reads.every((n) => n.share === true)).toBe(true);
 });
 
-it('canonical copy reads retain shared output modes after optimization', () => {
+it('canonical reads retain shared output modes after optimization', () => {
     const c = compile('{let p = (1, 2)\n (p, p)}', true);
     verifyConcreteProgram(clone(c));
-    expect(sharedOutputs(c).filter((n) => n.op === 'copy-read')).toHaveLength(2);
+    // The last read of `p` takes it out of its place, and is no less shared for that.
+    const reads = sharedOutputs(c).filter((n) => n.op === 'copy-read' || n.op === 'move');
+    expect(reads.map((n) => n.op)).toEqual(['copy-read', 'move']);
 });
 
 it('does not flag an explicit dup, whose result is owned', () => {

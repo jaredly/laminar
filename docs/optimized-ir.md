@@ -490,6 +490,14 @@ scalar/native recognizers: a generic `T` remains unknown until its instance is
 provably scalar; aggregate, opaque and unknown copies retain their lens calls.
 Disabled passes disable this instance-level canonicalization too.
 
+The last enabled pass there, `moveLastUses` (`src/optimized-ir/last-use.ts`), turns the last shared
+read of a place into a `move` and removes the drops that would follow. It runs on instances because
+only there is a type known to be counted storage rather than a machine scalar. The move keeps the
+read's `shared` mode, so a consumer still treats the storage as held by others too: no backend may
+write it on the strength of the move alone. An arm that does not read the place drops it as it ends,
+so every path that joins agrees. Owned copies, borrowed or captured places, reads inside `try`, and
+places whose scope gives a lens are left as they were.
+
 Representation inference computes fresh value and call annotations for each
 specialized instance and each lens topology variant. A scalar read has its
 semantic scalar layout and does not invalidate the source or acquire restoration.
