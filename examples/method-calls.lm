@@ -1,5 +1,5 @@
 // A known nominal receiver selects the same member as a qualified call.
-type Counter := Int
+type Counter = Int
 impl Counter {
     fn make(mut n) { Counter.(n) }
     fn add(mut Counter.(n), mut amount) { Counter.(n + amount) }

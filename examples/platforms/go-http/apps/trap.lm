@@ -14,8 +14,8 @@ import pf.Log
 handle :: (mut Http.Request) ={Http.Error, !Log.Write}> Http.Response
 fn handle(mut request) {
     let path = dup(~request.path)
-    if path == "/" then { Http.text(200, "ok") } else {
-        if path == "/trap" then { Http.text(200, "${1 + "oops"}") } else {
+    if path == "/" { Http.text(200, "ok") } else {
+        if path == "/trap" { Http.text(200, "${1 + "oops"}") } else {
             throw NotFound("no route")
         }
     }

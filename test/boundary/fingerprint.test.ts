@@ -9,10 +9,10 @@ import {
 } from '@/src/boundary/index.ts';
 import { bindingFile, buildFixture, goNativeTarget, validateFixture } from './helpers.ts';
 
-const consoleModule = `type Console := {}
+const consoleModule = `type Console = {}
 impl Console {
-    type Inner := { s: String }
-    type Outer := { n: U32, i: Inner }
+    type Inner = { s: String }
+    type Outer = { n: U32, i: Inner }
     echo :: (Outer) => Outer
     fn echo(o) { o }
     touch :: (U8) => U8
@@ -170,9 +170,9 @@ describe('ABI fingerprint', () => {
 
 describe('ABI fingerprint: nominal sums', () => {
     const sumModule = (cases: string) => ({
-        '/app/Console.lm': `type Console := {}
+        '/app/Console.lm': `type Console = {}
 impl Console {
-    type Msg := [${cases}]
+    type Msg = [${cases}]
     echo :: (Msg) => Msg
     fn echo(m) { m }
 }`,

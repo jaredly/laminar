@@ -95,7 +95,7 @@ function expectDifferent([before, after]: readonly [string, string]) {
     expect(after).not.toBe(before);
 }
 
-const opaqueState = `type opaque State := {total: Int}
+const opaqueState = `type opaque State = {total: Int}
 impl State {
     fn make(): State { State.{total: 1} }
 }
@@ -126,14 +126,14 @@ describe('the same key', () => {
     });
 
     it('for a file in another order', () => {
-        const types = `type A := {x: Int, y: B}\ntype B := [C(Int), D]\n`;
-        const state = `type State := {a: Other.A}
+        const types = `type A = {x: Int, y: B}\ntype B = [C(Int), D]\n`;
+        const state = `type State = {a: Other.A}
 impl State { fn make(): State { State.{a: Other.A.{x: 1, y: Other.B.D}} } }
 `;
         const versions = [types, types.trim().split('\n').reverse().join('\n') + '\n'].map(
             (other) =>
                 keeper(`import ./Other\n${state}`, {
-                    'apps/swap/Other.lm': `type Other := []\nimpl Other {\n${other}}\n`,
+                    'apps/swap/Other.lm': `type Other = []\nimpl Other {\n${other}}\n`,
                 }).key,
         );
         expect(versions[1]).toBe(versions[0]!);
@@ -142,7 +142,7 @@ impl State { fn make(): State { State.{a: Other.A.{x: 1, y: Other.B.D}} } }
     it('for a nominal type that no signature reaches', () => {
         const local = (fields: string) =>
             keeper(opaqueState, {
-                'apps/swap/main.lm': keeperMain(`type Local := ${fields}`),
+                'apps/swap/main.lm': keeperMain(`type Local = ${fields}`),
             }).key;
         expect(local('{a: Int}')).toBe(before);
         expect(local('{a: String, b: Int}')).toBe(before);
@@ -151,18 +151,18 @@ impl State { fn make(): State { State.{a: Other.A.{x: 1, y: Other.B.D}} } }
     it('for an alias in place of what it stands for', () => {
         expectSame(
             keys(
-                `type State := {at: (Int, Int)}
+                `type State = {at: (Int, Int)}
 impl State { fn make(): State { State.{at: (1, 2)} } }`,
-                `type State := {at: Pair}
-type Pair = (Int, Int)
+                `type State = {at: Pair}
+alias Pair = (Int, Int)
 impl State { fn make(): State { State.{at: (1, 2)} } }`,
             ),
         );
     });
 
     it('for a renamed type parameter', () => {
-        const state = (parameter: string) => `type opaque State := {box: Box(Int)}
-type Box(${parameter}) := {held: ${parameter}, more: List(Box(${parameter}))}
+        const state = (parameter: string) => `type opaque State = {box: Box(Int)}
+type Box(${parameter}) = {held: ${parameter}, more: List(Box(${parameter}))}
 impl State { fn make(): State { State.{box: Box.{held: 1, more: []}} } }`;
         expectSame(keys(state('a'), state('element')));
     });
@@ -181,14 +181,14 @@ describe('a different key', () => {
     });
 
     it('for a type nested in an opaque type', () => {
-        const state = (field: string, value: string) => `type opaque State := {all: List(Item)}
-type Item := {${field}}
+        const state = (field: string, value: string) => `type opaque State = {all: List(Item)}
+type Item = {${field}}
 impl State { fn make(): State { State.{all: [Item.{${value}}]} } }`;
         expectDifferent(keys(state('a: Int', 'a: 1'), state('a: String', 'a: "1"')));
     });
 
     it('for a case of an opaque union', () => {
-        const state = (cases: string) => `type opaque State := [One(Int)${cases}]
+        const state = (cases: string) => `type opaque State = [One(Int)${cases}]
 impl State { fn make(): State { State.One(1) } }`;
         expectDifferent(keys(state(''), state(', Two')));
         expectDifferent(keys(state(', Two'), state(', Two(Int)')));
@@ -200,8 +200,8 @@ impl State { fn make(): State { State.One(1) } }`;
 
     it('for the argument, or the declaration, of a generic type', () => {
         const state = (argument: string, value: string, box = '{held: a}', extra = '') =>
-            `type opaque State := {box: Box(${argument})}
-type Box(a) := ${box}
+            `type opaque State = {box: Box(${argument})}
+type Box(a) = ${box}
 impl State { fn make(): State { State.{box: Box.{held: ${value}${extra}}} } }`;
         const before = keeper(state('Int', '1')).key;
         expect(keeper(state('String', '"1"')).key).not.toBe(before);
@@ -209,9 +209,9 @@ impl State { fn make(): State { State.{box: Box.{held: ${value}${extra}}} } }`;
     });
 
     it('for a recursive type', () => {
-        const state = (leaf: string, value: string) => `type opaque State := {tree: Tree(Int)}
-type Tree(a) := [Leaf(${leaf}), Branch(Forest(a))]
-type Forest(a) := {trees: List(Tree(a))}
+        const state = (leaf: string, value: string) => `type opaque State = {tree: Tree(Int)}
+type Tree(a) = [Leaf(${leaf}), Branch(Forest(a))]
+type Forest(a) = {trees: List(Tree(a))}
 impl State { fn make(): State { State.{tree: Tree.Branch(Forest.{trees: [Tree.Leaf(${value})]})} } }`;
         const before = state('a', '1');
         expectSame(keys(before, before));
@@ -224,8 +224,8 @@ impl State { fn make(): State { State.{tree: Tree.Branch(Forest.{trees: [Tree.Le
             type: string,
             body: string,
             extra: string,
-        ) => `type opaque State := {f: ${type}}
-type Extra := ${extra}
+        ) => `type opaque State = {f: ${type}}
+type Extra = ${extra}
 impl State { fn make(): State { State.{f: ${body}} } }`;
         const cases = {
             argument: ['(Extra) ={![]}> Int', 'fn (_) { 1 }'],
@@ -244,7 +244,7 @@ impl State { fn make(): State { State.{f: ${body}} } }`;
 
     it('for the errors and effects of a held function', () => {
         const state = (row: string) => `import pf.Host
-type opaque State := {f: (Int) ={${row}}> Int}
+type opaque State = {f: (Int) ={${row}}> Int}
 impl State { fn make(): State { State.{f: fn (n) { n }} } }`;
         const before = keeper(state('![]')).key;
         expect(keeper(state('[Bad(Int)], ![]')).key).not.toBe(before);
@@ -252,7 +252,7 @@ impl State { fn make(): State { State.{f: fn (n) { n }} } }`;
     });
 
     it('for whether a held function takes its argument to keep', () => {
-        const state = (argument: string) => `type opaque State := {f: (${argument}) ={![]}> Int}
+        const state = (argument: string) => `type opaque State = {f: (${argument}) ={![]}> Int}
 impl State { fn make(): State { State.{f: fn (_) { 1 }} } }`;
         expectDifferent(keys(state('Int'), state('mut Int')));
     });
@@ -320,7 +320,7 @@ describe('a changed boundary has a different key', () => {
             platform(
                 edited(
                     'Host.lm',
-                    ['effect Observe', `effect Observe\n    type opaque Detail := {${detail}}`],
+                    ['effect Observe', `effect Observe\n    type opaque Detail = {${detail}}`],
                     ['={!Observe}>', '={[Refused(Detail)], !Observe}>'],
                 ),
                 edited(
@@ -389,7 +389,7 @@ describe('tea-ui', () => {
                 `import ./Inner\n${swap(teaModel, 'count: Int,', 'count: Int,\n    inner: Inner,')}`,
                 teaMsg,
                 {
-                    'apps/counter/Inner.lm': `type Inner := {${field}}\nimpl Inner { derive schema }\n`,
+                    'apps/counter/Inner.lm': `type Inner = {${field}}\nimpl Inner { derive schema }\n`,
                 },
             ).key;
         const one = nested('a: Int', 'a: 1');
@@ -463,7 +463,7 @@ describe('types built by hand', () => {
             files: [],
         });
     const int = irCon('Int');
-    /** `type P(v) := held`, and that is all the program declares. */
+    /** `type P(v) = held`, and that is all the program declares. */
     const generic = (held: SemanticType, name = 'P') => ({
         nominalTypes: [{ name, parameters: 1, cases: [name] }] satisfies IRNominalType[],
         imports: [

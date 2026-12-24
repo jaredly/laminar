@@ -1,4 +1,4 @@
-type Mode := [
+type Mode = [
     /// Still being edited.
     Draft
     /// Waiting for a decision.

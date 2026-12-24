@@ -316,7 +316,7 @@ it('allows a silent application, including files with only definitions', () => {
 });
 
 it('does not mount an application contract for modules, published checks or C exports', () => {
-    const module = app('Lib', 'type Lib := Int\nimpl Lib { fn value(Lib.(n)) { n } }');
+    const module = app('Lib', 'type Lib = Int\nimpl Lib { fn value(Lib.(n)) { n } }');
     expect(cli('check', module).status).toBe(0);
     expect(cli('check', module, '--published').stderr).toContain('[inferred-export]');
     const pure = app('published', '42');

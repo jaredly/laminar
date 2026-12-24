@@ -14,7 +14,7 @@ import { ItemCache, sessionMemos, sessionOf } from '@/src/item-cache.ts';
 import { cNativeTarget } from '../boundary/helpers.ts';
 
 const APP = '/app/main.lm';
-const CLOCK = `type Clock := {}
+const CLOCK = `type Clock = {}
 impl Clock {
     effect Sleep
     effect Clock
@@ -22,7 +22,7 @@ impl Clock {
     hosted tick :: (Int) ={!Clock}> ()
 }
 `;
-const BOOM = 'type Boom := {}\n';
+const BOOM = 'type Boom = {}\n';
 
 type Requirement = LocalPlatform['requirements'][number];
 type Outcome = 'OK' | { code: string; label: string | undefined; sourceId: string | undefined }[];
@@ -247,7 +247,7 @@ describe('requirement checking on a unit restored from the group cache', () => {
             ...sessionMemos(sessionOf(cache)),
         });
     };
-    const text = 'import pf.Clock\ntype Box := {n: Int}\nfn main(b: Box) { Clock.pause(b.n) }';
+    const text = 'import pf.Clock\ntype Box = {n: Int}\nfn main(b: Box) { Clock.pause(b.n) }';
 
     it('compares a restored root against signatures that name its own types and effects', () => {
         const cache = new ItemCache();

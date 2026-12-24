@@ -38,7 +38,7 @@ const passing = [
     assertEqual(1, 1)
     assertEqual(true, true)
     assertEqual((), ())
-    if false then panic("never") else ()
+    if false { panic("never") } else { () }
 }`,
     },
     {
@@ -72,7 +72,7 @@ fn compares(check) { check("a", "a") }
     },
     {
         name: 'a panic that is not reached, in a branch with a value',
-        source: `fn pick(b) { if b then "yes" else panic("no") }
+        source: `fn pick(b) { if b { "yes" } else { panic("no") } }
 { assertEqual(pick(true), "yes") }`,
     },
 ];
@@ -140,7 +140,8 @@ for (const backend of selectedBackends()) {
 
         test('stops a test that runs too long', () => {
             // Not recursion that clang can see never ends, which it refuses to build.
-            const source = 'fn spin(n) { if n < 0 then () else spin(n + 1) }\ntest "a" { spin(0) }';
+            const source =
+                'fn spin(n) { if n < 0 { () } else { spin(n + 1) } }\ntest "a" { spin(0) }';
             const [report] = run(source, 500);
             // A build may run out of stack first, and then the reference accounts for it.
             expect(['timeout', 'reference-step-limit']).toContain(report!.failure!.code);

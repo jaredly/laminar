@@ -2,7 +2,7 @@ import Console
 import File
 import Random
 
-type Driver := {}
+type Driver = {}
 impl Driver {
     // The application callback is supplied by the linking wrapper, so the platform never imports
     // the application. Exit codes: 0 success, 64 invalid random bound, 65 invalid byte, 74 I/O.

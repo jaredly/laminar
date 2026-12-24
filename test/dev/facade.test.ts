@@ -291,17 +291,17 @@ exposes [Host, Task]
     },
     {
         path: 'Host.lm',
-        text: `type Host := {}
+        text: `type Host = {}
 impl Host {
     effect Asks
-    type Refused = [Bad(Int)]
+    alias Refused = [Bad(Int)]
     hosted ask :: (Int) ={Refused, !Asks}> Int
 }
 `,
     },
     {
         path: 'Task.lm',
-        text: `type Task := {}
+        text: `type Task = {}
 impl Task {
     effect Fork
     hosted launch :: (mut () ={!e}> ()) ={![Fork, ...e]}> ()
@@ -362,7 +362,7 @@ const PROBE = `app { pf: platform "../probe" }
 import pf.Host
 import pf.Task
 
-type opaque Held := {call: (Int) ={![]}> Int}
+type opaque Held = {call: (Int) ={![]}> Int}
 
 hold :: (Int) ={![]}> Held
 fn hold(n) { Held.{call: fn (x) { x + n + 1 }} }
@@ -374,7 +374,7 @@ guarded :: (Int) ={!Host.Asks}> Int
 fn guarded(n) { try { Host.ask(n) } catch { Bad(q) -> q + 1 } }
 
 show :: (Vector(Int)) ={![]}> String
-fn show(items) { if items == [:1, 2:] then "equal + 1" else "different" }
+fn show(items) { if items == [:1, 2:] { "equal + 1" } else { "different" } }
 `;
 
 write(join(temporary, 'probe'), probePlatform);

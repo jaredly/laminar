@@ -151,7 +151,7 @@ describe('the swap key', () => {
 
         // A type that the host holds.
         const state = keyAfter(() =>
-            project.edit('apps/ledger/State.lm', 'State := {', 'State := { extra: Int = 5,'),
+            project.edit('apps/ledger/State.lm', 'State = {', 'State = { extra: Int = 5,'),
         );
         expect(state).not.toBe(key);
     });
@@ -222,11 +222,11 @@ describe('a build that fails', () => {
         project.edit(ledgerMain, 'import ./State', 'import ./State\nimport ./parts/Extra');
         expect(bad(session.rebuild())).toContain('parts/Extra');
         expect(session.stale()).toBe(false);
-        project.write('apps/ledger/parts/Extra.lm', 'type Extra := {}\n');
+        project.write('apps/ledger/parts/Extra.lm', 'type Extra = {}\n');
         expect(session.stale()).toBe(true);
         expect(good(session.rebuild()).generation).toBe(1);
         // It is an input like any other from now on.
-        project.write('apps/ledger/parts/Extra.lm', 'type Extra := {}\n// more\n');
+        project.write('apps/ledger/parts/Extra.lm', 'type Extra = {}\n// more\n');
         expect(session.stale()).toBe(true);
     });
 
@@ -392,7 +392,7 @@ it('builds a program of the default platform, which has a page', () => {
     project.write('hello.lm', 'import ./Greeting\nConsole.print(Greeting.text())\n');
     project.write(
         'Greeting.lm',
-        'type Greeting := {}\nimpl Greeting { fn text() { "hi there" } }\n',
+        'type Greeting = {}\nimpl Greeting { fn text() { "hi there" } }\n',
     );
     const session = new DevSession({ file: project.path('hello.lm'), session: cache });
     const build = good(session.rebuild());
@@ -419,7 +419,7 @@ it('builds an application whose packages a lockfile mounts', async () => {
     const platform = { id: 'local:keeper', version: '1.0.0' };
     const library = { id: 'acme/words', version: '1.0.0' };
     bundle('platform', { schemaVersion: 1, ...platform, kind: 'platform' });
-    project.write('words/Words.lm', 'type Words := {}\nimpl Words { fn total() { "total" } }\n');
+    project.write('words/Words.lm', 'type Words = {}\nimpl Words { fn total() { "total" } }\n');
     bundle('words', { schemaVersion: 1, ...library, kind: 'library' });
     mkdirSync(project.path('locked'));
     cpSync(project.path('apps/ledger'), project.path('locked'), { recursive: true });

@@ -21,14 +21,14 @@ const snapshotModule = readFileSync(
     'utf8',
 );
 
-const shapeModule = `type opaque Shape := [
+const shapeModule = `type opaque Shape = [
     Zed
     Circle(Int)
     Rect(Int, Int)
     Labeled(String, List(Int), Option(Float))
     Nest(List(Shape2))
 ]
-type opaque Shape2 := [Dot, Pair(Int, Int)]
+type opaque Shape2 = [Dot, Pair(Int, Int)]
 impl Shape2 {
     derive schema
 }
@@ -38,7 +38,7 @@ impl Shape {
 `;
 
 const modelModule = `import Shape
-type opaque Model := {
+type opaque Model = {
     counts: List(Int),
     shapes: List(Shape),
     grid: List(List(U8)),
@@ -82,7 +82,7 @@ const helpers = `import Model
 import Shape
 import Snapshot
 fn listOf(i: Int, mut ~bytes: mut ~Vector(U8), acc: List(Int)): List(Int) {
-    if i < 0 then { acc } else {
+    if i < 0 { acc } else {
         let byte = try { Int.fromInteger(dup(~bytes[i])) } catch { _ -> 0 - 3 }
         listOf(i - 1, ~bytes, [byte, ...acc])
     }
@@ -223,7 +223,7 @@ fn failure(input: Schema.Input): String {
         }
     } catch { _ -> "caught" }
 }
-fn blow(x: Float, times: Int): Float { if times == 0 then { x } else { blow(x * x, times - 1) } }
+fn blow(x: Float, times: Int): Float { if times == 0 { x } else { blow(x * x, times - 1) } }
 {
     let inf = blow(10.0, 10)
     [
@@ -243,7 +243,7 @@ const bigProgram = (count: number) => `import Model
 import Shape
 import Snapshot
 fn range(from: Int, to: Int, acc: List(Int)): List(Int) {
-    if to < from then { acc } else { range(from, to - 1, [to, ...acc]) }
+    if to < from { acc } else { range(from, to - 1, [to, ...acc]) }
 }
 // Built front to back and reversed, so every loop is a self tail call: the writer's own
 // limits, not the test's list construction, decide how long a list may be.
@@ -264,7 +264,7 @@ fn shapes(items: List(Int), acc: List(Schema.Input)): List(Schema.Input) {
     match items {
         [] -> reverseInputs(acc, [])
         [n, ...rest] -> {
-            let one = if even(n) then { Schema.Input.ICase("Zed", []) } else {
+            let one = if even(n) { Schema.Input.ICase("Zed", []) } else {
                 Schema.Input.ICase("Circle", [Schema.Input.IInteger("\${n}")])
             }
             shapes(rest, [one, ...acc])
@@ -272,7 +272,7 @@ fn shapes(items: List(Int), acc: List(Schema.Input)): List(Schema.Input) {
     }
 }
 fn checksum(i: Int, mut ~bytes: mut ~Vector(U8), sum: Int): Int {
-    if i == Vector.size(~bytes) then { sum } else {
+    if i == Vector.size(~bytes) { sum } else {
         let byte = try { Int.fromInteger(dup(~bytes[i])) } catch { _ -> 0 }
         let next = try { (sum * 31 + byte) % 1000003 } catch { _ -> 0 }
         checksum(i + 1, ~bytes, next)
@@ -370,18 +370,18 @@ describe('other Schema.Descriptor / Schema.Input consumers still compile', () =>
 
 // ---- Recursive types (platform unions 04, stage 5): the writer and the generated encoder agree ----
 
-const treeModule = `type Tree := [Leaf(Int), Branch(List(Tree))]
+const treeModule = `type Tree = [Leaf(Int), Branch(List(Tree))]
 impl Tree {
     derive schema
 }
 `;
-const chainModule = `type Chain := [End, Link(Int, Chain)]
+const chainModule = `type Chain = [End, Link(Int, Chain)]
 impl Chain {
     derive schema
 }
 `;
-const pairModule = `type opaque A := [AEnd, AMore(B)]
-type opaque B := {items: List(A), n: Int}
+const pairModule = `type opaque A = [AEnd, AMore(B)]
+type opaque B = {items: List(A), n: Int}
 impl A {
     derive schema
 }
@@ -390,7 +390,7 @@ impl B {
 }
 `;
 const docModule = `import Tree
-type Doc := {title: String, body: Option(Doc), kids: List(Doc), tree: Tree}
+type Doc = {title: String, body: Option(Doc), kids: List(Doc), tree: Tree}
 impl Doc {
     derive schema
 }
@@ -430,12 +430,12 @@ const executeRecursive = (program: string, maxSteps = 2_000_000_000) =>
 
 const recursiveHelpers = `${recursiveImports}${helpers.replace(/^import .*\n/gmu, '')}
 fn chainInput(n: Int): Schema.Input {
-    if n == 0 then { Schema.Input.ICase("End", []) } else {
+    if n == 0 { Schema.Input.ICase("End", []) } else {
         Schema.Input.ICase("Link", [Schema.Input.IInteger("1"), chainInput(n - 1)])
     }
 }
 fn treeInput(n: Int): Schema.Input {
-    if n == 0 then { Schema.Input.ICase("Leaf", [Schema.Input.IInteger("1")]) } else {
+    if n == 0 { Schema.Input.ICase("Leaf", [Schema.Input.IInteger("1")]) } else {
         Schema.Input.ICase("Branch", [Schema.Input.IList([treeInput(n - 1)])])
     }
 }

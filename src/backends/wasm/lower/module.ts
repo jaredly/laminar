@@ -28,7 +28,10 @@ import {
     type WasmBoundary,
 } from '../bridge.ts';
 import { globalSet, reborrowTarget, reborrowTargetName, runtime } from '../runtime.ts';
+import { outlineFailures } from './failure-outline.ts';
+import { pruneUnreachable } from './prune.ts';
 import type { Builder } from './builder.ts';
+import type { StoragePlan } from './storage.ts';
 
 export type WasmOptions = {
     /** Hard bound on the execution arena, in 64KiB pages. */ maxMemoryPages?: number;
@@ -48,6 +51,16 @@ export type WasmOptions = {
      * bridge instead of standalone `main`; hosted operations lower through `laminar_host.host_call`.
      */
     boundary?: WasmBoundary;
+    /**
+     * Share repeated cold failure cleanup sequences in helpers when they shrink the module.
+     * Set false to keep every sequence inline; used for size comparisons in tests.
+     */
+    outlineColdFailures?: boolean;
+    /**
+     * Test-only: overwrite reclaimed arena bytes with 0xA5 before rewinding, so a stale read
+     * through a pointer into a reclaimed region is exposed. Production builds leave it unset.
+     */
+    poisonReclaimed?: boolean;
 };
 
 /**
@@ -87,6 +100,8 @@ export type WasmLowering = {
     readonly bridges: Map<string, BridgeHelpers>;
     /** Each constant's reader, the function that builds it, and the global that keeps its value. */
     readonly constants: { reader: string; build: string; pool: string }[];
+    /** Private inline element storage plans, selected per whole program before lowering. */
+    storagePlans: Map<string, StoragePlan>;
 };
 
 /** The helpers for one wire type. A missing name is made the first time the helper is needed. */
@@ -130,6 +145,14 @@ export const table = (low: WasmLowering, name: string): number => {
     return n + 1;
 };
 
+/** A table slot as an i32 constant tagged with its target, so pruning can compact the table. */
+export const tableIndex = (low: WasmLowering, name: string): I => ({
+    op: 'i32.const',
+    args: [],
+    immediate: table(low, name),
+    tableTarget: name,
+});
+
 /** Static bytes for a string, and the boxed string that points at them. */
 export const text = (low: WasmLowering, b: Builder, value: string): I => {
     const bytes = new TextEncoder().encode(value),
@@ -137,6 +160,62 @@ export const text = (low: WasmLowering, b: Builder, value: string): I => {
     low.module.data.push({ offset, bytes });
     low.dataEnd += bytes.length;
     return b.words([i32(offset), i32(bytes.length)]);
+};
+
+/** The concrete layout kinds that a single Wasm scalar value can hold. */
+const wasmScalarKinds: ReadonlySet<string> = new Set([
+    'i64',
+    'u64',
+    'u8',
+    'u32',
+    'f64',
+    'char',
+    'bool',
+]);
+
+/** Whether a concrete layout kind is a single Wasm scalar (not String). */
+export const isWasmScalarKind = (kind: string): boolean => wasmScalarKinds.has(kind);
+
+/** The concrete layout kind when it is a single Wasm scalar, otherwise undefined. */
+export const scalarKind = (low: WasmLowering, id: string): string | undefined => {
+    const kind = layout(low, id).kind;
+    return wasmScalarKinds.has(kind) ? kind : undefined;
+};
+
+/**
+ * A scalar literal as a raw Wasm value, with the value type the layout stores. Returns undefined
+ * for unit, strings and literals whose Wasm type does not match the layout.
+ */
+export const literalScalar = (
+    low: WasmLowering,
+    id: string,
+    v: Parameters<typeof decodeLiteral>[0] | boolean | string | null,
+): { readonly type: ValueType; readonly value: I } | undefined => {
+    if (v === null || typeof v === 'string' || !scalarKind(low, id)) return undefined;
+    let type: ValueType, value: I;
+    if (typeof v === 'boolean') {
+        type = 'i32';
+        value = i32(Number(v));
+    } else {
+        const decoded = decodeLiteral(v);
+        if (typeof decoded === 'number') {
+            type = 'f64';
+            value = f64(decoded);
+        } else if (typeof decoded === 'bigint') {
+            type = 'i64';
+            value = i64(decoded);
+        } else if (decoded.kind === 'char') {
+            type = 'i32';
+            value = i32(decoded.code);
+        } else {
+            type = decoded.type === 'U64' ? 'i64' : 'i32';
+            value =
+                decoded.type === 'U64'
+                    ? i64(BigInt.asIntN(64, decoded.value))
+                    : i32(Number(decoded.value));
+        }
+    }
+    return type === scalarType(low, id) ? { type, value } : undefined;
 };
 
 export const literal = (b: Builder, v: Parameters<typeof decodeLiteral>[0] | boolean | null): I => {
@@ -319,6 +398,7 @@ export function startModule(
         maxPages,
         bridges: new Map(),
         constants: [],
+        storagePlans: new Map(),
     };
 }
 
@@ -337,5 +417,9 @@ export function finishModule(low: WasmLowering): WasmModule {
         );
     if (low.module.functions.some((f) => references(f.body)))
         low.module.functions.push(reborrowTarget());
+    // Emit only functions reachable from exports, the start function and reachable table slots,
+    // then share repeated cold failure cleanup spans among the survivors.
+    pruneUnreachable(low.module);
+    if (low.options.outlineColdFailures !== false) outlineFailures(low.module);
     return low.module;
 }

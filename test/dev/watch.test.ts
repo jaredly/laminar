@@ -135,7 +135,7 @@ it('sees a missing import appear, in a directory that did not exist either', asy
     // One level at a time, each of which the watcher has to follow.
     mkdirSync(project.path('apps/ledger/more'));
     mkdirSync(project.path('apps/ledger/more/parts'));
-    project.write('apps/ledger/more/parts/Extra.lm', 'type Extra := {}\n');
+    project.write('apps/ledger/more/parts/Extra.lm', 'type Extra = {}\n');
     expect(good(await next()).generation).toBe(2);
 });
 

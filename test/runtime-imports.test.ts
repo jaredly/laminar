@@ -64,7 +64,7 @@ const probes: Record<string, string> = {
     floor: 'Float.floor(1.5)',
     ceil: 'Float.ceil(1.5)',
     trunc: 'Float.trunc(1.5)',
-    panic: '{if false then panic("never") else ()}',
+    panic: '{if false { panic("never") } else { () }}',
     assert: 'assert(true)',
     assertEqual: 'assertEqual(1, 1)',
     heapsize: 'heapsize()',

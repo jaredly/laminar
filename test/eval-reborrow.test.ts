@@ -10,7 +10,7 @@ const run = (source: string) => executeTypedProgram(checkSource(source));
 test('a lens lent on by every pass of a loop reads and writes its owner directly', () => {
     expect(
         run(`fn count(mut ~xs, n) {
-    if n == 0 then () else {
+    if n == 0 { () } else {
         xs[1] := dup(~xs[1]) + 1
         count(~xs, n - 1)
     }
@@ -26,7 +26,7 @@ test('a lens lent on by every pass of a loop reads and writes its owner directly
 test('a read-only lens lent on by every pass reads its owner directly', () => {
     expect(
         run(`fn total(~xs, n, sum) {
-    if n == 0 then sum else total(~xs, n - 1, sum + dup(~xs[0]))
+    if n == 0 { sum } else { total(~xs, n - 1, sum + dup(~xs[0])) }
 }
 {
     let mut xs = [:3, 4:]

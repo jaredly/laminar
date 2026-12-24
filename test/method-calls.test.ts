@@ -117,7 +117,7 @@ describe('method candidates in the grammar', () => {
     it('resolves the member to the enclosing impl for the dependency graph', () => {
         const found = candidates(
             functionNamed(
-                `type N := Int
+                `type N = Int
 impl N {
     fn m(n) n
     fn self(n) { n.m() }
@@ -134,8 +134,8 @@ impl N {
 
 describe('method candidates in dependencies', () => {
     it('groups same-named methods of a mutually calling pair', () => {
-        const file = prepared(`type Tree := Int
-type Forest := Int
+        const file = prepared(`type Tree = Int
+type Forest = Int
 impl Tree {
     fn size(t) { t.size() }
 }
@@ -148,7 +148,7 @@ impl Forest {
     });
 
     it('adds a conservative edge from a structural field call to a same-named member', () => {
-        const source = `type T := Int
+        const source = `type T = Int
 impl T {
     fn m(t, n) n
 }
@@ -171,7 +171,7 @@ fn f(r) { r.m(1) }`;
     });
 
     it('does not add candidate names to the definitions a file exports', () => {
-        const names = prepared(`type T := Int
+        const names = prepared(`type T = Int
 impl T {
     fn m(t, n) n
 }
@@ -183,7 +183,7 @@ fn f(r) { r.m(1) }`).names;
 
     it('prepares a rejects block with the same conservative group', () => {
         const block = items(`rejects "type-mismatch" {
-    type T := Int
+    type T = Int
     impl T {
         fn size(t) { t.size() }
     }
@@ -241,16 +241,16 @@ describe('method candidates across module identities', () => {
 
 describe('method lookup', () => {
     it('selects the visible member and its definition ID', () => {
-        const checker = loaded('type Counter := Int\nimpl Counter { fn add(c, n) n }');
+        const checker = loaded('type Counter = Int\nimpl Counter { fn add(c, n) n }');
         const { found } = lookup(checker, 'Counter', 'add');
         expect(found?.qualified).toBe('Counter.add');
         expect(found?.definition).toBe('unit/definition/Counter.add');
     });
 
     it('selects nested and builtin members by their canonical owner', () => {
-        const checker = loaded(`type Outer := Int
+        const checker = loaded(`type Outer = Int
 impl Outer {
-    type Inner := Int
+    type Inner = Int
     impl Inner {
         fn get(i) i
     }
@@ -263,7 +263,7 @@ impl Outer {
     });
 
     it('reports a member typo with a suggestion', () => {
-        const checker = loaded('type Counter := Int\nimpl Counter { fn step(c, n) n }');
+        const checker = loaded('type Counter = Int\nimpl Counter { fn step(c, n) n }');
         const { code, message } = lookup(checker, 'Counter', 'steq');
         expect(code).toBe('unknown-member');
         expect(message).toContain('`Counter` has no member `steq`');
@@ -271,7 +271,7 @@ impl Outer {
     });
 
     it('reports an unknown type as having no member', () => {
-        const checker = loaded('type Counter := Int');
+        const checker = loaded('type Counter = Int');
         expect(lookup(checker, 'Counter', 'none').code).toBe('unknown-member');
         expect(lookup(checker, 'Nope', 'none').message).toContain(
             'There is no type `Nope`, so `Nope.none` names no member',
@@ -279,7 +279,7 @@ impl Outer {
     });
 
     it('refuses zero-argument and lens-first members, showing the qualified form', () => {
-        const checker = loaded(`type Counter := Int
+        const checker = loaded(`type Counter = Int
 impl Counter {
     fn zero() 0
     const constant = 1
@@ -298,7 +298,7 @@ impl Counter {
     });
 
     it('does not select a private top-level helper of the same name', () => {
-        const checker = loaded('type P := Int\nfn helper(p) p');
+        const checker = loaded('type P = Int\nfn helper(p) p');
         expect(lookup(checker, 'P', 'helper').code).toBe('unknown-member');
     });
 
@@ -364,7 +364,7 @@ impl Counter {
 });
 
 describe('method calls in a single file', () => {
-    const counter = `type Counter := Int
+    const counter = `type Counter = Int
 impl Counter {
     fn make(n) { Counter.(n) }
     fn add(Counter.(c), n) { Counter.(c + n) }
@@ -382,14 +382,14 @@ impl Counter {
 
     it('supports unions, nested generics and independent instantiations', () => {
         expect(
-            run(`type Shape := [Circle(Int), Square(Int)]
+            run(`type Shape = [Circle(Int), Square(Int)]
 impl Shape {
     fn area(s) { match s { Shape.Circle(r) -> r; Shape.Square(w) -> w } }
 }
 Shape.Circle(3).area()`),
         ).toBe(3);
         expect(
-            run(`type Box(a) := {value: a}
+            run(`type Box(a) = {value: a}
 impl Box {
     fn get(Box.{value}) { value }
     fn add(Box.{value}, n) { Box.{ value: (value + n) } }
@@ -398,7 +398,7 @@ impl Box {
 (Box.{value: 3}.get(), Box.{value: "x"}.get(), Box.{value: 3}.add(1).map(fn (n) { n * 2 }).get())`),
         ).toEqual([3, 'x', 8]);
         expect(
-            run(`type Box(a) := {value: a}
+            run(`type Box(a) = {value: a}
 impl Box {
     fn get(Box.{value}) { value }
 }
@@ -408,9 +408,9 @@ Box.{value: Box.{value: 3}}.get().get()`),
 
     it('supports methods on nested types and records', () => {
         expect(
-            run(`type Outer := Int
+            run(`type Outer = Int
 impl Outer {
-    type Inner := {value: Int}
+    type Inner = {value: Int}
     impl Inner {
         fn get(Inner.{value}) { value }
     }
@@ -419,7 +419,7 @@ fn f(i: Outer.Inner) { i.get() }
 f(Outer.Inner.{value: 7})`),
         ).toBe(7);
         expect(
-            run(`type Point := {x: Int, y: Int}
+            run(`type Point = {x: Int, y: Int}
 impl Point {
     fn sum(Point.{x, y}) { x + y }
 }
@@ -431,14 +431,14 @@ Point.{x: 3, y: 4}.sum()`),
         expect(run('fn f(r) { r.f(1) }\nf({f: (fn (x) { x + 1 })})')).toBe(2);
         expect(
             run(
-                `type R := {f: (Int) ={![]}> Int}
+                `type R = {f: (Int) ={![]}> Int}
 fn call(r: R) { r.f(1) }
 call(R.{ f: (fn (x) { x + 1 }) })`,
             ),
         ).toBe(2);
         expect(
             run(
-                `type R := {f: (Int) ={![]}> Int}
+                `type R = {f: (Int) ={![]}> Int}
 fn call(r: R) { (r.f)(1) }
 call(R.{ f: (fn (x) { x + 1 }) })`,
             ),
@@ -447,26 +447,26 @@ call(R.{ f: (fn (x) { x + 1 }) })`,
 
     it('carries throws, dependencies and callbacks through the ordinary call path', () => {
         expect(
-            run(`type T := Int
+            run(`type T = Int
 impl T { fn fail(T.(n)) { throw Oops(n) } }
 fn f() { try { T.(1).fail() } catch { Oops(n) -> n } }
 f()`),
         ).toBe(1);
         expect(
-            run(`type T := Int
+            run(`type T = Int
 impl T { fn read(T.(n)) { #setting + n } }
 { inject setting = 4
   T.(1).read() }`),
         ).toBe(5);
         expect(
-            run(`type Runner := Int
+            run(`type Runner = Int
 impl Runner { fn run(Runner.(n), f) { f(n) } }
 Runner.(3).run(fn (n) { n + 1 })`),
         ).toBe(4);
     });
 
     it('returns a lens from a method, borrowing and restoring its arguments', () => {
-        const source = (which: boolean) => `type Flag := Bool
+        const source = (which: boolean) => `type Flag = Bool
 impl Flag {
     fn pick(Flag.(f), mut ~a, mut ~b) ~{ match f { true -> a; false -> b } }
 }
@@ -482,7 +482,7 @@ fn choose(f: Flag, mut ~a, mut ~b) ~{ f.pick(~a, ~b) }
     it('consumes a plain receiver in pure mode, as a direct call does', () => {
         expect(
             only(
-                `type Cell := Int
+                `type Cell = Int
 impl Cell { fn take(Cell.(n)) { n } }
 fn f() {
     let c = Cell.(4)
@@ -497,7 +497,7 @@ fn f() {
     it('moves an owned receiver and reads a shared one in dual mode', () => {
         expect(
             run(
-                `type Cell := Int
+                `type Cell = Int
 impl Cell { fn take(mut Cell.(n)) { n } }
 { let mut c = Cell.(4)
   c.take() }`,
@@ -506,7 +506,7 @@ impl Cell { fn take(mut Cell.(n)) { n } }
         ).toBe(4);
         expect(
             run(
-                `type Cell := Int
+                `type Cell = Int
 impl Cell {
     fn value(Cell.(n)) { n }
     fn add(Cell.(n), m) { n + m }
@@ -520,7 +520,7 @@ impl Cell {
 
     it('selects an opaque method on a temporary inside its impl', () => {
         expect(
-            run(`type opaque Token := {secret: Int}
+            run(`type opaque Token = {secret: Int}
 impl Token {
     fn make() { Token.{ secret: 3 } }
     fn get(Token.{secret}) { secret }
@@ -531,17 +531,17 @@ Token.make().get()`),
 
     it('reports missing, ineligible and non-nominal receivers', () => {
         expect(
-            only(`type Counter := Int
+            only(`type Counter = Int
 impl Counter { fn step(c, n) n }
 fn f(c: Counter) { c.stpe(1) }`).message,
         ).toContain('Did you mean Counter.step?');
         expect(
-            only(`type Counter := Int
+            only(`type Counter = Int
 impl Counter { fn zero() 0 }
 fn f(c: Counter) { c.zero() }`).code,
         ).toBe('method-not-callable');
         expect(
-            only(`type Counter := Int
+            only(`type Counter = Int
 impl Counter { fn bump(mut ~c) { c := !c + 1 } }
 fn f(c: Counter) { c.bump() }`).code,
         ).toBe('method-not-callable');
@@ -549,7 +549,7 @@ fn f(c: Counter) { c.bump() }`).code,
     });
 
     it('points at the argument as written after the receiver is inserted', () => {
-        const source = `type T := Int
+        const source = `type T = Int
 impl T { fn take(T.(n), x: String) { n } }
 fn f(t: T) { t.take(1) }`;
         const found = only(source);
@@ -590,7 +590,7 @@ fn f(t: T) { t.take(1) }`;
 
     it('reports the same failure from a rejects block', () => {
         const [rejection] = runTests(`rejects "type-mismatch" {
-    type T := Int
+    type T = Int
     impl T { fn take(T.(n), x: String) { n } }
     fn f(t: T) { t.take(1) }
 }`);
@@ -600,7 +600,7 @@ fn f(t: T) { t.take(1) }`;
 
 describe('record field and method collisions', () => {
     it('refuses a method with the same name as a backing record field', () => {
-        const found = only(`type Point := {x: Int, y: Int}
+        const found = only(`type Point = {x: Int, y: Int}
 impl Point {
     fn x(p) p
 }`);
@@ -613,15 +613,15 @@ impl Point {
 
     it('refuses the collision for an opaque type and a nested one', () => {
         expect(
-            only(`type opaque Point := {x: Int}
+            only(`type opaque Point = {x: Int}
 impl Point {
     fn x(p) p
 }`).code,
         ).toBe('member-field-collision');
         expect(
-            only(`type Outer := Int
+            only(`type Outer = Int
 impl Outer {
-    type Inner := {value: Int}
+    type Inner = {value: Int}
     impl Inner {
         fn value(i) i
     }
@@ -631,14 +631,14 @@ impl Outer {
 
     it('accepts a name that only a union case or another type uses', () => {
         expect(
-            errors(`type P := [Red]
+            errors(`type P = [Red]
 impl P {
     fn red(p) p
 }`),
         ).toEqual([]);
         expect(
-            errors(`type P := {x: Int}
-type Q := {y: Int}
+            errors(`type P = {x: Int}
+type Q = {y: Int}
 impl P {
     fn y(p) p
 }`),
@@ -647,7 +647,7 @@ impl P {
 
     it('is reported from a rejects block', () => {
         const [rejection] = runTests(`rejects "member-field-collision" {
-    type Point := {x: Int}
+    type Point = {x: Int}
     impl Point {
         fn x(p) p
     }
@@ -676,7 +676,7 @@ describe('method calls across modules', () => {
     };
     const short = (name: string) => name.slice(name.lastIndexOf('.') + 1);
 
-    const counter = `type Counter := Int
+    const counter = `type Counter = Int
 impl Counter {
     fn make(n) { Counter.(n) }
     fn add(Counter.(c), n) { Counter.(c + n) }
@@ -697,9 +697,9 @@ impl Counter {
 
     it('reaches nested types through an imported alias or exposure', () => {
         const files = {
-            '/app/Outer.lm': `type Outer := Int
+            '/app/Outer.lm': `type Outer = Int
 impl Outer {
-    type Inner := {value: Int}
+    type Inner = {value: Int}
     impl Inner {
         fn get(Inner.{value}) { value }
         fn make(n) { Inner.{value: n} }
@@ -712,7 +712,7 @@ impl Outer {
 
     it('instantiates imported generic members independently', () => {
         const files = {
-            '/app/Box.lm': `type Box(a) := {value: a}
+            '/app/Box.lm': `type Box(a) = {value: a}
 impl Box {
     fn make(value) { Box.{ value: value } }
     fn get(Box.{value}) { value }
@@ -729,13 +729,13 @@ impl Box {
 
     it('reaches one canonical type through transitive and diamond imports', () => {
         const files = {
-            '/app/Inner.lm': `type Inner := Int
+            '/app/Inner.lm': `type Inner = Int
 impl Inner {
     fn make(n) { Inner.(n) }
     fn value(Inner.(i)) { i }
 }`,
             '/app/Facade.lm': `import Inner
-type Facade := Int
+type Facade = Int
 impl Facade {
     fn make(n) { Inner.make(n) }
     fn twice(n) { Inner.make(n).value() * 2 }
@@ -760,7 +760,7 @@ impl Facade {
 
     it('selects public methods on an opaque type and hides its representation', () => {
         const files = {
-            '/app/Token.lm': `type opaque Token := {secret: Int}
+            '/app/Token.lm': `type opaque Token = {secret: Int}
 impl Token {
     fn make(n) { Token.{ secret: n } }
     fn get(Token.{secret}) { secret }
@@ -784,7 +784,7 @@ impl Token {
 
     it('transfers a whole linear opaque value across a module boundary', () => {
         const files = {
-            '/app/Ticket.lm': `type linear opaque Ticket := String
+            '/app/Ticket.lm': `type linear opaque Ticket = String
 impl Ticket {
     fn make() { Ticket.("t") }
     fn consume(mut Ticket.(s)) { s }
@@ -807,7 +807,7 @@ impl Ticket {
 
     it('does not select a private top-level helper among public methods', () => {
         const files = {
-            '/app/Priv.lm': `type Priv := Int
+            '/app/Priv.lm': `type Priv = Int
 fn helper(Priv.(n)) { n + 1 }
 impl Priv {
     fn make(n) { Priv.(n) }
@@ -838,7 +838,7 @@ Counter.make(1).add(2)`;
 
         const checked = analyzeProgram(
             root(
-                'import Counter\ntype Local := Int\nimpl Local { fn use(c: Counter) { c.add(1) } }',
+                'import Counter\ntype Local = Int\nimpl Local { fn use(c: Counter) { c.add(1) } }',
             ),
             { host: new MemoryModuleHost(files) },
         );

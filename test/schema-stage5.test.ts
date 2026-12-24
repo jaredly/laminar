@@ -52,7 +52,7 @@ describe('derive schema stage 5: application-supplied type resolution', () => {
         expect(missing.ok).toBe(false);
         if (!missing.ok) expect(missing.message).toContain('No type `Absent`');
 
-        const plain = `type opaque Plain := {n: U8}\nimpl Plain {\n fn nOf(value: Plain): U8 { let Plain.{n} = value\n n }\n}\n`;
+        const plain = `type opaque Plain = {n: U8}\nimpl Plain {\n fn nOf(value: Plain): U8 { let Plain.{n} = value\n n }\n}\n`;
         const without = analyze('import Plain as Config\n1', { '/app/Plain.lm': plain });
         const denied = resolveApplicationSchema(without, 'Config');
         expect(denied.ok).toBe(false);

@@ -293,7 +293,7 @@ export class AnnotationResolver {
                 this.context.error(
                     'missing-effects',
                     loc,
-                    'A function that a `:=` type holds must say what effects it has',
+                    'A function that a nominal type holds must say what effects it has',
                 );
             return freshEffect();
         }
@@ -326,7 +326,7 @@ export class AnnotationResolver {
                     this.context.error(
                         'open-effects',
                         loc,
-                        `A \`:=\` type has no effect parameters, so \`!${name.text}\` cannot be used in what it holds`,
+                        `A nominal type has no effect parameters, so \`!${name.text}\` cannot be used in what it holds`,
                     );
                 let found = held.get(name.text);
                 if (found === undefined) {
@@ -381,7 +381,7 @@ export class AnnotationResolver {
             this.context.error(
                 'missing-effects',
                 loc,
-                'A lens in a function that a `:=` type holds must say what ending it may perform, as in `~A![]`',
+                'A lens in a function that a nominal type holds must say what ending it may perform, as in `~A![]`',
             );
     }
     /**

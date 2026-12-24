@@ -664,7 +664,7 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
             case 'others': {
                 const inner = pattern(p.inner);
                 const kept = new Set(caseNames(inner.type));
-                // The cases of a `:=` type are those its constructors make.
+                // The cases of a nominal type are those its constructors make.
                 const all = t.tag === 'con' ? constructorsOfType(imports, t.name) : caseNames(t);
                 return {
                     kind: 'others',
@@ -695,7 +695,7 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
                     fields: p.fields.map((f) => ({ name: f.name, pattern: pattern(f.pat) })),
                     ...(p.rest ? { rest: pattern(p.rest) } : {}),
                 };
-                // A record pattern that matches a `:=` type over a record unwraps it too.
+                // A record pattern that matches a nominal type over a record unwraps it too.
                 return wrapper
                     ? {
                           kind: 'constructor',
@@ -1081,7 +1081,7 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
                     },
                     wrapper ? { tag: 'plain', value: wrappedType(wrapper, n) } : type(n),
                 );
-                // A record written where a `:=` type over one is expected is wrapped in it.
+                // A record written where a nominal type over one is expected is wrapped in it.
                 return wrapper
                     ? emit(b, n, {
                           op: 'construct',
@@ -1095,7 +1095,7 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
                 const place = (v: Linear) =>
                     !trapOf(v) &&
                     (v.type === 'field' || (v.type === 'id' && !binding(v).definition));
-                /** A spread of a \`:=\` value that is in no place yet, which needs one. */
+                /** A spread of a nominal value that is in no place yet, which needs one. */
                 const unwraps = (item: (typeof n.items)[number]) =>
                     item.kind === 'spread' &&
                     !place(item.value) &&

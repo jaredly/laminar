@@ -6,7 +6,7 @@
 //
 //   one-line    `fn f(x) { x + i }`
 //   five-line   a function with four `let`s and a result
-//   two-case    `type T := [A, B(Int)]`
+//   two-case    `type T = [A, B(Int)]`
 //   test        a function and a `test` block that calls it, one pair per declaration
 //
 // Each size is checked `runs` times and the fastest is reported, in milliseconds per declaration
@@ -47,7 +47,7 @@ function fiveLine(n: number): string {
 }
 
 function twoCase(n: number): string {
-    return Array.from({ length: n }, (_, i) => `type T${i} := [A${i}, B${i}(Int)]\n`).join('');
+    return Array.from({ length: n }, (_, i) => `type T${i} = [A${i}, B${i}(Int)]\n`).join('');
 }
 
 function functionAndTest(n: number): string {

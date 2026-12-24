@@ -1,4 +1,4 @@
-type Msg := [
+type Msg = [
     /// Add one.
     Increment
     /// An unexpected failure: evaluates a deliberate type error.

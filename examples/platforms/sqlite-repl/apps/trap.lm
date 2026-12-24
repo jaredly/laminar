@@ -53,7 +53,7 @@ fn columns(mut ~db, sql) {
 }
 
 fn run(mut ~db, sql) {
-    if columns(~db, sql) > 0 then {
+    if columns(~db, sql) > 0 {
         showRows(Query.query(~db, sql, []))
     } else {
         Db.exec(~db, sql)
@@ -63,13 +63,13 @@ fn run(mut ~db, sql) {
 
 handle :: (mut ~Db, String) ={Db.Error, !Sql.Read, !Sql.Write, !Log.Write}> String
 fn handle(mut ~db, request) {
-    if request == "!trap" then {
+    if request == "!trap" {
         Db.exec(~db, "INSERT INTO t(v) VALUES ('trapped')")
         "${1 + "oops"}"
     } else {
-    if request == "!ping" then { "pong" } else {
-        if request == "!changes" then { "${Db.changes(~db)}" } else {
-            if request == "!log" then {
+    if request == "!ping" { "pong" } else {
+        if request == "!changes" { "${Db.changes(~db)}" } else {
+            if request == "!log" {
                 Log.line("from handle")
                 "logged"
             } else { run(~db, request) }

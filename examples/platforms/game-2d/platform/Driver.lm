@@ -3,10 +3,10 @@ import Input
 
 // Driver is exposed to the platform entry wrappers; keep privileged helpers off
 // it.
-type Driver := []
+type Driver = []
 impl Driver {
-    type Config := {width: U32, height: U32, title: String, fps: U32}
-    type Frame(s) := {state: s, done: Bool}
+    type Config = {width: U32, height: U32, title: String, fps: U32}
+    type Frame(s) = {state: s, done: Bool}
 
     fn start(
         init: () ={![]}> model,

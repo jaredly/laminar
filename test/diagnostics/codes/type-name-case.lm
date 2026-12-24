@@ -1,1 +1,1 @@
-type id := Int
+type id = Int

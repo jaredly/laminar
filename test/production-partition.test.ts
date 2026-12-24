@@ -14,7 +14,7 @@ import { formatSource } from '../web/format-source.ts';
 
 const program = [
     'fn double(x) { x + 1 }',
-    'type T := Int',
+    'type T = Int',
     'const c = 2',
     'fn broken x y z',
     'impl T { fn g(x) { x } }',
@@ -98,7 +98,7 @@ it('keeps the item limit, recoveries and per-item limits with partitioned ranges
 });
 
 it('colors, formats and adapts entries without a projected tree', () => {
-    const source = 'fn double(x: Int): Int { x + 1 }\ntype T := Int\ndouble(2)';
+    const source = 'fn double(x: Int): Int { x + 1 }\ntype T = Int\ndouble(2)';
     const colored = highlightSource(source);
     expect(colored.grammarComplete).toBe(true);
     expect(colored.spans.some((span) => span.basis === 'grammar')).toBe(true);

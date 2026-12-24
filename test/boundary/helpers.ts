@@ -30,7 +30,7 @@ export const cNativeTarget: TargetConfig = targetConfig({
 
 export const goNativeTarget: TargetConfig = goTarget('test');
 
-export const CONSOLE_MODULE = `type Console := {}
+export const CONSOLE_MODULE = `type Console = {}
 impl Console {
     line :: (mut String) ={!Stdout}> mut ()
     fn line(mut text) { () }

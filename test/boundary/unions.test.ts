@@ -117,7 +117,7 @@ describe('structural unions: validation', () => {
     it('accepts the walkthrough declaration from checked source', () => {
         const fixture = buildFixture({
             modules: {
-                '/app/Lookup.lm': `type Lookup := {}
+                '/app/Lookup.lm': `type Lookup = {}
 impl Lookup {
     lookup :: (String) => [Found(String), Missing]
     fn lookup(key) { Missing }
@@ -218,9 +218,9 @@ fn main() { () }
 
     it('accepts a transparent nominal record inside a payload', () => {
         const result = validateFixture(
-            sourceFixture(`type Host := {}
+            sourceFixture(`type Host = {}
 impl Host {
-    type Point := { x: U32 }
+    type Point = { x: U32 }
     at :: (U32) => [At(Point), Nowhere]
     fn at(n) { Nowhere }
 }`),
@@ -296,9 +296,9 @@ impl Host {
         );
         expect(noResource.map((d) => d.code)).toEqual(['boundary/resource-placement']);
         const recursive = validateFixture(
-            sourceFixture(`type Host := {}
+            sourceFixture(`type Host = {}
 impl Host {
-    type Loop := { next: Loop }
+    type Loop = { next: Loop }
     at :: (U32) => [Got(Loop), Nothing]
     fn at(n) { Nothing }
 }`),

@@ -328,7 +328,7 @@ fn main() {
     });
 
     it('stops a prompt cell at the step limit, and nothing else', () => {
-        const count = 'fn count(mut n) { if dup(~n) == 0 then 0 else count(n - 1) }\n';
+        const count = 'fn count(mut n) { if dup(~n) == 0 { 0 } else { count(n - 1) } }\n';
         const { session } = sessionOf(engine, { limits: { maxSteps: 2_000 } });
         session.start(`${count}count(5000)\ncount(5001)\n`, path);
         // A cell of the document has no limit.

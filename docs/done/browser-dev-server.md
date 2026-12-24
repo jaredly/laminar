@@ -302,7 +302,7 @@ tuned for these numbers.
 
 ## Related bug
 
-The missing-fields problem above also affects both existing hot engines. With `type P := {a: Int}`
+The missing-fields problem above also affects both existing hot engines. With `type P = {a: Int}`
 changed to `{a: String, b: Int}` while a call holding a `P` was live, `checkSwap` reported no
 disagreement in either engine, and the reference engine then failed with `Projection into missing tuple
 storage`. The layout walk from phase 4 is the natural fix, but this plan does not depend on it.

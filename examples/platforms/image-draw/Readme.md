@@ -29,7 +29,7 @@ type resource Canvas
 
 impl Canvas {
     effect Draw
-    type BoundsError = [OutOfBounds({x: Int, y: Int})]
+    alias BoundsError = [OutOfBounds({x: Int, y: Int})]
 
     hosted create   :: (Int, Int) => mut Canvas
     hosted putPixel :: (mut ~Canvas, Int, Int, Rgb) ={BoundsError, !Draw}> ()

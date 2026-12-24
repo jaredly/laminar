@@ -7,7 +7,7 @@ import { bindingFile, boundaryEffectAliases, buildFixture } from './helpers.ts';
 const fixture = () =>
     buildFixture({
         modules: {
-            '/app/Console.lm': `type Console := {}
+            '/app/Console.lm': `type Console = {}
 impl Console {
     line :: (mut String) ={!Stdout}> mut ()
     fn line(mut text) { () }
@@ -29,7 +29,7 @@ describe('stage 1 portable boundary gate', () => {
         const modules = {
             '/app/main.lm': 'import Console\nfn main() { Console.line("hi") }\n()',
             '/app/Console.lm':
-                'type Console := {}\nimpl Console {\nline :: (mut String) ={!Stdout}> mut ()\nfn line(mut text) { () }\n}',
+                'type Console = {}\nimpl Console {\nline :: (mut String) ={!Stdout}> mut ()\nfn line(mut text) { () }\n}',
         };
         const root = { id: '/app/main.lm', path: '/app/main.lm', text: modules['/app/main.lm'] };
         const checked = analyzeProgram(root, {

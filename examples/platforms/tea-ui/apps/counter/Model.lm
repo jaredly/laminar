@@ -1,4 +1,4 @@
-type Model := {
+type Model = {
     /// The current count.
     count: Int,
     /// How many messages have been accepted so far.
