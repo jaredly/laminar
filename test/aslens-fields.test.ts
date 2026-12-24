@@ -19,6 +19,21 @@ const oneField = `fn title(mut ~doc: mut ~${doc}) ~{
     title(~d) := 2
     (d.title, d.n)
 }`;
+const afterThrow = `fn title(mut ~doc: mut ~${doc}) ~{
+    lens final <- 0
+    try {
+        throw Bad
+        doc.title := final
+        ()
+    } catch {
+        Bad -> ()
+    }
+}
+{
+    let mut d = {title: 1, n: 0}
+    title(~d) := 2
+    (d.title, d.n)
+}`;
 const samples: { name: string; source: string; expected: unknown }[] = [
     { name: 'one field', source: oneField, expected: [2, 0] },
     {
@@ -119,6 +134,85 @@ fn title(mut ~doc: mut ~Doc) ~{
 }`,
         expected: [2, 7],
     },
+    {
+        name: 'a parameter, only after a throw',
+        source: afterThrow,
+        expected: [1, 0],
+    },
+    {
+        name: 'a field, and another binding only after a throw, from a bound lens',
+        source: `{
+    let mut d = {title: 1, n: 0}
+    let mut log = 0
+    {
+        let title = ~{
+            lens final <- 0
+            try {
+                d.title := final
+                throw Bad
+                log := 9
+                ()
+            } catch {
+                Bad -> ()
+            }
+        }
+        title := 2
+    }
+    (d.title, d.n, log)
+}`,
+        expected: [2, 0, 0],
+    },
+    {
+        name: 'only after a throw, in a cleanup within a cleanup',
+        source: `{
+    let mut log = 0
+    {
+        let outer = ~{
+            lens final <- 0
+            {
+                let inner = ~{
+                    lens last <- 0
+                    try {
+                        throw Bad
+                        log := last
+                        ()
+                    } catch {
+                        Bad -> ()
+                    }
+                }
+                inner := final
+            }
+            ()
+        }
+        outer := 2
+    }
+    log
+}`,
+        expected: 0,
+    },
+    {
+        name: 'only after a throw, from a lens passed through a call',
+        source: `fn same(mut ~x: mut ~Int) ~{ x }
+{
+    let mut log = 0
+    {
+        let outer = ~same(~{
+            lens final <- 0
+            try {
+                throw Bad
+                log := final
+                ()
+            } catch {
+                Bad -> ()
+            }
+        })
+        let inner = ~outer
+        inner := 2
+    }
+    log
+}`,
+        expected: 0,
+    },
 ];
 
 // `linear` and `wasm` compile and run in this process, so they need no opting in.
@@ -128,10 +222,10 @@ for (const backend of new Set([...selectedBackends(), 'linear', 'wasm'] as const
             it(name, () => expectRun(backend, source, { expected }), 120_000);
     });
 
-/** `oneField` as detached IR, with its one computed lens. */
-function restoration() {
+/** A program as detached IR, with its one computed lens. */
+function restoration(source = oneField) {
     const program: ReturnType<typeof typedProgram> = JSON.parse(
-        JSON.stringify(typedProgram(oneField)),
+        JSON.stringify(typedProgram(source)),
     );
     const all = (b: IRBlock): Instruction[] =>
         b.instructions.flatMap((i) => [i, ...nestedBlocks(i).flatMap(all)]);
@@ -168,6 +262,26 @@ describe('IR verification of what such a cleanup holds', () => {
     it('rejects a hold of something the cleanup does not use', () => {
         const { program, lens } = restoration();
         lens.holds.push({ place: lens.backing, path: [] });
+        expect(() => verifyTypedProgram(program)).toThrow(mismatch);
+    });
+    it('accepts an unused hold only where it is marked and code was cut', () => {
+        const { program, lens } = restoration(afterThrow);
+        expect(lens.holds.map((h) => h.unreached)).toEqual([true]);
+        expect(() => verifyTypedProgram(program)).not.toThrow();
+        delete lens.holds[0]!.unreached;
+        expect(() => verifyTypedProgram(program)).toThrow(mismatch);
+    });
+    it('rejects marking a hold that is used', () => {
+        const { program, lens } = restoration();
+        lens.holds[0]!.unreached = true;
+        expect(() => verifyTypedProgram(program)).toThrow(mismatch);
+    });
+    it('rejects marking an unused hold where nothing was cut', () => {
+        const { program, lens } = restoration();
+        lens.cleanup.instructions = lens.cleanup.instructions.filter(
+            (i) => i.op !== 'acquire' && i.op !== 'swap',
+        );
+        lens.holds[0]!.unreached = true;
         expect(() => verifyTypedProgram(program)).toThrow(mismatch);
     });
 });

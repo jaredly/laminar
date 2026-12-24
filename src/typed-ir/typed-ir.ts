@@ -211,7 +211,11 @@ export type Instruction =
           op: 'aslens';
           initial: ValueId;
           backing: string;
-          holds: SlotRef[];
+          /**
+           * The outer bindings the cleanup names, locked while the lens lives. `unreached`:
+           * only code after something that always throws named it, and lowering dropped that.
+           */
+          holds: (SlotRef & { unreached?: true })[];
           cleanup: IRBlock;
       })
     | (Output & { op: 'swap'; lens: ValueId; value: ValueId })

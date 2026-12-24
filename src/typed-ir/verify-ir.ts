@@ -2244,9 +2244,17 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                                 const named = { place: b.place, path: b.path, permit: b.borrow };
                                 return within(named, r) && within(r, named);
                             });
+                        // Only a cleanup that has lost code after something that always throws
+                        // may hold what it does not use, and it has to say so.
+                        const cut = (b: IRBlock): boolean =>
+                            !!b.diverges || b.instructions.some((v) => nestedBlocks(v).some(cut));
+                        const accounted = (h: (typeof i.holds)[number]) =>
+                            held.some((r) => within(h, r))
+                                ? !h.unreached
+                                : !!h.unreached && cut(i.cleanup);
                         if (
                             !held.every((r) => i.holds.some((h) => within(h, r))) ||
-                            !i.holds.every((h) => names(h) && held.some((r) => within(h, r)))
+                            !i.holds.every((h) => names(h) && accounted(h))
                         )
                             fail('Temporary cleanup dependency protection mismatch');
                         i.holds.forEach((r) => {
