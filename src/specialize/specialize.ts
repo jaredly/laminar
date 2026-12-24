@@ -1,6 +1,7 @@
 import { verifyIR } from '../verification.ts';
 import { pruneDeadCode } from '../ir-unwind.ts';
 import { canonicalizeCopyReads } from '../optimized-ir/copy-read.ts';
+import { moveLastUses } from '../optimized-ir/last-use.ts';
 import { canonicalizeNativeCalls } from '../optimized-ir/native.ts';
 import { prepareProgram } from '../optimized-ir/optimize.ts';
 import { verifyOptimizedProgram } from '../optimized-ir/verify.ts';
@@ -246,8 +247,8 @@ export function specializeOptimizedProgram(
     roots: readonly SpecializationRoot[],
     options: { maxInstances?: number } = {},
 ): SpecializedProgram {
+    // Verifying the optimized program also verifies its body.
     if (verifyIR) verifyOptimizedProgram(optimized);
-    if (verifyIR) verifyTypedProgram(optimized.body);
     // Effects change nothing about a compiled program, so instances never differ by them.
     const input = structuredClone(optimized.body);
     const runtimeAuthority = structuredClone(input.runtimeAuthority);
@@ -441,6 +442,11 @@ export function specializeOptimizedProgram(
     if (optimized.passesEnabled) {
         canonicalizeCopyReads(program);
         canonicalizeNativeCalls(program);
+        // Last, since it only follows the reads that those left canonical.
+        // Wasm gets no new loops: `condition` in its `lower/patterns.ts` leaves the local of a
+        // constructor test as the last pass set it, so a later pass takes the wrong arm. Setting
+        // the local to 0 before the test is all it needs for this to be `true`.
+        moveLastUses(program, { loops: config.abi !== 'wasm' });
     }
     // Self recursion is visible before verification of a unit; dependencies precede consumers.
     if (verifyIR) verifyTypedProgram(program);

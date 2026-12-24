@@ -211,12 +211,16 @@ function build(
             artifact: buildArtifact(
                 prepareProject(
                     request(file, target, {
-                        optimize: mode.optimize,
                         typeErrors: mode.typeErrors,
                         ...extra,
                     }),
                 ),
-                { destination, optimize: mode.optimize, cache: { mode: 'disabled' } },
+                {
+                    destination,
+                    optimize: mode.optimize,
+                    optimization: { optimize: mode.optimize },
+                    cache: { mode: 'disabled' },
+                },
             ),
         };
         if (cache) builds.set(key, built);

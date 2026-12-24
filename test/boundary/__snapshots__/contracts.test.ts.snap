@@ -69,7 +69,7 @@ exports[`version-1 host binding and artifact contract snapshots c-native 1`] = `
         "executable": false,
         "path": "build/recipe.json",
         "role": "recipe",
-        "sha256": "6e9aa585234e3145628de57cbe88b5081d9fd95f84c922aed923748c6330d888",
+        "sha256": "81b359f92e2d3b69de685febcf546aec40a9fcc3b4e7592ed03ce6991abf170e",
       },
       {
         "executable": false,
@@ -99,7 +99,7 @@ exports[`version-1 host binding and artifact contract snapshots c-native 1`] = `
         "executable": false,
         "path": "generated/program.c",
         "role": "source",
-        "sha256": "b2b0d7e6f6cd3ffc074d5fd10af8ead036b16bc9cb6a9586da9167eca82addf9",
+        "sha256": "7f95784563447f956cd14d0288b6ad5d19e4bf42b63fcd433508763640af4298",
       },
       {
         "executable": false,
@@ -173,7 +173,7 @@ exports[`version-1 host binding and artifact contract snapshots c-native 1`] = `
         "executable": false,
         "path": "build/recipe.json",
         "role": "recipe",
-        "sha256": "6e9aa585234e3145628de57cbe88b5081d9fd95f84c922aed923748c6330d888",
+        "sha256": "81b359f92e2d3b69de685febcf546aec40a9fcc3b4e7592ed03ce6991abf170e",
       },
       {
         "executable": false,
@@ -203,7 +203,7 @@ exports[`version-1 host binding and artifact contract snapshots c-native 1`] = `
         "executable": false,
         "path": "generated/program.c",
         "role": "source",
-        "sha256": "b2b0d7e6f6cd3ffc074d5fd10af8ead036b16bc9cb6a9586da9167eca82addf9",
+        "sha256": "7f95784563447f956cd14d0288b6ad5d19e4bf42b63fcd433508763640af4298",
       },
       {
         "executable": false,
@@ -457,7 +457,7 @@ lm_status app_4(lm_instance *instance, const lm_4_args *args, lm_4_outcome *out)
       {
         "path": "generated/program.c",
         "role": "source",
-        "sha256": "b2b0d7e6f6cd3ffc074d5fd10af8ead036b16bc9cb6a9586da9167eca82addf9",
+        "sha256": "7f95784563447f956cd14d0288b6ad5d19e4bf42b63fcd433508763640af4298",
       },
       {
         "path": "generated/bindings.json",

@@ -165,12 +165,11 @@ function build(file: string, target: Target, mode: Mode): Built {
     let built = shared.get(key);
     if (!built) {
         built = buildArtifact(
-            prepareProject(
-                request(file, target, { optimize: mode.optimize, typeErrors: mode.typeErrors }),
-            ),
+            prepareProject(request(file, target, { typeErrors: mode.typeErrors })),
             {
                 destination: join(buildRoot, String(buildCounter++)),
                 optimize: mode.optimize,
+                optimization: { optimize: mode.optimize },
                 cache: { mode: 'disabled' },
             },
         );

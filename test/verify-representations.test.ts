@@ -6,7 +6,10 @@ import {
     inferRepresentations,
     type RepresentationAnalysis,
 } from '../src/representations/infer-representations.ts';
-import { verifyRepresentations } from '../src/representations/verify-representations.ts';
+import {
+    canonicalText,
+    verifyRepresentations,
+} from '../src/representations/verify-representations.ts';
 import { BackendDiagnostic } from '../src/backend/target.ts';
 import { cTestTarget } from './backend/test-target.ts';
 const target = cTestTarget('test');
@@ -292,4 +295,19 @@ it('rejects a same-type branch whose code is not a listed member', () => {
     // Callable values are type-determined; the arm's code is a member the analysis
     // never listed for that type.
     expect(() => verifyRepresentations(source, analysis)).toThrow('Callable member sets changed');
+});
+
+it('compares a deeply nested type in text linear in its size, whatever the key order', () => {
+    const name = 'n'.repeat(179);
+    let value: Record<string, unknown> = { name, tag: 'leaf' };
+    let reversed: Record<string, unknown> = { tag: 'leaf', name };
+    for (let depth = 0; depth < 8; depth++) {
+        value = { name, child: value };
+        reversed = { child: reversed, name };
+    }
+    const plain = JSON.stringify(value).length;
+    expect(canonicalText(value).length).toBeLessThan(2 * plain);
+    expect(canonicalText(reversed)).toBe(canonicalText(value));
+    expect(canonicalText({ a: 1, b: [2] })).toBe(canonicalText({ b: [2], a: 1 }));
+    expect(canonicalText({ a: 1 })).not.toBe(canonicalText({ a: '1' }));
 });

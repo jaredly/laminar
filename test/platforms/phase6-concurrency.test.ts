@@ -140,7 +140,6 @@ function build(file: string, adapter: Adapter, mode: Mode): Built {
         built = buildArtifact(
             prepareProject(
                 request(file, adapter, {
-                    optimize: mode.optimize,
                     typeErrors: mode.typeErrors,
                     resolveTarget:
                         adapter === 'ts' ? () => tsTarget('phase6-concurrency') : undefined,
@@ -149,6 +148,7 @@ function build(file: string, adapter: Adapter, mode: Mode): Built {
             {
                 destination: join(buildRoot, String(buildCounter++)),
                 optimize: mode.optimize,
+                optimization: { optimize: mode.optimize },
                 cache: { mode: 'disabled' },
             },
         );
@@ -162,7 +162,6 @@ function buildPrivate(file: string, mode: Mode): Built {
     return buildArtifact(
         prepareProject(
             request(file, 'go', {
-                optimize: mode.optimize,
                 typeErrors: mode.typeErrors,
                 resolveTarget: undefined,
             }),
@@ -170,6 +169,7 @@ function buildPrivate(file: string, mode: Mode): Built {
         {
             destination: join(buildRoot, String(buildCounter++)),
             optimize: mode.optimize,
+            optimization: { optimize: mode.optimize },
             cache: { mode: 'disabled' },
         },
     );

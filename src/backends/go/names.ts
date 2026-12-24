@@ -39,6 +39,9 @@ const runtime = new Set([
     'printString',
     'formatNumber',
     'quoteDisplay',
+    'extendString',
+    'appendCache',
+    'appendCaches',
     'laminarRound',
     'laminarMod',
     'hostInput',
@@ -67,6 +70,7 @@ const runtime = new Set([
     'exec',
     'strings',
     'sync',
+    'unsafe',
     'time',
     'fmt',
     'math',
@@ -80,7 +84,7 @@ const runtime = new Set([
     'result',
 ]);
 const generated =
-    /^(?:L\d+|A\d+|v\d+|arg\d+|back\d+|Backing\d+|native\d+|result\d+|result_adapter\d+|(?:hostPrint|hostWrite|char_list|print)_[A-Za-z_0-9]+|Backing_[A-Za-z_0-9]+)$/;
+    /^(?:L\d+|A\d+|v\d+|arg\d+|appendString\d+|back\d+|Backing\d+|native\d+|result\d+|result_adapter\d+|(?:hostPrint|hostWrite|char_list|print)_[A-Za-z_0-9]+|Backing_[A-Za-z_0-9]+)$/;
 
 export const goNameRules = { reserved: [...keywords, ...builtins, ...runtime], generated };
 

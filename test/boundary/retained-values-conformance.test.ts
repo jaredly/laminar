@@ -76,7 +76,7 @@ describe('the keeper platform assembles for the reference interface', () => {
     for (const target of ['ts', 'ts-browser'] as const)
         describe(target, () => {
             const project = prepareProject(request(ledger, target));
-            const emitted = emitProject(project, { optimize: true });
+            const emitted = emitProject(project);
             const program = text(emitted, 'laminar_generated/program.ts');
             const bindings = text(emitted, 'laminar_generated/bindings.ts');
 
@@ -137,10 +137,8 @@ describe('the keeper platform assembles for the reference interface', () => {
         });
 
     it('generates the same declarations for both profiles', () => {
-        const node = emitProject(prepareProject(request(ledger, 'ts')), { optimize: true });
-        const browser = emitProject(prepareProject(request(ledger, 'ts-browser')), {
-            optimize: true,
-        });
+        const node = emitProject(prepareProject(request(ledger, 'ts')));
+        const browser = emitProject(prepareProject(request(ledger, 'ts-browser')));
         expect(text(browser, 'laminar_generated/bindings.ts')).toBe(
             text(node, 'laminar_generated/bindings.ts'),
         );
@@ -314,7 +312,7 @@ describe('ABI 1 and 2 products keep their module exports and static host import'
 
     it('emits the static module for a ts-node platform with an operations module', () => {
         const app = join(walkthrough, 'apps/draws.lm');
-        const emitted = emitProject(prepareProject(request(app, 'ts')), { optimize: true });
+        const emitted = emitProject(prepareProject(request(app, 'ts')));
         const program = text(emitted, 'laminar_generated/program.ts');
         expect(emitted.abiVersion).toBe(1);
         expect(program).toMatch(/^import \* as __laminar_host from "[^"]*host\.js";/m);
@@ -329,7 +327,7 @@ describe('ABI 1 and 2 products keep their module exports and static host import'
     it('emits the factory for the tea-ui platform (ABI 3, no operations) on both profiles', () => {
         for (const target of ['ts-browser', 'ts'] as const) {
             const app = join(repoRoot, 'examples/platforms/tea-ui/apps/counter/main.lm');
-            const emitted = emitProject(prepareProject(request(app, target)), { optimize: true });
+            const emitted = emitProject(prepareProject(request(app, target)));
             const program = text(emitted, 'laminar_generated/program.ts');
             expect(emitted.abiVersion).toBe(3);
             expect(program).toMatch(/^export function createProgram\(/m);

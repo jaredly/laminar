@@ -1009,7 +1009,9 @@ export function boundaryProgram(
  * identifier or process-global current host is needed.
  */
 function bindInstance(live: GoFile, exported: ReadonlySet<string>): GoFile {
-    const shared = (f: GoFunction) => f.signature.startsWith('func lmBoundaryPanicInfo(');
+    // Appending uses nothing of the instance. Called directly, it can be inlined.
+    const shared = (f: GoFunction) =>
+        /^func (?:lmBoundaryPanicInfo|appendString\d+|extendString)\(/.test(f.signature);
     const parts = live
         .functions!.filter((f) => !shared(f))
         .map((f) => {

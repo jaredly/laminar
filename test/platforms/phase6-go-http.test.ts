@@ -308,7 +308,6 @@ function build(file: string, mode: Mode): Built {
     return buildArtifact(
         prepareProject(
             request(file, 'go', {
-                optimize: mode.optimize,
                 typeErrors: mode.typeErrors,
                 resolveTarget: undefined,
             }),
@@ -316,6 +315,7 @@ function build(file: string, mode: Mode): Built {
         {
             destination: join(buildRoot, String(buildCounter++)),
             optimize: mode.optimize,
+            optimization: { optimize: mode.optimize },
             cache: { mode: 'disabled' },
         },
     );

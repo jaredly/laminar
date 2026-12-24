@@ -58,6 +58,8 @@ import { runtimeImportErrors } from '../runtime-imports.ts';
 import { isHostService } from '../host-services.ts';
 import { runtimeErrors } from '../runtime-errors.ts';
 import type { VerifiedUnits } from './verified-units.ts';
+import { VerifiedMemo, verifierRuns } from '../verified-memo.ts';
+import { verifyIR } from '../verification.ts';
 import {
     nativeDefinition,
     isNative,
@@ -152,13 +154,29 @@ export type PositionObserver = (
     positions: number[],
 ) => void;
 
+const typedMemo = new VerifiedMemo();
+
 /**
  * Independent typed-IR validation: does not inspect source ASTs, inference state, or evaluator values.
  * With `verified`, a unit that was already verified against the same surroundings is not again.
+ * A deeply frozen program that verified is remembered, and a later call without options skips it.
+ * `observe` and `verified` always run, since their callers want what the walk records.
  */
 export function verifyTypedProgram(
     program: TypedProgram,
-    { observe, verified }: { observe?: PositionObserver; verified?: VerifiedUnits } = {},
+    options: { observe?: PositionObserver; verified?: VerifiedUnits } = {},
+): void {
+    const plain = !options.observe && !options.verified;
+    if (plain && typedMemo.has(program)) return;
+    verifierRuns.typed++;
+    checkTypedProgram(program, options);
+    // Without the assertions nothing asks again, and finding out whether it is frozen walks it all.
+    if (plain || verifyIR) typedMemo.remember(program);
+}
+
+function checkTypedProgram(
+    program: TypedProgram,
+    { observe, verified }: { observe?: PositionObserver; verified?: VerifiedUnits },
 ): void {
     try {
         verifyRuntimeAuthority(program);
@@ -1005,6 +1023,49 @@ export function verifyTypedProgram(
                           : c.kind === 'focus'
                             ? targets(c.owner)
                             : c.effects.flatMap((e) => targets(e.cap));
+        /**
+         * Whether a lens that has not ended can still reach `place`, or has something left to do
+         * to it when it ends. This is by what the state holds, so it is no one's claim: a lens is
+         * either a value nobody consumed yet, or the capability of a loan nobody released yet.
+         * There is no third place for one, since a closure can only capture a lens that borrows
+         * nothing, and a callee's use of one is over when its call gives plain data.
+         */
+        const lent = (s: State, place: string): boolean => {
+            const names = (steps: Cleanup[]): boolean =>
+                steps.some((step) => 'slot' in step && step.slot.place === place);
+            const reaches = (c: Cap): boolean => {
+                if (targets(c).some((r) => r.place === place)) return true;
+                switch (c.kind) {
+                    case 'tuple':
+                    case 'constructor':
+                        return c.items.some(reaches);
+                    case 'call':
+                        return c.effects.some((e) => reaches(e.cap));
+                    case 'focus':
+                        return reaches(c.owner);
+                    case 'given':
+                        return !!c.inner && reaches(c.inner);
+                    case 'scope':
+                        return reaches(c.inner) || names(c.cleanup) || c.retire.includes(place);
+                    case 'choice':
+                        return c.arms.some((arm) => reaches(arm.cap) || names(arm.restored));
+                    case 'aslens':
+                    case 'place':
+                        return false;
+                }
+            };
+            return (
+                [...s.values.values()].some((v) => !!v.cap && reaches(v.cap)) ||
+                [...s.loans].some(([id, held]) => {
+                    const loan = loans.get(id)!;
+                    return (
+                        loan.place === place ||
+                        !!loan.owners?.some((owner) => owner.place === place) ||
+                        reaches(held.cap)
+                    );
+                })
+            );
+        };
         const constructorTargets = (c: Cap): void => {
             const refs = targets(c);
             refs.forEach((a, n) =>
@@ -1918,8 +1979,19 @@ export function verifyTypedProgram(
                         break;
                     case 'move': {
                         if (!backingTransfers.has(i)) lexicalPlace(i.slot.place);
-                        if (reading.places.has(i.slot.place))
-                            fail('Moved out of a read-only place', i.origin);
+                        if (reading.places.has(i.slot.place)) {
+                            // A shared place is a binding of the code being verified, or the
+                            // focus of a loan: never a lens parameter or a capture. So once no
+                            // lens can reach it, and no loan is on it, only this code can tell
+                            // whether it is still full, and giving away its reference to the
+                            // value writes nothing that another holder sees. The value stays
+                            // shared, so that nothing writes it from here on either.
+                            const whole = !i.slot.path.length && !i.slot.permit;
+                            if (!shared.has(i.slot.place) || !whole || lent(s, i.slot.place))
+                                fail('Moved out of a read-only place', i.origin);
+                            if (i.out.type.tag !== 'plain' || i.out.type.mode !== 'shared')
+                                fail('Moved out of a read-only place as an owned value', i.origin);
+                        }
                         if (!full(s, i.slot)) fail('Use after move', i.origin);
                         fits(irPlain(focus(s, i.slot)), i.out.type);
                         if (!i.slot.path.length && !i.slot.permit)
@@ -1953,7 +2025,9 @@ export function verifyTypedProgram(
                     case 'acquire':
                         lexicalPlace(i.slot.place);
                         if (i.out.type.tag !== 'flow') fail('Acquire produces a non-lens');
-                        access(s, i.slot);
+                        // A lens of a shared value puts nothing back, so it cannot fill one.
+                        if (!full(s, i.slot) && shared.has(i.slot.place))
+                            fail('Use after move', i.origin);
                         result.cap = { kind: 'place', slot: i.slot };
                         break;
                     case 'lens-tuple': {

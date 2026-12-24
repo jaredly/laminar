@@ -36,6 +36,8 @@ specialization roots; `compileConcreteProgram` accepts the original typed body.
 The web inspector exposes separate `typed` and `optimized` views, plus linear,
 concrete and target views where supported.
 
+The passes run by default everywhere, the CLI and the web playground included. The CLI's
+`--optimize` is separate: it asks the target's toolchain to optimize (`-O2` for C).
 `{ optimize: false }` disables rewrites, including instance-level recognition,
 while retaining cloning, verification and conservative fact construction. It is
 passed under `optimization` in compiler/lowerer options. Debug, integer and
@@ -489,6 +491,23 @@ variants. After needs/union/record lowering, enabled passes rerun the shared
 scalar/native recognizers: a generic `T` remains unknown until its instance is
 provably scalar; aggregate, opaque and unknown copies retain their lens calls.
 Disabled passes disable this instance-level canonicalization too.
+
+The last enabled pass there, `moveLastUses` (`src/optimized-ir/last-use.ts`), turns the last shared
+read of a place into a `move` and removes the drops that would follow. It runs on instances because
+only there is a type known to be counted storage rather than a machine scalar. The move keeps the
+read's `shared` mode, so a consumer still treats the storage as held by others too: no backend may
+write it on the strength of the move alone. An arm that does not read the place drops it as it ends,
+so every path that joins agrees. Owned copies, captured places, places with a loan, reads inside `try`,
+and places whose scope gives a lens are left as they were.
+
+A place in `IRUnit.shared`, which read-only lenses are of, is moved from only once each such lens was
+consumed by a call that gives data. A read whose value is not used until then is delayed to that use.
+The typed verifier checks this from its own state: no lens value or open loan may reach the place, and
+what is moved must be `shared`.
+
+The pass also empties a dead place before a self tail call that its drop would otherwise follow, if that
+leaves nothing at all after the call. Only copyable values are dropped early, since disposing of one runs
+no user code. Wasm does not get new loops from this yet; see the comment at the call of `moveLastUses`.
 
 Representation inference computes fresh value and call annotations for each
 specialized instance and each lens topology variant. A scalar read has its
