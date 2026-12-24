@@ -951,7 +951,8 @@ export class Checker {
         overrides?: { allowEntryThrows?: boolean },
     ): Checker {
         const copy = new Checker(
-            this.environment,
+            // Nothing to install yet: `inherit` gives it everything this one publishes.
+            new Map(),
             unitId,
             this.serviceBindings,
             this.platformSelection,
