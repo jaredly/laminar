@@ -1,0 +1,505 @@
+// laminar: dual
+// A browser editor: C's mounted owner and reusable code, with A's typed events.
+// getInput/print are the existing browser evaluator bridge. No compiler changes.
+type Note = {id: String, title: String, body: String, savedTitle: String, savedBody: String}
+type Event := [Query(String), Loaded(Int, List(String)), Failed(Int, String),
+    Select(String), Title(String, String), Body(String, String), Save(String),
+    Delete(String), New, Reverse, Retry, Close, Ignore]
+type Command := [Search(Int, String), Cancel]
+type Action := [Query, Select(String), Title(String), Body(String), Save(String),
+    Delete(String), New, Reverse, Retry]
+type Node := [Text(String), Element(String, String, List((String, String)),
+    List((String, Action)), List(Node))]
+type Model = {notes: List(Note), visible: List(String), selected: String,
+    query: String, generation: Int, pending: Bool, error: String, next: Int,
+    commands: List(Command), active: Bool}
+type Instance = {model: Model, handler: (~Model, Event) => (), view: (Model) => Node,
+    dirty: Bool, renders: Int, events: Int}
+
+fn note(id, title, body) {
+    {id: id, title: title, body: body, savedTitle: title, savedBody: body}
+}
+fn initial() {
+    {notes: [
+        note("welcome", "A place to think", "A small notebook, written in Laminar.\n\nTry editing this note, switching to another, and coming back. Your draft stays with the note.\n\nSearch keeps the current results visible while the next request is pending."),
+        note("garden", "The garden", "Plant rosemary by the kitchen door.\nLeave a little room for things that grow unexpectedly."),
+        note("reading", "Reading list", "The Design of Everyday Things\nA Pattern Language\nThe Timeless Way of Building"),
+        note("ideas", "Loose threads", "A better name for this project.\nA walk without headphones.\nAn idea worth making small enough to try.")
+    ], visible: ["welcome", "garden", "reading", "ideas"], selected: "welcome",
+        query: "", generation: 0, pending: false, error: "", next: 1, commands: [], active: true}
+}
+fn append(a, b) {
+    match a { [] -> b
+        [x, ...rest] -> [x, ...append(rest, b)] }
+}
+fn reverseInto(a, b) {
+    match a { [] -> b
+        [x, ...rest] -> reverseInto(rest, [x, ...b]) }
+}
+fn findNote(notes, id) {
+    match notes { [] -> None
+        [note, ...rest] -> if note.id == id then Some(note) else findNote(rest, id) }
+}
+fn ids(notes) {
+    match notes { [] -> []
+        [note, ...rest] -> [note.id, ...ids(rest)] }
+}
+fn validIds(notes, incoming) {
+    match incoming {
+        [] -> []
+        [id, ...rest] -> match findNote(notes, id) {
+            None -> validIds(notes, rest)
+            Some(_) -> [id, ...validIds(notes, rest)]
+        }
+    }
+}
+fn removeId(items, id) {
+    match items { [] -> []
+        [x, ...rest] -> if x == id then removeId(rest, id) else [x, ...removeId(rest, id)] }
+}
+fn blank(chars) {
+    match chars { [] -> true
+        [c, ...rest] -> (charCode(c) <= 32) && blank(rest) }
+}
+fn changeNotes(notes, event: Event) {
+    match notes {
+        [] -> []
+        [note, ...rest] -> {
+            let next = match event {
+                Title(id, value) -> if id == note.id then {...note, title = value} else note
+                Body(id, value) -> if id == note.id then {...note, body = value} else note
+                Save(id) -> {
+                    if id == note.id && blank(charList(note.title)) == false then {...note, savedTitle = note.title, savedBody = note.body} else note
+                }
+                _ -> note
+            }
+            match event {
+                Delete(id) -> if id == note.id then changeNotes(rest, event) else [next, ...changeNotes(rest, event)]
+                _ -> [next, ...changeNotes(rest, event)]
+            }
+        }
+    }
+}
+fn dirty(note) { note.title != note.savedTitle || note.body != note.savedBody }
+fn count(items) {
+    match items { [] -> 0
+        [_, ...rest] -> 1 + count(rest) }
+}
+fn words(chars, inside) {
+    match chars {
+        [] -> 0
+        [c, ...rest] -> {
+            let next = charCode(c) > 32
+            let extra = if next && inside == false then 1 else 0
+            extra + words(rest, next)
+        }
+    }
+}
+
+fn search(~model, query) {
+    model.query := dup(query)
+    model.generation := model.generation + 1
+    model.pending := true
+    model.error := ""
+    let command = Command.Search(dup(~model.generation), query)
+    model.commands := dup(append(model.commands, [Command.Cancel, command]))
+    ()
+}
+handle :: (~Model, Event) => ()
+fn handle(~model, event: Event) {
+    match event {
+        Query(query) -> search(~model, query)
+        Retry -> search(~model, dup(~model.query))
+        Loaded(generation, found) -> {
+            if generation == dup(~model.generation) {
+                model.visible := dup(validIds(dup(~model.notes), found))
+                model.pending := false
+                model.error := ""
+                ()
+            } else { () }
+        }
+        Failed(generation, error) -> {
+            if generation == dup(~model.generation) {
+                model.pending := false
+                model.error := dup(error)
+                ()
+            } else { () }
+        }
+        Select(id) -> {
+            match findNote(dup(~model.notes), id) {
+                None -> ()
+                Some(_) -> { model.selected := dup(id)
+                    () }
+            }
+        }
+        Title(_, _) -> { model.notes := dup(changeNotes(model.notes, event))
+            () }
+        Body(_, _) -> { model.notes := dup(changeNotes(model.notes, event))
+            () }
+        Save(_) -> { model.notes := dup(changeNotes(model.notes, event))
+            () }
+        Delete(id) -> {
+            model.notes := dup(changeNotes(model.notes, event))
+            model.visible := dup(removeId(model.visible, id))
+            if dup(~model.selected) == id {
+                model.selected := match ids(dup(~model.notes)) { [] -> ""
+                    [next, ..._] -> dup(next) }
+                ()
+            } else { () }
+        }
+        New -> {
+            let id = "note-${dup(~model.next)}"
+            let entry = note(id, "Untitled note", "")
+            model.next := model.next + 1
+            model.notes := dup([entry, ...model.notes])
+            model.visible := dup([id, ...model.visible])
+            model.selected := dup(id)
+            ()
+        }
+        Reverse -> { model.visible := dup(reverseInto(model.visible, []))
+            () }
+        Close -> {
+            model.active := false
+            model.generation := model.generation + 1
+            model.commands := dup(append(model.commands, [Command.Cancel]))
+            ()
+        }
+        Ignore -> ()
+    }
+}
+
+// Small ordinary constructors; events contain descriptions, not captured lenses.
+fn text(value) { Node.Text(value) }
+fn el(tag, key, attrs, events, children) { Node.Element(tag, key, attrs, events, children) }
+fn button(label, key, action, class) {
+    el("button", key, [("type", "button"), ("class", class)], [("click", action)], [text(label)])
+}
+fn rowView(note, selected) {
+    let title = if blank(charList(note.title)) then "Untitled note" else note.title
+    let class = if note.id == selected then "note-row selected" else "note-row"
+    el("li", note.id, [("class", class)], [], [
+        el("button", "open", [("type", "button"), ("class", "note-open"),
+            ("aria-pressed", "${note.id == selected}"), ("data-note-id", note.id)],
+            [("click", Action.Select(note.id))], [
+                el("span", "title", [("class", "row-title")], [], [text(title)]),
+                el("span", "status", [("class", "row-meta")], [], [text(if dirty(note) then "Unsaved changes" else "Saved this session")])
+            ])
+    ])
+}
+fn rowViews(notes, visible, selected) {
+    match visible {
+        [] -> []
+        [id, ...rest] -> match findNote(notes, id) {
+            None -> rowViews(notes, rest, selected)
+            Some(note) -> [rowView(note, selected), ...rowViews(notes, rest, selected)]
+        }
+    }
+}
+fn editorView(note) {
+    let invalid = blank(charList(note.title))
+    let saveAttrs = if invalid then [("disabled", "")] else []
+    el("section", note.id, [("class", "editor"), ("aria-label", "Note editor")], [], [
+        el("header", "toolbar", [("class", "editor-toolbar")], [], [
+            el("span", "state", [("class", "save-state"), ("role", "status")], [],
+                [text(if dirty(note) then "Unsaved changes" else "All changes saved this session")]),
+            el("div", "actions", [("class", "editor-actions")], [], [
+                button("Delete note", "delete", Action.Delete(note.id), "button quiet danger"),
+                el("button", "save", append([("type", "button"), ("class", "button primary")], saveAttrs),
+                    [("click", Action.Save(note.id))], [text("Save note")])
+            ])
+        ]),
+        el("div", "paper", [("class", "paper")], [], [
+            el("label", "title-label", [("for", "note-title"), ("class", "sr-only")], [], [text("Note title")]),
+            el("input", "title", [("id", "note-title"), ("class", "note-title"), ("value", note.title),
+                ("placeholder", "Untitled note"), ("maxlength", "160"), ("aria-invalid", "${invalid}"),
+                ("aria-describedby", "title-error")], [("input", Action.Title(note.id))], []),
+            el("p", "validation", [("id", "title-error"), ("class", "validation")], [],
+                [text(if invalid then "Give this note a title before saving." else "")]),
+            el("label", "body-label", [("for", "note-body"), ("class", "sr-only")], [], [text("Note body")]),
+            el("textarea", "body", [("id", "note-body"), ("class", "note-body"), ("value", note.body),
+                ("placeholder", "Start with a thought…"), ("maxlength", "4000"), ("spellcheck", "true")],
+                [("input", Action.Body(note.id))], []),
+            el("footer", "footer", [("class", "paper-footer")], [], [
+                el("span", "words", [], [], [text("${words(charList(note.body), false)} words")]),
+                el("span", "hint", [], [], [text("Drafts stay with their note when you search or switch notes.")])
+            ])
+        ])
+    ])
+}
+render :: (Model) => Node
+fn render(model) {
+    let searchState = if model.pending then "Searching…" else if count(model.visible) == 1 then "1 note" else "${count(model.visible)} notes"
+    let error = if model.error == "" then [] else [
+        el("div", "search-error", [("class", "search-error"), ("role", "alert")], [], [
+            text(model.error), button("Try again", "retry", Action.Retry, "button quiet")])
+    ]
+    let rows = rowViews(model.notes, model.visible, model.selected)
+    let content = if count(model.visible) == 0 then [el("li", "empty", [("class", "empty-results")], [],
+        [text("No notes match. Try another search.")])] else rows
+    let editor = match findNote(model.notes, model.selected) {
+        None -> el("section", "empty-editor", [("class", "empty-editor")], [], [
+            el("h2", "heading", [], [], [text("A little room for an idea.")]),
+            button("Write a note", "new", Action.New, "button primary")])
+        Some(note) -> editorView(note)
+    }
+    if model.active then el("div", "workspace", [("class", "workspace")], [], [
+        el("aside", "sidebar", [("class", "sidebar"), ("aria-label", "Notebook")], [], [
+            el("header", "sidebar-header", [("class", "sidebar-header")], [], [
+                el("div", "heading", [], [], [
+                    el("p", "eyebrow", [("class", "eyebrow")], [], [text("YOUR WORKSPACE")]),
+                    el("h1", "title", [], [], [text("Notes")])]),
+                button("+ New", "new", Action.New, "button primary")
+            ]),
+            el("label", "search-label", [("for", "search"), ("class", "sr-only")], [], [text("Search notes")]),
+            el("input", "search", [("id", "search"), ("class", "search"), ("type", "search"),
+                ("placeholder", "Search your notes…"), ("value", model.query), ("maxlength", "120")],
+                [("input", Action.Query)], []),
+            el("div", "list-toolbar", [("class", "list-toolbar")], [], [
+                el("span", "count", [("role", "status"), ("aria-live", "polite")], [], [text(searchState)]),
+                button("Reverse order", "reverse", Action.Reverse, "button quiet")
+            ]),
+            el("div", "errors", [], [], error),
+            el("ul", "notes", [("class", "notes"), ("aria-label", "Notes"), ("aria-busy", "${model.pending}")], [], content),
+            el("p", "hint", [("class", "sidebar-hint")], [], [text("Made for small thoughts and loose threads.")])
+        ]), editor
+    ]) else el("div", "closed", [("class", "closed")], [], [text("Your notebook is closed.")])
+}
+
+// JSON is a transport encoding, not application state implemented in JavaScript.
+fn hex(n) { if n < 10 then "${charFromCode(48 + n)}" else "${charFromCode(87 + n)}" }
+fn jsonChars(chars) {
+    match chars {
+        [] -> ""
+        [c, ...rest] -> {
+            let code = charCode(c)
+            let escaped = if code == 34 then "\\\"" else if code == 92 then "\\\\" else if code < 32 then "\\u00${hex(code / 16)}${hex(code % 16)}" else "${c}"
+            "${escaped}${jsonChars(rest)}"
+        }
+    }
+}
+fn quote(value) { "\"${jsonChars(charList(value))}\"" }
+fn join(parts) {
+    match parts { [] -> ""
+        [part] -> part
+        [part, ...rest] -> "${part},${join(rest)}" }
+}
+fn jsonStrings(values) {
+    match values { [] -> []
+        [value, ...rest] -> [quote(value), ...jsonStrings(rest)] }
+}
+fn jsonAction(action: Action) {
+    let tokens = match action {
+        Query -> ["query"]
+        Select(id) -> ["select", id]
+        Title(id) -> ["title", id]
+        Body(id) -> ["body", id]
+        Save(id) -> ["save", id]
+        Delete(id) -> ["delete", id]
+        New -> ["new"]
+        Reverse -> ["reverse"]
+        Retry -> ["retry"]
+    }
+    "[${join(jsonStrings(tokens))}]"
+}
+fn jsonAttrs(attrs) {
+    match attrs { [] -> []
+        [(name, value), ...rest] -> ["${quote(name)}:${quote(value)}", ...jsonAttrs(rest)] }
+}
+fn jsonEvents(events) {
+    match events { [] -> []
+        [(name, action), ...rest] -> ["${quote(name)}:${jsonAction(action)}", ...jsonEvents(rest)] }
+}
+fn jsonNodes(nodes) {
+    match nodes {
+        [] -> []
+        [Node.Text(value), ...rest] -> [quote(value), ...jsonNodes(rest)]
+        [Node.Element(tag, key, attrs, events, children), ...rest] -> {
+            let childJson = join(jsonNodes(children))
+            let encoded = "{\"tag\":${quote(tag)},\"key\":${quote(key)},\"attrs\":{${join(jsonAttrs(attrs))}},\"events\":{${join(jsonEvents(events))}},\"children\":[${childJson}]}"
+            [encoded, ...jsonNodes(rest)]
+        }
+    }
+}
+fn jsonNode(node) { join(jsonNodes([node])) }
+fn jsonCommands(commands) {
+    match commands {
+        [] -> []
+        [command, ...rest] -> {
+            let encoded = match command {
+                Command.Cancel -> "{\"type\":\"cancel\"}"
+                Search(generation, query) -> "{\"type\":\"search\",\"generation\":${generation},\"query\":${quote(query)}}"
+            }
+            [encoded, ...jsonCommands(rest)]
+        }
+    }
+}
+fn jsonCatalog(notes) {
+    match notes { [] -> []
+        [note, ...rest] -> ["{\"id\":${quote(note.id)},\"title\":${quote(note.title)},\"body\":${quote(note.body)}}", ...jsonCatalog(rest)] }
+}
+fn needsCatalog(commands) {
+    match commands { [] -> false
+        [Command.Search(_, _), ..._] -> true
+        [Command.Cancel, ...rest] -> needsCatalog(rest) }
+}
+
+mount :: (Model, (~Model, Event) => (), (Model) => Node) => Instance
+fn mount(model, handler, view) {
+    {model: model, handler: handler, view: view, dirty: true, renders: 0, events: 0}
+}
+dispatch :: (~Instance, Event) => ()
+fn dispatch(~instance, event) {
+    if dup(~instance.model.active) {
+        let handler = dup(~instance.handler)
+        handler(~instance.model, event)
+        instance.events := instance.events + 1
+        instance.dirty := true
+        ()
+    } else { () }
+}
+flush :: (~Instance) => ()
+fn flush(~instance) {
+    if dup(~instance.dirty) {
+        let callback = dup(~instance.view)
+        let snapshot = dup(~instance.model)
+        let tree = callback(snapshot)
+        let catalog = if needsCatalog(snapshot.commands) then "[${join(jsonCatalog(snapshot.notes))}]" else "null"
+        instance.renders := instance.renders + 1
+        print("{\"tree\":${jsonNode(tree)},\"commands\":[${join(jsonCommands(snapshot.commands))}],\"catalog\":${catalog},\"events\":${dup(~instance.events)},\"renders\":${dup(~instance.renders)},\"active\":${snapshot.active}}")
+        instance.model.commands := []
+        instance.dirty := false
+        ()
+    } else { () }
+}
+fn number(chars, accumulated) {
+    match chars { [] -> accumulated
+        [c, ...rest] -> number(rest, accumulated * 10 + charCode(c) - 48) }
+}
+fn readIds() {
+    let id = getInput("")
+    if id == "" then [] else [id, ...readIds()]
+}
+fn decode(kind) {
+    match kind {
+        "query" -> Event.Query(getInput(""))
+        "loaded" -> {
+            let generation = number(charList(getInput("")), 0)
+            Event.Loaded(generation, readIds())
+        }
+        "failed" -> {
+            let generation = number(charList(getInput("")), 0)
+            Event.Failed(generation, getInput(""))
+        }
+        "select" -> Event.Select(getInput(""))
+        "title" -> {
+            let id = getInput("")
+            Event.Title(id, getInput(""))
+        }
+        "body" -> {
+            let id = getInput("")
+            Event.Body(id, getInput(""))
+        }
+        "save" -> Event.Save(getInput(""))
+        "delete" -> Event.Delete(getInput(""))
+        "new" -> Event.New
+        "reverse" -> Event.Reverse
+        "retry" -> Event.Retry
+        "close" -> Event.Close
+        "" -> Event.Close
+        _ -> Event.Ignore
+    }
+}
+fn loop(~instance) {
+    let kind = getInput("")
+    if kind == "flush" { flush(~instance)
+        loop(~instance) } else {
+        dispatch(~instance, decode(kind))
+        if dup(~instance.model.active) then loop(~instance) else flush(~instance)
+    }
+}
+fn main() {
+    let mut instance = dup(mount(initial(), handle, render))
+    flush(~instance)
+    loop(~instance)
+}
+main()
+
+test "drafts survive note switches, reorder and search results" {
+    let mut model = dup(initial())
+    handle(~model, Event.Title("garden", "My garden"))
+    handle(~model, Event.Body("garden", "A new draft"))
+    handle(~model, Event.Select("garden"))
+    handle(~model, Event.Select("welcome"))
+    handle(~model, Event.Reverse)
+    handle(~model, Event.Query("garden"))
+    handle(~model, Event.Loaded(1, ["garden"]))
+    assertEqual(dup(~model.visible), ["garden"])
+    match findNote(dup(~model.notes), "garden") {
+        Some(note) -> { assertEqual(note.title, "My garden")
+            assertEqual(note.body, "A new draft")
+            assert(dirty(note)) }
+        None -> assert(false)
+    }
+}
+test "stale successes and failures do not replace current results" {
+    let mut model = dup(initial())
+    handle(~model, Event.Query("r"))
+    handle(~model, Event.Query("reading"))
+    handle(~model, Event.Loaded(1, ["garden"]))
+    handle(~model, Event.Failed(1, "old failure"))
+    assertEqual(dup(~model.pending), true)
+    assertEqual(dup(~model.error), "")
+    handle(~model, Event.Loaded(2, ["reading", "deleted-id"]))
+    assertEqual(dup(~model.visible), ["reading"])
+    assertEqual(dup(~model.pending), false)
+}
+test "failure retains rows and retry gets a fresh generation" {
+    let mut model = dup(initial())
+    handle(~model, Event.Query("r"))
+    handle(~model, Event.Failed(1, "Cannot search right now."))
+    assertEqual(count(dup(~model.visible)), 4)
+    assertEqual(dup(~model.pending), false)
+    handle(~model, Event.Retry)
+    assertEqual(dup(~model.generation), 2)
+    assertEqual(dup(~model.error), "")
+    assertEqual(dup(~model.pending), true)
+}
+test "saving checkpoints a draft and refuses blank titles" {
+    let mut model = dup(initial())
+    handle(~model, Event.Title("garden", "  \n"))
+    handle(~model, Event.Save("garden"))
+    match findNote(dup(~model.notes), "garden") {
+        Some(note) -> assertEqual(note.savedTitle, "The garden")
+        None -> assert(false)
+    }
+    handle(~model, Event.Title("garden", "New title"))
+    handle(~model, Event.Save("garden"))
+    match findNote(dup(~model.notes), "garden") {
+        Some(note) -> assertEqual(dirty(note), false)
+        None -> assert(false)
+    }
+}
+test "new and deleted notes have independent identities" {
+    let mut model = dup(initial())
+    handle(~model, Event.New)
+    assertEqual(dup(~model.selected), "note-1")
+    handle(~model, Event.Delete("note-1"))
+    handle(~model, Event.New)
+    assertEqual(dup(~model.selected), "note-2")
+    assertEqual(findNote(dup(~model.notes), "note-1"), None)
+}
+test "component disposal ignores late actions" {
+    let mut instance = dup(mount(initial(), handle, render))
+    dispatch(~instance, Event.Query("r"))
+    dispatch(~instance, Event.Close)
+    let events = dup(~instance.events)
+    dispatch(~instance, Event.Loaded(1, []))
+    dispatch(~instance, Event.New)
+    assertEqual(dup(~instance.events), events)
+    assertEqual(count(dup(~instance.model.notes)), 4)
+    assertEqual(dup(~instance.model.active), false)
+}
+test "JSON escaping handles editor text without markup injection" {
+    assertEqual(quote("\"\\\n\t"), "\"\\\"\\\\\\u000a\\u0009\"")
+    assertEqual(quote("<b>café 🌿</b>"), "\"<b>café 🌿</b>\"")
+}

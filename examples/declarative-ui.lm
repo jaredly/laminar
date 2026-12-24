@@ -1,0 +1,158 @@
+// laminar: dual
+// Executable reducer/view experiment. Nodes and commands are data; there is no DOM host.
+type Row = {id: Int, draft: String}
+type Message := [Increment, Reset, Edit(Int, String), Query(String),
+    Loaded(Int, List(Row)), Failed(Int, String), Reverse, Close]
+type Node := [Text(String), Button(String, Message), Input(String, Int),
+    Search(String), Keyed(Int, Node), Group(List(Node))]
+type Command := [CancelSearch, Fetch(Int, String)]
+type Status := [Idle, Pending, Ready, Error(String)]
+type Model = {count: Int, query: String, generation: Int, rows: List(Row),
+    status: Status, mounted: Bool}
+
+fn initial() {
+    {count: 0, query: "", generation: 0, rows: [
+        {id: 10, draft: "Elm"}, {id: 20, draft: "Solid"}
+    ], status: Status.Idle, mounted: true}
+}
+
+fn editRows(rows, id, value) {
+    match rows {
+        [] -> []
+        [row, ...rest] -> {
+            let next = if row.id == id then {...row, draft = value} else row
+            [next, ...editRows(rest, id, value)]
+        }
+    }
+}
+
+fn reverseInto(rows, result) {
+    match rows {
+        [] -> result
+        [row, ...rest] -> reverseInto(rest, [row, ...result])
+    }
+}
+
+// Existing drafts win over newly received records with the same stable ID.
+fn retainedDraft(rows, incoming) {
+    match rows {
+        [] -> incoming
+        [row, ...rest] -> {
+            if row.id == incoming.id { {...incoming, draft = row.draft} } else { retainedDraft(rest, incoming) }
+        }
+    }
+}
+
+fn mergeRows(previous, incoming) {
+    match incoming {
+        [] -> []
+        [row, ...rest] -> [retainedDraft(previous, row), ...mergeRows(previous, rest)]
+    }
+}
+
+fn update(message: Message, model: Model) {
+    if model.mounted { match message {
+        Increment -> ({...model, count = model.count + 1}, [])
+        Reset -> ({...model, count = 0}, [])
+        Edit(id, value) -> ({...model, rows = editRows(model.rows, id, value)}, [])
+        Reverse -> ({...model, rows = reverseInto(model.rows, [])}, [])
+        Query(value) -> {
+            let generation = model.generation + 1
+            ({...model, query = value, generation = generation, status = Status.Pending},
+                [Command.CancelSearch, Fetch(generation, value)])
+        }
+        Loaded(generation, rows) -> {
+            if generation == model.generation {
+                ({...model, rows = mergeRows(model.rows, rows), status = Status.Ready}, [])
+            } else { (model, []) }
+        }
+        Failed(generation, error) -> {
+            if generation == model.generation {
+                ({...model, status = Status.Error(error)}, [])
+            } else { (model, []) }
+        }
+        Close -> ({...model, mounted = false, generation = model.generation + 1},
+            [Command.CancelSearch])
+    } } else { (model, []) }
+}
+
+fn rowViews(rows) {
+    match rows {
+        [] -> []
+        [row, ...rest] -> [Node.Keyed(row.id, Input(row.draft, row.id)), ...rowViews(rest)]
+    }
+}
+
+fn statusText(status) {
+    match status {
+        Status.Idle -> "Idle"
+        Pending -> "Loading (keeping previous rows)"
+        Ready -> "Ready"
+        Error(error) -> error
+    }
+}
+
+fn view(model: Model) {
+    if model.mounted then Node.Group([
+        Text("Count: ${model.count}"), Button("+", Message.Increment),
+        Button("Reset", Message.Reset), Search(model.query),
+        Text(statusText(model.status)), Group(rowViews(model.rows))
+    ]) else Node.Group([])
+}
+
+// Input(value, id) decodes an input event as Edit(id, newValue).
+// Search(value) decodes an input event as Query(newValue).
+// A future host interprets Fetch and delivers Loaded/Failed with that generation.
+// Completion order below is deliberately different from request order.
+fn demo() {
+    let (counted, _) = update(Message.Increment, initial())
+    let (edited, _) = update(Message.Edit(20, "my draft"), counted)
+    let (reordered, _) = update(Message.Reverse, edited)
+    let (first, firstCommands) = update(Message.Query("s"), reordered)
+    let (second, secondCommands) = update(Message.Query("so"), first)
+    let (stale, _) = update(Message.Loaded(1, [{id: 30, draft: "stale"}]), second)
+    let (ready, _) = update(Message.Loaded(2, [
+        {id: 20, draft: "server replacement"}, {id: 10, draft: "Elm"}
+    ]), stale)
+    (firstCommands, secondCommands, view(ready))
+}
+
+demo()
+
+test "counter transitions" {
+    let (one, _) = update(Message.Increment, initial())
+    let (zero, _) = update(Message.Reset, one)
+    assertEqual(one.count, 1)
+    assertEqual(zero.count, 0)
+}
+
+test "draft identity survives reorder and immutable replacement" {
+    let (edited, _) = update(Message.Edit(20, "local"), initial())
+    let (reordered, _) = update(Message.Reverse, edited)
+    assertEqual(reordered.rows, [{id: 20, draft: "local"}, {id: 10, draft: "Elm"}])
+    let (pending, _) = update(Message.Query("x"), reordered)
+    let (ready, _) = update(Message.Loaded(1, [{id: 20, draft: "remote"}]), pending)
+    assertEqual(ready.rows, [{id: 20, draft: "local"}])
+}
+
+test "out of order success and failure are ignored" {
+    let (first, _) = update(Message.Query("s"), initial())
+    let (second, commands) = update(Message.Query("so"), first)
+    assertEqual(commands, [Command.CancelSearch, Fetch(2, "so")])
+    let (stale, _) = update(Message.Loaded(1, []), second)
+    let (failed, _) = update(Message.Failed(1, "old failure"), stale)
+    assertEqual(failed, second)
+    let (ready, _) = update(Message.Loaded(2, []), failed)
+    assertEqual(ready.status, Status.Ready)
+}
+
+test "closed scope ignores queued events and completions" {
+    let (pending, _) = update(Message.Query("x"), initial())
+    let (closed, commands) = update(Message.Close, pending)
+    assertEqual(commands, [Command.CancelSearch])
+    let (late, effects) = update(Message.Loaded(1, []), closed)
+    let (clicked, _) = update(Message.Increment, late)
+    assertEqual(clicked, closed)
+    assertEqual(effects, [])
+    assertEqual(view(clicked), Node.Group([]))
+}

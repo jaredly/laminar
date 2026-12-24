@@ -1,0 +1,127 @@
+// laminar: dual
+// B: real named, identity-backed slots. No compiler/runtime changes or host imports.
+// One typed store per value type; names are local to a component identity.
+type Slot := {component: Int, name: String}
+type Key = {component: Int, name: String}
+type Button := {label: String, slot: Slot, delta: Int}
+
+fn findSlot(entries, key) {
+    match entries {
+        [] -> None
+        [entry, ...rest] -> {
+            if entry.key == key then Some(entry.value) else findSlot(rest, key)
+        }
+    }
+}
+
+fn putSlot(entries, key, value) {
+    match entries {
+        [] -> [{key: key, value: value}]
+        [entry, ...rest] -> {
+            if entry.key == key then [{key: key, value: value}, ...rest] else [entry, ...putSlot(rest, key, value)]
+        }
+    }
+}
+
+fn removeComponent(entries, component) {
+    match entries {
+        [] -> []
+        [entry, ...rest] -> {
+            if entry.key.component == component then removeComponent(rest, component) else [entry, ...removeComponent(rest, component)]
+        }
+    }
+}
+
+fn slot(~store, component, name, initial) {
+    let key = {component: component, name: name}
+    match findSlot(dup(~store), key) {
+        None -> { store := dup(putSlot(store, key, initial))
+            () }
+        Some(_) -> ()
+    }
+    Slot.{component: component, name: name}
+}
+
+fn readSlot(store, handle) {
+    let Slot.{component, name} = handle
+    findSlot(store, {component: component, name: name})
+}
+
+fn setSlot(~store, handle, value) {
+    let Slot.{component, name} = handle
+    let key = {component: component, name: name}
+    match findSlot(dup(~store), key) {
+        None -> false
+        Some(_) -> { store := dup(putSlot(store, key, value))
+            true }
+    }
+}
+
+// Button dispatch reads the current value, not a render-time snapshot.
+fn click(~store, button) {
+    let Button.{slot, delta} = button
+    match readSlot(dup(~store), slot) {
+        None -> false
+        Some(value) -> setSlot(~store, slot, value + delta)
+    }
+}
+
+fn counter(~store, identity) {
+    let count = slot(~store, identity, "count", 0)
+    (readSlot(dup(~store), count), Button.{label: "+", slot: count, delta: 1})
+}
+
+fn row(~store, identity, incoming) {
+    let draft = slot(~store, identity, "draft", incoming)
+    (identity, readSlot(dup(~store), draft), draft)
+}
+
+// These callbacks contain only plain IDs. Copying into a call works today.
+fn invoke(callback, ~store) { callback(~store) }
+fn incrementer(handle) {
+    fn (~store) { click(~store, Button.{label: "+", slot: handle, delta: 1}) }
+}
+
+fn demo() {
+    let mut counts = []
+    let (_, button) = counter(~counts, 1)
+    click(~counts, button)
+    click(~counts, button)
+    counter(~counts, 1)
+}
+demo()
+
+test "named slots survive rerender and components do not share state" {
+    let mut store = []
+    let (_, button) = counter(~store, 1)
+    click(~store, button)
+    click(~store, button)
+    let (first, _) = counter(~store, 1)
+    let (second, _) = counter(~store, 2)
+    assertEqual(first, Some(2))
+    assertEqual(second, Some(0))
+}
+
+test "plain ID closures can be invoked repeatedly through a copying boundary" {
+    let mut store = []
+    let handle = slot(~store, 1, "count", 0)
+    let increment = incrementer(handle)
+    invoke(increment, ~store)
+    invoke(increment, ~store)
+    assertEqual(readSlot(dup(~store), handle), Some(2))
+}
+
+test "keyed rows preserve local drafts across reordered render calls" {
+    let mut store = []
+    let (_, _, first) = row(~store, 10, "Elm")
+    let (_, _, second) = row(~store, 20, "Solid")
+    setSlot(~store, second, "my draft")
+    let (idB, draftB, _) = row(~store, 20, "server replacement")
+    let (idA, draftA, _) = row(~store, 10, "also replaced")
+    assertEqual((idB, draftB, idA, draftA), (20, Some("my draft"), 10, Some("Elm")))
+    store := dup(removeComponent(store, 20))
+    assertEqual(setSlot(~store, second, "late event"), false)
+    let (_, fresh, _) = row(~store, 21, "fresh incarnation")
+    assertEqual(fresh, Some("fresh incarnation"))
+    assertEqual(readSlot(dup(~store), first), Some("Elm"))
+}

@@ -1,0 +1,12 @@
+// laminar: dual
+// expect: mode-mismatch
+// A callback type stored in a nominal value and a generic apply helper can disagree
+// about result ownership. E uses a direct call after unpacking instead.
+type Operation := [Map((Int) => Int)]
+fn invoke(callback, value) { callback(value) }
+fn evaluate(operation) {
+    match operation {
+        Operation.Map(callback) -> invoke(callback, 1)
+    }
+}
+evaluate(Operation.Map(fn (value) { value * 2 }))

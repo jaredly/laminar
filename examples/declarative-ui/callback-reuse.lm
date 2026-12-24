@@ -1,0 +1,20 @@
+// laminar: dual
+// Ordinary local callback reuse is accepted on the current baseline, despite
+// older ownership documentation saying all local direct calls are affine.
+fn demo() {
+    let render = fn (value) { "Count: ${value}" }
+    (render(1), render(2))
+}
+demo()
+
+
+test "direct ordinary callbacks may run more than once" {
+    let prefix = "Count"
+    let render = fn (value) { "${prefix}: ${value}" }
+    assertEqual(render(1), "Count: 1")
+    assertEqual(render(2), "Count: 2")
+}
+fn twice(callback) { (callback(1), callback(2)) }
+test "ordinary callback parameters may also be invoked repeatedly" {
+    assertEqual(twice(fn (value) { value + 10 }), (11, 12))
+}

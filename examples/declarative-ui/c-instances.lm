@@ -1,0 +1,122 @@
+// laminar: dual
+// C: registered reusable callback code, fresh borrowed model on each dispatch.
+// Event-loop and rendering are simulated synchronously; no borrowed capture.
+type Event := [Increment, Reset, Query(String), Loaded(Int, String), Close]
+type Command := [Cancel, Fetch(Int, String)]
+type Model = {count: Int, query: String, generation: Int, result: String, effects: List(Command)}
+
+fn invokeAction(callback, ~model, event) { callback(~model, event) }
+fn invokeView(callback, model) { callback(model) }
+
+fn mount(model, action, render) {
+    {model: model, action: action, render: render, active: true,
+        dirty: true, renders: 0, view: ""}
+}
+
+// Concrete action registration: callbacks take state; they do not own it.
+fn act(~model, event: Event) {
+    model.effects := []
+    match event {
+        Increment -> { model.count := model.count + 1
+            () }
+        Reset -> { model.count := 0
+            () }
+        Query(text) -> {
+            model.query := dup(text)
+            model.generation := model.generation + 1
+            model.effects := dup([Command.Cancel, Fetch(dup(~model.generation), text)])
+            ()
+        }
+        Loaded(generation, result) -> {
+            if generation == dup(~model.generation) {
+                model.result := dup(result)
+                ()
+            } else { () }
+        }
+        Close -> { model.effects := [Command.Cancel]
+            () }
+    }
+}
+
+fn render(model) { "Count: ${model.count}; query: ${model.query}; result: ${model.result}" }
+
+fn dispatch(~instance, event) {
+    if dup(~instance.active) {
+        let callback = dup(~instance.action)
+        let close = event == Event.Close
+        invokeAction(callback, ~instance.model, event)
+        instance.dirty := true
+        if close { instance.active := false
+            () } else { () }
+        true
+    } else { false }
+}
+
+fn flush(~instance) {
+    if dup(~instance.dirty) {
+        let callback = dup(~instance.render)
+        let snapshot = dup(~instance.model)
+        let active = dup(~instance.active)
+        let next = if active then invokeView(callback, snapshot) else ""
+        instance.view := dup(next)
+        instance.renders := instance.renders + 1
+        instance.dirty := false
+        true
+    } else { false }
+}
+
+fn panel() {
+    mount({count: 0, query: "", generation: 0, result: "old rows", effects: []}, act, render)
+}
+
+fn demo() {
+    let mut instance = dup(panel())
+    flush(~instance)
+    dispatch(~instance, Event.Increment)
+    dispatch(~instance, Event.Increment)
+    flush(~instance)
+    instance.view
+}
+demo()
+
+test "stored action/render callbacks repeat and updates batch" {
+    let mut instance = dup(panel())
+    flush(~instance)
+    dispatch(~instance, Event.Increment)
+    dispatch(~instance, Event.Increment)
+    assertEqual(dup(~instance.renders), 1)
+    flush(~instance)
+    assertEqual(dup(~instance.renders), 2)
+    assertEqual(dup(~instance.model.count), 2)
+    assertEqual(flush(~instance), false)
+}
+
+test "registered closures may capture immutable configuration" {
+    let step = 3
+    let action = fn (~count, event) { count := count + step
+        () }
+    let title = "Total"
+    let view = fn (count) { "${title}: ${count}" }
+    let mut instance = dup(mount(0, action, view))
+    dispatch(~instance, Event.Increment)
+    dispatch(~instance, Event.Increment)
+    flush(~instance)
+    assertEqual(dup(~instance.view), "Total: 6")
+}
+
+test "stale completions and events after disposal cannot update state" {
+    let mut instance = dup(panel())
+    dispatch(~instance, Event.Query("s"))
+    dispatch(~instance, Event.Query("so"))
+    assertEqual(dup(~instance.model.effects), [Command.Cancel, Fetch(2, "so")])
+    dispatch(~instance, Event.Loaded(1, "stale"))
+    assertEqual(dup(~instance.model.result), "old rows")
+    dispatch(~instance, Event.Loaded(2, "new rows"))
+    assertEqual(dup(~instance.model.result), "new rows")
+    dispatch(~instance, Event.Close)
+    flush(~instance)
+    assertEqual(dispatch(~instance, Event.Increment), false)
+    assertEqual(dispatch(~instance, Event.Loaded(2, "late")), false)
+    assertEqual(dup(~instance.model.effects), [Command.Cancel])
+    assertEqual(dup(~instance.view), "")
+}

@@ -1,0 +1,199 @@
+// laminar: dual
+// E: explicit incremental graph, with a linear construction token consumed by finish.
+type Op := [Input, Map(Int, (Int) => Int), Add(Int, Int)]
+type Node = {id: Int, op: Op, value: Int, seen: List(Int), runs: Int}
+type linear Builder := {next: Int, nodes: List(Node)}
+type Graph := {active: Bool, nodes: List(Node)}
+
+fn builder() { Builder.{next: 0, nodes: []} }
+fn appendNode(~builder, op, value) {
+    let Builder.{next, nodes} = ~builder
+    let id = dup(~next)
+    nodes := dup([{id: id, op: op, value: value, seen: [], runs: 0}, ...nodes])
+    next := id + 1
+    id
+}
+fn input(~builder, value) { appendNode(~builder, Op.Input, value) }
+fn map(~builder, source, compute) { appendNode(~builder, Op.Map(source, compute), 0) }
+fn add(~builder, left, right) { appendNode(~builder, Op.Add(left, right), 0) }
+fn reverseInto(items, result) {
+    match items {
+        [] -> result
+        [item, ...rest] -> reverseInto(rest, [item, ...result])
+    }
+}
+fn finish(mut builder) {
+    let Builder.{next: _, nodes} = builder
+    Graph.{active: true, nodes: reverseInto(nodes, [])}
+}
+fn valueAt(nodes, id) {
+    match nodes {
+        [] -> 0
+        [node, ...rest] -> if node.id == id then node.value else valueAt(rest, id)
+    }
+}
+fn runsAt(nodes, id) {
+    match nodes {
+        [] -> 0
+        [node, ...rest] -> if node.id == id then node.runs else runsAt(rest, id)
+    }
+}
+fn evaluate(node, settled) {
+    match node.op {
+        Op.Input -> node
+        Map(source, compute) -> {
+            let input = valueAt(settled, source)
+            if node.runs > 0 && node.seen == [input] then node else {...node, value = compute(input), seen = [input], runs = node.runs + 1}
+        }
+        Add(left, right) -> {
+            let a = valueAt(settled, left)
+            let b = valueAt(settled, right)
+            if node.runs > 0 && node.seen == [a, b] then node else {...node, value = a + b, seen = [a, b], runs = node.runs + 1}
+        }
+    }
+}
+fn settleNodes(remaining, settled) {
+    match remaining {
+        [] -> reverseInto(settled, [])
+        [node, ...rest] -> settleNodes(rest, [evaluate(node, settled), ...settled])
+    }
+}
+fn flush(~graph) {
+    let Graph.{active, nodes} = ~graph
+    if dup(~active) { nodes := dup(settleNodes(nodes, []))
+        () } else { () }
+}
+fn replaceSource(nodes, id, value) {
+    match nodes {
+        [] -> []
+        [node, ...rest] -> {
+            let next = if node.id == id {
+                match node.op {
+                    Op.Input -> {...node, value = value}
+                    _ -> node
+                }
+            } else { node }
+            [next, ...replaceSource(rest, id, value)]
+        }
+    }
+}
+fn setSource(~graph, id, value) {
+    let Graph.{active, nodes} = ~graph
+    if dup(~active) { nodes := dup(replaceSource(nodes, id, value))
+        () } else { () }
+}
+fn readGraph(graph, id) {
+    let Graph.{nodes} = graph
+    valueAt(nodes, id)
+}
+fn graphRuns(graph, id) {
+    let Graph.{nodes} = graph
+    runsAt(nodes, id)
+}
+fn dispose(~graph) {
+    let Graph.{active, nodes} = ~graph
+    active := false
+    nodes := []
+    ()
+}
+
+fn counterGraph(seed) {
+    let mut construction = builder()
+    let count = input(~construction, seed)
+    let doubled = map(~construction, count, fn (value) { value * 2 })
+    let total = add(~construction, count, doubled)
+    let mut graph = dup(finish(construction))
+    flush(~graph)
+    (graph, count, doubled, total)
+}
+
+// Keyed graph allocation happens here, outside runtime map callbacks.
+fn findKey(entries, id) {
+    match entries {
+        [] -> None
+        [entry, ...rest] -> if entry.id == id then Some(entry) else findKey(rest, id)
+    }
+}
+fn assoc(previous, ids) {
+    match ids {
+        [] -> []
+        [id, ...rest] -> {
+            let entry = match findKey(previous, id) {
+                Some(entry) -> entry
+                None -> {
+                    let (graph, source, _, total) = counterGraph(0)
+                    {id: id, graph: graph, source: source, total: total}
+                }
+            }
+            [entry, ...assoc(previous, rest)]
+        }
+    }
+}
+
+fn demo() {
+    let (initial, count, _, total) = counterGraph(1)
+    let mut graph = dup(initial)
+    setSource(~graph, count, 3)
+    flush(~graph)
+    readGraph(dup(~graph), total)
+}
+demo()
+
+test "explicit dependencies settle topologically and skip equal inputs" {
+    let (initial, count, doubled, total) = counterGraph(1)
+    let mut graph = dup(initial)
+    assertEqual(readGraph(dup(~graph), total), 3)
+    assertEqual(graphRuns(dup(~graph), doubled), 1)
+    setSource(~graph, count, 2)
+    setSource(~graph, count, 3)
+    flush(~graph)
+    assertEqual(readGraph(dup(~graph), total), 9)
+    assertEqual(graphRuns(dup(~graph), doubled), 2)
+    flush(~graph)
+    assertEqual(graphRuns(dup(~graph), doubled), 2)
+}
+
+test "map callbacks can capture immutable configuration" {
+    let mut construction = builder()
+    let source = input(~construction, 5)
+    let factor = 7
+    let result = map(~construction, source, fn (value) { value * factor })
+    let mut graph = dup(finish(construction))
+    flush(~graph)
+    assertEqual(readGraph(dup(~graph), result), 35)
+}
+
+test "types do not prohibit building an independent graph during recomputation" {
+    let mut construction = builder()
+    let source = input(~construction, 5)
+    let result = map(~construction, source, fn (value) {
+        let (nested, _, _, total) = counterGraph(value)
+        readGraph(nested, total)
+    })
+    let mut graph = dup(finish(construction))
+    flush(~graph)
+    assertEqual(readGraph(dup(~graph), result), 15)
+}
+
+test "keyed subgraphs retain state on reorder and reset on removal" {
+    let (initial, source, _, total) = counterGraph(0)
+    let mut graph = dup(initial)
+    setSource(~graph, source, 4)
+    flush(~graph)
+    let previous = [{id: 20, graph: dup(~graph), source: source, total: total}]
+    let reordered = assoc(previous, [10, 20])
+    match findKey(reordered, 20) {
+        Some(entry) -> assertEqual(readGraph(entry.graph, entry.total), 12)
+        None -> assert(false)
+    }
+    let removed = assoc(reordered, [10])
+    let reinserted = assoc(removed, [10, 20])
+    match findKey(reinserted, 20) {
+        Some(entry) -> assertEqual(readGraph(entry.graph, entry.total), 0)
+        None -> assert(false)
+    }
+    dispose(~graph)
+    setSource(~graph, source, 99)
+    flush(~graph)
+    assertEqual(readGraph(dup(~graph), total), 0)
+}

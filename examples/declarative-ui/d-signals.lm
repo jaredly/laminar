@@ -1,0 +1,161 @@
+// laminar: dual
+// D: cells, dynamic tracked reads, batched invalidation and revocable IDs, in Laminar.
+// Homogeneous Int cells and String bindings keep this experiment small.
+type Cell := {epoch: Int, id: Int}
+
+fn newScope(epoch) { {epoch: epoch, active: true, next: 0, cells: [], changed: []} }
+fn cell(~scope, initial) {
+    let id = dup(~scope.next)
+    scope.next := id + 1
+    scope.cells := dup([{id: id, value: initial}, ...scope.cells])
+    Cell.{epoch: dup(~scope.epoch), id: id}
+}
+
+fn findCell(cells, id) {
+    match cells {
+        [] -> 0
+        [cell, ...rest] -> if cell.id == id then cell.value else findCell(rest, id)
+    }
+}
+fn replaceCell(cells, id, value) {
+    match cells {
+        [] -> []
+        [cell, ...rest] -> {
+            if cell.id == id then [{id: id, value: value}, ...rest] else [cell, ...replaceCell(rest, id, value)]
+        }
+    }
+}
+fn contains(ids, id) {
+    match ids {
+        [] -> false
+        [first, ...rest] -> first == id || contains(rest, id)
+    }
+}
+fn intersects(left, right) {
+    match left {
+        [] -> false
+        [id, ...rest] -> contains(right, id) || intersects(rest, right)
+    }
+}
+
+fn writeCell(~scope, handle, value) {
+    let Cell.{epoch, id} = handle
+    if dup(~scope.active) && epoch == dup(~scope.epoch) && id < dup(~scope.next) && id >= 0 {
+        if findCell(dup(~scope.cells), id) != value {
+            scope.cells := dup(replaceCell(scope.cells, id, value))
+            scope.changed := dup([id, ...scope.changed])
+            true
+        } else { false }
+    } else { false }
+}
+
+// A tracked computation receives a fresh tracker lens, not an escaping scope lens.
+fn read(~tracker, handle) {
+    let Cell.{epoch, id} = handle
+    if epoch == dup(~tracker.epoch) {
+        tracker.deps := dup([id, ...tracker.deps])
+        findCell(dup(~tracker.cells), id)
+    } else { 0 }
+}
+fn invoke(compute, ~tracker) { compute(~tracker) }
+fn evaluate(compute, snapshot) {
+    let mut tracker = dup({epoch: snapshot.epoch, cells: snapshot.cells, deps: []})
+    let value = invoke(compute, ~tracker)
+    {value: value, deps: dup(~tracker.deps)}
+}
+fn derive(snapshot, name, compute) {
+    let evaluated = evaluate(compute, snapshot)
+    {name: name, compute: compute, value: evaluated.value, deps: evaluated.deps, runs: 1}
+}
+fn settle(bindings, snapshot, changed) {
+    match bindings {
+        [] -> []
+        [binding, ...rest] -> {
+            let next = if snapshot.active && intersects(binding.deps, changed) {
+                let evaluated = evaluate(binding.compute, snapshot)
+                {...binding, value = evaluated.value, deps = evaluated.deps, runs = binding.runs + 1}
+            } else { binding }
+            [next, ...settle(rest, snapshot, changed)]
+        }
+    }
+}
+fn flush(~scope, ~bindings) {
+    let snapshot = dup(~scope)
+    let changed = dup(~scope.changed)
+    bindings := dup(settle(bindings, snapshot, changed))
+    scope.changed := []
+    ()
+}
+fn dispose(~scope) {
+    scope.active := false
+    scope.cells := []
+    scope.changed := []
+    ()
+}
+fn bindingAt(bindings, name) {
+    match bindings {
+        [] -> ("missing", 0)
+        [binding, ...rest] -> {
+            if binding.name == name then (binding.value, binding.runs) else bindingAt(rest, name)
+        }
+    }
+}
+
+fn demo() {
+    let mut scope = dup(newScope(1))
+    let count = cell(~scope, 0)
+    let compute = fn (~tracker) { "Count: ${read(~tracker, count)}" }
+    let mut bindings = dup([derive(dup(~scope), "counter", compute)])
+    writeCell(~scope, count, 1)
+    writeCell(~scope, count, 2)
+    flush(~scope, ~bindings)
+    bindingAt(dup(~bindings), "counter")
+}
+demo()
+
+test "two writes publish once and unrelated bindings do not run" {
+    let mut scope = dup(newScope(1))
+    let count = cell(~scope, 0)
+    let other = cell(~scope, 10)
+    let a = fn (~tracker) { "Count: ${read(~tracker, count)}" }
+    let b = fn (~tracker) { "Other: ${read(~tracker, other)}" }
+    let mut bindings = dup([derive(dup(~scope), "a", a), derive(dup(~scope), "b", b)])
+    writeCell(~scope, count, 1)
+    writeCell(~scope, count, 2)
+    flush(~scope, ~bindings)
+    assertEqual(bindingAt(dup(~bindings), "a"), ("Count: 2", 2))
+    assertEqual(bindingAt(dup(~bindings), "b"), ("Other: 10", 1))
+    flush(~scope, ~bindings)
+    assertEqual(bindingAt(dup(~bindings), "a"), ("Count: 2", 2))
+}
+
+test "conditional tracked dependencies are replaced after recomputation" {
+    let mut scope = dup(newScope(2))
+    let choose = cell(~scope, 1)
+    let left = cell(~scope, 10)
+    let right = cell(~scope, 20)
+    let compute = fn (~tracker) {
+        if read(~tracker, choose) == 1 then "${read(~tracker, left)}" else "${read(~tracker, right)}"
+    }
+    let mut bindings = dup([derive(dup(~scope), "chosen", compute)])
+    writeCell(~scope, right, 21)
+    flush(~scope, ~bindings)
+    assertEqual(bindingAt(dup(~bindings), "chosen"), ("10", 1))
+    writeCell(~scope, choose, 0)
+    flush(~scope, ~bindings)
+    assertEqual(bindingAt(dup(~bindings), "chosen"), ("21", 2))
+    writeCell(~scope, left, 99)
+    flush(~scope, ~bindings)
+    assertEqual(bindingAt(dup(~bindings), "chosen"), ("21", 2))
+}
+
+test "disposal and distinct mount epochs revoke cell writes" {
+    let mut scope = dup(newScope(7))
+    let count = cell(~scope, 0)
+    dispose(~scope)
+    assertEqual(writeCell(~scope, count, 9), false)
+    let mut next = dup(newScope(8))
+    let fresh = cell(~next, 0)
+    assertEqual(writeCell(~next, count, 9), false)
+    assertEqual(writeCell(~next, fresh, 1), true)
+}

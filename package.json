@@ -8,6 +8,8 @@
   "type": "module",
   "main": "index.js",
   "scripts": {
+    "ui-editor": "vite --config web/declarative-ui/vite.config.ts --configLoader runner",
+    "ui-editor:build": "vite build --config web/declarative-ui/vite.config.ts --configLoader runner",
     "test": "bun test",
     "self": "bun parser-generator/make.ts parser-generator/self.cst parser-generator/self-lexer.ts ./grammar-lexer.ts ./grammar-lexer.ts && oxfmt parser-generator/self-lexer.ts",
     "laminar-parser": "bun parser-generator/make.ts src/frontend/laminar.cst src/frontend/laminar-parser.ts ./ast.ts ../../parser-generator/grammar-lexer.ts && oxfmt src/frontend/laminar-parser.ts",

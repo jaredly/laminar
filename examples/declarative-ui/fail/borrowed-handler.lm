@@ -1,0 +1,8 @@
+// laminar: dual
+// expect: borrowed-capture
+// A long-lived handler cannot capture caller-owned mutable state.
+fn handler(~count) {
+    fn () { count := count + 1
+        () }
+}
+0

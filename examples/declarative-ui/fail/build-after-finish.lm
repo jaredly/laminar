@@ -1,0 +1,20 @@
+// laminar: dual
+// expect: type-mismatch
+// The finished graph is a different nominal type, not a construction capability.
+type linear Builder := Int
+type Graph := Int
+fn input(~builder, initial) {
+    let Builder.(next) = ~builder
+    next := next + 1
+    initial
+}
+fn finish(mut builder) {
+    let Builder.(next) = builder
+    Graph.(next)
+}
+fn demo() {
+    let mut construction = Builder.(0)
+    let mut graph = dup(finish(construction))
+    input(~graph, 1)
+}
+demo()

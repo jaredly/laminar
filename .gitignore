@@ -1,2 +1,4 @@
 node_modules
 coverage/
+dist-ui-editor/
+.cache/ui-editor/

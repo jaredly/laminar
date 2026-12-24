@@ -1,0 +1,14 @@
+// laminar: dual
+// expect: borrowed-capture
+// A runtime map callback cannot retain the borrowed graph construction capability.
+type linear Builder := Int
+fn input(~builder, initial) {
+    let Builder.(next) = ~builder
+    next := next + 1
+    initial
+}
+fn register(~builder, compute) { (dup(~builder), compute) }
+fn invalid(~builder) {
+    register(~builder, fn (value) { input(~builder, value) })
+}
+0

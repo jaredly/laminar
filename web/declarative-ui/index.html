@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <meta name="theme-color" content="#153e35" />
+        <title>Fieldnotes — Laminar editor</title>
+    </head>
+    <body>
+        <header class="app-header">
+            <div class="brand"><span class="brand-mark" aria-hidden="true">f.</span>fieldnotes<span class="brand-divider">/</span><span class="brand-context">a little room to think</span></div>
+            <button id="toggle-mount" class="button quiet" type="button">Close notebook</button>
+        </header>
+        <main id="app" aria-label="Notebook workspace"><p class="loading">Opening your notebook…</p></main>
+        <p id="host-error" role="alert" hidden></p>
+        <footer class="app-footer">
+            <span>Session only · closing resets your notes</span>
+            <span>Written in Laminar</span>
+        </footer>
+        <details class="runtime-panel">
+            <summary>Under the hood</summary>
+            <div class="runtime-content">
+                <p>One Laminar instance owns the notebook. Typed events update it; a keyed DOM adapter commits its view. Search is a simulated asynchronous service.</p>
+                <pre id="metrics" aria-label="Runtime metrics"></pre>
+                <label><input id="fail-search" type="checkbox" /> Fail the next search</label>
+                <details><summary>Laminar source</summary><pre id="source"></pre></details>
+            </div>
+        </details>
+        <script src="./main.ts" type="module"></script>
+    </body>
+</html>

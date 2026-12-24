@@ -1,0 +1,17 @@
+// laminar: dual
+// expect: shared-closure
+// Copying a closure that owns a mutable vector is not a shared reactive cell.
+fn makeCounter() {
+    let mut state = [:0:]
+    fn () {
+        let mut owned = state
+        let value = dup(~owned[0])
+        owned[0] := value + 1
+        owned
+    }
+}
+fn demo() {
+    let increment = makeCounter()
+    increment()
+}
+demo()
