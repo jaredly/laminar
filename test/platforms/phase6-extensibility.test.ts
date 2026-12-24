@@ -55,6 +55,7 @@ import { BackendDiagnostic, tsTarget } from '@/src/backend/target.ts';
 import { CompileError } from '@/src/frontend.ts';
 import { backendAvailable } from '../backend/backends.ts';
 import { cNativeTarget, goNativeTarget } from '../boundary/helpers.ts';
+import { openingSpelling } from './opening-spelling.ts';
 
 setDefaultTimeout(600_000);
 
@@ -546,9 +547,19 @@ function pristine(): string {
     return (pristineRoot = root);
 }
 
-/** `laminar <command>` from the pristine tree against an example application in this checkout. */
+/** The walkthrough platform and its applications, in the syntax of the base commit. */
+let oldWalkthroughRoot: string | undefined;
+function oldWalkthrough(): string {
+    if (oldWalkthroughRoot) return oldWalkthroughRoot;
+    const root = join(tmp('laminar-phase6-walkthrough-'), 'author-walkthrough');
+    cpSync(walkthrough, root, { recursive: true });
+    openingSpelling(root);
+    return (oldWalkthroughRoot = root);
+}
+
+/** `laminar <command>` from the pristine tree against an example application of this checkout. */
 function pristineLaminar(command: 'run' | 'check', app: string, target?: Target) {
-    const args = [join(pristine(), 'cli/laminar.ts'), command, join(walkthrough, 'apps', app)];
+    const args = [join(pristine(), 'cli/laminar.ts'), command, join(oldWalkthrough(), 'apps', app)];
     if (target) args.push('--target', target);
     const result = spawnSync(process.execPath, args, {
         cwd: pristine(),
@@ -581,7 +592,7 @@ describe.skipIf(!baseAvailable)(
                 [
                     join(pristine(), 'cli/laminar.ts'),
                     'emit',
-                    join(walkthrough, 'apps/union-attempt.lm'),
+                    join(oldWalkthrough(), 'apps/union-attempt.lm'),
                     '--target',
                     'ts',
                     '-o',

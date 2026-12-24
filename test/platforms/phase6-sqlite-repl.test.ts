@@ -424,7 +424,7 @@ describe.skipIf(!baseAvailable)(
         for (const target of targets)
             it(`rejects the lent handle on ${adapterName[target]} with boundary/lens`, () => {
                 const out = tmp('laminar-phase6-repl-pristine-');
-                // The opening commit reads the lens spellings of that time.
+                // The opening commit reads the syntax of that time.
                 const old = join(out, 'sqlite-repl');
                 cpSync(replRoot, old, { recursive: true });
                 openingSpelling(old);

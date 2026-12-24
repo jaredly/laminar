@@ -1245,7 +1245,7 @@ describe.skipIf(!baseAvailable)(
             target: Target,
             args: string[] = [],
         ) => {
-            // The opening commit reads the lens spellings of that time.
+            // The opening commit reads the syntax of that time.
             openingSpelling(dirname(dirname(file)));
             const argv = [
                 join(pristine(), 'cli/laminar.ts'),
