@@ -964,8 +964,8 @@ contract:
 
 ### One program, built once: `createProgram`
 
-The program module exports the factory (and `LifecycleError` and the runtime classes, nothing else). Importing it runs
-nothing.
+The program module exports the factory, `LifecycleError`, the runtime classes and `hot`, which is `undefined` in a build
+(`LmHot` in the bindings says what a dev server puts there). Importing it runs nothing.
 
 ```ts
 import { createProgram } from '../../laminar_generated/program.js';
@@ -1064,7 +1064,7 @@ unresolved generics and dependency rows. `Option(t)` crosses on the TypeScript p
 | Depth cap | 1000 levels at every crossing | none while passing; 1000 for `toHost`/`fromHost` |
 | Tuples, opaque nominals, `Vector(t)` | tuples and opaque rejected; one `list` wire shape | tuples (JS arrays), opaque (carried) and `Vector(t)` (distinct from `List(t)`) accepted |
 | Borrows | `~Resource` only | `~Resource` and call-scoped `~T` places |
-| Fingerprints | generator version 5 | the same generator version plus `representation`, `ownedArguments` and the layout and helper API versions |
+| Fingerprints | generator version 6 | the same generator version plus `representation`, `ownedArguments` and the layout and helper API versions |
 
 Steps: set `abiVersion: 3`; replace `import * as program` with `createProgram`; type the operations object as
 `LmHostOperations` and drop the manifest's operations module; replace the code that read plain objects with direct

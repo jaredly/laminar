@@ -229,6 +229,7 @@ diagnostics, and keeps the last good build.
 - Tests without a browser: the prototype above; two instances; a held closure from an old generation;
   hosted operations still bound; an old `Vector` and an old `LaminarThrow` recognised by new code; a
   generation that fails to instantiate.
+- Landed: the emitter, `hot`, and the facade (`src/dev/facade.ts`, `src/dev/hot-runtime.ts`). The wiring into the session, server and client remains.
 
 ### 6. tea-ui repaints on a swap (simple)
 

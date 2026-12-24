@@ -51,7 +51,7 @@ const TS_COMPILER_OPTIONS = {
 } as const;
 
 /** The browser build: ES modules a page imports directly, with DOM types for the host. */
-const TS_BROWSER_COMPILER_OPTIONS = {
+export const TS_BROWSER_COMPILER_OPTIONS = {
     ...TS_COMPILER_OPTIONS,
     module: 'ES2022',
     moduleResolution: 'Bundler',

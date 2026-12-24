@@ -128,7 +128,7 @@ Wasm (the `c-native`, `go-native` and direct Wasm profiles) have no reference in
 | --- | --- | --- |
 | Validate | `validateBoundary(program, { abiVersion: 3, profile: 'ts-node' \| 'ts-browser', ... })` | The same validator with a reference transfer policy: non-empty tuples, `Vector(t)` as its own node, declared opaque nominals, `Option`, and call-scoped `mut ~T` borrows are admitted; `Char`, owned lenses, lens results, function values, unresolved generics and dependency rows are still refused, and a wrapper that can throw is `boundary/wrapper-throws` |
 | Plan | `planReferenceBoundary(validated)` | A position-independent `ReferenceBoundaryPlan`: declarations (record, union, opaque; sorted, with their runtime tags and `recursive` flag), and per signature the semantic mode of every parameter and result (`shared`, `owned`, `borrowed`) |
-| Emit | `emitBoundary(validated, ...)` | `laminar_generated/bindings.ts` (declarations, constructors, guards, `LmList`, `LmProgram`, `LmHostOperations`, `LmValues`) and a program module whose only entry is `createProgram(hostOperations)`. There is no wire plan, no wire adapter and no `setHost` module export |
+| Emit | `emitBoundary(validated, ...)` | `laminar_generated/bindings.ts` (declarations, constructors, guards, `LmList`, `LmProgram`, `LmHostOperations`, `LmValues`) and a program module whose only entry is `createProgram(hostOperations)`. The module also exports `hot`, declared as `LmHot` in the bindings: always `undefined` in a build. There is no wire plan, no wire adapter and no `setHost` module export |
 
 Conventions (`REFERENCE_CONVENTIONS`): `inputs` and `outputs` are `runtime-reference`, `copies` is `none`,
 `representation` is `runtime-reference` and `ownedArguments` is `transfer` (ABI 1 and 2: `wire-copy` and
@@ -187,7 +187,7 @@ expected)` accepts text, a raw value or a parsed file.
 - checked errors (names, one-based discriminators, payload wire types);
 - effects, ownership and synchronous conventions;
 - the binding maps (sorted by identity, so entry order does not matter);
-- target layout (`TargetConfig` plus `targetKey`) and the generator version (currently 5);
+- target layout (`TargetConfig` plus `targetKey`) and the generator version (currently 6);
 - the ABI-specific conventions: `inputs`, `outputs`, `copies`, `representation` and `ownedArguments`, and for ABI 3 the
   `reference` layout and helper API versions, so changing how values cross or what the generated helpers
   promise changes the fingerprint and every build key derived from it.

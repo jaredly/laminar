@@ -28,6 +28,7 @@ export const REFERENCE_RESERVED_NAMES: readonly string[] = [
     'LmValues',
     'LmProgram',
     'LmProgramExports',
+    'LmHot',
     'LmHostOperations',
     'LM_REFERENCE_LAYOUT_VERSION',
     'LM_REFERENCE_HELPER_API_VERSION',
