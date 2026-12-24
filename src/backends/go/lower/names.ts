@@ -38,10 +38,14 @@ export class Names {
     private readonly types: ReadonlyMap<string, string>;
     private readonly tags: ReadonlyMap<string, string[]>;
 
-    constructor(private readonly layouts: Layouts) {
+    constructor(
+        private readonly layouts: Layouts,
+        /** Names that the program's own must avoid, beside those of every program. */
+        avoid: readonly string[] = [],
+    ) {
         const { program } = layouts;
-        this.codes = functionNames(program);
-        const { names, abis, allocator } = goTypes(program, this.codes.values());
+        this.codes = functionNames(program, avoid);
+        const { names, abis, allocator } = goTypes(program, [...avoid, ...this.codes.values()]);
         this.package = allocator;
         this.types = names;
         this.abis = abis;
@@ -50,6 +54,7 @@ export class Names {
             if (w.kind === 'invoke' && !layouts.usesEnvironment(w.code))
                 this.callables.set(w.id, allocator.unique(`${this.codes.get(w.code)}_callable`));
         const reserved = [
+            ...avoid,
             ...this.codes.values(),
             ...this.callables.values(),
             ...names.values(),

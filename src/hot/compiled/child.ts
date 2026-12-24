@@ -26,7 +26,13 @@ export class HotChild {
     /** The load that has no answer yet. There is one at a time. */
     private waiting: { version: number; answer: (reply: HotLoad) => void } | undefined;
 
-    constructor(command: string, args: readonly string[], directory: string) {
+    constructor(
+        command: string,
+        args: readonly string[],
+        directory: string,
+        /** False if the program has no handlers for signals, whatever its process shows. */
+        private readonly handlesSignals = true,
+    ) {
         this.process = spawn(command, [...args], {
             cwd: directory,
             stdio: ['inherit', 'inherit', 'inherit', 'pipe'],
@@ -74,6 +80,7 @@ export class HotChild {
 
     /** Whether the program does something of its own on SIGINT. Assumed where it is unknown. */
     handlesInterrupt(): boolean {
+        if (!this.handlesSignals) return false;
         try {
             const status = readFileSync(`/proc/${this.process.pid}/status`, 'utf8');
             const masks = [...status.matchAll(/^Sig(?:Ign|Cgt):\s*([0-9a-f]+)$/gm)];

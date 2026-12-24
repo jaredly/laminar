@@ -1,19 +1,22 @@
 // `run --hot-reload` of compiled targets: the real CLI runs a program in a temporary directory
 // while the test edits its source (docs/plans/hot-reload-compiled.md). The programs go on when
 // they are given a line, so nothing here depends on how long a build takes. The tests need a
-// compiler: run them with `LAMINAR_EXEC=1` or `LAMINAR_BACKENDS=native`.
+// compiler: run them with `LAMINAR_EXEC=1` or `LAMINAR_BACKENDS=native,go`.
 import { afterAll, afterEach, describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { spawn, spawnSync } from 'node:child_process';
 import {
     cpSync,
     mkdtempSync,
+    openSync,
     readdirSync,
     readFileSync,
     realpathSync,
     renameSync,
     rmSync,
     writeFileSync,
+    writeSync,
 } from 'node:fs';
+import { connect, createServer, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { executionEnabled } from './backend/backends.ts';
@@ -50,6 +53,65 @@ fn main() { loop(Seen.{total: 0}) }
 const words = `type Words := {}
 impl Words {
     fn word(n: Int): String { "one \${n}" }
+}
+`;
+
+/** A game that steps by itself, on text-game. */
+const game = `app { pf: platform "./text-game" }
+
+type State = {steps: Int, keys: Int}
+
+fps :: U32
+const fps = 50
+
+fn init(): State { {steps: 0, keys: 0} }
+fn step(state: State): State { {...state, steps = state.steps + 1} }
+fn onKey(state: State, _key: String): State { {...state, keys = state.keys + 1} }
+fn display(state: State): String { "A \${state.steps} \${state.keys};" }
+fn done(state: State): Bool { state.keys >= 3 }
+`;
+
+/** A server on demo-net: a task for each connection, and one that counts what they all answer. */
+const server = (port: number) => `app { pf: platform "./demo-net" }
+import pf.Channel
+import pf.Console
+import pf.Network
+import pf.Task
+
+fn counter(requests, count) {
+    let reply = Channel.recv(requests)
+    Channel.send(reply, count + 1)
+    counter(requests, count + 1)
+}
+
+fn next(requests) {
+    let reply = Channel.new()
+    Channel.send(requests, dup(reply))
+    Channel.recv(reply)
+}
+
+fn answer(text, requests) { "A \${text} \${next(requests)}\n" }
+
+fn serve(conn, requests) {
+    let text = Network.recv(conn)
+    if text == "" then Network.closeHandle(conn) else {
+        Network.send(conn, answer(text, requests))
+        serve(conn, requests)
+    }
+}
+
+fn accept(listener, requests) {
+    let conn = Network.accept(listener)
+    Task.spawn(fn () { try { serve(conn, requests) } catch { _ -> () } })
+    accept(listener, requests)
+}
+
+fn main() {
+    let requests = Channel.new()
+    Task.spawn(fn () { counter(requests, 0) })
+    let listener = Network.listen(${port})
+    Console.print("ready")
+    accept(listener, requests)
 }
 `;
 
@@ -105,10 +167,13 @@ class Run {
     err!: Output;
     exited!: Promise<number | null>;
     private child!: ReturnType<typeof spawn>;
+    private keys?: number;
 
-    constructor(files: Record<string, string>) {
-        const platform = join(repository, 'examples/platforms/demo-io');
-        cpSync(platform, join(this.directory, 'demo-io'), { recursive: true });
+    constructor(files: Record<string, string>, platform = 'demo-io') {
+        const source = join(repository, 'examples/platforms', platform);
+        // Other tests can leave generated files in the examples.
+        const filter = (path: string) => !path.endsWith('laminar_generated');
+        cpSync(source, join(this.directory, platform), { recursive: true, filter });
         for (const [name, text] of Object.entries(files)) this.write(name, text);
     }
 
@@ -116,18 +181,29 @@ class Run {
         const child = spawn(process.execPath, args, {
             cwd: this.directory,
             env: { ...process.env, TMPDIR: this.directory, NO_COLOR: '1' },
-            stdio: ['pipe', 'pipe', 'pipe'],
+            stdio: [this.keys ?? 'pipe', 'pipe', 'pipe'],
         });
         running.add(child);
         this.child = child;
-        this.out = new Output(child.stdout);
-        this.err = new Output(child.stderr);
+        this.out = new Output(child.stdout!);
+        this.err = new Output(child.stderr!);
         this.exited = new Promise((resolve) =>
             child.on('exit', (code) => {
                 running.delete(child);
                 resolve(code);
             }),
         );
+        return this;
+    }
+
+    /**
+     * Gives the program its input through a named pipe. text-game opens `/dev/stdin` again, which
+     * the socket that `spawn` makes does not allow.
+     */
+    withKeys(): this {
+        const pipe = join(this.directory, 'keys');
+        expect(spawnSync('mkfifo', [pipe]).status).toBe(0);
+        this.keys = openSync(pipe, 'r+');
         return this;
     }
 
@@ -153,6 +229,11 @@ class Run {
         return (await this.out.until('\n')).trimEnd();
     }
 
+    /** Gives the program keys through the pipe of `withKeys`. */
+    press(keys: string): void {
+        writeSync(this.keys!, keys);
+    }
+
     /** Ends the program's input. */
     end(): void {
         this.child.stdin!.end();
@@ -168,10 +249,32 @@ class Run {
     }
 }
 
+/** An unused port of this machine. */
+async function freePort(): Promise<number> {
+    const listener = createServer();
+    await new Promise<void>((resolve) => listener.listen(0, '127.0.0.1', resolve));
+    const { port } = listener.address() as AddressInfo;
+    await new Promise((resolve) => listener.close(resolve));
+    return port;
+}
+
+/** A connection to the server, which answers each text with a line. */
+function client(port: number) {
+    const socket = connect(port, '127.0.0.1');
+    const answers = new Output(socket);
+    return {
+        async ask(text: string): Promise<string> {
+            socket.write(text);
+            return (await answers.until('\n')).trimEnd();
+        },
+        close: () => socket.end(),
+    };
+}
+
 const applied = 'reload applied';
 const kept = 'kept the running program';
 
-const targets = (['native'] as const).filter((target) => executionEnabled(target));
+const targets = (['native', 'go'] as const).filter((target) => executionEnabled(target));
 
 describe.skipIf(!targets.length || process.platform === 'win32').each(targets)(
     'hot reload of a %s program',
@@ -267,13 +370,41 @@ describe.skipIf(!targets.length || process.platform === 'win32').each(targets)(
             expect(await run.say('d')).toBe('d: B one 3');
 
             // The host that runs was built with its own platform.
-            const host = join('demo-io', { native: 'host/c/main.c' }[target]);
+            const host = join(
+                'demo-io',
+                { native: 'host/c/main.c', go: 'host/go/main.go' }[target],
+            );
             writeFileSync(
                 join(run.directory, host),
                 `${readFileSync(join(run.directory, host), 'utf8')}\n/* edited */\n`,
             );
             expect(await run.err.until(kept)).toContain('platform host/');
             expect(await run.say('')).toBe('end 4');
+            expect(await run.exited).toBe(0);
+        });
+
+        it('draws the next frame of a game with new code, and keeps its state', async () => {
+            const run = new Run({ 'app.lm': game }, 'text-game').withKeys().hot(target);
+            /** The numbers of steps and keys in a frame that the version draws. */
+            const frame = async (mark: string): Promise<number[]> => {
+                await run.out.until(`${mark} `);
+                return (await run.out.until(';')).slice(0, -1).split(' ').map(Number);
+            };
+            await run.out.until(' 3 0;');
+            run.press('x');
+            await run.out.until(' 1;');
+            run.edit('app.lm', '"A ', '"B ');
+            await run.err.until(applied);
+            const [steps, keys] = await frame('B');
+            expect(steps).toBeGreaterThan(3);
+            expect(keys).toBe(1);
+
+            // The speed is a constant that the platform's loop reads.
+            run.edit('app.lm', 'fps = 50', 'fps = 100');
+            await run.err.until(applied);
+            run.press('x');
+            await run.out.until(' 2;');
+            run.press('x');
             expect(await run.exited).toBe(0);
         });
 
@@ -375,6 +506,37 @@ process.exit(await runCompiledHot({
             expect(await run.say('d')).toBe('d: A two 1');
             expect(await run.say('')).toBe('end 2');
             expect(await run.exited).toBe(0);
+            expect(run.leftovers()).toEqual([]);
+        });
+    },
+);
+
+// Only Go has an adapter for demo-net.
+describe.skipIf(!executionEnabled('go') || process.platform === 'win32')(
+    'hot reload of a Go server',
+    () => {
+        it('keeps its connections, tasks and channels', async () => {
+            const port = await freePort();
+            const run = new Run({ 'app.lm': server(port) }, 'demo-net').hot('go');
+            await run.out.until('ready');
+            const first = client(port);
+            expect(await first.ask('a')).toBe('A a 1');
+
+            // The task of the connection waits for text, and the counting one for a request.
+            run.edit('app.lm', '"A $', '"B $');
+            await run.err.until(applied);
+            expect(await first.ask('b')).toBe('B b 2');
+            const second = client(port);
+            expect(await second.ask('c')).toBe('B c 3');
+
+            run.edit('app.lm', 'count + 1', 'count + 10');
+            await run.err.until(applied);
+            expect(await second.ask('d')).toBe('B d 4');
+            expect(await first.ask('e')).toBe('B e 14');
+            first.close();
+            second.close();
+            run.kill('SIGTERM');
+            expect(await run.exited).toBe(143);
             expect(run.leftovers()).toEqual([]);
         });
     },

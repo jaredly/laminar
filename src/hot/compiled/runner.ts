@@ -156,7 +156,8 @@ class CompiledHotSession {
     private start({ emission, slots, directory, executable }: Host): void {
         this.slots = slots;
         this.host = directory;
-        this.child = new HotChild(executable, this.request.args ?? [], directory);
+        const { args = [], target } = this.request;
+        this.child = new HotChild(executable, args, directory, target.handlesSignals?.(executable));
         this.signals.child = this.child;
         this.publish(emission);
     }
@@ -260,6 +261,8 @@ class CompiledHotSession {
     private async restart(project: PreparedPlatformProject): Promise<void> {
         const host = this.buildHost(project);
         await this.child!.terminate();
+        // Its status says how the harness ended it. A signal that came meanwhile decides instead.
+        this.child = undefined;
         this.resetTerminal();
         if (this.signals.received) return;
         this.start(host);

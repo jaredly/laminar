@@ -23,7 +23,7 @@ import { typeIdentifier } from '../src/module-path.ts';
  *                        [--optimize] [--sanitize]
  *   laminar run   <file> [--target native|wasm|go|reference|js|ts] [--optimize] [--sanitize]
  *                        [--ints default|exact] [--time]
- *   laminar run   <file> --hot-reload [--target reference|native] | --repl
+ *   laminar run   <file> --hot-reload [--target reference|native|go] | --repl
  *   laminar cache stats [--json] | clear [<store>...]
  *   laminar emit  <file> --target linear|js|ts [-o <path>] [--runtime ./some/runtime.ts] [--ints default|exact]
  *
@@ -111,7 +111,7 @@ const usage = `usage: laminar check <file> [--published]
        laminar run <file> [--target native|wasm|go|reference|js|ts] [--optimize]
        laminar build <file> [--target native|wasm|go|js|ts|ts-browser|wasm-direct-browser] -o <path> [--optimize]
        laminar test <file> [--target reference|native|go] [--filter <text>] [--dependencies]
-       laminar run <file> --hot-reload [--target reference|native] [--optimize]
+       laminar run <file> --hot-reload [--target reference|native|go] [--optimize]
        laminar run <file> --repl [--target reference]
        laminar lsp [--stdio]          start the editor language server
        laminar cache stats [--json]   what the on-disk stores hold
@@ -120,8 +120,9 @@ const usage = `usage: laminar check <file> [--published]
        --hot-reload re-checks and swaps top-level definitions in the running program;
        --repl also attaches a terminal REPL. Both are in-process reference runs by default, with
        the laminar:default, local:demo-io and local:text-game platform hosts. With --target
-       native, --hot-reload runs the compiled program with any platform, on Linux and macOS;
-       --repl needs reference. Other targets are not hot-reloadable in the CLI.
+       native or go, --hot-reload runs the compiled program with any platform, on Linux and
+       macOS (go needs a C compiler too); --repl needs reference. Other targets are not
+       hot-reloadable in the CLI.
        applications: files without a header select laminar:default; an app header takes precedence.
            Use Console.print or Console.write with a String; main returns () and is not displayed.
            emit/build use -o <artifact-directory> for assembled targets; direct Wasm and JS use files.
@@ -155,13 +156,13 @@ function hotReloadTarget(given = 'reference', repl: boolean): 'reference' | 'nat
         throw new CompileError(
             'usage',
             'usage',
-            `--repl runs the program in this process, so it needs --target reference, not ${target}; --hot-reload without it also takes native`,
+            `--repl runs the program in this process, so it needs --target reference, not ${target}; --hot-reload without it also takes native and go`,
         );
     if (target !== 'reference' && target !== 'native' && target !== 'go')
         throw new CompileError(
             'usage',
             'usage',
-            `--hot-reload takes --target reference or native, not ${target}`,
+            `--hot-reload takes --target reference, native or go, not ${target}`,
         );
     return target;
 }

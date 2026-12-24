@@ -17,6 +17,11 @@ export interface CompiledHotTarget {
     buildHost(emitted: EmittedBoundary, directory: string): string;
     /** Builds one version for the host of `place`. No two calls get the same `place`. */
     buildModule(emitted: EmittedBoundary, place: HotModulePlace): string;
+    /**
+     * Whether a program that was built can handle signals itself, for a target whose processes
+     * always look as if they did.
+     */
+    handlesSignals?(executable: string): boolean;
 }
 
 export type HotModulePlace = {

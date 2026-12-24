@@ -6,6 +6,7 @@ import type { GoFunction, Statement } from '../syntax.ts';
 import { loopSelfTailCalls } from '../tail-calls.ts';
 import { lowerWritebacks } from '../writeback.ts';
 import { constantCodes, constantFunctions } from './constants.ts';
+import { forwardToCurrent } from './hot.ts';
 import { lowerBlock } from './instructions.ts';
 import { closureLens, forwardsQuietly, runtimeLens } from './lenses.ts';
 import type { GoLowering } from './module.ts';
@@ -20,12 +21,26 @@ export function lowerCodes(low: GoLowering): GoFunction[] {
     return program.code.flatMap((c) =>
         low.names.refs.within(low.names.codes.get(c.id)!, () => {
             const lowered = lowerCode(low, c);
-            return constants.has(c) ? constantFunctions(low, c, lowered) : [lowered];
+            const forward = forwardToCurrent(low, c.id, lowered.fn.signature);
+            return constants.has(c)
+                ? constantFunctions(low, c, lowered.fn, forward)
+                : [startWith(forward, lowered)];
         }),
     );
 }
 
-function lowerCode(low: GoLowering, c: ConcreteCode): GoFunction {
+/** A function, and whether its body is one loop that its self tail calls start again. */
+type LoweredCode = { fn: GoFunction; loops: boolean };
+
+/** The function with `first` before its body, or at the start of each pass of its loop. */
+function startWith(first: Statement[], { fn, loops }: LoweredCode): GoFunction {
+    if (!first.length) return fn;
+    if (!loops) return { ...fn, body: [...first, ...fn.body] };
+    const [loop] = fn.body as [{ head: string; body: Statement[] }];
+    return { ...fn, body: [{ ...loop, body: [...first, ...loop.body] }] };
+}
+
+function lowerCode(low: GoLowering, c: ConcreteCode): LoweredCode {
     const f = new FunctionState(low, c);
     low.code.activeLocals = f.locals;
     const body: Statement[] = [];
@@ -35,7 +50,8 @@ function lowerCode(low: GoLowering, c: ConcreteCode): GoFunction {
     lowerBody(f, body);
     const lowered = { signature: signature(f), body: placeLocals(f, body) };
     low.code.activeLocals = undefined;
-    return loopSelfTailCalls(lowered);
+    const fn = loopSelfTailCalls(lowered);
+    return { fn, loops: fn !== lowered };
 }
 
 /** The signature of the function that a concrete code becomes. */

@@ -2,16 +2,16 @@
 // the modules are built and driven as docs/plans/hot-reload-compiled.md describes. The tests
 // that need a compiler run with `LAMINAR_EXEC=1` or `LAMINAR_BACKENDS=native`.
 import { afterAll, describe, expect, it } from 'bun:test';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
-import type { Duplex } from 'node:stream';
 import { HotSlots, HotVersion } from '@/src/backend/hot.ts';
 import { hotHostFlags, hotModuleFlags } from '@/src/backends/c/hot-runtime.ts';
 import type { EmittedBoundary } from '@/src/boundary/emit/types.ts';
 import { emitArtifact, emitProject, prepareProject } from '@/src/platform-project.ts';
 import { executionEnabled } from '../backend/backends.ts';
+import { startHotProgram } from '../backend/hot-program.ts';
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'laminar-hot-c-')));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -58,7 +58,7 @@ fn note(seen) { seen.total }
 fn unused(n) { n + ${names.length} }
 
 fn loop(n, stored) {
-    let line = Console.getInput("")
+    let line = Console.getInput("?\\n")
     if line == "" {
         Console.print("end \${n}")
     } else {
@@ -76,7 +76,7 @@ app { pf: platform "${platform}" }
 import pf.Console
 
 fn pass(n) {
-    if Console.getInput("") == "" then false else {
+    if Console.getInput("?\\n") == "" then false else {
         Console.print("at \${n}")
         true
     }
@@ -186,45 +186,6 @@ function build(source: string, slots: HotSlots, version: number, compiler: strin
     return output;
 }
 
-/** The lines of a stream, one at a time. */
-function lines(stream: NodeJS.ReadableStream): () => Promise<string> {
-    const ready: string[] = [];
-    const waiting: ((line: string) => void)[] = [];
-    let rest = '';
-    stream.on('data', (chunk) => {
-        const parts = (rest + chunk).split('\n');
-        rest = parts.pop()!;
-        for (const line of parts) (waiting.shift() ?? ((l) => ready.push(l)))(line);
-    });
-    return () =>
-        ready.length ? Promise.resolve(ready.shift()!) : new Promise((r) => waiting.push(r));
-}
-
-function start(host: string) {
-    const child = spawn(host, {
-        stdio: ['pipe', 'pipe', 'inherit', 'pipe'],
-        env: { ...process.env, LAMINAR_HOT_FD: '3' },
-    });
-    const channel = child.stdio[3] as Duplex;
-    const output = lines(child.stdout!);
-    const replies = lines(channel);
-    const exited = new Promise<number | null>((r) => child.on('exit', r));
-    return {
-        reply: replies,
-        load(version: number, path: string) {
-            channel.write(`load ${version} ${path}\n`);
-            return replies();
-        },
-        say(line: string) {
-            child.stdin!.write(`${line}\n`);
-            return output();
-        },
-        end: () => child.stdin!.end('\n'),
-        disconnect: () => channel.destroy(),
-        exited,
-    };
-}
-
 const compilers = ['clang', 'gcc'].filter((c) => Bun.which(c));
 
 describe.skipIf(!executionEnabled('native') || process.platform === 'win32').each(compilers)(
@@ -243,8 +204,9 @@ describe.skipIf(!executionEnabled('native') || process.platform === 'win32').eac
                     compiler,
                 ),
             ];
-            const program = start(host);
+            const program = startHotProgram(host);
             expect(await program.reply()).toBe('ready 1');
+            expect(await program.waits()).toBe('');
             expect(await program.say('x')).toBe('A 0 hello x / hello x / 2 0');
 
             expect(await program.load(1, modules[0]!)).toBe('loaded 1');
@@ -263,15 +225,16 @@ describe.skipIf(!executionEnabled('native') || process.platform === 'win32').eac
 
             program.disconnect();
             expect(await program.say('w')).toBe('C 5 ciao w / ciao w / 2 5');
-            expect(await program.say('')).toBe('end 6');
+            expect(await program.last('')).toBe('end 6');
             expect(await program.exited).toBe(0);
         }, 60_000);
 
         it('moves a frame that loops to the new loop at its next pass', async () => {
             const slots = new HotSlots();
-            const program = start(build(counter(1), slots, 0, compiler));
+            const program = startHotProgram(build(counter(1), slots, 0, compiler));
             const module = build(counter(10), slots, 1, compiler);
             expect(await program.reply()).toBe('ready 1');
+            expect(await program.waits()).toBe('');
             expect(await program.say('x')).toBe('at 0');
             expect(await program.load(1, module)).toBe('loaded 1');
             expect(await program.say('x')).toBe('at 1');
@@ -287,7 +250,7 @@ describe.skipIf(!executionEnabled('native') || process.platform === 'win32').eac
             const run = spawnSync(host, { input: 'x\n\n', encoding: 'utf8', env });
             expect(run).toMatchObject({
                 status: 0,
-                stdout: 'A 0 hello x / hello x / 2 0\nend 1\n',
+                stdout: '?\nA 0 hello x / hello x / 2 0\n?\nend 1\n',
             });
         }, 60_000);
     },

@@ -1,6 +1,7 @@
 import type { Expr } from '@/src/backend/imperative/code.ts';
 import { importNode } from '../reachable.ts';
 import { goText } from './code.ts';
+import { declareState, hotName, messageLayout, stateValue } from './hot.ts';
 import { unsupported } from './layouts.ts';
 import type { GoLowering } from './module.ts';
 
@@ -56,26 +57,36 @@ const returnUnit = ({ low, result }: HostCall): Expr =>
  * the program only ever holds numbers and the host decides what they mean.
  */
 export function handleTable(low: GoLowering): void {
-    const { declareOnce, hostFunction, hostImports } = low.registry;
+    const { hostFunction, hostImports } = low.registry;
+    const objects = stateValue(low, 'hostObjects');
+    const next = stateValue(low, 'hostNext');
     hostImports.add('sync');
-    declareOnce('hostMu', 'var hostMu sync.Mutex', [importNode('sync')]);
-    declareOnce('hostObjects', 'var hostObjects = map[int64]any{}');
-    declareOnce('hostNext', 'var hostNext int64');
+    declareState(low, {
+        name: 'hostMu',
+        type: 'sync.Mutex',
+        uses: [importNode('sync')],
+    });
+    declareState(low, {
+        name: 'hostObjects',
+        type: 'map[int64]any',
+        initial: 'map[int64]any{}',
+    });
+    declareState(low, { name: 'hostNext', type: 'int64' });
     hostFunction('hostRegister', () => ({
         signature: 'func hostRegister(object any) int64',
         uses: ['hostMu', 'hostNext', 'hostObjects'],
         body: [
             'hostMu.Lock()',
             'defer hostMu.Unlock()',
-            'hostNext++',
-            'hostObjects[hostNext] = object',
-            'return hostNext',
+            `${next}++`,
+            `${objects}[${next}] = object`,
+            `return ${next}`,
         ],
     }));
     hostFunction('hostLookup', () => ({
         signature: 'func hostLookup(handle int64) any',
         uses: ['hostMu', 'hostObjects'],
-        body: ['hostMu.Lock()', 'defer hostMu.Unlock()', 'return hostObjects[handle]'],
+        body: ['hostMu.Lock()', 'defer hostMu.Unlock()', `return ${objects}[handle]`],
     }));
 }
 
@@ -118,7 +129,9 @@ function chanNew({ low }: HostCall): Expr {
 }
 
 function chanSend(call: HostCall): Expr {
-    const { low, args, result } = call;
+    const { low, args, result, parameters } = call;
+    const { hot } = low;
+    const { go } = low.code;
     handleTable(low);
     const helper = low.registry.hostFunction('hostChanSend', () => ({
         signature: goText`func hostChanSend(handle int64, value any) ${low.names.type(result)}`,
@@ -130,7 +143,14 @@ function chanSend(call: HostCall): Expr {
             returnUnit(call),
         ],
     }));
-    return low.code.go`${helper}(${args[0]}, ${args[1]})`;
+    const layout = parameters[1]!;
+    const sent = hot
+        ? go`${hotName(hot, 'HotBox')}[${low.names.type(layout)}](${messageLayout(
+              low,
+              layout,
+          )}, ${args[1]})`
+        : args[1];
+    return go`${helper}(${args[0]}, ${sent})`;
 }
 
 /**
@@ -140,6 +160,7 @@ function chanSend(call: HostCall): Expr {
  */
 function chanRecv({ low, args, result }: HostCall): Expr {
     const { spelling, type } = low.names;
+    const { hot } = low;
     const { hostFunction, receivers } = low.registry;
     handleTable(low);
     // The assertion is inside, so a discarded receive is still a call statement.
@@ -156,7 +177,12 @@ function chanRecv({ low, args, result }: HostCall): Expr {
         body: [
             'channel, ok := hostLookup(handle).(chan any)',
             { head: 'if !ok', body: ['panic("not a channel handle")'] },
-            `return (<-channel).(${type(result)})`,
+            hot
+                ? `return *(*${type(result)})(${hotName(
+                      hot,
+                      'HotUnbox',
+                  )}(${messageLayout(low, result)}, <-channel))`
+                : `return (<-channel).(${type(result)})`,
         ],
     }));
     return low.code.go`${helper}(${args[0]})`;
@@ -245,8 +271,8 @@ function closeHandle(call: HostCall): Expr {
         uses: ['hostMu', 'hostObjects', importNode('net')],
         body: [
             'hostMu.Lock()',
-            'object := hostObjects[handle]',
-            'delete(hostObjects, handle)',
+            `object := ${stateValue(low, 'hostObjects')}[handle]`,
+            `delete(${stateValue(low, 'hostObjects')}, handle)`,
             'hostMu.Unlock()',
             {
                 head: 'switch object := object.(type)',
@@ -309,9 +335,10 @@ function writeFile(call: HostCall): Expr {
 }
 
 function random({ low, args }: HostCall): Expr {
-    const { declareOnce, hostFunction, hostImports } = low.registry;
+    const { hostFunction, hostImports } = low.registry;
+    const state = stateValue(low, 'hostRandomState');
     hostImports.add('os').add('time');
-    declareOnce('hostRandomState', 'var hostRandomState uint32');
+    declareState(low, { name: 'hostRandomState', type: 'uint32' });
     const helper = hostFunction('hostRandom', () => ({
         signature: 'func hostRandom(bound int64) int64',
         uses: ['hostRandomState', importNode('os'), importNode('strconv'), importNode('time')],
@@ -321,36 +348,38 @@ function random({ low, args }: HostCall): Expr {
                 body: ['panic("random bound must be an integer in [1, 2^32)")'],
             },
             {
-                head: 'if hostRandomState == 0',
+                head: `if ${state} == 0`,
                 body: [
-                    'hostRandomState = uint32(time.Now().UnixNano())',
+                    `${state} = uint32(time.Now().UnixNano())`,
                     {
                         head: 'if seed, ok := os.LookupEnv("LAMINAR_SEED"); ok',
-                        body: [
-                            'n, _ := strconv.ParseUint(seed, 10, 64)',
-                            'hostRandomState = uint32(n)',
-                        ],
+                        body: ['n, _ := strconv.ParseUint(seed, 10, 64)', `${state} = uint32(n)`],
                     },
                     {
-                        head: 'if hostRandomState == 0',
-                        body: ['hostRandomState = 2463534242'],
+                        head: `if ${state} == 0`,
+                        body: [`${state} = 2463534242`],
                     },
                 ],
             },
-            'hostRandomState ^= hostRandomState << 13',
-            'hostRandomState ^= hostRandomState >> 17',
-            'hostRandomState ^= hostRandomState << 5',
-            'return int64(hostRandomState % uint32(bound))',
+            `${state} ^= ${state} << 13`,
+            `${state} ^= ${state} >> 17`,
+            `${state} ^= ${state} << 5`,
+            `return int64(${state} % uint32(bound))`,
         ],
     }));
     return low.code.go`${helper}(${args[0]})`;
 }
 
 function waitKey({ low, args }: HostCall): Expr {
-    const { declareOnce, hostFunction, hostImports } = low.registry;
+    const { hostFunction, hostImports } = low.registry;
+    const keys = stateValue(low, 'hostKeys');
     hostImports.add('os').add('os/exec').add('strings').add('sync').add('time');
-    declareOnce('hostKeys', 'var hostKeys chan byte');
-    declareOnce('hostKeysOnce', 'var hostKeysOnce sync.Once', [importNode('sync')]);
+    declareState(low, { name: 'hostKeys', type: 'chan byte' });
+    declareState(low, {
+        name: 'hostKeysOnce',
+        type: 'sync.Once',
+        uses: [importNode('sync')],
+    });
     const helper = hostFunction('hostKey', () => ({
         signature: 'func hostKey(milliseconds int64) string',
         uses: [
@@ -366,14 +395,14 @@ function waitKey({ low, args }: HostCall): Expr {
             'fmt.Print("")',
             // One reader goroutine owns stdin; a closed channel means end of input.
             'hostKeysOnce.Do(func() {',
-            '\thostKeys = make(chan byte, 64)',
+            `\t${keys} = make(chan byte, 64)`,
             '\tgo func() {',
-            '\t\tdefer close(hostKeys)',
+            `\t\tdefer close(${keys})`,
             '\t\tone := make([]byte, 1)',
             '\t\tfor {',
             '\t\t\tn, err := os.Stdin.Read(one)',
             '\t\t\tif n == 1 {',
-            '\t\t\t\thostKeys <- one[0]',
+            `\t\t\t\t${keys} <- one[0]`,
             '\t\t\t}',
             '\t\t\tif err != nil {',
             '\t\t\t\treturn',
@@ -399,7 +428,7 @@ function waitKey({ low, args }: HostCall): Expr {
             '}',
             'defer restore()',
             'select {',
-            'case b, ok := <-hostKeys:',
+            `case b, ok := <-${keys}:`,
             '\tif !ok {',
             '\t\treturn ""',
             '\t}',
@@ -413,17 +442,25 @@ function waitKey({ low, args }: HostCall): Expr {
 }
 
 function getInput({ low, args }: HostCall): Expr {
-    const { declare, hostFunction, hostImports } = low.registry;
+    const { hostFunction, hostImports } = low.registry;
+    const stdin = stateValue(low, 'stdin');
     hostImports.add('bufio').add('os');
     const helper = hostFunction('hostInput', () => {
-        declare('stdin', 'var stdin *bufio.Reader', [importNode('bufio')]);
+        declareState(low, {
+            name: 'stdin',
+            type: '*bufio.Reader',
+            uses: [importNode('bufio')],
+        });
         return {
             signature: 'func hostInput(prompt string) string',
             uses: ['stdin', importNode('bufio'), importNode('fmt'), importNode('os')],
             body: [
                 'fmt.Print(prompt)',
-                { head: 'if stdin == nil', body: ['stdin = bufio.NewReader(os.Stdin)'] },
-                "line, _ := stdin.ReadString('\\n')",
+                {
+                    head: `if ${stdin} == nil`,
+                    body: [`${stdin} = bufio.NewReader(os.Stdin)`],
+                },
+                `line, _ := ${stdin}.ReadString('\\n')`,
                 {
                     head: "if len(line) > 0 && line[len(line)-1] == '\\n'",
                     body: ['line = line[:len(line)-1]'],

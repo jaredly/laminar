@@ -30,8 +30,7 @@ describe('hot reload CLI flags', () => {
             '--repl runs the program in this process, so it needs --target reference',
         ],
         ['--repl', 'go', '--repl runs the program in this process, so it needs --target reference'],
-        ['--hot-reload', 'wasm', '--hot-reload takes --target reference or native, not wasm'],
-        ['--hot-reload', 'go', '--hot-reload does not support --target go yet'],
+        ['--hot-reload', 'wasm', '--hot-reload takes --target reference, native or go, not wasm'],
     ])('refuses %s with --target %s', (flag, target, message) => {
         const result = laminar(['run', example, '--pure', flag, '--target', target]);
         expect(result.status).toBe(1);
