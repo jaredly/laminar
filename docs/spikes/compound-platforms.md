@@ -230,8 +230,9 @@ that call a server library exported by the HTTP part. What joining means per bac
 | C | generate the `lm_host` table | it has a single `context` pointer for all operations; each part needs its own |
 | Go | generate a struct embedding each part's host | `go-http` is `package main`, bindings are imported by module path, and dependencies in several `go.mod` files must merge |
 
-The proposed [module-local generated files](../plans/platform-module-local-generated.md) plan removes the
-TypeScript path problem and part of the Go one, so it is a natural prerequisite.
+The proposed [module-local generated files](../plans/platform-module-local-generated.md) plan helps with part of the Go
+problem. TypeScript does not need it: generated re-exports let a part's files keep their imports (tried, see the
+[step 3 plan](../plans/platform-parts-plan.md)).
 
 ### Rules to settle
 
@@ -242,7 +243,8 @@ TypeScript path problem and part of the Go one, so it is a natural prerequisite.
 - **One version of each part per build.** Two versions would mean two copies of SQLite's C symbols. Make it
   an error.
 - **Host symbols are globally unique.** Generated type names come from the symbol (`host_line` gives
-  `lm_line_outcome`), so the compiler cannot rename one without breaking the host source. Report a clash
+  `lm_line_outcome`), so the compiler cannot rename one without breaking the host source. (On TypeScript it can, through
+  generated re-exports, so this rule is for C and Go.) Report a clash
   and have parts prefix their symbols: `sqlite`'s `host_line` is too generic, `host_db_exec` is fine.
 - **One provider per runtime service.** If two parts supply a task scheduler, that is an error.
 - **Concurrency is the shell's choice, but parts must state their limit.** `go-http -concurrency 8` is
@@ -273,7 +275,8 @@ It is only worth considering once several composites turn out to have the same d
    any syntax exists.
 2. **Done: Laminar-side composition** ([plan](../done/platform-composition-plan.md)). `uses`, qualified
    `exposes`, per-package identity and multiple owners. Useful for checking on its own.
-3. **Host-side composition, ts-node first** (complex). `part`, staging and the generated operations module.
+3. **Host-side composition, ts-node first** (complex, [plan](../plans/platform-parts-plan.md)). `part`, staging and the
+   generated operations module. `sqlite-repl` becomes the first composite that uses it.
 4. **HTTP shell for ts-node, then `web-sqlite`** (simple). The first point where your example runs for real.
 5. **C** (complex): per-part contexts. **Go** (complex): module merging. Do these when a composite needs them.
 
