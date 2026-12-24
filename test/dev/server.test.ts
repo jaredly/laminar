@@ -37,7 +37,7 @@ const PAGE = 'host/ts-browser/index.html';
 const PAGE_SOURCE = `platform/${PAGE}`;
 // The URL in the page is an attribute, so its `&` is written `&amp;`.
 const CLIENT =
-    /\/@laminar\/client\.js\?server=([0-9a-f-]+)&(?:amp;)?generation=(\d+)(?:&(?:amp;)?swapKey=(\w+))?"/;
+    /\/@laminar\/client\.js\?server=([0-9a-f-]+)&(?:amp;)?generation=(\d+)(?:&(?:amp;)?swapKey=(\w+))?&(?:amp;)?stateKey=laminar-dev-state-[0-9a-f]+"/;
 
 /** A copy of tea-ui (fresh unless given), served on a free port unless another is asked for. */
 function serve(

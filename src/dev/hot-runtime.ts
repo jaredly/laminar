@@ -52,11 +52,29 @@ export type DevSession = {
     createProgram(hostOperations: object): object;
     /** Runs `module` in place of the current generation, for every live instance or for none. */
     swap(generation: number, module: Generation<never>): SwapResult;
-    /** Asks the host for the text to keep across a reload. `error` is what its `save` threw. */
+    /**
+     * Asks the host for the text to keep across a reload. `error` is what its `save` threw. With no
+     * `preserve` registered yet, it is the text this page was restored with.
+     */
     save(): { readonly text?: string; readonly error?: unknown };
     /** Sets `hot.restored`. To be called before the host's modules run. */
     restore(text: string | undefined): void;
 };
+
+/**
+ * Takes the text that the reload which opened this page left under `key` in `sessionStorage`, and
+ * removes it, so that it is read once: a later reload of the page starts fresh unless it saved
+ * again. Storage that is missing or throws gives undefined.
+ */
+export function takeRestored(key: string): string | undefined {
+    try {
+        const text = sessionStorage.getItem(key) ?? undefined;
+        sessionStorage.removeItem(key);
+        return text;
+    } catch {
+        return undefined;
+    }
+}
 
 type Program = Record<string, unknown>;
 
@@ -143,8 +161,11 @@ export function createSession<Runtime>(options: SessionOptions<Runtime>): DevSes
             return { kind: 'swapped', listenerErrors };
         },
         save() {
+            // Before the host has registered its saver, the page keeps the text it was restored with, so
+            // that a second reload before the host runs does not lose the state.
+            if (save === undefined) return { text: restored };
             try {
-                return { text: save?.() };
+                return { text: save() };
             } catch (error) {
                 return { error };
             }

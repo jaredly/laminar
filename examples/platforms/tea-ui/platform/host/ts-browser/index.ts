@@ -111,6 +111,31 @@ export class App {
         return this.#loop.start();
     }
 
+    /**
+     * Starts from `saved`, the text `savedText` gave before a reload, when it loads as a model; otherwise
+     * from `init`. Text that is not hex, or that is not a valid snapshot, is not an error here.
+     */
+    startFrom(saved: string | undefined): Frame {
+        const bytes = saved === undefined ? undefined : hexOrUndefined(saved);
+        if (bytes !== undefined) {
+            const frame = this.#loop.restore(bytes);
+            if (frame.status === 0) return frame;
+        }
+        return this.#loop.start();
+    }
+
+    /**
+     * The current model as hex text, for `startFrom` after a reload. Undefined before the first entry, and
+     * when the model cannot be saved (`platformSave` status 4).
+     */
+    savedText(): string | undefined {
+        const model = this.model();
+        if (model === undefined) return undefined;
+        const saved = this.#program.platformSave(model);
+        if (saved.status !== 0) return undefined;
+        return toHex(this.#program.values.copyToUint8Array(saved.bytes));
+    }
+
     /** Load saved snapshot bytes (`platformLoad`). */
     restore(bytes: Uint8Array, op = 'restore'): Frame {
         return this.#loop.restore(bytes, op);
@@ -146,4 +171,13 @@ export class App {
 
 export function createApp(options: { trace?: boolean } = {}): App {
     return new App(options);
+}
+
+/** The bytes of hex text, or undefined if it is not hex. */
+function hexOrUndefined(text: string): Uint8Array | undefined {
+    try {
+        return fromHex(text);
+    } catch {
+        return undefined;
+    }
 }

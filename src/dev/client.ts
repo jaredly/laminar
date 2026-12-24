@@ -12,6 +12,9 @@ const served: BuildId = {
     swapKey: query.get('swapKey') ?? undefined,
 };
 
+/** Where the state of this application is kept across a reload (`DevSession.stateKey`). */
+const stateKey = query.get('stateKey') ?? '';
+
 const RELOAD_RECORD = 'laminar-dev-reloads';
 const RELOAD_WINDOW_MS = 10_000;
 const RELOAD_LIMIT = 4;
@@ -112,11 +115,30 @@ const loaded: Promise<void> = (async () => {
     }
 })();
 
+/**
+ * Leaves what the host saved for the page that the reload opens. Only a reload that this client makes
+ * does this, so the person's own reload starts fresh. A save that throws is reported, and a text that
+ * storage cannot keep is too: either way the reload goes ahead.
+ */
+function keepState(): void {
+    if (!session) return;
+    const saved = session.save();
+    if ('error' in saved) {
+        report('The host failed to save its state.', saved.error);
+        return;
+    }
+    if (saved.text === undefined) return;
+    try {
+        sessionStorage.setItem(stateKey, saved.text);
+    } catch (error) {
+        report('The state could not be kept across the reload.', error);
+    }
+}
+
 function reloadPage(): void {
     hideOverlay();
     if (mayReload()) {
-        const saved = session?.save() ?? {};
-        if ('error' in saved) report('The host failed to save its state.', saved.error);
+        keepState();
         location.reload();
     } else
         showOverlay(

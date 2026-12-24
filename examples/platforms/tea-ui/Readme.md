@@ -42,9 +42,14 @@ across an edit of the application:
 
 - **Edit `view`** (or `update`, or a helper): the page repaints from the model it holds, so the count stays and
   the new text shows without a click. A button whose message changed sends the new message when clicked.
-- **Edit `Model`** (for example add a field): the page reloads and starts again from `init`, so the count goes back
-  to 0. Keeping the state across this reload is planned (phase 7 of the plan); until then, do not rely on it.
-- **Edit the host** (`platform/host/ts-browser`, the page, `platform.json`): the page reloads.
+- **Edit `Model`** (for example add a field): the page reloads and keeps its model. The model is saved before the
+  reload and loaded with the new `Model`'s schema, so a new field with a default (`extra: Int = 5`) takes its default
+  and the count stays. If the saved model does not load (a field's type changed, or a new field has no default), the
+  page starts again from `init` with no error on the page.
+- **Edit the host** (`platform/host/ts-browser`, the page, `platform.json`): the page reloads and keeps its model, as
+  above.
+- A reload that you make yourself (F5, or `location.reload()`) starts from `init`: only a reload by `laminar dev`
+  keeps the model.
 - **A type error**: an overlay shows the diagnostics and the running page is untouched; fixing the error swaps the
   code in and removes the overlay.
 

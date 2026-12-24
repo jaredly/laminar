@@ -167,7 +167,8 @@ export function startDevServer(options: DevServerOptions): DevServer {
     const clientUrl = () => {
         const { server, generation, swapKey } = current();
         const query = `server=${server}&generation=${generation}`;
-        return `${CLIENT_PATH}?${query}${swapKey === undefined ? '' : `&swapKey=${swapKey}`}`;
+        const key = swapKey === undefined ? '' : `&swapKey=${swapKey}`;
+        return `${CLIENT_PATH}?${query}${key}&stateKey=${session.stateKey}`;
     };
     const send = (socket: Socket, message: DevMessage) => socket.send(JSON.stringify(message));
     const broadcast = (message: DevMessage) => {

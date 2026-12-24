@@ -136,6 +136,12 @@ const servedFacade = () =>
 export class DevSession {
     /** Tells this session's generations from those of another, which count from 1 as well. */
     readonly id: string = randomUUID();
+    /**
+     * The `sessionStorage` key that a reload of this application's pages keeps its state under. A
+     * hash of the application's path, so that two applications on one port do not share it, and the
+     * path itself is not put in the page.
+     */
+    readonly stateKey: string;
     readonly #options: DevSessionOptions;
     readonly #session: CompileSession;
     #inputs = new BuildInputs();
@@ -148,6 +154,7 @@ export class DevSession {
 
     constructor(options: DevSessionOptions) {
         this.#options = options;
+        this.stateKey = `laminar-dev-state-${stableHash(resolve(options.file))}`;
         this.#session = options.session ?? sessionOf(new ItemCache({ version: COMPILER_VERSION }));
     }
 
@@ -262,7 +269,12 @@ export class DevSession {
             unswappable = error instanceof Error ? error.message : String(error);
             key = `generation-${generation}`;
         }
-        const session = sessionFile({ server: this.id, generation, swapKey: key });
+        const session = sessionFile({
+            server: this.id,
+            generation,
+            swapKey: key,
+            stateKey: this.stateKey,
+        });
         const files = new Map([
             ...servedFacade(),
             ...served(perBuild),

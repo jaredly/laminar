@@ -242,7 +242,7 @@ diagnostics, and keeps the last good build.
   update the corpus and the Readme (which now says no browser is claimed).
 - Chromium test: click to 2, edit `view`, see the new text with the count still 2, and no page load.
 
-### 7. State across a reload (simple)
+### 7. State across a reload (simple) — done
 
 - `preserve` and `restored`, held in `sessionStorage` under the application's path and read once. A
   `save` that throws is logged and the reload goes ahead.

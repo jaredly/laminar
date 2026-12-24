@@ -202,27 +202,71 @@ suite('laminar dev in Chromium', () => {
         await page.close();
     });
 
-    test('a field added to Model, and an edit of the host, reload the page', async () => {
+    test('a field with a default added to Model reloads the page and keeps the count', async () => {
         const { project, page, errors } = await counter();
-        let reloaded = loaded(page);
-        project.edit('apps/counter/Model.lm', 'handled: Int = 0,', 'handled: Int = 0, n: Int = 5,');
-        project.edit(teaUiMain, 'handled: 0}', 'handled: 0, n: 5}');
-        project.edit(teaUiMain, 'handled: model.handled + 1}', 'handled: model.handled + 1, n: 5}');
-        await reloaded;
-        expect(await isMarked(page)).toBe(false);
-        await waitForText(page, 'count: 0 (0 handled)');
-
-        await mark(page);
-        reloaded = loaded(page);
+        const reloaded = loaded(page);
+        // `init` and `update` are unchanged: a record built without the field takes its default.
         project.edit(
-            'platform/host/ts-browser/dom.ts',
-            'app.start();',
-            'root.title = "edited"; app.start();',
+            'apps/counter/Model.lm',
+            'handled: Int = 0,',
+            'handled: Int = 0,\n    extra: Int = 5,',
         );
         await reloaded;
         expect(await isMarked(page)).toBe(false);
-        await waitForText(page, 'count: 0 (0 handled)');
+        await waitForText(page, 'count: 2 (2 handled)');
+        await button(page, '+').click();
+        await waitForText(page, 'count: 3 (3 handled)');
+        expect(errors).toEqual([]);
+        await page.close();
+    });
+
+    test('an edit of the host reloads the page and keeps the count', async () => {
+        const { project, page, errors } = await counter();
+        const reloaded = loaded(page);
+        project.edit(
+            'platform/host/ts-browser/dom.ts',
+            'app.startFrom(hot?.restored);',
+            'root.title = "edited"; app.startFrom(hot?.restored);',
+        );
+        await reloaded;
+        expect(await isMarked(page)).toBe(false);
+        await waitForText(page, 'count: 2 (2 handled)');
         expect(await page.locator('#app').getAttribute('title')).toBe('edited');
+        expect(errors).toEqual([]);
+        await page.close();
+    });
+
+    test('a saved model that no longer loads starts again from init, with no error', async () => {
+        const { project, page, errors } = await counter();
+        const reloaded = loaded(page);
+        // `handled` changes from Int to String: the saved count has no valid String in its place.
+        project.edit('apps/counter/Model.lm', 'handled: Int = 0,', 'handled: String = "0",');
+        project.edit(teaUiMain, 'Model.{count: 0, handled: 0}', 'Model.{count: 0, handled: "0"}');
+        project.edit(teaUiMain, 'handled: model.handled + 1}', 'handled: "${model.handled}"}');
+        await reloaded;
+        await waitForText(page, 'count: 0 (0 handled)');
+        expect(await isMarked(page)).toBe(false);
+        await waitForOverlay(page, false);
+        expect(errors).toEqual([]);
+        await page.close();
+    });
+
+    test("the person's own reload starts from init, after a reload by laminar dev kept the count", async () => {
+        const { project, page, errors } = await counter();
+        const reloaded = loaded(page);
+        project.edit(
+            'apps/counter/Model.lm',
+            'handled: Int = 0,',
+            'handled: Int = 0,\n    extra: Int = 5,',
+        );
+        await reloaded;
+        await waitForText(page, 'count: 2 (2 handled)');
+
+        // The reload the person makes is not one `laminar dev` made: nothing was left for it to take.
+        await mark(page);
+        await page.reload({ waitUntil: 'load' });
+        await waitForText(page, 'count: 0 (0 handled)');
+        expect(await isMarked(page)).toBe(false);
         expect(errors).toEqual([]);
         await page.close();
     });
@@ -258,7 +302,8 @@ suite('laminar dev in Chromium', () => {
         const reloaded = loaded(page);
         project.edit(teaUiMain, '"count: ', '"total: ');
         await reloaded;
-        await waitForText(page, 'total: 0 (0 handled)');
+        // The page reloads with the model it held, which is 2 after two clicks.
+        await waitForText(page, 'total: 2 (2 handled)');
         expect(await isMarked(page)).toBe(false);
         expect(logged.join('\n')).toContain('Generation 2 did not load');
         await page.close();
@@ -306,8 +351,8 @@ suite('laminar dev in Chromium', () => {
         await mark(page);
         project.edit(
             'platform/host/ts-browser/dom.ts',
-            'app.start();',
-            'root.title = "new"; app.start();',
+            'app.startFrom(hot?.restored);',
+            'root.title = "new"; app.startFrom(hot?.restored);',
         );
         await lost.promise;
         expect(await isMarked(page)).toBe(true);
@@ -351,8 +396,8 @@ suite('laminar dev in Chromium', () => {
         );
         project.edit(
             'platform/host/ts-browser/dom.ts',
-            'app.start();',
-            'root.title = "new"; app.start();',
+            'app.startFrom(hot?.restored);',
+            'root.title = "new"; app.startFrom(hot?.restored);',
         );
         await until(() => logs.some((line) => line.startsWith('generation 2 ')));
         release.resolve();

@@ -28,7 +28,12 @@ import {
     sessionFile,
     type DevFile,
 } from '@/src/dev/facade.ts';
-import { createSession, type DevSession, type Generation } from '@/src/dev/hot-runtime.ts';
+import {
+    createSession,
+    takeRestored,
+    type DevSession,
+    type Generation,
+} from '@/src/dev/hot-runtime.ts';
 import { swapKey } from '@/src/dev/swap-key.ts';
 import { ItemCache, sessionOf } from '@/src/item-cache.ts';
 import { prepareProject, schemaArtifactFiles } from '@/src/platform-project.ts';
@@ -135,7 +140,12 @@ async function openPage(first: Build, host: readonly DevFile[] = []) {
         write(root, strip([generationFile(number, build)]));
         return load(`@laminar/gen/${number}.js`);
     };
-    const current = sessionFile({ server: 'server-1', generation: 1, swapKey });
+    const current = sessionFile({
+        server: 'server-1',
+        generation: 1,
+        swapKey,
+        stateKey: 'laminar-dev-state-test',
+    });
     write(root, strip([...generatedFiles(first), ...host, current, generationFile(1, first)]));
     const page: DevSession = (await load('laminar_generated/dev-session.js')).session;
     return {
@@ -615,6 +625,84 @@ describe('a session', () => {
         next.restore('second');
         expect(next.hot.restored).toBe('second');
     });
+
+    it('keeps the text it was restored with through a reload before the host saves', () => {
+        const first = open().session;
+        first.restore('kept');
+        // A second reload before the host has run: the text it was restored with goes on.
+        const second = open().session;
+        second.restore(first.save().text);
+        expect(second.hot.restored).toBe('kept');
+        expect(second.save()).toEqual({ text: 'kept' });
+        // Once the host registers its saver, that text is what a reload keeps, even if it is undefined.
+        second.hot.preserve(() => undefined);
+        expect(second.save()).toEqual({ text: undefined });
+    });
+});
+
+describe('takeRestored', () => {
+    /** Runs `run` with `storage` as `sessionStorage`, and with none after it. */
+    function withStorage(storage: unknown, run: () => void) {
+        const before = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
+        Object.defineProperty(globalThis, 'sessionStorage', {
+            value: storage,
+            configurable: true,
+            writable: true,
+        });
+        try {
+            run();
+        } finally {
+            if (before) Object.defineProperty(globalThis, 'sessionStorage', before);
+            else delete (globalThis as { sessionStorage?: unknown }).sessionStorage;
+        }
+    }
+    const memory = () => {
+        const items = new Map<string, string>();
+        return {
+            items,
+            storage: {
+                getItem: (key: string) => items.get(key) ?? null,
+                setItem: (key: string, value: string) => void items.set(key, value),
+                removeItem: (key: string) => void items.delete(key),
+            },
+        };
+    };
+
+    it('gives the text once, and removes it', () => {
+        const { items, storage } = memory();
+        withStorage(storage, () => {
+            items.set('key', 'state');
+            expect(takeRestored('key')).toBe('state');
+            expect(items.has('key')).toBe(false);
+            expect(takeRestored('key')).toBeUndefined();
+        });
+    });
+
+    it('gives undefined when storage has no text, throws, or is missing', () => {
+        const { storage } = memory();
+        withStorage(storage, () => expect(takeRestored('key')).toBeUndefined());
+        const broken = {
+            getItem() {
+                throw new Error('denied');
+            },
+        };
+        withStorage(broken, () => expect(takeRestored('key')).toBeUndefined());
+        expect(takeRestored('key')).toBeUndefined();
+    });
+
+    it('gives undefined and keeps nothing when storage cannot remove the text', () => {
+        const { items, storage } = memory();
+        items.set('key', 'state');
+        withStorage(
+            {
+                ...storage,
+                removeItem() {
+                    throw new Error('read-only');
+                },
+            },
+            () => expect(takeRestored('key')).toBeUndefined(),
+        );
+    });
 });
 
 // --- What a host is checked against -----------------------------------------------------------
@@ -661,7 +749,12 @@ program.nothing();
     it('hold inside the session and a generation', () => {
         const build = counter();
         typeCheck(build, join(teaUi, 'platform'), [
-            sessionFile({ server: 's', generation: 1, swapKey: 'k' }),
+            sessionFile({
+                server: 's',
+                generation: 1,
+                swapKey: 'k',
+                stateKey: 'laminar-dev-state-test',
+            }),
             { path: generationPath(1), text: emitted(build).program },
             // A generation imports only types from here, so the server has no such file.
             {
