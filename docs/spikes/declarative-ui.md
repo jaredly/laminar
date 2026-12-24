@@ -142,16 +142,32 @@ probably still need commands.
 
 ## Reaching the host
 
-Function values cannot cross the platform boundary (`boundary/function-field`), and the
-[plan to allow them](../plans/boundary-function-values-plan.md) is a draft. The model does not have to wait:
+The view holds functions, and the platform boundary currently rejects function types
+(`boundary/function-field`). On TypeScript that is a policy check, not a technical limit. JavaScript can call
+a handler directly:
 
-1. The platform sends the host a tree in which each handler is replaced by a number.
-2. On an event, the host sends back the number and any payload.
-3. The platform runs the pure `view` again, finds that handler and runs it on the model.
+```ts
+const place = program.values.borrow(model);
+handler(place);
+model = program.values.finish(place);
+```
 
-I built this over a copy of `tea-ui`: two embedded counters and a "swap" button ran correctly on the Node
-host. Two costs follow. Each event pays for an extra `view`, and events must be handled one at a time,
-because a number only makes sense for the tree it came from. Key paths would be sturdier than numbers.
+This ran correctly in ordinary and optimized builds, on a copy of `tea-ui` with two embedded counters and a
+"swap" button. To get past the check, the test hid the view inside a `type opaque`, which the by-reference
+interface (ABI 3) carries without looking inside. The
+[plan for functions across the TypeScript boundary](../plans/ts-boundary-functions-plan.md) removes the need
+for that trick by admitting function types and generating proper TypeScript types for them.
+
+The host loop is then: render the view, and on an event borrow the model, call the handler, finish the borrow
+and ask for a new view. A handler from an older tree still works, because it receives the current model.
+
+Two limits:
+
+- **Programs that use tasks or channels** compile to generators on TypeScript, so their functions cannot be
+  called this way yet.
+- **C, Go and Wasm** have no equivalent. A native UI could send the host a number for each handler and run the
+  pure `view` again to find it when an event arrives. That also ran on the `tea-ui` copy, but it costs an extra
+  `view` per event, and a number is only valid for the tree it came from.
 
 A smaller step also works now. Changing `tea-ui`'s contract to the following built and ran, and a rejected
 message still left the model unchanged:
@@ -219,11 +235,13 @@ Validation errors can live in the model.
    case, and aim for in-place to be no slower than rebuilding. It would help any program that uses lenses
    this way, UI or not.
 2. **Add list helpers** (simple): `map`, `filter`, `append`, and an "update the matching item" that lends a lens.
-3. **Build a `View(s)` platform next to `tea-ui`** (complex): keys, attributes, text input, `focus`, `embed`
-   and dispatch by key path. Leave out async and rejection.
-4. **Port the notebook to it** (complex). Its old browser checks for focus, caret, composition and row
+3. **Let functions cross the TypeScript boundary**, following
+   [the plan](../plans/ts-boundary-functions-plan.md).
+4. **Build a `View(s)` platform next to `tea-ui`** (complex): keys, attributes, text input, `focus` and
+   `embed`, with the host calling handlers directly. Leave out async and rejection.
+5. **Port the notebook to it** (complex). Its old browser checks for focus, caret, composition and row
    identity are the acceptance test. None of them has been run against this design.
-5. **Then try `Request`** with a real fetch, and decide what one-shot commands look like.
+6. **Then try `Request`** with a real fetch, and decide what one-shot commands look like.
 
-Steps 2 to 4 can start before step 1 lands, since small screens are fast enough. Signals or a staged graph
-should wait until step 4 shows a real screen where rerunning the view is the bottleneck.
+Steps 2 to 5 can start before step 1 lands, since small screens are fast enough. Signals or a staged graph
+should wait until step 5 shows a real screen where rerunning the view is the bottleneck.
