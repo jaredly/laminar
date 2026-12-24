@@ -1,9 +1,9 @@
 // The SQLite part (ts-node): the hosted operations of `Db` and `Stmt` that every SQLite platform
 // binds, and the lifecycle a shell drives them with. It mirrors host/c/sqlite_part.h, which states
-// the lifecycle and the handle scheme; the shell (host.ts and driver.ts) owns startup, `Console`,
-// `Diag`, the report on stderr and the exit status.
+// the lifecycle and the handle scheme; the shell (host.ts and driver.ts) owns startup, the entries,
+// the platform's other operations, what is printed and the exit status.
 //
-//     loadSqlite, { [lend] platformRun [unlend] entryEnd }*, destroy
+//     loadSqlite, { [lend] enter [unlend] entryEnd }*, destroy
 //
 // The state is module-level: one module is one instance, so one part serves one entry at a time.
 //
@@ -548,7 +548,7 @@ export function closeDatabase(handle: bigint): number {
     return outstanding;
 }
 
-/** Host-side: marks the connection lent to one entry. False when it is stale or already lent. */
+/** Host-side: marks the connection lent to one entry, unless it is stale or already lent. */
 export function lend(handle: bigint): 'ok' | 'stale' | 'in-use' {
     const found = findDb(handle);
     if (!found) return 'stale';

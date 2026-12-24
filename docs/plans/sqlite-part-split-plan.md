@@ -156,9 +156,11 @@ What changed from the design above:
   already does. The ts-node adapter used to close it. No test pins that case, and no test in the sqlite
   shards reaches it. It can only arise from a dishonest host, which the sqlite-repl binds and this
   platform does not. The change is confined to that case.
+- A `db.close()` that fails inside the ts-node adapter's hosted `Db.close` used to be reported as a checked
+  error. It is now ignored, as the C adapter always did: the handle is released either way.
 - `sqlite_part.ts` declares only the `process` members it uses.
 
-### Phase 4: move `sqlite-repl` onto the part (complex)
+### Phase 4: move `sqlite-repl` onto the part (complex) — done
 
 - Copy the part files from `sqlite` unchanged. Delete the repl's own operations, lending and `recover`;
   `main.c` and `driver.ts` keep the repl, `Log` and the reporting.
@@ -167,6 +169,26 @@ What changed from the design above:
 - Add the part files to the byte-identity test. Keep the test that no open or close operation is bound.
 - If the part needs any edit to fit the repl, change it in `sqlite` first and copy it over. Record what
   was needed: that is the evidence this experiment exists to produce.
+
+What changed from the design above:
+
+- **The part needed no code change to fit the second shell.** Only comments were edited in `sqlite` before
+  copying: `sqlite_part.ts`'s header named one shell's modules and entry, its `lend` comment misstated the
+  result, and `sqlite_part_internal.h` took `sqlite_open.c` for granted. Phases 2 and 3 had already shaped the
+  interface with the repl in mind (the return codes of `lend` and `close`, `SQLITE_PART_STMT_BIT`), so this
+  shows that the boundary holds for two known shells, not that it was guessed right without looking.
+- The leak report now comes only from the counts of `entry_end(ok)`. No statement can be live once every entry
+  has ended, so the shell no longer adds up what closing the databases finalized; `destroy` closes them.
+- Consequences of the intended behavior change, all for a dishonest host only: a leaked statement is reported
+  at exit even when `!close` ran first (the old host printed `closed 1` and exited 0), and a later failed
+  request no longer counts it in `reclaimed:`.
+- `entry_end(failed)` covers every database the host opened, where `recover` covered the one that was lent. The
+  results are the same because one entry runs at a time. In ts-node, a `ROLLBACK` that itself fails is now
+  ignored, as in C; it used to end the host with status 70.
+- `sqlite-repl`'s Readme still says that the close finalizes a leaked statement; phase 5 updates it.
+- Apart from that, output is unchanged: the hosts from before and after this phase gave identical stdout,
+  stderr and exit status on both adapters for two scripts covering traps, stale and forged handles, nested
+  entries and closing.
 
 ### Phase 5: documentation (simple)
 

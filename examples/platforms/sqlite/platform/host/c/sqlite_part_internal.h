@@ -1,5 +1,6 @@
-/* Shared by the files that implement hosted operations on the SQLite part (sqlite_part.c and
- * sqlite_open.c). Shells include sqlite_part.h only. */
+/* Shared by the files that implement hosted operations on the SQLite part: sqlite_part.c, and
+ * sqlite_open.c on a platform that binds `Db.open` and `Db.close`. Shells include sqlite_part.h
+ * only. */
 #ifndef SQLITE_PART_INTERNAL_H
 #define SQLITE_PART_INTERNAL_H
 
