@@ -17,15 +17,24 @@ import {
     type Instruction as I,
     type ValueType,
 } from '../syntax.ts';
-import { add, at, global, globalSet, load, op, ret, store } from '../runtime.ts';
+import { add, at, global, globalSet, load, op, ret, store, trap } from '../runtime.ts';
 import { Builder, blockLoop, each } from './builder.ts';
-import { clone, equality } from './values.ts';
+import { endpoint } from './patterns.ts';
+import {
+    loadStorageField,
+    maxPlanLength,
+    storeStorageField,
+    vectorPlan,
+    type StoragePlan,
+} from './storage.ts';
+import { clone, disposer, equality } from './values.ts';
 import {
     isWasmScalarKind,
     layout,
     raise,
     scalarRead,
     scalarType,
+    table,
     tag,
     text,
     unit,
@@ -289,33 +298,97 @@ function charList({ low, b, a }: NativeCall): I {
     return load(root);
 }
 
+/** Writes a standard boxed element value into inline element storage. */
+function storePlanElement(
+    low: WasmLowering,
+    b: Builder,
+    plan: StoragePlan,
+    address: I,
+    pointer: I,
+): void {
+    if (plan.kind === 'scalar') {
+        const field = plan.fields[0]!;
+        b.emit(storeStorageField(field, address, scalarRead(low, plan.layout, pointer)));
+        return;
+    }
+    plan.fields.forEach((field, n) =>
+        b.emit(
+            storeStorageField(field, address, scalarRead(low, field.layout, load(pointer, n * 4))),
+        ),
+    );
+}
+
+/** Materializes inline element storage as the standard boxed value. */
+function materializePlanElement(low: WasmLowering, b: Builder, plan: StoragePlan, address: I): I {
+    if (plan.kind === 'scalar') {
+        const field = plan.fields[0]!;
+        return b.materializeScalar(
+            loadStorageField(field, address),
+            field.type,
+            table(low, disposer(low, field.layout)),
+        );
+    }
+    const record = b.words(
+        plan.fields.map((field) =>
+            b.materializeScalar(
+                loadStorageField(field, address),
+                field.type,
+                table(low, disposer(low, field.layout)),
+            ),
+        ),
+    );
+    b.disposerHeader(record, table(low, disposer(low, plan.layout)));
+    return record;
+}
+
 /** `[:push:]`: a new vector one element longer, with the element at the end. */
-function push({ b, a, c }: NativeCall): I {
+function push({ low, b, a, c, result }: NativeCall): I {
     const old = b.save(load(a, 4)),
         n = b.save(add(old, i32(1)));
-    const data = b.save(call('allocate', op('i32.mul', n, i32(4))));
-    b.emit(ins('memory.copy', [data, load(a), op('i32.mul', old, i32(4))]));
-    b.emit(store(add(data, op('i32.mul', old, i32(4))), c));
+    const plan = vectorPlan(low, result),
+        stride = plan?.stride ?? 4;
+    if (plan) {
+        b.emit(iff(op('i32.ge_u', old, i32(maxPlanLength(stride))), trap(1)));
+    }
+    const data = b.save(call('allocate', stride === 1 ? n : op('i32.mul', n, i32(stride))));
+    const bytes = stride === 1 ? old : op('i32.mul', old, i32(stride));
+    b.emit(ins('memory.copy', [data, load(a), bytes]));
+    const at = add(data, stride === 1 ? old : op('i32.mul', old, i32(stride)));
+    if (plan) storePlanElement(low, b, plan, at, c);
+    else b.emit(store(at, c));
     return b.words([data, n]);
 }
 
 /** `array(n, element)`: a vector of `n` clones of the element. */
-function array({ low, b, a, x, c, argLayouts, checked }: NativeCall): I {
+function array({ low, b, a, x, c, argLayouts, result, checked }: NativeCall): I {
+    const plan = vectorPlan(low, result),
+        stride = plan?.stride ?? 4;
     checked(op('i64.lt_s', x, i64(0n)), 'InvalidArrayLength', () => a);
     checked(
         op(
             'i64.gt_u',
             x,
-            i64(BigInt(Math.min(maxCollectionLength, Math.floor(maxCollectionBytes / 4)))),
+            i64(BigInt(Math.min(maxCollectionLength, Math.floor(maxCollectionBytes / stride)))),
         ),
         'ResourceLimit',
         () => text(low, b, arrayResourceMessage),
     );
     const n = b.save(op('i32.wrap_i64', x)),
-        data = b.save(call('allocate', op('i32.mul', n, i32(4))));
-    each(b, n, (k) =>
-        b.emit(store(add(data, op('i32.mul', k, i32(4))), call(clone(low, argLayouts[1]), c))),
-    );
+        data = b.save(call('allocate', stride === 1 ? n : op('i32.mul', n, i32(stride))));
+    if (plan)
+        each(b, n, (k) =>
+            storePlanElement(
+                low,
+                b,
+                plan,
+                add(data, stride === 1 ? k : op('i32.mul', k, i32(stride))),
+                c,
+            ),
+        );
+    else
+        each(b, n, (k) =>
+            b.emit(store(add(data, op('i32.mul', k, i32(4))), call(clone(low, argLayouts[1]), c))),
+        );
     return b.words([data, n]);
 }
 
@@ -342,22 +415,43 @@ function checkIndex({ b, checked }: NativeCall, index: I, arg: I, length: I): vo
 
 /** `[]`: a borrow of the element at `x`. */
 function index(n: NativeCall): I {
-    const { b, a, x, args } = n;
+    const { low, b, a, x, args, argLayouts } = n;
     const { vector, length } = vectorAt(b, args[1]);
     checkIndex(n, x, a, length);
-    const address = add(load(vector), op('i32.mul', op('i32.wrap_i64', x), i32(4)));
-    return b.lens(0, address);
+    const vectorLayout = endpoint(low, argLayouts[1]!);
+    const plan = vectorPlan(low, vectorLayout),
+        stride = plan?.stride ?? 4;
+    const address = add(load(vector), op('i32.mul', op('i32.wrap_i64', x), i32(stride)));
+    if (!plan) return b.lens(0, address);
+    // Unreachable under plan selection: every [] over a planned vector is direct. Keep a
+    // read-only materialized cell so the emitted wrapper stays valid and value-preserving.
+    const clone = materializePlanElement(low, b, plan, address);
+    return b.lens(0, b.words([clone]));
 }
 
 /** `swapElements(i, j, vector)`: exchanges the two elements. */
 function swapElements(n: NativeCall): I {
-    const { b, a, c, x, y, args } = n;
+    const { low, b, a, c, x, y, args, argLayouts } = n;
     const { vector, length } = vectorAt(b, args[2]);
+    const plan = vectorPlan(low, endpoint(low, argLayouts[2]!)),
+        stride = plan?.stride ?? 4;
     checkIndex(n, x, a, length);
-    const address = add(load(vector), op('i32.mul', op('i32.wrap_i64', x), i32(4)));
+    const address = add(load(vector), op('i32.mul', op('i32.wrap_i64', x), i32(stride)));
     checkIndex(n, y, c, length);
-    const other = add(load(vector), op('i32.mul', op('i32.wrap_i64', y), i32(4))),
-        old = b.save(load(address));
+    const other = add(load(vector), op('i32.mul', op('i32.wrap_i64', y), i32(stride)));
+    if (plan) {
+        const pairs = plan.fields.map((field) => ({
+            field,
+            first: b.save(loadStorageField(field, address), field.type),
+            second: b.save(loadStorageField(field, other), field.type),
+        }));
+        for (const pair of pairs) {
+            b.emit(storeStorageField(pair.field, address, pair.second));
+            b.emit(storeStorageField(pair.field, other, pair.first));
+        }
+        return unit;
+    }
+    const old = b.save(load(address));
     b.emit(store(address, load(other)));
     b.emit(store(other, old));
     return unit;
@@ -365,18 +459,16 @@ function swapElements(n: NativeCall): I {
 
 /** `slice(from, to, vector)`: a borrow of the elements from `from` up to `to`. */
 function slice(n: NativeCall): I {
-    const { b, a, c, x, y, args, checked } = n;
+    const { low, b, a, c, x, y, args, argLayouts, checked } = n;
     const { vector, length } = vectorAt(b, args[2]);
     checked(op('i32.or', op('i64.gt_u', x, y), op('i64.gt_u', y, length)), 'InvalidSlice', () => {
         const count = b.scalar(length, 'i64');
         return b.words([c, count, a]);
     });
-    return b.own(
-        b.words([
-            add(load(vector), op('i32.mul', op('i32.wrap_i64', x), i32(4))),
-            op('i32.wrap_i64', op('i64.sub', y, x)),
-        ]),
-    );
+    const plan = vectorPlan(low, endpoint(low, argLayouts[2]!)),
+        stride = plan?.stride ?? 4;
+    const start = op('i32.mul', op('i32.wrap_i64', x), i32(stride));
+    return b.own(b.words([add(load(vector), start), op('i32.wrap_i64', op('i64.sub', y, x))]));
 }
 
 function dup({ low, result, a }: NativeCall): I {

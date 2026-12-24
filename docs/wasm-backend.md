@@ -189,9 +189,10 @@ the loader reports `invalid-value` for a larger payload, and a vector's claimed 
 checked against the remaining frame bytes. Separately, the execution arena is bounded by
 `maxMemoryPages` (64 KiB pages, `[1, 32767]`, default 256 = 16 MiB, `DEFAULT_MAX_MEMORY_PAGES`).
 Exhausting it is a guest trap (Laminar trap 1, `fatal`), distinct from `invalid-value`, and
-linear memory grows on demand up to that bound. A `Vector(U8)` costs about 22 arena bytes per byte
-through an entry and about 44 through a hosted call (measured), so the default holds roughly
-0.7 MiB or 0.35 MiB respectively; raise the bound for larger payloads. A `List(Int)` element costs about 520 arena bytes with the
+linear memory grows on demand up to that bound. A `Vector(U8)` is stored as packed bytes: about 3
+arena bytes per payload byte through an entry and about 5 through a hosted call (measured), plus
+fixed framing, so the default 16 MiB arena holds several MiB of byte payload; raise the bound for
+larger payloads. A `List(Int)` element costs about 520 arena bytes with the
 optimizer off and about 265 with it on (measured on a 200 000-element list). The bound applies to each
 entry, as described under embedded products. The option is set per
 adapter in the manifest and is part of the artifact's lowering identity:
@@ -311,7 +312,7 @@ addresses and a small, auditable implementation over allocation efficiency:
 | record or tuple | one wasm32 value reference per field |
 | union, including recursive variants | global constructor tag and payload reference |
 | string | UTF-8 byte address and byte length |
-| vector | element-reference buffer address and element count |
+| vector | element buffer address and element count; planned element layouts store elements inline (see below) |
 | closure | environment reference, disposer table index, and entry table indices |
 | lens | six-word descriptor: kind, target, index/count, restoration entry, context, done flag |
 
@@ -322,6 +323,41 @@ record sizes and offsets; those fields are references, so recursive types need n
 layout recursion and the model does not depend on the build host. This is an internal ABI,
 not the clang wasm32 C ABI; a C `sizeof` oracle would measure a different
 representation.
+
+### Private inline vector storage
+
+`src/backends/wasm/lower/storage.ts` selects one storage plan per element layout for the whole
+program, keyed by the layout's origin rather than its byte size: an `Int` pair and two `U64`
+fields are distinct 16-byte plans. A planned vector keeps its header `[data, count]` and standard
+boxed ABI, but its element buffer stores plain values inline instead of four-byte element
+references:
+
+| Element layout | Stride | Fields (alignment / typed access) |
+| --- | ---: | --- |
+| `Int`, `U64`, `Float` | 8 | one 8-byte field |
+| `Bool`, `U32`, `Char` | 4 | one 4-byte field |
+| `U8` | 1 | byte load/store (`i32.load8_u` / `i32.store8`), distinct from generic `i32` arithmetic |
+| record of fixed scalars (for example an `Int` pair, or four `Int` fields) | natural aligned sum (16 and 32 above) | each field at its aligned offset |
+
+Eligibility requires a fixed scalar or a record whose fields are all fixed scalars; recursive
+data, closures, strings, vectors, unions and records containing owning handles keep the generic
+layout. A plan is chosen only when every index into a vector of that element layout lowers
+directly: element-lens reads, scalar field reads and writes, tuple writes, `dup`, swaps, and small
+field readers such as AVL's `key`, `left`, `right` and guarded `height` are inlined at their call
+sites. Any mixed or unknown use — an element lens passed to an arbitrary function, returned,
+captured or used in a deferred restoration callback — declines the plan for that element layout
+and leaves the program on the generic boxed layout.
+
+All producers and consumers agree on the plan: `Vector.array`, `[:...:]` pushes, fixed-length
+initialization, indexing, `Vector.swapElements`, `Vector.slice`, cloning, equality, printing,
+disposal and the private wire codecs read and write the planned stride and fields. Capacity is
+checked against the collection byte budget before multiplying by stride, so `wasm32` address
+overflow cannot wrap; arena exhaustion remains a separate trap. Cloning a planned vector
+allocates independent destination storage and copies its plain-value bytes with `memory.copy`;
+slices share the inline buffer, preserving alias writes. Values are materialized as standard
+boxed records or scalar boxes at an escaping edge (for example a boxed call argument or an
+entry result) and standalone records keep the boxed representation. The wire byte format, host
+loader and bridge version are unchanged: the public ABI does not see internal element storage.
 
 Inside a function body, scalar computation stays in typed Wasm locals until an operation needs
 an address. A known scalar native with owned scalar operands runs as a raw Wasm operation
@@ -344,7 +380,9 @@ reference rather than mutating a possibly shared scalar box, and `Vector.swapEle
 both indices before exchanging two scalar references; equal indices leave the vector unchanged.
 `Vector.size` reads the length directly and boxes only when the result reaches a boxed edge.
 Small readers that project one scalar from a known lens are inlined at direct call sites with
-their argument layout and completion order preserved. Temporary transparent borrows whose
+their argument layout and completion order preserved; with a planned vector, readers that index
+at a scalar argument and return one scalar field also inline, keeping their bounds check,
+`IndexOutOfBounds` payload and adapter cleanup. Temporary transparent borrows whose
 finish is a no-op are elided, while computed lenses, deferred restoration, changing layouts,
 aggregate reconstruction, opaque owners, indirect calls and escaping uses retain the generic
 lens path. Explicit cleanup and restoration still run exactly once.

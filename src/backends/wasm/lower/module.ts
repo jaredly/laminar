@@ -29,6 +29,7 @@ import {
 } from '../bridge.ts';
 import { globalSet, reborrowTarget, reborrowTargetName, runtime } from '../runtime.ts';
 import type { Builder } from './builder.ts';
+import type { StoragePlan } from './storage.ts';
 
 export type WasmOptions = {
     /** Hard bound on the execution arena, in 64KiB pages. */ maxMemoryPages?: number;
@@ -87,6 +88,8 @@ export type WasmLowering = {
     readonly bridges: Map<string, BridgeHelpers>;
     /** Each constant's reader, the function that builds it, and the global that keeps its value. */
     readonly constants: { reader: string; build: string; pool: string }[];
+    /** Private inline element storage plans, selected per whole program before lowering. */
+    storagePlans: Map<string, StoragePlan>;
 };
 
 /** The helpers for one wire type. A missing name is made the first time the helper is needed. */
@@ -375,6 +378,7 @@ export function startModule(
         maxPages,
         bridges: new Map(),
         constants: [],
+        storagePlans: new Map(),
     };
 }
 

@@ -1,5 +1,6 @@
 import type { ConcreteABI, ConcreteWrapper } from '@/src/concrete-ir/concrete-ir.ts';
 import { LM_WIRE_MAX_DEPTH } from '@/src/backend/boundary-wire.ts';
+import { maxCollectionBytes } from '@/src/resource-limits.ts';
 import {
     HEADER_BYTES,
     HOST_IMPORT_NAME,
@@ -30,10 +31,20 @@ import {
     type BridgeHelpers,
     type WasmLowering,
     constructorTag,
+    scalarRead,
+    table,
     tag,
     unit,
     unsupported,
 } from './module.ts';
+import {
+    loadStorageField,
+    storeStorageField,
+    vectorPlan,
+    type StorageField,
+    type StoragePlan,
+} from './storage.ts';
+import { disposer } from './values.ts';
 
 type VectorWire = Extract<WasmWireValue, { readonly tag: 'vector' }>;
 type ScalarWire = Extract<WasmWireValue, { readonly tag: 'scalar' }>;
@@ -137,6 +148,99 @@ const unionItems = (p: I, count: number): I[] =>
 const recordFields = (wire: WasmWireRecord, p: I): I =>
     wire.nominal !== undefined ? load(p, 4) : p;
 
+/** The private element plan of a wire position's concrete vector layout, if any. */
+const wireVectorPlan = (low: WasmLowering, wire: WasmWireValue): StoragePlan | undefined =>
+    wire.layout && low.layouts.has(wire.layout) ? vectorPlan(low, wire.layout) : undefined;
+
+const wireScalarKind = (kind: string): string | undefined =>
+    ({ int: 'i64', u64: 'u64', float: 'f64', bool: 'bool', u8: 'u8', u32: 'u32' })[kind];
+
+const wireMatchesField = (low: WasmLowering, wire: WasmWireValue, field: StorageField): boolean => {
+    if (wire.tag !== 'scalar') return false;
+    if (wireScalarKind(wire.scalar) !== field.kind) return false;
+    if (!wire.layout || wire.layout === field.layout) return true;
+    const concrete = low.layouts.get(wire.layout);
+    return concrete !== undefined && concrete.key === low.layouts.get(field.layout)?.key;
+};
+
+/** Whether a wire element's bytes can be read/written directly from inline storage fields. */
+const wireMatchesPlan = (low: WasmLowering, wire: WasmWireValue, plan: StoragePlan): boolean => {
+    if (plan.kind === 'scalar') return wireMatchesField(low, wire, plan.fields[0]!);
+    if (wire.tag !== 'record' || wire.nominal !== undefined) return false;
+    return (
+        wire.fields.length === plan.fields.length &&
+        wire.fields.every((field, n) => wireMatchesField(low, field.type, plan.fields[n]!))
+    );
+};
+
+/** The fixed encoded width of an inline wire element, when every field has one. */
+const inlineWireWidth = (
+    low: WasmLowering,
+    wire: WasmWireValue,
+    plan: StoragePlan,
+): number | undefined => {
+    if (!wireMatchesPlan(low, wire, plan)) return undefined;
+    if (plan.kind === 'scalar') return fixedWidth(wire);
+    let total = 0;
+    for (const field of (
+        wire as Exclude<
+            WasmWireValue,
+            { tag: 'scalar' | 'string' | 'bytes' | 'vector' | 'union' | 'ref' }
+        >
+    ).fields) {
+        const width = fixedWidth(field.type);
+        if (width === undefined) return undefined;
+        total += width;
+    }
+    return total;
+};
+
+function storeWirePlanElement(
+    low: WasmLowering,
+    b: Builder,
+    plan: StoragePlan,
+    address: I,
+    pointer: I,
+): void {
+    if (plan.kind === 'scalar') {
+        const field = plan.fields[0]!;
+        b.emit(storeStorageField(field, address, scalarRead(low, plan.layout, pointer)));
+        return;
+    }
+    plan.fields.forEach((field, n) =>
+        b.emit(
+            storeStorageField(field, address, scalarRead(low, field.layout, load(pointer, n * 4))),
+        ),
+    );
+}
+
+function materializeWirePlanElement(
+    low: WasmLowering,
+    b: Builder,
+    plan: StoragePlan,
+    address: I,
+): I {
+    if (plan.kind === 'scalar') {
+        const field = plan.fields[0]!;
+        return b.materializeScalar(
+            loadStorageField(field, address),
+            field.type,
+            table(low, disposer(low, field.layout)),
+        );
+    }
+    const record = b.words(
+        plan.fields.map((field) =>
+            b.materializeScalar(
+                loadStorageField(field, address),
+                field.type,
+                table(low, disposer(low, field.layout)),
+            ),
+        ),
+    );
+    b.disposerHeader(record, table(low, disposer(low, plan.layout)));
+    return record;
+}
+
 /** Encoded size (an i64 expression) of one boxed value. */
 export const bridgeSizeOf = (low: WasmLowering, wire: WasmWireValue, value: I, depth: I): I => {
     const width = fixedWidth(wire);
@@ -199,14 +303,45 @@ function sizeVector(
         eachCons(b, tag(low, 'cons'), p, (pair) =>
             grow(b, total, bridgeSizeOf(low, wire.element, load(pair), d)),
         );
-    else
-        each(b, load(p, 4), (k) =>
-            grow(
-                b,
-                total,
-                bridgeSizeOf(low, wire.element, load(add(load(p), op('i32.mul', k, i32(4)))), d),
-            ),
-        );
+    else {
+        const plan = wireVectorPlan(low, wire);
+        if (plan) {
+            const width = inlineWireWidth(low, wire.element, plan);
+            if (width !== undefined) {
+                grow(b, total, op('i64.mul', u32Wide(load(p, 4)), i64(BigInt(width))));
+                return;
+            }
+            each(b, load(p, 4), (k) =>
+                grow(
+                    b,
+                    total,
+                    bridgeSizeOf(
+                        low,
+                        wire.element,
+                        materializeWirePlanElement(
+                            low,
+                            b,
+                            plan,
+                            add(load(p), op('i32.mul', k, i32(plan.stride))),
+                        ),
+                        d,
+                    ),
+                ),
+            );
+        } else
+            each(b, load(p, 4), (k) =>
+                grow(
+                    b,
+                    total,
+                    bridgeSizeOf(
+                        low,
+                        wire.element,
+                        load(add(load(p), op('i32.mul', k, i32(4)))),
+                        d,
+                    ),
+                ),
+            );
+    }
 }
 
 function sizeRecord(
@@ -268,7 +403,7 @@ function bridgeWrite(low: WasmLowering, reference: WasmWireValue): string {
             writeString(b, p);
             break;
         case 'bytes':
-            writeBytes(b, p);
+            writeBytes(low, b, wire, p);
             break;
         case 'vector':
             writeVector(low, b, wire, p, d);
@@ -308,6 +443,58 @@ function writeScalar(b: Builder, wire: ScalarWire, p: I): void {
     }
 }
 
+function writeScalarRaw(b: Builder, wire: ScalarWire, value: I): void {
+    const put = (storeOp: string, width: number) => {
+        b.emit(ins(storeOp, [bridgeCursor(), value]));
+        b.emit(bridgeAdvance(i32(width)));
+    };
+    switch (wire.scalar) {
+        case 'unit':
+            break;
+        case 'bool':
+        case 'u8':
+            put('i32.store8', 1);
+            break;
+        case 'u32':
+            put('i32.store', 4);
+            break;
+        case 'int':
+        case 'u64':
+            put('i64.store', 8);
+            break;
+        case 'float':
+            put('f64.store', 8);
+            break;
+    }
+}
+
+function writeInlineWireElement(
+    low: WasmLowering,
+    b: Builder,
+    wire: WasmWireValue,
+    plan: StoragePlan,
+    address: I,
+    d: I,
+): void {
+    if (wireMatchesPlan(low, wire, plan)) {
+        if (plan.kind === 'scalar') {
+            const field = plan.fields[0]!;
+            writeScalarRaw(b, wire as ScalarWire, loadStorageField(field, address));
+        } else {
+            const fields = wire as Extract<WasmWireValue, { tag: 'record' }>;
+            plan.fields.forEach((field, n) =>
+                writeScalarRaw(
+                    b,
+                    fields.fields[n]!.type as ScalarWire,
+                    loadStorageField(field, address),
+                ),
+            );
+        }
+        return;
+    }
+    b.emit(bridgeWriteOf(low, wire, materializeWirePlanElement(low, b, plan, address), d));
+}
+
 function writeString(b: Builder, p: I): void {
     const length = b.save(load(p, 4));
     b.emit(store(bridgeCursor(), length));
@@ -315,10 +502,16 @@ function writeString(b: Builder, p: I): void {
     b.emit(bridgeAdvance(add(i32(4), length)));
 }
 
-function writeBytes(b: Builder, p: I): void {
+function writeBytes(low: WasmLowering, b: Builder, wire: WasmWireValue, p: I): void {
     const count = b.save(load(p, 4));
     b.emit(store(bridgeCursor(), count));
     b.emit(bridgeAdvance(i32(4)));
+    const plan = wireVectorPlan(low, wire);
+    if (plan?.kind === 'scalar' && plan.fields[0]?.kind === 'u8' && plan.stride === 1) {
+        b.emit(ins('memory.copy', [bridgeCursor(), load(p), count]));
+        b.emit(bridgeAdvance(count));
+        return;
+    }
     each(b, count, (k) =>
         b.emit(
             ins('i32.store8', [
@@ -346,6 +539,20 @@ function writeVector(low: WasmLowering, b: Builder, wire: VectorWire, p: I, d: I
     const count = b.save(load(p, 4));
     b.emit(store(bridgeCursor(), count));
     b.emit(bridgeAdvance(i32(4)));
+    const plan = wireVectorPlan(low, wire);
+    if (plan) {
+        each(b, count, (k) =>
+            writeInlineWireElement(
+                low,
+                b,
+                wire.element,
+                plan,
+                add(load(p), op('i32.mul', k, i32(plan.stride))),
+                d,
+            ),
+        );
+        return;
+    }
     each(b, count, (k) =>
         b.emit(bridgeWriteOf(low, wire.element, load(add(load(p), op('i32.mul', k, i32(4)))), d)),
     );
@@ -398,7 +605,7 @@ function bridgeRead(low: WasmLowering, reference: WasmWireValue): string {
             readString(b);
             break;
         case 'bytes':
-            readBytes(b);
+            readBytes(low, b, wire);
             break;
         case 'vector':
             readVector(low, b, wire, d);
@@ -455,12 +662,21 @@ function readString(b: Builder): void {
     b.emit(packed);
 }
 
-function readBytes(b: Builder): void {
+function readBytes(low: WasmLowering, b: Builder, wire: WasmWireValue): void {
     requireBridgeBytes(b, i32(4));
     const count = b.save(load(bridgeCursor()));
     b.emit(bridgeAdvance(i32(4)));
     requireBridgeBytes(b, count);
-    // Guest Vector(U8) is unpacked: one boxed slot per byte.
+    const plan = wireVectorPlan(low, wire);
+    if (plan?.kind === 'scalar' && plan.fields[0]?.kind === 'u8' && plan.stride === 1) {
+        const data = b.save(call('allocate', count));
+        b.emit(ins('memory.copy', [data, bridgeCursor(), count]));
+        const packed = b.words([data, count]);
+        b.emit(bridgeAdvance(count));
+        b.emit(packed);
+        return;
+    }
+    // Guest Vector(U8) is unpacked when its storage is not specialized: one boxed slot per byte.
     const data = b.save(call('allocate', op('i32.mul', count, i32(4))));
     each(b, count, (k) => {
         const box = b.scalar(ins('i32.load8_u', [add(bridgeCursor(), k)]), 'i32');
@@ -470,6 +686,49 @@ function readBytes(b: Builder): void {
     const packed = b.words([data, count]);
     b.emit(bridgeAdvance(count));
     b.emit(packed);
+}
+
+function readScalarRaw(b: Builder, wire: ScalarWire, type: ValueType): I {
+    const width = fixedWidth(wire)!;
+    requireBridgeBytes(b, i32(width));
+    const loadOp =
+        wire.scalar === 'bool' || wire.scalar === 'u8'
+            ? 'i32.load8_u'
+            : wire.scalar === 'u32'
+              ? 'i32.load'
+              : wire.scalar === 'float'
+                ? 'f64.load'
+                : 'i64.load';
+    const local = b.local(type);
+    b.emit(set(local, ins(loadOp, [bridgeCursor()])));
+    b.emit(bridgeAdvance(i32(width)));
+    return get(local);
+}
+
+function readInlineWireElement(
+    low: WasmLowering,
+    b: Builder,
+    wire: WasmWireValue,
+    plan: StoragePlan,
+    address: I,
+    d: I,
+): void {
+    if (wireMatchesPlan(low, wire, plan)) {
+        if (plan.kind === 'scalar') {
+            const field = plan.fields[0]!;
+            const raw = readScalarRaw(b, wire as ScalarWire, field.type);
+            b.emit(storeStorageField(field, address, raw));
+        } else {
+            const fields = wire as Extract<WasmWireValue, { tag: 'record' }>;
+            plan.fields.forEach((field, n) => {
+                const raw = readScalarRaw(b, fields.fields[n]!.type as ScalarWire, field.type);
+                b.emit(storeStorageField(field, address, raw));
+            });
+        }
+        return;
+    }
+    const boxed = bridgeReadOf(low, b, wire, d);
+    storeWirePlanElement(low, b, plan, address, boxed);
 }
 
 function readVector(low: WasmLowering, b: Builder, wire: VectorWire, d: I): void {
@@ -506,6 +765,25 @@ function readVector(low: WasmLowering, b: Builder, wire: VectorWire, d: I): void
         });
         b.emit(store(get(tail), call('make_union', i32(tag(low, 'nil')), unit)));
         b.emit(load(root));
+        return;
+    }
+    const plan = wireVectorPlan(low, wire);
+    if (plan) {
+        const bytes = b.save(op('i64.mul', u32Wide(count), i64(BigInt(plan.stride))), 'i64');
+        b.emit(iff(op('i64.gt_u', bytes, i64(BigInt(maxCollectionBytes))), trap(1)));
+        const size = b.save(op('i32.wrap_i64', bytes)),
+            data = b.save(call('allocate', size));
+        each(b, count, (k) =>
+            readInlineWireElement(
+                low,
+                b,
+                wire.element,
+                plan,
+                add(data, op('i32.mul', k, i32(plan.stride))),
+                d,
+            ),
+        );
+        b.emit(b.words([data, count]));
         return;
     }
     const data = b.save(call('allocate', op('i32.mul', count, i32(4))));

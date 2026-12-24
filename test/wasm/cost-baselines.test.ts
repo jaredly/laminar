@@ -4,8 +4,9 @@
  *
  * Exact counts and uninstrumented binary sizes are captured in cost-baselines.json for both
  * compiler verification settings. Later phases intentionally change those controls and update
- * the baseline with the phase commit. The committed baseline is refreshed for phase 4 (direct
- * short-lived accesses); process timings are recorded there descriptively only.
+ * the baseline with the phase commit. The committed baseline is refreshed for phase 5 (inline
+ * private vector storage and inlined vector-field readers); process timings are recorded there
+ * descriptively only.
  */
 import { describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { readFileSync } from 'node:fs';
@@ -169,7 +170,7 @@ fn dec(x) { x - 1 }
             expect(a.counters).toEqual(b.counters);
         }
 
-        // Fresh uninstrumented binaries and counts match the recorded controls (phase 4 baseline).
+        // Fresh uninstrumented binaries and counts match the recorded controls (phase 5 baseline).
         const baseline = JSON.parse(readFileSync(baselinePath, 'utf8')) as {
             schemaVersion: number;
             normal: Capture;
@@ -185,24 +186,24 @@ fn dec(x) { x - 1 }
         for (const workload of verified.workloads) {
             const counters = workload.counters;
             const dominant = dominantCategory(counters);
-            // Phase 4 removed most lens descriptors from hot paths, leaving scalar boxes with
-            // the largest share on AVL and lens descriptors on sort.
-            expect(['scalarBox', 'lensDescriptor']).toContain(dominant.category);
+            // Phase 5 removed most lens descriptors and all restoration environments from these
+            // workloads: scalar boxes and tuples now dominate both.
+            expect(['scalarBox', 'tuple', 'lensDescriptor']).toContain(dominant.category);
             for (const category of ALLOCATION_CATEGORIES)
                 expect(
                     counters.allocations.byCategory[dominant.category].entries,
                 ).toBeGreaterThanOrEqual(counters.allocations.byCategory[category].entries);
-            // All six named constructors still appear in the real workloads; the unclassified
-            // bucket does not replace them.
+            // The named constructors still classify the real workloads. Inline storage removed
+            // restoration environments from both, and vector buffers use their planned stride.
             for (const category of [
                 'scalarBox',
                 'placeCell',
                 'lensDescriptor',
                 'tuple',
                 'vectorData',
-                'restorationEnvironment',
             ] as const)
                 expect(counters.allocations.byCategory[category].entries).toBeGreaterThan(0);
+            expect(counters.allocations.byCategory.restorationEnvironment.entries).toBe(0);
             expect(counters.allocations.external.entries).toBeGreaterThan(0);
             expect(counters.heap.highWaterBytes).toBeGreaterThan(0);
             expect(counters.heap.cumulativeBytes).toBeGreaterThan(0);

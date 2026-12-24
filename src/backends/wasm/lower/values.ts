@@ -1,7 +1,8 @@
 import { layoutReportingDescriptor, reportingName } from '@/src/reporting.ts';
+import { maxCollectionBytes } from '@/src/resource-limits.ts';
 import { constructorArity, layoutTypeName } from '@/src/concrete-ir/layout-definitions.ts';
-import { call, func, get, i32, iff, ins, set, type Instruction as I } from '../syntax.ts';
-import { add, drop, load, op, ret, store } from '../runtime.ts';
+import { call, func, get, i32, i64, iff, ins, set, type Instruction as I } from '../syntax.ts';
+import { add, drop, load, op, ret, store, trap } from '../runtime.ts';
 import { Builder, blockLoop, each } from './builder.ts';
 import {
     children,
@@ -17,10 +18,52 @@ import {
     variantLayout,
     type WasmLowering,
 } from './module.ts';
+import { loadStorageField, vectorPlan, type StoragePlan } from './storage.ts';
 
 /** Put a string on the output, one character per call. */
 function emitText(b: Builder, value: string): void {
     for (const c of value) b.emit(call('putchar', i32(c.codePointAt(0)!)));
+}
+
+/** Print one raw scalar value in the same protocol as its boxed printer. */
+function printScalarValue(low: WasmLowering, b: Builder, id: string, value: I): void {
+    const l = layout(low, id);
+    if (l.kind === 'unit') emitText(b, 'null');
+    else if (l.kind === 'bool')
+        b.emit(
+            iff(
+                value,
+                b.into(() => emitText(b, 'true')),
+                b.into(() => emitText(b, 'false')),
+            ),
+        );
+    else if (l.kind === 'i64' || l.kind === 'f64')
+        b.emit(call(l.kind === 'i64' ? 'print_int' : 'print_number', value));
+    else if (['u8', 'u32', 'u64'].includes(l.kind))
+        b.emit(
+            call(
+                'print_word',
+                l.kind === 'u64' ? value : op('i64.extend_i32_u', value),
+                i32(l.kind === 'u8' ? 8 : l.kind === 'u32' ? 32 : 64),
+            ),
+        );
+    else if (l.kind === 'char') b.emit(call('print_char', value));
+    else unsupported(`Printing scalar ${l.kind}`);
+}
+
+/** Print one inline element from its storage address. */
+function printPlanElement(low: WasmLowering, b: Builder, plan: StoragePlan, address: I): void {
+    if (plan.kind === 'scalar') {
+        const field = plan.fields[0]!;
+        printScalarValue(low, b, field.layout, loadStorageField(field, address));
+        return;
+    }
+    emitText(b, '[');
+    plan.fields.forEach((field, n) => {
+        if (n) emitText(b, ',');
+        printScalarValue(low, b, field.layout, loadStorageField(field, address));
+    });
+    emitText(b, ']');
 }
 
 /** A function of one boxed value that prints it, or the layout's opaque text. */
@@ -65,12 +108,14 @@ function printKind(low: WasmLowering, b: Builder, id: string, p: I): void {
     else if (l.kind === 'record') printRecord(low, b, id, p);
     else if (l.kind === 'union') printUnion(low, b, id, p);
     else if (l.kind === 'vector') {
+        const plan = vectorPlan(low, id),
+            stride = plan?.stride ?? 4;
         emitText(b, '[');
         each(b, load(p, 4), (k) => {
             b.emit(iff(k, [call('putchar', i32(44))]));
-            b.emit(
-                call(printer(low, element(low, id)), load(add(load(p), op('i32.mul', k, i32(4))))),
-            );
+            const address = add(load(p), op('i32.mul', k, i32(stride)));
+            if (plan) printPlanElement(low, b, plan, address);
+            else b.emit(call(printer(low, element(low, id)), load(address)));
         });
         emitText(b, ']');
     } else unsupported(`Printing ${l.kind}`);
@@ -174,20 +219,35 @@ export function clone(low: WasmLowering, id: string): string {
         }
         b.trap(5);
     } else if (l.kind === 'vector') {
-        const length = b.save(load(p, 4)),
-            data = b.save(call('allocate', op('i32.mul', length, i32(4))));
-        each(b, length, (k) =>
-            b.emit(
-                store(
-                    add(data, op('i32.mul', k, i32(4))),
-                    call(
-                        clone(low, element(low, id)),
-                        load(add(load(p), op('i32.mul', k, i32(4)))),
+        const plan = vectorPlan(low, id);
+        if (plan) {
+            const length = b.save(load(p, 4)),
+                bytes = b.save(
+                    op('i64.mul', op('i64.extend_i32_u', length), i64(BigInt(plan.stride))),
+                    'i64',
+                );
+            b.emit(iff(op('i64.gt_u', bytes, i64(BigInt(maxCollectionBytes))), trap(1)));
+            const size = b.save(op('i32.wrap_i64', bytes)),
+                data = b.save(call('allocate', size));
+            // Plain scalar fields may be copied as bytes: the destination is fresh and ordered.
+            b.emit(ins('memory.copy', [data, load(p), size]));
+            b.emit(b.words([data, length]));
+        } else {
+            const length = b.save(load(p, 4)),
+                data = b.save(call('allocate', op('i32.mul', length, i32(4))));
+            each(b, length, (k) =>
+                b.emit(
+                    store(
+                        add(data, op('i32.mul', k, i32(4))),
+                        call(
+                            clone(low, element(low, id)),
+                            load(add(load(p), op('i32.mul', k, i32(4)))),
+                        ),
                     ),
                 ),
-            ),
-        );
-        b.emit(b.words([data, length]));
+            );
+            b.emit(b.words([data, length]));
+        }
     } else b.emit(p); // Scalars and immutable strings are shared; environments are immutable capture snapshots.
     return name;
 }
@@ -223,22 +283,34 @@ export function equality(low: WasmLowering, id: string): string {
         b.trap(5);
         return name;
     } else if (l.kind === 'vector') {
+        const plan = vectorPlan(low, id),
+            stride = plan?.stride ?? 4;
         b.emit(iff(op('i32.ne', load(p, 4), load(q, 4)), [ret(i32(0))]));
-        each(b, load(p, 4), (k) =>
-            b.emit(
-                iff(
-                    op(
-                        'i32.eqz',
-                        call(
-                            equality(low, element(low, id)),
-                            load(add(load(p), op('i32.mul', k, i32(4)))),
-                            load(add(load(q), op('i32.mul', k, i32(4)))),
+        each(b, load(p, 4), (k) => {
+            const a = add(load(p), op('i32.mul', k, i32(stride))),
+                c = add(load(q), op('i32.mul', k, i32(stride)));
+            if (plan) {
+                for (const field of plan.fields)
+                    b.emit(
+                        iff(
+                            op(
+                                'i32.eqz',
+                                op(
+                                    `${field.type}.eq`,
+                                    loadStorageField(field, a),
+                                    loadStorageField(field, c),
+                                ),
+                            ),
+                            [ret(i32(0))],
                         ),
-                    ),
-                    [ret(i32(0))],
-                ),
-            ),
-        );
+                    );
+            } else
+                b.emit(
+                    iff(op('i32.eqz', call(equality(low, element(low, id)), load(a), load(c))), [
+                        ret(i32(0)),
+                    ]),
+                );
+        });
     } else if (l.kind === 'string')
         result = call('string_equal', load(p), load(p, 4), load(q), load(q, 4));
     else if (l.kind !== 'unit')
@@ -332,7 +404,7 @@ export function disposer(low: WasmLowering, id: string): string {
                     ),
                 ]),
             );
-    else if (l.kind === 'vector')
+    else if (l.kind === 'vector' && !vectorPlan(low, id))
         each(b, load(p, 4), (k) =>
             b.emit(
                 drop(

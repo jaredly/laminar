@@ -61,8 +61,25 @@ export function bindLowered(f: FunctionState, p: IRPattern, input: LoweredValue,
         f.placeTypes.set(p.slot.place, placeLayout);
         return;
     }
+    if (input.kind === 'inline') {
+        if (p.kind === 'drop' || p.kind === 'literal') return;
+        if (p.kind === 'tuple') {
+            const layouts = children(f.low, id);
+            p.items.forEach((item, n) => {
+                const field = input.fields[n];
+                if (!item) return;
+                if (!field) unsupported('Inline tuple pattern is wider than its storage');
+                bindLowered(f, item, field, layouts[n] ?? field.layout);
+            });
+            return;
+        }
+    }
     if (p.kind === 'literal') return;
-    if (p.kind === 'drop' && (scalarKind(f.low, id) || input.kind === 'scalar')) return;
+    if (
+        p.kind === 'drop' &&
+        (scalarKind(f.low, id) || input.kind === 'scalar' || input.kind === 'unit')
+    )
+        return;
     bind(f, p, pointerWord(f, input, 'pattern input'), id);
 }
 

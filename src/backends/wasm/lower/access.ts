@@ -11,10 +11,26 @@ import {
     type IRPattern,
     type UnwindStep,
 } from '@/src/typed-ir/typed-ir.ts';
-import { children, element, layout, scalarKind, type WasmLowering } from './module.ts';
+import {
+    children,
+    element,
+    layout,
+    literalScalar,
+    scalarKind,
+    type WasmLowering,
+} from './module.ts';
 import { endpoint } from './patterns.ts';
 import { resolveNative } from './natives.ts';
+import { eligibleScalarPlaces } from './places.ts';
 import type { DirectIndexPlan } from './state.ts';
+import {
+    baseElementPlans,
+    planFieldPath,
+    planForElement,
+    vectorPlan,
+    type StorageField,
+    type StoragePlan,
+} from './storage.ts';
 
 type CallInstruction = Extract<ConcreteInstruction, { op: 'native' | 'invoke' }>;
 type ScalarReadInstruction = Extract<ConcreteInstruction, { op: 'scalar-read' | 'copy-read' }>;
@@ -94,6 +110,214 @@ export function scalarLensReaderOf(
     }
     readerCache.set(code, found ?? null);
     return found;
+}
+
+/**
+ * A small reader that indexes a vector lens at an Int parameter and returns one scalar field of
+ * the inline element (AVL's key/left/right and the guarded height reader). Inlining it at direct
+ * call sites lets the caller read the field without boxing a result or argument per call.
+ */
+export type VectorFieldReader = {
+    readonly code: ConcreteCode;
+    readonly fieldIndex: number;
+    readonly field: StorageField;
+    readonly plan: StoragePlan;
+    readonly indexLayout: string;
+    readonly vectorLayout: string;
+    readonly guard?: { readonly threshold: bigint; readonly value: bigint };
+};
+
+const vectorReaderCache = new WeakMap<ConcreteCode, VectorFieldReader | null>();
+
+function readFieldBlock(
+    low: WasmLowering,
+    block: ConcreteBlock,
+    lensPlace: string,
+    indexPlace: string,
+): number | undefined {
+    const ins = block.instructions;
+    if (ins.length !== 4) return undefined;
+    const [acquire, indexRead, indexCall, scope] = ins;
+    if (
+        acquire!.op !== 'acquire' ||
+        acquire!.slot.path.length !== 0 ||
+        acquire!.slot.place !== lensPlace
+    )
+        return undefined;
+    if (
+        (indexRead!.op !== 'scalar-read' && indexRead!.op !== 'copy-read') ||
+        indexRead!.slot.place !== indexPlace ||
+        indexRead!.slot.path.length !== 0
+    )
+        return undefined;
+    if (
+        indexCall!.op !== 'native' ||
+        nativeCallName(low, indexCall) !== '[]' ||
+        indexCall.args.length !== 2 ||
+        indexCall.args[0] !== indexRead.out.id ||
+        indexCall.args[1] !== acquire.out.id
+    )
+        return undefined;
+    if (scope!.op !== 'scope' || block.result !== scope.out.id) return undefined;
+    const nested = scope.body;
+    if (nested.instructions.length !== 2) return undefined;
+    const [borrow, read] = nested.instructions;
+    if (borrow!.op !== 'borrow' || borrow!.lens !== indexCall.out.id) return undefined;
+    const loan = low.loans.get(borrow.loan);
+    if (!loan) return undefined;
+    if (
+        (read!.op !== 'scalar-read' && read!.op !== 'copy-read') ||
+        read!.slot.place !== loan.place ||
+        read!.slot.permit !== borrow.loan ||
+        nested.result !== read.out.id
+    )
+        return undefined;
+    if (!nested.cleanup.every((step) => step.kind === 'release' && step.loan === borrow.loan))
+        return undefined;
+    const path = positions(read.slot.path);
+    if (path.length !== 1) return undefined;
+    const n = Number(path[0]);
+    return Number.isInteger(n) && n >= 0 ? n : undefined;
+}
+
+export function vectorFieldReaderOf(
+    low: WasmLowering,
+    code: ConcreteCode,
+): VectorFieldReader | undefined {
+    const cached = vectorReaderCache.get(code);
+    if (cached !== undefined) return cached ?? undefined;
+    let found: VectorFieldReader | undefined;
+    if (code.captures.length === 0 && code.parameters.length === 2) {
+        const [index, lens] = code.parameters;
+        const lensParam = lens?.lensPlace;
+        const indexPlace = index?.pattern.kind === 'bind' ? index.pattern.slot.place : undefined;
+        if (
+            index &&
+            !index.lensPlace &&
+            indexPlace !== undefined &&
+            index.pattern.kind === 'bind' &&
+            index.pattern.slot.path.length === 0 &&
+            scalarKind(low, index.layout) === 'i64' &&
+            lensParam &&
+            layout(low, lens.layout).origin.kind === 'lens'
+        ) {
+            const vectorLayout = endpoint(low, lens.layout);
+            if (layout(low, vectorLayout).kind === 'vector') {
+                const plan = vectorPlan(low, vectorLayout);
+                const fieldFor = (n: number) => plan?.fields[n];
+                const finish = (fieldIndex: number, guard?: VectorFieldReader['guard']) => {
+                    const field = fieldFor(fieldIndex);
+                    if (
+                        !plan ||
+                        !field ||
+                        !sameLayout(low, field.layout, code.body.layout) ||
+                        scalarKind(low, field.layout) === undefined
+                    )
+                        return undefined;
+                    return {
+                        code,
+                        fieldIndex,
+                        field,
+                        plan,
+                        indexLayout: index.layout,
+                        vectorLayout,
+                        ...(guard ? { guard } : {}),
+                    } satisfies VectorFieldReader;
+                };
+                const simple = readFieldBlock(low, code.body, lensParam, indexPlace);
+                if (simple !== undefined) found = finish(simple);
+                else {
+                    const ins = code.body.instructions;
+                    if (ins.length === 4) {
+                        const [indexRead, zeroConst, compare, select] = ins;
+                        const indexOut = 'out' in indexRead! ? indexRead!.out!.id : undefined;
+                        const zeroOut =
+                            zeroConst?.op === 'constant' ? zeroConst.out?.id : undefined;
+                        const isIndexRead =
+                            (indexRead!.op === 'scalar-read' || indexRead!.op === 'copy-read') &&
+                            indexRead!.slot.place === indexPlace &&
+                            indexRead!.slot.path.length === 0;
+                        const isCompare =
+                            compare!.op === 'native' &&
+                            nativeCallName(low, compare) === '<' &&
+                            compare.args.length === 2 &&
+                            compare.args[0] === indexOut &&
+                            compare.args[1] === zeroOut;
+                        if (
+                            isIndexRead &&
+                            zeroConst!.op === 'constant' &&
+                            isCompare &&
+                            select!.op === 'case' &&
+                            compare.op === 'native' &&
+                            select.value === compare.out.id &&
+                            code.body.result === select.out.id &&
+                            select.cases.length === 2
+                        ) {
+                            const threshold = literalScalar(low, index.layout, zeroConst.value);
+                            const trueArm = select.cases.find(
+                                (arm) =>
+                                    arm.pattern.kind === 'literal' && arm.pattern.value === true,
+                            );
+                            const falseArm = select.cases.find(
+                                (arm) =>
+                                    arm.pattern.kind === 'literal' && arm.pattern.value === false,
+                            );
+                            const trueConst = trueArm?.body.instructions[0];
+                            const trueValue =
+                                trueArm &&
+                                trueConst?.op === 'constant' &&
+                                trueArm.body.instructions.length === 1
+                                    ? literalScalar(low, code.body.layout, trueConst.value)
+                                    : undefined;
+                            const fieldIndex = falseArm
+                                ? readFieldBlock(low, falseArm.body, lensParam, indexPlace)
+                                : undefined;
+                            if (
+                                threshold &&
+                                trueValue &&
+                                fieldIndex !== undefined &&
+                                threshold.type === 'i64' &&
+                                trueValue.type === 'i64'
+                            )
+                                found = finish(fieldIndex, {
+                                    threshold: threshold.value.immediate as bigint,
+                                    value: trueValue.value.immediate as bigint,
+                                });
+                        }
+                    }
+                }
+            }
+        }
+    }
+    vectorReaderCache.set(code, found ?? null);
+    return found;
+}
+
+/** Whether a call invokes a recognized vector-field reader. */
+export function vectorFieldReaderCall(
+    low: WasmLowering,
+    i: CallInstruction,
+    layoutOf?: LayoutLookup,
+): VectorFieldReader | undefined {
+    if (i.op !== 'invoke' || i.args.length !== 2) return undefined;
+    const code = invokedCode(low, i);
+    if (!code) return undefined;
+    const reader = vectorFieldReaderOf(low, code);
+    if (!reader) return undefined;
+    if (!sameLayout(low, i.out.layout, reader.field.layout)) return undefined;
+    if (layoutOf) {
+        const indexLayout = layoutOf(i.args[0]!),
+            lensLayout = layoutOf(i.args[1]!);
+        if (
+            !indexLayout ||
+            scalarKind(low, indexLayout) !== 'i64' ||
+            !lensLayout ||
+            layout(low, lensLayout).origin.kind !== 'lens' ||
+            !sameLayout(low, endpoint(low, lensLayout), reader.vectorLayout)
+        )
+            return undefined;
+    }
+    return reader;
 }
 
 /** The concrete code a direct `invoke` wrapper calls, if the wrapper names one. */
@@ -223,7 +447,8 @@ export function directSwapElementsCall(
     if (layout(low, first).kind !== 'i64' || layout(low, second).kind !== 'i64') return false;
     const vector = lensVector(low, vectorLens);
     if (!vector) return false;
-    return scalarKind(low, element(low, vector)) !== undefined;
+    const elem = element(low, vector);
+    return scalarKind(low, elem) !== undefined || planForElement(low, elem) !== undefined;
 }
 
 export function directIndexCall(
@@ -252,6 +477,10 @@ export type DirectAccessPlan = {
     readonly elidedAcquires: ReadonlySet<string>;
     readonly skipDefinitions: ReadonlySet<string>;
     readonly unstablePlaces: ReadonlySet<string>;
+    readonly inlineValues: ReadonlySet<string>;
+    readonly deadSwaps: ReadonlySet<string>;
+    /** Candidate element plans that this code cannot lower directly; the plan must be declined. */
+    readonly unplannedElements: ReadonlySet<string>;
 };
 
 type ValueUse =
@@ -262,7 +491,7 @@ type ValueUse =
     | { kind: 'callee'; instr: CallInstruction; deferred: boolean }
     | { kind: 'discard'; deferred: boolean }
     | { kind: 'result'; deferred: boolean }
-    | { kind: 'bind'; deferred: boolean }
+    | { kind: 'bind'; instr: Extract<ConcreteInstruction, { op: 'bind' }>; deferred: boolean }
     | { kind: 'other'; role: string; deferred: boolean };
 
 type PlaceUse =
@@ -535,7 +764,7 @@ function collect(low: WasmLowering, code: ConcreteCode): Collected {
             case 'trap':
                 break;
             case 'bind': {
-                useValue(i.value, { kind: 'bind', deferred });
+                useValue(i.value, { kind: 'bind', instr: i, deferred });
                 const valueLayout = valueLayouts.get(i.value);
                 if (valueLayout) seedPattern(i.pattern, valueLayout);
                 break;
@@ -587,10 +816,96 @@ const isScalarReadMapping = (
     outLayout: string,
     path: readonly unknown[],
 ): boolean => {
+    const plan = planForElement(low, elementLayout);
+    if (plan) {
+        const field = planFieldPath(plan, path);
+        return (
+            field !== undefined &&
+            sameLayout(low, field.field.layout, outLayout) &&
+            scalarKind(low, field.field.layout) !== undefined
+        );
+    }
     const mapped = staticPath(low, elementLayout, path);
     if (!mapped) return false;
     if (!sameLayout(low, mapped.layout, outLayout)) return false;
     return scalarKind(low, mapped.layout) !== undefined;
+};
+
+/** Whether a scalar field swap matches the field's concrete layout. */
+const scalarFieldSwapOk = (
+    low: WasmLowering,
+    fieldLayout: string,
+    valueLayout: string | undefined,
+    outLayout: string | undefined,
+): boolean =>
+    valueLayout !== undefined &&
+    outLayout !== undefined &&
+    sameLayout(low, fieldLayout, valueLayout) &&
+    sameLayout(low, fieldLayout, outLayout) &&
+    scalarKind(low, fieldLayout) !== undefined;
+
+/**
+ * A borrow of a direct element token is safe when every use reads a scalar field, or acquires a
+ * field lens whose only use is a scalar swap (AVL's field writes). Any other use would need a
+ * generic element lens over inline storage and declines the storage plan for the layout.
+ */
+const borrowPlanSafe = (
+    low: WasmLowering,
+    data: Collected,
+    instr: BorrowInstruction,
+    elementLayout: string,
+): boolean => {
+    const plan = planForElement(low, elementLayout);
+    if (!plan) return false;
+    const loan = low.loans.get(instr.loan);
+    if (!loan || !loan.owners || loan.owners.length === 0) return false;
+    for (const use of data.loanUses.get(instr.loan) ?? [])
+        if (use.kind !== 'release' || use.deferred) return false;
+    for (const use of data.placeUses.get(loan.place) ?? []) {
+        if (use.deferred) return false;
+        if (use.kind === 'read') {
+            if (
+                !isScalarReadMapping(
+                    low,
+                    elementLayout,
+                    data.valueLayouts.get(use.instr.out.id) ?? '',
+                    positions(use.instr.slot.path),
+                )
+            )
+                return false;
+            continue;
+        }
+        if (use.kind === 'acquire') {
+            const acquire = use.instr;
+            const whole = acquire.slot.path.length === 0;
+            const mapped = whole ? undefined : planFieldPath(plan, positions(acquire.slot.path));
+            if (!whole && !mapped) return false;
+            for (const valueUse of data.valueUses.get(acquire.out.id) ?? []) {
+                if (valueUse.deferred) return false;
+                if (valueUse.kind === 'discard') continue;
+                if (valueUse.kind === 'swapLens' && valueUse.instr.lens === acquire.out.id) {
+                    const valueLayout = data.valueLayouts.get(valueUse.instr.value);
+                    const outLayout = data.valueLayouts.get(valueUse.instr.out.id);
+                    if (
+                        whole
+                            ? !(
+                                  valueLayout !== undefined &&
+                                  outLayout !== undefined &&
+                                  sameLayout(low, elementLayout, valueLayout) &&
+                                  sameLayout(low, elementLayout, outLayout)
+                              )
+                            : !scalarFieldSwapOk(low, mapped!.field.layout, valueLayout, outLayout)
+                    )
+                        return false;
+                    continue;
+                }
+                return false;
+            }
+            continue;
+        }
+        return false;
+    }
+    return true;
 };
 
 /** Whether a concrete code only reads/writes through a lens parameter, never giving or exposing it. */
@@ -733,7 +1048,9 @@ export function analyzeDirectAccess(low: WasmLowering, code: ConcreteCode): Dire
                     ((kind === 'size' && use.index === 0) ||
                         (kind === 'swap' && use.index === 2) ||
                         indexed ||
-                        scalarReaderCall(low, use.instr, use.index, layoutOf) !== undefined);
+                        scalarReaderCall(low, use.instr, use.index, layoutOf) !== undefined ||
+                        (vectorFieldReaderCall(low, use.instr, layoutOf) !== undefined &&
+                            use.index === 1));
                 if (!direct) escapeValue(id);
             } else if (
                 use.kind === 'result' ||
@@ -778,19 +1095,21 @@ export function analyzeDirectAccess(low: WasmLowering, code: ConcreteCode): Dire
             }
             if (use.kind === 'discard') continue;
             if (use.kind === 'borrow') {
-                if (
-                    !borrowReadsOnly(low, data, use.instr, (read, path) => {
-                        const out = data.valueLayouts.get(read.instr.out.id);
-                        return out !== undefined && isScalarReadMapping(low, elem, out, path);
-                    })
-                ) {
+                const safe = planForElement(low, elem)
+                    ? borrowPlanSafe(low, data, use.instr, elem)
+                    : borrowReadsOnly(low, data, use.instr, (read, path) => {
+                          const out = data.valueLayouts.get(read.instr.out.id);
+                          return out !== undefined && isScalarReadMapping(low, elem, out, path);
+                      });
+                if (!safe) {
                     ok = false;
                     break;
                 }
                 continue;
             }
             if (use.kind === 'swapLens' && use.instr.lens === i.out.id) {
-                if (!scalarKind(low, elem)) {
+                const elemPlan = planForElement(low, elem);
+                if (!scalarKind(low, elem) && !elemPlan) {
                     ok = false;
                     break;
                 }
@@ -810,7 +1129,11 @@ export function analyzeDirectAccess(low: WasmLowering, code: ConcreteCode): Dire
             if (use.kind === 'callArg' && use.index === 0 && use.instr.args.length === 1) {
                 const reader = scalarReaderCall(low, use.instr, 0, layoutOf);
                 if (reader) {
-                    if (!sameLayout(low, elem, reader.paramReadLayout)) {
+                    const elemPlan = planForElement(low, elem);
+                    if (
+                        !sameLayout(low, elem, reader.paramReadLayout) ||
+                        (elemPlan && !planFieldPath(elemPlan, reader.readPath))
+                    ) {
                         ok = false;
                         break;
                     }
@@ -821,7 +1144,11 @@ export function analyzeDirectAccess(low: WasmLowering, code: ConcreteCode): Dire
                     break;
                 }
                 const outLayout = data.valueLayouts.get(use.instr.out.id);
-                if (!scalarKind(low, elem) || !outLayout || !sameLayout(low, elem, outLayout)) {
+                if (
+                    (!scalarKind(low, elem) && !planForElement(low, elem)) ||
+                    !outLayout ||
+                    !sameLayout(low, elem, outLayout)
+                ) {
                     ok = false;
                     break;
                 }
@@ -850,6 +1177,7 @@ export function analyzeDirectAccess(low: WasmLowering, code: ConcreteCode): Dire
     const aliasSafeCache = new Map<string, boolean>();
     const lensArgAliasSafe = (call: CallInstruction, argIndex: number): boolean => {
         if (scalarReaderCall(low, call, argIndex, layoutOf)) return true;
+        if (argIndex === 1 && vectorFieldReaderCall(low, call, layoutOf)) return true;
         if (call.op !== 'invoke') return false;
         const wrapper = callWrapperOf(low, call);
         if (!wrapper || wrapper.kind !== 'invoke') return false;
@@ -903,7 +1231,8 @@ export function analyzeDirectAccess(low: WasmLowering, code: ConcreteCode): Dire
         if (data.deferredCalls.has(call.out.id)) continue;
         const kind = directKind(call);
         const reader = scalarReaderCall(low, call, 0, layoutOf);
-        if (kind !== 'size' && kind !== 'swap' && !reader) continue;
+        const fieldReader = vectorFieldReaderCall(low, call, layoutOf);
+        if (kind !== 'size' && kind !== 'swap' && !reader && !fieldReader) continue;
         if (call.op !== 'invoke') continue;
         const calleeId = call.callee;
         const def = data.definitions.get(calleeId);
@@ -914,5 +1243,118 @@ export function analyzeDirectAccess(low: WasmLowering, code: ConcreteCode): Dire
             skipDefinitions.add(calleeId);
     }
 
-    return { directIndex, elidedAcquires, skipDefinitions, unstablePlaces: unstable };
+    const unplannedElements = new Set<string>();
+    for (const call of data.calls) {
+        const indexed = indexProducer.get(call.out.id) ?? directIndexCall(low, call, layoutOf);
+        if (!indexed || !planForElement(low, indexed.element)) continue;
+        if (!directIndex.has(call.out.id)) unplannedElements.add(indexed.element);
+    }
+
+    const scalarCandidates = eligibleScalarPlaces(low, code);
+    const inlineBindSafe = (pattern: IRPattern, layoutId: string): boolean => {
+        if (pattern.kind === 'drop' || pattern.kind === 'literal') return true;
+        if (pattern.kind !== 'tuple') return false;
+        const fields = children(low, layoutId);
+        return pattern.items.every((item, n) => {
+            if (!item) return false;
+            if (item.kind === 'drop' || item.kind === 'literal') return true;
+            return (
+                item.kind === 'bind' &&
+                item.slot.path.length === 0 &&
+                !item.slot.permit &&
+                scalarCandidates.has(item.slot.place) &&
+                sameLayout(low, fields[n] ?? '', fields[n] ?? '') &&
+                fields[n] !== undefined
+            );
+        });
+    };
+    const inlineValueSafe = (id: string, layoutId: string): boolean => {
+        const plan = planForElement(low, layoutId);
+        if (!plan || plan.kind !== 'record') return false;
+        for (const use of data.valueUses.get(id) ?? []) {
+            if (use.deferred) return false;
+            if (use.kind === 'discard') continue;
+            if (use.kind === 'swapValue') continue;
+            if (use.kind === 'bind') {
+                if (!inlineBindSafe(use.instr.pattern, layoutId)) return false;
+                continue;
+            }
+            return false;
+        }
+        return true;
+    };
+    const inlineValues = new Set<string>();
+    for (const [id, definition] of data.definitions) {
+        if (definition.op === 'tuple') {
+            const layoutId = data.valueLayouts.get(id);
+            if (!layoutId) continue;
+            const plan = planForElement(low, layoutId);
+            if (!plan || plan.kind !== 'record') continue;
+            if (definition.items.length !== plan.fields.length) continue;
+            const itemsOk = definition.items.every((item, n) => {
+                const itemLayout = data.valueLayouts.get(item);
+                return (
+                    itemLayout !== undefined &&
+                    scalarKind(low, itemLayout) !== undefined &&
+                    sameLayout(low, plan.fields[n]!.layout, itemLayout)
+                );
+            });
+            if (itemsOk && inlineValueSafe(id, layoutId)) inlineValues.add(id);
+        }
+    }
+    for (const call of data.calls) {
+        if (data.deferredCalls.has(call.out.id)) continue;
+        if (nativeCallName(low, call) !== 'dup' || call.args.length !== 1) continue;
+        const layoutId = data.valueLayouts.get(call.out.id);
+        if (!layoutId) continue;
+        const plan = planForElement(low, layoutId);
+        if (!plan || plan.kind !== 'record') continue;
+        if (!directIndex.has(call.args[0]!)) continue;
+        if (inlineValueSafe(call.out.id, layoutId)) inlineValues.add(call.out.id);
+    }
+
+    const deadSwaps = new Set<string>();
+    for (const swap of data.swaps) {
+        const uses = data.valueUses.get(swap.out.id) ?? [];
+        const dead = uses.every(
+            (use) =>
+                !use.deferred &&
+                (use.kind === 'discard' ||
+                    (use.kind === 'bind' && use.instr.pattern.kind === 'drop')),
+        );
+        if (dead) deadSwaps.add(swap.out.id);
+    }
+
+    return {
+        directIndex,
+        elidedAcquires,
+        skipDefinitions,
+        unstablePlaces: unstable,
+        inlineValues,
+        deadSwaps,
+        unplannedElements,
+    };
+}
+
+/**
+ * Selects the element storage plans for the whole program. A candidate plan must be usable by
+ * every index over a vector of that element layout; if any code needs a generic element lens or
+ * a deferred use, the plan for that element layout is declined and the whole program keeps the
+ * boxed layout for it. This is the closed-family check: layouts never mix inline and boxed
+ * vectors, and layouts of the same byte size remain distinct.
+ */
+export function selectStoragePlans(low: WasmLowering): void {
+    let candidates = baseElementPlans(low);
+    for (;;) {
+        low.storagePlans = candidates;
+        const failed = new Set<string>();
+        for (const code of low.program.code) {
+            const plan = analyzeDirectAccess(low, code);
+            for (const elementLayout of plan.unplannedElements) failed.add(elementLayout);
+        }
+        if (!failed.size) break;
+        candidates = new Map([...candidates].filter(([layoutId]) => !failed.has(layoutId)));
+        if (!candidates.size) break;
+    }
+    low.storagePlans = candidates;
 }

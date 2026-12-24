@@ -330,6 +330,10 @@ const countRun = (source: string, optimize = true): { results: unknown[]; counte
  * short-lived element accesses directly: the optimized loop builds no element or projection
  * descriptor and no reborrow descriptor per pass, and its `lens_finish` count is zero. These
  * literals stay exact regression guards, and the growth ratio bound below guards linearity.
+ * Phase 5 stores Vector(Int) inline: an optimized pass still allocates the same boxes, but the
+ * escaped result read materializes one fresh scalar box instead of sharing the vector slot's
+ * box (+1 total). Unoptimized native calls still cross a boxed callable, so each pass
+ * materializes one box for the inline scalar read that the old slot box could share.
  *
  * Pre-Phase-4 baselines (same fixture) for the historical record:
  *   optimized    N=64 {lens_get: 649, lens_set: 257, lens_finish: 391, allocate: 924}
@@ -348,16 +352,16 @@ const countRun = (source: string, optimize = true): { results: unknown[]; counte
  * The pre-reborrow-flattening record (revision 67ff554) had a quadratic lens_get ratio near 3.8.
  */
 const INCREMENT_COUNTS: Record<'64' | '128' | '256', Counters> = {
-    '64': { lens_get: 259, lens_set: 129, lens_finish: 0, allocate: 209 },
-    '128': { lens_get: 515, lens_set: 257, lens_finish: 0, allocate: 401 },
-    '256': { lens_get: 1027, lens_set: 513, lens_finish: 0, allocate: 785 },
+    '64': { lens_get: 259, lens_set: 129, lens_finish: 0, allocate: 210 },
+    '128': { lens_get: 515, lens_set: 257, lens_finish: 0, allocate: 402 },
+    '256': { lens_get: 1027, lens_set: 513, lens_finish: 0, allocate: 786 },
 };
 
 /** The same fixture with optimization disabled, for a mode-independent record. */
 const INCREMENT_COUNTS_UNOPTIMIZED: Record<'64' | '128' | '256', Counters> = {
-    '64': { lens_get: 713, lens_set: 195, lens_finish: 194, allocate: 2214 },
-    '128': { lens_get: 1417, lens_set: 387, lens_finish: 386, allocate: 4390 },
-    '256': { lens_get: 2825, lens_set: 771, lens_finish: 770, allocate: 8742 },
+    '64': { lens_get: 713, lens_set: 195, lens_finish: 194, allocate: 2279 },
+    '128': { lens_get: 1417, lens_set: 387, lens_finish: 386, allocate: 4519 },
+    '256': { lens_get: 2825, lens_set: 771, lens_finish: 770, allocate: 8999 },
 };
 
 describe('increment loop work after reborrow flattening', () => {

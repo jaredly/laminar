@@ -12,6 +12,7 @@ import {
     type WasmFunction,
 } from '../syntax.ts';
 import { Builder } from './builder.ts';
+import type { StorageField, StoragePlan } from './storage.ts';
 import {
     children,
     layout,
@@ -42,7 +43,18 @@ export type ScalarValue = {
     readonly value: I;
 };
 export type UnitValue = { readonly kind: 'unit'; readonly pointer: I };
-export type LoweredValue = BoxedValue | LensValue | ScalarValue | UnitValue;
+/**
+ * An aggregate whose fields are plain scalar locals, before it is stored in inline vector
+ * storage or destructured. It never owns handles; materializing it builds the standard boxed
+ * record and scalar boxes at a consuming edge.
+ */
+export type InlineValue = {
+    readonly kind: 'inline';
+    readonly layout: string;
+    readonly plan: StoragePlan;
+    readonly fields: readonly ScalarValue[];
+};
+export type LoweredValue = BoxedValue | LensValue | ScalarValue | InlineValue | UnitValue;
 
 export const boxedValue = (layout: string, pointer: I): BoxedValue => ({
     kind: 'boxed',
@@ -57,6 +69,11 @@ export const scalarValue = (layout: string, type: ValueType, value: I): ScalarVa
     type,
     value,
 });
+export const inlineValue = (
+    layout: string,
+    plan: StoragePlan,
+    fields: readonly ScalarValue[],
+): InlineValue => ({ kind: 'inline', layout, plan, fields });
 export const unitValue = (pointer: I = unit): UnitValue => ({ kind: 'unit', pointer });
 
 const unexpectedValue = (value: never, operation: string): never =>
@@ -91,6 +108,19 @@ export function materialize(f: FunctionState, value: LoweredValue): BoxedValue {
             );
             return boxedValue(value.layout, pointer);
         }
+        case 'inline': {
+            const pointer = f.b.words(
+                value.fields.map((field) =>
+                    f.b.materializeScalar(
+                        field.value,
+                        field.type,
+                        table(f.low, disposer(f.low, field.layout)),
+                    ),
+                ),
+            );
+            f.b.disposerHeader(pointer, table(f.low, disposer(f.low, value.layout)));
+            return boxedValue(value.layout, pointer);
+        }
         case 'lens':
             return unsupported('A lens reference is not materialized as a scalar box');
         case 'unit':
@@ -111,6 +141,7 @@ export function pointerWord(f: FunctionState, value: LoweredValue, operation: st
         case 'unit':
             return value.pointer;
         case 'scalar':
+        case 'inline':
             return materialize(f, value).pointer;
         default:
             return unexpectedValue(value, operation);
@@ -128,6 +159,7 @@ export function dropPointer(f: FunctionState, value: LoweredValue, operation: st
         case 'unit':
             return value.pointer;
         case 'scalar':
+        case 'inline':
             return materialize(f, value).pointer;
         default:
             return unexpectedValue(value, operation);
@@ -140,6 +172,7 @@ export function boxedOf(value: LoweredValue, operation: string): BoxedValue {
         case 'boxed':
             return value;
         case 'scalar':
+        case 'inline':
         case 'lens':
         case 'unit':
             return unsupported(`${operation} requires a boxed value, not ${value.kind}`);
@@ -158,6 +191,7 @@ export function lensOf(value: LoweredValue, operation: string): LensValue {
             return value;
         case 'boxed':
         case 'scalar':
+        case 'inline':
         case 'unit':
             return unsupported(`${operation} requires a lens, not ${value.kind}`);
         default:
@@ -175,6 +209,7 @@ export function readScalar(f: FunctionState, value: LoweredValue, operation: str
             return value.value;
         case 'boxed':
             return scalarRead(f.low, value.layout, value.pointer);
+        case 'inline':
         case 'lens':
         case 'unit':
             return unsupported(`${operation} requires a scalar value, not ${value.kind}`);
@@ -194,6 +229,8 @@ export function saveValue(f: FunctionState, value: LoweredValue): LoweredValue {
             return unitValue(f.b.save(value.pointer));
         case 'scalar':
             return scalarValue(value.layout, value.type, f.b.save(value.value, value.type));
+        case 'inline':
+            return value;
         default:
             return unexpectedValue(value, 'save');
     }
@@ -222,8 +259,17 @@ export type TailLoop = {
     readonly call: string;
 };
 
-/** A proven direct location: the slot address of an element reference in a vector buffer. */
-export type DirectAccess = { readonly layout: string; readonly address: I };
+/**
+ * A proven direct location in a vector buffer. Without `plan` it is the slot address of an
+ * element reference. With `plan` it addresses inline element bytes. `field` marks a scalar
+ * field already resolved inside an inline element.
+ */
+export type DirectAccess = {
+    readonly layout: string;
+    readonly address: I;
+    readonly plan?: StoragePlan;
+    readonly field?: StorageField;
+};
 
 /** A checked index producer that is lowered to a direct slot address instead of a lens. */
 export type DirectIndexPlan = {
@@ -270,6 +316,10 @@ export class FunctionState {
     directValues = new Map<string, DirectAccess>();
     directPlaces = new Map<string, DirectAccess>();
     directLoans = new Map<string, DirectAccess>();
+    /** Aggregate values kept as scalar field locals until an inline consumer or materialization. */
+    inlineValues: ReadonlySet<string> = new Set();
+    /** Direct swaps whose old value is provably discarded. */
+    deadSwaps: ReadonlySet<string> = new Set();
     /** The layout of each value, and of what each place holds now. */
     readonly types: Map<string, string>;
     placeTypes: Map<string, string>;
@@ -366,6 +416,12 @@ function callback(
                 inner.values.set(id, boxedValue(value.layout, slot(value.pointer)));
                 break;
             case 'scalar': {
+                if (needed && !needed.has(id)) break;
+                const boxed = materialize(f, value);
+                inner.values.set(id, boxedValue(boxed.layout, slot(boxed.pointer)));
+                break;
+            }
+            case 'inline': {
                 if (needed && !needed.has(id)) break;
                 const boxed = materialize(f, value);
                 inner.values.set(id, boxedValue(boxed.layout, slot(boxed.pointer)));
@@ -544,8 +600,9 @@ export function clean(f: FunctionState, cleanup: readonly (Cleanup | UnwindStep)
                 if (held.kind !== 'lens' || !held.noFinish) b.finish(lens);
             } else if (f.types.has(c.value)) {
                 const held = value(f, c.value);
-                // A scalar's logical disposer is a no-op; discarding it needs no box.
-                if (held.kind === 'scalar') continue;
+                // A scalar, unit or plain inline value's logical disposer is a no-op.
+                if (held.kind === 'scalar' || held.kind === 'inline' || held.kind === 'unit')
+                    continue;
                 const dispose = disposer(low, f.types.get(c.value)!);
                 const pointer = dropPointer(f, held, 'discard value');
                 b.emit(drop(call(dispose, pointer)));

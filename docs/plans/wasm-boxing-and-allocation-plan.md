@@ -183,6 +183,8 @@ real AVL audit and both sort comparisons still execute.
 
 ## Phase 5 — Specialize private vector storage
 
+**Status: complete.**
+
 Proceed after measuring the remaining data allocations. The
 [existing layout](../../src/backends/wasm/layout.ts) uses four-byte references
 for vector elements and record fields. Changing one load in isolation would
@@ -217,6 +219,26 @@ break every other consumer.
 full sort results including duplicate positions and every AVL operation.
 Include zero length, odd sizes, boundary indices, aliasing and independent
 copies. Decline cases whose conversion cost erases the measured gain.
+
+**Outline of what landed.** `lower/storage.ts` defines plans keyed by element layout origin:
+fixed scalars use 1/4/8-byte inline storage (U8 with byte operations), flat scalar records use
+natural aligned strides (16 for an Int pair, 32 for four Int fields). All producers and consumers
+share the plan: array/push initialization, direct indexes, scalar field reads/writes, tuple
+writes, swaps, slices, cloning with independent `memory.copy`, equality, printing, disposal and
+wire codecs. Small AVL field readers (`key`, `left`, `right`, guarded `height`) inline at direct
+call sites with the original bounds check and payload. The public wire format and ABI are
+unchanged. `test/wasm/vector-storage.test.ts` counts bytes per element and covers sort, AVL, zero
+length, odd sizes, boundary indices, slices/aliasing, independent clones and rejected plans.
+
+Declined cases: an element lens that escapes to an unknown consumer, a deferred restoration use,
+or an unsupported element shape (recursive data, closures, strings, nested vectors, unions and
+records with owning handles) declines that element layout's plan and keeps the generic boxed
+layout. Escaping scalar reads from inline storage materialize a fresh box where the boxed layout
+could previously share the slot's box; this adds one box to an escaped result (and one per boxed
+callable read in unoptimized code) but is kept where the measured array and record-vector gains
+dominate. The small fixed literal-vector fixture trades 128 aligned bytes for unchanged
+allocations because each push copies a wider inline buffer; larger arrays and record scratch
+loops improve (see the refreshed cost baseline and test).
 
 ## Phase 6 — Reduce generated code size
 

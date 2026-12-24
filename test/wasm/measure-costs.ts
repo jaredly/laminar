@@ -231,10 +231,13 @@ const isLensDescriptor = (site: Site): boolean =>
     Number(site.stores[0]!.value.immediate) <= 6 &&
     isConstant(site.stores[5]!.value, 0);
 
-const isMulByFour = (expression: I | undefined): boolean =>
+const VECTOR_STRIDES = new Set([1, 4, 8, 16, 32]);
+const isVectorStrideMul = (expression: I | undefined): boolean =>
     expression?.op === 'i32.mul' &&
     expression.args.length === 2 &&
-    expression.args.some((argument) => isConstant(argument, 4));
+    expression.args.some(
+        (argument) => argument.op === 'i32.const' && VECTOR_STRIDES.has(Number(argument.immediate)),
+    );
 
 const siteKey = (site: Site) =>
     site.local === undefined ? undefined : `${site.fn.name}\0${site.local}`;
@@ -275,7 +278,7 @@ const classifySites = (sites: Site[]): Map<I, AllocationCategory> => {
                 return 'tuple';
             return 'unclassified';
         }
-        if (isMulByFour(site.alloc.args[0])) return 'vectorData';
+        if (isVectorStrideMul(site.alloc.args[0])) return 'vectorData';
         return 'unclassified';
     };
     return new Map(sites.map((site) => [site.alloc, classify(site)]));

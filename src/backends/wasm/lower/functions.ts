@@ -67,6 +67,8 @@ function lowerCode(low: WasmLowering, c: ConcreteCode, constant: boolean): void 
     f.directIndex = access.directIndex;
     f.elidedAcquires = access.elidedAcquires;
     f.unstablePlaces = access.unstablePlaces;
+    f.inlineValues = access.inlineValues;
+    f.deadSwaps = access.deadSwaps;
     const selfCall = tailSelfCall(low, c);
     const skipped = new Set<string>(access.skipDefinitions);
     if (selfCall !== undefined) for (const id of skippedTailCallees(c, selfCall)) skipped.add(id);

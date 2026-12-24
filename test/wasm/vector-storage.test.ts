@@ -1,0 +1,265 @@
+/**
+ * Phase 5 of docs/plans/wasm-boxing-and-allocation-plan.md: private inline vector storage.
+ *
+ * A storage plan is selected per element layout for the whole program and keyed by the layout's
+ * origin, not its byte size. The tests measure bytes per element for growing arrays, exercise
+ * full sort and AVL outcomes, cover zero length, odd sizes, boundary indices, aliasing and
+ * independent copies, and show that an unsupported element-lens use declines the plan.
+ */
+import { describe, expect, it, setDefaultTimeout } from 'bun:test';
+import { compileWasmSource } from '../backend/checked-source.ts';
+import { runWasmValue, type WasmValue } from '@/src/backends/wasm/run.ts';
+import { checkOptions, startModule } from '@/src/backends/wasm/lower/module.ts';
+import { selectStoragePlans } from '@/src/backends/wasm/lower/access.ts';
+import { WORKLOAD_CASES, measureSmall, measureWorkload } from './measure-costs.ts';
+
+setDefaultTimeout(300_000);
+
+const compile = (source: string, optimize = true) =>
+    compileWasmSource(source, {
+        singleValue: true,
+        maxMemoryPages: 4096,
+        optimization: { optimize },
+    });
+
+/** Run one single-value entry and require the reserved low memory area to stay untouched. */
+const runSingle = (source: string, optimize = true): WasmValue => {
+    const { value, instance } = runWasmValue(compile(source, optimize).bytes);
+    const memory = instance.exports.memory as WebAssembly.Memory;
+    expect(Array.from(new Uint8Array(memory.buffer, 0, 16))).toEqual(Array(16).fill(0));
+    return value;
+};
+
+/** The value inside the checked-entry outcome wrapper used by the measurement helper. */
+const measuredValue = (measurement: { outcome: { results: unknown } }): unknown => {
+    const results = measurement.outcome.results as { items?: unknown[] }[];
+    return results[0]?.items?.[0] ?? results[0];
+};
+
+const bothOptimizations = (source: string): WasmValue => {
+    const optimized = runSingle(source, true);
+    expect(runSingle(source, false)).toEqual(optimized);
+    return optimized;
+};
+
+/** The selected inline element plans for a source, before lowering. */
+const selectedPlans = (source: string) => {
+    const concrete = compileWasmSource(source, {
+        singleValue: true,
+        maxMemoryPages: 4096,
+        optimization: { optimize: true },
+    }).concrete();
+    const options = { maxMemoryPages: 4096, singleValue: true };
+    const low = startModule(concrete, options, checkOptions(concrete, options));
+    selectStoragePlans(low);
+    return [...low.storagePlans.values()];
+};
+
+describe('phase 5 inline vector storage plans', () => {
+    it('counts fixed stride bytes per element for growing arrays', () => {
+        const sizes = [1, 7, 64, 257] as const;
+        const fixtures = [
+            { name: 'Int', stride: 8, init: '0' },
+            { name: 'Int pair', stride: 16, init: '(0, 0)' },
+            { name: 'four Int fields', stride: 32, init: '(0, -1, -1, 1)' },
+        ] as const;
+        for (const { name, stride, init } of fixtures) {
+            for (const n of sizes) {
+                const measured = measureSmall(
+                    {
+                        name: `${name} array`,
+                        dataSize: n,
+                        source: () =>
+                            `{ let mut v = Vector.array(${n}, ${init})\n Vector.size(~v) }`,
+                    },
+                    0,
+                );
+                expect(measured.valid).toBe(true);
+                expect(measured.countedMatchesOrdinary).toBe(true);
+                expect(measuredValue(measured)).toBe(Number(n));
+                const vector = measured.counters.allocations.byCategory.vectorData;
+                expect(vector.entries).toBe(1);
+                expect(vector.requestedBytes).toBe(n * stride);
+                expect(vector.requestedBytes / n).toBe(stride);
+            }
+        }
+        // U8 keeps distinct byte storage: its allocation grows by one byte per element.
+        const u8 = (n: number) =>
+            measureSmall(
+                {
+                    name: 'U8 array',
+                    dataSize: n,
+                    source: () =>
+                        `{ let mut v = Vector.array(${n}, U8.fromInteger(7))\n Vector.size(~v) }`,
+                },
+                0,
+            );
+        const small = u8(1000),
+            large = u8(2000);
+        expect(measuredValue(small)).toBe(1000);
+        expect(measuredValue(large)).toBe(2000);
+        expect(large.counters.heap.highWaterBytes - small.counters.heap.highWaterBytes).toBe(1000);
+    });
+
+    it('keeps plans separate by origin even when the byte size matches', () => {
+        const plans = selectedPlans(`{
+  let mut signed = [:(1, 2):]
+  let mut unsigned = [:(U64.fromInteger(1), U64.fromInteger(2)):]
+  (Vector.size(~signed), Vector.size(~unsigned))
+}`);
+        expect(plans).toHaveLength(2);
+        expect(plans.map((plan) => plan.stride)).toEqual([16, 16]);
+        expect(plans.map((plan) => plan.fields.map((field) => field.kind))).toEqual([
+            ['i64', 'i64'],
+            ['u64', 'u64'],
+        ]);
+        expect(plans[0]!.key).not.toBe(plans[1]!.key);
+    });
+
+    it('matches the full sort result including duplicate positions', () => {
+        const definition = WORKLOAD_CASES.find(
+            (one) => one.fixtureId === 'sort-random-256' && one.batches === 1,
+        )!;
+        const measured = measureWorkload(definition);
+        expect(measured.valid).toBe(true);
+        expect(measured.countedMatchesOrdinary).toBe(true);
+        expect(measured.counters.reconciled).toBe(true);
+        expect(measured.counters.allocations.entries).toBeLessThan(50_000);
+        expect(measured.counters.allocations.alignedBytes).toBeLessThan(1_000_000);
+        expect(measured.counters.allocations.byCategory.lensDescriptor.entries).toBeLessThan(3_000);
+    });
+
+    it('executes every AVL operation and stays below the generic allocation volume', () => {
+        const definition = WORKLOAD_CASES.find(
+            (one) => one.fixtureId === 'avl-tree-sorted-256' && one.batches === 1,
+        )!;
+        const measured = measureWorkload(definition);
+        expect(measured.valid).toBe(true);
+        expect(measured.countedMatchesOrdinary).toBe(true);
+        expect(measured.counters.reconciled).toBe(true);
+        expect(measured.counters.allocations.entries).toBeLessThan(900_000);
+        expect(measured.counters.allocations.alignedBytes).toBeLessThan(15_000_000);
+        expect(measured.counters.allocations.byCategory.lensDescriptor.entries).toBeLessThan(
+            10_000,
+        );
+    });
+
+    it('keeps pair vectors correct across writes, swaps, slices, clones and equality', () => {
+        const source = `{ try {
+  let mut v = [:(1, 10), (2, 20), (3, 30), (1, 40), (2, 50):]
+  v[2] := dup(~v[4])
+  Vector.swapElements(0, 3, ~v)
+  let (k0, p0) = dup(~v[0])
+  let mut copy = dup(~v)
+  copy[1] := (99, 98)
+  { let s = ~Vector.slice(1, 4, ~v)
+    s[0] := (7, 70) }
+  let (k1, p1) = dup(~v[1])
+  let (c1, d1) = dup(~copy[1])
+  let n = Vector.size(~v)
+  let eq = dup(~v) == dup(~copy)
+  (k0, p0, k1, p1, c1, d1, n, Vector.size(~copy), eq)
+} catch { mut IndexOutOfBounds(_) -> (0, 0, 0, 0, 0, 0, 0, 0, false)
+  mut InvalidSlice(_) -> (0, 0, 0, 0, 0, 0, 0, 0, false) } }`;
+        expect(bothOptimizations(source)).toEqual([1n, 40n, 7n, 70n, 99n, 98n, 5n, 5n, false]);
+    });
+
+    it('keeps zero length, odd sizes, boundary indices and full pair swaps intact', () => {
+        const source = `{ try {
+  let empty = Vector.array(0, (0, 0))
+  let mut odd = Vector.array(7, (0, 0))
+  odd[6] := (6, 60)
+  let mut same = dup(~odd)
+  Vector.swapElements(3, 3, ~same)
+  let readPayload = try { let x = dup(~odd[7])
+    (0, 0) } catch { mut IndexOutOfBounds({index, length}) -> (index, length) }
+  let swapPayload = try { Vector.swapElements(0, 7, ~odd)
+    (0, 0) } catch { mut IndexOutOfBounds({index, length}) -> (index, length) }
+  let slicePayload = try { let s = ~Vector.slice(5, 3, ~odd)
+    Vector.size(~s) } catch { mut InvalidSlice({start, end, length}) -> start * 10000 + end * 100 + length }
+  let (k, p) = dup(~odd[6])
+  let pushed = [:(0, 0):]
+  let sameOk = try { let (sk, sp) = dup(~same[3])
+    sk + sp } catch { mut IndexOutOfBounds(_) -> (-1) }
+  (Vector.size(~empty), Vector.size(~odd), readPayload, swapPayload, slicePayload, k, p, Vector.size(~pushed), sameOk)
+} catch { mut IndexOutOfBounds(_) -> (0, 0, (0, 0), (0, 0), 0, 0, 0, 0, 0)
+  mut InvalidArrayLength(_) -> (0, 0, (0, 0), (0, 0), 0, 0, 0, 0, 0)
+  mut ResourceLimit(_) -> (0, 0, (0, 0), (0, 0), 0, 0, 0, 0, 0) } }`;
+        expect(bothOptimizations(source)).toEqual([
+            0n,
+            7n,
+            [7n, 7n],
+            [7n, 7n],
+            50307n,
+            6n,
+            60n,
+            1n,
+            0n,
+        ]);
+    });
+
+    it('uses byte storage for U8 vectors without masking generic i32 arithmetic', () => {
+        const source = `{ try {
+  let mut v = [:U8.fromInteger(1), U8.fromInteger(255), U8.fromInteger(300):]
+  v[1] := U8.fromInteger(0)
+  let mut w = dup(~v)
+  Vector.swapElements(0, 2, ~w)
+  { let s = ~Vector.slice(1, 3, ~w)
+    s[0] := U8.fromInteger(9) }
+  let n = Vector.size(~v)
+  let eq = v == dup(~w)
+  (n, eq, Int.fromInteger(dup(~w[0])), Int.fromInteger(dup(~w[1])))
+} catch { mut IndexOutOfBounds(_) -> (0, false, 0, 0)
+  mut InvalidSlice(_) -> (0, false, 0, 0) } }`;
+        expect(bothOptimizations(source)).toEqual([3n, false, 44n, 9n]);
+    });
+
+    it('handles four-field nodes, field writes and checked reader payloads', () => {
+        const source = `fn key(i, mut ~nodes) { let (k, _, _, _) = ~nodes[i]
+ dup(~k) }
+fn setKey(i, v, mut ~nodes) { let (k, _, _, _) = ~nodes[i]
+ k := dup(v)
+ () }
+{ try {
+  let mut nodes = [:(0, -1, -1, 1), (0, -1, -1, 1), (0, -1, -1, 1):]
+  nodes[1] := (5, 0, 2, 3)
+  let k = key(1, ~nodes)
+  setKey(1, 9, ~nodes)
+  let (k2, l2, r2, h2) = dup(~nodes[1])
+  let payload = try { let bad = key(7, ~nodes)
+    bad } catch { mut IndexOutOfBounds({index, length}) -> index * 100 + length }
+  (k, k2, l2, r2, h2, payload)
+} catch { mut IndexOutOfBounds(_) -> (0, 0, 0, 0, 0, 0) } }`;
+        expect(bothOptimizations(source)).toEqual([5n, 9n, 0n, 2n, 3n, 703n]);
+    });
+
+    it('declines a plan when an element lens escapes to an unknown consumer', () => {
+        const source = `fn bump(mut ~x) { x := dup(~x) + 1
+ () }
+{ try {
+  let mut v = [:1, 2:]
+  bump(~v[0])
+  v
+} catch { mut IndexOutOfBounds(_) -> [:0:] } }`;
+        expect(bothOptimizations(source)).toEqual([2n, 2n]);
+        expect(selectedPlans(source)).toHaveLength(0);
+    });
+
+    it('keeps owning handles on the generic layout', () => {
+        const source = `{ try {
+  let mut rows = [:(1, "a"), (2, "b"):]
+  let (k, text) = dup(~rows[1])
+  (k, text, Vector.size(~rows), rows)
+} catch { mut IndexOutOfBounds(_) -> (0, "", 0, [:(0, ""):]) } }`;
+        expect(bothOptimizations(source)).toEqual([
+            2n,
+            'b',
+            2n,
+            [
+                [1n, 'a'],
+                [2n, 'b'],
+            ],
+        ]);
+        expect(selectedPlans(source)).toHaveLength(0);
+    });
+});

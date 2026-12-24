@@ -1,4 +1,5 @@
 import type { ConcreteBlock, ConcreteInstruction } from '@/src/concrete-ir/concrete-ir.ts';
+import { positions } from '@/src/typed-ir/typed-ir.ts';
 import { drop } from '../runtime.ts';
 import { call, get, i32, type Instruction as I } from '../syntax.ts';
 import { lowerCase, lowerThrow, lowerTry } from './branches.ts';
@@ -8,14 +9,15 @@ import { layout, literal, literalScalar, table, tag, text, unit, unsupported } f
 import { bindLowered, endpoint } from './patterns.ts';
 import {
     blockValueUses,
-    boxedOf,
     clean,
     cleanupValueUses,
     defer,
     dropPointer,
+    inlineValue,
     lensOf,
     lensValue,
     pointerWord,
+    readScalar,
     ref,
     saveValue,
     scalarValue,
@@ -26,6 +28,7 @@ import {
     type LensValue,
     type LoweredValue,
 } from './state.ts';
+import { planFieldPath, planForElement } from './storage.ts';
 import { clone, display, disposer } from './values.ts';
 
 /** The instruction with a given `op`. */
@@ -57,6 +60,7 @@ export function lowerBlock(f: FunctionState, block: ConcreteBlock): LoweredValue
             break;
         case 'boxed':
         case 'scalar':
+        case 'inline':
         case 'unit':
             break;
         default:
@@ -100,10 +104,10 @@ function define(f: FunctionState, i: ValueInstruction): void {
     f.types.set(id, type);
     if (i.out.type.tag === 'flow') f.lensValues.add(id);
     const saved = saveValue(f, lowerInstruction(f, i));
-    // Only a genuine box gets a disposer header. A scalar stays raw until a consuming edge
-    // materializes it with its own header; a lens or unit keeps its own representation.
-    if (!f.lensValues.has(id) && layout(low, type).kind !== 'unit' && saved.kind !== 'scalar')
-        b.disposerHeader(boxedOf(saved, `output ${id}`).pointer, table(low, disposer(low, type)));
+    // Only a genuine box gets a disposer header. A scalar or inline aggregate stays raw until a
+    // consuming edge materializes it with its own header; a lens or unit keeps its own form.
+    if (saved.kind === 'boxed' && !f.lensValues.has(id) && layout(low, type).kind !== 'unit')
+        b.disposerHeader(saved.pointer, table(low, disposer(low, type)));
     f.values.set(id, saved);
 }
 
@@ -116,12 +120,24 @@ function lowerInstruction(f: FunctionState, i: ValueInstruction): LoweredValue {
         }
         case 'string':
             return valueFromPointer(f.low, i.out, lowerString(f, i));
-        case 'tuple':
+        case 'tuple': {
+            const plan = f.inlineValues.has(i.out.id)
+                ? planForElement(f.low, i.out.layout)
+                : undefined;
+            if (plan?.kind === 'record') {
+                const fields = i.items.map((v, n) => {
+                    const field = plan.fields[n]!;
+                    const raw = readScalar(f, value(f, v), 'tuple item');
+                    return scalarValue(field.layout, field.type, f.b.save(raw, field.type));
+                });
+                return inlineValue(i.out.layout, plan, fields);
+            }
             return valueFromPointer(
                 f.low,
                 i.out,
                 f.b.words(i.items.map((v) => pointerWord(f, value(f, v), 'tuple item'))),
             );
+        }
         case 'construct':
             return valueFromPointer(f.low, i.out, lowerConstruct(f, i));
         case 'move':
@@ -142,6 +158,24 @@ function lowerInstruction(f: FunctionState, i: ValueInstruction): LoweredValue {
             );
         }
         case 'acquire': {
+            const direct = f.allowDirect ? f.directPlaces.get(i.slot.place) : undefined;
+            if (direct?.plan) {
+                const path = positions(i.slot.path);
+                if (path.length === 0) {
+                    const token = { ...direct };
+                    f.directValues.set(i.out.id, token);
+                    return unitValue(token.address);
+                }
+                const mapped = planFieldPath(direct.plan, path);
+                if (!mapped) return unsupported('Direct acquire leaves the element storage plan');
+                const token = {
+                    layout: mapped.field.layout,
+                    address: direct.address,
+                    field: mapped.field,
+                };
+                f.directValues.set(i.out.id, token);
+                return unitValue(token.address);
+            }
             if (f.allowDirect && f.elidedAcquires.has(i.out.id) && i.slot.path.length === 0) {
                 const base = f.places.get(i.slot.place);
                 if (base) return lensValue(base.pointer, true);
