@@ -3,6 +3,10 @@
 Status: draft. This proposes boundary and runtime work; callbacks are currently rejected by
 `src/boundary/transfer.ts`. Examples below illustrate the proposed API.
 
+> **2026-12-24:** for the TypeScript profiles this is replaced by
+> [functions across the TypeScript boundary](ts-boundary-functions-plan.md), which passes functions directly
+> and trusts the host. What follows remains the proposal for C and Go.
+
 ## Goal
 
 Let a platform receive a Laminar function and invoke it through generated, typed bindings.
