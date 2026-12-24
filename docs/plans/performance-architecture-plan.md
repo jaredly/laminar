@@ -422,7 +422,7 @@ Optimize and Wasm are clear gains. Check is a small one. Lower and TS do not cha
 
 **Declined: imported schemes.** Interning them in `importScheme` and `lowerTypedProgram` made a warm recheck of
 the form about 45 ms slower (232 to 278 ms), since every check imports them all again. Without it a recheck is
-as fast as before (minimum 197 and 200 ms). **Left to phase 13:** decoded items, whose types are not interned.
+as fast as before (minimum 197 and 200 ms). **Left to phase 13:** decoded items, whose types were not interned.
 
 Two tests changed. The optimizer's independence test now lets input and output share interned types, and
 nothing else. The changing-recursion test copies a type before it edits it.
@@ -432,13 +432,53 @@ over every `.lm` and `.fl` program and the whole emit snapshot. That was before 
 later phases merged. The final code was compared with the merged branch on a sample: one shard in twelve of the
 snapshot, and 114 IR rows. Both were identical.
 
-## Phase 13 — Intern types in the item codec, specialization and layouts (complex) [item 11]
+## Phase 13 — Intern types in the item codec, specialization and layouts (complex) [item 11] — complete
 
 Store cached items as a type table plus ids, with a codec version bump. Use interned types in
 `rewrite`/`mapSemantic` memoization during specialization, and in the layout key cache. Keep each part
 only if it measures faster.
 
-**Result.** _Pending._
+**Result.** Complete. All three parts measured faster, so all are kept. Nothing was reverted. Times are warm
+medians in ms from interleaved runs with verification off. Runs vary by 10–20%.
+
+**1. Item codec (version 5).** An entry has a table of the interned types it holds, and `[7, index]` where one
+occurs. Each table entry is built from earlier ones and interned when it is read. Types that are not interned
+are written in place. Older versions still read as a miss.
+
+| Stage | `flow.lm` before | after | tea-ui form before | after |
+| --- | ---: | ---: | ---: | ---: |
+| encoded size, MB (gzip) | 1.77 (0.112) | 1.14 (0.100) | 16.96 (0.804) | 10.58 (0.711) |
+| encode | 27 | 17 | 187 | 125 |
+| decode | 26 | 15 | 150 | 100 |
+| check from a filled store | 133 | 119 | 855 | 732 |
+| optimize after that check | 15.0 | 6.6 | 185 | 69 |
+| recheck in memory | 57 | 57 | 197 | 194 |
+| cold check, no store | 260 | 260 | 1,413 | 1,403 |
+
+**2. Specialization.** `oncePerType` does a rewrite once for each interned object, and interns what it makes.
+Each memo lives as long as what its result depends on: one call, one instance's substitution, or one
+`UnionEraser`. The gain is mostly from `eraseRecords`, which used to undo the interning of the generic program.
+`rewrite` and the substitution alone gain little (60.8 to 57.9 on tic-tac-toe). Together with `lowerTypes` and
+`UnionEraser.types`, which otherwise undo the interning again, they take a further 12% off specialization there
+and 6% on mandelbrot. Substitution memoizes whole types; memoizing inside `mapSemantic` was not tried.
+
+**3. Layouts.** `inferRepresentations` and `lowerConcreteProgram` copy their input with `detachInterned` instead of
+`structuredClone`, so types keep their identity and their `typeKey`. Both layout tables remember the layout of
+each interned type they were asked for. The copy gives the larger part (tic-tac-toe: 32 to 23 and 47 to 33); the
+tables give the rest (24.5 to 19.8 and 35.4 to 24.4, in a separate run).
+
+| Stage, before → part 2 → part 3 | tic-tac-toe | mandelbrot | tea-ui form |
+| --- | ---: | ---: | ---: |
+| specialize | 66 → 51 → 53 | 54 → 47 → 46 | 164 → 115 → 119 |
+| infer representations | 54 → 33 → 20 | 42 → 36 → 22 | 205 → 105 → 38 |
+| lower to concrete IR | 62 → 45 → 24 | 53 → 49 → 26 | 207 → 108 → 40 |
+| emit Wasm, whole | — | — | 560 → 322 → 196 |
+
+The columns come from several runs, so differences of a few ms between them mean nothing.
+
+Emitted C, Go, TS and Wasm were identical to the branch without this phase over three shards in twelve of the
+emit snapshot (1,085 files). The specialized program, representations and concrete program of every program in
+the last table were identical too.
 
 ## Phase 14 — Keep it measured (simple)
 

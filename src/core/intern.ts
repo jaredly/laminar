@@ -8,7 +8,7 @@
 // says that it was interned.
 //
 // The same object means the same type. Different objects may still be equal: a type built by hand
-// or decoded is not interned, and the table forgets (`LIMIT`), so compare by identity first and
+// is not interned, and the table forgets (`LIMIT`), so compare by identity first and
 // structurally after. Solver types (`Ty`) never enter the table.
 import type { SemanticEffects, SemanticFlow, SemanticType } from './semantic.ts';
 
@@ -227,7 +227,9 @@ class Interner {
         );
     }
 
-    private effects(e: SemanticEffects | undefined): SemanticEffects | undefined {
+    effects(e: SemanticEffects): SemanticEffects;
+    effects(e: SemanticEffects | undefined): SemanticEffects | undefined;
+    effects(e: SemanticEffects | undefined): SemanticEffects | undefined {
         if (!e) return undefined;
         if (this.erase) {
             this.erased = true;
@@ -313,6 +315,29 @@ const isEffects = (value: unknown): boolean =>
 /** The one object for the type `type` is. */
 export const internType = (type: SemanticType): SemanticType =>
     facts.has(type) ? type : new Interner().type(type);
+
+/** `internType`, for a flow or an effect set as well. */
+export function internNode(value: Interned): Interned {
+    const interner = new Interner();
+    if (!('tag' in value)) return interner.effects(value);
+    return value.tag === 'plain' || value.tag === 'flow'
+        ? interner.flow(value)
+        : interner.type(value);
+}
+
+/**
+ * `rewrite`, done once for each interned object it is given, whose result is interned too. Only
+ * for as long as everything else the result depends on stays the same.
+ */
+export function oncePerType(rewrite: (value: object) => unknown): (value: object) => unknown {
+    const made = new Map<object, Interned>();
+    return (value) => {
+        if (!facts.has(value)) return rewrite(value);
+        let result = made.get(value);
+        if (!result) made.set(value, (result = internNode(rewrite(value) as Interned)));
+        return result;
+    };
+}
 
 /**
  * A frozen copy of the plain data `value` (an elaboration, IR or a part of one), in which every

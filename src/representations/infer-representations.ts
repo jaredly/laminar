@@ -16,6 +16,7 @@ import {
 import type { SpecializedProgram } from '../specialize/specialize.ts';
 import { type IRUnit, type IRBlock, positions, focusViewType } from '../typed-ir/typed-ir.ts';
 import { errorTypes } from '../lowering/error-types.ts';
+import { detachInterned } from '../core/intern.ts';
 import { typeKey } from '../typed-ir/typed-ir.ts';
 import { verifyTypedProgram } from '../typed-ir/verify-ir.ts';
 import { memberKey, representationKey } from './representation-key.ts';
@@ -123,7 +124,7 @@ export function inferRepresentations(
     } = {},
 ): RepresentationAnalysis {
     // Operate on a detached verified snapshot, including when the caller deserialized it.
-    const source = freezeTree(structuredClone(input));
+    const source = detachInterned(input);
     if (verifyIR) verifyTypedProgram(source.program);
     const thrown = errorTypes(source.program);
     const selected = options.specializeLenses ?? [];

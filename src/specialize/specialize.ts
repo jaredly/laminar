@@ -9,7 +9,7 @@ import type { OptimizedProgram, OptimizationOptions } from '../optimized-ir/opti
 import type { OptimizationMemo } from '../cache-types.ts';
 import type { SemanticFlow } from '../frontend/elaborated.ts';
 import { comparableUnions, linearUnions, requirements } from '../frontend/constraints.ts';
-import { detachWithoutEffects } from '../core/intern.ts';
+import { detachWithoutEffects, oncePerType } from '../core/intern.ts';
 import { stableHash } from '../stable-hash.ts';
 import { freezeTree, type SemanticType } from '../frontend/elaborated.ts';
 import {
@@ -82,7 +82,9 @@ export function rewrite<T>(
 ): T {
     const visit = (value: unknown): unknown => {
         if (Array.isArray(value)) return value.map(visit);
-        if (!value || typeof value !== 'object') return value;
+        return value && typeof value === 'object' ? once(value) : value;
+    };
+    const once = oncePerType((value) => {
         const object = value as Record<string, unknown>;
         if (object.tag === 'flow') {
             const mapped = Object.fromEntries(
@@ -101,7 +103,7 @@ export function rewrite<T>(
         if (instance && 'definition' in object && 'arguments' in object && 'type' in object)
             return instance(value as Instance);
         return Object.fromEntries(Object.entries(object).map(([k, v]) => [k, visit(v)]));
-    };
+    });
     return visit(input) as T;
 }
 
@@ -351,8 +353,9 @@ export function specializeOptimizedProgram(
                 `Specialization budget ${limit} exceeded: ${[...chain, source].join(' -> ')}`,
             );
         const substitutions = new Map(scheme.quantified.map((p, i) => [p, args[i]!]));
-        const substitute = (t: SemanticType) =>
-            defaulted(mapSemantic(t, (id) => substitutions.get(id)));
+        const substitute = oncePerType((t) =>
+            defaulted(mapSemantic(t as SemanticType, (id) => substitutions.get(id))),
+        ) as (t: SemanticType) => SemanticType;
         const record: SemanticSpecialization = {
             id: `spec_${stableHash(key)}`,
             key,

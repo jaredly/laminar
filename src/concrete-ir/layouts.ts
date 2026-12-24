@@ -1,4 +1,5 @@
 import { handleStorage, isScalarType, scalarTypes, type ScalarStorage } from '../scalars.ts';
+import { isInterned } from '../core/intern.ts';
 import { freezeTree, type SemanticType } from '../frontend/elaborated.ts';
 import { typeKey, mapSemantic } from '../typed-ir/typed-ir.ts';
 import {
@@ -26,6 +27,8 @@ export class LayoutTable {
     readonly targetKey: string;
     readonly definitions: readonly NominalLayoutDefinition[];
     private readonly records = new Map<LayoutId, Layout>();
+    /** The layout of each interned type that was asked for. */
+    private readonly byType = new Map<SemanticType, LayoutId>();
     private schemaKey: string;
     constructor(
         target: TargetConfig,
@@ -43,9 +46,13 @@ export class LayoutTable {
         this.schemaKey = definitions.length ? layoutDefinitionsKey(definitions) : '';
     }
     intern(type: SemanticType): LayoutId {
+        const known = this.byType.get(type);
+        if (known !== undefined) return known;
         const before = new Map(this.records);
         try {
-            return this.internType(type);
+            const id = this.internType(type);
+            if (isInterned(type)) this.byType.set(type, id);
+            return id;
         } catch (error) {
             this.records.clear();
             before.forEach((v, k) => this.records.set(k, v));

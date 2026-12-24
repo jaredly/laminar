@@ -7,6 +7,7 @@ import {
     internType,
     internedCount,
     isInterned,
+    oncePerType,
 } from '@/src/core/intern.ts';
 import type { SemanticFlow, SemanticType } from '@/src/core/semantic.ts';
 import { typeKey } from '@/src/typed-ir/typed-ir.ts';
@@ -141,6 +142,21 @@ describe('interned types', () => {
         expect(isInterned(made.constants[0]!.type)).toBe(true);
         expect(detachWithoutEffects(value).value).toEqual(value);
         expect(graphNodes(made).every(Object.isFrozen)).toBe(true);
+    });
+
+    it('are rewritten once, to interned types, and other objects every time', () => {
+        let calls = 0;
+        const boxed = oncePerType((type) => {
+            calls++;
+            return con('Box', type as SemanticType);
+        });
+        const int = internType(con('Int'));
+        expect(boxed(int)).toBe(internType(con('Box', con('Int'))));
+        expect(boxed(int)).toBe(boxed(int));
+        expect(calls).toBe(1);
+        expect(isInterned(boxed(con('Int')) as object)).toBe(false);
+        boxed(con('Int'));
+        expect(calls).toBe(3);
     });
 
     it('are let go when many others have been asked for since', () => {

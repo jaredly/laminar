@@ -11,6 +11,11 @@
 // object is `[1, shape, ...values]`. A shape marks a key whose value is `undefined` by wrapping
 // it (`["end"]`), so such a property costs nothing and survives the round trip (a strict
 // `Bun.deepEquals` tells `{end: undefined}` from `{}`).
+//
+// An interned type is written once, into a second table, and is `[7, index]` wherever it occurs.
+// What a type is made of comes before it there, so a reader makes each entry from those it has,
+// and interns it. A type that is not interned is written in place, as any other object.
+import { internNode, isInterned } from '../core/intern.ts';
 import type { AnalysisDefinition } from '../frontend/elaborated.ts';
 import { freezeTree } from '../frontend/elaborated.ts';
 import type { GroupDelta } from '../frontend/check.ts';
@@ -21,7 +26,7 @@ import type { GroupDelta } from '../frontend/check.ts';
  * into each entry, so one that is found by other means reads as a miss. Change it whenever the
  * encoding, `CheckedItem` or the shape of any checked definition changes.
  */
-export const ITEM_CODEC_VERSION = 4;
+export const ITEM_CODEC_VERSION = 5;
 
 /** A value the codec cannot reproduce, or text that is not an entry this codec wrote. */
 export class ItemCodecError extends Error {
@@ -41,12 +46,15 @@ const SET = 3;
 const UNDEFINED = 4;
 const NUMBER = 5;
 const BIGINT = 6;
+const TYPE = 7;
 
 type ShapeKey = string | [string];
 
 class Encoder {
     private shapes = new Map<string, number>();
     readonly shapeKeys: ShapeKey[][] = [];
+    readonly types: Node[] = [];
+    private readonly typeIndex = new Map<object, number>();
     private active = new Set<object>();
 
     node(value: unknown, path: () => string): Node {
@@ -63,10 +71,21 @@ class Encoder {
             case 'undefined':
                 return [UNDEFINED];
             case 'object':
-                return value === null ? null : this.composite(value, path);
+                if (value === null) return null;
+                return isInterned(value) ? this.type(value, path) : this.composite(value, path);
             default:
                 throw new ItemCodecError(`Cannot encode a ${typeof value} at ${path()}`);
         }
+    }
+
+    private type(value: object, path: () => string): Node {
+        let index = this.typeIndex.get(value);
+        if (index === undefined) {
+            const node = this.composite(value, path);
+            index = this.types.push(node) - 1;
+            this.typeIndex.set(value, index);
+        }
+        return [TYPE, index];
     }
 
     private composite(value: object, path: () => string): Node {
@@ -126,18 +145,26 @@ class Encoder {
 }
 
 /** What a payload is wrapped in, so a reader can tell its version before it trusts the rest. */
-type Envelope = [version: number, kind: string, shapes: ShapeKey[][], root: Node];
+type Envelope = [version: number, kind: string, shapes: ShapeKey[][], types: Node[], root: Node];
 
 /** Encode any value built from plain objects, arrays, Maps, Sets and primitives. */
 export function encodeValue(value: unknown, kind = 'value'): string {
     const encoder = new Encoder();
     const root = encoder.node(value, () => '$');
-    const envelope: Envelope = [ITEM_CODEC_VERSION, kind, encoder.shapeKeys, root];
+    const envelope: Envelope = [ITEM_CODEC_VERSION, kind, encoder.shapeKeys, encoder.types, root];
     return JSON.stringify(envelope);
 }
 
 class Decoder {
-    constructor(private readonly shapes: ShapeKey[][]) {}
+    private readonly types: object[] = [];
+
+    constructor(
+        private readonly shapes: ShapeKey[][],
+        types: Node[],
+    ) {
+        for (const type of types)
+            this.types.push(internNode(this.node(type) as Parameters<typeof internNode>[0]));
+    }
 
     node(node: Node): unknown {
         if (typeof node !== 'object' || node === null) return node;
@@ -183,6 +210,11 @@ class Decoder {
                 return node[1] === '-0' ? -0 : Number(node[1]);
             case BIGINT:
                 return BigInt(node[1] as string);
+            case TYPE: {
+                const type = this.types[node[1] as number];
+                if (!type) throw new ItemCodecError('Unknown type');
+                return type;
+            }
             default:
                 throw new ItemCodecError(`Unknown node tag ${String(node[0])}`);
         }
@@ -201,11 +233,12 @@ export function decodeValue(text: string, kind = 'value'): { value: unknown } | 
     } catch {
         throw new ItemCodecError('Not an encoded value');
     }
-    if (!Array.isArray(envelope) || envelope.length !== 4)
+    if (!Array.isArray(envelope) || typeof envelope[1] !== 'string')
         throw new ItemCodecError('Not an encoded value');
     if (envelope[0] !== ITEM_CODEC_VERSION || envelope[1] !== kind) return undefined;
+    if (envelope.length !== 5) throw new ItemCodecError('Not an encoded value');
     try {
-        return { value: new Decoder(envelope[2]).node(envelope[3]) };
+        return { value: new Decoder(envelope[2], envelope[3]).node(envelope[4]) };
     } catch (error) {
         throw error instanceof ItemCodecError
             ? error

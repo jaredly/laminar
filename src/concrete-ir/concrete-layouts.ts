@@ -3,6 +3,7 @@ import { stableHash } from '../stable-hash.ts';
 import { BackendDiagnostic, targetKey, type TargetConfig } from '../backend/target.ts';
 import { freezeTree, type SemanticType } from '../frontend/elaborated.ts';
 import { mapSemantic, typeKey } from '../typed-ir/typed-ir.ts';
+import { isInterned } from '../core/intern.ts';
 import type { ConcreteLayout, ConcreteField, ConcreteABI, LayoutOrigin } from './concrete-ir.ts';
 
 export const concreteName = (prefix: string, key: string): string => `${prefix}_${stableHash(key)}`;
@@ -80,6 +81,8 @@ export class ConcreteLayoutTable {
     readonly layouts = new Map<string, ConcreteLayout>();
     readonly abis = new Map<string, ConcreteABI>();
     readonly targetIdentity: string;
+    /** The finished layout of each interned type that was asked for. */
+    private readonly byType = new Map<SemanticType, string>();
     private active: string[] = [];
     private nominal: Map<string, NominalLayoutDefinition>;
     private nominalList: NominalLayoutDefinition[];
@@ -173,12 +176,18 @@ export class ConcreteLayoutTable {
         return id;
     }
     data(type: SemanticType): string {
+        const known = this.byType.get(type);
+        if (known !== undefined) return known;
         const before = new Map(this.layouts),
             active = [...this.active];
         try {
-            return this.dataType(type);
+            const id = this.dataType(type);
+            // Inside another layout this may be one that is not finished.
+            if (!active.length && isInterned(type)) this.byType.set(type, id);
+            return id;
         } catch (error) {
             this.layouts.clear();
+            this.byType.clear();
             before.forEach((v, k) => this.layouts.set(k, v));
             this.active = active;
             throw error;

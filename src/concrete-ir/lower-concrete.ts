@@ -1,3 +1,4 @@
+import { detachInterned } from '../core/intern.ts';
 import { stableHash } from '../stable-hash.ts';
 import { verifyIR } from '../verification.ts';
 import { forwardingErrorRoutes } from '../optimized-ir/errors.ts';
@@ -78,8 +79,8 @@ export function lowerConcreteProgram(
     provided?: RepresentationAnalysis,
     hostOperations: HostOperationSet = new Set(),
 ): ConcreteProgram {
-    const semantic = freezeTree(structuredClone(input));
-    const analysis = freezeTree(structuredClone(provided ?? inferRepresentations(semantic)));
+    const semantic = detachInterned(input);
+    const analysis = detachInterned(provided ?? inferRepresentations(semantic));
     if (verifyIR) verifyRepresentations(semantic, analysis);
     const table = new ConcreteLayoutTable(semantic.target, analysis.layoutDefinitions, 512, (t) =>
             typeLayout(typeGroup(typeKey(t))),

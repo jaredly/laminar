@@ -4,6 +4,7 @@
  * pass it, and `#name` and `inject` become reads and constructions of such records. The result
  * is ordinary IR, with records, so no later stage knows about dependencies.
  */
+import { oncePerType } from '../core/intern.ts';
 import { semanticRecord, type SemanticFlow, type SemanticType } from '../frontend/elaborated.ts';
 import { BackendDiagnostic } from '../backend/target.ts';
 import {
@@ -94,12 +95,19 @@ function lowerType(t: SemanticType): SemanticType {
 
 /** Every type in a structure, whatever holds it. */
 function lowerTypes<T>(value: T): T {
-    if (Array.isArray(value)) return value.map(lowerTypes) as T;
-    if (!value || typeof value !== 'object') return value;
-    const node = value as Record<string, unknown>;
-    if (['variable', 'con', 'tuple', 'record', 'needs', 'fn'].includes(String(node.tag)))
-        return lowerType(value as unknown as SemanticType) as T;
-    return Object.fromEntries(Object.entries(node).map(([k, v]) => [k, lowerTypes(v)])) as T;
+    const visit = (child: unknown): unknown =>
+        Array.isArray(child)
+            ? child.map(visit)
+            : child && typeof child === 'object'
+              ? lower(child)
+              : child;
+    const lower = oncePerType((child) => {
+        const node = child as Record<string, unknown>;
+        return ['variable', 'con', 'tuple', 'record', 'needs', 'fn'].includes(String(node.tag))
+            ? lowerType(child as SemanticType)
+            : Object.fromEntries(Object.entries(node).map(([k, v]) => [k, visit(v)]));
+    });
+    return visit(value) as T;
 }
 
 /** Import signatures as the lowered program uses them: constructors may state needs. */

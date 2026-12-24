@@ -8,6 +8,7 @@
  * unions can share a label. Its layout field, and anything printed, is the label alone.
  */
 import type { SemanticType } from '../core/semantic.ts';
+import { oncePerType } from '../core/intern.ts';
 import { BackendDiagnostic } from '../core/errors.ts';
 import { lowerImportNeeds } from '../specialize/lower-needs.ts';
 import { mapSemantic, typeKey } from '../typed-ir/typed-ir.ts';
@@ -129,12 +130,14 @@ export class UnionEraser {
     /** Every union within `value`, a type or something holding types, as a nominal one. */
     types<T>(value: T): T {
         if (Array.isArray(value)) return value.map((v) => this.types(v)) as T;
-        if (!value || typeof value !== 'object') return value;
+        return value && typeof value === 'object' ? (this.once(value) as T) : value;
+    }
+    private readonly once = oncePerType((value) => {
         const node = value as Record<string, unknown>;
         // A row parameter on its own is the union it will be filled in with.
         if (node.tag === 'union') {
             const row = node.row as SemanticType;
-            return (row.tag === 'variable' ? row : this.union(row)) as T;
+            return row.tag === 'variable' ? row : this.union(row);
         }
         // What a function throws is a union too, laid out as any other.
         const thrown = node.tag === 'fn' ? (node.throws as SemanticType | undefined) : undefined;
@@ -144,7 +147,7 @@ export class UnionEraser {
             return {
                 ...(this.types(fn as Record<string, unknown>) as object),
                 ...(erased.tag === 'con' ? { throws: erased } : {}),
-            } as T;
+            };
         }
         const entries = Object.fromEntries(
             Object.entries(node).map(([k, v]) => [k, k === 'runtimeAuthority' ? v : this.types(v)]),
@@ -165,8 +168,8 @@ export class UnionEraser {
                     : this.types(a);
             });
         if (rows && Array.isArray(node.quantified)) delete entries.rows;
-        return entries as T;
-    }
+        return entries;
+    });
     private union(row: SemanticType): SemanticType {
         if (row.tag !== 'record' || row.rest) return fail('A union is still open');
         const cases = row.fields.map((f) => {

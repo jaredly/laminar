@@ -1,6 +1,6 @@
 import type { IRScheme } from '../core/ir-scheme.ts';
 import type { WordType } from '../scalars.ts';
-import { keyOnce } from '../core/intern.ts';
+import { keyOnce, oncePerType } from '../core/intern.ts';
 import { lensFits } from '../core/semantic.ts';
 import {
     semanticRecord,
@@ -761,9 +761,16 @@ export const valueKey = (type: SemanticFlow): string =>
  * beside its output; specialization itself erases only after substituting rows.
  */
 export function eraseRecords<T>(value: T): T {
-    if (Array.isArray(value)) return value.map(eraseRecords) as T;
-    if (!value || typeof value !== 'object') return value;
-    const node = value as Record<string, unknown>;
+    const visit = (child: unknown): unknown =>
+        Array.isArray(child)
+            ? child.map(visit)
+            : child && typeof child === 'object'
+              ? erase(child)
+              : child;
+    const erase = oncePerType((node) => eraseRecord(node as Record<string, unknown>, visit));
+    return visit(value) as T;
+}
+function eraseRecord(node: Record<string, unknown>, erase: (value: unknown) => unknown): unknown {
     // A union's row keeps its labels; only what its cases hold is erased.
     const row = node.tag === 'union' ? (node.row as Record<string, unknown>) : undefined;
     if (row?.tag === 'record')
@@ -773,18 +780,18 @@ export function eraseRecords<T>(value: T): T {
                 ...row,
                 fields: (row.fields as { name: string; type: unknown }[]).map((f) => ({
                     name: f.name,
-                    type: eraseRecords(f.type),
+                    type: erase(f.type),
                 })),
             },
-        } as T;
+        };
     if (node.tag === 'record' && Array.isArray(node.fields) && !node.rest)
         return {
             tag: 'tuple',
-            items: (node.fields as { type: unknown }[]).map((f) => eraseRecords(f.type)),
-        } as T;
+            items: (node.fields as { type: unknown }[]).map((f) => erase(f.type)),
+        };
     return Object.fromEntries(
-        Object.entries(node).map(([k, v]) => [k, k === 'runtimeAuthority' ? v : eraseRecords(v)]),
-    ) as T;
+        Object.entries(node).map(([k, v]) => [k, k === 'runtimeAuthority' ? v : erase(v)]),
+    );
 }
 
 /** First source use of a definition, for backend-wide import availability diagnostics. */

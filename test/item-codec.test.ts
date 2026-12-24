@@ -14,6 +14,8 @@ import {
     ItemCodecError,
     type CheckedItem,
 } from '../src/cache/item-codec.ts';
+import { internType, isInterned } from '../src/core/intern.ts';
+import type { SemanticType } from '../src/core/semantic.ts';
 import { isElaboration } from '../src/frontend/elaborated.ts';
 
 /** The first example that checks; the generator is lazy, so no other is checked. */
@@ -73,6 +75,28 @@ describe('value codec', () => {
         expect(Object.getPrototypeOf(back[5])).toBe(Object.prototype);
     });
 
+    it('writes an interned type once and reads it back as the same object', () => {
+        const int = (): SemanticType => ({ tag: 'con', name: 'Int', args: [] });
+        const pair = (): SemanticType => ({
+            tag: 'fn',
+            args: [{ tag: 'plain', value: int(), mode: 'shared' }],
+            result: { tag: 'flow', read: int(), write: int(), lensMode: 'read' },
+            effects: { id: 'e', names: ['io'], includes: [], limits: [{ names: ['a'], vars: [] }] },
+        });
+        const type = internType(pair());
+        if (type.tag !== 'fn') throw new Error('not a function');
+        const value = { all: [type, type], parts: [type.args[0], type.effects], own: pair() };
+        const text = encodeValue(value);
+        // Once in the table, and once more for the type that is not interned.
+        expect(text.split('"fn"').length - 1).toBe(2);
+        const back = roundTrip(value) as typeof value;
+        expect(same(back, value)).toBe(true);
+        for (const t of back.all) expect(t).toBe(type);
+        expect(back.parts[0]).toBe(type.args[0]);
+        expect(back.parts[1]).toBe(type.effects);
+        expect(isInterned(back.own)).toBe(false);
+    });
+
     it('refuses what it cannot reproduce', () => {
         class Point {
             x = 1;
@@ -93,12 +117,29 @@ describe('value codec', () => {
         const text = encodeValue({ a: 1 }, 'thing');
         expect(decodeValue(text, 'thing')).toEqual({ value: { a: 1 } });
         expect(decodeValue(text, 'other')).toBeUndefined();
-        const future = JSON.stringify([ITEM_CODEC_VERSION + 1, 'thing', [], 1]);
+        const future = JSON.stringify([ITEM_CODEC_VERSION + 1, 'thing', [], [], 1]);
         expect(decodeValue(future, 'thing')).toBeUndefined();
         expect(() => decodeValue('{not json', 'thing')).toThrow(ItemCodecError);
         expect(() => decodeValue('[1]', 'thing')).toThrow(ItemCodecError);
-        const broken = JSON.stringify([ITEM_CODEC_VERSION, 'thing', [], [1, 7]]);
-        expect(() => decodeValue(broken, 'thing')).toThrow(ItemCodecError);
+        // Version 4 had no table of types.
+        expect(decodeValue(JSON.stringify([4, 'thing', [], 1]), 'thing')).toBeUndefined();
+        const damaged = (...rest: unknown[]) =>
+            JSON.stringify([ITEM_CODEC_VERSION, 'thing', ...rest]);
+        // No table, a shape and a type that no table has, and a type made of one that comes later.
+        for (const text of [
+            damaged([], 1),
+            damaged([], [], [1, 7]),
+            damaged([], [], [7, 0]),
+            damaged(
+                [['tag', 'items']],
+                [
+                    [1, 0, 'tuple', [0, [7, 1]]],
+                    [1, 0, 'tuple', [0]],
+                ],
+                [7, 0],
+            ),
+        ])
+            expect(() => decodeValue(text, 'thing')).toThrow(ItemCodecError);
     });
 });
 
