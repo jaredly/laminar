@@ -241,7 +241,7 @@ Target layout, in `src/backends/ts/lower/`:
 | `places.ts` | slots, paths, symbolic views and cleanup |
 | `instructions.ts`, `calls.ts`, `branches.ts` | one function per instruction |
 
-### Phase 8: everything outside a function body (simple)
+### Phase 8: everything outside a function body (simple) — complete
 
 - Move out `module.ts`, `exports.ts`, `hosted.ts` and `assemble.ts`. `emitOptimizedTs` becomes: prepare,
   lower definitions, lower exports, assemble.
