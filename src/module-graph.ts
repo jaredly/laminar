@@ -3,7 +3,7 @@
 // can share it without a cycle.
 import { declarationIdentity } from './frontend/identity.ts';
 import { CompileError } from './core/errors.ts';
-import { parseSource } from './parse.ts';
+import { parseSource, type Parse } from './parse.ts';
 import { indexDocComments, type DocIndex } from './frontend/doc-comments.ts';
 import { SourceRegistry, type SourceUnit } from './sources.ts';
 import { locate, type Diagnostic } from './diagnostics.ts';
@@ -126,6 +126,7 @@ export class MemoryModuleHost implements ModuleHost {
 export function loadModuleGraph(
     rootSource: SourceUnit,
     options: GraphOptions & Pick<CheckOptions, 'ints'> = {},
+    parse: Parse = parseSource,
 ) {
     const sources = new SourceRegistry([rootSource]);
     const diagnostics: Diagnostic[] = [];
@@ -206,7 +207,7 @@ export function loadModuleGraph(
                 incoming.item.loc,
             );
         // The schema library is one large `impl` item; give its parse more work than user code.
-        const parsed = parseSource(
+        const parsed = parse(
             source.text,
             source.id === schemaModuleId ? { grammarLimits: { maxSteps: 1_000_000 } } : {},
         );

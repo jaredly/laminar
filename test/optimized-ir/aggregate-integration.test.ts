@@ -1,3 +1,4 @@
+import { factsOf } from '@/src/optimized-ir/facts.ts';
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -72,7 +73,7 @@ test('final live output meets individual size ceilings and retains proof-linked 
         }
         expect(current.observations.focusCells).toBe(0);
         if (name !== 'errors') {
-            const arms = prepared.facts.instructions.flatMap((f) => f.focus ?? []);
+            const arms = factsOf(prepared).instructions.flatMap((f) => f.focus ?? []);
             expect(arms.some((a) => a.identityShaped)).toBe(true);
             expect(
                 arms.some(
@@ -92,10 +93,10 @@ test('final live output meets individual size ceilings and retains proof-linked 
                 );
             expect(current.observations.pendingEntries).toBe(name === 'bump' ? 1 : 2);
         } else {
-            expect(prepared.facts.instructions.some((f) => f.instruction.op === 'copy-read')).toBe(
-                true,
-            );
-            expect(prepared.facts.checked.edges.flatMap((e) => e.release)).toHaveLength(1);
+            expect(
+                factsOf(prepared).instructions.some((f) => f.instruction.op === 'copy-read'),
+            ).toBe(true);
+            expect(factsOf(prepared).checked.edges.flatMap((e) => e.release)).toHaveLength(1);
             expect(ts).not.toContain('rt.dispose(');
             expect(ts).toContain('type ParseError =');
             expect(ts).toContain('throw new LaminarThrow(');

@@ -19,6 +19,7 @@
  * Both compiler revisions compared by the plan must use the launcher saved in the results
  * directory; it is part of this helper's output.
  */
+import { factsOf } from '@/src/optimized-ir/facts.ts';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -161,7 +162,7 @@ function diagnose(optimized: OptimizedProgram, name: string) {
     const fn = unit?.functions[0];
     if (!unit || !fn) return { name, found: false as const };
     const valueTypes = collectValueTypes(program);
-    const facts = new Map(optimized.facts.instructions.map((f) => [f.instruction, f] as const));
+    const facts = new Map(factsOf(optimized).instructions.map((f) => [f.instruction, f] as const));
     const operations: string[] = [];
     const indexReads: {
         index: string;

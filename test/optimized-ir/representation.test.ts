@@ -1,3 +1,4 @@
+import { factsOf } from '@/src/optimized-ir/facts.ts';
 import { expect, test } from 'bun:test';
 import { checkSource, compileTs } from '../backend/checked-source.ts';
 import { buildTsPackage } from '@/src/backends/ts/build.ts';
@@ -96,7 +97,7 @@ test('typed storage permissions reject type changes, projections, retained alias
         'fn duplicate(mut x) {(dup(~x),x)}\nduplicate(4)',
     ]) {
         const optimized = prepareProgram(checkSource(source));
-        expect(optimized.facts.storage.flatMap((s) => s.releaseTypedPlaces)).toHaveLength(0);
+        expect(factsOf(optimized).storage.flatMap((s) => s.releaseTypedPlaces)).toHaveLength(0);
         verifyOptimizedProgram(optimized);
     }
     const lowered = lowerTs(checkSource(witnesses[1]!.source), { debug: true }).code;
@@ -107,14 +108,10 @@ test('typed storage permissions reject type changes, projections, retained alias
 
 test('typed scalar materialization and completion permissions remain bound to the body', () => {
     const optimized = prepareProgram(checkSource(witnesses[1]!.source));
-    const call = optimized.facts.instructions.find((f) => f.instruction.op === 'call')!.call!;
+    const call = factsOf(optimized).instructions.find((f) => f.instruction.op === 'call')!.call!;
     expect(call.materialization).toEqual(['scalar-identity']);
     expect(call.normal).toBe('empty');
     expect(call.checkedThrow.arguments).toBe('empty');
-    const stale = structuredClone(optimized);
-    const storage = stale.facts.storage.find((s) => s.releaseTypedPlaces.length)!;
-    (storage.releaseTypedPlaces[0] as { place: string }).place = 'foreign';
-    expect(() => verifyOptimizedProgram(stale)).toThrow('storage permissions');
 });
 
 test('shared target fusion preserves snapshots, once-evaluation and generator barriers', () => {

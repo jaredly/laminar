@@ -57,6 +57,7 @@ import { erasedCases } from '../lowering/erase-unions.ts';
 import { runtimeImportErrors } from '../runtime-imports.ts';
 import { isHostService } from '../host-services.ts';
 import { runtimeErrors } from '../runtime-errors.ts';
+import type { VerifiedUnits } from './verified-units.ts';
 
 type Revisions = Map<string, number>;
 type Slot = {
@@ -141,8 +142,14 @@ export type PositionObserver = (
     positions: number[],
 ) => void;
 
-/** Independent typed-IR validation: does not inspect source ASTs, inference state, or evaluator values. */
-export function verifyTypedProgram(program: TypedProgram, observe?: PositionObserver): void {
+/**
+ * Independent typed-IR validation: does not inspect source ASTs, inference state, or evaluator values.
+ * With `verified`, a unit that was already verified against the same surroundings is not again.
+ */
+export function verifyTypedProgram(
+    program: TypedProgram,
+    { observe, verified }: { observe?: PositionObserver; verified?: VerifiedUnits } = {},
+): void {
     try {
         verifyRuntimeAuthority(program);
     } catch (error) {
@@ -753,8 +760,41 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
             defined.set(u.definition, u);
         }
     }
-    const recursive = recursionGroups(defined);
-    program.units.forEach(verifyUnit);
+    const recursive = recursionGroups(defined, verified);
+    /** The body type a use in `u` of a definition of its own recursion group goes by. */
+    const groupType = (u: IRUnit, definition: string): SemanticType | undefined =>
+        u.definition && recursive.get(u.definition)?.has(definition)
+            ? bodyType(defined.get(definition)!)
+            : undefined;
+    /** The other definitions that the unit being verified has used. */
+    let uses = new Set<string>();
+    if (!verified) program.units.forEach(verifyUnit);
+    else {
+        // What `verifyUnit` reads of the program, but for the definitions `instantiate` looks up.
+        const context = JSON.stringify([
+            program.phase,
+            program.effectsErased ?? false,
+            program.imports,
+            program.nominalTypes ?? null,
+            program.runtimeAuthority ?? null,
+        ]);
+        const signatures = new Map<string, string>();
+        const read = (u: IRUnit, definition: string): string => {
+            let signature = signatures.get(definition);
+            if (signature === undefined) {
+                signature = JSON.stringify(definitions.get(definition)) ?? '';
+                signatures.set(definition, signature);
+            }
+            const type = groupType(u, definition);
+            return type ? `${signature}\n${JSON.stringify(type)}` : signature;
+        };
+        for (const u of program.units) {
+            if (verified.holds(u, context, (definition) => read(u, definition))) continue;
+            uses = new Set();
+            verifyUnit(u);
+            verified.remember(u, context, new Map([...uses].map((name) => [name, read(u, name)])));
+        }
+    }
     function verifyUnit(u: IRUnit): void {
         checksEffects = checksOwnership && !program.effectsErased && !u.methodsResolved;
         const origins = new Set(u.origins.map((n) => n.id));
@@ -1354,6 +1394,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                 eq(c.type, i.type);
                 return c.type;
             }
+            uses.add(i.definition);
             const scheme =
                 definitions.get(i.definition) ?? fail(`Unknown definition ${i.definition}`);
             const args = new Map(i.arguments.map((a) => [a.parameter, a.type]));
@@ -1395,10 +1436,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
             // A signature may publish an owned result as shared. A use within a recursion
             // group has the type the body has, which that definition's own verification
             // holds to its signature. Arguments, bounds and rows are the signature's.
-            const body =
-                u.definition && recursive.get(u.definition)?.has(i.definition)
-                    ? bodyType(defined.get(i.definition)!)
-                    : undefined;
+            const body = groupType(u, i.definition);
             const type = mapSemantic(body ?? scheme.type, (id) => args.get(id));
             eq(type, i.type);
             // A use supplies the methods as it does its arguments, so what they perform is held
@@ -2737,22 +2775,15 @@ function bodyType(u: IRUnit): SemanticType | undefined {
  */
 function recursionGroups(
     defined: ReadonlyMap<string, IRUnit>,
+    verified?: VerifiedUnits,
 ): ReadonlyMap<string, ReadonlySet<string>> {
     const names = [...defined.keys()];
     const index = new Map(names.map((name, i) => [name, i]));
-    const edges = [...defined.values()].map((u) => {
-        const found = new Set<number>();
-        const visit = (value: unknown): void => {
-            if (!value || typeof value !== 'object') return;
-            if ('definition' in value && 'arguments' in value) {
-                const to = index.get(value.definition as string);
-                if (to !== undefined) found.add(to);
-            }
-            Object.values(value).forEach(visit);
-        };
-        visit([u.entry, u.functions]);
-        return [...found];
-    });
+    const edges = [...defined.values()].map((u) =>
+        [...(verified?.references(u, referencesOf) ?? referencesOf(u))].flatMap(
+            (name) => index.get(name) ?? [],
+        ),
+    );
     const groups = new Map<string, ReadonlySet<string>>();
     for (const members of stronglyConnected(names.length, (i) => edges[i]!)) {
         if (members.length === 1 && !edges[members[0]!]!.includes(members[0]!)) continue;
@@ -2760,4 +2791,16 @@ function recursionGroups(
         for (const name of group) groups.set(name, group);
     }
     return groups;
+}
+
+/** The definitions that the code of a unit names. */
+function referencesOf(u: IRUnit): ReadonlySet<string> {
+    const found = new Set<string>();
+    const visit = (value: unknown): void => {
+        if (!value || typeof value !== 'object') return;
+        if ('definition' in value && 'arguments' in value) found.add(value.definition as string);
+        Object.values(value).forEach(visit);
+    };
+    visit([u.entry, u.functions]);
+    return found;
 }

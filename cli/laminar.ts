@@ -489,27 +489,31 @@ async function main(argv: string[]): Promise<number> {
             args.published ||
             args.exports.length > 0 ||
             typeIdentifier.test(basename(canonical, '.lm'));
-        const compilerPlatform =
+        const localPlatform =
             args.platform !== undefined && args.platform !== 'laminar:default'
                 ? localPlatformSelection(args.platform)
-                : defaultPlatformSelection();
-        const bundled = usesDefaultPlatform(source, !standalone && args.platform === undefined);
-        const platformApp = bundled || isPlatformApplication(source);
+                : undefined;
+        const session = args.noCache ? undefined : sessionOf(itemCacheForCommand());
+        const bundled = usesDefaultPlatform(
+            source,
+            !standalone && args.platform === undefined,
+            session?.parse,
+        );
+        const platformApp = bundled || isPlatformApplication(source, session?.parse);
         if (args.adapter && !platformApp)
             throw new CompileError('usage', 'usage', '--adapter needs a platform application');
         // `check` is strict; the commands that execute or emit defer unless told otherwise.
         const typeErrors = args.command === 'check' ? 'strict' : (args.typeErrors ?? 'defer');
         /** Deferred errors stay errors to whoever reads them, though the command goes on. */
         const onTypeErrors = (errors: CompileError) => console.error(report(errors, file, argv));
-        const programOptions = {
+        const hostOptions = {
             typeErrors,
             onTypeErrors,
             pure: args.pure,
             source: { id: canonical, path: resolve(file) },
             host: createFilesystemModuleHost(),
             sourceRoot: args.sourceRoot,
-            session: args.noCache ? undefined : sessionOf(itemCacheForCommand()),
-            platform: compilerPlatform,
+            session,
         };
         async function runPlatformCommand(): Promise<number> {
             const target = args.command === 'test' && !bundled ? 'native' : args.target;
@@ -600,7 +604,7 @@ async function main(argv: string[]): Promise<number> {
                 pure: args.pure,
                 optimize: args.optimize,
                 onTypeErrors,
-                session: programOptions.session,
+                session,
             };
             // A lockfile beside the application mounts the locked packages (cli/distribution):
             // the installed tree is re-verified against the lock before anything is checked.
@@ -763,6 +767,11 @@ async function main(argv: string[]): Promise<number> {
                 'usage',
                 `--target ${args.target} needs a platform application`,
             );
+        // Building the default selection checks a program, and an application never uses it.
+        const programOptions = {
+            ...hostOptions,
+            platform: localPlatform ?? defaultPlatformSelection(),
+        };
         if (args.command === 'check') {
             checkSource(source, { ...programOptions, published: args.published });
             console.log(`${file}: ok`);
@@ -854,7 +863,7 @@ async function main(argv: string[]): Promise<number> {
                 const lowered = lowerTs(program, {
                     runtimeExports: names.union(nums),
                     ints: args.ints,
-                    optimizationMemo: programOptions.session?.optimization,
+                    optimizationMemo: session?.optimization,
                 });
                 const code =
                     `import {${[...names].join(', ')}} from '${join(args.runtime, 'runtime.ts')}';\n` +
@@ -866,7 +875,7 @@ async function main(argv: string[]): Promise<number> {
             }
             const compiled = compileTs(program, {
                 ints: args.ints,
-                optimizationMemo: programOptions.session?.optimization,
+                optimizationMemo: session?.optimization,
             });
             if (args.command === 'emit') {
                 const code = await refmtTS(compiled.code);

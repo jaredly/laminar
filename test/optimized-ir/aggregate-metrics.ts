@@ -1,3 +1,4 @@
+import { factsOf } from '@/src/optimized-ir/facts.ts';
 import { programMetrics } from './fixtures.ts';
 import { prepareProgram } from '@/src/optimized-ir/optimize.ts';
 import { walkProgram } from '@/src/optimized-ir/walk.ts';
@@ -80,22 +81,25 @@ export function aggregateIrMetrics(program: TypedProgram, optimize: boolean) {
         ops,
         focusArms,
         unwindSteps,
-        checkedEdges: prepared.facts.checked.edges.length,
-        checkedCleanupSteps: prepared.facts.checked.edges.reduce((n, e) => n + e.cleanup.length, 0),
-        effectiveReleaseCleanupSteps: prepared.facts.checked.edges.reduce(
+        checkedEdges: factsOf(prepared).checked.edges.length,
+        checkedCleanupSteps: factsOf(prepared).checked.edges.reduce(
+            (n, e) => n + e.cleanup.length,
+            0,
+        ),
+        effectiveReleaseCleanupSteps: factsOf(prepared).checked.edges.reduce(
             (n, e) => n + (optimize ? e.release.length : e.cleanup.length),
             0,
         ),
-        forwardingHandlerCases: prepared.facts.checked.handlers.reduce(
+        forwardingHandlerCases: factsOf(prepared).checked.handlers.reduce(
             (n, h) => n + h.forwarding.length,
             0,
         ),
-        openCheckedEdges: prepared.facts.checked.edges.filter((e) => e.possible.open).length,
-        completionObligations: prepared.facts.instructions.reduce(
+        openCheckedEdges: factsOf(prepared).checked.edges.filter((e) => e.possible.open).length,
+        completionObligations: factsOf(prepared).instructions.reduce(
             (n, f) => n + (Array.isArray(f.completion) ? f.completion.length : 0),
             0,
         ),
-        unknownCompletions: prepared.facts.instructions.filter((f) => f.completion === 'unknown')
+        unknownCompletions: factsOf(prepared).instructions.filter((f) => f.completion === 'unknown')
             .length,
     };
 }

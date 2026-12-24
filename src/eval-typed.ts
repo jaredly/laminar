@@ -135,6 +135,11 @@ type Lens = {
     project(path: Step[]): Lens;
     /** It is only read, and may be of a shared value: replacing what it focuses is an error. */
     readOnly?: true;
+    /**
+     * The lens this one only forwards to, with nothing of its own to end. A reference to this
+     * one refers to that instead, so passing a lens on in a loop does not build a chain.
+     */
+    forwards?: Lens;
 };
 export type Argument = Data | Lens;
 /**
@@ -657,15 +662,18 @@ function* runTypedProgram(
         );
     };
     const reference = (f: Frame, r: SlotRef): Lens => {
-        const base = f.places.get(r.place) ?? error(`Unknown or retired place ${r.place}`);
+        const place = f.places.get(r.place) ?? error(`Unknown or retired place ${r.place}`);
+        const base = place.forwards ?? place;
         // References into a borrowed parameter do not own the caller's cleanup continuation.
-        return readingLike(
+        const whole = readingLike(
             view(
                 () => base.peek(),
                 (v) => base.replace(v),
-            ).project(r.path),
+            ),
             base,
         );
+        whole.forwards = base;
+        return whole.project(r.path);
     };
     const move = (v: Lens): Data => {
         const old = owned(v.peek());

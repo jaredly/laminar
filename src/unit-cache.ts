@@ -20,7 +20,7 @@
 //   the unit's own instances, and what a native name means (`nativeSemantics`, a table of the
 //   compiler). So an optimized unit is a function of the lowered unit's content and of the
 //   optimizer's version, and its key is made of those. It does not depend on other units' bodies
-//   or interfaces. Whole-program facts (`indexProgram`: use counts, checked-error and storage
+//   or interfaces. Whole-program facts (`factsOf`: use counts, checked-error and storage
 //   permissions, completion summaries) do read across units, so they are rebuilt for every
 //   program from the optimized units and never cached.
 //
