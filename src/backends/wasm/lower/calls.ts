@@ -1,7 +1,7 @@
 import type { ConcreteInstruction } from '@/src/concrete-ir/concrete-ir.ts';
 import { load } from '../runtime.ts';
 import { call, f64, i32, i64, iff, ins, set, type Instruction as I } from '../syntax.ts';
-import { layout, raise, scalarKind, scalarType, table, unit, unsupported } from './module.ts';
+import { layout, raise, scalarKind, scalarType, tableIndex, unit, unsupported } from './module.ts';
 import { resolveRawNative, type RawNativeCall } from './natives.ts';
 import { lowerDirectCall } from './direct.ts';
 import { emitFailure, failureEdge, finishAll } from './failure.ts';
@@ -98,7 +98,7 @@ function lowerNativeInstruction(f: FunctionState, i: NativeInstruction): Lowered
             b.materializeScalar(
                 values[index]!,
                 raw.types[index]!,
-                table(low, disposer(low, argLayouts[index]!)),
+                tableIndex(low, disposer(low, argLayouts[index]!)),
             ),
         checked: (condition, error, payload) => {
             const failure = b.into(() => {

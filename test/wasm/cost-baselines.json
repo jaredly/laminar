@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "normal": {
     "verification": false,
     "smallCases": [
@@ -18,22 +18,22 @@
           "output": ""
         },
         "binary": {
-          "binaryBytes": 3992,
-          "codeSectionBytes": 2921,
-          "customSectionBytes": 535,
-          "totalBodyBytes": 2879,
+          "binaryBytes": 3286,
+          "codeSectionBytes": 2424,
+          "customSectionBytes": 351,
+          "totalBodyBytes": 2400,
           "bodies": {
             "generated": {
               "functions": 2,
-              "bytes": 771
+              "bytes": 740
             },
             "constantBuild": {
               "functions": 0,
               "bytes": 0
             },
             "wrapper": {
-              "functions": 16,
-              "bytes": 234
+              "functions": 2,
+              "bytes": 16
             },
             "printer": {
               "functions": 3,
@@ -48,8 +48,8 @@
               "bytes": 0
             },
             "disposer": {
-              "functions": 5,
-              "bytes": 105
+              "functions": 4,
+              "bytes": 101
             },
             "equality": {
               "functions": 0,
@@ -63,9 +63,13 @@
               "functions": 0,
               "bytes": 0
             },
+            "failure": {
+              "functions": 0,
+              "bytes": 0
+            },
             "runtime": {
-              "functions": 7,
-              "bytes": 907
+              "functions": 5,
+              "bytes": 681
             },
             "entry": {
               "functions": 1,
@@ -75,10 +79,48 @@
               "functions": 0,
               "bytes": 0
             }
-          }
+          },
+          "helpers": {
+            "functions": 9,
+            "bytes": 930
+          },
+          "largestBodies": [
+            {
+              "name": "print0",
+              "bytes": 535
+            },
+            {
+              "name": "code1",
+              "bytes": 428
+            },
+            {
+              "name": "code0",
+              "bytes": 312
+            },
+            {
+              "name": "print1",
+              "bytes": 269
+            },
+            {
+              "name": "lens_set",
+              "bytes": 242
+            },
+            {
+              "name": "lens_get",
+              "bytes": 223
+            },
+            {
+              "name": "allocate",
+              "bytes": 126
+            },
+            {
+              "name": "drop_value",
+              "bytes": 54
+            }
+          ]
         },
-        "binaryHash": "37b782869af65edc4a76c0661d34ca54bf90e1903683af5f0688ea1b3994e961",
-        "binaryBytes": 3992,
+        "binaryHash": "147ed1600c49031886ea11689f41a1c60ea1030547f4049fc9350947bdf8b0b3",
+        "binaryBytes": 3286,
         "valid": true,
         "countedMatchesOrdinary": true,
         "counters": {
@@ -154,8 +196,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 62.901667,
-          "runMs": 0.8629169999999959
+          "compileMs": 62.423875,
+          "runMs": 0.8318330000000032
         },
         "iterations": 0,
         "dataSize": null,
@@ -176,22 +218,22 @@
           "output": ""
         },
         "binary": {
-          "binaryBytes": 3992,
-          "codeSectionBytes": 2921,
-          "customSectionBytes": 535,
-          "totalBodyBytes": 2879,
+          "binaryBytes": 3286,
+          "codeSectionBytes": 2424,
+          "customSectionBytes": 351,
+          "totalBodyBytes": 2400,
           "bodies": {
             "generated": {
               "functions": 2,
-              "bytes": 771
+              "bytes": 740
             },
             "constantBuild": {
               "functions": 0,
               "bytes": 0
             },
             "wrapper": {
-              "functions": 16,
-              "bytes": 234
+              "functions": 2,
+              "bytes": 16
             },
             "printer": {
               "functions": 3,
@@ -206,8 +248,8 @@
               "bytes": 0
             },
             "disposer": {
-              "functions": 5,
-              "bytes": 105
+              "functions": 4,
+              "bytes": 101
             },
             "equality": {
               "functions": 0,
@@ -221,9 +263,13 @@
               "functions": 0,
               "bytes": 0
             },
+            "failure": {
+              "functions": 0,
+              "bytes": 0
+            },
             "runtime": {
-              "functions": 7,
-              "bytes": 907
+              "functions": 5,
+              "bytes": 681
             },
             "entry": {
               "functions": 1,
@@ -233,10 +279,48 @@
               "functions": 0,
               "bytes": 0
             }
-          }
+          },
+          "helpers": {
+            "functions": 9,
+            "bytes": 930
+          },
+          "largestBodies": [
+            {
+              "name": "print0",
+              "bytes": 535
+            },
+            {
+              "name": "code1",
+              "bytes": 428
+            },
+            {
+              "name": "code0",
+              "bytes": 312
+            },
+            {
+              "name": "print1",
+              "bytes": 269
+            },
+            {
+              "name": "lens_set",
+              "bytes": 242
+            },
+            {
+              "name": "lens_get",
+              "bytes": 223
+            },
+            {
+              "name": "allocate",
+              "bytes": 126
+            },
+            {
+              "name": "drop_value",
+              "bytes": 54
+            }
+          ]
         },
-        "binaryHash": "283f66effd8b0d1d050637826fb7ecd0e218790d9d51f3edf8be5fe20fb0123a",
-        "binaryBytes": 3992,
+        "binaryHash": "f3c24fabfb1e41cd6d139b497fa9234936a27213a738b511efa40e5ae13bc1b5",
+        "binaryBytes": 3286,
         "valid": true,
         "countedMatchesOrdinary": true,
         "counters": {
@@ -312,8 +396,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 16.556915999999987,
-          "runMs": 0.3262500000000159
+          "compileMs": 16.857,
+          "runMs": 0.3777499999999918
         },
         "iterations": 1,
         "dataSize": null,
@@ -334,22 +418,22 @@
           "output": ""
         },
         "binary": {
-          "binaryBytes": 3992,
-          "codeSectionBytes": 2921,
-          "customSectionBytes": 535,
-          "totalBodyBytes": 2879,
+          "binaryBytes": 3286,
+          "codeSectionBytes": 2424,
+          "customSectionBytes": 351,
+          "totalBodyBytes": 2400,
           "bodies": {
             "generated": {
               "functions": 2,
-              "bytes": 771
+              "bytes": 740
             },
             "constantBuild": {
               "functions": 0,
               "bytes": 0
             },
             "wrapper": {
-              "functions": 16,
-              "bytes": 234
+              "functions": 2,
+              "bytes": 16
             },
             "printer": {
               "functions": 3,
@@ -364,8 +448,8 @@
               "bytes": 0
             },
             "disposer": {
-              "functions": 5,
-              "bytes": 105
+              "functions": 4,
+              "bytes": 101
             },
             "equality": {
               "functions": 0,
@@ -379,9 +463,13 @@
               "functions": 0,
               "bytes": 0
             },
+            "failure": {
+              "functions": 0,
+              "bytes": 0
+            },
             "runtime": {
-              "functions": 7,
-              "bytes": 907
+              "functions": 5,
+              "bytes": 681
             },
             "entry": {
               "functions": 1,
@@ -391,10 +479,48 @@
               "functions": 0,
               "bytes": 0
             }
-          }
+          },
+          "helpers": {
+            "functions": 9,
+            "bytes": 930
+          },
+          "largestBodies": [
+            {
+              "name": "print0",
+              "bytes": 535
+            },
+            {
+              "name": "code1",
+              "bytes": 428
+            },
+            {
+              "name": "code0",
+              "bytes": 312
+            },
+            {
+              "name": "print1",
+              "bytes": 269
+            },
+            {
+              "name": "lens_set",
+              "bytes": 242
+            },
+            {
+              "name": "lens_get",
+              "bytes": 223
+            },
+            {
+              "name": "allocate",
+              "bytes": 126
+            },
+            {
+              "name": "drop_value",
+              "bytes": 54
+            }
+          ]
         },
-        "binaryHash": "00a7d9dc70dd70b16790c8587d6670eb7967b89d405bf6b45cbf0fe9bd4a908b",
-        "binaryBytes": 3992,
+        "binaryHash": "42f22ab30faa2f6e5932f09729b4055216aa0f0df66feb8008b2905768d8063a",
+        "binaryBytes": 3286,
         "valid": true,
         "countedMatchesOrdinary": true,
         "counters": {
@@ -470,8 +596,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 12.504707999999994,
-          "runMs": 0.33525000000000205
+          "compileMs": 14.952958999999993,
+          "runMs": 0.379415999999992
         },
         "iterations": 8,
         "dataSize": null,
@@ -492,22 +618,22 @@
           "output": ""
         },
         "binary": {
-          "binaryBytes": 3993,
-          "codeSectionBytes": 2922,
-          "customSectionBytes": 535,
-          "totalBodyBytes": 2880,
+          "binaryBytes": 3287,
+          "codeSectionBytes": 2425,
+          "customSectionBytes": 351,
+          "totalBodyBytes": 2401,
           "bodies": {
             "generated": {
               "functions": 2,
-              "bytes": 772
+              "bytes": 741
             },
             "constantBuild": {
               "functions": 0,
               "bytes": 0
             },
             "wrapper": {
-              "functions": 16,
-              "bytes": 234
+              "functions": 2,
+              "bytes": 16
             },
             "printer": {
               "functions": 3,
@@ -522,8 +648,8 @@
               "bytes": 0
             },
             "disposer": {
-              "functions": 5,
-              "bytes": 105
+              "functions": 4,
+              "bytes": 101
             },
             "equality": {
               "functions": 0,
@@ -537,9 +663,13 @@
               "functions": 0,
               "bytes": 0
             },
+            "failure": {
+              "functions": 0,
+              "bytes": 0
+            },
             "runtime": {
-              "functions": 7,
-              "bytes": 907
+              "functions": 5,
+              "bytes": 681
             },
             "entry": {
               "functions": 1,
@@ -549,10 +679,48 @@
               "functions": 0,
               "bytes": 0
             }
-          }
+          },
+          "helpers": {
+            "functions": 9,
+            "bytes": 930
+          },
+          "largestBodies": [
+            {
+              "name": "print0",
+              "bytes": 535
+            },
+            {
+              "name": "code1",
+              "bytes": 429
+            },
+            {
+              "name": "code0",
+              "bytes": 312
+            },
+            {
+              "name": "print1",
+              "bytes": 269
+            },
+            {
+              "name": "lens_set",
+              "bytes": 242
+            },
+            {
+              "name": "lens_get",
+              "bytes": 223
+            },
+            {
+              "name": "allocate",
+              "bytes": 126
+            },
+            {
+              "name": "drop_value",
+              "bytes": 54
+            }
+          ]
         },
-        "binaryHash": "a81ba4cfc75e215215836b6e71168cae51d40a34d7b499aaf175c89c65faf679",
-        "binaryBytes": 3993,
+        "binaryHash": "51ec4f70500b56268496d745777f600d51fbe174baa6181f768ea5909e81e00a",
+        "binaryBytes": 3287,
         "valid": true,
         "countedMatchesOrdinary": true,
         "counters": {
@@ -628,8 +796,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 14.319083000000006,
-          "runMs": 0.4412499999999966
+          "compileMs": 15.807791000000009,
+          "runMs": 0.314707999999996
         },
         "iterations": 64,
         "dataSize": null,
@@ -662,22 +830,22 @@
           "output": ""
         },
         "binary": {
-          "binaryBytes": 7535,
-          "codeSectionBytes": 6225,
-          "customSectionBytes": 739,
-          "totalBodyBytes": 6161,
+          "binaryBytes": 6176,
+          "codeSectionBytes": 5195,
+          "customSectionBytes": 441,
+          "totalBodyBytes": 5162,
           "bodies": {
             "generated": {
               "functions": 2,
-              "bytes": 3006
+              "bytes": 2906
             },
             "constantBuild": {
               "functions": 0,
               "bytes": 0
             },
             "wrapper": {
-              "functions": 29,
-              "bytes": 797
+              "functions": 7,
+              "bytes": 160
             },
             "printer": {
               "functions": 6,
@@ -688,12 +856,12 @@
               "bytes": 0
             },
             "clone": {
-              "functions": 1,
-              "bytes": 4
+              "functions": 0,
+              "bytes": 0
             },
             "disposer": {
-              "functions": 8,
-              "bytes": 178
+              "functions": 5,
+              "bytes": 146
             },
             "equality": {
               "functions": 0,
@@ -707,9 +875,13 @@
               "functions": 0,
               "bytes": 0
             },
+            "failure": {
+              "functions": 0,
+              "bytes": 0
+            },
             "runtime": {
-              "functions": 7,
-              "bytes": 907
+              "functions": 5,
+              "bytes": 681
             },
             "entry": {
               "functions": 1,
@@ -719,10 +891,48 @@
               "functions": 0,
               "bytes": 0
             }
-          }
+          },
+          "helpers": {
+            "functions": 18,
+            "bytes": 1526
+          },
+          "largestBodies": [
+            {
+              "name": "code1",
+              "bytes": 1628
+            },
+            {
+              "name": "code0",
+              "bytes": 1278
+            },
+            {
+              "name": "print1",
+              "bytes": 548
+            },
+            {
+              "name": "print0",
+              "bytes": 535
+            },
+            {
+              "name": "lens_set",
+              "bytes": 242
+            },
+            {
+              "name": "lens_get",
+              "bytes": 223
+            },
+            {
+              "name": "allocate",
+              "bytes": 126
+            },
+            {
+              "name": "wrapper14",
+              "bytes": 104
+            }
+          ]
         },
-        "binaryHash": "6b0cf84bae244bfb45afbb77443b65f979a8d12e236e621b867b09da5022ca57",
-        "binaryBytes": 7535,
+        "binaryHash": "11cde4112ab83af260c45d2c5310dfa0ea7e2e7b7e401993f9281ec81129aca9",
+        "binaryBytes": 6176,
         "valid": true,
         "countedMatchesOrdinary": true,
         "counters": {
@@ -798,8 +1008,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 35.755583,
-          "runMs": 0.3403329999999869
+          "compileMs": 49.37062499999999,
+          "runMs": 0.39662500000002865
         },
         "iterations": 0,
         "dataSize": 8,
@@ -832,22 +1042,22 @@
           "output": ""
         },
         "binary": {
-          "binaryBytes": 7535,
-          "codeSectionBytes": 6225,
-          "customSectionBytes": 739,
-          "totalBodyBytes": 6161,
+          "binaryBytes": 6176,
+          "codeSectionBytes": 5195,
+          "customSectionBytes": 441,
+          "totalBodyBytes": 5162,
           "bodies": {
             "generated": {
               "functions": 2,
-              "bytes": 3006
+              "bytes": 2906
             },
             "constantBuild": {
               "functions": 0,
               "bytes": 0
             },
             "wrapper": {
-              "functions": 29,
-              "bytes": 797
+              "functions": 7,
+              "bytes": 160
             },
             "printer": {
               "functions": 6,
@@ -858,12 +1068,12 @@
               "bytes": 0
             },
             "clone": {
-              "functions": 1,
-              "bytes": 4
+              "functions": 0,
+              "bytes": 0
             },
             "disposer": {
-              "functions": 8,
-              "bytes": 178
+              "functions": 5,
+              "bytes": 146
             },
             "equality": {
               "functions": 0,
@@ -877,9 +1087,13 @@
               "functions": 0,
               "bytes": 0
             },
+            "failure": {
+              "functions": 0,
+              "bytes": 0
+            },
             "runtime": {
-              "functions": 7,
-              "bytes": 907
+              "functions": 5,
+              "bytes": 681
             },
             "entry": {
               "functions": 1,
@@ -889,10 +1103,48 @@
               "functions": 0,
               "bytes": 0
             }
-          }
+          },
+          "helpers": {
+            "functions": 18,
+            "bytes": 1526
+          },
+          "largestBodies": [
+            {
+              "name": "code1",
+              "bytes": 1628
+            },
+            {
+              "name": "code0",
+              "bytes": 1278
+            },
+            {
+              "name": "print1",
+              "bytes": 548
+            },
+            {
+              "name": "print0",
+              "bytes": 535
+            },
+            {
+              "name": "lens_set",
+              "bytes": 242
+            },
+            {
+              "name": "lens_get",
+              "bytes": 223
+            },
+            {
+              "name": "allocate",
+              "bytes": 126
+            },
+            {
+              "name": "wrapper14",
+              "bytes": 104
+            }
+          ]
         },
-        "binaryHash": "b3537528e96cb14c41bec5a2cd39ec6b34d8f98ebd85805c4b3ecc99b9d23606",
-        "binaryBytes": 7535,
+        "binaryHash": "40a7c49573ae47e172eddbb4ce421e44eb2d3e238ac85797b069aac14bc31e41",
+        "binaryBytes": 6176,
         "valid": true,
         "countedMatchesOrdinary": true,
         "counters": {
@@ -968,8 +1220,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 31.66595799999999,
-          "runMs": 0.34049999999996317
+          "compileMs": 36.261874999999975,
+          "runMs": 0.32808399999998983
         },
         "iterations": 1,
         "dataSize": 8,
@@ -1002,22 +1254,22 @@
           "output": ""
         },
         "binary": {
-          "binaryBytes": 7535,
-          "codeSectionBytes": 6225,
-          "customSectionBytes": 739,
-          "totalBodyBytes": 6161,
+          "binaryBytes": 6176,
+          "codeSectionBytes": 5195,
+          "customSectionBytes": 441,
+          "totalBodyBytes": 5162,
           "bodies": {
             "generated": {
               "functions": 2,
-              "bytes": 3006
+              "bytes": 2906
             },
             "constantBuild": {
               "functions": 0,
               "bytes": 0
             },
             "wrapper": {
-              "functions": 29,
-              "bytes": 797
+              "functions": 7,
+              "bytes": 160
             },
             "printer": {
               "functions": 6,
@@ -1028,12 +1280,12 @@
               "bytes": 0
             },
             "clone": {
-              "functions": 1,
-              "bytes": 4
+              "functions": 0,
+              "bytes": 0
             },
             "disposer": {
-              "functions": 8,
-              "bytes": 178
+              "functions": 5,
+              "bytes": 146
             },
             "equality": {
               "functions": 0,
@@ -1047,9 +1299,13 @@
               "functions": 0,
               "bytes": 0
             },
+            "failure": {
+              "functions": 0,
+              "bytes": 0
+            },
             "runtime": {
-              "functions": 7,
-              "bytes": 907
+              "functions": 5,
+              "bytes": 681
             },
             "entry": {
               "functions": 1,
@@ -1059,10 +1315,48 @@
               "functions": 0,
               "bytes": 0
             }
-          }
+          },
+          "helpers": {
+            "functions": 18,
+            "bytes": 1526
+          },
+          "largestBodies": [
+            {
+              "name": "code1",
+              "bytes": 1628
+            },
+            {
+              "name": "code0",
+              "bytes": 1278
+            },
+            {
+              "name": "print1",
+              "bytes": 548
+            },
+            {
+              "name": "print0",
+              "bytes": 535
+            },
+            {
+              "name": "lens_set",
+              "bytes": 242
+            },
+            {
+              "name": "lens_get",
+              "bytes": 223
+            },
+            {
+              "name": "allocate",
+              "bytes": 126
+            },
+            {
+              "name": "wrapper14",
+              "bytes": 104
+            }
+          ]
         },
-        "binaryHash": "3dcdb4f4c4ddd553c0188c5f313a940a9db162d305fccc70306252f3a1f7b780",
-        "binaryBytes": 7535,
+        "binaryHash": "dd61ee953e1989ccd824349f9599cd7da1efaff5c98b7ba8dfa684dced8b760c",
+        "binaryBytes": 6176,
         "valid": true,
         "countedMatchesOrdinary": true,
         "counters": {
@@ -1138,8 +1432,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 26.885958000000016,
-          "runMs": 0.3488750000000209
+          "compileMs": 32.895375,
+          "runMs": 0.2957499999999982
         },
         "iterations": 8,
         "dataSize": 8,
@@ -1172,22 +1466,22 @@
           "output": ""
         },
         "binary": {
-          "binaryBytes": 7536,
-          "codeSectionBytes": 6226,
-          "customSectionBytes": 739,
-          "totalBodyBytes": 6162,
+          "binaryBytes": 6177,
+          "codeSectionBytes": 5196,
+          "customSectionBytes": 441,
+          "totalBodyBytes": 5163,
           "bodies": {
             "generated": {
               "functions": 2,
-              "bytes": 3007
+              "bytes": 2907
             },
             "constantBuild": {
               "functions": 0,
               "bytes": 0
             },
             "wrapper": {
-              "functions": 29,
-              "bytes": 797
+              "functions": 7,
+              "bytes": 160
             },
             "printer": {
               "functions": 6,
@@ -1198,12 +1492,12 @@
               "bytes": 0
             },
             "clone": {
-              "functions": 1,
-              "bytes": 4
+              "functions": 0,
+              "bytes": 0
             },
             "disposer": {
-              "functions": 8,
-              "bytes": 178
+              "functions": 5,
+              "bytes": 146
             },
             "equality": {
               "functions": 0,
@@ -1217,9 +1511,13 @@
               "functions": 0,
               "bytes": 0
             },
+            "failure": {
+              "functions": 0,
+              "bytes": 0
+            },
             "runtime": {
-              "functions": 7,
-              "bytes": 907
+              "functions": 5,
+              "bytes": 681
             },
             "entry": {
               "functions": 1,
@@ -1229,10 +1527,48 @@
               "functions": 0,
               "bytes": 0
             }
-          }
+          },
+          "helpers": {
+            "functions": 18,
+            "bytes": 1526
+          },
+          "largestBodies": [
+            {
+              "name": "code1",
+              "bytes": 1629
+            },
+            {
+              "name": "code0",
+              "bytes": 1278
+            },
+            {
+              "name": "print1",
+              "bytes": 548
+            },
+            {
+              "name": "print0",
+              "bytes": 535
+            },
+            {
+              "name": "lens_set",
+              "bytes": 242
+            },
+            {
+              "name": "lens_get",
+              "bytes": 223
+            },
+            {
+              "name": "allocate",
+              "bytes": 126
+            },
+            {
+              "name": "wrapper14",
+              "bytes": 104
+            }
+          ]
         },
-        "binaryHash": "e33203236a62d8f395465d8466e4e0fa6cde704f73a8e70396a32609be1324f9",
-        "binaryBytes": 7536,
+        "binaryHash": "770fd45ccbca1f7a25027d2ac8ce54581457857ef586e871f482eed6439285b1",
+        "binaryBytes": 6177,
         "valid": true,
         "countedMatchesOrdinary": true,
         "counters": {
@@ -1308,8 +1644,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 29.320459000000028,
-          "runMs": 0.42674999999997
+          "compileMs": 31.567707999999982,
+          "runMs": 0.40329100000002427
         },
         "iterations": 64,
         "dataSize": 8,
@@ -1399,22 +1735,22 @@
           "output": ""
         },
         "binary": {
-          "binaryBytes": 8536,
-          "codeSectionBytes": 7169,
-          "customSectionBytes": 742,
-          "totalBodyBytes": 7104,
+          "binaryBytes": 7381,
+          "codeSectionBytes": 6330,
+          "customSectionBytes": 457,
+          "totalBodyBytes": 6294,
           "bodies": {
             "generated": {
               "functions": 2,
-              "bytes": 3254
+              "bytes": 3194
             },
             "constantBuild": {
               "functions": 0,
               "bytes": 0
             },
             "wrapper": {
-              "functions": 27,
-              "bytes": 811
+              "functions": 8,
+              "bytes": 363
             },
             "printer": {
               "functions": 7,
@@ -1425,12 +1761,12 @@
               "bytes": 0
             },
             "clone": {
-              "functions": 2,
-              "bytes": 40
+              "functions": 0,
+              "bytes": 0
             },
             "disposer": {
-              "functions": 9,
-              "bytes": 224
+              "functions": 5,
+              "bytes": 188
             },
             "equality": {
               "functions": 0,
@@ -1444,9 +1780,13 @@
               "functions": 0,
               "bytes": 0
             },
+            "failure": {
+              "functions": 0,
+              "bytes": 0
+            },
             "runtime": {
-              "functions": 7,
-              "bytes": 907
+              "functions": 5,
+              "bytes": 681
             },
             "entry": {
               "functions": 1,
@@ -1456,10 +1796,48 @@
               "functions": 0,
               "bytes": 0
             }
-          }
+          },
+          "helpers": {
+            "functions": 20,
+            "bytes": 2368
+          },
+          "largestBodies": [
+            {
+              "name": "code1",
+              "bytes": 2551
+            },
+            {
+              "name": "print1",
+              "bytes": 1101
+            },
+            {
+              "name": "code0",
+              "bytes": 643
+            },
+            {
+              "name": "print0",
+              "bytes": 535
+            },
+            {
+              "name": "lens_set",
+              "bytes": 242
+            },
+            {
+              "name": "lens_get",
+              "bytes": 223
+            },
+            {
+              "name": "wrapper22",
+              "bytes": 182
+            },
+            {
+              "name": "allocate",
+              "bytes": 126
+            }
+          ]
         },
-        "binaryHash": "85b5345ab73ec6ef5c77b68a947ae380eeb8425028ffbfa9cd4539711a291543",
-        "binaryBytes": 8536,
+        "binaryHash": "3f15811085be1a8ca2c6ccdd54c1a2a0c071b652d973686e69edaae0d2a61243",
+        "binaryBytes": 7381,
         "valid": true,
         "countedMatchesOrdinary": true,
         "counters": {
@@ -1535,8 +1913,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 32.91145799999998,
-          "runMs": 0.3400839999999903
+          "compileMs": 33.631708,
+          "runMs": 0.4802500000000123
         },
         "iterations": 0,
         "dataSize": 8,
@@ -1626,22 +2004,22 @@
           "output": ""
         },
         "binary": {
-          "binaryBytes": 8536,
-          "codeSectionBytes": 7169,
-          "customSectionBytes": 742,
-          "totalBodyBytes": 7104,
+          "binaryBytes": 7381,
+          "codeSectionBytes": 6330,
+          "customSectionBytes": 457,
+          "totalBodyBytes": 6294,
           "bodies": {
             "generated": {
               "functions": 2,
-              "bytes": 3254
+              "bytes": 3194
             },
             "constantBuild": {
               "functions": 0,
               "bytes": 0
             },
             "wrapper": {
-              "functions": 27,
-              "bytes": 811
+              "functions": 8,
+              "bytes": 363
             },
             "printer": {
               "functions": 7,
@@ -1652,12 +2030,12 @@
               "bytes": 0
             },
             "clone": {
-              "functions": 2,
-              "bytes": 40
+              "functions": 0,
+              "bytes": 0
             },
             "disposer": {
-              "functions": 9,
-              "bytes": 224
+              "functions": 5,
+              "bytes": 188
             },
             "equality": {
               "functions": 0,
@@ -1671,9 +2049,13 @@
               "functions": 0,
               "bytes": 0
             },
+            "failure": {
+              "functions": 0,
+              "bytes": 0
+            },
             "runtime": {
-              "functions": 7,
-              "bytes": 907
+              "functions": 5,
+              "bytes": 681
             },
             "entry": {
               "functions": 1,
@@ -1683,10 +2065,48 @@
               "functions": 0,
               "bytes": 0
             }
-          }
+          },
+          "helpers": {
+            "functions": 20,
+            "bytes": 2368
+          },
+          "largestBodies": [
+            {
+              "name": "code1",
+              "bytes": 2551
+            },
+            {
+              "name": "print1",
+              "bytes": 1101
+            },
+            {
+              "name": "code0",
+              "bytes": 643
+            },
+            {
+              "name": "print0",
+              "bytes": 535
+            },
+            {
+              "name": "lens_set",
+              "bytes": 242
+            },
+            {
+              "name": "lens_get",
+              "bytes": 223
+            },
+            {
+              "name": "wrapper22",
+              "bytes": 182
+            },
+            {
+              "name": "allocate",
+              "bytes": 126
+            }
+          ]
         },
-        "binaryHash": "f8c51ab4bad8534dd4d1bfd412215de9f8f2d2f7b2e99ffa5065a54712bc7aaf",
-        "binaryBytes": 8536,
+        "binaryHash": "1f8c53fe2e4e004ecb2cc0864042b95d99cd36471ed73dcca763e723c2dea254",
+        "binaryBytes": 7381,
         "valid": true,
         "countedMatchesOrdinary": true,
         "counters": {
@@ -1762,8 +2182,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 28.527333,
-          "runMs": 0.4427919999999972
+          "compileMs": 32.06358299999994,
+          "runMs": 0.3589999999999236
         },
         "iterations": 1,
         "dataSize": 8,
@@ -1853,22 +2273,22 @@
           "output": ""
         },
         "binary": {
-          "binaryBytes": 8536,
-          "codeSectionBytes": 7169,
-          "customSectionBytes": 742,
-          "totalBodyBytes": 7104,
+          "binaryBytes": 7381,
+          "codeSectionBytes": 6330,
+          "customSectionBytes": 457,
+          "totalBodyBytes": 6294,
           "bodies": {
             "generated": {
               "functions": 2,
-              "bytes": 3254
+              "bytes": 3194
             },
             "constantBuild": {
               "functions": 0,
               "bytes": 0
             },
             "wrapper": {
-              "functions": 27,
-              "bytes": 811
+              "functions": 8,
+              "bytes": 363
             },
             "printer": {
               "functions": 7,
@@ -1879,12 +2299,12 @@
               "bytes": 0
             },
             "clone": {
-              "functions": 2,
-              "bytes": 40
+              "functions": 0,
+              "bytes": 0
             },
             "disposer": {
-              "functions": 9,
-              "bytes": 224
+              "functions": 5,
+              "bytes": 188
             },
             "equality": {
               "functions": 0,
@@ -1898,9 +2318,13 @@
               "functions": 0,
               "bytes": 0
             },
+            "failure": {
+              "functions": 0,
+              "bytes": 0
+            },
             "runtime": {
-              "functions": 7,
-              "bytes": 907
+              "functions": 5,
+              "bytes": 681
             },
             "entry": {
               "functions": 1,
@@ -1910,10 +2334,48 @@
               "functions": 0,
               "bytes": 0
             }
-          }
+          },
+          "helpers": {
+            "functions": 20,
+            "bytes": 2368
+          },
+          "largestBodies": [
+            {
+              "name": "code1",
+              "bytes": 2551
+            },
+            {
+              "name": "print1",
+              "bytes": 1101
+            },
+            {
+              "name": "code0",
+              "bytes": 643
+            },
+            {
+              "name": "print0",
+              "bytes": 535
+            },
+            {
+              "name": "lens_set",
+              "bytes": 242
+            },
+            {
+              "name": "lens_get",
+              "bytes": 223
+            },
+            {
+              "name": "wrapper22",
+              "bytes": 182
+            },
+            {
+              "name": "allocate",
+              "bytes": 126
+            }
+          ]
         },
-        "binaryHash": "08415b4914d48ae2b0b8f8e12eca8efa547772ef01c20e9dece452b9b4b165e1",
-        "binaryBytes": 8536,
+        "binaryHash": "50a581fb2e29453552243e81f0c15a6721c1f03a8a926785130609b74331816b",
+        "binaryBytes": 7381,
         "valid": true,
         "countedMatchesOrdinary": true,
         "counters": {
@@ -1989,8 +2451,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 27.718665999999928,
-          "runMs": 0.396665999999982
+          "compileMs": 31.479166000000077,
+          "runMs": 0.3961659999999938
         },
         "iterations": 8,
         "dataSize": 8,
@@ -2080,22 +2542,22 @@
           "output": ""
         },
         "binary": {
-          "binaryBytes": 8537,
-          "codeSectionBytes": 7170,
-          "customSectionBytes": 742,
-          "totalBodyBytes": 7105,
+          "binaryBytes": 7382,
+          "codeSectionBytes": 6331,
+          "customSectionBytes": 457,
+          "totalBodyBytes": 6295,
           "bodies": {
             "generated": {
               "functions": 2,
-              "bytes": 3255
+              "bytes": 3195
             },
             "constantBuild": {
               "functions": 0,
               "bytes": 0
             },
             "wrapper": {
-              "functions": 27,
-              "bytes": 811
+              "functions": 8,
+              "bytes": 363
             },
             "printer": {
               "functions": 7,
@@ -2106,12 +2568,12 @@
               "bytes": 0
             },
             "clone": {
-              "functions": 2,
-              "bytes": 40
+              "functions": 0,
+              "bytes": 0
             },
             "disposer": {
-              "functions": 9,
-              "bytes": 224
+              "functions": 5,
+              "bytes": 188
             },
             "equality": {
               "functions": 0,
@@ -2125,9 +2587,13 @@
               "functions": 0,
               "bytes": 0
             },
+            "failure": {
+              "functions": 0,
+              "bytes": 0
+            },
             "runtime": {
-              "functions": 7,
-              "bytes": 907
+              "functions": 5,
+              "bytes": 681
             },
             "entry": {
               "functions": 1,
@@ -2137,10 +2603,48 @@
               "functions": 0,
               "bytes": 0
             }
-          }
+          },
+          "helpers": {
+            "functions": 20,
+            "bytes": 2368
+          },
+          "largestBodies": [
+            {
+              "name": "code1",
+              "bytes": 2552
+            },
+            {
+              "name": "print1",
+              "bytes": 1101
+            },
+            {
+              "name": "code0",
+              "bytes": 643
+            },
+            {
+              "name": "print0",
+              "bytes": 535
+            },
+            {
+              "name": "lens_set",
+              "bytes": 242
+            },
+            {
+              "name": "lens_get",
+              "bytes": 223
+            },
+            {
+              "name": "wrapper22",
+              "bytes": 182
+            },
+            {
+              "name": "allocate",
+              "bytes": 126
+            }
+          ]
         },
-        "binaryHash": "ecf4a8f8c5531943ac8b2872a764bbe428f768559a6013c79a6f0591b3ede78c",
-        "binaryBytes": 8537,
+        "binaryHash": "cd4ba6ffc530ff7cd3751883fa745cb8415a0335181952df3a4a354f2df60f5c",
+        "binaryBytes": 7382,
         "valid": true,
         "countedMatchesOrdinary": true,
         "counters": {
@@ -2216,8 +2720,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 28.915916999999922,
-          "runMs": 0.4297920000000204
+          "compileMs": 33.90575000000001,
+          "runMs": 0.4156669999999849
         },
         "iterations": 64,
         "dataSize": 8,
@@ -2244,22 +2748,22 @@
           "output": "built\n"
         },
         "binary": {
-          "binaryBytes": 6600,
-          "codeSectionBytes": 5200,
-          "customSectionBytes": 814,
-          "totalBodyBytes": 5128,
+          "binaryBytes": 5566,
+          "codeSectionBytes": 4489,
+          "customSectionBytes": 521,
+          "totalBodyBytes": 4446,
           "bodies": {
             "generated": {
               "functions": 3,
-              "bytes": 2153
+              "bytes": 2120
             },
             "constantBuild": {
               "functions": 0,
               "bytes": 0
             },
             "wrapper": {
-              "functions": 32,
-              "bytes": 601
+              "functions": 10,
+              "bytes": 190
             },
             "printer": {
               "functions": 7,
@@ -2274,8 +2778,8 @@
               "bytes": 40
             },
             "disposer": {
-              "functions": 10,
-              "bytes": 216
+              "functions": 7,
+              "bytes": 204
             },
             "equality": {
               "functions": 0,
@@ -2289,9 +2793,13 @@
               "functions": 0,
               "bytes": 0
             },
+            "failure": {
+              "functions": 0,
+              "bytes": 0
+            },
             "runtime": {
-              "functions": 7,
-              "bytes": 907
+              "functions": 5,
+              "bytes": 681
             },
             "entry": {
               "functions": 1,
@@ -2301,10 +2809,48 @@
               "functions": 0,
               "bytes": 0
             }
-          }
+          },
+          "helpers": {
+            "functions": 26,
+            "bytes": 1596
+          },
+          "largestBodies": [
+            {
+              "name": "code2",
+              "bytes": 1436
+            },
+            {
+              "name": "print0",
+              "bytes": 535
+            },
+            {
+              "name": "print1",
+              "bytes": 503
+            },
+            {
+              "name": "code1",
+              "bytes": 492
+            },
+            {
+              "name": "lens_set",
+              "bytes": 242
+            },
+            {
+              "name": "lens_get",
+              "bytes": 223
+            },
+            {
+              "name": "code0",
+              "bytes": 192
+            },
+            {
+              "name": "allocate",
+              "bytes": 126
+            }
+          ]
         },
-        "binaryHash": "198c4ba0f1df5abd94119b008a744cb0d21d166d48e121e934e3a15788f343b8",
-        "binaryBytes": 6600,
+        "binaryHash": "3702a4bfa63ec08ec2384749e9bc770f09d8767d12555b2f3c503d251344934e",
+        "binaryBytes": 5566,
         "valid": true,
         "countedMatchesOrdinary": true,
         "counters": {
@@ -2380,8 +2926,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 29.267833999999993,
-          "runMs": 0.39875000000006366
+          "compileMs": 29.854291999999987,
+          "runMs": 0.5194159999999783
         },
         "iterations": 0,
         "dataSize": null,
@@ -2408,22 +2954,22 @@
           "output": "built\n"
         },
         "binary": {
-          "binaryBytes": 6600,
-          "codeSectionBytes": 5200,
-          "customSectionBytes": 814,
-          "totalBodyBytes": 5128,
+          "binaryBytes": 5566,
+          "codeSectionBytes": 4489,
+          "customSectionBytes": 521,
+          "totalBodyBytes": 4446,
           "bodies": {
             "generated": {
               "functions": 3,
-              "bytes": 2153
+              "bytes": 2120
             },
             "constantBuild": {
               "functions": 0,
               "bytes": 0
             },
             "wrapper": {
-              "functions": 32,
-              "bytes": 601
+              "functions": 10,
+              "bytes": 190
             },
             "printer": {
               "functions": 7,
@@ -2438,8 +2984,8 @@
               "bytes": 40
             },
             "disposer": {
-              "functions": 10,
-              "bytes": 216
+              "functions": 7,
+              "bytes": 204
             },
             "equality": {
               "functions": 0,
@@ -2453,9 +2999,13 @@
               "functions": 0,
               "bytes": 0
             },
+            "failure": {
+              "functions": 0,
+              "bytes": 0
+            },
             "runtime": {
-              "functions": 7,
-              "bytes": 907
+              "functions": 5,
+              "bytes": 681
             },
             "entry": {
               "functions": 1,
@@ -2465,10 +3015,48 @@
               "functions": 0,
               "bytes": 0
             }
-          }
+          },
+          "helpers": {
+            "functions": 26,
+            "bytes": 1596
+          },
+          "largestBodies": [
+            {
+              "name": "code2",
+              "bytes": 1436
+            },
+            {
+              "name": "print0",
+              "bytes": 535
+            },
+            {
+              "name": "print1",
+              "bytes": 503
+            },
+            {
+              "name": "code1",
+              "bytes": 492
+            },
+            {
+              "name": "lens_set",
+              "bytes": 242
+            },
+            {
+              "name": "lens_get",
+              "bytes": 223
+            },
+            {
+              "name": "code0",
+              "bytes": 192
+            },
+            {
+              "name": "allocate",
+              "bytes": 126
+            }
+          ]
         },
-        "binaryHash": "a701c9a0472d0ee6d373bfa55aa59854325c4b492a176d304a6bd352629614e9",
-        "binaryBytes": 6600,
+        "binaryHash": "53b97f799c865761a54a47f81d62dffa6123331d05a1e46af47c05eb03ddbf84",
+        "binaryBytes": 5566,
         "valid": true,
         "countedMatchesOrdinary": true,
         "counters": {
@@ -2544,8 +3132,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 29.234749999999963,
-          "runMs": 0.32912499999997635
+          "compileMs": 25.835041000000047,
+          "runMs": 0.4550410000000511
         },
         "iterations": 1,
         "dataSize": null,
@@ -2572,22 +3160,22 @@
           "output": "built\n"
         },
         "binary": {
-          "binaryBytes": 6600,
-          "codeSectionBytes": 5200,
-          "customSectionBytes": 814,
-          "totalBodyBytes": 5128,
+          "binaryBytes": 5566,
+          "codeSectionBytes": 4489,
+          "customSectionBytes": 521,
+          "totalBodyBytes": 4446,
           "bodies": {
             "generated": {
               "functions": 3,
-              "bytes": 2153
+              "bytes": 2120
             },
             "constantBuild": {
               "functions": 0,
               "bytes": 0
             },
             "wrapper": {
-              "functions": 32,
-              "bytes": 601
+              "functions": 10,
+              "bytes": 190
             },
             "printer": {
               "functions": 7,
@@ -2602,8 +3190,8 @@
               "bytes": 40
             },
             "disposer": {
-              "functions": 10,
-              "bytes": 216
+              "functions": 7,
+              "bytes": 204
             },
             "equality": {
               "functions": 0,
@@ -2617,9 +3205,13 @@
               "functions": 0,
               "bytes": 0
             },
+            "failure": {
+              "functions": 0,
+              "bytes": 0
+            },
             "runtime": {
-              "functions": 7,
-              "bytes": 907
+              "functions": 5,
+              "bytes": 681
             },
             "entry": {
               "functions": 1,
@@ -2629,10 +3221,48 @@
               "functions": 0,
               "bytes": 0
             }
-          }
+          },
+          "helpers": {
+            "functions": 26,
+            "bytes": 1596
+          },
+          "largestBodies": [
+            {
+              "name": "code2",
+              "bytes": 1436
+            },
+            {
+              "name": "print0",
+              "bytes": 535
+            },
+            {
+              "name": "print1",
+              "bytes": 503
+            },
+            {
+              "name": "code1",
+              "bytes": 492
+            },
+            {
+              "name": "lens_set",
+              "bytes": 242
+            },
+            {
+              "name": "lens_get",
+              "bytes": 223
+            },
+            {
+              "name": "code0",
+              "bytes": 192
+            },
+            {
+              "name": "allocate",
+              "bytes": 126
+            }
+          ]
         },
-        "binaryHash": "e8c1b8ca95ee8bb3c4e615216147f50b32323d96310d9e0c28ceccc6d5041134",
-        "binaryBytes": 6600,
+        "binaryHash": "ca0b1e7db41e28109814a0d8d493c7c5fd7ed6bc1707c700948bbf9d19ab2389",
+        "binaryBytes": 5566,
         "valid": true,
         "countedMatchesOrdinary": true,
         "counters": {
@@ -2708,8 +3338,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 22.380416999999966,
-          "runMs": 0.4909589999999753
+          "compileMs": 26.810292000000004,
+          "runMs": 0.33725000000004
         },
         "iterations": 8,
         "dataSize": null,
@@ -2736,22 +3366,22 @@
           "output": "built\n"
         },
         "binary": {
-          "binaryBytes": 6602,
-          "codeSectionBytes": 5202,
-          "customSectionBytes": 814,
-          "totalBodyBytes": 5130,
+          "binaryBytes": 5568,
+          "codeSectionBytes": 4491,
+          "customSectionBytes": 521,
+          "totalBodyBytes": 4448,
           "bodies": {
             "generated": {
               "functions": 3,
-              "bytes": 2155
+              "bytes": 2122
             },
             "constantBuild": {
               "functions": 0,
               "bytes": 0
             },
             "wrapper": {
-              "functions": 32,
-              "bytes": 601
+              "functions": 10,
+              "bytes": 190
             },
             "printer": {
               "functions": 7,
@@ -2766,8 +3396,8 @@
               "bytes": 40
             },
             "disposer": {
-              "functions": 10,
-              "bytes": 216
+              "functions": 7,
+              "bytes": 204
             },
             "equality": {
               "functions": 0,
@@ -2781,9 +3411,13 @@
               "functions": 0,
               "bytes": 0
             },
+            "failure": {
+              "functions": 0,
+              "bytes": 0
+            },
             "runtime": {
-              "functions": 7,
-              "bytes": 907
+              "functions": 5,
+              "bytes": 681
             },
             "entry": {
               "functions": 1,
@@ -2793,10 +3427,48 @@
               "functions": 0,
               "bytes": 0
             }
-          }
+          },
+          "helpers": {
+            "functions": 26,
+            "bytes": 1596
+          },
+          "largestBodies": [
+            {
+              "name": "code2",
+              "bytes": 1438
+            },
+            {
+              "name": "print0",
+              "bytes": 535
+            },
+            {
+              "name": "print1",
+              "bytes": 503
+            },
+            {
+              "name": "code1",
+              "bytes": 492
+            },
+            {
+              "name": "lens_set",
+              "bytes": 242
+            },
+            {
+              "name": "lens_get",
+              "bytes": 223
+            },
+            {
+              "name": "code0",
+              "bytes": 192
+            },
+            {
+              "name": "allocate",
+              "bytes": 126
+            }
+          ]
         },
-        "binaryHash": "0be74a7619153e86ec23b53afc6827fbc8306e85057c08934249a669a859b19a",
-        "binaryBytes": 6602,
+        "binaryHash": "36ced6d0123a7e361bad42b57f3f26829d8fc64219f6f40489fc1a4d048b2d0d",
+        "binaryBytes": 5568,
         "valid": true,
         "countedMatchesOrdinary": true,
         "counters": {
@@ -2872,8 +3544,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 25.422249999999963,
-          "runMs": 0.5286660000000438
+          "compileMs": 26.8632080000001,
+          "runMs": 0.3527090000000044
         },
         "iterations": 64,
         "dataSize": null,
@@ -3924,38 +4596,38 @@
           "output": ""
         },
         "binary": {
-          "binaryBytes": 18870,
-          "codeSectionBytes": 16353,
-          "customSectionBytes": 1682,
-          "totalBodyBytes": 16185,
+          "binaryBytes": 16053,
+          "codeSectionBytes": 14380,
+          "customSectionBytes": 919,
+          "totalBodyBytes": 14285,
           "bodies": {
             "generated": {
-              "functions": 14,
-              "bytes": 10605
+              "functions": 13,
+              "bytes": 9934
             },
             "constantBuild": {
               "functions": 0,
               "bytes": 0
             },
             "wrapper": {
-              "functions": 92,
-              "bytes": 1920
+              "functions": 33,
+              "bytes": 939
             },
             "printer": {
               "functions": 8,
-              "bytes": 2105
+              "bytes": 2092
             },
             "display": {
               "functions": 0,
               "bytes": 0
             },
             "clone": {
-              "functions": 7,
-              "bytes": 245
+              "functions": 4,
+              "bytes": 201
             },
             "disposer": {
-              "functions": 13,
-              "bytes": 338
+              "functions": 7,
+              "bytes": 294
             },
             "equality": {
               "functions": 1,
@@ -3969,22 +4641,64 @@
               "functions": 0,
               "bytes": 0
             },
+            "failure": {
+              "functions": 2,
+              "bytes": 80
+            },
             "runtime": {
-              "functions": 7,
-              "bytes": 907
+              "functions": 5,
+              "bytes": 681
             },
             "entry": {
               "functions": 1,
-              "bytes": 52
+              "bytes": 51
             },
             "other": {
               "functions": 0,
               "bytes": 0
             }
-          }
+          },
+          "helpers": {
+            "functions": 55,
+            "bytes": 3619
+          },
+          "largestBodies": [
+            {
+              "name": "code8",
+              "bytes": 1752
+            },
+            {
+              "name": "print1",
+              "bytes": 1335
+            },
+            {
+              "name": "code12",
+              "bytes": 1286
+            },
+            {
+              "name": "code1",
+              "bytes": 1073
+            },
+            {
+              "name": "code13",
+              "bytes": 987
+            },
+            {
+              "name": "code4",
+              "bytes": 887
+            },
+            {
+              "name": "code11",
+              "bytes": 718
+            },
+            {
+              "name": "code9",
+              "bytes": 631
+            }
+          ]
         },
-        "binaryHash": "4bf9a520dde0df1f6bbddfa9939735d8c16a3d44c5d4e3019136c3833477ceb6",
-        "binaryBytes": 18870,
+        "binaryHash": "27ff6cd12e3e64e9f48e1cabaa1a3efb1cd73f390b0f700346020b850dd0594b",
+        "binaryBytes": 16053,
         "valid": true,
         "countedMatchesOrdinary": true,
         "counters": {
@@ -4060,8 +4774,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 299.02041700000007,
-          "runMs": 2.150957999999946
+          "compileMs": 307.381708,
+          "runMs": 2.425707999999986
         },
         "workload": "mergesort",
         "fixtureId": "sort-random-256",
@@ -4794,38 +5508,38 @@
           "output": ""
         },
         "binary": {
-          "binaryBytes": 35748,
-          "codeSectionBytes": 32707,
-          "customSectionBytes": 2123,
-          "totalBodyBytes": 32490,
+          "binaryBytes": 30585,
+          "codeSectionBytes": 28586,
+          "customSectionBytes": 1182,
+          "totalBodyBytes": 28457,
           "bodies": {
             "generated": {
-              "functions": 24,
-              "bytes": 26189
+              "functions": 20,
+              "bytes": 23493
             },
             "constantBuild": {
               "functions": 0,
               "bytes": 0
             },
             "wrapper": {
-              "functions": 117,
-              "bytes": 2328
+              "functions": 49,
+              "bytes": 1128
             },
             "printer": {
               "functions": 8,
-              "bytes": 2350
+              "bytes": 2336
             },
             "display": {
               "functions": 0,
               "bytes": 0
             },
             "clone": {
-              "functions": 6,
-              "bytes": 209
+              "functions": 4,
+              "bytes": 201
             },
             "disposer": {
-              "functions": 15,
-              "bytes": 407
+              "functions": 8,
+              "bytes": 359
             },
             "equality": {
               "functions": 1,
@@ -4839,22 +5553,64 @@
               "functions": 0,
               "bytes": 0
             },
+            "failure": {
+              "functions": 1,
+              "bytes": 21
+            },
             "runtime": {
-              "functions": 8,
-              "bytes": 942
+              "functions": 7,
+              "bytes": 855
             },
             "entry": {
               "functions": 1,
-              "bytes": 52
+              "bytes": 51
             },
             "other": {
               "functions": 0,
               "bytes": 0
             }
-          }
+          },
+          "helpers": {
+            "functions": 71,
+            "bytes": 4058
+          },
+          "largestBodies": [
+            {
+              "name": "code18",
+              "bytes": 3456
+            },
+            {
+              "name": "code16",
+              "bytes": 3113
+            },
+            {
+              "name": "code8",
+              "bytes": 2184
+            },
+            {
+              "name": "code15",
+              "bytes": 2046
+            },
+            {
+              "name": "code10",
+              "bytes": 1964
+            },
+            {
+              "name": "code13",
+              "bytes": 1647
+            },
+            {
+              "name": "print1",
+              "bytes": 1609
+            },
+            {
+              "name": "code23",
+              "bytes": 1035
+            }
+          ]
         },
-        "binaryHash": "ec2595c196fcdc2650e32a541feb3f1914a179e1b9ae8f7124195bc6c69d26f9",
-        "binaryBytes": 35748,
+        "binaryHash": "fe13140fb7b910fab3452a185b451f89eae8583a03838f5cb84708c04b1107c1",
+        "binaryBytes": 30585,
         "valid": true,
         "countedMatchesOrdinary": true,
         "counters": {
@@ -4930,8 +5686,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 803.5505,
-          "runMs": 6.206583000000137
+          "compileMs": 819.521792,
+          "runMs": 6.060416000000032
         },
         "workload": "avl-tree",
         "fixtureId": "avl-tree-sorted-256",
@@ -5982,38 +6738,38 @@
           "output": ""
         },
         "binary": {
-          "binaryBytes": 18870,
-          "codeSectionBytes": 16353,
-          "customSectionBytes": 1682,
-          "totalBodyBytes": 16185,
+          "binaryBytes": 16053,
+          "codeSectionBytes": 14380,
+          "customSectionBytes": 919,
+          "totalBodyBytes": 14285,
           "bodies": {
             "generated": {
-              "functions": 14,
-              "bytes": 10605
+              "functions": 13,
+              "bytes": 9934
             },
             "constantBuild": {
               "functions": 0,
               "bytes": 0
             },
             "wrapper": {
-              "functions": 92,
-              "bytes": 1920
+              "functions": 33,
+              "bytes": 939
             },
             "printer": {
               "functions": 8,
-              "bytes": 2105
+              "bytes": 2092
             },
             "display": {
               "functions": 0,
               "bytes": 0
             },
             "clone": {
-              "functions": 7,
-              "bytes": 245
+              "functions": 4,
+              "bytes": 201
             },
             "disposer": {
-              "functions": 13,
-              "bytes": 338
+              "functions": 7,
+              "bytes": 294
             },
             "equality": {
               "functions": 1,
@@ -6027,22 +6783,64 @@
               "functions": 0,
               "bytes": 0
             },
+            "failure": {
+              "functions": 2,
+              "bytes": 80
+            },
             "runtime": {
-              "functions": 7,
-              "bytes": 907
+              "functions": 5,
+              "bytes": 681
             },
             "entry": {
               "functions": 1,
-              "bytes": 52
+              "bytes": 51
             },
             "other": {
               "functions": 0,
               "bytes": 0
             }
-          }
+          },
+          "helpers": {
+            "functions": 55,
+            "bytes": 3619
+          },
+          "largestBodies": [
+            {
+              "name": "code8",
+              "bytes": 1752
+            },
+            {
+              "name": "print1",
+              "bytes": 1335
+            },
+            {
+              "name": "code12",
+              "bytes": 1286
+            },
+            {
+              "name": "code1",
+              "bytes": 1073
+            },
+            {
+              "name": "code13",
+              "bytes": 987
+            },
+            {
+              "name": "code4",
+              "bytes": 887
+            },
+            {
+              "name": "code11",
+              "bytes": 718
+            },
+            {
+              "name": "code9",
+              "bytes": 631
+            }
+          ]
         },
-        "binaryHash": "4bf9a520dde0df1f6bbddfa9939735d8c16a3d44c5d4e3019136c3833477ceb6",
-        "binaryBytes": 18870,
+        "binaryHash": "27ff6cd12e3e64e9f48e1cabaa1a3efb1cd73f390b0f700346020b850dd0594b",
+        "binaryBytes": 16053,
         "valid": true,
         "countedMatchesOrdinary": true,
         "counters": {
@@ -6118,8 +6916,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 299.02041700000007,
-          "runMs": 2.925999999999931
+          "compileMs": 307.381708,
+          "runMs": 2.8097080000000005
         },
         "workload": "mergesort",
         "fixtureId": "sort-random-256",
@@ -6852,38 +7650,38 @@
           "output": ""
         },
         "binary": {
-          "binaryBytes": 35748,
-          "codeSectionBytes": 32707,
-          "customSectionBytes": 2123,
-          "totalBodyBytes": 32490,
+          "binaryBytes": 30585,
+          "codeSectionBytes": 28586,
+          "customSectionBytes": 1182,
+          "totalBodyBytes": 28457,
           "bodies": {
             "generated": {
-              "functions": 24,
-              "bytes": 26189
+              "functions": 20,
+              "bytes": 23493
             },
             "constantBuild": {
               "functions": 0,
               "bytes": 0
             },
             "wrapper": {
-              "functions": 117,
-              "bytes": 2328
+              "functions": 49,
+              "bytes": 1128
             },
             "printer": {
               "functions": 8,
-              "bytes": 2350
+              "bytes": 2336
             },
             "display": {
               "functions": 0,
               "bytes": 0
             },
             "clone": {
-              "functions": 6,
-              "bytes": 209
+              "functions": 4,
+              "bytes": 201
             },
             "disposer": {
-              "functions": 15,
-              "bytes": 407
+              "functions": 8,
+              "bytes": 359
             },
             "equality": {
               "functions": 1,
@@ -6897,22 +7695,64 @@
               "functions": 0,
               "bytes": 0
             },
+            "failure": {
+              "functions": 1,
+              "bytes": 21
+            },
             "runtime": {
-              "functions": 8,
-              "bytes": 942
+              "functions": 7,
+              "bytes": 855
             },
             "entry": {
               "functions": 1,
-              "bytes": 52
+              "bytes": 51
             },
             "other": {
               "functions": 0,
               "bytes": 0
             }
-          }
+          },
+          "helpers": {
+            "functions": 71,
+            "bytes": 4058
+          },
+          "largestBodies": [
+            {
+              "name": "code18",
+              "bytes": 3456
+            },
+            {
+              "name": "code16",
+              "bytes": 3113
+            },
+            {
+              "name": "code8",
+              "bytes": 2184
+            },
+            {
+              "name": "code15",
+              "bytes": 2046
+            },
+            {
+              "name": "code10",
+              "bytes": 1964
+            },
+            {
+              "name": "code13",
+              "bytes": 1647
+            },
+            {
+              "name": "print1",
+              "bytes": 1609
+            },
+            {
+              "name": "code23",
+              "bytes": 1035
+            }
+          ]
         },
-        "binaryHash": "ec2595c196fcdc2650e32a541feb3f1914a179e1b9ae8f7124195bc6c69d26f9",
-        "binaryBytes": 35748,
+        "binaryHash": "fe13140fb7b910fab3452a185b451f89eae8583a03838f5cb84708c04b1107c1",
+        "binaryBytes": 30585,
         "valid": true,
         "countedMatchesOrdinary": true,
         "counters": {
@@ -6988,8 +7828,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 803.5505,
-          "runMs": 8.204749999999876
+          "compileMs": 819.521792,
+          "runMs": 7.633958000000121
         },
         "workload": "avl-tree",
         "fixtureId": "avl-tree-sorted-256",
@@ -7017,22 +7857,22 @@
           "output": ""
         },
         "binary": {
-          "binaryBytes": 3992,
-          "codeSectionBytes": 2921,
-          "customSectionBytes": 535,
-          "totalBodyBytes": 2879,
+          "binaryBytes": 3286,
+          "codeSectionBytes": 2424,
+          "customSectionBytes": 351,
+          "totalBodyBytes": 2400,
           "bodies": {
             "generated": {
               "functions": 2,
-              "bytes": 771
+              "bytes": 740
             },
             "constantBuild": {
               "functions": 0,
               "bytes": 0
             },
             "wrapper": {
-              "functions": 16,
-              "bytes": 234
+              "functions": 2,
+              "bytes": 16
             },
             "printer": {
               "functions": 3,
@@ -7047,8 +7887,8 @@
               "bytes": 0
             },
             "disposer": {
-              "functions": 5,
-              "bytes": 105
+              "functions": 4,
+              "bytes": 101
             },
             "equality": {
               "functions": 0,
@@ -7062,9 +7902,13 @@
               "functions": 0,
               "bytes": 0
             },
+            "failure": {
+              "functions": 0,
+              "bytes": 0
+            },
             "runtime": {
-              "functions": 7,
-              "bytes": 907
+              "functions": 5,
+              "bytes": 681
             },
             "entry": {
               "functions": 1,
@@ -7074,10 +7918,48 @@
               "functions": 0,
               "bytes": 0
             }
-          }
+          },
+          "helpers": {
+            "functions": 9,
+            "bytes": 930
+          },
+          "largestBodies": [
+            {
+              "name": "print0",
+              "bytes": 535
+            },
+            {
+              "name": "code1",
+              "bytes": 428
+            },
+            {
+              "name": "code0",
+              "bytes": 312
+            },
+            {
+              "name": "print1",
+              "bytes": 269
+            },
+            {
+              "name": "lens_set",
+              "bytes": 242
+            },
+            {
+              "name": "lens_get",
+              "bytes": 223
+            },
+            {
+              "name": "allocate",
+              "bytes": 126
+            },
+            {
+              "name": "drop_value",
+              "bytes": 54
+            }
+          ]
         },
-        "binaryHash": "37b782869af65edc4a76c0661d34ca54bf90e1903683af5f0688ea1b3994e961",
-        "binaryBytes": 3992,
+        "binaryHash": "147ed1600c49031886ea11689f41a1c60ea1030547f4049fc9350947bdf8b0b3",
+        "binaryBytes": 3286,
         "valid": true,
         "countedMatchesOrdinary": true,
         "counters": {
@@ -7153,8 +8035,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 88.21212499999999,
-          "runMs": 0.837666999999982
+          "compileMs": 82.41612500000002,
+          "runMs": 0.8132500000000107
         },
         "iterations": 0,
         "dataSize": null,
@@ -7175,22 +8057,22 @@
           "output": ""
         },
         "binary": {
-          "binaryBytes": 3992,
-          "codeSectionBytes": 2921,
-          "customSectionBytes": 535,
-          "totalBodyBytes": 2879,
+          "binaryBytes": 3286,
+          "codeSectionBytes": 2424,
+          "customSectionBytes": 351,
+          "totalBodyBytes": 2400,
           "bodies": {
             "generated": {
               "functions": 2,
-              "bytes": 771
+              "bytes": 740
             },
             "constantBuild": {
               "functions": 0,
               "bytes": 0
             },
             "wrapper": {
-              "functions": 16,
-              "bytes": 234
+              "functions": 2,
+              "bytes": 16
             },
             "printer": {
               "functions": 3,
@@ -7205,8 +8087,8 @@
               "bytes": 0
             },
             "disposer": {
-              "functions": 5,
-              "bytes": 105
+              "functions": 4,
+              "bytes": 101
             },
             "equality": {
               "functions": 0,
@@ -7220,9 +8102,13 @@
               "functions": 0,
               "bytes": 0
             },
+            "failure": {
+              "functions": 0,
+              "bytes": 0
+            },
             "runtime": {
-              "functions": 7,
-              "bytes": 907
+              "functions": 5,
+              "bytes": 681
             },
             "entry": {
               "functions": 1,
@@ -7232,10 +8118,48 @@
               "functions": 0,
               "bytes": 0
             }
-          }
+          },
+          "helpers": {
+            "functions": 9,
+            "bytes": 930
+          },
+          "largestBodies": [
+            {
+              "name": "print0",
+              "bytes": 535
+            },
+            {
+              "name": "code1",
+              "bytes": 428
+            },
+            {
+              "name": "code0",
+              "bytes": 312
+            },
+            {
+              "name": "print1",
+              "bytes": 269
+            },
+            {
+              "name": "lens_set",
+              "bytes": 242
+            },
+            {
+              "name": "lens_get",
+              "bytes": 223
+            },
+            {
+              "name": "allocate",
+              "bytes": 126
+            },
+            {
+              "name": "drop_value",
+              "bytes": 54
+            }
+          ]
         },
-        "binaryHash": "283f66effd8b0d1d050637826fb7ecd0e218790d9d51f3edf8be5fe20fb0123a",
-        "binaryBytes": 3992,
+        "binaryHash": "f3c24fabfb1e41cd6d139b497fa9234936a27213a738b511efa40e5ae13bc1b5",
+        "binaryBytes": 3286,
         "valid": true,
         "countedMatchesOrdinary": true,
         "counters": {
@@ -7311,8 +8235,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 28.721750000000014,
-          "runMs": 0.44983300000001236
+          "compileMs": 30.086083000000002,
+          "runMs": 0.4707920000000172
         },
         "iterations": 1,
         "dataSize": null,
@@ -7333,22 +8257,22 @@
           "output": ""
         },
         "binary": {
-          "binaryBytes": 3992,
-          "codeSectionBytes": 2921,
-          "customSectionBytes": 535,
-          "totalBodyBytes": 2879,
+          "binaryBytes": 3286,
+          "codeSectionBytes": 2424,
+          "customSectionBytes": 351,
+          "totalBodyBytes": 2400,
           "bodies": {
             "generated": {
               "functions": 2,
-              "bytes": 771
+              "bytes": 740
             },
             "constantBuild": {
               "functions": 0,
               "bytes": 0
             },
             "wrapper": {
-              "functions": 16,
-              "bytes": 234
+              "functions": 2,
+              "bytes": 16
             },
             "printer": {
               "functions": 3,
@@ -7363,8 +8287,8 @@
               "bytes": 0
             },
             "disposer": {
-              "functions": 5,
-              "bytes": 105
+              "functions": 4,
+              "bytes": 101
             },
             "equality": {
               "functions": 0,
@@ -7378,9 +8302,13 @@
               "functions": 0,
               "bytes": 0
             },
+            "failure": {
+              "functions": 0,
+              "bytes": 0
+            },
             "runtime": {
-              "functions": 7,
-              "bytes": 907
+              "functions": 5,
+              "bytes": 681
             },
             "entry": {
               "functions": 1,
@@ -7390,10 +8318,48 @@
               "functions": 0,
               "bytes": 0
             }
-          }
+          },
+          "helpers": {
+            "functions": 9,
+            "bytes": 930
+          },
+          "largestBodies": [
+            {
+              "name": "print0",
+              "bytes": 535
+            },
+            {
+              "name": "code1",
+              "bytes": 428
+            },
+            {
+              "name": "code0",
+              "bytes": 312
+            },
+            {
+              "name": "print1",
+              "bytes": 269
+            },
+            {
+              "name": "lens_set",
+              "bytes": 242
+            },
+            {
+              "name": "lens_get",
+              "bytes": 223
+            },
+            {
+              "name": "allocate",
+              "bytes": 126
+            },
+            {
+              "name": "drop_value",
+              "bytes": 54
+            }
+          ]
         },
-        "binaryHash": "00a7d9dc70dd70b16790c8587d6670eb7967b89d405bf6b45cbf0fe9bd4a908b",
-        "binaryBytes": 3992,
+        "binaryHash": "42f22ab30faa2f6e5932f09729b4055216aa0f0df66feb8008b2905768d8063a",
+        "binaryBytes": 3286,
         "valid": true,
         "countedMatchesOrdinary": true,
         "counters": {
@@ -7469,8 +8435,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 27.171166,
-          "runMs": 0.33712500000001455
+          "compileMs": 27.65391600000001,
+          "runMs": 0.5035000000000025
         },
         "iterations": 8,
         "dataSize": null,
@@ -7491,22 +8457,22 @@
           "output": ""
         },
         "binary": {
-          "binaryBytes": 3993,
-          "codeSectionBytes": 2922,
-          "customSectionBytes": 535,
-          "totalBodyBytes": 2880,
+          "binaryBytes": 3287,
+          "codeSectionBytes": 2425,
+          "customSectionBytes": 351,
+          "totalBodyBytes": 2401,
           "bodies": {
             "generated": {
               "functions": 2,
-              "bytes": 772
+              "bytes": 741
             },
             "constantBuild": {
               "functions": 0,
               "bytes": 0
             },
             "wrapper": {
-              "functions": 16,
-              "bytes": 234
+              "functions": 2,
+              "bytes": 16
             },
             "printer": {
               "functions": 3,
@@ -7521,8 +8487,8 @@
               "bytes": 0
             },
             "disposer": {
-              "functions": 5,
-              "bytes": 105
+              "functions": 4,
+              "bytes": 101
             },
             "equality": {
               "functions": 0,
@@ -7536,9 +8502,13 @@
               "functions": 0,
               "bytes": 0
             },
+            "failure": {
+              "functions": 0,
+              "bytes": 0
+            },
             "runtime": {
-              "functions": 7,
-              "bytes": 907
+              "functions": 5,
+              "bytes": 681
             },
             "entry": {
               "functions": 1,
@@ -7548,10 +8518,48 @@
               "functions": 0,
               "bytes": 0
             }
-          }
+          },
+          "helpers": {
+            "functions": 9,
+            "bytes": 930
+          },
+          "largestBodies": [
+            {
+              "name": "print0",
+              "bytes": 535
+            },
+            {
+              "name": "code1",
+              "bytes": 429
+            },
+            {
+              "name": "code0",
+              "bytes": 312
+            },
+            {
+              "name": "print1",
+              "bytes": 269
+            },
+            {
+              "name": "lens_set",
+              "bytes": 242
+            },
+            {
+              "name": "lens_get",
+              "bytes": 223
+            },
+            {
+              "name": "allocate",
+              "bytes": 126
+            },
+            {
+              "name": "drop_value",
+              "bytes": 54
+            }
+          ]
         },
-        "binaryHash": "a81ba4cfc75e215215836b6e71168cae51d40a34d7b499aaf175c89c65faf679",
-        "binaryBytes": 3993,
+        "binaryHash": "51ec4f70500b56268496d745777f600d51fbe174baa6181f768ea5909e81e00a",
+        "binaryBytes": 3287,
         "valid": true,
         "countedMatchesOrdinary": true,
         "counters": {
@@ -7627,8 +8635,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 24.696249999999992,
-          "runMs": 0.4517089999999939
+          "compileMs": 25.964874999999978,
+          "runMs": 0.3032079999999837
         },
         "iterations": 64,
         "dataSize": null,
@@ -7661,22 +8669,22 @@
           "output": ""
         },
         "binary": {
-          "binaryBytes": 7535,
-          "codeSectionBytes": 6225,
-          "customSectionBytes": 739,
-          "totalBodyBytes": 6161,
+          "binaryBytes": 6176,
+          "codeSectionBytes": 5195,
+          "customSectionBytes": 441,
+          "totalBodyBytes": 5162,
           "bodies": {
             "generated": {
               "functions": 2,
-              "bytes": 3006
+              "bytes": 2906
             },
             "constantBuild": {
               "functions": 0,
               "bytes": 0
             },
             "wrapper": {
-              "functions": 29,
-              "bytes": 797
+              "functions": 7,
+              "bytes": 160
             },
             "printer": {
               "functions": 6,
@@ -7687,12 +8695,12 @@
               "bytes": 0
             },
             "clone": {
-              "functions": 1,
-              "bytes": 4
+              "functions": 0,
+              "bytes": 0
             },
             "disposer": {
-              "functions": 8,
-              "bytes": 178
+              "functions": 5,
+              "bytes": 146
             },
             "equality": {
               "functions": 0,
@@ -7706,9 +8714,13 @@
               "functions": 0,
               "bytes": 0
             },
+            "failure": {
+              "functions": 0,
+              "bytes": 0
+            },
             "runtime": {
-              "functions": 7,
-              "bytes": 907
+              "functions": 5,
+              "bytes": 681
             },
             "entry": {
               "functions": 1,
@@ -7718,10 +8730,48 @@
               "functions": 0,
               "bytes": 0
             }
-          }
+          },
+          "helpers": {
+            "functions": 18,
+            "bytes": 1526
+          },
+          "largestBodies": [
+            {
+              "name": "code1",
+              "bytes": 1628
+            },
+            {
+              "name": "code0",
+              "bytes": 1278
+            },
+            {
+              "name": "print1",
+              "bytes": 548
+            },
+            {
+              "name": "print0",
+              "bytes": 535
+            },
+            {
+              "name": "lens_set",
+              "bytes": 242
+            },
+            {
+              "name": "lens_get",
+              "bytes": 223
+            },
+            {
+              "name": "allocate",
+              "bytes": 126
+            },
+            {
+              "name": "wrapper14",
+              "bytes": 104
+            }
+          ]
         },
-        "binaryHash": "6b0cf84bae244bfb45afbb77443b65f979a8d12e236e621b867b09da5022ca57",
-        "binaryBytes": 7535,
+        "binaryHash": "11cde4112ab83af260c45d2c5310dfa0ea7e2e7b7e401993f9281ec81129aca9",
+        "binaryBytes": 6176,
         "valid": true,
         "countedMatchesOrdinary": true,
         "counters": {
@@ -7797,8 +8847,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 85.617208,
-          "runMs": 0.46945800000003146
+          "compileMs": 88.63525000000004,
+          "runMs": 0.32470899999998437
         },
         "iterations": 0,
         "dataSize": 8,
@@ -7831,22 +8881,22 @@
           "output": ""
         },
         "binary": {
-          "binaryBytes": 7535,
-          "codeSectionBytes": 6225,
-          "customSectionBytes": 739,
-          "totalBodyBytes": 6161,
+          "binaryBytes": 6176,
+          "codeSectionBytes": 5195,
+          "customSectionBytes": 441,
+          "totalBodyBytes": 5162,
           "bodies": {
             "generated": {
               "functions": 2,
-              "bytes": 3006
+              "bytes": 2906
             },
             "constantBuild": {
               "functions": 0,
               "bytes": 0
             },
             "wrapper": {
-              "functions": 29,
-              "bytes": 797
+              "functions": 7,
+              "bytes": 160
             },
             "printer": {
               "functions": 6,
@@ -7857,12 +8907,12 @@
               "bytes": 0
             },
             "clone": {
-              "functions": 1,
-              "bytes": 4
+              "functions": 0,
+              "bytes": 0
             },
             "disposer": {
-              "functions": 8,
-              "bytes": 178
+              "functions": 5,
+              "bytes": 146
             },
             "equality": {
               "functions": 0,
@@ -7876,9 +8926,13 @@
               "functions": 0,
               "bytes": 0
             },
+            "failure": {
+              "functions": 0,
+              "bytes": 0
+            },
             "runtime": {
-              "functions": 7,
-              "bytes": 907
+              "functions": 5,
+              "bytes": 681
             },
             "entry": {
               "functions": 1,
@@ -7888,10 +8942,48 @@
               "functions": 0,
               "bytes": 0
             }
-          }
+          },
+          "helpers": {
+            "functions": 18,
+            "bytes": 1526
+          },
+          "largestBodies": [
+            {
+              "name": "code1",
+              "bytes": 1628
+            },
+            {
+              "name": "code0",
+              "bytes": 1278
+            },
+            {
+              "name": "print1",
+              "bytes": 548
+            },
+            {
+              "name": "print0",
+              "bytes": 535
+            },
+            {
+              "name": "lens_set",
+              "bytes": 242
+            },
+            {
+              "name": "lens_get",
+              "bytes": 223
+            },
+            {
+              "name": "allocate",
+              "bytes": 126
+            },
+            {
+              "name": "wrapper14",
+              "bytes": 104
+            }
+          ]
         },
-        "binaryHash": "b3537528e96cb14c41bec5a2cd39ec6b34d8f98ebd85805c4b3ecc99b9d23606",
-        "binaryBytes": 7535,
+        "binaryHash": "40a7c49573ae47e172eddbb4ce421e44eb2d3e238ac85797b069aac14bc31e41",
+        "binaryBytes": 6176,
         "valid": true,
         "countedMatchesOrdinary": true,
         "counters": {
@@ -7967,8 +9059,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 73.157084,
-          "runMs": 0.4663330000000201
+          "compileMs": 76.51820900000001,
+          "runMs": 0.40133300000002237
         },
         "iterations": 1,
         "dataSize": 8,
@@ -8001,22 +9093,22 @@
           "output": ""
         },
         "binary": {
-          "binaryBytes": 7535,
-          "codeSectionBytes": 6225,
-          "customSectionBytes": 739,
-          "totalBodyBytes": 6161,
+          "binaryBytes": 6176,
+          "codeSectionBytes": 5195,
+          "customSectionBytes": 441,
+          "totalBodyBytes": 5162,
           "bodies": {
             "generated": {
               "functions": 2,
-              "bytes": 3006
+              "bytes": 2906
             },
             "constantBuild": {
               "functions": 0,
               "bytes": 0
             },
             "wrapper": {
-              "functions": 29,
-              "bytes": 797
+              "functions": 7,
+              "bytes": 160
             },
             "printer": {
               "functions": 6,
@@ -8027,12 +9119,12 @@
               "bytes": 0
             },
             "clone": {
-              "functions": 1,
-              "bytes": 4
+              "functions": 0,
+              "bytes": 0
             },
             "disposer": {
-              "functions": 8,
-              "bytes": 178
+              "functions": 5,
+              "bytes": 146
             },
             "equality": {
               "functions": 0,
@@ -8046,9 +9138,13 @@
               "functions": 0,
               "bytes": 0
             },
+            "failure": {
+              "functions": 0,
+              "bytes": 0
+            },
             "runtime": {
-              "functions": 7,
-              "bytes": 907
+              "functions": 5,
+              "bytes": 681
             },
             "entry": {
               "functions": 1,
@@ -8058,10 +9154,48 @@
               "functions": 0,
               "bytes": 0
             }
-          }
+          },
+          "helpers": {
+            "functions": 18,
+            "bytes": 1526
+          },
+          "largestBodies": [
+            {
+              "name": "code1",
+              "bytes": 1628
+            },
+            {
+              "name": "code0",
+              "bytes": 1278
+            },
+            {
+              "name": "print1",
+              "bytes": 548
+            },
+            {
+              "name": "print0",
+              "bytes": 535
+            },
+            {
+              "name": "lens_set",
+              "bytes": 242
+            },
+            {
+              "name": "lens_get",
+              "bytes": 223
+            },
+            {
+              "name": "allocate",
+              "bytes": 126
+            },
+            {
+              "name": "wrapper14",
+              "bytes": 104
+            }
+          ]
         },
-        "binaryHash": "3dcdb4f4c4ddd553c0188c5f313a940a9db162d305fccc70306252f3a1f7b780",
-        "binaryBytes": 7535,
+        "binaryHash": "dd61ee953e1989ccd824349f9599cd7da1efaff5c98b7ba8dfa684dced8b760c",
+        "binaryBytes": 6176,
         "valid": true,
         "countedMatchesOrdinary": true,
         "counters": {
@@ -8137,8 +9271,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 72.407917,
-          "runMs": 0.4410000000000309
+          "compileMs": 76.70249999999999,
+          "runMs": 0.42058299999996507
         },
         "iterations": 8,
         "dataSize": 8,
@@ -8171,22 +9305,22 @@
           "output": ""
         },
         "binary": {
-          "binaryBytes": 7536,
-          "codeSectionBytes": 6226,
-          "customSectionBytes": 739,
-          "totalBodyBytes": 6162,
+          "binaryBytes": 6177,
+          "codeSectionBytes": 5196,
+          "customSectionBytes": 441,
+          "totalBodyBytes": 5163,
           "bodies": {
             "generated": {
               "functions": 2,
-              "bytes": 3007
+              "bytes": 2907
             },
             "constantBuild": {
               "functions": 0,
               "bytes": 0
             },
             "wrapper": {
-              "functions": 29,
-              "bytes": 797
+              "functions": 7,
+              "bytes": 160
             },
             "printer": {
               "functions": 6,
@@ -8197,12 +9331,12 @@
               "bytes": 0
             },
             "clone": {
-              "functions": 1,
-              "bytes": 4
+              "functions": 0,
+              "bytes": 0
             },
             "disposer": {
-              "functions": 8,
-              "bytes": 178
+              "functions": 5,
+              "bytes": 146
             },
             "equality": {
               "functions": 0,
@@ -8216,9 +9350,13 @@
               "functions": 0,
               "bytes": 0
             },
+            "failure": {
+              "functions": 0,
+              "bytes": 0
+            },
             "runtime": {
-              "functions": 7,
-              "bytes": 907
+              "functions": 5,
+              "bytes": 681
             },
             "entry": {
               "functions": 1,
@@ -8228,10 +9366,48 @@
               "functions": 0,
               "bytes": 0
             }
-          }
+          },
+          "helpers": {
+            "functions": 18,
+            "bytes": 1526
+          },
+          "largestBodies": [
+            {
+              "name": "code1",
+              "bytes": 1629
+            },
+            {
+              "name": "code0",
+              "bytes": 1278
+            },
+            {
+              "name": "print1",
+              "bytes": 548
+            },
+            {
+              "name": "print0",
+              "bytes": 535
+            },
+            {
+              "name": "lens_set",
+              "bytes": 242
+            },
+            {
+              "name": "lens_get",
+              "bytes": 223
+            },
+            {
+              "name": "allocate",
+              "bytes": 126
+            },
+            {
+              "name": "wrapper14",
+              "bytes": 104
+            }
+          ]
         },
-        "binaryHash": "e33203236a62d8f395465d8466e4e0fa6cde704f73a8e70396a32609be1324f9",
-        "binaryBytes": 7536,
+        "binaryHash": "770fd45ccbca1f7a25027d2ac8ce54581457857ef586e871f482eed6439285b1",
+        "binaryBytes": 6177,
         "valid": true,
         "countedMatchesOrdinary": true,
         "counters": {
@@ -8307,8 +9483,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 71.45120900000006,
-          "runMs": 0.43629199999998036
+          "compileMs": 76.14650000000006,
+          "runMs": 0.4384579999999687
         },
         "iterations": 64,
         "dataSize": 8,
@@ -8398,22 +9574,22 @@
           "output": ""
         },
         "binary": {
-          "binaryBytes": 8536,
-          "codeSectionBytes": 7169,
-          "customSectionBytes": 742,
-          "totalBodyBytes": 7104,
+          "binaryBytes": 7381,
+          "codeSectionBytes": 6330,
+          "customSectionBytes": 457,
+          "totalBodyBytes": 6294,
           "bodies": {
             "generated": {
               "functions": 2,
-              "bytes": 3254
+              "bytes": 3194
             },
             "constantBuild": {
               "functions": 0,
               "bytes": 0
             },
             "wrapper": {
-              "functions": 27,
-              "bytes": 811
+              "functions": 8,
+              "bytes": 363
             },
             "printer": {
               "functions": 7,
@@ -8424,12 +9600,12 @@
               "bytes": 0
             },
             "clone": {
-              "functions": 2,
-              "bytes": 40
+              "functions": 0,
+              "bytes": 0
             },
             "disposer": {
-              "functions": 9,
-              "bytes": 224
+              "functions": 5,
+              "bytes": 188
             },
             "equality": {
               "functions": 0,
@@ -8443,9 +9619,13 @@
               "functions": 0,
               "bytes": 0
             },
+            "failure": {
+              "functions": 0,
+              "bytes": 0
+            },
             "runtime": {
-              "functions": 7,
-              "bytes": 907
+              "functions": 5,
+              "bytes": 681
             },
             "entry": {
               "functions": 1,
@@ -8455,10 +9635,48 @@
               "functions": 0,
               "bytes": 0
             }
-          }
+          },
+          "helpers": {
+            "functions": 20,
+            "bytes": 2368
+          },
+          "largestBodies": [
+            {
+              "name": "code1",
+              "bytes": 2551
+            },
+            {
+              "name": "print1",
+              "bytes": 1101
+            },
+            {
+              "name": "code0",
+              "bytes": 643
+            },
+            {
+              "name": "print0",
+              "bytes": 535
+            },
+            {
+              "name": "lens_set",
+              "bytes": 242
+            },
+            {
+              "name": "lens_get",
+              "bytes": 223
+            },
+            {
+              "name": "wrapper22",
+              "bytes": 182
+            },
+            {
+              "name": "allocate",
+              "bytes": 126
+            }
+          ]
         },
-        "binaryHash": "85b5345ab73ec6ef5c77b68a947ae380eeb8425028ffbfa9cd4539711a291543",
-        "binaryBytes": 8536,
+        "binaryHash": "3f15811085be1a8ca2c6ccdd54c1a2a0c071b652d973686e69edaae0d2a61243",
+        "binaryBytes": 7381,
         "valid": true,
         "countedMatchesOrdinary": true,
         "counters": {
@@ -8534,8 +9752,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 91.98041599999999,
-          "runMs": 0.5240000000000009
+          "compileMs": 95.236625,
+          "runMs": 0.4829580000000533
         },
         "iterations": 0,
         "dataSize": 8,
@@ -8625,22 +9843,22 @@
           "output": ""
         },
         "binary": {
-          "binaryBytes": 8536,
-          "codeSectionBytes": 7169,
-          "customSectionBytes": 742,
-          "totalBodyBytes": 7104,
+          "binaryBytes": 7381,
+          "codeSectionBytes": 6330,
+          "customSectionBytes": 457,
+          "totalBodyBytes": 6294,
           "bodies": {
             "generated": {
               "functions": 2,
-              "bytes": 3254
+              "bytes": 3194
             },
             "constantBuild": {
               "functions": 0,
               "bytes": 0
             },
             "wrapper": {
-              "functions": 27,
-              "bytes": 811
+              "functions": 8,
+              "bytes": 363
             },
             "printer": {
               "functions": 7,
@@ -8651,12 +9869,12 @@
               "bytes": 0
             },
             "clone": {
-              "functions": 2,
-              "bytes": 40
+              "functions": 0,
+              "bytes": 0
             },
             "disposer": {
-              "functions": 9,
-              "bytes": 224
+              "functions": 5,
+              "bytes": 188
             },
             "equality": {
               "functions": 0,
@@ -8670,9 +9888,13 @@
               "functions": 0,
               "bytes": 0
             },
+            "failure": {
+              "functions": 0,
+              "bytes": 0
+            },
             "runtime": {
-              "functions": 7,
-              "bytes": 907
+              "functions": 5,
+              "bytes": 681
             },
             "entry": {
               "functions": 1,
@@ -8682,10 +9904,48 @@
               "functions": 0,
               "bytes": 0
             }
-          }
+          },
+          "helpers": {
+            "functions": 20,
+            "bytes": 2368
+          },
+          "largestBodies": [
+            {
+              "name": "code1",
+              "bytes": 2551
+            },
+            {
+              "name": "print1",
+              "bytes": 1101
+            },
+            {
+              "name": "code0",
+              "bytes": 643
+            },
+            {
+              "name": "print0",
+              "bytes": 535
+            },
+            {
+              "name": "lens_set",
+              "bytes": 242
+            },
+            {
+              "name": "lens_get",
+              "bytes": 223
+            },
+            {
+              "name": "wrapper22",
+              "bytes": 182
+            },
+            {
+              "name": "allocate",
+              "bytes": 126
+            }
+          ]
         },
-        "binaryHash": "f8c51ab4bad8534dd4d1bfd412215de9f8f2d2f7b2e99ffa5065a54712bc7aaf",
-        "binaryBytes": 8536,
+        "binaryHash": "1f8c53fe2e4e004ecb2cc0864042b95d99cd36471ed73dcca763e723c2dea254",
+        "binaryBytes": 7381,
         "valid": true,
         "countedMatchesOrdinary": true,
         "counters": {
@@ -8761,8 +10021,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 90.04208300000005,
-          "runMs": 0.48945900000001075
+          "compileMs": 90.16691600000001,
+          "runMs": 0.33854199999996126
         },
         "iterations": 1,
         "dataSize": 8,
@@ -8852,22 +10112,22 @@
           "output": ""
         },
         "binary": {
-          "binaryBytes": 8536,
-          "codeSectionBytes": 7169,
-          "customSectionBytes": 742,
-          "totalBodyBytes": 7104,
+          "binaryBytes": 7381,
+          "codeSectionBytes": 6330,
+          "customSectionBytes": 457,
+          "totalBodyBytes": 6294,
           "bodies": {
             "generated": {
               "functions": 2,
-              "bytes": 3254
+              "bytes": 3194
             },
             "constantBuild": {
               "functions": 0,
               "bytes": 0
             },
             "wrapper": {
-              "functions": 27,
-              "bytes": 811
+              "functions": 8,
+              "bytes": 363
             },
             "printer": {
               "functions": 7,
@@ -8878,12 +10138,12 @@
               "bytes": 0
             },
             "clone": {
-              "functions": 2,
-              "bytes": 40
+              "functions": 0,
+              "bytes": 0
             },
             "disposer": {
-              "functions": 9,
-              "bytes": 224
+              "functions": 5,
+              "bytes": 188
             },
             "equality": {
               "functions": 0,
@@ -8897,9 +10157,13 @@
               "functions": 0,
               "bytes": 0
             },
+            "failure": {
+              "functions": 0,
+              "bytes": 0
+            },
             "runtime": {
-              "functions": 7,
-              "bytes": 907
+              "functions": 5,
+              "bytes": 681
             },
             "entry": {
               "functions": 1,
@@ -8909,10 +10173,48 @@
               "functions": 0,
               "bytes": 0
             }
-          }
+          },
+          "helpers": {
+            "functions": 20,
+            "bytes": 2368
+          },
+          "largestBodies": [
+            {
+              "name": "code1",
+              "bytes": 2551
+            },
+            {
+              "name": "print1",
+              "bytes": 1101
+            },
+            {
+              "name": "code0",
+              "bytes": 643
+            },
+            {
+              "name": "print0",
+              "bytes": 535
+            },
+            {
+              "name": "lens_set",
+              "bytes": 242
+            },
+            {
+              "name": "lens_get",
+              "bytes": 223
+            },
+            {
+              "name": "wrapper22",
+              "bytes": 182
+            },
+            {
+              "name": "allocate",
+              "bytes": 126
+            }
+          ]
         },
-        "binaryHash": "08415b4914d48ae2b0b8f8e12eca8efa547772ef01c20e9dece452b9b4b165e1",
-        "binaryBytes": 8536,
+        "binaryHash": "50a581fb2e29453552243e81f0c15a6721c1f03a8a926785130609b74331816b",
+        "binaryBytes": 7381,
         "valid": true,
         "countedMatchesOrdinary": true,
         "counters": {
@@ -8988,8 +10290,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 87.13420799999994,
-          "runMs": 0.5287499999999454
+          "compileMs": 89.10083300000008,
+          "runMs": 0.4077919999999722
         },
         "iterations": 8,
         "dataSize": 8,
@@ -9079,22 +10381,22 @@
           "output": ""
         },
         "binary": {
-          "binaryBytes": 8537,
-          "codeSectionBytes": 7170,
-          "customSectionBytes": 742,
-          "totalBodyBytes": 7105,
+          "binaryBytes": 7382,
+          "codeSectionBytes": 6331,
+          "customSectionBytes": 457,
+          "totalBodyBytes": 6295,
           "bodies": {
             "generated": {
               "functions": 2,
-              "bytes": 3255
+              "bytes": 3195
             },
             "constantBuild": {
               "functions": 0,
               "bytes": 0
             },
             "wrapper": {
-              "functions": 27,
-              "bytes": 811
+              "functions": 8,
+              "bytes": 363
             },
             "printer": {
               "functions": 7,
@@ -9105,12 +10407,12 @@
               "bytes": 0
             },
             "clone": {
-              "functions": 2,
-              "bytes": 40
+              "functions": 0,
+              "bytes": 0
             },
             "disposer": {
-              "functions": 9,
-              "bytes": 224
+              "functions": 5,
+              "bytes": 188
             },
             "equality": {
               "functions": 0,
@@ -9124,9 +10426,13 @@
               "functions": 0,
               "bytes": 0
             },
+            "failure": {
+              "functions": 0,
+              "bytes": 0
+            },
             "runtime": {
-              "functions": 7,
-              "bytes": 907
+              "functions": 5,
+              "bytes": 681
             },
             "entry": {
               "functions": 1,
@@ -9136,10 +10442,48 @@
               "functions": 0,
               "bytes": 0
             }
-          }
+          },
+          "helpers": {
+            "functions": 20,
+            "bytes": 2368
+          },
+          "largestBodies": [
+            {
+              "name": "code1",
+              "bytes": 2552
+            },
+            {
+              "name": "print1",
+              "bytes": 1101
+            },
+            {
+              "name": "code0",
+              "bytes": 643
+            },
+            {
+              "name": "print0",
+              "bytes": 535
+            },
+            {
+              "name": "lens_set",
+              "bytes": 242
+            },
+            {
+              "name": "lens_get",
+              "bytes": 223
+            },
+            {
+              "name": "wrapper22",
+              "bytes": 182
+            },
+            {
+              "name": "allocate",
+              "bytes": 126
+            }
+          ]
         },
-        "binaryHash": "ecf4a8f8c5531943ac8b2872a764bbe428f768559a6013c79a6f0591b3ede78c",
-        "binaryBytes": 8537,
+        "binaryHash": "cd4ba6ffc530ff7cd3751883fa745cb8415a0335181952df3a4a354f2df60f5c",
+        "binaryBytes": 7382,
         "valid": true,
         "countedMatchesOrdinary": true,
         "counters": {
@@ -9215,8 +10559,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 88.2461659999999,
-          "runMs": 0.4263750000000073
+          "compileMs": 88.89708400000006,
+          "runMs": 0.4560420000000249
         },
         "iterations": 64,
         "dataSize": 8,
@@ -9243,22 +10587,22 @@
           "output": "built\n"
         },
         "binary": {
-          "binaryBytes": 6600,
-          "codeSectionBytes": 5200,
-          "customSectionBytes": 814,
-          "totalBodyBytes": 5128,
+          "binaryBytes": 5566,
+          "codeSectionBytes": 4489,
+          "customSectionBytes": 521,
+          "totalBodyBytes": 4446,
           "bodies": {
             "generated": {
               "functions": 3,
-              "bytes": 2153
+              "bytes": 2120
             },
             "constantBuild": {
               "functions": 0,
               "bytes": 0
             },
             "wrapper": {
-              "functions": 32,
-              "bytes": 601
+              "functions": 10,
+              "bytes": 190
             },
             "printer": {
               "functions": 7,
@@ -9273,8 +10617,8 @@
               "bytes": 40
             },
             "disposer": {
-              "functions": 10,
-              "bytes": 216
+              "functions": 7,
+              "bytes": 204
             },
             "equality": {
               "functions": 0,
@@ -9288,9 +10632,13 @@
               "functions": 0,
               "bytes": 0
             },
+            "failure": {
+              "functions": 0,
+              "bytes": 0
+            },
             "runtime": {
-              "functions": 7,
-              "bytes": 907
+              "functions": 5,
+              "bytes": 681
             },
             "entry": {
               "functions": 1,
@@ -9300,10 +10648,48 @@
               "functions": 0,
               "bytes": 0
             }
-          }
+          },
+          "helpers": {
+            "functions": 26,
+            "bytes": 1596
+          },
+          "largestBodies": [
+            {
+              "name": "code2",
+              "bytes": 1436
+            },
+            {
+              "name": "print0",
+              "bytes": 535
+            },
+            {
+              "name": "print1",
+              "bytes": 503
+            },
+            {
+              "name": "code1",
+              "bytes": 492
+            },
+            {
+              "name": "lens_set",
+              "bytes": 242
+            },
+            {
+              "name": "lens_get",
+              "bytes": 223
+            },
+            {
+              "name": "code0",
+              "bytes": 192
+            },
+            {
+              "name": "allocate",
+              "bytes": 126
+            }
+          ]
         },
-        "binaryHash": "198c4ba0f1df5abd94119b008a744cb0d21d166d48e121e934e3a15788f343b8",
-        "binaryBytes": 6600,
+        "binaryHash": "3702a4bfa63ec08ec2384749e9bc770f09d8767d12555b2f3c503d251344934e",
+        "binaryBytes": 5566,
         "valid": true,
         "countedMatchesOrdinary": true,
         "counters": {
@@ -9379,8 +10765,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 63.76979100000017,
-          "runMs": 0.5181250000000546
+          "compileMs": 70.76858300000004,
+          "runMs": 0.33866599999987557
         },
         "iterations": 0,
         "dataSize": null,
@@ -9407,22 +10793,22 @@
           "output": "built\n"
         },
         "binary": {
-          "binaryBytes": 6600,
-          "codeSectionBytes": 5200,
-          "customSectionBytes": 814,
-          "totalBodyBytes": 5128,
+          "binaryBytes": 5566,
+          "codeSectionBytes": 4489,
+          "customSectionBytes": 521,
+          "totalBodyBytes": 4446,
           "bodies": {
             "generated": {
               "functions": 3,
-              "bytes": 2153
+              "bytes": 2120
             },
             "constantBuild": {
               "functions": 0,
               "bytes": 0
             },
             "wrapper": {
-              "functions": 32,
-              "bytes": 601
+              "functions": 10,
+              "bytes": 190
             },
             "printer": {
               "functions": 7,
@@ -9437,8 +10823,8 @@
               "bytes": 40
             },
             "disposer": {
-              "functions": 10,
-              "bytes": 216
+              "functions": 7,
+              "bytes": 204
             },
             "equality": {
               "functions": 0,
@@ -9452,9 +10838,13 @@
               "functions": 0,
               "bytes": 0
             },
+            "failure": {
+              "functions": 0,
+              "bytes": 0
+            },
             "runtime": {
-              "functions": 7,
-              "bytes": 907
+              "functions": 5,
+              "bytes": 681
             },
             "entry": {
               "functions": 1,
@@ -9464,10 +10854,48 @@
               "functions": 0,
               "bytes": 0
             }
-          }
+          },
+          "helpers": {
+            "functions": 26,
+            "bytes": 1596
+          },
+          "largestBodies": [
+            {
+              "name": "code2",
+              "bytes": 1436
+            },
+            {
+              "name": "print0",
+              "bytes": 535
+            },
+            {
+              "name": "print1",
+              "bytes": 503
+            },
+            {
+              "name": "code1",
+              "bytes": 492
+            },
+            {
+              "name": "lens_set",
+              "bytes": 242
+            },
+            {
+              "name": "lens_get",
+              "bytes": 223
+            },
+            {
+              "name": "code0",
+              "bytes": 192
+            },
+            {
+              "name": "allocate",
+              "bytes": 126
+            }
+          ]
         },
-        "binaryHash": "a701c9a0472d0ee6d373bfa55aa59854325c4b492a176d304a6bd352629614e9",
-        "binaryBytes": 6600,
+        "binaryHash": "53b97f799c865761a54a47f81d62dffa6123331d05a1e46af47c05eb03ddbf84",
+        "binaryBytes": 5566,
         "valid": true,
         "countedMatchesOrdinary": true,
         "counters": {
@@ -9543,8 +10971,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 57.54479200000014,
-          "runMs": 0.3525830000000951
+          "compileMs": 62.718832999999904,
+          "runMs": 0.3544160000001284
         },
         "iterations": 1,
         "dataSize": null,
@@ -9571,22 +10999,22 @@
           "output": "built\n"
         },
         "binary": {
-          "binaryBytes": 6600,
-          "codeSectionBytes": 5200,
-          "customSectionBytes": 814,
-          "totalBodyBytes": 5128,
+          "binaryBytes": 5566,
+          "codeSectionBytes": 4489,
+          "customSectionBytes": 521,
+          "totalBodyBytes": 4446,
           "bodies": {
             "generated": {
               "functions": 3,
-              "bytes": 2153
+              "bytes": 2120
             },
             "constantBuild": {
               "functions": 0,
               "bytes": 0
             },
             "wrapper": {
-              "functions": 32,
-              "bytes": 601
+              "functions": 10,
+              "bytes": 190
             },
             "printer": {
               "functions": 7,
@@ -9601,8 +11029,8 @@
               "bytes": 40
             },
             "disposer": {
-              "functions": 10,
-              "bytes": 216
+              "functions": 7,
+              "bytes": 204
             },
             "equality": {
               "functions": 0,
@@ -9616,9 +11044,13 @@
               "functions": 0,
               "bytes": 0
             },
+            "failure": {
+              "functions": 0,
+              "bytes": 0
+            },
             "runtime": {
-              "functions": 7,
-              "bytes": 907
+              "functions": 5,
+              "bytes": 681
             },
             "entry": {
               "functions": 1,
@@ -9628,10 +11060,48 @@
               "functions": 0,
               "bytes": 0
             }
-          }
+          },
+          "helpers": {
+            "functions": 26,
+            "bytes": 1596
+          },
+          "largestBodies": [
+            {
+              "name": "code2",
+              "bytes": 1436
+            },
+            {
+              "name": "print0",
+              "bytes": 535
+            },
+            {
+              "name": "print1",
+              "bytes": 503
+            },
+            {
+              "name": "code1",
+              "bytes": 492
+            },
+            {
+              "name": "lens_set",
+              "bytes": 242
+            },
+            {
+              "name": "lens_get",
+              "bytes": 223
+            },
+            {
+              "name": "code0",
+              "bytes": 192
+            },
+            {
+              "name": "allocate",
+              "bytes": 126
+            }
+          ]
         },
-        "binaryHash": "e8c1b8ca95ee8bb3c4e615216147f50b32323d96310d9e0c28ceccc6d5041134",
-        "binaryBytes": 6600,
+        "binaryHash": "ca0b1e7db41e28109814a0d8d493c7c5fd7ed6bc1707c700948bbf9d19ab2389",
+        "binaryBytes": 5566,
         "valid": true,
         "countedMatchesOrdinary": true,
         "counters": {
@@ -9707,8 +11177,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 57.61637500000006,
-          "runMs": 0.5295830000000024
+          "compileMs": 66.74112500000001,
+          "runMs": 0.36258300000008603
         },
         "iterations": 8,
         "dataSize": null,
@@ -9735,22 +11205,22 @@
           "output": "built\n"
         },
         "binary": {
-          "binaryBytes": 6602,
-          "codeSectionBytes": 5202,
-          "customSectionBytes": 814,
-          "totalBodyBytes": 5130,
+          "binaryBytes": 5568,
+          "codeSectionBytes": 4491,
+          "customSectionBytes": 521,
+          "totalBodyBytes": 4448,
           "bodies": {
             "generated": {
               "functions": 3,
-              "bytes": 2155
+              "bytes": 2122
             },
             "constantBuild": {
               "functions": 0,
               "bytes": 0
             },
             "wrapper": {
-              "functions": 32,
-              "bytes": 601
+              "functions": 10,
+              "bytes": 190
             },
             "printer": {
               "functions": 7,
@@ -9765,8 +11235,8 @@
               "bytes": 40
             },
             "disposer": {
-              "functions": 10,
-              "bytes": 216
+              "functions": 7,
+              "bytes": 204
             },
             "equality": {
               "functions": 0,
@@ -9780,9 +11250,13 @@
               "functions": 0,
               "bytes": 0
             },
+            "failure": {
+              "functions": 0,
+              "bytes": 0
+            },
             "runtime": {
-              "functions": 7,
-              "bytes": 907
+              "functions": 5,
+              "bytes": 681
             },
             "entry": {
               "functions": 1,
@@ -9792,10 +11266,48 @@
               "functions": 0,
               "bytes": 0
             }
-          }
+          },
+          "helpers": {
+            "functions": 26,
+            "bytes": 1596
+          },
+          "largestBodies": [
+            {
+              "name": "code2",
+              "bytes": 1438
+            },
+            {
+              "name": "print0",
+              "bytes": 535
+            },
+            {
+              "name": "print1",
+              "bytes": 503
+            },
+            {
+              "name": "code1",
+              "bytes": 492
+            },
+            {
+              "name": "lens_set",
+              "bytes": 242
+            },
+            {
+              "name": "lens_get",
+              "bytes": 223
+            },
+            {
+              "name": "code0",
+              "bytes": 192
+            },
+            {
+              "name": "allocate",
+              "bytes": 126
+            }
+          ]
         },
-        "binaryHash": "0be74a7619153e86ec23b53afc6827fbc8306e85057c08934249a669a859b19a",
-        "binaryBytes": 6602,
+        "binaryHash": "36ced6d0123a7e361bad42b57f3f26829d8fc64219f6f40489fc1a4d048b2d0d",
+        "binaryBytes": 5568,
         "valid": true,
         "countedMatchesOrdinary": true,
         "counters": {
@@ -9871,8 +11383,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 59.10220800000002,
-          "runMs": 0.5139580000000024
+          "compileMs": 58.64741600000002,
+          "runMs": 0.4263750000000073
         },
         "iterations": 64,
         "dataSize": null,
@@ -10923,38 +12435,38 @@
           "output": ""
         },
         "binary": {
-          "binaryBytes": 18870,
-          "codeSectionBytes": 16353,
-          "customSectionBytes": 1682,
-          "totalBodyBytes": 16185,
+          "binaryBytes": 16053,
+          "codeSectionBytes": 14380,
+          "customSectionBytes": 919,
+          "totalBodyBytes": 14285,
           "bodies": {
             "generated": {
-              "functions": 14,
-              "bytes": 10605
+              "functions": 13,
+              "bytes": 9934
             },
             "constantBuild": {
               "functions": 0,
               "bytes": 0
             },
             "wrapper": {
-              "functions": 92,
-              "bytes": 1920
+              "functions": 33,
+              "bytes": 939
             },
             "printer": {
               "functions": 8,
-              "bytes": 2105
+              "bytes": 2092
             },
             "display": {
               "functions": 0,
               "bytes": 0
             },
             "clone": {
-              "functions": 7,
-              "bytes": 245
+              "functions": 4,
+              "bytes": 201
             },
             "disposer": {
-              "functions": 13,
-              "bytes": 338
+              "functions": 7,
+              "bytes": 294
             },
             "equality": {
               "functions": 1,
@@ -10968,22 +12480,64 @@
               "functions": 0,
               "bytes": 0
             },
+            "failure": {
+              "functions": 2,
+              "bytes": 80
+            },
             "runtime": {
-              "functions": 7,
-              "bytes": 907
+              "functions": 5,
+              "bytes": 681
             },
             "entry": {
               "functions": 1,
-              "bytes": 52
+              "bytes": 51
             },
             "other": {
               "functions": 0,
               "bytes": 0
             }
-          }
+          },
+          "helpers": {
+            "functions": 55,
+            "bytes": 3619
+          },
+          "largestBodies": [
+            {
+              "name": "code8",
+              "bytes": 1752
+            },
+            {
+              "name": "print1",
+              "bytes": 1335
+            },
+            {
+              "name": "code12",
+              "bytes": 1286
+            },
+            {
+              "name": "code1",
+              "bytes": 1073
+            },
+            {
+              "name": "code13",
+              "bytes": 987
+            },
+            {
+              "name": "code4",
+              "bytes": 887
+            },
+            {
+              "name": "code11",
+              "bytes": 718
+            },
+            {
+              "name": "code9",
+              "bytes": 631
+            }
+          ]
         },
-        "binaryHash": "4bf9a520dde0df1f6bbddfa9939735d8c16a3d44c5d4e3019136c3833477ceb6",
-        "binaryBytes": 18870,
+        "binaryHash": "27ff6cd12e3e64e9f48e1cabaa1a3efb1cd73f390b0f700346020b850dd0594b",
+        "binaryBytes": 16053,
         "valid": true,
         "countedMatchesOrdinary": true,
         "counters": {
@@ -11059,8 +12613,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 1172.7469999999998,
-          "runMs": 2.2053750000000036
+          "compileMs": 1215.850417,
+          "runMs": 2.171124999999847
         },
         "workload": "mergesort",
         "fixtureId": "sort-random-256",
@@ -11793,38 +13347,38 @@
           "output": ""
         },
         "binary": {
-          "binaryBytes": 35748,
-          "codeSectionBytes": 32707,
-          "customSectionBytes": 2123,
-          "totalBodyBytes": 32490,
+          "binaryBytes": 30585,
+          "codeSectionBytes": 28586,
+          "customSectionBytes": 1182,
+          "totalBodyBytes": 28457,
           "bodies": {
             "generated": {
-              "functions": 24,
-              "bytes": 26189
+              "functions": 20,
+              "bytes": 23493
             },
             "constantBuild": {
               "functions": 0,
               "bytes": 0
             },
             "wrapper": {
-              "functions": 117,
-              "bytes": 2328
+              "functions": 49,
+              "bytes": 1128
             },
             "printer": {
               "functions": 8,
-              "bytes": 2350
+              "bytes": 2336
             },
             "display": {
               "functions": 0,
               "bytes": 0
             },
             "clone": {
-              "functions": 6,
-              "bytes": 209
+              "functions": 4,
+              "bytes": 201
             },
             "disposer": {
-              "functions": 15,
-              "bytes": 407
+              "functions": 8,
+              "bytes": 359
             },
             "equality": {
               "functions": 1,
@@ -11838,22 +13392,64 @@
               "functions": 0,
               "bytes": 0
             },
+            "failure": {
+              "functions": 1,
+              "bytes": 21
+            },
             "runtime": {
-              "functions": 8,
-              "bytes": 942
+              "functions": 7,
+              "bytes": 855
             },
             "entry": {
               "functions": 1,
-              "bytes": 52
+              "bytes": 51
             },
             "other": {
               "functions": 0,
               "bytes": 0
             }
-          }
+          },
+          "helpers": {
+            "functions": 71,
+            "bytes": 4058
+          },
+          "largestBodies": [
+            {
+              "name": "code18",
+              "bytes": 3456
+            },
+            {
+              "name": "code16",
+              "bytes": 3113
+            },
+            {
+              "name": "code8",
+              "bytes": 2184
+            },
+            {
+              "name": "code15",
+              "bytes": 2046
+            },
+            {
+              "name": "code10",
+              "bytes": 1964
+            },
+            {
+              "name": "code13",
+              "bytes": 1647
+            },
+            {
+              "name": "print1",
+              "bytes": 1609
+            },
+            {
+              "name": "code23",
+              "bytes": 1035
+            }
+          ]
         },
-        "binaryHash": "ec2595c196fcdc2650e32a541feb3f1914a179e1b9ae8f7124195bc6c69d26f9",
-        "binaryBytes": 35748,
+        "binaryHash": "fe13140fb7b910fab3452a185b451f89eae8583a03838f5cb84708c04b1107c1",
+        "binaryBytes": 30585,
         "valid": true,
         "countedMatchesOrdinary": true,
         "counters": {
@@ -11929,8 +13525,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 4124.038875,
-          "runMs": 6.296666999999616
+          "compileMs": 4217.664708,
+          "runMs": 6.163833000000523
         },
         "workload": "avl-tree",
         "fixtureId": "avl-tree-sorted-256",
@@ -12981,38 +14577,38 @@
           "output": ""
         },
         "binary": {
-          "binaryBytes": 18870,
-          "codeSectionBytes": 16353,
-          "customSectionBytes": 1682,
-          "totalBodyBytes": 16185,
+          "binaryBytes": 16053,
+          "codeSectionBytes": 14380,
+          "customSectionBytes": 919,
+          "totalBodyBytes": 14285,
           "bodies": {
             "generated": {
-              "functions": 14,
-              "bytes": 10605
+              "functions": 13,
+              "bytes": 9934
             },
             "constantBuild": {
               "functions": 0,
               "bytes": 0
             },
             "wrapper": {
-              "functions": 92,
-              "bytes": 1920
+              "functions": 33,
+              "bytes": 939
             },
             "printer": {
               "functions": 8,
-              "bytes": 2105
+              "bytes": 2092
             },
             "display": {
               "functions": 0,
               "bytes": 0
             },
             "clone": {
-              "functions": 7,
-              "bytes": 245
+              "functions": 4,
+              "bytes": 201
             },
             "disposer": {
-              "functions": 13,
-              "bytes": 338
+              "functions": 7,
+              "bytes": 294
             },
             "equality": {
               "functions": 1,
@@ -13026,22 +14622,64 @@
               "functions": 0,
               "bytes": 0
             },
+            "failure": {
+              "functions": 2,
+              "bytes": 80
+            },
             "runtime": {
-              "functions": 7,
-              "bytes": 907
+              "functions": 5,
+              "bytes": 681
             },
             "entry": {
               "functions": 1,
-              "bytes": 52
+              "bytes": 51
             },
             "other": {
               "functions": 0,
               "bytes": 0
             }
-          }
+          },
+          "helpers": {
+            "functions": 55,
+            "bytes": 3619
+          },
+          "largestBodies": [
+            {
+              "name": "code8",
+              "bytes": 1752
+            },
+            {
+              "name": "print1",
+              "bytes": 1335
+            },
+            {
+              "name": "code12",
+              "bytes": 1286
+            },
+            {
+              "name": "code1",
+              "bytes": 1073
+            },
+            {
+              "name": "code13",
+              "bytes": 987
+            },
+            {
+              "name": "code4",
+              "bytes": 887
+            },
+            {
+              "name": "code11",
+              "bytes": 718
+            },
+            {
+              "name": "code9",
+              "bytes": 631
+            }
+          ]
         },
-        "binaryHash": "4bf9a520dde0df1f6bbddfa9939735d8c16a3d44c5d4e3019136c3833477ceb6",
-        "binaryBytes": 18870,
+        "binaryHash": "27ff6cd12e3e64e9f48e1cabaa1a3efb1cd73f390b0f700346020b850dd0594b",
+        "binaryBytes": 16053,
         "valid": true,
         "countedMatchesOrdinary": true,
         "counters": {
@@ -13117,8 +14755,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 1172.7469999999998,
-          "runMs": 3.018332999999984
+          "compileMs": 1215.850417,
+          "runMs": 3.010291999999936
         },
         "workload": "mergesort",
         "fixtureId": "sort-random-256",
@@ -13851,38 +15489,38 @@
           "output": ""
         },
         "binary": {
-          "binaryBytes": 35748,
-          "codeSectionBytes": 32707,
-          "customSectionBytes": 2123,
-          "totalBodyBytes": 32490,
+          "binaryBytes": 30585,
+          "codeSectionBytes": 28586,
+          "customSectionBytes": 1182,
+          "totalBodyBytes": 28457,
           "bodies": {
             "generated": {
-              "functions": 24,
-              "bytes": 26189
+              "functions": 20,
+              "bytes": 23493
             },
             "constantBuild": {
               "functions": 0,
               "bytes": 0
             },
             "wrapper": {
-              "functions": 117,
-              "bytes": 2328
+              "functions": 49,
+              "bytes": 1128
             },
             "printer": {
               "functions": 8,
-              "bytes": 2350
+              "bytes": 2336
             },
             "display": {
               "functions": 0,
               "bytes": 0
             },
             "clone": {
-              "functions": 6,
-              "bytes": 209
+              "functions": 4,
+              "bytes": 201
             },
             "disposer": {
-              "functions": 15,
-              "bytes": 407
+              "functions": 8,
+              "bytes": 359
             },
             "equality": {
               "functions": 1,
@@ -13896,22 +15534,64 @@
               "functions": 0,
               "bytes": 0
             },
+            "failure": {
+              "functions": 1,
+              "bytes": 21
+            },
             "runtime": {
-              "functions": 8,
-              "bytes": 942
+              "functions": 7,
+              "bytes": 855
             },
             "entry": {
               "functions": 1,
-              "bytes": 52
+              "bytes": 51
             },
             "other": {
               "functions": 0,
               "bytes": 0
             }
-          }
+          },
+          "helpers": {
+            "functions": 71,
+            "bytes": 4058
+          },
+          "largestBodies": [
+            {
+              "name": "code18",
+              "bytes": 3456
+            },
+            {
+              "name": "code16",
+              "bytes": 3113
+            },
+            {
+              "name": "code8",
+              "bytes": 2184
+            },
+            {
+              "name": "code15",
+              "bytes": 2046
+            },
+            {
+              "name": "code10",
+              "bytes": 1964
+            },
+            {
+              "name": "code13",
+              "bytes": 1647
+            },
+            {
+              "name": "print1",
+              "bytes": 1609
+            },
+            {
+              "name": "code23",
+              "bytes": 1035
+            }
+          ]
         },
-        "binaryHash": "ec2595c196fcdc2650e32a541feb3f1914a179e1b9ae8f7124195bc6c69d26f9",
-        "binaryBytes": 35748,
+        "binaryHash": "fe13140fb7b910fab3452a185b451f89eae8583a03838f5cb84708c04b1107c1",
+        "binaryBytes": 30585,
         "valid": true,
         "countedMatchesOrdinary": true,
         "counters": {
@@ -13987,8 +15667,8 @@
           "reconciled": true
         },
         "timings": {
-          "compileMs": 4124.038875,
-          "runMs": 7.675083000000086
+          "compileMs": 4217.664708,
+          "runMs": 7.649917000000642
         },
         "workload": "avl-tree",
         "fixtureId": "avl-tree-sorted-256",

@@ -31,6 +31,7 @@ import { checkedEntry } from '@/src/entry-boundary.ts';
 import { checkSource, compileWasmSource } from '../backend/checked-source.ts';
 import { referenceRun } from '../backend/reference-run.ts';
 import { compileWasmProgram } from '@/src/compiler.ts';
+import type { ConcreteProgram } from '@/src/concrete-ir/concrete-ir.ts';
 import { preparePlatformProject } from '@/src/platform/prepare.ts';
 import { MemoryModuleHost } from '@/src/modules.ts';
 import { detectTsTarget } from '@/src/backend/host.ts';
@@ -425,9 +426,9 @@ export function instrumentModule(module: WasmModule): WasmModule {
     for (const fn of counted.functions) rewriteAllocateInFunction(fn.body, categories);
 
     instrumentAllocate(counted);
-    instrumentFunctionEntry(counted, 'lens_get', COUNTERS.lensGet, COUNTERS.overflow);
-    instrumentFunctionEntry(counted, 'lens_set', COUNTERS.lensSet, COUNTERS.overflow);
-    instrumentFunctionEntry(counted, 'lens_finish', COUNTERS.lensFinish, COUNTERS.overflow);
+    instrumentFunctionEntry(counted, 'lens_get', COUNTERS.lensGet, COUNTERS.overflow, true);
+    instrumentFunctionEntry(counted, 'lens_set', COUNTERS.lensSet, COUNTERS.overflow, true);
+    instrumentFunctionEntry(counted, 'lens_finish', COUNTERS.lensFinish, COUNTERS.overflow, true);
     for (const fn of counted.functions) {
         const counter =
             fn.name === 'lens_finish'
@@ -563,18 +564,35 @@ export const CODE_CATEGORIES = [
     'equality',
     'restore',
     'bridge',
+    'failure',
     'runtime',
     'entry',
     'other',
 ] as const;
 export type CodeCategory = (typeof CODE_CATEGORIES)[number];
 export type BodyCategorySummary = { functions: number; bytes: number };
+export const HELPER_CATEGORIES = [
+    'wrapper',
+    'printer',
+    'display',
+    'clone',
+    'disposer',
+    'equality',
+    'restore',
+    'bridge',
+    'failure',
+] as const;
+export type HelperCategory = (typeof HELPER_CATEGORIES)[number];
 export type BinaryBreakdown = {
     binaryBytes: number;
     codeSectionBytes: number;
     customSectionBytes: number;
     totalBodyBytes: number;
     bodies: Record<CodeCategory, BodyCategorySummary>;
+    /** Reusable helper bodies: wrappers, printers, clone/display/equality/disposer/restore/bridge/failure. */
+    helpers: BodyCategorySummary;
+    /** The largest function bodies by encoded bytes, deterministic by name for ties. */
+    largestBodies: { name: string; bytes: number }[];
 };
 
 const runtimeFunctionNames = new Set([
@@ -599,6 +617,7 @@ const codeCategory = (name: string): CodeCategory => {
     if (/^equal\d+$/.test(name)) return 'equality';
     if (/^restore\d+$/.test(name)) return 'restore';
     if (/^bridge_(?:size|write|read)_\d+$/.test(name)) return 'bridge';
+    if (/^failcleanup\d+$/.test(name)) return 'failure';
     if (runtimeFunctionNames.has(name)) return 'runtime';
     if (
         name === 'main' ||
@@ -665,12 +684,23 @@ export function binaryBreakdown(
         bodies[category].bytes += size;
         totalBodyBytes += size;
     });
+    const helpers: BodyCategorySummary = { functions: 0, bytes: 0 };
+    for (const category of HELPER_CATEGORIES) {
+        helpers.functions += bodies[category].functions;
+        helpers.bytes += bodies[category].bytes;
+    }
+    const largestBodies = bodySizes
+        .map((size, index) => ({ name: functionNames[index]!, bytes: size }))
+        .sort((a, b) => b.bytes - a.bytes || a.name.localeCompare(b.name))
+        .slice(0, 8);
     return {
         binaryBytes: bytes.length,
         codeSectionBytes,
         customSectionBytes,
         totalBodyBytes,
         bodies,
+        helpers,
+        largestBodies,
     };
 }
 
@@ -928,12 +958,23 @@ export const measureSmall = (fixture: SmallFixture, iterations: number): SmallMe
     };
 };
 
-const workloadBuilds = new Map<
-    Workload,
-    { source: string; prepared: PreparedProgram } | { error: Error }
->();
+type WorkloadBuild = {
+    source: string;
+    concrete: ConcreteProgram;
+    prepared: PreparedProgram;
+};
+const workloadBuilds = new Map<Workload, WorkloadBuild | { error: Error }>();
 
-const prepareWorkload = (workload: Workload): { source: string; prepared: PreparedProgram } => {
+/** The checked concrete program for a benchmark workload, shared by size and cost tests. */
+export const workloadConcrete = (workload: Workload): WorkloadBuild => {
+    try {
+        return prepareWorkload(workload);
+    } catch (error) {
+        throw error instanceof Error ? error : Error(String(error));
+    }
+};
+
+const prepareWorkload = (workload: Workload): WorkloadBuild => {
     const cached = workloadBuilds.get(workload);
     if (cached) {
         if ('error' in cached) throw cached.error;
@@ -971,10 +1012,11 @@ const prepareWorkload = (workload: Workload): { source: string; prepared: Prepar
             maxMemoryPages: 16384,
             optimization: { optimize: true },
         });
-        const module = lowerWasm(compiled.concrete(), { maxMemoryPages: 16384 });
+        const concrete = compiled.concrete();
+        const module = lowerWasm(concrete, { maxMemoryPages: 16384 });
         const compileMs = performance.now() - compileStart;
         const prepared = prepareLowered(module, compiled.bytes, compileMs);
-        const result = { source, prepared };
+        const result = { source, concrete, prepared };
         workloadBuilds.set(workload, result);
         return result;
     } catch (error) {
@@ -1082,7 +1124,7 @@ const main = (): void => {
         const verified = runChild(true, ['--json']);
         writeFileSync(
             output,
-            JSON.stringify({ schemaVersion: 1, normal, verified }, null, 2) + '\n',
+            JSON.stringify({ schemaVersion: 2, normal, verified }, null, 2) + '\n',
         );
         console.log(`Wrote ${output}`);
         return;

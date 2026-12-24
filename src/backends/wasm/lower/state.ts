@@ -18,7 +18,7 @@ import {
     layout,
     scalarRead,
     scalarType,
-    table,
+    tableIndex,
     unit,
     unsupported,
     type WasmLowering,
@@ -104,7 +104,7 @@ export function materialize(f: FunctionState, value: LoweredValue): BoxedValue {
             const pointer = f.b.materializeScalar(
                 value.value,
                 value.type,
-                table(f.low, disposer(f.low, value.layout)),
+                tableIndex(f.low, disposer(f.low, value.layout)),
             );
             return boxedValue(value.layout, pointer);
         }
@@ -114,11 +114,11 @@ export function materialize(f: FunctionState, value: LoweredValue): BoxedValue {
                     f.b.materializeScalar(
                         field.value,
                         field.type,
-                        table(f.low, disposer(f.low, field.layout)),
+                        tableIndex(f.low, disposer(f.low, field.layout)),
                     ),
                 ),
             );
-            f.b.disposerHeader(pointer, table(f.low, disposer(f.low, value.layout)));
+            f.b.disposerHeader(pointer, tableIndex(f.low, disposer(f.low, value.layout)));
             return boxedValue(value.layout, pointer);
         }
         case 'lens':
@@ -327,8 +327,15 @@ export class FunctionState {
     readonly lensValues: Set<string>;
     /** The label that a checked error branches to: the nearest `try`, or the end of the function. */
     handler = 'exit';
+    /** One scratch local per function for saving a pending error across cleanup code. */
+    private errorTemp?: string;
     /** Absent for a function that makes no loopable self call. */
     tail?: TailLoop;
+
+    /** The scratch local that saves the pending error while cleanup runs. */
+    pendingErrorLocal(): string {
+        return (this.errorTemp ??= this.b.local());
+    }
 
     /** `outer` is the function that a `callback` belongs to, whose types it starts from. */
     constructor(
@@ -399,7 +406,7 @@ function callback(
     f: FunctionState,
     emit: (inner: FunctionState) => void,
     needed?: ReadonlySet<string>,
-): { index: number; env: I } {
+): { index: I; env: I } {
     const { low } = f,
         fn = func(`restore${low.restores++}`, 1),
         inner = new FunctionState(low, fn, f);
@@ -442,7 +449,7 @@ function callback(
     const env = f.b.words(packed);
     emit(inner);
     inner.b.emit(i32(0));
-    return { index: table(low, fn.name), env };
+    return { index: tableIndex(low, fn.name), env };
 }
 
 /** A lens on what `lens` is of, which also runs what `emit` lowers when it is finished. */
@@ -587,7 +594,7 @@ export function clean(f: FunctionState, cleanup: readonly (Cleanup | UnwindStep)
                     call(
                         'drop_value',
                         call('lens_get', lens.pointer),
-                        i32(type ? table(low, disposer(low, type)) : 0),
+                        type ? tableIndex(low, disposer(low, type)) : i32(0),
                     ),
                 ),
             );

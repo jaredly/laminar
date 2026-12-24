@@ -28,6 +28,8 @@ import {
     type WasmBoundary,
 } from '../bridge.ts';
 import { globalSet, reborrowTarget, reborrowTargetName, runtime } from '../runtime.ts';
+import { outlineFailures } from './failure-outline.ts';
+import { pruneUnreachable } from './prune.ts';
 import type { Builder } from './builder.ts';
 import type { StoragePlan } from './storage.ts';
 
@@ -49,6 +51,11 @@ export type WasmOptions = {
      * bridge instead of standalone `main`; hosted operations lower through `laminar_host.host_call`.
      */
     boundary?: WasmBoundary;
+    /**
+     * Share repeated cold failure cleanup sequences in helpers when they shrink the module.
+     * Set false to keep every sequence inline; used for size comparisons in tests.
+     */
+    outlineColdFailures?: boolean;
 };
 
 /**
@@ -132,6 +139,14 @@ export const table = (low: WasmLowering, name: string): number => {
     }
     return n + 1;
 };
+
+/** A table slot as an i32 constant tagged with its target, so pruning can compact the table. */
+export const tableIndex = (low: WasmLowering, name: string): I => ({
+    op: 'i32.const',
+    args: [],
+    immediate: table(low, name),
+    tableTarget: name,
+});
 
 /** Static bytes for a string, and the boxed string that points at them. */
 export const text = (low: WasmLowering, b: Builder, value: string): I => {
@@ -397,5 +412,9 @@ export function finishModule(low: WasmLowering): WasmModule {
         );
     if (low.module.functions.some((f) => references(f.body)))
         low.module.functions.push(reborrowTarget());
+    // Emit only functions reachable from exports, the start function and reachable table slots,
+    // then share repeated cold failure cleanup spans among the survivors.
+    pruneUnreachable(low.module);
+    if (low.options.outlineColdFailures !== false) outlineFailures(low.module);
     return low.module;
 }

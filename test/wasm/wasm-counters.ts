@@ -35,9 +35,13 @@ export function instrumentFunctionEntry(
     fnName: string,
     counter: string,
     overflow?: string,
+    optional = false,
 ): void {
     const fn = module.functions.find((candidate) => candidate.name === fnName);
-    if (!fn) throw Error(`Missing runtime function ${fnName}`);
+    if (!fn) {
+        if (optional) return;
+        throw Error(`Missing runtime function ${fnName}`);
+    }
     fn.body.unshift(
         incrementCounterStatement(counter),
         ...(overflow ? [overflowCheckStatement(counter, overflow)] : []),

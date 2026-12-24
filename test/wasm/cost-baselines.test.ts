@@ -4,9 +4,9 @@
  *
  * Exact counts and uninstrumented binary sizes are captured in cost-baselines.json for both
  * compiler verification settings. Later phases intentionally change those controls and update
- * the baseline with the phase commit. The committed baseline is refreshed for phase 5 (inline
- * private vector storage and inlined vector-field readers); process timings are recorded there
- * descriptively only.
+ * the baseline with the phase commit. The committed baseline is refreshed for phase 6
+ * (reachability pruning, shape-keyed helpers, shared cold failure cleanup, separate custom
+ * sections and helper code bytes); process timings are recorded there descriptively only.
  */
 import { describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { readFileSync } from 'node:fs';
@@ -14,6 +14,7 @@ import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import {
     ALLOCATION_CATEGORIES,
+    HELPER_CATEGORIES,
     SMALL_FIXTURES,
     SMALL_ITERATIONS,
     WORKLOAD_CASES,
@@ -94,8 +95,17 @@ describe('Wasm cost baselines', () => {
                 expect(measured.binary.binaryBytes).toBeGreaterThan(
                     measured.binary.codeSectionBytes,
                 );
+                expect(measured.binary.customSectionBytes).toBeGreaterThan(0);
+                expect(measured.binary.codeSectionBytes).toBeGreaterThan(
+                    measured.binary.customSectionBytes,
+                );
                 expect(measured.binary.bodies.generated.functions).toBeGreaterThan(0);
-                expect(measured.binary.bodies.wrapper.functions).toBeGreaterThan(0);
+                expect(measured.binary.helpers.functions).toBeGreaterThan(0);
+                expect(measured.binary.helpers.bytes).toBeGreaterThan(0);
+                expect(measured.binary.largestBodies.length).toBeGreaterThan(0);
+                expect(measured.binary.largestBodies[0]!.bytes).toBeLessThanOrEqual(
+                    measured.binary.codeSectionBytes,
+                );
                 expect(measured.timings.compileMs).toBeGreaterThanOrEqual(0);
                 expect(measured.timings.runMs).toBeGreaterThanOrEqual(0);
                 // The full result is recorded in the baseline; the helper also compares it
@@ -176,7 +186,7 @@ fn dec(x) { x - 1 }
             normal: Capture;
             verified: Capture;
         };
-        expect(baseline.schemaVersion).toBe(1);
+        expect(baseline.schemaVersion).toBe(2);
         expect(describeSnapshot(normal)).toEqual(describeSnapshot(baseline.normal));
         expect(describeSnapshot(verified)).toEqual(describeSnapshot(baseline.verified));
     });
@@ -212,6 +222,19 @@ fn dec(x) { x - 1 }
             expect(workload.binary.bodies.generated.bytes).toBeGreaterThan(
                 workload.binary.bodies.wrapper.bytes,
             );
+            // Custom sections (names, traps) are tracked separately from code bytes.
+            expect(workload.binary.customSectionBytes).toBeGreaterThan(0);
+            expect(workload.binary.customSectionBytes).toBeLessThan(workload.binary.binaryBytes);
+            // Helper count and total helper body bytes are reported alongside execution costs.
+            expect(workload.binary.helpers.functions).toBeGreaterThan(0);
+            expect(workload.binary.helpers.bytes).toBe(
+                HELPER_CATEGORIES.reduce(
+                    (sum, category) => sum + workload.binary.bodies[category].bytes,
+                    0,
+                ),
+            );
+            expect(workload.binary.largestBodies[0]!.name).toMatch(/^code\d+$/);
+            expect(workload.binary.bodies.failure.functions).toBeGreaterThan(0);
             expect(workload.timings.compileMs).toBeGreaterThanOrEqual(0);
             expect(workload.timings.runMs).toBeGreaterThanOrEqual(0);
         }

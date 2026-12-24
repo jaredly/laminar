@@ -15,7 +15,7 @@ import {
     scalarKind,
     scalarRead,
     scalarType,
-    table,
+    tableIndex,
     unit,
     unsupported,
     type WasmLowering,
@@ -99,7 +99,7 @@ function lowerCode(low: WasmLowering, c: ConcreteCode, constant: boolean): void 
                 const pointer = b.materializeScalar(
                     get(scalarResult),
                     type,
-                    table(low, disposer(low, layoutId)),
+                    tableIndex(low, disposer(low, layoutId)),
                 );
                 b.emit(set(result, pointer));
             });

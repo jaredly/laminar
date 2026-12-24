@@ -393,6 +393,23 @@ Wasm signatures distinguish arity, while verified concrete IR retains the full l
 contract. Functions and runtime helpers have a binary name section. V8 validation errors
 include function names; other engines may report indices.
 
+After lowering, unreachable functions are pruned: the roots are exported functions (including
+`main`, the boundary `entry_<n>` thunks, `reset` and `allocate`), the start function and table
+slots named by reachable tagged constants (closures, disposer headers, restoration callbacks and
+`drop_value` slots). Table entries are compacted in their original relative order while the
+encoder still reserves null slot zero, and tagged slot constants are rewritten. Emission stays
+deterministic, and loader-facing exports and the versioned bridge are preserved. Printers, clone
+helpers, equality, display and disposers are keyed by required physical shape and operation, so
+equivalent layouts share one helper and no-op disposers share one tiny function.
+
+Cold failure cleanup sequences are shared only when their handler kind, ordered live pointers
+and cleanup operations agree. The shared helper saves, clears and restores the pending `error`
+payload; it never branches or traps, so the caller keeps its checked handler branch or uncaught
+trap distinct. A helper is emitted only when its body, function overhead and all call sites
+(including argument pushes) are estimated smaller than the inline spans. Failure edges with no
+cleanup reduce to `br_if` or a trap. Traps, diagnostics and function names stay in the binary;
+custom-section bytes are measured separately from code bytes.
+
 Slots and projections are runtime lens descriptors. Type-changing writes replace value
 references. Tuple lenses compose component lenses; projection and constructor lenses
 forward reads and writes. Returned lenses carry generated restoration continuations and

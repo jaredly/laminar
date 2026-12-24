@@ -5,7 +5,16 @@ import { call, get, i32, type Instruction as I } from '../syntax.ts';
 import { lowerCase, lowerThrow, lowerTry } from './branches.ts';
 import { lowerCall } from './calls.ts';
 import { directScalarRead, directSwapToken } from './direct.ts';
-import { layout, literal, literalScalar, table, tag, text, unit, unsupported } from './module.ts';
+import {
+    layout,
+    literal,
+    literalScalar,
+    tableIndex,
+    tag,
+    text,
+    unit,
+    unsupported,
+} from './module.ts';
 import { bindLowered, endpoint } from './patterns.ts';
 import {
     blockValueUses,
@@ -107,7 +116,7 @@ function define(f: FunctionState, i: ValueInstruction): void {
     // Only a genuine box gets a disposer header. A scalar or inline aggregate stays raw until a
     // consuming edge materializes it with its own header; a lens or unit keeps its own form.
     if (saved.kind === 'boxed' && !f.lensValues.has(id) && layout(low, type).kind !== 'unit')
-        b.disposerHeader(saved.pointer, table(low, disposer(low, type)));
+        b.disposerHeader(saved.pointer, tableIndex(low, disposer(low, type)));
     f.values.set(id, saved);
 }
 
@@ -323,11 +332,11 @@ function lowerMakeCallable(f: FunctionState, i: Of<'make-callable'>): I {
         layout(low, callable.layout).fields.map((field) => {
             if (field.name === 'environment') return env;
             if (field.name === 'dispose')
-                return i32(table(low, low.wrappers.get(callable.dispose)!));
+                return tableIndex(low, low.wrappers.get(callable.dispose)!);
             // A member that never escapes is only called directly; its
             // indirect-call slots are empty, as in C and Go (0 is null).
             const entry = callable.entries.find((e) => e.field === field.name);
-            return entry?.wrapper ? i32(table(low, low.wrappers.get(entry.wrapper)!)) : i32(0);
+            return entry?.wrapper ? tableIndex(low, low.wrappers.get(entry.wrapper)!) : i32(0);
         }),
     );
 }

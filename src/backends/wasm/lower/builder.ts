@@ -70,19 +70,26 @@ export class Builder {
         this.emit(ins(`${type}.store`, [p, value]));
         return p;
     }
-    /** Writes a logical disposer table index into the header before a boxed pointer. */
-    disposerHeader(pointer: I, disposer: number): void {
-        this.emit(store(op('i32.sub', pointer, i32(4)), i32(disposer)));
+    /** Writes a logical disposer table slot into the header before a boxed pointer. */
+    disposerHeader(pointer: I, disposer: I): void {
+        this.emit(store(op('i32.sub', pointer, i32(4)), disposer));
     }
     /** Materializes a raw scalar as an eight-byte box, including its disposer header. */
-    materializeScalar(value: I, type: ValueType, disposer: number): I {
+    materializeScalar(value: I, type: ValueType, disposer: I): I {
         const pointer = this.scalar(value, type);
         this.disposerHeader(pointer, disposer);
         return pointer;
     }
     /** Construct a descriptor other than a transparent borrow; use `reborrow` for kind 5. */
-    lens(kind: 0 | 1 | 2 | 3 | 4 | 6, target: I, n = 0, callback = 0, env = i32(0)): I {
-        return this.words([i32(kind), target, i32(n), i32(callback), env, i32(0)]);
+    lens(kind: 0 | 1 | 2 | 3 | 4 | 6, target: I, n = 0, callback: I | number = 0, env = i32(0)): I {
+        return this.words([
+            i32(kind),
+            target,
+            i32(n),
+            typeof callback === 'number' ? i32(callback) : callback,
+            env,
+            i32(0),
+        ]);
     }
     /**
      * A fresh transparent borrow of `target` (kind 5, no callback, its own finished flag).

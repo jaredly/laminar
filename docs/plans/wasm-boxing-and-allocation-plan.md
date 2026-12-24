@@ -242,6 +242,8 @@ loops improve (see the refreshed cost baseline and test).
 
 ## Phase 6 — Reduce generated code size
 
+**Status: complete.**
+
 Start this work once the scalar fast paths stabilize. Use the body-size
 breakdown from phase 1 to decide which changes to keep.
 
@@ -263,6 +265,50 @@ breakdown from phase 1 to decide which changes to keep.
 **Exit check.** Compare bytes for the whole module and the largest bodies,
 validate table dispatch on Bun and Node, and verify reproducible emission.
 Record any intentional size increase justified by measured hot-path savings.
+
+**Outline of what landed.** `lower/prune.ts` runs after direct-call lowering and
+keeps only functions reachable from module exports (including `allocate`, `reset`,
+`bridge_version`'s thunks and `entry_<n>`), the start function and reachable
+tagged table slots (`tableIndex` marks closures, disposers, restoration callbacks
+and disposer headers). Table slots are compacted in their original relative
+order, tagged constants are rewritten, and the encoder still reserves null slot
+zero; order and binaries are deterministic. Runtime helpers such as
+`lens_finish` and `string_concat` are pruned when unreachable.
+
+Printers, clone helpers, equality, display and disposers are keyed by required
+physical shape and operation rather than by layout id, so identical nominal
+sums/records and all no-op disposers share helpers. `test/wasm/measure-costs.ts`
+reports helper function count and total body bytes beside execution costs, and
+`largestBodies` records the largest encoded bodies.
+
+Failure edges with no cleanup now emit only the checked branch (`br_if`) or
+trap, keeping the error payload in the global. Cold cleanup sequences made of
+pointer operations (finishes, disposer calls, drop-place pairs) are registered
+during lowering and shared after pruning by `lower/failure-outline.ts`; the
+helper key covers the cleanup operation order, constants and handler kind
+(`checked` or `uncaught`; the caller's branch destination stays at the call site). The helper saves/clears/restores the global
+error payload and never branches or traps; the caller keeps its handler branch
+or trap, so checked throws, uncaught throws and traps stay distinct. A helper is
+kept only when its estimated body, function overhead and all call sites
+(including argument pushes and retained branches/traps) are smaller than the
+inline spans. On sorted AVL the module drops from 30,704 to 30,585 bytes
+(code 28,720 to 28,586) with one 21-byte helper; on mergesort from 16,127 to
+16,053 bytes (code 14,484 to 14,380) with two helpers totaling 80 bytes. Single-occurrence
+cleanup shapes stay inline because the call overhead and helper would grow the
+total. No hot-path inlining from phases 3–5 was changed, so no intentional size
+increase was introduced.
+
+Whole-module results at size 256, seed 1729 (phase 5 baseline → phase 6):
+mergesort 18,870 → 16,053 bytes (-14.9%; code 16,353 → 14,380; generated bodies
+10,605 → 10,006; wrappers 92/1,920 B → 33/939 B; helpers 121 → 55; largest body
+1,870 → 1,752 B); sorted AVL 35,748 → 30,585 bytes (-14.4%; code 32,707 →
+28,586; generated 26,189 → 23,493; wrappers 117/2,328 B → 49/1,128 B; helpers
+147 → 71; largest body 3,789 → 3,456 B). Name-section bytes shrink with the
+removed functions; `laminar.traps` diagnostics and function names are retained,
+and `customSectionBytes` is reported separately from code so diagnostics changes
+cannot be mistaken for codegen changes. `test/wasm/code-size.test.ts` covers
+pruning, table slot zero, shape sharing, shaping comparison, trap/name custom
+sections, reproducibility, and table dispatch on Bun and Node.
 
 ## Phase 7 — Bound temporary arena growth where lifetimes permit
 

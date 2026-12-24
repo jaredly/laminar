@@ -11,7 +11,7 @@ import {
     lensLayout,
     scalarRead,
     scalarType,
-    table,
+    tableIndex,
     tag,
     text,
     unsupported,
@@ -51,6 +51,185 @@ function printScalarValue(low: WasmLowering, b: Builder, id: string, value: I): 
     else unsupported(`Printing scalar ${l.kind}`);
 }
 
+const callableLayout = (low: WasmLowering, id: string): boolean =>
+    low.program.callables.some((c) => c.layout === id);
+
+const callableRecord = (low: WasmLowering, id: string) =>
+    low.program.callables.find((c) => c.layout === id);
+
+/**
+ * A shape key covers everything a generated helper's body depends on: the physical value layout
+ * and the operation, not the layout id or caller. Layouts with the same required shape share one
+ * helper. Recursive visits are cut by a layout-specific cycle marker, which keeps cyclic shapes
+ * conservative and deterministic.
+ */
+const shapeVisit = (key: string, active: Set<string>, cycle: string, run: () => string): string => {
+    if (active.has(key)) return cycle;
+    active.add(key);
+    try {
+        return run();
+    } finally {
+        active.delete(key);
+    }
+};
+
+const printShape = (low: WasmLowering, id: string, active = new Set<string>()): string => {
+    const l = layout(low, id);
+    const opaque = layoutReportingDescriptor(l, low.descriptors);
+    if (opaque) return `opaque:${JSON.stringify(opaque.opaque)}`;
+    return shapeVisit(`print:${id}`, active, `cycle:print:${id}`, () => {
+        if (l.kind === 'unit') return 'unit';
+        if (['bool', 'i64', 'f64', 'u8', 'u32', 'u64', 'char', 'string'].includes(l.kind))
+            return `scalar:${l.kind}`;
+        if (l.kind === 'record') {
+            if (callableLayout(low, id))
+                return `callable:${low.options.singleValue ? 'single' : 'multi'}`;
+            return `record:${JSON.stringify(children(low, id).map((c) => printShape(low, c, active)))}`;
+        }
+        if (l.kind === 'union') {
+            const names = l.fields
+                .map((f) => f.name)
+                .sort()
+                .join(',');
+            if (names === 'cons,nil') {
+                const head = children(low, variantLayout(low, id, 'cons'))[0]!;
+                return `list:${tag(low, 'nil')}:${tag(low, 'cons')}:${printShape(low, head, active)}`;
+            }
+            const arms = l.fields.map((f) => {
+                const v = variantLayout(low, id, f.name);
+                const arity =
+                    constructorArity(
+                        low.program.semantic.program.imports,
+                        layoutTypeName(l),
+                        f.name,
+                    ) ?? (layout(low, v).kind === 'unit' ? 0 : 1);
+                const payload =
+                    arity === 1
+                        ? printShape(low, v, active)
+                        : arity > 1
+                          ? JSON.stringify(children(low, v).map((c) => printShape(low, c, active)))
+                          : '';
+                return [reportingName(f.name), tag(low, f.name), arity, payload];
+            });
+            return `union:${JSON.stringify(arms)}`;
+        }
+        if (l.kind === 'vector') {
+            const plan = vectorPlan(low, id);
+            if (plan)
+                return `vecplan:${plan.kind}:${plan.stride}:${JSON.stringify(
+                    plan.fields.map((f) => [f.kind, f.offset, f.loadOp]),
+                )}`;
+            return `vec:${printShape(low, element(low, id), active)}`;
+        }
+        return unsupported(`Printing ${l.kind}`);
+    });
+};
+
+const cloneShape = (low: WasmLowering, id: string, active = new Set<string>()): string => {
+    const l = layout(low, id);
+    return shapeVisit(`clone:${id}`, active, `cycle:clone:${id}`, () => {
+        if (l.kind === 'record') {
+            if (callableLayout(low, id)) return 'identity';
+            return `record:${JSON.stringify(children(low, id).map((c) => cloneShape(low, c, active)))}`;
+        }
+        if (l.kind === 'union')
+            return `union:${JSON.stringify(
+                l.fields.map((f) => [
+                    tag(low, f.name),
+                    cloneShape(low, variantLayout(low, id, f.name), active),
+                ]),
+            )}`;
+        if (l.kind === 'vector') {
+            const plan = vectorPlan(low, id);
+            if (plan) return `vec:${plan.stride}`;
+            return `vec:${cloneShape(low, element(low, id), active)}`;
+        }
+        return 'identity';
+    });
+};
+
+const equalityShape = (low: WasmLowering, id: string, active = new Set<string>()): string => {
+    const l = layout(low, id);
+    return shapeVisit(`equal:${id}`, active, `cycle:equal:${id}`, () => {
+        if (l.kind === 'record')
+            return `record:${JSON.stringify(
+                children(low, id).map((c) => equalityShape(low, c, active)),
+            )}`;
+        if (l.kind === 'union')
+            return `union:${JSON.stringify(
+                l.fields.map((f) => [
+                    tag(low, f.name),
+                    equalityShape(low, variantLayout(low, id, f.name), active),
+                ]),
+            )}`;
+        if (l.kind === 'vector') {
+            const plan = vectorPlan(low, id);
+            if (plan)
+                return `vecplan:${plan.stride}:${JSON.stringify(
+                    plan.fields.map((f) => [f.type, f.offset, f.loadOp]),
+                )}`;
+            return `vec:${equalityShape(low, element(low, id), active)}`;
+        }
+        if (l.kind === 'string') return 'string';
+        if (l.kind === 'unit') return 'unit';
+        return `scalar:${scalarType(low, id)}`;
+    });
+};
+
+const displayShape = (
+    low: WasmLowering,
+    id: string,
+    nested: boolean,
+    active = new Set<string>(),
+): string => {
+    const l = layout(low, id);
+    return shapeVisit(`display:${id}:${nested}`, active, `cycle:display:${id}:${nested}`, () => {
+        if (l.kind === 'unit') return 'unit';
+        if (l.kind === 'string') return nested ? 'string:nested' : 'string';
+        if (l.kind === 'record')
+            return `record:${JSON.stringify(
+                children(low, id).map((c) => displayShape(low, c, true, active)),
+            )}`;
+        if (l.kind === 'bool') return 'bool';
+        if (l.kind === 'f64' || l.kind === 'i64' || l.kind === 'char') return `fmt:${l.kind}`;
+        if (l.kind === 'u8' || l.kind === 'u32') return 'fmt:word32';
+        if (l.kind === 'u64') return 'fmt:word64';
+        return unsupported(`String interpolation of ${l.kind}`);
+    });
+};
+
+const disposerShape = (low: WasmLowering, id: string, active = new Set<string>()): string => {
+    if (lensLayout(low, id)) return 'lens';
+    const l = layout(low, id);
+    return shapeVisit(`dispose:${id}`, active, `cycle:dispose:${id}`, () => {
+        if (l.kind === 'record') {
+            const callable = callableRecord(low, id);
+            if (callable) {
+                const env = l.fields.findIndex((f) => f.name === 'environment'),
+                    dispose = l.fields.findIndex((f) => f.name === 'dispose');
+                return `callable:${env}:${dispose}`;
+            }
+            return `record:${JSON.stringify(
+                children(low, id).map((c) => disposerShape(low, c, active)),
+            )}`;
+        }
+        const head = consList(low, id);
+        if (head) return `list:${tag(low, 'cons')}:${disposerShape(low, head, active)}`;
+        if (l.kind === 'union')
+            return `union:${JSON.stringify(
+                l.fields.map((f) => [
+                    tag(low, f.name),
+                    disposerShape(low, variantLayout(low, id, f.name), active),
+                ]),
+            )}`;
+        if (l.kind === 'vector') {
+            if (vectorPlan(low, id)) return 'noop';
+            return `vec:${disposerShape(low, element(low, id), active)}`;
+        }
+        return 'noop';
+    });
+};
+
 /** Print one inline element from its storage address. */
 function printPlanElement(low: WasmLowering, b: Builder, plan: StoragePlan, address: I): void {
     if (plan.kind === 'scalar') {
@@ -68,10 +247,11 @@ function printPlanElement(low: WasmLowering, b: Builder, plan: StoragePlan, addr
 
 /** A function of one boxed value that prints it, or the layout's opaque text. */
 export function printer(low: WasmLowering, id: string): string {
-    const existing = low.printerNames.get(id);
+    const key = printShape(low, id);
+    const existing = low.printerNames.get(key);
     if (existing) return existing;
     const name = `print${low.printerNames.size}`;
-    low.printerNames.set(id, name);
+    low.printerNames.set(key, name);
     const fn = func(name, 1, []),
         b = new Builder(fn),
         p = get('p0');
@@ -192,10 +372,11 @@ function printList(low: WasmLowering, b: Builder, id: string, p: I): void {
 
 /** A function that copies one boxed value, so the copy owns its own storage. */
 export function clone(low: WasmLowering, id: string): string {
-    const old = low.cloneNames.get(id);
+    const key = cloneShape(low, id);
+    const old = low.cloneNames.get(key);
     if (old) return old;
     const name = `copy${low.cloneNames.size}`;
-    low.cloneNames.set(id, name);
+    low.cloneNames.set(key, name);
     const fn = func(name, 1),
         b = new Builder(fn),
         p = get('p0'),
@@ -254,10 +435,11 @@ export function clone(low: WasmLowering, id: string): string {
 
 /** A function that tests two boxed values of one layout for equal contents. */
 export function equality(low: WasmLowering, id: string): string {
-    const old = low.equalityNames.get(id);
+    const key = equalityShape(low, id);
+    const old = low.equalityNames.get(key);
     if (old) return old;
     const name = `equal${low.equalityNames.size}`;
-    low.equalityNames.set(id, name);
+    low.equalityNames.set(key, name);
     const fn = func(name, 2),
         b = new Builder(fn),
         p = get('p0'),
@@ -321,7 +503,7 @@ export function equality(low: WasmLowering, id: string): string {
 
 /** A function that returns the text of a value for string interpolation. */
 export function display(low: WasmLowering, id: string, nested = false): string {
-    const key = `${id}:${nested}`,
+    const key = displayShape(low, id, nested),
         old = low.displayNames.get(key);
     if (old) return old;
     const fn = func(`display${low.displayNames.size}`, 1),
@@ -379,10 +561,11 @@ function consList(low: WasmLowering, id: string): string | undefined {
 
 /** A function that releases one boxed value, and the storage it owns, when it is dropped. */
 export function disposer(low: WasmLowering, id: string): string {
-    const old = low.disposeNames.get(id);
+    const key = disposerShape(low, id);
+    const old = low.disposeNames.get(key);
     if (old) return old;
     const name = `dispose${low.disposeNames.size}`;
-    low.disposeNames.set(id, name);
+    low.disposeNames.set(key, name);
     const fn = func(name, 1),
         b = new Builder(fn),
         l = layout(low, id),
@@ -399,7 +582,7 @@ export function disposer(low: WasmLowering, id: string): string {
                         call(
                             'drop_value',
                             load(p, 4),
-                            i32(table(low, disposer(low, variantLayout(low, id, f.name)))),
+                            tableIndex(low, disposer(low, variantLayout(low, id, f.name))),
                         ),
                     ),
                 ]),
@@ -411,7 +594,7 @@ export function disposer(low: WasmLowering, id: string): string {
                     call(
                         'drop_value',
                         load(add(load(p), op('i32.mul', k, i32(4)))),
-                        i32(table(low, disposer(low, element(low, id)))),
+                        tableIndex(low, disposer(low, element(low, id))),
                     ),
                 ),
             ),
@@ -433,7 +616,7 @@ function disposeRecord(low: WasmLowering, b: Builder, id: string, p: I): void {
         );
     } else
         children(low, id).forEach((c, n) =>
-            b.emit(drop(call('drop_value', load(p, n * 4), i32(table(low, disposer(low, c)))))),
+            b.emit(drop(call('drop_value', load(p, n * 4), tableIndex(low, disposer(low, c))))),
         );
 }
 
@@ -448,7 +631,7 @@ function disposeList(low: WasmLowering, b: Builder, p: I, head: string): void {
         b.emit(ins('br_if', [op('i32.ne', load(get(node)), i32(tag(low, 'cons')))], 'disposeEnd'));
         b.emit(
             drop(
-                call('drop_value', load(load(get(node), 4)), i32(table(low, disposer(low, head)))),
+                call('drop_value', load(load(get(node), 4)), tableIndex(low, disposer(low, head))),
             ),
         );
         b.emit(set(node, load(load(get(node), 4), 4)));

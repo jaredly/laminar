@@ -14,7 +14,7 @@ import {
     type VectorFieldReader,
 } from './access.ts';
 import { emitFailure, finishAll } from './failure.ts';
-import { layout, raise, scalarKind, scalarRead, table, unsupported } from './module.ts';
+import { layout, raise, scalarKind, scalarRead, tableIndex, unsupported } from './module.ts';
 import { endpoint } from './patterns.ts';
 import {
     boxedValue,
@@ -65,7 +65,7 @@ function materializeInline(f: FunctionState, plan: StoragePlan, address: I): I {
         return b.materializeScalar(
             loadStorageField(field, address),
             field.type,
-            table(f.low, disposer(f.low, field.layout)),
+            tableIndex(f.low, disposer(f.low, field.layout)),
         );
     }
     return b.words(
@@ -73,7 +73,7 @@ function materializeInline(f: FunctionState, plan: StoragePlan, address: I): I {
             b.materializeScalar(
                 loadStorageField(field, address),
                 field.type,
-                table(f.low, disposer(f.low, field.layout)),
+                tableIndex(f.low, disposer(f.low, field.layout)),
             ),
         ),
     );

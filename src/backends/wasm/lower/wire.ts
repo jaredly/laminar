@@ -32,7 +32,7 @@ import {
     type WasmLowering,
     constructorTag,
     scalarRead,
-    table,
+    tableIndex,
     tag,
     unit,
     unsupported,
@@ -225,7 +225,7 @@ function materializeWirePlanElement(
         return b.materializeScalar(
             loadStorageField(field, address),
             field.type,
-            table(low, disposer(low, field.layout)),
+            tableIndex(low, disposer(low, field.layout)),
         );
     }
     const record = b.words(
@@ -233,11 +233,11 @@ function materializeWirePlanElement(
             b.materializeScalar(
                 loadStorageField(field, address),
                 field.type,
-                table(low, disposer(low, field.layout)),
+                tableIndex(low, disposer(low, field.layout)),
             ),
         ),
     );
-    b.disposerHeader(record, table(low, disposer(low, plan.layout)));
+    b.disposerHeader(record, tableIndex(low, disposer(low, plan.layout)));
     return record;
 }
 

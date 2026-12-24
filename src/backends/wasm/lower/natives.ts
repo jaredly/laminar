@@ -34,7 +34,7 @@ import {
     raise,
     scalarRead,
     scalarType,
-    table,
+    tableIndex,
     tag,
     text,
     unit,
@@ -325,7 +325,7 @@ function materializePlanElement(low: WasmLowering, b: Builder, plan: StoragePlan
         return b.materializeScalar(
             loadStorageField(field, address),
             field.type,
-            table(low, disposer(low, field.layout)),
+            tableIndex(low, disposer(low, field.layout)),
         );
     }
     const record = b.words(
@@ -333,11 +333,11 @@ function materializePlanElement(low: WasmLowering, b: Builder, plan: StoragePlan
             b.materializeScalar(
                 loadStorageField(field, address),
                 field.type,
-                table(low, disposer(low, field.layout)),
+                tableIndex(low, disposer(low, field.layout)),
             ),
         ),
     );
-    b.disposerHeader(record, table(low, disposer(low, plan.layout)));
+    b.disposerHeader(record, tableIndex(low, disposer(low, plan.layout)));
     return record;
 }
 

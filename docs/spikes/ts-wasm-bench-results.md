@@ -436,6 +436,48 @@ payload. Ordinary compile observations were about 311 ms for sort and 808 ms for
 compilation was about 1,186 ms and 4,202 ms. Ordinary execution observations were 5.2, 32.1,
 14.1 and 63.6 ms for the four workload cases.
 
+## Phase 6 baseline and generated code size
+
+Baseline before phase 6 was re-measured at `e6f6afcd` (the phase 5 commit) with
+`bun test/wasm/measure-costs.ts --json` and
+`bun --preload=./test/setup.ts test/wasm/measure-costs.ts --json`, Bun 1.4.2, seed 1729.
+Both verification settings produced byte-identical, valid binaries and identical counts and
+outcomes; the fresh capture matched the committed phase 5 baseline. Input hashes identify the
+exact stdin batch. Allocations, aligned bytes, peak heap offset and memory pages were unchanged
+by phase 6; only emitted bytes, helper counts/bodies and custom-section bytes moved. Timings are
+single descriptive observations, not assertions; verified compilation is slower while emitted
+bytes are identical.
+
+| Workload (size 256) | Input hash | Batches | Binary bytes | Code bytes | Custom bytes | Generated bodies | Wrapper bodies | Helpers | Largest body | Allocations | Aligned bytes | Peak heap offset | Pages | Normal compile/run ms | Verified compile/run ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Sort, before | `de8d9111b174` | 1 | 18,870 | 16,353 | 1,682 | 10,605 in 14 | 1,920 in 92 | 121 | 1,870 | 38,725 | 666,192 | 666,296 | 11 | 302 / 2.0 | 1,159 / 2.2 |
+| Sort, after | `de8d9111b174` | 1 | 16,053 | 14,380 | 919 | 10,006 in 13 | 939 in 33 | 55 | 1,752 | 38,725 | 666,192 | 666,296 | 11 | 314 / 2.3 | 1,173 / 2.2 |
+| AVL, before | `2df42d4fde92` | 1 | 35,748 | 32,707 | 2,123 | 26,189 in 24 | 2,328 in 117 | 147 | 3,789 | 799,991 | 12,957,288 | 12,957,416 | 198 | 791 / 6.3 | 3,987 / 12.8 |
+| AVL, after | `2df42d4fde92` | 1 | 30,585 | 28,586 | 1,182 | 23,493 in 20 | 1,128 in 49 | 71 | 3,456 | 799,991 | 12,957,288 | 12,957,416 | 198 | 791 / 6.1 | 4,076 / 6.1 |
+| Sort, before | `720d879af240` | 8 | 18,870 | 16,353 | 1,682 | 10,605 in 14 | 1,920 in 92 | 121 | 1,870 | 141,261 | 2,364,224 | 2,364,328 | 37 | 302 / 3.1 | 1,159 / 2.9 |
+| Sort, after | `720d879af240` | 8 | 16,053 | 14,380 | 919 | 10,006 in 13 | 939 in 33 | 55 | 1,752 | 141,261 | 2,364,224 | 2,364,328 | 37 | 314 / 2.8 | 1,173 / 2.9 |
+| AVL, before | `8235f043b061` | 2 | 35,748 | 32,707 | 2,123 | 26,189 in 24 | 2,328 in 117 | 147 | 3,789 | 1,540,468 | 24,869,888 | 24,870,016 | 380 | 791 / 8.1 | 3,987 / 7.9 |
+| AVL, after | `8235f043b061` | 2 | 30,585 | 28,586 | 1,182 | 23,493 in 20 | 1,128 in 49 | 71 | 3,456 | 1,540,468 | 24,869,888 | 24,870,016 | 380 | 791 / 7.5 | 4,076 / 7.6 |
+
+Whole-module bytes fell 14.9% for mergesort and 14.4% for sorted AVL; the largest bodies fell
+from 1,870 to 1,752 bytes and 3,789 to 3,456 bytes. Reachability pruning removed dead generated
+codes, wrappers, clone/disposer helpers and unreachable runtime helpers (`lens_finish`,
+`string_concat`). Shape-keyed helpers collapsed duplicate disposers/printers and all no-op
+disposers. `customSectionBytes` is tracked separately: the name section shrank with the removed
+functions, while `laminar.traps` diagnostics and kept function names remain; the refreshed
+`test/wasm/cost-baselines.json` (schema 2) also records `helpers` and `largestBodies`.
+
+Cold failure cleanup outlining was compared against inline code with the same compiler settings
+(seed 1729, size 256, normal compilation, call-site bytes included in the whole-module and code
+section comparison). Mergesort kept two shared helpers (80 bytes total): 16,127 → 16,053 bytes
+(code 14,484 → 14,380; +28 custom bytes for their names). Sorted AVL kept one 21-byte helper:
+30,704 → 30,585 bytes (code 28,720 → 28,586; +14 custom bytes). The helpers contain only
+the cleared-error cleanup and error restore, never a branch or trap; checked handler branches and
+uncaught traps stay at their call sites. Single-occurrence cleanup shapes stay inline because
+the helper body and call overhead would not be smaller. Failure edges with no cleanup use a
+single `br_if`/trap instead of save/clear/restore. The hot direct-reader inlining from phases 4–5
+was left unchanged, so no intentional size increase was introduced.
+
 ## Phase 1 baseline: TypeScript vector-read traffic
 
 Baseline for [the TypeScript benchmark improvements plan](../plans/ts-benchmark-improvements-plan.md),

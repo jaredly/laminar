@@ -15,6 +15,7 @@ import {
     type WasmModule,
 } from '@/src/backends/wasm/syntax.ts';
 import {
+    ensureRuntimeFunctions,
     reborrowTarget,
     reborrowTargetName,
     transparentLensKind,
@@ -300,6 +301,8 @@ type Counters = Record<CounterName, number>;
 
 const countedModule = (source: string, optimize = true) => {
     const module = lowerWasm(compile(source, optimize).concrete(), memory);
+    // Pruning drops runtime helpers the program does not call; restore them so their counters stay 0.
+    ensureRuntimeFunctions(module, COUNTER_NAMES);
     for (const name of COUNTER_NAMES) {
         const counter = `count_${name}`;
         addCounterGlobal(module, counter);
@@ -428,6 +431,7 @@ const internalModule = (source: string): WasmModule => {
     const module = lowerWasm(compile(source).concrete(), memory);
     if (!module.functions.some((fn) => fn.name === reborrowTargetName))
         module.functions.push(reborrowTarget());
+    ensureRuntimeFunctions(module, ['lens_get', 'lens_set']);
     for (const name of [reborrowTargetName, 'lens_get', 'lens_set'] as const)
         module.exports.push({ name, kind: 'function', value: name });
     return module;
@@ -599,6 +603,7 @@ const insertProbes = (body: I[]): I[] => {
  */
 const probeModule = (source: string): { module: WasmModule; callbackSlot: number } => {
     const module = lowerWasm(compile(source).concrete(), memory);
+    ensureRuntimeFunctions(module, ['lens_get', 'lens_set', 'lens_finish']);
     for (const name of PROBE_GLOBALS) module.globals.push({ name, value: 0, mutable: true });
     module.globals.push({ name: RESTORE_COUNT, value: 0, mutable: true });
     const main = module.functions.find((fn) => fn.name === 'main');
