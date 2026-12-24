@@ -41,7 +41,7 @@ duplicate logs/handoffs are not separate tasks.
 
 - [ ] [Allocation counters and cost benchmarks](plans/allocation-counters-plan.md) — Phases 1–3: count allocations, copies and releases in compiled C, use the counts in tests, then add a small cost benchmark. Supplies the measurements that the benchmark and box-reuse plans need.
 
-- [ ] [Compound platforms](spikes/compound-platforms.md) (1/5) — Let an app combine parts of several platforms, such as a web server that uses SQLite. Step 1, [splitting the `sqlite` host](done/sqlite-part-split-plan.md), has landed. Steps 2–5 need a plan and the decisions listed in the spike.
+- [ ] [Compound platforms](spikes/compound-platforms.md) (1/5) — Let an app combine parts of several platforms, such as a web server that uses SQLite. Step 1, [splitting the `sqlite` host](done/sqlite-part-split-plan.md), has landed. [Step 2](plans/platform-composition-plan.md), re-exporting modules from other platforms, is planned in phases 1–6. Steps 3–5 cover host code and need plans.
 
 - [ ] [Function values across the platform boundary](plans/boundary-function-values-plan.md) — Draft stages 0–4: validate and describe callback contracts, ship scoped reusable/affine and must-call callbacks, then add explicitly retained callbacks once lifetimes are settled. Callbacks are currently rejected by the boundary.
 

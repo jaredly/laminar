@@ -1,0 +1,188 @@
+# Platforms built from other platforms: the Laminar side
+
+> Status: proposed, 2026-12-24. Step 2 of the [compound platforms spike](../spikes/compound-platforms.md).
+> Step 1, [splitting the `sqlite` host](../done/sqlite-part-split-plan.md), is done.
+
+## Goal
+
+A local platform can use modules from other platforms and re-export them:
+
+```text
+platform "local:web-sqlite"
+uses {
+    http: platform "../go-http/platform"
+    sql: platform "../sqlite/platform"
+}
+requires {
+    handle :: (mut ~Db, mut Http.Request) ={Http.Error, Db.Error, !Sql.Read, !Sql.Write, !Log.Write}> Http.Response
+}
+exposes [http.Http, http.Log, sql.Sql, sql.Db, sql.Stmt, sql.Query, sql.Value, Driver]
+```
+
+The application still selects one platform and imports `pf.Db` and `pf.Http`. It cannot tell that the
+platform is a composite.
+
+**After this plan** a composite checks, and also builds and runs if its own host files implement every
+operation it uses. **Not in this plan:** reusing a dependency's host files. That is step 3 of the spike, and
+until then those files are copied, as `sqlite-repl` does.
+
+## What was tried
+
+I prototyped this in a scratch checkout: a composite of two small packages, each with its own `Log` module
+and an error case named `NotFound`, one of them with a resource. About 40 changed lines, mostly in
+`src/platform/module-options.ts`.
+
+| Question | Result |
+| --- | --- |
+| Do two owners check, build and run together? | Yes on ts-node, with `LAMINAR_VERIFY_IR=1`. On C I only emitted the bindings. |
+| Do two `Log` modules stay distinct? | Yes. Each call reached its own host function. |
+| Can the application reach a dependency's alias? | No: `Unknown package fs`. |
+| Can one error case hold all of a part's errors, across the host boundary? | Yes, on ts-node and C, thrown by the host, then caught and rethrown in Laminar. |
+
+It did not cover renaming in `exposes`, runtime services, diamonds, nested composites or the playground.
+
+## Decisions
+
+**From the spike, now settled**
+
+- **Dependencies are whole platforms.** There is no separate "part" package kind, so `sqlite` still runs alone.
+- **A reusable part puts all its errors under one case named after itself.** No language change.
+
+**New here**
+
+1. **The error payload is a plain union, not a named sum:**
+
+   ```laminar
+   type Failure = [Syntax(String), Constraint(String), Busy, Misuse(String), Io(String), Range(String)]
+   type Error = [Db(Failure)]
+   ```
+
+   Then `throw Db(Busy)` and `Db(Constraint(m)) -> ...` work as written. With a named sum (`:=`), throwing
+   needs `Db(Db.Failure.Busy)`. The spike suggested the named sum; this replaces that.
+2. **Only parts wrap their errors; a shell does not have to.** A program has one shell, so its flat cases can
+   only clash with part names. `go-http` keeps `throw NotFound("...")`, the most common line in a handler.
+3. **Identity stays with the declaring package.** `Db` is `package/local%3Asqlite/Db.lm` in every platform that
+   uses it. Two routes to one package give one `Db` type.
+4. **One package per id.** The same id at two different directories is `platform/duplicate-package`.
+   A cycle is `platform/package-cycle`.
+5. **A composite sees only what a dependency exposes**, including what that dependency itself re-exports. The
+   dependency's `requires`, `link`, `entries` and `adapters` are ignored.
+6. **Aliases are private to the contract's package.** `sql.Db` works in the composite's own modules, not in the
+   application or in other packages. Conversely, the application's alias (`pf`) stops working inside
+   platform modules, where it resolves today by accident.
+7. **Exposed names are unique.** `exposes [http.Log, sql.Log]` is an error; `sql.Log as SqlLog` renames.
+   `import pf.SqlLog` then binds `SqlLog`.
+8. **Contract signatures see the composite's own modules and its exposed names.** A signature that mentions a
+   dependency's type must therefore expose that type's module.
+9. **Only reachable modules count.** A dependency's module is loaded if the composite exposes it or imports it,
+   directly or through other modules. So using `sql.Db` does not require implementing `sqlite`'s `Console` or
+   `Diag`. The composite's own `modules` are still all loaded, as today.
+10. **Adapter tables name a dependency's operation by package id:** `"local:sqlite/Db.exec": "host_db_exec"`.
+    The composite's own stay `"Log.line"`. Ids are unique in a build and work at any depth; aliases would not
+    for nested dependencies. Step 3 will fill these entries in from the dependency.
+11. **Paths live in `platform.lm`, not `platform.json`.** `exposes` and `requires` already refer to the
+    aliases there, and an application header already takes a path.
+12. **Bundles cannot contain a composite yet.** A platform bundle must be self-contained, so opening one whose
+    contract has `uses` is `distribution/composite-platform`. Library pins need no change until that is lifted.
+
+## Phases
+
+Phases 1–4 are in order. Phase 5 is independent. Phase 6 is last.
+
+### Phase 1: syntax (simple)
+
+- In `laminar.cst`, add a `uses` header (one or more `alias: platform "path"` entries, one-line and multi-line,
+  like `requires`) and contract exposures: `Name`, `alias.Name`, `alias.Name as Other`. Leave the `Exposures`
+  rule that imports use alone. Run `bun run laminar-parser` and check in both generated files.
+- Extend `HeaderItem` and `isHeader` in `src/frontend/ast.ts`, and the header cases in
+  `src/frontend/impls.ts`, `src/frontend/pure.ts` and `src/repl.ts`.
+- `resolvePlatformContract` accepts the new nodes but rejects `uses` with a "not supported yet" error, which
+  phase 2 removes. Existing contracts must behave the same.
+- Tests: parsing and errors for each form, duplicate aliases, an alias that is not a lowercase name, and the
+  label and tree-sitter golden tests under `parser-generator/`.
+
+### Phase 2: package graph and module resolution (complex)
+
+- Add `src/platform/packages.ts`. Starting from the selected package, it resolves `uses` recursively into
+  packages with an id, root, manifest, contract, alias table and an exposed-name table that points at the
+  declaring package and module. It takes a `loadPackage(root)` callback returning `platform.lm` and
+  `platform.json`, so the core stays free of filesystem access. Prepared input without the callback works as
+  long as the contract has no `uses`.
+- Check here: ids and cycles (decision 4), paths starting with `./` or `../`, manifest and contract ids that
+  match, aliases and exposed names that exist, and no package root inside another. Report each error at the
+  `uses` or `exposes` entry that caused it. Compare canonical paths, as `prepareProject` does.
+- Rewrite the resolver in `src/platform/module-options.ts` around "which package owns this source":
+  - application importer: the application alias, through the selected package's exposed names;
+  - package importer: its own modules by plain import, or `alias.Name` through its own `uses`;
+  - every load stays inside the declaring package's root, before and after symlinks are resolved, and gets
+    that package's source id. `authorizeHosted` is true for sources a platform package owns.
+- `platformGraph` loads the composite's own inventory plus its exposed dependency modules, and gives contract
+  signatures all of those names. Its current contract-side lookups go through `${alias}.${name}`; give them a
+  direct route, because decision 6 removes that alias inside packages.
+- An import through a renamed exposure binds the exposed name when it has no `as` of its own.
+- Tests, with in-memory packages where possible: each error above, private modules, renaming, a diamond, a
+  nested composite, two same-named modules, `uses` through a symlink, and an application or library that tries
+  a dependency's alias. All existing platform tests selected by the change must pass unmodified, apart from
+  any that pin the accidental alias in decision 6.
+
+### Phase 3: several owners in one build (complex)
+
+- `hostedOperations` takes each operation's `ownerId` from its declaring source, and names it as in
+  decision 10. `deriveBindings` covers the operations of all reachable modules, and its error lists the
+  missing and unknown names. Today it lists neither, which is hard to act on in a composite.
+- `authorizedResources` covers resources from every reachable platform module, not only the selected
+  package's inventory. A resource's wire owner in `src/boundary/transfer.ts` comes from its identity, which
+  replaces `TransferPolicy.resourceOwnerId`.
+- `RuntimeAuthority` keeps `ownerId` (the selected platform) and gains the set of owners. A service binding's
+  owner is its declaring package. `validateServiceBinding`, `verifyRuntimeAuthority` and
+  `freezePlatformSelection` accept any owner in the set and still refuse others. Only the selected adapter's
+  `runtimeServices` table applies, so two providers for one slot cannot arise. It uses decision 10's names.
+- `prepareProject` supplies `loadPackage` from disk. Every package's contract, manifest and modules go into the
+  `platform-package` fingerprint, so editing a dependency invalidates cached builds.
+- Generated files are written only into the selected package, never into a dependency.
+- Tests: build and run a composite of two small fixture packages on ts-node and C, covering a resource from a
+  dependency, both `Log` modules, an error from each part, `lm_destroy`, and one runtime service declared by a
+  dependency. Editing any dependency file must change the build key. A foreign owner must still be refused.
+
+### Phase 4: real packages, playground and bundles (simple)
+
+- Add a test fixture that composes the real `go-http` and `sqlite` platforms with the contract above and a
+  driver that opens the database for each request. Give it a stub adapter and only check it: the two share no
+  backend until step 4 of the spike. Include an application that must be rejected for calling `Db.open`.
+- Give the browser's `web/bundled-platforms.ts` a `loadPackage` over its bundled files, and test a composite
+  there.
+- Refuse composite bundles (decision 12) in `cli/distribution/install.ts`.
+- When two packages have a same-named effect, diagnostics print
+  `package/local%3Ab/Log.lm:Log.Write`. Print the package id and the name
+  instead, for example `local:b/Log.Write`, and leave unambiguous names as they are.
+
+### Phase 5: move `sqlite` to one error case (complex)
+
+- Change `Db.Error` as in decision 1 in `sqlite` and `sqlite-repl`, keeping their shared modules and part files
+  byte-identical. Update both C and ts-node parts, both drivers, all apps and the tests that match on cases.
+  Program output, exit statuses and reported messages must not change.
+- **The `busyTimeout` proof needs a newer base.** It builds an extended `sqlite` with the compiler from the
+  commit that opened platforms phase 6, to show that adding an operation needs no compiler work. That compiler
+  cannot carry a union inside an error (tried: `boundary/unsupported-type`). Move `PHASE6_BASE` to the last
+  commit before this phase and rename it. The proof keeps its meaning: the extension works with a compiler
+  that predates it. Update the historical claim in the platform author guide and the `sqlite` Readme.
+- Leave `go-http` (decision 2) and `restricted` (not used as a part) alone.
+- Run both sqlite suites in full on C and ts-node.
+
+### Phase 6: documentation (simple)
+
+- Platform author guide: a "Building a platform from others" section covering `uses`, `exposes`, visibility,
+  operation names, the error convention, giving withholdable operations their own effect (as `!Sql.Open` does),
+  and that host files are still copied. Update the "Restricting a platform" and
+  "Distributing" sections to match.
+- Language guide: the `uses` header, if it documents the other contract headers. Architecture guide:
+  package graph and owners.
+- Update the spike and the roadmap, then move this plan to `docs/done/`.
+
+## Known limits
+
+- **`main` must declare the platform's whole error row.** An application whose `main` throws only `Db.Error`
+  is rejected if the contract also lists others. This already happens on `sqlite` today, but composites have
+  longer rows. Annotating `main` with the contract signature works.
+- **Parts still cannot state how many entries they tolerate**, so nothing stops a concurrent shell from using a
+  single-entry part. That belongs with the host work in step 3.

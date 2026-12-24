@@ -143,8 +143,9 @@ An "HTTP server with files" composite would fail immediately. The options:
 
 - **Convention (start here):** a reusable part throws one case named after itself, carrying a nominal sum:
   `={[Db(DbFailure)], [Fs(FsFailure)]}>`. I checked that two such parts combine even when both sums
-  contain `NotFound`. Patterns get longer (`Db(DbFailure.Busy)`), and I did not test this shape across a
-  host boundary.
+  contain `NotFound`. Patterns get longer (`Db(DbFailure.Busy)`). *Later:* a plain union works better than a
+  nominal sum, because `throw Db(Busy)` then needs no prefix, and it crosses the ts-node and C boundaries. See
+  the [step 2 plan](../plans/platform-composition-plan.md).
 - **Language change:** qualify error cases by their declaring type. Nicer to use, but a much larger change
   that affects every `catch`.
 
@@ -265,8 +266,8 @@ It is only worth considering once several composites turn out to have the same d
    operations are out of `main` in both hosts, the lifecycle is `create`/`entry_end`/`destroy` (see
    "As built" above), and `sqlite-repl` runs the same part files. This tested the parts/shell split before
    any syntax exists.
-2. **Laminar-side composition** (complex). `uses`, qualified `exposes`, per-package identity and multiple
-   owners. Useful for checking on its own.
+2. **Laminar-side composition** (complex, [plan](../plans/platform-composition-plan.md)). `uses`, qualified
+   `exposes`, per-package identity and multiple owners. Useful for checking on its own.
 3. **Host-side composition, ts-node first** (complex). `part`, staging and the generated operations module.
 4. **HTTP shell for ts-node, then `web-sqlite`** (simple). The first point where your example runs for real.
 5. **C** (complex): per-part contexts. **Go** (complex): module merging. Do these when a composite needs them.
@@ -275,15 +276,13 @@ Step 1 is worth doing even if the rest never happens: it turns two diverging hos
 files that a test keeps in step. It cannot remove the second copy, because a package may not read files
 outside its own root. That takes steps 2 and 3.
 
-## Decisions for you
+## Decisions
 
-- **Are dependencies whole platforms, or a separate "part" package kind?** I lean toward whole platforms
-  with an optional `part` section, so `sqlite` stays runnable alone. A separate kind would be stricter but
-  would leave two packages to maintain.
-- **Is the one-case-per-part error convention acceptable,** or is this the reason to qualify error names in
-  the language? It is worth deciding early, because it shapes every reusable part's API.
-- **Is ts-node the right first backend for `web-sqlite`?** If you want Go in production, the missing SQLite
-  Go adapter is a bigger job than composition.
+- **Settled: dependencies are whole platforms**, with an optional `part` section, so `sqlite` stays runnable
+  alone.
+- **Settled: each part puts its errors under one case** instead of qualifying error names in the language.
+- **Open: is ts-node the right first backend for `web-sqlite`?** If you want Go in production, the
+  missing SQLite Go adapter is a bigger job than composition.
 
 ## Prototype limits
 
