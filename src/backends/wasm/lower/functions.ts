@@ -12,7 +12,7 @@ import { lowerBlock } from './instructions.ts';
 import { lensLayout, unit, unsupported, type WasmLowering } from './module.ts';
 import { lowerNative } from './natives.ts';
 import { bind, endpoint } from './patterns.ts';
-import { FunctionState } from './state.ts';
+import { FunctionState, lensValue, pointerWord } from './state.ts';
 import { clone, disposer } from './values.ts';
 import { lowerHostWrapper } from './wire.ts';
 
@@ -48,7 +48,10 @@ function lowerCode(low: WasmLowering, c: ConcreteCode, constant: boolean): void 
     const result = b.local();
     const body =
         selfCall === undefined
-            ? b.into(() => b.emit(set(result, lowerBlock(f, c.body))))
+            ? b.into(() => {
+                  const value = pointerWord(f, lowerBlock(f, c.body), 'function result');
+                  b.emit(set(result, value));
+              })
             : [tailLoop(f, c, selfCall, result)];
     b.emit({ op: 'block', args: [], immediate: 'exit', then: body });
     b.emit(get(result));
@@ -58,7 +61,7 @@ function bindParameters(f: FunctionState, c: ConcreteCode): void {
     c.parameters.forEach((p, n) => {
         const parameter = get(`p${n + 1}`);
         if (p.lensPlace) {
-            f.places.set(p.lensPlace, parameter);
+            f.places.set(p.lensPlace, lensValue(parameter));
             f.placeTypes.set(p.lensPlace, endpoint(f.low, p.layout));
         } else bind(f, p.pattern, parameter, p.layout);
     });
@@ -70,7 +73,7 @@ function bindCaptures(f: FunctionState, c: ConcreteCode): void {
     c.captures.forEach(({ place, layout }, n) => {
         const captured = b.save(load(get('p0'), n * 4));
         const lens = lensLayout(low, layout);
-        f.places.set(place, lens ? captured : b.own(call(clone(low, layout), captured)));
+        f.places.set(place, lensValue(lens ? captured : b.own(call(clone(low, layout), captured))));
         f.placeTypes.set(place, lens ? endpoint(low, layout) : layout);
     });
 }
@@ -86,7 +89,8 @@ function tailLoop(f: FunctionState, c: ConcreteCode, selfCall: string, result: s
     f.tail = { label, parameters: c.parameters.map((_, n) => `p${n + 1}`), call: selfCall };
     const body = b.into(() => {
         bindParameters(f, c);
-        b.emit(set(result, lowerBlock(f, c.body)));
+        const value = pointerWord(f, lowerBlock(f, c.body), 'tail-loop result');
+        b.emit(set(result, value));
         b.emit(ins('br', [], 'exit'));
     });
     return { op: 'loop', args: [], immediate: label, then: body };

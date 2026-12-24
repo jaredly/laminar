@@ -76,6 +76,8 @@ descriptive.
 
 ## Phase 2 — Separate scalar values from addresses
 
+**Status: complete.**
+
 Start in [lower.ts](../../src/backends/wasm/lower.ts). Today `Builder.scalar`
 allocates and stores an eight-byte value. The end of `block` saves results as
 i32 pointers and can write a disposer index at `pointer - 4`. Passing a raw

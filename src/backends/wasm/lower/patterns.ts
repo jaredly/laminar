@@ -12,14 +12,14 @@ import {
     variantLayout,
     type WasmLowering,
 } from './module.ts';
-import type { FunctionState } from './state.ts';
+import { lensValue, type FunctionState } from './state.ts';
 import { disposer, equality } from './values.ts';
 
 /** Puts the parts of `input`, a value of layout `id`, in the places that a pattern names. */
 export function bind(f: FunctionState, p: IRPattern, input: I, id: string): void {
     const { low, b } = f;
     if (p.kind === 'bind') {
-        f.places.set(p.slot.place, b.own(input));
+        f.places.set(p.slot.place, lensValue(b.own(input)));
         f.placeTypes.set(p.slot.place, id);
     } else if (p.kind === 'tuple')
         p.items.forEach((p, n) => bind(f, p, load(input, n * 4), children(low, id)[n]));

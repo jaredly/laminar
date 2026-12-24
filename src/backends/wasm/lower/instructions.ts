@@ -1,11 +1,28 @@
 import type { ConcreteBlock, ConcreteInstruction } from '@/src/concrete-ir/concrete-ir.ts';
-import { drop, op, store } from '../runtime.ts';
+import { drop } from '../runtime.ts';
 import { call, i32, type Instruction as I } from '../syntax.ts';
 import { lowerCase, lowerThrow, lowerTry } from './branches.ts';
 import { lowerCall } from './calls.ts';
 import { layout, literal, table, tag, text, unit, unsupported } from './module.ts';
 import { bind, endpoint } from './patterns.ts';
-import { clean, defer, ref, value, type FunctionState } from './state.ts';
+import {
+    boxedOf,
+    clean,
+    defer,
+    dropPointer,
+    lensOf,
+    lensPointer,
+    lensValue,
+    pointerWord,
+    ref,
+    saveValue,
+    unitValue,
+    value,
+    valueFromPointer,
+    type FunctionState,
+    type LensValue,
+    type LoweredValue,
+} from './state.ts';
 import { clone, display, disposer } from './values.ts';
 
 /** The instruction with a given `op`. */
@@ -15,24 +32,41 @@ type Of<Op extends ConcreteInstruction['op']> = Extract<ConcreteInstruction, { o
 type ValueInstruction = Exclude<ConcreteInstruction, { op: 'bind' | 'borrow' | 'trap' }>;
 
 /** Lowers a block and returns its result. */
-export function lowerBlock(f: FunctionState, block: ConcreteBlock): I {
+export function lowerBlock(f: FunctionState, block: ConcreteBlock): LoweredValue {
     for (const i of block.instructions) {
-        if (i.op === 'bind') bind(f, i.pattern, value(f, i.value), f.types.get(i.value)!);
+        if (i.op === 'bind')
+            bind(
+                f,
+                i.pattern,
+                pointerWord(f, value(f, i.value), 'pattern input'),
+                f.types.get(i.value)!,
+            );
         else if (i.op === 'borrow') lowerBorrow(f, i);
         else if (i.op === 'trap') lowerTrap(f, i);
         else define(f, i);
     }
-    if (block.diverges) return unit;
+    if (block.diverges) return unitValue();
     const result = value(f, block.result);
-    if (f.lensValues.has(block.result) && block.cleanup.length)
-        return defer(f, result, (inner) => clean(inner, block.cleanup));
+    switch (result.kind) {
+        case 'lens':
+            if (block.cleanup.length)
+                return defer(f, result, (inner) => clean(inner, block.cleanup));
+            break;
+        case 'boxed':
+        case 'scalar':
+        case 'unit':
+            break;
+        default:
+            result satisfies never;
+            return unsupported(`Block result ${block.result}`);
+    }
     clean(f, block.cleanup);
     return result;
 }
 
 function lowerBorrow(f: FunctionState, i: Of<'borrow'>): void {
     const loan = f.low.loans.get(i.loan) ?? unsupported('Missing loan');
-    const lens = value(f, i.lens);
+    const lens = lensOf(value(f, i.lens), 'borrow lens');
     if (loan.owners) {
         f.places.set(loan.place, lens);
         f.placeTypes.set(loan.place, endpoint(f.low, f.types.get(i.lens)!));
@@ -53,43 +87,59 @@ function define(f: FunctionState, i: ValueInstruction): void {
     const { id, layout: type } = i.out;
     f.types.set(id, type);
     if (i.out.type.tag === 'flow') f.lensValues.add(id);
-    const saved = b.save(lowerInstruction(f, i));
-    if (!f.lensValues.has(id) && layout(low, type).kind !== 'unit')
-        b.emit(store(op('i32.sub', saved, i32(4)), i32(table(low, disposer(low, type)))));
+    const saved = saveValue(f, lowerInstruction(f, i));
+    // Only a genuine box gets a disposer header. A scalar stays raw until a consuming edge
+    // materializes it with its own header; a lens or unit keeps its own representation.
+    if (!f.lensValues.has(id) && layout(low, type).kind !== 'unit' && saved.kind !== 'scalar')
+        b.disposerHeader(boxedOf(saved, `output ${id}`).pointer, table(low, disposer(low, type)));
     f.values.set(id, saved);
 }
 
-function lowerInstruction(f: FunctionState, i: ValueInstruction): I {
+function lowerInstruction(f: FunctionState, i: ValueInstruction): LoweredValue {
     switch (i.op) {
         case 'constant':
-            return literal(f.b, i.value);
+            return valueFromPointer(f.low, i.out, literal(f.b, i.value));
         case 'string':
-            return lowerString(f, i);
+            return valueFromPointer(f.low, i.out, lowerString(f, i));
         case 'tuple':
-            return f.b.words(i.items.map((v) => value(f, v)));
+            return valueFromPointer(
+                f.low,
+                i.out,
+                f.b.words(i.items.map((v) => pointerWord(f, value(f, v), 'tuple item'))),
+            );
         case 'construct':
-            return lowerConstruct(f, i);
+            return valueFromPointer(f.low, i.out, lowerConstruct(f, i));
         case 'move':
-            return lowerMove(f, i);
+            return valueFromPointer(f.low, i.out, lowerMove(f, i));
         case 'scalar-read':
-        case 'copy-read':
-            return call(clone(f.low, i.out.layout), call('lens_get', ref(f, i.slot)));
+        case 'copy-read': {
+            const slot = ref(f, i.slot);
+            return valueFromPointer(
+                f.low,
+                i.out,
+                call(clone(f.low, i.out.layout), call('lens_get', slot.pointer)),
+            );
+        }
         case 'acquire':
-            return f.b.reborrow(ref(f, i.slot));
+            return valueFromPointer(f.low, i.out, f.b.reborrow(ref(f, i.slot).pointer));
         case 'lens-tuple':
-            return lensTuple(f, i.items);
+            return valueFromPointer(f.low, i.out, lensTuple(f, i.items));
         case 'lens-construct':
-            return lowerLensConstruct(f, i);
+            return valueFromPointer(f.low, i.out, lowerLensConstruct(f, i));
         case 'swap':
-            return lowerSwap(f, i);
+            return valueFromPointer(f.low, i.out, lowerSwap(f, i));
         case 'give':
             return lowerGive(f, i);
-        case 'scope':
-            return lowerBlock(f, i.body);
+        case 'scope': {
+            const result = lowerBlock(f, i.body);
+            // A diverging block has no result value; keep the nominal output representation
+            // so its dead definition matches the old pointer path without a raw scalar.
+            return i.body.diverges ? valueFromPointer(f.low, i.out, unit) : result;
+        }
         case 'aslens':
             return lowerAsLens(f, i);
         case 'make-callable':
-            return lowerMakeCallable(f, i);
+            return valueFromPointer(f.low, i.out, lowerMakeCallable(f, i));
         case 'native':
         case 'invoke':
             return lowerCall(f, i);
@@ -119,7 +169,10 @@ function lowerString(f: FunctionState, i: Of<'string'>): I {
     const { low, b } = f;
     let result = text(low, b, i.head);
     for (const part of i.parts) {
-        const shown = call(display(low, f.types.get(part.value)!), value(f, part.value));
+        const shown = call(
+            display(low, f.types.get(part.value)!),
+            pointerWord(f, value(f, part.value), 'interpolation operand'),
+        );
         result = b.save(call('string_concat', result, shown));
         result = b.save(call('string_concat', result, text(low, b, part.tail)));
     }
@@ -131,57 +184,73 @@ function lowerConstruct(f: FunctionState, i: Of<'construct'>): I {
         i.items.length === 0
             ? unit
             : i.items.length === 1
-              ? value(f, i.items[0])
-              : f.b.words(i.items.map((v) => value(f, v)));
+              ? pointerWord(f, value(f, i.items[0]), 'constructor payload')
+              : f.b.words(i.items.map((v) => pointerWord(f, value(f, v), 'constructor payload')));
     return call('make_union', i32(tag(f.low, i.name)), inner);
 }
 
 function lowerMove(f: FunctionState, i: Of<'move'>): I {
     const { b } = f;
     const lens = ref(f, i.slot);
-    const result = b.save(call('lens_get', lens));
-    b.emit(drop(call('lens_set', lens, unit)));
+    const result = b.save(call('lens_get', lens.pointer));
+    b.emit(drop(call('lens_set', lens.pointer, unit)));
     if (!i.slot.path.length) f.placeTypes.delete(i.slot.place);
     return result;
 }
 
 function lensTuple(f: FunctionState, items: string[]): I {
-    return f.b.lens(1, f.b.words(items.map((v) => value(f, v))), items.length);
+    return f.b.lens(
+        1,
+        f.b.words(items.map((v) => pointerWord(f, value(f, v), 'lens tuple item'))),
+        items.length,
+    );
 }
 
 function lowerLensConstruct(f: FunctionState, i: Of<'lens-construct'>): I {
-    const payload = i.items.length === 1 ? value(f, i.items[0]) : lensTuple(f, i.items);
+    const payload =
+        i.items.length === 1
+            ? pointerWord(f, value(f, i.items[0]), 'constructor lens payload')
+            : lensTuple(f, i.items);
     return f.b.lens(3, payload, tag(f.low, i.name));
 }
 
 function lowerSwap(f: FunctionState, i: Of<'swap'>): I {
     const { b } = f;
-    const lens = value(f, i.lens);
+    const lens = lensPointer(value(f, i.lens), 'swap lens');
     const result = b.save(call('lens_get', lens));
-    b.emit(drop(call('lens_set', lens, value(f, i.value))));
+    b.emit(drop(call('lens_set', lens, pointerWord(f, value(f, i.value), 'swap value'))));
     b.finish(lens);
     return result;
 }
 
-function lowerGive(f: FunctionState, i: Of<'give'>): I {
+function lowerGive(f: FunctionState, i: Of<'give'>): LensValue {
     const lens = 'loan' in i.from ? f.loans.get(i.from.loan) : f.places.get(i.from.place);
     return lens ?? unsupported('Missing owned lens');
 }
 
-function lowerAsLens(f: FunctionState, i: Of<'aslens'>): I {
-    const lens = f.b.own(value(f, i.initial));
+function lowerAsLens(f: FunctionState, i: Of<'aslens'>): LensValue {
+    const lens = lensValue(f.b.own(pointerWord(f, value(f, i.initial), 'aslens backing')));
     f.places.set(i.backing, lens);
     f.placeTypes.set(i.backing, f.types.get(i.initial)!);
     return defer(f, lens, (inner) => {
         const result = lowerBlock(inner, i.cleanup);
-        inner.b.emit(drop(call(disposer(f.low, i.cleanup.layout), result)));
+        inner.b.emit(
+            drop(
+                call(
+                    disposer(f.low, i.cleanup.layout),
+                    dropPointer(inner, result, 'aslens cleanup result'),
+                ),
+            ),
+        );
     });
 }
 
 function lowerMakeCallable(f: FunctionState, i: Of<'make-callable'>): I {
     const { low, b } = f;
     const callable = low.callables.get(i.callable)!;
-    const env = b.words(i.captures.map((c) => value(f, c.value)));
+    const env = b.words(
+        i.captures.map((c) => pointerWord(f, value(f, c.value), 'closure capture')),
+    );
     return b.words(
         layout(low, callable.layout).fields.map((field) => {
             if (field.name === 'environment') return env;

@@ -1,10 +1,200 @@
 import type { ConcreteBlock } from '@/src/concrete-ir/concrete-ir.ts';
 import { positions, type Cleanup, type SlotRef, type UnwindStep } from '@/src/typed-ir/typed-ir.ts';
 import { drop, load } from '../runtime.ts';
-import { call, func, get, i32, type Instruction as I, type WasmFunction } from '../syntax.ts';
+import {
+    call,
+    func,
+    get,
+    i32,
+    type Instruction as I,
+    type ValueType,
+    type WasmFunction,
+} from '../syntax.ts';
 import { Builder } from './builder.ts';
-import { children, table, unit, unsupported, type WasmLowering } from './module.ts';
+import {
+    children,
+    layout,
+    scalarRead,
+    table,
+    unit,
+    unsupported,
+    type WasmLowering,
+} from './module.ts';
 import { disposer } from './values.ts';
+
+/**
+ * How a lowered value is represented in a function being lowered.
+ *
+ * Only a `boxed` or `lens` value carries an arena pointer. A `scalar` carries a raw Wasm scalar:
+ * an i32 for Bool/U8/U32/Char, an i64 for Int/U64, or an f64 for Float, together with the
+ * concrete layout that gives its typed load/store and disposer. Its tag is deliberately
+ * different from a pointer tag even when the Wasm value type is i32. Unit keeps reserved
+ * address 8.
+ */
+export type BoxedValue = { readonly kind: 'boxed'; readonly layout: string; readonly pointer: I };
+export type LensValue = { readonly kind: 'lens'; readonly pointer: I };
+export type ScalarValue = {
+    readonly kind: 'scalar';
+    readonly layout: string;
+    readonly type: ValueType;
+    readonly value: I;
+};
+export type UnitValue = { readonly kind: 'unit'; readonly pointer: I };
+export type LoweredValue = BoxedValue | LensValue | ScalarValue | UnitValue;
+
+export const boxedValue = (layout: string, pointer: I): BoxedValue => ({
+    kind: 'boxed',
+    layout,
+    pointer,
+});
+export const lensValue = (pointer: I): LensValue => ({ kind: 'lens', pointer });
+export const scalarValue = (layout: string, type: ValueType, value: I): ScalarValue => ({
+    kind: 'scalar',
+    layout,
+    type,
+    value,
+});
+export const unitValue = (pointer: I = unit): UnitValue => ({ kind: 'unit', pointer });
+
+const unexpectedValue = (value: never, operation: string): never =>
+    unsupported(`${operation}: unexpected ${JSON.stringify(value)}`);
+
+/** Wraps a pointer-returning instruction result in the representation its concrete output describes. */
+export function valueFromPointer(
+    low: WasmLowering,
+    out: { readonly layout: string; readonly type: { readonly tag: string } },
+    pointer: I,
+): LoweredValue {
+    if (out.type.tag === 'flow') return lensValue(pointer);
+    return layout(low, out.layout).kind === 'unit'
+        ? unitValue(pointer)
+        : boxedValue(out.layout, pointer);
+}
+
+/**
+ * Materializes a scalar in a fresh eight-byte box, including its logical disposer header.
+ * Every call allocates: a boxed pointer is never cached across uses that could be on different
+ * branches or share ownership.
+ */
+export function materialize(f: FunctionState, value: LoweredValue): BoxedValue {
+    switch (value.kind) {
+        case 'boxed':
+            return value;
+        case 'scalar': {
+            const pointer = f.b.materializeScalar(
+                value.value,
+                value.type,
+                table(f.low, disposer(f.low, value.layout)),
+            );
+            return boxedValue(value.layout, pointer);
+        }
+        case 'lens':
+            return unsupported('A lens reference is not materialized as a scalar box');
+        case 'unit':
+            return unsupported('Unit keeps its reserved address');
+        default:
+            return unexpectedValue(value, 'materialize');
+    }
+}
+
+/**
+ * A pointer word for storage or an ABI slot. A scalar is boxed at the consuming edge before it
+ * crosses as a word; unit keeps address 8 and a lens keeps its descriptor pointer.
+ */
+export function pointerWord(f: FunctionState, value: LoweredValue, operation: string): I {
+    switch (value.kind) {
+        case 'boxed':
+        case 'lens':
+        case 'unit':
+            return value.pointer;
+        case 'scalar':
+            return materialize(f, value).pointer;
+        default:
+            return unexpectedValue(value, operation);
+    }
+}
+
+/**
+ * A pointer for a disposer or `drop_value`: a box, a lens (whose disposer finishes it), or the
+ * unit address. A scalar is materialized into a fresh box first.
+ */
+export function dropPointer(f: FunctionState, value: LoweredValue, operation: string): I {
+    switch (value.kind) {
+        case 'boxed':
+        case 'lens':
+        case 'unit':
+            return value.pointer;
+        case 'scalar':
+            return materialize(f, value).pointer;
+        default:
+            return unexpectedValue(value, operation);
+    }
+}
+
+/** A genuine boxed reference. Scalars must be materialized explicitly instead. */
+export function boxedOf(value: LoweredValue, operation: string): BoxedValue {
+    switch (value.kind) {
+        case 'boxed':
+            return value;
+        case 'scalar':
+        case 'lens':
+        case 'unit':
+            return unsupported(`${operation} requires a boxed value, not ${value.kind}`);
+        default:
+            return unexpectedValue(value, operation);
+    }
+}
+
+export const boxedPointer = (value: LoweredValue, operation: string): I =>
+    boxedOf(value, operation).pointer;
+
+/** A lens descriptor reference; other representations are refused. */
+export function lensOf(value: LoweredValue, operation: string): LensValue {
+    switch (value.kind) {
+        case 'lens':
+            return value;
+        case 'boxed':
+        case 'scalar':
+        case 'unit':
+            return unsupported(`${operation} requires a lens, not ${value.kind}`);
+        default:
+            return unexpectedValue(value, operation);
+    }
+}
+
+export const lensPointer = (value: LoweredValue, operation: string): I =>
+    lensOf(value, operation).pointer;
+
+/** The raw scalar in a value: a scalar local needs no load; a box uses the existing typed load. */
+export function readScalar(f: FunctionState, value: LoweredValue, operation: string): I {
+    switch (value.kind) {
+        case 'scalar':
+            return value.value;
+        case 'boxed':
+            return scalarRead(f.low, value.layout, value.pointer);
+        case 'lens':
+        case 'unit':
+            return unsupported(`${operation} requires a scalar value, not ${value.kind}`);
+        default:
+            return unexpectedValue(value, operation);
+    }
+}
+
+/** Saves a lowered value in a local of the representation's Wasm type. */
+export function saveValue(f: FunctionState, value: LoweredValue): LoweredValue {
+    switch (value.kind) {
+        case 'boxed':
+            return boxedValue(value.layout, f.b.save(value.pointer));
+        case 'lens':
+            return lensValue(f.b.save(value.pointer));
+        case 'unit':
+            return unitValue(f.b.save(value.pointer));
+        case 'scalar':
+            return scalarValue(value.layout, value.type, f.b.save(value.value, value.type));
+        default:
+            return unexpectedValue(value, 'save');
+    }
+}
 
 /** The loop that a self tail call jumps back to. */
 export type TailLoop = {
@@ -20,15 +210,15 @@ export type TailLoop = {
 };
 
 /** Lowers a block and returns its result. Instructions that hold blocks are given this. */
-export type LowerBlock = (f: FunctionState, block: ConcreteBlock) => I;
+export type LowerBlock = (f: FunctionState, block: ConcreteBlock) => LoweredValue;
 
 /** What is known at one point of the function being lowered, by the ids of the concrete IR. */
 export class FunctionState {
     readonly b: Builder;
-    readonly values = new Map<string, I>();
+    readonly values = new Map<string, LoweredValue>();
     /** The lens on each place. */
-    places = new Map<string, I>();
-    loans = new Map<string, I>();
+    places = new Map<string, LensValue>();
+    loans = new Map<string, LensValue>();
     /** The layout of each value, and of what each place holds now. */
     readonly types: Map<string, string>;
     placeTypes: Map<string, string>;
@@ -92,6 +282,10 @@ export class FunctionState {
 /**
  * A function to run later, whose code `emit` lowers. Its environment holds every value, place and
  * loan known here, and it starts with no handler and no tail loop of its own.
+ *
+ * An environment word is four bytes wide, so a raw scalar snapshot is materialized into a box
+ * first: an i64 or f64 must never be truncated into a word. Values, places and loans keep their
+ * reference kind (boxed, lens or the unit address) when restored.
  */
 function callback(
     f: FunctionState,
@@ -103,11 +297,32 @@ function callback(
     low.module.functions.push(fn);
     let n = 0;
     const packed: I[] = [];
-    for (const key of ['values', 'places', 'loans'] as const)
-        for (const [id, value] of f[key]) {
-            packed.push(value);
-            inner[key].set(id, load(get('p0'), n++ * 4));
+    const slot = (word: I): I => {
+        packed.push(word);
+        return load(get('p0'), n++ * 4);
+    };
+    for (const [id, value] of f.values) {
+        switch (value.kind) {
+            case 'boxed':
+                inner.values.set(id, boxedValue(value.layout, slot(value.pointer)));
+                break;
+            case 'scalar': {
+                const boxed = materialize(f, value);
+                inner.values.set(id, boxedValue(boxed.layout, slot(boxed.pointer)));
+                break;
+            }
+            case 'lens':
+                inner.values.set(id, lensValue(slot(value.pointer)));
+                break;
+            case 'unit':
+                inner.values.set(id, unitValue(slot(value.pointer)));
+                break;
+            default:
+                unexpectedValue(value, 'restoration environment value');
         }
+    }
+    for (const [id, value] of f.places) inner.places.set(id, lensValue(slot(value.pointer)));
+    for (const [id, value] of f.loans) inner.loans.set(id, lensValue(slot(value.pointer)));
     const env = f.b.words(packed);
     emit(inner);
     inner.b.emit(i32(0));
@@ -115,21 +330,25 @@ function callback(
 }
 
 /** A lens on what `lens` is of, which also runs what `emit` lowers when it is finished. */
-export function defer(f: FunctionState, lens: I, emit: (inner: FunctionState) => void): I {
+export function defer(
+    f: FunctionState,
+    lens: LensValue,
+    emit: (inner: FunctionState) => void,
+): LensValue {
     const { index, env } = callback(f, emit);
-    return f.b.lens(4, lens, 0, index, env);
+    return lensValue(f.b.lens(4, lens.pointer, 0, index, env));
 }
 
-export function value(f: FunctionState, id: string): I {
+export function value(f: FunctionState, id: string): LoweredValue {
     return f.values.get(id) ?? unsupported(`Missing value ${id}`);
 }
 
-export function ref(f: FunctionState, slot: SlotRef): I {
+export function ref(f: FunctionState, slot: SlotRef): LensValue {
     let lens = f.places.get(slot.place) ?? unsupported(`Missing place ${slot.place}`);
     // Paths are logical projections: a one-case union splits into its payload,
     // while a product splits into its fields. Read the current representation,
     // since a previous swap or call may have changed this slot's type.
-    for (const n of positions(slot.path)) lens = f.b.lens(6, lens, n);
+    for (const n of positions(slot.path)) lens = lensValue(f.b.lens(6, lens.pointer, n));
     return lens;
 }
 
@@ -147,10 +366,10 @@ export function clean(f: FunctionState, cleanup: readonly (Cleanup | UnwindStep)
     for (const c of cleanup) {
         if (c.kind === 'release') {
             const lens = f.loans.get(c.loan);
-            if (lens) b.finish(lens);
+            if (lens) b.finish(lens.pointer);
         } else if (c.kind === 'end') {
             const lens = f.places.get(c.slot.place);
-            if (lens) b.finish(lens);
+            if (lens) b.finish(lens.pointer);
         } else if (c.kind === 'drop-place') {
             const lens = ref(f, c.slot),
                 type = refType(f, c.slot);
@@ -158,16 +377,19 @@ export function clean(f: FunctionState, cleanup: readonly (Cleanup | UnwindStep)
                 drop(
                     call(
                         'drop_value',
-                        call('lens_get', lens),
+                        call('lens_get', lens.pointer),
                         i32(type ? table(low, disposer(low, type)) : 0),
                     ),
                 ),
             );
-            b.emit(drop(call('lens_set', lens, unit)));
+            b.emit(drop(call('lens_set', lens.pointer, unit)));
         } else if (c.kind === 'discard') {
-            if (f.lensValues.has(c.value)) b.finish(value(f, c.value));
-            else if (f.types.has(c.value))
-                b.emit(drop(call(disposer(low, f.types.get(c.value)!), value(f, c.value))));
+            if (f.lensValues.has(c.value)) b.finish(lensPointer(value(f, c.value), 'discard lens'));
+            else if (f.types.has(c.value)) {
+                const dispose = disposer(low, f.types.get(c.value)!);
+                const pointer = dropPointer(f, value(f, c.value), 'discard value');
+                b.emit(drop(call(dispose, pointer)));
+            }
         }
     }
 }
