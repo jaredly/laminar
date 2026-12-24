@@ -14,6 +14,7 @@ import { typeIdentifier } from '../src/module-path.ts';
 /**
  * Laminar compiler command.
  *
+ *   laminar lsp [--stdio]
  *   laminar check <file> [--published]
  *   laminar emit  <file> [--target native|wasm|go|ts|ts-browser|wasm-direct-browser] [-o <path>]
  *                        [--export <name,...> --header <path>] [--concrete]
@@ -111,6 +112,7 @@ const usage = `usage: laminar check <file> [--published]
        laminar build <file> [--target native|wasm|go|js|ts|ts-browser|wasm-direct-browser] -o <path> [--optimize]
        laminar test <file> [--target reference|native|go] [--filter <text>] [--dependencies]
        laminar run <file> --hot-reload | --repl [--target reference]
+       laminar lsp [--stdio]          start the editor language server
        laminar cache stats [--json]   what the on-disk stores hold
        laminar cache clear [<store>...]   empty them (build: native C and Go builds; items: checked items)
        --no-cache: check without the on-disk item store ($LAMINAR_CACHE, default node_modules/.cache/laminar)
@@ -468,6 +470,12 @@ async function main(argv: string[]): Promise<number> {
     if (argv[0] === 'cache') return runCacheCommand(argv.slice(1));
     let file = '<source>';
     try {
+        if (argv[0] === 'lsp') {
+            if (argv.length > 2 || (argv[1] !== undefined && argv[1] !== '--stdio'))
+                throw new Error('usage: laminar lsp [--stdio]');
+            const { runStdio } = await import('../src/lsp/node.ts');
+            return runStdio();
+        }
         const args = parseArgs(argv);
         file = args.file;
         const source = readFileSync(file, 'utf8');

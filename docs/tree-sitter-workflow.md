@@ -31,6 +31,10 @@ ln -s "$PWD/editors/vim" "$HOME/.vim/pack/laminar/start/laminar"
 Open an `.lm` file in Vim. After changing the Laminar grammar or highlight query, rerun the
 generation command above. The parser, generated queries and compiled cache are ignored by Git.
 
+For diagnostics, document symbols, hover and go to definition through the shared language server,
+see [editors/vim/README.md](../editors/vim/README.md) and the
+[language server guide](language-server.md).
+
 ## Which files are generated
 
 | Path | Owner | Notes |

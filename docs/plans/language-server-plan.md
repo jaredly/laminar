@@ -197,7 +197,7 @@ root, adapter and profile. Automatic discovery looks for an ancestor application
 document.
 
 
-### 2. Deliver the first useful server for Zed and Vim (complex)
+### 2. Deliver the first useful server for Zed and Vim (complex, complete)
 
 - Implement stdio lifecycle, synchronization, push diagnostics, symbols, hover, and definition.
 - Add the development launcher, wire it into the existing Zed extension, and document a working Vim client configuration.
@@ -206,6 +206,21 @@ document.
 **Exit criteria.** Editing a real `.lm` example in either editor gives live diagnostics, document
 symbols, readable hover types, and correct jumps, including shadowing and forward references.
 Restarting the server recovers open documents with their unsaved text.
+
+The stdio server implements full-document sync with UTF-16 positions, debounced versioned push
+diagnostics with related information, document symbols, hover with checked types and doc comments,
+and definition across modules. It supports cancellation and input-revision checks, clears closed
+documents, overlays open imports on disk, and accepts initialization, pushed, and pulled
+configuration through `workspace/configuration`. Unexpected analysis failures publish a bounded
+internal diagnostic and log to stderr. `cli/laminar` is the development launcher (Bun-shell
+executable); `laminar lsp --stdio` is the shared command. The Zed extension prefers a configured
+binary, then `laminar-lsp`, then `laminar`, forwards LSP settings and initialization options, and
+no longer downloads the scaffold's assumed release assets. `editors/vim/README.md` records the
+tested Vim 9.1 + `yegappan/lsp` configuration; `docs/language-server.md` is the shared integration
+guide. Tests spawn the real executable for lifecycle, diagnostics, symbols, hover, definition,
+unsaved imports, configuration changes, cancellation, close cleanup, and restart. The Vim client
+was exercised headlessly against the server; the Zed extension builds and its argument selection is
+unit-tested, while the interactive Zed editor exercise remains for distribution verification.
 
 ### 3. Complete source indexing and tolerant queries (complex)
 

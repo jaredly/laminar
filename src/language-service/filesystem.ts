@@ -41,9 +41,12 @@ function canonical(path: string): string {
     }
 }
 
-function filePath(uri: string): string | undefined {
-    if (!uri.startsWith('file:')) return undefined;
-    return canonical(fileURLToPath(uri));
+export function fileDocumentPath(uri: string): string | undefined {
+    try {
+        return canonical(fileURLToPath(uri));
+    } catch {
+        return undefined;
+    }
 }
 
 function rootFor(path: string): string {
@@ -72,7 +75,7 @@ export function analyzeFileDocument(
     config: WorkspaceConfiguration = {},
     session?: CompileSession,
 ): DocumentAnalysis {
-    const path = filePath(document.uri);
+    const path = fileDocumentPath(document.uri);
     if (!path) throw new TypeError('The filesystem adapter requires a file URI');
     const workspace = config.workspaceRoot
         ? canonical(resolve(config.workspaceRoot))
@@ -82,7 +85,7 @@ export function analyzeFileDocument(
         : undefined;
     const files = new Map<string, DocumentSnapshot>();
     for (const snapshot of [...openDocuments, document]) {
-        const file = filePath(snapshot.uri);
+        const file = fileDocumentPath(snapshot.uri);
         if (file) files.set(file, snapshot);
     }
 
