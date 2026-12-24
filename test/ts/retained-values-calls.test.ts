@@ -15,6 +15,8 @@
 //   4. errors        checked payloads by reference, an undeclared case, fatal exceptions, re-entry
 //   5. rejection     the lens shapes that stay unsupported, ABI 1/2 unchanged
 //   6. typecheck     host code against the declarations
+//   7. functions     closures, view handlers, host functions, `once`, opaque carriers, tasks
+//                    (phase 3 of docs/plans/ts-boundary-functions-plan.md)
 import { afterAll, describe, expect, it } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -33,6 +35,8 @@ import { buildBoundaryFixture } from '@/test/boundary/fixture.ts';
 import { tsTarget } from '@/src/backend/target.ts';
 import { executeTypedProgram } from '@/src/eval-typed.ts';
 import { checkSource } from '../backend/checked-source.ts';
+import { MemoryModuleHost } from '@/src/modules.ts';
+import { preparePlatformProject } from '@/src/platform/prepare.ts';
 
 const roots: string[] = [];
 afterAll(() => {
@@ -171,10 +175,12 @@ const pascal = (name: string) => name[0]!.toUpperCase() + name.slice(1);
 type Fixture = {
     abi?: number;
     optimize?: boolean;
+    debug?: boolean;
     module?: string;
     hosted?: string[];
     exports?: string[];
     profile?: 'ts-node' | 'ts-browser';
+    hostModule?: string;
 };
 
 function validated(options: Fixture = {}): ValidatedBoundary {
@@ -243,6 +249,7 @@ function diagnosticsOf(options: Fixture): string[] {
 const emit = (options: Fixture = {}): EmittedBoundary =>
     emitBoundary(validated(options), defaultBoundaryTargets, {
         optimization: { optimize: options.optimize !== false },
+        ...(options.debug ? { debug: true } : {}),
         hostInterpreterSource,
     });
 
@@ -355,7 +362,7 @@ type Bindings = Record<string, any>;
 
 async function load(options: Fixture = {}) {
     const emitted = emit(options);
-    const root = stage(emitted);
+    const root = stage(emitted, options.hostModule ?? HOST_MODULE);
     const module = (await import(join(root, 'laminar_generated/program.ts'))) as any;
     const bindings = (await import(join(root, 'laminar_generated/bindings.ts'))) as Bindings;
     const host = (await import(join(root, 'host/ts/host.ts'))) as unknown as Host;
@@ -1126,4 +1133,353 @@ describe('declarations typecheck the borrow bridge', () => {
         expect(result.status).not.toBe(0);
         expect(result.stdout.match(/bad\.ts\(\d+,/g)?.length).toBe(5);
     }, 120000);
+});
+
+// ---------------------------------------------------------------------------------------------
+// 7. Functions across the reference interface (phase 3)
+// ---------------------------------------------------------------------------------------------
+
+const FUNCTION_MODULE = `type View(s) := [
+    Text(String),
+    Column(List(View(s))),
+    Button(String, (mut ~s) ={![]}> ()),
+]
+type Model := {count: Int}
+type Bag := {count: Int, data: Vector(Int)}
+type Handlers := {label: String, run: (Int) ={![]}> Int}
+type opaque Carrier := {run: (Int) ={![]}> Int}
+impl Carrier {
+    make :: ((Int) ={![]}> Int) => Carrier
+    fn make(f) { Carrier.{run: f} }
+    unwrap :: (Carrier) => (Int) ={![]}> Int
+    fn unwrap(c) { c.run }
+    use :: (Carrier, Int) => Int
+    fn use(c, x) { c.run(x) }
+}
+type Probe := []
+impl Probe {
+    callBack :: ((Int) ={![]}> Int, Int) ={![]}> Int
+    fn callBack(f, n) { f(n) }
+    repeatBack :: ((Int) ={![]}> Int, Int, Int) ={![]}> Int
+    fn repeatBack(f, n, times) { f(n) }
+}
+adder :: (Int) ={![]}> (Int) ={![]}> Int
+fn adder(n) { fn (m) { m + n } }
+giveFn :: (Int) ={![]}> (Int) ={![]}> Int
+fn giveFn(n) { fn (m) { m * n } }
+viaHostRepeat :: (Int, Int, Int) ={![]}> Int
+fn viaHostRepeat(n, x, times) {
+    let f = fn (m) { m + n }
+    Probe.repeatBack(f, x, times)
+}
+button :: (String, Int) ={![]}> View(Model)
+fn button(label, step) { Button(label, fn (mut ~c) { c.count := c.count + step
+ () }) }
+buildView :: () ={![]}> View(Model)
+fn buildView() { Column([Text("Count"), button("+", 1), Column([button("+5", 5), button("-", 0 - 1)])]) }
+bump :: (mut ~Model) ={![]}> ()
+fn bump(mut ~m) { m.count := m.count + 100
+ () }
+countOf :: (Model) ={![]}> Int
+fn countOf(m) { m.count }
+applyFn :: ((Int) ={![]}> Int, Int) ={![]}> Int
+fn applyFn(f, x) { f(x) }
+applyHandlers :: (Handlers, Int) ={![]}> Int
+fn applyHandlers(h, x) { h.run(x) }
+storeHandler :: ((Int) ={![]}> Int, String) ={![]}> Handlers
+fn storeHandler(f, label) { Handlers.{label: label, run: f} }
+applyList :: (List((Int) ={![]}> Int), Int) => Int
+fn applyList(fs, x) {
+    match fs {
+        [] -> 0
+        [f, ...rest] -> f(x) + applyList(rest, x)
+    }
+}
+roundFn :: ((Int) ={![]}> Int) ={![]}> (Int) ={![]}> Int
+fn roundFn(f) { f }
+onceFn :: () ={![]}> once () ={![]}> Int
+fn onceFn() {
+    let mut r = Bag.{count: 0, data: [:0:]}
+    fn () {
+        let mut w = r
+        w.count := w.count + 1
+        w.count
+    }
+}
+wrapCarrier :: ((Int) ={![]}> Int) => Carrier
+fn wrapCarrier(f) { Carrier.make(f) }
+unwrapCarrier :: (Carrier) => (Int) ={![]}> Int
+fn unwrapCarrier(c) { Carrier.unwrap(c) }
+useCarrier :: (Carrier, Int) => Int
+fn useCarrier(c, x) { Carrier.use(c, x) }
+makeCarrier :: (Int) => Carrier
+fn makeCarrier(n) { Carrier.make(fn (m) { m + n }) }
+`;
+const FUNCTION_HOSTED = ['callBack', 'repeatBack'];
+const FUNCTION_EXPORTS = [
+    'adder',
+    'giveFn',
+    'viaHostRepeat',
+    'buildView',
+    'bump',
+    'countOf',
+    'applyFn',
+    'applyHandlers',
+    'storeHandler',
+    'applyList',
+    'roundFn',
+    'onceFn',
+    'wrapCarrier',
+    'unwrapCarrier',
+    'useCarrier',
+    'makeCarrier',
+];
+
+/** The host's operations for the function fixture. */
+const FUNCTION_HOST_MODULE = String.raw`
+export const link: { values?: any } = {};
+export const control: { mode: string; reenter?: () => unknown } = { mode: 'normal' };
+export const log: string[] = [];
+export const seen: Record<string, any> = {};
+
+export function hostCallBack(f: any, n: number): number {
+    seen.callBack = f;
+    const result = f(n);
+    log.push('callBack:' + n + ':' + result);
+    return result;
+}
+export function hostRepeatBack(f: any, n: number, times: number): number {
+    seen.repeatBack = f;
+    let total = 0;
+    for (let i = 0; i < times; i++) total += f(n + i);
+    log.push('repeatBack:' + n + ':' + times + ':' + total);
+    return total;
+}
+`;
+
+/** Every button in a `View` tree, in pre-order. */
+const buttonsOf = (view: any): any[] => {
+    const out: any[] = [];
+    const walk = (node: any): void => {
+        if (node.tag === 'Button') out.push(node);
+        else if (node.tag === 'Column')
+            for (let cell = node.items[0]; cell.tag === 'cons'; cell = cell.items[1])
+                walk(cell.items[0]);
+    };
+    walk(view);
+    return out;
+};
+
+const functionFixture = (options: Partial<Fixture> = {}): Fixture => ({
+    module: FUNCTION_MODULE,
+    hosted: FUNCTION_HOSTED,
+    exports: FUNCTION_EXPORTS,
+    hostModule: FUNCTION_HOST_MODULE,
+    ...options,
+});
+
+for (const profile of ['ts-node', 'ts-browser'] as const)
+    for (const optimize of [true, false])
+        describe(`functions cross the reference interface (${profile}, optimize: ${optimize})`, () => {
+            let ctx!: Ctx;
+            it('loads the generated program and host', async () => {
+                ctx = await load(functionFixture({ optimize, profile }));
+            });
+
+            it('calls a returned closure with captures zero, one and many times', () => {
+                reset(ctx);
+                const unused = ctx.program.adder!(100);
+                expect(typeof unused).toBe('function');
+                const once = ctx.program.adder!(10);
+                expect(once(1)).toBe(11);
+                const many = ctx.program.adder!(20);
+                expect([many(0), many(1), many(2), many(3)]).toEqual([20, 21, 22, 23]);
+            });
+
+            it('calls a Laminar closure during a hosted operation zero, one and many times', () => {
+                reset(ctx);
+                expect(ctx.program.viaHostRepeat!(10, 1, 0)).toBe(0);
+                expect(ctx.program.viaHostRepeat!(10, 1, 1)).toBe(11);
+                expect(ctx.program.viaHostRepeat!(10, 1, 4)).toBe(50);
+                expect(ctx.host.log).toEqual([
+                    'repeatBack:1:0:0',
+                    'repeatBack:1:1:11',
+                    'repeatBack:1:4:50',
+                ]);
+                // A closure the host was handed during the hosted call still works after the entry
+                // returned: the host may keep it for the life of the program instance.
+                expect(ctx.host.seen.repeatBack(5)).toBe(15);
+            });
+
+            it('updates a borrowed model through handlers in a recursive tree, then runs an entry', () => {
+                reset(ctx);
+                const view = ctx.program.buildView!();
+                const buttons = buttonsOf(view);
+                expect(buttons.map((button) => button.items[0])).toEqual(['+', '+5', '-']);
+                let model = ctx.bindings.Model.of({ count: 0 });
+                for (const button of buttons) {
+                    const place = ctx.program.values.borrow(model);
+                    expect(button.items[1](place)).toBeNull();
+                    model = ctx.program.values.finish(place);
+                }
+                expect(model.items[0].count).toBe(5);
+                // Direct handler calls skip the entry guard, and an exported entry still runs after.
+                const place = ctx.program.values.borrow(model);
+                ctx.program.bump!(place);
+                model = ctx.program.values.finish(place);
+                expect(model.items[0].count).toBe(105);
+                expect(ctx.program.countOf!(model)).toBe(105);
+            });
+
+            it('calls a JavaScript function passed as a parameter and carried inside data', () => {
+                reset(ctx);
+                const jsFn = (n: number) => n * 3;
+                expect(ctx.program.applyFn!(jsFn, 4)).toBe(12);
+                const stored = ctx.program.storeHandler!((n: number) => n + 10, 'js');
+                expect(stored.items[0].label).toBe('js');
+                expect(ctx.program.applyHandlers!(stored, 5)).toBe(15);
+                // A host-built nominal record carries its function field unchanged too.
+                const hostRecord = ctx.bindings.Handlers.of({
+                    label: 'host',
+                    run: (n: number) => n + 20,
+                });
+                expect(ctx.program.applyHandlers!(hostRecord, 5)).toBe(25);
+                // Functions inside a list data value.
+                const list = ctx.bindings.LmList.fromArray([
+                    (n: number) => n + 1,
+                    (n: number) => n * 2,
+                ]);
+                expect(ctx.program.applyList!(list, 3)).toBe(10);
+            });
+
+            it('keeps a function Laminar never calls intact in optimized builds', () => {
+                reset(ctx);
+                const jsFn = (n: number) => n + 1;
+                const passedThrough = ctx.program.roundFn!(jsFn);
+                expect(passedThrough).toBe(jsFn);
+                expect(passedThrough(7)).toBe(8);
+                const stored = ctx.program.storeHandler!(jsFn, 'unused');
+                expect(stored.items[0].run).toBe(jsFn);
+                expect(stored.items[0].run(9)).toBe(10);
+                const multiplier = ctx.program.giveFn!(4);
+                expect(multiplier(3)).toBe(12);
+                expect(multiplier(5)).toBe(20);
+            });
+
+            it('runs a once function', () => {
+                reset(ctx);
+                const once = ctx.program.onceFn!();
+                expect(once()).toBe(1);
+            });
+
+            it('carries a function through an opaque type and back', () => {
+                reset(ctx);
+                const jsFn = (n: number) => n * 2;
+                const carrier = ctx.program.wrapCarrier!(jsFn);
+                expect(ctx.program.useCarrier!(carrier, 7)).toBe(14);
+                const back = ctx.program.unwrapCarrier!(carrier);
+                expect(back).toBe(jsFn);
+                expect(back(8)).toBe(16);
+                const built = ctx.program.makeCarrier!(5);
+                const handler = ctx.program.unwrapCarrier!(built);
+                expect(handler(4)).toBe(9);
+                expect(ctx.program.useCarrier!(built, 10)).toBe(15);
+            });
+        });
+
+for (const profile of ['ts-node', 'ts-browser'] as const)
+    for (const optimize of [true, false])
+        describe(`debug builds check once closures (${profile}, optimize: ${optimize})`, () => {
+            let ctx!: Ctx;
+            it('loads a real debug build', async () => {
+                ctx = await load(functionFixture({ optimize, debug: true, profile }));
+                expect(fileText(ctx.emitted, 'laminar_generated/program.ts')).toContain(
+                    'createRuntime({debug:true}',
+                );
+            });
+
+            it('traps the second call to a once closure', () => {
+                reset(ctx);
+                const once = ctx.program.onceFn!();
+                expect(once()).toBe(1);
+                const error = thrown(() => once());
+                expect(error).toBeInstanceOf(ctx.program.LaminarTrap);
+                expect(error.code).toBe('affine-twice');
+            });
+
+            it('still lets a reusable closure be called many times', () => {
+                reset(ctx);
+                const add = ctx.program.adder!(10);
+                expect([add(1), add(2), add(3)]).toEqual([11, 12, 13]);
+                expect(ctx.program.viaHostRepeat!(10, 1, 4)).toBe(50);
+            });
+        });
+
+/** A platform whose only hosted operation takes a function, and that offers tasks. */
+function tasksDiagnostics(): string[] {
+    const unit = (path: string, text: string) => ({ id: path, path, text });
+    const prepared = preparePlatformProject({
+        root: unit(
+            '/app/main.lm',
+            `app { pf: platform "../pf" }
+import pf.Task
+apply :: ((Int) ={![]}> Int) => Int
+fn apply(f) { 1 }
+fn unused() { Task.launch(fn () { () }) }
+`,
+        ),
+        contract: unit(
+            '/pf/platform.lm',
+            'platform "test:function-tasks"\nrequires {}\nexposes [Task]',
+        ),
+        config: unit(
+            '/pf/platform.json',
+            JSON.stringify({
+                schemaVersion: 1,
+                id: 'test:function-tasks',
+                root: '.',
+                modules: ['Task'],
+                entries: ['apply'],
+                adapters: [
+                    {
+                        id: 'ts',
+                        profile: 'ts-node',
+                        abiVersion: 3,
+                        operations: {},
+                        exports: { apply: 'apply' },
+                        runtimeServices: {
+                            schemaVersion: 1,
+                            operations: {
+                                'Task.launch': {
+                                    service: 'task.spawn',
+                                    version: 1,
+                                    effects: ['Task.Fork'],
+                                },
+                            },
+                            slots: {},
+                        },
+                    },
+                ],
+            }),
+        ),
+        host: new MemoryModuleHost({
+            '/pf/Task.lm': `type Task := []
+impl Task {
+    effect Fork
+    hosted launch :: (mut () ={!e}> mut ()) ={![Fork,e]}> mut ()
+}`,
+        }),
+        target: tsTarget('function-tasks'),
+        typeErrors: 'strict',
+    });
+    const result = prepared.validate();
+    return result.ok
+        ? []
+        : result.diagnostics.map((entry) => `${entry.code} @ ${entry.path?.join(' / ') ?? ''}`);
+}
+
+describe('programs that use tasks cannot cross with functions', () => {
+    it('rejects a program that uses tasks at compile time', () => {
+        expect(tasksDiagnostics()).toEqual(['boundary/suspending @ parameter 0']);
+    });
 });

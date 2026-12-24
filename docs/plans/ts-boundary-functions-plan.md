@@ -1,6 +1,6 @@
 # Functions across the TypeScript boundary
 
-Status: phases 1 and 2 complete; phases 3 to 4 not started. Written 2026-12-24 against `d03808b0`.
+Status: phases 1 to 3 complete; phase 4 not started. Written 2026-12-24 against `d03808b0`.
 
 ## Goal
 
@@ -146,7 +146,7 @@ a TypeScript error, and platforms without function types generate byte-identical
   Existing ABI 3 tests that expected `boundary/function-field` were updated to expect acceptance; ABI 1/2
   assertions are unchanged.
 
-### Phase 3: run it (simple)
+### Phase 3: run it (simple) — complete
 
 Extend the ABI 3 tests in `test/ts/retained-values-calls.test.ts` and
 `test/boundary/retained-values-conformance.test.ts`, on `ts-node` and `ts-browser`, in ordinary and optimized
@@ -162,6 +162,33 @@ builds:
 - A program that uses tasks is rejected at compile time.
 
 Update the existing tests that expect `boundary/function-field` for ABI 3, keeping them for ABI 1 and 2.
+
+**As built**, for the later phases:
+
+- `test/ts/retained-values-calls.test.ts` section 7 adds a second fixture (`FUNCTION_MODULE`,
+  `FUNCTION_HOSTED`, `FUNCTION_EXPORTS`, `FUNCTION_HOST_MODULE`) loaded by `load({ module, hosted, exports,
+  hostModule, optimize, debug })`. It covers every scenario in ordinary and optimized builds, plus debug
+  builds at both optimization settings, and rejects a task program through `preparePlatformProject`'s
+  `validate()`. The `once` closure is made by capturing a nominal record holding a `Vector` (a non-copyable
+  mutable owned value), so inference gives it kind `once` without a checked error; a plain record of scalars is
+  copyable and inferred reusable.
+- `test/boundary/retained-values-conformance.test.ts` builds a small `local:functions` platform in a temp
+  workspace and runs the production assembler for `ts-node` and `ts-browser`, ordinary and optimized, with and
+  without debug. The platform contract has `requires {}`, the app's root definitions are the manifest's
+  `entries` directly (no link wrapper), and the host module exposes one `hostRepeatBack` hosted operation. The
+  host entries import the generated `program.js` and generated `bindings.js` values and types (`View`, `Model`,
+  `Handlers`, `LmList`, `LmBorrow`, `LmOnce`, `Carrier`) and report one JSON scenario result. A separate
+  temp platform declares a `Task.launch` runtime service and asserts `emitProject` fails with
+  `boundary/suspending`.
+- Debug boundary builds needed a small source addition: `EmitOptions.debug` (also `emitProject` and
+  `PlatformArtifactOptions`) threads into `lowerTs({ debug: true })` and is added to the lowering fingerprint
+  only when set, so existing golden fingerprints are unchanged. Flipping only the emitted runtime flag is not
+  a debug build: release lowering marks capture-free closures unshared, so reusable closures would trap on a
+  second call. With real debug lowering, reusable closures are shared and only a `once` closure traps, with
+  `LaminarTrap` code `affine-twice` (the first call returns 1; the second throws outside the entry guard).
+- The remaining `boundary/function-field` assertions in boundary tests (`lists`, `unions`, `fixture`,
+  `retained-values-baseline`, and the ABI 1/2 cases of `function-values`) are ABI 1 or unchanged ABI 1/2
+  checks; no ABI 3 expectation of `boundary/function-field` remained after phase 2.
 
 ### Phase 4: document it (simple)
 

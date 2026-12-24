@@ -529,7 +529,7 @@ function attachAssembly(
 
 export function emitProject(
     project: PreparedPlatformProject,
-    options: { optimize?: boolean } = {},
+    options: { optimize?: boolean; debug?: boolean } = {},
 ): EmittedBoundary {
     const validated = project.validate();
     if (!validated.ok)
@@ -540,6 +540,7 @@ export function emitProject(
         );
     return emitBoundary(validated.value, defaultBoundaryTargets, {
         optimization: { optimize: options.optimize ?? false },
+        ...(options.debug ? { debug: true } : {}),
         optimizationMemo: project.moduleOptions.optimization,
         additionalFingerprints: project.fingerprints,
         product: project.product,
@@ -585,6 +586,8 @@ const describe = (result: Extract<AssemblyResult, { ok: false }>): string =>
 export type PlatformArtifactOptions = {
     destination: string;
     optimize?: boolean;
+    /** Emit the TypeScript backend's debug checks into the generated program. */
+    debug?: boolean;
     cache?: CachePolicy;
     resolver?: ToolchainResolver;
 };
