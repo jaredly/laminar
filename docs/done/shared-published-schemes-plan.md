@@ -1,6 +1,6 @@
 # Plan: share published schemes and import them on demand
 
-Status: proposed, 2026-12-23. Covers step 6 of the
+Status: complete, 2026-12-23. Covers step 6 of the
 [architecture review](../spikes/architecture-review.md#suggested-order), which is
 [finding 5](../spikes/architecture-review.md#5-checking-is-quadratic-in-definitions-per-file).
 
@@ -410,8 +410,15 @@ one checked file, 1,440 ms in all, inclusive shares of that total):
   the constructor filled. Map copies and `structuredClone` of `declaredNames` are 0.4%.
 - Copying the maps (`inherit`, the clone and the copied maps), which is what the threshold is about: about 4%,
   under 5%. So a fork does not read through to its parent, and nothing was made more complex.
-- The constructor's prelude work is the bigger cost, and it is thrown away by `inherit`. Skipping it for a fork is
-  a small change, but it is not in this phase, so it is left for later.
+- The constructor's prelude work is the bigger cost, and it is thrown away by `inherit`. This paragraph was
+  wrong to say the work was left as a follow-up for all of it. The environment part was fixed in commit
+  `a60afedf`: a fork now passes an empty table to the constructor, so the builtin bindings are neither built
+  nor installed in a fork. What remains is installing the prelude types and constructors. Measured in
+  Phase 7 (CPU profile of the test shape at 200 pairs, six checks, final code, with the profiler's
+  overhead): the constructor, when a fork calls it, is 8.0% of all samples. Of that, the prelude's
+  constructors and types are 7.9%: installing constructors 3.3%, building them 2.4%, installing types 1.8%,
+  building types 0.4%. That is a constant cost per fork, not proportional to the environment. It stays a
+  follow-up, since skipping it is a small change, but it was not one of the two profiles Phase 7 checked.
 
 Benchmark (`bun run bench:check-scaling`, run alone; ms per declaration, best of two). The rows are from one
 session, with the code before this phase, a `git archive` of HEAD, run alongside the current tree at the same load
@@ -445,13 +452,148 @@ Verification: `verify.sh` passes, with one timeout. `codes/constant-budget.lm` i
 load 15 and failed its 5 s limit. Run alone it passes in 2.6 s. The other test files also pass: `deferred-type-errors`,
 `module-check-outcomes`, `option-split`, `parser-recovery`, `computed-consts`, `module-scopes`.
 
-### Phase 7: Measure and close (simple)
+### Phase 7: Measure and close (simple) — complete
 
 - Record the final numbers beside the baseline, and run `bench:item-cache` and `bench:edits` to check
   that edits are no slower.
 - Profile 1,600 functions once more. List anything still proportional to the environment here, and fix it
   only if it is over 5%.
 - Update finding 5 of the review, and move this plan to `docs/done/`.
+
+Deviations and findings:
+- The profile found two costs in the checker that were over 5% and are small to fix. Both are in the
+  two-case profile at 1,600, and both are fixed in `ad574c36`:
+  - `addTypes` compared every declared name in the file with the checker's table, to find what the group
+    changed. Only the group's own names can change (`reserveType` is the only writer), so the group now reads
+    only those. The scan was 21% of the cold two-case check at 1,600 (the iteration over the table 15.3%, the
+    filter callback 5.6%). Its growth is gone: the per-declaration time from 800 to 3,200 went from 1.18 times
+    to 0.95 times under the profiler.
+  - `resolveDecl` copied the whole type scope for every declared type. The scope is read and never written,
+    so it is copied only when a parameter hides a name. That copy was 5.7% of the check at 1,600.
+  - Parameterized types still copy the scope. The profiles have none, so the share of that case is not measured.
+- Phase 7 changed two compiler files, so `verify.sh` and the `tmp/p4` comparisons were rerun (below). No test
+  or expectation changed.
+
+**Final numbers.** Original is `tmp/baseline`, the code before phase 1; HEAD is `ad574c36`. Each pair ran in
+the same few minutes, one tree at a time, with `uptime` before and after. The machine is shared, and its
+load moved during these runs (the 1-minute average was between 4 and 7 on 18 cores, and above 8 in one run);
+the ratios below are more reliable than the absolute times.
+
+`bun run bench:check-scaling`, ms per declaration, best of two runs in each invocation, two rounds
+alternating the trees:
+
+| Shape / round   | 50     | 100  | 200  | 400  | 800  | Load before, after |
+| --------------- | ------ | ---- | ---- | ---- | ---- | ------------------ |
+| one-line, HEAD  | -      | 0.29 | 0.27 | 0.24 | 0.23 | 5.54, 5.65         |
+| one-line, orig  | -      | 1.16 | 1.48 | 2.23 | 3.64 | 5.65, 4.70         |
+| five-line, HEAD | -      | 0.69 | 0.71 | 0.66 | 0.66 | 5.54, 5.65         |
+| five-line, orig | -      | 1.54 | 1.94 | 2.67 | 4.34 | 5.65, 4.70         |
+| two-case, HEAD  | -      | 0.08 | 0.08 | 0.07 | 0.07 | 5.54, 5.65         |
+| two-case, orig  | -      | 0.30 | 0.44 | 0.82 | 1.65 | 5.65, 4.70         |
+| test, HEAD      | 0.60   | 0.60 | 0.62 | -    | -    | 5.54, 5.65         |
+| test, orig      | 2.77   | 4.22 | 9.47 | -    | -    | 5.65, 4.70         |
+| one-line, HEAD  | -      | 0.29 | 0.27 | 0.24 | 0.24 | 4.70, 4.56         |
+| one-line, orig  | -      | 1.22 | 1.47 | 2.12 | 3.69 | 4.56, 4.56         |
+| five-line, HEAD | -      | 0.70 | 0.70 | 0.67 | 0.64 | 4.70, 4.56         |
+| five-line, orig | -      | 1.41 | 1.83 | 2.63 | 4.25 | 4.56, 4.56         |
+| two-case, HEAD  | -      | 0.08 | 0.07 | 0.07 | 0.06 | 4.70, 4.56         |
+| two-case, orig  | -      | 0.33 | 0.51 | 0.92 | 1.76 | 4.56, 4.56         |
+| test, HEAD      | 0.65   | 0.59 | 0.62 | -    | -    | 4.70, 4.56         |
+| test, orig      | 2.93   | 4.50 | 9.75 | -    | -    | 4.56, 4.56         |
+
+The two-digit figures cannot show the two-case ratio, so `tmp/precise/precise.ts` took medians of 15 checks per
+cell, in ms per declaration, in four sessions for HEAD, three for `a60afedf` (the commit before the two fixes
+above), and one for the original. Ratios are within a session, with the range over sessions:
+
+| Ratio                  | HEAD, median (range)    | `a60afedf`, median (range) | Original  |
+| ---------------------- | ----------------------- | -------------------------- | --------- |
+| one-line, 800 / 200    | 0.86 (0.70 to 0.91)     | 0.89 (0.87 to 1.00)        | 2.58      |
+| five-line, 800 / 200   | 0.93 (0.87 to 0.97)     | 0.90 (0.89 to 0.96)        | 2.28      |
+| two-case, 800 / 200    | 1.02 (0.90 to 1.04)     | 1.04 (0.98 to 1.21)        | 3.82      |
+| two-case, 1,600 / 200  | 1.02 (0.90 to 1.06)     | 1.20 (1.15 to 1.40)        | 8.33      |
+| test, 200 / 50         | 0.90 (0.83 to 0.94)     | 0.85 (0.83 to 0.90)        | 3.31      |
+
+The absolute medians for HEAD at 800 are 0.23 ms per declaration for one-line functions (range 0.21 to 0.28),
+about 0.18 s for the whole file, against 3.82 ms and 3.05 s for the original on this machine in its one session.
+
+**Targets**, checked one by one:
+- Cost per declaration at 800 at most 1.25 times that at 200, for functions and types: met. One-line 0.86,
+  five-line 0.93, two-case 1.02 (ratios of medians above). Before the two fixes, `a60afedf` was 1.04 at 800 and
+  1.20 at 1,600, so the fixes are what keeps the two-case growth flat past 800.
+- Tests, same ratio between 50 and 200: met. 0.90 (the original's ratio was 3.31). The bench script's two rounds
+  give 1.03 and 0.95 at 200 against 50.
+- 800 one-line functions under 0.8 s: met. 0.18 s median, worst session 0.22 s. The original takes 3.05 s on
+  this machine, so the 4.7 s in the target's estimate was measured elsewhere and is not used here.
+- No timing assertion in CI: met. Nothing added in phases 1 to 7 asserts a time: `git diff 88d0f1f9 HEAD -- test`
+  adds no `performance.now` assertion. Three older tests have one (`tasks`, `parser-recovery`, `diagnostics`).
+  The import-count test (`test/scheme-imports.test.ts`) guards the behaviour.
+
+**Edits and item cache** (`bench:item-cache` and `bench:edits`, one tree at a time; the edits benchmark runs one
+fresh process per example and reports medians):
+- `bench:item-cache` on `examples/flow.lm`, ms, median of nine checks:
+
+  | Check                              | Original | HEAD |
+  | ---------------------------------- | -------- | ---- |
+  | no cache                           | 200      | 75   |
+  | cold cache                         | 211      | 91   |
+  | warm, unchanged                    | 24       | 25   |
+  | warm, one body edited              | 26       | 25   |
+  | warm, a comment on top             | 28       | 28   |
+  | warm, whitespace in one function   | 25       | 26   |
+  | warm, one test added               | 26       | 25   |
+
+  Load 5.00 to 5.24 for the original, 4.85 to 5.00 for HEAD. Nothing is slower beyond a millisecond.
+- `bench:edits`, two pairs for the final HEAD, medians over the examples (ms: cold, body, signature, comment):
+  pair 1, HEAD 165, 54, 61, 45 against original 184, 54, 63, 45; pair 2, HEAD 143, 48, 50, 39 against original
+  179, 52, 70, 47. Summed over examples, HEAD's cold checks were 18% to 42% lower in both pairs.
+- Pair 1 had the warm body and comment columns 6% to 7% higher on HEAD (the median of per-example ratios was 1.06
+  and 1.07). Pair 2 had them 18% to 20% lower, while the original's run ended at a load of 8.4. The difference
+  did not come back, so I did not find a cause. Before the two fixes, `a60afedf` was run twice against the
+  original, and its warm sums were 15% to 20% lower in both runs, so there is no sign that the warm path is slower.
+
+**Profiles.** CPU profiles (`--cpu-prof-interval 250`, three checks in one process after a warm-up of 50 other
+declarations) are in `tmp/profile` in the job directory, not the repo. Profiling inflates the absolute times
+(one-line functions take 0.26 to 0.29 ms per declaration under the profiler, and 0.21 to 0.40 ms without it across
+the sessions above), so only the shares and the growth between sizes are used.
+
+- One-line functions, final code: per-declaration time under the profiler is 294 µs at 800, 271 µs at 1,600 and
+  255 µs at 3,200. From 800 to 3,200, the only items above 1% of the time that grow by more than 1.15 times are
+  the per-body callback in `checkGroup` (`check.ts:1100`, 5% of the time, 1.16 times), `Object.entries` (2.8%,
+  1.28 times, not identified) and a call in `call.ts:599` too small to measure at 800. None was investigated.
+  The biggest items are per
+  declaration, not per environment: `structuredClone` is 22% of the check at 1,600, mostly in `finish` (17
+  points, through `publish`), and loading and parsing the file is about 9%.
+- Two-case types, final code, at 1,600: `addTypes` is 56%, and within it the work is per type group.
+  Three items copy a table of the file's declarations or types for each group, so they grow with the file:
+  - a copy of the type definitions in `typeDeclarations`: 4.4%;
+  - the copy of the capabilities in `Capabilities.extend`: 2.8%;
+  - a copy of the declared names in the `Inferencer` constructor: 2.7%.
+  Together 9.9%, each under 5%, so they stay as follow-ups. Decision 7 accepts the copies, and the per-declaration
+  time is flat from 800 to 3,200 (113 µs to 107 µs under the profiler).
+- Two-case types also grow faster than linearly in the file's dependency graph, outside the environment:
+  `stronglyConnected` is 4.7% and `groups` 2.9%, and their per-declaration cost grows about 1.5 times from 800
+  to 1,600 declarations. A follow-up, not a fix.
+- Tests, 200 pairs, six checks: `fork` is 11.0% of all samples, and the `Checker` constructor, as a fork calls
+  it, is 8.0% of all samples. The prelude's constructors and types are 7.9% of all samples, a constant per fork
+  (see the phase 6 notes above).
+
+**Verification.** `verify.sh` passed on `ad574c36`, all checks and test files. The comparisons in `tmp/p4` gave
+548 of 548 diagnostics and canonical elaborations for the examples, 1,632 of 1,632 for the mutated examples, and
+14,264 of 14,266 programs from the tests, the two known from Phase 4. `dump-tests.ts` gave 388 of 388 the same.
+The files directly covering the changed code also pass: `module-check-names`, `module-check-outcomes`,
+`computed-alias`, `nominal-union`, `nominal-data`, `type-capabilities`, `scheme-imports`, `published-schemes`.
+No snapshot or expectation changed.
+
+**Follow-ups, with their shares** (not fixed in this plan):
+- Installing the prelude's types and constructors in every fork: 7.9% of the test shape (constant per fork).
+  Skipping them would be a small change, but it was not one of the two profiles this phase checked.
+- Copies of the type tables for each group: 9.9% of two-case at 1,600, in three places, each under 5%.
+- Parameterized types copy the type scope in `resolveDecl`; not measured.
+- The dependency graph of a file of types: `stronglyConnected` and `groups`, 7.6% together, growing about 1.5
+  times per doubling.
+- `structuredClone` of each elaboration in `finish`: 22% of the one-line check, constant per declaration and not
+  proportional to the environment. It is the largest single cost left, and it is not a small change, since the
+  copy detaches the result from the builder's objects.
 
 ## Targets
 

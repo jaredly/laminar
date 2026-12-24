@@ -1,5 +1,5 @@
 // What a checker knows of its types is extended as they are declared, and must always be what
-// solving for all of them at once finds (docs/plans/shared-published-schemes-plan.md, Phase 5).
+// solving for all of them at once finds (docs/done/shared-published-schemes-plan.md, Phase 5).
 import { afterAll, beforeAll, describe, expect, it, spyOn } from 'bun:test';
 import { readLines } from '../parser-generator/lexer.ts';
 import { checkedExamples } from '../scripts/checked-examples.ts';

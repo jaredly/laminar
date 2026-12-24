@@ -1,5 +1,5 @@
 // A body imports the published schemes it uses, when it first uses them, and no others
-// (docs/plans/shared-published-schemes-plan.md, Phase 4).
+// (docs/done/shared-published-schemes-plan.md, Phase 4).
 import { describe, expect, it } from 'bun:test';
 import { readLines } from '../parser-generator/lexer.ts';
 import { grammar } from '../src/frontend/laminar-parser.ts';

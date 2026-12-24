@@ -1,4 +1,4 @@
-// Check-scaling benchmark (docs/plans/shared-published-schemes-plan.md, Phase 1): how a cold check
+// Check-scaling benchmark (docs/done/shared-published-schemes-plan.md, Phase 1): how a cold check
 // costs per declaration as a file grows. Run with `bun run bench:check-scaling`,
 // optionally followed by the names of the shapes to measure.
 //
