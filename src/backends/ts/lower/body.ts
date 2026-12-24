@@ -21,7 +21,15 @@ import {
     type Expression,
     type Statement,
 } from '../syntax.ts';
-import { fastReaderBody, FunctionState, parameterText, surround } from './function.ts';
+import {
+    blockText,
+    fastReaderBody,
+    FunctionState,
+    parameterText,
+    printed,
+    surround,
+    type Rendered,
+} from './function.ts';
 import { hostedReference } from './hosted.ts';
 import { fail, tableKey, walk, type TsModule } from './module.ts';
 import { bind, rebuild, test, view } from './patterns.ts';
@@ -101,12 +109,14 @@ export function functionCode(
     const exit = m.options.debug && plan.owned ? 'ownedState.checkExit();' : '';
     const body =
         fastBody ??
-        block(
-            f,
-            fn.body,
-            !!definition,
-            { plain: exit, lens: exit, prepare: '' },
-            { kind: 'delegate' },
+        blockText(
+            block(
+                f,
+                fn.body,
+                !!definition,
+                { plain: exit, lens: exit, prepare: '' },
+                { kind: 'delegate' },
+            ),
         );
     return surround(f, params, body, entryName);
 }
@@ -195,7 +205,7 @@ function matchTree(
     after: After,
     completion: Completion,
 ): Statement {
-    const { m, symbolicPlaces, blockTrees } = f;
+    const { m, symbolicPlaces } = f;
     const { program, js, cast, type } = m;
     const matchedFlow = f.plan.values.get(i.value)!;
     const semantic = matchedFlow.tag === 'flow' ? matchedFlow.read : matchedFlow.value;
@@ -221,7 +231,7 @@ function matchTree(
                 program.imports,
                 i.cases.map((c) => {
                     const start = armStart(f, c, f.name(i.value), i.value);
-                    const source = block(
+                    const rendered = block(
                         f,
                         c.body,
                         tail,
@@ -247,7 +257,7 @@ function matchTree(
                             spelling: adapter.name,
                             value: { kind: 'opaque', source: adapter.source },
                         });
-                    body.push(...(blockTrees.get(c.body) ?? [{ kind: 'opaque' as const, source }]));
+                    body.push(...rendered);
                     return {
                         pattern: c.pattern,
                         condition: {
@@ -269,7 +279,7 @@ function block(
     tail = false,
     after: After = { plain: '', lens: '', prepare: '', sameCompletion: true },
     completion: Completion = { kind: tail ? 'delegate' : 'return' },
-): string {
+): Rendered {
     const {
         m,
         unit,
@@ -284,7 +294,6 @@ function block(
         lensPlaces,
         placeTypes,
         typedPlaces,
-        blockTrees,
     } = f;
     const {
         cells,
@@ -316,17 +325,12 @@ function block(
         type,
         flow,
     } = m;
-    // A cleanup block can be rendered again under a different completion.
-    // Never reuse a tree from an earlier rendering of that same IR block.
-    blockTrees.delete(b);
     const statements: Statement[] = [];
     const emit = (source: string) => {
         if (source) statements.push({ kind: 'opaque', source });
     };
-    const code = () => {
-        const tree = simplifyValues(statements, completion.kind === 'delegate');
-        return printStatements(tree);
-    };
+    const tree = () => simplifyValues(statements, completion.kind === 'delegate');
+    const code = () => printStatements(tree());
     for (const i of b.instructions) {
         if (i.op === 'bind') {
             if (!options.debug && i.pattern.kind === 'drop') continue;
@@ -381,7 +385,7 @@ function block(
                 emit(
                     `{const closeNeed=rt.enterNeed(${q(i.name)},${f.name(i.value)});${pendingEntry(m, `closeNeed();${cleanup(f, b) + after.plain}`, `${cleanup(f, b) + after.lens}`, `closeNeed();${after.prepare}`, 'closeNeed();')}`,
                 );
-                return code() + block(f, i.body, true) + '}';
+                return printed(code() + blockText(block(f, i.body, true)) + '}');
             }
             if (
                 i.op === 'try' &&
@@ -395,7 +399,7 @@ function block(
                 const handler = block(f, i.handler, false, after, completion);
                 statements.push({
                     kind: 'try',
-                    body: blockTrees.get(i.body) ?? [{ kind: 'opaque', source: body }],
+                    body,
                     caught: 'error',
                     handler: [
                         {
@@ -410,23 +414,23 @@ function block(
                                 args: [{ kind: 'verbatim-literal', source: 'error' }],
                             },
                         },
-                        ...(blockTrees.get(i.handler) ?? [
-                            { kind: 'opaque' as const, source: handler },
-                        ]),
+                        ...handler,
                     ],
                 });
-                return code();
+                return printed(code());
             }
             if (i.op === 'scope') {
                 emit(
-                    block(f, i.body, tail, {
-                        plain: cleanup(f, b) + after.plain,
-                        lens: cleanup(f, b) + after.lens,
-                        prepare: after.prepare,
-                        sameCompletion: after.sameCompletion,
-                    }),
+                    blockText(
+                        block(f, i.body, tail, {
+                            plain: cleanup(f, b) + after.plain,
+                            lens: cleanup(f, b) + after.lens,
+                            prepare: after.prepare,
+                            sameCompletion: after.sameCompletion,
+                        }),
+                    ),
                 );
-                return code();
+                return printed(code());
             }
             if (
                 i.op === 'case' &&
@@ -447,10 +451,7 @@ function block(
                 !after.lens &&
                 !after.prepare
             ) {
-                const bodies = i.cases.map((c) => {
-                    const source = block(f, c.body, tail, after, completion);
-                    return blockTrees.get(c.body) ?? [{ kind: 'opaque' as const, source }];
-                });
+                const bodies = i.cases.map((c) => block(f, c.body, tail, after, completion));
                 const positive = i.cases[0]!.pattern.value === true;
                 statements.push({
                     kind: 'if',
@@ -458,8 +459,7 @@ function block(
                     then: bodies[positive ? 0 : 1]!,
                     otherwise: bodies[positive ? 1 : 0]!,
                 });
-                blockTrees.set(b, simplifyValues(statements, completion.kind === 'delegate'));
-                return code();
+                return tree();
             }
             if (i.op === 'case' || i.op === 'case-focus') {
                 statements.push(
@@ -476,8 +476,7 @@ function block(
                         completion,
                     ),
                 );
-                blockTrees.set(b, simplifyValues(statements, completion.kind === 'delegate'));
-                return code();
+                return tree();
             }
             if (
                 tail &&
@@ -557,7 +556,7 @@ function block(
                     emit(
                         `[${ds.map((p) => 'num_' + f.name(p))}] = [${ds.map((p) => `${cast(dictionary(inst.arguments.find((a) => a.parameter === p)!.type), `Num<${f.name(p)}>`, true)}`)}];`,
                     );
-                return code() + 'continue tail;';
+                return printed(code() + 'continue tail;');
             }
         }
         let e: string;
@@ -610,8 +609,8 @@ function block(
                 break;
             case 'inject':
                 e = suspending
-                    ? `yield* rt.inject(${q(i.name)},${f.name(i.value)},function*(){${block(f, i.body)}})`
-                    : `rt.inject(${q(i.name)},${f.name(i.value)},()=>{${block(f, i.body)}})`;
+                    ? `yield* rt.inject(${q(i.name)},${f.name(i.value)},function*(){${blockText(block(f, i.body))}})`
+                    : `rt.inject(${q(i.name)},${f.name(i.value)},()=>{${blockText(block(f, i.body))}})`;
                 break;
             case 'trap':
                 statements.push({
@@ -621,8 +620,7 @@ function block(
                         source: `new LaminarTrap(${q(i.diagnostic.code)},${q(i.diagnostic.message)}${i.diagnostic.source ? `,${q(i.diagnostic.source)}` : ''})`,
                     },
                 });
-                blockTrees.set(b, simplifyValues(statements, completion.kind === 'delegate'));
-                return code();
+                return tree();
             case 'throw':
                 emit(unwindActions(f, effectiveUnwind(m, i)));
                 statements.push({
@@ -636,8 +634,7 @@ function block(
                         args: [f.reference(i.value)],
                     },
                 });
-                blockTrees.set(b, simplifyValues(statements, completion.kind === 'delegate'));
-                return code();
+                return tree();
             case 'widen':
                 e = f.name(i.value);
                 break;
@@ -660,7 +657,7 @@ function block(
                 const handler = block(f, i.handler, false, undefined, next);
                 statements.push({
                     kind: 'try',
-                    body: blockTrees.get(i.body) ?? [{ kind: 'opaque', source: body }],
+                    body,
                     caught: 'error',
                     handler: [
                         {
@@ -675,9 +672,7 @@ function block(
                                 args: [{ kind: 'verbatim-literal', source: 'error' }],
                             },
                         },
-                        ...(blockTrees.get(i.handler) ?? [
-                            { kind: 'opaque' as const, source: handler },
-                        ]),
+                        ...handler,
                     ],
                 });
                 continue;
@@ -908,7 +903,7 @@ function block(
                 placeTypes.set(i.backing, t.read);
                 e = wrap(
                     m,
-                    `${f.name(i.backing)}=${f.name(i.initial)};return rt.scoped(${slot(f, { place: i.backing, path: [] }, t.read, t.write)},${closeFn(m, `${options.debug ? 'rt.dispose(' : ''}${suspending ? `yield* (function*(){${block(f, i.cleanup)}})()` : `(()=>{${block(f, i.cleanup)}})()`}${options.debug ? ')' : ''};`)});`,
+                    `${f.name(i.backing)}=${f.name(i.initial)};return rt.scoped(${slot(f, { place: i.backing, path: [] }, t.read, t.write)},${closeFn(m, `${options.debug ? 'rt.dispose(' : ''}${suspending ? `yield* (function*(){${blockText(block(f, i.cleanup))}})()` : `(()=>{${blockText(block(f, i.cleanup))}})()`}${options.debug ? ')' : ''};`)});`,
                 );
                 break;
             }
@@ -1190,7 +1185,7 @@ function block(
                 );
                 statements.push({
                     kind: 'block',
-                    body: blockTrees.get(i.body) ?? [{ kind: 'opaque', source: body }],
+                    body,
                 });
                 continue;
             }
@@ -1299,8 +1294,7 @@ function block(
         // Evaluation has already occurred at its original instruction. Completion
         // is still ordered even though the branch result has no consumer.
         emit((isLens ? after.prepare : '') + close);
-        blockTrees.set(b, simplifyValues(statements, false));
-        return code();
+        return tree();
     }
     if (completion.kind === 'assign') {
         emit(
@@ -1308,21 +1302,16 @@ function block(
                 ? `${after.prepare}${completion.target}=rt.scoped(${f.name(b.result)},${closeFn(m, close)});`
                 : `${isLens ? after.prepare : ''}${close}${completion.target}=${result};`,
         );
-        blockTrees.set(b, simplifyValues(statements, false));
-        return code();
+        return tree();
     }
     if (!close && !settling && !after.prepare) {
-        const tree = simplifyValues(
-            [...statements, { kind: 'return', value: f.reference(b.result) }],
-            completion.kind === 'delegate',
-        );
-        blockTrees.set(b, tree);
-        return printStatements(tree);
+        statements.push({ kind: 'return', value: f.reference(b.result) });
+        return tree();
     }
-    return (
+    return printed(
         code() +
-        (isLens && close
-            ? `${after.prepare}return ${settling ? `${suspending ? 'yield* ' : ''}settle(` : ''}rt.scoped(${f.name(b.result)},${closeFn(m, close)})${settling ? ')' : ''};\n`
-            : (isLens ? after.prepare : '') + close + `return ${result};\n`)
+            (isLens && close
+                ? `${after.prepare}return ${settling ? `${suspending ? 'yield* ' : ''}settle(` : ''}rt.scoped(${f.name(b.result)},${closeFn(m, close)})${settling ? ')' : ''};\n`
+                : (isLens ? after.prepare : '') + close + `return ${result};\n`),
     );
 }
