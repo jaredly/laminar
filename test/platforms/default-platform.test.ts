@@ -149,8 +149,8 @@ it.skipIf(!Bun.which('node'))(
             expect.objectContaining({ path: 'dist/host/ts-browser/index.html', role: 'source' }),
         );
 
-        // Remove the compiled tree; the cached artifact must restore the page with it.
-        rmSync(join(destination, 'dist'), { recursive: true, force: true });
+        // Remove the artifact; the cached one must restore the page with the rest of it.
+        rmSync(destination, { recursive: true, force: true });
         const second = build();
         expect(second.status).toBe(0);
         expect(second.stdout).toContain('cache hit');
