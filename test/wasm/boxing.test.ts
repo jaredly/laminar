@@ -24,7 +24,7 @@ import { lowerWasm } from '@/src/backends/wasm/lower.ts';
 import { measureSmall } from './measure-costs.ts';
 
 /**
- * Phase 2 of docs/plans/wasm-boxing-and-allocation-plan.md: scalar values are distinct from
+ * Phase 2 of docs/done/wasm-boxing-and-allocation-plan.md: scalar values are distinct from
  * arena addresses. These tests guard the representation boundary: a scalar (including 0, 8,
  * 16 and a heap-looking 24) must never reach a disposer-header write, pointer helper or
  * `drop_value` as an address, and an i64/f64 captured by a closure, restoration callback or

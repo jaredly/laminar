@@ -1,5 +1,5 @@
 /**
- * Phase 1 of docs/plans/wasm-boxing-and-allocation-plan.md: test-only cost measurement,
+ * Phase 1 of docs/done/wasm-boxing-and-allocation-plan.md: test-only cost measurement,
  * baseline controls and structural assertions.
  *
  * Exact counts and uninstrumented binary sizes are captured in cost-baselines.json for both

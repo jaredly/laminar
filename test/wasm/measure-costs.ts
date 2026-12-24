@@ -1,5 +1,5 @@
 /**
- * Phase 1 measurement helper for docs/plans/wasm-boxing-and-allocation-plan.md.
+ * Phase 1 measurement helper for docs/done/wasm-boxing-and-allocation-plan.md.
  *
  * Explicitly invoked, never by `bun test` itself:
  *

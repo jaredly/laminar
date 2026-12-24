@@ -392,7 +392,7 @@ not performance guarantees across the suite.
 
 ## Phase 1 baseline: direct Wasm boxing and allocation costs
 
-Baseline for [the Wasm boxing and allocation plan](../plans/wasm-boxing-and-allocation-plan.md),
+Baseline for [the Wasm boxing and allocation plan](../done/wasm-boxing-and-allocation-plan.md),
 at revision `37a596c2` with the phase 1 test-only measurement helper in the working tree, Bun
 1.4.2, seed 1729. Reproduce with `bun test/wasm/measure-costs.ts --json` (normal compilation) and
 `bun --preload=./test/setup.ts test/wasm/measure-costs.ts --json` (test-preload verified
@@ -658,7 +658,7 @@ control shows its own 0-11% noise, so treat the laminar-ts column as the phase s
 
 ## Phase 7: bounded arena growth for proven discard regions
 
-Final measurements for [the Wasm boxing and allocation plan](../plans/wasm-boxing-and-allocation-plan.md),
+Final measurements for [the Wasm boxing and allocation plan](../done/wasm-boxing-and-allocation-plan.md),
 2026-12-24. The parent revision is `9e281549` (phase 6); phase 7 changes are in the same working
 tree/commit. Bun 1.4.2, macOS arm64, seed 1729, size 256, inputs unchanged from the phase 1/6
 tables. Counts, emitted bytes and outcomes were captured with

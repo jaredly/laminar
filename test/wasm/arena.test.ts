@@ -1,5 +1,5 @@
 /**
- * Phase 7 of docs/plans/wasm-boxing-and-allocation-plan.md: reclaim temporary storage only at a
+ * Phase 7 of docs/done/wasm-boxing-and-allocation-plan.md: reclaim temporary storage only at a
  * proven discard point.
  *
  * A proven region marks the arena cursor, runs a call whose result is reduced to a raw scalar and

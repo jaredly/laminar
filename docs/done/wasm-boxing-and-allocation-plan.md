@@ -1,6 +1,8 @@
 # Reduce boxing, arena growth and generated code in direct Wasm
 
-Proposed follow-up to the [benchmark spike](../spikes/ts-wasm-bench-results.md).
+All seven phases are complete.
+
+Follow-up to the [benchmark spike](../spikes/ts-wasm-bench-results.md).
 This plan covers direct Wasm after the separate
 [reborrow flattening change](../done/wasm-reborrow-flattening-plan.md). Establish
 measurements and start scalar work independently. Repeat the baseline after

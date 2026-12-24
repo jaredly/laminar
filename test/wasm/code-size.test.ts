@@ -1,5 +1,5 @@
 /**
- * Phase 6 of docs/plans/wasm-boxing-and-allocation-plan.md: reduce generated code size.
+ * Phase 6 of docs/done/wasm-boxing-and-allocation-plan.md: reduce generated code size.
  *
  * Reachability pruning emits only functions reachable from exports, the start function and
  * reachable table slots, keeping loader-facing exports, the null table slot zero, the bridge

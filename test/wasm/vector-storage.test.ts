@@ -1,5 +1,5 @@
 /**
- * Phase 5 of docs/plans/wasm-boxing-and-allocation-plan.md: private inline vector storage.
+ * Phase 5 of docs/done/wasm-boxing-and-allocation-plan.md: private inline vector storage.
  *
  * A storage plan is selected per element layout for the whole program and keyed by the layout's
  * origin, not its byte size. The tests measure bytes per element for growing arrays, exercise

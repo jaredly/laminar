@@ -1,5 +1,5 @@
 /**
- * Phase 4 of docs/plans/wasm-boxing-and-allocation-plan.md: short-lived accesses are resolved
+ * Phase 4 of docs/done/wasm-boxing-and-allocation-plan.md: short-lived accesses are resolved
  * directly. These tests use the phase 1 measurement helpers for the exit check and exercise
  * sibling updates, replaced parents, overlapping slices, failing later arguments, restoration,
  * checked payloads and the real AVL audit and sort comparisons.
