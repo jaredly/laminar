@@ -7,8 +7,16 @@ import type { TranslationUnit } from './syntax.ts';
  * Laminar strings are owned, immutable UTF-8 byte sequences. A string value is a
  * pointer to one heap cell holding its length and bytes; the empty string is NULL,
  * so a zeroed slot is a valid string and the empty literal never allocates.
+ *
+ * Only an interpolation writes to a string that exists: one that starts with the last reference
+ * to a string takes over its cell and appends there. A cell may have room for more bytes than
+ * its length; `string_allocate` keeps how many in the word of the heap header that follows the
+ * reference count, which nothing else uses.
  */
 export const stringType = 'laminar_string';
+
+/** A shorter string is copied, and copied to its exact size, so it never holds spare room. */
+const shortestExtended = 64;
 
 /** A C string literal for arbitrary bytes, with its exact byte length (NUL bytes included). */
 export function cBytes(text: string): { literal: string; length: number } {
@@ -38,16 +46,27 @@ export type StringRuntime = {
 export function stringRuntime(): StringRuntime {
     const functions: RuntimeFunction[] = [
         {
-            name: 'string_new',
+            // A cell with room for `capacity` bytes, for the caller to fill.
+            name: 'string_allocate',
             uses: ['allocate_context', 'laminar_out_of_memory'],
+            signature: `${stringType} *string_allocate(size_t capacity)`,
+            body: [
+                {
+                    head: `if (capacity > SIZE_MAX - sizeof(${stringType}))`,
+                    body: ['laminar_out_of_memory("string construction");'],
+                },
+                `${stringType} *s = allocate_context(sizeof *s + capacity);`,
+                '((size_t *)s)[-1] = capacity;',
+                'return s;',
+            ],
+        },
+        {
+            name: 'string_new',
+            uses: ['string_allocate'],
             signature: `${stringType} *string_new(const char *bytes, size_t length)`,
             body: [
                 { head: 'if (!length)', body: ['return NULL;'] },
-                {
-                    head: `if (length > SIZE_MAX - sizeof(${stringType}))`,
-                    body: ['laminar_out_of_memory("string construction");'],
-                },
-                `${stringType} *s = allocate_context(sizeof *s + length);`,
+                `${stringType} *s = string_allocate(length);`,
                 's->length = length;',
                 'memcpy(s->bytes, bytes, length);',
                 'return s;',
@@ -92,7 +111,7 @@ export function stringRuntime(): StringRuntime {
         },
         {
             name: 'builder_bytes',
-            uses: ['laminar_out_of_memory'],
+            uses: ['laminar_out_of_memory', 'string_allocate', 'release_context'],
             signature: 'void builder_bytes(string_builder *b, const char *bytes, size_t length)',
             body: [
                 { head: 'if (!length)', body: ['return;'] },
@@ -110,12 +129,27 @@ export function stringRuntime(): StringRuntime {
                                 'capacity = capacity > SIZE_MAX / 2 ? b->length + length : capacity * 2;',
                             ],
                         },
-                        'unsigned char *grown = realloc(b->bytes, capacity);',
                         {
-                            head: 'if (!grown)',
-                            body: ['laminar_out_of_memory("string building");'],
+                            head: 'if (b->extended)',
+                            body: [
+                                `${stringType} *grown = string_allocate(capacity);`,
+                                'memcpy(grown->bytes, b->bytes, b->length);',
+                                'release_context(b->extended);',
+                                'b->extended = grown;',
+                                'b->bytes = grown->bytes;',
+                            ],
                         },
-                        'b->bytes = grown;',
+                        {
+                            head: 'else',
+                            body: [
+                                'unsigned char *grown = realloc(b->bytes, capacity);',
+                                {
+                                    head: 'if (!grown)',
+                                    body: ['laminar_out_of_memory("string building");'],
+                                },
+                                'b->bytes = grown;',
+                            ],
+                        },
                         'b->capacity = capacity;',
                     ],
                 },
@@ -151,13 +185,24 @@ export function stringRuntime(): StringRuntime {
             ],
         },
         {
-            // Interpolation consumes its string operand.
+            // Interpolation consumes its string operand. If that is the last reference to the
+            // first text of the result, nothing else can see the cell, so the result is made
+            // in it. A string given twice has two references, and a constant has many.
             name: 'builder_string',
-            uses: ['builder_bytes', 'string_drop'],
+            uses: ['builder_bytes', 'string_drop', 'unique_context'],
             signature: `void builder_string(string_builder *b, ${stringType} *s)`,
             body: [
                 {
-                    head: 'if (s)',
+                    head: `if (s && !b->length && s->length >= ${shortestExtended} && unique_context(s))`,
+                    body: [
+                        'b->extended = s;',
+                        'b->bytes = s->bytes;',
+                        'b->length = s->length;',
+                        'b->capacity = ((size_t *)s)[-1];',
+                    ],
+                },
+                {
+                    head: 'else if (s)',
                     body: [
                         'builder_bytes(b, (const char *)s->bytes, s->length);',
                         'string_drop(s);',
@@ -281,6 +326,10 @@ export function stringRuntime(): StringRuntime {
             uses: ['string_new'],
             signature: `${stringType} *builder_finish(string_builder *b)`,
             body: [
+                {
+                    head: 'if (b->extended)',
+                    body: ['b->extended->length = b->length;', 'return b->extended;'],
+                },
                 `${stringType} *s = string_new((const char *)b->bytes, b->length);`,
                 'free(b->bytes);',
                 'return s;',
@@ -313,7 +362,8 @@ export function stringRuntime(): StringRuntime {
     return {
         types: [
             `typedef struct ${stringType} { size_t length; unsigned char bytes[]; } ${stringType};`,
-            'typedef struct { unsigned char *bytes; size_t length; size_t capacity; } string_builder;',
+            // The bytes are the builder's own, or those of the string that it extends.
+            `typedef struct { unsigned char *bytes; size_t length; size_t capacity; ${stringType} *extended; } string_builder;`,
         ],
         functions,
     };

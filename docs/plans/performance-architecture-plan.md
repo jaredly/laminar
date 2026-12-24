@@ -22,6 +22,9 @@ B (3, 4), C (5, 6), D (12, 13). Phase 14 is last.
 - **Only shared reads become moves.** A copy whose result is plain owned (`dup(~x)`) must be independent
   storage, and the place may hold a value that others share. A `copy-read` whose out mode is `shared`
   promises nothing of the kind, so giving away the place's own reference is sound.
+- **A moved value stays shared.** The move keeps the read's `shared` mode. C then still tests
+  `unique_context` before it empties a box, and the verifiers still refuse to write such a value, so
+  the pass is sound even when callers hold the same storage.
 - **Places that something acquires a lens of are left alone at first.** The verifier forbids moving out of
   them (`IRUnit.shared`).
 - **Dropping early is allowed.** Copyable values have no observable disposal: a value whose disposal runs
@@ -33,7 +36,7 @@ B (3, 4), C (5, 6), D (12, 13). Phase 14 is last.
 - **Go strings keep their type.** Appending reuses spare capacity behind an immutable prefix, instead of a
   mutable string representation.
 
-## Phase 1 — Move at last use (complex) [item 7]
+## Phase 1 — Move at last use (complex) [item 7] — complete
 
 Add `src/optimized-ir/last-use.ts`, called by `specializeOptimizedProgram` after
 `canonicalizeCopyReads`/`canonicalizeNativeCalls`, when `passesEnabled`.
@@ -42,6 +45,8 @@ A place is a candidate when, in one root (function body or entry):
 
 - it is bound exactly once, by a parameter pattern without `lensPlace`, a `bind`, or a case arm's
   pattern, and is not a capture of the function;
+- no enclosing block or function up to the binder gives a lens, since such a block's cleanup is deferred
+  until the lens ends;
 - every other mention is a whole-place (`path: []`, no `permit`) `copy-read` or `scalar-read`, or a
   `drop-place` cleanup. Any `move`, `acquire`, `give`, loan, `aslens` hold, record spread or entry in
   `unit.shared` disqualifies it;
@@ -54,9 +59,10 @@ nested block:
   place from what follows: `unwind` lists, nested blocks, arm `setup`/`restored`, and block cleanups up to
   the binding scope.
 - **`scope` or `inject`:** recurse into the body, then delete the drops that follow.
-- **`case` or `case-focus`:** recurse into every arm that reads the place; all of them must succeed. In
-  arms that do not read it, delete its drops and add one `drop-place` to `setup`. Delete the drops that
-  follow the match.
+- **`case` or `case-focus`:** recurse into every arm that reads the place; at least one must succeed.
+  Every other arm that goes on gets one `drop-place` at the end of its block cleanup, and keeps its
+  unwind drops, since a throw there still finds the place full. An arm that always throws needs nothing.
+  Delete the drops that follow the match.
 - **`try`, or a read inside an `aslens` cleanup:** decline the place.
 
 Decide for the whole place before changing anything. A throw after the move is safe, because the moved
@@ -72,7 +78,31 @@ passes disabled. Regenerate affected snapshots and checked-in emitted examples b
 **Accept when** the list program runs at 200,000 elements in C, and Wasm memory grows linearly for 250 to
 2,000 elements at the default limit.
 
-**Result.** _Pending._
+**Result.** Done, in `src/optimized-ir/last-use.ts`, with passes enabled. For the list program
+(`build` then `sum`):
+
+| | Before | After |
+| --- | ---: | ---: |
+| Wasm memory at 250 / 500 / 1,000 / 2,000 elements, MiB | 3.0 / 11.8 / 46.3 / 184.2 | 0.13 / 0.25 / 0.50 / 1.00 |
+| C, 200,000 elements | SIGSEGV | runs in constant stack |
+| C at `-O2`, 2,000 rounds of 20,000 elements | 1.3 s | 0.54 s |
+
+Go emits the same text as before for this program: it never counted references, so its loop already fired.
+
+What differs from the design above, or is still open:
+
+- `setup` is for a `case` that gives a lens; the verifier refuses it otherwise. The edge drop goes in the
+  arm's block cleanup.
+- One arm that cannot move the place (an owned copy, a read inside `try`) no longer declines the others.
+- **Passes are off by default in the CLI.** `laminar run` and `build` pass `optimize: false` unless given
+  `--optimize`, so there the 1,000-element program still traps on Wasm and 200,000 still overflows in C.
+  Nothing is canonicalized in that mode, so the pass has nothing to follow. Whether that should change is a
+  separate decision.
+- **Wasm still overflows its stack in `sum` at about 4,000 elements.** Its tail loop needs an empty block
+  cleanup, and the arm ends with a drop of the `Int` `h`, which does nothing. This pass leaves machine
+  scalars alone; see phase 2.
+- Declined: places in `unit.loans` or `unit.shared`, captures, lens parameters, owned last reads, reads
+  inside `try`, and places in a block or function whose result is a lens.
 
 ## Phase 2 — Free dead places before a tail call, and move after borrows end (complex) [item 7]
 
@@ -81,6 +111,8 @@ a place that is borrowed (`Vector.size(~xs)`) before its last read.
 
 - Extend the pass to add the drop as soon as the place is dead when its value is not moved. Do this only
   where it uncovers a tail call; elsewhere keep the existing drop.
+- Do the same for a machine scalar bound by an arm (`h` in `sum`). Its drop does nothing, but it keeps the
+  Wasm self call out of tail position.
 - Allow the last shared `copy-read` of a place in `unit.shared` to be a move when every loan and lens of it
   has ended in the same block sequence. The verifier must check this from its own loan state rather than
   accept the pass's word. Decline returned, captured and computed lenses.
@@ -179,7 +211,7 @@ is an explicit build choice for applications; `compileTs` consumers keep the ful
 
 **Result.** _Pending._
 
-## Phase 7 — Append to uniquely owned strings in C (complex) [item 12]
+## Phase 7 — Append to uniquely owned strings in C (complex) [item 12] — complete
 
 After phase 1, in `"${s}x"` and string concatenation the first operand can be the only reference. Give
 `laminar_string` a capacity. When the first part of an interpolation is a string whose cell is unique,
@@ -189,7 +221,28 @@ contract, or update every boundary that constructs one. Handle an operand that a
 
 **Accept when** 16,000 to 64,000 appends grow time about 4×, not 11×.
 
-**Result.** _Pending._
+**Result.** Done, in `src/backends/c/strings.ts`. `go(n, "")` with
+`fn go(n, s) {if n == 0 then s else go(n - 1, "${s}x")}`, passes on, `clang -O2`, best of 5:
+
+| Appends | Before | After |
+| ---: | ---: | ---: |
+| 16,000 | 2.76 ms | 0.07 ms |
+| 32,000 | 14.7 ms | 0.13 ms |
+| 64,000 | 98.8 ms | 0.29 ms |
+| 1,000,000 | not measured | 5.0 ms |
+
+- **The string struct does not change.** The heap header is two words, to keep the payload aligned, and only
+  the first held anything. A string's capacity goes in the second, so no string grows by a byte. No host
+  sees either: hosts get copies or the `laminar_string_*` accessors.
+- **The check is at run time.** `builder_string` takes over the cell of the first text in an interpolation
+  when its count is 1. A string given twice, or held by a list or closure, has a higher count, and a
+  constant's count is never 1. An instance's strings stay with it, so no other thread counts them.
+- **Strings under 64 bytes are still copied**, to their exact size, so they never hold spare room. A longer
+  string that was appended to can hold up to as many spare bytes as it has text.
+- Every part is evaluated before the first is appended, so a throw between parts never sees a builder.
+- **It needs `--optimize`** for `run` and `build`. Without the passes the caller still holds a reference to the
+  string, so the append copies it and stays quadratic (63 ms at 16,000, 933 ms at 64,000),
+  as phase 1 describes.
 
 ## Phase 8 — Append without copying in Go (complex) [item 12]
 

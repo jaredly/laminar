@@ -1,6 +1,7 @@
 import { verifyIR } from '../verification.ts';
 import { pruneDeadCode } from '../ir-unwind.ts';
 import { canonicalizeCopyReads } from '../optimized-ir/copy-read.ts';
+import { moveLastUses } from '../optimized-ir/last-use.ts';
 import { canonicalizeNativeCalls } from '../optimized-ir/native.ts';
 import { prepareProgram } from '../optimized-ir/optimize.ts';
 import { verifyOptimizedProgram } from '../optimized-ir/verify.ts';
@@ -437,6 +438,8 @@ export function specializeOptimizedProgram(
     if (optimized.passesEnabled) {
         canonicalizeCopyReads(program);
         canonicalizeNativeCalls(program);
+        // Last, since it only follows the reads that those left canonical.
+        moveLastUses(program);
     }
     // Self recursion is visible before verification of a unit; dependencies precede consumers.
     if (verifyIR) verifyTypedProgram(program);

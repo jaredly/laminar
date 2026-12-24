@@ -495,10 +495,10 @@ exports[`emitBoundary golden output union-list on c-native 1`] = `
       "sha256": "cff55ed34e481e10cd3e45b7a094204041abb2f11a39da3adf2e63e995b17527",
     },
     {
-      "bytes": 48072,
+      "bytes": 48302,
       "path": "generated/program.c",
       "role": "source",
-      "sha256": "4db273f5ca752cae170b21d48bfe4ac8e834ce4705e5f27da8fc6d5b99903a3c",
+      "sha256": "481a8e233e81a9d53e0ba18c7b58239e759e5b6f40f5eb3f411eafb0d16f6d26",
     },
     {
       "bytes": 1218,
@@ -510,7 +510,7 @@ exports[`emitBoundary golden output union-list on c-native 1`] = `
       "bytes": 1528,
       "path": "build/recipe.json",
       "role": "recipe",
-      "sha256": "09fed3ccdf8e2954f12dd0b6c7c95753f0a021936a71a7daabce9507fbff9b50",
+      "sha256": "828f96dec5b440474e87be117fe7640481bc0c13e2aa839e7813d10a90cea59d",
     },
   ],
   "loweringFingerprint": "sha256:9e6b1dbc68c9813f7cc50b7050fe97cfb8fc48a6c7a3a6c344baf55b1d67c1c3",
@@ -541,7 +541,7 @@ exports[`emitBoundary golden output union-list on c-native 1`] = `
       {
         "path": "generated/program.c",
         "role": "source",
-        "sha256": "4db273f5ca752cae170b21d48bfe4ac8e834ce4705e5f27da8fc6d5b99903a3c",
+        "sha256": "481a8e233e81a9d53e0ba18c7b58239e759e5b6f40f5eb3f411eafb0d16f6d26",
       },
       {
         "path": "generated/bindings.json",
@@ -988,10 +988,10 @@ exports[`emitBoundary golden output recursive on c-native 1`] = `
       "sha256": "10681dbd1e7782a0765fe55530ab911578816e2b3e3f52a0ab4eaf24987fdc02",
     },
     {
-      "bytes": 42860,
+      "bytes": 43090,
       "path": "generated/program.c",
       "role": "source",
-      "sha256": "dc360ef1ebfc9092b15bbced29e83df9130dce7f3b04fd0657d7b49ac021eede",
+      "sha256": "49adee996c5d9fafcc49daf230296fa1ffbdab50e51db208804dafd3243e1f69",
     },
     {
       "bytes": 1074,
@@ -1003,7 +1003,7 @@ exports[`emitBoundary golden output recursive on c-native 1`] = `
       "bytes": 1528,
       "path": "build/recipe.json",
       "role": "recipe",
-      "sha256": "7a89085639e3a5ddb24c892a85a72bc8e3909395c47b9bda6b5495ef55800266",
+      "sha256": "f0f26aa59298f1e4e32049e29b3b2f37e805889e4de16daff08f3cfbab407034",
     },
   ],
   "loweringFingerprint": "sha256:9ee526f1a56048358aed749f771b6de8a60bad16e6e8ae68130d6701f1cb9223",
@@ -1034,7 +1034,7 @@ exports[`emitBoundary golden output recursive on c-native 1`] = `
       {
         "path": "generated/program.c",
         "role": "source",
-        "sha256": "dc360ef1ebfc9092b15bbced29e83df9130dce7f3b04fd0657d7b49ac021eede",
+        "sha256": "49adee996c5d9fafcc49daf230296fa1ffbdab50e51db208804dafd3243e1f69",
       },
       {
         "path": "generated/bindings.json",
@@ -1481,10 +1481,10 @@ exports[`emitBoundary golden output hosted-operations on c-native 1`] = `
       "sha256": "10681dbd1e7782a0765fe55530ab911578816e2b3e3f52a0ab4eaf24987fdc02",
     },
     {
-      "bytes": 46681,
+      "bytes": 46911,
       "path": "generated/program.c",
       "role": "source",
-      "sha256": "66bf56a532f57cee8bbe3a38688f257da983cea7c228ee0bc755002e318f8e0d",
+      "sha256": "dee78de381e8d9862a6b0f836460d8ba5c61e9c657bdd70e4e2eaf9a2adff6f2",
     },
     {
       "bytes": 766,
@@ -1496,7 +1496,7 @@ exports[`emitBoundary golden output hosted-operations on c-native 1`] = `
       "bytes": 1528,
       "path": "build/recipe.json",
       "role": "recipe",
-      "sha256": "62319f454138e4afca3fb2df16316db36b9c699c409cd938a8f2a4ebedcac824",
+      "sha256": "df4b9eafdbf220be74303a9cd168f2760bb8e460b482da461c37cce03fc5be8d",
     },
   ],
   "loweringFingerprint": "sha256:c10c64c669065024e2f89a7778ba7143ff185a5d68233ec5974a7bf07ac4f3f2",
@@ -1527,7 +1527,7 @@ exports[`emitBoundary golden output hosted-operations on c-native 1`] = `
       {
         "path": "generated/program.c",
         "role": "source",
-        "sha256": "66bf56a532f57cee8bbe3a38688f257da983cea7c228ee0bc755002e318f8e0d",
+        "sha256": "dee78de381e8d9862a6b0f836460d8ba5c61e9c657bdd70e4e2eaf9a2adff6f2",
       },
       {
         "path": "generated/bindings.json",
