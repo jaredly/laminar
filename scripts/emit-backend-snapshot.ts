@@ -42,6 +42,8 @@
 // content. The checkout and that copy are then replaced by placeholders: <repo> and <snapshot> in
 // plain text, REPO and SNAPSHOT inside type tags and C or Go identifiers. Two checkouts with the same
 // examples give the same bytes, which was checked by running from a copy at another path.
+// Ignored files count: a `laminar_generated` directory that a test left in examples/ changes the
+// path, and with it the order of some declarations. Remove those directories before comparing.
 //
 // The summary counts each target and variant. For variants with a plain counterpart it counts how
 // many programs' output differs from their plain output; boundary and reference variants have none.
