@@ -81,6 +81,26 @@ import Form
         ]);
     });
 
+    it('uses an imported descriptor prefix to infer the same match as an annotated parameter', () => {
+        const source = `
+import Schema
+fn prefixed(descriptor) {
+    match descriptor Schema.Descriptor.{
+        BoolKind(name) -> name
+        _ -> "other"
+    }
+}
+fn annotated(descriptor: Schema.Descriptor) {
+    match descriptor {
+        BoolKind(name) -> name
+        _ -> "other"
+    }
+}
+(prefixed(Schema.boolKind("enabled")), annotated(Schema.boolKind("enabled")),
+ prefixed(Schema.stringKind("title")), annotated(Schema.stringKind("title")))`;
+        expect(execute(source)).toEqual(['enabled', 'enabled', 'other', 'other']);
+    });
+
     it('rejects missing, unknown, duplicate and mistyped flags without naming fields', () => {
         const source = `
 import Schema
