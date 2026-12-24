@@ -3,17 +3,21 @@
 type opaque History(e) := {
     here: Int, above: List(History.Crumb(e)), below: List(History.Branch(e)), shown: List(e), next: Int
 }
+
 impl History {
     /// A child of the current node: its `id`, the edits that lead down to it, and its own children.
     /// Internal.
     type Branch(e) := {id: Int, down: List(e), below: List(Branch(e))}
-    /// The node above the current one: its `id`, the edits that lead up to it, and the siblings the
-    /// current node was visited before. Internal.
+
+    /// The node above the current one: its `id`, the edits that lead up to it, and its other
+    /// children. Internal.
     type Crumb(e) := {id: Int, up: List(e), others: List(Branch(e))}
+
     /// A history with only the root, node 0, as the current node.
     fn empty() {
         History.{here: 0, above: [], below: [], shown: [], next: 1}
     }
+
     /// Applies `edits` in order, skipping those that `apply` refuses. Returns the inverses of the
     /// edits that applied, in the order they must be applied to undo them. Internal.
     run :: (mut ~s, List(e), List(e)) => List(e) where [e.apply: (e, mut ~s) => Option(e)]
@@ -26,6 +30,7 @@ impl History {
             }
         }
     }
+
     /// Undoes the previewed edits, if any, so that the state is the current node's again.
     /// Every other operation calls this first.
     cancel :: (mut ~s, mut ~History(e)) => () where [e.apply: (e, mut ~s) => Option(e)]
@@ -33,6 +38,7 @@ impl History {
         let _ = run(~state, history.shown := [], [])
         ()
     }
+
     /// Applies `edits` to the state as a preview. It replaces any earlier preview, and no node is
     /// added. The next operation other than another preview undoes it.
     ///
@@ -45,6 +51,7 @@ impl History {
         history.shown := dup(run(~state, edits, []))
         ()
     }
+
     /// Applies `edits` as a new node below the current one, and makes it current. Returns `false`,
     /// and adds nothing, when every edit is refused. Any preview is undone first.
     ///
@@ -60,13 +67,12 @@ impl History {
                 let id = !history.next
                 let from = history.here := dup(id)
                 history.next := id + 1
-                history.above := [
-                    dup(Crumb.{id: from, up: up, others: others}), ...history.above
-                ]
+                history.above := [dup(Crumb.{id: from, up: up, others: others}), ...history.above]
                 true
             }
         }
     }
+
     /// Moves to the parent of the current node, undoing its edits. Returns `false` at the root.
     /// Any preview is undone first.
     undo :: (mut ~s, mut ~History(e)) => Bool where [e.apply: (e, mut ~s) => Option(e)]
@@ -74,6 +80,7 @@ impl History {
         cancel(~state, ~history)
         rise(~state, ~history)
     }
+
     /// Moves to the parent of the current node. Returns `false` at the root. Internal.
     rise :: (mut ~s, mut ~History(e)) => Bool where [e.apply: (e, mut ~s) => Option(e)]
     fn rise(mut ~state, mut ~history) {
@@ -88,15 +95,12 @@ impl History {
                 let down = run(~state, up, [])
                 let from = history.here := dup(id)
                 let below = history.below := []
-                history.below := dup(
-                    [
-                        Branch.{id: from, down: down, below: below}, ...others
-                    ]
-                )
+                history.below := dup([Branch.{id: from, down: down, below: below}, ...others])
                 true
             }
         }
     }
+
     /// Moves to the child that was visited last. Returns `false` at a leaf. Any preview is undone first.
     redo :: (mut ~s, mut ~History(e)) => Bool where [e.apply: (e, mut ~s) => Option(e)]
     fn redo(mut ~state, mut ~history) {
@@ -106,10 +110,13 @@ impl History {
             [first, ..._] -> descend(~state, ~history, first.id)
         }
     }
-    /// A child found by `pick`: the branch itself and the siblings before and after it. Internal.
+
+    /// A child found by `pick`: the branch itself and its siblings. Internal.
     type Picked(e) := {branch: Branch(e), others: List(Branch(e))}
+
     /// Whether `branch` or a node below it has `id`. Internal.
-    fn holds(branch: Branch(e), id: Int): Bool {branch.id == id || anyHolds(branch.below, id)}
+    fn holds(branch: Branch(e), id: Int): Bool { branch.id == id || anyHolds(branch.below, id) }
+
     /// Whether any branch in `branches`, or a node below one, has `id`. Internal.
     fn anyHolds(branches: List(Branch(e)), id: Int): Bool {
         match branches {
@@ -117,6 +124,7 @@ impl History {
             [first, ...rest] -> holds(first, id) || anyHolds(rest, id)
         }
     }
+
     /// The child whose subtree holds `id`, with its siblings. `None` if no child does. Internal.
     pick :: (List(Branch(e)), Int) => Option(Picked(e))
     fn pick(branches, id) {
@@ -125,15 +133,12 @@ impl History {
             [first, ...rest] -> if holds(first, id) then {Some(Picked.{branch: first, others: rest})} else {
                 match pick(rest, id) {
                     None -> None
-                    Some(found) -> Some(
-                        Picked.{
-                            branch: found.branch, others: [first, ...found.others]
-                        }
-                    )
+                    Some(found) -> Some(Picked.{branch: found.branch, others: [first, ...found.others]})
                 }
             }
         }
     }
+
     /// Moves one step down, to the child whose subtree holds `id`. Returns `false` if no child does.
     /// Internal.
     descend :: (mut ~s, mut ~History(e), Int) => Bool where [e.apply: (e, mut ~s) => Option(e)]
@@ -151,9 +156,11 @@ impl History {
             }
         }
     }
+
     /// Whether `id` names a node that exists. Internal.
     known :: (~History(e), Int) => Bool
-    fn known(~history, id) {id >= 0 && id < !history.next}
+    fn known(~history, id) { id >= 0 && id < !history.next }
+
     /// Moves to the node `id`, undoing and redoing edits along the way. Returns `false`, and does
     /// nothing, if there is no such node. Any preview is undone first.
     jump :: (mut ~s, mut ~History(e), Int) => Bool where [e.apply: (e, mut ~s) => Option(e)]
@@ -163,6 +170,7 @@ impl History {
             travel(~state, ~history, id)
         } else false
     }
+
     /// Moves towards `id` one step at a time: down if a child holds it, otherwise up. Internal.
     travel :: (mut ~s, mut ~History(e), Int) => Bool where [e.apply: (e, mut ~s) => Option(e)]
     fn travel(mut ~state, mut ~history, id) {
@@ -172,9 +180,11 @@ impl History {
             }
         }
     }
+
     /// The current node. The root is node 0, and each commit takes the next number.
     current :: (~History(e)) => Int
-    fn current(~history) {!history.here}
+    fn current(~history) { !history.here }
+
     /// Whether `undo` would move. Does not copy the history.
     canUndo :: (~History(e)) => Bool
     fn canUndo(~history) {
@@ -183,6 +193,7 @@ impl History {
             _ -> true
         }
     }
+
     /// Whether `redo` would move. Does not copy the history.
     canRedo :: (~History(e)) => Bool
     fn canRedo(~history) {
@@ -192,10 +203,13 @@ impl History {
         }
     }
 }
+
 // Test state: a count, changed by edits that can be refused. `Add` and `Scale` both change the count,
 // so the order of two edits matters.
 type Count := Int
+
 type Step := [Add(Int), Scale(Int), Set(Int)]
+
 impl Step {
     // `Add` and `Set` refuse a negative result, and `Scale` refuses a negative factor. Every
     // applied edit returns its inverse.
@@ -218,15 +232,19 @@ impl Step {
         }
     }
 }
+
 fresh :: () => History(Step)
-fn fresh() {History.empty()}
+fn fresh() { History.empty() }
+
 start :: (Int) => Count
-fn start(n) {Count.(n)}
+fn start(n) { Count.(n) }
+
 read :: (~Count) => Int
 fn read(~held) {
     let Count.(n) = !held
     n
 }
+
 test "an empty history is at the root with nothing to undo or redo" {
     let mut state = dup(start(1))
     let mut history = dup(fresh())
@@ -237,6 +255,7 @@ test "an empty history is at the root with nothing to undo or redo" {
     assert(not History.redo(~state, ~history))
     assertEqual(read(~state), 1)
 }
+
 test "a batch undoes and redoes as one step, in the right order when two edits touch the same field" {
     let mut state = dup(start(1))
     let mut history = dup(fresh())
@@ -255,6 +274,7 @@ test "a batch undoes and redoes as one step, in the right order when two edits t
     assertEqual(History.current(~history), 1)
     assert(not History.canRedo(~history))
 }
+
 test "a batch skips the edits that are refused and undoes the rest together" {
     let mut state = dup(start(1))
     let mut history = dup(fresh())
@@ -271,6 +291,7 @@ test "a batch skips the edits that are refused and undoes the rest together" {
     assert(History.redo(~state, ~history))
     assertEqual(read(~state), 3)
 }
+
 test "a batch where every edit is refused adds nothing" {
     let mut state = dup(start(1))
     let mut history = dup(fresh())
@@ -291,6 +312,7 @@ test "a batch where every edit is refused adds nothing" {
     assertEqual(read(~state), 1)
     assert(not History.canUndo(~history))
 }
+
 test "commit after undo keeps the old branch reachable by jump" {
     let mut state = dup(start(1))
     let mut history = dup(fresh())
@@ -306,6 +328,7 @@ test "commit after undo keeps the old branch reachable by jump" {
     assertEqual(History.current(~history), 2)
     assertEqual(read(~state), 6)
 }
+
 test "after a commit, undo returns to the siblings that were kept" {
     let mut state = dup(start(1))
     let mut history = dup(fresh())
@@ -320,6 +343,7 @@ test "after a commit, undo returns to the siblings that were kept" {
     assert(History.jump(~state, ~history, 1))
     assertEqual(read(~state), 3)
 }
+
 test "redo goes to the child visited last" {
     let mut state = dup(start(1))
     let mut history = dup(fresh())
@@ -331,6 +355,7 @@ test "redo goes to the child visited last" {
     assertEqual(History.current(~history), 2)
     assertEqual(read(~state), 6)
 }
+
 test "redo after a jump goes to the child visited last" {
     let mut state = dup(start(1))
     let mut history = dup(fresh())
@@ -344,6 +369,7 @@ test "redo after a jump goes to the child visited last" {
     assertEqual(History.current(~history), 1)
     assertEqual(read(~state), 3)
 }
+
 test "jump reaches the current node, an ancestor, a descendant, a cousin, and nothing for an unknown id" {
     let mut state = dup(start(1))
     let mut history = dup(fresh())
@@ -370,6 +396,7 @@ test "jump reaches the current node, an ancestor, a descendant, a cousin, and no
     assertEqual(History.current(~history), 3)
     assertEqual(read(~state), 11)
 }
+
 test "undo and redo report whether they moved" {
     let mut state = dup(start(1))
     let mut history = dup(fresh())
@@ -380,6 +407,7 @@ test "undo and redo report whether they moved" {
     assert(History.redo(~state, ~history))
     assertEqual(read(~state), 3)
 }
+
 test "a preview replaces the preview before it" {
     let mut state = dup(start(1))
     let mut history = dup(fresh())
@@ -391,6 +419,7 @@ test "a preview replaces the preview before it" {
     assertEqual(read(~state), 1)
     assertEqual(History.current(~history), 0)
 }
+
 test "undo cancels an active preview" {
     let mut state = dup(start(1))
     let mut history = dup(fresh())
@@ -401,6 +430,7 @@ test "undo cancels an active preview" {
     assertEqual(read(~state), 1)
     assertEqual(History.current(~history), 0)
 }
+
 test "redo cancels an active preview" {
     let mut state = dup(start(1))
     let mut history = dup(fresh())
@@ -412,6 +442,7 @@ test "redo cancels an active preview" {
     assertEqual(read(~state), 3)
     assertEqual(History.current(~history), 1)
 }
+
 test "jump cancels an active preview" {
     let mut state = dup(start(1))
     let mut history = dup(fresh())
@@ -421,6 +452,7 @@ test "jump cancels an active preview" {
     assertEqual(read(~state), 1)
     assertEqual(History.current(~history), 0)
 }
+
 test "commit cancels an active preview before it applies its edits" {
     let mut state = dup(start(1))
     let mut history = dup(fresh())
@@ -433,6 +465,7 @@ test "commit cancels an active preview before it applies its edits" {
     assertEqual(read(~state), 3)
     assertEqual(History.current(~history), 1)
 }
+
 test "cancel undoes an active preview and nothing else" {
     let mut state = dup(start(1))
     let mut history = dup(fresh())
@@ -444,6 +477,7 @@ test "cancel undoes an active preview and nothing else" {
     assert(History.canUndo(~history))
     assert(not History.canRedo(~history))
 }
+
 test "a preview never changes the tree" {
     let mut state = dup(start(1))
     let mut history = dup(fresh())
@@ -463,6 +497,7 @@ test "a preview never changes the tree" {
     assert(History.jump(~state, ~history, 0))
     assertEqual(read(~state), 1)
 }
+
 test "a preview inside a branch leaves its undo and redo intact" {
     let mut state = dup(start(1))
     let mut history = dup(fresh())

@@ -156,15 +156,7 @@ and `go`.
 
 ### Phase 2: `History` (simple) — complete
 
-Done in `lib/state/History.lm`, with its tests in the module, 18 in all. The tests use `Count`, a test type
-defined beside them, whose edits `Add`, `Scale` and `Set` can be refused: `Add` and `Set` when the count would
-be negative, `Scale` when its factor is negative. `Add` and `Scale` both change the count, so their order
-matters. The separate-files limitation did not arise, so no `test/state/` fixture was needed. `canRedo` is
-added beside `current` and `canUndo`. `canUndo` and `canRedo` borrow the tree (`match ~history.above`) rather than
-copy it. Helpers are marked "Internal."; `preview` and `commit` document the one rule for callers. Four
-mutants of a scratch copy each fail: `rise` dropping `others` (5 tests), `run` returning inverses in the wrong
-order (2), `cancel` doing nothing (8), and `redo` picking the last child (2).
-
+Done, with 18 tests in the module. The separate-files limitation did not arise for its small test state.
 
 Port `spikes/undo-library/History.lm` to `lib/state/History.lm`. Make it opaque, keep its helpers
 (`run`, `rise`, `descend`, `pick`, `holds`, `travel`) documented as internal, and add `current`,
