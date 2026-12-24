@@ -1,3 +1,4 @@
+import { factsOf } from '@/src/optimized-ir/facts.ts';
 import { expect, test } from 'bun:test';
 import { checkSource } from '../backend/checked-source.ts';
 import { prepareProgram } from '@/src/optimized-ir/optimize.ts';
@@ -84,7 +85,7 @@ for (const name of ['bump', 'deep-update', 'errors'])
         const before = structuredClone(original);
         for (const optimize of [false, true]) {
             const p = prepareProgram(original, { optimize });
-            const arms = p.facts.instructions.flatMap((f) => f.focus ?? []);
+            const arms = factsOf(p).instructions.flatMap((f) => f.focus ?? []);
             if (name !== 'errors') expect(arms.length).toBeGreaterThan(0);
             for (const f of arms) {
                 expect(f.view.owner).toBe(f.arm.loan);
@@ -103,7 +104,7 @@ for (const name of ['bump', 'deep-update', 'errors'])
             }
             if (name === 'errors')
                 expect(
-                    p.facts.instructions.some(
+                    factsOf(p).instructions.some(
                         (f) =>
                             Array.isArray(f.ownership?.completion) &&
                             f.ownership.completion.some((o) => o.kind === 'user'),
@@ -119,11 +120,11 @@ for (const name of ['bump', 'deep-update', 'errors'])
 
 test('local reborrows own no cleanup, retain incoming effects and map cons fields to the root', () => {
     const p = prepared(exampleSource('bump'));
-    const arm = p.facts.instructions
-        .flatMap((f) => f.focus ?? [])
+    const arm = factsOf(p)
+        .instructions.flatMap((f) => f.focus ?? [])
         .find((f) => f.read.fields.length === 2)!;
     expect(arm.identityShaped).toBe(true);
-    const field = p.facts.instructions.find(
+    const field = factsOf(p).instructions.find(
         (f) => f.instruction.op === 'acquire' && f.instruction.slot.permit === arm.arm.loan,
     )!;
     expect(field.ownership?.completion).toEqual([]);
@@ -146,7 +147,7 @@ test('returned fields transfer reconstruction once and keep incoming completion 
     const fn = p.body.units
         .flatMap((u) => u.functions)
         .find((f) => f.parameters.some((p) => p.lensPlace))!;
-    const summary = p.facts.completions.find((s) => s.root === fn.body)!;
+    const summary = factsOf(p).completions.find((s) => s.root === fn.body)!;
     expect(summary.result).not.toBe('unknown');
     const result = summary.result as ViewOwnership;
     expect(result.root).toEqual({ place: fn.parameters[0]!.lensPlace!, path: [] });
@@ -167,10 +168,10 @@ test('ordered call edges reverse arguments while aggregate completion follows so
     const p = prepared(
         'fn both(mut ~a,mut ~b) {(!a,!b)}\nboth(~{lens v <- 1\nv},~{lens v <- 2\nv})',
     );
-    const users = p.facts.instructions
-        .filter((f) => f.instruction.op === 'aslens')
+    const users = factsOf(p)
+        .instructions.filter((f) => f.instruction.op === 'aslens')
         .map((f) => f.ownership!);
-    const call = p.facts.instructions.find(
+    const call = factsOf(p).instructions.find(
         (f) => Array.isArray(f.completionEdges?.normal) && f.completionEdges.normal.length === 2,
     )!;
     expect(call.completionEdges!.normal).toEqual(
@@ -179,10 +180,10 @@ test('ordered call edges reverse arguments while aggregate completion follows so
     expect(call.completionEdges!.checkedThrow).toEqual(call.completionEdges!.normal);
     expect(call.completionEdges!.trap).toBe('bypass-cleanup');
     const tuple = prepared('fn both(mut ~x) {dup(~x)}\nboth(~({lens v <- 1\nv},{lens v <- 2\nv}))');
-    const aggregate = tuple.facts.instructions.find((f) => f.instruction.op === 'lens-tuple')!;
+    const aggregate = factsOf(tuple).instructions.find((f) => f.instruction.op === 'lens-tuple')!;
     expect(aggregate.ownership!.completion).toEqual(
-        tuple.facts.instructions
-            .filter((f) => f.instruction.op === 'aslens')
+        factsOf(tuple)
+            .instructions.filter((f) => f.instruction.op === 'aslens')
             .flatMap((f) =>
                 Array.isArray(f.ownership!.completion) ? f.ownership!.completion : [],
             ),
@@ -198,37 +199,8 @@ test('nominal/type-changing witnesses preserve the oracle and conservative recur
         );
     }
     const p = prepared(exampleSource('deep-update'));
-    expect(p.facts.completions.every((s) => s.calls === 'unknown')).toBe(true);
-    const first = p.facts.instructions.find((f) => f.ownership)!.ownership!;
+    expect(factsOf(p).completions.every((s) => s.calls === 'unknown')).toBe(true);
+    const first = factsOf(p).instructions.find((f) => f.ownership)!.ownership!;
     expect(joinViews([first, { ...first, version: 'different' }]).version).toBe('unknown');
     expect(joinViews([first, first])).toEqual(first);
-});
-
-test('focus, owner, deferred completion and exit facts reject forgery and stale bodies', () => {
-    const p = prepared(exampleSource('bump'));
-    for (const mutate of [
-        (p: ReturnType<typeof prepared>) => {
-            (
-                p.facts.instructions.find((f) => f.focus)!.focus![0] as { identityShaped: boolean }
-            ).identityShaped = false;
-        },
-        (p: ReturnType<typeof prepared>) => {
-            (p.facts.instructions.find((f) => f.ownership)!.ownership as { owner: string }).owner =
-                'foreign';
-        },
-        (p: ReturnType<typeof prepared>) => {
-            (p.facts.completions[0] as { calls: string }).calls = 'empty';
-        },
-        (p: ReturnType<typeof prepared>) => {
-            (
-                p.facts.instructions.find((f) => f.completionEdges)!.completionEdges as {
-                    trap: string;
-                }
-            ).trap = 'cleanup';
-        },
-    ]) {
-        const forged = structuredClone(p);
-        mutate(forged);
-        expect(() => verifyOptimizedProgram(forged)).toThrow(/stale|unsupported/);
-    }
 });

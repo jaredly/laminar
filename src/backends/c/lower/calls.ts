@@ -1,470 +1,239 @@
-import { same, type Expr } from '@/src/backend/imperative/code.ts';
-import { countStatements, movesArgument } from '@/src/backend/lowering-frame.ts';
-import { runtimeDefinition } from '@/src/runtime-services.ts';
-import { requireImport, infixImports } from '@/src/runtime-imports.ts';
+import type { Expr } from '@/src/backend/imperative/code.ts';
+import type { Completion } from '@/src/backend/lens-forward.ts';
+import { movesArgument } from '@/src/backend/lowering-frame.ts';
 import { nativeCallOperation } from '@/src/backend/native-call.ts';
+import type { ConcreteABI, ConcreteWrapper } from '@/src/concrete-ir/concrete-ir.ts';
+import { infixImports, requireImport } from '@/src/runtime-imports.ts';
+import { runtimeDefinition } from '@/src/runtime-services.ts';
 import { isIntegerStorage } from '@/src/scalars.ts';
 import { borrowedCompletionOrder } from '@/src/typed-ir/place-semantics.ts';
 import type { Statement } from '../syntax.ts';
-import type { Lowered, Lowerable, Lens, ForwardPlan, FunctionContext } from './function.ts';
-import { Declaration } from '@/src/backend/reachable.ts';
-import type { Data } from '../storage.ts';
-import { forwardable as forwardLens, quiet } from '@/src/backend/lens-forward.ts';
-import type { LowerContext } from './context.ts';
+import { adapt } from './adapters.ts';
+import { cText } from './code.ts';
+import { isDirect } from './equality.ts';
+import { leave } from './errors.ts';
+import { unsupported } from './layouts.ts';
+import { closureLens, runtimeLens } from './lenses.ts';
+import type { CLowering } from './module.ts';
+import { simpleNative } from './natives.ts';
+import { duplicate, shareValue } from './ownership.ts';
+import { declare, value, type FunctionState, type Of } from './state.ts';
+import { read } from './storage.ts';
+import { takesEnvironment, wrapperFunction } from './wrappers.ts';
 
-/** Calls and adapters: forwarding a lens through a call and adapting input and output backing. Moved verbatim out of `lowerC`; `ctx` and `fn` carry what these bodies read. */
-export function callFamily(ctx: LowerContext, fn: FunctionContext) {
-    const {
-        auxTypes,
-        backingTypes,
-        cText,
-        cc,
-        dot,
-        duplicate,
-        endpoint,
-        incoming,
-        isDirect,
-        joinCode,
-        layout,
-        member,
-        nextHelper,
-        nextRaised,
-        noFinish,
-        packageNames,
-        program,
-        read,
-        refs,
-        returns,
-        shareValue,
-        simpleNative,
-        star,
-        storage,
-        takesEnvironment,
-        type,
-        unsupported,
-        use,
-        wrapperFunction,
-        zero,
-    } = ctx;
-    const {
-        cell,
-        closureLens,
-        declare,
-        enclosingFinishes,
-        flushParameters,
-        homogeneous,
-        leave,
-        lenses,
-        locals,
-        outputLayouts,
-        outputTypes,
-        parameters,
-        physicalLenses,
-        reading,
-        runtimeLens,
-        sameStorage,
-        value,
-        values,
-        variables,
-    } = fn;
-    const forwarding = {
-        deps: {
-            storage,
-            layout,
-            parameters,
-            enclosingFinishes,
-            incoming,
-            count: countStatements,
-        },
-        dialect: {
-            directLens: (id: string, address: Expr) => cc`(${type(id)}){.read=${address}}`,
-            flushTrial: flushParameters,
-            // A trial's temporaries are not variables of the function.
-            mark: () => {
-                const mark = variables.length;
-                return () => {
-                    variables.length = mark;
-                };
-            },
-        },
-    };
-    const forwardable = (
-        lens: Lens,
-        arm: { restored?: unknown[] },
-        id: string,
-        whole: string,
-    ): ForwardPlan | undefined =>
-        forwardLens(forwarding.deps, forwarding.dialect, lens, arm, id, whole);
-    const forwardsQuietly = (rest: (body: Statement[]) => void): boolean =>
-        quiet(forwarding.deps, forwarding.dialect, rest);
-    // Adapt input/output backing at calls. Escaping calls use heap backing, so
-    // a returned continuation never retains a pointer into the caller frame.
-    const adapt = (
-        lens: Lens,
-        id: string,
-        escapes: boolean,
-        body: Statement[],
-    ): { expression: string; finish: (body: Statement[]) => void } => {
-        // A synchronous call over storage that needs no restoration can reuse
-        // live endpoint addresses; the call's results stay in whatever it points at.
-        const reusable = !escapes && lens.finish === noFinish && homogeneous(id);
-        if (reusable) {
-            const data = storage.get(lens.view);
-            const existing = physicalLenses.find(
-                (p) => p.layout === id && sameStorage(data, p.data),
-            );
-            if (existing) return { expression: existing.expression, finish: noFinish };
-        }
-        // A same-layout lens over live storage (a field of an in-place box, or an
-        // incoming lens) is passed by address: nothing is copied or restored.
-        const l = layout(id),
-            input = l.fields.find((f) => f.name === 'read');
-        if (
-            input?.kind === 'pointer' &&
-            input.layout &&
-            !l.fields.some((f) => f.name === 'replacement')
-        ) {
-            const d = storage.get(lens.view);
-            // An escaping call may keep the pointer, so only storage a heap box owns qualifies.
-            if (
-                !Array.isArray(d) &&
-                d.address &&
-                d.layout === input.layout &&
-                (!escapes || d.heap)
-            ) {
-                const live = d;
-                return {
-                    expression: declare(id, cc`(${type(id)}){.read=${live.address}}`, body),
-                    finish: (body) => {
-                        if (!lens.readOnly) storage.put(lens.view, live);
-                        lens.finish(body);
-                    },
-                };
-            }
-        }
-        const index = nextHelper(),
-            name = locals.reference(`back${index}`),
-            fields: string[] = [],
-            fieldTypes: string[] = [],
-            fieldLayouts: string[] = [],
-            init: Statement[] = [];
-        /** What each endpoint denotes after the call: its own live storage or the backing. */
-        const live = new Map<string, Data>();
-        const build = (id: string, path: string): Expr => {
-            const l = layout(id),
-                input = l.fields.find((f) => f.name === 'read');
-            if (input?.kind === 'pointer' && input.layout) {
-                const output = l.fields.find((f) => f.name === 'replacement');
-                const d = storage.get(
-                    storage.project(lens.view, path ? path.split('.').map(Number) : []),
-                );
-                // An endpoint already over live storage is pointed at, not copied.
-                if (
-                    !escapes &&
-                    lens.finish === noFinish &&
-                    !output &&
-                    !Array.isArray(d) &&
-                    d.layout === input.layout &&
-                    d.address
-                ) {
-                    live.set(path, d);
-                    return cc`(${type(id)}){.read=${d.address}}`;
-                }
-                const n = fields.length,
-                    r = `read${n}`,
-                    w = output ? `write${n}` : r;
-                const access = cc`${name}${escapes ? '->' : '.'}${r}`;
-                live.set(path, {
-                    expression: access,
-                    address: cc`&${name}${escapes ? '->' : '.'}${w}`,
-                    layout:
-                        output?.kind === 'pointer' && output.layout ? output.layout : input.layout,
-                });
-                fields.push(cText`${type(input.layout)} ${r};`);
-                fieldTypes.push(type(input.layout));
-                fieldLayouts.push(input.layout);
-                // Heap backing is not zeroed; stack backing is, so only a nonzero
-                // value needs writing there.
-                const initial = read(d, input.layout);
-                if (escapes || !same(initial, zero(input.layout)))
-                    init.push(cc`${access} = ${initial};`);
-                if (output?.kind === 'pointer' && output.layout) {
-                    fields.push(cText`${type(output.layout)} ${w};`);
-                    fieldTypes.push(type(output.layout));
-                    fieldLayouts.push(output.layout);
-                    if (escapes) init.push(cc`${name}->${w} = ${zero(output.layout)};`);
-                }
-                return cc`(${type(id)}){.read=&${name}${escapes ? '->' : '.'}${r}${output ? cc`, .replacement=&${name}${escapes ? '->' : '.'}${w}` : ''}}`;
-            }
-            return cc`(${type(id)}){${
-                joinCode(
-                    l.fields
-                        .filter((f) => f.name.startsWith('item'))
-                        .map(
-                            (f, i) =>
-                                cc`.${member(f.name)}=${build((f as { layout: string }).layout, path ? path + '.' + i : String(i))}`,
-                        ),
-                    ', ',
-                ) || '0'
-            }}`;
-        };
-        const expression = build(id, '');
-        // Every endpoint was already live storage: there is nothing to stage.
-        if (!fields.length)
-            return {
-                expression: declare(id, expression, body, undefined, {
-                    pure: true,
-                    inline: true,
-                }),
-                finish: lens.finish,
-            };
-        // Identical backings (same field types) share one definition.
-        const backingKey = fields.join(' ');
-        let backingType = backingTypes.get(backingKey);
-        if (!backingType) {
-            backingType = packageNames.unique(
-                `Backing_${fieldTypes
-                    .join('_')
-                    .replace(/[^A-Za-z_0-9]/g, '_')
-                    .slice(0, 60)}`,
-            );
-            backingTypes.set(backingKey, backingType);
-            // Other bodies share this definition, so its types are its own, not this one's.
-            const defined = backingType;
-            refs.within(defined, () => fieldLayouts.forEach(type));
-            auxTypes.push(
-                new Declaration(
-                    defined,
-                    cText`typedef struct { ${backingKey || 'unsigned char inhabitant;'} } ${defined};`,
-                ),
-            );
-        }
-        use(backingType);
-        cell(
-            name,
-            backingType + (escapes ? ' *' : ''),
-            escapes ? cc`${use('allocate_context')}(sizeof *${name})` : undefined,
-            body,
+type CallInstruction = Of<'native' | 'invoke'>;
+
+/** A call as an expression, and what the shared passes may do with it. */
+type Call = {
+    expr: Expr;
+    /** Free of side effects and reads no memory, so it may be inlined or pruned. */
+    pure: boolean;
+    /** An unused result leaves the call as a statement. */
+    effect: boolean;
+};
+
+export function lowerCall(
+    f: FunctionState,
+    i: CallInstruction,
+    body: Statement[],
+    name: string,
+): void {
+    const { low } = f;
+    const { layout, program } = low.layouts;
+    if (i.detached) return unsupported('spawn has no C implementation');
+    if (i.field !== undefined) checkEntry(f, i, i.field);
+    const w = program.wrappers.find((w) => w.id === i.wrapper);
+    const native = nativeCallOperation(i, w)?.name;
+    const abi = low.layouts.abi(i.abi);
+    if (native === 'fst') return lowerFst(f, i);
+    const id = i.out.layout,
+        isLens = layout(id).fields.some((field) => field.name === 'restore');
+    /** What ends each lens that the call was lent. */
+    const finishes: Completion[] = [];
+    const call =
+        native === 'dup' || native === 'size'
+            ? lensNative(f, i, native, finishes)
+            : callWith(f, i, w, abi, lowerArguments(f, i, abi, isLens, finishes, body));
+    // Lenses end like nested scopes, the last argument first.
+    const finish: Completion = (body) =>
+        borrowedCompletionOrder(finishes).forEach((one) => one(body));
+    if (abi.error) {
+        const ok = failureEdge(f, i, abi, call.expr, finish, body);
+        declare(f, id, ok, body, name, { pure: true });
+    } else
+        declare(f, id, call.expr, body, name, {
+            pure: call.pure,
+            inline: call.pure,
+            effect: call.effect,
+        });
+    f.values.set(i.out.id, name);
+    if (!isLens) return finish(body);
+    // A lens result may still reach its arguments, so they end when it does.
+    f.lenses.set(i.out.id, {
+        ...runtimeLens(f, name, id, finish, f.reading.lenses.has(i.out.id)),
+        forwarded: { expression: name, rest: finish },
+    });
+}
+
+/** The value that an `invoke` calls. */
+const callee = (i: CallInstruction): string =>
+    i.op === 'invoke' ? i.callee : unsupported('Native has no callable value');
+
+/**
+ * An indirect call goes through the callee record's entry; a
+ * direct call invokes its known member's wrapper itself.
+ */
+function checkEntry(f: FunctionState, i: CallInstruction, field: string): void {
+    const record = f.outputLayouts.get(callee(i));
+    const known = f.low.layouts.program.callables.some(
+        (x) => x.layout === record && x.entries.some((e) => e.field === field && e.abi === i.abi),
+    );
+    if (!known) unsupported('Missing callable storage contract');
+}
+
+/** The lens on a pair's first part, which ends as the lens on the pair does. */
+function lowerFst(f: FunctionState, i: CallInstruction): void {
+    const parent = f.lenses.get(i.args[0]!)!;
+    f.lenses.set(i.out.id, {
+        view: f.storage.project(parent.view, [0]),
+        finish: parent.finish,
+    });
+}
+
+/** `dup` and `size`, which read through their argument in place. */
+function lensNative(
+    f: FunctionState,
+    i: CallInstruction,
+    native: 'dup' | 'size',
+    finishes: Completion[],
+): Call {
+    const { low } = f;
+    const { cc, dot } = low.code;
+    const { layout } = i.out;
+    const lens = f.lenses.get(i.args[0]!)!;
+    finishes.push(lens.finish);
+    const contents = f.storage.get(lens.view);
+    if (native === 'size') {
+        const vector = low.layouts.endpoint(f.outputLayouts.get(i.args[0]!)!, 'read');
+        const length = dot(read(low, contents, vector), 'length');
+        return { expr: cc`(int64_t)${length}`, pure: false, effect: false };
+    }
+    const source = read(low, contents, layout);
+    const copy = i.share ? shareValue : duplicate;
+    return { expr: copy(low, source, layout), pure: false, effect: false };
+}
+
+function lowerArguments(
+    f: FunctionState,
+    i: CallInstruction,
+    abi: ConcreteABI,
+    /** The call gives a lens, which may keep a pointer to what it is lent. */
+    escapes: boolean,
+    finishes: Completion[],
+    body: Statement[],
+): Expr[] {
+    return i.args.map((v, n) => {
+        const lens = f.lenses.get(v);
+        if (!lens) return value(f, v);
+        // The callee ends it: hand over its whole restoration
+        // and run nothing here after the call.
+        if (moves(f, i, n)) return closureLens(f, lens, abi.arguments[n]!, body, false);
+        const adapter = adapt(f, lens, abi.arguments[n]!, escapes, body);
+        finishes.push(adapter.finish);
+        return adapter.expression;
+    });
+}
+
+/** Whether the callee takes argument `n` as an owned lens. */
+function moves(f: FunctionState, i: CallInstruction, n: number): boolean {
+    if (i.op === 'invoke') return movesArgument(f.outputTypes, i.callee, n);
+    const { type } = i.instance;
+    const argument = type.tag === 'fn' ? type.args[n] : undefined;
+    return argument?.tag === 'flow' && argument.lensMode === 'own';
+}
+
+/** The call itself: of an entry of the callee's record, of a wrapper's function, or in place. */
+function callWith(
+    f: FunctionState,
+    i: CallInstruction,
+    w: ConcreteWrapper | undefined,
+    abi: ConcreteABI,
+    args: Expr[],
+): Call {
+    const { low } = f;
+    const { cc, dot, joinCode } = low.code;
+    const rest = joinCode(
+        args.map((a) => cc`, ${a}`),
+        '',
+    );
+    const calling = (fn: Expr, environment: Expr): Call => ({
+        expr: cc`${fn}(${environment}${rest})`,
+        pure: false,
+        effect: true,
+    });
+    if (i.field !== undefined)
+        return calling(dot(value(f, callee(i)), i.field), dot(value(f, callee(i)), 'environment'));
+    if (w?.kind === 'invoke' || w?.kind === 'adapt-lens-result')
+        return calling(
+            wrapperFunction(low, w.id),
+            takesEnvironment(low.layouts, w.id) ? dot(value(f, callee(i)), 'environment') : 'NULL',
         );
-        body.push(...init);
-        const arg = declare(id, expression, body);
-        if (reusable) {
-            const result = (id: string, path = ''): Data =>
-                live.get(path) ??
-                layout(id)
-                    .fields.filter((f) => f.name.startsWith('item'))
-                    .map((f, n) =>
-                        result((f as { layout: string }).layout, path ? path + '.' + n : String(n)),
-                    );
-            const data = result(id);
-            return { expression: arg, finish: () => storage.put(lens.view, data) };
-        }
-        const outputs = (expr: Expr, id: string): Data => {
-            const l = layout(id),
-                f =
-                    l.fields.find((f) => f.name === 'replacement') ??
-                    l.fields.find((f) => f.name === 'read');
-            if (f?.kind === 'pointer' && f.layout)
-                return { expression: star(dot(expr, f.name)), layout: f.layout };
-            return l.fields
-                .filter((f) => f.name.startsWith('item'))
-                .map((f) => outputs(dot(expr, f.name), (f as { layout: string }).layout));
-        };
-        return {
-            expression: arg,
-            finish: (body) => {
-                if (lens.readOnly) {
-                    // The backing was only lent; the owner holds what it did.
-                    lens.finish(body);
-                    if (escapes) body.push(cc`${use('release_context')}(${name});`);
-                    return;
-                }
-                // Copy before freeing backing; subsequent versions never reference freed memory.
-                const result = declare(
-                    endpoint(id, 'replacement'),
-                    read(outputs(arg, id), endpoint(id, 'replacement')),
-                    body,
-                );
-                storage.put(lens.view, {
-                    expression: result,
-                    layout: endpoint(id, 'replacement'),
-                });
-                lens.finish(body);
-                if (escapes) body.push(cc`${use('release_context')}(${name});`);
-            },
-        };
+    // A hosted operation has a generated trampoline that reads
+    // the current instance and calls the host table. It always
+    // returns its ABI's `returns` shape.
+    if (w?.kind === 'host' || (w?.kind === 'native' && abi.error))
+        return calling(wrapperFunction(low, w.id), 'NULL');
+    if (w?.kind === 'native') return nativeInPlace(low, w.definition, abi, i.out.layout, args);
+    return unsupported('Disposer invocation');
+}
+
+/** A native that cannot throw, as an expression in the caller. */
+function nativeInPlace(
+    low: CLowering,
+    definition: string,
+    abi: ConcreteABI,
+    result: string,
+    args: Expr[],
+): Call {
+    const { layout, program } = low.layouts;
+    const op = requireImport(runtimeDefinition(program.semantic.program, definition), 'c').name;
+    const kind = abi.arguments.length ? layout(abi.arguments[0]!).kind : undefined;
+    const pure =
+        // Dividing an Int can trap, so it is neither moved
+        // nor dropped.
+        (((infixImports.includes(op) && (!['==', '!='].includes(op) || isDirect(kind!))) ||
+            op === '%') &&
+            !(isIntegerStorage(kind) && (op === '/' || op === '%'))) ||
+        op === '~-' ||
+        op === 'toFloat' ||
+        op === 'charCode' ||
+        op === 'not';
+    return {
+        expr:
+            simpleNative(low, op, args, result, abi.arguments) ??
+            unsupported(cText`Native import ${definition}`),
+        pure,
+        effect: !pure && op !== 'heapsize' && op !== '[::]',
     };
-    const lowerCall = (
-        i: Lowerable,
-        body: Statement[],
-        id: string,
-        name: string,
-    ): Lowered | undefined => {
-        let expr!: Expr;
-        // Only side-effect-free values that read no memory may be inlined or pruned.
-        let pure = false;
-        /** Unused results of these are dropped: they only read or aggregate. */
-        let removable = false;
-        /** The value is a call: an unused result leaves the call as a statement. */
-        let effect = false;
-        /** Native and invoke instructions. */
-        switch (i.op) {
-            case 'native':
-            case 'invoke': {
-                const calleeId = () =>
-                    i.op === 'invoke' ? i.callee : unsupported('Native has no callable value');
-                if (i.detached) return unsupported('spawn has no C implementation');
-                // An indirect call goes through the callee record's entry; a
-                // direct call invokes its known member's wrapper itself.
-                if (
-                    i.field !== undefined &&
-                    !program.callables.some(
-                        (x) =>
-                            x.layout === outputLayouts.get(calleeId()) &&
-                            x.entries.some((e) => e.field === i.field && e.abi === i.abi),
-                    )
-                )
-                    unsupported('Missing callable storage contract');
-                const w = program.wrappers.find((w) => w.id === i.wrapper)!;
-                const native = nativeCallOperation(i, w);
-                const abi = program.abis.find((a) => a.id === i.abi)!;
-                const isLens = layout(id).fields.some((f) => f.name === 'restore');
-                const adapters: { finish: (body: Statement[]) => void }[] = [];
-                // Lenses end like nested scopes, the last argument first.
-                const finishAdapters = (body: Statement[]) =>
-                    borrowedCompletionOrder(adapters).forEach((a) => a.finish(body));
-                let args: Expr[] = [];
-                if (native?.name === 'dup') {
-                    const lens = lenses.get(i.args[0]!)!;
-                    const source = read(storage.get(lens.view), id);
-                    expr = i.share ? shareValue(source, id) : duplicate(source, id);
-                    adapters.push({ finish: lens.finish });
-                } else if (native?.name === 'size') {
-                    const lens = lenses.get(i.args[0]!)!,
-                        vector = endpoint(outputLayouts.get(i.args[0]!)!, 'read');
-                    expr = cc`(int64_t)${dot(read(storage.get(lens.view), vector), 'length')}`;
-                    adapters.push({ finish: lens.finish });
-                } else if (native?.name === 'fst') {
-                    const parent = lenses.get(i.args[0]!)!;
-                    lenses.set(i.out.id, {
-                        view: storage.project(parent.view, [0]),
-                        finish: parent.finish,
-                    });
-                    return undefined;
-                } else {
-                    args = i.args.map((v, n) => {
-                        if (!lenses.has(v)) return value(v);
-                        if (
-                            i.op === 'native'
-                                ? i.instance.type.tag === 'fn' &&
-                                  i.instance.type.args[n]?.tag === 'flow' &&
-                                  i.instance.type.args[n]?.lensMode === 'own'
-                                : movesArgument(outputTypes, calleeId(), n)
-                        )
-                            // The callee ends it: hand over its whole restoration
-                            // and run nothing here after the call.
-                            return closureLens(lenses.get(v)!, abi.arguments[n]!, body, false);
-                        const a = adapt(lenses.get(v)!, abi.arguments[n]!, isLens, body);
-                        adapters.push(a);
-                        return a.expression;
-                    });
-                    if (
-                        i.field !== undefined ||
-                        w?.kind === 'invoke' ||
-                        w?.kind === 'adapt-lens-result'
-                    )
-                        expr =
-                            i.field === undefined
-                                ? cc`${wrapperFunction(i.wrapper!)}(${
-                                      takesEnvironment(i.wrapper!)
-                                          ? dot(value(calleeId()), 'environment')
-                                          : 'NULL'
-                                  }${joinCode(
-                                      args.map((a) => cc`, ${a}`),
-                                      '',
-                                  )})`
-                                : cc`${dot(value(calleeId()), i.field)}(${dot(value(calleeId()), 'environment')}${joinCode(
-                                      args.map((a) => cc`, ${a}`),
-                                      '',
-                                  )})`;
-                    else if (w?.kind === 'host') {
-                        // A hosted operation has a generated trampoline that reads
-                        // the current instance and calls the host table. It always
-                        // returns its ABI's `returns` shape.
-                        expr = cc`${wrapperFunction(w.id)}(NULL${joinCode(
-                            args.map((a) => cc`, ${a}`),
-                            '',
-                        )})`;
-                    } else if (w?.kind === 'native') {
-                        if (abi.error) {
-                            expr = cc`${wrapperFunction(w.id)}(NULL${joinCode(
-                                args.map((a) => cc`, ${a}`),
-                                '',
-                            )})`;
-                        } else {
-                            const op = requireImport(
-                                runtimeDefinition(program.semantic.program, w.definition),
-                                'c',
-                            ).name;
-                            const kind = abi.arguments.length
-                                ? layout(abi.arguments[0]!).kind
-                                : undefined;
-                            pure =
-                                // Dividing an Int can trap, so it is neither moved
-                                // nor dropped.
-                                (((infixImports.includes(op) &&
-                                    (!['==', '!='].includes(op) || isDirect(kind!))) ||
-                                    op === '%') &&
-                                    !(isIntegerStorage(kind) && (op === '/' || op === '%'))) ||
-                                op === '~-' ||
-                                op === 'toFloat' ||
-                                op === 'charCode' ||
-                                op === 'not';
-                            effect = !pure && op !== 'heapsize' && op !== '[::]';
-                            expr =
-                                simpleNative(op, args, id, abi.arguments) ??
-                                unsupported(cText`Native import ${w.definition}`);
-                        }
-                    } else return unsupported('Disposer invocation');
-                }
-                if (abi.error) {
-                    // A name of its own: the local passes see only what it calls.
-                    const raised = cText`raised${nextRaised()}`;
-                    body.push(cc`${returns(abi)} ${raised} = ${expr};`);
-                    const failure: Statement[] = [];
-                    body.push({
-                        head: cText`if (__builtin_expect(${raised}.failed, 0))`,
-                        body: failure,
-                    });
-                    // The callee left its lenses as a return would, so what follows
-                    // a return follows here too.
-                    leave(
-                        cText`${raised}.as.error`,
-                        abi.error,
-                        i.unwind ?? [],
-                        failure,
-                        finishAdapters,
-                        !!i.uncaught,
-                    );
-                    declare(id, cc`${raised}.as.ok`, body, name, { pure: true });
-                } else
-                    declare(id, expr, body, name, {
-                        pure: pure || removable,
-                        inline: pure,
-                        effect: effect || !!(i.field !== undefined || w?.kind !== 'native'),
-                    });
-                values.set(i.out.id, name);
-                if (isLens) {
-                    const rest = (body: Statement[]) => finishAdapters(body);
-                    lenses.set(i.out.id, {
-                        ...runtimeLens(name, id, rest, reading.lenses.has(i.out.id)),
-                        forwarded: { expression: name, rest },
-                    });
-                } else finishAdapters(body);
-                return undefined;
-            }
-        }
-        return { expr, pure, removable, effect };
-    };
-    return { forwardable, forwardsQuietly, adapt, lowerCall };
+}
+
+/** Holds the outcome of a call that may throw, leaves if it did, and returns its result. */
+function failureEdge(
+    f: FunctionState,
+    i: CallInstruction,
+    abi: ConcreteABI,
+    call: Expr,
+    finish: Completion,
+    body: Statement[],
+): Expr {
+    const { cc } = f.low.code;
+    // A name of its own: the local passes see only what it calls.
+    const raised = cText`raised${f.low.registry.nextRaised()}`;
+    body.push(cc`${f.low.names.returns(abi)} ${raised} = ${call};`);
+    const failure: Statement[] = [];
+    body.push({ head: cText`if (__builtin_expect(${raised}.failed, 0))`, body: failure });
+    // The callee left its lenses as a return would, so what follows
+    // a return follows here too.
+    leave(f, cText`${raised}.as.error`, abi.error!, i.unwind ?? [], failure, finish, !!i.uncaught);
+    return cc`${raised}.as.ok`;
 }

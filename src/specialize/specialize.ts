@@ -32,6 +32,7 @@ import { verifyTypedProgram } from '../typed-ir/verify-ir.ts';
 import { eraseRecordForms } from '../lowering/erase-records.ts';
 import { UnionEraser } from '../lowering/erase-unions.ts';
 import { lowerImportNeeds, lowerNeeds } from './lower-needs.ts';
+import { constructorDefinition, isConstructor } from '../definition-names.ts';
 
 export type SpecializationRoot = { unit: string; arguments: SemanticType[] };
 export type SemanticSpecialization = {
@@ -178,7 +179,7 @@ function implicitConstructors(units: readonly IRUnit[], imports: readonly IRSche
     for (const i of imports) {
         const t = i.type;
         if (
-            !i.definition.startsWith('constructor/') ||
+            !isConstructor(i.definition) ||
             t.tag !== 'fn' ||
             t.result.tag !== 'plain' ||
             t.result.value.tag !== 'con'
@@ -204,7 +205,7 @@ function implicitConstructors(units: readonly IRUnit[], imports: readonly IRSche
             const wrapper = cases?.[0];
             if (
                 cases?.length === 1 &&
-                wrapper?.definition === `constructor/${name}/${name}` &&
+                wrapper?.definition === constructorDefinition(name, name) &&
                 wrapper.type.tag === 'fn' &&
                 wrapper.type.args.length === 1
             ) {
@@ -423,7 +424,7 @@ export function specializeOptimizedProgram(
             ...(retainsOpaque ? { nominalTypes: structuredClone(input.nominalTypes) } : {}),
             imports: input.imports.filter(
                 (i) =>
-                    (retainsOpaque && i.definition.startsWith('constructor/')) ||
+                    (retainsOpaque && isConstructor(i.definition)) ||
                     usedImports.has(i.definition) ||
                     implicitImports.has(i.definition),
             ),

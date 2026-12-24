@@ -1,0 +1,154 @@
+import {
+    concreteBlocks,
+    type ConcreteBlock,
+    type ConcreteCode,
+    type ConcreteInstruction,
+    type ConcreteWrapper,
+} from '@/src/concrete-ir/concrete-ir.ts';
+import { drop, load } from '../runtime.ts';
+import { call, func, get, ins, set, type Instruction as I } from '../syntax.ts';
+import { Builder } from './builder.ts';
+import { lowerBlock } from './instructions.ts';
+import { lensLayout, unit, unsupported, type WasmLowering } from './module.ts';
+import { lowerNative } from './natives.ts';
+import { bind, endpoint } from './patterns.ts';
+import { FunctionState } from './state.ts';
+import { clone, disposer } from './values.ts';
+import { lowerHostWrapper } from './wire.ts';
+
+/** Lowers each concrete code to a function. */
+export function addCode(low: WasmLowering): void {
+    /**
+     * The functions of constants. Each runs once, when the module is instantiated, and its
+     * value lives in a global from then on: the arena is rewound to just past these values, so
+     * nothing a run does reaches them, and a read is that same pointer.
+     */
+    const constantUnits = new Set(
+        low.program.semantic.program.units.filter((u) => u.constant).map((u) => u.id),
+    );
+    for (const c of low.program.code) {
+        const constant =
+            c.function !== undefined && constantUnits.has(c.unit) && c.parameters.length === 0;
+        lowerCode(low, c, constant);
+    }
+}
+
+/** A constant's function only builds its value, so it leaves its own name to the reader. */
+function lowerCode(low: WasmLowering, c: ConcreteCode, constant: boolean): void {
+    const reader = low.codes.get(c.id)!,
+        build = `${reader}_build`;
+    if (constant) low.constants.push({ reader, build, pool: `${reader}_pool` });
+    const fn = func(constant ? build : reader, c.parameters.length + 1),
+        f = new FunctionState(low, fn),
+        { b } = f;
+    low.module.functions.push(fn);
+    const selfCall = tailSelfCall(low, c);
+    if (selfCall === undefined) bindParameters(f, c);
+    bindCaptures(f, c);
+    const result = b.local();
+    const body =
+        selfCall === undefined
+            ? b.into(() => b.emit(set(result, lowerBlock(f, c.body))))
+            : [tailLoop(f, c, selfCall, result)];
+    b.emit({ op: 'block', args: [], immediate: 'exit', then: body });
+    b.emit(get(result));
+}
+
+function bindParameters(f: FunctionState, c: ConcreteCode): void {
+    c.parameters.forEach((p, n) => {
+        const parameter = get(`p${n + 1}`);
+        if (p.lensPlace) {
+            f.places.set(p.lensPlace, parameter);
+            f.placeTypes.set(p.lensPlace, endpoint(f.low, p.layout));
+        } else bind(f, p.pattern, parameter, p.layout);
+    });
+}
+
+/** A captured lens is used as it is. Other captures are copied, since the closure may run again. */
+function bindCaptures(f: FunctionState, c: ConcreteCode): void {
+    const { low, b } = f;
+    c.captures.forEach(({ place, layout }, n) => {
+        const captured = b.save(load(get('p0'), n * 4));
+        const lens = lensLayout(low, layout);
+        f.places.set(place, lens ? captured : b.own(call(clone(low, layout), captured)));
+        f.placeTypes.set(place, lens ? endpoint(low, layout) : layout);
+    });
+}
+
+/**
+ * The body inside a loop. A self tail call reassigns the parameter locals and jumps back here;
+ * the parameters are bound again on every pass, since a pass reuses the frame. Every other way
+ * out leaves the loop through `exit`.
+ */
+function tailLoop(f: FunctionState, c: ConcreteCode, selfCall: string, result: string): I {
+    const { b } = f;
+    const label = `tail${b.fn.locals.length}`;
+    f.tail = { label, parameters: c.parameters.map((_, n) => `p${n + 1}`), call: selfCall };
+    const body = b.into(() => {
+        bindParameters(f, c);
+        b.emit(set(result, lowerBlock(f, c.body)));
+        b.emit(ins('br', [], 'exit'));
+    });
+    return { op: 'loop', args: [], immediate: label, then: body };
+}
+
+/**
+ * The output id of the self call this function makes in tail position, if any, or undefined
+ * when it makes no loopable one. The call must be the last thing the body does, judged on
+ * the lowered block tree with all of its cleanup in place, so a call whose result is used or
+ * followed by a drop stays a call. The body is searched through the blocks a `case`,
+ * `scope`, or `try` holds, since a recursive call sits in an arm.
+ */
+function tailSelfCall(low: WasmLowering, c: ConcreteCode): string | undefined {
+    if (c.captures.length) return undefined;
+    const selfInvoke = (i: ConcreteInstruction): string | undefined => {
+        if (i.op !== 'invoke' || i.field !== undefined || i.detached) return undefined;
+        const w = low.wrapperDefinitions.get(i.wrapper);
+        return w && w.kind === 'invoke' && w.code === c.id ? i.out.id : undefined;
+    };
+    // A pass of the loop reuses the frame, so nothing may be dropped or ended after the
+    // call: such a call stays a call, using stack on each step. The check is on the block
+    // that ends in the call, not the function body, whose own cleanup runs only when the
+    // base case returns and drops parameters the loop reassigns anyway.
+    const walk = (block: ConcreteBlock): string | undefined => {
+        const instructions = block.instructions;
+        const last = instructions[instructions.length - 1];
+        if (last === undefined) return undefined;
+        const self = selfInvoke(last);
+        if (self !== undefined) return block.cleanup.length ? undefined : self;
+        // The call may sit in an arm of a final `case`, `scope`, or `try`.
+        for (const child of concreteBlocks(last)) {
+            const found = walk(child);
+            if (found !== undefined) return found;
+        }
+        return undefined;
+    };
+    return walk(c.body);
+}
+
+/** Lowers each wrapper to a function that takes an environment before its arguments. */
+export function addWrappers(low: WasmLowering): void {
+    for (const w of low.program.wrappers) lowerWrapper(low, w);
+}
+
+function lowerWrapper(low: WasmLowering, w: ConcreteWrapper): void {
+    const abi = low.abis.get(w.abi)!,
+        fn = func(low.wrappers.get(w.id)!, abi.arguments.length + 1),
+        b = new Builder(fn);
+    low.module.functions.push(fn);
+    const args = abi.arguments.map((_, n) => get(`p${n + 1}`));
+    if (w.kind === 'invoke') b.emit(call(low.codes.get(w.code)!, get('p0'), ...args));
+    else if (w.kind === 'native')
+        b.emit(lowerNative(low, b, w.definition, args, abi.arguments, abi.result));
+    else if (w.kind === 'dispose') {
+        w.captures.forEach((id, n) =>
+            b.emit(drop(call(disposer(low, id), load(get('p0'), n * 4)))),
+        );
+        b.emit(unit);
+    } else if (w.kind === 'adapt-lens-result')
+        b.emit(call(low.wrappers.get(w.source)!, get('p0'), ...args));
+    else if (w.kind === 'host') {
+        if (!low.options.boundary) unsupported('Hosted platform operations');
+        b.emit(lowerHostWrapper(low, b, w, abi, args));
+    } else unsupported('Hosted platform operations');
+}

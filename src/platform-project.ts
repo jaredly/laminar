@@ -44,7 +44,7 @@ import type { CheckOptions, GraphOptions } from './check-options.ts';
 import type { CompileSession } from './cache-types.ts';
 import { createFilesystemModuleHost } from './module-filesystem.ts';
 import type { ModuleHost } from './modules.ts';
-import { parseSource } from './parse.ts';
+import { parseSource, type Parse } from './parse.ts';
 import { generatedSourceFiles, writeGeneratedSources } from './platform-generated.ts';
 import { profileForTarget } from './platform-target.ts';
 import { loadPlatformConfig, selectPlatformAdapter } from './platform/manifest.ts';
@@ -56,9 +56,9 @@ import { stableHash } from './stable-hash.ts';
 import { schemaEncodingVersion, schemaTransportVersion } from './schema-shapes.ts';
 
 /** True when the source selects a platform with an `app` header; syntax errors are not this. */
-export function isPlatformApplication(text: string): boolean {
+export function isPlatformApplication(text: string, parse: Parse = parseSource): boolean {
     try {
-        return parseSource(text).items.some(
+        return parse(text).items.some(
             (item) => item.kind === 'valid' && item.value.type === 'app-header',
         );
     } catch {
@@ -332,7 +332,7 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
         request.sourceRoot && existsSync(request.sourceRoot)
             ? realpathSync(request.sourceRoot)
             : request.sourceRoot;
-    if (usesDefaultPlatform(application.text, request.defaultPlatform)) {
+    if (usesDefaultPlatform(application.text, request.defaultPlatform, request.session?.parse)) {
         // In-process runners use the same runtime-service inventory as the TS node adapter,
         // but do not assemble its host. Direct Wasm and linear validate imports when lowering.
         const inProcess = ['reference', 'linear', 'js', 'wasm'].includes(request.target);
@@ -359,8 +359,11 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
             prepared.linkStart,
         );
     }
-    const { packageRoot, contract, config, configured, linkSource } =
-        readLocalPlatformApplication(application);
+    const { packageRoot, contract, config, configured, linkSource } = readLocalPlatformApplication(
+        application,
+        undefined,
+        request.session?.parse,
+    );
     const profile = profileForTarget(request.target);
     // Adapter availability is decided here, before any target probing or tool invocation.
     const adapter = selectPlatformAdapter(configured, config, profile, request.adapterId);
@@ -421,6 +424,7 @@ const platformFiles: PlatformFiles = {
 export function readLocalPlatformApplication(
     application: SourceUnit,
     host: PlatformFiles = platformFiles,
+    parse: Parse = parseSource,
 ) {
     const read = (path: string, what: string): string => {
         try {
@@ -429,7 +433,7 @@ export function readLocalPlatformApplication(
             throw failure('package-path', `Cannot read platform ${what} ${path}`, application);
         }
     };
-    const app = headerItems(application).find((h) => h.type === 'app-header');
+    const app = headerItems(application, parse).find((h) => h.type === 'app-header');
     if (!app)
         throw failure('application-header', 'Application has no platform header', application);
     if (!app.path.startsWith('./') && !app.path.startsWith('../'))
@@ -459,7 +463,7 @@ export function readLocalPlatformApplication(
         const link = configured.link
             ? read(join(packageRoot, configured.link.source), 'link source')
             : '';
-        return { link, ...linkApplication(application, configured, app.alias.text, link) };
+        return { link, ...linkApplication(application, configured, app.alias.text, link, parse) };
     };
     return { packageRoot, contract, config, configured, linkSource };
 }

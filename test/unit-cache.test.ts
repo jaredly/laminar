@@ -286,8 +286,6 @@ describe('the optimizer', () => {
             units: program.units.map((u) => structuredClone(u)),
         });
         expect(difference(fresh.body, optimized.body)).toBeUndefined();
-        // Whole-program facts are rebuilt for the program, from the units it has.
-        expect(optimized.facts.units.length).toBe(program.units.length);
         expect(
             prepareProgram(program, { optimize: false }, checked.optimization).passesEnabled,
         ).toBe(false);

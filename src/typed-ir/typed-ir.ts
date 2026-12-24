@@ -19,6 +19,7 @@ import {
 import type { RecordOp } from '../frontend/ast.ts';
 import type { Span } from '../diagnostics.ts';
 import type { ConstantEntry } from '../constants.ts';
+import { constructorDefinition, constructorPrefix } from '../definition-names.ts';
 
 export type ValueId = string;
 export type EncodedNumber = number | { number: 'NaN' | 'Infinity' | '-Infinity' | '-0' };
@@ -463,7 +464,7 @@ export function specializeScheme(
 /** The tags of the constructors that make the nominal type `name`, in declared order. */
 export const constructorsOfType = (imports: Schemes, name: string): string[] => {
     if (isSource(imports)) return imports.constructors(name);
-    const prefix = `constructor/${name}/`;
+    const prefix = constructorPrefix(name);
     return (imports as readonly IRScheme[]).flatMap((i) =>
         i.definition.startsWith(prefix) ? [i.definition.slice(prefix.length)] : [],
     );
@@ -477,7 +478,7 @@ export function nominalCase(
     type: SemanticType & { tag: 'con' },
     tag: string,
 ): SemanticType[] | undefined {
-    const scheme = findScheme(imports, `constructor/${type.name}/${tag}`)?.type;
+    const scheme = findScheme(imports, constructorDefinition(type.name, tag))?.type;
     if (scheme?.tag !== 'fn' || scheme.result.tag !== 'plain' || scheme.result.value.tag !== 'con')
         return undefined;
     const filled = new Map(

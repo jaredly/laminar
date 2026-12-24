@@ -1,0 +1,109 @@
+import type { Expr } from '@/src/backend/imperative/code.ts';
+import type { Completion } from '@/src/backend/lens-forward.ts';
+import { forwardedErrorCleanup } from '@/src/optimized-ir/errors.ts';
+import type { UnwindStep } from '@/src/typed-ir/typed-ir.ts';
+import type { Statement } from '../syntax.ts';
+import { goText } from './code.ts';
+import { converted } from './conversions.ts';
+import { unsupported } from './layouts.ts';
+import { print } from './print.ts';
+import { flushParameters, nothing, ref, type FunctionState } from './state.ts';
+
+/**
+ * Leave for the handler with `error`, of the union `from`, after what `before` and the
+ * unwind list do. This is a path of its own: nothing it does to storage or to the
+ * pending lenses is seen by the code that follows.
+ */
+export function leave(
+    f: FunctionState,
+    error: Expr,
+    from: string,
+    steps: readonly UnwindStep[],
+    output: Statement[],
+    before?: Completion,
+    uncaught = false,
+): void {
+    const saved = f.storage.snapshot(),
+        pendingLenses = f.lensMaps.snapshot();
+    const way: Statement[] = [],
+        exit: Statement[] = [];
+    output.push(way, exit);
+    before?.(way);
+    unwind(f, steps, way);
+    if (uncaught) report(f, error, from, exit);
+    else passOn(f, error, from, way, exit);
+    f.storage.reset(saved);
+    f.lensMaps.restore(pendingLenses);
+}
+
+function unwind(f: FunctionState, steps: readonly UnwindStep[], way: Statement[]): void {
+    const { loans, held } = f;
+    for (const step of steps) {
+        if (step.kind === 'release') {
+            loans.get(step.loan)?.finish(way);
+            loans.delete(step.loan);
+        } else if (step.kind === 'end') {
+            (held.get(step.slot.place) ?? unsupported('Missing owned lens')).finish(way);
+            held.delete(step.slot.place);
+        } else if (step.kind === 'drop-place') {
+            if (f.places.has(step.slot.place)) f.storage.put(ref(f, step.slot), nothing(f.low));
+        } else if (step.kind === 'discard') f.lenses.get(step.value)?.finish(way);
+    }
+}
+
+/**
+ * Nothing in the program can catch this: report the value after the unwind and stop the
+ * process. `os.Exit` works from a dispatch wrapper too, where a plain `return` would only end
+ * the wrapper.
+ */
+function report({ low }: FunctionState, error: Expr, from: string, exit: Statement[]): void {
+    const { hostImports, pkg } = low.registry;
+    hostImports.add('os');
+    pkg('os');
+    pkg('fmt');
+    exit.push('fmt.Print("laminar uncaught error: ")');
+    print(low, error, from, exit);
+    exit.push('fmt.Println()', 'os.Exit(1)');
+}
+
+/** Hands `error` to the nearest handler, or to the caller where there is none. */
+function passOn(
+    f: FunctionState,
+    error: Expr,
+    from: string,
+    way: Statement[],
+    exit: Statement[],
+): void {
+    const { low, locals, handlers } = f;
+    const { go, zero } = low.code;
+    const handler = handlers[handlers.length - 1];
+    if (!handler) {
+        flushParameters(f, way);
+        const thrown =
+            f.abi.error ?? unsupported('A function that cannot throw has an error to pass on');
+        exit.push(go`return ${zero(f.abi.result)}, ${converted(low, error, from, thrown)}, true`);
+        return;
+    }
+    const forwarded = forwardedErrorCleanup(
+        handler.forwarding,
+        low.layouts.layout(from).fields.map((field) => field.name),
+    );
+    if (forwarded) {
+        // Compose source -> caught -> residual -> outer before allocating a
+        // caught value. The original payload and ownership move directly.
+        handlers.pop();
+        leave(f, error, from, forwarded, way);
+        handlers.push(handler);
+        return;
+    }
+    way.push(
+        locals.assign(handler.error, converted(low, error, from, handler.layout)),
+        locals.assign(handler.failed, 'true'),
+    );
+    handler.edges.push({
+        nested: way,
+        state: f.storage.snapshot(),
+        lenses: f.lensMaps.snapshot(),
+    });
+    exit.push(goText`break ${handler.label}`);
+}

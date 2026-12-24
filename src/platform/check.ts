@@ -6,7 +6,7 @@ import type { SplitOptions } from '../check-options.ts';
 import type { SourceUnit } from '../sources.ts';
 import type { Diagnostic } from '../diagnostics.ts';
 import { CompileError } from '../frontend.ts';
-import { parseSource } from '../parse.ts';
+import { parseSource, type Parse } from '../parse.ts';
 import { helpFor } from '../frontend/help.ts';
 import { isElaboration } from '../frontend/elaborated.ts';
 import type { TopItem } from '../frontend/ast.ts';
@@ -191,6 +191,7 @@ export function resolveRuntimeServices(
     runtimeTable: PlatformAdapter['runtimeServices'],
     modules: readonly string[],
     extras: readonly SourceUnit[],
+    parse: Parse = parseSource,
 ): {
     resolvedServices: Map<string, ServiceBindingInput>;
     slots: RuntimeAuthority['slots'];
@@ -219,7 +220,7 @@ export function resolveRuntimeServices(
                 }
             }
         };
-        walk(parseSource(source.text).items.flatMap((i) => (i.kind === 'valid' ? [i.value] : [])));
+        walk(parse(source.text).items.flatMap((i) => (i.kind === 'valid' ? [i.value] : [])));
     }
     const resolvedServices = new Map<string, ServiceBindingInput>();
     for (const [name, binding] of Object.entries(runtimeTable?.operations ?? {})) {

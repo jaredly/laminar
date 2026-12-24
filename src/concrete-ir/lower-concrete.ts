@@ -43,6 +43,11 @@ import type {
     ConcreteField,
 } from './concrete-ir.ts';
 import { verifyConcreteProgram } from './verify-concrete.ts';
+import { nativeDefinition } from '../definition-names.ts';
+
+const NATIVE_FST = nativeDefinition('fst');
+const NATIVE_SLICE = nativeDefinition('slice');
+const NATIVE_INDEX = nativeDefinition('[]');
 
 type Contract = {
     target: string;
@@ -126,7 +131,7 @@ export function lowerConcreteProgram(
         if (variant) return variant.result;
         if (
             g.descriptor.kind === 'native' &&
-            c.target === 'native/[]' &&
+            c.target === NATIVE_INDEX &&
             c.result.kind === 'lens'
         ) {
             const argument = c.arguments[1];
@@ -146,7 +151,7 @@ export function lowerConcreteProgram(
         }
         if (
             g.descriptor.kind === 'native' &&
-            c.target === 'native/slice' &&
+            c.target === NATIVE_SLICE &&
             c.result.kind === 'lens'
         ) {
             const argument = c.arguments[2];
@@ -161,7 +166,7 @@ export function lowerConcreteProgram(
                 ]),
             };
         }
-        if (g.descriptor.kind !== 'native' || c.target !== 'native/fst' || c.result.kind !== 'lens')
+        if (g.descriptor.kind !== 'native' || c.target !== NATIVE_FST || c.result.kind !== 'lens')
             return undefined;
         const argument = c.arguments[0]!;
         if (argument.kind !== 'lens') return undefined;
@@ -235,7 +240,7 @@ export function lowerConcreteProgram(
         if (v.kind === 'aggregate') {
             const items = v.items.map(layout);
             return table.record(
-                ['aggregate', items],
+                { kind: 'aggregate', items },
                 'record',
                 items.map((id, i) => ({ name: `item${i}`, kind: 'value', layout: id })),
             );
@@ -278,7 +283,7 @@ export function lowerConcreteProgram(
             { name: 'restore', kind: 'code', abi: restore },
             { name: 'context', kind: 'pointer' },
         );
-        const id = table.record(['lens', v.shape], 'record', fields);
+        const id = table.record({ kind: 'lens', shape: v.shape }, 'record', fields);
         shapeLayouts.set(v.shape, id);
         return id;
     };
@@ -368,7 +373,7 @@ export function lowerConcreteProgram(
         const captures = g.descriptor.kind === 'closure' ? g.descriptor.captures : [];
         const environment = table.record(
             // Environments are keyed by capture layouts, like callable storage.
-            ['environment', captures.map(layout)],
+            { kind: 'environment', captures: captures.map(layout) },
             'record',
             captures.map((v, i) => ({ name: `capture${i}`, kind: 'value', layout: layout(v) })),
         );
@@ -403,7 +408,7 @@ export function lowerConcreteProgram(
         const prior = typeLayouts.get(g.key);
         if (prior) return prior;
         const abis = sortedContracts(g).map((c) => contractAbi(g, c));
-        const physical = table.record(['callable', abis], 'record', [
+        const physical = table.record({ kind: 'callable', abis }, 'record', [
             { name: 'environment', kind: 'pointer' },
             { name: 'dispose', kind: 'code', abi: table.abi([], unitLayout) },
             ...abis.map((abi, n) => ({ name: `invoke${n}`, kind: 'code' as const, abi })),

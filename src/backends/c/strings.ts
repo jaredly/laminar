@@ -28,12 +28,14 @@ export type RuntimeFunction = TranslationUnit['functions'][number] & {
     uses: readonly string[];
 };
 
-/** Runtime support emitted only when a program reaches a string layout. */
-export function stringRuntime(): {
+export type StringRuntime = {
     /** Type definitions the rest of the runtime is written against. */
     types: string[];
     functions: RuntimeFunction[];
-} {
+};
+
+/** Runtime support emitted only when a program reaches a string layout. */
+export function stringRuntime(): StringRuntime {
     const functions: RuntimeFunction[] = [
         {
             name: 'string_new',

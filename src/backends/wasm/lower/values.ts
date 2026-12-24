@@ -1,0 +1,386 @@
+import { layoutReportingDescriptor, reportingName } from '@/src/reporting.ts';
+import { constructorArity, layoutTypeName } from '@/src/concrete-ir/layout-definitions.ts';
+import { call, func, get, i32, iff, ins, set, type Instruction as I } from '../syntax.ts';
+import { add, drop, load, op, ret, store } from '../runtime.ts';
+import { Builder, blockLoop, each } from './builder.ts';
+import {
+    children,
+    element,
+    layout,
+    lensLayout,
+    scalarRead,
+    scalarType,
+    table,
+    tag,
+    text,
+    unsupported,
+    variantLayout,
+    type WasmLowering,
+} from './module.ts';
+
+/** Put a string on the output, one character per call. */
+function emitText(b: Builder, value: string): void {
+    for (const c of value) b.emit(call('putchar', i32(c.codePointAt(0)!)));
+}
+
+/** A function of one boxed value that prints it, or the layout's opaque text. */
+export function printer(low: WasmLowering, id: string): string {
+    const existing = low.printerNames.get(id);
+    if (existing) return existing;
+    const name = `print${low.printerNames.size}`;
+    low.printerNames.set(id, name);
+    const fn = func(name, 1, []),
+        b = new Builder(fn),
+        p = get('p0');
+    low.module.functions.push(fn);
+    const opaque = layoutReportingDescriptor(layout(low, id), low.descriptors);
+    if (opaque) emitText(b, JSON.stringify(opaque.opaque));
+    else printKind(low, b, id, p);
+    return name;
+}
+
+function printKind(low: WasmLowering, b: Builder, id: string, p: I): void {
+    const l = layout(low, id);
+    if (l.kind === 'unit') emitText(b, 'null');
+    else if (l.kind === 'bool')
+        b.emit(
+            iff(
+                load(p),
+                b.into(() => emitText(b, 'true')),
+                b.into(() => emitText(b, 'false')),
+            ),
+        );
+    else if (l.kind === 'i64' || l.kind === 'f64')
+        b.emit(call(l.kind === 'i64' ? 'print_int' : 'print_number', scalarRead(low, id, p)));
+    else if (['u8', 'u32', 'u64'].includes(l.kind))
+        b.emit(
+            call(
+                'print_word',
+                l.kind === 'u64' ? scalarRead(low, id, p) : op('i64.extend_i32_u', load(p)),
+                i32(l.kind === 'u8' ? 8 : l.kind === 'u32' ? 32 : 64),
+            ),
+        );
+    else if (l.kind === 'char') b.emit(call('print_char', load(p)));
+    else if (l.kind === 'string') b.emit(call('print_string', load(p), load(p, 4)));
+    else if (l.kind === 'record') printRecord(low, b, id, p);
+    else if (l.kind === 'union') printUnion(low, b, id, p);
+    else if (l.kind === 'vector') {
+        emitText(b, '[');
+        each(b, load(p, 4), (k) => {
+            b.emit(iff(k, [call('putchar', i32(44))]));
+            b.emit(
+                call(printer(low, element(low, id)), load(add(load(p), op('i32.mul', k, i32(4))))),
+            );
+        });
+        emitText(b, ']');
+    } else unsupported(`Printing ${l.kind}`);
+}
+
+function printRecord(low: WasmLowering, b: Builder, id: string, p: I): void {
+    if (low.program.callables.some((c) => c.layout === id)) {
+        emitText(b, low.options.singleValue ? '{"$":"function"}' : '"<function>"');
+        return;
+    }
+    emitText(b, '[');
+    children(low, id).forEach((child, n) => {
+        if (n) emitText(b, ',');
+        b.emit(call(printer(low, child), load(p, n * 4)));
+    });
+    emitText(b, ']');
+}
+
+function printUnion(low: WasmLowering, b: Builder, id: string, p: I): void {
+    const l = layout(low, id);
+    const isList =
+        l.fields
+            .map((f) => f.name)
+            .sort()
+            .join(',') === 'cons,nil';
+    if (isList) printList(low, b, id, p);
+    else {
+        for (const f of l.fields) {
+            const v = variantLayout(low, id, f.name);
+            const side = b.into(() => {
+                emitText(
+                    b,
+                    `{"kind":"variant","name":${JSON.stringify(reportingName(f.name))},"items":[`,
+                );
+                const arity =
+                    constructorArity(
+                        low.program.semantic.program.imports,
+                        layoutTypeName(l),
+                        f.name,
+                    ) ?? (layout(low, v).kind === 'unit' ? 0 : 1);
+                if (arity === 1) b.emit(call(printer(low, v), load(p, 4)));
+                else if (arity > 1)
+                    children(low, v).forEach((c, n) => {
+                        if (n) emitText(b, ',');
+                        b.emit(call(printer(low, c), load(load(p, 4), n * 4)));
+                    });
+                emitText(b, ']}');
+            });
+            b.emit(iff(op('i32.eq', load(p), i32(tag(low, f.name))), [...side, ins('return')]));
+        }
+        b.trap(5);
+    }
+}
+
+/** A list is printed by a loop, never a recursive call, so its length is not bounded by the stack. */
+function printList(low: WasmLowering, b: Builder, id: string, p: I): void {
+    const node = b.local(),
+        first = b.local();
+    b.emit(set(node, p));
+    b.emit(set(first, i32(1)));
+    emitText(b, '[');
+    const c = children(low, variantLayout(low, id, 'cons'));
+    const loopBody = b.into(() => {
+        b.emit(ins('br_if', [op('i32.eq', load(get(node)), i32(tag(low, 'nil')))], 'end'));
+        b.emit(iff(op('i32.eqz', get(first)), [call('putchar', i32(44))]));
+        b.emit(set(first, i32(0)));
+        b.emit(call(printer(low, c[0]), load(load(get(node), 4))));
+        b.emit(set(node, load(load(get(node), 4), 4)));
+        b.emit(ins('br', [], 'again'));
+    });
+    blockLoop(b, 'end', 'again', loopBody);
+    emitText(b, ']');
+}
+
+/** A function that copies one boxed value, so the copy owns its own storage. */
+export function clone(low: WasmLowering, id: string): string {
+    const old = low.cloneNames.get(id);
+    if (old) return old;
+    const name = `copy${low.cloneNames.size}`;
+    low.cloneNames.set(id, name);
+    const fn = func(name, 1),
+        b = new Builder(fn),
+        p = get('p0'),
+        l = layout(low, id);
+    low.module.functions.push(fn);
+    if (l.kind === 'record' && !low.program.callables.some((c) => c.layout === id))
+        b.emit(b.words(children(low, id).map((c, n) => call(clone(low, c), load(p, n * 4)))));
+    else if (l.kind === 'union') {
+        for (const f of l.fields) {
+            const side = b.into(() => {
+                const v = b.save(
+                    call(
+                        'make_union',
+                        load(p),
+                        call(clone(low, variantLayout(low, id, f.name)), load(p, 4)),
+                    ),
+                );
+                b.emit(ret(v));
+            });
+            b.emit(iff(op('i32.eq', load(p), i32(tag(low, f.name))), side));
+        }
+        b.trap(5);
+    } else if (l.kind === 'vector') {
+        const length = b.save(load(p, 4)),
+            data = b.save(call('allocate', op('i32.mul', length, i32(4))));
+        each(b, length, (k) =>
+            b.emit(
+                store(
+                    add(data, op('i32.mul', k, i32(4))),
+                    call(
+                        clone(low, element(low, id)),
+                        load(add(load(p), op('i32.mul', k, i32(4)))),
+                    ),
+                ),
+            ),
+        );
+        b.emit(b.words([data, length]));
+    } else b.emit(p); // Scalars and immutable strings are shared; environments are immutable capture snapshots.
+    return name;
+}
+
+/** A function that tests two boxed values of one layout for equal contents. */
+export function equality(low: WasmLowering, id: string): string {
+    const old = low.equalityNames.get(id);
+    if (old) return old;
+    const name = `equal${low.equalityNames.size}`;
+    low.equalityNames.set(id, name);
+    const fn = func(name, 2),
+        b = new Builder(fn),
+        p = get('p0'),
+        q = get('p1'),
+        l = layout(low, id);
+    low.module.functions.push(fn);
+    let result: I = i32(1);
+    if (l.kind === 'record')
+        result = children(low, id).reduce(
+            (a, c, n) => op('i32.and', a, call(equality(low, c), load(p, n * 4), load(q, n * 4))),
+            result,
+        );
+    else if (l.kind === 'union') {
+        b.emit(iff(op('i32.ne', load(p), load(q)), [ret(i32(0))]));
+        for (const f of l.fields)
+            b.emit(
+                iff(op('i32.eq', load(p), i32(tag(low, f.name))), [
+                    ret(
+                        call(equality(low, variantLayout(low, id, f.name)), load(p, 4), load(q, 4)),
+                    ),
+                ]),
+            );
+        b.trap(5);
+        return name;
+    } else if (l.kind === 'vector') {
+        b.emit(iff(op('i32.ne', load(p, 4), load(q, 4)), [ret(i32(0))]));
+        each(b, load(p, 4), (k) =>
+            b.emit(
+                iff(
+                    op(
+                        'i32.eqz',
+                        call(
+                            equality(low, element(low, id)),
+                            load(add(load(p), op('i32.mul', k, i32(4)))),
+                            load(add(load(q), op('i32.mul', k, i32(4)))),
+                        ),
+                    ),
+                    [ret(i32(0))],
+                ),
+            ),
+        );
+    } else if (l.kind === 'string')
+        result = call('string_equal', load(p), load(p, 4), load(q), load(q, 4));
+    else if (l.kind !== 'unit')
+        result = op(`${scalarType(low, id)}.eq`, scalarRead(low, id, p), scalarRead(low, id, q));
+    b.emit(result);
+    return name;
+}
+
+/** A function that returns the text of a value for string interpolation. */
+export function display(low: WasmLowering, id: string, nested = false): string {
+    const key = `${id}:${nested}`,
+        old = low.displayNames.get(key);
+    if (old) return old;
+    const fn = func(`display${low.displayNames.size}`, 1),
+        b = new Builder(fn),
+        l = layout(low, id),
+        p = get('p0');
+    low.displayNames.set(key, fn.name);
+    low.module.functions.push(fn);
+    let result: I;
+    if (l.kind === 'unit') result = text(low, b, '()');
+    else if (l.kind === 'string') result = nested ? call('quote_string', load(p), load(p, 4)) : p;
+    else if (l.kind === 'record') {
+        result = text(low, b, '(');
+        children(low, id).forEach((child, n) => {
+            if (n) result = b.save(call('string_concat', result, text(low, b, ', ')));
+            result = b.save(
+                call('string_concat', result, call(display(low, child, true), load(p, n * 4))),
+            );
+        });
+        result = call('string_concat', result, text(low, b, ')'));
+    } else if (l.kind === 'bool') {
+        const out = b.local();
+        const yes = b.into(() => b.emit(set(out, text(low, b, 'true')))),
+            no = b.into(() => b.emit(set(out, text(low, b, 'false'))));
+        b.emit(iff(load(p), yes, no));
+        result = get(out);
+    } else if (l.kind === 'f64') result = call('format_number', scalarRead(low, id, p));
+    else if (l.kind === 'i64') result = call('format_int', scalarRead(low, id, p));
+    else if (l.kind === 'char') result = call('format_char', load(p));
+    else if (['u8', 'u32', 'u64'].includes(l.kind))
+        result = call(
+            'format_word',
+            l.kind === 'u64' ? scalarRead(low, id, p) : op('i64.extend_i32_u', load(p)),
+        );
+    else return unsupported(`String interpolation of ${l.kind}`);
+    b.emit(result);
+    return fn.name;
+}
+
+/**
+ * The head layout when `id` is the prelude `nil | cons(head, tail)` list union (a `cons`
+ * pair `[head, tail]` whose tail is the same layout), otherwise undefined.
+ */
+function consList(low: WasmLowering, id: string): string | undefined {
+    const l = layout(low, id);
+    if (l.kind !== 'union' || l.fields.length !== 2) return undefined;
+    const cons = l.fields.find((f) => f.name === 'cons');
+    if (!cons || !l.fields.some((f) => f.name === 'nil')) return undefined;
+    const pairId = 'layout' in cons ? cons.layout : undefined;
+    const pair = pairId ? layout(low, pairId) : undefined;
+    if (!pairId || !pair || pair.kind !== 'record' || pair.fields.length !== 2) return undefined;
+    const [head, tail] = children(low, pairId);
+    return tail === id ? head : undefined;
+}
+
+/** A function that releases one boxed value, and the storage it owns, when it is dropped. */
+export function disposer(low: WasmLowering, id: string): string {
+    const old = low.disposeNames.get(id);
+    if (old) return old;
+    const name = `dispose${low.disposeNames.size}`;
+    low.disposeNames.set(id, name);
+    const fn = func(name, 1),
+        b = new Builder(fn),
+        l = layout(low, id),
+        p = get('p0');
+    low.module.functions.push(fn);
+    if (lensLayout(low, id)) b.finish(p);
+    else if (l.kind === 'record') disposeRecord(low, b, id, p);
+    else if (consList(low, id)) disposeList(low, b, p, consList(low, id)!);
+    else if (l.kind === 'union')
+        for (const f of l.fields)
+            b.emit(
+                iff(op('i32.eq', load(p), i32(tag(low, f.name))), [
+                    drop(
+                        call(
+                            'drop_value',
+                            load(p, 4),
+                            i32(table(low, disposer(low, variantLayout(low, id, f.name)))),
+                        ),
+                    ),
+                ]),
+            );
+    else if (l.kind === 'vector')
+        each(b, load(p, 4), (k) =>
+            b.emit(
+                drop(
+                    call(
+                        'drop_value',
+                        load(add(load(p), op('i32.mul', k, i32(4)))),
+                        i32(table(low, disposer(low, element(low, id)))),
+                    ),
+                ),
+            ),
+        );
+    b.emit(i32(0));
+    return name;
+}
+
+function disposeRecord(low: WasmLowering, b: Builder, id: string, p: I): void {
+    const l = layout(low, id);
+    const callable = low.program.callables.find((c) => c.layout === id);
+    if (callable) {
+        const env = l.fields.findIndex((f) => f.name === 'environment'),
+            dispose = l.fields.findIndex((f) => f.name === 'dispose');
+        b.emit(
+            iff(load(p, dispose * 4), [
+                drop(ins('call_indirect', [load(p, env * 4), load(p, dispose * 4)], 1)),
+            ]),
+        );
+    } else
+        children(low, id).forEach((c, n) =>
+            b.emit(drop(call('drop_value', load(p, n * 4), i32(table(low, disposer(low, c)))))),
+        );
+}
+
+/**
+ * A `nil | cons(head, List)` chain is disposed by a loop: recursing through the tail would bound
+ * a list's length by the Wasm call stack.
+ */
+function disposeList(low: WasmLowering, b: Builder, p: I, head: string): void {
+    const node = b.local();
+    b.emit(set(node, p));
+    const body = b.into(() => {
+        b.emit(ins('br_if', [op('i32.ne', load(get(node)), i32(tag(low, 'cons')))], 'disposeEnd'));
+        b.emit(
+            drop(
+                call('drop_value', load(load(get(node), 4)), i32(table(low, disposer(low, head)))),
+            ),
+        );
+        b.emit(set(node, load(load(get(node), 4), 4)));
+        b.emit(ins('br', [], 'disposeLoop'));
+    });
+    blockLoop(b, 'disposeEnd', 'disposeLoop', body);
+}
