@@ -59,6 +59,7 @@ import { isHostService } from '../host-services.ts';
 import { runtimeErrors } from '../runtime-errors.ts';
 import type { VerifiedUnits } from './verified-units.ts';
 import { VerifiedMemo, verifierRuns } from '../verified-memo.ts';
+import { verifyIR } from '../verification.ts';
 import {
     nativeDefinition,
     isNative,
@@ -169,7 +170,8 @@ export function verifyTypedProgram(
     if (plain && typedMemo.has(program)) return;
     verifierRuns.typed++;
     checkTypedProgram(program, options);
-    typedMemo.remember(program);
+    // Without the assertions nothing asks again, and finding out whether it is frozen walks it all.
+    if (plain || verifyIR) typedMemo.remember(program);
 }
 
 function checkTypedProgram(
