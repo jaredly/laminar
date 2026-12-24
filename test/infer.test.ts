@@ -59,17 +59,18 @@ describe('unification', () => {
         const c = s.fresh();
         expect(() => s.unify(c, fn([plain(c)], plain(c)), 9)).toThrow(TypeDiagnostic);
     });
-    it('freshens only quantified variables', () => {
+    it('quantifies every free variable of the type, and freshens each instance', () => {
         const s = new Solver(),
             a = s.fresh(),
             b = s.fresh();
-        const scheme = s.generalize(tuple(a, b), [{ quantified: [], body: b }]);
-        expect(scheme.quantified).toHaveLength(1);
+        const scheme = s.generalize(tuple(a, b));
+        expect(scheme.quantified).toHaveLength(2);
         const one = s.instantiate(scheme),
             two = s.instantiate(scheme);
         s.unify(one, tuple(con('Float'), con('Bool')), 0);
         s.unify(two, tuple(con('String'), con('Bool')), 0);
-        expect(printType(s.resolve(b))).toBe('Bool');
+        expect(s.resolve(a).tag).toBe('meta');
+        expect(s.resolve(b).tag).toBe('meta');
     });
 });
 
@@ -465,9 +466,7 @@ describe('checked compilation', () => {
         expect(() => checkSource('other :: (mut a) => mut a\nfn id(mut x) x')).toThrow(
             CompileError,
         );
-        // Production accepts a signature with no definition after it, so this one case reads the
-        // orphan check that the deleted file path applied. It is found by preparing the file.
-        expect(prepareFile(parse('other :: Float')).orphan).toBeDefined();
+        expect(() => checkSource('other :: Float')).toThrow(CompileError);
         const checker = new Checker();
         expect(() =>
             checker.define(expression('fn bad(mut x) x(x)') as Linear & { type: 'fn' }),

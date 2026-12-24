@@ -44,7 +44,7 @@ import type { CheckOptions, GraphOptions } from './check-options.ts';
 import type { CompileSession } from './cache-types.ts';
 import { createFilesystemModuleHost } from './module-filesystem.ts';
 import type { ModuleHost } from './modules.ts';
-import { parseSource } from './parse.ts';
+import { parseSource, type Parse } from './parse.ts';
 import { generatedSourceFiles, writeGeneratedSources } from './platform-generated.ts';
 import { profileForTarget } from './platform-target.ts';
 import { loadPlatformConfig, selectPlatformAdapter } from './platform/manifest.ts';
@@ -56,9 +56,9 @@ import { stableHash } from './stable-hash.ts';
 import { schemaEncodingVersion, schemaTransportVersion } from './schema-shapes.ts';
 
 /** True when the source selects a platform with an `app` header; syntax errors are not this. */
-export function isPlatformApplication(text: string): boolean {
+export function isPlatformApplication(text: string, parse: Parse = parseSource): boolean {
     try {
-        return parseSource(text).items.some(
+        return parse(text).items.some(
             (item) => item.kind === 'valid' && item.value.type === 'app-header',
         );
     } catch {
@@ -332,7 +332,7 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
         request.sourceRoot && existsSync(request.sourceRoot)
             ? realpathSync(request.sourceRoot)
             : request.sourceRoot;
-    if (usesDefaultPlatform(application.text, request.defaultPlatform)) {
+    if (usesDefaultPlatform(application.text, request.defaultPlatform, request.session?.parse)) {
         // In-process runners use the same runtime-service inventory as the TS node adapter,
         // but do not assemble its host. Direct Wasm and linear validate imports when lowering.
         const inProcess = ['reference', 'linear', 'js', 'wasm'].includes(request.target);
@@ -359,39 +359,15 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
             prepared.linkStart,
         );
     }
-    const app = headerItems(application).find((h) => h.type === 'app-header');
-    if (!app)
-        throw failure('application-header', 'Application has no platform header', application);
-    if (!app.path.startsWith('./') && !app.path.startsWith('../'))
-        throw failure(
-            'package-path',
-            'Only local platform paths and laminar:default are supported',
-            application,
-        );
-    const lexicalRoot = resolve(dirname(application.path), app.path);
-    if (!existsSync(lexicalRoot))
-        throw failure('package-path', `Platform directory ${app.path} does not exist`, application);
-    const packageRoot = realpathSync(lexicalRoot);
-    const contractPath = join(packageRoot, 'platform.lm');
-    const configPath = join(packageRoot, 'platform.json');
-    const contract: SourceUnit = {
-        id: contractPath,
-        path: contractPath,
-        text: readText(contractPath, 'contract', application),
-    };
-    const config: SourceUnit = {
-        id: configPath,
-        path: configPath,
-        text: readText(configPath, 'manifest', application),
-    };
-    const configured = loadPlatformConfig(config);
+    const { packageRoot, contract, config, configured, linkSource } = readLocalPlatformApplication(
+        application,
+        undefined,
+        request.session?.parse,
+    );
     const profile = profileForTarget(request.target);
     // Adapter availability is decided here, before any target probing or tool invocation.
     const adapter = selectPlatformAdapter(configured, config, profile, request.adapterId);
-    const link = configured.link
-        ? readText(join(packageRoot, configured.link.source), 'link source', application)
-        : '';
-    const { root, linkStart } = linkApplication(application, configured, app.alias.text, link);
+    const { link, root, linkStart } = linkSource();
     const target = request.resolveTarget?.(profile) ?? resolveProfileTarget(profile);
     const prepared = preparePlatformProject({
         root,
@@ -431,6 +407,65 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
         undefined,
         linkStart,
     );
+}
+
+/** Filesystem-facing inputs shared by the CLI and editor platform check. */
+export type PlatformFiles = {
+    exists(path: string): boolean;
+    realpath(path: string): string;
+    read(path: string): string;
+};
+const platformFiles: PlatformFiles = {
+    exists: existsSync,
+    realpath: realpathSync,
+    read: (path) => readFileSync(path, 'utf8'),
+};
+
+export function readLocalPlatformApplication(
+    application: SourceUnit,
+    host: PlatformFiles = platformFiles,
+    parse: Parse = parseSource,
+) {
+    const read = (path: string, what: string): string => {
+        try {
+            return host.read(path);
+        } catch {
+            throw failure('package-path', `Cannot read platform ${what} ${path}`, application);
+        }
+    };
+    const app = headerItems(application, parse).find((h) => h.type === 'app-header');
+    if (!app)
+        throw failure('application-header', 'Application has no platform header', application);
+    if (!app.path.startsWith('./') && !app.path.startsWith('../'))
+        throw failure(
+            'package-path',
+            'Only local platform paths and laminar:default are supported',
+            application,
+        );
+    const lexicalRoot = resolve(dirname(application.path), app.path);
+    if (!host.exists(lexicalRoot))
+        throw failure('package-path', `Platform directory ${app.path} does not exist`, application);
+    const packageRoot = host.realpath(lexicalRoot);
+    const contractPath = join(packageRoot, 'platform.lm');
+    const configPath = join(packageRoot, 'platform.json');
+    const contract: SourceUnit = {
+        id: contractPath,
+        path: contractPath,
+        text: read(contractPath, 'contract'),
+    };
+    const config: SourceUnit = {
+        id: configPath,
+        path: configPath,
+        text: read(configPath, 'manifest'),
+    };
+    const configured = loadPlatformConfig(config);
+    const linkSource = () => {
+        const link = configured.link
+            ? read(join(packageRoot, configured.link.source), 'link source')
+            : '';
+        return { link, ...linkApplication(application, configured, app.alias.text, link, parse) };
+    };
+    return { packageRoot, contract, config, configured, linkSource };
 }
 
 function resolveProfileTarget(profile: BoundaryProfile): TargetConfig {

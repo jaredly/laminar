@@ -1,8 +1,3 @@
-import { analyzeCheckedErrors } from './errors.ts';
-import { useIndex } from './native.ts';
-import { analyzeViews } from './focus.ts';
-import { analyzeStorage } from './permissions.ts';
-import { analyzeBlock } from './provenance.ts';
 import {
     nestedBlocks,
     type TypedProgram,
@@ -10,7 +5,6 @@ import {
     type IRUnit,
     type Instruction,
 } from '../typed-ir/typed-ir.ts';
-import type { ProgramIndex } from './optimized-ir.ts';
 
 /** Semantic order, including cleanup/handler bodies; functions are separate roots.
  * Captures, arm setup/restoration, loans and unwind edges live in the full node index. */
@@ -55,65 +49,42 @@ export function graphNodes(value: object): object[] {
  * Freeze everything reachable from `value` that is not frozen yet, not looking inside what is:
  * a frozen object here is a unit the optimizer made, which was frozen whole.
  */
-export function freezeFresh(value: object): void {
+export function freezeFresh<T>(value: T): T {
     const visit = (node: unknown): void => {
         if (!node || typeof node !== 'object' || Object.isFrozen(node)) return;
         Object.freeze(node);
         for (const child of Object.values(node)) visit(child);
     };
     visit(value);
+    return value;
 }
 
-export function indexProgram(body: TypedProgram): ProgramIndex {
-    const blocks: IRBlock[] = [];
-    const instructions: ProgramIndex['instructions'][number][] = [];
-    // Include empty blocks as well as blocks with instructions.
-    const block = (b: IRBlock) => {
-        blocks.push(b);
-        for (const instruction of b.instructions) {
-            nestedBlocks(instruction).forEach(block);
+/**
+ * A mutable copy of plain data, in one walk, keeping which objects are the same one. It rejects
+ * what `graphNodes` rejects, where `structuredClone` would silently drop a custom prototype.
+ */
+export function clonePlain<T>(value: T): T {
+    const copies = new Map<object, object>();
+    const copy = (node: unknown): unknown => {
+        if (typeof node === 'function' || typeof node === 'symbol')
+            throw new Error('Optimized IR requires plain DTO objects and arrays');
+        if (!node || typeof node !== 'object') return node;
+        const known = copies.get(node);
+        if (known) return known;
+        if (Array.isArray(node)) {
+            const items: unknown[] = new Array(node.length);
+            copies.set(node, items);
+            for (let i = 0; i < node.length; i++) items[i] = copy(node[i]);
+            return items;
         }
+        const prototype = Object.getPrototypeOf(node);
+        if (prototype !== Object.prototype && prototype !== null)
+            throw new Error('Optimized IR requires plain DTO objects and arrays');
+        const fields: Record<string, unknown> = {};
+        copies.set(node, fields);
+        for (const key of Object.keys(node))
+            fields[key] = copy((node as Record<string, unknown>)[key]);
+        return fields;
     };
-    for (const unit of body.units) {
-        analyzeBlock(unit.entry, (f) => instructions.push(f));
-        unit.functions.forEach((fn) =>
-            analyzeBlock(
-                fn.body,
-                (f) => instructions.push(f),
-                new Set([
-                    ...fn.parameters.flatMap((p) => (p.lensPlace ? [p.lensPlace] : [])),
-                    ...fn.captures.filter((c) => c.lens).map((c) => c.place),
-                ]),
-            ),
-        );
-        block(unit.entry);
-        unit.functions.forEach((fn) => block(fn.body));
-    }
-    const views = analyzeViews(body);
-    const described = instructions.map((f) => ({ ...f, ...views.instructions.get(f.instruction) }));
-    return {
-        body,
-        checked: analyzeCheckedErrors(body, described),
-        uses: body.units
-            .flatMap((u) => [u.entry, ...u.functions.map((f) => f.body)])
-            .map((root) => {
-                const { computational, cleanup } = useIndex(root);
-                return {
-                    root,
-                    values: [...new Set([...computational.keys(), ...cleanup.keys()])]
-                        .sort()
-                        .map((value) => ({
-                            value,
-                            computational: computational.get(value) ?? 0,
-                            cleanup: cleanup.get(value) ?? 0,
-                        })),
-                };
-            }),
-        completions: views.summaries,
-        storage: analyzeStorage(body, instructions),
-        nodes: graphNodes(body),
-        units: [...body.units],
-        blocks,
-        instructions: described,
-    };
+    return copy(value) as T;
 }

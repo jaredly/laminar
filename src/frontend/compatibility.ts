@@ -1,6 +1,6 @@
 // Asking the checker whether a definition may stand where a signature is required, without
 // checking any source: the question a platform asks of the application that implements it.
-import { Inferencer } from './infer.ts';
+import { Group, Inferencer } from './infer.ts';
 import type { TypeDefinitions } from './infer.ts';
 import { TypeDiagnostic, type Mismatch, type Scheme } from './types.ts';
 
@@ -39,13 +39,14 @@ export function isCompatible(
     options: CompatibilityOptions = {},
 ): Compatibility {
     const inferencer = new Inferencer(
-        new Map([
-            ['actual', actual],
-            ['required', required],
-        ]),
-        new Map(),
+        new Group({
+            values: new Map([
+                ['actual', actual],
+                ['required', required],
+            ]),
+            types: options.types,
+        }),
         undefined,
-        options.types,
         { allowEntryThrows: options.allowEntryThrows },
     );
     try {

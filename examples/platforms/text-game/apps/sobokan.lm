@@ -1,0 +1,156 @@
+// sobokan on the text-game platform: a tiny Sokoban-style puzzle.
+// Event-driven (`fps = 0`): every key is one move, and the run ends when both
+// boxes rest on their goals (or when `q` quits). Push boxes with the arrow
+// keys or w/a/s/d; `r` restarts the level.
+//
+// The level is a 7x7 room:
+//
+//     #######
+//     #     #
+//     # $ $ #
+//     #  #  #
+//     # . . #
+//     #  @  #
+//     #######
+//
+// A solution in 15 moves: a a w w w w d s s w w d d s s
+app { pf: platform "../" }
+
+type Direction := [Up, Down, Left, Right]
+
+type State := {
+    player: (Int, Int),
+    boxes: List((Int, Int)),
+    moves: Int,
+    won: Bool,
+    quit: Bool,
+}
+
+fps :: U32
+const fps = 0
+
+fn width(): Int { 7 }
+fn height(): Int { 7 }
+
+// The room's walls: the border plus the pillar in the middle.
+fn isWall(spot: (Int, Int)): Bool {
+    let (x, y) = spot
+    x == 0 || x == width() - 1 || y == 0 || y == height() - 1 || spot == (3, 3)
+}
+
+// The two goals the boxes must reach.
+fn isGoal(spot: (Int, Int)): Bool {
+    spot == (2, 4) || spot == (4, 4)
+}
+
+fn contains(boxes: List((Int, Int)), spot: (Int, Int)): Bool {
+    match boxes {
+        [] -> false
+        [box, ...rest] -> if box == spot then true else contains(rest, spot)
+    }
+}
+
+// Move the box at `from` to `to`, leaving the rest of the list alone.
+fn moveBox(boxes: List((Int, Int)), from: (Int, Int), to: (Int, Int)): List((Int, Int)) {
+    match boxes {
+        [] -> []
+        [box, ...rest] -> if box == from then [to, ...rest] else [box, ...moveBox(rest, from, to)]
+    }
+}
+
+fn solved(boxes: List((Int, Int))): Bool {
+    match boxes {
+        [] -> true
+        [box, ...rest] -> isGoal(box) && solved(rest)
+    }
+}
+
+fn advance(spot: (Int, Int), dir: Direction): (Int, Int) {
+    let (x, y) = spot
+    match dir {
+        Direction.Up -> (x, y - 1)
+        Direction.Down -> (x, y + 1)
+        Direction.Left -> (x - 1, y)
+        Direction.Right -> (x + 1, y)
+    }
+}
+
+// Attempt one move. The player stays put against a wall, or against a box that
+// cannot be pushed (wall or another box behind it); otherwise the box slides one
+// cell and the player takes its place. A move that changes anything counts.
+fn tryMove(state: State, dir: Direction): State {
+    let dest = advance(state.player, dir)
+    if isWall(dest) then state else {
+        if contains(state.boxes, dest) then {
+            let beyond = advance(dest, dir)
+            if isWall(beyond) || contains(state.boxes, beyond) then state else {
+                let boxes = moveBox(state.boxes, dest, beyond)
+                let moved = State.{...state, player = dest, boxes = boxes, moves = state.moves + 1}
+                if solved(boxes) then State.{...moved, won = true} else moved
+            }
+        } else {
+            State.{...state, player = dest, moves = state.moves + 1}
+        }
+    }
+}
+
+fn onKey(state: State, key: String): State {
+    if key == "r" {
+        init()
+    } else if state.won || state.quit {
+        state
+    } else if key == "q" {
+        State.{...state, quit = true}
+    } else {
+        match key {
+            "w" -> tryMove(state, Direction.Up)
+            "ArrowUp" -> tryMove(state, Direction.Up)
+            "s" -> tryMove(state, Direction.Down)
+            "ArrowDown" -> tryMove(state, Direction.Down)
+            "a" -> tryMove(state, Direction.Left)
+            "ArrowLeft" -> tryMove(state, Direction.Left)
+            "d" -> tryMove(state, Direction.Right)
+            "ArrowRight" -> tryMove(state, Direction.Right)
+            _ -> state
+        }
+    }
+}
+
+fn cell(x: Int, y: Int, state: State): String {
+    let spot = (x, y)
+    if isWall(spot) {
+        "#"
+    } else if contains(state.boxes, spot) {
+        if isGoal(spot) then "*" else "$"
+    } else if spot == state.player {
+        if isGoal(spot) then "+" else "@"
+    } else if isGoal(spot) {
+        "."
+    } else {
+        " "
+    }
+}
+
+fn rowText(x: Int, y: Int, state: State): String {
+    if x >= width() then "" else "${cell(x, y, state)}${rowText(x + 1, y, state)}"
+}
+
+fn rowsText(y: Int, state: State): String {
+    if y >= height() then "" else "${rowText(0, y, state)}\n${rowsText(y + 1, state)}"
+}
+
+fn display(state: State): String {
+    if state.won {
+        "solved in ${state.moves} moves! (q to quit)\n${rowsText(0, state)}"
+    } else {
+        "sobokan: ${state.moves} moves   (arrows/wasd to move, r to restart, q to quit)\n${rowsText(0, state)}"
+    }
+}
+
+fn init(): State {
+    State.{player: (3, 5), boxes: [(2, 2), (4, 2)], moves: 0, won: false, quit: false}
+}
+
+fn step(state: State): State { state }
+
+fn done(state: State): Bool { state.won || state.quit }

@@ -89,6 +89,7 @@ export const syntax: SyntaxDescription = {
         { rule: 'ImplItem', bindings: { name: 'type' } },
         { rule: 'EffectTerm', bindings: { name: 'type' } },
         { rule: 'TypePart', bindings: { name: 'type' } },
+        { rule: 'NominalTypeSegment', bindings: { name: 'type' } },
         { rule: 'NeedsItem', bindings: { name: 'type', first: 'type', second: 'type' } },
         { rule: 'ImportItem', bindings: { alias: 'type' } },
         { rule: 'FileItem', when: 'const', bindings: { name: 'identifier' } },
@@ -197,6 +198,7 @@ export const syntax: SyntaxDescription = {
             null,
         ],
         PatPart: [null, 'wrapper_arguments', 'wrapper_arguments', null, 'pattern_arguments'],
+        NominalTypeSegment: ['type_identifier'],
         TypePart: [
             'effect_set',
             'effect_set',
@@ -292,6 +294,7 @@ export const syntax: SyntaxDescription = {
             'block',
             'match_expression',
             'match_expression',
+            'match_expression',
         ],
         LensOp: ['subscript', null, null, null],
         Linear: [
@@ -314,6 +317,7 @@ export const syntax: SyntaxDescription = {
             'tuple_expression',
             null,
             'string',
+            'match_expression',
             'match_expression',
             'match_expression',
             'try_expression',
@@ -696,7 +700,8 @@ export const syntax: SyntaxDescription = {
             list('', lit('.'), wrapper('{', b('one', 'PatField'))),
             list('', wrapper('(', list(',', many('args', 'Pat')))),
         ],
-        PathPart: [list('', lit('.'), b('name', /^[A-Z]/))],
+        PathPart: [list('', lit('.'), b('name', 'NominalTypeSegment'))],
+        NominalTypeSegment: [b('name', /^[A-Z]/)],
         TypePart: [
             list('', lit('!'), b('name', 'id')),
             list('', lit('!'), wrapper('[', null)),
@@ -981,6 +986,7 @@ export const syntax: SyntaxDescription = {
                 b('value', 'Term'),
                 wrapper('{', list(';', many('cases', 'LensCase'))),
             ),
+            list(' ', lit('match'), b('value', 'Term'), b('prefix', 'LensPrefixedMatch')),
         ],
         LensOp: [
             list('', wrapper('[', b('index', 'Term'))),
@@ -1020,6 +1026,7 @@ export const syntax: SyntaxDescription = {
                 b('value', 'Term'),
                 wrapper('{', list(';', many('cases', 'LinearCase'))),
             ),
+            list(' ', lit('match'), b('value', 'Term'), b('prefix', 'LinearPrefixedMatch')),
             list(' ', lit('try'), b('body', 'Linear'), lit('catch'), b('cases', 'CatchArms')),
             list(' ', lit('throw'), rest('value', 'Linear', false)),
             wrapper('[', null),
@@ -1191,6 +1198,46 @@ export const syntax: SyntaxDescription = {
                 list(':', b('pat', 'Pat'), wrapper('(', list(',', many('args', 'Type')))),
                 list('', lit('='), b('needs', 'Needs'), lit('>')),
                 rest('body', 'Type', false),
+            ),
+        ],
+        LinearPrefixedMatch: [
+            list(
+                '',
+                b('name', 'NominalTypeSegment'),
+                lit('.'),
+                wrapper('{', list('\n', many('cases', 'LinearCase'))),
+            ),
+            list(
+                '',
+                b('name', 'NominalTypeSegment'),
+                lit('.'),
+                wrapper('{', list(';', many('cases', 'LinearCase'))),
+            ),
+            list(
+                '',
+                b('name', 'NominalTypeSegment'),
+                lit('.'),
+                rest('tail', 'LinearPrefixedMatch', false),
+            ),
+        ],
+        LensPrefixedMatch: [
+            list(
+                '',
+                b('name', 'NominalTypeSegment'),
+                lit('.'),
+                wrapper('{', list('\n', many('cases', 'LensCase'))),
+            ),
+            list(
+                '',
+                b('name', 'NominalTypeSegment'),
+                lit('.'),
+                wrapper('{', list(';', many('cases', 'LensCase'))),
+            ),
+            list(
+                '',
+                b('name', 'NominalTypeSegment'),
+                lit('.'),
+                rest('tail', 'LensPrefixedMatch', false),
             ),
         ],
         LinearCase: [

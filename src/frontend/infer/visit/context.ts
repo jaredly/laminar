@@ -135,6 +135,8 @@ export interface InferVisitContext extends InferContext {
 
     /** The binding `name` names in `env`. */
     lookup(env: Env, name: string, loc: number, near?: readonly string[]): Binding;
+    /** Refuse a dot call of `owner.member`, which is not in scope. */
+    unknownMember(owner: string, member: string, loc: number): never;
     /** The place a field lens or field access names. */
     fieldPlace(n: (Linear | Lens) & { type: 'field' }, env: Env): Binding;
     /** Note that `node` uses `b`, as a value or as a lens. */

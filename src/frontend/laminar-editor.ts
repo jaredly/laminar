@@ -34,6 +34,8 @@ export const laminarConflicts: readonly (readonly string[])[] = [
     ['Lens_constructor_expression', 'Linear_constructor_expression'],
     ['Lens_tuple_expression', 'Linear_tuple_expression'],
     ['Lens_match_expression', 'Linear_match_expression'],
+    // Inside a prefixed match, the same ambiguity recurs at each segment before the arm block.
+    ['LensPrefixedMatch__colon_tight', 'LinearPrefixedMatch__colon_tight'],
     ['Lens_let_statement', 'Linear_let_statement'],
     // `A` starts a constructor call, a dotted name or a wrapper in a lens, and stands alone in both.
     [

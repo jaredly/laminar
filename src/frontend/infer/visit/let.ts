@@ -76,7 +76,7 @@ export function letBody(
     isLens: boolean,
     expected?: Hint,
 ): Ty | View {
-    const sub = new Map(env);
+    const sub = env.child();
     const p: Pat =
         n.pat.type === 'drop' && n.value.type === 'fn' && n.value.name
             ? { type: 'id', text: n.value.name, loc: n.value.loc }
@@ -103,6 +103,7 @@ export function letBody(
             path: [...b.path],
             parent: b.permit?.id,
         });
+        ctx.ownership.assertLocal(b.root);
         b.root.borrows.add(borrow);
         ctx.ownership.transition('borrow-open', b, before);
         const aliased = {
@@ -232,6 +233,7 @@ function computedAlias(
             id: loan.id,
             at: n,
         };
+        ctx.ownership.assertLocal(target.root);
         target.root.borrows.add(borrow);
         return [{ target, borrow }];
     });

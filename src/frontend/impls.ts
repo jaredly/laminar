@@ -1261,8 +1261,14 @@ function replaceIds<T>(value: T, placeholders: ReadonlyMap<string, string>): T {
  * resolved in the scope it is declared in. Its parameters hide any type of their names.
  */
 export function resolveDecl(declared: TypeDecl, full: string, types: Scope['types']): TypeDecl {
-    const visible = new Map(types);
-    for (const param of declared.args ?? []) visible.delete(param.text);
+    // A copy only when a parameter hides a name: the scope is read, never written, and copying it
+    // for every declaration makes a file of types quadratic.
+    let visible: Scope['types'] = types;
+    if (declared.args?.length) {
+        const hiding = new Map(types);
+        for (const param of declared.args) hiding.delete(param.text);
+        visible = hiding;
+    }
     const name = { ...declared.name, text: full };
     return declared.type === 'nominal'
         ? { ...declared, name, backing: resolveType(declared.backing, visible) }
@@ -1349,9 +1355,17 @@ export function resolveItem<Item extends Linear>(
 ): Item {
     const { types } = scope;
     /** A reference to the value `name`, in place of `node`. */
-    const reference = (name: string, node: { loc: Loc; end?: Loc }): Linear => {
+    const reference = (
+        name: string,
+        node: { loc: Loc; end?: Loc; sourceName?: Id['sourceName'] },
+    ): Linear => {
         const at = { loc: node.loc, ...(node.end === undefined ? {} : { end: node.end }) };
-        const id: Linear = { type: 'id', text: name, ...at };
+        const id: Linear = {
+            type: 'id',
+            text: name,
+            ...at,
+            ...(node.sourceName && { sourceName: node.sourceName }),
+        };
         if (!constants.names.has(name)) return id;
         constants.used?.(name, at);
         return { type: 'apply', fn: id, args: [], constant: name, ...at };
@@ -1501,6 +1515,7 @@ export function resolveItem<Item extends Linear>(
                 return {
                     ...n,
                     value: term(n.value, visible),
+                    ...(n.matchType ? { matchType: resolveId(n.matchType, types) } : {}),
                     cases: n.cases.map((c) => linearArm(c, visible)),
                 };
         }
@@ -1594,6 +1609,7 @@ export function resolveItem<Item extends Linear>(
                 return {
                     ...n,
                     value: term(n.value, visible),
+                    ...(n.matchType ? { matchType: resolveId(n.matchType, types) } : {}),
                     cases: n.cases.map((c) => lensArm(c, visible)),
                 };
         }

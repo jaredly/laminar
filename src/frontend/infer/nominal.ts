@@ -3,7 +3,7 @@ import { coversPatterns, coveredConstructors } from '../../pattern-coverage.ts';
 import { sourceDomain, sourcePattern } from '../../lowering/pattern-coverage.ts';
 import { caseHints, known as knownHint, payloadMatcher, type Hint } from '../hints.ts';
 import { isBuiltinTypeName } from '../type-names.ts';
-import { comparableUnions } from '../constraints.ts';
+import type { Capabilities, DeclaredTypes } from '../capabilities.ts';
 import { stronglyConnected, typeNames } from '../dependencies.ts';
 import { constructorKey, typeOf, tagOf, decodeDeclarationIdentity } from '../identity.ts';
 import { isLinear } from '../linear.ts';
@@ -15,6 +15,7 @@ import {
     TypeDiagnostic,
     NOWHERE,
     con,
+    endingAt,
     printType,
     fn,
     plain,
@@ -36,6 +37,7 @@ import type {
     TypeHeader,
 } from './context.ts';
 import { listed } from './context.ts';
+import type { ImportTable } from './imports.ts';
 
 /** The tags that mean a case of a builtin type where nothing says what they are. */
 const preludeDefaults: Record<string, string> = Object.assign(Object.create(null), {
@@ -59,7 +61,6 @@ export interface NominalHost {
     valueType(node: object): Ty | undefined;
     /** The fields that construction at `node` filled from their defaults. */
     recordDefaults(node: Term): readonly { name: string; value: LiteralValue }[];
-    /** A fresh checker over `typeDefinitions` and `constructors`, for one field default. */
     /** The type each node was checked at, which may be a lens or a read. */
     nodeType(node: object): FlowTy | undefined;
     /** Run `check` once every type is known. */
@@ -70,10 +71,8 @@ export interface NominalHost {
     fitKind(value: Ty, expected: Ty | undefined): Ty;
     /** Do `work`, and if two types turn out to differ, say why they had to match. */
     matching<T>(why: (mismatch: Mismatch) => Reason | undefined, work: () => T): T;
-    defaultChecker(
-        typeDefinitions: ReadonlyMap<string, TypeDefinition | TypeHeader>,
-        constructors: Map<string, Scheme>,
-    ): DefaultChecker;
+    /** A fresh checker over these types and constructors, for one field default. */
+    defaultChecker(declared: DeclaredTypes, capabilities: Capabilities): DefaultChecker;
 }
 
 /**
@@ -90,8 +89,8 @@ export class NominalResolver implements TypeScope {
     typeDefinitions: ReadonlyMap<string, TypeDefinition | TypeHeader>;
     /** The finished definitions, for what reads whole types. */
     readonly declared: TypeDefinitions;
-    /** Every constructor of every nominal type, by its type and tag. */
-    readonly constructors: Map<string, Scheme>;
+    /** Every constructor of every nominal type declared so far, by its type and tag. */
+    readonly constructors: ImportTable;
     /**
      * The constructor each node that builds or matches a nominal type has turned out to use.
      * A node that is a case of a structural union is there too, with none.
@@ -103,16 +102,18 @@ export class NominalResolver implements TypeScope {
      */
     readonly recordNominal = new WeakMap<object, string>();
     /**
-     * The type whose cases each bare pattern means, going by the other arms of its match:
+     * The type a match prefix names, or the type a bare pattern means based on sibling arms:
      * the one a qualified arm names, or the prelude's for a `Some` or `None`.
      */
-    readonly patternHints = new WeakMap<object, { type: string; tag?: string }>();
+    readonly patternHints = new WeakMap<object, { type: string; tag?: string; prefix?: Id }>();
     constructor(
         private readonly context: InferContext,
         private readonly host: NominalHost,
         private readonly annotationsOf: () => AnnotationResolver,
         typeDefinitions: TypeDefinitions,
-        constructors: Map<string, Scheme>,
+        constructors: ImportTable,
+        /** What is known of the types in scope before any that are being declared. */
+        private readonly capabilities: () => Capabilities,
         /** Where each type was declared, by `type X`. */
         private readonly declarations: Map<string, Spot>,
     ) {
@@ -137,6 +138,8 @@ export class NominalResolver implements TypeScope {
     typeDeclarations(nodes: readonly TypeDecl[]): {
         definitions: Map<string, TypeDefinition>;
         constructors: Map<string, Scheme>;
+        /** Of these types and of every other in scope. */
+        capabilities: Capabilities;
     } {
         const previous = this.typeDefinitions;
         const reserved = new Map(previous);
@@ -259,12 +262,21 @@ export class NominalResolver implements TypeScope {
                 const name = node.name.text;
                 definitions.set(name, this.nominalDefinition(node, params, backing, constructors));
             }
+            let whole: Required<DeclaredTypes> | undefined;
+            /** Every type and constructor in scope, with those of the group. */
+            const everything = () =>
+                (whole ??= {
+                    types: new Map<string, TypeDefinition | TypeHeader>([
+                        ...reserved,
+                        ...definitions,
+                    ]),
+                    constructors: new Map([...this.constructors.published, ...constructors]),
+                });
+            const capabilities = this.capabilities().extended(
+                { types: definitions, constructors },
+                everything,
+            );
             // Defaults are checked once, with every type and constructor of the group known.
-            const checkedTypes = new Map<string, TypeDefinition | TypeHeader>([
-                ...reserved,
-                ...definitions,
-            ]);
-            const checkedConstructors = new Map([...this.constructors, ...constructors]);
             for (const { node, backing, defaults } of nominals) {
                 if (!defaults.length) continue;
                 const definition = definitions.get(node.name.text);
@@ -279,7 +291,7 @@ export class NominalResolver implements TypeScope {
                     if (
                         fieldType &&
                         isLinear(fieldType, (name) => {
-                            const found = checkedTypes.get(name);
+                            const found = everything().types.get(name);
                             return found !== undefined && found.kind !== 'alias' && !!found.linear;
                         })
                     )
@@ -305,35 +317,21 @@ export class NominalResolver implements TypeScope {
                         field.name,
                         field.value,
                         field.type,
-                        checkedTypes,
-                        checkedConstructors,
+                        everything(),
+                        capabilities,
                     );
                 }
                 definition.defaults = checked;
             }
-            const summaries = comparableUnions(
-                [...this.constructors, ...constructors].map(([name, s]) => ({
-                    definition: `constructor/${name}`,
-                    type: s.body,
-                })),
-                this.abstractCapabilities,
-                [
-                    ...this.nominalIdentities,
-                    ...[...definitions].map(([name, definition]) => ({
-                        name,
-                        ...definition,
-                    })),
-                ],
-            );
             for (const { node } of nominals)
-                if (node.deriveEq && summaries.get(node.name.text)?.equalityImpossible)
+                if (node.deriveEq && capabilities.get(node.name.text)?.equalityImpossible)
                     this.context.error(
                         'impossible-derive',
                         node.deriveEq.loc,
                         'Cannot derive eq: the backing contains functions or opaque data without derived equality',
                     );
-            this.refuseLinearResults(constructors);
-            return { definitions, constructors };
+            this.refuseLinearResults(capabilities);
+            return { definitions, constructors, capabilities };
         } finally {
             this.typeDefinitions = previous;
             this.annotations.inferOmitted = true;
@@ -354,36 +352,6 @@ export class NominalResolver implements TypeScope {
         } finally {
             this.annotations.resolvingAlias = previous;
         }
-    }
-
-    get nominalIdentities() {
-        return [...this.typeDefinitions].flatMap(([name, definition]) =>
-            definition.kind !== 'alias' ? [{ name, ...definition }] : [],
-        );
-    }
-
-    /** Abstract imports supply the same structural facts as their hidden constructors. */
-    get abstractCapabilities() {
-        return new Map(
-            [...this.typeDefinitions].flatMap(([name, definition]) =>
-                definition.kind === 'abstract'
-                    ? [
-                          [
-                              name,
-                              {
-                                  impossible: definition.capabilities.impossible,
-                                  required: new Set(definition.capabilities.required),
-                                  equalityImpossible:
-                                      definition.capabilities.equalityImpossible ?? true,
-                                  equalityRequired:
-                                      definition.capabilities.equalityRequired &&
-                                      new Set(definition.capabilities.equalityRequired),
-                              },
-                          ] as const,
-                      ]
-                    : [],
-            ),
-        );
     }
 
     /** Check what a declaration says of itself, before anything it refers to is read. */
@@ -504,10 +472,10 @@ export class NominalResolver implements TypeScope {
         name: string,
         value: Linear,
         field: Type,
-        typeDefinitions: ReadonlyMap<string, TypeDefinition | TypeHeader>,
-        constructors: Map<string, Scheme>,
+        declared: DeclaredTypes,
+        capabilities: Capabilities,
     ): LiteralValue {
-        const checker = this.host.defaultChecker(typeDefinitions, constructors);
+        const checker = this.host.defaultChecker(declared, capabilities);
         try {
             checker.infer({
                 type: 'fn',
@@ -624,7 +592,7 @@ export class NominalResolver implements TypeScope {
     ): NominalDefinition {
         const name = node.name.text;
         // Reading the backing type takes fresh effect variables that say what these do.
-        const held = this.solver.generalize(backing, []);
+        const held = this.solver.generalize(backing);
         const definition: NominalDefinition = {
             kind: 'nominal',
             ...(held.effects ? { effects: held.effects } : {}),
@@ -643,7 +611,7 @@ export class NominalResolver implements TypeScope {
         const declare = (tag: string, args: Ty[]) =>
             constructors.set(
                 constructorKey(name, tag),
-                this.solver.generalize(fn(args.map(reads), result), []),
+                this.solver.generalize(fn(args.map(reads), result)),
             );
         if (found.tag !== 'union') {
             definition.wraps = true;
@@ -728,18 +696,11 @@ export class NominalResolver implements TypeScope {
      * Check what the written types of a declaration require, which nothing else will. A type
      * parameter is checked where a value of it is made.
      */
-    private refuseLinearResults(declared: Map<string, Scheme>): void {
+    private refuseLinearResults(capabilities: Capabilities): void {
         this.solver.finishBounds(
             { quantified: [], body: tuple() },
             new Map(),
-            comparableUnions(
-                [...this.constructors, ...declared].map(([name, s]) => ({
-                    definition: `constructor/${name}`,
-                    type: s.body,
-                })),
-                this.abstractCapabilities,
-                this.nominalIdentities,
-            ),
+            capabilities,
             this.declaredLinear,
         );
     }
@@ -780,16 +741,21 @@ export class NominalResolver implements TypeScope {
      * Without one it is a case of a structural union.
      */
     constructorFor(
-        node: { of?: Id; loc?: number },
+        node: { of?: Id; loc?: number; tagAt?: Spot; wrapper?: true },
         name: string,
         /** What is already known of the type the node builds or matches. */
         expected?: Hint,
     ): string | undefined {
         // The first to ask knows what is expected there, so what it decides stands.
         if (this.resolved.has(node)) return this.resolved.get(node);
-        const key = node.of
-            ? this.qualified(node.of, name, !!(node as { wrapper?: true }).wrapper)
-            : this.bare(node, name, expected);
+        const prefix = this.patternHints.get(node)?.prefix;
+        // List syntax always means List, even at the root of a prefixed match.
+        const key =
+            prefix && !node.wrapper && (node.of || (name !== 'nil' && name !== 'cons'))
+                ? this.prefixedCase(prefix, node, name)
+                : node.of
+                  ? this.qualified(node.of, name, !!node.wrapper)
+                  : this.bare(node, name, expected);
         this.resolved.set(node, key);
         return key;
     }
@@ -897,20 +863,65 @@ export class NominalResolver implements TypeScope {
         const definition = this.typeDefinitions.get(name);
         return definition?.kind === 'nominal' && !definition.wraps ? definition : undefined;
     }
+    /** The visible nominal union named by a match prefix, with fresh arguments for this match. */
+    matchType(prefix: Id): Ty {
+        try {
+            this.requireRepresentation(prefix.text, prefix.loc);
+            const definition = this.nominalUnion(prefix.text);
+            if (definition)
+                return con(prefix.text, ...definition.params.map(() => this.solver.fresh()));
+            if (this.typeDefinitions.has(prefix.text) || isBuiltinTypeName(prefix.text))
+                return this.context.error(
+                    'not-nominal',
+                    prefix.loc,
+                    `A match prefix must name a type declared over a union with \`:=\`, found ${prefix.text}`,
+                );
+            return this.context.error(
+                'unknown-type',
+                prefix.loc,
+                `Unknown type ${prefix.text}${this.context.meant(prefix.text, this.typeDefinitions.keys())}`,
+            );
+        } catch (e) {
+            throw endingAt(e, prefix);
+        }
+    }
+    /** The cases of the `:=` type `type` in the order they were declared, if it is one. */
     casesOf(type: string): string[] {
-        return [...this.constructors.keys()].filter((k) => typeOf(k) === type).map(tagOf);
+        const definition = this.typeDefinitions.get(type);
+        return definition?.kind === 'nominal'
+            ? definition.cases.filter((tag) => this.constructors.has(constructorKey(type, tag)))
+            : [];
+    }
+    /** A root case constrained by the explicit prefix, which was already resolved and checked. */
+    private prefixedCase(prefix: Id, node: { loc?: number; tagAt?: Spot }, name: string): string {
+        const key = constructorKey(prefix.text, name);
+        if (this.constructors.has(key)) return key;
+        const loc = node.loc ?? NOWHERE;
+        const at = node.tagAt ?? { loc, end: loc + name.length };
+        try {
+            return this.missingCase(prefix.text, name, at.loc, undefined, prefix);
+        } catch (e) {
+            throw endingAt(e, at);
+        }
     }
     /** `byDefault` is the tag whose prelude default is why `type` was expected. */
-    private missingCase(type: string, name: string, loc: number, byDefault?: string): never {
+    private missingCase(
+        type: string,
+        name: string,
+        loc: number,
+        byDefault?: string,
+        prefix?: Id,
+    ): never {
         const tags = this.casesOf(type);
         return this.context.error(
             'unknown-constructor',
             loc,
-            `${type} has no case ${name}; it has ${tags.join(', ')}${this.context.meant(name, tags)}${
+            `${type} has no case ${name}; it has ${tags.length ? tags.join(', ') : 'no cases'}${this.context.meant(name, tags)}${
                 byDefault
                     ? `. The bare \`${byDefault}\` of another arm makes this a match on an \`${type}\`; a signature can say it is something else`
                     : ''
             }`,
+            this.context.labelled(prefix, 'the match type is named here'),
         );
     }
     /**
@@ -918,33 +929,47 @@ export class NominalResolver implements TypeScope {
      * the bare patterns at the same position mean its cases. Each position is judged apart
      * from the others.
      */
-    hintPatterns(patterns: (Pat | undefined)[]): void {
+    hintPatterns(patterns: (Pat | undefined)[], prefix?: Id): void {
         let at = patterns.map((p) => (p?.type === 'lens' || p?.type === 'others' ? p.inner : p));
         const constructors = at.flatMap((p) => (p?.type === 'constructor' ? [p] : []));
-        let named: (Pat & { type: 'constructor' }) | undefined;
-        for (const p of constructors) {
-            if (!p.of) continue;
-            if (named && named.of!.text !== p.of.text)
-                this.context.error(
-                    'conflicting-qualified',
-                    p.of.loc,
-                    `This pattern names ${p.of.text}, but another arm of the match names ${
-                        named.of!.text
-                    } for the same value`,
-                    { at: named.of!, label: `${named.of!.text} is named here` },
-                );
-            named = p;
+        let named = prefix;
+        for (const { of } of constructors) {
+            if (!of) continue;
+            if (named && named.text !== of.text) {
+                const other = prefix
+                    ? `the match prefix names ${prefix.text}`
+                    : `another arm of the match names ${named.text} for the same value`;
+                try {
+                    this.context.error(
+                        'conflicting-qualified',
+                        of.loc,
+                        `This pattern names ${of.text}, but ${other}`,
+                        {
+                            at: named,
+                            label: prefix
+                                ? 'the match type is named here'
+                                : `${named.text} is named here`,
+                        },
+                    );
+                } catch (e) {
+                    throw prefix ? endingAt(e, of) : e;
+                }
+            }
+            named = prefix ?? of;
         }
         // A match whose only hint is a `None` arm is a match on an `Option`.
         const byDefault = constructors.find((p) => preludeDefaults[p.name] !== undefined)?.name;
         const hint = named
-            ? { type: named.of!.text }
+            ? { type: named.text, prefix }
             : byDefault !== undefined && this.casesOf(preludeDefaults[byDefault]!).length
               ? { type: preludeDefaults[byDefault]!, tag: byDefault }
               : undefined;
         if (hint)
             for (const p of at)
-                if ((p?.type === 'constructor' && !p.of) || p?.type === 'record')
+                if (
+                    (p?.type === 'constructor' && (prefix || !p.of)) ||
+                    (p?.type === 'record' && !prefix)
+                )
                     this.patternHints.set(p, hint);
         at = at.map((p) => this.wrappedPattern(p));
         const cases = at.flatMap((p) => (p?.type === 'constructor' ? [p] : []));
@@ -1006,7 +1031,8 @@ export class NominalResolver implements TypeScope {
         expected: Hint,
     ): (index: number, earlier: readonly Ty[]) => Hint {
         const key = this.constructorFor(node, name, expected);
-        if (key) return payloadMatcher(this.solver, this.constructors.get(key)!, expected).at;
+        if (key)
+            return payloadMatcher(this.solver, this.constructors.get(key)!.scheme, expected).at;
         const items = caseHints(this.solver, expected, name);
         return (index) => items?.[index];
     }
@@ -1038,13 +1064,13 @@ export class NominalResolver implements TypeScope {
                     loc,
                     `Unknown constructor ${name}${this.context.meant(
                         name,
-                        this.solver.declaredConstructors,
+                        this.solver.declaredConstructors(),
                     )}`,
                 );
             this.solver.unify(result, this.solver.cases([{ name, args }], rest, loc), loc);
             return false;
         }
-        const instance = this.host.instantiate(key, this.constructors.get(key)!, node, true);
+        const instance = this.host.instantiate(key, this.constructors.get(key)!.scheme, node, true);
         const made = this.solver.prune(instance);
         const used = fn(
             args.map((a, i) => {

@@ -35,6 +35,7 @@ import {
 } from '@/src/typed-ir/typed-ir.ts';
 import type { SemanticType, SemanticFlow } from '@/src/frontend/elaborated.ts';
 import type { OptimizedProgram } from '@/src/optimized-ir/optimized-ir.ts';
+import { nativeDefinition } from '@/src/definition-names.ts';
 
 /**
  * A recognized reader. `valueParameter` is the parameter index of the borrowed value container
@@ -77,9 +78,9 @@ export type VectorAccessAnalysis = {
     transparentAcquire(value: ValueId): boolean;
 };
 
-const NATIVE_ARRAY = 'native/array';
-const NATIVE_INDEX = 'native/[]';
-const NATIVE_LT = 'native/<';
+const NATIVE_ARRAY = nativeDefinition('array');
+const NATIVE_INDEX = nativeDefinition('[]');
+const NATIVE_LT = nativeDefinition('<');
 const VECTOR = 'Vector';
 
 /** All instructions in a block, in deterministic source order, nested bodies inline. */

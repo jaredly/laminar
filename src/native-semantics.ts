@@ -1,4 +1,5 @@
 import type { Instance } from './typed-ir/typed-ir.ts';
+import { nativeName } from './definition-names.ts';
 
 /**
  * Target-independent classification of a runtime native. Backends still own numeric
@@ -378,9 +379,8 @@ const table = semantics({
 
 /** The semantics of a native definition id, or undefined for anything else. */
 export function nativeSemantics(definition: string): NativeSemantics | undefined {
-    return definition.startsWith('native/')
-        ? table.get(definition.slice('native/'.length))
-        : undefined;
+    const name = nativeName(definition);
+    return name === undefined ? undefined : table.get(name);
 }
 
 export function instanceSemantics(instance: Instance): NativeSemantics | undefined {

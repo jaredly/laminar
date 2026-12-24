@@ -69,7 +69,7 @@ exports[`version-1 host binding and artifact contract snapshots c-native 1`] = `
         "executable": false,
         "path": "build/recipe.json",
         "role": "recipe",
-        "sha256": "128b1c938ded257b55de2ef5a0780821eecefc27bab87fb653b4f7bc563bfcbe",
+        "sha256": "6e9aa585234e3145628de57cbe88b5081d9fd95f84c922aed923748c6330d888",
       },
       {
         "executable": false,
@@ -173,7 +173,7 @@ exports[`version-1 host binding and artifact contract snapshots c-native 1`] = `
         "executable": false,
         "path": "build/recipe.json",
         "role": "recipe",
-        "sha256": "128b1c938ded257b55de2ef5a0780821eecefc27bab87fb653b4f7bc563bfcbe",
+        "sha256": "6e9aa585234e3145628de57cbe88b5081d9fd95f84c922aed923748c6330d888",
       },
       {
         "executable": false,
@@ -479,7 +479,7 @@ lm_status app_4(lm_instance *instance, const lm_4_args *args, lm_4_outcome *out)
         "host/main.c",
       ],
     },
-    "loweringFingerprint": "sha256:316f817fadbc76687b902be4ce86963b0add45d1acc7ab90bb62fead9225cf9c",
+    "loweringFingerprint": "sha256:0cf1862d128a20097b750fdcae214be10f22ea84c45ed6135938da0418fcc7b5",
     "output": "executable",
     "profile": "c-native",
     "schemaVersion": 1,
@@ -566,7 +566,7 @@ exports[`version-1 host binding and artifact contract snapshots go-native 1`] = 
         "executable": false,
         "path": "build/recipe.json",
         "role": "recipe",
-        "sha256": "d24ca709a6a98ba147be414eff3a5d4ce0c5675a5ceb64eb0466649b1c1a2f46",
+        "sha256": "9354801949249d8ca5774fd98f201f96cf848ac8a6a028d03de89cd4aa59ebb7",
       },
       {
         "executable": false,
@@ -664,7 +664,7 @@ exports[`version-1 host binding and artifact contract snapshots go-native 1`] = 
         "executable": false,
         "path": "build/recipe.json",
         "role": "recipe",
-        "sha256": "d24ca709a6a98ba147be414eff3a5d4ce0c5675a5ceb64eb0466649b1c1a2f46",
+        "sha256": "9354801949249d8ca5774fd98f201f96cf848ac8a6a028d03de89cd4aa59ebb7",
       },
       {
         "executable": false,
@@ -1050,7 +1050,7 @@ func (i *Instance) RevealSecret(args LmRevealSecretArgs) (out LmRevealSecretOutc
       "bindings": "bindings.json",
       "module": "host",
     },
-    "loweringFingerprint": "sha256:1d86f2875f09c813184a6ed8cfd4c048c1ca0422456ec3a7416344b3dd1204c8",
+    "loweringFingerprint": "sha256:447ce73b5a83789b2f26822ffd70c74de2d0d3607c3b838aa6a0c6a860467b01",
     "module": "host/host",
     "output": "executable",
     "profile": "go-native",

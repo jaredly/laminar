@@ -41,6 +41,8 @@ duplicate logs/handoffs are not separate tasks.
 
 - [ ] [Allocation counters and cost benchmarks](plans/allocation-counters-plan.md) — Phases 1–3: count allocations, copies and releases in compiled C, use the counts in tests, then add a small cost benchmark. Supplies the measurements that the benchmark and box-reuse plans need.
 
+- [ ] [Functions across the TypeScript boundary](plans/ts-boundary-functions-plan.md) — Phases 1–4: let ordinary functions cross ABI 3 as plain typed JavaScript functions, trusting the host as for other values. Replaces the plan below for the TypeScript profiles.
+
 - [ ] [Function values across the platform boundary](plans/boundary-function-values-plan.md) — Draft stages 0–4: validate and describe callback contracts, ship scoped reusable/affine and must-call callbacks, then add explicitly retained callbacks once lifetimes are settled. Callbacks are currently rejected by the boundary.
 
 - [ ] [C green threads](plans/c-green-threads-plan.md) — Revised 2026-12-22 for platforms: a `c-native` adapter with a scheduler, implementing the task, channel and clock runtime services. Network calls need a boundary contract that lets a hosted operation park its task.
@@ -49,7 +51,7 @@ duplicate logs/handoffs are not separate tasks.
 
 - [ ] [GLSL backend](plans/glsl-backend-proposal.md) — Revised 2026-12-22: a shader's interface is a platform contract and the target is a boundary profile. Stage 0 checks whether contracts can state shader inputs.
 
-- [ ] [Language server for Zed and the web editor](plans/language-server-plan.md) — Revised 2026-12-22 for graph-first checking, modules, platforms and the existing checker worker.
+- [ ] [Language server for Zed and Vim](plans/language-server-plan.md) — Shared stdio server for diagnostics, hover and navigation. [Playground editor integration](tasks/playground-language-server.md) follows separately.
 
 - [ ] [Owned box reuse](plans/owned-box-reuse.md) — Proposed follow-up to [mutable heap boxes](done/mutable-boxes.md): a consuming match that rebuilds the same boxed variant writes into the consumed box instead of allocating another. Benchmark follow-ups are tracked separately in the [task](tasks/mutable-boxes-benchmark-followups.md). **Depends on:** [allocation counters](plans/allocation-counters-plan.md), phase 1, for its resource assertions.
 

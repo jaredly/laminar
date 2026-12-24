@@ -10,6 +10,7 @@ import {
     type Scheme,
     type Ty,
 } from './types.ts';
+import { freezeTree } from './elaborated.ts';
 import { constructorKey } from './identity.ts';
 import type { NominalDefinition } from './nominal.ts';
 import { checkConventions, checkReads, runtimeImports } from '../runtime-imports.ts';
@@ -28,7 +29,7 @@ export function nativeScheme(
         for (const name of declaredEffects) solver.effects.add(type.effects, name, NOWHERE);
     checkConventions(entry, type);
     checkReads(entry, type);
-    const scheme = solver.generalize(type, []);
+    const scheme = solver.generalize(type);
     numberEffects(scheme);
     if (entry.bound) scheme.bounds = [{ predicate: entry.bound, parameter: 0 }];
     const compares = ['==', '!=', 'assertEqual'].includes(entry.name);
@@ -38,12 +39,20 @@ export function nativeScheme(
     return scheme;
 }
 
-/** Native contracts keyed by runtime name, independent of public source spellings. */
+let builtins: ReadonlyMap<string, Scheme> | undefined;
+
+/**
+ * Native contracts keyed by runtime name, independent of public source spellings. The map is the
+ * caller's own; the schemes are frozen and shared, as they are the same for every check.
+ */
 export function builtinTypes(): Map<string, Scheme> {
-    const s = new Solver(),
-        result = new Map<string, Scheme>();
-    for (const entry of runtimeImports) result.set(entry.name, nativeScheme(entry, s));
-    return result;
+    if (!builtins) {
+        const solver = new Solver();
+        builtins = new Map(
+            runtimeImports.map((entry) => [entry.name, freezeTree(nativeScheme(entry, solver))]),
+        );
+    }
+    return new Map(builtins);
 }
 
 /**
@@ -115,7 +124,7 @@ export function preludeConstructors(): Map<string, Scheme> {
                     row && row.tag === 'record' && row.fields.find((f) => f.name === tag)?.type;
                 if (!payload || payload.tag !== 'tuple') throw new Error(`No case ${tag}`);
                 const made = fn(payload.items.map(reads), plain(con(name, element)));
-                return [constructorKey(name, tag), solver.generalize(made, [])];
+                return [constructorKey(name, tag), solver.generalize(made)];
             });
         }),
     );

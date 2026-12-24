@@ -1,5 +1,6 @@
 import type { ConcreteProgram } from '@/src/concrete-ir/concrete-ir.ts';
-import { lowerWasm, type WasmOptions } from './lower.ts';
+import { lowerWasm } from './lower.ts';
+import type { WasmOptions } from './lower/module.ts';
 import { encodeWasm } from './encode.ts';
 import type { WasmModule } from './syntax.ts';
 export { lowerWasm, encodeWasm };

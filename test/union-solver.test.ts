@@ -30,7 +30,7 @@ const setup = () => {
             undefined,
             0,
         );
-    const show = (t: Ty) => printScheme(s.generalize(t, []));
+    const show = (t: Ty) => printScheme(s.generalize(t));
     return { s, open, closed, show };
 };
 const failure = (run: () => unknown) => {
@@ -88,7 +88,7 @@ describe('union rows', () => {
     it('keeps what a remainder lacks, through schemes', () => {
         const { s, open } = setup();
         const rest = s.fresh();
-        const scheme = s.generalize(fn([plain(union(rest))], plain(open(rest, ['A']))), []);
+        const scheme = s.generalize(fn([plain(union(rest))], plain(open(rest, ['A']))));
         expect(scheme.rows).toEqual([{ parameter: 0, lacks: ['A'], kind: 'union' }]);
         expect(printScheme(scheme)).toBe('(mut [...a]) ={![]}> mut [A, ...a]');
         const instance = s.instantiate(scheme) as Ty & { tag: 'fn' };
@@ -101,7 +101,7 @@ describe('union rows', () => {
         const { s } = setup();
         const rest = s.fresh() as Ty & { tag: 'meta' };
         s.markRow(rest, 'union').add('Hidden');
-        expect(printScheme(s.generalize(fn([plain(union(rest))], plain(int)), []))).toBe(
+        expect(printScheme(s.generalize(fn([plain(union(rest))], plain(int))))).toBe(
             '(mut [...a]) ={![]}> mut Float where a lacks Hidden',
         );
     });

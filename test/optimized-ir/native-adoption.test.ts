@@ -1,3 +1,4 @@
+import { factsOf } from '@/src/optimized-ir/facts.ts';
 import { expect, test } from 'bun:test';
 import { checkSource, compileSource } from '../backend/checked-source.ts';
 import { goTarget } from '@/src/backend/target.ts';
@@ -47,7 +48,7 @@ for (const target of [goTarget('test'), cTestTarget('test')]) {
             ops.some((i) => i.op === 'global' && i.instance.definition.startsWith('native/')),
         ).toBe(false);
         expect(
-            ops.every((i) => !optimized.facts.instructions.some((f) => f.instruction === i)),
+            ops.every((i) => !factsOf(optimized).instructions.some((f) => f.instruction === i)),
         ).toBe(true);
         expect(JSON.stringify(original)).toBe(before);
         const compiled = compileSource(witnesses[0]!.source, { target });

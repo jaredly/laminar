@@ -205,9 +205,10 @@ lookup instead of all at once. Keep one import index per `Checker` that `publish
 item cache hides this cost on edits, but not on a cold check, and the cost of each miss still grows
 with the file.
 
-Plan: [Share published schemes and import them on demand](../plans/shared-published-schemes-plan.md). Its
-profile found a larger cost than those above: every elaboration carries a binding for every global in
-scope.
+Plan: [Share published schemes and import them on demand](../done/shared-published-schemes-plan.md) (done).
+Its profile found a larger cost than those above: every elaboration carried a binding for every global in
+scope. At the end of that plan, `bench:check-scaling` gave 0.23 to 0.24 ms per definition for 800 one-line
+functions, against 3.6 to 3.7 ms on the code before it, and 0.06 to 0.07 ms per type against 1.6 to 1.8 ms.
 
 ### 6. `compileSource` defeats the emit cache
 
@@ -262,7 +263,7 @@ named intermediate values. In order of value:
 4. **The C and Go contexts**, split into four or five cohesive objects (naming, layout queries,
    expression building, helper registry) so each family states what it needs.
 
-Plan for 2 to 4: [Layout facts, and breaking up the backend lowerers](../plans/architecture-review-steps-7-8.md).
+Plan for 2 to 4: [Layout facts, and breaking up the backend lowerers](../done/architecture-review-steps-7-8.md) (done).
 
 `verifyTypedProgram` is best left until last. It is long, but it is stable and self-contained.
 
@@ -283,8 +284,8 @@ The same applies, less urgently, to definition identities. About 30 places test 
 such as `native/` and `constructor/`. One module with `nativeName(id)` and `isConstructor(id)`
 would do. `importName` in `runtime-imports.ts` is already most of it.
 
-Plan: [Layout facts, and breaking up the backend lowerers](../plans/architecture-review-steps-7-8.md),
-part B.
+Plan: [Layout facts, and breaking up the backend lowerers](../done/architecture-review-steps-7-8.md),
+part B (done).
 
 ### 9. Native operations are declared in many places
 
@@ -368,9 +369,11 @@ since that is true now and easy to lose.
 | 8    | Break up `lowerWasm`, then `emitOptimizedTs`, then the C and Go contexts (7)              | complex    |
 | 9    | One record per native operation (9)                                                       | complex    |
 
-Steps 1 to 5 are done (2026-12-23): see the [Wasm error fix](../done/wasm-stale-error-in-handlers.md),
-the [plan for steps 2 to 4](../done/architecture-review-steps-2-4.md) and the
-[plan for step 5](../done/break-up-analyze-program.md).
+Steps 1 to 8 are done (2026-12-23): see the [Wasm error fix](../done/wasm-stale-error-in-handlers.md),
+the [plan for steps 2 to 4](../done/architecture-review-steps-2-4.md), the
+[plan for step 5](../done/break-up-analyze-program.md), the
+[plan for step 6](../done/shared-published-schemes-plan.md) and the
+[plan for steps 7 and 8](../done/architecture-review-steps-7-8.md).
 
 Steps 1 to 4 are independent of each other. Step 5 before 6 makes the change to environments easier
 to see.

@@ -66,6 +66,32 @@ execute('writes through the empty-list lens when nothing is found', async () => 
     await expectRun('native', update('[1, 2, 3]', 9, 20), { expected: [1, 2, 3] });
 });
 
+const updateEnum = `type Slot := [Full(Int), Empty]
+fn choose(mut ~slot) ~{
+    match ~slot Slot.{
+        Full(value) -> value
+        Empty -> {
+            lens unused <- 0
+            unused
+        }
+    }
+}
+{
+    let mut slot = Slot.Full(10)
+    choose(~slot) := 20
+    match slot {
+        Full(value) -> value
+        Empty -> 0
+    }
+}`;
+
+it('writes an enum payload through a prefixed match in the reference evaluator', async () => {
+    await expectRun('reference', updateEnum, { expected: 20 });
+});
+execute('writes an enum payload through a prefixed match natively', async () => {
+    await expectRun('native', updateEnum, { expected: 20 });
+});
+
 const goBody = (code: string, name: string) => {
     const start = code.indexOf(`func ${name}(`);
     return code.slice(start, code.indexOf('\n}\n', start));

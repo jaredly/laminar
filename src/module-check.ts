@@ -138,8 +138,8 @@ export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedPr
 
 /** Loads the graph of `root`, with nothing in it checked yet. */
 function startProgram(root: SourceUnit, split: SplitOptions): ProgramState {
-    const { check, authority, groupMemo } = split;
-    const graph = loadModuleGraph(root, { ...split.graph, ints: check.ints });
+    const { check, authority, groupMemo, parse } = split;
+    const graph = loadModuleGraph(root, { ...split.graph, ints: check.ints }, parse);
     return {
         graph,
         split,
@@ -371,8 +371,17 @@ function nameDefinitions(
     analysis: UnitAnalysis,
     report: Reporter,
 ): { elaborations: AnalysisDefinition[]; analysis: UnitAnalysis } {
-    const named = (definition: AnalysisDefinition) =>
-        nameDefinition(definition, report, program.graph.sources, program.keyer);
+    // Everything a name depends on is fixed for this analysis: its reporter, the sources and the
+    // keyer. So a definition that several tests share is named once, and the copy is shared.
+    const shown = new WeakMap<AnalysisDefinition, AnalysisDefinition>();
+    const named = (definition: AnalysisDefinition): AnalysisDefinition => {
+        let result = shown.get(definition);
+        if (!result) {
+            result = nameDefinition(definition, report, program.graph.sources, program.keyer);
+            shown.set(definition, result);
+        }
+        return result;
+    };
     return {
         elaborations: analysis.executable.map(named),
         analysis: {

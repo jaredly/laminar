@@ -19,7 +19,7 @@ import {
     type ValueId,
 } from '../typed-ir/typed-ir.ts';
 import { alsoDropping } from '../ir-unwind.ts';
-import { verifyTypedProgram } from '../typed-ir/verify-ir.ts';
+import { verifyTypedProgram, type PositionObserver } from '../typed-ir/verify-ir.ts';
 
 type RecordUpdate = Extract<Instruction, { op: 'record' }>;
 type Field = { name: string; type: SemanticType };
@@ -47,7 +47,7 @@ export function eraseRecordForms(program: TypedProgram): TypedProgram {
     const byUse = new Map<Step[], string>();
     const byKey = new Map<string, Set<string>>();
     const key = (unit: string, place: string, path: Step[]) => JSON.stringify([unit, place, path]);
-    verifyTypedProgram(program, (unit, place, path, positions) => {
+    const observe: PositionObserver = (unit, place, path, positions) => {
         if (!named(path)) return;
         const found = JSON.stringify(positions);
         if (byUse.has(path) && byUse.get(path) !== found)
@@ -55,7 +55,8 @@ export function eraseRecordForms(program: TypedProgram): TypedProgram {
         byUse.set(path, found);
         const k = key(unit, place, path);
         byKey.set(k, (byKey.get(k) ?? new Set()).add(found));
-    });
+    };
+    verifyTypedProgram(program, { observe });
     const positionsOf = (unit: string, place: string, path: Step[]): number[] | undefined => {
         if (!named(path)) return path as number[];
         const use = byUse.get(path);

@@ -13,6 +13,7 @@ import {
     type Solver,
     type Ty,
 } from '../types.ts';
+import { nativeDefinition } from '../../definition-names.ts';
 
 /**
  * The mode a written lens type has: a bare `~A` is read-only, `mut ~A` is a writable borrow
@@ -137,7 +138,7 @@ export const calledResultMode = (borrowed: readonly Ty[], solver: Solver): Ty =>
  * part. The lens it gives may do what the vector's may, so it takes a read-only one too.
  */
 export const picksPart = (definition: string | undefined): boolean =>
-    definition === `native/${vectorImports.index}`;
+    definition === nativeDefinition(vectorImports.index);
 
 /** What says that a lens built from `views` is read-only: any part of it that is. */
 export const readOnlyPart = (views: readonly View[]): ReadOnly | null =>

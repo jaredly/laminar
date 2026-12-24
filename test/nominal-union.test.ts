@@ -7,15 +7,18 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { compileLibrary, checkSource } from './backend/checked-source.ts';
+import { CompileError, compileLibrary, checkSource } from './backend/checked-source.ts';
 import { cTestTarget } from './backend/test-target.ts';
 import { readLines } from '../parser-generator/lexer.ts';
 import { grammar } from '../src/frontend/laminar-parser.ts';
 import { isTypeDecl, type Decl, type FlatItem } from '../src/frontend/ast.ts';
 
 import { Checker } from '../src/frontend/check.ts';
+import { prepareFile } from '../src/frontend/dependencies.ts';
 import { TypeDiagnostic, printScheme } from '../src/frontend/types.ts';
 import { deriveNominalLayoutDefinitions } from '../src/concrete-ir/layout-definitions.ts';
+import { executeTypedProgram } from '../src/eval-typed.ts';
+import { checkProgram, MemoryModuleHost } from './module-check.ts';
 import { typedProgram } from './backend/typed-program.ts';
 import {
     backendAvailable,
@@ -292,6 +295,189 @@ f(Red)`),
     });
     it('stays structural where it is thrown', () => {
         expect(typeOf(`${color}fn f() { throw Red }`)).toBe('() ={[Red], ![]}> mut a');
+    });
+});
+
+describe('enum match prefixes', () => {
+    it('infers an unannotated parameter and works before the type declaration', () => {
+        const classify = `fn classify(c) {
+    match c Color.{ Red -> 1; Green -> 2; Blue -> 3 }
+}
+`;
+        expect(prepareFile(parseFile(`${classify}${color}`)).functions.get(0)?.types).toEqual([1]);
+        expect(executeTypedProgram(typedProgram(`${classify}${color}classify(Color.Green)`))).toBe(
+            2,
+        );
+    });
+
+    it('infers fresh generic arguments from the payload, its uses, and the scrutinee', () => {
+        const source = `type Choice(a) := [Some(a), None]
+fn increment(choice) {
+    match choice Choice.{ Some(n) -> n + 1; None -> 0 }
+}
+(
+    increment(Choice.Some(1)),
+    match Some("hi") Choice.{ mut Some(text) -> text; None -> "" },
+    match Choice.Some(true) Choice.{ Some(value) -> value; None -> false }
+)`;
+        expect(executeTypedProgram(typedProgram(source))).toEqual([2, 'hi', true]);
+        expect(
+            typeOf(`fn increment(option) {
+    match option Option.{ Some(n) -> n + 1; None -> 0 }
+}`),
+        ).toContain('Option(Int)');
+    });
+
+    it('constrains a wildcard or whole-value binding and preserves the remaining cases', () => {
+        expect(
+            typeOf(`${color}fn f(mut c) {
+    match c Color.{
+        _ -> 0
+    }
+}`),
+        ).toBe('(mut Color) ={![]}> mut Int');
+        expect(
+            typeOf(`${color}fn f(mut c) {
+    match c Color.{
+        mut whole -> whole
+    }
+}`),
+        ).toBe('(mut Color) ={![]}> mut Color');
+        expect(
+            typeOf(`${color}fn f(mut c) {
+    match c Color.{ Red -> Blue; ...rest -> rest }
+}`),
+        ).toBe('(mut Color) ={![]}> [Blue, Green]');
+        expect(
+            typeOf(`type Empty := []
+fn f(mut e) {
+    match e Empty.{
+        _ -> 0
+    }
+}`),
+        ).toBe('(mut Empty) ={![]}> mut Int');
+    });
+
+    it('uses the payload type for nested patterns and a fresh context for nested matches', () => {
+        const source = `type Reply := [Found(Option(String)), Missing]
+fn read(reply) {
+    match reply Reply.{
+        Found(Some(name)) -> name
+        Found(None) -> "empty"
+        Missing -> match Some("missing") { Some(name) -> name; None -> "" }
+    }
+}
+fn ordinary(reply: Reply) {
+    match reply { Found(Some(name)) -> name; Found(None) -> "empty"; Missing -> "missing" }
+}
+(read(Reply.Found(Some("found"))), read(Reply.Missing), ordinary(Reply.Found(None)))`;
+        expect(executeTypedProgram(typedProgram(source))).toEqual(['found', 'missing', 'empty']);
+    });
+
+    it('retains the owner of a borrowed match and restores the selected payload', () => {
+        const source = `type Counter := [Number(Int), Idle]
+{
+    let mut counter = Counter.Number(3)
+    match ~counter Counter.{ Number(n) -> n := n + 1; Idle -> () }
+    match counter Counter.{ Number(n) -> n; Idle -> 0 }
+}`;
+        expect(executeTypedProgram(typedProgram(source))).toBe(4);
+    });
+
+    it('resolves imported prefixes and qualifiers to the same nested type', () => {
+        const host = new MemoryModuleHost({
+            '/app/Catalog.lm': `type Catalog := []
+impl Catalog { type State(a) := [Ready(a), Waiting] }`,
+        });
+        const text = `import Catalog as C exposing [State]
+fn read(state) {
+    match state C.State.{ State.Ready(n) -> n; Waiting -> 0 }
+}
+read(C.State.Ready(7))`;
+        const entry = { id: '/app/main.lm', path: '/app/main.lm', text };
+        expect(executeTypedProgram(checkProgram(entry, { host }))).toBe(7);
+    });
+
+    it('rejects an imported opaque prefix, even when matching a wildcard', () => {
+        const host = new MemoryModuleHost({
+            '/app/Token.lm': `type opaque Token := [Secret, Hidden]
+impl Token { fn make() { Token.Secret } }`,
+        });
+        const text = `import Token as T
+match T.make() T.{
+    _ -> 0
+}`;
+        const entry = { id: '/app/main.lm', path: '/app/main.lm', text };
+        try {
+            checkProgram(entry, { host });
+        } catch (error) {
+            if (!(error instanceof CompileError)) throw error;
+            expect(error.diagnostics.map((d) => d.code)).toEqual(['opaque-representation']);
+            return;
+        }
+        throw Error('Expected the imported opaque prefix to be rejected');
+    });
+
+    it('points to a bad prefix, missing case, or incompatible scrutinee', () => {
+        const invalid = `${color}type Alias = [Red]
+type Record := {red: Bool}
+type Scalar := Int
+`;
+        for (const [prefix, diagnostic] of [
+            ['Missing', 'unknown-type'],
+            ['Alias', 'not-nominal'],
+            ['Record', 'not-nominal'],
+            ['Scalar', 'not-nominal'],
+        ]) {
+            const source = `${invalid}fn f(c) { match c ${prefix}.{
+    _ -> 0
+} }`;
+            const error = failure(source);
+            expect(error.code).toBe(diagnostic!);
+            expect(source.slice(error.loc, error.end)).toBe(prefix!);
+        }
+        for (const tag of ['Gren(0)', 'Color.Gren(0)']) {
+            const source = `${color}fn f(c) { match c Color.{ ${tag} -> 0; _ -> 1 } }`;
+            const error = failure(source);
+            expect(error.code).toBe('unknown-constructor');
+            expect(source.slice(error.loc, error.end)).toBe('Gren');
+            expect(error.related[0]?.loc).toBe(source.indexOf('Color.{'));
+        }
+        for (const scrutinee of ['other', '~other']) {
+            const source = `${color}fn f(mut other: [Red]) {
+    match ${scrutinee} Color.{
+        _ -> 0
+    }
+}`;
+            const error = failure(source);
+            expect(error.code).toBe('type-mismatch');
+            expect(source.slice(error.loc, error.end)).toBe('other');
+            expect(error.related[0]?.loc).toBe(source.indexOf('Color.{'));
+        }
+    });
+
+    it('rejects a different root qualifier regardless of arm order', () => {
+        for (const arms of [
+            'Other.Red -> 1; Color.Green -> 2',
+            'Color.Green -> 2; Other.Red -> 1',
+        ]) {
+            const source = `${color}type Other := [Red, Green]
+fn f(c) { match c Color.{ ${arms}; _ -> 0 } }`;
+            const error = failure(source);
+            expect(error.code).toBe('conflicting-qualified');
+            expect(source.slice(error.loc, error.end)).toBe('Other');
+            expect(error.related[0]?.loc).toBe(source.indexOf('Color.{'));
+        }
+    });
+
+    it('checks the named union for exhaustiveness', () => {
+        expect(
+            code(`${color}fn f(c) {
+    match c Color.{
+        Red -> 1
+    }
+}`),
+        ).toBe('non-exhaustive-match');
     });
 });
 
