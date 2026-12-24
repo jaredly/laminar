@@ -117,6 +117,9 @@ failures, including missing base revisions in shallow clones, select full valida
 | `src/systematic.test.lm`, `test/flow.test.lm` | Snapshot corpus classifications, every reference/C/Go corpus batch. |
 | `test/diagnostics/**/*.lm` or `.txt` | Diagnostic messages and diagnostic-code coverage. |
 | `examples/*.lm` | Reference examples, diagnostic mutations, and Go spawn/example checking. |
+| `lib/**/*.lm` | The module `test` blocks of the state library, the randomized walk and todo example tests, the direct Wasm walk, and the formatter check. Native and Go lanes run when `executionEnabled` selects them. |
+| `test/state/*.lm` fixtures | The randomized walk on reference and TypeScript, and its Wasm test. |
+| `examples/state/*.lm` | The todo example's exact output, the playground picker, and the formatter check. |
 | `parser-generator/self.cst` | Generator self-hosting tests. |
 | `src/frontend/laminar.cst` | Full validation; first regenerate the checked-in parser with `bun run laminar-parser`. Other grammar inputs without a narrow owner also require full validation. |
 | Algorithm workload `.lm` files, shared `laminar/io.lm`, and `probes/{integers,bitwise}.lm` | Algorithm reference assertions plus the differential, interoperability, and sanitizer gates. Unowned probes require full validation. |

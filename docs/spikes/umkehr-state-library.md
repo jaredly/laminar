@@ -378,6 +378,8 @@ written signature break the cycle would help.
 1. **Undo library.** `Seq` and `History` as modules, with handwritten `Edit` types and a todo example.
    Add the history tree and `Move`. *Done when* a random sequence of edits, undos and redos always
    returns to the expected states on every backend.
+   Done: the modules are in `lib/state/`, the guide is [state-library.md](../state-library.md), and the
+   todo example is in `examples/state/`.
 2. **`derive edit`.** *Done when* the todo example has no handwritten `apply`.
 3. **Store platform.** A `tea-ui` variant with `Change`, preview and one lent store. *Done when* a
    browser example supports undo and a drag preview.

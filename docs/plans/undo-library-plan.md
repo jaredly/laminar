@@ -1,6 +1,6 @@
 # Undo library
 
-Status: proposed (2026-12-24). Phases 1 to 4 are complete; phase 5 is not started. This is stage 1 of the
+Status: complete (2026-12-24). All five phases are done. This is stage 1 of the
 [umkehr-style state library note](../spikes/umkehr-state-library.md).
 
 ## Outcome
@@ -20,8 +20,8 @@ shared reads yet.
 
 ## Evidence
 
-A working prototype is in [`spikes/undo-library/`](../../spikes/undo-library). I ran its randomized
-test, [`random.lm`](../../spikes/undo-library/random.lm), on five targets:
+A working prototype, kept in `spikes/undo-library/` until phase 5 deleted it, was run with its randomized
+test, `random.lm`, on five targets:
 
 | Target | Result |
 | --- | --- |
@@ -120,9 +120,10 @@ Document this on `preview` and `commit`.
 
 ### Things that cost time in the prototype
 
-- Keep `Seq`, `History` and the application's types in **separate files**. In one file, `edit.apply(...)`
-  depends on every member called `apply`, which makes them one recursive group and is rejected with a
-  misleading `type-mismatch`.
+- Keep `Seq`'s source out of any file that also has an `apply` that calls `Seq.apply`. Such a file is
+  rejected with a misleading `type-mismatch` at `Seq.apply`. Phase 5 found that the other combinations
+  check, including `Seq` beside an item's `apply`, `History` beside either, and all three together. See
+  [the guide](../state-library.md#keeping-the-files-apart).
 - Give each recursive generic function a separate `::` signature. Inline annotations are not enough.
 - In a type's backing, write nested types in full: `List(History.Crumb(e))`.
 - A field and a member cannot share a name, so there can be no `undo` field beside `History.undo`.
@@ -132,7 +133,7 @@ Document this on `preview` and `commit`.
 
 ## Phases
 
-Phases 1 to 3 go in order. Phase 4 is done. Phase 5 needs phase 2.
+Phases 1 to 5 are done. Phases 1 to 3 went in order, and phase 5 needed phase 2.
 
 ### Phase 1: `Seq` (simple) — complete
 
@@ -141,7 +142,7 @@ test item type `Item` and its `apply` sit in the same file, so no `test/state/` 
 prototype's `apply` already left the sequence unchanged on `None`, so only the `Bump` test type and the
 not-`!` fix in `distinct` were needed.
 
-Port `spikes/undo-library/Seq.lm` to `lib/state/Seq.lm`. Make it opaque with `derive eq`, and add
+Port the prototype's `Seq.lm` to `lib/state/Seq.lm`. Make it opaque with `derive eq`, and add
 `fromRows` and `rows`. Give public members `///` comments.
 
 Put unit tests in the module itself. For each kind of edit, check the result, that applying the inverse
@@ -158,7 +159,7 @@ and `go`.
 
 Done, with 18 tests in the module. The separate-files limitation did not arise for its small test state.
 
-Port `spikes/undo-library/History.lm` to `lib/state/History.lm`. Make it opaque, keep its helpers
+Port the prototype's `History.lm` to `lib/state/History.lm`. Make it opaque, keep its helpers
 (`run`, `rise`, `descend`, `pick`, `holds`, `travel`) documented as internal, and add `current`,
 `canUndo` and `canRedo`.
 
@@ -179,7 +180,7 @@ Done: the fixture is `test/state/random.lm` with `Item.lm` and `State.lm`. `test
 reference and TypeScript, and native and Go behind `executionEnabled`. `test/wasm/state-random.test.ts` runs Wasm
 with its memory limit raised, and all four temporary changes make the reference fail.
 
-Turn `spikes/undo-library/random.lm` into a fixture under `test/state/`, with a Bun test that runs it. The
+Turn the prototype's `random.lm` into a fixture under `test/state/`, with a Bun test that runs it. The
 property is: **whenever a node is current and nothing is previewed, the state equals what it was when
 that node was created.** Keep `jump`'s result asserted. Without that, the test misses lost branches.
 
@@ -201,7 +202,7 @@ that node was created.** Keep `jump`'s result asserted. Without that, the test m
 cleared it. A looped self tail call keeps its locals from one pass to the next, so an arm that matched on
 one pass was taken again on a later pass, whatever the value was.
 
-In [`wasm-trap.lm`](../../spikes/undo-library/wasm-trap.lm), `walk` looped through its `Some(expected)`
+In the prototype's `wasm-trap.lm`, `walk` looped through its `Some(expected)`
 arm. On the first later pass where `saved` returned `None`, it took that arm again and copied the payload
 of `None`, which is the unit value, as a `State`. Hence trap 5. No memory was overwritten, and neither
 `jump` nor the `try` in `roll` was at fault. Where the wrong arm does not touch the payload, the same bug
@@ -221,7 +222,7 @@ The fix is in `condition` in `src/backends/wasm/lower.ts`. The other backends we
   the call are skipped. A lens with a cleanup, held across such a call, never runs it. See `tailSelfCall`
   in the same file.
 
-### Phase 5: Todo example and documentation (simple)
+### Phase 5: Todo example and documentation (simple) — complete
 
 - Add `examples/state/` with `Item.lm`, `State.lm` and a `main.lm` that imports from `lib/state/`. It plays
   a short scripted session on the default platform: add, rename, reorder, preview, undo, branch and
@@ -235,6 +236,18 @@ The fix is in `condition` in `src/backends/wasm/lower.ts`. The other backends we
 - Delete `spikes/undo-library/`, and update the links to it. Phase 4's regression tests do not need it.
 
 **Done when** a test checks the example's output, and `bun run typecheck` and `bun run format:check` pass.
+
+Done: `examples/state/` holds `Item.lm`, `State.lm` and `main.lm`. `main.lm` prints the list after each of
+twelve steps: two adds, a list rename, an item rename, a refused rename, a move, a preview and its cancel,
+an edit computed after the cancel, an undo, a commit on a new branch, and a jump back. `test/state/example.test.ts`
+pins its output on the reference evaluator and on TypeScript. Native, Go and direct Wasm printed the same
+lines when run by hand. The playground cannot load the example, because it imports `lib/`. So
+`web/example-catalog.ts` no longer offers an example that reaches a local module outside `examples/`, and
+`test/web-examples.test.ts` checks that every picker example loads. The guide is
+[`docs/state-library.md`](../state-library.md), linked from the language guide and the umkehr note.
+`test/web-format.test.ts` covers `lib/`, and `test/changed.ts` gives `lib/`, the state fixtures and
+`examples/state/` their owners. `test/state/modules.test.ts` runs the `test` blocks of `Seq.lm` and
+`History.lm`, which no test ran before. `spikes/undo-library/` is deleted.
 
 ## Risks
 

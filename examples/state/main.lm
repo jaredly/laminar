@@ -1,0 +1,81 @@
+// A scripted todo session. Each step changes the list through History and prints the list, the node
+// it reached, and any refusal. Run it with:
+//
+//     bun run laminar run examples/state/main.lm --type-errors strict
+import ../../lib/state/Seq
+import ../../lib/state/History
+import ./Item
+import ./State
+
+// Prints each item on its own line: its id, a mark when it is done, and its title.
+fn printRows(rows: List((Int, Item))) {
+    match rows {
+        [] -> ()
+        [(id, item), ...rest] -> {
+            let mark = if item.done then "x" else " "
+            Console.print("  ${id} [${mark}] ${item.title}")
+            printRows(rest)
+        }
+    }
+}
+
+// The done flag of item `id` in `rows`. An edit that depends on the current value reads it like this.
+fn isDone(rows: List((Int, Item)), id: Int): Bool {
+    match rows {
+        [] -> false
+        [(key, item), ...rest] -> if key == id then item.done else isDone(rest, id)
+    }
+}
+
+fn show(step: String, ~state: ~State, ~history: ~History(State.Edit)) {
+    Console.print("${step} (node ${History.current(~history)}), ${dup(~state.title)}:")
+    printRows(Seq.rows(~state.items))
+}
+
+// Commits one batch. A batch whose edits are all refused says so, and adds no node.
+fn record(step: String, mut ~state: mut ~State, mut ~history: mut ~History(State.Edit), edits: List(State.Edit)) {
+    if History.commit(~state, ~history, edits) {
+        show(step, ~state, ~history)
+    } else {
+        Console.print("${step}: refused, nothing changed")
+    }
+}
+
+fn main() {
+    let mut state = State.{title: "List", items: Seq.empty()}
+    let mut history = History.empty()
+
+    record("add milk", ~state, ~history, [State.Edit.Items(Seq.Edit.Insert(1, None, Item.{title: "milk", done: false}))])
+    record("add bread after milk", ~state, ~history, [State.Edit.Items(Seq.Edit.Insert(2, Some(1), Item.{title: "bread", done: false}))])
+    record("rename the list", ~state, ~history, [State.Edit.Title("Groceries")])
+    record("rename milk", ~state, ~history, [State.Edit.Items(Seq.Edit.At(1, Item.Edit.Title("whole milk")))])
+    record("rename milk to nothing", ~state, ~history, [State.Edit.Items(Seq.Edit.At(1, Item.Edit.Title("")))])
+    record("move bread first", ~state, ~history, [State.Edit.Items(Seq.Edit.Move(2, None))])
+
+    // A preview shows the list with milk moved to the top, without adding a node.
+    History.preview(~state, ~history, [State.Edit.Items(Seq.Edit.Move(1, None))])
+    show("preview: milk to the top", ~state, ~history)
+    History.cancel(~state, ~history)
+    show("cancel", ~state, ~history)
+
+    // The edit depends on the current value, so it is computed after `cancel`. Computed during the
+    // preview, it would read the previewed list.
+    let tick = not isDone(Seq.rows(~state.items), 1)
+    record("tick milk", ~state, ~history, [State.Edit.Items(Seq.Edit.At(1, Item.Edit.Done(tick)))])
+
+    if History.undo(~state, ~history) {
+        show("undo", ~state, ~history)
+    } else {
+        Console.print("undo: at the root")
+    }
+
+    // A commit after an undo starts a new branch. The tick stays reachable by jump.
+    record("add eggs on a new branch", ~state, ~history, [State.Edit.Items(Seq.Edit.Insert(3, Some(1), Item.{title: "eggs", done: false}))])
+
+    // Node 6 is the tick, on the branch that the undo left. Jumping there restores it without the eggs.
+    if History.jump(~state, ~history, 6) {
+        show("jump back to node 6", ~state, ~history)
+    } else {
+        Console.print("jump: no such node")
+    }
+}
