@@ -12,7 +12,8 @@ type checks today, and a small version ran on the real `tea-ui` host.
 
 **The main obstacle is performance on TypeScript.** Updating a 1,000-item list in place is about 33 times
 faster than rebuilding it on native, and about 33 times slower on TypeScript, the backend a browser UI
-would use. Fix that before building the library on it.
+would use. Nothing in the language requires that; [making lenses pointers](../plans/ts-pointer-lenses-plan.md)
+fixes it, and should come before building the library.
 
 ## What the old study concluded
 
@@ -204,8 +205,8 @@ Standalone programs, time per step (total run time divided by steps, so it inclu
 
 - **On native the design pays off for updates.** With a view included the gain is smaller, and the rollback
   copy more than cancels it.
-- **On TypeScript both halves are slow.** The generated `toggle` creates lens objects and reads and writes
-  through paths for every list cell. That is from reading the output, not a profile. Cost grew roughly in
+- **On TypeScript both halves are slow, and don't need to be.** The backend rebuilds each cell and keeps every
+  reborrow in a `WeakMap`. A hand-edited toggle that writes into the cells was about as fast as rebuilding. Cost grew roughly in
   line with list length, so small screens are fine: 100 items took about 0.9 ms.
 
 ## Choices to make
@@ -229,9 +230,8 @@ Validation errors can live in the model.
 
 ## Suggested next steps
 
-1. **Profile and fix borrowed list traversal on TypeScript** (complex). Use the toggle above as the test
-   case, and aim for in-place to be no slower than rebuilding. It would help any program that uses lenses
-   this way, UI or not.
+1. **Make lenses pointers on TypeScript** (complex), following
+   [the plan](../plans/ts-pointer-lenses-plan.md). It helps any program that uses lenses, UI or not.
 2. **Add list helpers** (simple): `map`, `filter`, `append`, and an "update the matching item" that lends a lens.
 3. ~~Let functions cross the TypeScript boundary.~~ [Done](../done/ts-boundary-functions-plan.md).
 4. **Build a `View(s)` platform next to `tea-ui`** (complex): keys, attributes, text input, `focus` and
