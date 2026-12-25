@@ -1,6 +1,6 @@
 # Free entry results and hosted-call arguments on C
 
-Status: open. Bug. Found while revisiting the
+Status: done (2026-12-25). Bug. Found while revisiting the
 [declarative UI note](../spikes/declarative-ui.md#c-leaks-on-every-entry-and-on-hosted-calls), 2026-12-25, against
 `b588775`.
 
