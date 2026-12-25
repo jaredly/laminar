@@ -91,6 +91,16 @@ describe('the labelled nodes of the shipped parser are the alternatives the stri
         return [...missing.map((node) => `no ${node}`), ...extra.map((node) => `extra ${node}`)];
     };
 
+    test('for applied types nested in parentheses', () => {
+        for (const text of [
+            'x :: (List(B(e))) => Int',
+            'x :: (List(B(e)), Int) => Option(P(e))',
+            'x :: (A(B(C(D(e)))), Int) => Int',
+            'x :: (A(B(e))/C(D(e))) => Int',
+        ])
+            expect(wrongNodes(text)).toEqual([]);
+    });
+
     test('over the corpus, by name, range and fields', () => {
         let compared = 0;
         const wrong: string[] = [];

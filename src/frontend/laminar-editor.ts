@@ -120,8 +120,11 @@ export const laminarConflicts: readonly (readonly string[])[] = [
  *   of a lens type. Its parts can be read as tuples or arguments, and without this `(a, b)/(c, d)`
  *   would be one.
  * - `TypePart#type_identifier` is a name among the parts of a longer type, which could be a whole
- *   type too. The two make the same node with another field name (`name` or `text`). The bonus only
- *   has to outweigh the rank of the alternative.
+ *   type too. The two make the same node with another field name (`name` or `text`). It has to
+ *   score above `Type#type_identifier`, and both score below zero: tree-sitter keeps only a few
+ *   readings, and a name that scores at once puts the reading of `List(B(e))` as parts ahead until
+ *   the type ends, so that the right reading can be dropped. These numbers work around rules that
+ *   overlap; see docs/tasks/non-overlapping-type-grammar.md.
  */
 export const laminarPriorities: Readonly<Record<string, number>> = {
     'FileItem#signature_declaration': 1000,
@@ -129,7 +132,8 @@ export const laminarPriorities: Readonly<Record<string, number>> = {
     'Linear#infix_expression': 100,
     'Lens#postfix_expression': 100,
     'Type#effectful_type': -1000,
-    'TypePart#type_identifier': 120,
+    'TypePart#type_identifier': 100,
+    'Type#type_identifier': -20,
 };
 
 export const laminarEditor: EditorMetadata = {
