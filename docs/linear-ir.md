@@ -329,8 +329,10 @@ it, the variable bound there is not marked, since without types nothing says tha
 put-back.
 
 **No program in pure syntax has an owned parameter**, since `own ~` cannot be written there.
-An ordinary program can have one, and lowers when it has no shared read and no read-only lens;
-either is `unsupported-linear`.
+An ordinary program can have one. Ordinary shared reads lower through `dup`, which
+takes the value at the read site and returns the snapshot and the original separately.
+An explicit copy uses the same operation. Read-only lenses used by `dup` or native
+indexing can feed a shared read.
 
 ## Errors
 
@@ -434,7 +436,7 @@ function value, owned lenses (in the typed IR; see above), and these natives: th
 that these natives throw.
 
 Anything else raises `unsupported-linear`, naming the construct. Nothing falls back to another
-evaluator. Shared reads, read-only lenses, dependencies, and tasks
+evaluator. Read-only lenses outside copying and indexing, dependencies, and tasks
 and channels are left out. Also not supported are every other native (`heapsize`, those that
 read input, `random`, files and the network), the early access described under joined
 lenses, a `try` that gives a lens, a `match` of a value of no cases, and widening what a
@@ -458,9 +460,9 @@ whose type says that it may throw returns `Ok` or `Raised` as above. What the er
 the reference's. The scalar natives' failures are decided in `runtime-values.ts`, for both.
 A host whose `stdout` fails gives `IoError`. What is left to end a run with `linear-runtime`
 is a pattern that does not match and a host that provides no `stdout`.
-Because the program is linear, vectors are **changed in place**. Were the IR not really
-linear, that would show through an alias and change a result, so the comparison with the
-reference tests the IR a second way. A slice is a vector of its own, whose elements `back`
+Vectors are **changed in place**. Each `dup` recursively copies mutable data, including
+vectors inside aggregates, so a write through one copy leaves the other intact. A slice
+is a vector of its own, whose elements `back`
 writes into the whole. Values are the reference evaluator's, and what they mean is shared with it in
 [`runtime-values.ts`](../src/runtime-values.ts): records, equality, construction, results,
 interpolation, `charList` and the scalar natives. Deep recursion uses the JavaScript stack;
@@ -471,7 +473,7 @@ no corpus sample that lowers exceeds it.
 - `linear` is a default backend of [`corpus.test.ts`](../test/corpus.test.ts), which skips
   what it rejects; it needs no toolchain. `LAMINAR_BACKENDS` replaces the defaults. Other
   tests that run on selected backends have it only when `LAMINAR_BACKENDS` names it, since
-  many of their programs read shared values or use tasks.
+  some of their programs use unsupported features such as tasks.
 - [`linear-corpus.test.ts`](../test/linear-corpus.test.ts) runs the whole corpus on it. Its
   snapshot is the coverage ratchet: the samples rejected as `unsupported-linear`, and why.
   Any other failure fails the test. It holds a second set to the same, with its own
@@ -487,7 +489,7 @@ no corpus sample that lowers exceeds it.
   dependencies; and runs random programs that throw through owned lenses (those of
   `throws-programs.ts`) and through computed lenses
   ([`linear-throws-random.ts`](../test/backend/linear-throws-random.ts)). [`linear-throws-samples.ts`](../test/backend/linear-throws-samples.ts)
-  lowers typed IR with each shared read as the `dup` that it still is.
+  lowers the ordinary checked IR of the shared-read fixtures.
 - [`linear-lens-reads.test.ts`](../test/linear-lens-reads.test.ts) says what may happen
   between making a lens and using it, and that a cleanup which prints prints as the
   reference's does.

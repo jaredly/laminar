@@ -107,6 +107,12 @@ the throwing caller, and for its shared `bump` definition.
 JavaScript value-passing target agrees with reference execution on the new
 shared-read cases.
 
+**Complete.** The unchanged checker emits Linear IR in strict ordinary mode.
+Shared reads and explicit copies use `dup` at the read site. JavaScript copies mutable
+data recursively, and the reference differential exercises a nested vector update
+with optimization enabled and disabled. The corpus now runs 812 of 813 samples and
+all 70 record, wrapper, and union samples.
+
 ### 3. Carry types and origins through Linear IR (complex)
 
 - Add lowered signatures for globals, native calls, functions, and lambdas.

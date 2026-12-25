@@ -1312,9 +1312,10 @@ class Lowering {
 
     // Temporaries.
 
-    private take(id: ValueId): Value {
+    private take(id: ValueId, allowReadOnly = false): Value {
         const value = this.values.get(id) ?? broken(`no temporary ${id}`);
-        if (this.readOnly.has(id)) return unsupported('read-only lenses', this.readOnly.get(id));
+        if (!allowReadOnly && this.readOnly.has(id))
+            return unsupported('read-only lenses', this.readOnly.get(id));
         this.values.delete(id);
         return value;
     }
@@ -1743,15 +1744,18 @@ class Lowering {
     }
 
     private call(i: Instruction & { op: 'call' }): Value {
-        if (i.share) return unsupported('shared reads', i.origin);
         if (i.detached) return unsupported('tasks', i.origin);
         // The type alone says how to call: a global and any other function value are alike.
         const signature = this.types.get(i.callee);
         const callee = this.owned(i.callee);
         if (signature?.tag !== 'fn') return broken('a callee that is not a function');
+        // A shared read keeps the existing dup call at the read site. Its result is a
+        // separate value so subsequent in-place operations cannot reach its source.
+        // Indexing can prepare such a read; its put-back receives the unchanged focus.
+        const reads = callee.kind === 'global' && (callee.name === 'dup' || callee.name === '[]');
         const args = i.args.map((id, n): Argument => {
             const parameter = signature.args[n]!;
-            const value = this.take(id);
+            const value = this.take(id, reads);
             if (parameter.tag !== 'flow')
                 return value.kind === 'lens' ? broken('a lens passed as a value') : { value };
             if (value.kind !== 'lens') return broken('a value passed as a lens');

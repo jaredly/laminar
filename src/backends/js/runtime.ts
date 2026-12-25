@@ -43,8 +43,8 @@ type Vector = { kind: 'vector'; items: unknown[] };
 const vectorOf = (items: unknown[]): Vector => ({ kind: 'vector', items });
 
 /**
- * A deep copy of data. A function is shared, which is sound only because the checker, in
- * single-owner checker, refuses to copy a value that holds one.
+ * A deep copy of data, including mutable vectors nested inside aggregates. A function can
+ * be shared here because the checker forbids copying a closure with mutable captures.
  */
 const copy = (value: unknown): unknown => {
     if (Array.isArray(value)) return mapItems(value, copy);
@@ -148,7 +148,7 @@ export function createRuntime(host: JsHost = {}) {
             return ok(null);
         },
         // A native whose result is a lens gives the focus and what puts it back. The
-        // program is linear, so nothing else holds a vector, and each is changed in place.
+        // program is linear and shared reads copy their data, so a vector can change in place.
         fst: (pair) => {
             const [first, second] = pair as [unknown, unknown];
             return [first, (value: unknown) => [value, second]];

@@ -3,8 +3,8 @@
  * `compileLinear` as any program does. Cleanups print, so the output says when each lens was
  * put back on the way out, and with what; the reference evaluator is the oracle.
  *
- * The shared fixtures in throws-samples.ts and throws-programs.ts use shared reads.
- * `lowerDual` lowers their typed IR with each shared read treated as an explicit `dup`.
+ * The shared fixtures in throws-samples.ts and throws-programs.ts are lowered from
+ * their ordinary checked IR.
  */
 import { checkSource } from '@/src/compiler.ts';
 import type { LinearProgram } from '@/src/linear-ir/linear-ir.ts';
@@ -12,18 +12,9 @@ import { lowerLinearProgram } from '@/src/linear-ir/lower-linear.ts';
 import { verifyLinearProgram } from '@/src/linear-ir/verify-linear.ts';
 import { legacySelection } from '../platforms/legacy-host.ts';
 
-/** Clears the mark on every shared read and place, leaving a plain `dup` of what is writable. */
-function withoutSharing(node: unknown): void {
-    if (!node || typeof node !== 'object') return;
-    if ((node as { op?: unknown }).op === 'call') delete (node as { share?: true }).share;
-    if ('shared' in node && Array.isArray(node.shared)) node.shared = [];
-    Object.values(node).forEach(withoutSharing);
-}
-
 /** Check, lower and verify a dual-mode program. */
 export function lowerDual(source: string): LinearProgram {
-    const typed = structuredClone(checkSource(source, { platformSelection: legacySelection() }));
-    withoutSharing(typed);
+    const typed = checkSource(source, { platformSelection: legacySelection() });
     const program = lowerLinearProgram(typed);
     verifyLinearProgram(program);
     return program;

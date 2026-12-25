@@ -17,6 +17,45 @@ import { internalOutputBindings } from './backend/internal-output.ts';
 
 const first = 'fn first(~(x, y)) ~x\n';
 
+describe('shared reads and copies', () => {
+    const cases = [
+        {
+            name: 'takes snapshots on either side of a nested vector update',
+            source: `try {
+                let mut current = [:[:1:]:]
+                let before = dup(~current)
+                current[0][0] := 9
+                let after = dup(~current)
+                let mut edited = dup(after)
+                edited[0][0] := 12
+                (before, after, current, edited)
+            } catch { _ -> ([: :], [: :], [: :], [: :]) }`,
+            expected: [[[1]], [[9]], [[9]], [[12]]],
+        },
+        {
+            name: 'reads a shared vector element before mutating an owned copy',
+            source: `try {
+                let source = [:[:1:]:]
+                let indexed = source[0]
+                let mut edited = dup(indexed)
+                edited[0] := 9
+                (indexed, source[0], edited)
+            } catch { _ -> ([: :], [: :], [: :]) }`,
+            expected: [[1], [1], [9]],
+        },
+    ];
+
+    for (const { name, source, expected } of cases)
+        it(name, () => {
+            const reference = normalize(executeTypedProgram(checkSource(source)));
+            expect(reference).toEqual(expected);
+            for (const optimize of [true, false]) {
+                const linear = compileLinear(source, { optimization: { optimize } });
+                expect(normalize(runJs(linear))).toEqual(reference);
+            }
+        });
+});
+
 /** A computed or joined lens guards its owners until it is used. */
 const rejected: [name: string, source: string, code: string][] = [
     [
