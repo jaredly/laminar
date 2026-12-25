@@ -1,35 +1,42 @@
-# Verify a Laminar type checker in Lean
+# Verify Laminar programs in Lean
 
-[checker.lm](checker.lm) implements a type checker for numeric literals, boolean
-literals and addition. [Soundness.lean](Soundness.lean) defines the typing rules
-independently and proves `infer_sound`. If the extracted checker accepts an
-expression with type `ty`, the expression has that type under those rules.
+Each example pairs a Laminar program with a Lean specification and proofs about
+the extracted functions.
 
-From the repository root, run the Laminar tests, extract the Lean module and
-check the proof with the pinned Lean toolchain.
+| Laminar source | Lean proof | Property |
+| --- | --- | --- |
+| [checker.lm](checker.lm) | [Soundness.lean](Soundness.lean) | If the checker accepts an expression with type `ty`, it has that type under the independently defined typing rules. |
+| [environment.lm](environment.lm) | [Environment.lean](Environment.lean) | Looking up a key after inserting it through a direct mutable borrow finds the inserted value. |
+| [pair-lens.lm](pair-lens.lm) | [PairLens.lean](PairLens.lean) | Replacing the first element through a returned lens preserves the second element. |
+| [scanner.lm](scanner.lm) | [Scanner.lean](Scanner.lean) | Scanning a delimiter or recovering from an unexpected token both leave the tail and preserve the other element of the pair. |
+
+Run the workflow from the repository root.
 
 ```sh
 bash examples/lean-checker/check.sh
 ```
 
-The script uses `elan` from `PATH`. Set `ELAN` to its full path if needed,
-for example `ELAN="$HOME/.elan/bin/elan" bash examples/lean-checker/check.sh`.
-It builds in a temporary directory and prints Lean's axiom report for the
-theorem.
+The script compares the Laminar tests on the reference and JavaScript value-passing
+backends, including the scanner's success and recovery cases. It regenerates the
+Lean modules in a temporary directory, checks the proofs with the toolchain pinned
+in [lean-toolchain](lean-toolchain), and prints Lean's axiom report for each of the
+five public theorems. It uses `elan` from `PATH` and installs the pinned toolchain
+if needed. To use a different `elan` executable, set `ELAN` to its absolute path.
 
-To inspect the generated module, emit it separately.
+To inspect an extracted module for your own program, select a checked definition
+by name. For example, extract the type checker and its dependencies with this command.
 
 ```sh
 bun run laminar emit examples/lean-checker/checker.lm \
   --target lean --definition infer -o /tmp/GeneratedChecker.lean
 ```
 
-The target uses strict Laminar checking and extracts the named definition and
-its dependencies. The prototype handles first-order, monomorphic functions over
-booleans, unit, tuples and closed nominal sums, with immutable local bindings,
-pattern matches and direct calls. Lean checks termination of recursive definitions
-when the module is compiled. Unsupported IR operations fail during extraction.
+The target checks Laminar strictly, then translates the selected definition and its
+dependencies from [typed Linear IR](../../docs/linear-ir.md#lean). Lean checks
+exhaustiveness and termination when it compiles the module. Reachable operations
+outside the supported subset produce diagnostics at their Laminar source locations.
 
-The theorem applies to the generated Lean function. The connection to Laminar
-execution currently relies on the extractor and differential testing.
-See the [research spike](../../docs/spikes/lean-verification.md).
+The theorems apply to the generated Lean functions. The connection to Laminar
+execution relies on the shared lowering and Lean emitter, with differential tests
+comparing the examples on Laminar's reference and JavaScript backends. See the
+[research spike](../../docs/spikes/lean-verification.md).

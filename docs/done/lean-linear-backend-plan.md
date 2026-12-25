@@ -1,6 +1,6 @@
 # Lean backend from Linear IR
 
-**Status** — Proposed. The existing Lean prototype is the baseline for this plan.
+**Status** — Complete.
 
 ## Outcome
 
@@ -198,7 +198,7 @@ execution backends check the Laminar examples. The error-order regression checks
 that verified Linear IR calls the second owner's put-back first and passes each
 callback the corresponding state from the failure payload.
 
-### 6. Make the checks reproducible (simple)
+### 6. Make the checks reproducible (simple, complete)
 
 - Update the Linear IR contract and Lean example instructions. Extend the
   proof script to regenerate the examples, check them with the pinned Lean
@@ -215,3 +215,10 @@ proofs. Those proofs cover the emitted functions. The connection to Laminar
 execution relies on the shared lowering and emitter, with differential tests
 providing evidence for the initial subset. A general preservation proof remains
 a separate project.
+
+The [proof workflow](../../examples/lean-checker/README.md) runs the checker,
+environment, pair lens, and scanner tests on both Laminar execution backends and
+checks the order of the scanner's put-backs. It regenerates all four modules.
+Lean 4.19.0 accepted the proofs and reported no axioms for the five public
+theorems. Type checking passed. The change-aware preview selected the full
+suite, so validation used targeted Lean and Linear IR test files.

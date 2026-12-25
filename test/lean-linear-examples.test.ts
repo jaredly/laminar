@@ -11,12 +11,16 @@ import { checkSource, checkTests, compileLinearProgram } from './backend/checked
 const example = (name: string) =>
     Bun.file(new URL(`../examples/lean-checker/${name}.lm`, import.meta.url)).text();
 
-for (const name of ['environment', 'pair-lens', 'scanner']) {
+for (const name of ['checker', 'environment', 'pair-lens', 'scanner']) {
     test(`${name} agrees with reference execution on the JavaScript value-passing target`, async () => {
         const source = await example(name);
-        const cases = checkTests(source).filter((item) => 'program' in item);
-        expect(cases.length).toBeGreaterThan(0);
+        const cases = checkTests(source, { typeErrors: 'strict' });
+        expect(cases.some((item) => 'program' in item)).toBe(true);
         for (const item of cases) {
+            if (!('program' in item)) {
+                expect(item.failure, item.name).toBeUndefined();
+                continue;
+            }
             const reference = testResult(executeTypedProgram(item.program));
             expect(reference.failure, item.name).toBeUndefined();
             const linear = compileLinearProgram(item.program, item.sources ?? source);

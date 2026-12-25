@@ -4,18 +4,19 @@ The IR of the value-passing backend ([plan](done/value-passing-backend-plan.md))
 first-order-looking functional language in A-normal form, with no assignment, borrow, scope,
 cleanup or lens form. It exists to be read and to check the compiler.
 
-This is the contract: the types, the printer, the verifier, the lowering and the
-JavaScript backend that runs what is lowered. All the plan's phases have landed. What it
-leaves out is listed under [what is supported](#what-is-supported).
+This contract covers the printer, verifier, lowering, and backends. See
+[what is supported](#what-is-supported) for JavaScript and [Lean](#lean) for
+named-definition extraction.
 
 ```
 laminar emit <file> --target linear      print the verified linear IR
 laminar emit <file> --target js          print the JavaScript
 laminar run  <file> --target js          run it
+laminar emit <file> --target lean --definition <name>
 ```
 
-These take no ABI or layout, and none of `--concrete`, `--export`, `--specialize-lenses`,
-`--optimize` or `--sanitize`. If verification fails, `emit` and `run` print the IR to stderr.
+The `linear` and `js` targets take no ABI or layout, and none of `--concrete`,
+`--export`, `--specialize-lenses`, `--optimize` or `--sanitize`. If verification fails, `emit` and `run` print the IR to stderr.
 `run` prints the program's output; every expression's value is dropped, as `--target reference`
 does. `compileLinear` in [`src/compiler.ts`](../src/compiler.ts) checks, lowers and verifies.
 
@@ -61,10 +62,23 @@ included), a `hint` the printer names it after, and an optional `must` mark. The
 counts is the one where the variable is bound. `dup` is an ordinary native, and the only way
 to copy.
 
+The lowered types describe the runtime values after borrow and error lowering.
+Functions and referenced natives carry signatures. Expressions and variables carry
+value types, including parameters and results of generated callbacks. The type of
+a put-back marks its obligation and takes the lens's write type, which can differ
+from its focus's read type. The two branches of a typed outcome have separate
+payload types. A branch can be absent when it is unreachable.
+
+Source definitions and nominal constructors retain their checked identities.
+Statements carry source origins, including the call and cleanup sites that
+produce synthesized statements. The verifier and Lean emitter use these origins
+to report errors at the corresponding Laminar spans.
+
 ## Verification
 
-[`verify-linear.ts`](../src/linear-ir/verify-linear.ts) sees only the linear IR: no typed IR,
-no lowering state and no types. The IR is strictly linear, with discards written out.
+[`verify-linear.ts`](../src/linear-ir/verify-linear.ts) works from the Linear IR.
+The ownership checks require each value to be consumed exactly once, with
+discards written out.
 
 1. Every variable is bound once, and used only in scope, after its binding.
 2. Every variable is consumed exactly once on every path, by a use or by `drop`.
@@ -92,9 +106,13 @@ printer folds its binding away.
 means that a value the lowering forgets is an error. `must` covers what that misses: a
 put-back function may run effects, so dropping one changes behaviour.
 
-**Limit.** `must` is a mark that the lowering places, so the verifier cannot find a missing
-mark. Without types it cannot follow a put-back function through a returned tuple into its
-caller. Natives also have no known argument count.
+JavaScript uses the ownership checks. Lean also requires typed verification in
+[`verify-linear-types.ts`](../src/linear-ir/verify-linear-types.ts). That pass checks
+bindings against their values, calls against signatures, constructor arities and
+fields, match joins, and the shape of each outcome branch. The verifier tracks
+put-back obligations through function types, tuples and outcomes, including when a
+caller destructures a returned lens. It rejects discarding an outstanding
+obligation and typed operations that would hide one in an unsupported shape.
 
 ## Printed form
 
@@ -347,8 +365,9 @@ parameters, in order. Those go back where the lenses came from on both sides.
 | `fn f(~x) ~x` | `Ok(focus, back)`; `back` gives `x` | `Raised(e, x)` |
 
 One that cannot throw returns what it did before, so code that cannot throw is no noisier
-for this. `Ok` and `Raised` are ordinary constructors. A value that a program calls `Ok` is
-never taken for one, since what a function that may throw returns is always wrapped.
+for this. The IR marks synthetic `Ok` and `Raised` constructors and patterns with
+their outcome branch. Source constructors keep their own identities, including
+constructors named `Ok` or `Raised`.
 
 A call of such a function divides the path. What follows it is written in its `Ok` arm, and
 its `Raised` arm puts the lenses back, as after a return, and then does what typed IR says
@@ -424,8 +443,8 @@ in a `lambda` that calls it and gives `Ok`.
 
 ## What is supported
 
-Constants, string literals and interpolation, tuples, records and record updates,
-constructors, moves (of fields and through wrappers too), bindings and patterns, `swap`,
+The full-program Linear IR and JavaScript targets support constants, string
+literals and interpolation, tuples, records and record updates, constructors, moves (of fields and through wrappers too), bindings and patterns, `swap`,
 borrowed lens parameters, direct calls and recursion, owned and borrowed `match`, every
 kind of lens above (lens results, computed loans, lens-valued scopes and matches,
 constructor lenses and temporary lenses), closures and named local functions, calls of any
@@ -443,7 +462,7 @@ lenses, a `try` that gives a lens, a `match` of a value of no cases, and widenin
 function with lenses throws. No program in the tests reaches the last three; the checker
 refused every way tried of writing the last.
 
-Every definition is lowered, so one that the entry never calls can still be rejected.
+These targets lower every definition, so one that the entry never calls can still be rejected.
 
 ## JavaScript
 
@@ -468,8 +487,37 @@ writes into the whole. Values are the reference evaluator's, and what they mean 
 interpolation, `charList` and the scalar natives. Deep recursion uses the JavaScript stack;
 no corpus sample that lowers exceeds it.
 
+## Lean
+
+`laminar emit <file> --target lean --definition <name>` strictly checks the
+Laminar program, then lowers the selected definition and its transitive
+dependencies from checked IR. It verifies their types and ownership before
+emitting a Lean module. Lean checks the resulting definitions for
+exhaustiveness and termination. Extraction reports unsupported
+reachable operations with Laminar source locations.
+
+The supported subset includes monomorphic functions over booleans, unit, tuples,
+closed records, and closed sums, with ordinary shared reads, direct mutable
+borrows, pure put-back functions from returned lenses, and closed checked errors.
+The `dup` native maps to copying an immutable Lean value. The emitter keeps
+matches and their constructor fields visible to Lean's structural recursion check.
+Each error outcome carries the corresponding Linear IR payload. The emitted
+matches restore final lens values before running the handler, in the order
+specified under [Errors](#errors).
+
+The [example workflow](../examples/lean-checker/README.md) regenerates the modules
+and checks the proofs with the pinned Lean toolchain. The
+[Lean backend plan](done/lean-linear-backend-plan.md) records the design and
+validation. The theorems apply to the
+emitted definitions. The connection to Laminar execution relies on the lowering
+and emitter, with differential tests of the examples on the reference and
+JavaScript backends. A general preservation proof remains a separate project.
+
 ## Testing
 
+- [`lean-linear-examples.test.ts`](../test/lean-linear-examples.test.ts) compares
+  reference and JavaScript execution of the Laminar proof examples and checks
+  the call order of two put-backs on a failed scan.
 - `linear` is a default backend of [`corpus.test.ts`](../test/corpus.test.ts), which skips
   what it rejects; it needs no toolchain. `LAMINAR_BACKENDS` replaces the defaults. Other
   tests that run on selected backends have it only when `LAMINAR_BACKENDS` names it, since

@@ -9,10 +9,28 @@ toolchain=$(cat "$example/lean-toolchain")
 elan_bin=${ELAN:-elan}
 
 cd -- "$repo"
-bun run laminar test "$example/checker.lm" --target reference --type-errors strict
-bun run laminar emit "$example/checker.lm" --target lean --definition infer -o "$work/GeneratedChecker.lean"
-cp -- "$example/Soundness.lean" "$work/Soundness.lean"
+bun test ./test/lean-linear-examples.test.ts
+
+emit() {
+    bun run laminar emit "$example/$1.lm" --target lean --type-errors strict \
+        --definition "$2" -o "$work/$3.lean"
+}
+
+emit checker infer GeneratedChecker
+emit environment insertAndLookup GeneratedEnvironment
+emit pair-lens replaceFirst GeneratedPairLens
+emit scanner scanOrRecover GeneratedScanner
 
 cd -- "$work"
-"$elan_bin" run --install "$toolchain" lean -DwarningAsError=true -o GeneratedChecker.olean GeneratedChecker.lean
-LEAN_PATH="$work" "$elan_bin" run "$toolchain" lean -DwarningAsError=true Soundness.lean
+"$elan_bin" run --install "$toolchain" lean --version
+
+check_proof() {
+    "$elan_bin" run "$toolchain" lean -DwarningAsError=true -o "$1.olean" "$1.lean"
+    cp -- "$example/$2.lean" "$2.lean"
+    LEAN_PATH="$work" "$elan_bin" run "$toolchain" lean -DwarningAsError=true "$2.lean"
+}
+
+check_proof GeneratedChecker Soundness
+check_proof GeneratedEnvironment Environment
+check_proof GeneratedPairLens PairLens
+check_proof GeneratedScanner Scanner
