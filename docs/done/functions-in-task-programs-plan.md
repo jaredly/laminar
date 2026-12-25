@@ -1,6 +1,6 @@
 # Functions in programs that use tasks
 
-Status: in progress. Implements the task [`docs/tasks/functions-in-task-programs.md`](../tasks/functions-in-task-programs.md).
+Status: complete (phases 1 to 3). Implements the task [`docs/tasks/functions-in-task-programs.md`](../tasks/functions-in-task-programs.md).
 
 ## Goal
 
