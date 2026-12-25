@@ -140,12 +140,13 @@ function prepareTailParameters(f: FunctionState, c: ConcreteCode): TailParameter
 }
 
 function bindParameters(f: FunctionState, c: ConcreteCode): void {
+    const { borrowed } = f.low.abis.get(c.abi)!;
     c.parameters.forEach((p, n) => {
         const parameter = get(`p${n + 1}`);
         if (p.lensPlace) {
             f.places.set(p.lensPlace, lensValue(parameter));
             f.placeTypes.set(p.lensPlace, endpoint(f.low, p.layout));
-        } else bind(f, p.pattern, parameter, p.layout);
+        } else bind(f, p.pattern, parameter, p.layout, borrowed?.includes(n));
     });
 }
 
@@ -300,7 +301,14 @@ function lowerWrapper(low: WasmLowering, w: ConcreteWrapper): void {
         b.emit(unit);
     } else if (w.kind === 'adapt-lens-result')
         b.emit(call(low.wrappers.get(w.source)!, get('p0'), ...args));
-    else if (w.kind === 'host') {
+    else if (w.kind === 'adapt-borrows') {
+        const given = args.map((arg, n) =>
+            w.shared.includes(n) ? call(clone(low, abi.arguments[n]!), arg) : arg,
+        );
+        const result = b.save(call(low.wrappers.get(w.source)!, get('p0'), ...given));
+        w.dropped.forEach((n) => b.emit(drop(call(disposer(low, abi.arguments[n]!), args[n]!))));
+        b.emit(result);
+    } else if (w.kind === 'host') {
         if (!low.options.boundary) unsupported('Hosted platform operations');
         b.emit(lowerHostWrapper(low, b, w, abi, args));
     } else unsupported('Hosted platform operations');

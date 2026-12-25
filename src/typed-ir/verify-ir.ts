@@ -1,7 +1,7 @@
 import { verifyRuntimeAuthority } from '../runtime-services.ts';
 import { isResolvedEffect } from '../effects.ts';
 import type { SemanticEffects } from '../frontend/elaborated.ts';
-import { placeComponent, scalarCopyType } from './place-semantics.ts';
+import { borrowedArguments, placeComponent, scalarCopyType } from './place-semantics.ts';
 import { stronglyConnected } from '../frontend/dependencies.ts';
 import { coversPatterns, coveredConstructors } from '../pattern-coverage.ts';
 import { semanticDomain, irPattern } from './pattern-coverage.ts';
@@ -75,7 +75,10 @@ type Slot = {
     empty: Step[][];
     version: Revisions;
     excluded?: ReadonlySet<string>;
-    /** A borrowed match bound this place, so it is not its scope's to dispose. */
+    /**
+     * A borrowed match bound this place, or it is a parameter that the caller keeps, so it is
+     * not its scope's to dispose.
+     */
     borrowed?: true;
 };
 /** What a `borrow-read` reads, which stays as it is while `bound`, what a match named of it, lives. */
@@ -1698,8 +1701,12 @@ export function verifyTypedProgram(
             uncaught = false,
             /** `v[i]`: see `INDEX_DEFINITION`, the one callee that takes a read-only lens writable. */
             indexing = false,
+            /** A `call`, which lends its shared arguments, not a direct native. */
+            lends = false,
         ): Cap | undefined => {
             if (f.args.length !== args.length) fail('Call arity mismatch');
+            // A native owns what it takes, and so does a task, which outlives this call.
+            const borrows = new Set(lends && !detached ? borrowedArguments(f) : []);
             supplies(ambient, f.needs, origin);
             performs(f.effects, origin);
             if (detached && program.runtimeAuthority) {
@@ -1719,7 +1726,9 @@ export function verifyTypedProgram(
             const effects: { cap: Cap; type: SemanticType }[] = [];
             const lent: SlotRef[] = [];
             args.forEach((id, index) => {
-                const v = take(s, id);
+                const v = take(s, id, borrows.has(index));
+                if (borrows.has(index) && !v.borrowed)
+                    fail('A shared argument is passed without being borrowed', origin);
                 feq(v.type, f.args[index]);
                 const expected = f.args[index]!;
                 if (v.type.tag === 'plain' && expected.tag === 'plain')
@@ -1754,8 +1763,11 @@ export function verifyTypedProgram(
             fits(f.result, out);
             // Restorations apply like nested scopes, the last argument first.
             // A lens result keeps argument order, which its targets are listed in.
-            const restore = (state: State): void =>
+            // What the call borrows is borrowed until then, so no lens argument may write it.
+            const restore = (state: State): void => {
                 [...effects].reverse().forEach((e) => apply(state, e.cap, e.type));
+                borrows.forEach((n) => endBorrow(state, args[n]!));
+            };
             const throws = !!f.throws && !detached;
             if (throws !== !!unwind)
                 fail('Exactly a call that may throw says how to unwind', origin);
@@ -2189,6 +2201,7 @@ export function verifyTypedProgram(
                             i.taskOperation,
                             !!i.uncaught,
                             indexCallees.has(i.callee),
+                            !!program.borrowsShared,
                         );
                         if (computed) result.cap = computed;
                         break;
@@ -2732,6 +2745,7 @@ export function verifyTypedProgram(
             if (f.parameters.length !== f.type.args.length)
                 fail('Function parameter arity mismatch');
             const lensPlaces = new Set<string>();
+            const borrows = new Set(program.borrowsShared ? borrowedArguments(f.type) : []);
             f.parameters.forEach((p, n) => {
                 const argument = f.type.args[n];
                 const input = argument.tag === 'flow' ? argument.read : argument.value;
@@ -2753,7 +2767,11 @@ export function verifyTypedProgram(
                     pattern(state, p.pattern, argument.read, p.lensPlace);
                 } else {
                     if (p.lensPlace) fail('Plain parameter has a lens place');
+                    const before = new Set(state.slots.keys());
                     pattern(state, p.pattern, argument.value);
+                    if (borrows.has(n))
+                        for (const [place, slot] of state.slots)
+                            if (!before.has(place)) slot.borrowed = true;
                 }
             });
             ambient = f.type.needs ?? irUnit();
@@ -2824,7 +2842,7 @@ export function verifyTypedProgram(
             if (state.loans.size || state.values.size)
                 fail('Function has outstanding loans or temporaries');
             for (const [id] of state.slots)
-                if (!lensPlaces.has(id) && full(state, { place: id, path: [] }))
+                if (!lensPlaces.has(id) && owns(state, id))
                     fail('Function-owned value has no disposal');
         }
         if (

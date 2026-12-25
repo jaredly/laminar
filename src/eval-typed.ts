@@ -25,6 +25,7 @@ import {
     type CharValue,
     type WordValue,
 } from './typed-ir/typed-ir.ts';
+import { borrowedArguments } from './typed-ir/place-semantics.ts';
 import { BackendDiagnostic } from './backend/target.ts';
 import { ConstantDiagnostic, constantName, decodeConstant } from './constants.ts';
 import { nativeSemantics } from './native-semantics.ts';
@@ -1399,6 +1400,9 @@ function* runTypedProgram(
                 );
         }
     };
+    /** The arguments that a call at a function type borrows, in this program. */
+    const borrowedBy = (type: SemanticType & { tag: 'fn' }): number[] =>
+        program.borrowsShared ? borrowedArguments(type) : [];
     const call = function* (
         callee: FunctionValue,
         args: Argument[],
@@ -1418,6 +1422,7 @@ function* runTypedProgram(
             callee.captures.clear();
             callee.lenses.clear();
         }
+        const borrowed = borrowedBy(callee.fn.type);
         callee.fn.parameters.forEach((p, i) => {
             const type = callee.fn.type.args[i]!;
             if (p.lensPlace && type.tag === 'flow' && type.lensMode === 'own')
@@ -1429,7 +1434,7 @@ function* runTypedProgram(
                         ? reading(lens(args[i]))
                         : lens(args[i]),
                 );
-            else bind(f, p.pattern, owned(data(args[i])));
+            else bind(f, p.pattern, owned(data(args[i])), borrowed.includes(i));
         });
         const frameDefinition = live ? callee.unit.definition : undefined;
         if (live && frameDefinition)
@@ -1485,7 +1490,17 @@ function* runTypedProgram(
             detached: boolean | undefined,
             unwindSteps: UnwindStep[] | undefined,
             origin: string,
+            /** A `call`, which lends its shared arguments, not a direct native. */
+            lends: boolean,
         ): Run<Argument | Raised> {
+            // The two sides may disagree, as `adapt-borrows` wrappers settle in compiled code.
+            const lent = lends && !detached ? borrowedBy(signature) : [];
+            const kept =
+                fn && typeof fn === 'object' && !Array.isArray(fn) && fn.kind === 'function'
+                    ? borrowedBy(fn.fn.type)
+                    : [];
+            for (const n of lent) if (!kept.includes(n)) args[n] = copy(owned(data(args[n]!)));
+            const given = kept.filter((n) => !lent.includes(n)).map((n) => data(args[n]!));
             // Reify an empty unit focus as a unit value at the call boundary.
             // The callee's input contract describes initialized values, not caller availability.
             args.forEach((arg, n) => {
@@ -1525,6 +1540,7 @@ function* runTypedProgram(
                         const called = invoke(fn, args, supplied);
                         const returned: Argument | Raised =
                             'run' in called ? yield* enter(called.run) : called.value;
+                        given.forEach((v) => dispose(owned(v)));
                         // Generic code only shows what it returns here.
                         if (returned !== null) error('A spawned task must return ()', origin);
                     })(),
@@ -1541,6 +1557,7 @@ function* runTypedProgram(
             }
             const returned: Argument | Raised =
                 'run' in called ? yield* enter(called.run) : called.value;
+            given.forEach((v) => dispose(owned(v)));
             // An owned argument is the callee's to end.
             const borrowed = args.filter((arg, n): arg is Lens => {
                 const t = signature.args[n]!;
@@ -1807,6 +1824,7 @@ function* runTypedProgram(
                         i.detached,
                         i.unwind,
                         i.origin,
+                        true,
                     );
                     if (isRaised(returned)) {
                         // Nothing at this boundary names the case, so no `catch` sees it.
@@ -1840,6 +1858,7 @@ function* runTypedProgram(
                         i.detached,
                         i.unwind,
                         i.origin,
+                        false,
                     );
                     if (isRaised(returned)) {
                         if (i.uncaught)

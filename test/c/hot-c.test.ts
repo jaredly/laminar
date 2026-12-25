@@ -87,6 +87,37 @@ fn loop(n) { if pass(n) { loop(n + ${step}) } else { () } }
 fn main() { loop(0) }
 `;
 
+/**
+ * Functions that are lent text and a list, called directly, from a loop that passes them on, and
+ * through a function value that is kept. Each version does something else with them.
+ */
+const lending = ({ pick = '"none"', take = 'xs', keep = 's', mode = '' } = {}) => `
+app { pf: platform "${platform}" }
+import pf.Console
+
+fn all(xs) { match xs { [] -> ""; [x, ...r] -> "\${x};\${all(r)}" } }
+
+pick :: (List(String), String) => String
+fn pick(xs, s) { match xs { [x, ..._] -> ${pick}; [] -> s } }
+
+take :: (${mode}List(String), String) => List(String)
+fn take(${mode}xs, s) { ${take} }
+
+fn keeper(s: String) { fn (t: String) { "\${${keep}}\${t}" } }
+
+fn loop(n, xs: List(String), stored: (List(String), String) => String) {
+    let line = Console.getInput("?\\n")
+    if line == "" { Console.print("end \${n}") } else {
+        let kept = keeper(line)
+        let more = take(${mode ? 'dup(xs)' : 'xs'}, line)
+        Console.print("\${pick(xs, line)} / \${stored(["\${line}!"], line)} / \${all(more)} / \${kept(line)}")
+        loop(n + 1, xs, stored)
+    }
+}
+
+fn main() { loop(0, ["a\${1}", "b\${2}"], pick) }
+`;
+
 const emit = (source: string, slots: HotSlots, module = false) => {
     const hot = new HotVersion(slots, module);
     const emitted = emitProject(project(source), { hot });
@@ -125,6 +156,16 @@ describe('slots', () => {
         expect(after.index).toBeGreaterThanOrEqual(size);
     });
 
+    it('changes a slot when a parameter is no longer lent', () => {
+        const slots = new HotSlots();
+        const first = emit(lending(), slots).hot;
+        const edited = emit(lending({ take: '[s, ...xs]' }), slots, true).hot;
+        expect(slotOf(edited, 'take')).toEqual(slotOf(first, 'take'));
+        const owned = emit(lending({ mode: 'mut ' }), slots, true).hot;
+        expect(slotOf(owned, 'take').key).not.toBe(slotOf(first, 'take').key);
+        expect(slotOf(owned, 'pick')).toEqual(slotOf(first, 'pick'));
+    });
+
     it('fills no slot for a function that nothing reaches', () => {
         const { hot, emitted } = emit(app(), new HotSlots());
         const program = text(emitted, 'generated/program.c')!;
@@ -160,14 +201,20 @@ describe('emission', () => {
 });
 
 /** Stages and compiles one version, and gives the path of what was built. */
-function build(source: string, slots: HotSlots, version: number, compiler: string): string {
+function build(
+    source: string,
+    slots: HotSlots,
+    version: number,
+    compiler: string,
+    flags: string[] = [],
+): string {
     const module = version > 0;
     const destination = mkdtempSync(join(root, `${compiler}-v${version}-`));
     emitArtifact(project(source), { destination, hot: new HotVersion(slots, module) });
     const recipe = JSON.parse(readFileSync(join(destination, 'build/recipe.json'), 'utf8'));
     const output = join(destination, module ? 'module.so' : 'host.out');
     const args = [
-        ...['-std=c11', '-Wall', '-Wextra', '-Werror', '-pedantic', '-O1'],
+        ...['-std=c11', '-Wall', '-Wextra', '-Werror', '-pedantic', '-O1', ...flags],
         ...(process.platform === 'darwin'
             ? [
                   '-Wno-nullability-extension',
@@ -243,6 +290,31 @@ describe.skipIf(!executionEnabled('native') || process.platform === 'win32').eac
             program.end();
             expect(await program.exited).toBe(0);
         }, 60_000);
+
+        it('lends arguments to functions of other versions', async () => {
+            const slots = new HotSlots();
+            const flags = ['-g', '-fsanitize=address,undefined', '-fno-sanitize-recover=all'];
+            const make = (source: string, version: number) =>
+                build(source, slots, version, compiler, flags);
+            const program = startHotProgram(make(lending(), 0));
+            const modules = [
+                lending({ pick: 'x', take: '[s, ...xs]', keep: 'all([s, s])' }),
+                lending({ pick: 's', take: '[s, s]', mode: 'mut ' }),
+            ].map((source, n) => make(source, n + 1));
+            expect(await program.reply()).toBe('ready 1');
+            expect(await program.waits()).toBe('');
+            expect(await program.say('x')).toBe('none / none / a1;b2; / xx');
+            expect(await program.load(1, modules[0]!)).toBe('loaded 1');
+            expect(await program.say('y')).toBe('a1 / y! / y;a1;b2; / y;y;y');
+            expect(await program.say('z')).toBe('a1 / z! / z;a1;b2; / z;z;z');
+            // `take` owns its list now, so a loop that still lends it calls the version before.
+            expect(await program.load(2, modules[1]!)).toBe('loaded 2');
+            expect(await program.say('u')).toBe('u / u / u;a1;b2; / uu');
+            expect(await program.say('v')).toBe('v / v / v;v; / vv');
+            program.disconnect();
+            expect(await program.last('')).toBe('end 5');
+            expect(await program.exited).toBe(0);
+        }, 120_000);
 
         it('runs as usual without a channel', () => {
             const host = build(app(), new HotSlots(), 0, compiler);

@@ -8,7 +8,12 @@ import { lowerCodes } from './lower/functions.ts';
 import { startHot, withHotTable } from './lower/hot.ts';
 import { startModule, type COptions } from './lower/module.ts';
 import { addRuntime } from './lower/runtime.ts';
-import { addDisposers, addNativeWrappers, addResultAdapters } from './lower/wrappers.ts';
+import {
+    addDisposers,
+    addNativeWrappers,
+    addBorrowAdapters,
+    addResultAdapters,
+} from './lower/wrappers.ts';
 import { stringRuntime } from './strings.ts';
 import type { TranslationUnit } from './syntax.ts';
 
@@ -30,6 +35,7 @@ export function lowerC(program: ConcreteProgram, options: COptions = {}): Transl
     const marshal = options.boundary && startMarshalling(low, options.boundary);
     addNativeWrappers(low, marshal);
     addResultAdapters(low);
+    addBorrowAdapters(low);
     const constants = declareConstants(low);
     const hot = options.hot && startHot(options.hot, program);
     const functions = lowerCodes(low, constants, !!options.optimize, hot);

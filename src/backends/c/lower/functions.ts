@@ -9,7 +9,7 @@ import { lowerBlock } from './instructions.ts';
 import { closureLens, forwardsQuietly, runtimeLens } from './lenses.ts';
 import type { CLowering } from './module.ts';
 import { duplicate, reaches, shareValue } from './ownership.ts';
-import { bind } from './projections.ts';
+import { bind, bindInPlace } from './projections.ts';
 import { declare, flushParameters, fresh, FunctionState, mentionDeclared } from './state.ts';
 import { incoming, noFinish } from './storage.ts';
 import { suppressUnused } from './unused.ts';
@@ -93,7 +93,13 @@ function bindParameters(f: FunctionState, body: Statement[]): void {
     const { storage } = f;
     f.code.parameters.forEach(({ lensPlace, layout, pattern }, i) => {
         const expression = f.sourceNames.parameterNames[i]!;
-        if (!lensPlace) return bind(f, pattern, { expression, layout }, body, true);
+        if (!lensPlace) {
+            const data = { expression, layout };
+            // The caller keeps what it lends, so its parts are named where they are.
+            return f.abi.borrowed?.includes(i)
+                ? bindInPlace(f, pattern, data, body)
+                : bind(f, pattern, data, body, true);
+        }
         if (ownsParameter(f, i)) return;
         const view = incoming(f.low, storage, expression, layout);
         f.places.set(lensPlace, view);

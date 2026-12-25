@@ -144,6 +144,15 @@ function restoreSource(
     return go`func(_ any, replacement ${type(replacement)}) ${type(unit.id)} {\n${joinCode(printGoStatements(body, 1), '\n')}\n}`;
 }
 
+/**
+ * What runs when wrapper `id` is called. Go counts no references, so a wrapper that settles who
+ * drops an argument has nothing to do, and its source is called instead.
+ */
+export function calledWrapper(program: ConcreteProgram, id?: string): ConcreteWrapper | undefined {
+    const w = program.wrappers.find((w) => w.id === id);
+    return w?.kind === 'adapt-borrows' ? calledWrapper(program, w.source) : w;
+}
+
 /** Whether a directly called wrapper reads its environment: only captured code does. */
 export function takesEnvironment(layouts: Layouts, id: string): boolean {
     const w = layouts.program.wrappers.find((w) => w.id === id)!;

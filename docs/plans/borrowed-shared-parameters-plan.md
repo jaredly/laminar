@@ -1,6 +1,6 @@
 # Borrow shared parameters
 
-Status: phase 1 is complete (2026-12-25); phases 2–5 are proposed. It covers item 7, "Move at last use", of the
+Status: phases 1 and 2 are complete (2026-12-25); phases 3–5 are proposed. It covers item 7, "Move at last use", of the
 [performance review](../spikes/performance-architecture-review.md) and the rest of blocker 3 in the
 [self-hosting research](../spikes/self-hosting.md).
 
@@ -91,8 +91,7 @@ plan, and add its `incr` example to phase 4's tests.
 ## Rules for `borrow-read`
 
 The typed verifier enforces these on the specialized program. The concrete verifier compares the concrete IR
-with that program, instruction by instruction. Phase 1 allows a value of rule 3 only as a `case` subject, and does
-not need rule 5:
+with that program, instruction by instruction:
 
 1. The place must be a shared binding: a parameter, a local, a capture, or a binding made by a borrowed match.
 2. The place may not be moved, dropped or assigned while the borrowed value can still be used.
@@ -137,7 +136,7 @@ elements from 8 and 12 to 1 and 5. `hm.lm` for input 45 took 0.58 s of CPU time,
 20 it ran 14% fewer instructions. In Wasm, `look(build(200))` allocated 0.69 MB in all, from 1.33 MB. It
 still grows with the square of the length, because each call clones its argument until phase 2.
 
-### Phase 2: borrow shared parameters (complex)
+### Phase 2: borrow shared parameters (complex) — complete
 
 - Remove `drop-place` for shared parameters from function cleanups and unwinds, and pass `borrow-read` values
   at shared positions.
@@ -153,6 +152,37 @@ All of this has to land together, since a mixed convention leaks or frees twice.
 
 Exit: `look` has no retain or release in C and compiles without cleanup after the call. The boundary
 conformance tests pass with the block pool both off and on.
+
+What later phases need to know:
+
+- `borrowSharedParameters` (`src/optimized-ir/borrow.ts`) runs at the end of every specialization, with the
+  passes on or off, and sets `TypedProgram.borrowsShared`. The verifiers require it.
+- `borrowedArguments` (`src/typed-ir/place-semantics.ts`) is the only place that decides which arguments a function
+  type borrows: each one whose mode is `shared`. There are two exceptions, which also follow from the type. Values
+  that copy freely (numbers, booleans and tuples of them) have nothing to borrow. A function that gives a
+  lens owns its arguments, because what the lens does when it ends may still read them after the function returns.
+- A caller lends a place it reads right before the call, if nothing changes the place in between and no lens
+  given to the call can reach it. It binds any other argument to a place of its own, in a `scope` around the
+  call, whose cleanup drops it. The call's `unwind` drops it if the call throws.
+- An adapter that the compiler makes, for dependencies or errors, moves its parameters into one call.
+  `borrowCallArguments` lends those on. A new kind that does anything else with one is an internal error.
+- `ConcreteABI.borrowed` has the lent arguments and is part of the ABI's key, and so of a hot slot's key: a
+  function whose parameter changes to `mut` gets another slot.
+- Native functions, hosted operations and spawned tasks still own their arguments. An `adapt-borrows` wrapper
+  adds the references that they consume. It also drops what a caller gives up when a function that borrows is
+  used where the type passes ownership. Phase 4's wrapper for function values can be of this kind.
+- A self tail call that lends only what its caller lent it, or parts of that, is a loop in C now. One that lends a
+  temporary is not, because of the drop after it. It was not a loop before either, since the callee dropped the
+  parameter. In direct Wasm a drop frees nothing, so every self tail call still jumps.
+- In direct Wasm each temporary takes 48 bytes for its place, which the arena keeps. Keeping a place that is only
+  borrowed in a local would avoid this, as `eligibleScalarPlaces` does for numbers.
+
+Measured, against phase 1: `hm.lm` for input 45 took 0.46 s of CPU time, from 0.55 s (median of 25), with the same peak
+memory. For input 5 it ran 30% fewer instructions, with 0.34 million retains and 0.95 million releases, from 1.73
+and 2.34 million. `lex.lm` did not change. `look(build(3))` has no retain and 3 releases, from 2 and 5. In Wasm,
+`look(build(400))` allocated 0.10 MB in all, from 2.66 MB, and grows with the length now. Building a list
+of 400 elements with a shared accumulator took 2.67 MB, from 5.21 MB, and still grows with its square, because each
+step clones the accumulator to store it: that waits for phase 4.
 
 ### Phase 3: move at last use (complex)
 

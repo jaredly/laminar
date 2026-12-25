@@ -5,6 +5,7 @@ import { closureLens } from './lenses.ts';
 import type { GoLowering } from './module.ts';
 import type { Operands } from './operands.ts';
 import type { FunctionState, Lowered, Of } from './state.ts';
+import { calledWrapper } from './wrappers.ts';
 
 /** A closure record, with an environment that holds what it captures. */
 export function lowerMakeCallable(
@@ -51,7 +52,7 @@ export function lowerMakeCallable(
 /** The function of a wrapper that a closure record can hold. Asking is not a mention. */
 function entryFunction({ layouts, names }: GoLowering, id: string | undefined): string | undefined {
     const { callables, codes, natives, resultAdapters } = names;
-    const w = layouts.program.wrappers.find((w) => w.id === id)!;
+    const w = calledWrapper(layouts.program, id)!;
     if (w.kind === 'invoke') return callables.get(w.id) ?? codes.get(w.code);
     if (w.kind === 'adapt-lens-result') return resultAdapters.get(w.id);
     return w.kind === 'native' || w.kind === 'host' ? natives.get(w.id) : undefined;

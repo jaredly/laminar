@@ -173,6 +173,7 @@ export function lconcrete(program: ConcreteProgram, options: ConcretePrintOption
                         '->',
                         name(v.result),
                         ...(v.error ? ['throws', name(v.error)] : []),
+                        ...(v.borrowed ? ['borrows', tuple(v.borrowed.map(String))] : []),
                     ),
                 ),
             ),
@@ -203,7 +204,16 @@ export function lconcrete(program: ConcreteProgram, options: ConcretePrintOption
                                         quote(v.to),
                                         tuple(v.order),
                                     )
-                                  : words('dispose', tuple(v.captures.map(name))),
+                                  : v.kind === 'adapt-borrows'
+                                    ? words(
+                                          'adapt-borrows',
+                                          name(v.source),
+                                          'shares',
+                                          tuple(v.shared.map(String)),
+                                          'drops',
+                                          tuple(v.dropped.map(String)),
+                                      )
+                                    : words('dispose', tuple(v.captures.map(name))),
                         v.ownership,
                     ),
                 ),

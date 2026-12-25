@@ -26,7 +26,7 @@ import {
     type CallInstruction,
     type FunctionState,
 } from './state.ts';
-import { takesEnvironment } from './wrappers.ts';
+import { calledWrapper, takesEnvironment } from './wrappers.ts';
 
 export function lowerCall(
     f: FunctionState,
@@ -41,7 +41,7 @@ export function lowerCall(
     const { layout, program } = low.layouts;
     const id = i.out.layout;
     if (i.detached) holdTask(f, i, operands, body);
-    const w = program.wrappers.find((w) => w.id === i.wrapper);
+    const w = calledWrapper(program, i.wrapper);
     if (w?.kind === 'native' && isUnobserved(low.layouts, w))
         return lowerUnobserved(f, i, w, body, name, operands, inline);
     const abi = low.layouts.abi(i.abi);

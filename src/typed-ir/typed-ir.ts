@@ -193,10 +193,11 @@ export type Instruction =
      * The slot reference owns no restoration, even for an incoming/scoped source. */
     | (Output & { op: 'scalar-read' | 'copy-read'; slot: SlotRef; copy: Instance })
     /**
-     * The shared value in a place, without a reference of its own. Only a `case` may take it.
-     * Until that ends, nothing moves, writes or drops the place, and what the arms bind is
-     * borrowed too: its scope does not drop it. Keeping either takes a `copy-read`.
-     * `src/optimized-ir/borrow.ts` makes these, in specialized programs.
+     * The shared value in a place, without a reference of its own. Only a `case` may take it,
+     * or a call that borrows this argument (`borrowedArguments`). Until that ends, nothing
+     * moves, writes or drops the place, and what the arms bind is borrowed too: its scope does
+     * not drop it. Keeping either takes a `copy-read`. `src/optimized-ir/borrow.ts` makes
+     * these, in specialized programs.
      */
     | (Output & { op: 'borrow-read'; slot: SlotRef })
     | (Output & { op: 'lens-tuple'; items: ValueId[] })
@@ -555,6 +556,12 @@ export type TypedProgram = {
     ints?: 'default' | 'exact';
     /** `eraseEffects` has run, so the types no longer say what anything performs. */
     effectsErased?: true;
+    /**
+     * Calls borrow their shared arguments (`borrowedArguments` in `place-semantics.ts`), and
+     * functions do not drop them. `src/optimized-ir/borrow.ts` sets this, once, on every
+     * specialized program. Before it, a function owns each argument and drops it.
+     */
+    borrowsShared?: true;
     nominalTypes?: IRNominalType[];
     imports: IRScheme[];
     units: IRUnit[];

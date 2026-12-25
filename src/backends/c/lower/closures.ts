@@ -57,7 +57,7 @@ const holdsUnits = (layouts: Layouts, environment: ConcreteLayout): boolean =>
 
 /** The initializer of each entry of a closure record that some indirect call may use. */
 function entryFields(low: CLowering, callable: CallableLayout): string {
-    const { codes, natives, resultAdapters, use } = low.names;
+    const { borrowAdapters, codes, natives, resultAdapters, use } = low.names;
     const { cc, member } = low.code;
     return callable.entries
         .map((e): Expr => {
@@ -67,9 +67,11 @@ function entryFields(low: CLowering, callable: CallableLayout): string {
                 ? cc`, .${member(e.field)}=${use(codes.get(w.code)!)}`
                 : w.kind === 'adapt-lens-result'
                   ? cc`, .${member(e.field)}=${use(resultAdapters.get(w.id)!)}`
-                  : (w.kind === 'native' || w.kind === 'host') && natives.has(w.id)
-                    ? cc`, .${member(e.field)}=${use(natives.get(w.id)!)}`
-                    : '';
+                  : w.kind === 'adapt-borrows'
+                    ? cc`, .${member(e.field)}=${use(borrowAdapters.get(w.id)!)}`
+                    : (w.kind === 'native' || w.kind === 'host') && natives.has(w.id)
+                      ? cc`, .${member(e.field)}=${use(natives.get(w.id)!)}`
+                      : '';
         })
         .join('');
 }

@@ -10,10 +10,11 @@ import {
 } from './layout-definitions.ts';
 import { mapSemantic } from '../typed-ir/typed-ir.ts';
 import { BackendDiagnostic, targetKey } from '../backend/target.ts';
-import { concreteName, physicalLayoutKey, sumLensFields } from './concrete-layouts.ts';
+import { abiKey, concreteName, physicalLayoutKey, sumLensFields } from './concrete-layouts.ts';
 import { memberKey, representationKey } from '../representations/representation-key.ts';
 import { verifyRepresentations } from '../representations/verify-representations.ts';
 import { nestedBlocks, typeKey, type IRBlock } from '../typed-ir/typed-ir.ts';
+import { borrowedArguments, lentArguments } from '../typed-ir/place-semantics.ts';
 import { errorTypes } from '../lowering/error-types.ts';
 import type { SemanticType } from '../frontend/elaborated.ts';
 import type {
@@ -65,6 +66,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
     };
     if (p.schemaVersion !== 1) fail('Unknown concrete IR version');
     verifyRepresentations(p.semantic, p.analysis);
+    if (!p.semantic.program.borrowsShared) fail('Shared arguments are not borrowed yet');
     const target = targetKey(p.target);
     if (target !== targetKey(p.semantic.target))
         fail('Concrete target differs from semantic target');
@@ -79,18 +81,8 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
     const wrapper = (id: string) => ws.get(id) ?? fail('Absent concrete wrapper');
     const physicalKey = (parts: unknown[]) => JSON.stringify(['physical-layout', target, ...parts]);
     const lid = (parts: unknown[]) => concreteName('layout', physicalKey(parts));
-    const aid = (args: string[], result: string, error?: string) =>
-        concreteName(
-            'abi',
-            JSON.stringify([
-                'call-abi',
-                target,
-                'opaque-pointer',
-                args,
-                result,
-                ...(error ? ['throws', error] : []),
-            ]),
-        );
+    const aid = (args: string[], result: string, error?: string, borrowed: number[] = []) =>
+        concreteName('abi', abiKey(target, args, result, error, borrowed));
     const concreteFields = (id: string, kind: ConcreteLayout['kind'], fields: ConcreteField[]) => {
         const l = layout(id);
         if (l.kind !== kind) fail('Incorrect concrete storage kind');
@@ -143,14 +135,9 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
         a.arguments.forEach(layout);
         layout(a.result);
         if (a.error) layout(a.error);
-        const key = JSON.stringify([
-            'call-abi',
-            target,
-            'opaque-pointer',
-            a.arguments,
-            a.result,
-            ...(a.error ? ['throws', a.error] : []),
-        ]);
+        if (a.borrowed && (!a.borrowed.length || a.borrowed.some((n) => !(n in a.arguments))))
+            fail('A call ABI borrows an argument it does not have');
+        const key = abiKey(target, a.arguments, a.result, a.error, a.borrowed);
         if (a.key !== key || a.id !== concreteName('abi', key)) fail('Noncanonical call ABI');
     }
     const unitType: SemanticType = { tag: 'tuple', items: [] };
@@ -283,20 +270,28 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
         target: string;
         arguments: ValueRepresentation[];
         result: ValueRepresentation;
+        borrowed: number[];
     }) =>
-        JSON.stringify([c.target, c.arguments.map(representationKey), representationKey(c.result)]);
-    const contracts = new Map<
-        string,
-        Map<
-            string,
-            {
-                target: string;
-                targets?: string[];
-                arguments: ValueRepresentation[];
-                result: ValueRepresentation;
-            }
-        >
-    >();
+        JSON.stringify([
+            c.target,
+            c.arguments.map(representationKey),
+            representationKey(c.result),
+            ...(c.borrowed.length ? ['borrows', c.borrowed] : []),
+        ]);
+    type EntryContract = {
+        target: string;
+        targets?: string[];
+        arguments: ValueRepresentation[];
+        result: ValueRepresentation;
+        borrowed: number[];
+    };
+    const contracts = new Map<string, Map<string, EntryContract>>();
+    /** What the code for `target` borrows of its arguments. A native owns them all. */
+    const ownBorrows = (target: string): number[] => {
+        const v = p.analysis.variants.find((v) => v.id === target);
+        const f = v && units.get(v.unit)!.functions.find((f) => f.id === v.function);
+        return f ? borrowedArguments(f.type) : [];
+    };
     // Derived callable groups: every discovered callable type with its listed members,
     // and every member reified by code (variants and closure/global instructions).
     const typeGroups = new Set<string>(),
@@ -375,14 +370,15 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
         const w = p.analysis.layouts.find((l) => typeKey(l.type) === typeKey(write.items[0]!))!.id;
         return { kind: 'lens', shape: JSON.stringify(['thin', JSON.stringify(['backing', r, w])]) };
     }
-    function addContract(type: string, c: RepresentationVariant['calls'][number]): void {
+    function addContract(type: string, c: EntryContract): void {
         if (!contracts.has(type)) contracts.set(type, new Map());
         contracts.get(type)!.set(contractKey(c), c);
     }
     const units = new Map(p.semantic.program.units.map((u) => [u.id, u]));
     const index = (b: IRBlock, r: Pick<RepresentationVariant, 'values' | 'calls'>): void => {
         const values = new Map(r.values.map((v) => [v.value, v.representation])),
-            calls = new Map(r.calls.map((c) => [c.value, c]));
+            calls = new Map(r.calls.map((c) => [c.value, c])),
+            lent = lentArguments(b);
         r.values.forEach((v) => discover(v.representation));
         const walk = (body: IRBlock): void => {
             for (const i of body.instructions) {
@@ -397,7 +393,8 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                         call = calls.get(i.out.id)!;
                     if (callee.kind !== 'callable') return fail('Call operand is not callable');
                     // Indirect calls are entries of the callee type's record.
-                    if (!call.callee) addContract(callee.type, call);
+                    if (!call.callee)
+                        addContract(callee.type, { ...call, borrowed: lent.get(i.out.id)! });
                 } else nestedBlocks(i).forEach(walk);
             }
         };
@@ -436,12 +433,6 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
     const codeName = (variant: string) =>
         concreteName('code', JSON.stringify([target, graphKey, variant]));
     const usedWrappers = new Set<string>();
-    type EntryContract = {
-        target: string;
-        targets?: string[];
-        arguments: ValueRepresentation[];
-        result: ValueRepresentation;
-    };
     const thrown = errorTypes(p.semantic.program);
     const errorLayout = (type: string): string | undefined => {
         const t = thrown.get(type);
@@ -454,6 +445,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
             contract.arguments.map(storage),
             storage(contract.result),
             errorLayout(c.type),
+            contract.borrowed,
         );
         const wk = JSON.stringify([
             'wrapper',
@@ -472,7 +464,40 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
         )
             fail('Invalid concrete wrapper contract');
         if (c.descriptor.kind === 'callable') return fail('Type entries cannot name code wrappers');
-        if (w.kind === 'adapt-lens-result') {
+        const own = ownBorrows(contract.target);
+        if (JSON.stringify(own) !== JSON.stringify(contract.borrowed)) {
+            if (w.kind !== 'adapt-borrows')
+                return fail('A caller and what it calls disagree about a borrowed argument');
+            const sourceContract = { ...contract, borrowed: own };
+            const sourceABI = aid(
+                contract.arguments.map(storage),
+                storage(contract.result),
+                errorLayout(c.type),
+                own,
+            );
+            const sourceKey = JSON.stringify([
+                'wrapper',
+                target,
+                graphKey,
+                k,
+                contractKey(sourceContract),
+                sourceABI,
+                c.environment,
+            ]);
+            const source = wrapper(concreteName('wrapper', sourceKey));
+            if (w.source !== source.id || w.ownership !== 'share-before-and-drop-after')
+                fail('Invalid borrow adapter');
+            eq(
+                [w.shared, w.dropped],
+                [
+                    contract.borrowed.filter((n) => !own.includes(n)),
+                    own.filter((n) => !contract.borrowed.includes(n)),
+                ],
+                'A borrow adapter shares or drops the wrong arguments',
+            );
+            usedWrappers.add(source.id);
+            checkEntry(c, source, sourceContract);
+        } else if (w.kind === 'adapt-lens-result') {
             const raw = rawResult(c.descriptor, contract);
             if (raw?.kind !== 'lens' || contract.result.kind !== 'lens')
                 return fail('Missing lens result contract');
@@ -485,7 +510,12 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                 from.id === to.id
             )
                 fail('Invalid lens result normalization');
-            const rawABI = aid(contract.arguments.map(storage), storage(raw), errorLayout(c.type));
+            const rawABI = aid(
+                contract.arguments.map(storage),
+                storage(raw),
+                errorLayout(c.type),
+                contract.borrowed,
+            );
             const rawContract = { ...contract, result: raw };
             const rawKey = JSON.stringify([
                 'wrapper',
@@ -580,6 +610,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                         contract.arguments.map(storage),
                         storage(contract.result),
                         errorLayout(c.type),
+                        contract.borrowed,
                     ),
                     field: `invoke${i}`,
                 })),
@@ -614,6 +645,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                               target: contract.targets![listed]!,
                               arguments: contract.arguments,
                               result: contract.result,
+                              borrowed: contract.borrowed,
                           };
                           const key = JSON.stringify([
                               'wrapper',
@@ -641,7 +673,10 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
         divergentResult: ValueRepresentation,
     ): void => {
         const reps = new Map(r.values.map((v) => [v.value, v.representation])),
-            calls = new Map(r.calls.map((c) => [c.value, c]));
+            lent = lentArguments(original),
+            calls = new Map(
+                r.calls.map((c) => [c.value, { ...c, borrowed: lent.get(c.value) ?? [] }]),
+            );
         // Storage class: a value is shared when its type says so (a plain read, or an aggregate of one).
         const shared = new Set<string>();
         const collect = (b: IRBlock): void => {
@@ -870,6 +905,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                         contract.arguments.map(storage),
                         storage(contract.result),
                         errorLayout(callee.type),
+                        contract.borrowed,
                     );
                     if (contract.callee) {
                         // A direct call invokes its known member's exact wrapper.
@@ -965,6 +1001,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                     v.arguments.map(storage),
                     storage(v.result),
                     errorLayout(typeKey(fn.type)),
+                    borrowedArguments(fn.type),
                 ),
                 environment: callable.environment,
                 captures: fn.captures.map((x, i) => ({

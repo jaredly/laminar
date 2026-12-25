@@ -77,8 +77,8 @@ const samples: [name: string, source: string, result: unknown, metrics: Resource
         },
     ],
     [
-        // A step matches its cell where it is, and retains the rest to pass it on. The rest of
-        // the last cell is empty, so two steps retain. Each reference is released once.
+        // A step matches its cell where it is, and lends the rest to the next step. The program
+        // drops the list after the call, which releases each cell once.
         'walks a list',
         `${build}${look}look(build(3))`,
         6,
@@ -89,13 +89,12 @@ const samples: [name: string, source: string, result: unknown, metrics: Resource
             payloadBytes: 72,
             headerBytes: 24,
             peakLiveBytes: 72,
-            retains: 2,
-            releases: 5,
+            releases: 3,
         },
     ],
     [
-        // The inner match reads the rest where the outer one found it, so a step retains only
-        // what it passes on: a list of two, and then an empty one, which has no block.
+        // The inner match reads the rest where the outer one found it, and lends what it found
+        // in turn. Each of the four cells is released once, after the call.
         'matches inside a match',
         `${build}fn pairs(xs: List(Int)) {match xs {
     [] -> 0
@@ -110,8 +109,7 @@ pairs(build(4))`,
             payloadBytes: 96,
             headerBytes: 32,
             peakLiveBytes: 96,
-            retains: 1,
-            releases: 5,
+            releases: 4,
         },
     ],
     [
@@ -188,12 +186,12 @@ try {fail(12)} catch {Bad(s) -> s}`,
         },
     ],
     [
-        // Reading the constant is a retain, and so is passing on its rest, as above. Neither
-        // changes a count, and the heap is never used.
+        // Reading the constant is a retain, given back after the call. Neither changes a count,
+        // and the heap is never used.
         'reads a constant',
         `const kept = [1, 2]\n${look}look(kept)`,
         3,
-        { ...none, constants: { blocks: 2, payloadBytes: 48, retains: 2, releases: 2 } },
+        { ...none, constants: { blocks: 2, payloadBytes: 48, retains: 1, releases: 1 } },
     ],
     [
         // The buffer that the loader outgrew is not kept, and its copy is not counted.

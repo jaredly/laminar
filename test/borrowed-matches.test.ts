@@ -36,10 +36,14 @@ const blocks = (program: TypedProgram): IRBlock[] => {
         [u.entry, ...u.functions.map((f) => f.body)].flatMap(nested),
     );
 };
-const count = (program: TypedProgram, op: Instruction['op']) =>
-    blocks(program)
-        .flatMap((b) => b.instructions)
-        .filter((i) => i.op === op).length;
+/** How many matches take a `borrow-read`. Those that are arguments are another matter. */
+const borrowedMatches = (program: TypedProgram) =>
+    blocks(program).flatMap((b) =>
+        b.instructions.filter((i, n) => {
+            const read = b.instructions[n - 1];
+            return i.op === 'case' && read?.op === 'borrow-read' && read.out.id === i.value;
+        }),
+    ).length;
 
 const tree = 'type Tree = [Leaf, Node(Tree, String, Tree)]\n';
 /** Text made when the program runs, so each is a block of its own. */
@@ -231,7 +235,7 @@ describe('matching in place', () => {
         it(`${name}: IR`, () => {
             const program = specialized(source);
             verifyTypedProgram(program);
-            expect(count(program, 'borrow-read')).toBe(borrowed);
+            expect(borrowedMatches(program)).toBe(borrowed);
         });
         for (const backend of selectedBackends())
             it(
@@ -243,8 +247,11 @@ describe('matching in place', () => {
 });
 
 describe('the verifier', () => {
-    const source = `${texts}fn rest(xs: List(String)) {match xs {[_, ...tail] -> tail; [] -> xs}}
-rest(texts(1))`;
+    const source = `${texts}fn rest(n: Int) {
+    let xs = texts(n)
+    match xs {[_, ...tail] -> tail; [] -> xs}
+}
+rest(1)`;
     type Case = Extract<Instruction, { op: 'case' }>;
     /** The program above, with its one borrowed match, for `change` to break. */
     const forge = (
