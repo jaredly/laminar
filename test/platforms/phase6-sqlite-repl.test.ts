@@ -11,6 +11,8 @@
 //                              of request scripts: state persisting between entries, failing
 //                              requests rolling back, stale and closed handles, overlapping
 //                              entries, an unexpected failure and a fresh instance
+//   4. what an entry leaves    a leaked statement is finalized with its entry and reported at
+//      behind                  exit; a refused entry ends nothing; a dishonest host proves both
 //
 // The embedding hosts (host/c/main.c, host/ts/driver.ts) are line-oriented repls with one
 // protocol; see the platform Readme. Execution is skipped per missing toolchain unless
@@ -191,28 +193,50 @@ describe('the sqlite-repl platform: layout and contract', () => {
             expect(
                 Object.keys(adapter.operations).filter((name) => /\.(open|close)$/.test(name)),
             ).toEqual([]);
+        // The part's host-side functions are exported beside the operations: none is bound, and
+        // the file with the hosted `Db.open` and `Db.close` is not part of this platform.
+        const part = readFileSync(join(platformDir, 'host/ts/sqlite_part.ts'), 'utf8');
+        for (const symbol of ['connect', 'openDatabase', 'closeDatabase', 'destroy', 'entryEnd']) {
+            expect(part).toMatch(new RegExp(`^export (function|const) ${symbol}\\b`, 'm'));
+            expect(Object.values(manifest.adapters[1].operations)).not.toContain(symbol);
+        }
+        for (const file of ['c/sqlite_open.c', 'c/sqlite_open.h', 'ts/sqlite_open.ts'])
+            expect(existsSync(join(platformDir, 'host', file))).toBe(false);
         expect(readFileSync(join(platformDir, 'Db.lm'), 'utf8')).not.toMatch(
             /hosted (open|close)\b/,
         );
     });
 
     it('binds every operation and entry in both adapters (stage-0 finding F5)', () => {
-        const ts = readFileSync(join(platformDir, 'host/ts/host.ts'), 'utf8');
-        const exported = new Set(
-            [...ts.matchAll(/^export (?:function|const) ([A-Za-z0-9_]+)/gm)].map((m) => m[1]),
-        );
-        const driver = readFileSync(join(platformDir, 'host/ts/driver.ts'), 'utf8');
-        const c = readFileSync(join(platformDir, 'host/c/main.c'), 'utf8');
+        const read = (path: string) => readFileSync(join(platformDir, path), 'utf8');
         const [cAdapter, tsAdapter] = manifest.adapters;
+        // `host.ts` re-exports the part, so a symbol must be defined in exactly one of the two.
+        const ts = ['host/ts/host.ts', 'host/ts/sqlite_part.ts'].map(read);
+        expect(ts[0]).toContain("export * from './sqlite_part.js';");
+        const driver = read('host/ts/driver.ts');
+        const c: string[] = cAdapter.assembly.sources
+            .filter((path: string) => !path.endsWith('sqlite_amalgamation.c'))
+            .map(read);
+        expect(c.length).toBe(2);
         const operations = Object.keys(cAdapter.operations);
         expect(Object.keys(tsAdapter.operations)).toEqual(operations);
         expect(operations.length).toBe(23);
         for (const name of operations) {
-            expect(exported.has(tsAdapter.operations[name])).toBe(true);
-            expect(c).toContain(`.${cAdapter.operations[name]} = ${cAdapter.operations[name]}`);
+            const tsSymbol = tsAdapter.operations[name];
+            const definition = new RegExp(`^export (function|const) ${tsSymbol}\\b`, 'm');
+            expect([tsSymbol, ts.filter((text) => definition.test(text)).length]).toEqual([
+                tsSymbol,
+                1,
+            ]);
+            // One source defines the C symbol, and the same source puts it in the host table (as
+            // an initializer in the shell, by assignment in the part's bind function).
+            const symbol = cAdapter.operations[name];
+            const defining = c.filter((text) => text.includes(`static lm_status ${symbol}(`));
+            expect([symbol, defining.length]).toEqual([symbol, 1]);
+            expect(defining[0]).toMatch(new RegExp(`(\\.|->)${symbol} = ${symbol}\\b`));
         }
         expect(driver).toContain('platformHandle(handle, request)');
-        expect(c).toContain('app_handle(r->instance');
+        expect(read('host/c/main.c')).toContain('app_handle(r->instance');
     });
 
     it('rejects --target go with the adapter list, before any toolchain probe', () => {
@@ -254,12 +278,16 @@ describe('the sqlite-repl platform: layout and contract', () => {
         expect(codeOf(join(appsDir, 'trap.lm'), 'ts', { typeErrors: 'strict' })).not.toBe('ok');
     });
 
-    it('shares its SQL modules and vendored sources byte for byte with the sqlite platform', () => {
+    it('shares its SQL modules, SQLite part and vendored sources byte for byte with the sqlite platform', () => {
         const shared = [
             'Sql.lm',
             'Value.lm',
             'Stmt.lm',
             'Query.lm',
+            'host/c/sqlite_part.h',
+            'host/c/sqlite_part_internal.h',
+            'host/c/sqlite_part.c',
+            'host/ts/sqlite_part.ts',
             'host/c/sqlite_amalgamation.c',
             'host/c/vendor/sqlite3.c',
             'host/c/vendor/sqlite3.h',
@@ -799,6 +827,120 @@ for (const target of targets)
             expect(run.stderr).toContain('fatal:');
         });
     });
+
+// ---------------------------------------------------------------------------------------------
+// 4. What an entry leaves behind: the host ends every entry that ran, and only those
+// ---------------------------------------------------------------------------------------------
+
+/** Replaces the one occurrence of `from` in a workspace's platform file. */
+function edit(w: Workspace, path: string, from: string, to: string): void {
+    const file = join(w.platform, path);
+    const text = readFileSync(file, 'utf8');
+    expect([path, text.split(from).length - 1]).toEqual([path, 1]);
+    writeFileSync(
+        file,
+        text.replace(from, () => to),
+    );
+}
+
+/** Makes `Stmt.finalize` report success without releasing the statement, or fail outright. */
+function dishonestFinalize(w: Workspace, how: 'forgets' | 'fails'): void {
+    edit(
+        w,
+        'host/c/sqlite_part.c',
+        '    release_stmt(t);\n    return OK(out);\n}\n\n/* ---- lifecycle',
+        `    ${how === 'forgets' ? 'return OK(out)' : 'return FATAL(ctx, out, "host", "finalize: broken")'};\n}\n\n/* ---- lifecycle`,
+    );
+    edit(
+        w,
+        'host/ts/sqlite_part.ts',
+        "    if (!s) return fatal('finalize: stale statement handle');\n    release(s);\n",
+        `    if (!s) return fatal('finalize: stale statement handle');\n${how === 'forgets' ? '' : "    fatal('finalize: broken');\n"}`,
+    );
+}
+
+/** Holds a statement with a current row across a `Log.line`, where `!hook` enters again. */
+const HOLDS_STATEMENT = `${HEADER}fn handle(mut ~db, request) {
+    let s = ~Stmt.scoped(Stmt.prepare(~db, "SELECT 41 UNION ALL SELECT 42"))
+    Stmt.step(~s)
+    Log.line("holding")
+    let first = Stmt.columnInt(~s, 0)
+    Stmt.step(~s)
+    "\${first} \${Stmt.columnInt(~s, 0)} live \${Db.liveStatements(~db)}"
+}
+`;
+
+for (const target of targets)
+    describe.skipIf(!available[target])(
+        `what an entry leaves behind: ${adapterName[target]} adapter`,
+        () => {
+            const run = (
+                app: string,
+                script: string[],
+                prepare: (w: Workspace) => void = () => {},
+            ) => {
+                const w = workspace({ vendor: target === 'native' });
+                prepare(w);
+                const file = w.app('main', app);
+                return repl(build(file, target, MODES[0]!, { sourceId: file }), script);
+            };
+            const app = readFileSync(join(appsDir, 'repl.lm'), 'utf8');
+
+            it('a statement leaked by a successful request is finalized when the request ends and reported at exit', () => {
+                // `run` in repl.lm prepares one statement for the column count, and `Query.query`
+                // another one for a query: 1 + 2 + 0 leaked.
+                const result = run(
+                    app,
+                    [T, '!live', 'SELECT 7', '!live', '!ping', '!close', '!live'],
+                    (w) => dishonestFinalize(w, 'forgets'),
+                );
+                expect(result.stdout).toEqual([
+                    'ok ok 0',
+                    'live db=1 stmt=0',
+                    'ok 7',
+                    'live db=1 stmt=0',
+                    'ok pong',
+                    'closed 0',
+                    'live db=0 stmt=0',
+                ]);
+                expect(result.stderr).toBe('leaks: db=0 stmt=3\n');
+                expect(result.status).toBe(71);
+            });
+
+            it('a failed request reports the host failure and what was reclaimed, not a leak', () => {
+                const result = run(app, ['SELECT 7', '!live', '!ping'], (w) =>
+                    dishonestFinalize(w, 'fails'),
+                );
+                expect(result.stdout).toEqual(['fatal', 'live db=1 stmt=0', 'ok pong']);
+                expect(result.stderr).toBe('fatal: finalize: broken\nreclaimed: 1 statement(s)\n');
+                expect(result.status).toBe(0);
+            });
+
+            it('a refused nested entry leaves the statement of the running entry alone', () => {
+                const result = run(HOLDS_STATEMENT, [
+                    '!hook other',
+                    'go',
+                    'go',
+                    '!hook same',
+                    'go',
+                    '!live',
+                ]);
+                expect(result.stdout).toEqual([
+                    'hook other',
+                    'nested lifecycle entry is not available',
+                    'ok 41 42 live 1',
+                    'nested lifecycle entry is not available',
+                    'ok 41 42 live 1',
+                    'hook same',
+                    'nested refused connection in use',
+                    'ok 41 42 live 1',
+                    'live db=2 stmt=0',
+                ]);
+                expect(result.stderr).toBe('log: holding\n'.repeat(3));
+                expect(result.status).toBe(0);
+            });
+        },
+    );
 
 // Without `repeatable` a second entry on the same instance is refused: the policy is what lets
 // the host call again, not an accident of the adapters. (The ts-node module has no state to

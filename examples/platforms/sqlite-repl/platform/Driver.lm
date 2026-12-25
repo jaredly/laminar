@@ -20,12 +20,12 @@ impl Driver {
             let body = Db.transaction(~db, fn (mut ~d) { handler(~d, request) })
             {code: 0, body: body}
         } catch {
-            Syntax(m) -> {code: 1, body: m}
-            Constraint(m) -> {code: 2, body: m}
-            Busy -> {code: 3, body: "database is locked"}
-            Misuse(m) -> {code: 4, body: m}
-            Io(m) -> {code: 5, body: m}
-            Range(m) -> {code: 6, body: m}
+            Db(Syntax(m)) -> {code: 1, body: m}
+            Db(Constraint(m)) -> {code: 2, body: m}
+            Db(Busy) -> {code: 3, body: "database is locked"}
+            Db(Misuse(m)) -> {code: 4, body: m}
+            Db(Io(m)) -> {code: 5, body: m}
+            Db(Range(m)) -> {code: 6, body: m}
         }
     }
 }

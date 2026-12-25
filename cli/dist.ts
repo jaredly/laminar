@@ -19,6 +19,7 @@ import {
     installProject,
     lockProject,
     packDirectory,
+    refuseCompositeBundle,
     unpackBundle,
     verifyInstalled,
     type DistributionOptions,
@@ -69,6 +70,7 @@ export async function main(argv: string[]): Promise<number> {
                 const bytes = packDirectory(resolve(directory), (path) =>
                     excluded.has(path.split('/').at(-1)!),
                 );
+                refuseCompositeBundle(unpackBundle(bytes), resolve(directory));
                 mkdirSync(dirname(resolve(args.output)), { recursive: true });
                 writeFileSync(args.output, bytes);
                 console.log(

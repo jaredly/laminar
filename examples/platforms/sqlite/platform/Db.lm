@@ -18,7 +18,10 @@ impl Db {
     // host (stale handle, bind index out of range, wrong column type, no current row); `Range` is
     // an `Int` the adapter cannot carry exactly (ts-node: outside +/-2^53); `Io` is everything else
     // the host reports as expected (cannot open, disk full, not a database).
-    alias Error = [Syntax(String), Constraint(String), Busy, Misuse(String), Io(String), Range(String)]
+    alias Failure = [Syntax(String), Constraint(String), Busy, Misuse(String), Io(String), Range(String)]
+    // Every error of this library is one case named after it, so its names cannot clash with
+    // another library's in the same error row: `throw Db(Busy)`, `Db(Constraint(m)) -> ...`.
+    alias Error = [Db(Failure)]
 
     hosted open           :: (String)      ={Error, !Sql.Open}> mut Db
     // Always releases the connection. A statement still live host-side is finalized first and

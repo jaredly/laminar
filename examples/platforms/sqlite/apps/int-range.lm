@@ -11,14 +11,14 @@ import pf.Stmt
 
 fn readInt(mut ~s, i) {
     try { "${Stmt.columnInt(~s, i)}" } catch {
-        Range(m) -> "Range: ${m}"
+        Db(Range(m)) -> "Range: ${m}"
         err -> "unexpected"
     }
 }
 
 fn rowid(mut ~db) {
     try { "${Db.lastInsertId(~db)}" } catch {
-        Range(m) -> "Range: ${m}"
+        Db(Range(m)) -> "Range: ${m}"
         err -> "unexpected"
     }
 }

@@ -50,6 +50,7 @@ import { generatedSourceFiles, writeGeneratedSources } from './platform-generate
 import { profileForTarget } from './platform-target.ts';
 import { loadPlatformConfig, selectPlatformAdapter } from './platform/manifest.ts';
 import { preparePlatformProject } from './platform/prepare.ts';
+import type { LoadPackage } from './platform/packages.ts';
 import { headerItems, linkApplication } from './platform/link.ts';
 import { freezePlatformSelection, type ResolvedPlatformSelection } from './runtime-services.ts';
 import { SourceRegistry, type SourceUnit } from './sources.ts';
@@ -413,6 +414,7 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
         contract,
         config,
         host: request.moduleHost ?? createFilesystemModuleHost(),
+        loadPackage: packageLoader(),
         profile,
         adapterId: adapter.id,
         target,
@@ -426,27 +428,42 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
         linkStart,
     });
 
-    const moduleSources = (configured.modules ?? []).map((name) => [
-        name,
-        readText(join(packageRoot, `${name}.lm`), `module ${name}`),
-    ]);
+    // Another package counts in full, including the modules nothing lists. Its link source and
+    // host files are never used, so they do not count.
+    const dependencies = prepared.packages.all
+        .filter((one) => one !== prepared.packages.selected)
+        .map((one) => packageContents(one.root, one.contract!, one.config!, one.modules));
     return attachAssembly(
         prepared,
         root,
         packageRoot,
         {
-            contract: contract.text,
-            // Canonical parsed config, not raw text: reformatting platform.json must not
-            // invalidate the cache, but any recipe change must.
-            config: JSON.parse(config.text),
-            modules: moduleSources,
+            ...packageContents(packageRoot, contract, config, configured.modules ?? []),
             link,
+            ...(dependencies.length ? { dependencies } : {}),
         },
         request.writeGeneratedSources === false ? undefined : packageRoot,
         undefined,
         linkStart,
     );
 }
+
+/** What a package contributes to the build key. */
+const packageContents = (
+    root: string,
+    contract: SourceUnit,
+    config: SourceUnit,
+    modules: readonly string[],
+) => ({
+    contract: contract.text,
+    // Canonical parsed config, not raw text: reformatting platform.json must not
+    // invalidate the cache, but any recipe change must.
+    config: JSON.parse(config.text) as unknown,
+    modules: modules.map((name) => [
+        name,
+        readText(join(root, `${name}.lm`), `module ${name}`, config),
+    ]),
+});
 
 /** Filesystem-facing inputs shared by the CLI and editor platform check. */
 export type PlatformFiles = {
@@ -459,6 +476,22 @@ const platformFiles: PlatformFiles = {
     realpath: realpathSync,
     read: (path) => readFileSync(path, 'utf8'),
 };
+
+/** Reads the packages a contract's `uses` names, under their real paths. */
+export function packageLoader(host: PlatformFiles = platformFiles): LoadPackage {
+    return (directory) => {
+        try {
+            const root = host.realpath(directory);
+            const read = (name: string): SourceUnit => {
+                const path = join(root, name);
+                return { id: path, path, text: host.read(path) };
+            };
+            return { contract: read('platform.lm'), config: read('platform.json') };
+        } catch {
+            return undefined;
+        }
+    };
+}
 
 export function readLocalPlatformApplication(
     application: SourceUnit,
@@ -533,7 +566,7 @@ function attachAssembly(
     prepared: ReturnType<typeof preparePlatformProject>,
     root: SourceUnit,
     packageRoot: string,
-    packageContents: object,
+    contents: object,
     generatedSourceRoot?: string,
     materializer?: ReturnType<typeof diskInputMaterializer>,
     linkStart: number = root.text.length,
@@ -576,7 +609,7 @@ function attachAssembly(
     const fingerprints = [
         {
             id: 'platform-package',
-            fingerprint: stableHash(canonicalJson(packageContents)),
+            fingerprint: stableHash(canonicalJson(contents)),
         },
         {
             id: 'platform-runtime-services',

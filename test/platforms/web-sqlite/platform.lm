@@ -1,0 +1,9 @@
+platform "local:web-sqlite"
+uses {
+    http: "../../../examples/platforms/go-http/platform" [Http, Log]
+    sql: "../../../examples/platforms/sqlite/platform" [Sql, Db, Stmt, Query, Value]
+}
+requires {
+    handle :: (mut ~Db, mut Http.Request) ={Http.Error, Db.Error, !Sql.Read, !Sql.Write, !Log.Write}> Http.Response
+}
+exposes [http.Http, http.Log, sql.Sql, sql.Db, sql.Stmt, sql.Query, sql.Value, Driver]
