@@ -350,14 +350,14 @@ directly. The C items matter for a native UI, and already affect `game-2d` and `
 
 ### C leaks on every entry and on hosted calls
 
-These are bugs, and they come first.
+These are bugs, and they come first. Task: [free entry results and hosted-call arguments](../tasks/c-boundary-leaks.md).
 
-- **An entry's result is never freed.** The generated entry copies the result out for the host and then drops its
+- **An entry's result is not freed when the entry ends.** The generated entry copies the result out for the host and then drops its
   arguments, but not the result (`addBoundaryExport` in `src/backends/c/boundary-marshal.ts`). It stays allocated
-  until the instance is destroyed. That was harmless when a program ran one entry, and a comment in
+  until the instance is destroyed, and so do the arguments below. That was harmless when a program ran one entry, and a comment in
   `test/boundary/c-recursive.test.ts` calls it intended. A `repeatable` platform calls an entry per frame or per
   request: an entry returning 1,000 rows leaked 73 KB per call.
-- **An argument to a hosted operation is never freed.** Hosted operations own their arguments, but the generated
+- **An argument to a hosted operation is not freed either.** Hosted operations own their arguments, but the generated
   wrapper (`addHostWrapper`) does not release them. Passing a string built at run time leaked the whole string:
   1,120 bytes per call for 1 KB, 65,632 for 64 KB. Passing one string repeatedly does not add up, since only a
   reference count is lost.
@@ -382,6 +382,10 @@ arguments for the call, so neither the check nor the copy should be needed. With
 took 1.5 µs.
 
 ### Signatures the boundary rejects
+
+Tasks: [read-only lens parameters](../tasks/readonly-lens-parameters.md),
+[functions in programs that use tasks](../tasks/functions-in-task-programs.md), and
+[data lenses and functions on C, Go and Wasm](../tasks/native-boundary-lending.md).
 
 - **A read-only lens (`~T`), on every backend.** The natural type of `view`, `draw` and `save`. On TypeScript it only
   needs `values.borrow` and the lens the program already uses, and it would let the host pass a model without giving
@@ -427,7 +431,7 @@ Done since the first version: [pointer lenses](../done/ts-pointer-lenses-plan.md
 
 For the UI library:
 
-1. **Accept `~T` parameters on ABI 3** (probably simple). It settles the shape of the `view` entry, so do it before
+1. **[Accept `~T` parameters on ABI 3](../tasks/readonly-lens-parameters.md)** (probably simple). It settles the shape of the `view` entry, so do it before
    the platform.
 2. **Add list helpers** (simple): `map`, `filter`, `append`, and an "update the matching item" that lends a lens.
 3. **Build a `View(s)` platform next to `tea-ui`** (complex): keys, attributes, text input, `focus`, `embed` and
@@ -440,9 +444,9 @@ For the UI library:
 
 For the host boundary, whether or not the UI goes ahead:
 
-1. **Fix the two C leaks** (simple), with a test that calls an entry many times and checks that the heap stays flat.
+1. **[Fix the two C leaks](../tasks/c-boundary-leaks.md)** (simple), with a test that calls an entry many times and checks that the heap stays flat.
 2. **Lend strings and bytes to C hosts** (simple) instead of checking and copying them.
-3. **Let a C host hold a value by handle** (complex). This is the roadmap's "retained values" item for C. It removes
+3. **[Let a C host hold a value by handle](../tasks/native-boundary-lending.md)** (complex). This is the roadmap's "retained values" item for C. It removes
    the model copies and makes `mut ~State` possible.
 4. **Move the remaining TypeScript adapters to ABI 3 and delete ABI 1 and 2 there** (simple, but long).
 

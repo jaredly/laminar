@@ -74,6 +74,14 @@ duplicate logs/handoffs are not separate tasks.
 
 ## Open tasks
 
+- [ ] [Free entry results and hosted-call arguments on C](tasks/c-boundary-leaks.md) — A leak: both stay allocated until the instance is destroyed, so memory grows with every entry of a repeatable platform and with every hosted call that passes a new value.
+
+- [ ] [Accept read-only `~T` parameters at the boundary](tasks/readonly-lens-parameters.md) — ABI 3 takes only `mut ~T`, so an entry that just reads the model must borrow it for writing.
+
+- [ ] [Let functions cross in TypeScript programs that use tasks](tasks/functions-in-task-programs.md) — One task anywhere in a program stops every function from crossing, even handlers that cannot suspend.
+
+- [ ] [Data lenses and functions across the C, Go and Wasm boundaries](tasks/native-boundary-lending.md) — Let a C host hold a value by handle and lend it, then call functions. Needs a plan. **Depends on:** the C leaks above; its second part revises [function values across the platform boundary](plans/boundary-function-values-plan.md).
+
 - [ ] [Long lists on TypeScript](done/ts-pointer-lenses-plan.md#phase-5-copy-long-lists-without-recursion-simple) — Left over from making lenses pointers. A list constant of about 5,000 items overflows Bun's loader, and evaluating one of 100,000 at compile time runs out of memory. In debug builds, building a list takes quadratic time, about 7.5 seconds for 4,000 items.
 
 - [ ] [Direct Wasm runs handlers with a stale error](done/wasm-stale-error-in-handlers.md) — A miscompile: a `try` reached from a `catch` or a cleanup can run its own handler when nothing threw. Fix this first.

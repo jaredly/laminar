@@ -54,6 +54,10 @@ It splits into six tasks:
 
 ## Other tasks
 
+- Host boundary, from the [declarative UI note](../spikes/declarative-ui.md): [C leaks](c-boundary-leaks.md),
+  [read-only lens parameters](readonly-lens-parameters.md),
+  [functions in TypeScript programs that use tasks](functions-in-task-programs.md) and
+  [data lenses and functions on C, Go and Wasm](native-boundary-lending.md).
 - [Hot reload next steps](hot-reload-next-steps.md): TypeScript hot reload in the CLI, then the
   control channel and dynamic-code story for compiled C (and optionally Go or Wasm).
 - [Mutable box benchmark follow-ups](mutable-boxes-benchmark-followups.md):
