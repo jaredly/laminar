@@ -346,13 +346,15 @@ last(["\${1}"], "none")`,
         expect(last).not.toMatch(/share_List|drop_List/);
     });
     it('does not loop when it has to drop an argument after the call', () => {
-        const build = body(
-            `fn build(n: Int, acc: List(Int)) {if n == 0 {acc} else {build(n - 1, [n, ...acc])}}
-build(3, [])`,
-            'build',
+        const last = body(
+            `fn last(n: Int, seen: List(Int)) {
+    if n == 0 {match seen {[x, ..._] -> x; [] -> 0}} else {last(n - 1, [n, ...seen])}
+}
+last(3, [])`,
+            'last',
         );
-        expect(build).not.toContain('for (;;)');
-        expect(build).toMatch(/= build\(NULL, .*\);\n\s*drop_/);
+        expect(last).not.toContain('for (;;)');
+        expect(last).toMatch(/= last\(NULL, .*\);\n\s*drop_/);
     });
 });
 

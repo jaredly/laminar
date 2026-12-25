@@ -118,9 +118,33 @@ fn loop(n, xs: List(String), stored: (List(String), String) => String) {
 fn main() { loop(0, ["a\${1}", "b\${2}"], pick) }
 `;
 
-const emit = (source: string, slots: HotSlots, module = false) => {
+/**
+ * A function that adds to a list as it goes, called directly from a loop. An ordinary build hands
+ * it the list if `end` is `acc`, and lends it if `end` only looks at it.
+ */
+const growing = (end: string, mark = '') => `
+app { pf: platform "${platform}" }
+import pf.Console
+
+fn all(xs) { match xs { [] -> ""; [x, ...r] -> "\${x};\${all(r)}" } }
+
+grow :: (Int, List(String)) => List(String)
+fn grow(n, acc) { if n == 0 { ${end} } else { grow(n - 1, ["\${n}${mark}", ...acc]) } }
+
+fn loop(xs: List(String)) {
+    let line = Console.getInput("?\\n")
+    if line == "" { Console.print("end") } else {
+        Console.print("\${all(grow(2, xs))} / \${all(grow(1, [line]))} / \${all(xs)}")
+        loop(xs)
+    }
+}
+
+fn main() { loop(["a\${1}"]) }
+`;
+
+const emit = (source: string, slots: HotSlots, module = false, optimize = false) => {
     const hot = new HotVersion(slots, module);
-    const emitted = emitProject(project(source), { hot });
+    const emitted = emitProject(project(source), { hot, optimize });
     return { hot, emitted };
 };
 const text = (emitted: EmittedBoundary, path: string) =>
@@ -166,6 +190,13 @@ describe('slots', () => {
         expect(slotOf(owned, 'pick')).toEqual(slotOf(first, 'pick'));
     });
 
+    it('keeps a slot in an optimized build when a function no longer keeps a parameter', () => {
+        const slots = new HotSlots();
+        const first = emit(growing('acc'), slots, false, true).hot;
+        const edited = emit(growing('["${all(acc)}"]'), slots, true, true).hot;
+        expect(slotOf(edited, 'grow')).toEqual(slotOf(first, 'grow'));
+    });
+
     it('fills no slot for a function that nothing reaches', () => {
         const { hot, emitted } = emit(app(), new HotSlots());
         const program = text(emitted, 'generated/program.c')!;
@@ -207,10 +238,11 @@ function build(
     version: number,
     compiler: string,
     flags: string[] = [],
+    optimize = false,
 ): string {
     const module = version > 0;
     const destination = mkdtempSync(join(root, `${compiler}-v${version}-`));
-    emitArtifact(project(source), { destination, hot: new HotVersion(slots, module) });
+    emitArtifact(project(source), { destination, optimize, hot: new HotVersion(slots, module) });
     const recipe = JSON.parse(readFileSync(join(destination, 'build/recipe.json'), 'utf8'));
     const output = join(destination, module ? 'module.so' : 'host.out');
     const args = [
@@ -315,6 +347,39 @@ describe.skipIf(!executionEnabled('native') || process.platform === 'win32').eac
             expect(await program.last('')).toBe('end 5');
             expect(await program.exited).toBe(0);
         }, 120_000);
+
+        it.each([
+            { from: 'acc', to: '["<${all(acc)}>"]' },
+            { from: '["<${all(acc)}>"]', to: 'acc' },
+        ])(
+            'takes an edit from $from to $to in an optimized build',
+            async ({ from, to }) => {
+                const slots = new HotSlots();
+                const flags = ['-g', '-fsanitize=address,undefined', '-fno-sanitize-recover=all'];
+                const sources = [growing(from), growing(to, "'"), growing(from, '+')];
+                const [host, ...modules] = sources.map((source, version) =>
+                    build(source, slots, version, compiler, flags, true),
+                );
+                const line = (end: string, mark: string, last: string) => {
+                    const show = (items: string) => (end === 'acc' ? items : `<${items}>;`);
+                    const [two, one] = [`1${mark};2${mark};a1;`, `1${mark};${last};`];
+                    return `${show(two)} / ${show(one)} / a1;`;
+                };
+                const program = startHotProgram(host!);
+                expect(await program.reply()).toBe('ready 1');
+                expect(await program.waits()).toBe('');
+                expect(await program.say('x')).toBe(line(from, '', 'x'));
+                expect(await program.load(1, modules[0]!)).toBe('loaded 1');
+                expect(await program.say('y')).toBe(line(to, "'", 'y'));
+                expect(await program.say('z')).toBe(line(to, "'", 'z'));
+                expect(await program.load(2, modules[1]!)).toBe('loaded 2');
+                expect(await program.say('u')).toBe(line(from, '+', 'u'));
+                program.disconnect();
+                expect(await program.last('')).toBe('end');
+                expect(await program.exited).toBe(0);
+            },
+            120_000,
+        );
 
         it('runs as usual without a channel', () => {
             const host = build(app(), new HotSlots(), 0, compiler);

@@ -1,7 +1,12 @@
 import { verifyRuntimeAuthority } from '../runtime-services.ts';
 import { isResolvedEffect } from '../effects.ts';
 import type { SemanticEffects } from '../frontend/elaborated.ts';
-import { borrowedArguments, placeComponent, scalarCopyType } from './place-semantics.ts';
+import {
+    borrowedArguments,
+    borrowedParameters,
+    placeComponent,
+    scalarCopyType,
+} from './place-semantics.ts';
 import { stronglyConnected } from '../frontend/dependencies.ts';
 import { coversPatterns, coveredConstructors } from '../pattern-coverage.ts';
 import { semanticDomain, irPattern } from './pattern-coverage.ts';
@@ -49,6 +54,7 @@ import {
     type IRScheme,
     type UnwindStep,
     wrapperStep,
+    definedFunction,
     rewrapped,
 } from './typed-ir.ts';
 import { diverges } from '../ir-unwind.ts';
@@ -838,6 +844,8 @@ export function verifyTypedProgram(
         let reading: ReadOnlyLenses = { places: shared, lenses: new Set() };
         /** The values of `INDEX_DEFINITION`, and the loans of read-only lenses. */
         const indexCallees = new Set<string>(),
+            /** What each `global` that names a definition here gives its function: `handed`. */
+            handing = new Map<string, readonly number[]>(),
             readLoans = new Set<string>();
         /** The focus of `loan` may be a shared place only if its lens is of nothing else. */
         const checkSharedFocus = (place: string, lens: string, refs: SlotRef[]): void => {
@@ -1701,12 +1709,11 @@ export function verifyTypedProgram(
             uncaught = false,
             /** `v[i]`: see `INDEX_DEFINITION`, the one callee that takes a read-only lens writable. */
             indexing = false,
-            /** A `call`, which lends its shared arguments, not a direct native. */
-            lends = false,
+            /** The arguments that it lends. A native owns what it takes. */
+            lends: readonly number[] = [],
         ): Cap | undefined => {
             if (f.args.length !== args.length) fail('Call arity mismatch');
-            // A native owns what it takes, and so does a task, which outlives this call.
-            const borrows = new Set(lends && !detached ? borrowedArguments(f) : []);
+            const borrows = new Set(lends);
             supplies(ambient, f.needs, origin);
             performs(f.effects, origin);
             if (detached && program.runtimeAuthority) {
@@ -1979,6 +1986,11 @@ export function verifyTypedProgram(
                         if (isConstructor(i.instance.definition))
                             fail('Constructor signature used as a global value');
                         if (i.instance.definition === INDEX_DEFINITION) indexCallees.add(i.out.id);
+                        if (defined.has(i.instance.definition))
+                            handing.set(
+                                i.out.id,
+                                definedFunction(defined.get(i.instance.definition)!)?.handed ?? [],
+                            );
                         fits(irPlain(instantiate(i.instance)), i.out.type);
                         effectsFit(i.instance.type, valueType(i.out.type), i.origin);
                         break;
@@ -2190,6 +2202,13 @@ export function verifyTypedProgram(
                     }
                     case 'call': {
                         const f = functionType(plain(take(s, i.callee)));
+                        // A task owns all it takes, since it outlives this call.
+                        const handed = i.detached ? [] : (handing.get(i.callee) ?? []);
+                        if (JSON.stringify(i.handed ?? []) !== JSON.stringify(handed))
+                            fail(
+                                'A call and the function it names disagree about what is handed over',
+                                i.origin,
+                            );
                         const computed = verifyCall(
                             s,
                             f,
@@ -2201,7 +2220,9 @@ export function verifyTypedProgram(
                             i.taskOperation,
                             !!i.uncaught,
                             indexCallees.has(i.callee),
-                            !!program.borrowsShared,
+                            program.borrowsShared && !i.detached
+                                ? borrowedArguments(f, i.handed)
+                                : [],
                         );
                         if (computed) result.cap = computed;
                         break;
@@ -2745,7 +2766,17 @@ export function verifyTypedProgram(
             if (f.parameters.length !== f.type.args.length)
                 fail('Function parameter arity mismatch');
             const lensPlaces = new Set<string>();
-            const borrows = new Set(program.borrowsShared ? borrowedArguments(f.type) : []);
+            const borrows = new Set(program.borrowsShared ? borrowedParameters(f) : []);
+            if (f.handed) {
+                const lent = program.borrowsShared ? borrowedArguments(f.type) : [];
+                if (
+                    !f.handed.length ||
+                    f.handed.some((n, i) => !lent.includes(n) || n <= (f.handed![i - 1] ?? -1))
+                )
+                    fail('Only shared parameters are handed over', f.origin);
+                if (f !== definedFunction(u))
+                    fail('Only a function that calls can name is handed anything', f.origin);
+            }
             f.parameters.forEach((p, n) => {
                 const argument = f.type.args[n];
                 const input = argument.tag === 'flow' ? argument.read : argument.value;
@@ -2873,12 +2904,7 @@ const methodsType = (methods: readonly SemanticType[]): SemanticType => ({
     args: methods.map(irPlain),
     result: irPlain({ tag: 'tuple', items: [] }),
 });
-function bodyType(u: IRUnit): SemanticType | undefined {
-    const made = u.entry.instructions[0];
-    return made?.op === 'closure'
-        ? u.functions.find((f) => f.id === made.function)?.type
-        : undefined;
-}
+const bodyType = (u: IRUnit): SemanticType | undefined => definedFunction(u)?.type;
 
 /**
  * For each definition that refers to itself, directly or around a cycle, the definitions on

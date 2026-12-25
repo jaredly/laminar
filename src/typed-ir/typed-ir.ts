@@ -257,6 +257,8 @@ export type Instruction =
            * constants are finalized the read still runs the initializer, as any call.
            */
           constant?: DefinitionId;
+          /** The callee is known, and this is its `IRFunction.handed`. */
+          handed?: number[];
           unwind?: UnwindStep[];
           /** This call cannot be caught: no enclosing `try` names its cases. It reports and aborts. */
           uncaught?: true;
@@ -398,8 +400,20 @@ export type IRFunction = {
         lens?: { write: SemanticType; effects?: SemanticEffects };
     }[];
     parameters: { pattern: IRPattern; lensPlace?: string }[];
+    /**
+     * The shared parameters, by position, that this function owns though its type says that it
+     * borrows them: a call that names the function gives it a reference to each. A call that does
+     * not, as through a function value, lends them as ever, and a wrapper adds the reference.
+     * `src/optimized-ir/handed.ts` decides, in specialized programs. Absent when there are none.
+     */
+    handed?: number[];
     body: IRBlock;
 };
+/** The function that a definition makes, which a `global` of it stands for. */
+export function definedFunction(u: IRUnit): IRFunction | undefined {
+    const made = u.entry.instructions[0];
+    return made?.op === 'closure' ? u.functions.find((f) => f.id === made.function) : undefined;
+}
 export type IRUnit = {
     id: string;
     definition?: string;

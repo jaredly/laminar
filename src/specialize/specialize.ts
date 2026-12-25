@@ -2,6 +2,7 @@ import { verifyIR } from '../verification.ts';
 import { pruneDeadCode } from '../ir-unwind.ts';
 import { moveLastUses } from '../optimized-ir/last-use.ts';
 import { borrowProgramMatches, borrowSharedParameters } from '../optimized-ir/borrow.ts';
+import { handParameters } from '../optimized-ir/handed.ts';
 import { canonicalizeCopyReads } from '../optimized-ir/copy-read.ts';
 import { canonicalizeNativeCalls } from '../optimized-ir/native.ts';
 import { prepareProgram } from '../optimized-ir/optimize.ts';
@@ -26,6 +27,7 @@ import {
     typeKey,
     eraseEffects,
     type Instance,
+    type Instruction,
     type IRScheme,
     type IRUnit,
     type TypedProgram,
@@ -246,7 +248,11 @@ export function specializeOptimizedProgram(
     optimized: OptimizedProgram,
     target: TargetConfig,
     roots: readonly SpecializationRoot[],
-    options: { maxInstances?: number } = {},
+    options: {
+        maxInstances?: number;
+        /** Every function borrows its shared parameters, whatever its body does with them. */
+        lendsAlways?: boolean;
+    } = {},
 ): SpecializedProgram {
     if (verifyIR) verifyOptimizedProgram(optimized);
     if (verifyIR) verifyTypedProgram(optimized.body);
@@ -444,10 +450,14 @@ export function specializeOptimizedProgram(
         canonicalizeCopyReads(program);
         canonicalizeNativeCalls(program);
     }
+    const apart: ReadonlySet<Instruction> =
+        optimized.passesEnabled && !options.lendsAlways
+            ? handParameters(program, new Set(rootIds))
+            : new Set();
     // Not an optimization: this is how functions are called from here on.
     borrowSharedParameters(program);
     if (optimized.passesEnabled) {
-        borrowProgramMatches(program);
+        borrowProgramMatches(program, apart);
         moveLastUses(program);
     }
     // Self recursion is visible before verification of a unit; dependencies precede consumers.

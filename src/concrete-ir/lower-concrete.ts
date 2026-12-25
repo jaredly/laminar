@@ -26,7 +26,7 @@ import {
 } from '../specialize/specialize.ts';
 import type { TargetConfig } from '../backend/target.ts';
 import { nestedBlocks, typeKey, type TypedProgram } from '../typed-ir/typed-ir.ts';
-import { borrowedArguments, lentArguments } from '../typed-ir/place-semantics.ts';
+import { borrowedParameters, lentArguments } from '../typed-ir/place-semantics.ts';
 import { errorTypes } from '../lowering/error-types.ts';
 import {
     layoutDefinitionsKey,
@@ -138,10 +138,10 @@ export function lowerConcreteProgram(
     /** What the code for `target` borrows of its arguments, whoever calls it. */
     const ownBorrows = (target: string): number[] => {
         const v = variants.get(target);
-        return v ? borrowedArguments(codeType(v)) : [];
+        return v ? borrowedParameters(codeOf(v)) : [];
     };
-    const codeType = (v: RepresentationVariant) =>
-        units.get(v.unit)!.functions.find((f) => f.id === v.function)!.type;
+    const codeOf = (v: RepresentationVariant) =>
+        units.get(v.unit)!.functions.find((f) => f.id === v.function)!;
     function rawResult(g: Group, c: Contract): ValueRepresentation | undefined {
         const variant = variants.get(c.target);
         if (variant) return variant.result;
@@ -706,7 +706,7 @@ export function lowerConcreteProgram(
                 v.arguments.map(layout),
                 layout(v.result),
                 errorLayout(typeKey(fn.type)),
-                borrowedArguments(fn.type),
+                borrowedParameters(fn),
             ),
             environment: c.environment,
             captures: fn.captures.map((c, i) => ({
@@ -769,6 +769,8 @@ export type ConcreteCompileOptions = {
     optimizationMemo?: OptimizationMemo;
     specializeLenses?: readonly string[];
     maxInstances?: number;
+    /** See `specializeOptimizedProgram`. */
+    lendsAlways?: boolean;
     maxVariants?: number;
     maxWorkItems?: number;
     layoutDefinitions?: readonly NominalLayoutDefinition[];
@@ -801,6 +803,7 @@ export function compileOptimizedConcreteProgram(
     if (verifyIR) verifyOptimizedProgram(optimized);
     const semantic = specializeOptimizedProgram(optimized, target, roots, {
         maxInstances: options.maxInstances,
+        lendsAlways: options.lendsAlways,
     });
     const analysis = inferRepresentations(semantic, {
         specializeLenses: options.specializeLenses,

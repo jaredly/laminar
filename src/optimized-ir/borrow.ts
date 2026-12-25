@@ -1,4 +1,8 @@
-import { borrowedArguments, scalarCopyType } from '../typed-ir/place-semantics.ts';
+import {
+    borrowedArguments,
+    borrowedParameters,
+    scalarCopyType,
+} from '../typed-ir/place-semantics.ts';
 import {
     nestedBlocks,
     type Cleanup,
@@ -16,7 +20,7 @@ type Case = Extract<Instruction, { op: 'case' }>;
 type Read = Extract<Instruction, { op: 'copy-read' | 'scalar-read' }>;
 
 /** Adds the places that `p` binds, or answers false if it makes a value rather than names a part. */
-function boundPlaces(p: IRPattern, into: Set<string>): boolean {
+export function namesParts(p: IRPattern, into: Set<string>): boolean {
     switch (p.kind) {
         case 'bind':
             into.add(p.slot.place);
@@ -27,9 +31,9 @@ function boundPlaces(p: IRPattern, into: Set<string>): boolean {
         case 'tuple':
         case 'constructor':
         case 'variant':
-            return p.items.every((item) => boundPlaces(item, into));
+            return p.items.every((item) => namesParts(item, into));
         case 'record':
-            return !p.rest && p.fields.every((f) => boundPlaces(f.pattern, into));
+            return !p.rest && p.fields.every((f) => namesParts(f.pattern, into));
         case 'others':
             return false;
     }
@@ -117,14 +121,19 @@ const withoutDrops = (b: IRBlock, bound: ReadonlySet<string>): void =>
  * the binding that was read stays as it is until the arm ends. An arm that does more than read
  * either one keeps the copy, and `verify-ir.ts` checks the same rules on the result.
  */
-function borrowMatches(unit: IRUnit, root: IRBlock, lenses: ReadonlySet<string>): void {
+function borrowMatches(
+    unit: IRUnit,
+    root: IRBlock,
+    lenses: ReadonlySet<string>,
+    apart: ReadonlySet<Instruction>,
+): void {
     const uses = new Map<string, number>();
     countUses(root, uses);
     const shared = new Set(unit.shared);
     const visit = (b: IRBlock): void =>
         b.instructions.forEach((match, n) => {
             const read = b.instructions[n - 1];
-            if (match.op === 'case' && read?.op === 'copy-read') {
+            if (match.op === 'case' && read?.op === 'copy-read' && !apart.has(match)) {
                 const borrowed = borrow(read, match);
                 if (borrowed) b.instructions[n - 1] = borrowed;
             }
@@ -145,7 +154,7 @@ function borrowMatches(unit: IRUnit, root: IRBlock, lenses: ReadonlySet<string>)
             return undefined;
         const bound = new Set<string>();
         if (
-            !match.cases.every((arm) => boundPlaces(arm.pattern, bound)) ||
+            !match.cases.every((arm) => namesParts(arm.pattern, bound)) ||
             !match.cases.every(
                 (arm) => !edges(arm).length && onlyReads(arm.body, bound, shared, slot.place),
             )
@@ -163,10 +172,10 @@ type Call = Extract<Instruction, { op: 'call' }>;
  * The places of the parameters of `f` that callers keep. The checker lets nothing write one, so a
  * lens of one, as in `xs[i]`, only reads: its place is one of `IRUnit.shared`.
  */
-function borrowedParameters(unit: IRUnit, f: IRUnit['functions'][number]): ReadonlySet<string> {
+function lentPlaces(unit: IRUnit, f: IRUnit['functions'][number]): ReadonlySet<string> {
     const bound = new Set<string>();
-    for (const n of borrowedArguments(f.type))
-        if (!boundPlaces(f.parameters[n]!.pattern, bound))
+    for (const n of borrowedParameters(f))
+        if (!namesParts(f.parameters[n]!.pattern, bound))
             throw new Error(`A shared parameter of ${unit.id} is taken apart, not named`);
     const shared = new Set(unit.shared);
     const visit = (b: IRBlock): void =>
@@ -246,7 +255,7 @@ function borrowCallArguments(
         if (!type || !('out' in type) || type.out.type.tag !== 'plain') return [call];
         const fn = type.out.type.value;
         if (fn.tag !== 'fn') return [call];
-        const positions = borrowedArguments(fn);
+        const positions = borrowedArguments(fn, call.handed);
         if (!positions.length) return [call];
         const written = new Set<string>();
         fn.args.forEach((a, n) => a.tag === 'flow' && lent(call.args[n]!, written));
@@ -328,14 +337,15 @@ function borrowCallArguments(
 }
 
 /**
- * Makes every call lend its shared arguments and every function take them so. Nothing else
- * decides it, so direct calls, closures and evidence agree. A specialized program has to go
- * through here, whatever else runs on it, before representations are inferred.
+ * Makes every call lend its shared arguments and every function take them so, but for those that
+ * `handParameters` marked before. Nothing else decides it, so direct calls, closures and
+ * evidence agree. A specialized program has to go through here, whatever else runs on it, before
+ * representations are inferred.
  */
 export function borrowSharedParameters(program: TypedProgram): void {
     for (const unit of program.units) {
         const lenses = lensPlaces(unit);
-        const parameters = unit.functions.map((f) => borrowedParameters(unit, f));
+        const parameters = unit.functions.map((f) => lentPlaces(unit, f));
         borrowCallArguments(unit, unit.entry, lenses, new Set());
         unit.functions.forEach(({ body }, n) => {
             const bound = parameters[n]!;
@@ -351,11 +361,12 @@ export function borrowSharedParameters(program: TypedProgram): void {
 /**
  * Runs on the specialized program: the targets that need it, C and Wasm, are lowered from there,
  * and which types are scalars is known. TypeScript already reads a shared value without copying.
+ * The matches in `apart` take their value apart instead: see `handParameters`.
  */
-export function borrowProgramMatches(program: TypedProgram): void {
+export function borrowProgramMatches(program: TypedProgram, apart: ReadonlySet<Instruction>): void {
     for (const unit of program.units) {
         const lenses = lensPlaces(unit);
-        borrowMatches(unit, unit.entry, lenses);
-        unit.functions.forEach((f) => borrowMatches(unit, f.body, lenses));
+        borrowMatches(unit, unit.entry, lenses, apart);
+        unit.functions.forEach((f) => borrowMatches(unit, f.body, lenses, apart));
     }
 }

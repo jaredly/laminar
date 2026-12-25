@@ -25,7 +25,7 @@ import {
     type CharValue,
     type WordValue,
 } from './typed-ir/typed-ir.ts';
-import { borrowedArguments } from './typed-ir/place-semantics.ts';
+import { borrowedArguments, borrowedParameters } from './typed-ir/place-semantics.ts';
 import { BackendDiagnostic } from './backend/target.ts';
 import { ConstantDiagnostic, constantName, decodeConstant } from './constants.ts';
 import { nativeSemantics } from './native-semantics.ts';
@@ -1401,8 +1401,10 @@ function* runTypedProgram(
         }
     };
     /** The arguments that a call at a function type borrows, in this program. */
-    const borrowedBy = (type: SemanticType & { tag: 'fn' }): number[] =>
-        program.borrowsShared ? borrowedArguments(type) : [];
+    const lentAt = (type: SemanticType & { tag: 'fn' }, handed?: number[]): number[] =>
+        program.borrowsShared ? borrowedArguments(type, handed) : [];
+    const borrowedBy = (f: IRFunction): number[] =>
+        program.borrowsShared ? borrowedParameters(f) : [];
     const call = function* (
         callee: FunctionValue,
         args: Argument[],
@@ -1422,7 +1424,7 @@ function* runTypedProgram(
             callee.captures.clear();
             callee.lenses.clear();
         }
-        const borrowed = borrowedBy(callee.fn.type);
+        const borrowed = borrowedBy(callee.fn);
         callee.fn.parameters.forEach((p, i) => {
             const type = callee.fn.type.args[i]!;
             if (p.lensPlace && type.tag === 'flow' && type.lensMode === 'own')
@@ -1490,14 +1492,13 @@ function* runTypedProgram(
             detached: boolean | undefined,
             unwindSteps: UnwindStep[] | undefined,
             origin: string,
-            /** A `call`, which lends its shared arguments, not a direct native. */
-            lends: boolean,
+            /** The arguments that it lends. A native owns what it takes. */
+            lent: number[],
         ): Run<Argument | Raised> {
             // The two sides may disagree, as `adapt-borrows` wrappers settle in compiled code.
-            const lent = lends && !detached ? borrowedBy(signature) : [];
             const kept =
                 fn && typeof fn === 'object' && !Array.isArray(fn) && fn.kind === 'function'
-                    ? borrowedBy(fn.fn.type)
+                    ? borrowedBy(fn.fn)
                     : [];
             for (const n of lent) if (!kept.includes(n)) args[n] = copy(owned(data(args[n]!)));
             const given = kept.filter((n) => !lent.includes(n)).map((n) => data(args[n]!));
@@ -1824,7 +1825,7 @@ function* runTypedProgram(
                         i.detached,
                         i.unwind,
                         i.origin,
-                        true,
+                        i.detached ? [] : lentAt(sourceCallType.value, i.handed),
                     );
                     if (isRaised(returned)) {
                         // Nothing at this boundary names the case, so no `catch` sees it.
@@ -1858,7 +1859,7 @@ function* runTypedProgram(
                         i.detached,
                         i.unwind,
                         i.origin,
-                        false,
+                        [],
                     );
                     if (isRaised(returned)) {
                         if (i.uncaught)

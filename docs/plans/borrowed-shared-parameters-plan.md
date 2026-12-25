@@ -1,6 +1,6 @@
 # Borrow shared parameters
 
-Status: phases 1–3 are complete (2026-12-25); phases 4 and 5 are proposed. It covers item 7, "Move at last use", of the
+Status: phases 1–4 are complete (2026-12-25); phase 5 is proposed. It covers item 7, "Move at last use", of the
 [performance review](../spikes/performance-architecture-review.md) and the rest of blocker 3 in the
 [self-hosting research](../spikes/self-hosting.md).
 
@@ -66,7 +66,8 @@ about 12% longer. I did not find out why.
   correctness: a function that stores, returns or captures one adds a reference at that point. Nothing can
   write to the value, and the caller keeps it alive until the call returns or throws.
 - **One convention for every Laminar function.** The mode is part of a function's type, so calls through
-  function values, closures and evidence use the same rule as direct calls.
+  function values, closures and evidence use the same rule as direct calls. Phase 4 lets a direct call differ, where
+  the function it names says so.
 - **The caller ends temporaries.** A fresh value passed to a shared parameter is dropped by the caller after
   the call, and by the call's `unwind` steps if it throws. `discard` already expresses that.
 - **Say it in the IR.** Add `borrow-read` to the typed IR, for specialized programs: the value in a place, without a reference of its
@@ -76,7 +77,9 @@ about 12% longer. I did not find out why.
   it and has to consume each value once, so it would need the removed drops back. TypeScript lowers from it
   too, and reading a shared value there is already an alias. Specialization also settles which types are
   scalars and erases structural unions and record patterns, so more matches qualify.
-- **Handing over is an optimization, for direct calls only.** See phase 4. When unsure, borrow.
+- **Handing over is an optimization, for direct calls only.** See phase 4. When unsure, borrow. The analysis only chooses
+  who holds a reference, and is never needed for correctness: handing over a parameter that is not kept costs a
+  reference, and the verifiers reject a call and a function that disagree.
 - **Natives keep taking ownership** at first. Their wrappers are written that way, and few are hot.
 - **Values may live longer.** Today a callee can free a list as it walks it, if it holds the only reference.
   When borrowed, the whole list lives until the call returns. Phase 4 restores this where it matters most.
@@ -85,8 +88,8 @@ about 12% longer. I did not find out why.
 
 [Owned box reuse](owned-box-reuse.md) rewrites a box in place when a consuming match holds its only
 reference. Its example, `fn incr(xs)`, takes a shared parameter, so phase 2 alone would mean it is never
-unique. Phase 4 must hand over parameters that a match takes apart to rebuild. Land phase 4 before that
-plan, and add its `incr` example to phase 4's tests.
+unique. Phase 4 therefore hands over parameters that a match takes apart to rebuild, if a call may pass the only
+reference. Its tests have the `incr` example.
 
 ## Rules for `borrow-read`
 
@@ -225,17 +228,73 @@ noise, and peak memory was the same. `lex.lm` and `look(build(3))` did not chang
 `let rest = build(n - 1)` and then `[n, ...rest]` has no retain and 400 releases in C, from 399 and 799. In
 Wasm it allocated 0.12 MB in all, from 2.68 MB, and grows with the length now, because each step had cloned the rest.
 
-### Phase 4: hand over parameters that are kept (complex)
+### Phase 4: hand over parameters that are kept (complex) — complete
 
-- For each function, mark a shared parameter `handed` if every path stores or returns it, or if a match takes it
-  apart to rebuild the same type. Solve recursive groups to a fixed point, starting from borrowed.
+- For each function, mark a shared parameter `handed` if every path that returns stores or returns it, or if a match
+  takes it apart to rebuild the same type. Passing it to a handed parameter keeps it too.
 - Direct calls to it pass a reference. The callee drops or moves it, as `mut` parameters do now.
 - Function values keep the borrowed convention, through a wrapper that adds the reference.
 
 This is what turns `build(n - 1, [n, ...acc])` into a loop: with a borrowed `acc`, the caller would have to
 drop the new list after the call.
 
-Exit: `list.lm` runs in the default stack, and `build` compiles to a loop in C with no retain.
+Exit: `list.lm` runs in the default stack, and `build` compiles to a loop in C with no retain. Both need the optimization
+passes, so `--optimize` in the CLI.
+
+Decisions:
+
+- `handParameters` (`src/optimized-ir/handed.ts`) runs before the borrowing passes. It sets `handed` on the function and on
+  each direct call to it. Everything later reads the marks: `borrowedParameters` for a function, `borrowedArguments` and
+  `lentArguments` for a call. The typed verifier compares each call with the function it names, and the concrete one
+  compares the ABIs, whose `borrowed` leaves out what is handed over.
+- A wrong mark is safe. With every candidate marked, and with a random half of them, the corpus and the random programs
+  still agreed with the reference, under the sanitizers in C.
+- It starts from everything handed over and takes back what turns out not to be kept, until nothing changes. Starting from
+  borrowed, as first planned, never marks a function that passes its accumulator to itself. Each step only looks again at
+  the callers of what was taken back.
+- Rebuilding counts only if some call may pass the only reference: a value just made, perhaps by way of other handed
+  parameters. Taking apart a list that others hold adds a reference to each part, and made `incr` and `append` on such
+  lists 16% to 17% slower. A function that gets both kinds of list still pays this for the shared ones.
+- Text built from a parameter keeps it only if the text goes to a handed parameter, as in `join(n - 1, "${acc}${n}")`.
+  Otherwise it only looks at its parts.
+- Paths that throw or never return do not count. There the function drops what it still holds. A parameter whose last use
+  is in a `try` or its handler is lent, as in phase 3. So is one that a closure captures, because its capture takes an
+  owned value.
+- Only a function that a definition makes, and that some call names, is handed anything. Local closures, roots (entries and
+  exports), hosted callbacks and tasks keep the borrowed convention.
+
+What later phases need to know:
+
+- Hot builds always lend (`lendsAlways`, set in `compileBoundary`). The convention is part of a slot's key, and an edit of a
+  body must not change it. So a program run with `--hot-reload` keeps the stack use and copies of phase 3.
+- Unoptimized builds hand over nothing either, so `list.lm` still overflows the stack without `--optimize`.
+- A call that is only found to be direct after this pass lends, and its `adapt-borrows` wrapper adds the reference.
+- For [owned box reuse](owned-box-reuse.md): a handed parameter still has mode `shared`, and others may hold the value. C has to
+  test for the only reference at run time, as `unique_context` does. Go cannot, so handing over does not make reuse
+  safe there. A match that takes its value apart is a `case` on a `move`, not on a `borrow-read`.
+- `incr` itself is not a loop, since it builds the cell after its call. Long lists still use stack.
+
+Measured, against phase 3, with CPU times as medians of 15 or 25 runs. `list.lm` crashed in an 8 MB stack and now runs in
+it. With an unlimited stack it took 12 ms and 20 MB before, and takes 4 ms and 14 MB now. Small programs written for
+this phase, in C:
+
+| Program | Before | After |
+| --- | ---: | ---: |
+| `incr` 3,000 times over a list of 5,000 | 224 ms, 462 MB | 57 ms, 14 MB |
+| 100 trees of 3,000 inserts each | 174 ms, 14 MB | 39 ms, 14 MB |
+| Text that grows in an accumulator, 15,000 steps | 172 ms, 493 MB | 23 ms, 14 MB |
+| `incr` or `append` on a list that is kept | 91 ms | 91 ms |
+
+Building a list with an accumulator in direct Wasm, as MiB of its arena:
+
+| List length | 250 | 500 | 1,000 | 2,000 | 200,000 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Before | 1.0 | 3.9 | 15.5 | 61.6 | traps |
+| After | 0.05 | 0.09 | 0.18 | 0.37 | 36.6 |
+
+The C for `hm.lm`, `lex.lm`, `map.lm` and every program in `bench/algorithms` is the same, byte for byte, since nothing in
+them is handed over. So `hm.lm` still has 0.34 million retains and 0.95 million releases for input 5. The pass took 5 ms
+for `hm.lm`, and about 70 ms for a chain of 1,000 functions.
 
 ### Phase 5: measure and document (simple)
 
@@ -263,7 +322,7 @@ Exit: `list.lm` runs in the default stack, and `build` compiles to a loop in C w
 
 - **Phase 2 is large.** Every wrapper must agree at once. Count the affected call sites before starting, and split off
   any wrapper kind that can switch to an adapter first.
-- **Memory use can rise** between phases 2 and 4, as described above.
+- **Memory use can rise** where a value is borrowed that its callee could have freed, as described above.
 - **Code that observes disposal.** The reference evaluator checks disposal counts. Where an order change is
   visible only in debug facts, update the expected facts. If a program's own output could change, stop and
   reconsider.

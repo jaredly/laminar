@@ -142,9 +142,9 @@ fn loop(n) { if pass(n) { loop(n + ${step}) } else { () } }
 fn main() { loop(0) }
 `;
 
-const emit = (source: string, slots: HotSlots, module = false) => {
+const emit = (source: string, slots: HotSlots, module = false, optimize = false) => {
     const hot = new HotVersion(slots, module);
-    return { hot, emitted: emitProject(project(source), { hot }) };
+    return { hot, emitted: emitProject(project(source), { hot, optimize }) };
 };
 const directory = 'laminar_generated/bindings';
 const text = (emitted: EmittedBoundary, name: string) =>
@@ -171,6 +171,19 @@ describe('emission', () => {
         expect(program).toContain('\nfunc LmHotModule(instance *bindings.Instance, ');
         expect(program).toContain('\ntype LmRunOutcome = bindings.LmRunOutcome\n');
         expect(program).toContain('\nvar hostMu = bindings.HotShared[sync.Mutex]("hostMu", nil)\n');
+    });
+
+    it('keeps every slot in an optimized build when a function no longer keeps a parameter', () => {
+        const grow = (end: string) => `${imports}
+fn all(xs) { match xs { [] -> ""; [x, ...r] -> "\${x};\${all(r)}" } }
+grow :: (Int, List(String)) => List(String)
+fn grow(n, acc) { if n == 0 { ${end} } else { grow(n - 1, ["\${n}", ...acc]) } }
+fn main() { Console.print(all(grow(2, []))) }
+`;
+        const slots = new HotSlots();
+        const first = emit(grow('acc'), slots, false, true).hot;
+        const edited = emit(grow('["${all(acc)}"]'), slots, true, true).hot;
+        expect(edited.claimed).toEqual(first.claimed);
     });
 
     it('tells messages apart by their Go type, so an Int and a Chan can share a receiver', () => {

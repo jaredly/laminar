@@ -3,6 +3,7 @@ import {
     nestedBlocks,
     wrapperStep,
     type IRBlock,
+    type IRFunction,
     type IRScheme,
     type SlotRef,
     type ValueId,
@@ -70,13 +71,27 @@ export const copiesFreely = (type: SemanticType): boolean =>
  * copying it is free. The caller keeps such an argument until the call returns or throws, and
  * the function adds a reference to what it keeps. A function that gives a lens owns all of its
  * arguments, since what ends the lens may still use them after the call.
+ *
+ * `handed` has the exceptions, which one function and the calls that name it agree on: see
+ * `IRFunction.handed`.
  */
-export const borrowedArguments = (type: SemanticType & { tag: 'fn' }): number[] =>
+export const borrowedArguments = (
+    type: SemanticType & { tag: 'fn' },
+    handed: readonly number[] = [],
+): number[] =>
     type.result.tag === 'flow'
         ? []
         : type.args.flatMap((a, n) =>
-              a.tag === 'plain' && a.mode === 'shared' && !copiesFreely(a.value) ? [n] : [],
+              a.tag === 'plain' &&
+              a.mode === 'shared' &&
+              !copiesFreely(a.value) &&
+              !handed.includes(n)
+                  ? [n]
+                  : [],
           );
+/** Which of its parameters the code of `f` borrows, whoever calls it. */
+export const borrowedParameters = (f: Pick<IRFunction, 'type' | 'handed'>): number[] =>
+    borrowedArguments(f.type, f.handed);
 
 /**
  * The arguments that each `call` under `root` lends, by the call's result. A detached call lends
@@ -90,7 +105,7 @@ export function lentArguments(root: IRBlock): ReadonlyMap<ValueId, number[]> {
             if (i.op === 'call') {
                 const type = callees.get(i.callee);
                 if (type?.tag !== 'fn') throw new Error(`The callee of ${i.out.id} is not known`);
-                lent.set(i.out.id, i.detached ? [] : borrowedArguments(type));
+                lent.set(i.out.id, i.detached ? [] : borrowedArguments(type, i.handed));
             }
             if ('out' in i && i.out.type.tag === 'plain' && i.out.type.value.tag === 'fn')
                 callees.set(i.out.id, i.out.type.value);

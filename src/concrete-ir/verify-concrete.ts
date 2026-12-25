@@ -14,7 +14,7 @@ import { abiKey, concreteName, physicalLayoutKey, sumLensFields } from './concre
 import { memberKey, representationKey } from '../representations/representation-key.ts';
 import { verifyRepresentations } from '../representations/verify-representations.ts';
 import { nestedBlocks, typeKey, type IRBlock } from '../typed-ir/typed-ir.ts';
-import { borrowedArguments, lentArguments } from '../typed-ir/place-semantics.ts';
+import { borrowedParameters, lentArguments } from '../typed-ir/place-semantics.ts';
 import { errorTypes } from '../lowering/error-types.ts';
 import type { SemanticType } from '../frontend/elaborated.ts';
 import type {
@@ -290,7 +290,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
     const ownBorrows = (target: string): number[] => {
         const v = p.analysis.variants.find((v) => v.id === target);
         const f = v && units.get(v.unit)!.functions.find((f) => f.id === v.function);
-        return f ? borrowedArguments(f.type) : [];
+        return f ? borrowedParameters(f) : [];
     };
     // Derived callable groups: every discovered callable type with its listed members,
     // and every member reified by code (variants and closure/global instructions).
@@ -1001,7 +1001,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                     v.arguments.map(storage),
                     storage(v.result),
                     errorLayout(typeKey(fn.type)),
-                    borrowedArguments(fn.type),
+                    borrowedParameters(fn),
                 ),
                 environment: callable.environment,
                 captures: fn.captures.map((x, i) => ({

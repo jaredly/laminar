@@ -39,7 +39,7 @@ duplicate logs/handoffs are not separate tasks.
 
 - [ ] [Allocation counters and cost benchmarks](plans/allocation-counters-plan.md) (1/3) — Compiled C can count allocations, copies, retains and releases, and `test/backend/resource-metrics.ts` returns the numbers. Phases 2–3 remain: use the counts in tests, then add a small cost benchmark. Supplies the measurements that the benchmark and box-reuse plans need.
 
-- [ ] [Borrow shared parameters](plans/borrowed-shared-parameters-plan.md) (3/5) — Matching a shared value, passing it on and storing it at its last use cost no reference in C and no copy in direct Wasm. Phases 4 and 5 remain: parameters that a function keeps are handed over, and the results are measured and documented. Covers item 7 of the [performance review](spikes/performance-architecture-review.md). **Depends on:** [allocation counters](plans/allocation-counters-plan.md), phase 1, for its tests. Land its phase 4 before [owned box reuse](plans/owned-box-reuse.md).
+- [ ] [Borrow shared parameters](plans/borrowed-shared-parameters-plan.md) (4/5) — Matching a shared value, passing it on and storing it at its last use cost no reference in C and no copy in direct Wasm. A parameter that a function keeps is handed over by direct calls, so building a list with an accumulator is a loop. Phase 5 remains: the results are measured and documented. Covers item 7 of the [performance review](spikes/performance-architecture-review.md). **Depends on:** [allocation counters](plans/allocation-counters-plan.md), phase 1, for its tests. Its phase 4 was the part that [owned box reuse](plans/owned-box-reuse.md) waited for.
 
 ## Not started
 

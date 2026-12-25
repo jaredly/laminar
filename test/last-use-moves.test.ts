@@ -355,7 +355,8 @@ fn run(n: Int) {
 }
 spin(5, "z", [])`,
         expected: ['n=0', 'n=1'],
-        moves: ['ys'],
+        // `xs` is handed over, since `ys` is made of it (`handed-parameters.test.ts`).
+        moves: ['x', 'xs', 'ys', 'ys'],
     },
 ];
 

@@ -1,4 +1,4 @@
-import { borrowedArguments, copiesFreely } from '../typed-ir/place-semantics.ts';
+import { borrowedParameters, copiesFreely } from '../typed-ir/place-semantics.ts';
 import {
     nestedBlocks,
     subpatterns,
@@ -35,7 +35,7 @@ const stepSlots = (steps: readonly UnwindStep[] = []): (SlotRef & { drop: boolea
 
 /** The parameters of `f` that it has to drop itself. */
 const ownedParameters = (f: IRFunction): string[] => {
-    const borrowed = new Set(borrowedArguments(f.type));
+    const borrowed = new Set(borrowedParameters(f));
     return f.parameters.flatMap((p, n) =>
         p.lensPlace || borrowed.has(n) ? [] : boundPlaces(p.pattern),
     );
@@ -46,7 +46,7 @@ const ownedParameters = (f: IRFunction): string[] => {
  * that a lens is or may be of is left out, as is all that a block mentions whose cleanup waits
  * for a lens to end: what comes last in the text need not be the last use there.
  */
-function readPlaces(unit: IRUnit, root: IRBlock, f?: IRFunction): ReadonlySet<string> {
+export function readPlaces(unit: IRUnit, root: IRBlock, f?: IRFunction): ReadonlySet<string> {
     const owned = new Set(f && ownedParameters(f));
     const others = new Set([...lensPlaces(unit), ...(unit.shared ?? [])]);
     for (const loan of unit.loans)
