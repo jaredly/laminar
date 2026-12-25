@@ -1,0 +1,10 @@
+fn first(mut ~(x, y): mut ~(Bool, Bool)) { ~x }
+
+fn replaceFirst(mut pair: (Bool, Bool), value: Bool): (Bool, Bool) {
+    first(~pair) := dup(value)
+    pair
+}
+
+test "replacing the first field preserves the second" {
+    assert(replaceFirst((false, false), true) == (true, false))
+}

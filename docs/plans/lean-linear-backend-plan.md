@@ -172,6 +172,13 @@ pinned Lean toolchain. The error regression detects a dropped failure payload
 or skipped restoration. The ordering test distinguishes the specified unwind
 from reversed callback calls.
 
+**Complete.** The environment, pair lens, and scanner proofs build with Lean
+4.19.0 and report no axioms. The scanner advances past an unexpected token
+before raising and proves that recovery receives the remaining stream. Both
+execution backends check the Laminar examples. The error-order regression checks
+that verified Linear IR calls the second owner's put-back first and passes each
+callback the corresponding state from the failure payload.
+
 ### 6. Make the checks reproducible (simple)
 
 - Update the Linear IR contract and Lean example instructions. Extend the
