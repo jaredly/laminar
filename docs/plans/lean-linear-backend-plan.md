@@ -5,9 +5,13 @@
 ## Outcome
 
 Make `laminar emit <file> --target lean --definition <name>` emit Lean from the same
-value-passing lowering that feeds the JavaScript backend. Keep the existing
-shared-input type checker and its soundness proof working. Add proofs about a direct
-mutable borrow, a returned lens, and a checked error that crosses a lens call.
+value-passing lowering that feeds the JavaScript backend. Users select definitions
+from their own Laminar programs and write Lean specifications and proofs about
+what those definitions compute. Any program within the supported subset is a
+candidate. Keep the existing shared-input type checker and its soundness proof
+working. Add example programs that use a direct mutable borrow, a returned lens,
+and a checked error that crosses a lens call, then prove a property of each program
+against its generated Lean definitions.
 
 The [research spike](../spikes/lean-verification.md) established the checked-IR route
 and the [checker example](../../examples/lean-checker/README.md) verifies its output
@@ -117,16 +121,17 @@ handwritten proof builds after regenerating the module and Lean reports no
 axioms. An unsupported unreachable helper leaves extraction successful. An
 unsupported reachable operation reports its Laminar span before output is written.
 
-### 5. Prove the lens and checked-error examples (complex)
+### 5. Prove properties of example programs using lenses and errors (complex)
 
-- Emit the direct-borrow calling convention. Prove that a Laminar function
-  updating an environment or accumulator through a borrow returns the expected
-  updated value.
-- Emit a pure callback for a returned lens over one field of a pair. Prove that
-  applying the callback replaces the selected field and preserves the other.
+- Emit the direct-borrow calling convention. Write an example environment update
+  in Laminar and prove that a subsequent lookup finds the inserted binding.
+- Emit a pure callback for a returned lens. Write an example Laminar function
+  that selects one field of a pair and prove that using the returned lens to
+  replace the selected field preserves the other.
 - Emit closed checked errors as a Lean sum, using the actual success and
   failure payloads from Linear IR. Test a callee that updates a borrowed value
-  and then throws. Prove that the caller's handler observes the restored value.
+  and then throws. Prove an application property, such as a scanner's recovery
+  handler receiving exactly the unconsumed tokens after a failed scan.
   Include an error-path regression with two outstanding put-backs. Use observable
   state or check the order of the explicit calls in verified Linear IR. Compare
   successful and failing outcomes with Laminar reference execution and the
