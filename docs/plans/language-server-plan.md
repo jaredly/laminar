@@ -187,8 +187,8 @@ queries with exact source ranges. Strict compilation still rejects malformed inp
 The language service owns versioned document snapshots, UTF-16 positions, diagnostic locations and
 rendered types. It provides a syntax outline for functions, signatures, constants, types and tests.
 Successful checks supply local binding and value occurrence identities, including qualified module
-members and flow-sensitive types. Invalid projects retain syntax outlines. Partial checking, complete
-type and constructor occurrences, and lexical scope queries follow in Phase 3.
+members and flow-sensitive types. Invalid projects retain syntax outlines. Phase 3 extends these contracts to partial checking, type and constructor occurrences, and lexical
+scope queries.
 
 The filesystem adapter checks local and bundled platform applications through the compiler's shared
 platform selection and check path. It checks open imports against their unsaved contents and maps
@@ -222,7 +222,7 @@ unsaved imports, configuration changes, cancellation, close cleanup, and restart
 was exercised headlessly against the server; the Zed extension builds and its argument selection is
 unit-tested, while the interactive Zed editor exercise remains for distribution verification.
 
-### 3. Complete source indexing and tolerant queries (complex)
+### 3. Complete source indexing and tolerant queries (complex, complete)
 
 - Finish scope/occurrence coverage for patterns, closures, type names, constructors, signatures, and recursion groups.
 - Add conservative checking of intact units around syntax damage and context extraction for unfinished expressions.
@@ -231,6 +231,19 @@ unit-tested, while the interactive Zed editor exercise remains for distribution 
 **Exit criteria.** Completion works while typing a partial name, call, or field access. Rename
 changes only the intended binding and refuses captures. An error in one function does not erase
 trustworthy facts for unrelated definitions.
+
+The editor check retains independent units and successful dependency groups. Damaged items
+interrupt signature attachment, and declarations from failed groups retain an explicit syntax
+or signature-only status. The source index covers written local patterns and closure captures,
+value declarations and signatures, type annotations, and nominal constructors. Syntax-only
+context extraction supports partial names, calls, and fields without inferring from repaired text.
+
+The stdio server exposes completion, signature help, document references and highlights, and
+versioned rename where the client supports document changes. Rename covers checked local values
+and private top-level functions and constants, including paired signatures. Cross-file rename,
+type and constructor rename, field and structural label edits, and rename of shorthand patterns
+remain outside this milestone. The real launcher has service and protocol tests for malformed
+buffers, cross-module checking, source identity, capture rejection, and versioned edits.
 
 ### 4. Add polish and distribute (complex)
 

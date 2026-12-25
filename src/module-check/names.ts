@@ -1,7 +1,7 @@
 // Rewriting a unit's names to identities. What a file declares is spelled `@source@Name` from here
 // on, and each reference to it, or to what it imports, says the same. The items of a `rejects`
 // block are rewritten separately, in the scope of the file they are in.
-import type { FlatTopItem, Linear } from '../frontend/ast.ts';
+import type { Decl, FlatTopItem, Linear } from '../frontend/ast.ts';
 import { isTypeDecl } from '../frontend/ast.ts';
 import { builtinSourceNames } from '../frontend/builtin-modules.ts';
 import { declarationIdentity } from '../frontend/identity.ts';
@@ -70,6 +70,16 @@ export class UnitNames {
         this.#first ??= { written: { names: expanded.names, items: expansion.items }, scope };
         if (collisions.length && !this.#defer) throw collisions[0]!.error;
         return expansion;
+    }
+
+    /** Read a signature in the file's completed scope, without attaching it to a function. */
+    signature(declaration: Decl): Decl {
+        const scope = this.#first!.scope;
+        return {
+            ...declaration,
+            ann: resolveType(declaration.ann, scope.types),
+            constraints: resolveConstraints(declaration, scope.types),
+        };
     }
 
     /** What a `rejects` block sees of the file, and how its items are rewritten in that scope. */

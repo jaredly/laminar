@@ -121,13 +121,17 @@ function server(args: string[] = ['lsp'], cwd?: string) {
                 configuration?: unknown;
                 configurationDelay?: number;
                 workspaceFolders?: boolean;
+                versionedEdits?: boolean;
             } = {},
         ) {
             if (options.configuration !== undefined) configuration = options.configuration;
             configurationDelay = options.configurationDelay ?? 0;
             const capabilities: Record<string, unknown> = {};
+            if (options.versionedEdits)
+                capabilities.textDocument = { rename: { prepareSupport: true } };
             if (options.rich) {
                 capabilities.textDocument = {
+                    ...(options.versionedEdits && { rename: { prepareSupport: true } }),
                     hover: { contentFormat: ['markdown', 'plaintext'] },
                     documentSymbol: { hierarchicalDocumentSymbolSupport: true },
                     publishDiagnostics: {
@@ -136,10 +140,15 @@ function server(args: string[] = ['lsp'], cwd?: string) {
                     },
                 };
             }
-            if (options.configuration !== undefined || options.workspaceFolders !== undefined) {
+            if (
+                options.configuration !== undefined ||
+                options.workspaceFolders !== undefined ||
+                options.versionedEdits
+            ) {
                 capabilities.workspace = {
                     configuration: options.configuration !== undefined,
                     workspaceFolders: options.workspaceFolders ?? false,
+                    workspaceEdit: { documentChanges: options.versionedEdits ?? false },
                 };
             }
             const result = await request<InitializeResult>('initialize', {
@@ -214,7 +223,7 @@ test('launches through laminar lsp and serves UTF-16 symbols, forward calls and 
             definitionProvider: true,
             documentSymbolProvider: true,
         });
-        expect(capabilities.completionProvider).toBeUndefined();
+        expect(capabilities.completionProvider?.triggerCharacters).toEqual(['.']);
         expect(capabilities.renameProvider).toBeUndefined();
 
         const text = [
@@ -486,5 +495,71 @@ test('pulls configuration on initialization and applies pushed configuration upd
     } finally {
         lsp.dispose();
         rmSync(directory, { recursive: true, force: true });
+    }
+});
+
+test('serves partial completions, signatures, document references and versioned rename edits', async () => {
+    const lsp = server();
+    try {
+        expect(await lsp.init({ versionedEdits: true })).toMatchObject({
+            completionProvider: { triggerCharacters: ['.'] },
+            signatureHelpProvider: { triggerCharacters: ['(', ','] },
+            referencesProvider: true,
+            documentHighlightProvider: true,
+            renameProvider: { prepareProvider: true },
+        });
+        const textDocument = { uri: documentUri };
+        const text =
+            'pick :: (Int, Int) => Int\nfn pick(first, second) { first + second }\nfn user() { pick(1, 2) }\n';
+        lsp.open(documentUri, text, 1);
+        const position = positionAt(text, text.lastIndexOf('pick'));
+        expect(
+            await lsp.request('textDocument/prepareRename', { textDocument, position }),
+        ).toMatchObject({ placeholder: 'pick' });
+        expect(
+            (
+                await lsp.request<Location[]>('textDocument/references', {
+                    textDocument,
+                    position,
+                    context: { includeDeclaration: true },
+                })
+            ).map(({ range }) => range.start.line),
+        ).toEqual([0, 1, 2]);
+        expect(
+            await lsp.request('textDocument/documentHighlight', { textDocument, position }),
+        ).toHaveLength(3);
+        expect(
+            await lsp.request('textDocument/rename', {
+                textDocument,
+                position,
+                newName: 'select',
+            }),
+        ).toMatchObject({
+            documentChanges: [
+                {
+                    textDocument: { uri: documentUri, version: 1 },
+                    edits: [{ newText: 'select' }, { newText: 'select' }, { newText: 'select' }],
+                },
+            ],
+        });
+        const typed = text + 'fn typing() { pick(user(), ';
+        lsp.change(documentUri, typed, 2);
+        expect(
+            await lsp.request('textDocument/signatureHelp', {
+                textDocument,
+                position: positionAt(typed, typed.length),
+            }),
+        ).toMatchObject({ activeParameter: 1 });
+        const field = text + 'fn typing() {\n  let record = {alpha: 1, beta: 2}\n  record.al';
+        lsp.change(documentUri, field, 3);
+        expect(
+            await lsp.request('textDocument/completion', {
+                textDocument,
+                position: positionAt(field, field.length),
+            }),
+        ).toMatchObject([{ label: 'alpha' }]);
+        await lsp.shutdown();
+    } finally {
+        lsp.dispose();
     }
 });

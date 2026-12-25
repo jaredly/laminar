@@ -16,6 +16,7 @@ import {
 import { importInsertionPoint } from './platform/link.ts';
 import {
     analyzePlatformProject,
+    analyzePlatformProjectForEditor,
     preparePlatformProject,
     type PlatformCheckInput,
 } from './platform/prepare.ts';
@@ -261,6 +262,13 @@ export function analyzeDefaultPlatform(
     options: DefaultPlatformCheckOptions = {},
 ) {
     return analyzePlatformProject(defaultPlatformInput(application, options).input);
+}
+
+export function analyzeDefaultPlatformForEditor(
+    application: SourceUnit,
+    options: DefaultPlatformCheckOptions = {},
+) {
+    return analyzePlatformProjectForEditor(defaultPlatformInput(application, options).input);
 }
 
 let selection: ResolvedPlatformSelection | undefined;

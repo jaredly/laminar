@@ -2,6 +2,7 @@
 // the local source inventory and adapters. Foreign bindings remain the boundary API's concern.
 import { verifyTypedProgram } from '../typed-ir/verify-ir.ts';
 import { lowerCheckedProgram } from '../modules.ts';
+import { analyzeEditorProgram } from '../module-check.ts';
 import {
     freezePlatformSelection,
     installRuntimeWrappers,
@@ -61,7 +62,7 @@ export type PlatformProjectInput = Pick<GraphOptions, 'sourceRoot' | 'pure'> &
 export type PlatformCheckInput = Omit<PlatformProjectInput, 'target' | 'bindings' | 'assembly'>;
 
 /** Resolve the platform and check its application and modules before lowering or assembly. */
-export function analyzePlatformProject(input: PlatformCheckInput) {
+function resolvePlatformCheck(input: PlatformCheckInput) {
     const resolved = resolvePlatformContract(input);
     const { platform } = resolved;
     const { parts, graph, declared, contractAliases } = platformGraph(input, resolved);
@@ -83,6 +84,26 @@ export function analyzePlatformProject(input: PlatformCheckInput) {
         authority: { ...parts.authority, serviceBindings: compilerBindings },
         ...sessionMemos(input.session),
     };
+    return {
+        resolved,
+        declared,
+        adapter,
+        resolvedServices,
+        slots,
+        split: initial,
+        contractAliases,
+        compilerBindings,
+    };
+}
+
+export function analyzePlatformProject(input: PlatformCheckInput) {
+    const {
+        split: initial,
+        contractAliases,
+        compilerBindings,
+        ...context
+    } = resolvePlatformCheck(input);
+    const { platform } = context.resolved;
     const { checked, split } = checkWithSlots({
         root: input.root,
         contract: input.contract,
@@ -93,7 +114,12 @@ export function analyzePlatformProject(input: PlatformCheckInput) {
         contractAliases,
         compilerBindings,
     });
-    return { checked, split, resolved, declared, adapter, resolvedServices, slots };
+    return { checked, split, ...context };
+}
+
+export function analyzePlatformProjectForEditor(input: PlatformCheckInput) {
+    const { split } = resolvePlatformCheck(input);
+    return analyzeEditorProgram(input.root, split);
 }
 
 export function preparePlatformProject(input: PlatformProjectInput) {
