@@ -1003,13 +1003,17 @@ const prepareWorkload = (workload: Workload): WorkloadBuild => {
                 '\n' +
                 readFileSync(join(benchRoot, `laminar/${workload}.lm`), 'utf8'),
         );
-        const contractPath = join(platformRoot, 'platform.lm');
-        const configPath = join(platformRoot, 'platform.json');
-        const applicationPath = join(benchRoot, 'laminar', `${workload}.lm`);
+        // The order of the compiled functions follows the module paths, so the paths that the compiler
+        // sees must not depend on where the repository is checked out.
+        const virtualRoot = '/laminar/bench/algorithms';
+        const virtualPlatform = join(virtualRoot, 'platform');
+        const contractPath = join(virtualPlatform, 'platform.lm');
+        const configPath = join(virtualPlatform, 'platform.json');
+        const applicationPath = join(virtualRoot, 'laminar', `${workload}.lm`);
         const host = new MemoryModuleHost({
             [contractPath]: text('platform.lm'),
             [configPath]: text('platform.json'),
-            [join(platformRoot, 'Console.lm')]: text('Console.lm'),
+            [join(virtualPlatform, 'Console.lm')]: text('Console.lm'),
         });
         const compileStart = performance.now();
         const project = preparePlatformProject({
