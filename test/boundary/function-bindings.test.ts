@@ -397,8 +397,11 @@ describe('LmOnce and unchanged declarations', () => {
         expect(
             browser.files.find((entry) => entry.path === 'laminar_generated/bindings.ts')!.text,
         ).toBe(bindings);
-        // Pinned digest of the unchanged output.
-        expect(createHash('sha256').update(bindings).digest('hex')).toBe(
+        // Pinned digest of the unchanged output, without the `LmHot` declaration that `laminar dev`
+        // later added to every bindings module.
+        const hot = /\/\*\*\n \* What `laminar dev` gives[^]*?\n}\n\n/;
+        expect(bindings).toMatch(hot);
+        expect(createHash('sha256').update(bindings.replace(hot, '')).digest('hex')).toBe(
             'cc58ecb165aa2ffc249c399fa27bdb309a4356d348b7ef54aa1d5c049758ccd6',
         );
     });
