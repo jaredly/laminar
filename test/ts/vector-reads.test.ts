@@ -221,7 +221,7 @@ describe('emission keeps each reader in its own function', () => {
 });
 
 describe('eligible readers emit direct checked reads without write-back', () => {
-    const generic = ['rt.element', 'rt.borrow', 'rt.copy', '.replace('];
+    const generic = ['rt.element', 'rt.part', 'rt.slot', 'rt.copy', '.replace('];
 
     it('reads each AVL field through one checked element read', () => {
         const code = lowered(avlReaders.source);
@@ -242,7 +242,7 @@ describe('eligible readers emit direct checked reads without write-back', () => 
         ];
         for (const body of bodies) {
             expect(body).toContain('rt.scalarRead');
-            for (const absent of ['rt.borrow', 'rt.copy', '.replace('])
+            for (const absent of ['rt.part', 'rt.slot', 'rt.copy', '.replace('])
                 expect(body).not.toContain(absent);
         }
     });
@@ -271,7 +271,7 @@ describe('eligible readers emit direct checked reads without write-back', () => 
         for (const source of [opaqueReader, firstClassReader]) {
             const body = functionBody(lowered(source), 'key');
             expect(body).toContain('rt.element');
-            expect(body).toContain('rt.borrow');
+            expect(body).toContain('rt.copy');
             expect(body).not.toContain('rt.readElement');
         }
     });
@@ -299,10 +299,11 @@ const instrument = (code: string): string => {
         anchor,
         anchor +
             `
-const __counts={borrowEmpty:0,borrowPath:0,element:0,scalarRead:0,copy:0,put:0};
+const __counts={part:0,slot:0,element:0,scalarRead:0,copy:0,put:0};
 const __rt=rt as any;
-const __orig={borrow:__rt.borrow,element:__rt.element,scalarRead:__rt.scalarRead,copy:__rt.copy,put:(Vector.prototype as any).put};
-__rt.borrow=(source:any,path:any,...rest:any[])=>{(path&&path.length?__counts.borrowPath++:__counts.borrowEmpty++);return __orig.borrow(source,path,...rest);};
+const __orig={part:__rt.part,slot:__rt.slot,element:__rt.element,scalarRead:__rt.scalarRead,copy:__rt.copy,put:(Vector.prototype as any).put};
+__rt.part=(...args:any[])=>{__counts.part++;return __orig.part(...args);};
+__rt.slot=(...args:any[])=>{__counts.slot++;return __orig.slot(...args);};
 __rt.element=(...args:any[])=>{__counts.element++;return __orig.element(...args);};
 __rt.scalarRead=(...args:any[])=>{__counts.scalarRead++;return __orig.scalarRead(...args);};
 __rt.copy=(...args:any[])=>{__counts.copy++;return __orig.copy(...args);};
@@ -324,14 +325,7 @@ const countedPureRead = (iterations: number): string => {
 
 describe('an eligible pure read performs no writes', () => {
     // `resultProtocol` reports an object as its values in sorted key order.
-    const countKeys = [
-        'borrowEmpty',
-        'borrowPath',
-        'copy',
-        'element',
-        'put',
-        'scalarRead',
-    ] as const;
+    const countKeys = ['copy', 'element', 'part', 'put', 'scalarRead', 'slot'] as const;
     const countsOf = (value: unknown): Record<string, number> =>
         Object.fromEntries(countKeys.map((key, index) => [key, (value as number[])[index]!]));
 
@@ -407,7 +401,7 @@ describe('phase 4 transparent call arguments', () => {
     // The counted build returns its counters in the same sorted order as the Phase 1 helper.
     const countsOf = (value: unknown): Record<string, number> =>
         Object.fromEntries(
-            (['borrowEmpty', 'borrowPath', 'copy', 'element', 'put', 'scalarRead'] as const).map(
+            (['copy', 'element', 'part', 'put', 'scalarRead', 'slot'] as const).map(
                 (key, index) => [key, (value as number[])[index]!],
             ),
         );
@@ -443,8 +437,8 @@ describe('phase 4 transparent call arguments', () => {
         const small = countAt(32);
         const large = countAt(256);
         // Setup traffic cancels; a trusted tail loop adds nothing per pass.
-        expect(large.borrowEmpty! - small.borrowEmpty!).toBe(0);
-        expect(large.borrowPath! - small.borrowPath!).toBe(0);
+        expect(large.part! - small.part!).toBe(0);
+        expect(large.slot! - small.slot!).toBe(0);
         expect(large.element! - small.element!).toBe(0);
         expect(large.copy! - small.copy!).toBe(0);
         expect(large.put! - small.put!).toBe(0);
@@ -469,7 +463,7 @@ describe('phase 4 transparent call arguments', () => {
     it('passes the sort run handles directly and stages tail rebinding', () => {
         const code = lowerBenchmark('mergesort').code;
         for (const name of ['runs', 'passes'])
-            expect(benchmarkFunctionBody(code, name)).not.toContain('rt.borrow');
+            expect(benchmarkFunctionBody(code, name)).not.toMatch(/rt\.(part|slot|ref|lent)\b/);
         const merge = benchmarkFunctionBody(code, 'merge');
         // Both tail branches stage the caller handles directly, with no adapter.
         expect(
@@ -477,8 +471,9 @@ describe('phase 4 transparent call arguments', () => {
                 /const tmp_\d+ = a_2 as Lens<unknown,unknown>;const tmp_\d+ = scratch_2 as Lens<unknown,unknown>;/g,
             )?.length,
         ).toBe(2);
-        // The six remaining borrows build element lenses for `~a[i]`/`~scratch[i]`.
-        expect(merge.match(/rt\.borrow/g)?.length).toBe(6);
+        // The six lenses it makes are of elements, for `~a[i]`/`~scratch[i]`.
+        expect(merge.match(/rt\.element/g)?.length).toBe(6);
+        expect(merge).not.toMatch(/rt\.(part|slot|ref|lent)\b/);
         const runs = benchmarkFunctionBody(code, 'runs');
         expect(runs).toContain('merge<');
         expect(runs).toContain('copyRange<');
@@ -487,18 +482,18 @@ describe('phase 4 transparent call arguments', () => {
 
     it('keeps the loop-forwarding body free of adapters and preparation', () => {
         const body = functionBody(lowered(vectorReadSources.loopForwarding), 'sumKeys');
-        expect(body).not.toContain('rt.borrow');
+        expect(body).not.toMatch(/rt\.(part|slot|ref|lent)\b/);
         expect(body).not.toContain('.replace(');
         expect(body).not.toContain('.finish()');
         expect(body).toContain('key<');
         expect(body).toContain('sumKeys<');
     });
 
-    it('keeps preparation for a tuple parameter whose materialization is not inert', () => {
+    it('passes a tuple parameter on as it is, with nothing prepared', () => {
         const source = transparentSources.tupleForward;
         const body = functionBody(lowered(source), 'caller');
-        expect(body).toContain('rt.borrow');
-        expect(body).toContain('.replace(');
+        expect(body).not.toMatch(/rt\.(part|slot|ref|lent)\b/);
+        expect(body).not.toContain('.replace(');
         expect(body).toContain('bump<');
         const value = successfulValue(
             executeTypedProgram(dual(checkedEntry(source)), { maxSteps: 20_000_000, seed: 7 }),
@@ -507,7 +502,7 @@ describe('phase 4 transparent call arguments', () => {
         gate([{ name: 'phase4 tuple forward', source }], 'phase4_tuple_forward', [true, false]);
     });
 
-    it('keeps an opaque incoming lens adapter observable and finishes once', () => {
+    it('passes an opaque incoming lens on without writing it back, and finishes it once', () => {
         const source =
             compileTs(dual(checkedEntry(transparentSources.opaqueFirstClass))).code.replace(
                 'export function main(',
@@ -534,8 +529,8 @@ export function main() {
             )!;
             const [events, key] = (run.result as { result: [string, number] }).result;
             expect(key).toBe(5);
-            expect(events).toContain('replace;');
-            expect(events.match(/finish;/g)?.length).toBe(1);
+            // `forward` only reads. The one finish is the caller's own, above.
+            expect(events).toBe('finish;');
         } finally {
             build.cleanup();
         }
@@ -573,7 +568,7 @@ export function main() {
 
     it('keeps the throw fixture cleanup-free at the transparent argument', () => {
         const body = functionBody(lowered(transparentSources.laterArgumentThrows), 'run');
-        expect(body).not.toContain('rt.borrow');
+        expect(body).not.toMatch(/rt\.(part|slot|ref|lent)\b/);
         expect(body).not.toContain('.replace(');
         // The throwing second argument still propagates its checked error.
         expect(body).toContain('key<');

@@ -350,14 +350,16 @@ for (const optimize of [true, false])
         it('names the helper operations generated code uses for projections and lenses', () => {
             // Only the unoptimized program keeps the one-to-one lowering of each operation.
             if (optimize) return;
-            // An owned projection is a path lens over a local owner, through the nominal box.
-            expect(ctx.text).toMatch(/rt\.project<string,string>\(rt\.ref<unknown,unknown>\(/);
-            expect(ctx.text).toContain('["items",0,"name"]');
-            // A write through a lens swaps and returns the old value.
-            expect(ctx.text).toContain('rt.swap(');
-            // A call-scoped lens argument is a `rt.ref` over a local; the callee reborrows it.
+            // An owned projection points into the object of a local owner, through the nominal box.
+            expect(ctx.text).toMatch(
+                /rt\.slot\(rt\.getPath\(\w+,\["items",0\]\),"name"\)\.replace\(/,
+            );
+            // A write through a lens asks the lens for its part. Nobody uses the old value here, so
+            // neither write makes a swap.
+            expect(ctx.text).toMatch(/rt\.part\(\w+,\["items",0,"name"\]\)\.replace\(/);
+            // A call-scoped lens argument is a `rt.ref` over a local; the callee passes it on as it is.
             expect(ctx.text).toMatch(/rt\.ref<[^(]*>\(\(\)=>own as /);
-            expect(ctx.text).toContain('rt.borrow<');
+            expect(ctx.text).not.toMatch(/\brt\.(borrow|project|setPath)\b/);
             // Reading an owned value out of a place copies, moving it out empties the place.
             expect(ctx.text).toContain('rt.copy(rt.read(');
             expect(ctx.text).toMatch(/const value=own as [^;]*;own=EMPTY;return value;/);

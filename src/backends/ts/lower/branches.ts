@@ -21,7 +21,7 @@ import {
 import type { FunctionState } from './function.ts';
 import { walk } from './module.ts';
 import { bind, rebuild, test, view } from './patterns.ts';
-import { actions, closeFn, finishLens, readView, restoreView, unwindActions } from './places.ts';
+import { actions, closeFn, finishView, readView, restoreView, unwindActions } from './places.ts';
 import { effectiveUnwind } from './plan.ts';
 
 const q = JSON.stringify;
@@ -275,6 +275,6 @@ function scopedView(f: FunctionState, c: FocusArm, ownerId: string): string {
     const restored = plan.reading.lenses.has(ownerId)
         ? ''
         : `${owner}.replace(${cast(rebuild(m, c.written, `(${cast('rt.read(held)', type(focusViewType(c.written)), true)})`), 'never', true)});`;
-    const close = restored + finishLens(m, owner);
+    const close = restored + finishView(f, ownerId);
     return `const held=rt.cell${typeArgs([vt, 'unknown'])}(${cast(view(c.pattern, 'matched'), vt, true)});const ${f.name(c.loan)}=rt.scoped(held,${closeFn(m, close)});${f.name(c.place)}=${f.name(c.loan)};`;
 }

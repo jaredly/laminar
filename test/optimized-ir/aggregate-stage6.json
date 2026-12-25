@@ -2037,16 +2037,16 @@
             "name": "bump",
             "cli": {
                 "ts": {
-                    "sha256": "43e25ca2c0d31799e0961865ff182ce3ce11d99fe2bf9004cd87b319984ed66d",
-                    "lines": 148,
-                    "locals": 25,
-                    "iifes": 2,
-                    "casts": 23,
-                    "arrows": 16,
-                    "bytes": 6089,
+                    "sha256": "04a1c414814becc8f95a01b34f33a26b9e298eeccc94c99ba861f3ea1fcad2d3",
+                    "lines": 129,
+                    "locals": 24,
+                    "iifes": 1,
+                    "casts": 17,
+                    "arrows": 13,
+                    "bytes": 5159,
                     "sections": {
                         "abiAndRuntimeHelpers": {
-                            "bytes": 583,
+                            "bytes": 600,
                             "declarations": 2
                         },
                         "types": {
@@ -2054,7 +2054,7 @@
                             "declarations": 1
                         },
                         "functions": {
-                            "bytes": 5108,
+                            "bytes": 4161,
                             "declarations": 2
                         },
                         "entryAdapters": {
@@ -2065,13 +2065,13 @@
                     "functions": [
                         {
                             "name": "bump",
-                            "bytes": 4310,
-                            "lines": 102
+                            "bytes": 3477,
+                            "lines": 86
                         },
                         {
                             "name": "program",
-                            "bytes": 798,
-                            "lines": 25
+                            "bytes": 684,
+                            "lines": 22
                         },
                         {
                             "name": "disposalCount",
@@ -2302,13 +2302,13 @@
                     },
                     "targets": {
                         "ts": {
-                            "sha256": "4f0b79eedea8035b5ab41637c7b273fe134dad4198b1e287eca1832621f517c9",
-                            "lines": 165,
-                            "locals": 29,
-                            "iifes": 2,
-                            "casts": 29,
-                            "arrows": 18,
-                            "bytes": 6627,
+                            "sha256": "7b089c25c9941a49bbfca2147c2f09b932ad22912ed95186f12b6d533ee04c6c",
+                            "lines": 153,
+                            "locals": 28,
+                            "iifes": 1,
+                            "casts": 24,
+                            "arrows": 17,
+                            "bytes": 5967,
                             "sections": {
                                 "types": {
                                     "bytes": 146,
@@ -2319,7 +2319,7 @@
                                     "declarations": 1
                                 },
                                 "functions": {
-                                    "bytes": 6185,
+                                    "bytes": 5525,
                                     "declarations": 2
                                 },
                                 "entryAdapters": {
@@ -2330,13 +2330,13 @@
                             "functions": [
                                 {
                                     "name": "bump",
-                                    "bytes": 5387,
-                                    "lines": 122
+                                    "bytes": 4841,
+                                    "lines": 113
                                 },
                                 {
                                     "name": "program",
-                                    "bytes": 798,
-                                    "lines": 25
+                                    "bytes": 684,
+                                    "lines": 22
                                 },
                                 {
                                     "name": "disposalCount",
@@ -2568,13 +2568,13 @@
                     },
                     "targets": {
                         "ts": {
-                            "sha256": "871e7f7b79009575ad451ee18659229b19739773c61796137c814ab5f6c54fd1",
-                            "lines": 145,
-                            "locals": 25,
-                            "iifes": 2,
-                            "casts": 23,
-                            "arrows": 16,
-                            "bytes": 5550,
+                            "sha256": "4ee2f3dad42eb5bcabd4f0fda0be518e45aee70ddb7092795ae6f20aeb67f270",
+                            "lines": 126,
+                            "locals": 24,
+                            "iifes": 1,
+                            "casts": 17,
+                            "arrows": 13,
+                            "bytes": 4603,
                             "sections": {
                                 "types": {
                                     "bytes": 146,
@@ -2585,7 +2585,7 @@
                                     "declarations": 1
                                 },
                                 "functions": {
-                                    "bytes": 5108,
+                                    "bytes": 4161,
                                     "declarations": 2
                                 },
                                 "entryAdapters": {
@@ -2596,13 +2596,13 @@
                             "functions": [
                                 {
                                     "name": "bump",
-                                    "bytes": 4310,
-                                    "lines": 102
+                                    "bytes": 3477,
+                                    "lines": 86
                                 },
                                 {
                                     "name": "program",
-                                    "bytes": 798,
-                                    "lines": 25
+                                    "bytes": 684,
+                                    "lines": 22
                                 },
                                 {
                                     "name": "disposalCount",
@@ -2810,16 +2810,16 @@
             "name": "deep-update",
             "cli": {
                 "ts": {
-                    "sha256": "29edf7f608cfacda8e9cc7c465678d686395f2d9c353bffd684b64ae61d3e421",
-                    "lines": 371,
-                    "locals": 69,
-                    "iifes": 7,
-                    "casts": 65,
-                    "arrows": 39,
-                    "bytes": 15798,
+                    "sha256": "7b51076c0fcb1625bbaf45fa20247ee78908e1a80407752b78d741cd44450003",
+                    "lines": 327,
+                    "locals": 67,
+                    "iifes": 5,
+                    "casts": 58,
+                    "arrows": 33,
+                    "bytes": 13968,
                     "sections": {
                         "abiAndRuntimeHelpers": {
-                            "bytes": 583,
+                            "bytes": 600,
                             "declarations": 2
                         },
                         "types": {
@@ -2827,7 +2827,7 @@
                             "declarations": 2
                         },
                         "functions": {
-                            "bytes": 14678,
+                            "bytes": 12831,
                             "declarations": 3
                         },
                         "entryAdapters": {
@@ -2838,18 +2838,18 @@
                     "functions": [
                         {
                             "name": "replace",
-                            "bytes": 5628,
-                            "lines": 128
+                            "bytes": 4877,
+                            "lines": 110
                         },
                         {
                             "name": "find",
-                            "bytes": 6226,
-                            "lines": 137
+                            "bytes": 5468,
+                            "lines": 119
                         },
                         {
                             "name": "program",
-                            "bytes": 2824,
-                            "lines": 82
+                            "bytes": 2486,
+                            "lines": 74
                         },
                         {
                             "name": "disposalCount",
@@ -3092,13 +3092,13 @@
                     },
                     "targets": {
                         "ts": {
-                            "sha256": "f7c31fc1b5f2f514d490d3696d3e8e95ba50a3c429cbf80397dd5f80cbd627c7",
-                            "lines": 435,
-                            "locals": 91,
-                            "iifes": 11,
-                            "casts": 98,
-                            "arrows": 60,
-                            "bytes": 18750,
+                            "sha256": "65c01ed0a4ad54d59046b9a281af8aeb4de2325a95cc7d7c955ef7dcdfd85709",
+                            "lines": 377,
+                            "locals": 89,
+                            "iifes": 5,
+                            "casts": 77,
+                            "arrows": 54,
+                            "bytes": 16212,
                             "sections": {
                                 "types": {
                                     "bytes": 285,
@@ -3109,7 +3109,7 @@
                                     "declarations": 1
                                 },
                                 "functions": {
-                                    "bytes": 18169,
+                                    "bytes": 15631,
                                     "declarations": 3
                                 },
                                 "entryAdapters": {
@@ -3120,18 +3120,18 @@
                             "functions": [
                                 {
                                     "name": "replace",
-                                    "bytes": 7277,
-                                    "lines": 159
+                                    "bytes": 6178,
+                                    "lines": 135
                                 },
                                 {
                                     "name": "find",
-                                    "bytes": 7491,
-                                    "lines": 161
+                                    "bytes": 6560,
+                                    "lines": 139
                                 },
                                 {
                                     "name": "program",
-                                    "bytes": 3401,
-                                    "lines": 94
+                                    "bytes": 2893,
+                                    "lines": 82
                                 },
                                 {
                                     "name": "disposalCount",
@@ -3376,13 +3376,13 @@
                     },
                     "targets": {
                         "ts": {
-                            "sha256": "a09ecf8988390e0533bfe7fa3961930c3b9dccee1b9a48ae1936ad6dfe67ea80",
-                            "lines": 368,
-                            "locals": 69,
-                            "iifes": 7,
-                            "casts": 65,
-                            "arrows": 39,
-                            "bytes": 15259,
+                            "sha256": "e516e0df0602e8d2e8c4bf2eabc04d55ac438109ebb2fe2a3b8e78a75e292317",
+                            "lines": 324,
+                            "locals": 67,
+                            "iifes": 5,
+                            "casts": 58,
+                            "arrows": 33,
+                            "bytes": 13412,
                             "sections": {
                                 "types": {
                                     "bytes": 285,
@@ -3393,7 +3393,7 @@
                                     "declarations": 1
                                 },
                                 "functions": {
-                                    "bytes": 14678,
+                                    "bytes": 12831,
                                     "declarations": 3
                                 },
                                 "entryAdapters": {
@@ -3404,18 +3404,18 @@
                             "functions": [
                                 {
                                     "name": "replace",
-                                    "bytes": 5628,
-                                    "lines": 128
+                                    "bytes": 4877,
+                                    "lines": 110
                                 },
                                 {
                                     "name": "find",
-                                    "bytes": 6226,
-                                    "lines": 137
+                                    "bytes": 5468,
+                                    "lines": 119
                                 },
                                 {
                                     "name": "program",
-                                    "bytes": 2824,
-                                    "lines": 82
+                                    "bytes": 2486,
+                                    "lines": 74
                                 },
                                 {
                                     "name": "disposalCount",

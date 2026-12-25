@@ -133,14 +133,14 @@ test('Phase 5 vectors, checked domain failures and host natives: strict batch, B
     build.cleanup();
 }, 180_000);
 
-test('vector lens parent rereads, in-place storage and slice integrity in debug and release', () => {
+test('vector element pointers, in-place storage and slice integrity in debug and release', () => {
     const entries = [];
     for (const debug of [true, false])
         for (const [, body, expected] of [
             [
-                'fresh-parent',
+                'element-keeps-its-vector',
                 'const parent=rt.cell(new Vector([1,2]));const a=rt.element(0,parent,false);parent.replace(new Vector([3,4]));a.replace(9);return [a.peek(),rt.read(parent)];',
-                { result: [9, [9, 4]] },
+                { result: [9, [3, 4]] },
             ],
             [
                 'storage-identity',
@@ -159,7 +159,7 @@ test('vector lens parent rereads, in-place storage and slice integrity in debug 
             ],
             [
                 'nested-empty',
-                'const v=new Vector([[1,2]]);const parent=rt.cell(v);const field=rt.project<number>(rt.element(0,parent,false),[0]);rt.move(field);rt.read(parent);return null;',
+                'const v=new Vector([[1,2]]);const parent=rt.cell(v);const field=rt.part<number>(rt.element(0,parent,false),[0]);rt.move(field);rt.read(parent);return null;',
                 debug ? { trap: 'empty-place' } : { result: null },
             ],
             [

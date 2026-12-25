@@ -15,28 +15,37 @@ export class Char {
 /** Mutable, owned storage; only dup/array create independent element copies. */
 export class Vector<T> {
     readonly items: (T | Empty)[];
-    private readonly holes = new Set<number>();
+    /** How many elements are empty themselves. A hole inside an element is not counted here. */
+    private holes = 0;
+    /** An element has parts, which a pointer can empty without telling this vector. */
+    private parts = false;
     constructor(items: T[] = []) {
         this.items = items;
-        items.forEach((value, index) => {
-            if (!full(value)) this.holes.add(index);
-        });
+        for (const value of items) this.note(value);
     }
+    /** Whether no element is empty. Elements with parts have to be looked into as well: see `inner`. */
     get complete(): boolean {
-        return this.holes.size === 0;
+        return this.holes === 0;
+    }
+    /** The elements that can be incomplete themselves; none for a vector that only held scalars. */
+    get inner(): readonly unknown[] {
+        return this.parts ? this.items : [];
     }
     append(value: T): void {
         // The array is written first: a frozen vector (debug, shared to a host) then fails with nothing changed.
         this.items.push(value);
-        if (!full(value)) this.holes.add(this.items.length - 1);
+        this.note(value);
     }
     put(index: number, value: T | Empty): T | Empty {
         const old = this.items[index]!;
         this.items[index] = value;
-        // Remember completeness at insertion: a nested vector can mutate in place.
-        if (full(value)) this.holes.delete(index);
-        else this.holes.add(index);
+        if (old === EMPTY) this.holes--;
+        this.note(value);
         return old;
+    }
+    private note(value: T | Empty): void {
+        if (value === EMPTY) this.holes++;
+        else if (value !== null && typeof value === 'object' && !this.parts) this.parts = true;
     }
 }
 
@@ -126,6 +135,8 @@ const isRun = (value: unknown): value is Run<unknown> =>
 /** Storage is erased inside this facade; read and write endpoints are independent.
  * A suspending lens can finish lazily, because restoration may run generated cleanup. */
 export interface Lens<R, W = R> {
+    /** The lenses that an aggregate lens is made of. Such a lens has no object to point into. */
+    readonly parts?: readonly Lens<unknown, never>[] | undefined;
     peek(): R | Empty;
     replace(value: W | Empty): R | Empty;
     finish(): void | Run<void>;
@@ -151,6 +162,8 @@ const full = (initial: unknown): boolean => {
         if (value === EMPTY) return false;
         if (value instanceof Vector) {
             if (!value.complete) return false;
+            // An element's own parts are read, not remembered: a pointer writes them in place.
+            for (const item of value.inner) pending.push(item);
             continue;
         }
         if (value !== null && typeof value === 'object')
@@ -229,17 +242,43 @@ const getPath = (value: unknown, path: Path): unknown => {
     return value;
 };
 /**
- * Assigns `replacement` at `path` inside `value`, in place, and returns the same root. An empty path returns
- * `replacement` itself. The caller owns the root (checker rule: a lent `mut` value has one owner), so no
- * object along the path is copied.
+ * A lens is a pointer: an object, and the key in it that the lens is of. Nothing is copied to make
+ * one or put back when it ends. The checker lets nothing else use the source of a live lens, so the
+ * object it holds cannot be replaced behind it.
  */
-const setPath = (value: unknown, path: Path, replacement: unknown): unknown => {
-    if (path.length === 0) return replacement;
-    const [head, ...tail] = path;
-    const child = getPath(value, [head]);
-    (value as Record<string | number, unknown>)[head] = setPath(child, tail, replacement);
-    return value;
-};
+class Slot<R, W = R> implements Lens<R, W> {
+    readonly object: Record<string | number, unknown>;
+    readonly key: string | number;
+    constructor(object: object, key: string | number) {
+        this.object = object as Record<string | number, unknown>;
+        this.key = key;
+    }
+    peek(): R | Empty {
+        return this.object[this.key] as R | Empty;
+    }
+    replace(value: W | Empty): R | Empty {
+        const old = this.object[this.key];
+        this.object[this.key] = value;
+        return old as R | Empty;
+    }
+    finish(): void {}
+}
+/** The pointer to a vector's element, which writes through `put` so that empty elements are counted. */
+class ElementSlot<T> implements Lens<T> {
+    readonly vector: Vector<T>;
+    readonly index: number;
+    constructor(vector: Vector<T>, index: number) {
+        this.vector = vector;
+        this.index = index;
+    }
+    peek(): T | Empty {
+        return this.vector.items[this.index]!;
+    }
+    replace(value: T | Empty): T | Empty {
+        return this.vector.put(this.index, value);
+    }
+    finish(): void {}
+}
 
 export type TsHost = {
     stdout?: (text: string) => void;
@@ -406,47 +445,42 @@ export function createRuntime(options: RuntimeOptions = {}) {
         },
         finish() {},
     });
-    const cell = <R, W = R>(initial: R | Empty): Lens<R, W> => {
-        let value: unknown = initial;
-        return ref<R, W>(
-            () => value as R | Empty,
-            (next) => {
-                value = next;
-            },
-        );
+    /** Storage of its own, for a value that no place of the program holds. */
+    const cell = <R, W = R>(initial: R | Empty): Lens<R, W> => new Slot<R, W>([initial], 0);
+    /** A pointer to the part `key` of `value`, which a path has already been walked to. */
+    const slot = <R, W = R>(value: unknown, key: string | number): Lens<R, W> =>
+        value === null || typeof value !== 'object' || !Object.hasOwn(value, key)
+            ? trap('projection', 'Projection into missing storage')
+            : new Slot<R, W>(value, key);
+    /** A pointer to the part at `path` of what `lens` is of. An aggregate has it in one of its lenses. */
+    const part = <R, W = R>(lens: Lens<unknown, never>, path: Path): Lens<R, W> => {
+        let within = lens;
+        let at = 0;
+        while (within.parts && at < path.length) {
+            // A constructor's lenses are its `items`; a tuple's are its own.
+            if (typeof path[at] === 'string') at++;
+            within = within.parts[path[at++] as number]!;
+        }
+        // The aggregate ends its lenses.
+        if (at === path.length) return lent(within) as unknown as Lens<R, W>;
+        let value: unknown = within.peek();
+        for (; at < path.length - 1; at++) value = getPath(value, [path[at]!]);
+        return slot<R, W>(value, path[at]!);
     };
-    const project = <R, W = R>(base: Lens<unknown, never>, path: Path): Lens<R, W> => ({
-        peek: () => getPath(base.peek(), path) as R | Empty,
-        replace(value) {
-            // Re-read the parent: other projections may already have rebuilt it.
-            const previous = base.peek();
-            const old = getPath(previous, path);
-            base.replace(setPath(previous, path, value) as never);
-            return old as R | Empty;
-        },
-        finish: () => base.finish(),
+    /**
+     * A lens that someone else ends, for a holder that ends what it is given. Lowering makes one only
+     * where a lens is passed on to such a holder; every other reborrow is the lens itself.
+     */
+    const lent = <R, W>(lens: Lens<R, W>): Lens<R, W> => ({
+        parts: lens.parts,
+        peek: () => lens.peek(),
+        replace: (value) => lens.replace(value),
+        finish() {},
     });
-    // Reborrowing drops restoration ownership and flattens reference-only paths.
-    const references = new WeakMap<object, { base: Lens<unknown, never>; path: Path }>();
-    const borrow = <R, W>(source: Lens<unknown, never>, path: Path): Lens<R, W> => {
-        const previous = references.get(source);
-        const base = previous?.base ?? source;
-        const steps = [...(previous?.path ?? []), ...path];
-        const result = project<R, W>(
-            ref(
-                () => base.peek(),
-                (v) => {
-                    base.replace(v as never);
-                },
-            ),
-            steps,
-        );
-        references.set(result, { base, path: steps });
-        return result;
-    };
     const scoped = <R, W>(inner: Lens<R, W>, close: () => void | Run<void>): Lens<R, W> => {
         let finished = false;
         return {
+            parts: inner.parts,
             peek: () => inner.peek(),
             replace: (value) => inner.replace(value),
             finish() {
@@ -469,6 +503,7 @@ export function createRuntime(options: RuntimeOptions = {}) {
         tag?: string,
         reporting?: { opaque: string },
     ): Lens<unknown, unknown> => ({
+        parts: items,
         peek: () =>
             tag === undefined
                 ? items.length
@@ -556,6 +591,10 @@ export function createRuntime(options: RuntimeOptions = {}) {
             );
         return value;
     };
+    /** A swap through a lens that has nothing to finish. */
+    const exchange = <R, W>(lens: Lens<R, W>, value: W): R | null =>
+        logical(lens.replace(value)) as R | null;
+    /** A swap through a lens that ends with it. */
     const swap = <R, W>(lens: Lens<R, W>, value: W): R | null => {
         const old = lens.replace(value);
         lens.finish();
@@ -643,20 +682,8 @@ export function createRuntime(options: RuntimeOptions = {}) {
         return v;
     };
     const element = <T>(at: number | bigint, parent: Lens<Vector<T>>, exact: boolean): Lens<T> => {
-        const current = (): Vector<T> => parentVector(parent);
-        const k = index(at, current(), exact);
-        // Never retain an array snapshot: sibling writes and parent replacements stay visible.
-        return {
-            peek: () => current().items[k]!,
-            replace(value) {
-                const v = current();
-                const old = v.put(k, value);
-                // Refresh containing vectors even when this vector keeps its identity.
-                parent.replace(v);
-                return old;
-            },
-            finish() {},
-        };
+        const vector = parentVector(parent);
+        return new ElementSlot(vector, index(at, vector, exact));
     };
     const read = <R, W>(lens: Lens<R, W>): R => checkFull(lens.peek());
     /** Read one element directly: peek the parent once and validate the original index. */
@@ -690,7 +717,6 @@ export function createRuntime(options: RuntimeOptions = {}) {
                 trap('slice-integrity', 'A slice view was replaced or resized');
             const target = read(parent);
             for (let k = 0; k < current.items.length; k++) target.put(first + k, current.items[k]!);
-            parent.replace(target);
         });
     };
     const hostCall = <T>(operation: string, resource: string, callback: () => T): T => {
@@ -934,9 +960,10 @@ export function createRuntime(options: RuntimeOptions = {}) {
 
     let rng = 0;
     return {
-        // Shared immutable path operations also serve compiler-local symbolic views.
         getPath,
-        setPath,
+        slot,
+        part,
+        lent,
         need: <T>(name: string, shared = false): T => {
             if (!needs.has(name)) return trap('missing-dependency', name);
             const value = needs.get(name);
@@ -963,6 +990,7 @@ export function createRuntime(options: RuntimeOptions = {}) {
         call,
         endLens,
         endOwned,
+        exchange,
         swapAsync,
         chanNew,
         chanSend,
@@ -1064,9 +1092,7 @@ export function createRuntime(options: RuntimeOptions = {}) {
         disposalCount: () => disposed,
         print: (text: string) => write(text + '\n', 'print'),
         ref,
-        borrow,
         cell,
-        project,
         scoped,
         tupleLens,
         constructorLens,

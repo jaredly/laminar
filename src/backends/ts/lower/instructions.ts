@@ -1,5 +1,12 @@
 import { reportingDescriptor } from '@/src/reporting.ts';
-import type { IRBlock, IRFunction, Instruction, IRUnit, IRValue } from '@/src/typed-ir/typed-ir.ts';
+import {
+    nestedBlocks,
+    type IRBlock,
+    type IRFunction,
+    type IRUnit,
+    type IRValue,
+    type Instruction,
+} from '@/src/typed-ir/typed-ir.ts';
 import { printExpression, type Expression } from '../syntax.ts';
 import {
     BlockState,
@@ -42,8 +49,8 @@ import {
 } from './lenses.ts';
 import { fail, type TsModule } from './module.ts';
 import { bind } from './patterns.ts';
-import { actions, closeFn, pendingEntry, slot } from './places.ts';
-import { planFunction } from './plan.ts';
+import { actions, closeFn, passedOn, pendingEntry, slot } from './places.ts';
+import { operands, planFunction } from './plan.ts';
 
 const q = JSON.stringify;
 
@@ -70,6 +77,13 @@ export function functionCode(
 function lowerBlock(f: FunctionState, block: IRBlock, exit: Exit): Rendered {
     const b = new BlockState(f, block, exit);
     for (const i of block.instructions) {
+        if (isAggregateLens(i) && i.items.some((id) => b.waiting.has(id))) {
+            const outcome = lowerInstruction(b, i);
+            const value = outcome.kind === 'value' ? outcome : undefined;
+            b.waiting.set(i.out.id, { after: i.items, out: i.out, value });
+            continue;
+        }
+        if (b.waiting.size) makeLenses(b, usedBy(i));
         if (i.op === 'bind') lowerBind(b, i);
         else if (i.op === 'borrow') lowerBorrow(b, i);
         else {
@@ -79,7 +93,30 @@ function lowerBlock(f: FunctionState, block: IRBlock, exit: Exit): Rendered {
             if (outcome.kind === 'value') define(b, i.out, outcome);
         }
     }
+    makeLenses(b, [block.result]);
     return leaveBlock(b);
+}
+
+const isAggregateLens = (
+    i: Instruction,
+): i is Of<'lens-tuple' | 'lens-construct' | 'lens-variant'> =>
+    i.op === 'lens-tuple' || i.op === 'lens-construct' || i.op === 'lens-variant';
+
+/** The values that an instruction uses, itself or in its blocks. */
+function usedBy(i: Instruction): readonly string[] {
+    const nested = nestedBlocks(i).flatMap((n) => [...n.instructions.flatMap(usedBy), n.result]);
+    return [...operands(i), ...nested];
+}
+
+/** Makes the lenses among `ids` that were waiting to be used. */
+function makeLenses(b: BlockState, ids: readonly string[]): void {
+    for (const id of ids) {
+        const lens = b.waiting.get(id);
+        if (!lens) continue;
+        b.waiting.delete(id);
+        makeLenses(b, lens.after);
+        if (lens.value) define(b, lens.out, lens.value);
+    }
 }
 
 /** Does what is left to do after the last instruction, and sends the result where it goes. */
@@ -89,7 +126,7 @@ function leaveBlock(b: BlockState): Rendered {
     const { m, plan } = f;
     const isLens = plan.values.get(block.result)?.tag === 'flow';
     const close = actions(f, block.cleanup) + (isLens ? after.lens : after.plain);
-    const result = f.name(block.result);
+    const result = isLens ? passedOn(f, block.result) : f.name(block.result);
     const prepare = isLens ? after.prepare : '';
     if (completion.kind === 'discard') {
         // Evaluation has already occurred at its original instruction. Completion
@@ -107,7 +144,11 @@ function leaveBlock(b: BlockState): Rendered {
     }
     const settling = tail && plan.pending;
     if (!close && !settling && !after.prepare) {
-        b.push({ kind: 'return', value: f.reference(block.result) });
+        const value: Expression =
+            result === f.name(block.result)
+                ? f.reference(block.result)
+                : { kind: 'opaque', source: result };
+        b.push({ kind: 'return', value });
         return b.rendered();
     }
     const settled = settling ? `${m.suspending ? 'yield* ' : ''}settle(${value})` : value;
@@ -236,7 +277,7 @@ function lowerInstruction(b: BlockState, i: ValueInstruction): Outcome {
         case 'scalar-read':
             return lowerRead(b, i);
         case 'acquire':
-            return lowerAcquire(f, i);
+            return lowerAcquire(b, i);
         case 'lens-construct':
         case 'lens-variant':
             return lowerLensConstruct(f, i);

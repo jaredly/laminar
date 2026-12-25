@@ -50,14 +50,8 @@ export function fixtureModule(debug = true): TsModule {
                 ['typeof owner'],
             ),
         ),
-        variable(
-            'first',
-            method('rt', 'project', [n('base'), array(lit('x'), lit(0))], ['number']),
-        ),
-        variable(
-            'second',
-            method('rt', 'project', [n('base'), array(lit('x'), lit(1))], ['number']),
-        ),
+        variable('first', method('rt', 'part', [n('base'), array(lit('x'), lit(0))], ['number'])),
+        variable('second', method('rt', 'part', [n('base'), array(lit('x'), lit(1))], ['number'])),
         effect(method('first', 'replace', [lit(10)])),
         effect(method('second', 'replace', [lit(20)])),
         variable('unit', method('rt', 'tupleLens', [array()])),

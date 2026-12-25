@@ -8,7 +8,7 @@
  * list 1,001 times through `mut ~List(Item)`, and reading 1,000 items through `~List(Item)` 1,000
  * times) with the optimizer on, and runs each in a fresh child process, three times. Each child
  * reports the time of `main` alone, and the counts of:
- *  - `borrow` and `project` calls, and `setPath` calls, including those made inside the runtime;
+ *  - pointers made (`new Slot`, with `rt.cell` among them), and `rt.ref` lenses of whole locals;
  *  - list cells built by generated code (`{tag:"cons", ...}` literals, including the ones made when
  *    a match writes back).
  * The parent also reports the median wall time of the whole process. Timings are observations; no
@@ -16,8 +16,9 @@
  *
  * The counts come from text rewrites of the generated module. Each rewrite is applied only if its
  * anchor is present, and the output says which ones were applied, so the helper keeps working
- * when the runtime changes shape (for example when `setPath` or `project` are removed). A counter
- * reported as `absent` means its anchor was not found and its count is not meaningful.
+ * when the runtime changes shape. A counter reported as `absent` means its anchor was not found and
+ * its count is not meaningful. Phases 1 and 2 counted `borrow`, `project` and `setPath`, which
+ * phase 3 removed.
  */
 import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -34,31 +35,23 @@ const ITEMS = 1000;
 const TOGGLES = 1001;
 const PASSES = 1000;
 
-const counters = ['borrow', 'project', 'setPath', 'cells'] as const;
+const counters = ['slot', 'ref', 'cells'] as const;
 
 /** Each rewrite: the anchor text, and the replacement. `null` replacements rewrite cells. */
 const rewrites: { counter: (typeof counters)[number]; anchor: string; replace: string }[] = [
     {
-        counter: 'setPath',
-        anchor: 'const setPath = (value: unknown, path: Path, replacement: unknown): unknown => {',
-        replace:
-            'const setPath = (value: unknown, path: Path, replacement: unknown): unknown => {__pl.setPath++;',
+        counter: 'slot',
+        anchor: '    constructor(object: object, key: string | number) {',
+        replace: '    constructor(object: object, key: string | number) {__pl.slot++;',
     },
     {
-        counter: 'project',
-        anchor: 'const project = <R, W = R>(base: Lens<unknown, never>, path: Path): Lens<R, W> => ({',
-        replace:
-            'const project = <R, W = R>(base: Lens<unknown, never>, path: Path): Lens<R, W> => (__pl.project++, {',
-    },
-    {
-        counter: 'borrow',
-        anchor: '    const borrow = <R, W>(source: Lens<unknown, never>, path: Path): Lens<R, W> => {',
-        replace:
-            '    const borrow = <R, W>(source: Lens<unknown, never>, path: Path): Lens<R, W> => {__pl.borrow++;',
+        counter: 'ref',
+        anchor: 'set: (value: W | Empty) => void): Lens<R, W> => ({',
+        replace: 'set: (value: W | Empty) => void): Lens<R, W> => (__pl.ref++, {',
     },
 ];
 
-const header = `const __pl={borrow:0,project:0,setPath:0,cells:0,cell:(v:any)=>{__pl.cells++;return v;}};(globalThis as any).__pl=__pl;\n`;
+const header = `const __pl={slot:0,ref:0,cells:0,cell:(v:any)=>{__pl.cells++;return v;}};(globalThis as any).__pl=__pl;\n`;
 
 /** Wraps each `{tag:"cons",items:...}` literal in a counting call, matching its closing brace. */
 function countCells(code: string): { code: string; applied: boolean } {
@@ -105,7 +98,7 @@ const pl = (globalThis as any).__pl;
 console.log(JSON.stringify({
     milliseconds,
     result: JSON.parse(JSON.stringify(resultProtocol(result), (_k, v) => (typeof v === 'bigint' ? String(v) : v))),
-    counts: { borrow: pl.borrow, project: pl.project, setPath: pl.setPath, cells: pl.cells },
+    counts: { slot: pl.slot, ref: pl.ref, cells: pl.cells },
 }));
 `;
 

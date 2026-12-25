@@ -150,7 +150,7 @@ ${INTERPRETER}`,
         values: `{
     vector: <T>(items: T[]): any => new Vector<T>(items),
     borrow: <T>(value: T): any => rt.cell<unknown, unknown>(value),
-    finish: (place: any): any => { const value = rt.read(place); place.finish(); return value; },
+    finish: (place: any): any => rt.read(place),
     move: (place: any): any => rt.move(place),
     copyFromUint8Array: (bytes: Uint8Array): any => new Vector<number>(Array.from(bytes)),
     copyToUint8Array: (bytes: any): Uint8Array => Uint8Array.from(bytes.items as number[]),

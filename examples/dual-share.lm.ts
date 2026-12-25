@@ -1,4 +1,4 @@
-import {Char, Vector, EMPTY, Empty, Path, Tagged, LaminarTrap, LaminarThrow, LaminarUncaught, HostRequest, HostReply, Request, Run, SchedulerTask, Channel, Lens, TsHost, RuntimeOptions, createRuntime, resultProtocol, caughtValue, recordRest, RuntimeList, stringChars, markReported, reportedMarker, reportingName} from '../src/backends/ts/runtime.ts';
+import {Char, Vector, EMPTY, Empty, Path, Tagged, LaminarUncaught, HostRequest, HostReply, Request, Run, SchedulerTask, Channel, Lens, TsHost, RuntimeOptions, createRuntime, resultProtocol, caughtValue, recordRest, RuntimeList, stringChars, markReported, reportedMarker, reportingName, LaminarThrow, LaminarTrap} from '../src/backends/ts/runtime.ts';
 import {Num, checkedInt, scalarError, numInt, numFloat, numExact, numU8, wordBits, scalarEqual, scalarDisplay, scalarDescribe, roundInt, scalarOrder, numU32, numU64} from '../src/backends/ts/numeric.ts';
 
 type List<T> =
@@ -48,16 +48,16 @@ function bump(xs: Lens<List<number>, List<number>>): null {
         tail: while (true) {
             let xs_2: unknown;
             xs_2 = xs;
-            const tmp: Lens<List<number>, List<number>> = rt.borrow<List<number>, List<number>>(
-                xs_2 as Lens<unknown, unknown>,
-                [],
-            );
+            const tmp: Lens<List<number>, List<number>> = xs_2 as unknown as Lens<
+                List<number>,
+                List<number>
+            >;
             const tmp_2 = tmp;
 
-            const tmp_3: Lens<List<number>, List<number>> = rt.borrow<List<number>, List<number>>(
-                xs_2 as Lens<unknown, unknown>,
-                [],
-            );
+            const tmp_3: Lens<List<number>, List<number>> = xs_2 as unknown as Lens<
+                List<number>,
+                List<number>
+            >;
             {
                 const matched: List<number> = rt.read(tmp_3) as List<number>;
                 switch (matched['tag']) {
@@ -65,8 +65,6 @@ function bump(xs: Lens<List<number>, List<number>>): null {
                         tmp_3.replace(
                             markReported({ tag: 'nil', items: [] }, undefined) as unknown as never,
                         );
-                        tmp_3.finish();
-                        tmp_2.finish();
                         return settle(null);
                     }
                     case 'cons': {
@@ -87,30 +85,17 @@ function bump(xs: Lens<List<number>, List<number>>): null {
                                     undefined,
                                 ) as unknown as never,
                             );
-                            tmp_3.finish();
                         };
-                        const tmp_8 = rt.ref<readonly [number, List<number>]>(
-                            () => head,
-                            (v) => {
-                                head = v;
-                            },
-                        );
-                        const tmp_6: number = rt.getPath(head, [0]) as number;
-                        head = rt.setPath(head, [0], EMPTY) as
-                            | readonly [number, List<number>]
-                            | Empty;
+                        const tmp_6: number = rt.slot(head, 0).replace(EMPTY) as number;
                         const tmp_7 = checkedInt(tmp_6 + 1);
-                        head = rt.setPath(head, [0], tmp_7) as
-                            | readonly [number, List<number>]
-                            | Empty;
-                        const tmp_9: Lens<List<number>, List<number>> = rt.project<
+                        rt.slot(head, 0).replace(tmp_7);
+                        const tmp_8: Lens<List<number>, List<number>> = rt.slot<
                             List<number>,
                             List<number>
-                        >(tmp_8, [1]);
+                        >(head, 1);
                         {
                             const complete = () => {
                                 tmp_5();
-                                tmp_2.finish();
                             };
                             pending.push({
                                 ok: complete,
@@ -119,8 +104,7 @@ function bump(xs: Lens<List<number>, List<number>>): null {
                                 raised: () => {},
                             });
                         }
-                        tmp_9.replace(tmp_9.peek() as List<number> as unknown as List<number>);
-                        xs = tmp_9 as unknown as Lens<List<number>, List<number>>;
+                        xs = tmp_8 as unknown as Lens<List<number>, List<number>>;
                         continue tail;
                     }
                 }
@@ -150,10 +134,7 @@ function program(): readonly [number, number, number] {
             copy = v;
         },
     );
-    (() => {
-        tmp_6.replace(tmp_6.peek() as List<number> as unknown as List<number>);
-        return bump(tmp_6);
-    })();
+    bump(tmp_6);
     const tmp_7: List<number> = rt.scalarRead<List<number>>(xs);
     const tmp_8 = sum(tmp_7);
     const tmp_9: List<number> = (() => {

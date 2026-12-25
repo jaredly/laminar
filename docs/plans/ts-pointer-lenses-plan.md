@@ -1,6 +1,6 @@
 # Lenses as pointers on TypeScript
 
-Status: in progress. Written 2026-12-25 against `e9340574`. Phases 1 and 2 are complete, and phase 5 is partly complete.
+Status: in progress. Written 2026-12-25 against `e9340574`. Phases 1 to 3 are complete, and phase 5 is partly complete.
 
 ## Goal
 
@@ -20,24 +20,24 @@ Toggling the middle item of a 1,000-item list, 1,001 times. Whole-process time w
 `--optimize`, Node 22.24 on a 4-core cloud container. All rows but the first are hand edits to the generated
 JavaScript, so they show what is possible, not what the compiler will reach. Every row printed the same result.
 
-| Version | ms |
-| --- | ---: |
-| Generated today | 2,886 |
-| Lens details kept on the lens, not in a `WeakMap` | 750 |
-| The same, without an unused borrow per item | 574 |
-| Lenses that are an object and a slot | 100 |
-| A plain loop that writes into the cells | 80 |
+| Version                                           |    ms |
+| ------------------------------------------------- | ----: |
+| Generated today                                   | 2,886 |
+| Lens details kept on the lens, not in a `WeakMap` |   750 |
+| The same, without an unused borrow per item       |   574 |
+| Lenses that are an object and a slot              |   100 |
+| A plain loop that writes into the cells           |    80 |
 
 Rebuilding the list from shared values takes 71 ms for 1,000 toggles.
 
 Reading 1,000 items through a `~List(Item)`, 1,000 times:
 
-| Version | ms |
-| --- | ---: |
-| Generated today | 5,436 |
-| No `WeakMap`, unused borrow or cleanup stack | 332 |
-| Lenses that are an object and a slot | 59 |
-| The list passed as a plain value | 51 |
+| Version                                      |    ms |
+| -------------------------------------------- | ----: |
+| Generated today                              | 5,436 |
+| No `WeakMap`, unused borrow or cleanup stack |   332 |
+| Lenses that are an object and a slot         |    59 |
+| The list passed as a plain value             |    51 |
 
 In a profile of the first program, garbage collection was 55% and `borrow` 23%. `borrow` puts every reborrow in
 a `WeakMap`, and a list walk does that twice per item.
@@ -47,19 +47,21 @@ a `WeakMap`, and a list walk does that twice per item.
 - **One owner.** Shared data cannot become `mut` without a `dup` (`shared-into-mut`), and `dup` copies deeply.
   A shared value cannot be lent to a writable lens (`plain-lens`).
 - **No other reader.** While a writable lens is live its source cannot be used (`alias-conflict`), so no other
-  pointer can be left aimed at an object that was replaced.
+  pointer can be left aimed at an object that was replaced. One case is not covered, as phase 3 found: a place
+  lent as an argument, or assigned to, may have its root replaced by a _later_ argument or by the right side,
+  as in `f(~p.a.b, { p := {...}; 3 })`. The backend therefore makes the pointer where it is used.
 - **No rollback.** Writes made before a `throw` stay. The reference evaluator confirms it, so no old value has
   to survive.
 
 `src/backends/ts/views.ts` says otherwise: "Owning a language place does not prove private ownership of its JS
-object." That is a statement about what the *backend* shares, not the language. Phase 1 checks it.
+object." That is a statement about what the _backend_ shares, not the language. Phase 1 checks it.
 
 **A first check already ran.** On 2026-12-25, `setPath` was changed to assign in place, with nothing else
 altered. The whole TypeScript corpus still matched the reference (`phase6-corpus`, ten batches of up to 100
 programs), and so did `phase4` to `phase6`, `runtime-spec`, `record-defaults`, `vector-reads`,
 `vector-access`, `shared-reads`, `retained-values` and `views`. One test failed, in ordinary and optimized
 builds: "restores the lender of a shared view without disturbing aliases" in
-`test/ts/retained-values-calls.test.ts`. There a *host* lends an object, keeps a second reference to it, and
+`test/ts/retained-values-calls.test.ts`. There a _host_ lends an object, keeps a second reference to it, and
 expects that one not to change. Decision 7 changes that rule. The check did not cover matches, which still
 copied the cell's fields, or tasks.
 
@@ -80,12 +82,12 @@ copied the cell's fields, or tasks.
    no conversion. Passing `~A` as a plain value would need one, and gains almost nothing (see the second table).
 7. **Hosts follow Laminar's rules.** A host that lends a `mut` lens must expect the value to be mutated, and may
    lend only what it owns. This changes behavior for ABI 3 hosts, and there is no compatibility mode:
-   - After `values.finish(place)`, the object that was lent has been changed. Today it is usually left as it was.
-   - A host that keeps old models, for undo or to compare with the new one, has to copy them first.
-   - A host cannot lend a *shared* value, because parts of it may be held elsewhere, for example in a view. An
-     entry whose result will be lent should return `mut Model`.
-   - The declarations cannot enforce this, so debug builds freeze the shared values they hand to a host. A
-     wrong write then fails at once.
+    - After `values.finish(place)`, the object that was lent has been changed. Today it is usually left as it was.
+    - A host that keeps old models, for undo or to compare with the new one, has to copy them first.
+    - A host cannot lend a _shared_ value, because parts of it may be held elsewhere, for example in a view. An
+      entry whose result will be lent should return `mut Model`.
+    - The declarations cannot enforce this, so debug builds freeze the shared values they hand to a host. A
+      wrong write then fails at once.
 8. **Debug builds use pointers too.** They keep their fullness and restoration checks, but not a second
    representation of lenses.
 
@@ -113,29 +115,31 @@ Status: complete
 
 **Sabotage check.** `setPath` was made to assign in place, and `copy` was made to return its argument. Each change was reverted from `HEAD` after its run.
 
-| Configuration | Failing tests |
-| --- | --- |
-| `setPath` assigns in place, `copy` intact | none |
-| `copy` returns its argument, `setPath` still copies | none |
-| both | 12: each direct write of dup, frozen binding, record spread, closure capture, nested record, constant, constant used twice and caught error; list tail; toggling; toggling in a closure; throw midway |
+| Configuration                                       | Failing tests                                                                                                                                                                                         |
+| --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `setPath` assigns in place, `copy` intact           | none                                                                                                                                                                                                  |
+| `copy` returns its argument, `setPath` still copies | none                                                                                                                                                                                                  |
+| both                                                | 12: each direct write of dup, frozen binding, record spread, closure capture, nested record, constant, constant used twice and caught error; list tail; toggling; toggling in a closure; throw midway |
 
 Three things do not fail under both changes, and each has a reason:
+
 - The lens-parameter variants (`setB(~src)`) pass because the call site first rebuilds the lent record (`materialize`, then `replace`, in `lower/calls.ts` and `lower/lenses.ts`). The callee's `setPath` then writes into a fresh copy. Phase 3 removes that step, so these variants should become alias-sensitive then.
 - The swap case cannot form an alias: `:=` returns the old object, and the write goes to the new one. It still guards the returned value, which a wrong implementation would get wrong.
 - Writes that replace a list cell (`item := ...` on a list element) do not mutate objects, so they are not alias-sensitive. The throw case therefore writes a record field.
 
 **Measurements.** `bun test/ts/measure-pointer-lenses.ts` runs the two programs with the optimizer on. Each is run in three fresh processes, and the median is shown. Timings are observations only, and the counts are from the generated module.
 
-| Program | in-process ms | wall ms | `borrow` | `project` | `setPath` | cells |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Toggle the middle of 1,000 items, 1,001 times | 2,243 | 2,257 | 1,006,005 | 1,507,505 | 2,507,505 | 502,501 |
-| Read 1,000 items through `~List(Item)`, 1,000 times | 2,970 | 2,991 | 2,003,000 | 3,003,000 | 0 | 1,000 |
+| Program                                             | in-process ms | wall ms |  `borrow` | `project` | `setPath` |   cells |
+| --------------------------------------------------- | ------------: | ------: | --------: | --------: | --------: | ------: |
+| Toggle the middle of 1,000 items, 1,001 times       |         2,243 |   2,257 | 1,006,005 | 1,507,505 | 2,507,505 | 502,501 |
+| Read 1,000 items through `~List(Item)`, 1,000 times |         2,970 |   2,991 | 2,003,000 | 3,003,000 |         0 |   1,000 |
 
 Cells are `{tag:"cons", ...}` literals built by generated code, including the ones built when a match writes back. In the read program the 1,000 are the list built before the reads.
 
 ### Sharing audit
 
 Method. Every place in the backend and optimizer that hands out or keeps a JS object without copying was read, and checked against the rule that matters once writes mutate in place: an object may be written only through the single owner that holds it, and no other live reference may see the write. The checker gives three facts the audit relies on:
+
 - A shared value cannot initialize `mut` storage, and cannot sit inside an owned aggregate. Probes on 2026-12-25 were all rejected with "A plain (shared) value cannot initialize a `mut` binding": `let mut w = {inner: s}`, `let mut w = (s, 0)`, `Box(s)`, `{xs: s}`, and a constant in the first position.
 - An owned value becomes shared only by a consuming move, which leaves its slot empty.
 - A shared value becomes owned only by `dup`, which copies.
@@ -162,7 +166,6 @@ Entries. Each is safe, unless marked otherwise.
 
 Not audited in phase 1: channel messages (`Channel` values are shared handles by design), and C, Go, Wasm and the `linear`/`js` backend, which are out of scope.
 
-
 ### Phase 2: write in place (simple)
 
 Status: complete
@@ -176,6 +179,7 @@ Status: complete
 **Done when** the phase 1 tests and the TypeScript corpus match the reference.
 
 **Result.**
+
 - `setPath` assigns in place and returns the same root; an empty path returns the replacement; `getPath`
   keeps its missing-storage trap. `Vector.put` and `append` now write the array before the holes set, so a
   write to a frozen vector changes nothing.
@@ -218,6 +222,8 @@ Status: complete
 
 ### Phase 3: pointer lenses (complex)
 
+Status: complete
+
 - Add `Slot` to the runtime. Vector elements get their own version that calls `Vector.put`, without writing
   the vector back to its parent on every change.
 - Emit it from `slot` in `lower/places.ts` and `lowerAcquire` in `lower/lenses.ts`. Pass existing lenses
@@ -226,6 +232,53 @@ Status: complete
 - Stop preparing borrowed arguments (`materialize` followed by `replace`) and stop finishing plain pointers.
 
 **Done when** none of the deleted helpers appear in generated code and the corpus still matches.
+
+**Result.**
+
+- **Pointers.** `Slot` holds an object and a key. `rt.slot(rt.getPath(p,["a"]),"b")` walks to the object once.
+  `rt.cell` is a `Slot` into a one-item array. `ElementSlot` holds a vector and an index and writes with
+  `Vector.put`; the vector is not written back to its parent, and nor is a slice's.
+- **A whole local** has no object to point into. It is an `rt.ref`, two closures over the JavaScript variable.
+  The other choice, a cell for each local that is lent, would make every other use of the local slower and
+  harder to read. A lens on a _part_ of a local is a `Slot`.
+- **When a pointer is made.** At the instruction that uses the lens, not where the source writes it
+  (`BlockState.waiting` and `makeLenses` in `lower/instructions.ts`), because of the case described under "Why
+  it is safe". The checker refuses the same thing for a computed lens, so only plain paths wait.
+- **What needs a finish** is decided before any code is printed, in `lower/endings.ts`. Each lens is `none` (a
+  plain pointer), `lent` (someone else's lens, passed on) or `ends` (a computed or owned lens, a slice, or an
+  aggregate with one inside). Only `ends` gets a finish. A `lent` lens is wrapped in `rt.lent`, which leaves
+  out the finish, only where the receiver would finish it: the result of a block or function, and a part of an
+  aggregate that ends. Elsewhere it is passed as it is, since the checker does not let a borrowed lens be
+  given to an owned parameter or a closure.
+- **Lenses made of lenses.** `~(a, b)` and `Box(~x)` have no object. `peek` builds a temporary one, and a `Slot`
+  into that would lose writes. `rt.part(lens, path)` asks the lens for its parts first. **Phase 4 has to do the
+  same:** a match through an unknown lens cannot always point into `peek()`.
+- **Vector holes.** A vector counts only its own empty elements. The debug fullness check looks inside the
+  elements, so it finds a hole in a nested value that was made without telling the vectors around it.
+  Vectors of scalars still answer from the count alone.
+- **Functional match views** still copy the fields out, which phase 4 replaces. A write into one uses a `Slot`.
+- `project`, `borrow`, the `references` table, `setPath`, and `materialize` with the preparation of arguments are
+  gone from the runtime, the lowering and the checked-in examples.
+
+**Sabotage.** With `copy` returning everything but closures as it is, 24 of the 39 tests in
+`test/ts/pointer-lenses.test.ts` fail. They include all nine "through a mut lens" (`setB(~src)`) variants that keep a
+copy, none of which failed in phase 1. The channel and injected-dependency cases now fail too.
+
+**Measurements.** `bun test/ts/measure-pointer-lenses.ts`, median of three processes, in-process ms. The middle
+column was taken on the commit before this phase, minutes apart from the last one on the same machine.
+
+| Program                                             | phase 1 | before phase 3 | after phase 3 | lens objects before (`borrow` + `project`) | after (`Slot` + `ref`) |              cells |
+| --------------------------------------------------- | ------: | -------------: | ------------: | -----------------------------------------: | ---------------------: | -----------------: |
+| Toggle the middle of 1,000 items, 1,001 times       |   2,243 |          2,066 |           500 |                                  2,513,510 |                502,503 | 502,501, as before |
+| Read 1,000 items through `~List(Item)`, 1,000 times |   2,970 |          2,773 |           828 |                                  5,006,000 |              1,000,001 |   1,000, as before |
+
+`setPath` went from 2,507,505 calls in the first program to none. Timings vary: the medians seen during this phase
+ran from 412 to 535 ms and from 589 to 859 ms. The cells and the cleanup stack that remain are phase 4's.
+
+**Tests.** `test/ts/pointer-lenses.test.ts` gained 12: roots replaced while a lens waits, computed lenses
+reborrowed and returned, aggregate lenses, nested vectors with a slice, no deleted helper in any generated
+module, and debug fullness inside nested vectors. Tests that pinned deleted helpers now pin what replaced them;
+the commit message lists them.
 
 ### Phase 4: matching through a lens (complex)
 
@@ -263,7 +316,8 @@ ordinary build copies and swaps a 100,000-item list, and the runtime functions h
 
 - `src/backends/ts/vector-access.ts` is about 1,100 lines, much of it proving that adapters can be skipped. Turn
   off each part, measure with the benchmarks in the [vector plan](ts-benchmark-improvements-plan.md), and delete
-  the parts that no longer help.
+  the parts that no longer help. The optimizer's `materialization` fact (`src/optimized-ir/provenance.ts`) has no
+  user on TypeScript after phase 3.
 - Regenerate the snapshots and update the size checks in `test/ts/views.test.ts`.
 
 ### Phase 7: document it (simple)

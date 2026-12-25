@@ -49,7 +49,7 @@ test('functional focus permission consumes verified shapes and preserves the dis
         }
         expect(focusBacking(undefined, false)).toBe('runtime');
         expect(emitted.code).not.toContain('const held=rt.cell');
-        expect(emitted.code).toContain('rt.setPath');
+        expect(emitted.code).toContain('rt.slot(');
         expect(lowerTs(program, { optimization: { optimize: false } }).code).toContain(
             'const held=rt.cell',
         );

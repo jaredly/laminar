@@ -70,11 +70,11 @@ export type VectorAccessAnalysis = {
     /** Only eligible decisions, keyed by definition identity. */
     fastReader(definition: string): AccessDecision | undefined;
     /**
-     * Phase 4: a direct call argument that may pass the caller's own lens handle instead of a
-     * borrowed adapter, with no preparation and no caller-side finish.
+     * Phase 4: a direct call argument that may pass the caller's own lens handle with no
+     * caller-side finish.
      */
     transparentArgument(call: Instruction, position: number): boolean;
-    /** The `acquire` value whose `rt.borrow` adapter lowering may be skipped. */
+    /** The `acquire` value that lowering may leave out, for the lens itself. */
     transparentAcquire(value: ValueId): boolean;
 };
 
@@ -108,10 +108,8 @@ const slotEmptyNoPermit = (slot: SlotRef): boolean =>
     slot.path.length === 0 && slot.permit === undefined;
 
 /**
- * The call emitter prepares a flow argument with `arg.replace(materialize(arg.peek()))`.
- * `materialize` in lower.ts rebuilds `tuple` and `record` values into fresh storage; every
- * other type is returned unchanged. Skipping the preparation is therefore inert only when the
- * argument's read type is not a tuple or record. Keep this in step with lower.ts.
+ * Tuples and records are left out: calls used to rebuild them before lending them. Nothing is
+ * rebuilt now, so this only keeps the set of decisions as it was.
  */
 const inertMaterialization = (flow: SemanticFlow): boolean =>
     flow.tag !== 'flow' || (flow.read.tag !== 'tuple' && flow.read.tag !== 'record');
@@ -669,7 +667,7 @@ export function analyzeVectorAccess(
     // callee parameter must be a non-owned flow lens whose body never gives, moves, captures,
     // returns, ends or owns-out the handle (writes are fine), and the caller's parameter must
     // itself be reachable only from compiler-created storage. Opaque roots and cycles stay
-    // untrusted, so their adapters and preparation remain.
+    // untrusted, so they are lowered as any other lens.
     const infoByDefinition = new Map<string, RootInfo>();
     for (const info of roots) if (info.defId) infoByDefinition.set(info.defId, info);
 
@@ -927,7 +925,7 @@ export function analyzeVectorAccess(
             const key = `${edge.callee.id}#${position}`;
             if (!lensParameterKeys.has(key) || !safeParameter(edge.callee, position)) return;
             // The ordinary emitter takes the read type from the instantiated callee signature;
-            // the tail emitter takes it from the acquire. Both preparations must be inert.
+            // the tail emitter takes it from the acquire. Neither may be a tuple or record.
             const instantiated = functionTypeOf(edge.call, edge.info.producer)?.args[position];
             if (instantiated?.tag !== 'flow' || !inertMaterialization(instantiated)) return;
             const acquire = edge.info.producer.get(actual);
@@ -935,7 +933,7 @@ export function analyzeVectorAccess(
             if (!inertMaterialization(acquire.out.type)) return;
             const id = (acquire as Instruction & { out: { id: ValueId } }).out.id;
             if ((edge.info.uses.computational.get(id) ?? 0) !== 1) return;
-            // Discard unwind steps may name a not-yet-consumed temporary. The adapter's
+            // Discard unwind steps may name a not-yet-consumed temporary. Its
             // finish is a no-op, so lowering drops those steps rather than finishing the
             // caller's own handle; no other cleanup edge is representable here.
             if (!callerPlaceEligible(edge.info, acquire.slot.place)) return;

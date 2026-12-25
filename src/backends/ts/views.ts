@@ -36,7 +36,6 @@ export type SymbolicView =
           children: readonly SymbolicView[];
           items: readonly string[];
           tag?: string;
-          borrowed?: boolean;
           ownership?: ViewOwnership;
       }
     | { kind: 'runtime'; value: string; ownership?: ViewOwnership };

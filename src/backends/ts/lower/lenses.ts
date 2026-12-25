@@ -1,5 +1,4 @@
 import { reportingDescriptor } from '@/src/reporting.ts';
-import type { SemanticType } from '@/src/frontend/elaborated.ts';
 import type { SlotRef } from '@/src/typed-ir/typed-ir.ts';
 import { printExpression, type Expression } from '../syntax.ts';
 import {
@@ -14,7 +13,17 @@ import {
 } from './block.ts';
 import type { FunctionState } from './function.ts';
 import { fail } from './module.ts';
-import { closeFn, declareCell, materialize, pathOf, slot, storedLens, wrap } from './places.ts';
+import {
+    closeFn,
+    declareCell,
+    finishView,
+    passedOn,
+    pathOf,
+    pointer,
+    slot,
+    storedLens,
+    wrap,
+} from './places.ts';
 
 const q = JSON.stringify;
 
@@ -40,9 +49,10 @@ export function lowerMove(b: BlockState, i: Of<'move'>): Outcome {
     const symbolic = f.symbolicPlaces.get(place);
     if (symbolic?.kind === 'focus') {
         const root = f.name(place),
-            at = q(pathOf(f, i.slot));
+            at = pathOf(f, i.slot);
+        const value = at.length ? `${pointer(f, place, at)}.replace(EMPTY)` : root;
         b.emit(
-            `const ${f.spelling(i.out.id)}${annotation(type(t.value))}=${cast(`rt.getPath(${root},${at})`, type(t.value))};${root}=${cast(`rt.setPath(${root},${at},EMPTY)`, `${type(symbolic.read)} | Empty`)};`,
+            `const ${f.spelling(i.out.id)}${annotation(type(t.value))}=${cast(value, type(t.value))};${at.length ? '' : `${root}=${cast('EMPTY', `${type(symbolic.read)} | Empty`, true)};`}`,
         );
         return done;
     }
@@ -73,11 +83,13 @@ export function lowerRead(b: BlockState, i: Of<'copy-read' | 'scalar-read'>): Ou
     if (t.tag !== 'plain') return fail('Scalar read type');
     const lens = f.lensPlaces.has(place),
         cell = f.plan.cells.has(place);
-    if (i.op === 'copy-read' && lens) return copyThroughLens(b, i, t.value);
     if (i.op === 'scalar-read' && !options.debug && !path.length && !lens && !cell) {
         f.recipes.set(i.out.id, f.reference(place));
         return done;
     }
+    // What a lens is of may be written later, so a copy through one is always made.
+    if (i.op === 'copy-read' && lens && !path.length)
+        return opaque(`rt.copy(rt.read(${slot(f, i.slot, t.value)}))`);
     if (cell) declareCell(f, place);
     const base: Expression = lens
         ? { kind: 'opaque', source: `(${cast(f.name(place), 'Lens<unknown,unknown>')}).peek()` }
@@ -96,35 +108,14 @@ export function lowerRead(b: BlockState, i: Of<'copy-read' | 'scalar-read'>): Ou
     // A shared read of a plain value is an alias. The value is immutable and
     // cannot be written through, so a copy is unobservable; only an owned
     // read (an explicit `dup`/`!`) materializes independent storage.
-    return i.op === 'copy-read' && t.mode !== 'shared'
+    return i.op === 'copy-read' && (lens || t.mode !== 'shared')
         ? { ...read, value: runtimeCall('copy', [read.value]), source: `rt.copy(${read.source})` }
         : read;
 }
 
-function copyThroughLens(
-    b: BlockState,
-    i: Of<'copy-read' | 'scalar-read'>,
-    t: SemanticType,
-): Outcome {
+export function lowerAcquire(b: BlockState, i: Of<'acquire'>): Outcome {
     const { f } = b;
-    const { options, cast, type } = f.m;
-    // An opaque incoming lens may observe replace even when the
-    // preparation is identity-shaped. Keep its ABI preparation;
-    // the borrowed adapter owns no parent completion.
-    const adapter = f.spelling(`${i.out.id}/copy-view`);
-    b.emit(`const ${adapter}=${slot(f, i.slot, t)};`);
-    if (!f.plan.reading.places.has(i.slot.place))
-        b.emit(
-            `${adapter}.replace(${cast(materialize(`(${cast(adapter + '.peek()', type(t))})`, t), type(t), true)});`,
-        );
-    const copy = `rt.copy(rt.read(${adapter}))`;
-    if (!options.debug) return opaque(copy);
-    b.emit(`const ${f.name(i.out.id)}=${copy};rt.read(${adapter});`);
-    return done;
-}
-
-export function lowerAcquire(f: FunctionState, i: Of<'acquire'>): Outcome {
-    const { vectorAccess, instructionFacts, cast, type, typeArgs, flow } = f.m;
+    const { vectorAccess, instructionFacts, cast, flow } = f.m;
     const { plan, recipes, symbolicPlaces, symbolicValues } = f;
     const { place, path } = i.slot;
     const t = i.out.type;
@@ -144,11 +135,8 @@ export function lowerAcquire(f: FunctionState, i: Of<'acquire'>): Outcome {
     const ownership = facts?.ownership;
     const symbolic = symbolicPlaces.get(place);
     if (symbolic?.kind === 'aggregate' && !path.length) {
-        symbolicValues.set(i.out.id, { ...symbolic, borrowed: true, ownership });
-        recipes.set(i.out.id, {
-            kind: 'opaque',
-            source: `rt.borrow${typeArgs([type(t.read), type(t.write)])}(${f.name(place)},[])`,
-        });
+        symbolicValues.set(i.out.id, { ...symbolic, ownership });
+        recipes.set(i.out.id, f.reference(place));
         return done;
     }
     const root = { kind: 'root' as const, root: place, path: pathOf(f, i.slot), read: t.read };
@@ -160,9 +148,25 @@ export function lowerAcquire(f: FunctionState, i: Of<'acquire'>): Outcome {
         plan.focusedValues.has(i.out.id) &&
         plan.valueUses.get(i.out.id) === 1 &&
         facts?.completion === 'empty';
-    if (!matchedOnce) return opaque(lens);
+    if (!matchedOnce) {
+        if (path.length) {
+            b.waiting.set(i.out.id, { after: [], out: i.out, value: opaque(lens) });
+            return done;
+        }
+        if (plan.directLensParameters.has(place) && lens === f.name(place)) {
+            recipes.set(i.out.id, f.reference(place));
+            return done;
+        }
+        return opaque(lens);
+    }
     recipes.set(i.out.id, { kind: 'opaque', source: `(${cast(lens, flow(t))})` });
     return done;
+}
+
+/** The lenses an aggregate is made of. Where it is finished, it finishes them all. */
+function partNames(f: FunctionState, i: Of<'lens-construct' | 'lens-variant' | 'lens-tuple'>) {
+    const ends = f.plan.endings.of.get(i.out.id) === 'ends';
+    return i.items.map((v) => (ends ? passedOn(f, v) : f.name(v)));
 }
 
 export function lowerLensConstruct(
@@ -172,7 +176,7 @@ export function lowerLensConstruct(
     const { asConst, descriptors, symbolicViews, instructionFacts, cast, flow } = f.m;
     const t = i.out.type;
     const descriptor = reportingDescriptor(t.tag === 'flow' ? t.read : t.value, descriptors);
-    const lens = `rt.constructorLens(${q(i.name)},[${i.items.map((v) => f.name(v))}]${asConst},${q(descriptor)})`;
+    const lens = `rt.constructorLens(${q(i.name)},[${partNames(f, i)}]${asConst},${q(descriptor)})`;
     if (!symbolicViews) return opaque(lens);
     const ownership = instructionFacts.get(i)?.ownership;
     f.symbolicValues.set(i.out.id, {
@@ -192,7 +196,7 @@ export function lowerLensConstruct(
 }
 
 export function lowerLensTuple(f: FunctionState, i: Of<'lens-tuple'>): Outcome {
-    const lens = `rt.tupleLens([${i.items.map((v) => f.name(v))}]${f.m.asConst})`;
+    const lens = `rt.tupleLens([${partNames(f, i)}]${f.m.asConst})`;
     if (!f.m.symbolicViews) return opaque(lens);
     f.symbolicValues.set(i.out.id, {
         kind: 'aggregate',
@@ -242,9 +246,12 @@ export function lowerSwap(b: BlockState, i: Of<'swap'>): Outcome {
         return done;
     }
     const args = `(${f.name(i.lens)},${f.name(i.value)})`;
-    return opaque(
-        cast(suspending ? `(yield* rt.swapAsync${args})` : `rt.swap${args}`, flow(i.out.type)),
-    );
+    const swap = !finishView(f, i.lens)
+        ? `rt.exchange${args}`
+        : suspending
+          ? `(yield* rt.swapAsync${args})`
+          : `rt.swap${args}`;
+    return opaque(cast(swap, flow(i.out.type)));
 }
 
 /** Writes a value to a slot without a lens on it. */
@@ -252,10 +259,16 @@ function writeDirectly(b: BlockState, to: SlotRef, value: string): void {
     const { f } = b;
     const { cast, type } = f.m;
     const symbolic = f.symbolicPlaces.get(to.place);
-    if (symbolic?.kind === 'focus') {
-        const root = f.name(to.place);
+    if (to.path.length) {
+        const path = pathOf(f, to);
+        declareCell(f, to.place);
+        const target = f.lensPlaces.has(to.place)
+            ? `rt.part(${storedLens(f, to.place)},${q(path)})`
+            : pointer(f, to.place, path);
+        b.emit(`${target}.replace(${f.name(value)});`);
+    } else if (symbolic?.kind === 'focus') {
         b.emit(
-            `${root}=${cast(`rt.setPath(${root},${q(pathOf(f, to))},${f.name(value)})`, `${type(symbolic.read)} | Empty`)};`,
+            `${f.name(to.place)}=${cast(f.name(value), `${type(symbolic.read)} | Empty`, true)};`,
         );
     } else if (f.lensPlaces.has(to.place)) {
         const source = `${storedLens(f, to.place)}.replace`;

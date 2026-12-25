@@ -18,7 +18,8 @@ import {
 import type { FunctionState } from './function.ts';
 import { hostedReference } from './hosted.ts';
 import { fail, tableKey, type TsModule } from './module.ts';
-import { closeFn, finishLens, materialize, pendingEntry, unwindActions, wrap } from './places.ts';
+import { closeFn, finishView, pendingEntry, unwindActions, wrap } from './places.ts';
+import { endingArguments, signatureOf as typeOfCallee } from './endings.ts';
 import { effectiveUnwind } from './plan.ts';
 import { isNative } from '@/src/definition-names.ts';
 
@@ -75,20 +76,16 @@ function calleeText(f: FunctionState, id: string): string {
     return instance ? globalReference(f.m, instance) : f.name(id);
 }
 
-function signatureOf(f: FunctionState, i: CallInstruction): Signature | undefined {
-    if (i.op === 'native') return i.instance.type.tag === 'fn' ? i.instance.type : undefined;
-    const type = f.plan.values.get(i.callee);
-    return type?.tag === 'plain' && type.value.tag === 'fn' ? type.value : undefined;
-}
+const signatureOf = (f: FunctionState, i: CallInstruction) => typeOfCallee(i, f.plan.values);
 
-/** Names the adapters that a call will use more than once: it is prepared, passed and finished. */
+/** Names the adapters that a call will use more than once: it is passed and finished. */
 export function nameAdapters(b: BlockState, i: Of<'call'>): void {
     const { f } = b;
     const { annotation, flow } = f.m;
     for (const a of i.args) {
         if (f.symbolicValues.get(a)?.kind === 'aggregate' && f.recipes.has(a)) {
-            // Calls are an ABI boundary. Bind once before initialization,
-            // invocation and completion reuse this adapter.
+            // Calls are an ABI boundary. Bind once: invocation and completion
+            // reuse this adapter.
             b.emit(
                 `const ${f.spelling(a)}${annotation(flow(f.plan.values.get(a)!))}=${f.name(a)};`,
             );
@@ -98,31 +95,10 @@ export function nameAdapters(b: BlockState, i: Of<'call'>): void {
 }
 
 /**
- * Phase 4: whether argument `k` passes the caller's own lens handle, so that it needs neither the
- * identity preparation nor a caller-side finish.
+ * Phase 4: whether argument `k` is proven to pass the caller's own lens handle.
  */
 function isTransparent(f: FunctionState, i: CallInstruction, k: number): boolean {
     return i.op === 'call' && f.m.vectorAccess?.transparentArgument(i, k) === true;
-}
-
-/** Puts what each lens argument holds in the shape that a callee is given. */
-function prepareArguments(
-    f: FunctionState,
-    i: CallInstruction,
-    typeOf: (argument: string, k: number) => SemanticFlow | undefined,
-): string {
-    const { options, instructionFacts, cast, type } = f.m;
-    const facts = instructionFacts.get(i)?.call;
-    return i.args
-        .map((a, k) => {
-            if (isTransparent(f, i, k) || f.plan.reading.lenses.has(a)) return '';
-            const t = typeOf(a, k);
-            return t?.tag === 'flow' &&
-                (options.debug || facts?.materialization[k] !== 'scalar-identity')
-                ? `${f.name(a)}.replace(${cast(materialize(`(${cast(f.name(a) + '.peek()', type(t.read))})`, t.read), type(t.write), true)});`
-                : '';
-        })
-        .join('');
 }
 
 /** Finishes the borrowed arguments. An owned one is the callee's to finish. */
@@ -134,12 +110,15 @@ function finishArguments(
     const { options, instructionFacts } = f.m;
     if (!options.debug && instructionFacts.get(i)?.call?.checkedThrow.arguments === 'empty')
         return '';
-    const borrowed = i.args.filter((_, k) => {
-        const t = signature?.args[k];
-        return t?.tag === 'flow' && t.lensMode !== 'own' && !isTransparent(f, i, k);
-    });
+    // Debug builds check that every borrowed argument was left full. The rest are finished only.
+    const borrowed = options.debug
+        ? i.args.filter((_, k) => {
+              const t = signature?.args[k];
+              return t?.tag === 'flow' && t.lensMode !== 'own';
+          })
+        : endingArguments(i, signature, f.plan.endings.of).map((k) => i.args[k]!);
     return borrowedCompletionOrder(borrowed)
-        .map((a) => `${options.debug ? `rt.read(${f.name(a)});` : ''}${finishLens(f.m, f.name(a))}`)
+        .map((a) => `${options.debug ? `rt.read(${f.name(a)});` : ''}${finishView(f, a)}`)
         .join('');
 }
 
@@ -161,7 +140,6 @@ export function returnSelfCall(b: BlockState, i: Of<'call'>): Outcome | undefine
         const raised = finish + unwind;
         b.emit(pendingEntry(m, finish + plain, finish + lens, prepare, raised, sameCompletion));
     }
-    b.emit(prepareArguments(f, i, (a) => plan.values.get(a)));
     rebindParameters(b, i);
     rebindDictionaries(b, definition, instance);
     return finished(printed(b.text() + 'continue tail;'));
@@ -202,8 +180,7 @@ function rebindDictionaries(b: BlockState, definition: string, instance: Instanc
 
 /** The parts of a call that has work around it. */
 type Invocation = {
-    /** What prepares the arguments, and what finishes them. */
-    readonly initialize: string;
+    /** What finishes the arguments. */
     readonly finish: string;
     readonly text: string;
     /** The same call as a tree, which simplification can look into, when nothing is around it. */
@@ -214,18 +191,17 @@ export function lowerCall(b: BlockState, i: CallInstruction): Outcome {
     const { f } = b;
     const signature = signatureOf(f, i);
     if (i.op === 'call' && i.detached) return spawnTask(f, i, signature);
-    const initialize = prepareArguments(f, i, (_, k) => signature?.args[k]);
     const text = invocationText(f, i, signature);
     const finish = finishArguments(f, i, signature);
     const direct = i.op === 'native' || f.plan.directGlobals.has(i.callee);
-    const tree = !initialize && !finish && direct ? invocationTree(f, i, signature) : undefined;
-    const call = { initialize, finish, text, tree };
+    const tree = !finish && direct ? invocationTree(f, i, signature) : undefined;
+    const call = { finish, text, tree };
     if (effectiveUnwind(f.m, i).length || finish || i.uncaught)
         return i.out.type.tag === 'plain'
             ? guardedValue(b, i, call, i.out.type.value)
             : guardedLens(f, i, call);
     if (tree) return { kind: 'value', value: tree, source: text };
-    return opaque(initialize ? wrap(f.m, `${initialize}return ${text};`) : text);
+    return opaque(text);
 }
 
 function spawnTask(f: FunctionState, i: Of<'call'>, signature: Signature | undefined): Outcome {
@@ -311,12 +287,11 @@ function failureEdge(f: FunctionState, i: CallInstruction, finish: string): stri
 function guardedValue(
     b: BlockState,
     i: CallInstruction,
-    { initialize, finish, text, tree }: Invocation,
+    { finish, text, tree }: Invocation,
     t: SemanticType,
 ): Outcome {
     const { f } = b;
     const descriptor = reportingDescriptor(t, f.m.descriptors);
-    b.emit(initialize);
     b.declare(i.out);
     const target = f.reference(i.out.id);
     const value = tree && !descriptor ? tree : { kind: 'opaque' as const, source: text };
@@ -332,15 +307,10 @@ function guardedValue(
 }
 
 /** A call for a lens, with a failure edge. It may still reach its arguments, so they end with it. */
-function guardedLens(
-    f: FunctionState,
-    i: CallInstruction,
-    { initialize, finish, text }: Invocation,
-): Outcome {
+function guardedLens(f: FunctionState, i: CallInstruction, { finish, text }: Invocation): Outcome {
     const { m } = f;
     const failure = failureEdge(f, i, finish);
     const attempt = `let result${m.annotation(m.flow(i.out.type))};try {result=${text};}catch(error){${failure}}`;
-    return opaque(
-        wrap(m, `${initialize}${attempt}return rt.scoped(result,${closeFn(m, finish)});`),
-    );
+    const ended = finish ? `rt.scoped(result,${closeFn(m, finish)})` : 'result';
+    return opaque(wrap(m, `${attempt}return ${ended};`));
 }
