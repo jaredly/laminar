@@ -57,10 +57,15 @@ export type TransferPolicy = {
      */
     reference?: boolean;
     /**
-     * The program uses tasks or channels (`usesTasks`), so the backend compiles its functions to
-     * generators and none of them can be called directly by the host.
+     * Some suspending operation in the program is not attributed to a bound runtime service (a
+     * legacy ambient-task program), so no function type can be proven to run synchronously.
      */
-    usesTasks?: boolean;
+    unattributedTasks?: boolean;
+    /**
+     * The effects a function type may not carry: caller-declared suspending effects plus the
+     * program's attributed runtime service effects. Defaults to `suspendingEffects`.
+     */
+    functionSuspendingEffects?: ReadonlySet<string>;
 };
 
 /** Whether function types cross at all; only the reference interface has function values. */
@@ -721,7 +726,7 @@ function resolveFunction(
         diagnostics.push(diag(code, message, at, role.loc, help));
         failed = true;
     };
-    if (policy.usesTasks)
+    if (policy.unattributedTasks)
         fail(
             'boundary/suspending',
             'a program that uses tasks or channels cannot pass functions to or from the host yet: its functions run on a scheduler and cannot be called directly',
@@ -755,10 +760,18 @@ function resolveFunction(
             'a function that crosses the foreign boundary must say every effect it can have; its effect row is open',
             ['State its effects, such as `={![]}>` for none or `={!Name}>`'],
         );
-    else if (effects.some((name) => policy.suspendingEffects.has(name)))
-        fail('boundary/suspending', 'a function with a suspending effect is not supported', [
-            `Suspending effects: ${[...policy.suspendingEffects].join(', ')}`,
-        ]);
+    else {
+        const suspending = policy.functionSuspendingEffects ?? policy.suspendingEffects;
+        const blocked = effects.filter((name) => suspending.has(name));
+        if (blocked.length) {
+            const names = blocked.map(effectDisplayName).join(', ');
+            fail(
+                'boundary/suspending',
+                `a function with a suspending effect is not supported: ${names}`,
+                [`Suspending effects: ${names}`],
+            );
+        }
+    }
 
     const resolve = (value: SemanticType, at: readonly string[], variance: Variance) =>
         resolveValue(

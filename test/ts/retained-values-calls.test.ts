@@ -25,6 +25,7 @@ import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
 import {
     emitBoundary,
+    type BoundaryDiagnostic,
     type EmittedBoundary,
     type ValidatedBoundary,
 } from '@/src/boundary/index.ts';
@@ -1501,7 +1502,7 @@ for (const profile of ['ts-node', 'ts-browser'] as const)
         });
 
 /** A platform whose only hosted operation takes a function, and that offers tasks. */
-function tasksDiagnostics(): string[] {
+function tasksDiagnostics(withSuspending = false): BoundaryDiagnostic[] {
     const unit = (path: string, text: string) => ({ id: path, path, text });
     const prepared = preparePlatformProject({
         root: unit(
@@ -1510,7 +1511,13 @@ function tasksDiagnostics(): string[] {
 import pf.Task
 apply :: ((Int) ={![]}> Int) => Int
 fn apply(f) { 1 }
-fn unused() { Task.launch(fn () { () }) }
+${
+    withSuspending
+        ? `applySuspending :: ((Int) ={!Task.Fork}> Int) => Int
+fn applySuspending(f) { 1 }
+`
+        : ''
+}fn unused() { Task.launch(fn () { () }) }
 `,
         ),
         contract: unit(
@@ -1523,7 +1530,7 @@ fn unused() { Task.launch(fn () { () }) }
                 schemaVersion: 2,
                 id: 'test:function-tasks',
                 modules: ['Task'],
-                entries: ['apply'],
+                entries: withSuspending ? ['apply', 'applySuspending'] : ['apply'],
                 adapters: {
                     'ts-node': {
                         abiVersion: 3,
@@ -1554,13 +1561,21 @@ impl Task {
         typeErrors: 'strict',
     });
     const result = prepared.validate();
-    return result.ok
-        ? []
-        : result.diagnostics.map((entry) => `${entry.code} @ ${entry.path?.join(' / ') ?? ''}`);
+    return result.ok ? [] : [...result.diagnostics];
 }
 
-describe('programs that use tasks cannot cross with functions', () => {
-    it('rejects a program that uses tasks at compile time', () => {
-        expect(tasksDiagnostics()).toEqual(['boundary/suspending @ parameter 0']);
+const problem = (entry: BoundaryDiagnostic): string =>
+    `${entry.code} @ ${entry.path?.join(' / ') ?? ''}`;
+
+describe('programs that use tasks can cross with non-suspending functions', () => {
+    it('admits a function whose effect row has no suspending effect', () => {
+        expect(tasksDiagnostics().map(problem)).toEqual([]);
+    });
+
+    it('rejects a function whose effect includes the task suspending effect, naming it', () => {
+        const diagnostics = tasksDiagnostics(true);
+        expect(diagnostics.map(problem)).toEqual(['boundary/suspending @ parameter 0']);
+        expect(diagnostics[0]!.message).toContain('Task.Fork');
+        expect(diagnostics[0]!.help.join(' ')).toContain('Task.Fork');
     });
 });

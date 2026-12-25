@@ -148,6 +148,9 @@ export function validateServiceBinding(
     };
     if (binding.effects.some(foreign))
         throw Error('Runtime service effect belongs to another platform');
+    const semantics = nativeSemantics(nativeDefinition(name))!;
+    if ((semantics.suspends || semantics.category === 'task') && binding.effects.length === 0)
+        throw Error(`Runtime service ${binding.service} suspends but declares no effect`);
     const expected = importScheme(
         binding.operation,
         serviceScheme(binding.service, binding.effects),
@@ -167,7 +170,6 @@ export function validateServiceBinding(
         throw Error(
             `Runtime service ${binding.service} signature/ownership does not match its template`,
         );
-    const semantics = nativeSemantics(nativeDefinition(name))!;
     if (
         canonicalJson(binding.behavior) !==
         canonicalJson({ ...semantics, scheduler: semantics.category === 'task' })

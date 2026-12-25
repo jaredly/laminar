@@ -766,7 +766,7 @@ describe('functions across the retained-value platform', () => {
                     });
         });
 
-    it('rejects a program that uses tasks at compile time on both profiles', () => {
+    it('rejects a function type with a suspending effect on both profiles', () => {
         for (const target of ['ts', 'ts-browser'] as const) {
             const root = tmp('function-tasks-');
             const platform = join(root, 'platform');
@@ -826,7 +826,7 @@ impl Task {
                 file,
                 `app { pf: platform "../platform" }
 import pf.Task
-apply :: ((Int) ={![]}> Int) => Int
+apply :: ((Int) ={!Task.Fork}> Int) => Int
 fn apply(f) { 1 }
 fn unused() { Task.launch(fn () { () }) }
 `,
@@ -840,7 +840,8 @@ fn unused() { Task.launch(fn () { () }) }
             }
             expect(error).toBeInstanceOf(CompileError);
             expect(String((error as Error).message)).toContain('boundary/suspending');
-            expect(String((error as Error).message)).toContain('tasks or channels');
+            expect(String((error as Error).message)).toContain('Task.Fork');
+            expect(String((error as Error).message)).not.toContain('tasks or channels');
         }
     });
 });
