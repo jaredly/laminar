@@ -376,14 +376,6 @@ export function signaturePlan(
     };
 }
 
-/** Readable suffix from a foreign symbol; `host_`/`app_` are conventional prefixes. */
-export function suffixOf(symbol: string, role: 'host' | 'export'): string {
-    const prefix = role === 'host' ? 'host_' : 'app_';
-    return symbol.startsWith(prefix) && symbol.length > prefix.length
-        ? symbol.slice(prefix.length)
-        : symbol;
-}
-
 export function unique(base: string, taken: Set<string>, separator = '_'): string {
     if (!taken.has(base)) {
         taken.add(base);

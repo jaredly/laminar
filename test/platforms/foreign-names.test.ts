@@ -1,5 +1,5 @@
-// Phase 1 of docs/plans/platform-config-conventions-plan.md: an adapter that omits `operations` or
-// `exports` gets each symbol from the Laminar name.
+// docs/plans/platform-config-conventions-plan.md, phases 1 and 3: every symbol comes from the Laminar
+// name, and an adapter that still states a table is refused.
 import { afterAll, describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -155,19 +155,18 @@ describe('derived symbols', () => {
             ]);
     });
 
-    test('leave a stated table as it is', () => {
+    test('reject the removed tables, and name the rule in the message', () => {
         const one = modules.slice(0, 1);
-        expect(symbols(one, { adapter: { operations: { 'Console.print': 'out' } } })).toEqual([
-            'out',
-            'platform_run',
-        ]);
-        expect(symbols(one, { adapter: { exports: { platformRun: 'go' } } })).toEqual([
-            'console_print',
-            'go',
-        ]);
-        expect(refused(one, { adapter: { operations: {} } })[0]!.code).toBe(
-            'platform/operation-bindings',
-        );
+        const operations = refused(one, { adapter: { operations: { 'Console.print': 'out' } } });
+        expect(operations).toHaveLength(1);
+        expect(operations[0]!.code).toBe('platform/config');
+        expect(operations[0]!.message).toContain('"operations" table was removed');
+        expect(operations[0]!.message).toContain('`Console.print` is `console_print` in C');
+        const exports = refused(one, { adapter: { exports: { platformRun: 'go' } } });
+        expect(exports).toHaveLength(1);
+        expect(exports[0]!.code).toBe('platform/config');
+        expect(exports[0]!.message).toContain('"exports" table was removed');
+        expect(exports[0]!.message).toContain('`platformRun` is `platform_run` in C');
     });
 
     test('report clashing operations at both declarations', () => {
@@ -444,7 +443,6 @@ test('the default platform keeps its entry symbol when an application defines la
     const { platformConfig, consoleModule, driverModule } = prepared.packageContents;
     expect(platformConfig.entries).toEqual(['laminarDefaultRunInternal']);
 
-    // Its adapters still state their exports, so take them away to derive the entry's symbol.
     const { packageRoot, packageContents, linkStart } = prepared;
     const at = (name: string, text: string) => {
         const path = `${packageRoot}/${name}`;
@@ -458,13 +456,7 @@ test('the default platform keeps its entry symbol when an application defines la
         const { spec } = preparePlatformProject({
             root: prepared.root,
             contract: at('platform.lm', packageContents.contract),
-            config: at(
-                'platform.json',
-                JSON.stringify({
-                    ...platformConfig,
-                    adapters: platformConfig.adapters.map(({ exports: _, ...rest }) => rest),
-                }),
-            ),
+            config: at('platform.json', JSON.stringify(platformConfig)),
             bundledDefault: {
                 linkImports: new Map([['Driver', 'DefaultDriverlaminarDefaultRunInternal']]),
                 entryName: 'platformRun',

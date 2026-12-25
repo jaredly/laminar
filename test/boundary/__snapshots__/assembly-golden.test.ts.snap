@@ -22,7 +22,7 @@ exports[`boundary assembly golden output c-native: writeEmittedArtifact 1`] = `
         "executable": false,
         "path": "build/recipe.json",
         "role": "recipe",
-        "sha256": "f0fcef078c4e43ce5218f66511dd32f32b3012175238d57abaaeb14143898723",
+        "sha256": "ddb4ed88e1f079afe4de9c012c2fa97e8c91a3d38e1f6c709e54277a7bae4168",
       },
       {
         "executable": false,
@@ -34,7 +34,7 @@ exports[`boundary assembly golden output c-native: writeEmittedArtifact 1`] = `
         "executable": false,
         "path": "generated/bindings.h",
         "role": "binding",
-        "sha256": "5958db02b0275c9ac3b1369b5d10d3e254567a1bd632e008258c5da0c735b1b6",
+        "sha256": "5b27ec624392ff7b0cb7f21e19f4f9d35802eddd5f1e6db972520b1b0fd9e31f",
       },
       {
         "executable": false,
@@ -52,7 +52,7 @@ exports[`boundary assembly golden output c-native: writeEmittedArtifact 1`] = `
         "executable": false,
         "path": "generated/program.c",
         "role": "source",
-        "sha256": "75ae0b726b4b1ab3c245046bfd0311b6c36780ec80f8ee52951f73032f7d84b3",
+        "sha256": "81a24ac696958a02008b4505805082648ea885a50a39442d7a68dc1f5b6a9c22",
       },
       {
         "executable": false,

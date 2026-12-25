@@ -1615,10 +1615,10 @@ fn platformRun() { Driver.run(main) }
 
 const DRIVER_MJS = `import { readFileSync } from 'node:fs';
 import { createProgram } from '../../laminar_generated/loader.mjs';
-import { line } from './host.mjs';
+import { consoleLine } from './host.mjs';
 
 const source = readFileSync(new URL('../../laminar_generated/program.wasm', import.meta.url));
-const program = createProgram(source, { line });
+const program = createProgram(source, { consoleLine });
 try {
     process.exitCode = Number(program.platformRun());
 } catch (error) {
@@ -1627,7 +1627,7 @@ try {
 }
 `;
 
-const HOST_MJS = `export function line(text) {
+const HOST_MJS = `export function consoleLine(text) {
     if (process.argv.includes('--fail-output'))
         return { status: 'declared-error', error: { tag: 'OutputFailed' } };
     process.stdout.write(text + '\\n');
@@ -1652,8 +1652,6 @@ function platformWorkspace(options: { host?: string; abiVersion?: number } = {})
                 id: 'local:wasm-direct/wasm-direct-node',
                 profile: 'wasm-direct-node',
                 abiVersion: options.abiVersion ?? 1,
-                operations: { 'Console.line': 'line' },
-                exports: { platformRun: 'platformRun' },
                 product: 'executable',
                 assembly: {
                     module: 'host/wasm',

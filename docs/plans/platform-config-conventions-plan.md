@@ -1,6 +1,6 @@
 # Plan: platform config by convention
 
-Status: in progress. Phases 1 and 2 are complete.
+Status: in progress. Phases 1 to 3 are complete.
 
 `platform.json` makes a platform author write down names and paths that Laminar could decide. The
 worst case is the symbol tables: every adapter maps every hosted operation and entry to an arbitrary
@@ -214,7 +214,13 @@ C and Go hosts also use generated names that follow the symbol (`lm_print_outcom
 `lm_console_print_outcome`), including union aliases and `LM_..._TAG_...` constants. Take the new
 spellings from the generated bindings. Run `bun run web:platforms` afterwards.
 
-### Phase 3: remove the tables (simple)
+### Phase 3: remove the tables (simple) — complete
+
+As built: the loader rejects an adapter's `operations` or `exports` table with a message that
+states the naming rule. The assembly check that requires `assembly.operations` (ABI 1 and 2
+TypeScript) keeps its message and now reports the code `assembly-operations`, since it is not a
+table. Phase 5 removes it. `suffixOf` is gone, so generated names use the whole symbol
+(`lm_host_line_outcome`).
 
 - Drop `operations` and `exports` from `PlatformAdapter` and the loader, and reject them with a
   message that states the naming rule.

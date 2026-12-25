@@ -211,7 +211,7 @@ const fileText = (emitted: EmittedBoundary, path: string): string =>
 function cTypes(header: string) {
     const parameter = (operation: string, index: number): string => {
         const match = new RegExp(
-            `\\(\\*host_h_${operation}\\)\\(void \\*context, (.*?), lm_h_${operation}_outcome \\*out\\)`,
+            `\\(\\*host_h_${operation}\\)\\(void \\*context, (.*?), lm_host_h_${operation}_outcome \\*out\\)`,
         ).exec(header);
         if (!match) throw Error(`No host entry for ${operation}`);
         return match[1]!.split(', ')[index]!.replace(/ a\d+$/, '');
@@ -229,9 +229,10 @@ function cTypes(header: string) {
     if (!record || !names) throw Error('no row record or error list in the C header');
     const foundList = parameter('found', 0);
     const grid = parameter('grid', 0);
-    const mixed = /typedef struct lm_h_mixed_outcome \{[\s\S]*?struct \{ (\S+) value; \} ok;/.exec(
-        header,
-    );
+    const mixed =
+        /typedef struct lm_host_h_mixed_outcome \{[\s\S]*?struct \{ (\S+) value; \} ok;/.exec(
+            header,
+        );
     if (!mixed) throw Error('no mixed outcome in the C header');
     return {
         byteLists: mixed[1]!,
@@ -343,9 +344,9 @@ static lm_view pool_add(Pool *pool, const void *bytes, size_t length) {
 static lm_view pool_text(Pool *pool, const char *value) { return pool_add(pool, value, strlen(value)); }
 
 /* ---- hosted operations: the host is the producer ---- */
-static lm_status h_search(void *context, lm_view key, lm_h_search_outcome *out) {
+static lm_status h_search(void *context, lm_view key, lm_host_h_search_outcome *out) {
     (void)context;
-    *out = (lm_h_search_outcome){0};
+    *out = (lm_host_h_search_outcome){0};
     Pool *pool = pool_new(&out->owner);
     out->status = LM_STATUS_OK;
     if (view_is(key, "hit")) {
@@ -371,13 +372,13 @@ static lm_status h_search(void *context, lm_view key, lm_h_search_outcome *out) 
     return out->status;
 }
 
-static lm_status h_score(void *context, Scores a0, lm_h_score_outcome *out) {
+static lm_status h_score(void *context, Scores a0, lm_host_h_score_outcome *out) {
     (void)context;
-    *out = (lm_h_score_outcome){0};
+    *out = (lm_host_h_score_outcome){0};
     Pool *pool = pool_new(&out->owner);
     out->status = LM_STATUS_OK;
     if (a0.length == 0) {
-        out->as.ok.value = lm_h_score_result_Missing();
+        out->as.ok.value = lm_host_h_score_result_Missing();
         return out->status;
     }
     lm_view *items = pool_alloc(pool, (size_t)a0.length * sizeof *items);
@@ -386,13 +387,13 @@ static lm_status h_score(void *context, Scores a0, lm_h_score_outcome *out) {
         snprintf(buffer, sizeof buffer, "%g", a0.data[i] * 2.0);
         items[i] = pool_text(pool, buffer);
     }
-    out->as.ok.value = lm_h_score_result_Found((Strings){items, a0.length});
+    out->as.ok.value = lm_host_h_score_result_Found((Strings){items, a0.length});
     return out->status;
 }
 
-static lm_status h_step(void *context, Rows a0, lm_h_step_outcome *out) {
+static lm_status h_step(void *context, Rows a0, lm_host_h_step_outcome *out) {
     (void)context;
-    *out = (lm_h_step_outcome){0};
+    *out = (lm_host_h_step_outcome){0};
     Pool *pool = pool_new(&out->owner);
     out->status = LM_STATUS_OK;
     Row *rows = pool_alloc(pool, (size_t)a0.length * sizeof *rows);
@@ -408,9 +409,9 @@ static lm_status h_step(void *context, Rows a0, lm_h_step_outcome *out) {
 }
 
 /* Found(s) becomes Missing, Missing becomes Found("filled"). */
-static lm_status h_found(void *context, Founds a0, lm_h_found_outcome *out) {
+static lm_status h_found(void *context, Founds a0, lm_host_h_found_outcome *out) {
     (void)context;
-    *out = (lm_h_found_outcome){0};
+    *out = (lm_host_h_found_outcome){0};
     Pool *pool = pool_new(&out->owner);
     out->status = LM_STATUS_OK;
     Found *data = pool_alloc(pool, (size_t)a0.length * sizeof *data);
@@ -421,9 +422,9 @@ static lm_status h_found(void *context, Founds a0, lm_h_found_outcome *out) {
 }
 
 /* Reverses the outer list and adds one to every inner element. */
-static lm_status h_grid(void *context, Grid a0, lm_h_grid_outcome *out) {
+static lm_status h_grid(void *context, Grid a0, lm_host_h_grid_outcome *out) {
     (void)context;
-    *out = (lm_h_grid_outcome){0};
+    *out = (lm_host_h_grid_outcome){0};
     Pool *pool = pool_new(&out->owner);
     out->status = LM_STATUS_OK;
     Ints *rows = pool_alloc(pool, (size_t)a0.length * sizeof *rows);
@@ -438,9 +439,9 @@ static lm_status h_grid(void *context, Grid a0, lm_h_grid_outcome *out) {
 }
 
 /* Returns the byte vectors followed by the u8 list reinterpreted as one more byte vector. */
-static lm_status h_mixed(void *context, ByteLists a0, U8s a1, lm_h_mixed_outcome *out) {
+static lm_status h_mixed(void *context, ByteLists a0, U8s a1, lm_host_h_mixed_outcome *out) {
     (void)context;
-    *out = (lm_h_mixed_outcome){0};
+    *out = (lm_host_h_mixed_outcome){0};
     Pool *pool = pool_new(&out->owner);
     out->status = LM_STATUS_OK;
     lm_view *items = pool_alloc(pool, (size_t)(a0.length + 1) * sizeof *items);
@@ -486,16 +487,16 @@ static void show_strings(Strings strings) {
 
 static void search(const char *key) {
     lm_instance *instance = start();
-    lm_search_args args = {text(key)};
-    lm_search_outcome out = {0};
+    lm_app_search_args args = {text(key)};
+    lm_app_search_outcome out = {0};
     CHECK(app_search(instance, &args, &out) == LM_STATUS_OK);
     say("search %s -> ", key);
     Rows rows;
     Strings names;
     lm_view broke;
-    if (lm_search_result__get_Hits(&out.as.ok.value, &rows)) { say("Hits("); show_rows(rows); say(")"); }
-    else if (lm_search_result__get_Broke(&out.as.ok.value, &broke)) { say("Broke("); say_view(broke); say(")"); }
-    else { CHECK(lm_search_result__get_Names(&out.as.ok.value, &names)); say("Names("); show_strings(names); say(")"); }
+    if (lm_app_search_result__get_Hits(&out.as.ok.value, &rows)) { say("Hits("); show_rows(rows); say(")"); }
+    else if (lm_app_search_result__get_Broke(&out.as.ok.value, &broke)) { say("Broke("); say_view(broke); say(")"); }
+    else { CHECK(lm_app_search_result__get_Names(&out.as.ok.value, &names)); say("Names("); show_strings(names); say(")"); }
     say("\n");
     RELEASE(out);
     finish(instance);
@@ -508,8 +509,8 @@ static void step_small(void) {
     Row input[3];
     char *names[3] = {copy_text("a"), copy_text("b"), copy_text("c")};
     for (int i = 0; i < 3; i++) { input[i].ID = i + 1; input[i].NAME = text(names[i]); }
-    lm_step_args args = {(Rows){input, 3}};
-    lm_step_outcome out = {0};
+    lm_app_step_args args = {(Rows){input, 3}};
+    lm_app_step_outcome out = {0};
     CHECK(app_step(instance, &args, &out) == LM_STATUS_OK);
     /* The input was only borrowed for the call and the producer's storage is already released
        (poisoned): neither may be read by the result. */
@@ -523,8 +524,8 @@ static void step_small(void) {
     finish(instance);
 
     instance = start();
-    lm_step_args none = {(Rows){NULL, 0}};
-    lm_step_outcome none_out = {0};
+    lm_app_step_args none = {(Rows){NULL, 0}};
+    lm_app_step_outcome none_out = {0};
     CHECK(app_step(instance, &none, &none_out) == LM_STATUS_OK);
     say("step [] -> ");
     show_rows(none_out.as.ok.value);
@@ -543,8 +544,8 @@ static void step_many(void) {
         rows[i].ID = i;
         rows[i].NAME = text(g_names[i]);
     }
-    lm_step_args args = {(Rows){rows, MANY}};
-    lm_step_outcome out = {0};
+    lm_app_step_args args = {(Rows){rows, MANY}};
+    lm_app_step_outcome out = {0};
     CHECK(app_step(instance, &args, &out) == LM_STATUS_OK);
     Rows result = out.as.ok.value;
     CHECK(result.length == MANY);
@@ -560,13 +561,13 @@ static void step_many(void) {
 
 static void score_case(const double *values, uint64_t length, const char *label) {
     lm_instance *instance = start();
-    lm_score_args args = {(Scores){values, length}};
-    lm_score_outcome out = {0};
+    lm_app_score_args args = {(Scores){values, length}};
+    lm_app_score_outcome out = {0};
     CHECK(app_score(instance, &args, &out) == LM_STATUS_OK);
     say("score %s -> ", label);
     Strings found;
-    if (lm_score_result__get_Found(&out.as.ok.value, &found)) { say("Found("); show_strings(found); say(")"); }
-    else { CHECK(lm_score_result__is_Missing(&out.as.ok.value)); say("Missing"); }
+    if (lm_app_score_result__get_Found(&out.as.ok.value, &found)) { say("Found("); show_strings(found); say(")"); }
+    else { CHECK(lm_app_score_result__is_Missing(&out.as.ok.value)); say("Missing"); }
     say("\n");
     RELEASE(out);
     finish(instance);
@@ -575,8 +576,8 @@ static void score_case(const double *values, uint64_t length, const char *label)
 static void found_case(void) {
     lm_instance *instance = start();
     Found input[] = {FOUND_CTOR(Found)(text("a")), FOUND_CTOR(Missing)(), FOUND_CTOR(Found)(text("b"))};
-    lm_found_args args = {(Founds){input, 3}};
-    lm_found_outcome out = {0};
+    lm_app_found_args args = {(Founds){input, 3}};
+    lm_app_found_outcome out = {0};
     CHECK(app_found(instance, &args, &out) == LM_STATUS_OK);
     say("found [Found(a), Missing, Found(b)] -> [");
     for (uint64_t i = 0; i < out.as.ok.value.length; i++) {
@@ -594,8 +595,8 @@ static void grid_case(void) {
     lm_instance *instance = start();
     int64_t first[] = {1, 2}, third[] = {3};
     Ints input[] = {{first, 2}, {NULL, 0}, {third, 1}};
-    lm_grid_args args = {(Grid){input, 3}};
-    lm_grid_outcome out = {0};
+    lm_app_grid_args args = {(Grid){input, 3}};
+    lm_app_grid_outcome out = {0};
     CHECK(app_grid(instance, &args, &out) == LM_STATUS_OK);
     say("grid [[1, 2], [], [3]] -> [");
     for (uint64_t i = 0; i < out.as.ok.value.length; i++) {
@@ -614,8 +615,8 @@ static void mixed_case(void) {
     const uint8_t bytes[] = {0x00, 0xFF, 0x10};
     const uint8_t list[] = {1, 2};
     lm_view vectors[] = {{bytes, 3}, {NULL, 0}};
-    lm_mixed_args args = {(ByteLists){vectors, 2}, (U8s){list, 2}};
-    lm_mixed_outcome out = {0};
+    lm_app_mixed_args args = {(ByteLists){vectors, 2}, (U8s){list, 2}};
+    lm_app_mixed_outcome out = {0};
     CHECK(app_mixed(instance, &args, &out) == LM_STATUS_OK);
     say("mixed [00ff10, empty] + list 0102 -> [");
     for (uint64_t i = 0; i < out.as.ok.value.length; i++) {

@@ -419,8 +419,6 @@ registerBundledPlatform('hot-input-fixture', {
             id: '${inputHotPlatformId}/ts-node',
             profile: 'ts-node',
             abiVersion: 1,
-            operations: {},
-            exports: { boot: 'boot' },
         }],
     }),
     'platform.lm': 'platform "${inputHotPlatformId}"\\nrequires {\\n    type Config derives schema\\n    main :: (Config) => ()\\n}\\nexposes []\\n',

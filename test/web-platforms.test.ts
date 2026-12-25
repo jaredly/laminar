@@ -183,8 +183,6 @@ function browserOnlyFiles(id: string) {
                     id: `${id}/ts-browser`,
                     profile: 'ts-browser',
                     abiVersion: 1,
-                    operations: {},
-                    exports: { boot: 'boot' },
                 },
             ],
         }),

@@ -129,7 +129,6 @@ registerBundledPlatform('dialog-fixture', {
         link: { imports: [], source: 'entry.lm' },
         adapters: [{
             id: '${dialogId}/ts-node', profile: 'ts-node', abiVersion: 1,
-            operations: { 'Panel.choose': 'choose' }, exports: { platformRun: 'platformRun' },
             assembly: { operations: 'host.ts' },
         }],
     }),
@@ -2505,8 +2504,6 @@ const inputPackage = {
                 id: `${inputPlatformId}/ts-node`,
                 profile: 'ts-node',
                 abiVersion: 1,
-                operations: {},
-                exports: { boot: 'boot' },
             },
         ],
     }),

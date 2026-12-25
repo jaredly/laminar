@@ -69,7 +69,7 @@ exports[`version-1 host binding and artifact contract snapshots c-native 1`] = `
         "executable": false,
         "path": "build/recipe.json",
         "role": "recipe",
-        "sha256": "0471fd19632d1d64fbc5e98fb40164c01e3b69201f138e9ebac0b72dfa60d297",
+        "sha256": "336a93e074c30d128421142f12e11fe67c529cf6848b91898c45c600c818fbf4",
       },
       {
         "executable": false,
@@ -81,7 +81,7 @@ exports[`version-1 host binding and artifact contract snapshots c-native 1`] = `
         "executable": false,
         "path": "generated/bindings.h",
         "role": "binding",
-        "sha256": "c1a3880b34b33fbef8f98521af64f27fdf8b99aaa8f05e69ebaeb69067a4a2a6",
+        "sha256": "da98080eef81253a5e0d4b57f849c09fa5483baeb6b9819851d135d1743a3ed6",
       },
       {
         "executable": false,
@@ -99,7 +99,7 @@ exports[`version-1 host binding and artifact contract snapshots c-native 1`] = `
         "executable": false,
         "path": "generated/program.c",
         "role": "source",
-        "sha256": "6a0842fbbda15824505599ead54bc08fb614c6416d6b925f29a46df3ab0f5963",
+        "sha256": "dae8d7022deaa2ce06695515812c90e7cad197c7b3e16af06decb17b921e8c48",
       },
       {
         "executable": false,
@@ -173,7 +173,7 @@ exports[`version-1 host binding and artifact contract snapshots c-native 1`] = `
         "executable": false,
         "path": "build/recipe.json",
         "role": "recipe",
-        "sha256": "0471fd19632d1d64fbc5e98fb40164c01e3b69201f138e9ebac0b72dfa60d297",
+        "sha256": "336a93e074c30d128421142f12e11fe67c529cf6848b91898c45c600c818fbf4",
       },
       {
         "executable": false,
@@ -185,7 +185,7 @@ exports[`version-1 host binding and artifact contract snapshots c-native 1`] = `
         "executable": false,
         "path": "generated/bindings.h",
         "role": "binding",
-        "sha256": "c1a3880b34b33fbef8f98521af64f27fdf8b99aaa8f05e69ebaeb69067a4a2a6",
+        "sha256": "da98080eef81253a5e0d4b57f849c09fa5483baeb6b9819851d135d1743a3ed6",
       },
       {
         "executable": false,
@@ -203,7 +203,7 @@ exports[`version-1 host binding and artifact contract snapshots c-native 1`] = `
         "executable": false,
         "path": "generated/program.c",
         "role": "source",
-        "sha256": "6a0842fbbda15824505599ead54bc08fb614c6416d6b925f29a46df3ab0f5963",
+        "sha256": "dae8d7022deaa2ce06695515812c90e7cad197c7b3e16af06decb17b921e8c48",
       },
       {
         "executable": false,
@@ -313,7 +313,7 @@ typedef struct lm_e_2060a03ab919beb118334fde5c007ae440e23fb2b4fbf6e6ff6a189d6827
     } as;
 } lm_e_2060a03ab919beb118334fde5c007ae440e23fb2b4fbf6e6ff6a189d6827ba76;
 
-typedef struct lm_0_2_outcome {
+typedef struct lm_host_0_outcome {
     lm_status status;
     union {
         struct { lm_t_6edfc637301c4571ba6e27b0de6f60e8140ff14d216d9e95d64f6bd281a166c5 value; } ok;
@@ -321,9 +321,9 @@ typedef struct lm_0_2_outcome {
         lm_failure failure;
     } as;
     lm_owner owner;
-} lm_0_2_outcome;
+} lm_host_0_outcome;
 
-typedef struct lm_1_2_outcome {
+typedef struct lm_host_1_outcome {
     lm_status status;
     union {
         struct { uint8_t value; } ok;
@@ -331,22 +331,22 @@ typedef struct lm_1_2_outcome {
         lm_failure failure;
     } as;
     lm_owner owner;
-} lm_1_2_outcome;
+} lm_host_1_outcome;
 
-typedef struct lm_2_2_outcome {
+typedef struct lm_host_2_outcome {
     lm_status status;
     union {
         struct { uint8_t value; } ok;
         lm_failure failure;
     } as;
     lm_owner owner;
-} lm_2_2_outcome;
+} lm_host_2_outcome;
 
-typedef struct lm_0_args {
+typedef struct lm_app_0_args {
     lm_t_6edfc637301c4571ba6e27b0de6f60e8140ff14d216d9e95d64f6bd281a166c5 a0;/* parameter 0 */
-} lm_0_args;
+} lm_app_0_args;
 
-typedef struct lm_0_outcome {
+typedef struct lm_app_0_outcome {
     lm_status status;
     union {
         struct { lm_t_6edfc637301c4571ba6e27b0de6f60e8140ff14d216d9e95d64f6bd281a166c5 value; } ok;
@@ -354,26 +354,26 @@ typedef struct lm_0_outcome {
         lm_failure failure;
     } as;
     lm_owner owner;
-} lm_0_outcome;
+} lm_app_0_outcome;
 
-typedef struct lm_1_args {
+typedef struct lm_app_1_args {
     uint32_t a0;/* parameter 0 */
-} lm_1_args;
+} lm_app_1_args;
 
-typedef struct lm_1_outcome {
+typedef struct lm_app_1_outcome {
     lm_status status;
     union {
         struct { lm_t_6ead5d285ca9b9c314d9f81f094f610241cc019195255009ed18f2206f67184a value; } ok;
         lm_failure failure;
     } as;
     lm_owner owner;
-} lm_1_outcome;
+} lm_app_1_outcome;
 
-typedef struct lm_2_args {
+typedef struct lm_app_2_args {
     uint32_t a0;/* parameter 0 */
-} lm_2_args;
+} lm_app_2_args;
 
-typedef struct lm_2_outcome {
+typedef struct lm_app_2_outcome {
     lm_status status;
     union {
         struct { uint32_t value; } ok;
@@ -381,47 +381,47 @@ typedef struct lm_2_outcome {
         lm_failure failure;
     } as;
     lm_owner owner;
-} lm_2_outcome;
+} lm_app_2_outcome;
 
-typedef struct lm_3_outcome {
+typedef struct lm_app_3_outcome {
     lm_status status;
     union {
         struct { uint8_t value; } ok;
         lm_failure failure;
     } as;
     lm_owner owner;
-} lm_3_outcome;
+} lm_app_3_outcome;
 
-typedef struct lm_4_args {
+typedef struct lm_app_4_args {
     int64_t a0;/* parameter 0 */
-} lm_4_args;
+} lm_app_4_args;
 
-typedef struct lm_4_outcome {
+typedef struct lm_app_4_outcome {
     lm_status status;
     union {
         struct { lm_t_d6aa2249489a402c33843c07aaf48531bf38a6578efbff2c080fc0f8b590b6bd value; } ok;
         lm_failure failure;
     } as;
     lm_owner owner;
-} lm_4_outcome;
+} lm_app_4_outcome;
 
 /* The host supplies one implementation and one borrowed context per instance. */
 typedef struct {
     void *context;
-    lm_status (*host_0)(void *context, const lm_t_6edfc637301c4571ba6e27b0de6f60e8140ff14d216d9e95d64f6bd281a166c5 *a0, lm_0_2_outcome *out);
-    lm_status (*host_1)(void *context, uint32_t a0, lm_1_2_outcome *out);
-    lm_status (*host_2)(void *context, lm_2_2_outcome *out);
+    lm_status (*host_0)(void *context, const lm_t_6edfc637301c4571ba6e27b0de6f60e8140ff14d216d9e95d64f6bd281a166c5 *a0, lm_host_0_outcome *out);
+    lm_status (*host_1)(void *context, uint32_t a0, lm_host_1_outcome *out);
+    lm_status (*host_2)(void *context, lm_host_2_outcome *out);
 } lm_host;
 
 /* Copies the table and context; returns NULL in \`out\` on failure. */
 lm_status lm_create(const lm_host *host, lm_instance **out, lm_failure *failure);
 /* Allowed from Ready, Finished and Failed. Frees the instance. */
 lm_status lm_destroy(lm_instance *instance);
-lm_status app_0(lm_instance *instance, const lm_0_args *args, lm_0_outcome *out);
-lm_status app_1(lm_instance *instance, const lm_1_args *args, lm_1_outcome *out);
-lm_status app_2(lm_instance *instance, const lm_2_args *args, lm_2_outcome *out);
-lm_status app_3(lm_instance *instance, lm_3_outcome *out);
-lm_status app_4(lm_instance *instance, const lm_4_args *args, lm_4_outcome *out);
+lm_status app_0(lm_instance *instance, const lm_app_0_args *args, lm_app_0_outcome *out);
+lm_status app_1(lm_instance *instance, const lm_app_1_args *args, lm_app_1_outcome *out);
+lm_status app_2(lm_instance *instance, const lm_app_2_args *args, lm_app_2_outcome *out);
+lm_status app_3(lm_instance *instance, lm_app_3_outcome *out);
+lm_status app_4(lm_instance *instance, const lm_app_4_args *args, lm_app_4_outcome *out);
 
 #endif
 "
@@ -442,7 +442,7 @@ lm_status app_4(lm_instance *instance, const lm_4_args *args, lm_4_outcome *out)
       {
         "path": "generated/bindings.h",
         "role": "binding",
-        "sha256": "c1a3880b34b33fbef8f98521af64f27fdf8b99aaa8f05e69ebaeb69067a4a2a6",
+        "sha256": "da98080eef81253a5e0d4b57f849c09fa5483baeb6b9819851d135d1743a3ed6",
       },
       {
         "path": "generated/bindings_internal.h",
@@ -457,7 +457,7 @@ lm_status app_4(lm_instance *instance, const lm_4_args *args, lm_4_outcome *out)
       {
         "path": "generated/program.c",
         "role": "source",
-        "sha256": "6a0842fbbda15824505599ead54bc08fb614c6416d6b925f29a46df3ab0f5963",
+        "sha256": "dae8d7022deaa2ce06695515812c90e7cad197c7b3e16af06decb17b921e8c48",
       },
       {
         "path": "generated/bindings.json",

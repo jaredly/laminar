@@ -356,26 +356,27 @@ describe.skipIf(!hasGo)('assembly cache through normal commands', () => {
         expect(build(w, 'c').cacheStatus).toBe('hit');
     });
 
-    test('a binding-only change invalidates the build', () => {
+    test('renaming a hosted operation invalidates the build', () => {
         const w = workspace();
         const before = build(w, 'a');
-        const path = join(w.root, 'pf/platform.json');
-        const json = JSON.parse(readFileSync(path, 'utf8'));
-        const go = json.adapters.find((a: any) => a.profile === 'go-native');
-        // Same host source and same checked operation; only the symbol the binding names changes.
-        // An explicit table still binds the symbol (its one operation); the names are not derived.
-        go.operations = { 'Console.line': 'Line2' };
-        writeFileSync(path, JSON.stringify(json));
-        const host = join(w.root, 'pf/host/go/main.go');
-        writeFileSync(
-            host,
-            readFileSync(host, 'utf8')
-                .replace(/LmConsoleLineOutcome/g, 'LmLine2Outcome')
-                .replace(/\) ConsoleLine\(/, ') Line2('),
-        );
+        // The foreign symbol comes from the Laminar name, so the rename changes the bound symbol
+        // (`console_line`-style `ConsoleLine` becomes `ConsoleEchoLine`), and the host follows.
+        const rename = (file: string, pairs: [RegExp | string, string][]) => {
+            const path = join(w.root, file);
+            let text = readFileSync(path, 'utf8');
+            for (const [from, to] of pairs) text = text.replace(from, to);
+            writeFileSync(path, text);
+        };
+        rename('pf/Console.lm', [['hosted line ', 'hosted echoLine ']]);
+        rename('app/main.lm', [['Console.line(', 'Console.echoLine(']]);
+        rename('pf/host/go/main.go', [
+            [/LmConsoleLineOutcome/g, 'LmConsoleEchoLineOutcome'],
+            [/\) ConsoleLine\(/, ') ConsoleEchoLine('],
+        ]);
         const after = build(w, 'b');
         expect(after.assemblyFingerprint).not.toBe(before.assemblyFingerprint);
         expect(after.cacheStatus).toBe('miss');
+        expect(build(w, 'c').cacheStatus).toBe('hit');
     });
 
     test('platform declaration, runtime-service and manifest changes invalidate separately', () => {

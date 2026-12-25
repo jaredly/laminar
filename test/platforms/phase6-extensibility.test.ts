@@ -376,9 +376,10 @@ describe('step 3: a payload union', () => {
             );
         for (const adapter of ['c/main.c', 'go/main.go', 'ts/host.ts'])
             expect(diff.changed).toContain(`host/${adapter}`);
+        // Adding operations to a module that already exists does not touch platform.json at all.
+        expect(diff.changed).not.toContain('platform.json');
         const [before, after] = [manifest('step2'), manifest('step3')];
-        for (const [index, adapter] of after.adapters.entries())
-            expect(adapter).toEqual(before.adapters[index]);
+        expect(after).toEqual(before);
         const added = declaredOperations(join(walkthrough, 'step3')).filter(
             (operation) => !declaredOperations(join(walkthrough, 'step2')).includes(operation),
         );

@@ -148,7 +148,6 @@ registerBundledPlatform('repl-origin-test', {
                 id: 'local:repl-origin-test/ts-node',
                 profile: 'ts-node',
                 abiVersion: 1,
-                exports: {},
             },
         ],
     }),

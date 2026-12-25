@@ -398,29 +398,29 @@ describe('marshalling plan: readable aliases', () => {
                 role: 'parameter',
                 index: 0,
                 fingerprint: fingerprints[0],
-                name: 'lm_lookup_arg0',
+                name: 'lm_host_lookup_arg0',
             },
             {
                 symbol: 'host_lookup',
                 role: 'result',
                 fingerprint: fingerprints[1],
-                name: 'lm_lookup_result',
+                name: 'lm_host_lookup_result',
             },
         ]);
         expect(compiled.go.unionAliases.map((alias) => alias.name)).toEqual([
-            'LmLookupArg0',
-            'LmLookupResult',
+            'LmHostLookupArg0',
+            'LmHostLookupResult',
         ]);
         const ts = planTsBoundary(boundary);
         expect(ts.unionAliases.map((alias) => [alias.name, alias.target])).toEqual([
-            ['LmLookupArg0', `LmU_${fingerprints[0]}`],
-            ['LmLookupResult', `LmU_${fingerprints[1]}`],
+            ['LmHostLookupArg0', `LmU_${fingerprints[0]}`],
+            ['LmHostLookupResult', `LmU_${fingerprints[1]}`],
         ]);
     });
 
     it('avoids names an unrelated call or derived helper already uses', () => {
-        // `lookup_result` has base `lm_lookup_result`; `a_result_outcome` has a type that the
-        // alias `lm_a_result` would reach through the constructor of its `outcome` case.
+        // `lookup_result` has base `lm_host_lookup_result`; `a_result_outcome` has a type that the
+        // alias `lm_host_a_result` would reach through the constructor of its `outcome` case.
         const boundary = boundaryOf({
             lookup: fnType([], plain(found())),
             lookup_result: fnType([], plain(con('String'))),
@@ -429,12 +429,14 @@ describe('marshalling plan: readable aliases', () => {
         });
         const compiled = compileBoundary(boundary, {});
         const names = compiled.c.unionAliases.map((alias) => alias.name);
-        expect(names).toContain('lm_lookup_result_2');
-        expect(names).not.toContain('lm_lookup_result');
-        expect(names).toContain('lm_a_result_2');
-        expect(compiled.go.unionAliases.map((alias) => alias.name)).toContain('LmLookupResult2');
+        expect(names).toContain('lm_host_lookup_result_2');
+        expect(names).not.toContain('lm_host_lookup_result');
+        expect(names).toContain('lm_host_a_result_2');
+        expect(compiled.go.unionAliases.map((alias) => alias.name)).toContain(
+            'LmHostLookupResult2',
+        );
         expect(planTsBoundary(boundary).unionAliases.map((alias) => alias.name)).toContain(
-            'LmLookupResult2',
+            'LmHostLookupResult2',
         );
     });
 });

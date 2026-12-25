@@ -247,7 +247,7 @@ test('production type requirements accept Settings as Config and preserve its no
     ).toBe('/app/Settings.lm');
     expect(built.validate().ok).toBe(true);
 });
-test('selected adapters must bind unused private operations too', () => {
+test('an adapter cannot state a partial symbol table', () => {
     expect(() =>
         project('c-native', undefined, undefined, {
             config: {
@@ -269,7 +269,7 @@ test('selected adapters must bind unused private operations too', () => {
                 }),
             },
         }),
-    ).toThrow('every hosted operation');
+    ).toThrow('"operations" table was removed');
 });
 test('ordinary checking cannot introduce hosted imports or silently consume package headers', () => {
     const host = new MemoryModuleHost(projectFiles);

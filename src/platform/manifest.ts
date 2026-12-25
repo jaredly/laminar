@@ -35,9 +35,7 @@ export type PlatformAdapter = {
     id: string;
     profile: BoundaryProfile;
     abiVersion: number;
-    operations?: Readonly<Record<string, string>>;
     runtimeServices?: RuntimeServiceTable;
-    exports?: Readonly<Record<string, string>>;
     /**
      * The adapter's assembly declaration, as unvalidated JSON data. Its shape is checked by
      * `validateAssemblyDeclaration` once the profile is known; it names the host files the
@@ -248,6 +246,18 @@ export function loadPlatformConfig(source: SourceUnit): LocalPlatform {
                         'config',
                         'The adapter "output" field was removed; use "product" to select the artifact kind',
                     );
+                if (adapter.operations !== undefined)
+                    fail(
+                        source,
+                        'config',
+                        'The adapter "operations" table was removed: a host names each hosted operation by the rule, so `Console.print` is `console_print` in C, `ConsolePrint` in Go and `consolePrint` in TypeScript; delete the table and name the host functions that way',
+                    );
+                if (adapter.exports !== undefined)
+                    fail(
+                        source,
+                        'config',
+                        'The adapter "exports" table was removed: a host names each entry by the rule, so `platformRun` is `platform_run` in C, `PlatformRun` in Go and `platformRun` in TypeScript; delete the table and name the host functions that way',
+                    );
             }
         data = { exposes: [], requirements: [], ...data };
     }
@@ -305,17 +315,7 @@ export function loadPlatformConfig(source: SourceUnit): LocalPlatform {
                 (x.entryPolicy === undefined ||
                     x.entryPolicy === 'single' ||
                     x.entryPolicy === 'repeatable') &&
-                (x.scheduler === undefined || typeof x.scheduler === 'boolean') &&
-                [x.operations, x.exports].every(
-                    (map) =>
-                        map === undefined ||
-                        (map &&
-                            typeof map === 'object' &&
-                            !Array.isArray(map) &&
-                            Object.values(map).every(
-                                (symbol) => typeof symbol === 'string' && symbol.length > 0,
-                            )),
-                ),
+                (x.scheduler === undefined || typeof x.scheduler === 'boolean'),
         )
     )
         fail(source, 'config', 'Invalid local platform contract');
