@@ -12,7 +12,8 @@ type checks today, and a small version ran on the real `tea-ui` host.
 
 **The main obstacle is performance on TypeScript.** Updating a 1,000-item list in place is about 33 times
 faster than rebuilding it on native, and about 33 times slower on TypeScript, the backend a browser UI
-would use. Fix that before building the library on it.
+would use. Nothing in the language requires that; [making lenses pointers](../plans/ts-pointer-lenses-plan.md)
+fixes it, and should come before building the library.
 
 ## What the old study concluded
 
@@ -71,7 +72,7 @@ type View(s) = [
     Input(String, (mut ~s, String) ={![]}> ()),
 ]
 
-type Counter = {count: Int}
+alias Counter = {count: Int}
 
 counter :: (~Counter, Int) ={![]}> View(Counter)
 fn counter(~c, step) {
@@ -142,9 +143,9 @@ probably still need commands.
 
 ## Reaching the host
 
-The view holds functions, and the platform boundary currently rejects function types
-(`boundary/function-field`). On TypeScript that is a policy check, not a technical limit. JavaScript can call
-a handler directly:
+On TypeScript the host receives the view as it is and calls its handlers directly. The by-reference interface
+(ABI 3) has accepted function types since
+[functions across the TypeScript boundary](../done/ts-boundary-functions-plan.md) landed:
 
 ```ts
 const place = program.values.borrow(model);
@@ -152,11 +153,9 @@ handler(place);
 model = program.values.finish(place);
 ```
 
-This ran correctly in ordinary and optimized builds, on a copy of `tea-ui` with two embedded counters and a
-"swap" button. To get past the check, the test hid the view inside a `type opaque`, which the by-reference
-interface (ABI 3) carries without looking inside. The
-[plan for functions across the TypeScript boundary](../done/ts-boundary-functions-plan.md) removes the need
-for that trick by admitting function types and generating proper TypeScript types for them.
+This was tried on 2026-12-25 with a copy of `tea-ui` whose contract is only `init` and
+`view :: (~Model) ={![]}> View(Model)`. Two embedded counters and a "swap" button ran correctly on the Node
+host, in ordinary and optimized builds, and the host code used only the generated types.
 
 The host loop is then: render the view, and on an event borrow the model, call the handler, finish the borrow
 and ask for a new view. A handler from an older tree still works, because it receives the current model.
@@ -206,8 +205,8 @@ Standalone programs, time per step (total run time divided by steps, so it inclu
 
 - **On native the design pays off for updates.** With a view included the gain is smaller, and the rollback
   copy more than cancels it.
-- **On TypeScript both halves are slow.** The generated `toggle` creates lens objects and reads and writes
-  through paths for every list cell. That is from reading the output, not a profile. Cost grew roughly in
+- **On TypeScript both halves are slow, and don't need to be.** The backend rebuilds each cell and keeps every
+  reborrow in a `WeakMap`. A hand-edited toggle that writes into the cells was about as fast as rebuilding. Cost grew roughly in
   line with list length, so small screens are fine: 100 items took about 0.9 ms.
 
 ## Choices to make
@@ -231,12 +230,10 @@ Validation errors can live in the model.
 
 ## Suggested next steps
 
-1. **Profile and fix borrowed list traversal on TypeScript** (complex). Use the toggle above as the test
-   case, and aim for in-place to be no slower than rebuilding. It would help any program that uses lenses
-   this way, UI or not.
+1. **Make lenses pointers on TypeScript** (complex), following
+   [the plan](../plans/ts-pointer-lenses-plan.md). It helps any program that uses lenses, UI or not.
 2. **Add list helpers** (simple): `map`, `filter`, `append`, and an "update the matching item" that lends a lens.
-3. **Let functions cross the TypeScript boundary**, following
-   [the plan](../done/ts-boundary-functions-plan.md).
+3. ~~Let functions cross the TypeScript boundary.~~ [Done](../done/ts-boundary-functions-plan.md).
 4. **Build a `View(s)` platform next to `tea-ui`** (complex): keys, attributes, text input, `focus` and
    `embed`, with the host calling handlers directly. Leave out async and rejection.
 5. **Port the notebook to it** (complex). Its old browser checks for focus, caret, composition and row
