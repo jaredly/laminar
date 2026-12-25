@@ -2,7 +2,7 @@
 
 exports[`boundary assembly golden output c-native: writeEmittedArtifact 1`] = `
 {
-  "assemblyFingerprint": "sha256:0b6ebb95f0c1ef6c87ecd471aba489e3b9cbaa1a29ee1ceef9eb903bfeb4a47b",
+  "assemblyFingerprint": "sha256:11a0e7e7dd220cdb946fe39b091f50070f003e6e29f0e9588f245a302970ddc5",
   "cacheStatus": "disabled",
   "description": {
     "abiFingerprint": "sha256:1fe2745fd35a906174d0c1e1ef28008f21a70a9b117c76a345f418e90053e26e",
