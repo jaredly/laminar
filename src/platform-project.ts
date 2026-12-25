@@ -462,9 +462,8 @@ export const defaultProduct = (profile: BoundaryProfile): 'executable' | 'embedd
     isBrowserProfile(profile) ? 'embedded' : 'executable';
 
 /**
- * The complete assembly declaration of an adapter: each field the manifest omits takes its
- * default from `platform.json` decision 4. A stated field keeps its value, so the defaults are
- * per field. The operations module defaults only when the platform has hosted operations and the
+ * The complete assembly declaration of an adapter: each field the manifest omits takes the
+ * conventional path of its profile. A stated field keeps its value, so the defaults are per field. The operations module defaults only when the platform has hosted operations and the
  * ABI has a static operations module (ABI 1 and 2); ABI 3 builds its program from the host.
  */
 export function defaultAssemblyDeclaration(input: {
