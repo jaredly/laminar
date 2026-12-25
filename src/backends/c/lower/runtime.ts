@@ -4,6 +4,14 @@ import { outOfMemoryExitStatus, outOfMemoryPrefix } from '@/src/resource-limits.
 import { intRuntime } from '../numbers.ts';
 import type { StringRuntime } from '../strings.ts';
 import type { TranslationUnit } from '../syntax.ts';
+import {
+    count,
+    countedConstants,
+    countedHeap,
+    counterFunctions,
+    countersVariable,
+    type Blocks,
+} from './counters.ts';
 import type { CLowering } from './module.ts';
 
 type Functions = TranslationUnit['functions'];
@@ -20,17 +28,33 @@ export function addRuntime(
     const { refs, use } = low.names;
     const { declarations } = low.registry;
     const { boundary, constants } = options;
+    const own: Blocks = { create: 'malloc', free: 'free' };
+    const pooled: Blocks = { create: 'lm_block_new', free: 'lm_block_free' };
+    const heap = boundary ? pooled : own;
+    const blocks = low.counters
+        ? { heap: countedHeap, constants: countedConstants }
+        : { heap, constants: own };
     // Runtime functions declare what they call; the allocator mentions the counter.
     strings?.functions.forEach((f) => refs.within(f.name, () => f.uses.forEach(use)));
     refs.within('allocate_context', () => {
         if (!boundary) use('live_contexts');
         if (constants) use('lm_permanent');
         use('laminar_out_of_memory');
+        if (low.counters) {
+            use(blocks.heap.create);
+            if (constants) use(blocks.constants.create);
+        }
     });
     refs.within('release_context', () => {
         if (!boundary) use('live_contexts');
         if (constants) use('lm_permanent');
+        if (low.counters) {
+            use(countersVariable);
+            use(blocks.heap.free);
+            if (constants) use(blocks.constants.free);
+        }
     });
+    if (low.counters) refs.within('retain_context', () => use(countersVariable));
     refs.within('reuse_context', () => {
         use('allocate_context');
         use('release_context');
@@ -49,7 +73,8 @@ export function addRuntime(
     return [
         ...(strings?.functions ?? []),
         ...failures(boundary),
-        ...allocator(options),
+        ...(low.counters ? counterFunctions(low, heap, own) : []),
+        ...allocator(options, blocks, low.counters),
         ...intRuntime,
         printNumber,
     ];
@@ -106,7 +131,11 @@ const permanent = 'UINT64_MAX / 2';
 /** Between any holder's count and a constant's. */
 const permanentFrom = 'UINT64_MAX / 4';
 
-const allocator = ({ boundary, constants }: RuntimeOptions): Functions => [
+const allocator = (
+    { boundary, constants }: RuntimeOptions,
+    blocks: { heap: Blocks; constants: Blocks },
+    counters: boolean,
+): Functions => [
     {
         name: 'allocate_context',
         signature: 'void *allocate_context(size_t size)',
@@ -122,7 +151,7 @@ const allocator = ({ boundary, constants }: RuntimeOptions): Functions => [
                       {
                           head: 'if (lm_permanent)',
                           body: [
-                              'uint64_t *kept = malloc(size + sizeof *kept);',
+                              `uint64_t *kept = ${blocks.constants.create}(size + sizeof *kept);`,
                               {
                                   head: 'if (!kept)',
                                   body: ['laminar_out_of_memory("a heap allocation");'],
@@ -133,9 +162,7 @@ const allocator = ({ boundary, constants }: RuntimeOptions): Functions => [
                       },
                   ]
                 : []),
-            boundary
-                ? 'uint64_t *context = lm_block_new(size + sizeof *context);'
-                : 'uint64_t *context = malloc(size + sizeof *context);',
+            `uint64_t *context = ${blocks.heap.create}(size + sizeof *context);`,
             { head: 'if (!context)', body: ['laminar_out_of_memory("a heap allocation");'] },
             // A block from the pool arrives with its size class in the header.
             ...(boundary
@@ -151,9 +178,13 @@ const allocator = ({ boundary, constants }: RuntimeOptions): Functions => [
         body: constants
             ? [
                   'uint64_t *refs = (uint64_t *)context - 1;',
-                  { head: `if (*refs < ${permanentFrom})`, body: [`*refs += ${holder};`] },
+                  {
+                      head: `if (*refs < ${permanentFrom})`,
+                      body: [`*refs += ${holder};`, ...(counters ? [count('retains')] : [])],
+                  },
+                  ...(counters ? [{ head: 'else', body: [count('constant_retains')] }] : []),
               ]
-            : [`((uint64_t *)context)[-1] += ${holder};`],
+            : [`((uint64_t *)context)[-1] += ${holder};`, ...(counters ? [count('retains')] : [])],
     },
     {
         name: 'unique_context',
@@ -184,7 +215,7 @@ const allocator = ({ boundary, constants }: RuntimeOptions): Functions => [
                               'uint64_t *outgrown = (uint64_t *)context - 1;',
                               {
                                   head: `if (*outgrown == ${permanent})`,
-                                  body: ['free(outgrown);'],
+                                  body: [`${blocks.constants.free}(outgrown);`],
                               },
                               'return;',
                           ],
@@ -198,14 +229,22 @@ const allocator = ({ boundary, constants }: RuntimeOptions): Functions => [
             },
             'uint64_t *refs = (uint64_t *)context - 1;',
             // A constant is never released: its count is far above any holder's.
-            ...(constants ? [{ head: `if (*refs >= ${permanentFrom})`, body: ['return;'] }] : []),
+            ...(constants
+                ? [
+                      {
+                          head: `if (*refs >= ${permanentFrom})`,
+                          body: [...(counters ? [count('constant_releases')] : []), 'return;'],
+                      },
+                  ]
+                : []),
             ...(constants && !boundary
                 ? [{ head: 'if (live_contexts == 0)', body: ['abort();'] }]
                 : []),
             `*refs -= ${holder};`,
+            ...(counters ? [count('releases')] : []),
             { head: `if (*refs >= ${holder})`, body: ['return;'] },
             ...(boundary ? [] : ['--live_contexts;']),
-            boundary ? 'lm_block_free(refs);' : 'free(refs);',
+            `${blocks.heap.free}(refs);`,
         ],
     },
 ];

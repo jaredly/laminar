@@ -1,6 +1,7 @@
 import { Declaration } from '@/src/backend/reachable.ts';
 import type { ConcreteProgram } from '@/src/concrete-ir/concrete-ir.ts';
 import type { TranslationUnit } from '../syntax.ts';
+import { countersLoaded, countersVariable } from './counters.ts';
 import type { CLowering } from './module.ts';
 
 /**
@@ -71,6 +72,7 @@ export function constantLoader(
     if (!loaded.length) return [];
     refs.within('lm_load_constants', () => {
         use('lm_permanent');
+        if (low.counters) use(countersVariable);
         for (const p of loaded) {
             use(p.build);
             use(p.pool);
@@ -85,6 +87,7 @@ export function constantLoader(
                 'lm_permanent = 1;',
                 ...loaded.map((p) => `${p.pool} = ${p.build}(NULL);`),
                 'lm_permanent = 0;',
+                ...(low.counters ? countersLoaded : []),
             ],
         },
     ];

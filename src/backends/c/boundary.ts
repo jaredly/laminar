@@ -12,6 +12,7 @@ import {
 } from '@/src/boundary/types.ts';
 import { generateC } from './boundary-bindings.ts';
 import { lowerC } from './lower.ts';
+import type { COptions } from './lower/module.ts';
 import { printC } from './syntax.ts';
 
 type SourceOptions = Pick<EmitOptions, 'optimization' | 'optimizationMemo'>;
@@ -71,10 +72,13 @@ export const cBoundaryTarget: BoundaryTarget = {
 };
 
 /** Emit C for the native C boundary profile. */
-export function emitCBoundarySource(boundary: ValidatedBoundary, options: SourceOptions = {}) {
+export function emitCBoundarySource(
+    boundary: ValidatedBoundary,
+    options: SourceOptions & Pick<COptions, 'counters'> = {},
+) {
     if (!isCProfile(boundary.profile))
         throw Error(`Cannot emit C boundary source for profile ${boundary.profile}`);
     const { optimized, concrete, c } = compileBoundary(boundary, options);
-    const unit = lowerC(concrete, { boundary: c });
+    const unit = lowerC(concrete, { boundary: c, counters: options.counters });
     return { ...generateC(boundary, c), program: printC(unit), optimized, concrete };
 }

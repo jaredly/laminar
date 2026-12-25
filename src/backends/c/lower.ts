@@ -18,7 +18,9 @@ import type { TranslationUnit } from './syntax.ts';
  */
 export function lowerC(program: ConcreteProgram, options: COptions = {}): TranslationUnit {
     const low = startModule(program, options);
-    const strings = program.layouts.some((l) => l.kind === 'string') ? stringRuntime() : undefined;
+    const strings = program.layouts.some((l) => l.kind === 'string')
+        ? stringRuntime(low.counters)
+        : undefined;
     // The order of these steps is the order of what they declare.
     declareHeaders(low, options.boundary);
     declareTypes(low, strings);

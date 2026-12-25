@@ -4,6 +4,7 @@ import { isExpr, type Expr } from '@/src/backend/imperative/code.ts';
 import { callArguments } from '@/src/backend/imperative/tail-calls.ts';
 import type { Data } from '../storage.ts';
 import { cText } from './code.ts';
+import { countCopy } from './counters.ts';
 import type { Layouts } from './layouts.ts';
 import type { CLowering } from './module.ts';
 
@@ -67,6 +68,7 @@ export function duplicate(low: CLowering, expr: Expr, id: string): Expr {
                             ? [
                                   cc`copy.as.v${n} = ${use('allocate_context')}(sizeof *copy.as.v${n});`,
                                   cc`*copy.as.v${n} = ${copied};`,
+                                  ...countCopy(low, cc`sizeof *copy.as.v${n}`),
                               ]
                             : [cc`copy.as.v${n} = ${copied};`],
                     });
@@ -93,6 +95,7 @@ export function duplicate(low: CLowering, expr: Expr, id: string): Expr {
                             cc`copy.elements[i] = ${duplicate(low, 'value.elements[i]', element(id))};`,
                         ],
                     },
+                    ...countCopy(low, 'copy.length * sizeof *copy.elements'),
                     'return copy;',
                 ),
         )}(${expr})`;

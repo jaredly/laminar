@@ -21,6 +21,8 @@ export type COptions = {
     dispatch?: boolean;
     /** Stage-2 synchronous host boundary: generated wire marshalling and entry guards. */
     boundary?: CBoundaryOptions;
+    /** Count allocations, reference counts and copies, for tests (`counters.ts`). */
+    counters?: boolean;
 };
 
 /**
@@ -33,6 +35,8 @@ export type CLowering = {
     readonly names: Names;
     readonly code: Code;
     readonly registry: Registry;
+    /** Whether the unit counts what it does (`COptions.counters`). */
+    readonly counters: boolean;
 };
 
 /** The unit before anything is declared. Refuses imports that C does not have. */
@@ -61,5 +65,6 @@ export function startModule(program: ConcreteProgram, options: COptions): CLower
         names,
         code: new Code(names, layouts),
         registry: new Registry(names, imports),
+        counters: !!options.counters,
     };
 }
