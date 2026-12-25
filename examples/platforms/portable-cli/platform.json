@@ -20,12 +20,6 @@
       "id": "local:portable-cli/c-native",
       "profile": "c-native",
       "abiVersion": 1,
-      "operations": {
-        "Console.line": "host_line"
-      },
-      "exports": {
-        "platformRun": "app_run"
-      },
       "product": "executable",
       "assembly": {
         "sources": [
@@ -37,12 +31,6 @@
       "id": "local:portable-cli/go-native",
       "profile": "go-native",
       "abiVersion": 1,
-      "operations": {
-        "Console.line": "Line"
-      },
-      "exports": {
-        "platformRun": "Run"
-      },
       "product": "executable",
       "assembly": {
         "module": "host/go"
@@ -52,12 +40,6 @@
       "id": "local:portable-cli/ts-node",
       "profile": "ts-node",
       "abiVersion": 1,
-      "operations": {
-        "Console.line": "line"
-      },
-      "exports": {
-        "platformRun": "platformRun"
-      },
       "product": "executable",
       "assembly": {
         "module": "host/ts",
@@ -69,12 +51,6 @@
       "id": "local:portable-cli/wasm-direct-node",
       "profile": "wasm-direct-node",
       "abiVersion": 1,
-      "operations": {
-        "Console.line": "line"
-      },
-      "exports": {
-        "platformRun": "platformRun"
-      },
       "product": "executable",
       "assembly": {
         "module": "host/wasm",

@@ -13,17 +13,6 @@
       "id": "local:demo-net/go-native",
       "profile": "go-native",
       "abiVersion": 1,
-      "operations": {
-        "Console.print": "Print",
-        "Network.listen": "Listen",
-        "Network.accept": "Accept",
-        "Network.recv": "Recv",
-        "Network.send": "Send",
-        "Network.closeHandle": "CloseHandle"
-      },
-      "exports": {
-        "platformRun": "Run"
-      },
       "product": "executable",
       "scheduler": true,
       "runtimeServices": {

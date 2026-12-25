@@ -13,14 +13,6 @@
             "id": "local:restricted/c-native",
             "profile": "c-native",
             "abiVersion": 1,
-            "operations": {
-                "Console.line": "host_line",
-                "Fs.readFile": "host_read_file",
-                "Privileged.writeFile": "host_write_file"
-            },
-            "exports": {
-                "platformRun": "app_run"
-            },
             "product": "executable",
             "assembly": {
                 "sources": ["host/c/main.c"]
@@ -30,14 +22,6 @@
             "id": "local:restricted/go-native",
             "profile": "go-native",
             "abiVersion": 1,
-            "operations": {
-                "Console.line": "Line",
-                "Fs.readFile": "ReadFile",
-                "Privileged.writeFile": "WriteFile"
-            },
-            "exports": {
-                "platformRun": "Run"
-            },
             "product": "executable",
             "assembly": {
                 "module": "host/go"
@@ -47,14 +31,6 @@
             "id": "local:restricted/ts-node",
             "profile": "ts-node",
             "abiVersion": 1,
-            "operations": {
-                "Console.line": "line",
-                "Fs.readFile": "readFile",
-                "Privileged.writeFile": "writeFile"
-            },
-            "exports": {
-                "platformRun": "platformRun"
-            },
             "product": "executable",
             "assembly": {
                 "module": "host/ts",

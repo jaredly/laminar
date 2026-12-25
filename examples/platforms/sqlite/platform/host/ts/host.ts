@@ -258,7 +258,7 @@ function bindingArguments(s: StmtSlot): unknown[] {
 
 // ---- Console and diagnostics ---------------------------------------------------------------
 
-export function line(text: string): null {
+export function consoleLine(text: string): null {
     process.stdout.write(`${text}\n`);
     return null;
 }
@@ -270,7 +270,7 @@ export function diagError(text: string): null {
 
 // ---- Db ------------------------------------------------------------------------------------
 
-export function open(path: string): bigint {
+export function dbOpen(path: string): bigint {
     const { DatabaseSync } = loadSqlite();
     const db = guarded(() => new DatabaseSync(path));
     let index = dbs.findIndex((slot) => !slot.live);
@@ -297,7 +297,7 @@ function stopIterator(s: StmtSlot): void {
     }
 }
 
-export function close(handle: bigint): null {
+export function dbClose(handle: bigint): null {
     const found = findDb(handle);
     if (!found) return misuse('stale database handle');
     const [index, slot] = found;
@@ -313,7 +313,7 @@ export function close(handle: bigint): null {
     return null;
 }
 
-export function exec(handle: bigint, sql: string): null {
+export function dbExec(handle: bigint, sql: string): null {
     const found = findDb(handle);
     if (!found) return misuse('stale database handle');
     guarded(() => found[1].db.exec(sql));
@@ -343,13 +343,13 @@ function scalar(slot: DbSlot, which: 'changes' | 'rowid'): bigint {
     return row.value![0] as bigint;
 }
 
-export function changes(handle: bigint): number {
+export function dbChanges(handle: bigint): number {
     const found = findDb(handle);
     if (!found) return fatal('changes: stale database handle');
     return Number(scalar(found[1], 'changes'));
 }
 
-export function lastInsertId(handle: bigint): number {
+export function dbLastInsertId(handle: bigint): number {
     const found = findDb(handle);
     if (!found) return misuse('stale database handle') as never;
     const value = scalar(found[1], 'rowid');
@@ -357,13 +357,13 @@ export function lastInsertId(handle: bigint): number {
     return Number(value);
 }
 
-export function inTransaction(handle: bigint): boolean {
+export function dbInTransaction(handle: bigint): boolean {
     const found = findDb(handle);
     if (!found) return fatal('inTransaction: stale database handle');
     return found[1].db.isTransaction;
 }
 
-export function liveStatements(handle: bigint): number {
+export function dbLiveStatements(handle: bigint): number {
     const found = findDb(handle);
     if (!found) return fatal('liveStatements: stale database handle');
     return stmts.filter((s) => s.live && s.db === found[0]).length;
@@ -371,7 +371,7 @@ export function liveStatements(handle: bigint): number {
 
 // ---- Stmt ----------------------------------------------------------------------------------
 
-export function prepare(handle: bigint, sql: string): bigint {
+export function stmtPrepare(handle: bigint, sql: string): bigint {
     const found = findDb(handle);
     if (!found) return misuse('stale database handle') as never;
     const st = guarded(() => found[1].db.prepare(sql));
@@ -418,24 +418,24 @@ function bind(handle: bigint, index: number, value: unknown): null {
     return null;
 }
 
-export const bindNull = (handle: bigint, index: number): null => bind(handle, index, null);
-export const bindInt = (handle: bigint, index: number, value: number): null =>
+export const stmtBindNull = (handle: bigint, index: number): null => bind(handle, index, null);
+export const stmtBindInt = (handle: bigint, index: number, value: number): null =>
     bind(handle, index, BigInt(value));
-export const bindFloat = (handle: bigint, index: number, value: number): null =>
+export const stmtBindFloat = (handle: bigint, index: number, value: number): null =>
     bind(handle, index, value);
-export const bindText = (handle: bigint, index: number, value: string): null =>
+export const stmtBindText = (handle: bigint, index: number, value: string): null =>
     bind(handle, index, value);
-export function bindBlob(handle: bigint, index: number, value: Vector<number>): null {
+export function stmtBindBlob(handle: bigint, index: number, value: Vector<number>): null {
     return bind(handle, index, Uint8Array.from(value.items.map(Number)));
 }
 
-export function parameterCount(handle: bigint): number {
+export function stmtParameterCount(handle: bigint): number {
     const s = findStmt(handle);
     if (!s) return fatal('parameterCount: stale statement handle');
     return s.names.length;
 }
 
-export function step(handle: bigint): boolean {
+export function stmtStep(handle: bigint): boolean {
     const s = findStmt(handle);
     if (!s) return misuse('stale statement handle') as never;
     if (s.state === DONE || s.state === FAILED)
@@ -458,13 +458,13 @@ export function step(handle: bigint): boolean {
     }
 }
 
-export function columnCount(handle: bigint): number {
+export function stmtColumnCount(handle: bigint): number {
     const s = findStmt(handle);
     if (!s) return fatal('columnCount: stale statement handle');
     return s.st.columns().length;
 }
 
-export function columnName(handle: bigint, index: number): string {
+export function stmtColumnName(handle: bigint, index: number): string {
     const s = findStmt(handle);
     if (!s) return misuse('stale statement handle');
     const columns = s.st.columns();
@@ -490,37 +490,37 @@ function storageClass(value: unknown): number {
     return 5;
 }
 
-export const columnType = (handle: bigint, index: number): number =>
+export const stmtColumnType = (handle: bigint, index: number): number =>
     storageClass(cell(handle, index));
 
-export function columnInt(handle: bigint, index: number): number {
+export function stmtColumnInt(handle: bigint, index: number): number {
     const value = cell(handle, index);
     if (typeof value !== 'bigint') return misuse(`column ${index} is not an integer`);
     if (!inSafeRange(value)) return raise('Range', `integer out of the safe range: ${value}`);
     return Number(value);
 }
 
-export function columnFloat(handle: bigint, index: number): number {
+export function stmtColumnFloat(handle: bigint, index: number): number {
     const value = cell(handle, index);
     if (typeof value === 'bigint') return Number(value);
     if (typeof value !== 'number') return misuse(`column ${index} is not a float`);
     return value;
 }
 
-export function columnText(handle: bigint, index: number): string {
+export function stmtColumnText(handle: bigint, index: number): string {
     const value = cell(handle, index);
     if (typeof value === 'bigint') return value.toString();
     if (typeof value !== 'string') return misuse(`column ${index} is not text`);
     return value;
 }
 
-export function columnBlob(handle: bigint, index: number): Vector<number> {
+export function stmtColumnBlob(handle: bigint, index: number): Vector<number> {
     const value = cell(handle, index);
     if (!(value instanceof Uint8Array)) return misuse(`column ${index} is not a blob`);
     return new Vector(Array.from(value));
 }
 
-export function reset(handle: bigint): null {
+export function stmtReset(handle: bigint): null {
     const s = findStmt(handle);
     if (!s) return fatal('reset: stale statement handle');
     stopIterator(s);
@@ -528,7 +528,7 @@ export function reset(handle: bigint): null {
     return null;
 }
 
-export function finalize(handle: bigint): null {
+export function stmtFinalize(handle: bigint): null {
     const s = findStmt(handle);
     if (!s) return fatal('finalize: stale statement handle');
     release(s);

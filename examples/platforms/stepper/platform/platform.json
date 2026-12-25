@@ -13,12 +13,6 @@
             "id": "local:stepper/wasm-direct-node",
             "profile": "wasm-direct-node",
             "abiVersion": 1,
-            "operations": {},
-            "exports": {
-                "platformInit": "platformInit",
-                "platformStep": "platformStep",
-                "platformDescribe": "platformDescribe"
-            },
             "product": "embedded",
             "entryPolicy": "repeatable",
             "assembly": {
@@ -31,12 +25,6 @@
             "id": "local:stepper/wasm-direct-browser",
             "profile": "wasm-direct-browser",
             "abiVersion": 1,
-            "operations": {},
-            "exports": {
-                "platformInit": "platformInit",
-                "platformStep": "platformStep",
-                "platformDescribe": "platformDescribe"
-            },
             "product": "embedded",
             "entryPolicy": "repeatable",
             "assembly": {

@@ -13,19 +13,6 @@
             "id": "local:game-2d/c-native",
             "profile": "c-native",
             "abiVersion": 2,
-            "operations": {
-                "Draw.clear": "host_draw_clear",
-                "Draw.rect": "host_draw_rect",
-                "Draw.circle": "host_draw_circle",
-                "Draw.line": "host_draw_line",
-                "Draw.triangle": "host_draw_triangle",
-                "Draw.text": "host_draw_text"
-            },
-            "exports": {
-                "platformConfig": "app_config",
-                "platformStart": "app_start",
-                "platformStep": "app_step"
-            },
             "product": "executable",
             "entryPolicy": "repeatable",
             "assembly": {

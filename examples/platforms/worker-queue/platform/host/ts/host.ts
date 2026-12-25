@@ -106,18 +106,18 @@ const raise = (tag: string, ...items: unknown[]): never => {
 // ---- the hosted operations ----------------------------------------------------------------------
 
 /** `Worker.cancelled :: () ={!Control}> Bool` */
-export function cancelled(): boolean {
+export function workerCancelled(): boolean {
     return state.closing;
 }
 
 /** `Worker.shutdown :: () ={!Control}> ()` */
-export function shutdown(): null {
+export function workerShutdown(): null {
     beginShutdown('handler');
     return null;
 }
 
 /** `Worker.pause :: (Int) ={!Control}> Bool`: one thread cannot wait, so this answers at once. */
-export function pause(_ms: number): boolean {
+export function workerPause(_ms: number): boolean {
     return state.closing;
 }
 
@@ -129,7 +129,7 @@ export function logLine(text: string): null {
 }
 
 /** `Queue.publish :: (String, String) ={Worker.Error, !Publish}> ()` */
-export function publish(topic: string, body: string): null {
+export function queuePublish(topic: string, body: string): null {
     if (topic === '') return raise('Invalid', 'empty topic');
     if (state.closing) return raise('Closed');
     enqueueMessage(topic, body, 'published');
@@ -137,7 +137,7 @@ export function publish(topic: string, body: string): null {
 }
 
 /** `Timer.after :: (String, Int) ={Worker.Error, !Schedule}> ()` */
-export function after(name: string, delay: number): null {
+export function timerAfter(name: string, delay: number): null {
     if (name === '') return raise('Invalid', 'empty timer name');
     if (delay < 0) return raise('Invalid', 'negative delay');
     state.timers.set(name, { name, due: state.now + delay, seq: ++state.timerSeq });
@@ -145,18 +145,18 @@ export function after(name: string, delay: number): null {
 }
 
 /** `Timer.cancel :: (String) ={!Schedule}> Bool` */
-export function cancelTimer(name: string): boolean {
+export function timerCancel(name: string): boolean {
     return state.timers.delete(name);
 }
 
 /** `Stats.incr :: (String) ={!Count}> Int` */
-export function incr(key: string): number {
+export function statsIncr(key: string): number {
     const value = (state.stats.get(key) ?? 0) + 1;
     state.stats.set(key, value);
     return value;
 }
 
 /** `Stats.get :: (String) ={!Count}> Int` */
-export function get(key: string): number {
+export function statsGet(key: string): number {
     return state.stats.get(key) ?? 0;
 }

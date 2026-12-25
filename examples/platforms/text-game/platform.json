@@ -13,14 +13,6 @@
             "id": "local:text-game/ts-node",
             "profile": "ts-node",
             "abiVersion": 1,
-            "operations": {
-                "Screen.show": "show",
-                "Input.wait": "wait",
-                "Random.below": "below"
-            },
-            "exports": {
-                "platformRun": "platformRun"
-            },
             "product": "executable",
             "assembly": {
                 "module": "host/ts",
@@ -32,14 +24,6 @@
             "id": "local:text-game/go-native",
             "profile": "go-native",
             "abiVersion": 1,
-            "operations": {
-                "Screen.show": "Show",
-                "Input.wait": "Wait",
-                "Random.below": "Below"
-            },
-            "exports": {
-                "platformRun": "Run"
-            },
             "product": "executable",
             "assembly": {
                 "module": "host/go"
@@ -49,14 +33,6 @@
             "id": "local:text-game/c-native",
             "profile": "c-native",
             "abiVersion": 1,
-            "operations": {
-                "Screen.show": "host_show",
-                "Input.wait": "host_wait",
-                "Random.below": "host_below"
-            },
-            "exports": {
-                "platformRun": "app_run"
-            },
             "product": "executable",
             "assembly": {
                 "sources": [

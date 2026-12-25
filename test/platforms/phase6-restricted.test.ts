@@ -150,18 +150,14 @@ describe('the restricted platform grants only reading and printing', () => {
         expect(hosted('Privileged')).toEqual(['Privileged.writeFile']);
     });
 
-    it('binds the private write operation in every adapter, so only exposure protects it', () => {
+    it('adapters bind no symbol tables, and only exposure protects the private write operation', () => {
         expect(manifest.adapters.map((a: { profile: string }) => a.profile).sort()).toEqual([
             'c-native',
             'go-native',
             'ts-node',
         ]);
-        for (const adapter of manifest.adapters)
-            expect(Object.keys(adapter.operations).sort()).toEqual([
-                'Console.line',
-                'Fs.readFile',
-                'Privileged.writeFile',
-            ]);
+        // The names come from the declarations, so no adapter states a symbol table.
+        for (const adapter of manifest.adapters) expect(adapter).not.toHaveProperty('operations');
     });
 
     it('does not let the driver re-export what it imports', () => {

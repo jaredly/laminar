@@ -13,8 +13,6 @@
             "id": "local:test-platform/c-native",
             "profile": "c-native",
             "abiVersion": 1,
-            "operations": { "Console.print": "host_print" },
-            "exports": { "platformRun": "app_run" },
             "product": "executable",
             "assembly": { "sources": ["host/c/main.c"] }
         },
@@ -22,8 +20,6 @@
             "id": "local:test-platform/go-native",
             "profile": "go-native",
             "abiVersion": 1,
-            "operations": { "Console.print": "Print" },
-            "exports": { "platformRun": "Run" },
             "product": "executable",
             "assembly": { "module": "host/go" }
         },
@@ -31,8 +27,6 @@
             "id": "local:test-platform/ts-node",
             "profile": "ts-node",
             "abiVersion": 1,
-            "operations": { "Console.print": "print" },
-            "exports": { "platformRun": "platformRun" },
             "product": "executable",
             "assembly": { "module": "host/ts", "entry": "driver.ts", "operations": "host.ts" }
         },
@@ -40,8 +34,6 @@
             "id": "local:test-platform/wasm-direct-node",
             "profile": "wasm-direct-node",
             "abiVersion": 1,
-            "operations": { "Console.print": "print" },
-            "exports": { "platformRun": "platformRun" },
             "product": "executable",
             "assembly": { "module": "host/wasm", "entry": "driver.mjs", "operations": "host.mjs" }
         }

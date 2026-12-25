@@ -1,11 +1,12 @@
 // Native image-draw host.
 //
-// argv[1..] is forwarded to RunArgs as one NUL-separated string; a NUL byte cannot occur inside
+// argv[1..] is forwarded to PlatformRunArgs as one NUL-separated string; a NUL byte cannot occur inside
 // a Go argument, so this loses nothing. Canvases live behind integer handles in a host-owned
-// table. PutPixel checks coordinates and returns the checked `OutOfBounds` error; Present writes
-// the raw RGBA buffer. Release deletes the entry once, and run verifies allocation/release parity.
+// table. CanvasPutPixel checks coordinates and returns the checked `OutOfBounds` error; CanvasPresent
+// writes the raw RGBA buffer. CanvasRelease deletes the entry once, and run verifies allocation/release
+// parity.
 //
-// Output policy: Present writes a deterministic PNG (8-bit RGBA, filter-0 rows, uncompressed
+// Output policy: CanvasPresent writes a deterministic PNG (8-bit RGBA, filter-0 rows, uncompressed
 // "stored" deflate blocks, so no compression library is needed) to LAMINAR_IMAGE_OUTPUT when
 // that variable is set; the C host emits byte-identical files, so conformance tests compare one
 // hash. Without the variable the image goes to the terminal as base64 (iTerm2 inline protocol).
@@ -117,9 +118,9 @@ func fatal(code, message string) *bindings.Fatal {
 	return &bindings.Fatal{Code: code, Message: message}
 }
 
-func (h *Host) Create(width, height int64) bindings.LmCreateOutcome {
+func (h *Host) CanvasCreate(width, height int64) bindings.LmCanvasCreateOutcome {
 	if width <= 0 || height <= 0 || width > 4096 || height > 4096 {
-		return bindings.LmCreateOutcome{
+		return bindings.LmCanvasCreateOutcome{
 			Status:  bindings.StatusFatal,
 			Failure: fatal("invalid-value", "canvas dimensions must be positive"),
 		}
@@ -132,19 +133,19 @@ func (h *Host) Create(width, height int64) bindings.LmCreateOutcome {
 	// 	pixels: make([]byte, int(width)*int(height)*4),
 	// }
 	h.allocated++
-	return bindings.LmCreateOutcome{Status: bindings.StatusOk, Value: h.next}
+	return bindings.LmCanvasCreateOutcome{Status: bindings.StatusOk, Value: h.next}
 }
 
-func (h *Host) PutPixel(handle uint64, x, y int64, rgb rgb) bindings.LmPutPixelOutcome {
+func (h *Host) CanvasPutPixel(handle uint64, x, y int64, rgb rgb) bindings.LmCanvasPutPixelOutcome {
 	c := h.canvases[handle]
 	if c == nil {
-		return bindings.LmPutPixelOutcome{
+		return bindings.LmCanvasPutPixelOutcome{
 			Status:  bindings.StatusFatal,
 			Failure: fatal("invalid-value", "unknown canvas handle"),
 		}
 	}
 	if x < 0 || y < 0 || x >= int64(c.Bounds().Dx()) || y >= int64(c.Bounds().Dy()) {
-		return bindings.LmPutPixelOutcome{
+		return bindings.LmCanvasPutPixelOutcome{
 			Status: bindings.StatusDeclaredError,
 			Error: boundsError{
 				Case: 1, // OutOfBounds
@@ -158,13 +159,13 @@ func (h *Host) PutPixel(handle uint64, x, y int64, rgb rgb) bindings.LmPutPixelO
 		B: rgb.F_62,
 		A: rgb.F_61,
 	})
-	return bindings.LmPutPixelOutcome{Status: bindings.StatusOk}
+	return bindings.LmCanvasPutPixelOutcome{Status: bindings.StatusOk}
 }
 
-func (h *Host) Present(handle uint64) bindings.LmPresentOutcome {
+func (h *Host) CanvasPresent(handle uint64) bindings.LmCanvasPresentOutcome {
 	c := h.canvases[handle]
 	if c == nil {
-		return bindings.LmPresentOutcome{
+		return bindings.LmCanvasPresentOutcome{
 			Status:  bindings.StatusFatal,
 			Failure: fatal("invalid-value", "unknown canvas handle"),
 		}
@@ -172,25 +173,25 @@ func (h *Host) Present(handle uint64) bindings.LmPresentOutcome {
 	if path := os.Getenv("LAMINAR_IMAGE_OUTPUT"); path != "" {
 		f, err := os.Create(path)
 		if err != nil {
-			return bindings.LmPresentOutcome{
+			return bindings.LmCanvasPresentOutcome{
 				Status:  bindings.StatusFatal,
 				Failure: fatal("output", "failed to create the file"),
 			}
 		}
 		if _, err := f.Write(canvasToPNG(c)); err != nil {
 			f.Close()
-			return bindings.LmPresentOutcome{
+			return bindings.LmCanvasPresentOutcome{
 				Status:  bindings.StatusFatal,
 				Failure: fatal("output", "failed to write the image"),
 			}
 		}
 		if err := f.Close(); err != nil {
-			return bindings.LmPresentOutcome{
+			return bindings.LmCanvasPresentOutcome{
 				Status:  bindings.StatusFatal,
 				Failure: fatal("output", "failed to write the image"),
 			}
 		}
-		return bindings.LmPresentOutcome{Status: bindings.StatusOk}
+		return bindings.LmCanvasPresentOutcome{Status: bindings.StatusOk}
 	}
 	// iTerm2 image encoding
 	fmt.Print("\033]1337;File=inline=1:")
@@ -198,24 +199,24 @@ func (h *Host) Present(handle uint64) bindings.LmPresentOutcome {
 	png.Encode(encoder, c)
 	encoder.Close()
 	fmt.Print("\007\n")
-	return bindings.LmPresentOutcome{Status: bindings.StatusOk}
+	return bindings.LmCanvasPresentOutcome{Status: bindings.StatusOk}
 }
 
-func (h *Host) Release(handle uint64) bindings.LmReleaseOutcome {
+func (h *Host) CanvasRelease(handle uint64) bindings.LmCanvasReleaseOutcome {
 	if h.canvases[handle] == nil {
-		return bindings.LmReleaseOutcome{
+		return bindings.LmCanvasReleaseOutcome{
 			Status:  bindings.StatusFatal,
 			Failure: fatal("invalid-value", "unknown canvas handle"),
 		}
 	}
 	delete(h.canvases, handle)
 	h.released++
-	return bindings.LmReleaseOutcome{Status: bindings.StatusOk}
+	return bindings.LmCanvasReleaseOutcome{Status: bindings.StatusOk}
 }
 
-func (h *Host) Report(message string) bindings.LmReportOutcome {
+func (h *Host) DriverReport(message string) bindings.LmDriverReportOutcome {
 	fmt.Fprintln(os.Stderr, message)
-	return bindings.LmReportOutcome{Status: bindings.StatusOk}
+	return bindings.LmDriverReportOutcome{Status: bindings.StatusOk}
 }
 
 func run() int {
@@ -225,7 +226,7 @@ func run() int {
 		return 70
 	}
 	joined := strings.Join(os.Args[1:], "\x00")
-	out := instance.RunArgs(bindings.LmRunArgsArgs{A0: joined})
+	out := instance.PlatformRunArgs(bindings.LmPlatformRunArgsArgs{A0: joined})
 	destroyed := instance.Destroy()
 	if out.Status != bindings.StatusOk || destroyed != nil {
 		return 70

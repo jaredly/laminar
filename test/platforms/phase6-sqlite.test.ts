@@ -8,7 +8,7 @@
 //   5. dishonest hosts         hosts that break the lifetime rules: forgot-release, double
 //                              release, close with live statements, a borrow used after return
 //   6. cache and artifacts     host code, vendored sources and platform modules key the build
-//   7. extensibility           `Db.busyTimeout` added by declarations and adapter edits only,
+//   7. extensibility           `Db.busyTimeout` added by declaration and host edits only,
 //                              built with the pristine phase-6 compiler (no `src/` change)
 //
 // There is no Go adapter: the plan's vendoring measurement rejected `modernc.org/sqlite` (see
@@ -33,6 +33,7 @@ import {
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { foreignName } from '@/src/platform/foreign-names.ts';
 import {
     buildArtifact,
     emitArtifact,
@@ -46,7 +47,7 @@ import { BackendDiagnostic, tsTarget } from '@/src/backend/target.ts';
 import { CompileError } from '@/src/frontend.ts';
 import { backendAvailable } from '../backend/backends.ts';
 import { cNativeTarget } from '../boundary/helpers.ts';
-import { openingSpelling } from './opening-spelling.ts';
+import { declaredOperations, openingSpelling } from './opening-spelling.ts';
 import {
     FULL_MODE_APPS,
     FULL_MODES,
@@ -218,13 +219,6 @@ function edit(w: Workspace, path: string, from: string, to: string): void {
     writeFileSync(file, parts.join(to));
 }
 
-function editManifest(w: Workspace, change: (json: any) => void): void {
-    const file = join(w.platform, 'platform.json');
-    const json = JSON.parse(readFileSync(file, 'utf8'));
-    change(json);
-    writeFileSync(file, `${JSON.stringify(json, null, 4)}\n`);
-}
-
 const IMPORTS = `app { pf: platform "../platform" }
 import pf.Console
 import pf.Db
@@ -291,21 +285,22 @@ describe('contract and layout', () => {
     });
 
     it('binds every operation on both adapters and implements each one', () => {
-        const operations = Object.keys(adapterManifest('c-native').operations);
-        expect(Object.keys(adapterManifest('ts-node').operations)).toEqual(operations);
+        // The names come from the declarations: `Module.name` in each module file.
+        const operations = declaredOperations(platformDir);
+        expect(operations).toHaveLength(26);
+        expect(adapterManifest('c-native')).not.toHaveProperty('operations');
+        expect(adapterManifest('ts-node')).not.toHaveProperty('operations');
         const c = readFileSync(join(platformDir, 'host/c/main.c'), 'utf8');
         const ts = readFileSync(join(platformDir, 'host/ts/host.ts'), 'utf8');
         for (const operation of operations) {
             // C: the symbol is a function and a field of the host table (a missing one fails the
             // C build); ts-node: a missing export is only `f is not a function` at the first call
             // (stage-0 finding F5), so it is checked here.
-            const symbol = adapterManifest('c-native').operations[operation];
+            const symbol = foreignName(operation, 'c-native')!;
             expect(c).toContain(`static lm_status ${symbol}(`);
             expect(c).toContain(`.${symbol} = ${symbol}`);
             expect(ts).toMatch(
-                new RegExp(
-                    `export (function|const) ${adapterManifest('ts-node').operations[operation]}\\b`,
-                ),
+                new RegExp(`export (function|const) ${foreignName(operation, 'ts-node')}\\b`),
             );
         }
     });
@@ -565,20 +560,11 @@ function addUnsafeOperations(w: Workspace): void {
         '    hosted liveStatements :: (mut ~Db)         ={!Sql.Read}> Int\n',
         '    hosted liveStatements :: (mut ~Db)         ={!Sql.Read}> Int\n    hosted shut           :: (mut ~Db)         ={Error, !Sql.Open}> ()\n',
     );
-    editManifest(w, (json) => {
-        for (const adapter of json.adapters)
-            Object.assign(
-                adapter.operations,
-                adapter.profile === 'c-native'
-                    ? { 'Stmt.release': 'host_stmt_release', 'Db.shut': 'host_db_shut' }
-                    : { 'Stmt.release': 'releaseStatement', 'Db.shut': 'shut' },
-            );
-    });
     edit(
         w,
         'host/c/main.c',
         '/* ---- startup',
-        `static lm_status host_stmt_release(void *ctx, uint64_t h, lm_stmt_release_outcome *out) {
+        `static lm_status stmt_release(void *ctx, uint64_t h, lm_stmt_release_outcome *out) {
     BEGIN(out);
     stmt_slot *t = find_stmt(ctx, h);
     if (!t) return FATAL(out, "stale-handle", "release: stale statement handle");
@@ -588,9 +574,9 @@ function addUnsafeOperations(w: Workspace): void {
     return OK(out);
 }
 
-static lm_status host_db_shut(void *ctx, uint64_t h, lm_db_shut_outcome *out) {
+static lm_status db_shut(void *ctx, uint64_t h, lm_db_shut_outcome *out) {
     lm_db_close_outcome closed;
-    host_db_close(ctx, h, &closed);
+    db_close(ctx, h, &closed);
     BEGIN(out);
     out->status = closed.status;
     out->owner = closed.owner;
@@ -603,23 +589,23 @@ static lm_status host_db_shut(void *ctx, uint64_t h, lm_db_shut_outcome *out) {
     edit(
         w,
         'host/c/main.c',
-        '        .host_stmt_finalize = host_stmt_finalize,\n',
-        '        .host_stmt_finalize = host_stmt_finalize,\n        .host_stmt_release = host_stmt_release,\n        .host_db_shut = host_db_shut,\n',
+        '        .stmt_finalize = stmt_finalize,\n',
+        '        .stmt_finalize = stmt_finalize,\n        .stmt_release = stmt_release,\n        .db_shut = db_shut,\n',
     );
     edit(
         w,
         'host/ts/host.ts',
-        'export function finalize(',
-        `export function releaseStatement(handle: bigint): null {
+        'export function stmtFinalize(',
+        `export function stmtRelease(handle: bigint): null {
     const s = findStmt(handle);
     if (!s) return fatal('release: stale statement handle');
     release(s);
     return null;
 }
 
-export const shut = (handle: bigint): null => close(handle);
+export const dbShut = (handle: bigint): null => dbClose(handle);
 
-export function finalize(`,
+export function stmtFinalize(`,
     );
 }
 
@@ -1005,14 +991,13 @@ describe('what invalidates a build', () => {
 // ---------------------------------------------------------------------------------------------
 // 7. The host-operation extensibility proof: `Db.busyTimeout`
 //
-// The platform exists; one operation is added afterwards by declarations and adapter edits only:
+// The platform exists; one operation is added afterwards by declaration and host edits only:
 //
 //     Db.lm            hosted busyTimeout :: (~Db, Int) ={Error, !Sql.Write}> ()
-//     platform.json    one operation per adapter
-//     host/c/main.c    host_db_busy_timeout (sqlite3_busy_timeout)
-//     host/ts/host.ts  busyTimeout (PRAGMA busy_timeout)
+//     host/c/main.c    db_busy_timeout (sqlite3_busy_timeout)
+//     host/ts/host.ts  dbBusyTimeout (PRAGMA busy_timeout)
 //
-// Nothing else changes: not the contract, the driver, the entry wrapper or any compiler file.
+// Nothing else changes: not the manifest, the contract, the driver, the entry wrapper or any compiler file.
 // The extended platform is then built and run with the compiler of the commit that opened phase
 // 6, extracted with `git archive` (the method of phase6-extensibility.test.ts).
 // ---------------------------------------------------------------------------------------------
@@ -1026,16 +1011,11 @@ function addBusyTimeout(w: Workspace): void {
         '    hosted liveStatements :: (mut ~Db)         ={!Sql.Read}> Int\n',
         '    hosted liveStatements :: (mut ~Db)         ={!Sql.Read}> Int\n    // Waits up to `milliseconds` for a lock before reporting `Busy`; 0 reports it at once.\n    hosted busyTimeout    :: (mut ~Db, Int)    ={Error, !Sql.Write}> ()\n',
     );
-    editManifest(w, (json) => {
-        for (const adapter of json.adapters)
-            adapter.operations['Db.busyTimeout'] =
-                adapter.profile === 'c-native' ? 'host_db_busy_timeout' : 'busyTimeout';
-    });
     edit(
         w,
         'host/c/main.c',
         '/* ---- Stmt ---',
-        `static lm_status host_db_busy_timeout(void *ctx, uint64_t h, int64_t ms, lm_db_busy_timeout_outcome *out) {
+        `static lm_status db_busy_timeout(void *ctx, uint64_t h, int64_t ms, lm_db_busy_timeout_outcome *out) {
     BEGIN(out);
     db_slot *d = find_db(ctx, h, NULL);
     if (!d) return MISUSE(out, "stale database handle");
@@ -1050,14 +1030,14 @@ function addBusyTimeout(w: Workspace): void {
     edit(
         w,
         'host/c/main.c',
-        '        .host_db_live_statements = host_db_live_statements,\n',
-        '        .host_db_live_statements = host_db_live_statements,\n        .host_db_busy_timeout = host_db_busy_timeout,\n',
+        '        .db_live_statements = db_live_statements,\n',
+        '        .db_live_statements = db_live_statements,\n        .db_busy_timeout = db_busy_timeout,\n',
     );
     edit(
         w,
         'host/ts/host.ts',
         '// ---- Stmt ---',
-        `export function busyTimeout(handle: bigint, milliseconds: number): null {
+        `export function dbBusyTimeout(handle: bigint, milliseconds: number): null {
     const found = findDb(handle);
     if (!found) return misuse('stale database handle');
     if (!(milliseconds >= 0 && milliseconds <= 2147483647)) return misuse('timeout out of range');
@@ -1116,8 +1096,8 @@ const busyOutput = (milliseconds: number) => [
     'locked: Busy',
 ];
 
-describe('adding Db.busyTimeout needs declarations and adapter edits only', () => {
-    it('edits exactly the declaration, the manifest and the two adapters', () => {
+describe('adding Db.busyTimeout needs declaration and host edits only', () => {
+    it('edits exactly the declaration and the two hosts, not the manifest', () => {
         const before = workspace();
         const after = workspace();
         addBusyTimeout(after);
@@ -1135,25 +1115,7 @@ describe('adding Db.busyTimeout needs declarations and adapter edits only', () =
                 ),
         );
         // The contract, the driver, the entry wrapper and every other module are untouched.
-        expect(changed.sort()).toEqual([
-            'Db.lm',
-            'host/c/main.c',
-            'host/ts/host.ts',
-            'platform.json',
-        ]);
-        const [old, now] = [
-            JSON.parse(readFileSync(join(before.platform, 'platform.json'), 'utf8')),
-            JSON.parse(readFileSync(join(after.platform, 'platform.json'), 'utf8')),
-        ];
-        expect(now.modules).toEqual(old.modules);
-        for (const [index, adapter] of now.adapters.entries()) {
-            const previous = old.adapters[index];
-            const added = Object.keys(adapter.operations).filter(
-                (key) => !(key in previous.operations),
-            );
-            expect(added).toEqual(['Db.busyTimeout']);
-            expect({ ...adapter, operations: 0 }).toEqual({ ...previous, operations: 0 });
-        }
+        expect(changed.sort()).toEqual(['Db.lm', 'host/c/main.c', 'host/ts/host.ts']);
     });
 
     it('checks and emits with the extension and is an unknown member without it', () => {

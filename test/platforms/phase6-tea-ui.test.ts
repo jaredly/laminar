@@ -302,13 +302,9 @@ describe('the tea-ui platform: layout and contract', () => {
         ]);
         for (const adapter of manifest.adapters) {
             expect(adapter.abiVersion).toBe(3);
-            expect(adapter.operations).toEqual({});
-            expect(adapter.exports).toEqual({
-                platformStart: 'platformStart',
-                platformStep: 'platformStep',
-                platformSave: 'platformSave',
-                platformLoad: 'platformLoad',
-            });
+            // No symbol tables: the entries are named by their Laminar names.
+            expect(adapter).not.toHaveProperty('operations');
+            expect(adapter).not.toHaveProperty('exports');
         }
         // No `hosted` declaration anywhere: the whole platform is Laminar code plus two host loops.
         for (const name of ['Node', 'Ui', 'Snapshot', 'Driver', 'entry', 'platform'])

@@ -23,11 +23,11 @@ const file = (files: readonly { path: string; text: string }[], path: string) =>
 
 describe('boundary source preview with only virtual compiler inputs', () => {
     it.each([
-        ['native', 'host_read', 'app_run', { sources: ['host/main.c'] }, 'generated/program.c'],
-        ['go', 'Read', 'Run', { module: 'host/go' }, 'laminar_generated/bindings/program.go'],
+        ['native', 'host_read', 'run', { sources: ['host/main.c'] }, 'generated/program.c'],
+        ['go', 'HostRead', 'Run', { module: 'host/go' }, 'laminar_generated/bindings/program.go'],
         [
             'ts',
-            'read',
+            'hostRead',
             'run',
             { module: 'host/ts', entry: 'main.ts', operations: 'operations.ts' },
             'laminar_generated/program.ts',
@@ -40,11 +40,11 @@ describe('boundary source preview with only virtual compiler inputs', () => {
             const source = (path: string, text: string) => ({ id: path, path, text });
             const root = source(
                 '/playground/main.lm',
-                'app { pf: platform "./pf" }\nimport pf.Host\nfn main() { Host.read() }',
+                'app { pf: platform "./pf" }\nimport pf.Host\nfn run() { Host.read() }',
             );
             const contract = source(
                 '/playground/pf/platform.lm',
-                'platform "fixture"\nrequires { main :: () => Int }\nexposes [Host]',
+                'platform "fixture"\nrequires { run :: () => Int }\nexposes [Host]',
             );
             const config = source(
                 '/playground/pf/platform.json',
@@ -53,14 +53,12 @@ describe('boundary source preview with only virtual compiler inputs', () => {
                     id: 'fixture',
                     root: '.',
                     modules: ['Host'],
-                    entries: ['main'],
+                    entries: ['run'],
                     adapters: [
                         {
                             id: profile,
                             profile,
                             abiVersion: 1,
-                            operations: { 'Host.read': operation },
-                            exports: { main: entry },
                             assembly: declaration,
                         },
                     ],

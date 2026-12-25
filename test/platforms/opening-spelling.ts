@@ -3,10 +3,14 @@
  * It predates the dual-mode lens spellings (`~A` read-only, `mut ~A` writable, `own ~A`
  * owned), and reads `~A` as writable and `mut ~A` as owned. This writes a copy of dual-mode
  * sources the way it reads them, so that it still sees the programs these tests mean.
+ *
+ * It also reads the symbol of every hosted operation and entry from `platform.json`, which today's
+ * compiler derives from the Laminar name, so the copy's manifests state those symbols.
  */
 import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { parseSource } from '@/src/parse.ts';
+import { foreignName } from '@/src/platform/foreign-names.ts';
 
 type Edit = { pos: number; delete: number; insert: string };
 
@@ -77,11 +81,37 @@ export function fromOpeningSpelling(text: string): string {
 
 const done = new Set<string>();
 
-/** Rewrites every `.lm` file under `root`, once, to the spelling the opening commit reads. */
+/** Rewrites every `.lm` file and manifest under `root`, once, to what the opening commit reads. */
 export function openingSpelling(root: string): void {
     if (done.has(root)) return;
     done.add(root);
     respell(root, inOpeningSpelling);
+    for (const path of readdirSync(root, { recursive: true, encoding: 'utf8' }))
+        if (basename(path) === 'platform.json') stateSymbols(join(root, path));
+}
+
+/** Writes the symbol tables of the manifest at `path`, from the declarations beside it. */
+function stateSymbols(path: string): void {
+    const manifest = JSON.parse(readFileSync(path, 'utf8'));
+    const operations = declaredOperations(dirname(path));
+    for (const adapter of manifest.adapters) {
+        const table = (names: readonly string[]) =>
+            Object.fromEntries(names.map((name) => [name, foreignName(name, adapter.profile)]));
+        adapter.operations = table(operations);
+        adapter.exports = table(manifest.entries);
+    }
+    writeFileSync(path, JSON.stringify(manifest, null, 4));
+}
+
+/** The hosted operations of a platform, as `Module.name` from the `Module.lm` files in `dir`. */
+export function declaredOperations(dir: string): string[] {
+    return readdirSync(dir)
+        .filter((file) => file.endsWith('.lm'))
+        .flatMap((file) =>
+            [...readFileSync(join(dir, file), 'utf8').matchAll(/^\s*hosted (\w+)\s*::/gm)].map(
+                (match) => `${basename(file, '.lm')}.${match[1]}`,
+            ),
+        );
 }
 
 /** Rewrites every `.lm` file under `root`. */

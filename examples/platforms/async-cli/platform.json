@@ -13,12 +13,6 @@
       "id": "local:async-cli/ts-node",
       "profile": "ts-node",
       "abiVersion": 1,
-      "operations": {
-        "Console.line": "line"
-      },
-      "exports": {
-        "platformRun": "platformRun"
-      },
       "product": "executable",
       "runtimeServices": {
         "schemaVersion": 1,

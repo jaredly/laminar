@@ -56,18 +56,18 @@ static int put_out(const uint8_t *data, size_t length, int newline) {
 }
 
 /* Console.print :: (String) ={Error, !Stdout}> () */
-static lm_status print(void *context, lm_view text, lm_print_outcome *out) {
+static lm_status print(void *context, lm_view text, lm_console_print_outcome *out) {
     (void)context;
-    *out = (lm_print_outcome){0};
+    *out = (lm_console_print_outcome){0};
     if (!put_out(text.data, text.length, 1))
         return IO_ERROR(out, "print", "stdout", strerror(errno));
     return out->status = LM_STATUS_OK;
 }
 
 /* Console.write :: (String) ={Error, !Stdout}> (); output is flushed on every call. */
-static lm_status write_text(void *context, lm_view text, lm_write_outcome *out) {
+static lm_status write_text(void *context, lm_view text, lm_console_write_outcome *out) {
     (void)context;
-    *out = (lm_write_outcome){0};
+    *out = (lm_console_write_outcome){0};
     if (!put_out(text.data, text.length, 0))
         return IO_ERROR(out, "write", "stdout", strerror(errno));
     return out->status = LM_STATUS_OK;
@@ -116,9 +116,9 @@ static uint8_t *read_line(size_t *length) {
 }
 
 /* Console.getInput :: (String) ={Error, ![Stdin, Stdout]}> String */
-static lm_status get_input(void *context, lm_view prompt, lm_get_input_outcome *out) {
+static lm_status get_input(void *context, lm_view prompt, lm_console_get_input_outcome *out) {
     (void)context;
-    *out = (lm_get_input_outcome){0};
+    *out = (lm_console_get_input_outcome){0};
     if (!put_out(prompt.data, prompt.length, 0))
         return IO_ERROR(out, "getInput", "stdout", strerror(errno));
     size_t length = 0;
@@ -134,10 +134,10 @@ static lm_status get_input(void *context, lm_view prompt, lm_get_input_outcome *
 }
 
 /* Console.waitKey :: (Int) ={Error, ![Stdin, Stdout]}> String. The timeout is ignored. */
-static lm_status wait_key(void *context, int64_t timeout_ms, lm_wait_key_outcome *out) {
+static lm_status wait_key(void *context, int64_t timeout_ms, lm_console_wait_key_outcome *out) {
     (void)context;
     (void)timeout_ms;
-    *out = (lm_wait_key_outcome){0};
+    *out = (lm_console_wait_key_outcome){0};
     if (fflush(stdout) == EOF) return IO_ERROR(out, "waitKey", "stdout", strerror(errno));
     int c = getchar();
     uint8_t *text = malloc(2);
@@ -158,9 +158,9 @@ static lm_status wait_key(void *context, int64_t timeout_ms, lm_wait_key_outcome
 }
 
 /* File.readBytes :: (String) ={Console.Error, !Read}> Vector(U8) */
-static lm_status read_bytes(void *context, lm_view path, lm_read_bytes_outcome *out) {
+static lm_status read_bytes(void *context, lm_view path, lm_file_read_bytes_outcome *out) {
     (void)context;
-    *out = (lm_read_bytes_outcome){0};
+    *out = (lm_file_read_bytes_outcome){0};
     char *name = cstring(path);
     if (!name) return LM_STATUS_FATAL;
     FILE *file = fopen(name, "rb");
@@ -217,9 +217,9 @@ static int save(const char *name, const uint8_t *data, size_t length) {
 static lm_status
 write_file(void *context, lm_view path,
            lm_l_6776a655b1991ab170a4d8a0e9f2638df680465c6907bcf6f071b9fde0ac5ee4 values,
-           lm_write_file_outcome *out) {
+           lm_file_write_file_outcome *out) {
     (void)context;
-    *out = (lm_write_file_outcome){0};
+    *out = (lm_file_write_file_outcome){0};
     uint8_t *data = malloc(values.length ? values.length : 1);
     if (!data) return LM_STATUS_FATAL;
     for (uint64_t i = 0; i < values.length; i++) {
@@ -249,9 +249,9 @@ write_file(void *context, lm_view path,
 
 /* File.writeBytes :: (String, Vector(U8)) ={Console.Error, !Write}> () */
 static lm_status write_bytes(void *context, lm_view path, lm_view data,
-                             lm_write_bytes_outcome *out) {
+                             lm_file_write_bytes_outcome *out) {
     (void)context;
-    *out = (lm_write_bytes_outcome){0};
+    *out = (lm_file_write_bytes_outcome){0};
     char *name = cstring(path);
     if (!name) return LM_STATUS_FATAL;
     int err = save(name, data.data, data.length);
@@ -262,9 +262,9 @@ static lm_status write_bytes(void *context, lm_view path, lm_view data,
 }
 
 /* Random.below :: (Int) ={Random.Error, !Draw}> Int: xorshift32 (13, 17, 5). */
-static lm_status below(void *context, int64_t bound, lm_below_outcome *out) {
+static lm_status below(void *context, int64_t bound, lm_random_below_outcome *out) {
     demo *state = context;
-    *out = (lm_below_outcome){0};
+    *out = (lm_random_below_outcome){0};
     if (bound < 1 || bound >= ((int64_t)1 << 32)) {
         out->status = LM_STATUS_DECLARED_ERROR;
         out->as.declared.error.tag = 1; /* InvalidRandomBound */
@@ -290,20 +290,20 @@ int main(void) {
     demo state = {0};
     lm_host host = {
         .context = &state,
-        .host_print = print,
-        .host_write = write_text,
-        .host_get_input = get_input,
-        .host_wait_key = wait_key,
-        .host_read_bytes = read_bytes,
-        .host_write_file = write_file,
-        .host_write_bytes = write_bytes,
-        .host_below = below,
+        .console_print = print,
+        .console_write = write_text,
+        .console_get_input = get_input,
+        .console_wait_key = wait_key,
+        .file_read_bytes = read_bytes,
+        .file_write_file = write_file,
+        .file_write_bytes = write_bytes,
+        .random_below = below,
     };
     lm_instance *instance = NULL;
     lm_failure failure = {0};
     if (lm_create(&host, &instance, &failure) != LM_STATUS_OK) return 70;
-    lm_run_outcome out = {0};
-    lm_status status = app_run(instance, &out);
+    lm_platform_run_outcome out = {0};
+    lm_status status = platform_run(instance, &out);
     int code = status == LM_STATUS_OK ? (int)out.as.ok.value : 70;
     if (out.owner.release) out.owner.release(out.owner.context);
     if (lm_destroy(instance) != LM_STATUS_OK) return 70;

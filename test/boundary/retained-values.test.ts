@@ -468,7 +468,7 @@ describe('reference interface planning', () => {
             kind: 'resource',
             ownerId: 'local:resources',
         });
-        const create = hostOf(resource, 'create').signature;
+        const create = hostOf(resource, 'canvasCreate').signature;
         expect(create.result).toMatchObject({ mode: 'owned', plan: { kind: 'resource' } });
         expect(resource.declarations).toEqual([]);
     });
@@ -958,12 +958,6 @@ fn platformRun() { main() }
                         id: 'local:resources/ts-node',
                         profile: 'ts-node',
                         abiVersion: options.abi ?? 3,
-                        operations: {
-                            'Canvas.create': 'create',
-                            'Canvas.read': 'read',
-                            'Canvas.release': 'release',
-                        },
-                        exports: Object.fromEntries(exports.map((name) => [name, name])),
                         assembly: {
                             module: 'host/ts',
                             entry: 'driver.ts',

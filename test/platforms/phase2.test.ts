@@ -15,7 +15,7 @@ const platform: LocalPlatform = {
     root: '/pf',
     exposes: ['Console'],
     requirements: [
-        { kind: 'value', name: 'main', signature: '() => Int' },
+        { kind: 'value', name: 'run', signature: '() => Int' },
         { kind: 'type', name: 'Config' },
     ],
     adapters: [
@@ -41,7 +41,7 @@ function check(text: string, aliases = {}) {
         ),
     );
 }
-const app = 'import pf.Console\nimport ./Settings as Config\nfn main() { 42 }';
+const app = 'import pf.Console\nimport ./Settings as Config\nfn run() { 42 }';
 test('checks a qualified package and required imported type alias without toolchains', () => {
     const checked = check(app);
     expect(checked.graph.root.imports[0]!.target.source.id).toBe('package/local%3Acli/Console.lm');
@@ -62,7 +62,7 @@ test('rejects slash imports and canonical aliases across package boundaries', ()
     ).toThrow('escapes package');
 });
 test('rejects missing and wrongly typed entries using their direct names', () => {
-    expect(() => check(app.replace('fn main()', 'fn other()'))).toThrow('must supply value main');
+    expect(() => check(app.replace('fn run()', 'fn other()'))).toThrow('must supply value run');
     expect(() => check(app.replace('42', '"wrong"'))).toThrow();
 });
 test('rejects ambiguity, unavailable targets and ABI mismatch before probing', () => {
@@ -133,7 +133,7 @@ import { cNativeTarget, goNativeTarget } from '../boundary/helpers.ts';
 const contract = {
     id: '/pf/platform.lm',
     path: '/pf/platform.lm',
-    text: 'platform "local:cli"\nrequires { main :: () ={!Console.Stdout}> Int }\nexposes [Console]',
+    text: 'platform "local:cli"\nrequires { run :: () ={!Console.Stdout}> Int }\nexposes [Console]',
 };
 const projectFiles = {
     '/pf/Console.lm':
@@ -142,7 +142,7 @@ const projectFiles = {
 };
 function project(
     profile: 'c-native' | 'go-native' = 'c-native',
-    text = 'app { pf: platform "../pf" }\nimport pf.Console\nfn main() {\n Console.line("hi")\n 0\n}',
+    text = 'app { pf: platform "../pf" }\nimport pf.Console\nfn run() {\n Console.line("hi")\n 0\n}',
     modules: Record<string, string> = projectFiles,
     overrides: Partial<PlatformProjectInput> = {},
 ) {
@@ -158,18 +158,13 @@ function project(
                 requirements: [],
                 adapters: platform.adapters.map((a) => ({
                     ...a,
-                    operations: {
-                        'Console.line': a.profile === 'c-native' ? 'host_line' : 'Line',
-                        'Private.clock': a.profile === 'c-native' ? 'host_clock' : 'Clock',
-                    },
-                    exports: { main: a.profile === 'c-native' ? 'app_main' : 'Main' },
                 })),
             }),
         },
         host: new MemoryModuleHost(modules),
         modules: ['Console', 'Private'],
         profile,
-        exports: ['main'],
+        exports: ['run'],
         target: profile === 'c-native' ? cNativeTarget : goNativeTarget,
         ...overrides,
     });
@@ -187,23 +182,23 @@ test('production coordinator checks bodyless hosted declarations including unuse
 });
 test('hosted authority cannot be acquired by application sources or dependency paths', () => {
     expect(() =>
-        project('c-native', 'app { pf: platform "../pf" }\nhosted main :: () => Int'),
+        project('c-native', 'app { pf: platform "../pf" }\nhosted run :: () => Int'),
     ).toThrow('authority');
     expect(() =>
-        project('c-native', 'app { pf: platform "../pf" }\nimport pf.Private\nfn main() { 0 }'),
+        project('c-native', 'app { pf: platform "../pf" }\nimport pf.Private\nfn run() { 0 }'),
     ).toThrow('Private');
 });
 
 test('pure application can satisfy an effect-permitting contract without importing its modules', () => {
-    expect(project('c-native', 'app { pf: platform "../pf" }\nfn main() { 0 }').validate().ok).toBe(
+    expect(project('c-native', 'app { pf: platform "../pf" }\nfn run() { 0 }').validate().ok).toBe(
         true,
     );
 });
 test('malformed and unauthorized headers are source-linked', () => {
     for (const text of [
-        'app { pf: platform "../pf" }\napp { pf: platform "../pf" }\nfn main() { 0 }',
-        'fn main() { 0 }\napp { pf: platform "../pf" }',
-        'app { pf: platform "../wrong" }\nfn main() { 0 }',
+        'app { pf: platform "../pf" }\napp { pf: platform "../pf" }\nfn run() { 0 }',
+        'fn run() { 0 }\napp { pf: platform "../pf" }',
+        'app { pf: platform "../wrong" }\nfn run() { 0 }',
     ]) {
         try {
             project('c-native', text);
@@ -224,14 +219,14 @@ test('hosted operations work in their declaring module helpers without body plac
     };
     const checked = project(
         'c-native',
-        'app { pf: platform "../pf" }\nimport pf.Console\nfn main() {\n Console.greet()\n 0\n}',
+        'app { pf: platform "../pf" }\nimport pf.Console\nfn run() {\n Console.greet()\n 0\n}',
         modules,
     );
     expect(checked.validate().ok).toBe(true);
 });
 
 test('production type requirements accept Settings as Config and preserve its nominal identity', () => {
-    const root = 'app { pf: platform "../pf" }\nimport ./Settings as Config\nfn main() { 0 }';
+    const root = 'app { pf: platform "../pf" }\nimport ./Settings as Config\nfn run() { 0 }';
     const built = project(
         'c-native',
         root,
@@ -240,8 +235,8 @@ test('production type requirements accept Settings as Config and preserve its no
             contract: {
                 ...contract,
                 text: contract.text.replace(
-                    'requires { main :: () ={!Console.Stdout}> Int }',
-                    'requires {\n type Config\n main :: () ={!Console.Stdout}> Int\n}',
+                    'requires { run :: () ={!Console.Stdout}> Int }',
+                    'requires {\n type Config\n run :: () ={!Console.Stdout}> Int\n}',
                 ),
             },
         },
@@ -268,7 +263,7 @@ test('selected adapters must bind unused private operations too', () => {
                             profile: 'c-native',
                             abiVersion: 1,
                             operations: { 'Console.line': 'host_line' },
-                            exports: { main: 'app_main' },
+                            exports: { run: 'app_main' },
                         },
                     ],
                 }),
@@ -278,14 +273,14 @@ test('selected adapters must bind unused private operations too', () => {
 });
 test('ordinary checking cannot introduce hosted imports or silently consume package headers', () => {
     const host = new MemoryModuleHost(projectFiles);
-    expect(() => analyzeProgram(source('hosted main :: () => Int'), { host })).toThrow('authority');
+    expect(() => analyzeProgram(source('hosted run :: () => Int'), { host })).toThrow('authority');
     expect(() =>
-        analyzeProgram(source('app { pf: platform "../pf" }\nfn main() { 0 }'), { host }),
+        analyzeProgram(source('app { pf: platform "../pf" }\nfn run() { 0 }'), { host }),
     ).toThrow('package resolution');
 });
 test('wrong required value interfaces report an application source position', () => {
     try {
-        project('c-native', 'app { pf: platform "../pf" }\nfn main() { "wrong" }');
+        project('c-native', 'app { pf: platform "../pf" }\nfn run() { "wrong" }');
         throw Error('expected failure');
     } catch (error) {
         expect((error as any).diagnostics[0].primary.sourceId).toBe('/app/main.lm');
@@ -294,7 +289,7 @@ test('wrong required value interfaces report an application source position', ()
 });
 
 test('local package identities survive relocation independently of adapter and physical path', () => {
-    const root = source('import pf.Console\nfn main() { 0 }');
+    const root = source('import pf.Console\nfn run() { 0 }');
     const original = analyzeProgramSplit(
         root,
         splitOf(platformModuleOptions(platform, 'pf', '/app', new MemoryModuleHost(files))),
@@ -317,7 +312,7 @@ test('local package identities survive relocation independently of adapter and p
 
 test('defer cannot silently accept an incompatible application contract', () => {
     expect(() =>
-        project('c-native', 'app { pf: platform "../pf" }\nfn main() { "wrong" }', undefined, {
+        project('c-native', 'app { pf: platform "../pf" }\nfn run() { "wrong" }', undefined, {
             typeErrors: 'defer',
         }),
     ).toThrow();
@@ -325,14 +320,14 @@ test('defer cannot silently accept an incompatible application contract', () => 
 
 test('application dependencies cannot declare hosted operations', () => {
     expect(() =>
-        project('c-native', 'app { pf: platform "../pf" }\nimport ./Evil\nfn main() { 0 }', {
+        project('c-native', 'app { pf: platform "../pf" }\nimport ./Evil\nfn run() { 0 }', {
             ...projectFiles,
             '/app/Evil.lm': 'type Evil := {}\nimpl Evil { hosted steal :: () => Int }',
         }),
     ).toThrow('authority');
 });
 test('package aliases win over local lookalike directories and duplicate bindings fail', () => {
-    const app = 'app { pf: platform "../pf" }\nimport pf.Console\nfn main() { 0 }';
+    const app = 'app { pf: platform "../pf" }\nimport pf.Console\nfn run() { 0 }';
     const built = project('c-native', app, {
         ...projectFiles,
         '/app/pf/Console.lm': 'type Console := Int',
@@ -349,10 +344,10 @@ test('package aliases win over local lookalike directories and duplicate binding
 test('required value names may come directly from public imported members', () => {
     const built = project(
         'c-native',
-        'app { pf: platform "../pf" }\nimport ./Handler exposing [main]',
+        'app { pf: platform "../pf" }\nimport ./Handler exposing [run]',
         {
             ...projectFiles,
-            '/app/Handler.lm': 'type Handler := {}\nimpl Handler { fn main() { 0 } }',
+            '/app/Handler.lm': 'type Handler := {}\nimpl Handler { fn run() { 0 } }',
         },
     );
     expect(built.exports[0]!.definition).toContain('Handler');

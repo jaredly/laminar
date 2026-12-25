@@ -13,12 +13,6 @@
             "id": "local:author-walkthrough/c-native",
             "profile": "c-native",
             "abiVersion": 1,
-            "operations": {
-                "Console.line": "host_line"
-            },
-            "exports": {
-                "platformRun": "app_run"
-            },
             "product": "executable",
             "assembly": {
                 "sources": ["host/c/main.c"]
@@ -28,12 +22,6 @@
             "id": "local:author-walkthrough/go-native",
             "profile": "go-native",
             "abiVersion": 1,
-            "operations": {
-                "Console.line": "Line"
-            },
-            "exports": {
-                "platformRun": "Run"
-            },
             "product": "executable",
             "assembly": {
                 "module": "host/go"
@@ -43,12 +31,6 @@
             "id": "local:author-walkthrough/ts-node",
             "profile": "ts-node",
             "abiVersion": 1,
-            "operations": {
-                "Console.line": "line"
-            },
-            "exports": {
-                "platformRun": "platformRun"
-            },
             "product": "executable",
             "assembly": {
                 "module": "host/ts",

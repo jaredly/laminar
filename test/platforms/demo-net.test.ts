@@ -100,17 +100,11 @@ describe('the demo-net platform: layout and contract', () => {
         // host call, so the adapter opts into the boundary scheduler capability.
         expect(adapter.scheduler).toBe(true);
         expect(manifest.entries).toEqual(['platformRun']);
-        expect(adapter.exports).toEqual({ platformRun: 'Run' });
+        // Names come from the Laminar declarations, so the adapter states no symbol tables.
+        expect(adapter).not.toHaveProperty('operations');
+        expect(adapter).not.toHaveProperty('exports');
         // Foreign operations: console output and the five sockets. Tasks, channels and sleep are
         // compiler runtime services, not host calls.
-        expect(Object.keys(adapter.operations)).toEqual([
-            'Console.print',
-            'Network.listen',
-            'Network.accept',
-            'Network.recv',
-            'Network.send',
-            'Network.closeHandle',
-        ]);
         expect(adapter.runtimeServices.operations).toEqual({
             'Task.spawn': { service: 'task.spawn', version: 1, effects: ['Task.Spawn'] },
             'Channel.new': { service: 'channel.new', version: 1, effects: ['Channel.Channel'] },
@@ -133,7 +127,14 @@ describe('the demo-net platform: layout and contract', () => {
     });
 
     it('implements every foreign operation in the Go host and exposes the modules', () => {
-        for (const method of ['Print', 'Listen', 'Accept', 'Recv', 'Send', 'CloseHandle'])
+        for (const method of [
+            'ConsolePrint',
+            'NetworkListen',
+            'NetworkAccept',
+            'NetworkRecv',
+            'NetworkSend',
+            'NetworkCloseHandle',
+        ])
             expect(host).toContain(`func (h *host) ${method}(`);
         expect(contract).toContain(
             'requires { main :: () ={Console.Error, Network.Error, !Console.Stdout, !Network.Network, !Task.Spawn, !Channel.Channel, !Clock.Sleep}> () }',

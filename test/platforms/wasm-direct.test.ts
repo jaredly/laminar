@@ -266,7 +266,9 @@ describe('wasm-direct-node: normal commands', () => {
 
 describe('wasm-direct-node: outcomes', () => {
     test('a thrown host implementation is a fatal host fault: exit 70, no stdout', () => {
-        const w = workspace({ host: `export function line() { throw new Error('boom'); }\n` });
+        const w = workspace({
+            host: `export function consoleLine() { throw new Error('boom'); }\n`,
+        });
         const built = build(prepare(w), w.destination('built'));
         const run = runArtifact(built);
         expect(run.ok).toBe(true);
@@ -288,7 +290,7 @@ describe('wasm-direct-node: outcomes', () => {
             host: `import { writeFileSync } from 'node:fs';
 writeFileSync(new URL('./${sideEffect}', import.meta.url), 'imported');
 throw new Error('the host module must not be imported by emit');
-export function line() { return { status: 'ok', value: null }; }
+export function consoleLine() { return { status: 'ok', value: null }; }
 `,
         });
         const destination = w.destination('emitted');
@@ -385,11 +387,7 @@ describe('wasm-direct-node: reproducibility and validation', () => {
     // is validated by `project.validate()` and therefore by `emit`/`build`.) Each refusal below
     // adds an unused hosted declaration to the copied package and names the offending position.
 
-    const addHostedOperation = (
-        w: ReturnType<typeof workspace>,
-        declaration: string,
-        name: string,
-    ) => {
+    const addHostedOperation = (w: ReturnType<typeof workspace>, declaration: string) => {
         const consolePath = join(w.packageRoot, 'Console.lm');
         writeFileSync(
             consolePath,
@@ -398,22 +396,12 @@ describe('wasm-direct-node: reproducibility and validation', () => {
                 `    hosted line :: (String) ={OutputError, !Stdout}> ()\n${declaration}`,
             ),
         );
-        const manifestPath = join(w.packageRoot, 'platform.json');
-        const json = JSON.parse(readFileSync(manifestPath, 'utf8'));
-        json.adapters.find((adapter: any) => adapter.profile === 'wasm-direct-node').operations[
-            name
-        ] = name.split('.').pop();
-        writeFileSync(manifestPath, JSON.stringify(json));
     };
 
     test('a hosted operation with a List position validates and emits', () => {
         // Stage 3: a guest `List` is a nil/cons chain the bridge converts iteratively.
         const w = workspace();
-        addHostedOperation(
-            w,
-            '    hosted putList :: (List(Int)) ={!Stdout}> ()\n',
-            'Console.putList',
-        );
+        addHostedOperation(w, '    hosted putList :: (List(Int)) ={!Stdout}> ()\n');
         const project = prepare(w);
         expect(project.validate().ok).toBe(true);
         const destination = w.destination('wire-list-ok');
@@ -431,7 +419,6 @@ describe('wasm-direct-node: reproducibility and validation', () => {
         addHostedOperation(
             w,
             '    type Tree := {value: Int, kids: List(Tree)}\n    hosted putTree :: (Tree) ={!Stdout}> ()\n',
-            'Console.putTree',
         );
         const validated = prepare(w).validate();
         expect(validated.ok).toBe(true);
@@ -459,7 +446,6 @@ impl Socket {
         json.modules.push('Socket');
         const adapter = json.adapters.find((entry: any) => entry.profile === 'wasm-direct-node');
         adapter.abiVersion = 2;
-        adapter.operations['Socket.use'] = 'use';
         writeFileSync(manifestPath, JSON.stringify(json));
         const contractPath = join(w.packageRoot, 'platform.lm');
         writeFileSync(

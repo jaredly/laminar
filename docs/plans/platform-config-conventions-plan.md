@@ -1,6 +1,6 @@
 # Plan: platform config by convention
 
-Status: in progress. Phase 1 is complete.
+Status: in progress. Phases 1 and 2 are complete.
 
 `platform.json` makes a platform author write down names and paths that Laminar could decide. The
 worst case is the symbol tables: every adapter maps every hosted operation and entry to an arbitrary
@@ -200,7 +200,7 @@ Tests: the naming rule for each profile (digits, runs of capitals, underscores),
 clashing and reserved names with their locations, a
 missing ts-node operation, and a default-platform application that defines `laminarDefaultRun`.
 
-### Phase 2: rename the hosts (simple, long)
+### Phase 2: rename the hosts (simple, long) — complete
 
 For each package, delete `operations` and `exports` and rename its host code in the same commit:
 

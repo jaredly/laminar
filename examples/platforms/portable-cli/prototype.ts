@@ -120,13 +120,13 @@ export function prepareLocalCli(options: LocalCliOptions): Validation<{
         hosted: [
             {
                 operation: fixture.operations[0].id,
-                symbol: profile === 'c-native' ? 'host_line' : 'Line',
+                symbol: profile === 'c-native' ? 'console_line' : 'ConsoleLine',
             },
         ],
         exports: [
             {
                 definition: fixture.exports[0].definition,
-                symbol: profile === 'c-native' ? 'app_run' : 'Run',
+                symbol: profile === 'c-native' ? 'platform_run' : 'PlatformRun',
             },
         ],
     };

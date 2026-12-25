@@ -91,7 +91,6 @@ function prepare(options: PrepareOptions = {}) {
                         id: `local:stage-one/${profile}`,
                         profile,
                         abiVersion: 1,
-                        exports: { platformRun: 'platformRun' },
                     },
                 ],
             }),

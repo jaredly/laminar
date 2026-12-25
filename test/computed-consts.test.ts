@@ -1068,9 +1068,9 @@ Console.line("\${greeting}: \${size(names)}")`;
 #include <stdio.h>
 #include <string.h>
 static int lines = 0;
-static lm_status line(void *context, lm_view text, lm_line_outcome *out) {
+static lm_status console_line(void *context, lm_view text, lm_console_line_outcome *out) {
     (void)context;
-    *out = (lm_line_outcome){0};
+    *out = (lm_console_line_outcome){0};
     fwrite(text.data, 1, (size_t)text.length, stdout);
     fputc('\n', stdout);
     lines++;
@@ -1078,13 +1078,13 @@ static lm_status line(void *context, lm_view text, lm_line_outcome *out) {
     return out->status;
 }
 static int round(lm_instance *instance) {
-    lm_run_outcome out = {0};
-    lm_status status = app_run(instance, &out);
+    lm_platform_run_outcome out = {0};
+    lm_status status = platform_run(instance, &out);
     if (out.owner.release) out.owner.release(out.owner.context);
     return status == LM_STATUS_OK ? 0 : 1;
 }
 int main(void) {
-    lm_host host = {.context = NULL, .host_line = line};
+    lm_host host = {.context = NULL, .console_line = console_line};
     lm_instance *first = NULL, *second = NULL, *third = NULL;
     lm_failure failure = {0};
     if (lm_create(&host, &first, &failure) != LM_STATUS_OK) return 70;

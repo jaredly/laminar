@@ -13,12 +13,6 @@
             "id": "local:go-http/go-native",
             "profile": "go-native",
             "abiVersion": 1,
-            "operations": {
-                "Log.line": "Line"
-            },
-            "exports": {
-                "platformHandle": "Handle"
-            },
             "product": "executable",
             "assembly": {
                 "module": "host/go"

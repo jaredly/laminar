@@ -363,14 +363,15 @@ describe.skipIf(!hasGo)('assembly cache through normal commands', () => {
         const json = JSON.parse(readFileSync(path, 'utf8'));
         const go = json.adapters.find((a: any) => a.profile === 'go-native');
         // Same host source and same checked operation; only the symbol the binding names changes.
-        go.operations['Console.line'] = 'Line2';
+        // An explicit table still binds the symbol (its one operation); the names are not derived.
+        go.operations = { 'Console.line': 'Line2' };
         writeFileSync(path, JSON.stringify(json));
         const host = join(w.root, 'pf/host/go/main.go');
         writeFileSync(
             host,
             readFileSync(host, 'utf8')
-                .replace(/LmLineOutcome/g, 'LmLine2Outcome')
-                .replace(/\) Line\(/, ') Line2('),
+                .replace(/LmConsoleLineOutcome/g, 'LmLine2Outcome')
+                .replace(/\) ConsoleLine\(/, ') Line2('),
         );
         const after = build(w, 'b');
         expect(after.assemblyFingerprint).not.toBe(before.assemblyFingerprint);

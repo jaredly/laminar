@@ -181,7 +181,6 @@ describe('requirement shapes: type requirements with derivations', () => {
                                 id: 'local:matrix/c-native',
                                 profile: 'c-native',
                                 abiVersion: 1,
-                                exports: { platformRun: 'platformRun' },
                             },
                         ],
                     }),

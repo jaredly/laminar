@@ -66,7 +66,6 @@ function project(
                         id: 'go',
                         profile: changes.profile ?? 'go-native',
                         abiVersion: 1,
-                        exports: { main: 'Main' },
                         runtimeServices: {
                             schemaVersion: 1,
                             operations: changes.services ?? services,

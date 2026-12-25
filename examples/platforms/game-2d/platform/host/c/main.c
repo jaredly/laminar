@@ -2,8 +2,8 @@
  *
  * The host owns one non-resizable window, a blend-enabled accelerated renderer, the event queue,
  * the frame clock and the application's State value. Each frame it clears the target to opaque
- * black, pumps SDL events into an Input record, calls `app_start` (frame 0, zeroed Input) or
- * `app_step` (later frames, previous State + Input), presents the frame, and stops after the
+ * black, pumps SDL events into an Input record, calls `platform_start` (frame 0, zeroed Input) or
+ * `platform_step` (later frames, previous State + Input), presents the frame, and stops after the
  * frame in which `done` is true or `quit` is set. Hosted Draw operations render immediately into
  * the current target, so call order is draw order.
  *
@@ -53,10 +53,10 @@
 typedef lm_t_05f1a770f2bf6b2a4e90b55c0894f72a74d37ea3e8e09f2f984dd326c3ba6cda lm_color;
 
 /* App-specific generated types are derived, never named by fingerprint hash. */
-typedef __typeof__(((lm_config_outcome *)0)->as.ok.value) lm_config;
-typedef __typeof__(((lm_start_args *)0)->a0) lm_input;
-typedef __typeof__(((lm_start_outcome *)0)->as.ok.value) lm_frame;
-typedef __typeof__(((lm_start_outcome *)0)->as.ok.value.FIELD_state) lm_state;
+typedef __typeof__(((lm_platform_config_outcome *)0)->as.ok.value) lm_platform_config;
+typedef __typeof__(((lm_platform_start_args *)0)->a0) lm_input;
+typedef __typeof__(((lm_platform_start_outcome *)0)->as.ok.value) lm_frame;
+typedef __typeof__(((lm_platform_start_outcome *)0)->as.ok.value.FIELD_state) lm_state;
 typedef __typeof__(((lm_input *)0)->FIELD_keysDown) lm_name_list;
 
 #define PI 3.14159265358979323846
@@ -230,7 +230,7 @@ static void render_thick_line(
     (void)SDL_RenderGeometry(renderer, NULL, vertices, 4, indices, 6);
 }
 
-static lm_status host_draw_clear(void *context, const lm_color *a0, lm_draw_clear_outcome *out) {
+static lm_status draw_clear(void *context, const lm_color *a0, lm_draw_clear_outcome *out) {
     host_state *host = context;
     DRAW_BEGIN(host, out);
     /* clear ignores alpha and clears to an opaque color */
@@ -244,7 +244,7 @@ static lm_status host_draw_clear(void *context, const lm_color *a0, lm_draw_clea
     DRAW_OK(out);
 }
 
-static lm_status host_draw_rect(
+static lm_status draw_rect(
     void *context,
     double a0,
     double a1,
@@ -283,7 +283,7 @@ static lm_status host_draw_rect(
     DRAW_OK(out);
 }
 
-static lm_status host_draw_circle(
+static lm_status draw_circle(
     void *context,
     double a0,
     double a1,
@@ -376,7 +376,7 @@ static lm_status host_draw_circle(
     DRAW_OK(out);
 }
 
-static lm_status host_draw_line(
+static lm_status draw_line(
     void *context,
     double a0,
     double a1,
@@ -732,7 +732,7 @@ static void render_text(
     }
 }
 
-static lm_status host_draw_text(
+static lm_status draw_text(
     void *context,
     double a0,
     double a1,
@@ -771,7 +771,7 @@ static lm_status host_draw_text(
     DRAW_OK(out);
 }
 
-static lm_status host_draw_triangle(
+static lm_status draw_triangle(
     void *context,
     double a0,
     double a1,
@@ -1343,9 +1343,9 @@ static void pump_events(
 /* ---- FPS debug overlay ------------------------------------------------------------------- */
 
 /* Enabled by LAMINAR_GAME2D_DEBUG (any non-empty value other than "0") in window mode only. It
- * records each presented frame's SDL performance-counter timestamp and the app_start/app_step
+ * records each presented frame's SDL performance-counter timestamp and the platform_start/platform_step
  * duration, summarizes the frames presented in the last second, and draws the summary top-left
- * after app_step and before present. Overlay drawing bypasses the hosted Draw path, so it never
+ * after platform_step and before present. Overlay drawing bypasses the hosted Draw path, so it never
  * reaches the headless draw log. */
 #define FPS_WINDOW_MS 1000.0
 #define FPS_SAMPLES 1024
@@ -1384,7 +1384,7 @@ static int fps_env_enabled(void) {
 }
 
 /* Draw the overlay onto the current target. Presented fps and frame-time statistics use the
- * presents inside the rolling window ending at `now`; the step time is the newest app_step. */
+ * presents inside the rolling window ending at `now`; the step time is the newest platform_step. */
 static void draw_fps_overlay(
     SDL_Renderer *renderer,
     fps_history *h,
@@ -1474,9 +1474,9 @@ int main(int argc, char **argv) {
     input_state input = {0};
     input_views active_views = {0};
     lm_input record = {0};
-    lm_step_args step_args = {0};
-    lm_step_outcome step_out = {0};
-    lm_config_outcome config_out = {0};
+    lm_platform_step_args step_args = {0};
+    lm_platform_step_outcome step_out = {0};
+    lm_platform_config_outcome config_out = {0};
     lm_instance *instance = NULL;
     lm_owner prev_owner = {0};
     lm_state state;
@@ -1520,12 +1520,12 @@ int main(int argc, char **argv) {
 
     lm_host host_table = {0};
     host_table.context = &host;
-    host_table.host_draw_clear = host_draw_clear;
-    host_table.host_draw_rect = host_draw_rect;
-    host_table.host_draw_circle = host_draw_circle;
-    host_table.host_draw_line = host_draw_line;
-    host_table.host_draw_triangle = host_draw_triangle;
-    host_table.host_draw_text = host_draw_text;
+    host_table.draw_clear = draw_clear;
+    host_table.draw_rect = draw_rect;
+    host_table.draw_circle = draw_circle;
+    host_table.draw_line = draw_line;
+    host_table.draw_triangle = draw_triangle;
+    host_table.draw_text = draw_text;
 
     lm_failure create_failure = {0};
     if (lm_create(&host_table, &instance, &create_failure) != LM_STATUS_OK) {
@@ -1535,14 +1535,14 @@ int main(int argc, char **argv) {
     }
 
     /* Window config is read once; copy the title into a NUL-terminated buffer. */
-    if (app_config(instance, &config_out) != LM_STATUS_OK) {
+    if (platform_config(instance, &config_out) != LM_STATUS_OK) {
         print_failure(&config_out.as.failure);
         release_owner(config_out.owner);
         exit_code = 70;
         goto cleanup;
     }
     {
-        lm_config config = config_out.as.ok.value;
+        lm_platform_config config = config_out.as.ok.value;
         config_width = config.FIELD_width;
         config_height = config.FIELD_height;
         fps = config.FIELD_fps;
@@ -1560,11 +1560,11 @@ int main(int argc, char **argv) {
 
     if (headless) {
         uint64_t frame_index = 1;
-        lm_start_args start_args = {0};
-        lm_start_outcome start_out = {0};
+        lm_platform_start_args start_args = {0};
+        lm_platform_start_outcome start_out = {0};
         log_clear(&host);
         host.frame_active = 1;
-        lm_status status = app_start(instance, &start_args, &start_out);
+        lm_status status = platform_start(instance, &start_args, &start_out);
         host.frame_active = 0;
         if (status != LM_STATUS_OK) {
             print_failure(&start_out.as.failure);
@@ -1611,10 +1611,10 @@ int main(int argc, char **argv) {
             step_args.a1 = record;
             memset(&step_out, 0, sizeof step_out);
             host.frame_active = 1;
-            status = app_step(instance, &step_args, &step_out);
+            status = platform_step(instance, &step_args, &step_out);
             host.frame_active = 0;
             input_views_free(&active_views);
-            /* The previous outcome owns the previous State; release it only after app_step. */
+            /* The previous outcome owns the previous State; release it only after platform_step. */
             release_owner(prev_owner);
             prev_owner = (lm_owner){0};
             if (status != LM_STATUS_OK) {
@@ -1693,11 +1693,11 @@ int main(int argc, char **argv) {
     {
         (void)SDL_SetRenderDrawColor(host.renderer, 0, 0, 0, 255);
         (void)SDL_RenderClear(host.renderer);
-        lm_start_args start_args = {0};
-        lm_start_outcome start_out = {0};
+        lm_platform_start_args start_args = {0};
+        lm_platform_start_outcome start_out = {0};
         host.frame_active = 1;
         Uint64 step_begin = SDL_GetPerformanceCounter();
-        lm_status status = app_start(instance, &start_args, &start_out);
+        lm_status status = platform_start(instance, &start_args, &start_out);
         Uint64 step_end = SDL_GetPerformanceCounter();
         host.frame_active = 0;
         if (status != LM_STATUS_OK) {
@@ -1766,12 +1766,12 @@ int main(int argc, char **argv) {
         memset(&step_out, 0, sizeof step_out);
         host.frame_active = 1;
         Uint64 step_begin = SDL_GetPerformanceCounter();
-        lm_status status = app_step(instance, &step_args, &step_out);
+        lm_status status = platform_step(instance, &step_args, &step_out);
         Uint64 step_end = SDL_GetPerformanceCounter();
         host.frame_active = 0;
         input_views_free(&active_views);
 
-        /* The previous outcome owns the previous State; release it only after app_step returns. */
+        /* The previous outcome owns the previous State; release it only after platform_step returns. */
         release_owner(prev_owner);
         prev_owner = (lm_owner){0};
 

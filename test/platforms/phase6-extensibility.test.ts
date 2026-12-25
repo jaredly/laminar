@@ -42,6 +42,7 @@ import {
     writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { foreignName } from '@/src/platform/foreign-names.ts';
 import { join } from 'node:path';
 import {
     buildArtifact,
@@ -55,6 +56,7 @@ import { BackendDiagnostic, tsTarget } from '@/src/backend/target.ts';
 import { CompileError } from '@/src/frontend.ts';
 import { backendAvailable } from '../backend/backends.ts';
 import { cNativeTarget, goNativeTarget } from '../boundary/helpers.ts';
+import { declaredOperations, openingSpelling } from './opening-spelling.ts';
 
 setDefaultTimeout(600_000);
 
@@ -66,6 +68,7 @@ const PHASE6_BASE = '22c11aab063f937eadcc5cf871c7bc056f988435';
 
 const repoRoot = realpathSync(join(import.meta.dir, '../..'));
 const walkthrough = join(repoRoot, 'examples/platforms/author-walkthrough');
+
 const roots: string[] = [];
 afterAll(() => {
     for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
@@ -274,28 +277,23 @@ describe('an extension step edits declarations, the manifest and adapters only',
             expect(after.adapters.map((x: any) => x.profile)).toEqual(
                 before.adapters.map((x: any) => x.profile),
             );
-            for (const [index, adapter] of after.adapters.entries()) {
-                const old = before.adapters[index];
-                const added = Object.keys(adapter.operations).filter(
-                    (key) => !(key in old.operations),
-                );
-                expect(added).toEqual([operation]);
-                for (const key of Object.keys(old.operations))
-                    expect(adapter.operations[key]).toBe(old.operations[key]);
-                // Nothing else about the adapter moves.
-                expect({ ...adapter, operations: 0 }).toEqual({ ...old, operations: 0 });
-            }
+            // The operation's name is derived from its declaration, so no adapter moves at all.
+            for (const [index, adapter] of after.adapters.entries())
+                expect(adapter).toEqual(before.adapters[index]);
+            expect(declaredOperations(join(walkthrough, from))).not.toContain(operation);
+            expect(declaredOperations(join(walkthrough, to))).toContain(operation);
         });
     }
 
-    it('binds every manifest operation to an exported ts-node host function', () => {
+    it('binds every declared operation to an exported ts-node host function', () => {
         // A missing ts-node symbol is not a build error (it is `f is not a function` at the first
         // call), whereas C and Go fail to compile; see the plan's finding F5.
         for (const step of ['step0', 'step1', 'step2', 'step3']) {
             const host = readFileSync(join(walkthrough, step, 'host/ts/host.ts'), 'utf8');
-            const adapter = manifest(step).adapters.find((a: any) => a.profile === 'ts-node');
-            for (const symbol of Object.values<string>(adapter.operations))
-                expect(host).toMatch(new RegExp(`export (function|const) ${symbol}\\b`));
+            for (const operation of declaredOperations(join(walkthrough, step)))
+                expect(host).toMatch(
+                    new RegExp(`export (function|const) ${foreignName(operation, 'ts-node')}\\b`),
+                );
         }
     });
 });
@@ -379,13 +377,12 @@ describe('step 3: a payload union', () => {
         for (const adapter of ['c/main.c', 'go/main.go', 'ts/host.ts'])
             expect(diff.changed).toContain(`host/${adapter}`);
         const [before, after] = [manifest('step2'), manifest('step3')];
-        for (const [index, adapter] of after.adapters.entries()) {
-            const old = before.adapters[index];
-            expect(
-                Object.keys(adapter.operations).filter((key) => !(key in old.operations)),
-            ).toEqual(['Env.lookup', 'Env.describe']);
-            expect({ ...adapter, operations: 0 }).toEqual({ ...old, operations: 0 });
-        }
+        for (const [index, adapter] of after.adapters.entries())
+            expect(adapter).toEqual(before.adapters[index]);
+        const added = declaredOperations(join(walkthrough, 'step3')).filter(
+            (operation) => !declaredOperations(join(walkthrough, 'step2')).includes(operation),
+        );
+        expect(added).toEqual(['Env.lookup', 'Env.describe']);
     });
 
     // Both cases, through real hosts: the host builds `Found("héllo ✓")` and `Missing()` with the
@@ -432,15 +429,6 @@ describe('step 3: a payload union', () => {
                     /\n}\n$/,
                     `\n    ${signature}\n}\n`,
                 ),
-            },
-            manifest: (json) => {
-                for (const adapter of json.adapters)
-                    adapter.operations['Env.probe'] =
-                        adapter.profile === 'c-native'
-                            ? 'host_env_probe'
-                            : adapter.profile === 'go-native'
-                              ? 'EnvProbe'
-                              : 'envProbe';
             },
         });
     const rejected: [string, string, string][] = [
@@ -546,9 +534,23 @@ function pristine(): string {
     return (pristineRoot = root);
 }
 
-/** `laminar <command>` from the pristine tree against an example application in this checkout. */
+/** A copy of the walkthrough as the opening commit reads it. */
+let openingRoot: string | undefined;
+function openingWalkthrough(): string {
+    if (openingRoot) return openingRoot;
+    const root = join(tmp('laminar-phase6-walkthrough-'), 'author-walkthrough');
+    cpSync(walkthrough, root, { recursive: true });
+    openingSpelling(root);
+    return (openingRoot = root);
+}
+
+/** `laminar <command>` from the pristine tree against an example application of this checkout. */
 function pristineLaminar(command: 'run' | 'check', app: string, target?: Target) {
-    const args = [join(pristine(), 'cli/laminar.ts'), command, join(walkthrough, 'apps', app)];
+    const args = [
+        join(pristine(), 'cli/laminar.ts'),
+        command,
+        join(openingWalkthrough(), 'apps', app),
+    ];
     if (target) args.push('--target', target);
     const result = spawnSync(process.execPath, args, {
         cwd: pristine(),
@@ -581,7 +583,7 @@ describe.skipIf(!baseAvailable)(
                 [
                     join(pristine(), 'cli/laminar.ts'),
                     'emit',
-                    join(walkthrough, 'apps/union-attempt.lm'),
+                    join(openingWalkthrough(), 'apps/union-attempt.lm'),
                     '--target',
                     'ts',
                     '-o',

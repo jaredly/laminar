@@ -114,7 +114,7 @@ describe('the keeper platform assembles for the reference interface', () => {
             it('declares the program instance and the operations the host implements', () => {
                 expect(bindings).toContain('export interface LmProgram extends LmProgramExports');
                 expect(bindings).toContain('export interface LmHostOperations {');
-                expect(bindings).toMatch(/note\(a0: Reading\): number;/);
+                expect(bindings).toMatch(/hostNote\(a0: Reading\): number;/);
                 expect(bindings).toMatch(/platformStep\(a0: State, a1: number\)/);
             });
 
@@ -254,7 +254,7 @@ describe('authored host entry code', () => {
             `import type { LmHostOperations } from '../../laminar_generated/bindings.js';
 export type Seen = { texts: string[]; tags: string[][] };
 export function createOperations(scale: number, seen: Seen): LmHostOperations {
-    return { note(reading) { return reading.items[0].text; } };
+    return { hostNote(reading) { return reading.items[0].text; } };
 }
 `,
         );

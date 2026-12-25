@@ -128,16 +128,14 @@ const runtimeServices = {
     },
 } as const;
 
-const wasmConsole = { 'Console.print': 'host_print', 'Console.write': 'host_write' };
-
 const adapters = {
-    'c-native': { symbol: 'app_run', assembly: { sources: ['host/c/main.c'] } },
-    'go-native': { symbol: 'Run', assembly: { module: 'host/go' } },
-    'ts-node': { symbol: 'run', assembly: { module: 'host/ts-node', entry: 'index.ts' } },
-    'ts-browser': { symbol: 'run', assembly: { module: 'host/ts-browser', entry: 'index.ts' } },
+    'c-native': { assembly: { sources: ['host/c/main.c'] } },
+    'go-native': { assembly: { module: 'host/go' } },
+    'ts-node': { assembly: { module: 'host/ts-node', entry: 'index.ts' } },
+    'ts-browser': { assembly: { module: 'host/ts-browser', entry: 'index.ts' } },
+    // The console is a hosted operation here, implemented by the host's own `operations.mjs`.
     'wasm-direct-node': {
-        symbol: 'run',
-        operations: wasmConsole,
+        hostsConsole: true,
         assembly: {
             module: 'host/wasm-direct-node',
             entry: 'index.mjs',
@@ -148,7 +146,7 @@ const adapters = {
     // synchronous stdout/stdin, which a page product does not have. Use an explicit platform.
 } satisfies Record<
     Exclude<BoundaryProfile, 'wasm-direct-browser'>,
-    { symbol: string; operations?: Record<string, string>; assembly: object }
+    { hostsConsole?: boolean; assembly: object }
 >;
 
 const source = (name: string, text: string): SourceUnit => {
@@ -189,8 +187,7 @@ ${entry}()
             id: `${defaultPlatformId}/${profile}`,
             profile: profile as BoundaryProfile,
             abiVersion: 1,
-            ...('operations' in adapter ? { operations: adapter.operations } : { runtimeServices }),
-            exports: { [entry]: adapter.symbol },
+            ...('hostsConsole' in adapter ? {} : { runtimeServices }),
             assembly: adapter.assembly,
         })),
     };

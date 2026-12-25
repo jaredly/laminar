@@ -110,14 +110,6 @@ impl Network {
 const platformModule =
     'platform "test:host"\nrequires {}\nexposes [Console, File, Random, Task, Channel, Clock, Network]';
 
-const networkSymbols = {
-    'Network.listen': 'Listen',
-    'Network.accept': 'Accept',
-    'Network.recv': 'Recv',
-    'Network.send': 'Send',
-    'Network.closeHandle': 'CloseHandle',
-};
-
 const platformConfig = () => ({
     schemaVersion: 1,
     id: 'test:host',
@@ -129,18 +121,6 @@ const platformConfig = () => ({
             id: 'test:host/go',
             profile: 'go-native',
             abiVersion: 1,
-            operations: {
-                'Console.print': 'Print',
-                'Console.write': 'Write',
-                'Console.getInput': 'GetInput',
-                'Console.waitKey': 'WaitKey',
-                'File.readBytes': 'ReadBytes',
-                'File.writeFile': 'WriteFile',
-                'File.writeBytes': 'WriteBytes',
-                'Random.below': 'Below',
-                ...networkSymbols,
-            },
-            exports: { __entry: 'Main' },
             runtimeServices: {
                 schemaVersion: 1,
                 operations: {

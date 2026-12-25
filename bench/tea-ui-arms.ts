@@ -34,6 +34,15 @@ export function extractTeaUi(commit: string, into: string): string {
     const teaUi = join(into, 'examples/platforms/tea-ui');
     // Any commit on the structural ABI predates read-only lenses, when `~A` was writable.
     respell(teaUi, fromOpeningSpelling);
+    // That manifest stated the symbols, which are now derived. They are the same names.
+    edit(join(teaUi, 'platform/platform.json'), (text) => {
+        const manifest = JSON.parse(text);
+        for (const adapter of manifest.adapters) {
+            delete adapter.operations;
+            delete adapter.exports;
+        }
+        return JSON.stringify(manifest, null, 4);
+    });
     return teaUi;
 }
 
@@ -100,8 +109,6 @@ ${needle}`,
     edit(join(platform, 'platform.json'), (text) => {
         const manifest = JSON.parse(text);
         manifest.entries.push(...EXTRA_ENTRIES);
-        for (const adapter of manifest.adapters)
-            for (const name of EXTRA_ENTRIES) adapter.exports[name] = name;
         return JSON.stringify(manifest, null, 4);
     });
 }

@@ -13,7 +13,7 @@ declare const process: {
 const { readFileSync, writeFileSync } = process.getBuiltinModule('node:fs');
 
 /** `Console.line :: (String) ={OutputError, !Stdout}> ()` */
-export function line(text: string): null {
+export function consoleLine(text: string): null {
     process.stdout.write(`${text}\n`);
     return null;
 }
@@ -26,7 +26,7 @@ const raise = (tag: string, text: string): never => {
  * `Fs.readFile :: (String) ={Error, !Read}> String`. `NotFound` carries the path; `Unreadable`
  * carries the reason (a directory, a permission failure or content that is not valid UTF-8).
  */
-export function readFile(path: string): string {
+export function fsReadFile(path: string): string {
     let bytes: Uint8Array;
     try {
         bytes = readFileSync(path);
@@ -43,7 +43,7 @@ export function readFile(path: string): string {
 }
 
 /** `Privileged.writeFile :: (String, String) ={Error, !Write}> ()`: bound, never exposed. */
-export function writeFile(path: string, text: string): null {
+export function privilegedWriteFile(path: string, text: string): null {
     try {
         writeFileSync(path, text);
     } catch (error) {

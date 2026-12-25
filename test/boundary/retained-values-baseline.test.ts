@@ -416,12 +416,6 @@ function emitResource(app: string, exports: readonly string[]): EmittedBoundary 
                         id: 'local:resources/ts-node',
                         profile: 'ts-node',
                         abiVersion: 2,
-                        operations: {
-                            'Canvas.create': 'create',
-                            'Canvas.read': 'read',
-                            'Canvas.release': 'release',
-                        },
-                        exports: Object.fromEntries(exports.map((name) => [name, name])),
                         assembly: {
                             module: 'host/ts',
                             entry: 'driver.ts',
@@ -451,9 +445,9 @@ function emitResource(app: string, exports: readonly string[]): EmittedBoundary 
 let resourceBoundary!: ValidatedBoundary;
 
 const RESOURCE_HOST = `export const stats = { reads: 0, releases: 0, handles: [] };
-export function create(n) { return 41n; }
-export function read(handle) { stats.reads += 1; stats.handles.push(handle); return Number(handle) + 1; }
-export function release(handle) { stats.releases += 1; }
+export function canvasCreate(n) { return 41n; }
+export function canvasRead(handle) { stats.reads += 1; stats.handles.push(handle); return Number(handle) + 1; }
+export function canvasRelease(handle) { stats.releases += 1; }
 `;
 
 describe('ABI 2 borrowed resource parameter on ts-node', () => {

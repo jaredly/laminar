@@ -13,13 +13,6 @@
             "id": "local:tea-ui/ts-browser",
             "profile": "ts-browser",
             "abiVersion": 3,
-            "operations": {},
-            "exports": {
-                "platformStart": "platformStart",
-                "platformStep": "platformStep",
-                "platformSave": "platformSave",
-                "platformLoad": "platformLoad"
-            },
             "product": "embedded",
             "assembly": {
                 "module": "host/ts-browser",
@@ -30,13 +23,6 @@
             "id": "local:tea-ui/ts-node",
             "profile": "ts-node",
             "abiVersion": 3,
-            "operations": {},
-            "exports": {
-                "platformStart": "platformStart",
-                "platformStep": "platformStep",
-                "platformSave": "platformSave",
-                "platformLoad": "platformLoad"
-            },
             "product": "embedded",
             "entryPolicy": "repeatable",
             "assembly": {

@@ -1,11 +1,11 @@
 /* Native image-draw host.
  *
- * argv[1..] is forwarded to `app_run_args` as one NUL-separated UTF-8 string; a NUL byte cannot
+ * argv[1..] is forwarded to `platform_run_args` as one NUL-separated UTF-8 string; a NUL byte cannot
  * occur inside a POSIX argument, so this loses nothing. The host owns every canvas allocation
- * behind a `uint64_t` handle, checks coordinates in `host_put_pixel`, and writes the raw RGBA
- * buffer during `host_present`. Release frees exactly once; `main` verifies that before exiting.
+ * behind a `uint64_t` handle, checks coordinates in `canvas_put_pixel`, and writes the raw RGBA
+ * buffer during `canvas_present`. Release frees exactly once; `main` verifies that before exiting.
  *
- * Output policy: `host_present` writes a deterministic PNG (8-bit RGBA, filter 0 rows,
+ * Output policy: `canvas_present` writes a deterministic PNG (8-bit RGBA, filter 0 rows,
  * uncompressed "stored" deflate blocks, so no compression library is needed) to
  * `LAMINAR_IMAGE_OUTPUT` when that variable is set; the Go host emits byte-identical files, so
  * conformance tests compare one hash. Without the variable the image goes to the terminal as
@@ -42,9 +42,9 @@ static lm_status fail(lm_failure *failure, const char *code, const char *message
     return LM_STATUS_FATAL;
 }
 
-static lm_status host_create(void *context, int64_t width, int64_t height, lm_create_outcome *out) {
+static lm_status canvas_create(void *context, int64_t width, int64_t height, lm_canvas_create_outcome *out) {
     lm_host_state *host = context;
-    *out = (lm_create_outcome){0};
+    *out = (lm_canvas_create_outcome){0};
     if (width <= 0 || height <= 0 || width > 4096 || height > 4096) {
         out->status = fail(&out->as.failure, "invalid-value", "canvas dimensions must be positive");
         return out->status;
@@ -70,10 +70,10 @@ static lm_status host_create(void *context, int64_t width, int64_t height, lm_cr
     return LM_STATUS_OK;
 }
 
-static lm_status host_put_pixel(void *context, uint64_t handle, int64_t x, int64_t y,
-                                const lm_rgb *rgb, lm_put_pixel_outcome *out) {
+static lm_status canvas_put_pixel(void *context, uint64_t handle, int64_t x, int64_t y,
+                                const lm_rgb *rgb, lm_canvas_put_pixel_outcome *out) {
     (void)context;
-    *out = (lm_put_pixel_outcome){0};
+    *out = (lm_canvas_put_pixel_outcome){0};
     lm_canvas *canvas = (lm_canvas *)(uintptr_t)handle;
     if (!canvas) {
         out->status = fail(&out->as.failure, "invalid-value", "unknown canvas handle");
@@ -95,9 +95,9 @@ static lm_status host_put_pixel(void *context, uint64_t handle, int64_t x, int64
     return LM_STATUS_OK;
 }
 
-static lm_status host_present(void *context, uint64_t handle, lm_present_outcome *out) {
+static lm_status canvas_present(void *context, uint64_t handle, lm_canvas_present_outcome *out) {
     (void)context;
-    *out = (lm_present_outcome){0};
+    *out = (lm_canvas_present_outcome){0};
     lm_canvas *canvas = (lm_canvas *)(uintptr_t)handle;
     if (!canvas) {
         out->status = fail(&out->as.failure, "invalid-value", "unknown canvas handle");
@@ -128,9 +128,9 @@ static lm_status host_present(void *context, uint64_t handle, lm_present_outcome
     return LM_STATUS_OK;
 }
 
-static lm_status host_release(void *context, uint64_t handle, lm_release_outcome *out) {
+static lm_status canvas_release(void *context, uint64_t handle, lm_canvas_release_outcome *out) {
     lm_host_state *host = context;
-    *out = (lm_release_outcome){0};
+    *out = (lm_canvas_release_outcome){0};
     lm_canvas *canvas = (lm_canvas *)(uintptr_t)handle;
     if (!canvas) {
         out->status = fail(&out->as.failure, "invalid-value", "unknown canvas handle");
@@ -144,9 +144,9 @@ static lm_status host_release(void *context, uint64_t handle, lm_release_outcome
     return LM_STATUS_OK;
 }
 
-static lm_status host_report(void *context, lm_view text, lm_report_outcome *out) {
+static lm_status driver_report(void *context, lm_view text, lm_driver_report_outcome *out) {
     (void)context;
-    *out = (lm_report_outcome){0};
+    *out = (lm_driver_report_outcome){0};
     if (text.length != 0 && fwrite(text.data, 1, (size_t)text.length, stderr) != text.length) {
         out->status = fail(&out->as.failure, "output", "failed to write diagnostics");
         return out->status;
@@ -185,21 +185,21 @@ int main(int argc, char **argv) {
     lm_host_state state = {0};
     lm_host host = {
         .context = &state,
-        .host_create = host_create,
-        .host_put_pixel = host_put_pixel,
-        .host_present = host_present,
-        .host_release = host_release,
-        .host_report = host_report,
+        .canvas_create = canvas_create,
+        .canvas_put_pixel = canvas_put_pixel,
+        .canvas_present = canvas_present,
+        .canvas_release = canvas_release,
+        .driver_report = driver_report,
     };
     lm_instance *instance = NULL;
     lm_failure failure = {0};
-    if (lm_create(&host, &instance, &failure) != LM_STATUS_OK) {
+    if (lm_canvas_create(&host, &instance, &failure) != LM_STATUS_OK) {
         free(joined);
         return 70;
     }
-    lm_run_args_args args = {.a0 = {(const uint8_t *)joined, (uint64_t)length}};
-    lm_run_args_outcome out = {0};
-    lm_status status = app_run_args(instance, &args, &out);
+    lm_platform_run_args_args args = {.a0 = {(const uint8_t *)joined, (uint64_t)length}};
+    lm_platform_run_args_outcome out = {0};
+    lm_status status = platform_run_args(instance, &args, &out);
     if (out.owner.release) out.owner.release(out.owner.context);
     if (lm_destroy(instance) != LM_STATUS_OK) {
         free(joined);

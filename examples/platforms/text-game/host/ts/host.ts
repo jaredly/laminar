@@ -21,7 +21,7 @@ const encoder = new TextEncoder();
 const clearScreen = encoder.encode('\x1b[H\x1b[2J');
 
 /** `Screen.show :: (String) ={!Output}> ()` */
-export function show(frame: string): null {
+export function screenShow(frame: string): null {
     const frameBytes = encoder.encode(frame);
     const output = new Uint8Array(clearScreen.length + frameBytes.length);
     output.set(clearScreen, 0);
@@ -50,7 +50,7 @@ const reader = (): TimedInput => (input ??= openTimedInput());
  * that window, in arrival order. End of input raises `Closed`. Read/open failures are fatal
  * host errors (exit 70).
  */
-export function wait(fps: number): string[] {
+export function inputWait(fps: number): string[] {
     const period = fps === 0 ? 0 : Math.max(1, Math.round(1000 / fps));
     let events: string[] | undefined;
     try {
@@ -67,7 +67,7 @@ export function wait(fps: number): string[] {
 let randomState = 0;
 
 /** `Random.below :: (Int) ={Error, !Draw}> Int`: xorshift32 (13, 17, 5). */
-export function below(bound: number): number {
+export function randomBelow(bound: number): number {
     if (!Number.isInteger(bound) || bound < 1 || bound >= 2 ** 32)
         throw new LaminarThrow({ tag: 'InvalidRandomBound', items: [bound] });
     if (randomState === 0) {

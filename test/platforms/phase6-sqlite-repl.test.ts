@@ -27,9 +27,11 @@ import {
     rmSync,
     symlinkSync,
     writeFileSync,
+    readdirSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { foreignName } from '@/src/platform/foreign-names.ts';
 import {
     buildArtifact,
     emitProject,
@@ -187,10 +189,7 @@ describe('the sqlite-repl platform: layout and contract', () => {
     });
 
     it('binds no operation that opens or closes a database', () => {
-        for (const adapter of manifest.adapters)
-            expect(
-                Object.keys(adapter.operations).filter((name) => /\.(open|close)$/.test(name)),
-            ).toEqual([]);
+        for (const adapter of manifest.adapters) expect(adapter).not.toHaveProperty('operations');
         expect(readFileSync(join(platformDir, 'Db.lm'), 'utf8')).not.toMatch(
             /hosted (open|close)\b/,
         );
@@ -203,16 +202,24 @@ describe('the sqlite-repl platform: layout and contract', () => {
         );
         const driver = readFileSync(join(platformDir, 'host/ts/driver.ts'), 'utf8');
         const c = readFileSync(join(platformDir, 'host/c/main.c'), 'utf8');
-        const [cAdapter, tsAdapter] = manifest.adapters;
-        const operations = Object.keys(cAdapter.operations);
-        expect(Object.keys(tsAdapter.operations)).toEqual(operations);
+        // The names come from the declarations: `Module.name` in each module file.
+        const operations = readdirSync(platformDir)
+            .filter((file) => file.endsWith('.lm'))
+            .flatMap((file) =>
+                [
+                    ...readFileSync(join(platformDir, file), 'utf8').matchAll(
+                        /^\s*hosted (\w+)\s*::/gm,
+                    ),
+                ].map((match) => `${file.slice(0, -3)}.${match[1]}`),
+            );
         expect(operations.length).toBe(23);
         for (const name of operations) {
-            expect(exported.has(tsAdapter.operations[name])).toBe(true);
-            expect(c).toContain(`.${cAdapter.operations[name]} = ${cAdapter.operations[name]}`);
+            expect(exported.has(foreignName(name, 'ts-node')!)).toBe(true);
+            const symbol = foreignName(name, 'c-native')!;
+            expect(c).toContain(`.${symbol} = ${symbol}`);
         }
         expect(driver).toContain('platformHandle(handle, request)');
-        expect(c).toContain('app_handle(r->instance');
+        expect(c).toContain('platform_handle(r->instance');
     });
 
     it('rejects --target go with the adapter list, before any toolchain probe', () => {
