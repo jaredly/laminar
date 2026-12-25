@@ -1,4 +1,4 @@
-// Laminar sources for the pointer-lens measurements of docs/plans/ts-pointer-lenses-plan.md.
+// Laminar sources for the pointer-lens measurements of docs/done/ts-pointer-lenses-plan.md.
 // Shared by test/ts/pointer-lenses.test.ts (small sizes, checked against the reference evaluator)
 // and test/ts/measure-pointer-lenses.ts (the plan's sizes, measured and not asserted).
 

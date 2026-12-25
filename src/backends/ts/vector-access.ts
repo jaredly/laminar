@@ -1,7 +1,7 @@
 /**
  * Proves, from the optimized IR alone, that a function is a read-only "vector field reader" whose
  * element storage is trusted. The result is a decision per reader-shaped definition, and lowering
- * turns each eligible reader into one checked read (see docs/plans/ts-pointer-lenses-plan.md,
+ * turns each eligible reader into one checked read (see docs/done/ts-pointer-lenses-plan.md,
  * phase 6, for the measurements that kept this and dropped the lens-passing proofs).
  *
  * Two shapes are recognized, both purely structurally:

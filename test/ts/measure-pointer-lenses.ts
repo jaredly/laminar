@@ -1,5 +1,5 @@
 /**
- * Phase 1 measurement helper for docs/plans/ts-pointer-lenses-plan.md. Explicitly invoked, never
+ * Phase 1 measurement helper for docs/done/ts-pointer-lenses-plan.md. Explicitly invoked, never
  * by `bun test`:
  *
  *     bun test/ts/measure-pointer-lenses.ts

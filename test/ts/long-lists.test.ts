@@ -1,4 +1,4 @@
-// Phase 5 of docs/plans/ts-pointer-lenses-plan.md: long lists are copied, swapped, frozen, disposed
+// Phase 5 of docs/done/ts-pointer-lenses-plan.md: long lists are copied, swapped, frozen, disposed
 // and returned without recursion once per cell.
 //
 // Three kinds of check. The runtime functions get 100,000-item lists directly. Compiled programs

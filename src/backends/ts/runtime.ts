@@ -247,7 +247,7 @@ const getPath = (value: unknown, path: Path): unknown => {
  * source, so no other pointer can be left aimed at an object that is replaced. One case is not
  * covered: a place lent as an argument, or assigned to, may have its root replaced by a later
  * argument or by the right side, as in `f(~p.a.b, { p := {...}; 3 })`. So a pointer is made where
- * it is used, not where its source is lent (see docs/plans/ts-pointer-lenses-plan.md, phase 3).
+ * it is used, not where its source is lent.
  */
 class Slot<R, W = R> implements Lens<R, W> {
     readonly object: Record<string | number, unknown>;

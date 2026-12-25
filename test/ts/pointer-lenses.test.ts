@@ -1,4 +1,4 @@
-// Tests for docs/plans/ts-pointer-lenses-plan.md. In the first group each program keeps a value, then writes
+// Tests for docs/done/ts-pointer-lenses-plan.md. In the first group each program keeps a value, then writes
 // through a `mut` lens to the storage that value was copied or shared from, and returns both.
 // A wrong alias would change the kept value, so these tests pass only while the compiled
 // TypeScript keeps the two apart. Every program runs through the reference evaluator and through

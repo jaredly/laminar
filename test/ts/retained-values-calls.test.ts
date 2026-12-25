@@ -646,7 +646,7 @@ for (const optimize of [true, false])
         });
     });
 
-// Decision 7 of docs/plans/ts-pointer-lenses-plan.md: a host may lend only what it owns. Debug builds
+// Decision 7 of docs/done/ts-pointer-lenses-plan.md: a host may lend only what it owns. Debug builds
 // freeze the shared values the program hands to a host, so a host that lends one, or writes to one,
 // fails at once. Ordinary builds freeze nothing.
 for (const optimize of [true, false]) {

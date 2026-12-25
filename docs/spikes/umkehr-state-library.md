@@ -178,6 +178,9 @@ subscription to. In order of effort:
    path it touches. I checked that an untouched field keeps its JavaScript identity. A host could
    therefore reuse the old view for state that is `===` to last time. This relies on the
    representation, so it needs to be made a promise first.
+   **Update, 2026-12-25:** this no longer works for state updated in place. Since
+   [lenses became pointers](../done/ts-pointer-lenses-plan.md), a write changes the object itself, so changed
+   state is still `===` to last time.
 3. **Named regions.** The application splits its view into regions and says which one each edit
    affects. This works on every backend, but adds work for the author.
 

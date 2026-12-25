@@ -1,6 +1,7 @@
 # Lenses as pointers on TypeScript
 
-Status: in progress. Written 2026-12-25 against `e9340574`. Phases 1 to 4 are complete, and phase 5 is partly complete.
+Status: complete, except for two limits left by phase 5. Written 2026-12-25 against `e9340574`. Very long list constants, and
+long lists in debug builds, are still slow or fail, for reasons outside this plan. See the result of phase 5.
 
 ## Goal
 
@@ -10,7 +11,7 @@ be rebuilt when a lens ends.
 
 Today a write through a path copies every object along it (`setPath` in `src/backends/ts/runtime.ts`), and a
 match through a lens copies the case's fields out and builds a new cell when the arm ends. This was chosen in
-the [TypeScript codegen plan](../done/ts-codegen-plan.md) ("writes through a projection rebuild the immutable
+the [TypeScript codegen plan](ts-codegen-plan.md) ("writes through a projection rebuild the immutable
 values along the path"). The same plan makes vectors mutate in place, because "ownership makes mutation safe".
 That argument holds for records, tuples and tagged values too.
 
@@ -443,7 +444,7 @@ Tests: `bun run typecheck` and `bun run format:check` pass. Ninety-two files wer
 All other files pass, with no new failures against the baseline.
 
 - `src/backends/ts/vector-access.ts` is about 1,100 lines, much of it proving that adapters can be skipped. Turn
-  off each part, measure with the benchmarks in the [vector plan](ts-benchmark-improvements-plan.md), and delete
+  off each part, measure with the benchmarks in the [vector plan](../plans/ts-benchmark-improvements-plan.md), and delete
   the parts that no longer help. The optimizer's `materialization` fact (`src/optimized-ir/provenance.ts`) has no
   user on TypeScript after phase 3.
 - Regenerate the snapshots and update the size checks in `test/ts/views.test.ts`.
@@ -463,8 +464,8 @@ Status: complete
   Checked against `src/backends/ts/runtime.ts`, `lower/hosted.ts`, `lower/exports.ts`, `boundary.ts` and the
   "Decision 7" tests in `test/ts/retained-values-calls.test.ts`. Other text outside `docs/done/` that mentions rebuilt
   paths or `WeakMap` is in dated research notes or plans, and was left as history. `docs/spikes/umkehr-state-library.md`
-  (2026-12-24) advises comparing identities to skip unchanged subtrees. That no longer works on TypeScript, since a
-  write keeps the root object, so it is reported here rather than edited.
+  (2026-12-24) advised comparing identities to skip unchanged subtrees. That no longer works for state updated in
+  place, since a write keeps the object, so a correction was added there.
 - **Note.** The declarative UI note's cost section was re-measured with rewritten programs, because the programs
   behind the earlier table were not kept. Old values are from `e9340574` and new ones from `199b57a`. The
   standalone programs, and the native binaries, were measured with the same harness on both trees. The

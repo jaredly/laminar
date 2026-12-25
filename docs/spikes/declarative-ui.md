@@ -14,7 +14,7 @@ type checks today, and a small version ran on the real `tea-ui` host.
 
 **Performance on TypeScript was the main obstacle.** Before pointer lenses, updating a 1,000-item list in place
 was about 30 times slower than rebuilding it on TypeScript, the backend a browser UI would use. On native it was
-about 8 times faster. [Making lenses pointers](../plans/ts-pointer-lenses-plan.md) removed that gap: an in-place
+about 8 times faster. [Making lenses pointers](../done/ts-pointer-lenses-plan.md) removed that gap: an in-place
 update now costs about the same as a rebuild. The rollback copy is now the most expensive part of an in-place
 update, on both backends (see [below](#what-in-place-updates-cost)).
 
@@ -188,7 +188,7 @@ One toggle in the middle of 1,000 items, optimized builds, on a 4-core Linux clo
 Bun 1.4.5 and clang 18.1.3. These are quick runs to find large differences, not benchmarks.
 
 Re-measured on 2026-12-25 with the compiler before pointer lenses (`e9340574`, "old") and after phase 6 of the
-[plan](../plans/ts-pointer-lenses-plan.md) (`199b57a`, "now"). The programs behind the earlier table were throwaway
+[plan](../done/ts-pointer-lenses-plan.md) (`199b57a`, "now"). The programs behind the earlier table were throwaway
 probes that were not kept, so every row here uses a rewritten program. The earlier figures are in
 `git show f8e0902:docs/spikes/declarative-ui.md`.
 
@@ -243,9 +243,9 @@ toggles the copy, puts it back whole, and counts it through a read-only lens.
 
 - **Native: in place is still much cheaper than rebuilding.** An update took 2.7 µs in place, against 20 µs rebuilt.
   A borrowed view of the in-place list took 4.5 µs, against 39 to 50 µs for a rebuilt list with a shared view.
-- **The rollback copy is now the most expensive part of an in-place update, on both backends.** On native it takes
-  36 µs per step. That is most of the 39 to 50 µs a rebuild with a shared view costs, so most of the gain over
-  rebuilding is lost. On TypeScript it takes about 0.5 ms per step: about five times the shared rebuild (0.105 ms)
+- **The rollback copy is now the most expensive part of an in-place update, on both backends.** On native a step
+  with the copy takes 36 µs, close to the 39 to 50 µs of a rebuild with a shared view, so most of the gain over
+  rebuilding is lost. On TypeScript a step with the copy takes 0.53 ms: about five times the shared rebuild (0.105 ms)
   and four times the in-place borrowed view (0.130 ms). The platform rows agree: 0.67 ms with the copy and 0.18 ms
   without. The cause was not profiled.
 - **On TypeScript an in-place update no longer costs more than a rebuild.** It took 2.23 ms before pointer lenses
@@ -265,8 +265,8 @@ application that wants messages can still have them, with handlers of the form
 `fn (mut ~m) { update(~m, Msg.Add) }`. The reverse is not possible. Tooling can log the action and
 payload, though that is less readable than a message.
 
-**Can a handler reject?** I suggest not at first (`={![]}>`, as above), which removes the rollback copy. That copy
-cost about 0.5 ms per step on TypeScript in the measurements above, against 0.13 ms for the in-place update.
+**Can a handler reject?** I suggest not at first (`={![]}>`, as above), which removes the rollback copy. With that
+copy a step took 0.53 ms on TypeScript in the measurements above, against 0.13 ms without it.
 Validation errors can live in the model.
 
 **Limits to design around**
@@ -279,7 +279,7 @@ Validation errors can live in the model.
 
 ## Suggested next steps
 
-1. ~~Make lenses pointers on TypeScript.~~ [Done](../plans/ts-pointer-lenses-plan.md). It helps any program that
+1. ~~Make lenses pointers on TypeScript.~~ [Done](../done/ts-pointer-lenses-plan.md). It helps any program that
    uses lenses, UI or not.
 2. **Add list helpers** (simple): `map`, `filter`, `append`, and an "update the matching item" that lends a lens.
 3. ~~Let functions cross the TypeScript boundary.~~ [Done](../done/ts-boundary-functions-plan.md).
