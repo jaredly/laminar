@@ -15,27 +15,37 @@ export class Char {
 /** Mutable, owned storage; only dup/array create independent element copies. */
 export class Vector<T> {
     readonly items: (T | Empty)[];
-    private readonly holes = new Set<number>();
+    /** How many elements are empty themselves. A hole inside an element is not counted here. */
+    private holes = 0;
+    /** An element has parts, which a pointer can empty without telling this vector. */
+    private parts = false;
     constructor(items: T[] = []) {
         this.items = items;
-        items.forEach((value, index) => {
-            if (!full(value)) this.holes.add(index);
-        });
+        for (const value of items) this.note(value);
     }
+    /** Whether no element is empty. Elements with parts have to be looked into as well: see `inner`. */
     get complete(): boolean {
-        return this.holes.size === 0;
+        return this.holes === 0;
+    }
+    /** The elements that can be incomplete themselves; none for a vector that only held scalars. */
+    get inner(): readonly unknown[] {
+        return this.parts ? this.items : [];
     }
     append(value: T): void {
-        if (!full(value)) this.holes.add(this.items.length);
+        // The array is written first: a frozen vector (debug, shared to a host) then fails with nothing changed.
         this.items.push(value);
+        this.note(value);
     }
     put(index: number, value: T | Empty): T | Empty {
         const old = this.items[index]!;
-        // Remember completeness at insertion: a nested vector can mutate in place.
-        if (full(value)) this.holes.delete(index);
-        else this.holes.add(index);
         this.items[index] = value;
+        if (old === EMPTY) this.holes--;
+        this.note(value);
         return old;
+    }
+    private note(value: T | Empty): void {
+        if (value === EMPTY) this.holes++;
+        else if (value !== null && typeof value === 'object' && !this.parts) this.parts = true;
     }
 }
 
@@ -125,6 +135,8 @@ const isRun = (value: unknown): value is Run<unknown> =>
 /** Storage is erased inside this facade; read and write endpoints are independent.
  * A suspending lens can finish lazily, because restoration may run generated cleanup. */
 export interface Lens<R, W = R> {
+    /** The lenses that an aggregate lens is made of. Such a lens has no object to point into. */
+    readonly parts?: readonly Lens<unknown, never>[] | undefined;
     peek(): R | Empty;
     replace(value: W | Empty): R | Empty;
     finish(): void | Run<void>;
@@ -150,11 +162,74 @@ const full = (initial: unknown): boolean => {
         if (value === EMPTY) return false;
         if (value instanceof Vector) {
             if (!value.complete) return false;
+            // An element's own parts are read, not remembered: a pointer writes them in place.
+            for (const item of value.inner) pending.push(item);
             continue;
         }
-        if (value !== null && typeof value === 'object') pending.push(...Object.values(value));
+        if (value !== null && typeof value === 'object')
+            for (const item of Object.values(value)) pending.push(item);
     }
     return true;
+};
+
+/**
+ * A tagged value whose last item is the rest of a list: `{tag, items: [head, tail]}`, or any
+ * other value with a non-empty `items` array. Its tail is walked as a loop, not as recursion.
+ */
+type Spine = { items: unknown[] } & object;
+const isSpine = (value: unknown): value is Spine =>
+    value !== null &&
+    typeof value === 'object' &&
+    !Array.isArray(value) &&
+    !(value instanceof Vector) &&
+    !(value instanceof Channel) &&
+    !(value instanceof Char) &&
+    Object.hasOwn(value, 'items') &&
+    Array.isArray((value as Spine).items) &&
+    (value as Spine).items.length > 0;
+
+/**
+ * Rebuild a chain of spines (a long list) without recursing once per link. The result is what
+ * `Object.fromEntries` over the entries would give, with `leaf` applied to every other value, in
+ * the order a recursive walk would visit them: the entries before `items` of each link, the
+ * tail's subtree, then the entries after `items` of each link, innermost first.
+ */
+const rebuildSpine = (first: Spine, leaf: (value: unknown) => unknown): object => {
+    type Link = {
+        source: Record<string, unknown>;
+        target: Record<string, unknown>;
+        items: unknown[];
+        after: string[];
+    };
+    const links: Link[] = [];
+    let current: unknown = first;
+    while (isSpine(current)) {
+        const source = current as Record<string, unknown>;
+        const sourceItems = source.items as unknown[];
+        const target: Record<string, unknown> = {};
+        const items: unknown[] = [];
+        const after: string[] = [];
+        let seenItems = false;
+        for (const key of Object.keys(source)) {
+            if (seenItems) after.push(key);
+            else if (key === 'items') {
+                seenItems = true;
+                // Every item but the last is a leaf; the last is the tail, filled in below.
+                for (let k = 0; k < sourceItems.length - 1; k++) items.push(leaf(sourceItems[k]));
+                target[key] = items;
+            } else target[key] = leaf(source[key]);
+        }
+        links.push({ source, target, items, after });
+        current = sourceItems[sourceItems.length - 1];
+    }
+    let result: unknown = leaf(current);
+    for (let k = links.length - 1; k >= 0; k--) {
+        const link = links[k]!;
+        link.items.push(result);
+        for (const key of link.after) link.target[key] = leaf(link.source[key]);
+        result = link.target;
+    }
+    return result as object;
 };
 
 /** Static lowering resolves wrappers to ordinary `items`/index paths before calling this. */
@@ -166,14 +241,96 @@ const getPath = (value: unknown, path: Path): unknown => {
     }
     return value;
 };
-const setPath = (value: unknown, path: Path, replacement: unknown): unknown => {
-    if (path.length === 0) return replacement;
-    const [head, ...tail] = path;
-    const child = getPath(value, [head]);
-    const result = Array.isArray(value) ? [...value] : { ...(value as object) };
-    (result as Record<string | number, unknown>)[head] = setPath(child, tail, replacement);
-    return result;
+/**
+ * A lens is a pointer: an object, and the key in it that the lens is of. Nothing is copied to make
+ * one or put back when it ends. While a writable lens is live, the checker lets nothing else use its
+ * source, so no other pointer can be left aimed at an object that is replaced. One case is not
+ * covered: a place lent as an argument, or assigned to, may have its root replaced by a later
+ * argument or by the right side, as in `f(~p.a.b, { p := {...}; 3 })`. So a pointer is made where
+ * it is used, not where its source is lent.
+ */
+class Slot<R, W = R> implements Lens<R, W> {
+    readonly object: Record<string | number, unknown>;
+    readonly key: string | number;
+    constructor(object: object, key: string | number) {
+        this.object = object as Record<string | number, unknown>;
+        this.key = key;
+    }
+    peek(): R | Empty {
+        return this.object[this.key] as R | Empty;
+    }
+    replace(value: W | Empty): R | Empty {
+        const old = this.object[this.key];
+        this.object[this.key] = value;
+        return old as R | Empty;
+    }
+    finish(): void {}
+}
+/** A lens without its finish. It is never made of another one, so passing a lens on is not a chain. */
+class Lent<R, W = R> implements Lens<R, W> {
+    readonly lens: Lens<R, W>;
+    readonly parts: Lens<R, W>['parts'];
+    constructor(lens: Lens<R, W>) {
+        this.lens = lens;
+        this.parts = lens.parts;
+    }
+    peek(): R | Empty {
+        return this.lens.peek();
+    }
+    replace(value: W | Empty): R | Empty {
+        return this.lens.replace(value);
+    }
+    finish(): void {}
+}
+/**
+ * The items of an aggregate lens, for a match to point into. There is no array that holds them, so
+ * each index reads and writes the lens it stands for. Only a match sees one: `copy` makes a plain
+ * array of it, and what is moved out of an aggregate comes from its lens.
+ */
+class PartItems extends Array<unknown> {
+    declare readonly lenses: readonly Lens<unknown, never>[];
+    /** `map` and the like make ordinary arrays. */
+    static override get [Symbol.species]() {
+        return Array;
+    }
+    constructor(lenses: readonly Lens<unknown, never>[]) {
+        super();
+        Object.defineProperty(this, 'lenses', { value: lenses });
+        lenses.forEach((lens, index) =>
+            Object.defineProperty(this, index, {
+                enumerable: true,
+                get: () => targetOf(lens),
+                set: (value) => lens.replace(value as never),
+            }),
+        );
+    }
+}
+/**
+ * What a lens is of, to point into: the object itself, or for a lens made of others a stand-in for
+ * it. `peek` builds an aggregate's value anew, and a write into that would be lost.
+ */
+const targetOf = (lens: Lens<unknown, never>): unknown => {
+    const value = lens.peek();
+    if (!lens.parts?.length) return value;
+    const items = new PartItems(lens.parts);
+    return Array.isArray(value) ? items : { ...(value as Tagged), items };
 };
+/** The pointer to a vector's element, which writes through `put` so that empty elements are counted. */
+class ElementSlot<T> implements Lens<T> {
+    readonly vector: Vector<T>;
+    readonly index: number;
+    constructor(vector: Vector<T>, index: number) {
+        this.vector = vector;
+        this.index = index;
+    }
+    peek(): T | Empty {
+        return this.vector.items[this.index]!;
+    }
+    replace(value: T | Empty): T | Empty {
+        return this.vector.put(this.index, value);
+    }
+    finish(): void {}
+}
 
 export type TsHost = {
     stdout?: (text: string) => void;
@@ -218,6 +375,7 @@ export function createRuntime(options: RuntimeOptions = {}) {
         // A channel handle is shared, like a host resource, never duplicated.
         if (value instanceof Channel) return value as T;
         if (value instanceof Char) return value;
+        if (isSpine(value)) return rebuildSpine(value, copy) as T;
         if (Array.isArray(value)) return value.map(copy) as T;
         if (value && typeof value === 'object')
             return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, copy(v)])) as T;
@@ -225,20 +383,32 @@ export function createRuntime(options: RuntimeOptions = {}) {
     };
     const dispose = (value: unknown): void => {
         if (!debug) return;
-        if (typeof value === 'function') {
-            const state = closures.get(value);
-            if (!state) return;
-            // A shared closure has no affinity: dropping one holder observes nothing.
-            if (!state.shared) {
-                if (debug && state.used) trap('affine-twice');
-                if (debug && state.linear) trap('owned-lens-leak');
-                state.used = true;
-            }
-            state.captures.forEach(dispose);
-            disposed++;
-            if (debug) options.onDisposeClosure?.();
-        } else if (value && typeof value === 'object' && !(value instanceof Char))
-            Object.values(value).forEach(dispose);
+        // Pending steps, last in first out. Children are pushed in reverse so they run in order,
+        // and a closure's count is pushed before its captures so it runs after them.
+        const work: (() => void)[] = [];
+        const children = (items: readonly unknown[]): void => {
+            for (let k = items.length - 1; k >= 0; k--) work.push(() => visit(items[k]));
+        };
+        const visit = (value: unknown): void => {
+            if (typeof value === 'function') {
+                const state = closures.get(value);
+                if (!state) return;
+                // A shared closure has no affinity: dropping one holder observes nothing.
+                if (!state.shared) {
+                    if (debug && state.used) trap('affine-twice');
+                    if (debug && state.linear) trap('owned-lens-leak');
+                    state.used = true;
+                }
+                work.push(() => {
+                    disposed++;
+                    if (debug) options.onDisposeClosure?.();
+                });
+                children(state.captures);
+            } else if (value && typeof value === 'object' && !(value instanceof Char))
+                children(Object.values(value));
+        };
+        work.push(() => visit(value));
+        while (work.length) work.pop()!();
     };
     // Factory parameters snapshot moved capture values. Copies rebuild fresh affine state.
     const closure = <C extends readonly unknown[], A extends unknown[], R>(
@@ -327,47 +497,42 @@ export function createRuntime(options: RuntimeOptions = {}) {
         },
         finish() {},
     });
-    const cell = <R, W = R>(initial: R | Empty): Lens<R, W> => {
-        let value: unknown = initial;
-        return ref<R, W>(
-            () => value as R | Empty,
-            (next) => {
-                value = next;
-            },
-        );
+    /** Storage of its own, for a value that no place of the program holds. */
+    const cell = <R, W = R>(initial: R | Empty): Lens<R, W> => new Slot<R, W>([initial], 0);
+    /** A pointer to the part `key` of `value`, which a path has already been walked to. */
+    const slot = <R, W = R>(value: unknown, key: string | number): Lens<R, W> =>
+        value === null || typeof value !== 'object' || !Object.hasOwn(value, key)
+            ? trap('projection', 'Projection into missing storage')
+            : value instanceof PartItems
+              ? (lent(value.lenses[key as number]!) as unknown as Lens<R, W>)
+              : new Slot<R, W>(value, key);
+    /** A pointer to the part at `path` of what `lens` is of. An aggregate has it in one of its lenses. */
+    const part = <R, W = R>(lens: Lens<unknown, never>, path: Path): Lens<R, W> => {
+        let within = lens;
+        let at = 0;
+        while (within.parts && at < path.length) {
+            // A constructor's lenses are its `items`; a tuple's are its own.
+            if (typeof path[at] === 'string') at++;
+            within = within.parts[path[at++] as number]!;
+        }
+        // The aggregate ends its lenses.
+        if (at === path.length) return lent(within) as unknown as Lens<R, W>;
+        let value: unknown = within.peek();
+        for (; at < path.length - 1; at++) value = getPath(value, [path[at]!]);
+        return slot<R, W>(value, path[at]!);
     };
-    const project = <R, W = R>(base: Lens<unknown, never>, path: Path): Lens<R, W> => ({
-        peek: () => getPath(base.peek(), path) as R | Empty,
-        replace(value) {
-            // Re-read the parent: other projections may already have rebuilt it.
-            const previous = base.peek();
-            const old = getPath(previous, path);
-            base.replace(setPath(previous, path, value) as never);
-            return old as R | Empty;
-        },
-        finish: () => base.finish(),
-    });
-    // Reborrowing drops restoration ownership and flattens reference-only paths.
-    const references = new WeakMap<object, { base: Lens<unknown, never>; path: Path }>();
-    const borrow = <R, W>(source: Lens<unknown, never>, path: Path): Lens<R, W> => {
-        const previous = references.get(source);
-        const base = previous?.base ?? source;
-        const steps = [...(previous?.path ?? []), ...path];
-        const result = project<R, W>(
-            ref(
-                () => base.peek(),
-                (v) => {
-                    base.replace(v as never);
-                },
-            ),
-            steps,
-        );
-        references.set(result, { base, path: steps });
-        return result;
-    };
+    /**
+     * A lens that someone else ends, for a holder that ends what it is given. Lowering makes one only
+     * where a lens is passed on to such a holder; every other reborrow is the lens itself.
+     */
+    const lent = <R, W>(lens: Lens<R, W>): Lens<R, W> =>
+        lens instanceof Slot || lens instanceof ElementSlot || lens instanceof Lent
+            ? lens
+            : new Lent(lens);
     const scoped = <R, W>(inner: Lens<R, W>, close: () => void | Run<void>): Lens<R, W> => {
         let finished = false;
         return {
+            parts: inner.parts,
             peek: () => inner.peek(),
             replace: (value) => inner.replace(value),
             finish() {
@@ -390,6 +555,7 @@ export function createRuntime(options: RuntimeOptions = {}) {
         tag?: string,
         reporting?: { opaque: string },
     ): Lens<unknown, unknown> => ({
+        parts: items,
         peek: () =>
             tag === undefined
                 ? items.length
@@ -469,6 +635,7 @@ export function createRuntime(options: RuntimeOptions = {}) {
         if (value === EMPTY) return null;
         if (value instanceof Vector) return value;
         if (value instanceof Char) return value;
+        if (isSpine(value)) return rebuildSpine(value, logical);
         if (Array.isArray(value)) return value.map(logical);
         if (value !== null && typeof value === 'object')
             return Object.fromEntries(
@@ -476,6 +643,10 @@ export function createRuntime(options: RuntimeOptions = {}) {
             );
         return value;
     };
+    /** A swap through a lens that has nothing to finish. */
+    const exchange = <R, W>(lens: Lens<R, W>, value: W): R | null =>
+        logical(lens.replace(value)) as R | null;
+    /** A swap through a lens that ends with it. */
     const swap = <R, W>(lens: Lens<R, W>, value: W): R | null => {
         const old = lens.replace(value);
         lens.finish();
@@ -556,38 +727,17 @@ export function createRuntime(options: RuntimeOptions = {}) {
         return Number(value);
     };
     // A missing parent traps before any index validation or element access. Shared by the
-    // element lens and the immediate checked read so both report the same empty-place trap.
+    // element lens and the checked read through it so both report the same empty-place trap.
     const parentVector = <T>(parent: Lens<Vector<T>>): Vector<T> => {
         const v = parent.peek();
         if (v === EMPTY) return trap('empty-place');
         return v;
     };
     const element = <T>(at: number | bigint, parent: Lens<Vector<T>>, exact: boolean): Lens<T> => {
-        const current = (): Vector<T> => parentVector(parent);
-        const k = index(at, current(), exact);
-        // Never retain an array snapshot: sibling writes and parent replacements stay visible.
-        return {
-            peek: () => current().items[k]!,
-            replace(value) {
-                const v = current();
-                const old = v.put(k, value);
-                // Refresh containing vectors even when this vector keeps its identity.
-                parent.replace(v);
-                return old;
-            },
-            finish() {},
-        };
+        const vector = parentVector(parent);
+        return new ElementSlot(vector, index(at, vector, exact));
     };
     const read = <R, W>(lens: Lens<R, W>): R => checkFull(lens.peek());
-    /** Read one element directly: peek the parent once and validate the original index. */
-    const readElement = <T extends readonly unknown[]>(
-        at: number | bigint,
-        parent: Lens<Vector<T>>,
-        exact: boolean,
-    ): T => {
-        const value = parentVector(parent);
-        return value.items[index(at, value, exact)]! as T;
-    };
     const slice = <T>(
         start: number | bigint,
         end: number | bigint,
@@ -610,7 +760,6 @@ export function createRuntime(options: RuntimeOptions = {}) {
                 trap('slice-integrity', 'A slice view was replaced or resized');
             const target = read(parent);
             for (let k = 0; k < current.items.length; k++) target.put(first + k, current.items[k]!);
-            parent.replace(target);
         });
     };
     const hostCall = <T>(operation: string, resource: string, callback: () => T): T => {
@@ -854,9 +1003,10 @@ export function createRuntime(options: RuntimeOptions = {}) {
 
     let rng = 0;
     return {
-        // Shared immutable path operations also serve compiler-local symbolic views.
         getPath,
-        setPath,
+        slot,
+        part,
+        lent,
         need: <T>(name: string, shared = false): T => {
             if (!needs.has(name)) return trap('missing-dependency', name);
             const value = needs.get(name);
@@ -883,6 +1033,7 @@ export function createRuntime(options: RuntimeOptions = {}) {
         call,
         endLens,
         endOwned,
+        exchange,
         swapAsync,
         chanNew,
         chanSend,
@@ -893,7 +1044,6 @@ export function createRuntime(options: RuntimeOptions = {}) {
         runProgram,
         scheduleProgram,
         element,
-        readElement,
         slice,
         array: <T>(length: number | bigint, value: T): Vector<T> => {
             if (length < 0) {
@@ -984,9 +1134,7 @@ export function createRuntime(options: RuntimeOptions = {}) {
         disposalCount: () => disposed,
         print: (text: string) => write(text + '\n', 'print'),
         ref,
-        borrow,
         cell,
-        project,
         scoped,
         tupleLens,
         constructorLens,
@@ -996,6 +1144,8 @@ export function createRuntime(options: RuntimeOptions = {}) {
         scalarRead: <T>(value: unknown, path: Path = []): T =>
             checkFull(getPath(value, path) as T | Empty),
         read: <R, W>(lens: Lens<R, W>): R => checkFull(lens.peek()),
+        /** What a lens is of, for a match to point into. */
+        target: <R, W>(lens: Lens<R, W>): R => checkFull(targetOf(lens)) as R,
         restored: (value: unknown): void => {
             checkFull(value, 'restored-empty');
         },
@@ -1004,8 +1154,45 @@ export function createRuntime(options: RuntimeOptions = {}) {
     };
 }
 
+/** A cons cell that is not a reported marker: its tail is walked in a loop by `resultProtocol`. */
+const isListCell = (value: unknown): value is { items: [unknown, unknown] } =>
+    value !== null &&
+    typeof value === 'object' &&
+    'tag' in value &&
+    value.tag === 'cons' &&
+    'items' in value &&
+    Array.isArray(value.items) &&
+    value.items.length === 2 &&
+    !reportedMarker(value);
+
 /** Test interface, not the public ABI. Records report fields in name order. */
 export function resultProtocol(value: unknown): unknown {
+    // A list is walked along its tail, so a long list does not recurse once per cell.
+    const cells: { items: [unknown, unknown] }[] = [];
+    let rest = value;
+    while (isListCell(rest)) {
+        cells.push(rest);
+        rest = rest.items[1];
+    }
+    const base = resultOf(rest);
+    if (Array.isArray(base)) {
+        // Each cell with a list tail is [head, ...tail].
+        const out: unknown[] = cells.map((cell) => resultProtocol(cell.items[0]));
+        for (const item of base) out.push(item);
+        return out;
+    }
+    // A tail that is not a list keeps each cell in its tagged form.
+    let result = base;
+    for (let k = cells.length - 1; k >= 0; k--)
+        result = {
+            tag: reportingName('cons'),
+            items: [resultProtocol(cells[k]!.items[0]), result],
+        };
+    return result;
+}
+
+/** `resultProtocol` for a value that is not a list cell. */
+function resultOf(value: unknown): unknown {
     const marker = reportedMarker(value);
     if (marker) return marker;
     if (value instanceof Vector) return value.items.map(resultProtocol);
@@ -1022,10 +1209,6 @@ export function resultProtocol(value: unknown): unknown {
     if (value && typeof value === 'object') {
         if ('tag' in value && 'items' in value && Array.isArray(value.items)) {
             if (value.tag === 'nil') return [];
-            if (value.tag === 'cons' && value.items.length === 2) {
-                const tail = resultProtocol(value.items[1]);
-                if (Array.isArray(tail)) return [resultProtocol(value.items[0]), ...tail];
-            }
             return {
                 tag: reportingName(String(value.tag)),
                 items: value.items.map(resultProtocol),

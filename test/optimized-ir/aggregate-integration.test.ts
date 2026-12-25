@@ -91,7 +91,8 @@ test('final live output meets individual size ceilings and retains proof-linked 
                 expect(fn.bytes).toBeLessThan(
                     before.functions.find((f: { name: string }) => f.name === fn.name).bytes,
                 );
-            expect(current.observations.pendingEntries).toBe(name === 'bump' ? 1 : 2);
+            // An arm that points into what it matched leaves nothing to do after a tail call.
+            expect(current.observations.pendingEntries).toBe(0);
         } else {
             expect(
                 factsOf(prepared).instructions.some((f) => f.instruction.op === 'copy-read'),

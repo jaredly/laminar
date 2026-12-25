@@ -51,7 +51,7 @@ export function test(m: TsModule, p: IRPattern, e: string): string {
                 : fail(`Unsupported case`);
 }
 
-/** The forward tree of a borrowed focus view: what an arm sees of the matched value `e`. */
+/** The forward tree of a rebuilt focus view: what an arm sees of the matched value `e`. */
 export function view(p: IRPattern, e: string): string {
     if (p.kind === 'bind' || p.kind === 'drop' || p.kind === 'others') return e;
     if (p.kind === 'literal') return 'null';
@@ -66,7 +66,7 @@ export function view(p: IRPattern, e: string): string {
           : 'null';
 }
 
-/** The backward tree of a borrowed focus view: the matched value rebuilt from what an arm left. */
+/** The backward tree of a rebuilt focus view: the matched value rebuilt from what an arm left. */
 export function rebuild(m: TsModule, p: IRPattern, e: string): string {
     if (p.kind === 'bind' || p.kind === 'drop' || p.kind === 'others') return e;
     if (p.kind === 'literal') return m.literal(p.value);

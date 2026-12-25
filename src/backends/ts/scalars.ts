@@ -135,8 +135,7 @@ export function scalarLowering(
                 if (ot?.tag !== 'con') return fail('Word type');
                 e = `wordBits(${q(n)},${a},${t.args.length > 1 ? b : '0'},${ot.name === 'U8' ? 8 : ot.name === 'U32' ? 32 : 64})`;
             }
-        } else if (n === 'fst' || n === 'snd')
-            e = `rt.project(rt.ref(()=>${a}.peek(),v=>{${a}.replace(v)}),[${n === 'fst' ? 0 : 1}])`;
+        } else if (n === 'fst' || n === 'snd') e = `rt.part(${a},[${n === 'fst' ? 0 : 1}])`;
         else if (n === 'charList') e = `stringChars(${a})`;
         else if (n === 'print') e = `(rt.print(${a}),null)`;
         else if (n === '[::]') e = 'new Vector([])';

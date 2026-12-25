@@ -6,6 +6,7 @@ import {
     type SlotRef,
     type UnwindStep,
 } from '@/src/typed-ir/typed-ir.ts';
+import type { SymbolicView } from '../views.ts';
 import type { FunctionState } from './function.ts';
 import { fail, type TsModule } from './module.ts';
 
@@ -51,40 +52,112 @@ export function storedLens(f: FunctionState, place: string): string {
         : `(${f.m.cast(f.name(place), 'Lens<unknown,unknown>')})`;
 }
 
-/** A lens on a slot, which reads a `t` and is written with a `w`. */
+/**
+ * A lens on a slot, which reads a `t` and is written with a `w`. The path is walked where this is
+ * evaluated, so that has to be where the lens is used: see `waiting` in `BlockState`.
+ *
+ * A lens that a place holds is passed on as it is. A whole local has no object to point into, so its
+ * lens is a pair of functions over the variable.
+ */
 export function slot(f: FunctionState, s: SlotRef, t: SemanticType, w: SemanticType = t): string {
     const { cast, type, typeArgs } = f.m;
     declareCell(f, s.place);
+    const types = typeArgs([type(t), type(w)]);
     const symbolic = f.symbolicPlaces.get(s.place);
-    if (symbolic?.kind === 'focus') {
-        symbolic.adapter ??= {
-            name: f.spelling(`${s.place}/view-adapter`),
-            source: `rt.ref${typeArgs([type(symbolic.read)])}(()=>${f.name(s.place)},v=>{${f.name(s.place)}=v})`,
-        };
-        const root = symbolic.adapter.name;
-        return s.path.length
-            ? `rt.project${typeArgs([type(t), type(w)])}(${root},${q(pathOf(f, s))})`
-            : root;
+    if (symbolic?.kind === 'focus') return focusLens(f, symbolic, pathOf(f, s), t, w);
+    if (s.path.length) {
+        const path = pathOf(f, s);
+        if (f.lensPlaces.has(s.place))
+            return `rt.part${types}(${storedLens(f, s.place)},${q(path)})`;
+        return pointer(f, s.place, path, types);
     }
-    const storage = f.lensPlaces.has(s.place) ? storedLens(f, s.place) : undefined;
-    if (!s.path.length && !s.permit) {
-        if (storage) return `rt.borrow${typeArgs([type(t), type(w)])}(${storage},[])`;
-        const typed = f.typedPlaces.get(s.place);
-        return `rt.ref${typeArgs([type(t), type(w)])}(()=>${typed ? f.name(s.place) : cast(f.name(s.place), `(${type(t)}) | Empty`)},v=>{${f.name(s.place)}=v})`;
+    if (f.lensPlaces.has(s.place)) {
+        const wanted = f.m.flow({ tag: 'flow', read: t, write: w });
+        return declaredLens(f, s.place) === wanted
+            ? f.name(s.place)
+            : cast(f.name(s.place), wanted, true);
     }
-    if (storage) return `rt.borrow${typeArgs([type(t), type(w)])}(${storage},${q(pathOf(f, s))})`;
-    return `rt.project${typeArgs([type(t), type(w)])}(rt.ref${typeArgs(['unknown', 'unknown'])}(()=>${f.name(s.place)},v=>{${f.name(s.place)}=v}),${q(pathOf(f, s))})`;
+    const typed = f.typedPlaces.get(s.place);
+    return `rt.ref${types}(()=>${typed ? f.name(s.place) : cast(f.name(s.place), `(${type(t)}) | Empty`)},v=>{${f.name(s.place)}=v})`;
 }
 
-/** The value `v`, copied down to the leaves of `t`, in the shape a callee is given. */
-export function materialize(v: string, t: SemanticType): string {
-    return t.tag === 'tuple'
-        ? t.items.length
-            ? `[${t.items.map((x, k) => materialize(`(${v})[${k}]`, x))}]`
-            : 'null'
-        : t.tag === 'record'
-          ? `{...(${v}),${t.fields.map((field) => `[${q(field.name)}]:${materialize(`(${v})[${q(field.name)}]`, field.type)}`)}}`
-          : v;
+/** A pointer into the value that the variable of `place` holds. */
+export function pointer(
+    f: FunctionState,
+    place: string,
+    path: readonly (string | number)[],
+    types = '',
+): string {
+    return pointerInto(f.name(place), path, types);
+}
+
+function pointerInto(value: string, path: readonly (string | number)[], types: string): string {
+    const parent = path.slice(0, -1);
+    const object = parent.length ? `rt.getPath(${value},${q(parent)})` : value;
+    return `rt.slot${types}(${object},${q(path.at(-1))})`;
+}
+
+/** The text of a part of an object that a pattern has shown to be there. */
+export const member = (object: string, path: readonly (string | number)[]): string =>
+    object + path.map((step) => (step === 'items' ? '.items' : `[${q(step)}]`)).join('');
+
+type Focus = Extract<SymbolicView, { kind: 'focus' }>;
+
+/** The field of an arm's view that `path` is in, and the rest of the path. */
+export function focusField(focus: Focus, path: readonly (string | number)[]) {
+    const field = focus.fields.find(({ view }) => view.every((step, k) => path[k] === step));
+    return field && { field, rest: path.slice(field.view.length) };
+}
+
+/**
+ * A lens on `path` of an arm's view, whose names are pointers into what the arm matched. One that is
+ * only written to needs no type `t`.
+ */
+export function focusLens(
+    f: FunctionState,
+    focus: Focus,
+    path: readonly (string | number)[],
+    t?: SemanticType,
+    w = t,
+): string {
+    const { cast, flow, type, typeArgs } = f.m;
+    const types = t && w ? typeArgs([type(t), type(w)]) : '';
+    const found = focusField(focus, path);
+    if (found && 'object' in found.field) {
+        const { object, key } = found.field;
+        return found.rest.length
+            ? pointerInto(member(object, [key]), found.rest, types)
+            : `rt.slot${types}(${object},${q(key)})`;
+    }
+    const wanted = t && w ? flow({ tag: 'flow', read: t, write: w }) : 'Lens<unknown,unknown>';
+    if (found && 'lens' in found.field) {
+        const { lens } = found.field;
+        if (found.rest.length) return `rt.part${types}(${erasedLens(f, lens)},${q(found.rest)})`;
+        const held = f.plan.values.get(lens);
+        return held && flow(held) === wanted ? f.name(lens) : cast(f.name(lens), wanted, true);
+    }
+    // Several names at once: a lens made of theirs.
+    let within = focus.type;
+    for (const step of path)
+        within = within.tag === 'tuple' ? within.items[step as number]! : fail('View path');
+    const items = within.tag === 'tuple' ? within.items : fail('View path');
+    const parts = items.map((item, k) => focusLens(f, focus, [...path, k], item, item));
+    return cast(`rt.tupleLens([${parts}]${f.m.asConst})`, wanted, true);
+}
+
+const erasedLens = (f: FunctionState, id: string) =>
+    `(${f.m.cast(f.name(id), 'Lens<unknown,never>', true)})`;
+
+/** The type that a parameter which is a lens was declared with, if the place is the parameter. */
+function declaredLens(f: FunctionState, place: string): string | undefined {
+    if (!f.plan.directLensParameters.has(place)) return undefined;
+    const t = f.fn.type.args[f.fn.parameters.findIndex((p) => p.lensPlace === place)];
+    return t && f.m.flow(t);
+}
+
+/** The lens `id`, for a holder that will finish it: one that is only lent is kept from that. */
+export function passedOn(f: FunctionState, id: string): string {
+    return f.plan.endings.of.get(id) === 'lent' ? `rt.lent(${f.name(id)})` : f.name(id);
 }
 
 /** Runs statements as an expression. */
@@ -101,13 +174,14 @@ export function finishLens(m: TsModule, value: string): string {
     return m.suspending ? `yield* rt.endLens(${value});` : `${value}.finish();`;
 }
 
+/** Finishes the lens `id`, if whoever holds it has to. */
 export function finishView(f: FunctionState, id: string): string {
+    const { of, parts } = f.plan.endings;
+    if (of.get(id) !== 'ends') return '';
     const v = f.symbolicValues.get(id);
-    return v?.kind === 'aggregate'
-        ? v.borrowed
-            ? ''
-            : v.items.map((item) => finishView(f, item)).join('')
-        : finishLens(f.m, f.name(id));
+    const items = v?.kind === 'aggregate' ? v.items : parts.get(id);
+    // An aggregate has no completion of its own. Its parts end in source order.
+    return items ? items.map((item) => finishView(f, item)).join('') : finishLens(f.m, f.name(id));
 }
 
 function endOwned(m: TsModule, place: string): string {
@@ -143,15 +217,15 @@ export function actions(f: FunctionState, steps: readonly Cleanup[]): string {
     )
         .map((c) =>
             c.kind === 'release'
-                ? (f.symbolicLoans.get(c.loan)?.close ??
+                ? (f.pointingLoans.get(c.loan)?.close ??
                   `${debug ? `rt.read(${f.name(c.loan)});` : ''}${finishView(f, c.loan)}\n`)
                 : c.kind === 'restored'
                   ? debug
-                      ? `rt.restored(${slot(f, c.slot, c.type)}.peek());`
+                      ? `rt.restored((${slot(f, c.slot, c.type)}).peek());`
                       : ''
                   : c.kind === 'drop-place'
                     ? debug
-                        ? `rt.dispose(${slot(f, c.slot, { tag: 'tuple', items: [] })}.replace(EMPTY));`
+                        ? `rt.dispose((${slot(f, c.slot, { tag: 'tuple', items: [] })}).replace(EMPTY));`
                         : ''
                     : c.kind === 'end'
                       ? endOwned(f.m, c.slot.place)
@@ -161,68 +235,36 @@ export function actions(f: FunctionState, steps: readonly Cleanup[]): string {
 }
 
 export function unwindActions(f: FunctionState, steps: readonly UnwindStep[]): string {
-    return (
-        steps
-            // A transparent argument is the caller's own lens handle, not a temporary
-            // adapter: an intervening throw must not finish it. The adapter's discard was
-            // already a no-op, so dropping the step preserves the original behavior.
-            .filter((c) => !(c.kind === 'discard' && f.m.vectorAccess?.transparentAcquire(c.value)))
-            .map((c) =>
-                c.kind === 'discard'
-                    ? f.plan.values.get(c.value)?.tag === 'flow'
-                        ? finishLens(f.m, f.name(c.value))
-                        : `rt.dispose(${f.name(c.value)});`
-                    : actions(f, [c]),
-            )
-            .join('')
-    );
+    return steps
+        .map((c) =>
+            c.kind === 'discard'
+                ? f.plan.values.get(c.value)?.tag === 'flow'
+                    ? finishView(f, c.value)
+                    : `rt.dispose(${f.name(c.value)});`
+                : actions(f, [c]),
+        )
+        .join('');
 }
 
-// Immutable backing requires reconstruction, but not a runtime cell or
-// scoped lens. Keep the typed payload and completion until an ABI escape.
-export function readView(f: FunctionState, id: string): string {
+/**
+ * What the lens `id` is of, for a match to point into. Reading it here does not need the lens itself
+ * where the place it is on is known.
+ */
+export function targetText(f: FunctionState, id: string): string {
     const v = f.symbolicValues.get(id);
-    if (v?.kind === 'root' && f.symbolicPlaces.get(v.root)?.kind === 'focus')
-        return f.m.cast(`rt.getPath(${f.name(v.root)},${q(v.path)})`, f.m.type(v.read));
-    return v?.kind === 'aggregate'
-        ? v.tag === undefined
-            ? v.items.length
-                ? `[${v.items.map((item) => readView(f, item))}]`
-                : 'null'
-            : `{tag:${q(v.tag)},items:[${v.items.map((item) => readView(f, item))}]}`
-        : `rt.read(${f.name(id)})`;
-}
-
-/** Puts `value` back through the lens `id`, and finishes it. */
-export function restoreView(
-    f: FunctionState,
-    id: string,
-    value: string,
-    written: SemanticType,
-): string {
-    const { cast, type } = f.m;
-    const v = f.symbolicValues.get(id);
-    if (f.plan.reading.lenses.has(id))
-        return v?.kind === 'root' && f.symbolicPlaces.get(v.root)?.kind === 'focus'
-            ? ''
-            : finishView(f, id);
-    if (v?.kind === 'root') {
-        const root = f.symbolicPlaces.get(v.root);
-        if (root?.kind === 'focus')
-            return `${f.name(v.root)}=${cast(`rt.setPath(${f.name(v.root)},${q(v.path)},${value})`, `${type(root.read)} | Empty`)};`;
+    if (v?.kind === 'aggregate') {
+        const items = `[${v.items.map((item) => targetText(f, item))}]`;
+        if (v.tag !== undefined) return `{tag:${q(v.tag)},items:${items}}`;
+        return v.items.length ? items : 'null';
     }
-    if (v?.kind !== 'aggregate')
-        // Generic aggregate ABI types exclude Empty at each child. The
-        // verified shape maps the complete rebuilt value to that ABI;
-        // TS cannot reduce Exclude<T, Empty> for a quantified T.
-        return `${f.name(id)}.replace(${cast(value, 'never', true)});${finishLens(f.m, f.name(id))}`;
-    // The aggregate wrapper has no storage or host effects of its own.
-    // Keep source-order writes and then source-order child completion.
-    return `{const restored=${cast(value, type(written))};${v.items
-        .map((item, k) => {
-            const child = f.plan.values.get(item);
-            const projected = v.tag === undefined ? `restored[${k}]` : `restored.items[${k}]`;
-            return `${f.name(item)}.replace(${child?.tag === 'flow' ? cast(projected, type(child.write), true) : projected});`;
-        })
-        .join('')}${v.borrowed ? '' : v.items.map((item) => finishView(f, item)).join('')}}`;
+    const focus = v?.kind === 'root' && !f.m.options.debug && f.symbolicPlaces.get(v.root);
+    if (focus && focus.kind === 'focus') {
+        const found = focusField(focus, v.path);
+        if (found && 'object' in found.field) {
+            const whole = member(found.field.object, [found.field.key]);
+            const part = found.rest.length ? `rt.getPath(${whole},${q(found.rest)})` : whole;
+            return f.m.cast(part, f.m.type(v.read), true);
+        }
+    }
+    return `rt.target(${f.name(id)})`;
 }

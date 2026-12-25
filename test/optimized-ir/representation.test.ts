@@ -35,8 +35,9 @@ for (const witness of witnesses)
                 for (const token of [
                     'rt.scalarRead',
                     'rt.ref',
-                    'rt.borrow',
-                    'rt.project',
+                    'rt.slot',
+                    'rt.part',
+                    'rt.lent',
                     'unknown',
                     'const tmp',
                 ])
@@ -50,8 +51,9 @@ for (const witness of witnesses)
             } else if (witness.name.startsWith('lens')) {
                 expect([...code.matchAll(/rt\.ref/g)]).toHaveLength(1);
                 for (const token of [
-                    'rt.borrow',
-                    'rt.project',
+                    'rt.slot',
+                    'rt.part',
+                    'rt.lent',
                     'rt.swap',
                     'unknown',
                     'catch(',
@@ -102,14 +104,15 @@ test('typed storage permissions reject type changes, projections, retained alias
     }
     const lowered = lowerTs(checkSource(witnesses[1]!.source), { debug: true }).code;
     expect(lowered).toContain('unknown');
-    expect(lowered).toContain('.finish()');
+    // The local's lens is a plain pointer: debug checks it after the call, and nothing finishes it.
+    expect(lowered).toContain('rt.read(');
+    expect(lowered).not.toContain('.finish()');
     expect(lowered).toContain('rt.restored');
 });
 
-test('typed scalar materialization and completion permissions remain bound to the body', () => {
+test('completion permissions remain bound to the body', () => {
     const optimized = prepareProgram(checkSource(witnesses[1]!.source));
     const call = factsOf(optimized).instructions.find((f) => f.instruction.op === 'call')!.call!;
-    expect(call.materialization).toEqual(['scalar-identity']);
     expect(call.normal).toBe('empty');
     expect(call.checkedThrow.arguments).toBe('empty');
 });

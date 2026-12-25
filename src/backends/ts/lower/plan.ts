@@ -13,6 +13,7 @@ import {
 } from '@/src/typed-ir/typed-ir.ts';
 import type { SemanticFlow, SemanticType } from '@/src/frontend/elaborated.ts';
 import { focusBacking } from '../views.ts';
+import { endingArguments, lensEndings, signatureOf, type LensEndings } from './endings.ts';
 import { walk, type TsModule } from './module.ts';
 
 /**
@@ -90,7 +91,9 @@ type ValuePlan = {
     readonly valueUses: ReadonlyMap<string, number>;
     /** The lenses that only a `swap` uses, with the slot it can write without a lens. */
     readonly directSwaps: ReadonlyMap<string, SlotRef>;
-    /** The lenses matched by a `case-focus` whose arms all rebuild an immutable value. */
+    /** Who finishes each lens. */
+    readonly endings: LensEndings;
+    /** The lenses matched by a `case-focus` whose arms all point into what it is of. */
     readonly focusedValues: ReadonlySet<string>;
     /** The body has an `inject`, which is printed as a callback. */
     readonly injects: boolean;
@@ -126,8 +129,8 @@ export function planFunction(
     const instructions = walk(fn.body);
     const facts = m.facts.storage.find((s) => s.root === fn.body)!;
     const owned = endsLenses(fn, instructions);
-    const values = planValues(m, fn, instructions);
-    const exit = planExit(m, fn, values.instances, owned, definition);
+    const values = planValues(m, unit, fn, instructions);
+    const exit = planExit(m, fn, values, owned, definition);
     const storage = planStorage(m, fn, facts, exit, owned);
     // A fast body replaces everything the ordinary prologue would declare, so only an
     // unowned, non-tail, non-pending, context-free plan may use it.
@@ -182,7 +185,7 @@ function endsLenses(fn: IRFunction, instructions: readonly Instruction[]): boole
 function planExit(
     m: TsModule,
     fn: IRFunction,
-    instances: ReadonlyMap<string, Instance>,
+    { instances, values, endings }: ValuePlan,
     owned: boolean,
     definition: string | undefined,
 ): ExitPlan {
@@ -191,16 +194,24 @@ function planExit(
         pending = false,
         context = false;
     const continuations = new Set<string>();
+    const ends = (step: UnwindStep) =>
+        step.kind === 'release'
+            ? endings.of.get(step.loan) === 'ends'
+            : step.kind !== 'discard' ||
+              (values.get(step.value)?.tag === 'flow' && endings.of.get(step.value) === 'ends');
     const active = (steps: readonly UnwindStep[]) =>
-        cleanupPermissions(steps, new Map()).some((c) => c.release === 'retain' || !!options.debug);
+        options.debug
+            ? steps.length > 0
+            : cleanupPermissions(steps, values).some((c) => c.release === 'retain' && ends(c.step));
     /** Whether a self call leaves work that must wait for the eventual result. */
     const defers = (i: Instruction & { op: 'call' }): boolean => {
-        const t = instances.get(i.callee)!.type;
+        const signature = signatureOf(i, values);
         return (
-            ((options.debug || instructionFacts.get(i)?.call?.checkedThrow.arguments !== 'empty') &&
-                t.tag === 'fn' &&
-                t.args.some((a) => a.tag === 'flow' && a.lensMode !== 'own')) ||
-            effectiveUnwind(m, i).some((c) => c.kind === 'discard' || active([c]))
+            (options.debug
+                ? !!signature?.args.some((a) => a.tag === 'flow' && a.lensMode !== 'own')
+                : instructionFacts.get(i)?.call?.checkedThrow.arguments !== 'empty' &&
+                  endingArguments(i, signature, endings.of).length > 0) ||
+            active(effectiveUnwind(m, i))
         );
     };
     const visitTail = (b: IRBlock, after: boolean): void => {
@@ -307,7 +318,12 @@ function planFastReader(m: TsModule, fn: IRFunction, definition: string): FastRe
     return { kind: 'vector-field', lens, index, guarded, element, field, fieldType };
 }
 
-function planValues(m: TsModule, fn: IRFunction, instructions: readonly Instruction[]): ValuePlan {
+function planValues(
+    m: TsModule,
+    unit: IRUnit,
+    fn: IRFunction,
+    instructions: readonly Instruction[],
+): ValuePlan {
     const { units, required } = m;
     const values = new Map<string, SemanticFlow>();
     const instances = new Map<string, Instance>();
@@ -322,10 +338,10 @@ function planValues(m: TsModule, fn: IRFunction, instructions: readonly Instruct
     countUses(fn.body, valueUses);
     const usedValues = new Set(firstClass);
     for (const i of instructions) if (i.op === 'call') usedValues.add(i.callee);
-    const functionalPlaces = new Set(
+    const pointing = new Map(
         [...m.focusFacts.values()]
-            .filter((fact) => focusBacking(fact, !m.symbolicViews) === 'functional')
-            .map((fact) => fact.arm.place),
+            .filter((fact) => focusBacking(fact) === 'pointer')
+            .map((fact) => [fact.arm.place, fact.read] as const),
     );
     return {
         values,
@@ -340,10 +356,11 @@ function planValues(m: TsModule, fn: IRFunction, instructions: readonly Instruct
         firstClass,
         usedValues,
         valueUses,
-        directSwaps: planDirectSwaps(m, instructions, functionalPlaces, firstClass, valueUses),
+        directSwaps: planDirectSwaps(m, instructions, firstClass, valueUses),
+        endings: lensEndings(m, unit, fn, values, instances, pointing),
         focusedValues: new Set(
             instructions.flatMap((i) =>
-                i.op === 'case-focus' && i.cases.every((c) => functionalPlaces.has(c.place))
+                i.op === 'case-focus' && i.cases.every((c) => pointing.has(c.place))
                     ? [i.value]
                     : [],
             ),
@@ -355,7 +372,6 @@ function planValues(m: TsModule, fn: IRFunction, instructions: readonly Instruct
 function planDirectSwaps(
     m: TsModule,
     instructions: readonly Instruction[],
-    functionalPlaces: ReadonlySet<string>,
     firstClass: ReadonlySet<string>,
     valueUses: ReadonlyMap<string, number>,
 ): Map<string, SlotRef> {
@@ -367,7 +383,6 @@ function planDirectSwaps(
     for (const i of instructions) {
         if (
             i.op !== 'acquire' ||
-            ((i.slot.path.length || i.slot.permit) && !functionalPlaces.has(i.slot.place)) ||
             valueUses.get(i.out.id) !== 1 ||
             m.instructionFacts.get(i)?.completion !== 'empty'
         )
@@ -398,7 +413,8 @@ function collectUses(m: TsModule, b: IRBlock, firstClass: Set<string>): void {
     }
 }
 
-function operands(i: Instruction): readonly string[] {
+/** The values that an instruction uses, except the callee of a call. */
+export function operands(i: Instruction): readonly string[] {
     switch (i.op) {
         case 'string':
             return i.parts.map((p) => p.value);

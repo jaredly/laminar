@@ -9,7 +9,7 @@
  * already exist. The helper:
  *  - diagnoses the optimized IR the compiler sees (index operations, loans, field paths,
  *    copy-read/scalar-read, releases, unwind uses, calls and concrete argument types);
- *  - counts generated calls into `borrow` (empty and path), `element`, `scalarRead`, `copy`,
+ *  - counts generated calls into `part` and `slot`, `element`, `scalarRead`, `copy`,
  *    `swap` and `Vector.put`, and checks a test-only counted build returns the ordinary values;
  *  - measures a pure read after initialization so preparation writes are visible without
  *    semantic writes;
@@ -57,9 +57,10 @@ const instrument = (code: string): string => {
         anchor,
         anchor +
             `
-const __vectorReadCounts={borrowEmpty:0,borrowPath:0,element:0,scalarRead:0,copy:0,swap:0,put:0};
-const __vectorReadOriginals={borrow:rt.borrow,element:rt.element,scalarRead:rt.scalarRead,copy:rt.copy,swap:rt.swap,put:Vector.prototype.put};
-rt.borrow=(source,path,...rest)=>{(path&&path.length?__vectorReadCounts.borrowPath++:__vectorReadCounts.borrowEmpty++);return __vectorReadOriginals.borrow(source,path,...rest)};
+const __vectorReadCounts={part:0,slot:0,element:0,scalarRead:0,copy:0,swap:0,put:0};
+const __vectorReadOriginals={part:rt.part,slot:rt.slot,element:rt.element,scalarRead:rt.scalarRead,copy:rt.copy,swap:rt.swap,put:Vector.prototype.put};
+rt.part=(...args)=>{__vectorReadCounts.part++;return __vectorReadOriginals.part(...args)};
+rt.slot=(...args)=>{__vectorReadCounts.slot++;return __vectorReadOriginals.slot(...args)};
 rt.element=(...args)=>{__vectorReadCounts.element++;return __vectorReadOriginals.element(...args)};
 rt.scalarRead=(...args)=>{__vectorReadCounts.scalarRead++;return __vectorReadOriginals.scalarRead(...args)};
 rt.copy=(...args)=>{__vectorReadCounts.copy++;return __vectorReadOriginals.copy(...args)};
@@ -144,7 +145,7 @@ const collectValueTypes = (program: TypedProgram): Map<string, SemanticFlow> => 
 type FunctionDiagnostic = ReturnType<typeof diagnose>;
 /**
  * What the compiler sees after optimization for one source function: the ordered operations,
- * the index native with its operand types and materialization facts, loans and field paths,
+ * the index native with its operand types, loans and field paths,
  * copy-read/scalar-read effects, normal and checked-throw releases, unwind uses and direct
  * calls with concrete argument types.
  */
@@ -167,7 +168,6 @@ function diagnose(optimized: OptimizedProgram, name: string) {
     const indexReads: {
         index: string;
         vector: string;
-        materialization: readonly string[] | null;
         completion: string;
     }[] = [];
     const loans: { operation: string; path: readonly (string | number)[]; permit: string }[] = [];
@@ -194,7 +194,6 @@ function diagnose(optimized: OptimizedProgram, name: string) {
                 indexReads.push({
                     index: describeType(valueTypes.get(instruction.args[0]!)),
                     vector: describeType(valueTypes.get(instruction.args[1]!)),
-                    materialization: facts.get(instruction)?.call?.materialization ?? null,
                     completion: typeof completion === 'string' ? completion : 'cleanup',
                 });
             }
@@ -525,8 +524,8 @@ const evidence = {
             workloads.map((w) => [
                 w.workload,
                 {
-                    borrowEmpty: w.counts.borrowEmpty,
-                    borrowPath: w.counts.borrowPath,
+                    part: w.counts.part,
+                    slot: w.counts.slot,
                     element: w.counts.element,
                     copy: w.counts.copy,
                 },

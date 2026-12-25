@@ -4,12 +4,17 @@ import { identifier } from './syntax.ts';
 
 // Includes internal runtime declarations and lowering helpers, as well as public ABI names.
 const reserved =
-    `rt program main startProgram disposalCount Char Vector EMPTY Empty Path Tagged LaminarTrap LaminarThrow LaminarUncaught HostRequest HostReply Request Run SchedulerTask Channel isRun Lens TupleValue Reads Writes trap full getPath setPath TsHost RuntimeOptions createRuntime resultProtocol caughtValue recordRest RuntimeList stringChars markReported reportedMarker reportingName Num checkedInt scalarError numInt numFloat bigNum numExact numU32 numU64 smallWord numU8 wordBits scalarEqual scalarEscapes quoteScalar displayData displayScalarValue scalarDisplay DisplayShape scalarDescribe roundInt scalarOrder entryContext pending drain settle ownedState error matched value result v k step record held closeNeed capture0 dict0 Math Number BigInt Object Symbol JSON Generator`.split(
+    `rt program main startProgram disposalCount Char Vector EMPTY Empty Path Tagged LaminarTrap LaminarThrow LaminarUncaught HostRequest HostReply Request Run SchedulerTask Channel isRun Lens TupleValue Reads Writes trap full isSpine rebuildSpine getPath Slot ElementSlot Lent PartItems targetOf TsHost RuntimeOptions createRuntime resultProtocol caughtValue recordRest RuntimeList stringChars markReported reportedMarker reportingName Num checkedInt scalarError numInt numFloat bigNum numExact numU32 numU64 smallWord numU8 wordBits scalarEqual scalarEscapes quoteScalar displayData displayScalarValue scalarDisplay DisplayShape scalarDescribe roundInt scalarOrder entryContext pending drain settle ownedState error matched value result v k step record held closeNeed capture0 dict0 Math Number BigInt Object Symbol JSON Generator`.split(
         ' ',
     );
 export class TsNames {
     readonly taken: Set<string>;
     readonly names = new Map<string, string>();
+    /**
+     * The last suffix given to each base. Names are never released, so every suffix below it is
+     * still taken and the search can resume there; without this, n temporaries cost O(n^2).
+     */
+    private readonly suffixes = new Map<string, number>();
     constructor(reservations: Iterable<string> = reserved) {
         this.taken = new Set(reservations);
     }
@@ -18,7 +23,12 @@ export class TsNames {
         if (old) return old;
         const base = identifier(hint);
         let spelling = base;
-        for (let n = 2; this.taken.has(spelling); n++) spelling = `${base}_${n}`;
+        if (this.taken.has(base)) {
+            let n = this.suffixes.get(base) ?? 2;
+            while (this.taken.has(`${base}_${n}`)) n++;
+            spelling = `${base}_${n}`;
+            this.suffixes.set(base, n + 1);
+        }
         this.taken.add(spelling);
         this.names.set(id, spelling);
         return spelling;

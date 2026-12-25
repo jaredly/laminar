@@ -195,13 +195,26 @@ keep(2 ** 60); // throws LaminarTrap('int-range')
 
 ## Runtime and host
 
-The runtime holds lens constructors (`ref`, `project`, `borrow`, `cell`, `scoped`,
+The runtime holds lens constructors (`slot`, `element`, `part`, `ref`, `cell`, `lent`, `scoped`,
 `tupleLens`, `constructorLens`), `Char`, `Vector`, numeric dictionaries, structural
 equality, deep copy, display, the ambient dependency context, `LaminarTrap` /
 `LaminarThrow`, and the natives. It imports nothing platform-specific. A read of a plain
 binding, or of a plain dependency (`#x`), is an alias, not a copy: `rt.copy` is emitted only for
 an owned copy, such as an explicit `dup`/`!` or the implicit copy of a plain value into `mut` storage. A closure the
 checker finds shareable (no state or linear capture) is not affine at runtime either.
+
+A lens on a part of a value is a pointer: `slot` holds the object and the key, `element` the vector
+and the index, and a write changes the object in place. Lending a lens on passes the same pointer.
+A local variable is not in an object, so a lens on a whole local is a `ref`, a pair of closures over
+the JavaScript variable. A lens made of lenses (`~(a, b)`) has no object either, so `part` picks the
+lens to use. Only a computed lens, a slice, and an aggregate that has one, have something to run when
+they end, and lowering (`lower/endings.ts`) decides which lenses those are.
+
+A match through a lens keeps the matched object in a `const`, and each name in the pattern is a slot of it:
+in `[item, ...rest]`, `item` is `cell.items[0]` and `rest` is `cell.items[1]`. Nothing is copied out or put
+back, so a tail call in the arm is a jump. `rt.target` gives the object. For a lens made of lenses it gives a
+stand-in whose items read and write those lenses. Only an arm that leaves another type than it matched works
+on copied parts, and writes one new value when it ends.
 
 Host services arrive as `TsHost` (all optional): `stdout`, `stdin`, `key`, `seed`,
 `readFileSync`, `writeFileSync`. A missing service traps. `hosts/node.ts` implements

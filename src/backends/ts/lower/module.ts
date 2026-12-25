@@ -107,6 +107,17 @@ export type TsOptions = {
          */
         readonly hostErrors: ReadonlyMap<string, readonly string[]>;
         /**
+         * Debug builds only: the declared shape (a JSON literal, see `referenceShape` in
+         * `../../backend/boundary-reference.ts`) of each export's result and of each hosted
+         * operation's parameters. A shared value handed to a host is frozen by it, so a host write
+         * to a shared value fails at once. Absent in ordinary builds, which freeze nothing.
+         */
+        readonly freeze?: {
+            readonly results: ReadonlyMap<string, string>;
+            /** Per operation, per parameter: the shape to freeze, or undefined when it is not shared. */
+            readonly hostParameters: ReadonlyMap<string, readonly (string | undefined)[]>;
+        };
+        /**
          * Source of the instance's `values` object expression (see `../reference.ts`). It is placed
          * inside the program factory, so its runtime-bound helpers close over that instance's
          * runtime.

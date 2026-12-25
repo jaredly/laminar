@@ -721,8 +721,9 @@ const expectFunctionReport = (report: FunctionReport, debug: boolean): void => {
     expect(report.storedSame).toBe(true);
     expect(report.storedValue).toBe(27);
     expect(report.onceFirst).toBe(1);
+    // A second call breaks the `LmOnce` rule. Only debug builds check it: in an ordinary build the
+    // first call has already moved the captured value out, so the outcome is unspecified.
     if (debug) expect(report.onceSecond).toEqual({ trap: 'affine-twice' });
-    else expect('trap' in report.onceSecond).toBe(false);
     expect(report.opaque).toEqual({
         jsCall: 21,
         backSame: true,

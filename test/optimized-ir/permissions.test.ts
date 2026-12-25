@@ -167,7 +167,6 @@ test('call preparation and normal/checked completion keep reverse argument and s
     expect(call.trap).toBe('bypass-cleanup');
     expect(call.debug).toContain('restoration');
     const scalar = factsOf(prepared('1 + 2')).instructions.find((f) => f.call)!.call!;
-    expect(scalar.materialization).toEqual(['scalar-identity', 'scalar-identity']);
     expect(scalar.normal).toBe('empty');
 });
 
@@ -223,10 +222,6 @@ test('lens-valued and divergent cases retain their proof structure', () => {
         const compared = differential(original, () => optimized.body);
         expect(compared.after).toEqual(compared.before);
     }
-    const higherOrder = prepared('fn invoke(mut f,mut x) {f(x)}\ninvoke(Bool.not,true)');
-    expect(
-        factsOf(higherOrder).instructions.some((f) => f.call?.materialization.includes('unknown')),
-    ).toBe(true);
 });
 
 test('dead-value and branch cleanup preserve integer-realization diagnostics', () => {

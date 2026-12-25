@@ -82,7 +82,7 @@ test('identifier encoding is deterministic, injective and keyword safe', () => {
 test('swap consumes empty fields as unit and restores after replacement', () => {
     const rt = createRuntime({ debug: true });
     const slot = rt.cell<readonly [number, number]>([1, 2]);
-    expect(rt.move(rt.project<number>(slot, [0]))).toBe(1);
+    expect(rt.move(rt.part<number>(slot, [0]))).toBe(1);
     expect(() => rt.read(slot)).toThrow(LaminarTrap);
     let restored: unknown;
     expect(
@@ -196,14 +196,17 @@ test('result protocol handles special numbers, records, tagged values and lists'
     expect(resultProtocol({ tag: 'cons', items: [1, { tag: 'nil', items: [] }] })).toEqual([1]);
 });
 
-test('projected scopes share restoration state; empty tuple is unit', () => {
+test('a pointer into a scope does not restore it; empty tuple is unit', () => {
     const rt = createRuntime({ debug: true });
     let restored = 0;
     const base = rt.scoped(rt.cell<readonly [number, number]>([1, 2]), () => {
         restored++;
     });
-    rt.project<number>(base, [0]).finish();
-    expect(() => rt.project<number>(base, [1]).finish()).toThrow(LaminarTrap);
+    rt.part<number>(base, [0]).finish();
+    expect(restored).toBe(0);
+    base.finish();
+    expect(restored).toBe(1);
+    expect(() => base.finish()).toThrow(LaminarTrap);
     expect(restored).toBe(1);
     const unit = rt.tupleLens([]);
     const value: null = rt.read(unit);

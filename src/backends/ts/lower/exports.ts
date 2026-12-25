@@ -268,8 +268,11 @@ function printExport(
     // A host is given a value of its own: a constant's is the program's, shared and frozen.
     const ran = suspending ? `rt.runProgram(${call}) as ${result}` : call;
     const internal = unit.constant ? `rt.copy(${ran})` : ran;
+    // Debug builds freeze a shared result before the host sees it (decision 7); owned results are not frozen.
+    const frozenResult = options.reference?.freeze?.results.get(spec.name);
+    const handed = frozenResult ? `__lm_ref_freeze(${frozenResult}, ${internal})` : internal;
     const run = referenceSignature
-        ? cast(`(${internal})`, referenceSignature.result, true)
+        ? cast(`(${handed})`, referenceSignature.result, true)
         : publicResult
           ? toPublic(publicResult, `(${internal})`)
           : internal;

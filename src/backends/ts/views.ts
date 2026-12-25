@@ -1,40 +1,51 @@
 import type { SemanticType } from '@/src/frontend/elaborated.ts';
-import type { FocusFact, ViewOwnership } from '@/src/optimized-ir/focus.ts';
+import type { FocusFact } from '@/src/optimized-ir/focus.ts';
 
-/** Target storage choices are deliberately separate from semantic shape permission.
- * Public tuples and tagged payloads are readonly and can be shared by snapshots.
- * Owning a language place does not prove private ownership of its JS object. */
-export function focusBacking(fact: FocusFact | undefined, debug: boolean) {
-    if (debug || !fact?.identityShaped) return 'runtime' as const;
-    return 'functional' as const;
+/**
+ * How an arm of a match through a lens reaches the parts that its pattern names.
+ *
+ * - `pointer`: each is a slot of the matched object, which the arm reads and writes in place.
+ * - `rebuilt`: the arm leaves another type than it matched. It works on a copy of the parts, and its
+ *   end builds one new value from them and writes that to where the old one was.
+ *
+ * Writing in place is safe because owning a language place proves private ownership of its JS object:
+ * the backend never puts one object in two owned places (shared values are immutable, `dup` copies,
+ * and a shared value a host sees is frozen in debug builds). A host may lend only what it owns.
+ */
+export function focusBacking(fact: FocusFact | undefined): 'pointer' | 'rebuilt' {
+    return fact?.identityShaped ? 'pointer' : 'rebuilt';
 }
 
-/** Lowering descriptors, never a new public lens ABI. Functional focuses keep a
- * lexical payload and an ordered reconstruction; runtime lenses own opaque host
- * replace/finish effects. Paths here are physical TS paths, after semantic mapping. */
+/** Where one name of a pattern is: a slot of an object, or all that a lens is of. */
+export type FocusField = {
+    /** The path of the field in the arm's view, which the typed IR uses. */
+    readonly view: readonly number[];
+} & (
+    | {
+          /** The text of the object, which stays the same one while the arm runs. */
+          readonly object: string;
+          readonly key: string | number;
+      }
+    | {
+          /** The lens, which the arm's end finishes if anything has to. */
+          readonly lens: string;
+      }
+);
+
+/** What lowering knows about a lens or a place. It never outlives the function that it is in. */
 export type SymbolicView =
+    /** A lens on `path` of the place `root`. The path is a physical one, after semantic mapping. */
     | {
-          kind: 'root';
-          root: string;
-          path: readonly (string | number)[];
-          read: SemanticType;
-          ownership?: ViewOwnership;
+          readonly kind: 'root';
+          readonly root: string;
+          readonly path: readonly (string | number)[];
+          readonly read: SemanticType;
       }
+    /** The view of an arm that points into what it matched. */
     | {
-          kind: 'focus';
-          place: string;
-          read: SemanticType;
-          write: SemanticType;
-          ownership: ViewOwnership;
-          close: string;
-          adapter?: { name: string; source: string };
+          readonly kind: 'focus';
+          readonly type: SemanticType;
+          readonly fields: readonly FocusField[];
       }
-    | {
-          kind: 'aggregate';
-          children: readonly SymbolicView[];
-          items: readonly string[];
-          tag?: string;
-          borrowed?: boolean;
-          ownership?: ViewOwnership;
-      }
-    | { kind: 'runtime'; value: string; ownership?: ViewOwnership };
+    /** A tuple of lenses, or a constructor of them. */
+    | { readonly kind: 'aggregate'; readonly items: readonly string[]; readonly tag?: string };
