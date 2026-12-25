@@ -378,10 +378,19 @@ export function dbLiveStatements(handle: bigint): number {
 export function stmtPrepare(handle: bigint, sql: string): bigint {
     const found = findDb(handle);
     if (!found) return misuse('stale database handle') as never;
-    const st = guarded(() => found[1].db.prepare(sql));
     // Text after the first statement is ignored, as on the C adapter. Whitespace or comments
-    // alone compile to no statement: node:sqlite returns an already-finalized statement object
-    // for that, which the C adapter reports as the same `Syntax` error.
+    // alone compile to no statement, which the C adapter reports as the same `Syntax` error.
+    // Newer releases of node:sqlite refuse such text, and older ones return an already-finalized
+    // statement object.
+    const st = guarded(() => {
+        try {
+            return found[1].db.prepare(sql);
+        } catch (error) {
+            if ((error as { code?: string }).code === 'ERR_INVALID_ARG_VALUE')
+                return raise('Syntax', 'no SQL statement') as never;
+            throw error;
+        }
+    });
     try {
         st.columns();
     } catch (error) {
