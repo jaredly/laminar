@@ -79,6 +79,17 @@ class Extraction {
     private readonly definitions = new Map<string, string>();
     private readonly activeTypes = new Set<string>();
     private readonly activeDefinitions = new Set<string>();
+    private typeVariables = new Map<string, string>();
+
+    private withTypeVariables<T>(variables: Map<string, string>, run: () => T): T {
+        const outer = this.typeVariables;
+        this.typeVariables = variables;
+        try {
+            return run();
+        } finally {
+            this.typeVariables = outer;
+        }
+    }
 
     constructor(
         program: LinearProgram,
@@ -140,17 +151,21 @@ class Extraction {
                 const args = type.args.length ? type.args.map(nested) : [unit];
                 return `(${[...args, nested(type.result)].join(' → ')})`;
             }
+            case 'variable':
+                return (
+                    this.typeVariables.get(type.id) ?? unsupported('a free type variable', origin)
+                );
             case 'con': {
-                if (type.name === 'Option' && type.args.length === 1)
-                    return `(_root_.Option ${nested(type.args[0]!)})`;
-                if (type.args.length) return unsupported('parametric nominal types', origin);
+                if ((type.name === 'Option' || type.name === 'List') && type.args.length === 1)
+                    return `(_root_.${type.name} ${nested(type.args[0]!)})`;
                 if (type.name === 'String') return '_root_.String';
                 if (type.name === 'Bool') return '_root_.Bool';
                 const identity = decodeDeclarationIdentity(type.name);
                 if (!identity) return unsupported(`the value type \`${type.name}\``, origin);
                 const name = this.name(identity, origin);
                 if (type.name !== selfType) this.nominal(type.name, name, origin);
-                return qualified(name);
+                const args = type.args.map(nested);
+                return args.length ? `(${application(qualified(name), args)})` : qualified(name);
             }
             case 'union':
                 return this.union(type, origin, selfType);
@@ -219,23 +234,35 @@ class Extraction {
         const type = this.nominalTypes.get(id);
         if (
             !type ||
-            type.parameters ||
             type.linear ||
-            type.opaque ||
+            (type.opaque && (type.cases.length !== 1 || type.cases[0] !== id)) ||
             type.resource ||
             !type.cases.length
         )
             unsupported('this nominal type', origin);
         this.activeTypes.add(id);
+        const parameters = Array.from({ length: type.parameters }, (_, n) => `T${n}`);
+        const result = application(qualified(name), parameters);
         const cases = type.cases.map((tag) => {
             const signature = this.constructors.get(constructorDefinition(id, tag))?.signature;
-            if (!signature) unsupported('a constructor without a signature', origin);
-            const fields = signature.args.map((field) => this.type(field, origin, id));
+            if (signature?.result.tag !== 'con')
+                unsupported('a constructor without a signature', origin);
+            const variables = new Map(
+                signature.result.args.map((arg, n) => {
+                    if (arg.tag !== 'variable' || !parameters[n])
+                        unsupported('a constructor with specialized type arguments', origin);
+                    return [arg.id, parameters[n]!];
+                }),
+            );
+            const fields = this.withTypeVariables(variables, () =>
+                signature.args.map((field) => this.type(field, origin, id)),
+            );
             const label = this.constructorLabel(id, tag, origin);
-            return `  | ${label} : ${[...fields, qualified(name)].join(' → ')}`;
+            return `  | ${label} : ${[...fields, result].join(' → ')}`;
         });
         this.activeTypes.delete(id);
-        this.types.set(id, [`inductive ${name} where`, ...cases].join('\n'));
+        const binders = parameters.length ? ` (${parameters.join(' ')} : Type)` : '';
+        this.types.set(id, [`inductive ${name}${binders} where`, ...cases].join('\n'));
     }
 
     private constructorLabel(id: string, tag: string, origin: string): string {
@@ -271,6 +298,8 @@ class Extraction {
             const name = constructor.name === 'Some' ? 'some' : 'none';
             return application(`_root_.Option.${name}`, items(fields));
         }
+        if (type?.tag === 'con' && type.name === 'List')
+            return application(`_root_.List.${constructor.name}`, items(fields));
         // A union's type may be an application. Its constructors are in the head's namespace.
         const head = renderedType.startsWith('(')
             ? renderedType.slice(1).split(' ')[0]!
@@ -295,9 +324,11 @@ class Extraction {
             id === '==' &&
             type?.tag === 'fn' &&
             type.args.length === 2 &&
-            type.args.every((arg) => arg.tag === 'con' && arg.name === 'String')
+            type.args.every(
+                (arg) => arg.tag === 'variable' || (arg.tag === 'con' && arg.name === 'String'),
+            )
         )
-            return '(_root_.BEq.beq : _root_.String → _root_.String → _root_.Bool)';
+            return `(_root_.BEq.beq : ${this.type(type, origin)})`;
         if (!this.functions.has(id)) return unsupported(`the native \`${id}\``, origin);
         this.type(type, origin);
         return this.definition(id, origin, caller);
@@ -309,14 +340,30 @@ class Extraction {
         if (id === caller || this.definitions.has(id)) return qualified(name);
         if (this.activeDefinitions.has(id)) unsupported('mutually recursive functions', origin);
         const at = fn.origin ?? origin;
-        if (!fn.signature) unsupported('a function without a signature', at);
+        const signature = fn.signature ?? unsupported('a function without a signature', at);
         this.activeDefinitions.add(id);
-        const body = new FunctionBody(this, id);
-        const values = new Map<string, string>();
-        const parameters = fn.params.map((param) => body.parameter(param, values, at));
-        const code = body.block(fn.body, values, at, fn.signature.result);
-        const resultType = this.type(fn.signature.result, at);
-        const header = `def ${application(name, parameters.length ? parameters : [`(_ : ${unit})`])} : ${resultType} :=`;
+        const variables = new Map(
+            fn.generics?.quantified.map((variable, n) => [variable, `T${n}`]),
+        );
+        const generics = [...variables.values()];
+        const bounds = fn.generics?.bounds ?? [];
+        const comparable = bounds.filter((bound) => bound.predicate === 'Comparable');
+        const typeclasses = comparable.map(
+            ({ parameter }) => `[_root_.BEq ${generics[parameter]}]`,
+        );
+        const genericParams = generics.length
+            ? [`{${generics.join(' ')} : Type}`, ...typeclasses]
+            : [];
+        const { code, header } = this.withTypeVariables(variables, () => {
+            const body = new FunctionBody(this, id);
+            const values = new Map<string, string>();
+            const parameters = fn.params.map((param) => body.parameter(param, values, at));
+            const code = body.block(fn.body, values, at, signature.result);
+            const resultType = this.type(signature.result, at);
+            const args = parameters.length ? parameters : [`(_ : ${unit})`];
+            const header = `def ${application(name, [...genericParams, ...args])} : ${resultType} :=`;
+            return { code, header };
+        });
         this.activeDefinitions.delete(id);
         this.definitions.set(id, `${header}\n${indent(code)}`);
         return qualified(name);
@@ -428,6 +475,25 @@ class FunctionBody {
             // Keep scrutinees and constructor fields visible to structural recursion.
             if (pattern.kind === 'bind' && (value.op === 'use' || value.op === 'global')) {
                 this.bind(pattern.var, values, expr);
+                continue;
+            }
+            // Use projections for match joins so Lean can unfold recursive equations
+            // without having to eliminate an additional product match.
+            if (
+                value.op === 'match' &&
+                pattern.kind === 'tuple' &&
+                pattern.items.length > 1 &&
+                pattern.items.every((item) => item.kind === 'bind')
+            ) {
+                const product = this.fresh();
+                lines.push(
+                    `let ${product} : ${this.extraction.type(type, at)} :=\n${indent(expr)}`,
+                );
+                pattern.items.forEach((item, index) => {
+                    const right = '.2'.repeat(index);
+                    const field = index < pattern.items.length - 1 ? '.1' : '';
+                    this.bind(item.var, values, `${product}${right}${field}`);
+                });
                 continue;
             }
             const binder = this.pattern(pattern, type, values, at, true);

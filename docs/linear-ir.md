@@ -496,11 +496,14 @@ emitting a Lean module. Lean checks the resulting definitions for
 exhaustiveness and termination. Extraction reports unsupported
 reachable operations with Laminar source locations.
 
-The supported subset includes monomorphic functions over booleans, unit, tuples,
-closed records, closed sums, strings with equality, and the built-in `Option`.
-Single-constructor nominal patterns can destructure values in bindings. The
-subset includes ordinary shared reads, direct mutable
-borrows, pure put-back functions from returned lenses, and closed checked errors.
+The supported subset includes booleans, unit, tuples, closed records and sums,
+strings with equality, and the built-in `Option` and `List`. The emitter supports
+type parameters and uses Lean's `BEq` for comparable type parameters. It exposes
+single-constructor opaque wrappers so proofs can state invariants about their
+contents. Single-constructor nominal patterns can destructure values in bindings.
+
+The subset includes ordinary shared reads, direct mutable borrows, pure put-back
+functions from returned lenses, and closed checked errors.
 The `dup` native maps to copying an immutable Lean value. The emitter keeps
 matches and their constructor fields visible to Lean's structural recursion check.
 Each error outcome carries the corresponding Linear IR payload. The emitted

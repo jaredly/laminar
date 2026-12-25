@@ -10,6 +10,7 @@ the extracted functions.
 | [pair-lens.lm](pair-lens.lm) | [PairLens.lean](PairLens.lean) | Replacing the first element through a returned lens preserves the second element. |
 | [scanner.lm](scanner.lm) | [Scanner.lean](Scanner.lean) | Scanning a delimiter or recovering from an unexpected token both leave the tail and preserve the other element of the pair. |
 | [Item.lm](../state/Item.lm) | [ItemLaws.lean](../state/ItemLaws.lean) | Refused edits preserve the item. Successful edits preserve nonempty titles and return inverses that restore valid items. |
+| [Seq.lm](../../lib/state/Seq.lm) | [SeqLaws.lean](../state/SeqLaws.lean) | On sequences with unique string IDs and valid todo items, applying an accepted edit's inverse restores the original rows and returns the original edit. |
 
 Run the workflow from the repository root.
 

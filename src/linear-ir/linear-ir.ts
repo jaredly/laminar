@@ -92,6 +92,7 @@ export type LinearFunction = {
     definition?: string;
     origin?: string;
     signature?: LinearSignature;
+    generics?: Pick<IRUnit['signature'], 'quantified' | 'bounds'>;
     params: Var[];
     body: Block;
 };

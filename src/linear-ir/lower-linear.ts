@@ -354,6 +354,14 @@ class Lowering {
             definition: this.unit.definition,
             origin: fn.origin,
             signature,
+            ...(this.unit.signature.quantified.length
+                ? {
+                      generics: {
+                          quantified: this.unit.signature.quantified,
+                          bounds: this.unit.signature.bounds,
+                      },
+                  }
+                : {}),
             params,
             body,
         };

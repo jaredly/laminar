@@ -21,6 +21,7 @@ emit environment insertAndLookup GeneratedEnvironment
 emit pair-lens replaceFirst GeneratedPairLens
 emit scanner scanOrRecover GeneratedScanner
 emit ../state/Item Item.Edit.apply GeneratedItem
+bun "$repo/examples/state/emit-seq-proof.ts" > "$work/GeneratedSeq.lean"
 
 cd -- "$work"
 "$elan_bin" run --install "$toolchain" lean --version
@@ -37,3 +38,4 @@ check_proof GeneratedEnvironment Environment
 check_proof GeneratedPairLens PairLens
 check_proof GeneratedScanner Scanner
 check_proof GeneratedItem ../state/ItemLaws
+check_proof GeneratedSeq ../state/SeqLaws
