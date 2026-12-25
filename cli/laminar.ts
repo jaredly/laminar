@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 import {
+    compileLeanSource,
     compileLinearProgram,
     compileWasmProgram,
     compileWasmSource,
@@ -29,6 +30,7 @@ import { typeIdentifier } from '../src/module-path.ts';
  *   printf 'xyz' | laminar run <file> --target ts   (piped stdin reaches the application)
  *   laminar cache stats [--json] | clear [<store>...]
  *   laminar emit  <file> --target linear|js|ts [-o <path>] [--runtime ./some/runtime.ts] [--ints default|exact]
+ *   laminar emit  <file> --target lean --definition <name> [-o <path>]
  *
  * `emit` writes C (native) or Go source without invoking a compiler. With
  * `--export`, it writes a C library exporting those definitions, and its header;
@@ -112,6 +114,7 @@ import { compileBoundary } from '../src/boundary-targets.ts';
 
 const usage = `usage: laminar check <file> [--published]
        laminar emit <file> [--target native|wasm|go|linear|js|ts|ts-browser|wasm-direct-browser] [-o <path>]
+       laminar emit <file> --target lean --definition <name> [-o <path>]
        laminar run <file> [--target native|wasm|go|reference|js|ts] [--optimize]
        laminar build <file> [--target native|wasm|go|js|ts|ts-browser|wasm-direct-browser] -o <path> [--optimize]
        laminar test <file> [--target reference|native|go] [--filter <text>] [--dependencies]
@@ -183,6 +186,7 @@ function parseArgs(argv: string[]) {
         output: undefined as string | undefined,
         header: undefined as string | undefined,
         exports: [] as string[],
+        definition: undefined as string | undefined,
         concrete: false,
         optimize: false,
         sanitize: false,
@@ -225,7 +229,11 @@ function parseArgs(argv: string[]) {
             flags.sourceRoot = resolve(root);
         } else if (arg === '--dependencies') flags.dependencies = true;
         else if (arg === '--target') flags.target = rest[++i] ?? '';
-        else if (arg === '-o') flags.output = rest[++i];
+        else if (arg === '--definition') {
+            flags.definition = rest[++i];
+            if (!flags.definition || flags.definition.startsWith('-'))
+                throw new CompileError('usage', 'usage', '--definition needs a name');
+        } else if (arg === '-o') flags.output = rest[++i];
         else if (arg === '--filter') {
             flags.filter = rest[++i];
             if (flags.filter === undefined)
@@ -345,7 +353,7 @@ function parseArgs(argv: string[]) {
                   ...(command === 'emit' || command === 'build'
                       ? ['ts-browser', 'wasm-direct-browser']
                       : []),
-                  ...(command === 'emit' ? ['linear', 'js'] : []),
+                  ...(command === 'emit' ? ['linear', 'js', 'lean'] : []),
               ];
     let target = hotTarget ?? flags.target ?? (command === 'test' ? 'reference' : 'native');
     if (target === 'c') target = 'native';
@@ -393,6 +401,25 @@ function parseArgs(argv: string[]) {
         );
     if (flags.ints && target !== 'ts')
         throw new CompileError('usage', 'usage', `--ints needs --target ts\n${usage}`);
+    if (target === 'lean' && !flags.definition)
+        throw new CompileError('usage', 'usage', '--target lean needs --definition <name>');
+    if (flags.definition && target !== 'lean')
+        throw new CompileError('usage', 'usage', '--definition needs emit --target lean');
+    if (
+        target === 'lean' &&
+        (flags.concrete ||
+            flags.exports.length ||
+            flags.specializeLenses.length ||
+            flags.optimize ||
+            flags.typeErrors === 'defer' ||
+            flags.platform ||
+            flags.adapter)
+    )
+        throw new CompileError(
+            'usage',
+            'usage',
+            '--target lean extracts a strictly checked definition and takes no ABI, optimization, platform or defer options',
+        );
     if (flags.sanitize && (target !== 'native' || !['run', 'test', 'build'].includes(command)))
         throw new CompileError('usage', 'usage', '--sanitize needs a native run, build or test');
     return { command, file, ...flags, target };
@@ -600,6 +627,18 @@ async function main(argv: string[]): Promise<number> {
         file = args.file;
         const source = readFileSync(file, 'utf8');
         const canonical = realpathSync(file);
+        if (args.target === 'lean') {
+            const code = compileLeanSource(source, args.definition!, {
+                pure: args.pure,
+                source: { id: canonical, path: resolve(file) },
+                host: createFilesystemModuleHost(),
+                sourceRoot: args.sourceRoot,
+                session: args.noCache ? undefined : sessionOf(itemCacheForCommand()),
+            });
+            if (args.output) writeFileSync(args.output, code);
+            else process.stdout.write(code);
+            return 0;
+        }
         // The REPL, and hot reload by default, run the reference evaluator in this process, with
         // a terminal host; they never build a platform artifact.
         if (args.hotReload && args.target === 'reference') {

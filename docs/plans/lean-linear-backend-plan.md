@@ -1,0 +1,156 @@
+# Lean backend from Linear IR
+
+**Status** — Proposed. The existing Lean prototype is the baseline for this plan.
+
+## Outcome
+
+Make `laminar emit <file> --target lean --definition <name>` emit Lean from the same
+value-passing lowering that feeds the JavaScript backend. Keep the existing
+shared-input type checker and its soundness proof working. Add proofs about a direct
+mutable borrow, a returned lens, and a checked error that crosses a lens call.
+
+The [research spike](../spikes/lean-verification.md) established the checked-IR route
+and the [checker example](../../examples/lean-checker/README.md) verifies its output
+with Lean 4.19.0. The [Linear IR contract](../linear-ir.md) already specifies value
+passing, put-back functions, and the `Ok` and `Raised` calling convention. The gaps
+for Lean are typed binders and signatures, source locations, and the ordinary shared
+reads used by the checker. Linear lowering also currently processes every definition
+and is reached through the optimization pipeline. See the
+[compiler entry points](../../src/compiler-core.ts) and the
+[linear lowering](../../src/linear-ir/lower-linear.ts).
+
+## Design decisions
+
+- **Share value-passing lowering.** Extend Linear IR and keep one translation of
+  lenses and unwind. Populate value types as lowering creates them, including the
+  types of generated callbacks and outcome payloads. Source signatures cannot
+  describe those generated values. Lean and JavaScript consume the same operations.
+- **Root extraction at a definition.** Resolve the selected name in the checked
+  module graph and lower its transitive value dependencies, including references
+  through function values and resolved instances. Retain referenced constructor
+  and type declarations. Preserve checked identities across modules and use stable
+  Lean names for symbols used in proofs. Branch from checked IR before optional
+  optimization for Lean. Where lowering needs normalization, share that
+  prerequisite explicitly and preserve recursion on constructor fields.
+- **Keep restoration explicit.** A direct borrow passes its focus by value and
+  returns the final value alongside the ordinary result. An escaping lens returns
+  its focus and a put-back function. The callback takes the write type, which can
+  differ from the read type. A checked error returns the final lens values supplied
+  by the existing lowering so the caller can restore them before running the
+  remaining cleanup and dispatching to a handler. Emit the branch match and its
+  callback calls in order. An ordinary short-circuiting bind would skip the failure
+  continuation. See [Linear IR errors](../linear-ir.md#errors).
+- **Verify the lowered contract.** Record stable constructor identities and
+  distinguish synthetic outcomes from source constructors named `Ok` or `Raised`.
+  The IR verifier checks value types and ownership obligations. Lean checks
+  elaboration, exhaustiveness, termination, and user proofs.
+- **Keep the first subset small.** Start with the current pure subset, direct
+  borrows, one returned lens over a pair, and closed checked errors. General lens
+  joins, effectful cleanup, open error rows, host dependencies, concurrency, and
+  general recursion can follow independently. Keep JavaScript's current coverage.
+
+## Phases
+
+### 1. Establish the baseline (simple)
+
+- Run the [Lean backend tests](../../test/lean-backend.test.ts), the
+  [checker proof script](../../examples/lean-checker/check.sh), and the
+  [linear lens regressions](../../test/linear-lens-reads.test.ts).
+- Reproduce the shared-input checker rejection in the current linear path and
+  confirm that the owned variant lowers. Select minimal existing fixtures for a
+  direct borrow, a returned lens, and a checked error across a lens call. Record
+  the success and failure payloads printed by Linear IR for those examples.
+
+**Exit check.** The existing Lean route proves `infer_sound`. The baseline includes
+the failing shared read and the existing calling conventions for the lens fixtures.
+
+### 2. Lower ordinary shared reads (complex)
+
+- Lower checked immutable reads and their copy operations through the existing
+  value-passing path. Keep copying explicit where the consumption rules require it.
+  Preserve when a snapshot is taken relative to updates. Check that JavaScript's
+  in-place operations cannot mutate a value visible through an immutable alias.
+- Add a reference-versus-linear case that distinguishes a snapshot taken before
+  an update from a read taken after it. Reconcile changes to the
+  [linear corpus rejection snapshot](../../test/linear-corpus.test.ts) and run
+  that entire test file when updating its ratchet.
+
+**Exit check.** The unmodified shared-input checker lowers to Linear IR. The
+JavaScript value-passing target agrees with reference execution on the new
+shared-read cases.
+
+### 3. Carry types and origins through Linear IR (complex)
+
+- Add lowered signatures for globals, native calls, functions, and lambdas.
+  Carry types for local binders and constructor declarations, including the
+  generated tuples, callback parameters and results, and both payloads of a
+  throwing call. Retain source identities and origins for emitted statements
+  and diagnostics, including call and cleanup sites synthesized by lowering.
+- Extend the [linear verifier](../../src/linear-ir/verify-linear.ts) to check
+  arguments and results, constructor arities and field types, pattern bindings,
+  match joins, and the typed outcome branches. Retain consumption checks for
+  JavaScript. Track put-back obligations through the tuples and outcomes of the
+  initial subset. Reject shapes whose obligations the verifier cannot track
+  on the Lean path.
+- Exercise that boundary with malformed IR that swaps a callback's read and
+  write types, drops a put-back on one arm, or returns mismatched state in the
+  failure payload.
+
+**Exit check.** The selected fixtures have complete, verified lowered types. The
+JavaScript emitter still runs the existing fixtures, and the verifier catches
+the malformed examples before emission.
+
+### 4. Switch the pure Lean target to typed Linear IR (complex)
+
+- Add a named-root lowering entry in [compiler core](../../src/compiler-core.ts).
+  Compute reachability before lowering unsupported bodies. Verify the result
+  and translate supported Linear IR expressions in the
+  [Lean emitter](../../src/backends/lean/emit.ts). Preserve the current generated
+  names used by the handwritten proof.
+- Keep matches and subterm bindings visible to Lean's termination checker.
+  Reject reachable traps, refutable let patterns, and unsupported natives
+  with source locations. Retire the direct Typed IR emitter after its existing
+  proof and strict-error checks pass through the new route.
+
+**Exit check.** The regular CLI emits from typed Linear IR. The unchanged
+handwritten proof builds after regenerating the module and Lean reports no
+axioms. An unsupported unreachable helper leaves extraction successful. An
+unsupported reachable operation reports its Laminar span before output is written.
+
+### 5. Prove the lens and checked-error examples (complex)
+
+- Emit the direct-borrow calling convention. Prove that a Laminar function
+  updating an environment or accumulator through a borrow returns the expected
+  updated value.
+- Emit a pure callback for a returned lens over one field of a pair. Prove that
+  applying the callback replaces the selected field and preserves the other.
+- Emit closed checked errors as a Lean sum, using the actual success and
+  failure payloads from Linear IR. Test a callee that updates a borrowed value
+  and then throws. Prove that the caller's handler observes the restored value.
+  Include an error-path regression with two outstanding put-backs. Use observable
+  state or check the order of the explicit calls in verified Linear IR. Compare
+  successful and failing outcomes with Laminar reference execution and the
+  JavaScript value-passing target.
+
+**Exit check.** The generated modules and handwritten proofs build with the
+pinned Lean toolchain. The error regression detects a dropped failure payload
+or skipped restoration. The ordering test distinguishes the specified unwind
+from reversed callback calls.
+
+### 6. Make the checks reproducible (simple)
+
+- Update the Linear IR contract and Lean example instructions. Extend the
+  proof script to regenerate the examples, check them with the pinned Lean
+  toolchain, and report the axioms of each public theorem. Include the checker
+  and the success and failure cases from the lens fixtures in the reproducible
+  differential checks.
+- Keep toolchain installation in the explicit proof workflow. Run the relevant
+  Bun test files and `bun run typecheck`. Preview
+  `bun run test:changed --dry-run` before using the change-aware runner and
+  use targeted files if it selects the full suite.
+
+**Exit check.** One documented command regenerates the examples and checks the
+proofs. Those proofs cover the emitted functions. The connection to Laminar
+execution relies on the shared lowering and emitter, with differential tests
+providing evidence for the initial subset. A general preservation proof remains
+a separate project.
