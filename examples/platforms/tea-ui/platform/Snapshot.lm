@@ -25,7 +25,7 @@
 // Snapshots are meant for application state, not bulk data. The transport limit (1 MiB) applies to
 // saving too.
 
-type Snapshot := []
+type Snapshot = []
 
 impl Snapshot {
     // Restore: the same typed decoder every host reaches; invalid bytes give structured errors.
@@ -48,8 +48,8 @@ impl Snapshot {
     // The canonical bytes of one portable value, as a vector. The format has no non-finite float
     // (`Schema.decodeBytes` rejects one), and `Schema.encode` does not, so it is refused here.
     fn encodeInput(input: Schema.Input): Schema.Result(Vector(U8), String) {
-        if withinDepth(input, 0) then {
-            if finite(input) then { pack(input, sizeOf(input, 0)) } else {
+        if withinDepth(input, 0) {
+            if finite(input) { pack(input, sizeOf(input, 0)) } else {
                 Schema.Result.Err("non-finite: a float is infinite or not a number")
             }
         } else {
@@ -62,7 +62,7 @@ impl Snapshot {
     // saves is always one the reader restores. A recursive type reaches it by its data alone.
     // It is checked first: it stops at the limit, so the passes below never see a deeper value.
     fn withinDepth(input: Schema.Input, depth: Int): Bool {
-        if depth > Schema.transportDepthLimit() then false else {
+        if depth > Schema.transportDepthLimit() { false } else {
             match input {
                 Schema.Input.ISome(inner) -> withinDepth(inner, depth + 1)
                 Schema.Input.IRecord(entries) -> withinDepthEntries(entries, depth + 1)
@@ -77,7 +77,7 @@ impl Snapshot {
         match entries {
             [] -> true
             [(_, value), ...rest] -> {
-                if withinDepth(value, depth) then withinDepthEntries(rest, depth) else false
+                if withinDepth(value, depth) { withinDepthEntries(rest, depth) } else { false }
             }
         }
     }
@@ -85,7 +85,7 @@ impl Snapshot {
     fn withinDepthItems(items: List(Schema.Input), depth: Int): Bool {
         match items {
             [] -> true
-            [item, ...rest] -> if withinDepth(item, depth) then withinDepthItems(rest, depth) else false
+            [item, ...rest] -> if withinDepth(item, depth) { withinDepthItems(rest, depth) } else { false }
         }
     }
 
@@ -104,25 +104,25 @@ impl Snapshot {
     fn finiteEntries(entries: List((String, Schema.Input))): Bool {
         match entries {
             [] -> true
-            [(_, value), ...rest] -> if finite(value) then finiteEntries(rest) else false
+            [(_, value), ...rest] -> if finite(value) { finiteEntries(rest) } else { false }
         }
     }
 
     fn finiteItems(items: List(Schema.Input)): Bool {
         match items {
             [] -> true
-            [item, ...rest] -> if finite(item) then finiteItems(rest) else false
+            [item, ...rest] -> if finite(item) { finiteItems(rest) } else { false }
         }
     }
 
     fn pack(input: Schema.Input, size: Int): Schema.Result(Vector(U8), String) {
-        if size > Schema.transportLimit() then {
+        if size > Schema.transportLimit() {
             Schema.Result.Err("transport-too-large: at most 1048576 bytes")
         } else {
             try {
                 let mut out = Vector.array(size, U8.fromInteger(0))
                 let end = write(input, 0, ~out)
-                if end == size then { Schema.Result.Ok(out) } else {
+                if end == size { Schema.Result.Ok(out) } else {
                     Schema.Result.Err("snapshot size mismatch")
                 }
             } catch {
@@ -179,7 +179,7 @@ impl Snapshot {
     }
 
     fn charBytes(code: Int): Int {
-        if code < 128 then 1 else if code < 2048 then 2 else if code < 65536 then 3 else 4
+        if code < 128 { 1 } else if code < 2048 { 2 } else if code < 65536 { 3 } else { 4 }
     }
 
     // ---- Write: each function stores its bytes from position `at` and returns the next position.
@@ -193,7 +193,7 @@ impl Snapshot {
         match input {
             Schema.Input.IBool(flag) -> {
                 let next = putByte(1, at, ~out)
-                putByte(if flag then 1 else 0, next, ~out)
+                putByte(if flag { 1 } else { 0 }, next, ~out)
             }
             Schema.Input.IString(text) -> {
                 let next = putByte(2, at, ~out)
@@ -278,10 +278,10 @@ impl Snapshot {
     }
 
     fn putChar(code: Int, at: Int, mut ~out: mut ~Vector(U8)): Int {
-        if code < 128 then { putByte(code, at, ~out) } else if code < 2048 then {
+        if code < 128 { putByte(code, at, ~out) } else if code < 2048 {
             let a = putByte(192 + code / 64, at, ~out)
             putByte(128 + (code % 64), a, ~out)
-        } else if code < 65536 then {
+        } else if code < 65536 {
             let a = putByte(224 + code / 4096, at, ~out)
             let b = putByte(128 + (code / 64 % 64), a, ~out)
             putByte(128 + (code % 64), b, ~out)
@@ -312,16 +312,16 @@ impl Snapshot {
     // written as positive zero.
     fn putFloat(value: Float, tail: List(Int)): List(Int) {
         let negative = value < 0.0
-        let magnitude = if negative then { 0.0 - value } else value
-        if magnitude == 0.0 then { putBits(0, 0, negative, tail) } else {
+        let magnitude = if negative { 0.0 - value } else { value }
+        if magnitude == 0.0 { putBits(0, 0, negative, tail) } else {
             normalize(magnitude, 0, negative, tail)
         }
     }
 
     fn normalize(m: Float, e: Int, negative: Bool, tail: List(Int)): List(Int) {
-        if m >= 2.0 then { normalize(m / 2.0, e + 1, negative, tail) } else if m < 1.0 then {
+        if m >= 2.0 { normalize(m / 2.0, e + 1, negative, tail) } else if m < 1.0 {
             normalize(m * 2.0, e - 1, negative, tail)
-        } else if e < 0 - 1022 then {
+        } else if e < 0 - 1022 {
             // Subnormal: exponent field 0, significand = value * 2^1074 (m * 2^(e + 1074)).
             putBits(0, wholeNumber(scale(m, e + 1074)), negative, tail)
         } else {
@@ -330,7 +330,7 @@ impl Snapshot {
     }
 
     fn scale(m: Float, power: Int): Float {
-        if power == 0 then { m } else { scale(m * 2.0, power - 1) }
+        if power == 0 { m } else { scale(m * 2.0, power - 1) }
     }
 
     // The integer value of a non-negative whole Float below 2^53 (the conversion is exact there,
@@ -352,7 +352,7 @@ impl Snapshot {
             ((significand / 4294967296) % 256),
             ((significand / 1099511627776) % 256),
             ((significand / 281474976710656) % 16) + (exponent % 16) * 16,
-            (exponent / 16) + (if negative then 128 else 0),
+            (exponent / 16) + (if negative { 128 } else { 0 }),
             ...tail,
         ]
     }

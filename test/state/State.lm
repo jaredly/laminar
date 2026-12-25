@@ -1,8 +1,8 @@
 import ../../lib/state/Seq
 import ./Item
-type State := {title: String, items: Seq(Int, Item)}
+type State = {title: String, items: Seq(Int, Item)}
 impl State {
-    type Edit := [Title(String), Items(Seq.Edit(Int, Item, Item.Edit))]
+    type Edit = [Title(String), Items(Seq.Edit(Int, Item, Item.Edit))]
     impl Edit {
         fn apply(edit: Edit, mut ~state: mut ~State): Option(Edit) {
             match edit {

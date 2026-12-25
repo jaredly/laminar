@@ -10,6 +10,7 @@ import {
     type Scheme,
     type Ty,
 } from './types.ts';
+import { freezeTree } from './elaborated.ts';
 import { constructorKey } from './identity.ts';
 import type { NominalDefinition } from './nominal.ts';
 import { checkConventions, checkReads, runtimeImports } from '../runtime-imports.ts';
@@ -38,12 +39,20 @@ export function nativeScheme(
     return scheme;
 }
 
-/** Native contracts keyed by runtime name, independent of public source spellings. */
+let builtins: ReadonlyMap<string, Scheme> | undefined;
+
+/**
+ * Native contracts keyed by runtime name, independent of public source spellings. The map is the
+ * caller's own; the schemes are frozen and shared, as they are the same for every check.
+ */
 export function builtinTypes(): Map<string, Scheme> {
-    const s = new Solver(),
-        result = new Map<string, Scheme>();
-    for (const entry of runtimeImports) result.set(entry.name, nativeScheme(entry, s));
-    return result;
+    if (!builtins) {
+        const solver = new Solver();
+        builtins = new Map(
+            runtimeImports.map((entry) => [entry.name, freezeTree(nativeScheme(entry, solver))]),
+        );
+    }
+    return new Map(builtins);
 }
 
 /**
@@ -64,8 +73,8 @@ function numberEffects(scheme: Scheme): void {
 }
 
 /**
- * The built-in `:=` types, as these would declare them:
- * `type List(a) := [nil, cons(a, List(a))]` and `type Option(a) := [Some(a), None]`.
+ * The built-in nominal types, as these would declare them:
+ * `type List(a) = [nil, cons(a, List(a))]` and `type Option(a) = [Some(a), None]`.
  * Only `List` may have lowercase cases, and its order is the order of its tags.
  */
 export function preludeTypes(): Map<string, NominalDefinition> {

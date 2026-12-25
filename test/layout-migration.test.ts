@@ -18,12 +18,12 @@ const semantic = (value: unknown) =>
 test('production rule contexts retain fields, annotations, bodies, arms and nested singleton chunks', () => {
     for (const source of [
         'app {cli: platform "../cli"}\nrequires {run: (Int) => Int}\nfn main() {1}',
-        'type R = {f: (Int) => Int, x: Int = 2 + 3}\nfn id(x: Int): Int {x}\n{id: id, value: id(2 + 3)}',
+        'alias R = {f: (Int) => Int, x: Int = 2 + 3}\nfn id(x: Int): Int {x}\n{id: id, value: id(2 + 3)}',
         'fn f(mut x: Int, g: (Int) => Int): Int {g(x)}\nf(1, fn (x) {x})',
-        'fn f(x) {if x then throw Empty else g(h())}',
+        'fn f(x) {if x { throw Empty } else { g(h()) }}',
         'fn f(x) {match x {\n {a: p} -> {a: p + 1}\n _ -> {a: 0}\n}}',
         'fn f(x) {try {x()} catch {\n Empty -> 0\n Odd(n) -> n\n}}',
-        'impl T {\n type Pair = (Int, Int)\n fn make() {let (a, b) = (1, 2)\n {a: a + b}}\n}',
+        'impl T {\n alias Pair = (Int, Int)\n fn make() {let (a, b) = (1, 2)\n {a: a + b}}\n}',
         'fn f(x) {"nested ${g(h(x))}!"}',
     ]) {
         const next = parse(source);
@@ -59,7 +59,7 @@ test('migration keeps invalid syntax invalid and does not enable newline records
     for (const source of [
         '{x: 1\n y: 2}',
         'fn f(x) {let y =\n y}',
-        'fn f(x) {if x then 1}',
+        'fn f(x) {if x {1} else 2}',
         'fn f(x) {match x {_ => 2}}',
     ]) {
         expect(parse(source).type).toBe('failure');

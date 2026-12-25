@@ -2,7 +2,7 @@
 // The host updates a counter atomically, so concurrent entries that each call `incr` once see
 // distinct results and the counter ends at the number of calls. (The alternative a resource may
 // declare is `exclusive`: a second concurrent user is refused. See the concurrency contract.)
-type Stats := []
+type Stats = []
 
 impl Stats {
     effect Count

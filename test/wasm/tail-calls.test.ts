@@ -38,7 +38,7 @@ type Program = {
 const programs: Program[] = [
     {
         name: 'an accumulator',
-        source: (n) => `fn sum(n, acc) { if n == 0 then acc else sum(n - 1, acc + n) }
+        source: (n) => `fn sum(n, acc) { if n == 0 { acc } else { sum(n - 1, acc + n) } }
 {sum(${n}, 0)}`,
         expected: (n) => (n * (n + 1)) / 2,
     },
@@ -47,7 +47,7 @@ const programs: Program[] = [
         name: 'permuted arguments',
         source: (
             n,
-        ) => `fn permute(n, a, b, c) { if n == 0 then (a, b, c) else permute(n - 1, c, a, b) }
+        ) => `fn permute(n, a, b, c) { if n == 0 { (a, b, c) } else { permute(n - 1, c, a, b) } }
 {permute(${n}, 1, 2, 3)}`,
         expected: (n) =>
             [
@@ -58,7 +58,7 @@ const programs: Program[] = [
     },
     {
         name: 'a unit function that counts down',
-        source: (n) => `fn countdown(n) { if n == 0 then () else countdown(n - 1) }
+        source: (n) => `fn countdown(n) { if n == 0 { () } else { countdown(n - 1) } }
 {countdown(${n})}`,
         expected: () => null,
     },
@@ -66,14 +66,14 @@ const programs: Program[] = [
         // The drop of `kept` after the call cannot be observed, so it does not prevent the loop.
         name: 'a call with a value to drop afterwards',
         source: (n) => `fn sum(n: Int, acc: Int): Int { let mut kept = [dup(n)]
-    if !n == 0 then acc else sum(n - 1, acc + 1) }
+    if !n == 0 { acc } else { sum(n - 1, acc + 1) } }
 {sum(${n}, 0)}`,
         expected: (n) => n,
     },
     {
         name: 'a self call in each of two arms',
         source: (n) => `fn walk(n: Int, evens: Int): Int {
-    if n == 0 then evens else { if n % 2 == 0 then walk(n - 1, evens + 1) else walk(n - 1, evens) }
+    if n == 0 { evens } else { if n % 2 == 0 { walk(n - 1, evens + 1) } else { walk(n - 1, evens) } }
 }
 {try { walk(${n}, 0) } catch { _ -> -1 }}`,
         expected: (n) => n / 2,
@@ -112,7 +112,7 @@ describe('self calls that stay calls on Wasm', () => {
     for (const [name, source, expected] of [
         [
             'its result is used',
-            dual('fn sum(n) { if n == 0 then 0 else dup(n) + sum(n - 1) }\n{sum(30)}'),
+            dual('fn sum(n) { if n == 0 { 0 } else { dup(n) + sum(n - 1) } }\n{sum(30)}'),
             465,
         ],
     ] as const)
@@ -133,9 +133,9 @@ describe('a match in a looped self tail call on Wasm', () => {
     const cases: [name: string, source: string, expected: unknown][] = [
         [
             'a constructor',
-            `fn find(n: Int): Option(Int) { if n == 2 then None else Some(n) }
+            `fn find(n: Int): Option(Int) { if n == 2 { None } else { Some(n) } }
 fn walk(n: Int, log: String): String {
-    if !n == 0 then log else {
+    if !n == 0 { log } else {
         match find(!n) {
             Some(_) -> walk(n - 1, "\${log}s")
             None -> walk(n - 1, "\${log}n")
@@ -148,9 +148,9 @@ fn walk(n: Int, log: String): String {
         [
             // The wrong arm copies the payload of `None` as a union, which stops with trap 5.
             'a constructor whose payload is copied',
-            `fn find(n: Int): Option(Option(Int)) { if n == 2 then None else Some(Some(n)) }
+            `fn find(n: Int): Option(Option(Int)) { if n == 2 { None } else { Some(Some(n)) } }
 fn walk(n: Int, log: String): String {
-    if !n == 0 then log else {
+    if !n == 0 { log } else {
         match find(!n) {
             Some(value) -> {
                 assertEqual(!value, !value)
@@ -166,12 +166,12 @@ fn walk(n: Int, log: String): String {
         [
             'a literal inside constructors',
             `fn find(n: Int): Option(Option(Int)) {
-    if !n == 4 then Some(None) else {
-        if !n == 2 then None else { if n == 1 then Some(Some(6)) else Some(Some(5)) }
+    if !n == 4 { Some(None) } else {
+        if !n == 2 { None } else { if n == 1 { Some(Some(6)) } else { Some(Some(5)) } }
     }
 }
 fn walk(n: Int, log: String): String {
-    if !n == 0 then log else {
+    if !n == 0 { log } else {
         match find(!n) {
             Some(Some(5)) -> walk(n - 1, "\${log}a")
             Some(Some(_)) -> walk(n - 1, "\${log}b")
@@ -209,7 +209,7 @@ describe('what follows a self tail call on Wasm', () => {
             'ends a lens of the function body',
             `${lens}fn go(n: Int): () {
     let l = ~held(1, "\${n}")
-    if n == 0 then () else go(n - 1)
+    if n == 0 { () } else { go(n - 1) }
 }
 {go(2)}`,
             null,
@@ -218,9 +218,9 @@ describe('what follows a self tail call on Wasm', () => {
         [
             'ends a lens of a block between the body and the call',
             `${lens}fn go(n: Int): () {
-    if n == 0 then () else {
+    if n == 0 { () } else {
         let l = ~held(1, "\${n}")
-        if n == 1 then go(0) else go(n - 1)
+        if n == 1 { go(0) } else { go(n - 1) }
     }
 }
 {go(3)}`,
@@ -230,7 +230,7 @@ describe('what follows a self tail call on Wasm', () => {
         [
             'ends a lens passed to the call',
             `${lens}fn go(n: Int, mut ~x: mut ~Int): () {
-    if n == 0 then print("base") else go(n - 1, ~held(1, "\${n}"))
+    if n == 0 { print("base") } else { go(n - 1, ~held(1, "\${n}")) }
 }
 { let mut start = 0
   go(2, ~start) }`,
@@ -240,7 +240,7 @@ describe('what follows a self tail call on Wasm', () => {
         [
             'catches its error in the enclosing try',
             `fn go(n: Int): String {
-    if n == 0 then { if true then throw Bad(1) else "none" } else {
+    if n == 0 { if true { throw Bad(1) } else { "none" } } else {
         try { go(n - 1) } catch { Bad(_) -> "caught \${n}" }
     }
 }
@@ -263,7 +263,7 @@ describe('what follows a self tail call on Wasm', () => {
 
     it('still loops when the lens passed on is a plain borrow', () => {
         const source = (n: number) => `fn go(n: Int, mut ~x: mut ~Int): () {
-    if n == 0 then () else {
+    if n == 0 { () } else {
         x := !x + 1
         go(n - 1, ~x)
     }
@@ -279,8 +279,8 @@ describe('what follows a self tail call on Wasm', () => {
     it('still loops inside a try when the call cannot throw', () => {
         const source = `fn go(n: Int): Int {
     try {
-        if !n == -1 then throw Bad(1) else ()
-        if !n == 0 then 0 else go(n - 1)
+        if !n == -1 { throw Bad(1) } else { () }
+        if !n == 0 { 0 } else { go(n - 1) }
     } catch { Bad(_) -> 1 }
 }
 {go(30)}`;

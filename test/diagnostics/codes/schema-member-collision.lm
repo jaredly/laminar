@@ -1,4 +1,4 @@
-type Settings := Int
+type Settings = Int
 
 impl Settings {
     derive schema

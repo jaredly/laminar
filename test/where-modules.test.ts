@@ -4,12 +4,12 @@ import { analyzeText } from './unit-items.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { SourceRegistry } from '../src/sources.ts';
 
-const renderer = `type Render := []
+const renderer = `type Render = []
 impl Render {
  render :: (a) => String where [a.show : (a) => String]
  fn render(x) x.show()
 }`;
-const text = `type Text := String
+const text = `type Text = String
 impl Text { fn show(Text.(s)) s }`;
 const root = (text: string) => ({ id: '/app/main.lm', path: '/app/main.lm', text });
 describe('where modules', () => {
@@ -32,7 +32,7 @@ render(T.("third")) }`,
         const p = check(
             `import Render exposing [render]
 import Text as T
-type Alias = T
+alias Alias = T
 fn use(x: Alias) render(x)
 use(T.("alias"))`,
             { '/app/Render.lm': renderer, '/app/Text.lm': text },
@@ -46,7 +46,7 @@ use(T.("alias"))`,
                 '/app/Render.lm': renderer,
                 '/app/Text.lm': text,
                 '/app/Forward.lm': `import Render as R
-type Forward := []
+type Forward = []
 impl Forward {
  render :: (b) => String where [b.show : (b) => String]
  fn render(x) R.render(x)
@@ -60,7 +60,7 @@ impl Forward {
             const p = check(
                 `import Render as R
 fn run(x: Name) ${use}
-type Name := String
+type Name = String
 impl Name { fn show(Name.(s)) s }
 run(Name.("ordered"))`,
                 { '/app/Render.lm': renderer },
@@ -77,17 +77,17 @@ import Text
 "\${Render.render(L.make("dia"))}\${Render.render(R.make("mond"))}"`,
             {
                 '/app/Render.lm': renderer,
-                '/app/Text.lm': `type Text := []
+                '/app/Text.lm': `type Text = []
 impl Text {
- type Name := String
+ type Name = String
  impl Name { fn show(Name.(s)) s }
  fn make(x) Name.(x)
 }`,
                 '/app/Left.lm': `import Text as T
-type Left := []
+type Left = []
 impl Left { fn make(x) T.make(x) }`,
                 '/app/Right.lm': `import Text as T
-type Right := []
+type Right = []
 impl Right { fn make(x) T.make(x) }`,
             },
         );
@@ -97,7 +97,7 @@ impl Right { fn make(x) T.make(x) }`,
     it('satisfies with public members of opaque types', () => {
         const p = check('import Render\nimport Text\nRender.render(Text.make("opaque"))', {
             '/app/Render.lm': renderer,
-            '/app/Text.lm': `type opaque Text := String
+            '/app/Text.lm': `type opaque Text = String
 impl Text { fn make(s) Text.(s)\n fn show(Text.(s)) s }`,
         });
         expect(executeTypedProgram(p)).toBe('opaque');
@@ -105,8 +105,8 @@ impl Text { fn make(s) Text.(s)\n fn show(Text.(s)) s }`,
     it('rejects private types mentioned only in a public clause', () => {
         expect(() =>
             check('import Api', {
-                '/app/Api.lm': `type Api := []
-type Hidden := Int
+                '/app/Api.lm': `type Api = []
+type Hidden = Int
 impl Api {
  use :: (a) => Int where [a.get : (a) => Hidden]
  fn use(x) { let Hidden.(n) = x.get()\n n }
@@ -149,7 +149,7 @@ impl Api {
             {
                 '/app/Render.lm': renderer,
                 '/app/Text.lm': text,
-                '/app/Box.lm': `type Box(a) := a
+                '/app/Box.lm': `type Box(a) = a
 impl Box {
  show :: (Box(a)) => String where [a.show : (a) => String]
  fn show(Box.(x)) x.show()
@@ -160,8 +160,8 @@ impl Box {
     });
     it('keeps satisfying members private to their own module', () => {
         const api = `import Render
-type Api := []
-type Hidden := String
+type Api = []
+type Hidden = String
 impl Hidden { fn show(Hidden.(s)) s }
 impl Api { fn read() Render.render(Hidden.("private")) }`;
         expect(
@@ -179,7 +179,7 @@ impl Api { fn read() Render.render(Hidden.("private")) }`;
                 '/app/Render.lm': renderer,
                 '/app/Text.lm': text,
                 '/app/Facade.lm': `import Text
-type Facade := []
+type Facade = []
 impl Facade { fn make() Text.("hidden member") }`,
             }),
         ).toThrow('has no member');
@@ -201,12 +201,12 @@ impl Facade { fn make() Text.("hidden member") }`,
             'import Api\nimport Text\nApi.first(Text.("recovered"), false)',
             {
                 '/app/Text.lm': text,
-                '/app/Api.lm': `type Api := []
+                '/app/Api.lm': `type Api = []
 impl Api {
  first :: (a, Bool) => String where [a.show : (a) => String]
- fn first(x, again) { if again then second(x, false) else x.show() }
+ fn first(x, again) { if again { second(x, false) } else { x.show() } }
  second :: (b, Bool) => String where [b.show : (b) => String]
- fn second(x, again) { if again then first(x, false) else 1 }
+ fn second(x, again) { if again { first(x, false) } else { 1 } }
 }`,
             },
             true,

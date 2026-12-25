@@ -3,12 +3,12 @@
 import ../../lib/state/Seq
 import ./Item
 
-type State := {title: String, items: Seq(Int, Item)}
+type State = {title: String, items: Seq(Int, Item)}
 
 impl State {
     // `Title` renames the list. `Items` holds an edit of the sequence, which in turn holds an
     // edit of one item, so `Items(Seq.Edit.At(1, Item.Edit.Done(true)))` marks item 1 as done.
-    type Edit := [Title(String), Items(Seq.Edit(Int, Item, Item.Edit))]
+    type Edit = [Title(String), Items(Seq.Edit(Int, Item, Item.Edit))]
 
     impl Edit {
         // Each part applies its own edit. The sequence returns `None` when its edit is refused,

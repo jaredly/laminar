@@ -24,7 +24,7 @@ const rejected = [
     'match "a" { "a" -> 1 }',
     "match 'a' { 'a' -> 1 }",
     'match 0.0 { 0.0 -> 1 }',
-    'type Tree := [Leaf(Bool), Node(Tree, Tree)]\nfn f(mut t) {match t {Leaf(true) -> 1\n Node(_,_) -> 2}}',
+    'type Tree = [Leaf(Bool), Node(Tree, Tree)]\nfn f(mut t) {match t {Leaf(true) -> 1\n Node(_,_) -> 2}}',
     'match Some((true, false)) {Some((true, true)) -> 1\n Some((false, false)) -> 2\n None -> 3}',
 ];
 for (const source of rejected)
@@ -47,7 +47,7 @@ const accepted: [string, number][] = [
         'fn count(mut xs) {match xs {[] -> 0\n mut [_, ...rest] -> 1 + count(rest)}}\n count([true, false])',
         2,
     ],
-    ['type Box(a) := [Box(a)]\n fn f(mut Box.Box(x)) {x}\n f(Box.Box(3))', 3],
+    ['type Box(a) = [Box(a)]\n fn f(mut Box.Box(x)) {x}\n f(Box.Box(3))', 3],
     ['match -0.0 {0.0 -> 3\n _ -> 4}', 3],
 
     ['match false { true -> 1\n false -> 2 }', 2],
@@ -58,13 +58,13 @@ const accepted: [string, number][] = [
         2,
     ],
     [
-        'type Tree := [Leaf(Bool), Node(Tree, Tree)]\nfn f(mut t) {match t { Leaf(true) -> 1\n Leaf(false) -> 2\n Node(_,_) -> 3 }}\nf(Leaf(true))',
+        'type Tree = [Leaf(Bool), Node(Tree, Tree)]\nfn f(mut t) {match t { Leaf(true) -> 1\n Leaf(false) -> 2\n Node(_,_) -> 3 }}\nf(Leaf(true))',
         1,
     ],
     ['try { throw A(false) } catch { A(true) -> 1\n A(false) -> 2 }', 2],
     ['try {try { throw A(false) } catch { A(true) -> 1 }} catch { A(_) -> 2 }', 2],
     [
-        'fn fail(mut b) { if b then throw A(true) else throw B }\ntry {try { fail(false) } catch { A(true) -> 1\n A(false) -> 2\n ...rest -> throw rest }} catch { B -> 3 }',
+        'fn fail(mut b) { if b { throw A(true) } else { throw B } }\ntry {try { fail(false) } catch { A(true) -> 1\n A(false) -> 2\n ...rest -> throw rest }} catch { B -> 3 }',
         3,
     ],
 ];
@@ -209,7 +209,7 @@ it('invalidates constructor exclusions after a mutable whole-value write', () =>
 });
 
 it('independently rejects a forged refutable function parameter', () => {
-    const p = structuredClone(checkSource('fn f(mut x) {if x then 1 else 2}\nf(true)'));
+    const p = structuredClone(checkSource('fn f(mut x) {if x { 1 } else { 2 }}\nf(true)'));
     const fn = p.units
         .flatMap((u) => u.functions)
         .find(

@@ -399,7 +399,7 @@ describe('checked compilation', () => {
         expect(printScheme(checker.definitions.get('f')!)).toBe(
             '(mut a) ={![]}> mut () where Droppable(a)',
         );
-        const decl = parse('type linear Fd := Float')[0]!;
+        const decl = parse('type linear Fd = Float')[0]!;
         if (decl.type !== 'nominal') throw Error('Expected a type');
         checker.addType(decl);
         rejects('f(Fd.(1))', 'linear-unconsumed', checker);
@@ -466,9 +466,7 @@ describe('checked compilation', () => {
         expect(() => checkSource('other :: (mut a) => mut a\nfn id(mut x) x')).toThrow(
             CompileError,
         );
-        // Production accepts a signature with no definition after it, so this one case reads the
-        // orphan check that the deleted file path applied. It is found by preparing the file.
-        expect(prepareFile(parse('other :: Float')).orphan).toBeDefined();
+        expect(() => checkSource('other :: Float')).toThrow(CompileError);
         const checker = new Checker();
         expect(() =>
             checker.define(expression('fn bad(mut x) x(x)') as Linear & { type: 'fn' }),
@@ -557,7 +555,7 @@ describe('type declarations', () => {
             expect((e as CompileError).code).toBe(code);
         }
     };
-    const direction = `type Direction := [Higher, Lower]`;
+    const direction = `type Direction = [Higher, Lower]`;
     it('introduces nominal unions whose constructors build and match the union', () => {
         expect(
             definition(
@@ -590,7 +588,7 @@ pick(2)`,
         );
     });
     it('supports parameterized and recursive unions', () => {
-        const tree = `type Tree(a) := [Leaf, Node(Tree(a), a, Tree(a))]`;
+        const tree = `type Tree(a) = [Leaf, Node(Tree(a), a, Tree(a))]`;
         expect(definition(`${tree}\nfn single(x) Tree.Node(Leaf, x, Leaf)`, 'single')).toBe(
             '(a) ={![]}> Tree(a) where Copyable(a)',
         );
@@ -599,7 +597,7 @@ pick(2)`,
     it('expands aliases structurally, including parameters and lens types', () => {
         expect(
             definition(
-                `type pair(a, b) = (a, b)
+                `alias pair(a, b) = (a, b)
 swap :: (mut pair(a, b)) => mut pair(b, a)
 fn swap(mut (a, b)) (b, a)`,
                 'swap',
@@ -607,7 +605,7 @@ fn swap(mut (a, b)) (b, a)`,
         ).toBe('(mut (a, b)) ={![]}> mut (b, a)');
         expect(
             definition(
-                `type counter = mut ~Float
+                `alias counter = mut ~Float
 inc :: (counter) => mut ()
 fn inc(mut ~x) {x := x + 1}`,
                 'inc',
@@ -615,14 +613,14 @@ fn inc(mut ~x) {x := x + 1}`,
         ).toBe('(mut ~Float) ={![]}> mut ()');
     });
     it('rejects malformed declarations and uses', () => {
-        rejectsFile('type t = (a, Float)', 'unknown-type');
-        rejectsFile('type t = List(t)', 'recursive-alias');
-        rejectsFile('type T := [A(b)]', 'unknown-type');
-        rejectsFile('type t(a, a) = a', 'duplicate-type-parameter');
-        rejectsFile('type Float = Bool', 'duplicate-type');
-        rejectsFile('type Other := [Higher, Higher]', 'duplicate-case');
+        rejectsFile('alias t = (a, Float)', 'unknown-type');
+        rejectsFile('alias t = List(t)', 'recursive-alias');
+        rejectsFile('type T = [A(b)]', 'unknown-type');
+        rejectsFile('alias t(a, a) = a', 'duplicate-type-parameter');
+        rejectsFile('alias Float = Bool', 'duplicate-type');
+        rejectsFile('type Other = [Higher, Higher]', 'duplicate-case');
         rejectsFile(
-            'type pair(a, b) = (a, b)\nf :: (mut pair(Float)) => mut Float\nfn f(mut x) 1',
+            'alias pair(a, b) = (a, b)\nf :: (mut pair(Float)) => mut Float\nfn f(mut x) 1',
             'type-arity',
         );
         rejectsFile('f :: (mut Missing) => mut Float\nfn f(mut x) 1', 'unknown-type');

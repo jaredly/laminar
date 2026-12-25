@@ -1,17 +1,17 @@
 // The history as a zipper on the current node. Every edge holds one batch of edits, which leads
 // away from the current node; crossing the edge replaces it with its inverse.
-type opaque History(e) := {
+type opaque History(e) = {
     here: Int, above: List(History.Crumb(e)), below: List(History.Branch(e)), shown: List(e), next: Int
 }
 
 impl History {
     /// A child of the current node: its `id`, the edits that lead down to it, and its own children.
     /// Internal.
-    type Branch(e) := {id: Int, down: List(e), below: List(Branch(e))}
+    type Branch(e) = {id: Int, down: List(e), below: List(Branch(e))}
 
     /// The node above the current one: its `id`, the edits that lead up to it, and its other
     /// children. Internal.
-    type Crumb(e) := {id: Int, up: List(e), others: List(Branch(e))}
+    type Crumb(e) = {id: Int, up: List(e), others: List(Branch(e))}
 
     /// A history with only the root, node 0, as the current node.
     fn empty() {
@@ -112,7 +112,7 @@ impl History {
     }
 
     /// A child found by `pick`: the branch itself and its siblings. Internal.
-    type Picked(e) := {branch: Branch(e), others: List(Branch(e))}
+    type Picked(e) = {branch: Branch(e), others: List(Branch(e))}
 
     /// Whether `branch` or a node below it has `id`. Internal.
     fn holds(branch: Branch(e), id: Int): Bool { branch.id == id || anyHolds(branch.below, id) }
@@ -130,7 +130,7 @@ impl History {
     fn pick(branches, id) {
         match branches {
             [] -> None
-            [first, ...rest] -> if holds(first, id) then {Some(Picked.{branch: first, others: rest})} else {
+            [first, ...rest] -> if holds(first, id) {Some(Picked.{branch: first, others: rest})} else {
                 match pick(rest, id) {
                     None -> None
                     Some(found) -> Some(Picked.{branch: found.branch, others: [first, ...found.others]})
@@ -165,18 +165,18 @@ impl History {
     /// nothing, if there is no such node. Any preview is undone first.
     jump :: (mut ~s, mut ~History(e), Int) => Bool where [e.apply: (e, mut ~s) => Option(e)]
     fn jump(mut ~state, mut ~history, id) {
-        if known(~history, id) then {
+        if known(~history, id) {
             cancel(~state, ~history)
             travel(~state, ~history, id)
-        } else false
+        } else { false }
     }
 
     /// Moves towards `id` one step at a time: down if a child holds it, otherwise up. Internal.
     travel :: (mut ~s, mut ~History(e), Int) => Bool where [e.apply: (e, mut ~s) => Option(e)]
     fn travel(mut ~state, mut ~history, id) {
-        if !history.here == id then true else {
-            if descend(~state, ~history, id) then {travel(~state, ~history, id)} else {
-                if rise(~state, ~history) then {travel(~state, ~history, id)} else false
+        if !history.here == id { true } else {
+            if descend(~state, ~history, id) {travel(~state, ~history, id)} else {
+                if rise(~state, ~history) {travel(~state, ~history, id)} else { false }
             }
         }
     }
@@ -206,9 +206,9 @@ impl History {
 
 // Test state: a count, changed by edits that can be refused. `Add` and `Scale` both change the count,
 // so the order of two edits matters.
-type Count := Int
+type Count = Int
 
-type Step := [Add(Int), Scale(Int), Set(Int)]
+type Step = [Add(Int), Scale(Int), Set(Int)]
 
 impl Step {
     // `Add` and `Set` refuse a negative result, and `Scale` refuses a negative factor. Every
@@ -217,15 +217,15 @@ impl Step {
     fn apply(edit, mut ~held) {
         let Count.(n) = !held
         match edit {
-            Step.Add(by) -> if n + by < 0 then {None} else {
+            Step.Add(by) -> if n + by < 0 {None} else {
                 held := Count.(n + by)
                 Some(Step.Add(0 - by))
             }
-            Step.Scale(factor) -> if factor < 0 then {None} else {
+            Step.Scale(factor) -> if factor < 0 {None} else {
                 held := Count.(n * factor)
                 Some(Step.Set(n))
             }
-            Step.Set(next) -> if next < 0 then {None} else {
+            Step.Set(next) -> if next < 0 {None} else {
                 held := dup(Count.(next))
                 Some(Step.Set(n))
             }

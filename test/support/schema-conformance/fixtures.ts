@@ -2116,7 +2116,7 @@ export const fixtures: readonly SchemaFixture[] = [
         },
         root: { path: '/app/Chain.lm', type: 'Chain' },
         laminarHelpers: `fn chainInput(n: Int): Schema.Input {
-    if n == 0 then { Schema.Input.ICase("End", []) } else {
+    if n == 0 { Schema.Input.ICase("End", []) } else {
         Schema.Input.ICase("Link", [Schema.Input.IInteger("1"), chainInput(n - 1)])
     }
 }`,
@@ -2457,7 +2457,7 @@ export const fixtures: readonly SchemaFixture[] = [
                     inner: {
                         n: 9,
                     },
-                    alias: {
+                    other: {
                         n: 4,
                     },
                     local: {
@@ -2469,10 +2469,10 @@ export const fixtures: readonly SchemaFixture[] = [
                 },
                 bytes: [
                     5, 4, 0, 0, 0, 5, 0, 0, 0, 105, 110, 110, 101, 114, 5, 1, 0, 0, 0, 1, 0, 0, 0,
-                    110, 3, 1, 0, 0, 0, 57, 5, 0, 0, 0, 97, 108, 105, 97, 115, 5, 1, 0, 0, 0, 1, 0,
-                    0, 0, 110, 3, 1, 0, 0, 0, 52, 5, 0, 0, 0, 108, 111, 99, 97, 108, 5, 1, 0, 0, 0,
-                    5, 0, 0, 0, 105, 110, 110, 101, 114, 5, 1, 0, 0, 0, 1, 0, 0, 0, 110, 3, 1, 0, 0,
-                    0, 55, 5, 0, 0, 0, 116, 105, 116, 108, 101, 2, 7, 0, 0, 0, 65, 108, 105, 97,
+                    110, 3, 1, 0, 0, 0, 57, 5, 0, 0, 0, 111, 116, 104, 101, 114, 5, 1, 0, 0, 0, 1,
+                    0, 0, 0, 110, 3, 1, 0, 0, 0, 52, 5, 0, 0, 0, 108, 111, 99, 97, 108, 5, 1, 0, 0,
+                    0, 5, 0, 0, 0, 105, 110, 110, 101, 114, 5, 1, 0, 0, 0, 1, 0, 0, 0, 110, 3, 1, 0,
+                    0, 0, 55, 5, 0, 0, 0, 116, 105, 116, 108, 101, 2, 7, 0, 0, 0, 65, 108, 105, 97,
                     115, 101, 100,
                 ],
             },
@@ -2486,7 +2486,7 @@ export const fixtures: readonly SchemaFixture[] = [
                         inner: {
                             n: 9,
                         },
-                        alias: {
+                        other: {
                             n: 256,
                         },
                         local: {
@@ -2497,7 +2497,7 @@ export const fixtures: readonly SchemaFixture[] = [
                         title: 'x',
                     },
                 },
-                errors: [{ code: 'integer-range', path: ['alias', 'n'] }],
+                errors: [{ code: 'integer-range', path: ['other', 'n'] }],
             },
             {
                 name: 'local-nested-error',
@@ -2507,7 +2507,7 @@ export const fixtures: readonly SchemaFixture[] = [
                         inner: {
                             n: 9,
                         },
-                        alias: {
+                        other: {
                             n: 4,
                         },
                         local: {
@@ -2528,7 +2528,7 @@ export const fixtures: readonly SchemaFixture[] = [
                         inner: {
                             n: 9,
                         },
-                        alias: {
+                        other: {
                             n: 4,
                         },
                         local: {
@@ -2547,112 +2547,112 @@ export const fixtures: readonly SchemaFixture[] = [
 export const compilationCases: readonly CompilationCase[] = [
     {
         name: 'reject-record-self-cycle',
-        source: 'type T := {next: T}\nimpl T { derive schema }\n1',
+        source: 'type T = {next: T}\nimpl T { derive schema }\n1',
         requiredCodes: ['schema-cycle'],
         messageContains: ['ends the recursion'],
     },
     {
         name: 'reject-union-self-cycle',
-        source: 'type T := [Node(T)]\nimpl T { derive schema }\n1',
+        source: 'type T = [Node(T)]\nimpl T { derive schema }\n1',
         requiredCodes: ['schema-cycle'],
     },
     {
         name: 'reject-union-two-payload-self-cycle',
-        source: 'type T := [Node(T, T)]\nimpl T { derive schema }\n1',
+        source: 'type T = [Node(T, T)]\nimpl T { derive schema }\n1',
         requiredCodes: ['schema-cycle'],
     },
     {
         name: 'reject-mutual-union-record-cycle',
-        source: 'type A := [Wrap(B)]\ntype B := {a: A}\nimpl A { derive schema }\nimpl B { derive schema }\n1',
+        source: 'type A = [Wrap(B)]\ntype B = {a: A}\nimpl A { derive schema }\nimpl B { derive schema }\n1',
         requiredCodes: ['schema-cycle'],
     },
     {
         name: 'reject-mutual-record-cycle',
-        source: 'type A := {b: B}\ntype B := {a: A}\nimpl A { derive schema }\nimpl B { derive schema }\n1',
+        source: 'type A = {b: B}\ntype B = {a: A}\nimpl A { derive schema }\nimpl B { derive schema }\n1',
         requiredCodes: ['schema-cycle'],
     },
     {
         name: 'reject-function-field',
-        source: 'type S := {callback: () ={![]}> Int}\nimpl S { derive schema }\n1',
+        source: 'type S = {callback: () ={![]}> Int}\nimpl S { derive schema }\n1',
         requiredCodes: ['schema-unsupported'],
         messageContains: ['function or lens'],
     },
     {
         name: 'reject-structural-union-field',
-        source: 'type S := {x: [A, B(Int)]}\nimpl S { derive schema }\n1',
+        source: 'type S = {x: [A, B(Int)]}\nimpl S { derive schema }\n1',
         requiredCodes: ['schema-unsupported'],
         messageContains: ['a structural union', 'declare a nominal type'],
     },
     {
         name: 'reject-structural-union-list',
-        source: 'type S := {x: List([A, B])}\nimpl S { derive schema }\n1',
+        source: 'type S = {x: List([A, B])}\nimpl S { derive schema }\n1',
         requiredCodes: ['schema-unsupported'],
         messageContains: ['a structural union'],
     },
     {
         name: 'reject-structural-union-payload',
-        source: 'type S := [P([A, B])]\nimpl S { derive schema }\n1',
+        source: 'type S = [P([A, B])]\nimpl S { derive schema }\n1',
         requiredCodes: ['schema-unsupported'],
         messageContains: ['`P.0`'],
     },
     {
         name: 'reject-vector',
-        source: 'type S := {x: Vector(U8)}\nimpl S { derive schema }\n1',
+        source: 'type S = {x: Vector(U8)}\nimpl S { derive schema }\n1',
         requiredCodes: ['schema-unsupported'],
         messageContains: ['Vector'],
     },
     {
         name: 'reject-list-wrong-arity',
-        source: 'type S := {x: List(Int, Int)}\nimpl S { derive schema }\n1',
+        source: 'type S = {x: List(Int, Int)}\nimpl S { derive schema }\n1',
         requiredCodes: ['schema-unsupported'],
     },
     {
         name: 'reject-missing-permission-payload',
-        source: 'type Inner := {n: Int}\ntype S := [P(Inner)]\nimpl S { derive schema }\n1',
+        source: 'type Inner = {n: Int}\ntype S = [P(Inner)]\nimpl S { derive schema }\n1',
         requiredCodes: ['schema-missing-permission'],
     },
     {
         name: 'reject-missing-permission-list',
-        source: 'type Inner := {n: Int}\ntype S := {xs: List(Inner)}\nimpl S { derive schema }\n1',
+        source: 'type Inner = {n: Int}\ntype S = {xs: List(Inner)}\nimpl S { derive schema }\n1',
         requiredCodes: ['schema-missing-permission'],
     },
     {
         name: 'reject-list-default',
-        source: 'type S := {xs: List(Int) = []}\nimpl S { derive schema }\n1',
+        source: 'type S = {xs: List(Int) = []}\nimpl S { derive schema }\n1',
         requiredCodes: ['schema-default-unsupported'],
     },
     {
         name: 'reject-union-default',
-        source: 'type U := [A, B(Int)]\nimpl U { derive schema }\ntype S := {u: U = U.A}\nimpl S { derive schema }\n1',
+        source: 'type U = [A, B(Int)]\nimpl U { derive schema }\ntype S = {u: U = U.A}\nimpl S { derive schema }\n1',
         requiredCodes: ['schema-default-unsupported'],
     },
     {
         name: 'reject-imported-nominal-default',
         source: 'import X\n1',
         modules: {
-            '/app/E.lm': 'type E := [A, B]\nimpl E { derive schema }\n',
-            '/app/X.lm': 'import E\ntype opaque X := {e: E = E.A}\nimpl X { derive schema }\n',
+            '/app/E.lm': 'type E = [A, B]\nimpl E { derive schema }\n',
+            '/app/X.lm': 'import E\ntype opaque X = {e: E = E.A}\nimpl X { derive schema }\n',
         },
         requiredCodes: ['schema-default-unsupported'],
     },
     {
         name: 'reject-wrong-default-literal',
-        source: 'type Settings := {enabled: Bool = 5}\nimpl Settings { derive schema }\n1',
+        source: 'type Settings = {enabled: Bool = 5}\nimpl Settings { derive schema }\n1',
         requiredCodes: ['schema-default-unsupported'],
     },
     {
         name: 'reject-wire-non-nominal',
-        source: 'type opaque Token := Int\nimpl Token { derive schema { wire Int } }\n1',
+        source: 'type opaque Token = Int\nimpl Token { derive schema { wire Int } }\n1',
         requiredCodes: ['schema-wire'],
     },
     {
         name: 'reject-linear-type',
-        source: 'type linear S := Int\nimpl S { derive schema }\n1',
+        source: 'type linear S = Int\nimpl S { derive schema }\n1',
         requiredCodes: ['invalid-derive'],
     },
     {
         name: 'reject-pure-mode',
-        source: 'type S := Int\nimpl S { derive schema }\n1',
+        source: 'type S = Int\nimpl S { derive schema }\n1',
         pure: true,
         requiredCodes: ['pure-syntax'],
     },
@@ -2661,7 +2661,7 @@ export const compilationCases: readonly CompilationCase[] = [
         source: 'import Settings\nSettings.{title: "x"}',
         modules: {
             '/app/Settings.lm':
-                'type opaque Settings := {title: String}\nimpl Settings { derive schema }\n',
+                'type opaque Settings = {title: String}\nimpl Settings { derive schema }\n',
         },
         requiredCodes: ['opaque-representation'],
     },
@@ -2670,35 +2670,35 @@ export const compilationCases: readonly CompilationCase[] = [
         source: 'import Settings\n1',
         modules: {
             '/app/Other.lm':
-                'type opaque Other := Int\nimpl Other { fn valueOf(value: Other): Int { let Other.(x) = value\n x } }\n',
+                'type opaque Other = Int\nimpl Other { fn valueOf(value: Other): Int { let Other.(x) = value\n x } }\n',
             '/app/Settings.lm':
-                'import Other\ntype opaque Settings := {other: Other}\nimpl Settings { derive schema }\n',
+                'import Other\ntype opaque Settings = {other: Other}\nimpl Settings { derive schema }\n',
         },
         requiredCodes: ['schema-missing-permission'],
     },
     {
         name: 'reject-schema-member-collision',
-        source: 'type Settings := Int\nimpl Settings {\n    derive schema\n    fn schema(): Int { 1 }\n}',
+        source: 'type Settings = Int\nimpl Settings {\n    derive schema\n    fn schema(): Int { 1 }\n}',
         requiredCodes: ['schema-member-collision'],
     },
     {
         name: 'accept-productive-list-cycle',
-        source: 'type T := {children: List(T)}\nimpl T { derive schema }\n1',
+        source: 'type T = {children: List(T)}\nimpl T { derive schema }\n1',
         requiredCodes: [],
     },
     {
         name: 'accept-productive-union-cycle',
-        source: 'type T := [Leaf, Node(T, T)]\nimpl T { derive schema }\n1',
+        source: 'type T = [Leaf, Node(T, T)]\nimpl T { derive schema }\n1',
         requiredCodes: [],
     },
     {
         name: 'accept-productive-option-cycle',
-        source: 'type T := {next: Option(T)}\nimpl T { derive schema }\n1',
+        source: 'type T = {next: Option(T)}\nimpl T { derive schema }\n1',
         requiredCodes: [],
     },
     {
         name: 'accept-productive-mutual-cycle',
-        source: 'type A := [Leaf, Many(List(B))]\ntype B := {a: A}\nimpl A { derive schema }\nimpl B { derive schema }\n1',
+        source: 'type A = [Leaf, Many(List(B))]\ntype B = {a: A}\nimpl A { derive schema }\nimpl B { derive schema }\n1',
         requiredCodes: [],
     },
 ];

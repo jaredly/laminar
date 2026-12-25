@@ -1,4 +1,4 @@
-type Lib := {}
+type Lib = {}
 impl Lib {
     effect Write
     fn touch() { () }

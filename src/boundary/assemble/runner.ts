@@ -61,6 +61,18 @@ const withCategory = (diagnostics: readonly BoundaryDiagnostic[]): AssemblyDiagn
 /**
  * Validate and run an artifact. `artifact` may be a `CompletedArtifact` or a raw parsed/unknown
  * version-1 description (then `options.root` is required).
+ *
+ * @returns An `ArtifactRunResult`: on success
+ *   `{ ok: true, status, signal, stdout, stderr, command, args, cwd }`, where `status` is the
+ *   numeric exit code or `null` when a signal terminated the child, and `stdout`/`stderr` are
+ *   captured UTF-8 strings (empty when `inheritStdio` is set, since the child writes to the
+ *   inherited streams); or `{ ok: false, diagnostics }` with `assembly/*` validation/run
+ *   diagnostics when the artifact is not runnable, its command or cwd is invalid, or the spawn
+ *   fails. Validation and spawn failures are returned, not thrown.
+ * @remarks `options.args` are appended after the inventory's execution args. In captured mode
+ *   `options.stdin` is passed as the child's input and `options.timeout` defaults to 120000 ms;
+ *   with `inheritStdio` stdin/stdout/stderr are inherited from this process and there is no
+ *   default timeout. `options.environment` replaces `process.env` for the child when set.
  */
 export function runArtifact(
     artifact: CompletedArtifact | ArtifactDescriptionV1 | unknown,

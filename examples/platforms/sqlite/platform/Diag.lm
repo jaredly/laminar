@@ -2,7 +2,7 @@
 // maps it to an exit status. Bound by every adapter but not exposed, so an application cannot
 // write to stderr (stage-2 finding R3: privileged operations live in unexposed modules, and
 // the helper that uses one lives here too, not on the exposed `Driver`).
-type Diag := []
+type Diag = []
 
 impl Diag {
     hosted error :: (String) => ()

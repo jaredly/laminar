@@ -22,6 +22,7 @@ import type {
     TypedProgram,
     ValueId,
 } from '../typed-ir/typed-ir.ts';
+import { constructorDefinition, isConstructor } from '../definition-names.ts';
 
 type Shape = { name: string; cases: { label: string; arity: number }[] };
 
@@ -60,7 +61,7 @@ function constructorsOf(shape: Shape): IRScheme[] {
     const count = shape.cases.reduce((n, c) => n + c.arity, 0);
     let at = 0;
     return shape.cases.map((c) => {
-        const definition = `constructor/${shape.name}/${c.label}`;
+        const definition = constructorDefinition(shape.name, c.label);
         const quantified = Array.from({ length: count }, (_, i) => `${definition}/q${i}`);
         const variables = quantified.map((id): SemanticType => ({
             tag: 'variable',
@@ -93,7 +94,7 @@ function constructorsOf(shape: Shape): IRScheme[] {
 function rowParameters(imports: readonly IRScheme[]): Map<string, Set<string>> {
     return new Map(
         imports.flatMap((s) => {
-            const rows = s.definition.startsWith('constructor/')
+            const rows = isConstructor(s.definition)
                 ? (s.rows ?? []).filter((r) => r.kind === 'union')
                 : [];
             return rows.length
@@ -114,7 +115,7 @@ export class UnionEraser {
         this.rows = rowParameters(imports);
         this.nominal = new Map(
             imports.flatMap((i) =>
-                i.definition.startsWith('constructor/') ? [[i.definition, i] as const] : [],
+                isConstructor(i.definition) ? [[i.definition, i] as const] : [],
             ),
         );
     }
@@ -191,7 +192,7 @@ export class UnionEraser {
         label: string,
         origin: string,
     ): Instance {
-        const definition = `constructor/${type.name}/${label}`;
+        const definition = constructorDefinition(type.name, label);
         const declared =
             this.nominal.get(definition) ?? fail(`${type.name} has no case ${label}`, origin);
         const scheme = this.types(lowerImportNeeds([structuredClone(declared)])[0]!);

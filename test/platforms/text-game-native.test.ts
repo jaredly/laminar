@@ -225,7 +225,7 @@ function randomApp(expression: string, name: string): string {
         [
             'app { pf: platform "../" }',
             'import pf.Random',
-            'type State = {value: Int}',
+            'alias State = {value: Int}',
             'fps :: U32',
             'const fps = 0',
             `fn init(): State { {value: Random.below(${expression})} }`,
@@ -242,7 +242,7 @@ function pacingApp(): string {
     return createApp(
         [
             'app { pf: platform "../" }',
-            'type State = {count: Int}',
+            'alias State = {count: Int}',
             'fps :: U32',
             'const fps = 20',
             'fn init(): State { {count: 0} }',
@@ -259,7 +259,7 @@ function keyProbeApp(): string {
     return createApp(
         [
             'app { pf: platform "../" }',
-            'type State := {keys: List(String), count: Int}',
+            'type State = {keys: List(String), count: Int}',
             'fps :: U32',
             'const fps = 0',
             'fn init(): State { State.{keys: [], count: 0} }',
@@ -274,7 +274,7 @@ function keyProbeApp(): string {
             'fn join(keys: List(String), prefix: String): String {',
             '    match keys {',
             '        [] -> prefix',
-            '        [key, ...rest] -> join(rest, if prefix == "" then key else "${prefix},${key}")',
+            '        [key, ...rest] -> join(rest, if prefix == "" { key } else { "${prefix},${key}" })',
             '    }',
             '}',
             'fn display(state: State): String { "${state.count}:${join(state.keys, "")}" }',

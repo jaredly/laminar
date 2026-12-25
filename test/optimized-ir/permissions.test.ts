@@ -1,11 +1,11 @@
+import { factsOf } from '@/src/optimized-ir/facts.ts';
 import { expect, test } from 'bun:test';
 import { checkSource } from '../backend/checked-source.ts';
 import { lowerTs } from '@/src/backends/ts/lower.ts';
 import { compileTsJavaScript } from '@/src/backends/ts/javascript.ts';
 import { prepareProgram } from '@/src/optimized-ir/optimize.ts';
 import { printOptimizedProgram } from '@/src/optimized-ir/print.ts';
-import { verifyOptimizedProgram } from '@/src/optimized-ir/verify.ts';
-import { graphNodes, walkProgram } from '@/src/optimized-ir/walk.ts';
+import { walkProgram } from '@/src/optimized-ir/walk.ts';
 import { verifyTypedProgram } from '@/src/typed-ir/verify-ir.ts';
 import type { Instruction, TypedProgram } from '@/src/typed-ir/typed-ir.ts';
 import { differential } from './observations.ts';
@@ -22,9 +22,9 @@ const prepared = (source: string) => prepareProgram(checkSource(source));
 
 test('literal boolean cases simplify without evaluating operations or losing chosen cleanup', () => {
     for (const source of [
-        'if true then 2 else 3',
-        'if false then 2 else {try {print("chosen")} catch {IoError(_) -> ()}\n4}',
-        'if true then {let mut x = 4\nx} else 3',
+        'if true { 2 } else { 3 }',
+        'if false { 2 } else {try {print("chosen")} catch {IoError(_) -> ()}\n4}',
+        'if true {let mut x = 4\nx} else { 3 }',
     ]) {
         const original = checkSource(source);
         const optimized = prepareProgram(original);
@@ -98,9 +98,9 @@ test('unused traps, checked throws, scalar diagnostic reads and cleanup remain e
 });
 
 test('terminal move permissions are path sensitive, release only, and retain semantic invalidation', () => {
-    const source = 'fn choose(mut b,mut x) {if b then x else x}\nchoose(true,4)';
+    const source = 'fn choose(mut b,mut x) {if b { x } else { x }}\nchoose(true,4)';
     const optimized = prepared(source);
-    const storage = optimized.facts.storage.find((s) => s.releaseTerminalMoves.length === 3)!;
+    const storage = factsOf(optimized).storage.find((s) => s.releaseTerminalMoves.length === 3)!;
     expect(storage).toBeDefined();
     expect(
         storage.releaseTerminalMoves.every((i) => instructions(optimized.body).includes(i)),
@@ -114,7 +114,7 @@ test('terminal move permissions are path sensitive, release only, and retain sem
     // normal or checked observation of the consumed local.
     const fib = prepared(witnesses[0]!.source);
     expect(
-        fib.facts.storage.some((s) =>
+        factsOf(fib).storage.some((s) =>
             s.releaseTerminalMoves.some((i) => i.slot.place.includes(`${rootDefinition('fib')}/`)),
         ),
     ).toBe(true);
@@ -131,7 +131,7 @@ test('aliases, projections, incoming restoration and captures block terminal per
         const addressed = new Set(
             instructions(optimized.body).flatMap((i) => (i.op === 'acquire' ? [i.slot.place] : [])),
         );
-        for (const storage of optimized.facts.storage) {
+        for (const storage of factsOf(optimized).storage) {
             const fn = optimized.body.units
                 .flatMap((u) => u.functions)
                 .find((f) => f.body === storage.root);
@@ -156,8 +156,8 @@ test('aliases, projections, incoming restoration and captures block terminal per
 test('call preparation and normal/checked completion keep reverse argument and source aggregate order', () => {
     const source = 'fn both(mut ~a,mut ~b) {(!a,!b)}\nboth(~{lens v <- 1\nv},~{lens v <- 2\nv})';
     const optimized = prepared(source);
-    const scopes = optimized.facts.instructions.filter((f) => f.instruction.op === 'aslens');
-    const call = optimized.facts.instructions.find(
+    const scopes = factsOf(optimized).instructions.filter((f) => f.instruction.op === 'aslens');
+    const call = factsOf(optimized).instructions.find(
         (f) => f.call && Array.isArray(f.call.normal) && f.call.normal.length === 2,
     )!.call!;
     expect(call.normal).toEqual(
@@ -166,77 +166,50 @@ test('call preparation and normal/checked completion keep reverse argument and s
     expect(call.checkedThrow.arguments).toEqual(call.normal);
     expect(call.trap).toBe('bypass-cleanup');
     expect(call.debug).toContain('restoration');
-    const scalar = prepared('1 + 2').facts.instructions.find((f) => f.call)!.call!;
+    const scalar = factsOf(prepared('1 + 2')).instructions.find((f) => f.call)!.call!;
     expect(scalar.materialization).toEqual(['scalar-identity', 'scalar-identity']);
     expect(scalar.normal).toBe('empty');
 });
 
-test('returned and incoming lenses stay conservative and checked unwind lists stay identity bound', () => {
+test('returned and incoming lenses stay conservative and checked calls list their unwind', () => {
     const returned = prepared(
         'fn first(mut ~x) ~{let (a,b) = ~x\na}\n{let mut x = (1,2)\nfirst(~x) := 9\nx}',
     );
     expect(
-        returned.facts.instructions.some(
+        factsOf(returned).instructions.some(
             (f) => f.call?.returnedLens === 'deferred' && f.call.normal === 'unknown',
         ),
     ).toBe(true);
     const checked = prepared(
         '{let mut x = 4\ntry {{let y = ~x\ny := 5\n1 / 0}} catch {DivisionByZero -> x}}',
     );
-    expect(checked.facts.instructions.some((f) => f.call?.checkedThrow.unwind.length)).toBe(true);
+    expect(factsOf(checked).instructions.some((f) => f.call?.checkedThrow.unwind.length)).toBe(
+        true,
+    );
     const incoming = prepared('fn read(mut ~x) {dup(~x)}\nread(~{lens v <- 4\nv})');
     const fn = incoming.body.units
         .flatMap((u) => u.functions)
         .find((f) => f.parameters.some((p) => p.lensPlace))!;
     expect(
-        incoming.facts.storage.find((s) => s.root === fn.body)!.releaseTerminalMoves,
+        factsOf(incoming).storage.find((s) => s.root === fn.body)!.releaseTerminalMoves,
     ).toHaveLength(0);
-    const stale = {
-        ...checked,
-        facts: {
-            ...checked.facts,
-            storage: checked.facts.storage.map((s) => ({ ...s, releaseCells: ['foreign'] })),
-        },
-    };
-    graphNodes(stale).reverse().forEach(Object.freeze);
-    expect(() => verifyOptimizedProgram(stale)).toThrow('storage permissions');
 });
 
 test('generic simplification executes through every selected backend', async () => {
     for (const backend of selectedBackends())
         for (const [source, expected] of [
-            ['if true then 2 else 3', 2],
+            ['if true { 2 } else { 3 }', 2],
             ['{123\n4}', 4],
-            ['fn choose(mut b,mut x) {if b then x else x}\nchoose(false,4)', 4],
+            ['fn choose(mut b,mut x) {if b { x } else { x }}\nchoose(false,4)', 4],
             ['try {1 / 0} catch {DivisionByZero -> 8}', 8],
         ] as const)
             await expectRun(backend, source, { expected });
 }, 180_000);
 
-test('forged scalar materialization and completion permissions are rejected', () => {
-    const optimized = prepared('1 + 2');
-    const forged = {
-        ...optimized,
-        facts: {
-            ...optimized.facts,
-            instructions: optimized.facts.instructions.map((fact) =>
-                fact.call
-                    ? {
-                          ...fact,
-                          call: { ...fact.call, normal: 'unknown' as const },
-                      }
-                    : fact,
-            ),
-        },
-    };
-    graphNodes(forged).reverse().forEach(Object.freeze);
-    expect(() => verifyOptimizedProgram(forged)).toThrow('instruction facts');
-});
-
 test('lens-valued and divergent cases retain their proof structure', () => {
     for (const source of [
         '{let mut x = 1\nlet mut y = 2\nlet f = ~{match true {true -> x; false -> y}}\n!f}',
-        'try {if true then throw Boom(2) else 1} catch {Boom(n) -> n}',
+        'try {if true { throw Boom(2) } else { 1 }} catch {Boom(n) -> n}',
     ]) {
         const original = checkSource(source);
         const optimized = prepareProgram(original);
@@ -252,12 +225,12 @@ test('lens-valued and divergent cases retain their proof structure', () => {
     }
     const higherOrder = prepared('fn invoke(mut f,mut x) {f(x)}\ninvoke(Bool.not,true)');
     expect(
-        higherOrder.facts.instructions.some((f) => f.call?.materialization.includes('unknown')),
+        factsOf(higherOrder).instructions.some((f) => f.call?.materialization.includes('unknown')),
     ).toBe(true);
 });
 
 test('dead-value and branch cleanup preserve integer-realization diagnostics', () => {
-    for (const source of ['{9007199254740992\n4}', 'if true then 4 else 9007199254740992']) {
+    for (const source of ['{9007199254740992\n4}', 'if true { 4 } else { 9007199254740992 }']) {
         const original = checkSource(source);
         for (const optimize of [false, true]) {
             expect(() => lowerTs(original, { optimization: { optimize } })).toThrow('safe range');

@@ -1,6 +1,7 @@
 import { verifyIR } from '../verification.ts';
 import { printTypedProgram } from '../typed-ir/print-typed.ts';
-import type { OptimizedProgram } from './optimized-ir.ts';
+import { factsOf } from './facts.ts';
+import type { InstructionFacts, OptimizedProgram } from './optimized-ir.ts';
 import { verifyOptimizedProgram } from './verify.ts';
 
 /** DTO property insertion order is not semantic; array order is. */
@@ -18,20 +19,21 @@ const json = (value: unknown): string =>
 /** Stable ordinals refer to semantic instruction order, never allocation addresses. */
 export function printOptimizedProgram(input: OptimizedProgram): string {
     if (verifyIR) verifyOptimizedProgram(input);
-    const completion = (value: OptimizedProgram['facts']['instructions'][number]['completion']) =>
+    const index = factsOf(input);
+    const completion = (value: InstructionFacts['completion']) =>
         typeof value === 'string'
             ? value
-            : value.map((c) => ({ kind: c.kind, block: input.facts.blocks.indexOf(c.body) }));
+            : value.map((c) => ({ kind: c.kind, block: index.blocks.indexOf(c.body) }));
     const detail = (value: unknown): string =>
         json(
             JSON.parse(
                 JSON.stringify(value, (_key, node) => {
-                    const block = input.facts.blocks.indexOf(node);
+                    const block = index.blocks.indexOf(node);
                     return block < 0 ? node : { block };
                 }),
             ),
         );
-    const facts = input.facts.instructions.map((fact, i) => {
+    const facts = index.instructions.map((fact, i) => {
         const effects = typeof fact.effects === 'string' ? fact.effects : json(fact.effects);
         const completed = completion(fact.completion);
         const printedCompletion = typeof completed === 'string' ? completed : json(completed);
@@ -53,7 +55,7 @@ export function printOptimizedProgram(input: OptimizedProgram): string {
             ? ` focus=${detail(
                   fact.focus.map(({ arm, ...f }) => ({
                       ...f,
-                      arm: input.facts.blocks.indexOf(arm.body),
+                      arm: index.blocks.indexOf(arm.body),
                   })),
               )}`
             : '';
@@ -62,10 +64,10 @@ export function printOptimizedProgram(input: OptimizedProgram): string {
             : '';
         return `  ${i}: ${fact.instruction.op} effects=${effects} completion=${printedCompletion}${provenance}${escape}${call}${ownership}${focus}${edges}`;
     });
-    const ordinals = new Map(input.facts.instructions.map((fact, i) => [fact.instruction, i]));
-    const storage = input.facts.storage.map(
+    const ordinals = new Map(index.instructions.map((fact, i) => [fact.instruction, i]));
+    const storage = index.storage.map(
         ({ root, releaseTerminalMoves, ...places }) =>
-            `  block ${input.facts.blocks.indexOf(root)}: ${json({
+            `  block ${index.blocks.indexOf(root)}: ${json({
                 ...places,
                 releaseTerminalMoves: releaseTerminalMoves.map((move) => ordinals.get(move)),
             })}`,
@@ -77,28 +79,26 @@ export function printOptimizedProgram(input: OptimizedProgram): string {
         ...facts,
         '}',
         'completions {',
-        ...input.facts.completions.map(
-            ({ root, ...summary }) =>
-                `  block ${input.facts.blocks.indexOf(root)}: ${detail(summary)}`,
+        ...index.completions.map(
+            ({ root, ...summary }) => `  block ${index.blocks.indexOf(root)}: ${detail(summary)}`,
         ),
         '}',
         'uses {',
-        ...input.facts.uses.map(
-            ({ root, values }) => `  block ${input.facts.blocks.indexOf(root)}: ${json(values)}`,
+        ...index.uses.map(
+            ({ root, values }) => `  block ${index.blocks.indexOf(root)}: ${json(values)}`,
         ),
         '}',
         'checked-errors {',
-        ...input.facts.checked.edges.map(
+        ...index.checked.edges.map(
             ({ instruction, handler, cleanup, ...edge }) =>
-                `  ${ordinals.get(instruction)}: ${detail({ ...edge, handler: handler ? input.facts.blocks.indexOf(handler) : undefined, cleanup: cleanup.map(({ step, ...permission }) => ({ ...permission, step })) })}`,
+                `  ${ordinals.get(instruction)}: ${detail({ ...edge, handler: handler ? index.blocks.indexOf(handler) : undefined, cleanup: cleanup.map(({ step, ...permission }) => ({ ...permission, step })) })}`,
         ),
-        ...input.facts.checked.handlers.map(
+        ...index.checked.handlers.map(
             ({ instruction, ...handler }) =>
                 `  handler ${ordinals.get(instruction)}: ${detail(handler)}`,
         ),
-        ...input.facts.checked.summaries.map(
-            ({ root, possible }) =>
-                `  block ${input.facts.blocks.indexOf(root)}: ${json(possible)}`,
+        ...index.checked.summaries.map(
+            ({ root, possible }) => `  block ${index.blocks.indexOf(root)}: ${json(possible)}`,
         ),
         '}',
         'storage {',

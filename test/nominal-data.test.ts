@@ -12,7 +12,7 @@ import {
 import { irCon } from '../src/typed-ir/typed-ir.ts';
 
 const target = cTestTarget('test');
-const tree = 'type Tree(a) := [Leaf, Node(Tree(a), a, Tree(a))]\n';
+const tree = 'type Tree(a) = [Leaf, Node(Tree(a), a, Tree(a))]\n';
 const compile = (source: string) => {
     const p = typedProgram(source);
     return compileConcreteProgram(p, target, [{ unit: p.units.at(-1)!.id, arguments: [] }]);

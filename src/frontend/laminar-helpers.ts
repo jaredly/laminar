@@ -62,7 +62,7 @@ const add = <Expr extends { type: string }>(
 
 const bool = (value: boolean, loc: Linear['loc']): Linear => ({ type: 'bool', value, loc });
 
-/** `if cond then yes else no`: a match on the Bool. */
+/** A conditional or short-circuit branch: a match on the Bool. */
 export const branch = (cond: Linear, yes: Linear, no: Linear, loc: Linear['loc']): Linear => ({
     type: 'case',
     value: cond,
@@ -123,9 +123,6 @@ export const partition = (left: Linear, rights: { op: Op; right: Linear }[]): Li
  * operand of the logical operators.
  */
 export const infixOf = (parts: IfPart[], loc: Linear['loc']): Linear => {
-    // A branch of an `if` may throw; `throw` takes all of it.
-    if (parts[0]?.kind === 'throw')
-        return { type: 'throw', value: infixOf(parts.slice(1), loc), loc };
     type Stretch = { negate: boolean; first?: Linear; rights: { op: Op; right: Linear }[] };
     const operands: { op?: Op; stretch: Stretch }[] = [];
     let current: Stretch = { negate: false, rights: [] };
@@ -174,43 +171,43 @@ export const infixOf = (parts: IfPart[], loc: Linear['loc']): Linear => {
     );
 };
 
+/** A `then` written where the old `if cond then yes else no` form had it. */
+const strayThen = (parts: IfPart[]): IfPart | undefined =>
+    parts.find(
+        (part, i) =>
+            part.kind === 'value' &&
+            !part.braced &&
+            part.value.type === 'id' &&
+            part.value.text === 'then' &&
+            parts[i - 1]?.kind === 'value',
+    );
+
 /**
- * `if` followed by `cond then yes else no`, each an expression, or by `cond { yes }` with an
- * optional `else { no }`, where a missing `else` is `()`. Either kind of `else` may start
- * another `if`, so they chain; a nested `if` anywhere else needs braces.
+ * `if` followed by a condition and a braced branch block, with an optional `else` and a braced
+ * block or another `if`, where a missing `else` is `()`. Both branches need braces, so a nested
+ * `if` anywhere but an `else` chain needs braces or parentheses.
  */
 export const ifExpr = (parts: IfPart[], loc: Linear['loc']): Linear => {
-    const then = parts.findIndex((p) => p.kind === 'then');
     const otherwise = parts.findIndex((p) => p.kind === 'else');
-    const no = otherwise === -1 ? undefined : parts.slice(otherwise + 1);
-    const rest = (last: (parts: IfPart[]) => Linear) =>
-        no![0]?.kind === 'if' ? ifExpr(no!.slice(1), loc) : last(no!);
-    // A `then` further on belongs to an `else if`.
-    if (then !== -1 && (otherwise === -1 || then < otherwise)) {
-        if (!no) fault('`if` with `then` needs `else`');
-        return branch(
-            infixOf(parts.slice(0, then), loc),
-            infixOf(parts.slice(then + 1, otherwise), loc),
-            rest((parts) => infixOf(parts, loc)),
-            loc,
-        );
-    }
     const before = otherwise === -1 ? parts : parts.slice(0, otherwise);
     const body = before.at(-1);
-    if (before.length < 2 || !body || !isBlock(body))
-        fault('`if` needs `then`, or a `{...}` block after its condition');
-    return branch(
-        infixOf(before.slice(0, -1), loc),
-        blockValue(body, loc),
-        !no
-            ? unit(loc)
-            : rest((parts) => {
-                  if (parts.length !== 1 || !isBlock(parts[0]!))
-                      fault('`else` here needs a `{...}` block or another `if`');
-                  return blockValue(parts[0], loc);
-              }),
-        loc,
-    );
+    if (before.length < 2 || !body || !isBlock(body)) {
+        const then = strayThen(parts);
+        if (then) fault('`if` branches use braces, not `then`', then);
+        fault('`if` needs a `{...}` block after its condition');
+    }
+    const cond = before.slice(0, -1);
+    const then = strayThen(cond);
+    if (then) fault('`if` branches use braces, not `then`', then);
+    const after = otherwise === -1 ? undefined : parts.slice(otherwise + 1);
+    const no = !after
+        ? unit(loc)
+        : after[0]?.kind === 'if'
+          ? ifExpr(after.slice(1), loc)
+          : after.length === 1 && isBlock(after[0]!)
+            ? blockValue(after[0]!, loc)
+            : fault('`else` here needs a `{...}` block or another `if`');
+    return branch(infixOf(cond, loc), blockValue(body, loc), no, loc);
 };
 type Block = IfPart & { kind: 'value' };
 const isBlock = (part: IfPart): part is Block => part.kind === 'value' && !!part.braced;

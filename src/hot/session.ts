@@ -12,12 +12,7 @@ import {
     type ForeignOperation,
     type LiveTracker,
 } from '../eval-typed.ts';
-import {
-    defaultReplLimits,
-    type ReplOutcome,
-    type ReplPreparedCell,
-    type ReplPreparedExpression,
-} from '../repl.ts';
+import { defaultReplLimits, type ReplOutcome, type ReplPreparedExpression } from '../repl.ts';
 import type { IRUnit, TypedProgram } from '../typed-ir/typed-ir.ts';
 import {
     collectTypeFingerprintTypes,
@@ -30,7 +25,6 @@ import { DefinitionTable } from '../runtime/definition-table.ts';
 import type { HotDisagreement } from './protocol.ts';
 import {
     definitionDisagreement,
-    hostedDisagreements,
     HotSessionCore,
     type HotDocument,
     type HotEngine,
@@ -89,45 +83,19 @@ class ReferenceEngine implements HotEngine {
         this.#loading = false;
     }
 
-    /** A document that cannot be loaded throws. */
-    load(document: HotDocument): { ok: true; execution?: Execution } {
+    load(document: HotDocument): Execution | undefined {
         this.#document = document;
         this.#registerDocument(document);
-        if (document.cells.length || !document.entry) return { ok: true };
-        const execution = this.#start(document.info.program, this.#programTable, new Set());
-        return { ok: true, execution };
+        if (document.cells.length || !document.entry) return undefined;
+        return this.#start(document.info.program, this.#programTable, new Set());
     }
 
-    /** A candidate that cannot be loaded throws. */
-    swap(candidate: HotDocument): { ok: true } {
+    swap(candidate: HotDocument): void {
         // Nothing new is live yet: the running frames keep the fingerprints they were compiled
         // against.
         this.#registerDocument(candidate);
         this.#document = candidate;
-        return { ok: true };
-    }
-
-    /** The run that was started decides, whatever the candidate has. */
-    entryAfterSwap(running: boolean): boolean {
-        return running;
-    }
-
-    /**
-     * The old REPL table and its entries are left behind unread. A survivor that no longer checks
-     * is skipped; one that cannot be loaded throws.
-     */
-    refreshRepl(survivors: Iterable<ReplPreparedCell>): { ok: true } {
         this.#replTable = this.#programTable.overlay();
-        for (const survivor of survivors) {
-            if (survivor.kind === 'done') continue;
-            this.#register(
-                survivor.program,
-                this.#replTable,
-                this.#cellDefinitions(survivor.program),
-                'A REPL definition suspended while loading',
-            );
-        }
-        return { ok: true };
     }
 
     startDocumentCell(prepared: ReplPreparedExpression): HotStartedCell {
@@ -163,27 +131,13 @@ class ReferenceEngine implements HotEngine {
      */
     disagreements(candidate: HotDocument): HotDisagreement[] {
         const found: HotDisagreement[] = [];
-        const add = (disagreement: HotDisagreement): void => {
-            if (
-                found.some(
-                    (one) =>
-                        one.kind === disagreement.kind &&
-                        one.name === disagreement.name &&
-                        one.oldType === disagreement.oldType &&
-                        one.newType === disagreement.newType,
-                )
-            )
-                return;
-            found.push(disagreement);
-        };
-
         for (const [definition, live] of this.#liveDefinitions) {
             const next = candidate.fingerprints.get(definition);
             if (next === undefined) continue;
             const oldUnit = this.#document?.units.get(definition);
             const newUnit = candidate.units.get(definition);
             for (const old of live)
-                if (old !== next) add(definitionDisagreement(definition, oldUnit, newUnit));
+                if (old !== next) found.push(definitionDisagreement(definition, oldUnit, newUnit));
         }
 
         for (const [scope, live] of this.#liveTypes) {
@@ -196,54 +150,38 @@ class ReferenceEngine implements HotEngine {
             for (const old of live) {
                 if (universe.has(old)) continue;
                 const type = oldTypes.get(old);
-                add({
+                found.push({
                     kind: 'type',
                     name: definitionDisplayName(scope),
                     ...(type ? { oldType: readableType(type, oldUnit.signature.quantified) } : {}),
                 });
             }
         }
-
-        for (const disagreement of hostedDisagreements(this.#document, candidate))
-            add(disagreement);
         return found;
     }
 
-    /** Evaluate a document's definitions into the program table. */
+    /** Evaluate a document's definitions into the program table. Polls continue; a wait is an error. */
     #registerDocument(document: HotDocument): void {
         this.#loading = true;
         try {
-            this.#register(
-                document.info.program,
-                this.#programTable,
-                undefined,
-                'A definition suspended while loading',
-            );
+            const execution = startTypedProgram(document.info.program, {
+                link: {
+                    table: this.#programTable,
+                    definitionsOnly: true,
+                    unitFingerprints: this.#unitFingerprints,
+                    live: this.#tracker,
+                },
+                maxSteps: this.#maxSteps,
+            });
+            for (let step = execution.next(); !step.done; step = execution.next())
+                if (step.value.op !== 'poll')
+                    throw new BackendDiagnostic(
+                        'hot-definition-suspends',
+                        'A definition suspended while loading',
+                    );
         } finally {
             this.#loading = false;
         }
-    }
-
-    /** Evaluate definitions into a table: those named, or all. Polls continue; a wait is an error. */
-    #register(
-        program: TypedProgram,
-        table: DefinitionTable,
-        definitions: ReadonlySet<string> | undefined,
-        suspended: string,
-    ): void {
-        const execution = startTypedProgram(program, {
-            link: {
-                table,
-                ...(definitions ? { definitions } : {}),
-                definitionsOnly: true,
-                unitFingerprints: this.#unitFingerprints,
-                live: this.#tracker,
-            },
-            maxSteps: this.#maxSteps,
-        });
-        for (let step = execution.next(); !step.done; step = execution.next())
-            if (step.value.op !== 'poll')
-                throw new BackendDiagnostic('hot-definition-suspends', suspended);
     }
 
     /** Start a program's expression over a table, first registering the definitions named. */

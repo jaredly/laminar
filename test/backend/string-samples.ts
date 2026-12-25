@@ -80,7 +80,7 @@ export const stringSamples = [
     },
     {
         name: 'user union payload',
-        source: 'type Named := [Name(String)]\nmatch Name("al") {mut Name(n) -> "${n}?"}',
+        source: 'type Named = [Name(String)]\nmatch Name("al") {mut Name(n) -> "${n}?"}',
         expected: 'al?',
     },
     {

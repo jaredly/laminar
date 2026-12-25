@@ -1,13 +1,13 @@
 // An ordered collection whose items have permanent ids. Edits refer to items by id, so an edit
 // stays valid when other items move. Every edit applies itself and returns its inverse.
-type opaque Seq(k, a) := List((k, a))
+type opaque Seq(k, a) = List((k, a))
 impl Seq {
     derive eq
 
     /// The edits that `apply` understands. `Insert` puts an item after `after`, where `None`
     /// means first. `Move` takes an item out and puts it after `after`. `At` edits the item's value
     /// with the value's own `apply`.
-    type Edit(k, a, e) := [
+    type Edit(k, a, e) = [
         Insert(k, Option(k), a),
         Remove(k),
         Move(k, Option(k)),
@@ -19,7 +19,7 @@ impl Seq {
 
     /// A sequence from `rows` in order. `None` if an id repeats.
     fromRows :: (List((k, a))) => Option(Seq(k, a))
-    fn fromRows(rows) { if distinct(rows) then Some(Seq.(rows)) else None }
+    fn fromRows(rows) { if distinct(rows) { Some(Seq.(rows)) } else { None } }
 
     /// The items in order, as `(id, value)` pairs.
     rows :: (~Seq(k, a)) => List((k, a))
@@ -35,7 +35,7 @@ impl Seq {
         match edit {
             Edit.Insert(id, after, value) -> {
                 let Seq.(rows) = !seq
-                if has(rows, id) then { None } else {
+                if has(rows, id) { None } else {
                     match place(rows, after, id, value) {
                         None -> None
                         Some(next) -> {
@@ -83,7 +83,7 @@ impl Seq {
     fn has(rows, id) {
         match rows {
             [] -> false
-            [(key, _), ...rest] -> if key == id then true else has(rest, id)
+            [(key, _), ...rest] -> if key == id { true } else { has(rest, id) }
         }
     }
 
@@ -104,7 +104,7 @@ impl Seq {
             Some(target) -> match rows {
                 [] -> None
                 [(key, here), ...rest] -> {
-                    let below = if key == target then { place(rest, None, id, value) } else { place(rest, after, id, value) }
+                    let below = if key == target { place(rest, None, id, value) } else { place(rest, after, id, value) }
                     match below {
                         Some(placed) -> Some([(key, here), ...placed])
                         None -> None
@@ -115,14 +115,14 @@ impl Seq {
     }
 
     /// An item removed from a sequence: the rows left, the id before it, and its value. Internal.
-    type Taken(k, a) := {rows: List((k, a)), after: Option(k), value: a}
+    type Taken(k, a) = {rows: List((k, a)), after: Option(k), value: a}
 
     /// The rows without `id`, the id before it (`None` for the first), and its value. Internal.
     take :: (List((k, a)), k, Option(k)) => Option(Taken(k, a))
     fn take(rows, id, after) {
         match rows {
             [] -> None
-            [(key, value), ...rest] -> if key == id then { Some(Taken.{rows: rest, after: after, value: value}) } else {
+            [(key, value), ...rest] -> if key == id { Some(Taken.{rows: rest, after: after, value: value}) } else {
                 match take(rest, id, Some(key)) {
                     None -> None
                     Some(found) -> Some(Taken.{rows: [(key, value), ...found.rows], after: found.after, value: found.value})
@@ -136,19 +136,19 @@ impl Seq {
     fn at(mut ~rows, id, edit) {
         match ~rows {
             [] -> None
-            [(key, value), ...rest] -> if !key == id then { edit.apply(~value) } else { at(~rest, id, edit) }
+            [(key, value), ...rest] -> if !key == id { edit.apply(~value) } else { at(~rest, id, edit) }
         }
     }
 }
 
 // Test items. `Item` is a value with its own `apply`: `Bump` adds to it, and refuses, leaving it
 // unchanged, when the result would be negative.
-type Item := Int
-type Bump := Int
+type Item = Int
+type Bump = Int
 impl Bump {
     fn apply(Bump.(by), mut ~item) {
         let Item.(n) = !item
-        if n + by < 0 then { None } else {
+        if n + by < 0 { None } else {
             item := Item.(n + by)
             Some(Bump.(0 - by))
         }

@@ -31,7 +31,7 @@ const publishing = (count: number): Checker => {
     const checker = new Checker();
     for (let i = 0; i < count; i++) {
         checker.define(fn(`fn f${i}(x) { x }`));
-        checker.addType(item(`type T${i} := [A(Int), B]`) as TypeDecl);
+        checker.addType(item(`type T${i} = [A(Int), B]`) as TypeDecl);
     }
     return checker;
 };
@@ -132,7 +132,7 @@ it('lists no global that a check looks up without using', () => {
         {
             id: 'main.lm',
             path: 'main.lm',
-            text: `type N := Int
+            text: `type N = Int
 impl N {
     fn show(n) { "n" }
 }

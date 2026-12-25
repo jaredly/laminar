@@ -14,6 +14,7 @@ import { typeIdentifier } from '../src/module-path.ts';
 /**
  * Laminar compiler command.
  *
+ *   laminar lsp [--stdio]
  *   laminar check <file> [--published]
  *   laminar emit  <file> [--target native|wasm|go|ts|ts-browser|wasm-direct-browser] [-o <path>]
  *                        [--export <name,...> --header <path>] [--concrete]
@@ -23,6 +24,7 @@ import { typeIdentifier } from '../src/module-path.ts';
  *   laminar run   <file> [--target native|wasm|go|reference|js|ts] [--optimize] [--sanitize]
  *                        [--ints default|exact] [--time]
  *   laminar run   <file> --hot-reload | --repl [--target reference]
+ *   printf 'xyz' | laminar run <file> --target ts   (piped stdin reaches the application)
  *   laminar cache stats [--json] | clear [<store>...]
  *   laminar emit  <file> --target linear|js|ts [-o <path>] [--runtime ./some/runtime.ts] [--ints default|exact]
  *
@@ -40,6 +42,8 @@ import { typeIdentifier } from '../src/module-path.ts';
  * on the reference evaluator unless a compiled `--target` is given.
  * `--target ts` emits the generic TypeScript module (inlining the runtime) or runs it;
  * `--ints exact` selects 64-bit bigint integers there.
+ * `laminar run` forwards piped stdin to a platform application (for example
+ * `printf 'xyz' | laminar run app.lm --target ts`); a terminal run inherits the terminal instead.
  * `check --published` checks each type module as a published library, whose exports must
  * state every part of their types.
  * `--type-errors defer`, the default of `run`, `build`, `emit` and `test`, reports type errors
@@ -111,6 +115,7 @@ const usage = `usage: laminar check <file> [--published]
        laminar build <file> [--target native|wasm|go|js|ts|ts-browser|wasm-direct-browser] -o <path> [--optimize]
        laminar test <file> [--target reference|native|go] [--filter <text>] [--dependencies]
        laminar run <file> --hot-reload | --repl [--target reference]
+       laminar lsp [--stdio]          start the editor language server
        laminar cache stats [--json]   what the on-disk stores hold
        laminar cache clear [<store>...]   empty them (build: native C and Go builds; items: checked items)
        --no-cache: check without the on-disk item store ($LAMINAR_CACHE, default node_modules/.cache/laminar)
@@ -122,6 +127,9 @@ const usage = `usage: laminar check <file> [--published]
            Use Console.print or Console.write with a String; main returns () and is not displayed.
            emit/build use -o <artifact-directory> for assembled targets; direct Wasm and JS use files.
            Assembled run passes -- <args> through. Select an assembled adapter with --adapter <id>.
+           run forwards piped stdin to a platform application:
+             printf 'xyz' | laminar run app.lm --target ts
+           A TTY run inherits the terminal instead.
        --platform <directory>: the platform compiler parameter for a headerless file
            (default: laminar:default). Compiler commands (check --published, emit --export,
            emit --concrete, emit --target ts --runtime <directory>) use its compiler authority;
@@ -468,6 +476,12 @@ async function main(argv: string[]): Promise<number> {
     if (argv[0] === 'cache') return runCacheCommand(argv.slice(1));
     let file = '<source>';
     try {
+        if (argv[0] === 'lsp') {
+            if (argv.length > 2 || (argv[1] !== undefined && argv[1] !== '--stdio'))
+                throw new Error('usage: laminar lsp [--stdio]');
+            const { runStdio } = await import('../src/lsp/node.ts');
+            return runStdio();
+        }
         const args = parseArgs(argv);
         file = args.file;
         const source = readFileSync(file, 'utf8');
@@ -489,27 +503,31 @@ async function main(argv: string[]): Promise<number> {
             args.published ||
             args.exports.length > 0 ||
             typeIdentifier.test(basename(canonical, '.lm'));
-        const compilerPlatform =
+        const localPlatform =
             args.platform !== undefined && args.platform !== 'laminar:default'
                 ? localPlatformSelection(args.platform)
-                : defaultPlatformSelection();
-        const bundled = usesDefaultPlatform(source, !standalone && args.platform === undefined);
-        const platformApp = bundled || isPlatformApplication(source);
+                : undefined;
+        const session = args.noCache ? undefined : sessionOf(itemCacheForCommand());
+        const bundled = usesDefaultPlatform(
+            source,
+            !standalone && args.platform === undefined,
+            session?.parse,
+        );
+        const platformApp = bundled || isPlatformApplication(source, session?.parse);
         if (args.adapter && !platformApp)
             throw new CompileError('usage', 'usage', '--adapter needs a platform application');
         // `check` is strict; the commands that execute or emit defer unless told otherwise.
         const typeErrors = args.command === 'check' ? 'strict' : (args.typeErrors ?? 'defer');
         /** Deferred errors stay errors to whoever reads them, though the command goes on. */
         const onTypeErrors = (errors: CompileError) => console.error(report(errors, file, argv));
-        const programOptions = {
+        const hostOptions = {
             typeErrors,
             onTypeErrors,
             pure: args.pure,
             source: { id: canonical, path: resolve(file) },
             host: createFilesystemModuleHost(),
             sourceRoot: args.sourceRoot,
-            session: args.noCache ? undefined : sessionOf(itemCacheForCommand()),
-            platform: compilerPlatform,
+            session,
         };
         async function runPlatformCommand(): Promise<number> {
             const target = args.command === 'test' && !bundled ? 'native' : args.target;
@@ -600,7 +618,7 @@ async function main(argv: string[]): Promise<number> {
                 pure: args.pure,
                 optimize: args.optimize,
                 onTypeErrors,
-                session: programOptions.session,
+                session,
             };
             // A lockfile beside the application mounts the locked packages (cli/distribution):
             // the installed tree is re-verified against the lock before anything is checked.
@@ -728,13 +746,17 @@ async function main(argv: string[]): Promise<number> {
                 return 0;
             }
             if (args.command === 'run') {
+                // A terminal application (the text-game platform) must animate while it runs, so
+                // a TTY run inherits the real terminal on stdin/stdout/stderr. Piped input is
+                // read here and handed to the child as captured stdin instead.
+                const interactive = process.stdin.isTTY === true;
+                const stdin = interactive ? undefined : readFileSync(0, 'utf8');
                 const result = runProject(project, {
                     optimize: args.optimize,
                     destination: args.output,
                     args: args.programArgs,
-                    // A terminal application (the text-game platform) must animate while it runs.
-                    // spawnSync otherwise captures output until the child exits and closes stdin.
-                    inheritStdio: process.stdin.isTTY === true,
+                    inheritStdio: interactive,
+                    ...(stdin === undefined ? {} : { stdin }),
                 });
                 process.stdout.write(result.stdout);
                 process.stderr.write(result.stderr);
@@ -763,6 +785,11 @@ async function main(argv: string[]): Promise<number> {
                 'usage',
                 `--target ${args.target} needs a platform application`,
             );
+        // Building the default selection checks a program, and an application never uses it.
+        const programOptions = {
+            ...hostOptions,
+            platform: localPlatform ?? defaultPlatformSelection(),
+        };
         if (args.command === 'check') {
             checkSource(source, { ...programOptions, published: args.published });
             console.log(`${file}: ok`);
@@ -854,7 +881,7 @@ async function main(argv: string[]): Promise<number> {
                 const lowered = lowerTs(program, {
                     runtimeExports: names.union(nums),
                     ints: args.ints,
-                    optimizationMemo: programOptions.session?.optimization,
+                    optimizationMemo: session?.optimization,
                 });
                 const code =
                     `import {${[...names].join(', ')}} from '${join(args.runtime, 'runtime.ts')}';\n` +
@@ -866,7 +893,7 @@ async function main(argv: string[]): Promise<number> {
             }
             const compiled = compileTs(program, {
                 ints: args.ints,
-                optimizationMemo: programOptions.session?.optimization,
+                optimizationMemo: session?.optimization,
             });
             if (args.command === 'emit') {
                 const code = await refmtTS(compiled.code);

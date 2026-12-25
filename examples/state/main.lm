@@ -12,7 +12,7 @@ fn printRows(rows: List((Int, Item))) {
     match rows {
         [] -> ()
         [(id, item), ...rest] -> {
-            let mark = if item.done then "x" else " "
+            let mark = if item.done { "x" } else { " " }
             Console.print("  ${id} [${mark}] ${item.title}")
             printRows(rest)
         }
@@ -23,7 +23,7 @@ fn printRows(rows: List((Int, Item))) {
 fn isDone(rows: List((Int, Item)), id: Int): Bool {
     match rows {
         [] -> false
-        [(key, item), ...rest] -> if key == id then item.done else isDone(rest, id)
+        [(key, item), ...rest] -> if key == id { item.done } else { isDone(rest, id) }
     }
 }
 

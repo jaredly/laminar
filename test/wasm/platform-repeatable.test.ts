@@ -42,8 +42,8 @@ const tempRoot = (label: string): string => {
     return root;
 };
 
-const SOURCE = `type StepError = [Rejected(String), Negative]
-type Hooks := {}
+const SOURCE = `alias StepError = [Rejected(String), Negative]
+type Hooks = {}
 impl Hooks {
     gate :: (Int) ={StepError}> Int
     fn gate(n) { n }

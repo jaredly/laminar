@@ -18,7 +18,7 @@ const dual = (source: string) => `${source}`;
 
 // Elements that own buffers move without being copied, within a vector and within a view.
 const swaps = dual(`fn reverse(i, j, mut ~v) {
-    if i >= j then () else {
+    if i >= j { () } else {
         Vector.swapElements(i, j, ~v)
         reverse(i + 1, j - 1, ~v)
     }

@@ -1,6 +1,6 @@
-type Item := {title: String, done: Bool}
+type Item = {title: String, done: Bool}
 impl Item {
-    type Edit := [Replace(Item), Title(String), Done(Bool)]
+    type Edit = [Replace(Item), Title(String), Done(Bool)]
     impl Edit {
         fn apply(edit: Edit, mut ~item: mut ~Item): Option(Edit) {
             match edit {

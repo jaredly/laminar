@@ -1,3 +1,4 @@
+import { factsOf } from '@/src/optimized-ir/facts.ts';
 import { describe, expect, it } from 'bun:test';
 import { checkSource } from './backend/checked-source.ts';
 import { legacySelection } from './platforms/legacy-host.ts';
@@ -310,7 +311,7 @@ describe('fatal typed IR traps', () => {
         for (const optimize of [false, true]) {
             const optimized = prepareProgram(program, { optimize });
             expect(optimized.body.units[0]!.entry.instructions[0]!.op).toBe('trap');
-            expect(optimized.facts.instructions[0]!.effects).toBe('unknown');
+            expect(factsOf(optimized).instructions[0]!.effects).toBe('unknown');
             const error = fatal(() => executeTypedProgram(optimized.body));
             expect(error.code).toBe(diagnostic.code);
             expect(error.message).toBe(diagnostic.message);

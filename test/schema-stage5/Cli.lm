@@ -4,7 +4,7 @@
 
 import Text
 
-type Cli := []
+type Cli = []
 
 impl Cli {
     fn parse(
@@ -17,7 +17,7 @@ impl Cli {
         let errors = Schema.concat(parseErrors, Schema.errorsOf(decoded))
         match decoded {
             Schema.Result.Ok(value) -> {
-                if Schema.isEmpty(errors) then { Schema.Result.Ok(value) } else {
+                if Schema.isEmpty(errors) { Schema.Result.Ok(value) } else {
                     Schema.Result.Err(errors)
                 }
             }
@@ -42,7 +42,7 @@ impl Cli {
         match args {
             [] -> ([], [])
             [argument, ...rest] -> {
-                if Text.startsWith(Text.chars(argument), Text.chars("--")) then {
+                if Text.startsWith(Text.chars(argument), Text.chars("--")) {
                     let key = Text.dropPrefix(argument, 2)
                     match rest {
                         [] -> missingValue(key, fields)
@@ -59,7 +59,7 @@ impl Cli {
                             )
                         }
                     }
-                } else collect(fields, rest)
+                } else { collect(fields, rest) }
             }
         }
     }
@@ -110,7 +110,7 @@ impl Cli {
             }
             Schema.Descriptor.StringKind(_) -> Schema.Result.Ok(Schema.Input.IString(text))
             Schema.Descriptor.IntegerKind(_) -> {
-                if Text.canonicalInteger(text) then {
+                if Text.canonicalInteger(text) {
                     Schema.Result.Ok(Schema.Input.IInteger(text))
                 } else {
                     Schema.Result.Err([

@@ -161,7 +161,7 @@ test "one" { helper(1) }
             `const main = 1
 main
 `,
-            `type main := Int
+            `type main = Int
 main
 `,
         ]) {
@@ -171,7 +171,7 @@ main
     });
 
     it('does not treat expressions inside an impl as top-level expressions', () => {
-        const text = `type Foo := Int
+        const text = `type Foo = Int
 impl Foo {
     fn bar(x) { x }
 }

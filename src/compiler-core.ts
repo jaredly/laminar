@@ -214,6 +214,7 @@ export function emitOptimizedWasm(
         dispatch: !!options.dispatch,
         exitCode: options.exitCode,
         singleValue: options.singleValue,
+        ...(options.poisonReclaimed ? { poisonReclaimed: true } : {}),
     };
     const lower = () => compileOptimizedConcreteProgram(optimized, target, roots, lowering);
     const diagnostics = options.diagnostics ?? [];

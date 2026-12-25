@@ -22,7 +22,7 @@ import {
 } from '../core/semantic.ts';
 import { normalizeBorrowed } from './normalize-borrowed.ts';
 import { normalizeVectors } from './normalize-vectors.ts';
-import type { Decl, Linear } from './ast.ts';
+import type { Decl, Linear, WrittenName } from './ast.ts';
 import type { LiteralValue } from './literal-data.ts';
 import type { Diagnostic } from '../diagnostics.ts';
 import { type FlowTy, type Scheme, type Solver, type Ty } from './types.ts';
@@ -79,6 +79,12 @@ export type BindingRecord = {
     borrow?: string;
     initialType: SemanticType;
 };
+type ElaboratedNode = {
+    id: NodeId;
+    kind: string;
+    loc?: number;
+    sourceName?: WrittenName;
+};
 export type Elaboration = {
     kind?: 'elaboration';
     sourceId?: string;
@@ -87,7 +93,7 @@ export type Elaboration = {
     source: Linear;
     declaration?: Decl;
     root: NodeId;
-    nodes: { id: NodeId; kind: string; loc?: number; type?: SemanticFlow }[];
+    nodes: (ElaboratedNode & { type?: SemanticFlow })[];
     bindings: BindingRecord[];
     uses: { node: NodeId; binding: BindingId; mode: 'value' | 'lens' }[];
     /**
@@ -280,7 +286,7 @@ export function freezeTree<T>(value: T): T {
 /** Mutable construction is internal; finish emits a detached, frozen, serializable DTO. */
 export class ElaborationBuilder {
     private ids = new WeakMap<object, NodeId>();
-    private nodes: { id: NodeId; kind: string; loc?: number; type?: FlowTy }[] = [];
+    private nodes: (ElaboratedNode & { type?: FlowTy })[] = [];
     private records = new Map<NodeId, (typeof this.nodes)[number]>();
     private nextPlace = 0;
     private nextBinding = 0;
@@ -363,8 +369,13 @@ export class ElaborationBuilder {
         if (previous) return previous;
         const id = `${this.context.id}/n${this.nodes.length}`;
         this.ids.set(value, id);
-        const n = value as { type?: string; loc?: number };
-        const record = { id, kind: n.type ?? 'generated', loc: n.loc };
+        const n = value as { type?: string; loc?: number; sourceName?: WrittenName };
+        const record = {
+            id,
+            kind: n.type ?? 'generated',
+            loc: n.loc,
+            ...(n.sourceName && { sourceName: n.sourceName }),
+        };
         this.nodes.push(record);
         this.records.set(id, record);
         return id;

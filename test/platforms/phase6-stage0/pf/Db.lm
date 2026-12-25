@@ -3,7 +3,7 @@ import Sql
 type resource Db
 
 impl Db {
-    type Error = [Syntax(String), Constraint(String), Busy, Misuse(String), Io(String)]
+    alias Error = [Syntax(String), Constraint(String), Busy, Misuse(String), Io(String)]
 
     hosted open           :: (String)      ={Error, !Sql.Open}> mut Db
     hosted close          :: (mut Db)      ={Error, !Sql.Open}> ()

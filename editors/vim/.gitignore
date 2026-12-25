@@ -1,0 +1,3 @@
+/support/cache/
+/support/languages/tree-sitter-laminar/*
+!/support/languages/tree-sitter-laminar/tree-sitter.json

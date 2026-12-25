@@ -104,7 +104,7 @@ function changed(before: Map<string, string>, after: Map<string, string>): strin
         .sort();
 }
 
-const program = `type Pt := { x: Int, y: Int }
+const program = `type Pt = { x: Int, y: Int }
 impl Pt {
     fn make(x: Int, y: Int) { Pt.{x: x, y: y} }
     fn sum(Pt.{x: x, y: y}) { x + y }
@@ -228,8 +228,8 @@ describe('item keys', () => {
 
             it('changes the types, and the members and users that name one', () => {
                 const edited = program.replace(
-                    'type Pt := { x: Int, y: Int }',
-                    'type opaque Pt := { x: Int, y: Int }',
+                    'type Pt = { x: Int, y: Int }',
+                    'type opaque Pt = { x: Int, y: Int }',
                 );
                 const differing = changed(base, keys(edited));
                 // `build` never names `Pt`, but what it returns is one: through its interface.
@@ -252,7 +252,7 @@ describe('item keys', () => {
             });
 
             it('changes a type that is made to derive', () => {
-                const token = (derive: string) => `type opaque Token := String
+                const token = (derive: string) => `type opaque Token = String
 impl Token {
 ${derive}    fn make(text) { Token.(text) }
 }
@@ -324,7 +324,7 @@ fn user(n: Int) { isEven(n) }
 
 describe('item keys of a derive', () => {
     const source = (doc: string, spacing = ' ') => `${doc}
-type Pt :=${spacing}{ x: Int, y: Int }
+type Pt =${spacing}{ x: Int, y: Int }
 impl Pt {
     derive eq
     derive schema

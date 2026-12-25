@@ -116,7 +116,7 @@ export function checkPlaygroundSource(
     defaultPlatform = true,
 ) {
     const session = given ?? playgroundSession;
-    const bundled = selectedBundledPlatform(source, path);
+    const bundled = selectedBundledPlatform(source, path, session.parse);
     if (bundled !== undefined) {
         // A platform's browser host decides the entry call: the view's input for a run, or its
         // harmless empty call for an editor check and a proposal.
@@ -143,7 +143,7 @@ export function checkPlaygroundSource(
             checkSource: source,
         };
     }
-    if (!usesDefaultPlatform(source, defaultPlatform))
+    if (!usesDefaultPlatform(source, defaultPlatform, session.parse))
         return {
             ...checkSourceWithItems(source, {
                 ...options,
@@ -424,8 +424,8 @@ function preparePromptProject(
     const application: SourceUnit = { id: path, path, text: document };
     const assembled =
         bundled !== undefined
-            ? assembleBundledPrompt(application, bundled, prompt)
-            : assemblePromptRoot(application, prompt);
+            ? assembleBundledPrompt(application, bundled, prompt, options.session?.parse)
+            : assemblePromptRoot(application, prompt, '', options.session?.parse);
     const rootText = assembled.text;
     try {
         if (bundled !== undefined) {
@@ -443,7 +443,7 @@ function preparePromptProject(
                 hosted: playgroundHosted(project),
             };
         }
-        if (usesDefaultPlatform(document, defaultPlatform)) {
+        if (usesDefaultPlatform(document, defaultPlatform, options.session?.parse)) {
             const project = prepareDefaultPlatform(application, {
                 ...options,
                 profile: 'ts-browser',
@@ -648,7 +648,7 @@ export function playgroundPromptChecker(
     }: PlaygroundCheckOptions = {},
     defaultPlatform = true,
 ): ReplChecker {
-    const bundled = selectedBundledPlatform(document, path);
+    const bundled = selectedBundledPlatform(document, path, session.parse);
     return (request) => {
         const { body, importsText, imports } = splitImports(request.source);
         let project: PromptProject;

@@ -67,7 +67,7 @@ describe('boundary source preview with only virtual compiler inputs', () => {
                 }),
             );
             const host = new MemoryModuleHost({
-                '/playground/pf/Host.lm': 'type Host := {}\nimpl Host { hosted read :: () => Int }',
+                '/playground/pf/Host.lm': 'type Host = {}\nimpl Host { hosted read :: () => Int }',
             });
             const checked = preparePlatformProject({
                 root,

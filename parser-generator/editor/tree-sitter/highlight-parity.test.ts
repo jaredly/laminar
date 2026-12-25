@@ -132,6 +132,24 @@ describe('what the editor shows', () => {
         }
     });
 
+    test('enum match prefixes are types before the arm block is finished', () => {
+        const header = 'match value Schema.Descriptor.';
+        const prefixTypes: [string, HighlightRole][] = [
+            ['Schema', 'type'],
+            ['Descriptor', 'type'],
+        ];
+        const typeWords = (spans: readonly (readonly [string, HighlightRole | undefined])[]) =>
+            spans.filter(([, role]) => role === 'type');
+        for (const text of [header + '{BoolKind(_) -> 1; _ -> 0}', header + '{']) {
+            const web = highlightSource(text).spans.map(
+                ({ start, end, role }) => [text.slice(start, end), role] as const,
+            );
+            expect(typeWords(web)).toEqual(prefixTypes);
+            expect(typeWords(roles(text))).toEqual(prefixTypes);
+        }
+        expect(typeWords(roles(header))).toEqual(prefixTypes);
+    });
+
     test('strings, with escapes and interpolation', () => {
         expect(roles('"\\ta \\u{41}$ ${f("\\n")}\\q"')).toEqual([
             ['"', 'string'],
@@ -190,7 +208,7 @@ describe('damaged files', () => {
         'const limit = 0x10 + 2',
         'fn add(x: Int, ~y: Pair<Int>): Int {\n    let z = f(x)(y.first)\n    z + 1\n}',
         'impl Pair {\n    /// Adds.\n    fn sum(self) { "sum ${self.first}\\n" }\n}',
-        'fn pick(n) {\n    match n {\n        Some(v) -> if v then 1 else 2\n        None -> 3\n    }\n}',
+        'fn pick(n) {\n    match n {\n        Some(v) -> if v { 1 } else { 2 }\n        None -> 3\n    }\n}',
         'test "adds" {\n    add(1, true)\n}',
     ];
     const source = items.join('\n\n');
@@ -207,7 +225,7 @@ describe('damaged files', () => {
         ['a half-typed parameter', 'fn add(x: Int, ~y: Pair<Int>)', 'fn add(x: Int, ~)'],
         ['an unfinished `let`', 'let z = f(x)(y.first)', 'let z ='],
         ['a missing arrow', 'None -> 3', 'None 3'],
-        ['an arm with no body', 'Some(v) -> if v then 1 else 2', 'Some(v) ->'],
+        ['an arm with no body', 'Some(v) -> if v { 1 } else { 2 }', 'Some(v) ->'],
         ['an unfinished type', 'second: Box<a>', 'second: '],
         ['a stray closer', 'z + 1', 'z + 1)'],
         ['a stray mark at the top', 'const limit', '= const limit'],

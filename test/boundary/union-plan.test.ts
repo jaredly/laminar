@@ -470,7 +470,7 @@ describe('bytes inside unions', () => {
     const source = (signature: string, body: string, error = '') =>
         buildFixture({
             modules: {
-                '/app/Blob.lm': `type Blob := {}
+                '/app/Blob.lm': `type Blob = {}
 impl Blob {
 ${error}    get :: ${signature}
     fn get(key) { ${body} }
@@ -522,7 +522,7 @@ fn main() {
             source(
                 '(String) ={Error, !Stdout}> ()',
                 '()',
-                '    type Error = [Failed([Blob(Vector(U8)), Nil])]\n',
+                '    alias Error = [Failed([Blob(Vector(U8)), Nil])]\n',
             ),
         );
         expect(inError.c.bytesLayout).toBe(directLayout.c.bytesLayout);

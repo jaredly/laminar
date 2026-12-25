@@ -31,15 +31,15 @@ from a swap: `field := value` stores the new value and returns the old one. The 
 
 ```laminar
 // file: Item.lm
-type Item := {title: String, done: Bool}
+type Item = {title: String, done: Bool}
 
 impl Item {
-    type Edit := [Title(String), Done(Bool)]
+    type Edit = [Title(String), Done(Bool)]
 
     impl Edit {
         fn apply(edit: Edit, mut ~item: mut ~Item): Option(Edit) {
             match edit {
-                Edit.Title(v) -> if v == "" then None else Some(Edit.Title(item.title := dup(v)))
+                Edit.Title(v) -> if v == "" { None } else { Some(Edit.Title(item.title := dup(v))) }
                 Edit.Done(v) -> Some(Edit.Done(item.done := dup(v)))
             }
         }
@@ -55,10 +55,10 @@ the `Seq` edit. [`examples/state/State.lm`](../examples/state/State.lm) does thi
 import ../../lib/state/Seq
 import ./Item
 
-type State := {title: String, items: Seq(Int, Item)}
+type State = {title: String, items: Seq(Int, Item)}
 
 impl State {
-    type Edit := [Title(String), Items(Seq.Edit(Int, Item, Item.Edit))]
+    type Edit = [Title(String), Items(Seq.Edit(Int, Item, Item.Edit))]
 
     impl Edit {
         fn apply(edit: Edit, mut ~state: mut ~State): Option(Edit) {
@@ -131,7 +131,7 @@ import ../../lib/state/History
 import ./Item
 
 fn status(~item: ~Item): String {
-    if dup(~item.done) then "done" else "open"
+    if dup(~item.done) { "done" } else { "open" }
 }
 
 fn main() {
@@ -163,7 +163,7 @@ import ../../lib/state/History
 import ./Item
 
 fn status(~item: ~Item): String {
-    if dup(~item.done) then "done" else "open"
+    if dup(~item.done) { "done" } else { "open" }
 }
 
 fn main() {
@@ -196,7 +196,7 @@ import ../../lib/state/History
 import ./Item
 
 fn status(~item: ~Item): String {
-    if dup(~item.done) then "done" else "open"
+    if dup(~item.done) { "done" } else { "open" }
 }
 
 fn wrong() {

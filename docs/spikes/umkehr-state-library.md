@@ -88,9 +88,9 @@ the case carries that; otherwise it carries the new value.
 
 ```laminar
 // excerpt from the appendix
-type State := {title: String, items: Seq(Item)}
+type State = {title: String, items: Seq(Item)}
 impl State {
-    type Edit := [Title(String), Items(Seq.Edit(Item, Item.Edit))]
+    type Edit = [Title(String), Items(Seq.Edit(Item, Item.Edit))]
     impl Edit {
         fn apply(edit: Edit, mut ~state: mut ~State): Edit {
             match edit {
@@ -152,7 +152,7 @@ This fits the existing [`tea-ui`](../../examples/platforms/tea-ui/Readme.md) pla
 
 ```laminar
 // proposed contract
-type Change(e) := [Commit(List(e)), Preview(List(e)), Cancel, Undo, Redo]
+type Change(e) = [Commit(List(e)), Preview(List(e)), Cancel, Undo, Redo]
 
 update :: (~State, Msg) ={Ui.Error, ![]}> Change(State.Edit)
 view   :: (~State) ={![]}> Node(Msg)
@@ -282,7 +282,7 @@ In priority order. The first two make the library pleasant; the third is needed 
 
 ```laminar
 // proposed
-type Item := {title: String, done: Bool}
+type Item = {title: String, done: Bool}
 impl Item {
     derive edit
     derive schema
@@ -420,7 +420,7 @@ bun run laminar test crdt.lm --type-errors strict
 // file: History.lm
 // Knows nothing about the state. An entry is a list of inverses, latest first, so several edits
 // undo together. `shown` holds the inverses of edits that are on screen but not committed.
-type History(e) := {past: List(List(e)), future: List(List(e)), shown: List(e)}
+type History(e) = {past: List(List(e)), future: List(List(e)), shown: List(e)}
 
 impl History {
     fn empty() { History.{past: [], future: [], shown: []} }
@@ -497,14 +497,14 @@ impl History {
 
 ```laminar
 // file: Seq.lm
-type Seq(a) := List((Int, a))
+type Seq(a) = List((Int, a))
 impl Seq {
-    type Edit(a, e) := [Insert(Int, Int, a), Remove(Int), At(Int, e), Nothing]
+    type Edit(a, e) = [Insert(Int, Int, a), Remove(Int), At(Int, e), Nothing]
 
     fn insertAt(rows: List((Int, a)), index: Int, row: (Int, a)): List((Int, a)) {
         match rows {
             [] -> [row]
-            [first, ...rest] -> if index == 0 then { [row, first, ...rest] } else {
+            [first, ...rest] -> if index == 0 { [row, first, ...rest] } else {
                 [first, ...insertAt(rest, index - 1, row)]
             }
         }
@@ -513,7 +513,7 @@ impl Seq {
     fn take(rows: List((Int, a)), id: Int, index: Int): (List((Int, a)), Option((Int, a))) {
         match rows {
             [] -> ([], None)
-            [(key, value), ...rest] -> if key == id then { (rest, Some((index, value))) } else {
+            [(key, value), ...rest] -> if key == id { (rest, Some((index, value))) } else {
                 let (others, found) = take(rest, id, index + 1)
                 ([(key, value), ...others], found)
             }
@@ -523,7 +523,7 @@ impl Seq {
     fn at(mut ~rows, id, edit) {
         match ~rows {
             [] -> None
-            [(key, value), ...rest] -> if !key == id then { Some(edit.apply(~value)) } else {
+            [(key, value), ...rest] -> if !key == id { Some(edit.apply(~value)) } else {
                 at(~rest, id, edit)
             }
         }
@@ -568,9 +568,9 @@ impl Seq {
 import Seq
 import History
 
-type Item := {title: String, done: Bool}
+type Item = {title: String, done: Bool}
 impl Item {
-    type Edit := [Set(Item), Title(String), Done(Bool)]
+    type Edit = [Set(Item), Title(String), Done(Bool)]
     impl Edit {
         fn apply(edit: Edit, mut ~item: mut ~Item): Edit {
             match edit {
@@ -582,9 +582,9 @@ impl Item {
     }
 }
 
-type State := {title: String, items: Seq(Item)}
+type State = {title: String, items: Seq(Item)}
 impl State {
-    type Edit := [Title(String), Items(Seq.Edit(Item, Item.Edit))]
+    type Edit = [Title(String), Items(Seq.Edit(Item, Item.Edit))]
     impl Edit {
         fn apply(edit: Edit, mut ~state: mut ~State): Edit {
             match edit {
@@ -629,36 +629,36 @@ test "commit, preview, undo and redo" {
 ```laminar
 // file: crdt.lm
 // A replicated list of todo items: one last-writer-wins register per field, a tombstone per item.
-type Stamp := {time: Int, actor: Int}
+type Stamp = {time: Int, actor: Int}
 impl Stamp {
     fn newer(a: Stamp, b: Stamp): Bool {
-        if a.time == b.time then { a.actor > b.actor } else { a.time > b.time }
+        if a.time == b.time { a.actor > b.actor } else { a.time > b.time }
     }
 }
-type Reg(a) := {value: a, at: Stamp}
+type Reg(a) = {value: a, at: Stamp}
 impl Reg {
     fn write(mut ~reg: mut ~Reg(a), value: a, at: Stamp): Bool {
-        if Stamp.newer(at, !reg.at) then {
+        if Stamp.newer(at, !reg.at) {
             reg.value := dup(value)
             reg.at := dup(at)
             true
         } else { false }
     }
 }
-type Item := {id: Stamp, title: Reg(String), done: Reg(Bool), gone: Reg(Bool)}
-type Change := [Title(String), Done(Bool), Gone(Bool)]
-type Op := [
+type Item = {id: Stamp, title: Reg(String), done: Reg(Bool), gone: Reg(Bool)}
+type Change = [Title(String), Done(Bool), Gone(Bool)]
+type Op = [
     Insert(Stamp, String),
     Change(Stamp, Change, Stamp),
 ]
-type Doc := {items: List(Item), pending: List(Op)}
+type Doc = {items: List(Item), pending: List(Op)}
 
 fn insert(items: List(Item), item: Item): List(Item) {
     match items {
         [] -> [item]
         [first, ...rest] -> {
-            if first.id == item.id then { items } else {
-                if Stamp.newer(first.id, item.id) then { [item, ...items] } else {
+            if first.id == item.id { items } else {
+                if Stamp.newer(first.id, item.id) { [item, ...items] } else {
                     [first, ...insert(rest, item)]
                 }
             }
@@ -669,7 +669,7 @@ fn change(mut ~items: mut ~List(Item), id: Stamp, edit: Change, at: Stamp): Bool
     match ~items {
         [] -> false
         [item, ...rest] -> {
-            if !item.id == id then {
+            if !item.id == id {
                 let _ = match edit {
                     Change.Title(v) -> Reg.write(~item.title, v, at)
                     Change.Done(v) -> Reg.write(~item.done, v, at)
@@ -695,7 +695,7 @@ fn receive(mut ~doc: mut ~Doc, op: Op): () {
             receiveAll(~doc, waiting)
         }
         Op.Change(id, edit, at) -> {
-            if change(~doc.items, id, edit, at) then { () } else {
+            if change(~doc.items, id, edit, at) { () } else {
                 let waiting = !doc.pending
                 doc.pending := dup([op, ...waiting])
                 ()

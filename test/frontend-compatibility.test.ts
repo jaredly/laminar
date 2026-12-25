@@ -113,7 +113,7 @@ describe('isCompatible: ownership modes', () => {
 });
 
 describe('isCompatible: resource types', () => {
-    const token = 'type linear Token := Int\n';
+    const token = 'type linear Token = Int\n';
 
     it('rejects an owned linear parameter against either spelling', () => {
         expect(
@@ -155,7 +155,7 @@ describe('isCompatible: effects', () => {
 });
 
 describe('isCompatible: thrown errors', () => {
-    const boom = 'type Boom := {}\n';
+    const boom = 'type Boom = {}\n';
 
     it('accepts a definition that throws more than a signature that lists none', () => {
         expect(verdict(`${boom}fn main() { throw Boom(1) }`, '() => ()')).toBe('OK');
@@ -175,7 +175,7 @@ describe('isCompatible: thrown errors', () => {
         );
         expect(
             verdict(
-                `${boom}type Other := {}\nfn main() { throw Other(1) }`,
+                `${boom}type Other = {}\nfn main() { throw Other(1) }`,
                 '() ={[Boom(Int)]}> ()',
             ),
         ).toBe('throws-mismatch');
@@ -183,7 +183,7 @@ describe('isCompatible: thrown errors', () => {
 
     it('lets defer mode accept the cases a signature does not list when their payloads agree', () => {
         const defer = { allowEntryThrows: true };
-        const other = `${boom}type Other := {}\nfn main() { throw Other(1) }`;
+        const other = `${boom}type Other = {}\nfn main() { throw Other(1) }`;
         expect(verdict(other, '() ={[Boom(Int)]}> ()', defer)).toBe('OK');
         expect(verdict(`${boom}fn main() { throw Boom(1) }`, '() ={[]}> ()', defer)).toBe('OK');
         expect(
@@ -194,10 +194,10 @@ describe('isCompatible: thrown errors', () => {
 
 describe('elaborateSignature', () => {
     it('sees the unit`s own types', () => {
-        expect(verdict('type Box := { n: Int }\nfn main(b: Box) { b.n }', '(Box) => Int')).toBe(
+        expect(verdict('type Box = { n: Int }\nfn main(b: Box) { b.n }', '(Box) => Int')).toBe(
             'OK',
         );
-        expect(verdict('type Box := { n: Int }\nfn main(b: Box) { b.n }', '(Box) => String')).toBe(
+        expect(verdict('type Box = { n: Int }\nfn main(b: Box) { b.n }', '(Box) => String')).toBe(
             'type-mismatch',
         );
     });

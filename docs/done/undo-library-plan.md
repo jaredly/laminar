@@ -82,8 +82,8 @@ Phases should keep these shapes. Every operation on `History` that applies edits
 `where [e.apply : (e, mut ~s) => Option(e)]`.
 
 ```text
-type opaque Seq(k, a) := List((k, a))
-Seq.Edit(k, a, e) := [Insert(k, Option(k), a), Remove(k), Move(k, Option(k)), At(k, e)]
+type opaque Seq(k, a) = List((k, a))
+Seq.Edit(k, a, e) = [Insert(k, Option(k), a), Remove(k), Move(k, Option(k)), At(k, e)]
 
 Seq.empty    :: () => Seq(k, a)
 Seq.fromRows :: (List((k, a))) => Option(Seq(k, a))       // None if an id repeats
@@ -93,12 +93,12 @@ Seq.apply    :: (Edit(k, a, e), mut ~Seq(k, a)) => Option(Edit(k, a, e))
 ```
 
 ```text
-type opaque History(e) := {
+type opaque History(e) = {
     here: Int, above: List(History.Crumb(e)), below: List(History.Branch(e)),
     shown: List(e), next: Int,
 }
-History.Branch(e) := {id: Int, down: List(e), below: List(Branch(e))}
-History.Crumb(e)  := {id: Int, up: List(e), others: List(Branch(e))}
+History.Branch(e) = {id: Int, down: List(e), below: List(Branch(e))}
+History.Crumb(e)  = {id: Int, up: List(e), others: List(Branch(e))}
 
 History.empty    :: () => History(e)
 History.commit   :: (mut ~s, mut ~History(e), List(e)) => Bool     // false if nothing applied

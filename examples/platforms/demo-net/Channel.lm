@@ -1,4 +1,4 @@
-type Channel := {}
+type Channel = {}
 impl Channel {
     effect Channel
 
