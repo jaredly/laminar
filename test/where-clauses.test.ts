@@ -459,10 +459,8 @@ impl Container { fn get(Container.(x)) x }
         }, 120_000);
 });
 
-it('refuses the shared receiver of a clause on the linear backend', async () => {
-    await expect(expectRun('linear', executableWhere, { expected: [] })).rejects.toThrow(
-        'shared reads',
-    );
+it('reads the shared receiver of a clause on the linear backend', async () => {
+    await expectRun('linear', executableWhere, { expected: ['one', 'two'] });
 });
 
 it('executes evidence effect widening, shared effects rows, mutual recursion and value uses', () => {

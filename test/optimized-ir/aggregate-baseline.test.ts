@@ -45,6 +45,18 @@ const canonical = (v: unknown): unknown =>
             })()
           : v;
 
+/**
+ * The top-level declarations of a C or Go file, sorted. Their order in the file follows ids that are
+ * made from absolute paths, so it depends on where the repository is checked out.
+ */
+const declarations = (code: string): string[] => {
+    const found: string[] = [];
+    for (const line of code.split('\n'))
+        if (/^[^\s})]/.test(line) || !found.length) found.push(line);
+        else if (line) found[found.length - 1] += `\n${line}`;
+    return found.sort();
+};
+
 test('aggregate capture is deterministic, exact CLI assembly and decomposed byte accounting', () => {
     const captured = captureAggregate();
     for (const item of captured.metrics) {
@@ -71,8 +83,11 @@ test('aggregate capture is deterministic, exact CLI assembly and decomposed byte
                     ? `examples/${item.name}.lm.go/main.go`
                     : `examples/${item.name}.lm.${target === 'ts' ? 'ts' : 'c'}`;
             // Plain/lens/generic controls only have TS review artifacts.
-            if (target === 'ts' || ['bump', 'deep-update', 'errors'].includes(item.name))
-                expect(code).toBe(readFileSync(join(root, path), 'utf8'));
+            if (target === 'ts') expect(code).toBe(readFileSync(join(root, path), 'utf8'));
+            else if (['bump', 'deep-update', 'errors'].includes(item.name))
+                expect(declarations(code)).toEqual(
+                    declarations(readFileSync(join(root, path), 'utf8')),
+                );
         }
     }
 }, 180_000);

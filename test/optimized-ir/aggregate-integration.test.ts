@@ -120,11 +120,7 @@ for (const name of ['bump', 'deep-update', 'errors'])
                 optimize,
             );
             verifyTypedProgram(expandNativeProgram(prepared.body));
-            if (name === 'errors')
-                expect(() => compileLinear(source, { optimization: { optimize } })).toThrow(
-                    'does not support shared reads',
-                );
-            else expect(compileLinear(source, { optimization: { optimize } })).toBeDefined();
+            expect(compileLinear(source, { optimization: { optimize } })).toBeDefined();
             const run = (suspending: boolean) => {
                 let stdout = '';
                 const embedded = compileTsJavaScript(program, {

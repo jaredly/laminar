@@ -21,12 +21,11 @@ export const moduleSamples: {
     expected: unknown;
     /** Equivalent qualification, checked for identical direct targets and execution. */
     qualifiedSource?: string;
-    linearError?: 'dependencies' | 'shared reads';
+    linearError?: 'dependencies' | 'the native `assertEqual`';
     compiledExpected?: unknown;
 }[] = [
     {
         name: 'generic recursion, nested records/unions and equal basenames',
-        linearError: 'shared reads',
         files: {
             '/app/left/Cell.lm': `type Cell = []
 impl Cell { type Box = { value: Int }
@@ -78,7 +77,6 @@ import Failure
 {
     moduleSamples.push({
         name: `qualified builtin members across a diamond import`,
-        linearError: 'shared reads',
         files: {
             '/app/Builtins.lm': `type Builtins = []
 impl Builtins {
@@ -160,7 +158,6 @@ impl Resource {
 moduleSamples.push(
     {
         name: 'opaque optimized wrappers, generic imported helpers and nested results',
-        linearError: 'shared reads',
         files: {
             '/app/Token.lm': tokenModule,
             '/app/Helper.lm':
@@ -184,7 +181,7 @@ impl Visible { fn make() { Visible.Same(3) } }`,
     },
     {
         name: 'opaque caught assertion strings and errors redact before becoming strings',
-        linearError: 'shared reads',
+        linearError: 'the native `assertEqual`',
         files: {
             '/app/Token.lm': tokenModule,
             '/app/Helper.lm': `type Helper = []
@@ -200,7 +197,6 @@ try { throw Wrapped(Token.make("${opaqueSentinel}")) } catch { Wrapped(t) -> [t]
     },
     {
         name: 'linear opaque resource whole borrowing, transfer and close',
-        linearError: 'shared reads',
         files: { '/app/Resource.lm': resourceModule },
         source: `import Resource as R
 { let mut resource = R.make()
@@ -224,7 +220,6 @@ import right/Token as B
     },
     {
         name: 'linear opaque captured resource consumed before checked throw',
-        linearError: 'shared reads',
         files: { '/app/Resource.lm': resourceModule },
         source: `import Resource as R
 { let mut r = R.make()
@@ -281,7 +276,6 @@ fn counted(mut ~count, n) { count := !count + 1
     moduleSamples.push(
         {
             name: `method chains, opaque generics, native receivers and single evaluation`,
-            linearError: 'shared reads',
             files: {
                 '/app/Box.lm': `type opaque Box(a) = a
 impl Box {
@@ -306,7 +300,6 @@ impl Box {
         },
         {
             name: `recursive same-name receiver methods`,
-            linearError: 'shared reads',
             files: {},
             source: `type Tree = [Leaf, Node(Forest)]
 type Forest = [Empty, Cons(Tree, Forest)]
@@ -346,7 +339,6 @@ impl Counter {
 }
 moduleSamples.push({
     name: 'dual: methods transfer linear opaque ownership before a checked throw',
-    linearError: 'shared reads',
     files: { '/app/Resource.lm': resourceModule },
     source: `import Resource as R
 { let mut r = R.make()
@@ -359,7 +351,6 @@ moduleSamples.push({
 // Evidence must link members in a third module and disappear before each backend.
 moduleSamples.push({
     name: 'where evidence, forwarding, function values and determined results',
-    linearError: 'shared reads',
     files: {
         '/app/Access.lm': `type Access = []
 impl Access {
@@ -403,7 +394,6 @@ import Counter
 });
 moduleSamples.push({
     name: 'where owned argument transfers a linear opaque resource',
-    linearError: 'shared reads',
     files: {
         '/app/Apply.lm': `import Resource
 type Apply = []
