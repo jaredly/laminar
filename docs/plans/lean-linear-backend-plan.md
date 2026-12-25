@@ -113,7 +113,7 @@ data recursively, and the reference differential exercises a nested vector updat
 with optimization enabled and disabled. The corpus now runs 812 of 813 samples and
 all 70 record, wrapper, and union samples.
 
-### 3. Carry types and origins through Linear IR (complex)
+### 3. Carry types and origins through Linear IR (complex, complete)
 
 - Add lowered signatures for globals, native calls, functions, and lambdas.
   Carry types for local binders and constructor declarations, including the
@@ -133,6 +133,13 @@ all 70 record, wrapper, and union samples.
 **Exit check.** The selected fixtures have complete, verified lowered types. The
 JavaScript emitter still runs the existing fixtures, and the verifier catches
 the malformed examples before emission.
+
+Lowering carries checked constructor and definition identities, origins, lowered
+signatures, and explicit outcome payload types. Typed verification tracks put-backs
+through tuples and outcomes. The [typed Linear IR tests](../../test/linear-types.test.ts)
+cover a write type different from the read type, restoration after a checked error,
+and rejection of incorrect callback arguments, dropped obligations, and incorrect
+failure state. JavaScript retains its existing consumption verification.
 
 ### 4. Switch the pure Lean target to typed Linear IR (complex)
 

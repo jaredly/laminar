@@ -50,6 +50,8 @@ import {
     type Expr,
     type LinearFunction,
     type LinearProgram,
+    type LinearSignature,
+    type LinearType,
     type LinearUnit,
     type Literal,
     type Pattern,
@@ -84,7 +86,9 @@ import {
     placeShape,
     directLens,
 } from '../typed-ir/place-semantics.ts';
-import { nativeName } from '../definition-names.ts';
+import { constructorKeyOf, nativeName } from '../definition-names.ts';
+import { annotateLinearTypes } from './annotate-linear-types.ts';
+import { linearConstructorId, lowerLinearSignature, lowerLinearType } from './linear-types.ts';
 
 /** What a place holds. Moving part of a value out takes it apart. */
 type Held =
@@ -132,7 +136,7 @@ type Owned =
     /** The tuple of these, not built unless something needs it whole. */
     | { kind: 'bundle'; parts: Owned[]; type: SemanticType }
     | { kind: 'constant'; value: Literal; type: SemanticType }
-    | { kind: 'global'; name: string; type: SemanticType };
+    | { kind: 'global'; name: string; definition: string; type: SemanticType };
 type Value = Owned | { kind: 'lens'; lens: Lens };
 /** A lens passed to a call, and what the callee leaves in it. */
 type LensArgument = { lens: Lens; write: SemanticType };
@@ -215,7 +219,7 @@ const emptyContext = (places = new Map<string, Held>()): Context => ({
  * A path that has thrown. It has done what is its own to undo, and `deferred` is what is
  * left for where the error goes next, newest first.
  */
-type Raised = { context: Context; error: Var; deferred: UnwindStep[] };
+type Raised = { context: Context; error: Var; deferred: UnwindStep[]; origin: string };
 /** Where a call that may throw, or a construct that may, divides the path in two. */
 type Division = {
     /** The block that the `match` on the outcome ends. */
@@ -275,6 +279,7 @@ class Lowering {
     /** The storage behind the focus of such a loan, by the focus's place. */
     private readonly loanOwners = new Map<string, SlotRef[]>();
     private next = 0;
+    private origin: string;
 
     constructor(
         /** The constructors, which say what a wrapper holds. */
@@ -288,6 +293,7 @@ class Lowering {
         private readonly runtime: (definition: string) => string,
     ) {
         this.outcomes = outcomes;
+        this.origin = body.origin;
         const index = (block: IRBlock, lenses: ReadonlySet<ValueId>): void =>
             block.instructions.forEach((i) => {
                 if ('out' in i && lenses.has(i.out.id)) this.readOnly.set(i.out.id, i.origin);
@@ -341,9 +347,16 @@ class Lowering {
 
     /** A definition, which captures nothing. */
     function(name: string, fn: IRFunction): LinearFunction {
-        const { params, body } = this.functionBody(fn);
+        const { params, body, signature } = this.functionBody(fn);
         this.endAtTraps(body);
-        return { name, params, body };
+        return {
+            name,
+            definition: this.unit.definition,
+            origin: fn.origin,
+            signature,
+            params,
+            body,
+        };
     }
 
     /**
@@ -377,7 +390,20 @@ class Lowering {
      * convention, which its type alone decides. One that may throw gives `Ok` of what it
      * returns, or `Raised` of the error and the lens parameters' final values.
      */
-    private functionBody(fn: IRFunction): { params: Var[]; body: Block } {
+    private functionBody(fn: IRFunction): {
+        params: Var[];
+        body: Block;
+        signature: LinearSignature;
+    } {
+        return this.atOrigin(fn.origin, () => this.lowerFunctionBody(fn));
+    }
+
+    private lowerFunctionBody(fn: IRFunction): {
+        params: Var[];
+        body: Block;
+        signature: LinearSignature;
+    } {
+        const signature = lowerLinearSignature(fn.type);
         const root = this.at.block;
         const surrounding = this.frame;
         const frame = (this.frame = newFrame(undefined, !!fn.type.throws));
@@ -432,6 +458,9 @@ class Lowering {
             });
             return param;
         });
+        params.forEach((param, i) => {
+            param.type = signature.args[i];
+        });
         opens.forEach((open) => open());
         /** The final values of the lens parameters, which cleanup has `restored`. */
         const finals = (restored: Map<string, Owned>): Var[] =>
@@ -444,7 +473,7 @@ class Lowering {
             if (!this.run(fn.body.instructions)) broken('code before a trap throws');
             this.at.block.result = this.var(this.owned(fn.body.result));
             this.frame = surrounding;
-            return { params, body: root };
+            return { params, body: root, signature };
         }
         let returned: Var | undefined;
         if (fn.type.result.tag === 'flow') returned = this.lensTail(fn.body, finals, []);
@@ -455,7 +484,7 @@ class Lowering {
                 const values = lenses.length || frame.throws;
                 const items = values ? [this.var(result), ...finals(restored)] : [];
                 returned = frame.throws
-                    ? this.let('t', { op: 'construct', name: 'Ok', items })
+                    ? this.let('t', { op: 'construct', name: 'Ok', outcome: 'ok', items })
                     : lenses.length
                       ? this.let('t', { op: 'tuple', items })
                       : this.var(result);
@@ -468,21 +497,24 @@ class Lowering {
         if (!frame.throws && (frame.raised.length || this.at.dead))
             broken('a function that throws, though its type says it cannot');
         // What each path that threw gives: the error, and what the lens parameters hold.
-        for (const { context, error, deferred } of frame.raised)
-            this.within(context, () => {
-                this.unwind(deferred);
-                const left = lenses.map((place) => {
-                    const slot = { place, path: [] };
-                    return this.var(this.assemble(this.exchange(slot, EMPTY), slot));
-                });
-                this.at.block.result = this.let('t', {
-                    op: 'construct',
-                    name: 'Raised',
-                    items: [error, ...left],
-                });
-            });
+        for (const { context, error, deferred, origin } of frame.raised)
+            this.within(context, () =>
+                this.atOrigin(origin, () => {
+                    this.unwind(deferred);
+                    const left = lenses.map((place) => {
+                        const slot = { place, path: [] };
+                        return this.var(this.assemble(this.exchange(slot, EMPTY), slot));
+                    });
+                    this.at.block.result = this.let('t', {
+                        op: 'construct',
+                        name: 'Raised',
+                        outcome: 'raised',
+                        items: [error, ...left],
+                    });
+                }),
+            );
         this.frame = surrounding;
-        return { params, body: root };
+        return { params, body: root, signature };
     }
 
     /**
@@ -508,7 +540,8 @@ class Lowering {
                 ? last
                 : undefined;
         if (!this.run(nested ? block.instructions.slice(0, -1) : block.instructions)) return;
-        const close: Close = (restored) => this.cleanups(block.cleanup, restored);
+        const close: Close = (restored) =>
+            this.atOrigin(block.origin, () => this.cleanups(block.cleanup, restored));
         const chain = [close, ...after];
         if (nested?.op === 'scope') return this.lensTail(nested.body, finals, chain, made);
         if (nested) return this.tailMatch(nested, finals, chain, made);
@@ -522,7 +555,9 @@ class Lowering {
         const items = [focus, back];
         return this.let(
             't',
-            this.frame.throws ? { op: 'construct', name: 'Ok', items } : { op: 'tuple', items },
+            this.frame.throws
+                ? { op: 'construct', name: 'Ok', outcome: 'ok', items }
+                : { op: 'tuple', items },
         );
     }
 
@@ -537,7 +572,7 @@ class Lowering {
         end: () => Var,
     ): { focus: Var; back: Var; context: Context } {
         const focus = this.var(this.takeFocus(lens));
-        const param = this.fresh('v', false);
+        const param = this.fresh('v', false, lowerLinearType(write));
         const context = this.fork();
         const result = this.within(context, () => {
             this.putFocus(lens, { kind: 'var', var: param, type: write });
@@ -623,15 +658,15 @@ class Lowering {
             const held = this.holding(this.owned(capture.value), this.nameOf({ place, path: [] }));
             entering.push(() => this.places.set(place, held));
         }
-        const { params, body } = this.within(inner, () => {
+        const { params, body, signature } = this.within(inner, () => {
             entering.forEach((enter) => enter());
             return this.functionBody(fn);
         });
-        return { kind: 'var', var: this.functionValue(params, body), type };
+        return { kind: 'var', var: this.functionValue(params, body, signature), type };
     }
 
-    private functionValue(params: Var[], body: Block): Var {
-        const lambda: Expr & { op: 'lambda' } = { op: 'lambda', params, body };
+    private functionValue(params: Var[], body: Block, type: LinearSignature): Var {
+        const lambda: Expr & { op: 'lambda' } = { op: 'lambda', params, body, type };
         const made = this.let('t', lambda);
         // One that holds a put-back has to be called, as the put-back does.
         if (freeVars(lambda).some((v) => v.must)) made.must = true;
@@ -653,13 +688,19 @@ class Lowering {
             return unsupported('widening what a function with lenses throws', i.origin);
         const callee = this.var(this.owned(i.value));
         const inner = emptyContext();
-        const params = from.args.map(() => this.fresh('x', false));
+        const signature = lowerLinearSignature(to);
+        const params = signature.args.map((type) => this.fresh('x', false, type));
         const body = inner.block;
         this.within(inner, () => {
             const returned = this.let('r', { op: 'call', callee, args: params });
-            body.result = this.let('t', { op: 'construct', name: 'Ok', items: [returned] });
+            body.result = this.let('t', {
+                op: 'construct',
+                name: 'Ok',
+                outcome: 'ok',
+                items: [returned],
+            });
         });
-        return { kind: 'var', var: this.functionValue(params, body), type: to };
+        return { kind: 'var', var: this.functionValue(params, body, signature), type: to };
     }
 
     /** A function's last `match`, which gives its lens: each arm ends the function. */
@@ -671,7 +712,8 @@ class Lowering {
     ): Var {
         const { scrutinee, sources } = this.branches(i);
         const arms = this.openArms(sources, ({ arm }) => {
-            const close: Close = () => this.cleanups(arm.restored ?? []);
+            const close: Close = () =>
+                this.atOrigin(arm.body.origin, () => this.cleanups(arm.restored ?? []));
             const setup = () => this.cleanups(arm.setup ?? []);
             return this.lensTail(arm.body, finals, [close, ...after], [setup, ...made]);
         });
@@ -732,8 +774,13 @@ class Lowering {
 
     // Variables and statements.
 
-    private fresh(hint: string, unnamed = hint === 't' || hint === 'r'): Var {
-        const made = { id: `v${this.next++}`, hint };
+    private fresh(hint: string, unnamed = hint === 't' || hint === 'r', type?: LinearType): Var {
+        const made = {
+            id: `v${this.next++}`,
+            hint,
+            origin: this.origin,
+            ...(type ? { type } : {}),
+        };
         if (unnamed) this.unnamed.add(made);
         return made;
     }
@@ -743,9 +790,23 @@ class Lowering {
         if (hint !== 't' && this.unnamed.delete(v)) v.hint = hint;
     }
 
+    private atOrigin<T>(origin: string, work: () => T): T {
+        const previous = this.origin;
+        this.origin = origin;
+        try {
+            return work();
+        } finally {
+            this.origin = previous;
+        }
+    }
+
+    private write(statement: Statement): void {
+        this.statements.push({ ...statement, origin: this.origin });
+    }
+
     private let(hint: string, value: Expr): Var {
-        const made = this.fresh(hint);
-        this.statements.push({ op: 'let', pattern: { kind: 'bind', var: made }, value });
+        const made = this.fresh(hint, undefined, value.type);
+        this.write({ op: 'let', pattern: { kind: 'bind', var: made }, value });
         return made;
     }
 
@@ -762,14 +823,23 @@ class Lowering {
                 return this.let(hint, { op: 'tuple', items });
             }
             case 'constant':
-                return this.let(hint, { op: 'constant', value: value.value });
+                return this.let(hint, {
+                    op: 'constant',
+                    value: value.value,
+                    type: lowerLinearType(value.type),
+                });
             case 'global':
-                return this.let(hint, { op: 'global', name: value.name });
+                return this.let(hint, {
+                    op: 'global',
+                    name: value.name,
+                    definition: value.definition,
+                    type: lowerLinearType(value.type),
+                });
         }
     }
 
     private drop(v: Var): void {
-        this.statements.push({ op: 'drop', value: v });
+        this.write({ op: 'drop', value: v });
     }
 
     /** Discards a value: only a variable has anything to discard. */
@@ -813,7 +883,7 @@ class Lowering {
                 return;
             }
         }
-        this.statements.push({ op: 'let', pattern, value: { op: 'use', value: v } });
+        this.write({ op: 'let', pattern, value: { op: 'use', value: v } });
     }
 
     // Places.
@@ -854,7 +924,15 @@ class Lowering {
                     ...(shape.open ? { rest: all[shape.names.length]! } : {}),
                 };
             case 'wrapper':
-                return { kind: 'construct', name: shape.whole.name, items: all };
+                return {
+                    kind: 'construct',
+                    name: shape.whole.name,
+                    items: all,
+                    constructorId: linearConstructorId(
+                        lowerLinearType(shape.whole),
+                        shape.whole.name,
+                    ),
+                };
         }
     }
 
@@ -865,7 +943,7 @@ class Lowering {
             const step = stepAt(shape, n);
             const hint =
                 step === undefined ? 'rest' : this.nameOf({ ...slot, path: [...slot.path, step] });
-            return { type, var: this.fresh(hint) };
+            return { type, var: this.fresh(hint, undefined, lowerLinearType(type)) };
         });
         const parts: Held & { kind: 'parts' } = {
             kind: 'parts',
@@ -980,7 +1058,7 @@ class Lowering {
     private rebuild(shape: Shape, items: Var[], types: SemanticType[], hint: string): Owned {
         const made = (value: Expr, type: SemanticType): Owned => ({
             kind: 'var',
-            var: this.let(hint, value),
+            var: this.let(hint, { ...value, type: lowerLinearType(type) }),
             type,
         });
         switch (shape.kind) {
@@ -1055,6 +1133,7 @@ class Lowering {
                     op: 'construct',
                     name: lens.name,
                     items,
+                    type: lowerLinearType(lens.type),
                     reporting: reportingDescriptor(lens.type, this.descriptors),
                 });
                 return { kind: 'whole', var: made, type: lens.type };
@@ -1268,7 +1347,7 @@ class Lowering {
         )
             return only.value.callee;
         const body = { statements, result };
-        return this.let('back', { op: 'lambda', params: [param], body });
+        return this.let('back', { op: 'lambda', params: [param], body, putBack: true });
     }
 
     /** One value of these: unit if there are none, and a tuple if there are several. */
@@ -1296,7 +1375,7 @@ class Lowering {
     private callBack(back: Var, value: Owned, results: Var[]): void {
         const argument = this.var(value);
         const items = results.map((v): Pattern => ({ kind: 'bind', var: v }));
-        this.statements.push({
+        this.write({
             op: 'let',
             pattern: items.length === 1 ? items[0]! : { kind: 'tuple', items },
             value: { op: 'call', callee: back, args: [argument] },
@@ -1376,7 +1455,12 @@ class Lowering {
                 return { kind: 'tuple', items: all(pattern.items) };
             case 'constructor':
             case 'variant':
-                return { kind: 'construct', name: pattern.name, items: all(pattern.items) };
+                return {
+                    kind: 'construct',
+                    name: pattern.name,
+                    items: all(pattern.items),
+                    constructorId: linearConstructorId(lowerLinearType(pattern.type), pattern.name),
+                };
             case 'record': {
                 const fields = pattern.fields.map((f) => ({
                     name: f.name,
@@ -1441,7 +1525,7 @@ class Lowering {
     private run(instructions: Instruction[]): boolean {
         for (const instruction of instructions) {
             if (this.at.dead) break;
-            this.instruction(instruction);
+            this.atOrigin(instruction.origin, () => this.instruction(instruction));
         }
         return !this.at.dead;
     }
@@ -1453,7 +1537,7 @@ class Lowering {
     private block(block: IRBlock, restored?: Map<string, Owned>): Owned | undefined {
         if (!this.run(block.instructions)) return undefined;
         const result = this.owned(block.result);
-        this.cleanups(block.cleanup, restored);
+        this.atOrigin(block.origin, () => this.cleanups(block.cleanup, restored));
         return result;
     }
 
@@ -1505,7 +1589,7 @@ class Lowering {
             i.out.type.tag === 'plain' ? i.out.type.value : broken('a lens where a value belongs');
         const made = (value: Expr): Value => ({
             kind: 'var',
-            var: this.let('t', value),
+            var: this.let('t', { ...value, type: lowerLinearType(type()) }),
             type: type(),
         });
         switch (i.op) {
@@ -1544,11 +1628,18 @@ class Lowering {
                 return made({
                     op: 'construct',
                     name: i.name,
+                    constructorId:
+                        i.op === 'construct' ? i.instance.definition : `variant/${i.name}`,
                     items: this.vars(i.items),
                     reporting: reportingDescriptor(type(), this.descriptors),
                 });
             case 'global':
-                return { kind: 'global', name: this.global(i), type: type() };
+                return {
+                    kind: 'global',
+                    name: this.global(i),
+                    definition: this.runtime(i.instance.definition),
+                    type: type(),
+                };
             // What a function needs of nothing changes only its type. A real dependency is
             // read by `need`, which is rejected.
             case 'widen':
@@ -1591,7 +1682,8 @@ class Lowering {
                 if (i.out.type.tag !== 'flow') return this.block(i.body) ?? UNIT;
                 if (!this.run(i.body.instructions)) return UNIT;
                 const inner = this.lens(i.body.result);
-                const close = () => this.cleanups(i.body.cleanup);
+                const close = () =>
+                    this.atOrigin(i.body.origin, () => this.cleanups(i.body.cleanup));
                 const releases = released(i.body.cleanup);
                 return { kind: 'lens', lens: { kind: 'scope', inner, releases, close } };
             }
@@ -1773,7 +1865,12 @@ class Lowering {
             const { focus, back } = this.ownedPair(a.moved.lens, a.moved.write);
             return this.let('t', { op: 'tuple', items: [focus, back] });
         });
-        const call: Expr = { op: 'call', callee: fn, args: passed };
+        const call: Expr = {
+            op: 'call',
+            callee: fn,
+            args: passed,
+            type: lowerLinearSignature(signature).result,
+        };
         const finals = () => lenses.map((a) => this.fresh(this.lensName(a.lens)));
         /** Lenses are put back as nested scopes end, the last argument first. */
         const putBack = (values: Var[]) => {
@@ -1794,7 +1891,7 @@ class Lowering {
                 const left = finals();
                 this.guard(call, given, left, () => putBack(left), i.unwind);
             } else
-                this.statements.push({
+                this.write({
                     op: 'let',
                     pattern: given.length === 1 ? bindOf(given[0]!) : tupleOf(given),
                     value: call,
@@ -1938,7 +2035,7 @@ class Lowering {
         this.unwind(found.slice(0, own).map((f) => f.step));
         this.at.dead = true;
         const deferred = found.slice(own).map((f) => f.step);
-        this.frame.raised.push({ context: this.at, error, deferred });
+        this.frame.raised.push({ context: this.at, error, deferred, origin: this.origin });
     }
 
     private unwind(steps: UnwindStep[]): void {
@@ -1996,7 +2093,9 @@ class Lowering {
         const made = this.inFrame(frame, () => this.within(body, () => this.block(i.body)));
         // What is left lies outside the body, and the handler expects it done.
         for (const raised of frame.raised)
-            this.within(raised.context, () => this.unwind(raised.deferred));
+            this.within(raised.context, () =>
+                this.atOrigin(raised.origin, () => this.unwind(raised.deferred)),
+            );
         const handle = (error: Var): Owned | undefined => {
             this.values.set(i.caught.id, { kind: 'var', var: error, type: caught });
             return this.block(i.handler);
@@ -2160,6 +2259,7 @@ class Lowering {
                     pattern: {
                         kind: 'construct',
                         name: p.name,
+                        constructorId: linearConstructorId(lowerLinearType(p.type), p.name),
                         items: items.map((v) => v.pattern),
                     },
                     held: items.length === 1 ? items[0]!.held : tuple(items),
@@ -2174,7 +2274,7 @@ class Lowering {
             items.map((item, n) => this.unview(item, { ...slot, path: [...slot.path, n] }));
         const made = (value: Expr): Owned => ({
             kind: 'var',
-            var: this.let('t', value),
+            var: this.let('t', { ...value, type: lowerLinearType(p.type) }),
             type: p.type,
         });
         switch (p.kind) {
@@ -2407,13 +2507,21 @@ class Lowering {
         const thrown = raised.map((r) => r.context);
         const groups = tips.length ? [tips, thrown] : [thrown];
         const { after, left, rebound } = this.joinPlaces(groups, earlier);
-        const finish = (path: Context, name: string, items: () => Var[]) =>
+        const finish = (path: Context, outcome: 'ok' | 'raised', items: () => Var[]) =>
             this.within(path, () => {
-                path.block.result = this.let('t', { op: 'construct', name, items: items() });
+                const name = outcome === 'ok' ? 'Ok' : 'Raised';
+                path.block.result = this.let('t', {
+                    op: 'construct',
+                    name,
+                    outcome,
+                    items: items(),
+                });
             });
-        tips.forEach((tip, n) => finish(tip, 'Ok', () => [...lead(n), ...tip.returns]));
-        for (const { context, error } of raised)
-            finish(context, 'Raised', () => [error, ...context.returns]);
+        tips.forEach((tip, n) => finish(tip, 'ok', () => [...lead(n), ...tip.returns]));
+        for (const { context, error, origin } of raised)
+            this.atOrigin(origin, () =>
+                finish(context, 'raised', () => [error, ...context.returns]),
+            );
         const of = (g: number) => ({ places: after[g]!, rebound: rebound[g]! });
         return {
             left,
@@ -2487,7 +2595,7 @@ class Lowering {
     /** `let pattern = match scrutinee {...}`, binding what the arms return. */
     private bindMatch(scrutinee: Var, arms: Arm[], results: Var[]): void {
         const bound = results.map((v): Pattern => ({ kind: 'bind', var: v }));
-        this.statements.push({
+        this.write({
             op: 'let',
             pattern: bound.length === 1 ? bound[0]! : { kind: 'tuple', items: bound },
             value: { op: 'match', value: scrutinee, arms },
@@ -2586,7 +2694,7 @@ class Lowering {
         const backs = tips.map(({ context, made }) => {
             const { lens, arm: source } = made;
             const focus = this.within(context, () => this.var(this.takeFocus(lens)));
-            const param = this.fresh('v', false);
+            const param = this.fresh('v', false, lowerLinearType(type.write));
             const inner = this.within(context, () => this.fork());
             const held = this.within(inner, () => {
                 this.putFocus(lens, { kind: 'var', var: param, type: type.write });
@@ -2764,9 +2872,10 @@ function distinctSlots(slots: SlotRef[], places: string[]): SlotRef[] {
 
 const bindOf = (v: Var): Pattern => ({ kind: 'bind', var: v });
 const tupleOf = (items: Var[]): Pattern => ({ kind: 'tuple', items: items.map(bindOf) });
-const constructOf = (name: string, items: Var[]): Pattern => ({
+const constructOf = (name: 'Ok' | 'Raised', items: Var[]): Pattern => ({
     kind: 'construct',
     name,
+    outcome: name === 'Ok' ? 'ok' : 'raised',
     items: items.map(bindOf),
 });
 
@@ -2922,9 +3031,9 @@ function endsInTrap(block: IRBlock): boolean {
     return false;
 }
 
-export function lowerLinearProgram(program: TypedProgram): LinearProgram {
+export function lowerLinearProgram(program: TypedProgram, root?: string): LinearProgram {
     const constant = program.units.find((unit) => unit.constant);
-    if (constant) return unsupported('constants', constant.entry.origin);
+    if (constant && root === undefined) return unsupported('constants', constant.entry.origin);
     const descriptors = reportingDescriptors(program.nominalTypes);
     const rows = throwsParameters(program);
     const outcomes = new WeakSet<Expr>();
@@ -2955,6 +3064,7 @@ export function lowerLinearProgram(program: TypedProgram): LinearProgram {
         );
     const drain = (): void => {
         for (let next = waiting.shift(); next; next = waiting.shift()) {
+            if (next.unit.constant) return unsupported('constants', next.unit.entry.origin);
             const unit = withNoThrows(next.unit, [...next.empty, ...unfilledRows(next.unit)]);
             // A definition's entry only makes its function.
             const [made, ...rest] = unit.entry.instructions;
@@ -2967,15 +3077,16 @@ export function lowerLinearProgram(program: TypedProgram): LinearProgram {
         }
     };
     const units = program.units
-        .filter((u) => !u.definition)
+        .filter((u) => root === undefined && !u.definition)
         .map((generic) => {
             const unit = withNoThrows(generic, unfilledRows(generic));
             return lowering(unit, unit.entry).entry();
         });
+    if (root !== undefined) variant(root, []);
     drain();
     // Every definition is lowered, so one that nothing uses is lowered as it is declared.
     for (const [definition, made] of variants)
-        if (!made.length) {
+        if (root === undefined && !made.length) {
             variant(definition, []);
             drain();
         }
@@ -2987,5 +3098,32 @@ export function lowerLinearProgram(program: TypedProgram): LinearProgram {
         removePassingOn(body, outcomes);
         nameGlobals(body, names);
     }
-    return { functions, units };
+    const constructors = program.imports.flatMap((scheme) => {
+        const key = constructorKeyOf(scheme.definition);
+        if (key === undefined || scheme.type.tag !== 'fn') return [];
+        return [
+            {
+                id: scheme.definition,
+                name: key.slice(key.lastIndexOf('/') + 1),
+                signature: lowerLinearSignature(scheme.type),
+            },
+        ];
+    });
+    const natives = program.imports.flatMap((scheme) => {
+        const id = runtimeDefinition(program, scheme.definition);
+        const name = nativeName(id);
+        if (name === undefined || scheme.type.tag !== 'fn') return [];
+        return [{ id, name, signature: lowerLinearSignature(scheme.type) }];
+    });
+    const origins = program.units.flatMap((u) => u.origins);
+    const lowered = {
+        functions,
+        units,
+        constructors,
+        natives,
+        nominalTypes: program.nominalTypes,
+        origins,
+    };
+    annotateLinearTypes(lowered);
+    return lowered;
 }

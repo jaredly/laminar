@@ -16,11 +16,16 @@ import {
     type Var,
 } from './linear-ir.ts';
 import { linearNames } from './print-linear.ts';
+import { fitsLinearType, linearDeclarations } from './linear-types.ts';
+import { hasPutBack, verifyLinearTypes } from './verify-linear-types.ts';
 
 /** What can be seen of a result without types: whether it is a tuple, and of what. */
 type Shape = { items: (Shape | undefined)[] } | undefined;
 
-export function verifyLinearProgram(program: LinearProgram): void {
+export function verifyLinearProgram(
+    program: LinearProgram,
+    options: { typed?: boolean } = {},
+): void {
     const functions = new Map<string, number>();
     const globals = new Set<string>();
     const declare = (name: string) => {
@@ -37,19 +42,51 @@ export function verifyLinearProgram(program: LinearProgram): void {
         functions.set(fn.name, fn.params.length);
     }
     for (const unit of program.units) if (unit.name !== undefined) declare(unit.name);
-    for (const fn of program.functions) verifyScope(`@${fn.name}`, functions, fn.params, fn.body);
+    if (options.typed) {
+        const declarations = linearDeclarations(program);
+        for (const fn of program.functions) {
+            const fail = (message: string, node = fn.origin): never => {
+                throw new BackendDiagnostic(
+                    'invalid-linear-ir',
+                    `Invalid linear IR in @${fn.name}: ${message}`,
+                    node,
+                );
+            };
+            const signature = fn.signature ?? fail('function has no lowered signature');
+            if (signature.args.length !== fn.params.length)
+                fail('signature and parameter count differ');
+            fn.params.forEach((param, i) => {
+                const type = param.type;
+                const declared = signature.args[i]!;
+                if (!type || !fitsLinearType(type, declared) || !fitsLinearType(declared, type))
+                    fail(`parameter ${param.hint} differs from its signature`);
+            });
+            verifyLinearTypes(declarations, fn.params, fn.body, fail, signature.result, fn.origin);
+        }
+        for (const unit of program.units)
+            verifyLinearTypes(declarations, [], unit.entry, (message, node) => {
+                throw new BackendDiagnostic(
+                    'invalid-linear-ir',
+                    `Invalid linear IR in entry: ${message}`,
+                    node,
+                );
+            });
+    }
+    for (const fn of program.functions)
+        verifyScope(`@${fn.name}`, functions, fn.params, fn.body, options.typed, fn.origin);
     for (const unit of program.units)
         verifyScope(
             unit.name === undefined ? 'entry' : `entry @${unit.name}`,
             functions,
             [],
             unit.entry,
+            options.typed,
         );
 }
 
 /** What a function that may throw returns when it does not. */
-const isOk = (expr: Expr): expr is Expr & { op: 'construct' } =>
-    expr.op === 'construct' && expr.name === 'Ok';
+const isOk = (expr: Expr & { op: 'construct' }): boolean =>
+    expr.outcome === 'ok' || (!expr.constructorId && expr.name === 'Ok');
 
 /** Checks one top-level function or unit entry. */
 function verifyScope(
@@ -57,6 +94,8 @@ function verifyScope(
     functions: ReadonlyMap<string, number>,
     params: Var[],
     body: Block,
+    typed?: boolean,
+    rootOrigin?: string,
 ): void {
     /** Every variable bound so far, anywhere in this scope, with its binding occurrence. */
     const bound = new Map<string, Var>();
@@ -66,6 +105,7 @@ function verifyScope(
     const globalValues = new Map<string, string>();
     const divergent = new WeakSet<Block>();
     let names: ReadonlyMap<string, string> | undefined;
+    let origin = rootOrigin;
 
     const describe = (v: Var): string => {
         names ??= linearNames(params, body);
@@ -75,7 +115,7 @@ function verifyScope(
         throw new BackendDiagnostic(
             'invalid-linear-ir',
             `Invalid linear IR in ${where}: ${message}`,
-            where,
+            origin ?? where,
         );
     };
 
@@ -91,7 +131,10 @@ function verifyScope(
         else if (consumed.has(v.id)) fail(`${describe(v)} is used twice`);
         else fail(`${describe(v)} is used out of scope`);
     };
-    const mustVar = (v: Var): boolean => !!bound.get(v.id)?.must;
+    const mustVar = (v: Var): boolean => {
+        const binding = bound.get(v.id);
+        return !!binding?.must || (!!typed && hasPutBack(binding?.type));
+    };
     /** Once a scope ends, naming one of its variables is out of scope, not a second use. */
     const leave = (own: Var[], block: Block) =>
         [...own, ...boundVars(block)].forEach((v) => consumed.delete(v.id));
@@ -135,16 +178,21 @@ function verifyScope(
      */
     const checkBlock = (block: Block, live: Set<string>, own: Var[]): Shape => {
         const introduced = [...own];
+        const outer = origin;
         /** What the block gives back, directly or as part of a tuple or an `Ok`. */
         const returned = new Set([block.result.id]);
         for (let i = block.statements.length - 1; i >= 0; i--) {
             const s = block.statements[i]!;
             if (s.op === 'let' && s.pattern.kind === 'bind' && returned.has(s.pattern.var.id))
-                if (s.value.op === 'tuple' || isOk(s.value))
+                if (
+                    s.value.op === 'tuple' ||
+                    (s.value.op === 'construct' && (isOk(s.value) || (typed && s.value.outcome)))
+                )
                     s.value.items.forEach((v) => returned.add(v.id));
         }
         let terminated = false;
         for (const statement of block.statements) {
+            origin = statement.origin ?? outer;
             if (terminated) fail('code follows a fatal trap');
             if (statement.op === 'drop') {
                 consume(statement.value, live);
@@ -155,7 +203,10 @@ function verifyScope(
             const { pattern, value } = statement;
             const target = pattern.kind === 'bind' ? pattern.var : undefined;
             const shape = checkExpr(value, live, (captured) => {
-                if (!target || !(target.must || returned.has(target.id)))
+                if (
+                    !target ||
+                    !(target.must || (typed && hasPutBack(target.type)) || returned.has(target.id))
+                )
                     fail(
                         `a lambda captures ${describe(captured)}, which must be used, so it must be bound to a must variable or be returned`,
                     );
@@ -182,6 +233,7 @@ function verifyScope(
         for (const v of introduced)
             if (!divergent.has(block) && live.has(v.id))
                 fail(`${describe(v)} is never used or dropped`);
+        origin = outer;
         return shape;
     };
 

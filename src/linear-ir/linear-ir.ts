@@ -3,22 +3,56 @@
  * A-normal form, with no assignment, borrow, scope, cleanup or lens form. The contract is in
  * docs/linear-ir.md.
  */
-import type { CharValue, WordValue, TrapDiagnostic } from '../typed-ir/typed-ir.ts';
+import type { SemanticType } from '../core/semantic.ts';
+import type {
+    CharValue,
+    IRNominalType,
+    IRUnit,
+    TrapDiagnostic,
+    WordValue,
+} from '../typed-ir/typed-ir.ts';
+
+/** The runtime shape after loans and checked exceptions have become values. */
+export type LinearType =
+    | Extract<SemanticType, { tag: 'variable' }>
+    | { tag: 'con'; name: string; args: LinearType[] }
+    | { tag: 'tuple'; items: LinearType[] }
+    | { tag: 'record'; fields: { name: string; type: LinearType }[]; rest?: LinearType }
+    | { tag: 'union'; row: LinearType }
+    | { tag: 'needs'; entries: { name: string; type: LinearType }[]; rest?: LinearType }
+    | LinearSignature
+    /** An absent branch is unreachable, for example in a region that always throws. */
+    | { tag: 'outcome'; ok?: LinearType[]; raised?: LinearType[] };
+
+export type LinearSignature = {
+    tag: 'fn';
+    args: LinearType[];
+    result: LinearType;
+    /** A call discharges the obligation to put the lens back. */
+    putBack?: true;
+};
+
+type ConstructorIdentity =
+    | { constructorId?: string; outcome?: undefined }
+    | { constructorId?: undefined; outcome: 'ok' | 'raised' };
+
+export type LinearDeclaration = { id: string; name: string; signature: LinearSignature };
+export type LinearConstructor = LinearDeclaration;
 
 /**
  * `id` is the identity, unique within one top-level function or unit entry, lambdas
  * included. `hint` is what the printer names it after. A `must` variable cannot be dropped.
  * Only the binding occurrence's `must` counts.
  */
-export type Var = { id: string; hint: string; must?: true };
+export type Var = { id: string; hint: string; must?: true; type?: LinearType; origin?: string };
 /** An `Int` is a `bigint` and a `Float` a `number`. Unit is the empty tuple, not a literal. */
 export type Literal = bigint | number | boolean | string | CharValue | WordValue;
 export type Block = { statements: Statement[]; result: Var };
-export type Statement =
+export type Statement = { origin?: string } &
     /** Traps if the pattern does not match. */
-    { op: 'let'; pattern: Pattern; value: Expr } | { op: 'drop'; value: Var };
+    ({ op: 'let'; pattern: Pattern; value: Expr } | { op: 'drop'; value: Var });
 export type Arm = { pattern: Pattern; body: Block };
-export type Expr =
+export type Expr = { type?: LinearType } & (
     | { op: 'constant'; value: Literal }
     /** Never returns; its binding is only the enclosing block's nominal result. */
     | { op: 'trap'; diagnostic: TrapDiagnostic }
@@ -31,29 +65,49 @@ export type Expr =
      * already has one of them, whose value would be lost.
      */
     | { op: 'record'; fields: { name: string; value: Var }[]; rest?: Var }
-    | { op: 'construct'; name: string; items: Var[]; reporting?: { opaque: string } }
+    | ({
+          op: 'construct';
+          name: string;
+          items: Var[];
+          reporting?: { opaque: string };
+      } & ConstructorIdentity)
     /** A definition or a native, which may be used as often as needed. */
-    | { op: 'global'; name: string }
+    | { op: 'global'; name: string; definition?: string }
     /** Moves its free variables in. */
-    | { op: 'lambda'; params: Var[]; body: Block }
+    | { op: 'lambda'; params: Var[]; body: Block; putBack?: true }
     /** Consumes the callee and the arguments. */
     | { op: 'call'; callee: Var; args: Var[] }
-    | { op: 'match'; value: Var; arms: Arm[] };
+    | { op: 'match'; value: Var; arms: Arm[] }
+);
 export type Pattern =
     | { kind: 'bind'; var: Var }
     | { kind: 'literal'; value: Literal }
     | { kind: 'tuple'; items: Pattern[] }
     /** Without `rest`, it matches only a record with exactly these fields. */
     | { kind: 'record'; fields: { name: string; pattern: Pattern }[]; rest?: Pattern }
-    | { kind: 'construct'; name: string; items: Pattern[] };
+    | ({ kind: 'construct'; name: string; items: Pattern[] } & ConstructorIdentity);
 
-export type LinearFunction = { name: string; params: Var[]; body: Block };
+export type LinearFunction = {
+    name: string;
+    definition?: string;
+    origin?: string;
+    signature?: LinearSignature;
+    params: Var[];
+    body: Block;
+};
 /**
  * The entry block of one unit. With a `name`, its result is the value of that global;
  * the unit without one is the program's entry.
  */
 export type LinearUnit = { name?: string; entry: Block };
-export type LinearProgram = { functions: LinearFunction[]; units: LinearUnit[] };
+export type LinearProgram = {
+    functions: LinearFunction[];
+    units: LinearUnit[];
+    constructors?: LinearConstructor[];
+    natives?: LinearDeclaration[];
+    nominalTypes?: IRNominalType[];
+    origins?: IRUnit['origins'];
+};
 
 /** The variables a pattern binds, left to right. */
 export function patternVars(pattern: Pattern): Var[] {
