@@ -8,8 +8,8 @@ static int run(lm_host host) {
     lm_instance *instance = NULL;
     lm_failure failure = {0};
     if (lm_create(&host, &instance, &failure) != LM_STATUS_OK) return 70;
-    lm_run_outcome out = {0};
-    lm_status status = app_run(instance, &out);
+    lm_platform_run_outcome out = {0};
+    lm_status status = platform_run(instance, &out);
     int code = status == LM_STATUS_OK ? (int)out.as.ok.value : 70;
     if (out.owner.release) out.owner.release(out.owner.context);
     if (lm_destroy(instance) != LM_STATUS_OK) return 70;
@@ -35,7 +35,7 @@ import (
 func run() int {
     instance, fatal := bindings.New(struct{}{})
     if fatal != nil { return 70 }
-    out := instance.Run()
+    out := instance.PlatformRun()
     destroyed := instance.Destroy()
     if out.Status != bindings.StatusOk || destroyed != nil { return 70 }
     return int(out.Value)
@@ -43,7 +43,7 @@ func run() int {
 
 func main() { os.Exit(run()) }
 `,
-    'host/ts-node/index.ts': `import { run, setHost } from '../../laminar_generated/program.js';
+    'host/ts-node/index.ts': `import { platformRun, setHost } from '../../laminar_generated/program.js';
 
 declare const process: {
     stdout: { write(text: string): void };
@@ -53,17 +53,17 @@ declare const process: {
 
 setHost({ stdout: (text) => process.stdout.write(text) });
 try {
-    process.exitCode = Number(run());
+    process.exitCode = Number(platformRun());
 } catch (error) {
     process.stderr.write(String(error) + '\\n');
     process.exitCode = 70;
 }
 `,
-    'host/ts-browser/index.ts': `import { run as entry, setHost } from '../../laminar_generated/program.js';
+    'host/ts-browser/index.ts': `import { platformRun, setHost } from '../../laminar_generated/program.js';
 
 export function run(stdout: (text: string) => void): number {
     setHost({ stdout });
-    return Number(entry());
+    return Number(platformRun());
 }
 `,
     // The page appends output with textContent, never innerHTML.

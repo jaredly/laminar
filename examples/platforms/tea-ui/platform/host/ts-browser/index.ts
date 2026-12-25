@@ -6,7 +6,7 @@
 // swaps in new code; the Chromium tests in test/dev/browser.test.ts drive it.
 //
 // `App.command` takes the same JSON commands as the terminal host's standard input (see
-// host/ts-node/driver.ts) and returns the same `Frame`, so one command script drives both hosts
+// host/ts/driver.ts) and returns the same `Frame`, so one command script drives both hosts
 // and their traces can be compared. `createApp()` is the trace form (every entry also saves the model
 // and fills the frame); `createApp({trace: false})` is the form a page uses, where an entry costs the
 // program call alone.

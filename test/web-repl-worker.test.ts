@@ -125,13 +125,8 @@ import { registerBrowserPlatform } from './browser-platforms.ts';
 
 registerBundledPlatform('dialog-fixture', {
     'platform.json': JSON.stringify({
-        schemaVersion: 1, id: '${dialogId}', root: '.', modules: ['Panel'], entries: ['platformRun'],
-        link: { imports: [], source: 'entry.lm' },
-        adapters: [{
-            id: '${dialogId}/ts-node', profile: 'ts-node', abiVersion: 1,
-            operations: { 'Panel.choose': 'choose' }, exports: { platformRun: 'platformRun' },
-            assembly: { operations: 'host.ts' },
-        }],
+        schemaVersion: 2, id: '${dialogId}', modules: ['Panel'], entries: ['platformRun'],
+        adapters: { 'ts-node': { assembly: { operations: 'host.ts' } } },
     }),
     'platform.lm': 'platform "${dialogId}"\\nrequires { main :: () ={!Panel.Dialog}> Int }\\nexposes [Panel]\\n',
     'Panel.lm': 'type Panel = {}\\nimpl Panel {\\n effect Dialog\\n hosted choose :: () ={!Dialog}> Int\\n}',
@@ -2494,21 +2489,13 @@ function inputEntryCall(args: unknown): string {
 
 const inputPackage = {
     'platform.json': JSON.stringify({
-        schemaVersion: 1,
+        schemaVersion: 2,
         id: inputPlatformId,
-        root: '.',
         modules: [],
         entries: ['boot'],
-        link: { imports: [], source: 'entry.lm' },
-        adapters: [
-            {
-                id: `${inputPlatformId}/ts-node`,
-                profile: 'ts-node',
-                abiVersion: 1,
-                operations: {},
-                exports: { boot: 'boot' },
-            },
-        ],
+        adapters: {
+            'ts-node': {},
+        },
     }),
     'platform.lm': `platform "${inputPlatformId}"\nrequires {\n    type Config derives schema\n    main :: (Config) => ()\n}\nexposes []\n`,
     'entry.lm': 'fn boot(): Int { 0 }\nfn configured(n: Int): Int { n }\n',

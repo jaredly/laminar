@@ -13,7 +13,7 @@
 
 /* ---- console and diagnostics -------------------------------------------------------------- */
 
-static lm_status host_line(void *ctx, lm_view text, lm_line_outcome *out) {
+static lm_status console_line(void *ctx, lm_view text, lm_console_line_outcome *out) {
     (void)ctx;
     memset(out, 0, sizeof *out);
     if (fwrite(text.data, 1, text.length, stdout) != text.length || fputc('\n', stdout) == EOF ||
@@ -25,7 +25,7 @@ static lm_status host_line(void *ctx, lm_view text, lm_line_outcome *out) {
     return out->status = LM_STATUS_OK;
 }
 
-static lm_status host_diag_error(void *ctx, lm_view text, lm_diag_error_outcome *out) {
+static lm_status diag_error(void *ctx, lm_view text, lm_diag_error_outcome *out) {
     (void)ctx;
     memset(out, 0, sizeof *out);
     fwrite(text.data, 1, text.length, stderr);
@@ -47,9 +47,9 @@ static int enter(sqlite_part *part, const lm_host *host, const char *target) {
         report_fatal(failure.code, failure.message);
         return 70;
     }
-    lm_run_args args = {.a0 = {(const uint8_t *)target, (uint64_t)strlen(target)}};
-    lm_run_outcome out = {0};
-    lm_status status = app_run(instance, &args, &out);
+    lm_platform_run_args args = {.a0 = {(const uint8_t *)target, (uint64_t)strlen(target)}};
+    lm_platform_run_outcome out = {0};
+    lm_status status = platform_run(instance, &args, &out);
     if (out.owner.release) out.owner.release(out.owner.context);
     int destroyed = lm_destroy(instance) == LM_STATUS_OK;
 
@@ -74,7 +74,7 @@ int main(int argc, char **argv) {
         report_fatal("allocation", "cannot create the SQLite part");
         return 70;
     }
-    lm_host host = {.host_line = host_line, .host_diag_error = host_diag_error};
+    lm_host host = {.console_line = console_line, .diag_error = diag_error};
     sqlite_part_bind(part, &host);
     sqlite_open_bind(&host);
     int code = enter(part, &host, argc > 1 ? argv[1] : ":memory:");

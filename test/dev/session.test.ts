@@ -110,7 +110,11 @@ describe('a build', () => {
         const host = good(session.rebuild());
         expect(host.scope).toBe('all');
         expect(servedText(host, 'host/ts-browser/host.js')).toContain('added = 1');
-        project.edit('platform/platform.json', '"index.ts"', '"host.ts"');
+        project.edit(
+            'platform/platform.json',
+            '"ts-browser": {',
+            '"ts-browser": {\n            "assembly": { "entry": "host.ts" },',
+        );
         const entry = good(session.rebuild());
         expect(entry.scope).toBe('all');
         expect(entry.entry).toBe('host/ts-browser/host.js');
@@ -244,22 +248,31 @@ describe('a build that fails', () => {
 
     it('names a declared module that is not there', () => {
         const project = ledgerIn(temporary);
-        renameSync(
-            project.path('platform/host/ts-browser/index.ts'),
-            project.path('platform/host/ts-browser/other.ts'),
+        const [entry, other] = ['index.ts', 'other.ts'].map((name) =>
+            project.path(`platform/host/ts-browser/${name}`),
+        ) as [string, string];
+        renameSync(entry, other);
+        const session = open(project);
+        expect(bad(session.rebuild())).toContain('host/ts-browser/index.ts not found');
+        expect(session.stale()).toBe(false);
+        renameSync(other, entry);
+        expect(session.stale()).toBe(true);
+        good(session.rebuild());
+        // The same, where the manifest names the module.
+        project.edit(
+            'platform/platform.json',
+            '"ts-browser": {',
+            '"ts-browser": {\n            "assembly": { "entry": "main.ts" },',
         );
-        expect(bad(open(project).rebuild())).toContain(
-            'TypeScript entry "host/ts-browser/index.ts" is not in the declared host module',
+        expect(bad(session.rebuild())).toContain(
+            'TypeScript entry "host/ts-browser/main.ts" is not in the declared host module',
         );
     });
 
-    it('refuses a platform with no browser adapter, and an adapter there is not', () => {
+    it('refuses a platform with no browser adapter', () => {
         const project = ledgerIn(temporary);
-        expect(bad(open(project, { adapterId: 'nope' }).rebuild())).toContain('nope');
         const manifest = JSON.parse(project.read('platform/platform.json'));
-        manifest.adapters = manifest.adapters.filter(
-            (adapter: { profile: string }) => adapter.profile !== 'ts-browser',
-        );
+        delete manifest.adapters['ts-browser'];
         project.write('platform/platform.json', JSON.stringify(manifest));
         const diagnostics = bad(open(project).rebuild());
         expect(diagnostics).toContain('ts-browser');
@@ -348,8 +361,8 @@ describe('the page', () => {
     const declare = (project: Project) =>
         project.edit(
             'platform/platform.json',
-            '"entry": "index.ts"',
-            '"entry": "index.ts", "page": "start.html"',
+            '"ts-browser": {',
+            '"ts-browser": {\n            "assembly": { "page": "start.html" },',
         );
 
     it('is the one the platform declares', () => {
@@ -423,12 +436,10 @@ it('takes the packages a platform uses as inputs, whether or not they are there'
     project.write(
         'words/platform.json',
         JSON.stringify({
-            schemaVersion: 1,
+            schemaVersion: 2,
             id: 'local:words',
-            root: '.',
             modules: ['Words'],
-            entries: [],
-            adapters: [],
+            adapters: {},
         }),
     );
     project.write('words/Words.lm', 'type Words = {}\nimpl Words { fn total() { "total" } }\n');

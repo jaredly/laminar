@@ -123,7 +123,7 @@ The native adapters use ABI 2, which carries the resource handles as wire values
 `ts-browser` uses ABI 3: it declares no operations module, and its `host/ts-browser/host.ts` binds
 the shared `host/ts-browser/operations.ts` through the generated `createHostOperations`.
 `platform.json` declares the complete module inventory, the two entry wrappers, the linker
-imports/`entry.lm`, all three adapters and their host sources. The linker-injected `Driver`
+imports, and all three adapters (their host files are the defaults). The linker-injected `Driver`
 import is package-private; only `Canvas` and
 `Rgb` are part of the documented application surface.
 

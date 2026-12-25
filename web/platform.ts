@@ -27,7 +27,7 @@ import type {
     ReplSegment,
     ReplSpan,
 } from '../src/repl.ts';
-import { hostedDefinitions, type PlatformSchema } from '../src/browser-platform.ts';
+import { type PlatformSchema } from '../src/browser-platform.ts';
 import {
     assembleBundledPrompt,
     bundledPlatformId,
@@ -37,12 +37,14 @@ import {
 } from './bundled-platforms.ts';
 import { browserPlatform } from './browser-platforms.ts';
 
-/** Bind each hosted definition to its browser adapter symbol. */
+/** Bind each hosted definition to the symbol the selected adapter resolved for it. */
 function playgroundHosted(project: ReturnType<typeof prepareBundledPlatform>) {
-    const symbols = project.adapter.operations ?? {};
-    const hostOperations = new Map<string, string>();
-    for (const [name, id] of hostedDefinitions(project.operations))
-        if (symbols[name]) hostOperations.set(id, symbols[name]);
+    const { bindings } = project.spec;
+    const hostOperations = new Map(
+        bindings?.kind === 'parsed'
+            ? bindings.file.hosted.map((entry) => [entry.operation, entry.symbol])
+            : [],
+    );
     return {
         platform: project.platform.id,
         operations: project.operations,

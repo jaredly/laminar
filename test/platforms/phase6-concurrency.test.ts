@@ -46,6 +46,7 @@ import { CompileError } from '@/src/frontend.ts';
 import { backendAvailable } from '../backend/backends.ts';
 import { goNativeTarget } from '../boundary/helpers.ts';
 import { CASES } from './worker-queue-corpus.ts';
+import { resolvedAdapters } from './resolved-manifest.ts';
 
 setDefaultTimeout(900_000);
 
@@ -293,46 +294,37 @@ const normalize = (lines: readonly string[]) =>
 
 const manifest = JSON.parse(readFileSync(join(queuePlatform, 'platform.json'), 'utf8'));
 const httpManifest = JSON.parse(readFileSync(join(httpPlatform, 'platform.json'), 'utf8'));
+const resolved = resolvedAdapters(join(queuePlatform, 'platform.json'));
 const OPERATIONS: Record<string, [string, string]> = {
-    // contract name: [Go method, ts export]
-    'Worker.cancelled': ['Cancelled', 'cancelled'],
-    'Worker.shutdown': ['Shutdown', 'shutdown'],
-    'Worker.pause': ['Pause', 'pause'],
-    'Log.line': ['Line', 'logLine'],
-    'Queue.publish': ['Publish', 'publish'],
-    'Timer.after': ['After', 'after'],
-    'Timer.cancel': ['CancelTimer', 'cancelTimer'],
-    'Stats.incr': ['Incr', 'incr'],
-    'Stats.get': ['Get', 'get'],
+    // contract name: [Go method, ts export], both derived from the contract name
+    'Worker.cancelled': ['WorkerCancelled', 'workerCancelled'],
+    'Worker.shutdown': ['WorkerShutdown', 'workerShutdown'],
+    'Worker.pause': ['WorkerPause', 'workerPause'],
+    'Log.line': ['LogLine', 'logLine'],
+    'Queue.publish': ['QueuePublish', 'queuePublish'],
+    'Timer.after': ['TimerAfter', 'timerAfter'],
+    'Timer.cancel': ['TimerCancel', 'timerCancel'],
+    'Stats.incr': ['StatsIncr', 'statsIncr'],
+    'Stats.get': ['StatsGet', 'statsGet'],
 };
 
 describe('worker-queue: layout and contract', () => {
-    const [go, ts] = manifest.adapters;
+    const { 'go-native': go, 'ts-node': ts } = manifest.adapters;
 
     it('advertises a Go executable and a ts-node embedded repeatable adapter, and nothing else', () => {
         expect(manifest.id).toBe('local:worker-queue');
-        expect(manifest.adapters).toHaveLength(2);
-        expect([go.profile, go.product, go.entryPolicy]).toEqual([
-            'go-native',
-            'executable',
-            undefined,
-        ]);
-        expect([ts.profile, ts.product, ts.entryPolicy]).toEqual([
-            'ts-node',
-            'embedded',
-            'repeatable',
-        ]);
+        expect(Object.keys(manifest.adapters)).toEqual(['go-native', 'ts-node']);
+        expect([resolved['go-native']!.product, go.entryPolicy]).toEqual(['executable', undefined]);
+        expect([resolved['ts-node']!.product, ts.entryPolicy]).toEqual(['embedded', 'repeatable']);
         expect(manifest.entries).toEqual(['platformMessage', 'platformTimer', 'platformSignal']);
     });
 
     it('binds every operation in both manifests, and both hosts implement every binding', () => {
-        expect(Object.keys(go.operations).sort()).toEqual(Object.keys(OPERATIONS).sort());
-        expect(Object.keys(ts.operations).sort()).toEqual(Object.keys(OPERATIONS).sort());
+        expect(go).not.toHaveProperty('operations');
+        expect(ts).not.toHaveProperty('operations');
         const goHost = readFileSync(join(queuePlatform, 'host/go/main.go'), 'utf8');
         const tsHost = readFileSync(join(queuePlatform, 'host/ts/host.ts'), 'utf8');
-        for (const [name, [goName, tsName]] of Object.entries(OPERATIONS)) {
-            expect(go.operations[name]).toBe(goName);
-            expect(ts.operations[name]).toBe(tsName);
+        for (const [goName, tsName] of Object.values(OPERATIONS)) {
             expect(goHost).toContain(`func (h *host) ${goName}(`);
             // A missing ts-node export is not caught at build time (stage 0, F5): pin it here.
             expect(tsHost).toContain(`export function ${tsName}(`);
@@ -358,7 +350,9 @@ describe('worker-queue: layout and contract', () => {
             file.path.endsWith('bindings/bindings.go'),
         )!.text;
         // Three wrappers, each taking one closed record of strings and integers; no handle type.
-        expect(bindings.match(/^type Lm(Message|Timer|Signal)Args struct/gm)).toHaveLength(3);
+        expect(bindings.match(/^type LmPlatform(Message|Timer|Signal)Args struct/gm)).toHaveLength(
+            3,
+        );
         expect(bindings).not.toContain('uint64');
         expect(bindings).toContain('lmStateFinished'); // a Go instance serves one entry: an instance per event
     });
@@ -385,13 +379,12 @@ describe('worker-queue: layout and contract', () => {
         expect(message).toContain(
             'Platform local:worker-queue has no adapter for profile c-native',
         );
-        expect(message).toContain('local:worker-queue/go-native (go-native)');
-        expect(message).toContain('local:worker-queue/ts-node (ts-node)');
+        expect(message).toEndWith('; supported: go-native, ts-node');
     });
 
     it('go-http gained concurrency by a host option only: no manifest field, no entry policy', () => {
-        expect(httpManifest.adapters).toHaveLength(1);
-        expect(httpManifest.adapters[0].entryPolicy).toBeUndefined();
+        expect(Object.keys(httpManifest.adapters)).toEqual(['go-native']);
+        expect(httpManifest.adapters['go-native'].entryPolicy).toBeUndefined();
         const host = readFileSync(join(httpPlatform, 'host/go/main.go'), 'utf8');
         expect(host).toContain('"concurrency"');
         expect(host).not.toContain('s.lock');
@@ -561,7 +554,7 @@ fn handle(mut request) {
 }
 `;
 
-/** A private go-http with test probes in its Line operation, built for a given application. */
+/** A private go-http with test probes in its LogLine operation, built for a given application. */
 function probed(appText: string): Built {
     const root = tmp('laminar-phase6-concurrency-http-');
     const platform = join(root, 'platform');
@@ -572,8 +565,8 @@ function probed(appText: string): Built {
     const edits: [string, string][] = [
         ['type host struct{}', 'type host struct{ self *bindings.Instance }'],
         [
-            'func (host) Line(text string) bindings.LmLineOutcome {\n\tlogf("log: %s", text)\n',
-            'func (h *host) Line(text string) bindings.LmLineOutcome {\n\tlogf("log: %s", text)\n\tprobe(h, text)\n',
+            'func (host) LogLine(text string) bindings.LmLogLineOutcome {\n\tlogf("log: %s", text)\n',
+            'func (h *host) LogLine(text string) bindings.LmLogLineOutcome {\n\tlogf("log: %s", text)\n\tprobe(h, text)\n',
         ],
         [
             'instance, fatal := bindings.New(host{})',
@@ -635,13 +628,13 @@ func probe(h *host, text string) {
 		time.Sleep(30 * time.Millisecond)
 		atomic.AddInt32(&inflightNow, -1)
 	case "reenter": // a nested entry and a Destroy on the instance that is running
-		out := h.self.Handle(bindings.LmHandleArgs{})
+		out := h.self.PlatformHandle(bindings.LmPlatformHandleArgs{})
 		destroyed := h.self.Destroy()
 		logf("reenter entry=%d destroy=%s", out.Status, code(destroyed))
 	case "poke": // the same from another goroutine, while this entry is suspended waiting for it
 		done := make(chan struct{})
 		go func() {
-			out := h.self.Handle(bindings.LmHandleArgs{})
+			out := h.self.PlatformHandle(bindings.LmPlatformHandleArgs{})
 			destroyed := h.self.Destroy()
 			logf("poke entry=%d destroy=%s", out.Status, code(destroyed))
 			close(done)

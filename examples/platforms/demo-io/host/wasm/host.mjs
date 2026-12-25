@@ -47,17 +47,17 @@ function readByte() {
 }
 
 /** `Console.print :: (String) ={Error, !Stdout}> ()` */
-export function print(text) {
+export function consolePrint(text) {
     return writeOut(`${text}\n`) ?? ok();
 }
 
 /** `Console.write :: (String) ={Error, !Stdout}> ()`; output is unbuffered, so already flushed. */
-export function write(text) {
+export function consoleWrite(text) {
     return writeOut(text) ?? ok();
 }
 
 /** `Console.getInput :: (String) ={Error, ![Stdin, Stdout]}> String` */
-export function getInput(prompt) {
+export function consoleGetInput(prompt) {
     const failed = writeOut(prompt);
     if (failed) return failed;
     const bytes = [];
@@ -71,7 +71,7 @@ export function getInput(prompt) {
 }
 
 /** `Console.waitKey :: (Int) ={Error, ![Stdin, Stdout]}> String`; the timeout is ignored. */
-export function waitKey(_timeoutMs) {
+export function consoleWaitKey(_timeoutMs) {
     try {
         const byte = readByte();
         return ok(byte === -1 ? '' : String.fromCharCode(byte));
@@ -81,7 +81,7 @@ export function waitKey(_timeoutMs) {
 }
 
 /** `File.readBytes :: (String) ={Error, !Read}> Vector(U8)` */
-export function readBytes(path) {
+export function fileReadBytes(path) {
     try {
         const data = fs.readFileSync(path);
         return ok(new Uint8Array(data.buffer, data.byteOffset, data.length));
@@ -100,7 +100,7 @@ function save(operation, path, bytes) {
 }
 
 /** `File.writeFile :: (String, Vector(Int)) ={Error, !Write}> ()` */
-export function writeFile(path, values) {
+export function fileWriteFile(path, values) {
     const bytes = new Uint8Array(values.length);
     for (let index = 0; index < values.length; index++) {
         const value = values[index];
@@ -112,14 +112,14 @@ export function writeFile(path, values) {
 }
 
 /** `File.writeBytes :: (String, Vector(U8)) ={Error, !Write}> ()` */
-export function writeBytes(path, bytes) {
+export function fileWriteBytes(path, bytes) {
     return save('writeBytes', path, bytes);
 }
 
 let state = 0;
 
 /** `Random.below :: (Int) ={Error, !Draw}> Int`: xorshift32 (13, 17, 5). */
-export function below(bound) {
+export function randomBelow(bound) {
     if (bound < 1n || bound >= 2n ** 32n) return declared('InvalidRandomBound', bound);
     if (state === 0) {
         const seed = process.env.LAMINAR_SEED;

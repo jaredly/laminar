@@ -4,7 +4,7 @@
 declare const process: { stdout: { write(text: string): void } };
 
 /** `Console.line :: (String) ={OutputError, !Stdout}> ()` */
-export function line(text: string): null {
+export function consoleLine(text: string): null {
     process.stdout.write(`${text}\n`);
     return null;
 }

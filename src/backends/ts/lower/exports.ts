@@ -5,7 +5,13 @@ import type { SemanticType, SemanticFlow } from '@/src/frontend/elaborated.ts';
 import { localNames } from '../names.ts';
 import { identifier } from '../syntax.ts';
 import { fromPublic, needsAdapter, toPublic } from '../wire.ts';
-import { resourceIdentity, type ExportedUnit, type TsExport, type TsModule } from './module.ts';
+import {
+    checksHost,
+    resourceIdentity,
+    type ExportedUnit,
+    type TsExport,
+    type TsModule,
+} from './module.ts';
 
 const q = JSON.stringify;
 
@@ -276,9 +282,10 @@ function printExport(
         : publicResult
           ? toPublic(publicResult, `(${internal})`)
           : internal;
+    const check = checksHost(m) ? '__lm_check_host(); ' : '';
     const body = options.entryGuard
-        ? `if (entryActive) throw new LifecycleError('entry is not available'); entryActive = true; try { return ${run}; } finally { entryActive = false; }`
-        : `return ${run};`;
+        ? `${check}if (entryActive) throw new LifecycleError('entry is not available'); entryActive = true; try { return ${run}; } finally { entryActive = false; }`
+        : `${check}return ${run};`;
     // The reference interface (ABI 3) builds the program inside a factory: the wrapper is a
     // local function the factory returns, bound to that instance's runtime and entry guard.
     const wrapper = `${options.reference ? '' : 'export '}function ${publicName}${chosen || !quantified.length ? '' : `<${clean.join(', ')}>`}(${fn.args

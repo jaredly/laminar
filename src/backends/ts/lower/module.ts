@@ -218,8 +218,20 @@ export type TsModule = {
     readonly hostShims: Map<string, string>;
 };
 
+/**
+ * Whether the module imports its hosted operations from a module of the host. The first entry call
+ * then checks that they all exist. Importing the program is too early for that: a host module that
+ * imports the program back has not run yet.
+ */
+export const checksHost = ({ library, js, options }: TsModule): boolean =>
+    library &&
+    !js &&
+    !options.reference &&
+    options.hostModule !== undefined &&
+    !!options.hostOperations?.size;
+
 /** The name a definition was authored under, e.g. `f` or `G.make`, or undefined for a non-declaration. */
-function authoredDefinitionName(definition: string): string | undefined {
+export function authoredDefinitionName(definition: string): string | undefined {
     const marker = '/definition/';
     const at = definition.lastIndexOf(marker);
     if (at < 0) return undefined;

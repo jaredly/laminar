@@ -250,19 +250,6 @@ describe('the wire subset at hosted signatures', () => {
             },
             manifest: (json) => {
                 json.modules.push('Probe');
-                for (const adapter of json.adapters)
-                    Object.assign(
-                        adapter.operations,
-                        adapter.profile === 'c-native'
-                            ? {
-                                  'Probe.make': 'host_make',
-                                  'Probe.drop': 'host_drop',
-                                  'Probe.f': 'host_f',
-                              }
-                            : adapter.profile === 'go-native'
-                              ? { 'Probe.make': 'Make', 'Probe.drop': 'Drop', 'Probe.f': 'F' }
-                              : { 'Probe.make': 'make', 'Probe.drop': 'drop', 'Probe.f': 'f' },
-                    );
             },
         });
 
@@ -332,13 +319,6 @@ describe('the wire subset at hosted signatures', () => {
             },
             manifest: (json) => {
                 json.entries.push('platformPeek');
-                for (const adapter of json.adapters)
-                    adapter.exports.platformPeek =
-                        adapter.profile === 'c-native'
-                            ? 'app_peek'
-                            : adapter.profile === 'go-native'
-                              ? 'Peek'
-                              : 'platformPeek';
             },
         });
     function body0() {
@@ -376,7 +356,7 @@ describe('a single-backend platform', () => {
     it('rejects another target with the adapter list before any toolchain probe', () => {
         const w = workspace(body('    ()'), {
             manifest: (json) => {
-                json.adapters = json.adapters.filter((a: any) => a.profile === 'go-native');
+                json.adapters = { 'go-native': json.adapters['go-native'] };
             },
         });
         let probed = false;
@@ -396,7 +376,7 @@ describe('a single-backend platform', () => {
             message = error.diagnostics[0]!.message;
         }
         expect(probed).toBe(false);
-        expect(message).toContain('local:spike/go-native (go-native)');
+        expect(message).toEndWith('; supported: go-native');
     });
 });
 

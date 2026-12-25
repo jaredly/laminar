@@ -406,7 +406,7 @@ function workspace(edit: (adapter: any) => void) {
     cpSync(join(examples, 'portable-cli'), packageRoot, { recursive: true });
     const path = join(packageRoot, 'platform.json');
     const json = JSON.parse(readFileSync(path, 'utf8'));
-    edit(json.adapters.find((adapter: any) => adapter.profile === 'wasm-direct-node'));
+    edit(json.adapters['wasm-direct-node']);
     writeFileSync(path, JSON.stringify(json));
     mkdirSync(join(root, 'app'));
     const file = join(root, 'app/main.lm');

@@ -22,7 +22,7 @@ exports[`boundary assembly golden output c-native: writeEmittedArtifact 1`] = `
         "executable": false,
         "path": "build/recipe.json",
         "role": "recipe",
-        "sha256": "1969f0b3e106cc3d84d7b611fa4508b988a8e3466b5f59b8c7e7e36da5890b7f",
+        "sha256": "d081410ec10827710c0ebce12399264e58ed1c6fe0a62a305c77d28f659c6d47",
       },
       {
         "executable": false,
@@ -34,7 +34,7 @@ exports[`boundary assembly golden output c-native: writeEmittedArtifact 1`] = `
         "executable": false,
         "path": "generated/bindings.h",
         "role": "binding",
-        "sha256": "5958db02b0275c9ac3b1369b5d10d3e254567a1bd632e008258c5da0c735b1b6",
+        "sha256": "5b27ec624392ff7b0cb7f21e19f4f9d35802eddd5f1e6db972520b1b0fd9e31f",
       },
       {
         "executable": false,
@@ -52,7 +52,7 @@ exports[`boundary assembly golden output c-native: writeEmittedArtifact 1`] = `
         "executable": false,
         "path": "generated/program.c",
         "role": "source",
-        "sha256": "75ae0b726b4b1ab3c245046bfd0311b6c36780ec80f8ee52951f73032f7d84b3",
+        "sha256": "81a24ac696958a02008b4505805082648ea885a50a39442d7a68dc1f5b6a9c22",
       },
       {
         "executable": false,
@@ -196,7 +196,11 @@ exports[`boundary assembly golden output go-native: writeEmittedArtifact 1`] = `
 
 exports[`boundary assembly golden output ts-node: writeEmittedArtifact 1`] = `
 {
+<<<<<<< HEAD
   "assemblyFingerprint": "sha256:69a6586544a0db8b3f834693aa01f6fb39b4b51b23309c4bb252be082f0b1e9f",
+=======
+  "assemblyFingerprint": "sha256:c40671b818e9f0f32952194ffc0c528550b779a40517dc6be6240917cf827c33",
+>>>>>>> origin/claude/affectionate-hawking-lgg73s
   "cacheStatus": "disabled",
   "description": {
     "abiFingerprint": "sha256:066a0025bc59c57a88b9bdcc6e7884a8e5dc77b32768b23f60b85aa77604ea5e",
@@ -216,7 +220,11 @@ exports[`boundary assembly golden output ts-node: writeEmittedArtifact 1`] = `
         "executable": false,
         "path": "build/recipe.json",
         "role": "recipe",
+<<<<<<< HEAD
         "sha256": "7eec2b253b48b07d74cfc23f6d3289424b2a4a88898b17cbc276a6f758073228",
+=======
+        "sha256": "555ef2dcbadf014a0f42a2018f6045cf1cdc5f2d24fb9d167e744f98fa5d715f",
+>>>>>>> origin/claude/affectionate-hawking-lgg73s
       },
       {
         "executable": false,
@@ -252,7 +260,11 @@ exports[`boundary assembly golden output ts-node: writeEmittedArtifact 1`] = `
         "executable": false,
         "path": "laminar_generated/program.ts",
         "role": "source",
+<<<<<<< HEAD
         "sha256": "0d32cf7f7e1ab35acd1a1ed48c8e6bde6ec99df3bac54efd86e3032559f31937",
+=======
+        "sha256": "347bed5699dea14c02425668441bd124468f649f0a28efb585795186a59071a4",
+>>>>>>> origin/claude/affectionate-hawking-lgg73s
       },
     ],
     "kind": "node-script",
@@ -278,7 +290,11 @@ exports[`boundary assembly golden output ts-node: writeEmittedArtifact 1`] = `
 
 exports[`boundary assembly golden output ts-browser: writeEmittedArtifact 1`] = `
 {
+<<<<<<< HEAD
   "assemblyFingerprint": "sha256:16a4599e4fb899256100bdc4291085b5c16fe920593aa6fdae21832eb74d08cf",
+=======
+  "assemblyFingerprint": "sha256:96c672da832bd415eef0343b49dd58e3f83323411159e42bef4cab56f0236869",
+>>>>>>> origin/claude/affectionate-hawking-lgg73s
   "cacheStatus": "disabled",
   "description": {
     "abiFingerprint": "sha256:ff5794c688e744345de500417b0293efea7f1ddc8e51d314e87d8de750d2d29d",
@@ -298,7 +314,11 @@ exports[`boundary assembly golden output ts-browser: writeEmittedArtifact 1`] = 
         "executable": false,
         "path": "build/recipe.json",
         "role": "recipe",
+<<<<<<< HEAD
         "sha256": "b9b61832e1b2099b526c013920dde99cbdd3c5be62e02b8c914ab3c3c9451537",
+=======
+        "sha256": "8438d5cc6bb2a9659a211607c0c1480642394f9f614bc145f1edd6a2b368c817",
+>>>>>>> origin/claude/affectionate-hawking-lgg73s
       },
       {
         "executable": false,
@@ -334,7 +354,11 @@ exports[`boundary assembly golden output ts-browser: writeEmittedArtifact 1`] = 
         "executable": false,
         "path": "laminar_generated/program.ts",
         "role": "source",
+<<<<<<< HEAD
         "sha256": "0d32cf7f7e1ab35acd1a1ed48c8e6bde6ec99df3bac54efd86e3032559f31937",
+=======
+        "sha256": "347bed5699dea14c02425668441bd124468f649f0a28efb585795186a59071a4",
+>>>>>>> origin/claude/affectionate-hawking-lgg73s
       },
     ],
     "kind": "browser-module",

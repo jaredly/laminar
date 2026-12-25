@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import type { CompileError } from '@/src/core/errors.ts';
 import { analyzeProgram, MemoryModuleHost } from '@/test/module-check.ts';
 import { analyzeProgram as analyzeProgramSplit } from '@/src/modules.ts';
 import type { SplitOptions } from '@/src/check-options.ts';
@@ -7,17 +8,18 @@ import {
     loadPlatformConfig,
     selectPlatformAdapter,
     type LocalPlatform,
+    type PlatformAdapter,
 } from '@/src/platform/manifest.ts';
 import { platformModuleOptions } from '@/src/platform/module-options.ts';
 const platform: LocalPlatform = {
-    schemaVersion: 1,
     id: 'local:cli',
     root: '/pf',
     exposes: ['Console'],
     requirements: [
-        { kind: 'value', name: 'main', signature: '() => Int' },
+        { kind: 'value', name: 'run', signature: '() => Int' },
         { kind: 'type', name: 'Config' },
     ],
+    linkImports: [],
     adapters: [
         { id: 'c', profile: 'c-native', abiVersion: 1 },
         { id: 'go', profile: 'go-native', abiVersion: 1 },
@@ -41,7 +43,7 @@ function check(text: string, aliases = {}) {
         ),
     );
 }
-const app = 'import pf.Console\nimport ./Settings as Config\nfn main() { 42 }';
+const app = 'import pf.Console\nimport ./Settings as Config\nfn run() { 42 }';
 test('checks a qualified package and required imported type alias without toolchains', () => {
     const checked = check(app);
     expect(checked.graph.root.imports[0]!.target.source.id).toBe('package/local%3Acli/Console.lm');
@@ -62,70 +64,174 @@ test('rejects slash imports and canonical aliases across package boundaries', ()
     ).toThrow('escapes package');
 });
 test('rejects missing and wrongly typed entries using their direct names', () => {
-    expect(() => check(app.replace('fn main()', 'fn other()'))).toThrow('must supply value main');
+    expect(() => check(app.replace('fn run()', 'fn other()'))).toThrow('must supply value run');
     expect(() => check(app.replace('42', '"wrong"'))).toThrow();
 });
-test('rejects ambiguity, unavailable targets and ABI mismatch before probing', () => {
-    expect(() => selectPlatformAdapter(platform, source(app))).toThrow('exactly one');
+test('rejects unavailable targets and ABI mismatch before probing', () => {
     expect(() =>
         selectPlatformAdapter(
             { ...platform, adapters: platform.adapters.slice(1) },
             source(app),
             'c-native',
         ),
-    ).toThrow('has no adapter for profile c-native; supported: go (go-native)');
+    ).toThrow('has no adapter for profile c-native; supported: go-native');
     expect(() =>
         selectPlatformAdapter(
             { ...platform, adapters: [{ ...platform.adapters[0]!, abiVersion: 99 }] },
             source(app),
+            'c-native',
         ),
     ).toThrow('Unsupported host ABI');
 });
-test('loads and validates config with duplicate bindings rejected', () => {
-    const config = source(JSON.stringify({ ...platform, root: '../pf' }));
-    expect(loadPlatformConfig(config).root).toBe('/pf');
-    expect(() =>
-        loadPlatformConfig(
-            source(JSON.stringify({ ...platform, exposes: ['Console', 'Console'] })),
-        ),
-    ).toThrow('Duplicate');
-    expect(() => loadPlatformConfig(source('{}'))).toThrow('Invalid');
+
+/** The least a version 2 `platform.json` for `platform` states. */
+const manifest = {
+    schemaVersion: 2,
+    id: platform.id,
+    adapters: { 'c-native': {}, 'go-native': {} },
+};
+const load = (config: unknown) =>
+    loadPlatformConfig({
+        id: '/pf/platform.json',
+        path: '/pf/platform.json',
+        text: typeof config === 'string' ? config : JSON.stringify(config),
+    });
+/** The code and message of the diagnostic `load` reports. */
+function refusal(config: unknown): string {
+    try {
+        load(config);
+    } catch (error) {
+        const { code, message } = (error as CompileError).diagnostics[0]!;
+        return `${code}: ${message}`;
+    }
+    throw Error('expected the config to be refused');
+}
+const adapterRefusal = (adapter: unknown) =>
+    refusal({ ...manifest, adapters: { 'c-native': adapter } });
+
+test('a minimal config gets its root, adapter ids and defaults', () => {
+    expect(load(manifest)).toEqual({
+        id: 'local:cli',
+        root: '/pf',
+        exposes: [],
+        requirements: [],
+        linkImports: [],
+        adapters: [
+            { id: 'local:cli/c-native', profile: 'c-native', abiVersion: 1 },
+            { id: 'local:cli/go-native', profile: 'go-native', abiVersion: 1 },
+        ],
+    });
 });
-test('rejects removed configuration fields with migration guidance', () => {
-    const config = (mutate: (json: any) => void) => {
-        const json = JSON.parse(JSON.stringify({ ...platform, root: '../pf' }));
-        mutate(json);
-        return source(JSON.stringify(json));
+test('a complete config keeps every stated field', () => {
+    const adapter = {
+        abiVersion: 2,
+        product: 'embedded',
+        entryPolicy: 'repeatable',
+        scheduler: true,
+        runtimeServices: {
+            schemaVersion: 1,
+            operations: {
+                'Clock.pause': { service: 'clock.sleep', version: 1, effects: ['Clock.Pause'] },
+            },
+            slots: { sleep: 'Clock.pause' },
+        },
+        assembly: { sources: ['host/c/main.c'] },
     };
-    expect(() =>
-        loadPlatformConfig(
-            config((json) => {
-                json.assembly = 'assembly.toml';
-            }),
-        ),
-    ).toThrow('assembly');
-    expect(() =>
-        loadPlatformConfig(
-            config((json) => {
-                json.adapters[0].hostFiles = ['host/c/main.c'];
-            }),
-        ),
-    ).toThrow('hostFiles');
-    expect(() =>
-        loadPlatformConfig(
-            config((json) => {
-                json.adapters[0].output = 'executable';
-            }),
-        ),
-    ).toThrow('output');
+    const inventory = { modules: ['Clock', 'Driver'], entries: ['run'], linkImports: ['Driver'] };
+    const loaded = load({ ...manifest, ...inventory, adapters: { 'c-native': adapter } });
+    expect(loaded).toMatchObject(inventory);
+    expect(loaded.adapters).toEqual([
+        { id: 'local:cli/c-native', profile: 'c-native', ...adapter } as PlatformAdapter,
+    ]);
 });
-test('rejects duplicate keys and unsupported schema versions', () => {
-    const text = JSON.stringify({ ...platform, root: '../pf' });
-    const duplicated = text.replace('"root":"../pf"', '"root":"../pf","root":"../pf"');
-    expect(() => loadPlatformConfig(source(duplicated))).toThrow('Duplicate');
-    expect(() =>
-        loadPlatformConfig(source(JSON.stringify({ ...platform, schemaVersion: 2 }))),
-    ).toThrow('schemaVersion');
+test('refuses every other version with one message about the new format', () => {
+    const version1 = {
+        schemaVersion: 1,
+        id: 'local:cli',
+        root: '.',
+        link: { imports: [], source: 'entry.lm' },
+        adapters: [{ id: 'local:cli/c-native', profile: 'c-native', abiVersion: 1 }],
+    };
+    const message = refusal(version1);
+    expect(message).toStartWith('platform/config: Platform config requires "schemaVersion": 2,');
+    expect(message).toContain('keys "adapters" by profile');
+    expect(message).toContain('docs/platform-author-guide.md');
+    for (const config of [{}, { ...manifest, schemaVersion: 3 }])
+        expect(refusal(config)).toBe(message);
+});
+test('names an unknown field and where it is, at every level', () => {
+    expect(refusal({ ...manifest, moduls: [] })).toBe(
+        'platform/config: Unknown field "moduls" in the platform config',
+    );
+    expect(adapterRefusal({ abi: 2 })).toBe(
+        'platform/config: Unknown field "abi" in the c-native adapter',
+    );
+    const services = (table: object) =>
+        adapterRefusal({ runtimeServices: { schemaVersion: 1, operations: {}, ...table } });
+    const where = 'of "runtimeServices" of the c-native adapter';
+    expect(services({ slot: {} })).toBe(
+        'platform/runtime-services: Unknown field "slot" in "runtimeServices" of the c-native adapter',
+    );
+    expect(services({ slots: { fork: 'Task.fork' } })).toBe(
+        `platform/runtime-services: Unknown field "fork" in "slots" ${where}`,
+    );
+    const operation = { service: 'clock.sleep', version: 1, effects: [], extra: 1 };
+    expect(services({ operations: { 'Clock.pause': operation } })).toBe(
+        `platform/runtime-services: Unknown field "extra" in operation "Clock.pause" ${where}`,
+    );
+});
+test('names an unknown profile and lists the known ones', () => {
+    expect(refusal({ ...manifest, adapters: { 'rust-native': {} } })).toBe(
+        'platform/config: Unknown profile "rust-native" in "adapters"; expected one of c-native, go-native, ts-node, ts-browser, wasm-direct-node, wasm-direct-browser',
+    );
+});
+test('refuses fields that version 1 had, with what replaced them', () => {
+    for (const [field, hint] of [
+        ['root', ''],
+        ['link', ''],
+        ['exposes', '; platform.lm declares it'],
+        ['requirements', '; platform.lm declares them'],
+    ])
+        expect(refusal({ ...manifest, [field!]: [] })).toBe(
+            `platform/config: Unknown field "${field}" in the platform config${hint}`,
+        );
+    for (const field of ['id', 'profile', 'hostFiles'])
+        expect(adapterRefusal({ [field]: 'x' })).toBe(
+            `platform/config: Unknown field "${field}" in the c-native adapter`,
+        );
+    expect(adapterRefusal({ operations: {} })).toContain('`Console.print` is `console_print` in C');
+    expect(adapterRefusal({ exports: {} })).toContain('`platformRun` is `platform_run` in C');
+    expect(adapterRefusal({ output: 'executable' })).toEndWith(
+        '; "product" selects the artifact kind',
+    );
+});
+test('names a field whose value has the wrong shape', () => {
+    for (const [config, message] of [
+        [[], 'the platform config must be an object'],
+        [{ ...manifest, id: '' }, '"id" must be a non-empty string'],
+        [{ ...manifest, modules: 'Console' }, '"modules" must be an array of strings'],
+        [{ ...manifest, linkImports: [1] }, '"linkImports" must be an array of strings'],
+        [{ ...manifest, adapters: [] }, '"adapters" must be an object'],
+        [{ ...manifest, adapters: { 'c-native': 1 } }, 'the c-native adapter must be an object'],
+    ] as const)
+        expect(refusal(config)).toBe(`platform/config: ${message}`);
+    for (const [adapter, message] of [
+        [{ abiVersion: '1' }, '"abiVersion" of the c-native adapter must be an integer'],
+        [
+            { product: 'library' },
+            '"product" of the c-native adapter must be "executable" or "embedded"',
+        ],
+        [{ scheduler: 1 }, '"scheduler" of the c-native adapter must be true or false'],
+        [{ assembly: 'main.c' }, '"assembly" of the c-native adapter must be an object'],
+    ] as const)
+        expect(adapterRefusal(adapter)).toBe(`platform/config: ${message}`);
+});
+test('refuses invalid JSON and duplicate keys, so a profile has one adapter', () => {
+    expect(refusal('{')).toBe('platform/config: Invalid platform JSON');
+    const text = JSON.stringify(manifest).replace('"go-native"', '"c-native"');
+    expect(refusal(text)).toBe(
+        'platform/duplicate-key: Duplicate JSON key "c-native" in platform config',
+    );
 });
 
 import { type PlatformProjectInput, preparePlatformProject } from '@/src/platform/prepare.ts';
@@ -133,7 +239,7 @@ import { cNativeTarget, goNativeTarget } from '../boundary/helpers.ts';
 const contract = {
     id: '/pf/platform.lm',
     path: '/pf/platform.lm',
-    text: 'platform "local:cli"\nrequires { main :: () ={!Console.Stdout}> Int }\nexposes [Console]',
+    text: 'platform "local:cli"\nrequires { run :: () ={!Console.Stdout}> Int }\nexposes [Console]',
 };
 const projectFiles = {
     '/pf/Console.lm':
@@ -142,7 +248,7 @@ const projectFiles = {
 };
 function project(
     profile: 'c-native' | 'go-native' = 'c-native',
-    text = 'app { pf: platform "../pf" }\nimport pf.Console\nfn main() {\n Console.line("hi")\n 0\n}',
+    text = 'app { pf: platform "../pf" }\nimport pf.Console\nfn run() {\n Console.line("hi")\n 0\n}',
     modules: Record<string, string> = projectFiles,
     overrides: Partial<PlatformProjectInput> = {},
 ) {
@@ -152,24 +258,12 @@ function project(
         config: {
             id: '/pf/platform.json',
             path: '/pf/platform.json',
-            text: JSON.stringify({
-                ...platform,
-                root: '.',
-                requirements: [],
-                adapters: platform.adapters.map((a) => ({
-                    ...a,
-                    operations: {
-                        'Console.line': a.profile === 'c-native' ? 'host_line' : 'Line',
-                        'Private.clock': a.profile === 'c-native' ? 'host_clock' : 'Clock',
-                    },
-                    exports: { main: a.profile === 'c-native' ? 'app_main' : 'Main' },
-                })),
-            }),
+            text: JSON.stringify(manifest),
         },
         host: new MemoryModuleHost(modules),
         modules: ['Console', 'Private'],
         profile,
-        exports: ['main'],
+        exports: ['run'],
         target: profile === 'c-native' ? cNativeTarget : goNativeTarget,
         ...overrides,
     });
@@ -187,23 +281,23 @@ test('production coordinator checks bodyless hosted declarations including unuse
 });
 test('hosted authority cannot be acquired by application sources or dependency paths', () => {
     expect(() =>
-        project('c-native', 'app { pf: platform "../pf" }\nhosted main :: () => Int'),
+        project('c-native', 'app { pf: platform "../pf" }\nhosted run :: () => Int'),
     ).toThrow('authority');
     expect(() =>
-        project('c-native', 'app { pf: platform "../pf" }\nimport pf.Private\nfn main() { 0 }'),
+        project('c-native', 'app { pf: platform "../pf" }\nimport pf.Private\nfn run() { 0 }'),
     ).toThrow('Private');
 });
 
 test('pure application can satisfy an effect-permitting contract without importing its modules', () => {
-    expect(project('c-native', 'app { pf: platform "../pf" }\nfn main() { 0 }').validate().ok).toBe(
+    expect(project('c-native', 'app { pf: platform "../pf" }\nfn run() { 0 }').validate().ok).toBe(
         true,
     );
 });
 test('malformed and unauthorized headers are source-linked', () => {
     for (const text of [
-        'app { pf: platform "../pf" }\napp { pf: platform "../pf" }\nfn main() { 0 }',
-        'fn main() { 0 }\napp { pf: platform "../pf" }',
-        'app { pf: platform "../wrong" }\nfn main() { 0 }',
+        'app { pf: platform "../pf" }\napp { pf: platform "../pf" }\nfn run() { 0 }',
+        'fn run() { 0 }\napp { pf: platform "../pf" }',
+        'app { pf: platform "../wrong" }\nfn run() { 0 }',
     ]) {
         try {
             project('c-native', text);
@@ -224,14 +318,14 @@ test('hosted operations work in their declaring module helpers without body plac
     };
     const checked = project(
         'c-native',
-        'app { pf: platform "../pf" }\nimport pf.Console\nfn main() {\n Console.greet()\n 0\n}',
+        'app { pf: platform "../pf" }\nimport pf.Console\nfn run() {\n Console.greet()\n 0\n}',
         modules,
     );
     expect(checked.validate().ok).toBe(true);
 });
 
 test('production type requirements accept Settings as Config and preserve its nominal identity', () => {
-    const root = 'app { pf: platform "../pf" }\nimport ./Settings as Config\nfn main() { 0 }';
+    const root = 'app { pf: platform "../pf" }\nimport ./Settings as Config\nfn run() { 0 }';
     const built = project(
         'c-native',
         root,
@@ -240,8 +334,8 @@ test('production type requirements accept Settings as Config and preserve its no
             contract: {
                 ...contract,
                 text: contract.text.replace(
-                    'requires { main :: () ={!Console.Stdout}> Int }',
-                    'requires {\n type Config\n main :: () ={!Console.Stdout}> Int\n}',
+                    'requires { run :: () ={!Console.Stdout}> Int }',
+                    'requires {\n type Config\n run :: () ={!Console.Stdout}> Int\n}',
                 ),
             },
         },
@@ -252,40 +346,30 @@ test('production type requirements accept Settings as Config and preserve its no
     ).toBe('/app/Settings.lm');
     expect(built.validate().ok).toBe(true);
 });
-test('selected adapters must bind unused private operations too', () => {
+test('the coordinator refuses an adapter with a symbol table', () => {
     expect(() =>
         project('c-native', undefined, undefined, {
             config: {
                 id: '/pf/platform.json',
                 path: '/pf/platform.json',
                 text: JSON.stringify({
-                    schemaVersion: 1,
-                    id: platform.id,
-                    root: '.',
-                    adapters: [
-                        {
-                            id: 'partial',
-                            profile: 'c-native',
-                            abiVersion: 1,
-                            operations: { 'Console.line': 'host_line' },
-                            exports: { main: 'app_main' },
-                        },
-                    ],
+                    ...manifest,
+                    adapters: { 'c-native': { operations: { 'Console.line': 'host_line' } } },
                 }),
             },
         }),
-    ).toThrow('every hosted operation');
+    ).toThrow('Unknown field "operations" in the c-native adapter');
 });
 test('ordinary checking cannot introduce hosted imports or silently consume package headers', () => {
     const host = new MemoryModuleHost(projectFiles);
-    expect(() => analyzeProgram(source('hosted main :: () => Int'), { host })).toThrow('authority');
+    expect(() => analyzeProgram(source('hosted run :: () => Int'), { host })).toThrow('authority');
     expect(() =>
-        analyzeProgram(source('app { pf: platform "../pf" }\nfn main() { 0 }'), { host }),
+        analyzeProgram(source('app { pf: platform "../pf" }\nfn run() { 0 }'), { host }),
     ).toThrow('package resolution');
 });
 test('wrong required value interfaces report an application source position', () => {
     try {
-        project('c-native', 'app { pf: platform "../pf" }\nfn main() { "wrong" }');
+        project('c-native', 'app { pf: platform "../pf" }\nfn run() { "wrong" }');
         throw Error('expected failure');
     } catch (error) {
         expect((error as any).diagnostics[0].primary.sourceId).toBe('/app/main.lm');
@@ -294,7 +378,7 @@ test('wrong required value interfaces report an application source position', ()
 });
 
 test('local package identities survive relocation independently of adapter and physical path', () => {
-    const root = source('import pf.Console\nfn main() { 0 }');
+    const root = source('import pf.Console\nfn run() { 0 }');
     const original = analyzeProgramSplit(
         root,
         splitOf(platformModuleOptions(platform, 'pf', '/app', new MemoryModuleHost(files))),
@@ -317,7 +401,7 @@ test('local package identities survive relocation independently of adapter and p
 
 test('defer cannot silently accept an incompatible application contract', () => {
     expect(() =>
-        project('c-native', 'app { pf: platform "../pf" }\nfn main() { "wrong" }', undefined, {
+        project('c-native', 'app { pf: platform "../pf" }\nfn run() { "wrong" }', undefined, {
             typeErrors: 'defer',
         }),
     ).toThrow();
@@ -325,14 +409,14 @@ test('defer cannot silently accept an incompatible application contract', () => 
 
 test('application dependencies cannot declare hosted operations', () => {
     expect(() =>
-        project('c-native', 'app { pf: platform "../pf" }\nimport ./Evil\nfn main() { 0 }', {
+        project('c-native', 'app { pf: platform "../pf" }\nimport ./Evil\nfn run() { 0 }', {
             ...projectFiles,
             '/app/Evil.lm': 'type Evil = {}\nimpl Evil { hosted steal :: () => Int }',
         }),
     ).toThrow('authority');
 });
 test('package aliases win over local lookalike directories and duplicate bindings fail', () => {
-    const app = 'app { pf: platform "../pf" }\nimport pf.Console\nfn main() { 0 }';
+    const app = 'app { pf: platform "../pf" }\nimport pf.Console\nfn run() { 0 }';
     const built = project('c-native', app, {
         ...projectFiles,
         '/app/pf/Console.lm': 'type Console = Int',
@@ -349,10 +433,10 @@ test('package aliases win over local lookalike directories and duplicate binding
 test('required value names may come directly from public imported members', () => {
     const built = project(
         'c-native',
-        'app { pf: platform "../pf" }\nimport ./Handler exposing [main]',
+        'app { pf: platform "../pf" }\nimport ./Handler exposing [run]',
         {
             ...projectFiles,
-            '/app/Handler.lm': 'type Handler = {}\nimpl Handler { fn main() { 0 } }',
+            '/app/Handler.lm': 'type Handler = {}\nimpl Handler { fn run() { 0 } }',
         },
     );
     expect(built.exports[0]!.definition).toContain('Handler');

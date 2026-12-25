@@ -17,7 +17,7 @@ import { typeIdentifier } from '../src/module-path.ts';
  * Laminar compiler command.
  *
  *   laminar lsp [--stdio]
- *   laminar dev   <file> [--port <n>] [--adapter <id>] [--page <file.html>] [--no-cache]
+ *   laminar dev   <file> [--port <n>] [--page <file.html>] [--no-cache]
  *   laminar check <file> [--published]
  *   laminar emit  <file> [--target native|wasm|go|ts|ts-browser|wasm-direct-browser] [-o <path>]
  *                        [--export <name,...> --header <path>] [--concrete]
@@ -121,7 +121,7 @@ const usage = `usage: laminar check <file> [--published]
        laminar run <file> --hot-reload [--target reference|native|go] [--optimize]
        laminar run <file> --repl [--target reference]
        laminar lsp [--stdio]          start the editor language server
-       laminar dev <file> [--port <n>] [--adapter <id>] [--page <file.html>] [--no-cache]
+       laminar dev <file> [--port <n>] [--page <file.html>] [--no-cache]
                                       serve a ts-browser application on 127.0.0.1; each edit swaps or reloads the page
        laminar cache stats [--json]   what the on-disk stores hold
        laminar cache clear [<store>...]   empty them (build: native C and Go builds; items: checked items)
@@ -135,7 +135,7 @@ const usage = `usage: laminar check <file> [--published]
        applications: files without a header select laminar:default; an app header takes precedence.
            Use Console.print or Console.write with a String; main returns () and is not displayed.
            emit/build use -o <artifact-directory> for assembled targets; direct Wasm and JS use files.
-           Assembled run passes -- <args> through. Select an assembled adapter with --adapter <id>.
+           Assembled run passes -- <args> through.
            run forwards piped stdin to a platform application:
              printf 'xyz' | laminar run app.lm --target ts
            A TTY run inherits the terminal instead.
@@ -201,7 +201,6 @@ function parseArgs(argv: string[]) {
         published: false,
         noCache: false,
         typeErrors: undefined as TypeErrorMode | undefined,
-        adapter: undefined as string | undefined,
         platform: undefined as string | undefined,
         hotReload: false,
         repl: false,
@@ -213,11 +212,7 @@ function parseArgs(argv: string[]) {
             flags.programArgs = rest.slice(i + 1);
             break;
         }
-        if (arg === '--adapter') {
-            flags.adapter = rest[++i];
-            if (!flags.adapter)
-                throw new CompileError('usage', 'usage', `--adapter needs an adapter id\n${usage}`);
-        } else if (arg === '--platform') {
+        if (arg === '--platform') {
             const path = rest[++i];
             if (!path || path.startsWith('--'))
                 throw new CompileError('usage', 'usage', '--platform needs a platform directory');
@@ -310,7 +305,6 @@ function parseArgs(argv: string[]) {
             inProcess && flags.optimize && '--optimize',
             flags.sanitize && '--sanitize',
             flags.time && '--time',
-            inProcess && flags.adapter !== undefined && '--adapter',
             flags.platform !== undefined && '--platform',
             flags.output !== undefined && '-o',
             inProcess && flags.programArgs.length > 0 && 'program arguments after --',
@@ -412,8 +406,7 @@ function parseArgs(argv: string[]) {
             flags.specializeLenses.length ||
             flags.optimize ||
             flags.typeErrors === 'defer' ||
-            flags.platform ||
-            flags.adapter)
+            flags.platform)
     )
         throw new CompileError(
             'usage',
@@ -528,8 +521,7 @@ function mountableImports(source: string): boolean {
     );
 }
 
-const devUsage =
-    'usage: laminar dev <file> [--port <n>] [--adapter <id>] [--page <file.html>] [--no-cache]';
+const devUsage = 'usage: laminar dev <file> [--port <n>] [--page <file.html>] [--no-cache]';
 
 /** The arguments of `laminar dev`: a single application, and the flags that apply to serving it. */
 function parseDevArgs(argv: string[]) {
@@ -538,7 +530,6 @@ function parseDevArgs(argv: string[]) {
     const args = {
         file,
         port: undefined as number | undefined,
-        adapter: undefined as string | undefined,
         page: undefined as string | undefined,
         noCache: false,
     };
@@ -561,8 +552,7 @@ function parseDevArgs(argv: string[]) {
                     `--port needs a port number from 0 to 65535, got ${port}`,
                 );
             args.port = Number(port);
-        } else if (arg === '--adapter') args.adapter = value();
-        else if (arg === '--page') args.page = value();
+        } else if (arg === '--page') args.page = value();
         else if (arg === '--no-cache') args.noCache = true;
         else if (arg.startsWith('-'))
             throw new CompileError('usage', 'usage', `dev takes no ${arg}\n${devUsage}`);
@@ -587,7 +577,6 @@ async function runDev(argv: string[]): Promise<number> {
     const { prepareApplication } = await import('./distribution/prepare.ts');
     const session = new DevSession({
         file: args.file,
-        adapterId: args.adapter,
         page: args.page,
         prepare: prepareApplication,
         session: args.noCache ? undefined : sessionOf(itemCacheForCommand()),
@@ -665,8 +654,6 @@ async function main(argv: string[]): Promise<number> {
             usesDefaultPlatform(text, !standalone && args.platform === undefined, session?.parse);
         const bundled = isBundled(source);
         const platformApp = bundled || isPlatformApplication(source, session?.parse);
-        if (args.adapter && !platformApp)
-            throw new CompileError('usage', 'usage', '--adapter needs a platform application');
         // `check` is strict; the commands that execute or emit defer unless told otherwise.
         const typeErrors = args.command === 'check' ? 'strict' : (args.typeErrors ?? 'defer');
         /** Deferred errors stay errors to whoever reads them, though the command goes on. */
@@ -699,8 +686,6 @@ async function main(argv: string[]): Promise<number> {
                     'usage',
                     `${unsupported.join(', ')} not supported for this platform command`,
                 );
-            if (args.adapter && inProcess)
-                throw new CompileError('usage', 'usage', '--adapter needs an assembled target');
             if (inProcess && args.command === 'run' && (args.output || args.programArgs.length))
                 throw new CompileError(
                     'usage',
@@ -757,7 +742,6 @@ async function main(argv: string[]): Promise<number> {
                 text,
                 sourceId: canonical,
                 target,
-                adapterId: args.adapter,
                 defaultPlatform: isBundled(text),
                 // Plain source checking previously needed no installed target toolchain.
                 resolveTarget: args.command === 'check' ? contractCheckTarget : undefined,

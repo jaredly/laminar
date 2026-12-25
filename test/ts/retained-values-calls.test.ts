@@ -1520,18 +1520,13 @@ fn unused() { Task.launch(fn () { () }) }
         config: unit(
             '/pf/platform.json',
             JSON.stringify({
-                schemaVersion: 1,
+                schemaVersion: 2,
                 id: 'test:function-tasks',
-                root: '.',
                 modules: ['Task'],
                 entries: ['apply'],
-                adapters: [
-                    {
-                        id: 'ts',
-                        profile: 'ts-node',
+                adapters: {
+                    'ts-node': {
                         abiVersion: 3,
-                        operations: {},
-                        exports: { apply: 'apply' },
                         runtimeServices: {
                             schemaVersion: 1,
                             operations: {
@@ -1544,7 +1539,7 @@ fn unused() { Task.launch(fn () { () }) }
                             slots: {},
                         },
                     },
-                ],
+                },
             }),
         ),
         host: new MemoryModuleHost({
@@ -1554,6 +1549,7 @@ impl Task {
     hosted launch :: (mut () ={!e}> mut ()) ={![Fork,e]}> mut ()
 }`,
         }),
+        profile: 'ts-node',
         target: tsTarget('function-tasks'),
         typeErrors: 'strict',
     });

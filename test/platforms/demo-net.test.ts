@@ -27,6 +27,7 @@ import { BackendDiagnostic } from '@/src/backend/target.ts';
 import { CompileError } from '@/src/frontend.ts';
 import { backendAvailable } from '../backend/backends.ts';
 import { goNativeTarget } from '../boundary/helpers.ts';
+import { resolvedAdapters } from './resolved-manifest.ts';
 
 setDefaultTimeout(600_000);
 
@@ -91,26 +92,19 @@ function diagnose(file: string, extra: Partial<PlatformProjectRequest> = {}) {
 describe('the demo-net platform: layout and contract', () => {
     it('advertises exactly one adapter: a Go executable with the runtime-service table', () => {
         expect(manifest.id).toBe('local:demo-net');
-        expect(manifest.adapters).toHaveLength(1);
-        const [adapter] = manifest.adapters;
-        expect(adapter.id).toBe('local:demo-net/go-native');
-        expect(adapter.profile).toBe('go-native');
-        expect(adapter.product).toBe('executable');
+        expect(Object.keys(manifest.adapters)).toEqual(['go-native']);
+        const adapter = manifest.adapters['go-native'];
+        const resolved = resolvedAdapters(join(platformDir, 'platform.json'))['go-native']!;
+        expect(resolved.product).toBe('executable');
         // The Go runtime implements spawn/sleep/channels itself; the entry stays a synchronous
         // host call, so the adapter opts into the boundary scheduler capability.
         expect(adapter.scheduler).toBe(true);
         expect(manifest.entries).toEqual(['platformRun']);
-        expect(adapter.exports).toEqual({ platformRun: 'Run' });
+        // Names come from the Laminar declarations, so the adapter states no symbol tables.
+        expect(adapter).not.toHaveProperty('operations');
+        expect(adapter).not.toHaveProperty('exports');
         // Foreign operations: console output and the five sockets. Tasks, channels and sleep are
         // compiler runtime services, not host calls.
-        expect(Object.keys(adapter.operations)).toEqual([
-            'Console.print',
-            'Network.listen',
-            'Network.accept',
-            'Network.recv',
-            'Network.send',
-            'Network.closeHandle',
-        ]);
         expect(adapter.runtimeServices.operations).toEqual({
             'Task.spawn': { service: 'task.spawn', version: 1, effects: ['Task.Spawn'] },
             'Channel.new': { service: 'channel.new', version: 1, effects: ['Channel.Channel'] },
@@ -129,11 +123,18 @@ describe('the demo-net platform: layout and contract', () => {
             chanRecv: 'Channel.recv',
             sleep: 'Clock.sleep',
         });
-        expect(adapter.assembly).toEqual({ module: 'host/go' });
+        expect(resolved.assembly).toEqual({ module: 'host/go' });
     });
 
     it('implements every foreign operation in the Go host and exposes the modules', () => {
-        for (const method of ['Print', 'Listen', 'Accept', 'Recv', 'Send', 'CloseHandle'])
+        for (const method of [
+            'ConsolePrint',
+            'NetworkListen',
+            'NetworkAccept',
+            'NetworkRecv',
+            'NetworkSend',
+            'NetworkCloseHandle',
+        ])
             expect(host).toContain(`func (h *host) ${method}(`);
         expect(contract).toContain(
             'requires { main :: () ={Console.Error, Network.Error, !Console.Stdout, !Network.Network, !Task.Spawn, !Channel.Channel, !Clock.Sleep}> () }',
@@ -164,7 +165,7 @@ describe('the demo-net platform: layout and contract', () => {
             }
             expect(probed).toBe(false);
             expect(message).toBe(
-                `Platform local:demo-net has no adapter for profile ${profile}; supported: local:demo-net/go-native (go-native)`,
+                `Platform local:demo-net has no adapter for profile ${profile}; supported: go-native`,
             );
         });
     }

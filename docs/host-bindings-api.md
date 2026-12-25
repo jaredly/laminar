@@ -145,6 +145,11 @@ called.
 
 ## Binding files (version 1)
 
+A platform package does not write this file: its loader derives each symbol from the Laminar name
+(see [the author guide](platform-author-guide.md#names-come-from-the-laminar-name)). The file is the
+compiler's input, so it takes the symbols its caller chose. Generated names use the whole symbol, so
+`host_line` gives `lm_host_line_outcome`.
+
 The exact shape is:
 
 ```json

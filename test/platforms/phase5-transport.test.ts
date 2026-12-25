@@ -416,39 +416,27 @@ exposes []
     writeFileSync(
         join(root, 'pf/platform.json'),
         JSON.stringify({
-            schemaVersion: 1,
+            schemaVersion: 2,
             id: 'local:transport',
-            root: '.',
             modules: [],
             entries: ['platformRun'],
-            adapters: [
-                {
-                    id: 'local:transport/c-native',
-                    profile: 'c-native',
-                    abiVersion: 1,
-                    exports: { platformRun: 'app_run' },
+            adapters: {
+                'c-native': {
                     product: 'executable',
                     assembly: { sources: ['host/c/main.c'] },
                 },
-                {
-                    id: 'local:transport/go-native',
-                    profile: 'go-native',
-                    abiVersion: 1,
-                    exports: { platformRun: 'Run' },
+                'go-native': {
                     product: 'executable',
                     assembly: { module: 'host/go' },
                 },
-                {
-                    id: 'local:transport/ts-node',
-                    profile: 'ts-node',
-                    abiVersion: 1,
-                    exports: { platformRun: 'platformRun' },
+                'ts-node': {
                     product: 'executable',
                     assembly: { module: 'host/ts', entry: 'driver.ts' },
                 },
-            ],
+            },
         }),
     );
+    writeFileSync(join(root, 'pf/entry.lm'), 'fn platformRun() { 0 }\n');
     writeFileSync(join(root, 'pf/host/c/main.c'), 'int main(void) { return 0; }\n');
     writeFileSync(join(root, 'pf/host/go/go.mod'), 'module probe\n\ngo 1.20\n');
     writeFileSync(join(root, 'pf/host/ts/driver.ts'), 'export const probe = 0;\n');
@@ -459,7 +447,7 @@ exposes []
     const file = join(root, 'app/main.lm');
     writeFileSync(
         file,
-        'app { pf: platform "../pf" }\nimport Settings as Config\n\nfn main(config) { () }\nfn platformRun() { 0 }\n',
+        'app { pf: platform "../pf" }\nimport Settings as Config\n\nfn main(config) { () }\n',
     );
     const text = readFileSync(file, 'utf8');
     return {

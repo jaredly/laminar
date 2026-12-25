@@ -1,5 +1,5 @@
 // Host-side code shared by the terminal host and the browser host. This file is byte for byte the
-// same in `host/ts-node` and `host/ts-browser` (the assembler does not follow symlinks and a manifest
+// same in `host/ts` and `host/ts-browser` (the assembler does not follow symlinks and a manifest
 // has no shared root, so the copy is pinned by a test). It is pure: no DOM, no Node API.
 //
 // The adapters select the reference interface (ABI 3): the program's values cross unchanged. A host

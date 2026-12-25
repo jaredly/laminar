@@ -1,14 +1,10 @@
 {
-    "schemaVersion": 1,
+    "schemaVersion": 2,
     "id": "local:bench-algorithms",
-    "root": ".",
     "modules": ["Console"],
     "entries": [],
-    "adapters": [
-        {
-            "id": "local:bench-algorithms/c-native",
-            "profile": "c-native",
-            "abiVersion": 1,
+    "adapters": {
+        "c-native": {
             "runtimeServices": {
                 "schemaVersion": 1,
                 "operations": {
@@ -20,10 +16,7 @@
                 }
             }
         },
-        {
-            "id": "local:bench-algorithms/go-native",
-            "profile": "go-native",
-            "abiVersion": 1,
+        "go-native": {
             "runtimeServices": {
                 "schemaVersion": 1,
                 "operations": {
@@ -35,10 +28,7 @@
                 }
             }
         },
-        {
-            "id": "local:bench-algorithms/ts-node",
-            "profile": "ts-node",
-            "abiVersion": 1,
+        "ts-node": {
             "runtimeServices": {
                 "schemaVersion": 1,
                 "operations": {
@@ -50,5 +40,5 @@
                 }
             }
         }
-    ]
+    }
 }

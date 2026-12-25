@@ -320,25 +320,13 @@ fn platformShow(items: Vector(Int)): String { show(items) }
     {
         path: 'platform.json',
         text: JSON.stringify({
-            schemaVersion: 1,
+            schemaVersion: 2,
             id: 'local:probe',
-            root: '.',
             modules: ['Host', 'Task'],
             entries: ['platformHold', 'platformCall', 'platformGuarded', 'platformShow'],
-            link: { imports: [], source: 'entry.lm' },
-            adapters: [
-                {
-                    id: 'local:probe/ts-browser',
-                    profile: 'ts-browser',
+            adapters: {
+                'ts-browser': {
                     abiVersion: 3,
-                    operations: { 'Host.ask': 'ask' },
-                    exports: {
-                        platformHold: 'hold',
-                        platformCall: 'callHeld',
-                        platformGuarded: 'guarded',
-                        platformShow: 'show',
-                    },
-                    product: 'embedded',
                     runtimeServices: {
                         schemaVersion: 1,
                         operations: {
@@ -350,9 +338,8 @@ fn platformShow(items: Vector(Int)): String { show(items) }
                         },
                         slots: { spawn: 'Task.launch' },
                     },
-                    assembly: { module: 'host/ts-browser', entry: 'index.ts' },
                 },
-            ],
+            },
         }),
     },
     { path: 'host/ts-browser/index.ts', text: 'export {};\n' },
@@ -401,7 +388,7 @@ for (const [mode, source] of [
         const suspending = mode === 'a suspending program';
         const first = probe(source);
         const second = probe(marked(source, 100));
-        const ask = (n: number) => n;
+        const hostAsk = (n: number) => n;
 
         it('is emitted in its mode', () => {
             const { program, suspending: detected } = emitted(first);
@@ -413,12 +400,12 @@ for (const [mode, source] of [
 
         it('calls a closure of an old generation, which runs its old code', async () => {
             const page = await openPage(first);
-            const program = page.facade.createProgram({ ask });
-            const old = program.hold(10);
-            expect(program.callHeld(old, 5)).toBe(16);
+            const program = page.facade.createProgram({ hostAsk });
+            const old = program.platformHold(10);
+            expect(program.platformCall(old, 5)).toBe(16);
             expect(await page.update(2, second)).toEqual(swapped);
-            expect(program.callHeld(old, 5)).toBe(16);
-            expect(program.callHeld(program.hold(10), 5)).toBe(115);
+            expect(program.platformCall(old, 5)).toBe(16);
+            expect(program.platformCall(program.platformHold(10), 5)).toBe(115);
         });
 
         it('knows an old Vector and an old LaminarThrow', async () => {
@@ -426,11 +413,11 @@ for (const [mode, source] of [
             const { createProgram, LaminarThrow } = page.facade;
             const error = new LaminarThrow({ tag: 'Bad', items: [40] });
             const program = createProgram({
-                ask: () => {
+                hostAsk: () => {
                     throw error;
                 },
             });
-            const { guarded, show, values } = program;
+            const { platformGuarded: guarded, platformShow: show, values } = program;
             const items = values.vector([1, 2]);
             expect([guarded(0), show(items)]).toEqual([41, 'equal + 1']);
             await page.update(2, second);
@@ -441,12 +428,13 @@ for (const [mode, source] of [
 
         it('swaps every instance, each with its own operations', async () => {
             const page = await openPage(first);
-            const one = page.facade.createProgram({ ask });
-            const two = page.facade.createProgram({ ask: (n: number) => n * 2 });
+            const one = page.facade.createProgram({ hostAsk });
+            const two = page.facade.createProgram({ hostAsk: (n: number) => n * 2 });
             await page.update(2, second);
-            const three = page.facade.createProgram({ ask: (n: number) => n * 3 });
-            expect([one, two, three].map((p) => p.guarded(5))).toEqual([5, 10, 15]);
-            for (const p of [one, two, three]) expect(p.callHeld(p.hold(0), 0)).toBe(100);
+            const three = page.facade.createProgram({ hostAsk: (n: number) => n * 3 });
+            expect([one, two, three].map((p) => p.platformGuarded(5))).toEqual([5, 10, 15]);
+            for (const p of [one, two, three])
+                expect(p.platformCall(p.platformHold(0), 0)).toBe(100);
         });
 
         it('refuses re-entry, and a swap, while an entry runs', async () => {
@@ -461,24 +449,24 @@ for (const [mode, source] of [
                 }
                 return 0;
             };
-            let during: () => unknown = () => program.hold(1);
-            const program = page.facade.createProgram({ ask: () => attempt(during) });
+            let during: () => unknown = () => program.platformHold(1);
+            const program = page.facade.createProgram({ hostAsk: () => attempt(during) });
             const { LifecycleError } = page.facade;
-            program.guarded(0);
+            program.platformGuarded(0);
             during = () => page.session.swap(2, next);
-            program.guarded(0);
+            program.platformGuarded(0);
             expect(seen[0]).toBeInstanceOf(LifecycleError);
             expect(seen[1].kind).toBe('failed');
             expect(page.session.generation).toBe(1);
 
             expect(page.session.swap(2, next)).toEqual(swapped);
-            during = () => program.hold(1);
-            program.guarded(0);
+            during = () => program.platformHold(1);
+            program.platformGuarded(0);
             expect(seen[2]).toBeInstanceOf(LifecycleError);
             // The guard is of one instance, and is lifted afterwards.
-            const other = page.facade.createProgram({ ask });
-            during = () => other.guarded(7);
-            program.guarded(0);
+            const other = page.facade.createProgram({ hostAsk });
+            during = () => other.platformGuarded(7);
+            program.platformGuarded(0);
             expect(seen[3]).toBe(7);
         });
     });

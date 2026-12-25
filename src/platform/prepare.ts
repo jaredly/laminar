@@ -14,7 +14,7 @@ import type { TargetConfig } from '../backend/target.ts';
 import { validateBoundary } from '../boundary/validate.ts';
 import { sessionMemos } from '../item-cache.ts';
 import type { CompileSession } from '../cache-types.ts';
-import { selectPlatformAdapter } from './manifest.ts';
+import { selectPlatformAdapter, type BundledDefault } from './manifest.ts';
 import { resolvePlatformContract } from './contract.ts';
 import { platformGraph } from './inventory.ts';
 import type { LoadPackage } from './packages.ts';
@@ -33,14 +33,14 @@ export type PlatformProjectInput = Pick<GraphOptions, 'sourceRoot' | 'pure'> &
     Pick<CheckOptions, 'ints' | 'typeErrors' | 'onTypeErrors'> & {
         root: SourceUnit;
         /** The caller mounted the bundled package, possibly selected without a source header. */
-        bundledDefault?: { linkImports: ReadonlyMap<string, string> };
+        bundledDefault?: BundledDefault;
         /** Host-resolved platform.lm, whose directory is the canonical package root. */
         contract: SourceUnit;
         config: SourceUnit;
         /** Complete module inventory, including private and unused hosted modules. */
         modules?: readonly string[];
-        profile?: BoundaryProfile;
-        adapterId?: string;
+        /** Selects the platform's adapter. */
+        profile: BoundaryProfile;
         /** Source-level entry wrapper names; resolved only in the application root. */
         exports?: readonly string[];
         target: TargetConfig;
@@ -48,7 +48,7 @@ export type PlatformProjectInput = Pick<GraphOptions, 'sourceRoot' | 'pure'> &
         assembly?: AssemblyInput;
         /** Reads the packages that a contract's `uses` names; see `LoadPackage`. */
         loadPackage?: LoadPackage;
-        /** Trusted `link.imports` names the linker injects into the application root. */
+        /** Trusted `linkImports` names the linker injects into the application root. */
         linkedModules?: readonly string[];
         /** End of the application text (including injected imports), before appended link source. */
         linkStart?: number;
@@ -65,7 +65,7 @@ export function analyzePlatformProject(input: PlatformCheckInput) {
     const resolved = resolvePlatformContract(input);
     const { platform } = resolved;
     const { parts, graph, declared, contractAliases } = platformGraph(input, resolved);
-    const adapter = selectPlatformAdapter(platform, input.config, input.profile, input.adapterId);
+    const adapter = selectPlatformAdapter(platform, input.config, input.profile);
     const { resolvedServices, slots, compilerBindings } = resolveRuntimeServices(
         input.config,
         platform,
@@ -100,7 +100,7 @@ export function preparePlatformProject(input: PlatformProjectInput) {
     const { checked, split, resolved, declared, adapter, resolvedServices, slots } =
         analyzePlatformProject(input);
     const { platform, packages, entryNames } = resolved;
-    const { operations, hostedNames } = hostedOperations(checked, platform);
+    const { operations, hostedNames } = hostedOperations(checked, packages);
     const runtimeAuthority: RuntimeAuthority = runtimeAuthorityFor({
         config: input.config,
         packages,
@@ -128,10 +128,12 @@ export function preparePlatformProject(input: PlatformProjectInput) {
     const foreignOperations = operations.filter((op) => !resolvedServices.has(op.id));
     const { exports, bindings } = deriveBindings({
         root: input.root,
+        contract: input.contract,
         config: input.config,
         checked,
         adapter,
         entryNames,
+        publicEntryNames: resolved.bundled ? [input.bundledDefault!.entryName] : entryNames,
         foreignOperations,
         hostedNames,
         bindings: input.bindings,

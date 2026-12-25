@@ -40,6 +40,7 @@ import { BackendDiagnostic } from '@/src/backend/target.ts';
 import { CompileError } from '@/src/frontend.ts';
 import { backendAvailable } from '../backend/backends.ts';
 import { goNativeTarget } from '../boundary/helpers.ts';
+import { resolvedAdapters } from './resolved-manifest.ts';
 
 setDefaultTimeout(600_000);
 
@@ -146,22 +147,23 @@ const manifest = JSON.parse(readFileSync(join(platformDir, 'platform.json'), 'ut
 describe('the go-http platform: layout and contract', () => {
     it('advertises exactly one adapter: an executable Go product with the default entry policy', () => {
         expect(manifest.id).toBe('local:go-http');
-        expect(manifest.adapters).toHaveLength(1);
-        const [adapter] = manifest.adapters;
-        expect(adapter.profile).toBe('go-native');
-        expect(adapter.product).toBe('executable');
+        expect(Object.keys(manifest.adapters)).toEqual(['go-native']);
+        const adapter = manifest.adapters['go-native'];
+        expect(resolvedAdapters(join(platformDir, 'platform.json'))['go-native']!.product).toBe(
+            'executable',
+        );
         // No `entryPolicy`: the Go lifecycle serves one entry per instance, and the host makes a
         // new instance per request instead (see the Readme); `repeatable` is not needed. Concurrent
         // entries are a host option (`-concurrency`), not a manifest field: no compiler support.
         expect(adapter.entryPolicy).toBeUndefined();
         expect(manifest.entries).toEqual(['platformHandle']);
-        expect(adapter.exports).toEqual({ platformHandle: 'Handle' });
-        expect(Object.keys(adapter.operations)).toEqual(['Log.line']);
+        expect(adapter).not.toHaveProperty('exports');
+        expect(adapter).not.toHaveProperty('operations');
     });
 
     it('implements every bound operation in the host and exposes only Http, Log and Driver', () => {
         const host = readFileSync(join(platformDir, 'host/go/main.go'), 'utf8');
-        expect(host).toContain('func (host) Line(');
+        expect(host).toContain('func (host) LogLine(');
         const contract = readFileSync(join(platformDir, 'platform.lm'), 'utf8');
         expect(contract).toContain(
             'handle :: (mut Http.Request) ={Http.Error, !Log.Write}> Http.Response',
@@ -192,7 +194,7 @@ describe('the go-http platform: layout and contract', () => {
             }
             expect(probed).toBe(false);
             expect(message).toBe(
-                `Platform local:go-http has no adapter for profile ${profile}; supported: local:go-http/go-native (go-native)`,
+                `Platform local:go-http has no adapter for profile ${profile}; supported: go-native`,
             );
         });
     }
@@ -215,7 +217,7 @@ describe('the go-http platform: layout and contract', () => {
         expect(text).toMatch(/F_626f6479 \[\]byte \/\/ body/);
         expect(text).toMatch(/F_6d6574686f64 string \/\/ method/);
         expect(text).toMatch(/F_737461747573 int64 \/\/ status/);
-        expect(text).toContain('func (i *Instance) Handle(args LmHandleArgs)');
+        expect(text).toContain('func (i *Instance) PlatformHandle(args LmPlatformHandleArgs)');
         // A Go instance serves one entry and is then finished: this is why the host makes one
         // instance per request.
         expect(text).toContain('lmStateFinished');
@@ -730,15 +732,15 @@ execution('go-http execution: a host that fails or overlaps', () => {
         expect((await server.stop()).code).toBe(0);
     });
 
-    // Probe: the patched Line holds 50 ms inside the entry and reports any second entry that is
+    // Probe: the patched LogLine holds 50 ms inside the entry and reports any second entry that is
     // inside at the same time. By default (-concurrency 1) there is never one. That overlap does
     // happen once a host opts in (-concurrency N) is proved deterministically, with a barrier, in
     // phase6-concurrency.test.ts (stage 7).
     // (`sync/atomic` is imported by the host since stage 7.)
     const probe = (go: string) =>
         go.replace(
-            'func (host) Line(text string) bindings.LmLineOutcome {\n',
-            'var inflight int32\n\nfunc (host) Line(text string) bindings.LmLineOutcome {\n\tif atomic.AddInt32(&inflight, 1) > 1 {\n\t\tlogf("OVERLAP")\n\t}\n\ttime.Sleep(50 * time.Millisecond)\n\tatomic.AddInt32(&inflight, -1)\n',
+            'func (host) LogLine(text string) bindings.LmLogLineOutcome {\n',
+            'var inflight int32\n\nfunc (host) LogLine(text string) bindings.LmLogLineOutcome {\n\tif atomic.AddInt32(&inflight, 1) > 1 {\n\t\tlogf("OVERLAP")\n\t}\n\ttime.Sleep(50 * time.Millisecond)\n\tatomic.AddInt32(&inflight, -1)\n',
         );
 
     it('never runs two entries at once by default (-concurrency 1), and no request fails for it', async () => {

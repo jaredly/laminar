@@ -114,7 +114,6 @@ serving http://127.0.0.1:5180/
 
 - `--port <n>`: serve on exactly this port (0 picks a free one). Without it the server uses 5180,
   or the next free port up to 5199. A port given explicitly that is in use is an error.
-- `--adapter <id>`: build the `ts-browser` adapter with this id, from the platform's `platform.json`.
 - `--page <file.html>`: serve this HTML in place of the platform's page, at the same URL. With neither
   this nor a page in the platform, the command stops before serving and says so.
 - `--no-cache`: check without the on-disk item store, as for the other commands.
@@ -239,7 +238,7 @@ definition: each version is the whole program.
 
 ### Options, output and exit status
 
-- Accepted with `--target native` or `go`: `--optimize`, `--adapter`, `--source-root`, and program arguments
+- Accepted with `--target native` or `go`: `--optimize`, `--source-root`, and program arguments
   after `--`.
 - Refused with a compiled target: `--repl`, `--sanitize`, `--time`, `--platform`, `-o`,
   `--specialize-lenses`, `--ints`, `--runtime`, `--export`, `--concrete`, `--published`,

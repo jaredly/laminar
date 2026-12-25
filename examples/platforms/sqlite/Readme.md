@@ -176,8 +176,8 @@ platform byte for byte. Its shells differ: it has no `sqlite_open` files and its
 ## Extending it
 
 `Db.busyTimeout` is the proof that an operation can be added to this platform by declarations and
-adapter edits alone: one `hosted` line in `Db.lm`, one manifest entry per adapter, a function in each
-adapter's part (`host/c/sqlite_part.c`, `host/ts/sqlite_part.ts`), and no change to the contract, the
+adapter edits alone: one `hosted` line in `Db.lm`, a function in each adapter's part
+(`host/c/sqlite_part.c`, `host/ts/sqlite_part.ts`), and no change to the manifest, the contract, the
 driver, the shell, the entry wrapper or the compiler. The test applies exactly those edits to a copy of
 the platform, checks the diff shape, and builds and runs the result with a compiler from a commit that
 predates the change (`934695bd`). Until `Db.Error` became `[Db(Failure)]`, that was the compiler of the

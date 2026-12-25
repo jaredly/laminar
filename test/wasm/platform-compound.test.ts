@@ -1500,8 +1500,8 @@ describe('maxMemoryPages adapter assembly option', () => {
         if (options.pages !== undefined) {
             const manifest = join(root, 'pf/platform.json');
             const json = JSON.parse(readFileSync(manifest, 'utf8'));
-            const adapter = json.adapters.find((a: any) => a.profile === 'wasm-direct-node');
-            adapter.assembly.maxMemoryPages = options.pages;
+            // demo-io omits every assembly default, so the field is the whole declaration.
+            json.adapters['wasm-direct-node'].assembly = { maxMemoryPages: options.pages };
             writeFileSync(manifest, JSON.stringify(json));
         }
         const data = join(root, 'in.bin');

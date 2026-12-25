@@ -438,8 +438,8 @@ describe('platform applications emit native source', () => {
         expect(result.code).not.toContain('playground assembles none');
         expect(result.code).toContain('generated/bindings.h');
         expect(result.code).toContain('generated/program.c');
-        // The demo-io adapter's C symbols are what the generated program calls.
-        expect(result.code).toContain('host_write_bytes');
+        // The demo-io adapter's C symbols (derived from `File.writeBytes`) are what the program calls.
+        expect(result.code).toContain('file_write_bytes');
         expect(result.code).toContain('#include');
         expect(result.optimized).not.toBe('');
         expect(result.concrete).toContain('concrete-ir 1');

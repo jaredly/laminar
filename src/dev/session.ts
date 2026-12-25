@@ -76,7 +76,6 @@ export type DevResult =
 export type DevSessionOptions = {
     /** The application, as the user named it. */
     file: string;
-    adapterId?: string;
     /** An HTML file to serve in place of the platform's page, and at the same path. */
     page?: string;
     /** Carries work from build to build; without one the session has its own, in memory. */
@@ -204,7 +203,7 @@ export class DevSession {
     }
 
     #build(reads: BuildInputs): DevBuild {
-        const { file, adapterId, prepare = prepareProject } = this.#options;
+        const { file, prepare = prepareProject } = this.#options;
         reads.file(file);
         const text = readInput(file, 'application');
         const sourceId = realpathSync(file);
@@ -213,7 +212,6 @@ export class DevSession {
             text,
             sourceId,
             target: 'ts-browser',
-            adapterId,
             // A module named like a type is part of a program, as the CLI has it.
             defaultPlatform: !typeIdentifier.test(basename(sourceId, '.lm')),
             typeErrors: 'strict',

@@ -409,19 +409,11 @@ import { registerBrowserPlatform } from './browser-platforms.ts';
 
 registerBundledPlatform('hot-input-fixture', {
     'platform.json': JSON.stringify({
-        schemaVersion: 1,
+        schemaVersion: 2,
         id: '${inputHotPlatformId}',
-        root: '.',
         modules: [],
         entries: ['boot'],
-        link: { imports: [], source: 'entry.lm' },
-        adapters: [{
-            id: '${inputHotPlatformId}/ts-node',
-            profile: 'ts-node',
-            abiVersion: 1,
-            operations: {},
-            exports: { boot: 'boot' },
-        }],
+        adapters: { 'ts-node': {} },
     }),
     'platform.lm': 'platform "${inputHotPlatformId}"\\nrequires {\\n    type Config derives schema\\n    main :: (Config) => ()\\n}\\nexposes []\\n',
     'entry.lm': 'fn boot(): Int { 0 }\\nfn configured(n: Int): Int { n }\\n',

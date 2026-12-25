@@ -1,51 +1,18 @@
 {
-    "schemaVersion": 1,
+    "schemaVersion": 2,
     "id": "local:tea-ui",
-    "root": ".",
     "modules": ["Node", "Ui", "Snapshot", "Driver"],
     "entries": ["platformStart", "platformStep", "platformSave", "platformLoad", "platformView"],
-    "link": {
-        "imports": ["Driver"],
-        "source": "entry.lm"
-    },
-    "adapters": [
-        {
-            "id": "local:tea-ui/ts-browser",
-            "profile": "ts-browser",
+    "linkImports": ["Driver"],
+    "adapters": {
+        "ts-browser": {
             "abiVersion": 3,
-            "operations": {},
-            "exports": {
-                "platformStart": "platformStart",
-                "platformStep": "platformStep",
-                "platformSave": "platformSave",
-                "platformLoad": "platformLoad",
-                "platformView": "platformView"
-            },
-            "product": "embedded",
-            "assembly": {
-                "module": "host/ts-browser",
-                "entry": "index.ts",
-                "page": "index.html"
-            }
+            "assembly": { "page": "index.html" }
         },
-        {
-            "id": "local:tea-ui/ts-node",
-            "profile": "ts-node",
+        "ts-node": {
             "abiVersion": 3,
-            "operations": {},
-            "exports": {
-                "platformStart": "platformStart",
-                "platformStep": "platformStep",
-                "platformSave": "platformSave",
-                "platformLoad": "platformLoad",
-                "platformView": "platformView"
-            },
             "product": "embedded",
-            "entryPolicy": "repeatable",
-            "assembly": {
-                "module": "host/ts-node",
-                "entry": "driver.ts"
-            }
+            "entryPolicy": "repeatable"
         }
-    ]
+    }
 }

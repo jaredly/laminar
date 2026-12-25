@@ -543,8 +543,8 @@ import pf.Task
 import pf.Channel
 import pf.Clock
 fn unused() { ${main} }
-fn main() { () }
-main()`,
+fn runMain() { () }
+runMain()`,
         ),
         contract: unit(
             '/pf/platform.lm',
@@ -553,18 +553,13 @@ main()`,
         config: unit(
             '/pf/platform.json',
             JSON.stringify({
-                schemaVersion: 1,
+                schemaVersion: 2,
                 id: 'test:functions',
-                root: '.',
                 modules: ['Host', 'Task', 'Channel', 'Clock'],
-                entries: ['main'],
-                adapters: [
-                    {
-                        id: 'ts',
-                        profile: 'ts-node',
+                entries: ['runMain'],
+                adapters: {
+                    'ts-node': {
                         abiVersion: 3,
-                        operations: { 'Host.use': 'hostUse' },
-                        exports: { main: 'runMain' },
                         runtimeServices: {
                             schemaVersion: 1,
                             operations: {
@@ -577,7 +572,7 @@ main()`,
                             slots: {},
                         },
                     },
-                ],
+                },
             }),
         ),
         host: new MemoryModuleHost({
@@ -597,6 +592,7 @@ impl Channel {
             '/pf/Clock.lm':
                 'type Clock = {}\nimpl Clock {\n effect Pause\n hosted pause :: (Int) ={!Pause}> mut ()\n}',
         }),
+        profile: 'ts-node',
         target: tsTarget('function-values'),
         typeErrors: 'strict',
     });

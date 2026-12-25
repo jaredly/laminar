@@ -242,10 +242,10 @@ problem. TypeScript does not need it: generated re-exports let a part's files ke
   single owner id. They now take a set of owners (step 2 of the plan, phase 3).
 - **One version of each part per build.** Two versions would mean two copies of SQLite's C symbols. Make it
   an error.
-- **Host symbols are globally unique.** Generated type names come from the symbol (`host_line` gives
-  `lm_line_outcome`), so the compiler cannot rename one without breaking the host source. (On TypeScript it can, through
+- **Host symbols are globally unique.** Generated type names come from the symbol (`log_line` gives
+  `lm_log_line_outcome`), so the compiler cannot rename one without breaking the host source. (On TypeScript it can, through
   generated re-exports, so this rule is for C and Go.) Report a clash
-  and have parts prefix their symbols: `sqlite`'s `host_line` is too generic, `host_db_exec` is fine.
+  at the `uses` alias, which is in front of every symbol of a dependency (`sql_db_exec`).
 - **One provider per runtime service.** If two parts supply a task scheduler, that is an error.
 - **Concurrency is the shell's choice, but parts must state their limit.** `go-http -concurrency 8` is
   unsafe with a part that expects one entry at a time. The

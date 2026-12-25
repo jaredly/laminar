@@ -71,8 +71,11 @@ export function linkApplication(
     const rest = root.text.slice(header.loc);
     const line = /^[^\n]*\n?/.exec(rest)![0];
     const at = header.loc + line.length;
-    const imports = (platform.link?.imports ?? [])
-        .map((name) => `import ${alias}.${name}\n`)
+    const imports = platform.linkImports
+        .map(
+            (name) => `import ${alias}.${name}
+`,
+        )
         .join('');
     const needsNewline = line.endsWith('\n') ? '' : '\n';
     const text = root.text.slice(0, at) + needsNewline + imports + root.text.slice(at);

@@ -9,9 +9,9 @@
 #define FS_NOT_FOUND 1
 #define FS_UNREADABLE 2
 
-static lm_status line(void *context, lm_view text, lm_line_outcome *out) {
+static lm_status line(void *context, lm_view text, lm_console_line_outcome *out) {
     (void)context;
-    *out = (lm_line_outcome){0};
+    *out = (lm_console_line_outcome){0};
     if (fwrite(text.data, 1, (size_t)text.length, stdout) != text.length ||
         fputc('\n', stdout) == EOF || fflush(stdout) == EOF) {
         out->status = LM_STATUS_DECLARED_ERROR;
@@ -51,7 +51,7 @@ static char *c_path(lm_view path) {
     return copy;
 }
 
-static lm_status unreadable(lm_read_file_outcome *out, const char *reason) {
+static lm_status unreadable(lm_fs_read_file_outcome *out, const char *reason) {
     out->status = LM_STATUS_DECLARED_ERROR;
     out->as.declared.error.tag = FS_UNREADABLE;
     out->as.declared.error.as.c2.v0 = (lm_view){(const uint8_t *)reason, strlen(reason)};
@@ -59,9 +59,9 @@ static lm_status unreadable(lm_read_file_outcome *out, const char *reason) {
 }
 
 /* Fs.readFile :: (String) ={Error, !Read}> String */
-static lm_status read_file(void *context, lm_view path, lm_read_file_outcome *out) {
+static lm_status read_file(void *context, lm_view path, lm_fs_read_file_outcome *out) {
     (void)context;
-    *out = (lm_read_file_outcome){0};
+    *out = (lm_fs_read_file_outcome){0};
     if (memchr(path.data, 0, path.length)) return unreadable(out, "path contains NUL");
     char *name = c_path(path);
     if (!name) return LM_STATUS_FATAL;
@@ -112,9 +112,9 @@ static lm_status read_file(void *context, lm_view path, lm_read_file_outcome *ou
 }
 
 /* Privileged.writeFile :: (String, String) ={Error, !Write}> (): bound, never exposed. */
-static lm_status write_file(void *context, lm_view path, lm_view text, lm_write_file_outcome *out) {
+static lm_status write_file(void *context, lm_view path, lm_view text, lm_privileged_write_file_outcome *out) {
     (void)context;
-    *out = (lm_write_file_outcome){0};
+    *out = (lm_privileged_write_file_outcome){0};
     char *name = c_path(path);
     if (!name) return LM_STATUS_FATAL;
     FILE *file = fopen(name, "wb");
@@ -135,15 +135,15 @@ static lm_status write_file(void *context, lm_view path, lm_view text, lm_write_
 int main(void) {
     lm_host host = {
         .context = NULL,
-        .host_line = line,
-        .host_read_file = read_file,
-        .host_write_file = write_file,
+        .console_line = line,
+        .fs_read_file = read_file,
+        .privileged_write_file = write_file,
     };
     lm_instance *instance = NULL;
     lm_failure failure = {0};
     if (lm_create(&host, &instance, &failure) != LM_STATUS_OK) return 70;
-    lm_run_outcome out = {0};
-    lm_status status = app_run(instance, &out);
+    lm_platform_run_outcome out = {0};
+    lm_status status = platform_run(instance, &out);
     int code = status == LM_STATUS_OK ? (int)out.as.ok.value : 70;
     if (out.owner.release) out.owner.release(out.owner.context);
     if (lm_destroy(instance) != LM_STATUS_OK) return 70;

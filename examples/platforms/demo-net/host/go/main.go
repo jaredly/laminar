@@ -65,9 +65,9 @@ func (h *host) lookup(handle int64) any {
 	return h.objects[handle]
 }
 
-// Print writes one whole line under a lock: tasks print concurrently.
-func (h *host) Print(text string) bindings.LmPrintOutcome {
-	out := bindings.LmPrintOutcome{Status: bindings.StatusOk}
+// ConsolePrint writes one whole line under a lock: tasks print concurrently.
+func (h *host) ConsolePrint(text string) bindings.LmConsolePrintOutcome {
+	out := bindings.LmConsolePrintOutcome{Status: bindings.StatusOk}
 	h.printMu.Lock()
 	_, err := os.Stdout.WriteString(text + "\n")
 	h.printMu.Unlock()
@@ -79,10 +79,10 @@ func (h *host) Print(text string) bindings.LmPrintOutcome {
 	return out
 }
 
-// Listen binds a TCP listener on the port and returns a handle for it. The host binds every
+// NetworkListen binds a TCP listener on the port and returns a handle for it. The host binds every
 // interface, as the former Go runtime did; the port is what the program chooses.
-func (h *host) Listen(port int64) bindings.LmListenOutcome {
-	out := bindings.LmListenOutcome{Status: bindings.StatusOk}
+func (h *host) NetworkListen(port int64) bindings.LmNetworkListenOutcome {
+	out := bindings.LmNetworkListenOutcome{Status: bindings.StatusOk}
 	if port < 0 || port > 65535 {
 		out.Status = bindings.StatusDeclaredError
 		out.Error.Case = invalidPort
@@ -100,9 +100,9 @@ func (h *host) Listen(port int64) bindings.LmListenOutcome {
 	return out
 }
 
-// Accept waits for one connection on a listener handle and returns a handle for the connection.
-func (h *host) Accept(handle int64) bindings.LmAcceptOutcome {
-	out := bindings.LmAcceptOutcome{Status: bindings.StatusOk}
+// NetworkAccept waits for one connection on a listener handle and returns a handle for the connection.
+func (h *host) NetworkAccept(handle int64) bindings.LmNetworkAcceptOutcome {
+	out := bindings.LmNetworkAcceptOutcome{Status: bindings.StatusOk}
 	listener, ok := h.lookup(handle).(net.Listener)
 	if !ok {
 		out.Status = bindings.StatusDeclaredError
@@ -121,10 +121,10 @@ func (h *host) Accept(handle int64) bindings.LmAcceptOutcome {
 	return out
 }
 
-// Recv returns what one read of the connection returns, up to 8192 bytes. End of input is "",
+// NetworkRecv returns what one read of the connection returns, up to 8192 bytes. End of input is "",
 // and an error with no bytes is IoError.
-func (h *host) Recv(handle int64) bindings.LmRecvOutcome {
-	out := bindings.LmRecvOutcome{Status: bindings.StatusOk}
+func (h *host) NetworkRecv(handle int64) bindings.LmNetworkRecvOutcome {
+	out := bindings.LmNetworkRecvOutcome{Status: bindings.StatusOk}
 	connection, ok := h.lookup(handle).(net.Conn)
 	if !ok {
 		out.Status = bindings.StatusDeclaredError
@@ -144,9 +144,9 @@ func (h *host) Recv(handle int64) bindings.LmRecvOutcome {
 	return out
 }
 
-// Send writes all of text to the connection. A partial write may remain when it fails.
-func (h *host) Send(handle int64, text string) bindings.LmSendOutcome {
-	out := bindings.LmSendOutcome{Status: bindings.StatusOk}
+// NetworkSend writes all of text to the connection. A partial write may remain when it fails.
+func (h *host) NetworkSend(handle int64, text string) bindings.LmNetworkSendOutcome {
+	out := bindings.LmNetworkSendOutcome{Status: bindings.StatusOk}
 	connection, ok := h.lookup(handle).(net.Conn)
 	if !ok {
 		out.Status = bindings.StatusDeclaredError
@@ -174,10 +174,10 @@ func (h *host) Send(handle int64, text string) bindings.LmSendOutcome {
 	return out
 }
 
-// CloseHandle closes a listener or connection. An unknown handle, or one already closed, is
+// NetworkCloseHandle closes a listener or connection. An unknown handle, or one already closed, is
 // harmless; a handle of another kind is InvalidHandle.
-func (h *host) CloseHandle(handle int64) bindings.LmCloseHandleOutcome {
-	out := bindings.LmCloseHandleOutcome{Status: bindings.StatusOk}
+func (h *host) NetworkCloseHandle(handle int64) bindings.LmNetworkCloseHandleOutcome {
+	out := bindings.LmNetworkCloseHandleOutcome{Status: bindings.StatusOk}
 	h.mu.Lock()
 	object := h.objects[handle]
 	if object == nil {
@@ -207,7 +207,7 @@ func run() int {
 	if fatal != nil {
 		return 70
 	}
-	out := instance.Run()
+	out := instance.PlatformRun()
 	destroyed := instance.Destroy()
 	if out.Status != bindings.StatusOk || destroyed != nil {
 		return 70

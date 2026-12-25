@@ -22,27 +22,23 @@ Not in this plan:
 `sqlite`'s ts-node adapter gains a `part`. Its own build does not change.
 
 ```json
-{
-    "id": "local:sqlite/ts-node",
-    "operations": { "Console.line": "line", "Db.open": "open", "Db.exec": "exec", "...": "..." },
-    "part": { "modules": ["Db", "Stmt"], "module": "host/ts/part", "entry": "index.ts" },
-    "assembly": { "module": "host/ts", "entry": "driver.ts", "operations": "host.ts" }
+"ts-node": {
+    "abiVersion": 2,
+    "part": { "modules": ["Db", "Stmt"], "module": "host/ts/part", "entry": "index.ts" }
 }
 ```
 
-- `modules`: the modules whose hosted operations the part implements. Its symbols come from the adapter's
-  `operations` table, so nothing is listed twice.
+- `modules`: the modules whose hosted operations the part implements. The part exports them under the names that
+  `sqlite`'s own host uses (`dbOpen`, `stmtColumnText`), which are derived from the modules, so no symbol is listed.
 - `module`: the directory of the part's files. It holds no shell code: no driver, no `Console`.
 - `entry`: the file in it that exports the operations, and whatever the shell calls, such as `entryEnd` and `destroy`.
 
 A composite's adapter names the parts it uses, by the alias in its `uses` header:
 
 ```json
-{
-    "id": "local:sqlite-repl/ts-node",
-    "parts": { "sql": "local:sqlite/ts-node" },
-    "operations": { "Log.line": "logLine" },
-    "assembly": { "module": "host/ts", "entry": "driver.ts", "operations": "host.ts" }
+"ts-node": {
+    "abiVersion": 2,
+    "parts": ["sql"]
 }
 ```
 
@@ -68,10 +64,10 @@ laminar_generated/
 
 The last line is what lets files be used unchanged. A part file imports `../../../laminar_generated/program.js`, and
 at its new place that finds the re-export. The compiler gives a part's operations symbols of their own in the
-composite (`exec` becomes `sql_exec`, so a generated type is `LmSqlExecArg0`), and the re-export restores the names
-the part was written with (`LmExecArg0`).
+composite, from the `uses` alias as for any dependency (`dbExec` becomes `sqlDbExec`, so a generated type is
+`LmSqlDbExecArg0`), and the re-export restores the names the part was written with (`LmDbExecArg0`).
 
-So two parts can both export `line`. The spike expected host symbols to be globally unique; on TypeScript they
+So two parts can both export `logLine`. The spike expected host symbols to be globally unique; on TypeScript they
 need not be. C has no such renaming, so step 5 still has to deal with that.
 
 ## What was tried
@@ -94,13 +90,14 @@ the source tree.
 
 1. **Parts are explicit on both sides.** A platform offers one with `part`; a composite uses one with `parts`. Listing
    a module in `uses` never brings host code with it. Without `parts`, everything works as it does today.
-2. **`parts` names an adapter, by its id.** A platform can have several adapters for one profile, so the profile does
-   not identify one. The key is the `uses` alias, because the host file imports the part by it. Operation keys
-   keep using package ids.
+2. **`parts` lists `uses` aliases.** A platform has one adapter for each profile, so a composite's ts-node adapter
+   uses the part of the dependency's ts-node adapter, and the alias says all there is to say. The host file imports the
+   part by the alias, and the alias is already in the names of the operations.
 3. **A part is taken whole.** The composite's `uses` entry must list every module the part implements, and the error
    names the missing ones (`platform/part-modules`). Taking half of `sqlite`'s host code is not useful, and it would
    leave the part's files importing types that were not generated.
-4. **An operation has one implementation.** A key in the composite's `operations` for something a part implements is an
+4. **An operation has one implementation.** The part implements every operation of its modules, and the generated
+   `operations.ts` takes them from there. An export of the composite's host with the same name (`sqlDbExec`) is an
    error, not an override. A composite that wants its own version leaves out the part.
 5. **A part covers its own package's modules only.** A composite may offer a part, but that part does not include the
    parts it uses. The selected platform names each one, with a `uses` entry for its package. This matches how
@@ -114,8 +111,8 @@ the source tree.
 8. **No concurrency limit in the manifest yet.** The composition plan left this to step 3. A ts-node entry is a
    synchronous call, so two can never overlap, and a nested one is already refused. It matters for C threads and Go,
    so it moves to step 5.
-9. **Runtime services stay with the composite.** A part's modules must have all their operations in the `operations`
-   table. If one is bound through `runtimeServices` instead, declaring the part is an error.
+9. **Runtime services stay with the composite.** A part's host files must implement all operations of its modules. If
+   one is bound through `runtimeServices` instead, declaring the part is an error.
 10. **A part's files count in the build key**, and are read under the same rules as other host files: regular files
     only, no symlinks, nothing outside the part's directory. Generated copies are written only into the composite.
 11. **`sqlite-repl` gets `Db.open`, `Db.close` and `Db.withSecond`,** withheld by the missing `!Sql.Open`. Today the
@@ -134,22 +131,22 @@ Phases 1 to 4 are in order. Phase 5 is last.
 
 - Parse and validate both fields in `src/platform/manifest.ts`. A `part` is checked whenever its own platform is
   selected, so its author sees a mistake without writing a composite: its modules belong to the package, each
-  has at least one hosted operation, and all of those are in `operations`.
-- Resolve `parts` against `packages.selected.uses` in `src/platform/bindings.ts`, and merge each part's operations into
-  the adapter's table under their qualified names, with symbols `<alias>_<symbol>`. The existing check for missing,
-  unknown and repeated operations then covers parts too.
+  has at least one hosted operation, and none of those is a runtime service.
+- Resolve `parts` against `packages.selected.uses` in `src/platform/bindings.ts`, and record which
+  operations each part implements. Their names in the composite are already derived there from the alias, and the
+  existing check for clashing names covers them.
 - Carry the result to the backend as data: for each part its alias, package root, directory, entry, and a list of
   (part symbol, composite symbol).
 - The core stays free of filesystem access, and the playground can check a composite with parts, since checking
   needs only manifests.
 - Until phase 2, building one fails with a clear "not supported yet" error.
 - Tests: each error in the decisions, with the names it reports; two parts with equal symbols; a clash between
-  `sql_exec` of the composite's own and a part's.
+  `sqlDbExec` of the composite's own host and a part's.
 
 ### Phase 2: stage and join parts on TypeScript (complex)
 
 - `src/backends/ts/boundary.ts` emits `operations.ts`, `parts/<alias>.ts` and the re-exports when there are parts, and
-  the program imports `operations.ts`. Use `export { exec as sql_exec } from ...`, never a `const`, because
+  the program imports `operations.ts`. Use `export { dbExec as sqlDbExec } from ...`, never a `const`, because
   program and host files import each other. Without parts, the output must be byte-identical to today's.
 - The re-exports of `bindings.ts` rename every type that is named after an operation. `boundary-plan.ts` has the
   names. A composite with no generated `bindings.ts` gets no re-export for it either.
@@ -158,7 +155,7 @@ Phases 1 to 4 are in order. Phase 5 is last.
 - `src/platform-generated.ts` mirrors the part's files as well, so that an editor resolves the host's import of
   `parts/sql.js`. Exclude `laminar_generated` when reading a part's directory.
 - A TypeScript error in a part's file must show which package it came from.
-- Tests: the `composite` fixture with `fs` and `net` as parts, both exporting `line`, on ts-node with the same
+- Tests: the `composite` fixture with `fs` and `net` as parts, both exporting `logLine`, on ts-node with the same
   expected output as the hand-written host; the same build for `ts-browser`; a type and an error thrown from each part;
   editing a part file changes the build key, and editing a file outside the part does not; a part file that is a
   symlink is refused; nothing is written into the dependency; a composite that offers a part and is itself used.
@@ -168,14 +165,14 @@ Phases 1 to 4 are in order. Phase 5 is last.
 - Move `sqlite_part.ts` and `sqlite_open.ts` into `host/ts/part/`, with an `index.ts` that exports both, and add `part` to
   the manifest. Fix their relative imports. `host.ts` re-exports `./part/index.js`.
 - Do the same move in `sqlite-repl` for now, so the test that compares the two copies still applies.
-- No behaviour changes. Both `sqlite` suites must pass, including the proof that adding `Db.busyTimeout` touches four files.
+- No behaviour changes. Both `sqlite` suites must pass, including the proof that adding `Db.busyTimeout` touches three files.
 
 ### Phase 4: `sqlite-repl` becomes a composite (complex)
 
 - Contract: `uses { sql: "../../sqlite/platform" [Sql, Db, Stmt, Value, Query] }`, and the same names in `exposes`, so
   applications do not change. Delete the five modules and the ts-node copy of the part.
-- The ts-node adapter uses the part. The C adapter keys its operations by `local:sqlite/...` and gains `open` and
-  `close`.
+- The ts-node adapter uses the part. The C adapter's functions for `sqlite`'s operations take the alias (`sql_db_exec`), and it
+  gains `sql_db_open` and `sql_db_close`.
 - Update the tests that describe the old layout: the workspace helper must copy `sqlite` too; "binds no operation that
   opens or closes a database" becomes "an application cannot reach one", in strict and default mode; the
   byte-for-byte test keeps the C files and drops what no longer exists.

@@ -27,7 +27,7 @@
 /* The host's log channel. `log_hook` lets a test host act while an entry is running. */
 static void (*log_hook)(void);
 
-static lm_status host_log_line(void *ctx, lm_view text, lm_log_line_outcome *out) {
+static lm_status log_line(void *ctx, lm_view text, lm_log_line_outcome *out) {
     (void)ctx;
     memset(out, 0, sizeof *out);
     fputs("log: ", stderr);
@@ -124,11 +124,11 @@ static void enter(repl *r, uint64_t handle, const char *request, int dishonest) 
             return;
         }
     }
-    lm_handle_args args = {.a0 = handle,
-                           .a1 = {(const uint8_t *)request, (uint64_t)strlen(request)}};
-    lm_handle_outcome out;
+    lm_platform_handle_args args = {.a0 = handle,
+                                    .a1 = {(const uint8_t *)request, (uint64_t)strlen(request)}};
+    lm_platform_handle_outcome out;
     memset(&out, 0, sizeof out);
-    lm_status status = app_handle(r->instance, &args, &out);
+    lm_status status = platform_handle(r->instance, &args, &out);
     if (status == LM_STATUS_OK) {
         sqlite_part_live left = sqlite_part_entry_end(r->part, 0);
         r->leaked.dbs += left.dbs;
@@ -191,7 +191,7 @@ int main(int argc, char **argv) {
         fputs("fatal: allocation: cannot create the SQLite part\n", stderr);
         return 70;
     }
-    r.host = (lm_host){.host_log_line = host_log_line};
+    r.host = (lm_host){.log_line = log_line};
     sqlite_part_bind(r.part, &r.host);
     r.path = argc > 1 ? argv[1] : ":memory:";
     new_instance(&r);

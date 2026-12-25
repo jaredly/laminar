@@ -7,7 +7,11 @@ import type { BoundaryProfile } from '../src/boundary/types.ts';
 import { MemoryModuleHost } from '../src/modules.ts';
 import { parseSource, type Parse } from '../src/parse.ts';
 import { headerItems } from '../src/platform/link.ts';
-import { loadPlatformConfig, selectPlatformAdapter } from '../src/platform/manifest.ts';
+import {
+    loadPlatformConfig,
+    platformEntryFile,
+    selectPlatformAdapter,
+} from '../src/platform/manifest.ts';
 import { preparePlatformProject } from '../src/platform/prepare.ts';
 import type { LoadPackage } from '../src/platform/packages.ts';
 import { contractCheckTarget } from '../src/platform-target.ts';
@@ -173,7 +177,7 @@ export function assembleBundledPrompt(
     const { config } = bundledPlatformProject(name);
     const configured = loadPlatformConfig(config);
     const header = headerItems(application, parse).find((h) => h.type === 'app-header')!;
-    const linkImports = (configured.link?.imports ?? [])
+    const linkImports = configured.linkImports
         .map((m) => `import ${header.alias.text}.${m}\n`)
         .join('');
     return { ...assemblePromptRoot(application, prompt, linkImports, parse), linkImports };
@@ -218,9 +222,9 @@ export function prepareBundledPlatform(
               ? 'ts-browser'
               : (configured.adapters[0]?.profile ?? 'ts-node'));
     const inProcess = profile === 'ts-node';
-    const adapter = selectPlatformAdapter(configured, config, profile);
+    selectPlatformAdapter(configured, config, profile);
 
-    // `link.imports`, the prompt's imports and `link.source` are injected into the root, as the
+    // `linkImports`, the prompt's imports and `entry.lm` are injected into the root, as the
     // CLI does. The prompt body follows the authored document so every document name stays
     // visible, and the link comes last.
     const assembled = assembleBundledPrompt(
@@ -230,7 +234,7 @@ export function prepareBundledPlatform(
         options.session?.parse,
     );
     const text = assembled.text;
-    const link = configured.link ? source(configured.link.source).text : '';
+    const link = configured.entries?.length ? source(platformEntryFile).text : '';
     // The in-process runners execute the root's final expression, so call the entry there; native
     // hosts reach the same entry through their own `main`. A view-supplied call replaces the
     // default and is the only way a `ts-browser` root gets one.
@@ -253,13 +257,12 @@ export function prepareBundledPlatform(
             config,
             host,
             profile,
-            adapterId: adapter.id,
             target: inProcess ? tsTarget(name) : contractCheckTarget(profile),
             pure: options.pure,
             typeErrors: options.typeErrors,
             onTypeErrors: options.onTypeErrors,
             session: options.session,
-            linkedModules: configured.link?.imports ?? [],
+            linkedModules: configured.linkImports,
             loadPackage: bundledLoadPackage,
             // An implicit `main` folds only the authored document's expressions.
             linkStart: assembled.layout.bodyStart,

@@ -75,8 +75,8 @@ requests:
 ```
 
 Leave it out for standalone files or automatic application discovery. Supported keys are
-`sourceRoot`, `application`, `adapterId`, `profile`, and `defaultPlatform`. `rootSearch` selects
-the workspace root directory; `.git` and `laminar.lock.json` match the server's discovery.
+`sourceRoot`, `application`, `profile`, and `defaultPlatform`. `rootSearch` selects the workspace
+root directory; `.git` and `laminar.lock.json` match the server's discovery.
 
 ## Features
 

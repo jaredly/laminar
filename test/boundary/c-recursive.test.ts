@@ -205,11 +205,11 @@ function declaredTypes(header: string) {
         if (!match) throw Error(`No union with cases ${cases}`);
         return `lm_u_${match[1]}`;
     };
-    const tree = alias('lm_echoTree_arg0');
-    const chain = alias('lm_echoChain_arg0');
-    const a = alias('lm_echoMutual_arg0');
-    const named = alias('lm_echoNamed_arg0');
-    const node = alias('lm_echoView_arg0');
+    const tree = alias('lm_app_echoTree_arg0');
+    const chain = alias('lm_app_echoChain_arg0');
+    const a = alias('lm_app_echoMutual_arg0');
+    const named = alias('lm_app_echoNamed_arg0');
+    const node = alias('lm_app_echoView_arg0');
     const dirMatch =
         /field map: f_6b696473=kids, f_6e616d65=name \*\/\nstruct (lm_t_[0-9a-f]+) \{/.exec(header);
     if (!dirMatch) throw Error('No Dir record');
@@ -466,10 +466,10 @@ static Tree copy_tree(Pool *pool, const Tree *t, long depth) {
     if (depth == g_poison) out.tag = 9;
     return out;
 }
-static lm_status h_tree(void *context, const Tree *a0, lm_h_tree_outcome *out) {
+static lm_status h_tree(void *context, const Tree *a0, lm_host_h_tree_outcome *out) {
     (void)context;
     g_calls++;
-    *out = (lm_h_tree_outcome){0};
+    *out = (lm_host_h_tree_outcome){0};
     Pool *pool = pool_new(&out->owner);
     out->status = LM_STATUS_OK;
     if (strcmp(g_case, "deep") == 0) {
@@ -489,10 +489,10 @@ static lm_status h_tree(void *context, const Tree *a0, lm_h_tree_outcome *out) {
     out->as.ok.value = copy_tree(pool, a0, 0);
     return out->status;
 }
-static lm_status h_chain(void *context, const Chain *a0, lm_h_chain_outcome *out) {
+static lm_status h_chain(void *context, const Chain *a0, lm_host_h_chain_outcome *out) {
     (void)context;
     g_calls++;
-    *out = (lm_h_chain_outcome){0};
+    *out = (lm_host_h_chain_outcome){0};
     Pool *pool = pool_new(&out->owner);
     out->status = LM_STATUS_OK;
     size_t links = 0;
@@ -520,10 +520,10 @@ static Dir copy_dir(Pool *pool, const Dir *d) {
     }
     return out;
 }
-static lm_status h_dir(void *context, const Dir *a0, lm_h_dir_outcome *out) {
+static lm_status h_dir(void *context, const Dir *a0, lm_host_h_dir_outcome *out) {
     (void)context;
     g_calls++;
-    *out = (lm_h_dir_outcome){0};
+    *out = (lm_host_h_dir_outcome){0};
     Pool *pool = pool_new(&out->owner);
     out->status = LM_STATUS_OK;
     out->as.ok.value = copy_dir(pool, a0);
@@ -547,10 +547,10 @@ static NodeA copy_a(Pool *pool, const NodeA *a) {
     *copy = copy_b(pool, b);
     return A_Y(copy);
 }
-static lm_status h_mutual(void *context, const NodeA *a0, lm_h_mutual_outcome *out) {
+static lm_status h_mutual(void *context, const NodeA *a0, lm_host_h_mutual_outcome *out) {
     (void)context;
     g_calls++;
-    *out = (lm_h_mutual_outcome){0};
+    *out = (lm_host_h_mutual_outcome){0};
     Pool *pool = pool_new(&out->owner);
     out->status = LM_STATUS_OK;
     out->as.ok.value = copy_a(pool, a0);
@@ -575,20 +575,20 @@ static Node copy_node(Pool *pool, const Node *n) {
     assert(N_GET_BUTTON(n, &label, &m));
     return N_BUTTON(pool_view(pool, label, 1), copy_msg(pool, &m));
 }
-static lm_status h_view(void *context, const Node *a0, lm_h_view_outcome *out) {
+static lm_status h_view(void *context, const Node *a0, lm_host_h_view_outcome *out) {
     (void)context;
     g_calls++;
-    *out = (lm_h_view_outcome){0};
+    *out = (lm_host_h_view_outcome){0};
     Pool *pool = pool_new(&out->owner);
     out->status = LM_STATUS_OK;
     out->as.ok.value = copy_node(pool, a0);
     return out->status;
 }
 /* Error row: 1=Bad(Tree), 2=Broken(String). */
-static lm_status h_failing(void *context, int64_t a0, lm_h_failing_outcome *out) {
+static lm_status h_failing(void *context, int64_t a0, lm_host_h_failing_outcome *out) {
     (void)context;
     g_calls++;
-    *out = (lm_h_failing_outcome){0};
+    *out = (lm_host_h_failing_outcome){0};
     Pool *pool = pool_new(&out->owner);
     if (strcmp(g_case, "bad") == 0 || strcmp(g_case, "badbad") == 0) {
         Tree *kids = pool_alloc(pool, 3 * sizeof *kids);
@@ -652,8 +652,8 @@ static void settle_at(lm_instance *instance, lm_status status, int checked, int 
 /* One call of an export taking one parameter; N makes the names unique within a block. */
 #define CALL(NAME, ARG, N) \
     lm_instance *instance##N = start(); \
-    lm_##NAME##_args args##N = {ARG}; \
-    lm_##NAME##_outcome out##N = {0}; \
+    lm_app_##NAME##_args args##N = {ARG}; \
+    lm_app_##NAME##_outcome out##N = {0}; \
     lm_status status##N = app_##NAME(instance##N, &args##N, &out##N);
 
 int main(void) {

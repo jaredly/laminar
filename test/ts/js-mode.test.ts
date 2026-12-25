@@ -12,24 +12,21 @@ import '@/web/bundled-platform-files.ts';
 // A tiny ABI-2 platform whose one hosted operation returns a resource handle.
 registerBundledPlatform('js-mode-test', {
     'platform.json': JSON.stringify({
-        schemaVersion: 1,
+        schemaVersion: 2,
         id: 'local:js-mode-test',
-        root: '.',
         modules: ['Canvas'],
-        entries: ['main'],
-        adapters: [
-            {
-                id: 'local:js-mode-test/ts-node',
-                profile: 'ts-node',
+        entries: ['run'],
+        adapters: {
+            'ts-node': {
                 abiVersion: 2,
-                operations: { 'Canvas.create': 'create', 'Canvas.release': 'release' },
-                exports: { main: 'main' },
                 assembly: { module: 'host/ts', entry: 'driver.ts', operations: 'host.ts' },
             },
-        ],
+        },
     }),
     'platform.lm':
-        'platform "local:js-mode-test"\nrequires { main :: () => Int }\nexposes [Canvas]\n',
+        'platform "local:js-mode-test"\nrequires { run :: () => Int }\nexposes [Canvas]\n',
+    // The application's `run` is the entry itself.
+    'entry.lm': '',
     'host.ts': 'export {};\n',
     'Canvas.lm':
         'type resource Canvas\n\nimpl Canvas {\n    hosted create :: (Int, Int) => mut Canvas\n    hosted release :: (mut Canvas) => ()\n}\n',
@@ -38,7 +35,7 @@ registerBundledPlatform('js-mode-test', {
 const APP = `app { pf: platform "./platforms/js-mode-test" }
 import pf.Canvas
 
-fn main() {
+fn run() {
     let mut canvas = Canvas.create(4, 3)
     Canvas.release(canvas)
     0
@@ -63,11 +60,11 @@ it('evaluates JavaScript-mode output with new Function and sees the handle', () 
         checked.program,
         { suspending: true, hostOperations: checked.hosted!.hostOperations },
         {
-            create(width: unknown, height: unknown) {
+            canvasCreate(width: unknown, height: unknown) {
                 seen.push([width, height]);
                 return 42n;
             },
-            release(handle: unknown) {
+            canvasRelease(handle: unknown) {
                 seen.push(handle);
             },
         },

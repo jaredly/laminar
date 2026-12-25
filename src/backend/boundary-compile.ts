@@ -41,7 +41,6 @@ import {
     goWireType,
     reserveUnionNames,
     signaturePlan,
-    suffixOf,
     unique,
     type AliasSite,
 } from '@/src/boundary/emit/wire-plan.ts';
@@ -238,9 +237,9 @@ export function compileBoundary(
         noteBytes(signature.result, abi.result);
         noteErrorBytes(abi.error, signature);
 
-        const suffix = suffixOf(root.binding.symbol, 'export');
-        const base = unique(`lm_${suffix}`, cTaken);
-        const goBase = unique(`Lm${goPascal(suffix)}`, goTaken, '');
+        const symbol = root.binding.symbol;
+        const base = unique(`lm_${symbol}`, cTaken);
+        const goBase = unique(`Lm${goPascal(symbol)}`, goTaken, '');
         const errorType = cErrorType(signature.errors);
         const goError = goErrorType(signature.errors);
         cSites.push(...aliasSites(root.binding.symbol, base, signature));
@@ -292,9 +291,9 @@ export function compileBoundary(
             }
         }
 
-        const suffix = suffixOf(operation.binding.symbol, 'host');
-        const base = unique(`lm_${suffix}`, cTaken);
-        const goBase = unique(`Lm${goPascal(suffix)}`, goTaken, '');
+        const symbol = operation.binding.symbol;
+        const base = unique(`lm_${symbol}`, cTaken);
+        const goBase = unique(`Lm${goPascal(symbol)}`, goTaken, '');
         const errorType = cErrorType(signature.errors);
         cSites.push(...aliasSites(operation.binding.symbol, base, signature));
         goSites.push(...aliasSites(operation.binding.symbol, goBase, signature));

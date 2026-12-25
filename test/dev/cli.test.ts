@@ -43,7 +43,7 @@ describe('the arguments of laminar dev', () => {
     });
 
     it('needs a value for each flag that takes one', async () => {
-        for (const flag of ['--port', '--page', '--adapter']) {
+        for (const flag of ['--port', '--page']) {
             const result = await run('dev', 'x.lm', flag);
             expect(result.code).toBe(1);
             expect(result.stderr).toContain(`${flag} needs a value`);
@@ -54,6 +54,9 @@ describe('the arguments of laminar dev', () => {
         const target = await run('dev', 'x.lm', '--target', 'ts');
         expect(target.code).toBe(1);
         expect(target.stderr).toContain('dev takes no --target');
+        const adapter = await run('dev', 'x.lm', '--adapter', 'x');
+        expect(adapter.code).toBe(1);
+        expect(adapter.stderr).toContain('--adapter');
         const output = await run('dev', 'x.lm', '-o', 'out');
         expect(output.stderr).toContain('dev takes no -o');
         const extra = await run('dev', 'x.lm', 'y.lm');

@@ -22,7 +22,6 @@ export type WorkspaceConfiguration = Readonly<{
     /** Directory slash-path imports resolve against, as with the CLI's source root. */
     sourceRoot?: string;
     profile?: BoundaryProfile;
-    adapterId?: string;
     defaultPlatform?: boolean;
 }>;
 
@@ -146,7 +145,6 @@ export function analyzeFileDocument(
                                 sourceRoot,
                                 session,
                                 profile: config.profile,
-                                adapterId: config.adapterId,
                             }).checked,
                     };
                 }
@@ -157,18 +155,14 @@ export function analyzeFileDocument(
                     configured,
                     linkSource,
                 } = readLocalPlatformApplication(root, platformFiles);
+                // An editor builds nothing, so any adapter will do: C, or the first the platform has.
+                const [first] = configured.adapters;
                 const profile =
                     config.profile ??
-                    (!config.adapterId &&
-                    configured.adapters.some((adapter) => adapter.profile === 'c-native')
-                        ? 'c-native'
-                        : undefined);
-                const adapter = selectPlatformAdapter(
-                    configured,
-                    manifest,
-                    profile,
-                    config.adapterId,
-                );
+                    (first && configured.adapters.every(({ profile }) => profile !== 'c-native')
+                        ? first.profile
+                        : 'c-native');
+                const adapter = selectPlatformAdapter(configured, manifest, profile);
                 const linked = linkSource();
                 return {
                     insertion: linked.insertion,
@@ -183,8 +177,7 @@ export function analyzeFileDocument(
                             sourceRoot,
                             session,
                             profile: adapter.profile,
-                            adapterId: adapter.id,
-                            linkedModules: configured.link?.imports,
+                            linkedModules: configured.linkImports,
                             linkStart: linked.linkStart,
                         }).checked,
                 };

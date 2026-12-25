@@ -28,11 +28,11 @@ impl Console {
  hosted line :: (String) ={!Output}> ()
 }`;
 const platform: LocalPlatform = {
-    schemaVersion: 1,
     id: 'local:effects',
     root: '/pf',
     exposes: ['Console'],
     requirements: [],
+    linkImports: [],
     adapters: [],
 };
 function checked(

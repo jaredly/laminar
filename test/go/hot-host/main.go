@@ -23,26 +23,26 @@ type host struct {
 	lines chan string
 }
 
-func (h *host) Print(text string) bindings.LmPrintOutcome {
+func (h *host) ConsolePrint(text string) bindings.LmConsolePrintOutcome {
 	if text == "fail" {
-		return bindings.LmPrintOutcome{Status: bindings.StatusFatal, Failure: &bindings.Fatal{Code: "host-fault", Message: "no more paper"}}
+		return bindings.LmConsolePrintOutcome{Status: bindings.StatusFatal, Failure: &bindings.Fatal{Code: "host-fault", Message: "no more paper"}}
 	}
 	fmt.Println(h.name + " " + text)
-	return bindings.LmPrintOutcome{Status: bindings.StatusOk}
+	return bindings.LmConsolePrintOutcome{Status: bindings.StatusOk}
 }
 
-func (h *host) Recv(handle int64) bindings.LmRecvOutcome {
+func (h *host) NetworkRecv(handle int64) bindings.LmNetworkRecvOutcome {
 	fmt.Println("?")
-	return bindings.LmRecvOutcome{Status: bindings.StatusOk, Value: <-h.lines}
+	return bindings.LmNetworkRecvOutcome{Status: bindings.StatusOk, Value: <-h.lines}
 }
 
-func (h *host) Listen(port int64) (out bindings.LmListenOutcome)             { return }
-func (h *host) Accept(handle int64) (out bindings.LmAcceptOutcome)           { return }
-func (h *host) Send(handle int64, text string) (out bindings.LmSendOutcome)  { return }
-func (h *host) CloseHandle(handle int64) (out bindings.LmCloseHandleOutcome) { return }
+func (h *host) NetworkListen(port int64) (out bindings.LmNetworkListenOutcome)             { return }
+func (h *host) NetworkAccept(handle int64) (out bindings.LmNetworkAcceptOutcome)           { return }
+func (h *host) NetworkSend(handle int64, text string) (out bindings.LmNetworkSendOutcome)  { return }
+func (h *host) NetworkCloseHandle(handle int64) (out bindings.LmNetworkCloseHandleOutcome) { return }
 
 func run(instance *bindings.Instance, h *host) {
-	out := instance.Run()
+	out := instance.PlatformRun()
 	if out.Failure != nil {
 		fmt.Println(h.name, "failed", out.Failure.Code, out.Failure.Message)
 	} else {

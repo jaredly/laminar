@@ -80,12 +80,11 @@ test('a platform without uses still packs and opens', () => {
             'platform.lm':
                 'platform "local:plain"\nrequires { main :: () => Int }\nexposes [Log]\n',
             'platform.json': JSON.stringify({
-                schemaVersion: 1,
+                schemaVersion: 2,
                 id: 'local:plain',
-                root: '.',
                 modules: ['Log'],
                 entries: ['main'],
-                adapters: [],
+                adapters: {},
             }),
             'Log.lm': 'type Log = []\n',
         },

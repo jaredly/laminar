@@ -12,12 +12,11 @@ requires { main :: () => () }
 exposes [Db]
 `,
     'kv/platform.json': json({
-        schemaVersion: 1,
+        schemaVersion: 2,
         id: 'local:kv',
-        root: '.',
         modules: ['Db'],
         entries: [],
-        adapters: [],
+        adapters: {},
     }),
     // A key-value connection. `open` refuses the name `locked`, and `get` of an unknown key is `Missing`.
     'kv/Db.lm': `type resource Db
@@ -43,42 +42,12 @@ requires {
 exposes [Store, Log]
 `,
     'store/platform.json': json({
-        schemaVersion: 1,
+        schemaVersion: 2,
         id: 'local:store',
-        root: '.',
         modules: ['Store', 'Log', 'Driver'],
         entries: ['platformRun'],
-        link: { imports: ['Driver'], source: 'entry.lm' },
-        adapters: [
-            {
-                id: 'local:store/c-native',
-                profile: 'c-native',
-                abiVersion: 2,
-                operations: {
-                    'Log.line': 'host_log_line',
-                    'local:kv/Db.open': 'host_kv_open',
-                    'local:kv/Db.close': 'host_kv_close',
-                    'local:kv/Db.put': 'host_kv_put',
-                    'local:kv/Db.get': 'host_kv_get',
-                },
-                exports: { platformRun: 'app_run' },
-                assembly: { sources: ['host/c/main.c'] },
-            },
-            {
-                id: 'local:store/ts-node',
-                profile: 'ts-node',
-                abiVersion: 2,
-                operations: {
-                    'Log.line': 'log_line',
-                    'local:kv/Db.open': 'kv_open',
-                    'local:kv/Db.close': 'kv_close',
-                    'local:kv/Db.put': 'kv_put',
-                    'local:kv/Db.get': 'kv_get',
-                },
-                exports: { platformRun: 'platformRun' },
-                assembly: { module: 'host/ts', entry: 'driver.ts', operations: 'host.ts' },
-            },
-        ],
+        linkImports: ['Driver'],
+        adapters: { 'c-native': { abiVersion: 2 }, 'ts-node': { abiVersion: 2 } },
     }),
     'store/Log.lm': `type Log = []
 impl Log {
@@ -179,16 +148,16 @@ const HOSTS: Files = {
 #define SLOTS 8
 static struct { char key[32]; size_t length; int64_t value; int used; } slots[SLOTS];
 
-static lm_status host_log_line(void *ctx, lm_view text, lm_log_line_outcome *out) {
+static lm_status log_line(void *ctx, lm_view text, lm_log_line_outcome *out) {
     (void)ctx;
     printf("%.*s\\n", (int)text.length, (const char *)text.data);
     return out->status = LM_STATUS_OK;
 }
 
-typedef __typeof__(((lm_kv_open_outcome *)0)->as.declared.error) kv_error;
+typedef __typeof__(((lm_kv_db_open_outcome *)0)->as.declared.error) kv_error;
 
 /* Tags number a union's cases by name: Denied, Missing; Kv is the only case of Error. */
-static lm_status host_kv_open(void *ctx, lm_view name, lm_kv_open_outcome *out) {
+static lm_status kv_db_open(void *ctx, lm_view name, lm_kv_db_open_outcome *out) {
     (void)ctx;
     if (name.length == 6 && memcmp(name.data, "locked", 6) == 0) {
         memset(out, 0, sizeof *out);
@@ -201,7 +170,7 @@ static lm_status host_kv_open(void *ctx, lm_view name, lm_kv_open_outcome *out) 
     out->as.ok.value = 100;
     return out->status = LM_STATUS_OK;
 }
-static lm_status host_kv_close(void *ctx, uint64_t db, lm_kv_close_outcome *out) {
+static lm_status kv_db_close(void *ctx, uint64_t db, lm_kv_db_close_outcome *out) {
     (void)ctx;
     if (db != 100) return out->status = LM_STATUS_FATAL;
     return out->status = LM_STATUS_OK;
@@ -213,8 +182,8 @@ static int slot_of(lm_view key) {
             return i;
     return -1;
 }
-static lm_status host_kv_put(void *ctx, uint64_t db, lm_view key, int64_t value,
-                             lm_kv_put_outcome *out) {
+static lm_status kv_db_put(void *ctx, uint64_t db, lm_view key, int64_t value,
+                           lm_kv_db_put_outcome *out) {
     (void)ctx;
     if (db != 100 || key.length >= sizeof slots[0].key) return out->status = LM_STATUS_FATAL;
     int i = slot_of(key);
@@ -228,7 +197,7 @@ static lm_status host_kv_put(void *ctx, uint64_t db, lm_view key, int64_t value,
     slots[i].used = 1;
     return out->status = LM_STATUS_OK;
 }
-static lm_status host_kv_get(void *ctx, uint64_t db, lm_view key, lm_kv_get_outcome *out) {
+static lm_status kv_db_get(void *ctx, uint64_t db, lm_view key, lm_kv_db_get_outcome *out) {
     (void)ctx;
     if (db != 100) return out->status = LM_STATUS_FATAL;
     int i = slot_of(key);
@@ -245,17 +214,17 @@ static lm_status host_kv_get(void *ctx, uint64_t db, lm_view key, lm_kv_get_outc
 
 int main(void) {
     lm_host host = {
-        .host_log_line = host_log_line,
-        .host_kv_open = host_kv_open,
-        .host_kv_close = host_kv_close,
-        .host_kv_put = host_kv_put,
-        .host_kv_get = host_kv_get,
+        .log_line = log_line,
+        .kv_db_open = kv_db_open,
+        .kv_db_close = kv_db_close,
+        .kv_db_put = kv_db_put,
+        .kv_db_get = kv_db_get,
     };
     lm_instance *instance = NULL;
     lm_failure failure = {0};
     if (lm_create(&host, &instance, &failure) != LM_STATUS_OK) return 70;
-    lm_run_outcome out = {0};
-    lm_status status = app_run(instance, &out);
+    lm_platform_run_outcome out = {0};
+    lm_status status = platform_run(instance, &out);
     if (out.owner.release) out.owner.release(out.owner.context);
     if (status != LM_STATUS_OK)
         fprintf(stderr, "%s: %s\\n", out.as.failure.code, out.as.failure.message);
@@ -278,24 +247,24 @@ const own = (db: bigint) => {
     if (db !== 100n) throw Error(\`not a handle of this package: \${db}\`);
 };
 
-export const log_line = (text: string): null => {
+export const logLine = (text: string): null => {
     process.stdout.write(\`\${text}\\n\`);
     return null;
 };
-export function kv_open(name: string): bigint {
+export function kvDbOpen(name: string): bigint {
     if (name === 'locked') throw new LaminarThrow({ tag: 'Kv', items: [{ tag: 'Denied', items: ['locked'] }] });
     return 100n;
 }
-export function kv_close(db: bigint): null {
+export function kvDbClose(db: bigint): null {
     own(db);
     return null;
 }
-export function kv_put(db: bigint, key: string, value: number): null {
+export function kvDbPut(db: bigint, key: string, value: number): null {
     own(db);
     entries.set(key, value);
     return null;
 }
-export function kv_get(db: bigint, key: string): number {
+export function kvDbGet(db: bigint, key: string): number {
     own(db);
     const value = entries.get(key);
     if (value === undefined) throw new LaminarThrow({ tag: 'Kv', items: [{ tag: 'Missing' }] });

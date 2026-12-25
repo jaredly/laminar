@@ -62,11 +62,10 @@ function record(value: unknown): Record<string, unknown> {
 }
 
 function readSettings(value: unknown): WorkspaceConfiguration {
-    const { application, sourceRoot, adapterId, profile, defaultPlatform } = record(value);
+    const { application, sourceRoot, profile, defaultPlatform } = record(value);
     return {
         application: typeof application === 'string' ? application : undefined,
         sourceRoot: typeof sourceRoot === 'string' ? sourceRoot : undefined,
-        adapterId: typeof adapterId === 'string' ? adapterId : undefined,
         profile: profiles.find((candidate) => candidate === profile),
         defaultPlatform: typeof defaultPlatform === 'boolean' ? defaultPlatform : undefined,
     };

@@ -16,8 +16,12 @@ import { prepareProject } from '@/src/platform-project.ts';
 import { contractCheckTarget } from '@/src/platform-target.ts';
 import { analyzePlatformProject, preparePlatformProject } from '@/src/platform/prepare.ts';
 import { cNativeTarget } from '../boundary/helpers.ts';
+import { boundNames } from './bound-names.ts';
 
 type Files = Record<string, string>;
+
+/** The entry wrapper of every platform here, linked into the application. */
+const ENTRY = 'fn platformRun() { () }\n()\n';
 
 /** A platform's two files; the inventory and the id default to what the contract needs. */
 const platform = (
@@ -29,34 +33,21 @@ const platform = (
         requires?: string;
         exposes: string;
         modules: string[];
-        /** What the adapter implements. */
-        operations?: string[];
-        link?: { imports: string[]; source: string };
+        linkImports?: string[];
     },
 ): Files => {
     const id = options.id ?? `local:${directory.split('/').at(-1)}`;
     return {
         [`${directory}/platform.lm`]: `platform "${id}"\n${options.uses ? `uses {\n${options.uses}\n}\n` : ''}requires { ${options.requires ?? 'main :: () => Int'} }\nexposes [${options.exposes}]\n`,
         [`${directory}/platform.json`]: JSON.stringify({
-            schemaVersion: 1,
+            schemaVersion: 2,
             id: options.manifestId ?? id,
-            root: '.',
             modules: options.modules,
-            entries: ['main'],
-            link: options.link,
-            adapters: [
-                {
-                    id: `${id}/c`,
-                    profile: 'c-native',
-                    abiVersion: 2,
-                    operations: Object.fromEntries(
-                        (options.operations ?? []).map((name, i) => [name, `host_${i}`]),
-                    ),
-                    exports: { main: 'app_main' },
-                    assembly: { sources: ['host.c'] },
-                },
-            ],
+            entries: ['platformRun'],
+            linkImports: options.linkImports,
+            adapters: { 'c-native': { abiVersion: 2, assembly: { sources: ['host.c'] } } },
         }),
+        [`${directory}/entry.lm`]: ENTRY,
         [`${directory}/host.c`]: '/* checked, never compiled */\n',
     };
 };
@@ -98,8 +89,10 @@ const MAIN = 'fn main() { 0 }\n';
 
 function input(files: Files, app = MAIN, links: Record<string, string> = {}, aliases = {}) {
     const unit = (path: string) => ({ id: path, path, text: files[path]! });
+    const text = `${APP}${app}\n`;
     return {
-        root: { id: '/app/main.lm', path: '/app/main.lm', text: APP + app },
+        root: { id: '/app/main.lm', path: '/app/main.lm', text: text + ENTRY },
+        linkStart: text.length,
         contract: unit('/shop/platform.lm'),
         config: unit('/shop/platform.json'),
         host: new MemoryModuleHost(files, aliases),
@@ -502,7 +495,7 @@ test('two routes to one package give one type', () => {
 
 test('a link import may name a private own module, from the application root only', () => {
     const files = shop('fs.Log as FsLog', SHOP, undefined, {
-        link: { imports: ['Shop'], source: 'entry.lm' },
+        linkImports: ['Shop'],
     });
     const linked = (files: Files, app: string) =>
         analyzePlatformProject({ ...input(files, app), linkedModules: ['Shop'] });
@@ -527,34 +520,29 @@ test('a module cannot leave its package through a symlink', () => {
     });
 });
 
-const FS_OPERATIONS = ['local:fs/File.open', 'local:fs/File.close', 'local:fs/Log.line'];
+/** The host names of a composite's operations, by the identity of each operation. */
+function bound(files: Files): Record<string, string> {
+    const { spec } = preparePlatformProject({ ...input(files), target: cNativeTarget });
+    return boundNames(spec.bindings);
+}
+const FS_BOUND = {
+    'local:fs/File.open': 'fs_file_open',
+    'local:fs/File.close': 'fs_file_close',
+    'local:fs/Log.line': 'fs_log_line',
+};
+const NET_BOUND = {
+    'local:net/Net.port': 'net_net_port',
+    'local:net/Log.line': 'net_log_line',
+};
+const RING = 'type Shop = []\nimpl Shop {\n    hosted ring :: () => ()\n}\n';
+const RING_BOUND = { 'local:shop/Shop.ring': 'shop_ring' };
 
-test('the adapter implements exactly the hosted functions of own and listed modules', () => {
-    const OWN = 'type Shop = []\nimpl Shop {\n    hosted ring :: () => ()\n}\n';
-    const prepare = (operations: string[], uses = `${FS_USES}\n${NET_USES}`, more: Files = {}) =>
-        preparePlatformProject({
-            ...input({
-                ...shop('Shop, fs.Log as FsLog', OWN, uses, { operations }),
-                ...more,
-            }),
-            target: cNativeTarget,
-        });
-    const refusal = (...args: Parameters<typeof prepare>) => {
-        try {
-            prepare(...args);
-        } catch (error) {
-            if (!(error instanceof CompileError)) throw error;
-            const [found] = describe(error.diagnostics, error.sources!);
-            expect(found).toMatchObject({
-                code: 'platform/operation-bindings',
-                in: '/shop/platform.json',
-            });
-            return found!.message.replace(/^.*exactly once; /, '');
-        }
-        throw Error('expected the adapter to be refused');
-    };
-    const all = ['Shop.ring', ...FS_OPERATIONS, 'local:net/Net.port', 'local:net/Log.line'];
-    const { operations, spec, runtimeAuthority } = prepare(all);
+test('a host implements exactly the hosted functions of own and listed modules', () => {
+    const files = shop('Shop, fs.Log as FsLog', RING);
+    const { operations, spec, runtimeAuthority } = preparePlatformProject({
+        ...input(files),
+        target: cNativeTarget,
+    });
     // The declaring package owns an operation, whatever the platform calls its module.
     expect(operations.map((one) => one.ownerId).sort()).toEqual([
         'local:fs',
@@ -566,36 +554,137 @@ test('the adapter implements exactly the hosted functions of own and listed modu
     ]);
     expect([spec.ownerId, runtimeAuthority.ownerId]).toEqual(['local:shop', 'local:shop']);
     expect(runtimeAuthority.dependencies).toEqual(['local:fs', 'local:net']);
-    expect(refusal(all.slice(2))).toBe('missing `Shop.ring`, `local:fs/File.open`');
-    // An alias, a new name in `exposes` and an unlisted module are not names of an operation.
-    expect(refusal([...all, 'fs.Log.line', 'FsLog.line', 'local:fs/Extra.shred'])).toBe(
-        'unknown `fs.Log.line`, `FsLog.line`, `local:fs/Extra.shred`',
-    );
+    // The alias is in the name of a dependency's operation; the new name in `exposes` is not.
+    const all = { ...RING_BOUND, ...FS_BOUND, ...NET_BOUND };
+    expect(bound(files)).toEqual(all);
     // Nothing calls it, so listing it is all it takes.
     const extra = { '/fs/Extra.lm': 'type Extra = []\nimpl Extra { hosted shred :: () => () }\n' };
-    prepare(all, undefined, extra);
+    expect(bound({ ...files, ...extra })).toEqual(all);
     const listed = `    fs: "../fs" [File, Log, Path, Extra]\n${NET_USES}`;
-    expect(refusal(all, listed, extra)).toBe('missing `local:fs/Extra.shred`');
-    prepare([...all, 'local:fs/Extra.shred'], listed, extra);
-    // A module of a deeper package has one name, by whichever entry it is listed.
-    const nested = `    mid: "../mid" [Mid, FsLog]\n    fs: "../fs" [File, Path]`;
-    const deep = {
-        ...MID,
-        ...platform('/shop', {
-            uses: nested,
-            exposes: 'mid.FsLog',
-            modules: ['Shop'],
-            operations: ['Shop.ring', ...FS_OPERATIONS],
-        }),
-    };
-    prepare([], undefined, deep);
+    expect(bound({ ...shop('Shop', RING, listed), ...extra })).toEqual({
+        ...all,
+        'local:fs/Extra.shred': 'fs_extra_shred',
+    });
     // The program's own errors come first.
-    expect(() =>
-        preparePlatformProject({
-            ...input(shop('Shop', `import fs.Path\n${SHOP}`)),
-            target: cNativeTarget,
+    expect(() => bound(shop('Shop', `import fs.Path\n${SHOP}`))).toThrow('Private platform');
+});
+
+test('a host name follows the spelling of the first `uses` entry that lists the module', () => {
+    const names = (uses: string) => bound({ ...shop('Shop', SHOP, uses), ...MID });
+    const FILE = {
+        'local:fs/File.open': 'fs_file_open',
+        'local:fs/File.close': 'fs_file_close',
+    };
+    // `mid` calls the module `FsLog`, so that is its name here; its own package calls it `Log`.
+    const throughMid = '    mid: "../mid" [Mid, FsLog]';
+    expect(names(`${throughMid}\n    fs: "../fs" [File, Path]`)).toEqual({
+        ...FILE,
+        'local:fs/Log.line': 'mid_fs_log_line',
+    });
+    // Two entries list one module, and it still has one name.
+    const direct = '    fs: "../fs" [File, Path, Log]';
+    expect(names(`${throughMid}\n${direct}`)['local:fs/Log.line']).toBe('mid_fs_log_line');
+    expect(names(`${direct}\n${throughMid}`)).toEqual({
+        ...FILE,
+        'local:fs/Log.line': 'fs_log_line',
+    });
+    // Another alias is another name.
+    expect(names(FS_USES.replace('fs:', 'disk:'))).toEqual({
+        'local:fs/File.open': 'disk_file_open',
+        'local:fs/File.close': 'disk_file_close',
+        'local:fs/Log.line': 'disk_log_line',
+    });
+});
+
+test('a clash with a dependency operation is reported at the alias to rename', () => {
+    const clash = (files: Files): Found[] => {
+        try {
+            bound(files);
+        } catch (error) {
+            if (!(error instanceof CompileError)) throw error;
+            return describe(error.diagnostics, error.sources!);
+        }
+        throw Error('expected a clash');
+    };
+    const at = { code: 'platform/foreign-name', in: '/shop/platform.lm' };
+    // The platform's own `Fs.Log.line` and the dependency's `fs.Log.line`.
+    const own = {
+        ...shop('Shop', SHOP, FS_USES, { modules: ['Shop', 'Fs'] }),
+        '/shop/Fs.lm':
+            'type Fs = []\nimpl Fs {\n    type Log = []\n    impl Log {\n        hosted line :: () => ()\n    }\n}\n',
+    };
+    const [found, ...more] = clash(own);
+    expect(more).toEqual([]);
+    expect(found).toMatchObject({ ...at, at: 'fs' });
+    expect(found!.message).toContain('have the same C name `fs_log_line`; rename the alias `fs`');
+    expect(found!.message).toContain('`fs.Log.line`');
+    expect(found!.message).toContain('`Fs.Log.line`');
+    expect(found!.related).toHaveLength(1);
+    expect(found!.related[0]).toStartWith('/shop/Fs.lm@');
+    expect(
+        bound({
+            ...own,
+            ...platform('/shop', {
+                uses: FS_USES.replace('fs:', 'disk:'),
+                exposes: 'Shop',
+                modules: ['Shop', 'Fs'],
+            }),
         }),
-    ).toThrow('Private platform');
+    ).toMatchObject({
+        'local:shop/Fs.Log.line': 'fs_log_line',
+        'local:fs/Log.line': 'disk_log_line',
+    });
+
+    // Two aliases that read the same once their case is gone.
+    const two = shop('Shop', SHOP, `    aB: "../fs" [Log]\n    a_b: "../net" [Log]`);
+    expect(clash(two)).toMatchObject([
+        {
+            ...at,
+            at: 'a_b',
+            message:
+                '`aB.Log.line` and `a_b.Log.line` have the same C name `a_b_log_line`; rename the alias `a_b`',
+        },
+    ]);
+
+    // An alias cannot separate the names of what it lists itself.
+    const DbFoo = {
+        ...shop('Shop', SHOP, '    fs: "../fs" [Db, DbFoo]'),
+        ...platform('/fs', { exposes: 'Db, DbFoo', modules: ['Db', 'DbFoo'] }),
+        '/fs/Db.lm': 'type Db = []\nimpl Db {\n    hosted fooBar :: () => ()\n}\n',
+        '/fs/DbFoo.lm': 'type DbFoo = []\nimpl DbFoo {\n    hosted bar :: () => ()\n}\n',
+    };
+    const [inOne] = clash(DbFoo);
+    expect(inOne).toMatchObject({ ...at, at: 'fs' });
+    expect(inOne!.message).toEndWith('; list one of the modules under another alias');
+    expect(
+        bound({
+            ...DbFoo,
+            ...platform('/shop', {
+                uses: '    fs: "../fs" [Db]\n    more: "../fs" [DbFoo]',
+                exposes: 'Shop',
+                modules: ['Shop'],
+            }),
+        }),
+    ).toEqual({ 'local:fs/Db.fooBar': 'fs_db_foo_bar', 'local:fs/DbFoo.bar': 'more_db_foo_bar' });
+});
+
+test('a reserved name of a dependency operation is reported at the alias to rename', () => {
+    // Generated C names start with `lm_`.
+    const files = shop('Shop', SHOP, FS_USES.replace('fs:', 'lm:'));
+    try {
+        bound(files);
+    } catch (error) {
+        if (!(error instanceof CompileError)) throw error;
+        const found = describe(error.diagnostics, error.sources!);
+        expect(found).toHaveLength(3);
+        for (const one of found) {
+            expect(one).toMatchObject({ code: 'platform/foreign-name', in: '/shop/platform.lm' });
+            expect(one.at).toBe('lm');
+            expect(one.message).toEndWith('which is reserved; rename the alias `lm`');
+        }
+        return;
+    }
+    throw Error('expected a reserved name');
 });
 
 function writeTree(root: string, files: Files) {
@@ -630,7 +719,7 @@ test('packages are found on disk by their real directories', () => {
     try {
         // One package by its own path and through a link: still one package.
         const uses = `    a: "../fs" [File, Log]\n    b: "../link" [Path]`;
-        write(shop('Shop, a.File', SHOP, uses, { operations: FS_OPERATIONS }));
+        write(shop('Shop, a.File', SHOP, uses));
         write({ '/app/main.lm': APP + MAIN });
         symlinkSync('fs', join(root, 'link'));
         prepareProject(request());
@@ -664,18 +753,16 @@ test('`check` covers the adapter of a composite as it does any other', () => {
             encoding: 'utf8',
         });
     try {
-        const uses = '    fs: "../fs" [File, Log, Path]';
-        const write = (operations: string[]) =>
-            writeTree(root, shop('Shop, fs.File', SHOP, uses, { operations }));
-        write(FS_OPERATIONS);
+        const write = (uses: string) => writeTree(root, shop('Shop, one.File', SHOP, uses));
+        write('    one: "../fs" [File, Log, Path]');
         writeTree(root, { '/app/main.lm': APP + MAIN });
         const file = join(root, 'app/main.lm');
         expect(cli('check', file)).toMatchObject({ status: 0, stderr: '' });
-        write(FS_OPERATIONS.slice(1));
+        write('    one: "../fs" [File, Path]\n    lm: "../fs" [Log]');
         const { status, stderr } = cli('check', file);
         expect(status).toBe(1);
-        expect(stderr).toContain('missing `local:fs/File.open`');
-        write(FS_OPERATIONS);
+        expect(stderr).toContain('The C name of `lm.Log.line` is `lm_log_line`, which is reserved');
+        write('    one: "../fs" [File, Log, Path]');
         rmSync(join(root, 'shop/host.c'));
         expect(cli('check', file).stderr).toContain('host.c');
     } finally {

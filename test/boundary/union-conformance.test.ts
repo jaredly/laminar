@@ -284,12 +284,12 @@ static lm_view pool_add(Pool *pool, const void *bytes, size_t length) {
 static lm_view pool_text(Pool *pool, const char *value) { return pool_add(pool, value, strlen(value)); }
 
 /* ---- hosted operations: the host is the producer ---- */
-static lm_status h_lookup(void *context, lm_view key, lm_h_lookup_outcome *out) {
+static lm_status h_lookup(void *context, lm_view key, lm_host_h_lookup_outcome *out) {
     (void)context;
-    *out = (lm_h_lookup_outcome){0};
+    *out = (lm_host_h_lookup_outcome){0};
     Pool *pool = pool_new(&out->owner);
     out->status = LM_STATUS_OK;
-    if (view_is(key, "hit")) out->as.ok.value = lm_h_lookup_result_Found(pool_text(pool, HELLO));
+    if (view_is(key, "hit")) out->as.ok.value = lm_host_h_lookup_result_Found(pool_text(pool, HELLO));
     else if (view_is(key, "broken")) {
         out->status = LM_STATUS_DECLARED_ERROR;
         out->as.declared.error.tag = 1; /* Broken: error cases are one-based, by name */
@@ -297,85 +297,85 @@ static lm_status h_lookup(void *context, lm_view key, lm_h_lookup_outcome *out) 
     } else if (view_is(key, "reject")) {
         out->status = LM_STATUS_DECLARED_ERROR;
         out->as.declared.error.tag = 2; /* Rejected carries a union; Found is union case 1 */
-        out->as.declared.error.as.c2.v0 = lm_h_lookup_result_Found(pool_text(pool, HELLO));
+        out->as.declared.error.as.c2.v0 = lm_host_h_lookup_result_Found(pool_text(pool, HELLO));
     } else if (view_is(key, "rejectmissing")) {
         out->status = LM_STATUS_DECLARED_ERROR;
         out->as.declared.error.tag = 2;
-        out->as.declared.error.as.c2.v0 = lm_h_lookup_result_Missing();
-    } else out->as.ok.value = lm_h_lookup_result_Missing();
+        out->as.declared.error.as.c2.v0 = lm_host_h_lookup_result_Missing();
+    } else out->as.ok.value = lm_host_h_lookup_result_Missing();
     return out->status;
 }
 
-static lm_status h_swap(void *context, const lm_h_swap_arg0 *a0, lm_h_swap_outcome *out) {
+static lm_status h_swap(void *context, const lm_host_h_swap_arg0 *a0, lm_host_h_swap_outcome *out) {
     (void)context;
-    *out = (lm_h_swap_outcome){0};
+    *out = (lm_host_h_swap_outcome){0};
     Pool *pool = pool_new(&out->owner);
     out->status = LM_STATUS_OK;
     lm_view found;
-    if (lm_h_swap_arg0__get_Found(a0, &found)) {
+    if (lm_host_h_swap_arg0__get_Found(a0, &found)) {
         char *longer = malloc((size_t)found.length + 2);
         memcpy(longer, found.data, (size_t)found.length);
         longer[found.length] = '!';
         longer[found.length + 1] = 0;
-        out->as.ok.value = lm_h_swap_result_Found(pool_text(pool, longer));
+        out->as.ok.value = lm_host_h_swap_result_Found(pool_text(pool, longer));
         free(longer);
     } else {
-        CHECK(lm_h_swap_arg0__is_Missing(a0));
-        out->as.ok.value = lm_h_swap_result_Found(pool_text(pool, HELLO));
+        CHECK(lm_host_h_swap_arg0__is_Missing(a0));
+        out->as.ok.value = lm_host_h_swap_result_Found(pool_text(pool, HELLO));
     }
     return out->status;
 }
 
-static lm_status h_bytes(void *context, const lm_h_bytes_arg0 *a0, lm_h_bytes_outcome *out) {
+static lm_status h_bytes(void *context, const lm_host_h_bytes_arg0 *a0, lm_host_h_bytes_outcome *out) {
     (void)context;
-    *out = (lm_h_bytes_outcome){0};
+    *out = (lm_host_h_bytes_outcome){0};
     Pool *pool = pool_new(&out->owner);
     out->status = LM_STATUS_OK;
     lm_view input;
-    if (lm_h_bytes_arg0__get_Bytes(a0, &input)) {
+    if (lm_host_h_bytes_arg0__get_Bytes(a0, &input)) {
         unsigned char *copy = malloc((size_t)input.length + 1);
         for (uint64_t i = 0; i < input.length; i++) copy[i] = (unsigned char)(input.data[i] + 1);
         copy[input.length] = 0x7F;
-        out->as.ok.value = lm_h_bytes_result_Bytes(pool_add(pool, copy, (size_t)input.length + 1));
+        out->as.ok.value = lm_host_h_bytes_result_Bytes(pool_add(pool, copy, (size_t)input.length + 1));
         free(copy);
     } else {
-        CHECK(lm_h_bytes_arg0__is_Empty(a0));
-        out->as.ok.value = lm_h_bytes_result_Empty();
+        CHECK(lm_host_h_bytes_arg0__is_Empty(a0));
+        out->as.ok.value = lm_host_h_bytes_result_Empty();
     }
     return out->status;
 }
 
-static lm_status h_pair(void *context, const lm_h_pair_arg0 *a0, lm_h_pair_outcome *out) {
+static lm_status h_pair(void *context, const lm_host_h_pair_arg0 *a0, lm_host_h_pair_outcome *out) {
     (void)context;
-    *out = (lm_h_pair_outcome){0};
+    *out = (lm_host_h_pair_outcome){0};
     Pool *pool = pool_new(&out->owner);
     out->status = LM_STATUS_OK;
     lm_view a, b;
     int64_t n;
-    if (lm_h_pair_arg0__get_Pair(a0, &a, &b, &n))
-        out->as.ok.value = lm_h_pair_result_Pair(pool_add(pool, b.data, (size_t)b.length), pool_add(pool, a.data, (size_t)a.length), n + 1);
+    if (lm_host_h_pair_arg0__get_Pair(a0, &a, &b, &n))
+        out->as.ok.value = lm_host_h_pair_result_Pair(pool_add(pool, b.data, (size_t)b.length), pool_add(pool, a.data, (size_t)a.length), n + 1);
     else {
-        CHECK(lm_h_pair_arg0__is_None(a0));
-        out->as.ok.value = lm_h_pair_result_None();
+        CHECK(lm_host_h_pair_arg0__is_None(a0));
+        out->as.ok.value = lm_host_h_pair_result_None();
     }
     return out->status;
 }
 
-static lm_status h_nested(void *context, const lm_h_nested_arg0 *a0, lm_h_nested_outcome *out) {
+static lm_status h_nested(void *context, const lm_host_h_nested_arg0 *a0, lm_host_h_nested_outcome *out) {
     (void)context;
-    *out = (lm_h_nested_outcome){0};
+    *out = (lm_host_h_nested_outcome){0};
     Pool *pool = pool_new(&out->owner);
     out->status = LM_STATUS_OK;
     InnerU in;
     lm_view s, bare;
     int64_t n;
-    if (lm_h_nested_arg0__get_Outer(a0, &in)) {
+    if (lm_host_h_nested_arg0__get_Outer(a0, &in)) {
         if (INNER_GET(Inner)(&in, &s, &n))
-            out->as.ok.value = lm_h_nested_result_Outer(INNER_CTOR(Inner)(pool_add(pool, s.data, (size_t)s.length), n + 1));
-        else out->as.ok.value = lm_h_nested_result_Bare(pool_text(pool, "was nothing"));
+            out->as.ok.value = lm_host_h_nested_result_Outer(INNER_CTOR(Inner)(pool_add(pool, s.data, (size_t)s.length), n + 1));
+        else out->as.ok.value = lm_host_h_nested_result_Bare(pool_text(pool, "was nothing"));
     } else {
-        CHECK(lm_h_nested_arg0__get_Bare(a0, &bare) && view_is(bare, "bare"));
-        out->as.ok.value = lm_h_nested_result_Outer(INNER_CTOR(Nothing)());
+        CHECK(lm_host_h_nested_arg0__get_Bare(a0, &bare) && view_is(bare, "bare"));
+        out->as.ok.value = lm_host_h_nested_result_Outer(INNER_CTOR(Nothing)());
     }
     return out->status;
 }
@@ -406,32 +406,32 @@ static void show_inner(const InnerU *value) {
     if (INNER_GET(Inner)(value, &s, &n)) say("Inner(%.*s, %lld)", VIEW(s), (long long)n);
     else { CHECK(INNER_IS(Nothing)(value)); say("Nothing"); }
 }
-static void show_nested(const lm_nested_result *value) {
+static void show_nested(const lm_app_nested_result *value) {
     InnerU in;
     lm_view bare;
-    if (lm_nested_result__get_Outer(value, &in)) { say("Outer("); show_inner(&in); say(")"); }
-    else { CHECK(lm_nested_result__get_Bare(value, &bare)); say("Bare(%.*s)", VIEW(bare)); }
+    if (lm_app_nested_result__get_Outer(value, &in)) { say("Outer("); show_inner(&in); say(")"); }
+    else { CHECK(lm_app_nested_result__get_Bare(value, &bare)); say("Bare(%.*s)", VIEW(bare)); }
 }
 
 static void caught(const char *key) {
     lm_instance *instance = start();
-    lm_caught_args args = {text(key)};
-    lm_caught_outcome out = {0};
+    lm_app_caught_args args = {text(key)};
+    lm_app_caught_outcome out = {0};
     CHECK(app_caught(instance, &args, &out) == LM_STATUS_OK);
     say("caught %s -> ", key);
-    SHOW_LOOKUP(lm_caught_result, out.as.ok.value);
+    SHOW_LOOKUP(lm_app_caught_result, out.as.ok.value);
     say("\n");
     RELEASE(out);
     finish(instance);
 }
 
-static void swap(lm_swap_arg0 value, const char *label) {
+static void swap(lm_app_swap_arg0 value, const char *label) {
     lm_instance *instance = start();
-    lm_swap_args args = {value};
-    lm_swap_outcome out = {0};
+    lm_app_swap_args args = {value};
+    lm_app_swap_outcome out = {0};
     CHECK(app_swap(instance, &args, &out) == LM_STATUS_OK);
     say("swap %s -> ", label);
-    SHOW_LOOKUP(lm_swap_result, out.as.ok.value);
+    SHOW_LOOKUP(lm_app_swap_result, out.as.ok.value);
     say("\n");
     RELEASE(out);
     finish(instance);
@@ -441,13 +441,13 @@ static void bytes_case(void) {
     lm_instance *instance = start();
     unsigned char *input = malloc(3);
     input[0] = 0x00; input[1] = 0xFF; input[2] = 0x10;
-    lm_bytes_args args = {lm_bytes_arg0_Bytes((lm_view){input, 3})};
-    lm_bytes_outcome out = {0};
+    lm_app_bytes_args args = {lm_app_bytes_arg0_Bytes((lm_view){input, 3})};
+    lm_app_bytes_outcome out = {0};
     CHECK(app_bytes(instance, &args, &out) == LM_STATUS_OK);
     memset(input, 0xEE, 3); /* the input was only borrowed for the call */
     free(input);
     lm_view view;
-    CHECK(lm_bytes_result__get_Bytes(&out.as.ok.value, &view));
+    CHECK(lm_app_bytes_result__get_Bytes(&out.as.ok.value, &view));
     say("bytes Bytes(00ff10) -> Bytes(");
     for (uint64_t i = 0; i < view.length; i++) say("%02x", (unsigned)view.data[i]);
     say(")\n");
@@ -455,10 +455,10 @@ static void bytes_case(void) {
     finish(instance);
 
     instance = start();
-    lm_bytes_args empty = {lm_bytes_arg0_Empty()};
-    lm_bytes_outcome empty_out = {0};
+    lm_app_bytes_args empty = {lm_app_bytes_arg0_Empty()};
+    lm_app_bytes_outcome empty_out = {0};
     CHECK(app_bytes(instance, &empty, &empty_out) == LM_STATUS_OK);
-    CHECK(lm_bytes_result__is_Empty(&empty_out.as.ok.value));
+    CHECK(lm_app_bytes_result__is_Empty(&empty_out.as.ok.value));
     say("bytes Empty -> Empty\n");
     RELEASE(empty_out);
     finish(instance);
@@ -467,30 +467,30 @@ static void bytes_case(void) {
 
 static void pair_case(void) {
     lm_instance *instance = start();
-    lm_pair_args args = {lm_pair_arg0_Pair(text("ab"), text("cd"), 5)};
-    lm_pair_outcome out = {0};
+    lm_app_pair_args args = {lm_app_pair_arg0_Pair(text("ab"), text("cd"), 5)};
+    lm_app_pair_outcome out = {0};
     CHECK(app_pair(instance, &args, &out) == LM_STATUS_OK);
     lm_view a, b;
     int64_t n;
-    CHECK(lm_pair_result__get_Pair(&out.as.ok.value, &a, &b, &n));
+    CHECK(lm_app_pair_result__get_Pair(&out.as.ok.value, &a, &b, &n));
     say("pair Pair(ab, cd, 5) -> Pair(%.*s, %.*s, %lld)\n", VIEW(a), VIEW(b), (long long)n);
     RELEASE(out);
     finish(instance);
 
     instance = start();
-    lm_pair_args none = {lm_pair_arg0_None()};
-    lm_pair_outcome none_out = {0};
+    lm_app_pair_args none = {lm_app_pair_arg0_None()};
+    lm_app_pair_outcome none_out = {0};
     CHECK(app_pair(instance, &none, &none_out) == LM_STATUS_OK);
-    CHECK(lm_pair_result__is_None(&none_out.as.ok.value));
+    CHECK(lm_app_pair_result__is_None(&none_out.as.ok.value));
     say("pair None -> None\n");
     RELEASE(none_out);
     finish(instance);
 }
 
-static void nested(lm_nested_arg0 value, const char *label) {
+static void nested(lm_app_nested_arg0 value, const char *label) {
     lm_instance *instance = start();
-    lm_nested_args args = {value};
-    lm_nested_outcome out = {0};
+    lm_app_nested_args args = {value};
+    lm_app_nested_outcome out = {0};
     CHECK(app_nested(instance, &args, &out) == LM_STATUS_OK);
     say("nested %s -> ", label);
     show_nested(&out.as.ok.value);
@@ -505,20 +505,20 @@ static int corpus(void) {
     g_owners = g_releases = 0;
 
     /* Constructors need no runtime and set the one-based, case-name-ordered discriminators. */
-    lm_caught_result found = lm_caught_result_Found(text(HELLO));
-    lm_caught_result missing = lm_caught_result_Missing();
-    CHECK(found.tag == LM_CAUGHT_RESULT_TAG_Found && missing.tag == LM_CAUGHT_RESULT_TAG_Missing);
+    lm_app_caught_result found = lm_app_caught_result_Found(text(HELLO));
+    lm_app_caught_result missing = lm_app_caught_result_Missing();
+    CHECK(found.tag == LM_APP_CAUGHT_RESULT_TAG_Found && missing.tag == LM_APP_CAUGHT_RESULT_TAG_Missing);
     CHECK(found.tag == 1 && missing.tag == 2);
-    CHECK(lm_caught_result__is_Found(&found) && lm_caught_result__is_Missing(&missing));
+    CHECK(lm_app_caught_result__is_Found(&found) && lm_app_caught_result__is_Missing(&missing));
 
     caught("hit"); caught("broken"); caught("reject"); caught("rejectmissing");
-    swap(lm_swap_arg0_Found(text(HELLO)), "Found(h\xC3\xA9llo \xE2\x9C\x93)");
-    swap(lm_swap_arg0_Missing(), "Missing");
+    swap(lm_app_swap_arg0_Found(text(HELLO)), "Found(h\xC3\xA9llo \xE2\x9C\x93)");
+    swap(lm_app_swap_arg0_Missing(), "Missing");
     bytes_case();
     pair_case();
-    nested(lm_nested_arg0_Outer(INNER_CTOR(Inner)(text("deep"), 1)), "Outer(Inner(deep, 1))");
-    nested(lm_nested_arg0_Outer(INNER_CTOR(Nothing)()), "Outer(Nothing)");
-    nested(lm_nested_arg0_Bare(text("bare")), "Bare(bare)");
+    nested(lm_app_nested_arg0_Outer(INNER_CTOR(Inner)(text("deep"), 1)), "Outer(Inner(deep, 1))");
+    nested(lm_app_nested_arg0_Outer(INNER_CTOR(Nothing)()), "Outer(Nothing)");
+    nested(lm_app_nested_arg0_Bare(text("bare")), "Bare(bare)");
 
     /* The error tag domain (Broken 1, Rejected 2) is not the union's (Found 1, Missing 2). */
     say("discriminators: union Found Missing, error Broken Rejected\n");

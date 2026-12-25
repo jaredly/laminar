@@ -181,21 +181,13 @@ it('keeps the worker-safe host closure free of React and of .tsx imports', () =>
 function browserOnlyFiles(id: string) {
     return {
         'platform.json': JSON.stringify({
-            schemaVersion: 1,
+            schemaVersion: 2,
             id,
-            root: '.',
             modules: [],
             entries: ['boot'],
-            link: { imports: [], source: 'entry.lm' },
-            adapters: [
-                {
-                    id: `${id}/ts-browser`,
-                    profile: 'ts-browser',
-                    abiVersion: 1,
-                    operations: {},
-                    exports: { boot: 'boot' },
-                },
-            ],
+            adapters: {
+                'ts-browser': {},
+            },
         }),
         'platform.lm': `platform "${id}"\nrequires { main :: () => Int }\nexposes []\n`,
         'entry.lm': 'fn boot(): Int { main() }\n',

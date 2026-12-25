@@ -93,9 +93,9 @@ static void set_err(dberr *e, lm_owner *owner, int tag, const char *fmt, const c
     *owner = (lm_owner){msg, free};
 }
 
-static lm_status host_line(void *ctx, lm_view text, lm_line_outcome *out) {
+static lm_status console_line(void *ctx, lm_view text, lm_console_line_outcome *out) {
     (void)ctx;
-    *out = (lm_line_outcome){0};
+    *out = (lm_console_line_outcome){0};
     fwrite(text.data, 1, text.length, stdout);
     fputc('\n', stdout);
     fflush(stdout);
@@ -103,9 +103,9 @@ static lm_status host_line(void *ctx, lm_view text, lm_line_outcome *out) {
     return out->status;
 }
 
-static lm_status host_open(void *ctx, lm_view name, lm_open_outcome *out) {
+static lm_status db_open(void *ctx, lm_view name, lm_db_open_outcome *out) {
     state *s = ctx;
-    *out = (lm_open_outcome){0};
+    *out = (lm_db_open_outcome){0};
     char *n = dup_view(name);
     if (!strcmp(n, "bad")) {
         set_err(&out->as.declared.error, &out->owner, ERR_IO, "cannot open: %s", n);
@@ -138,9 +138,9 @@ static void kill_db(state *s, db_slot *d) {
     d->stmts = 0;
 }
 
-static lm_status host_close(void *ctx, uint64_t h, lm_close_outcome *out) {
+static lm_status db_close(void *ctx, uint64_t h, lm_db_close_outcome *out) {
     state *s = ctx;
-    *out = (lm_close_outcome){0};
+    *out = (lm_db_close_outcome){0};
     db_slot *d = db_of(s, h);
     if (!d) {
         set_err(&out->as.declared.error, &out->owner, ERR_MISUSE, "%s", "stale database handle");
@@ -160,9 +160,9 @@ static lm_status host_close(void *ctx, uint64_t h, lm_close_outcome *out) {
     return out->status;
 }
 
-static lm_status host_close_force(void *ctx, uint64_t h, lm_close_force_outcome *out) {
+static lm_status db_close_force(void *ctx, uint64_t h, lm_db_close_force_outcome *out) {
     state *s = ctx;
-    *out = (lm_close_force_outcome){0};
+    *out = (lm_db_close_force_outcome){0};
     db_slot *d = db_of(s, h);
     if (!d)
         return out->status =
@@ -173,9 +173,9 @@ static lm_status host_close_force(void *ctx, uint64_t h, lm_close_force_outcome 
     return out->status = LM_STATUS_OK;
 }
 
-static lm_status host_exec(void *ctx, uint64_t h, lm_view sql, lm_exec_outcome *out) {
+static lm_status db_exec(void *ctx, uint64_t h, lm_view sql, lm_db_exec_outcome *out) {
     state *s = ctx;
-    *out = (lm_exec_outcome){0};
+    *out = (lm_db_exec_outcome){0};
     db_slot *d = db_of(s, h);
     if (!d) {
         set_err(&out->as.declared.error, &out->owner, ERR_MISUSE, "%s", "stale database handle");
@@ -218,9 +218,9 @@ static lm_status host_exec(void *ctx, uint64_t h, lm_view sql, lm_exec_outcome *
     return out->status = st;
 }
 
-static lm_status host_log(void *ctx, uint64_t h, lm_log_outcome *out) {
+static lm_status db_log(void *ctx, uint64_t h, lm_db_log_outcome *out) {
     state *s = ctx;
-    *out = (lm_log_outcome){0};
+    *out = (lm_db_log_outcome){0};
     db_slot *d = db_of(s, h);
     if (!d)
         return out->status = fatal(&out->as.failure, "stale-handle", "log: stale database handle");
@@ -230,9 +230,9 @@ static lm_status host_log(void *ctx, uint64_t h, lm_log_outcome *out) {
     return out->status = LM_STATUS_OK;
 }
 
-static lm_status host_live(void *ctx, uint64_t h, lm_live_outcome *out) {
+static lm_status db_live_statements(void *ctx, uint64_t h, lm_db_live_statements_outcome *out) {
     state *s = ctx;
-    *out = (lm_live_outcome){0};
+    *out = (lm_db_live_statements_outcome){0};
     db_slot *d = db_of(s, h);
     if (!d)
         return out->status =
@@ -244,38 +244,38 @@ static lm_status host_live(void *ctx, uint64_t h, lm_live_outcome *out) {
     return out->status = LM_STATUS_OK;
 }
 
-static lm_status host_echo_int(void *ctx, uint64_t h, int64_t v, lm_echo_int_outcome *out) {
+static lm_status db_echo_int(void *ctx, uint64_t h, int64_t v, lm_db_echo_int_outcome *out) {
     (void)ctx;
     (void)h;
-    *out = (lm_echo_int_outcome){0};
+    *out = (lm_db_echo_int_outcome){0};
     out->as.ok.value = v;
     return out->status = LM_STATUS_OK;
 }
-static lm_status host_echo_u64(void *ctx, uint64_t h, uint64_t v, lm_echo_u64_outcome *out) {
+static lm_status db_echo_u64(void *ctx, uint64_t h, uint64_t v, lm_db_echo_u64_outcome *out) {
     (void)ctx;
     (void)h;
-    *out = (lm_echo_u64_outcome){0};
+    *out = (lm_db_echo_u64_outcome){0};
     out->as.ok.value = v;
     return out->status = LM_STATUS_OK;
 }
-static lm_status host_max_int(void *ctx, uint64_t h, lm_max_int_outcome *out) {
+static lm_status db_max_int(void *ctx, uint64_t h, lm_db_max_int_outcome *out) {
     (void)ctx;
     (void)h;
-    *out = (lm_max_int_outcome){0};
+    *out = (lm_db_max_int_outcome){0};
     out->as.ok.value = INT64_MAX;
     return out->status = LM_STATUS_OK;
 }
-static lm_status host_min_int(void *ctx, uint64_t h, lm_min_int_outcome *out) {
+static lm_status db_min_int(void *ctx, uint64_t h, lm_db_min_int_outcome *out) {
     (void)ctx;
     (void)h;
-    *out = (lm_min_int_outcome){0};
+    *out = (lm_db_min_int_outcome){0};
     out->as.ok.value = INT64_MIN;
     return out->status = LM_STATUS_OK;
 }
-static lm_status host_echo_text(void *ctx, uint64_t h, lm_view v, lm_echo_text_outcome *out) {
+static lm_status db_echo_text(void *ctx, uint64_t h, lm_view v, lm_db_echo_text_outcome *out) {
     (void)ctx;
     (void)h;
-    *out = (lm_echo_text_outcome){0};
+    *out = (lm_db_echo_text_outcome){0};
     char *copy = malloc(v.length + 1);
     memcpy(copy, v.data, v.length);
     out->as.ok.value = (lm_view){(const uint8_t *)copy, v.length};
@@ -283,9 +283,9 @@ static lm_status host_echo_text(void *ctx, uint64_t h, lm_view v, lm_echo_text_o
     return out->status = LM_STATUS_OK;
 }
 
-static lm_status host_prepare(void *ctx, uint64_t h, lm_view sql, lm_prepare_outcome *out) {
+static lm_status stmt_prepare(void *ctx, uint64_t h, lm_view sql, lm_stmt_prepare_outcome *out) {
     state *s = ctx;
-    *out = (lm_prepare_outcome){0};
+    *out = (lm_stmt_prepare_outcome){0};
     db_slot *d = db_of(s, h);
     if (!d) {
         set_err(&out->as.declared.error, &out->owner, ERR_MISUSE, "%s", "stale database handle");
@@ -308,9 +308,9 @@ static lm_status host_prepare(void *ctx, uint64_t h, lm_view sql, lm_prepare_out
     return out->status = fatal(&out->as.failure, "exhausted", "stmt table full");
 }
 
-static lm_status host_sql_text(void *ctx, uint64_t h, lm_sql_text_outcome *out) {
+static lm_status stmt_sql_text(void *ctx, uint64_t h, lm_stmt_sql_text_outcome *out) {
     state *s = ctx;
-    *out = (lm_sql_text_outcome){0};
+    *out = (lm_stmt_sql_text_outcome){0};
     stmt_slot *t = stmt_of(s, h);
     if (!t)
         return out->status =
@@ -321,11 +321,11 @@ static lm_status host_sql_text(void *ctx, uint64_t h, lm_sql_text_outcome *out) 
     return out->status = LM_STATUS_OK;
 }
 
-static lm_status host_bind_int(void *ctx, uint64_t h, int64_t i, int64_t v,
-                               lm_bind_int_outcome *out) {
+static lm_status stmt_bind_int(void *ctx, uint64_t h, int64_t i, int64_t v,
+                               lm_stmt_bind_int_outcome *out) {
     state *s = ctx;
     (void)v;
-    *out = (lm_bind_int_outcome){0};
+    *out = (lm_stmt_bind_int_outcome){0};
     stmt_slot *t = stmt_of(s, h);
     if (!t) {
         set_err(&out->as.declared.error, &out->owner, ERR_MISUSE, "%s", "stale statement handle");
@@ -338,9 +338,9 @@ static lm_status host_bind_int(void *ctx, uint64_t h, int64_t i, int64_t v,
     return out->status = LM_STATUS_OK;
 }
 
-static lm_status host_step(void *ctx, uint64_t h, lm_step_outcome *out) {
+static lm_status stmt_step(void *ctx, uint64_t h, lm_stmt_step_outcome *out) {
     state *s = ctx;
-    *out = (lm_step_outcome){0};
+    *out = (lm_stmt_step_outcome){0};
     stmt_slot *t = stmt_of(s, h);
     if (!t) {
         set_err(&out->as.declared.error, &out->owner, ERR_MISUSE, "%s", "stale statement handle");
@@ -351,9 +351,9 @@ static lm_status host_step(void *ctx, uint64_t h, lm_step_outcome *out) {
     return out->status = LM_STATUS_OK;
 }
 
-static lm_status host_finalize(void *ctx, uint64_t h, lm_finalize_outcome *out) {
+static lm_status stmt_finalize(void *ctx, uint64_t h, lm_stmt_finalize_outcome *out) {
     state *s = ctx;
-    *out = (lm_finalize_outcome){0};
+    *out = (lm_stmt_finalize_outcome){0};
     stmt_slot *t = stmt_of(s, h);
     if (!t)
         return out->status =
@@ -368,30 +368,30 @@ static int two_instances(void) {
     memset(&a, 0, sizeof a);
     memset(&b, 0, sizeof b);
     lm_host ha = {.context = &a,
-                  .host_line = host_line,
-                  .host_open = host_open,
-                  .host_close = host_close,
-                  .host_close_force = host_close_force,
-                  .host_exec = host_exec,
-                  .host_log = host_log,
-                  .host_live = host_live,
-                  .host_echo_int = host_echo_int,
-                  .host_echo_u64 = host_echo_u64,
-                  .host_max_int = host_max_int,
-                  .host_min_int = host_min_int,
-                  .host_echo_text = host_echo_text,
-                  .host_prepare = host_prepare,
-                  .host_sql_text = host_sql_text,
-                  .host_bind_int = host_bind_int,
-                  .host_step = host_step,
-                  .host_finalize = host_finalize};
+                  .console_line = console_line,
+                  .db_open = db_open,
+                  .db_close = db_close,
+                  .db_close_force = db_close_force,
+                  .db_exec = db_exec,
+                  .db_log = db_log,
+                  .db_live_statements = db_live_statements,
+                  .db_echo_int = db_echo_int,
+                  .db_echo_u64 = db_echo_u64,
+                  .db_max_int = db_max_int,
+                  .db_min_int = db_min_int,
+                  .db_echo_text = db_echo_text,
+                  .stmt_prepare = stmt_prepare,
+                  .stmt_sql_text = stmt_sql_text,
+                  .stmt_bind_int = stmt_bind_int,
+                  .stmt_step = stmt_step,
+                  .stmt_finalize = stmt_finalize};
     lm_host hb = ha;
     hb.context = &b;
     lm_instance *ia = NULL, *ib = NULL;
     lm_failure f = {0};
     if (lm_create(&ha, &ia, &f) || lm_create(&hb, &ib, &f)) return 70;
-    lm_run_outcome oa = {0}, ob = {0};
-    lm_status sa = app_run(ia, &oa), sb = app_run(ib, &ob);
+    lm_platform_run_outcome oa = {0}, ob = {0};
+    lm_status sa = platform_run(ia, &oa), sb = platform_run(ib, &ob);
     fprintf(stderr, "two instances: %u/%lld %u/%lld\n", sa, (long long)oa.as.ok.value, sb,
             (long long)ob.as.ok.value);
     lm_destroy(ia);
@@ -405,33 +405,33 @@ int main(void) {
     memset(&st, 0, sizeof st);
     lm_host host = {
         .context = &st,
-        .host_line = host_line,
-        .host_open = host_open,
-        .host_close = host_close,
-        .host_close_force = host_close_force,
-        .host_exec = host_exec,
-        .host_log = host_log,
-        .host_live = host_live,
-        .host_echo_int = host_echo_int,
-        .host_echo_u64 = host_echo_u64,
-        .host_max_int = host_max_int,
-        .host_min_int = host_min_int,
-        .host_echo_text = host_echo_text,
-        .host_prepare = host_prepare,
-        .host_sql_text = host_sql_text,
-        .host_bind_int = host_bind_int,
-        .host_step = host_step,
-        .host_finalize = host_finalize,
+        .console_line = console_line,
+        .db_open = db_open,
+        .db_close = db_close,
+        .db_close_force = db_close_force,
+        .db_exec = db_exec,
+        .db_log = db_log,
+        .db_live_statements = db_live_statements,
+        .db_echo_int = db_echo_int,
+        .db_echo_u64 = db_echo_u64,
+        .db_max_int = db_max_int,
+        .db_min_int = db_min_int,
+        .db_echo_text = db_echo_text,
+        .stmt_prepare = stmt_prepare,
+        .stmt_sql_text = stmt_sql_text,
+        .stmt_bind_int = stmt_bind_int,
+        .stmt_step = stmt_step,
+        .stmt_finalize = stmt_finalize,
     };
     lm_instance *instance = NULL;
     lm_failure failure = {0};
     if (lm_create(&host, &instance, &failure) != LM_STATUS_OK) return 70;
-    lm_run_outcome out = {0};
-    lm_status status = app_run(instance, &out);
+    lm_platform_run_outcome out = {0};
+    lm_status status = platform_run(instance, &out);
     if (out.owner.release) out.owner.release(out.owner.context);
     if (getenv("SPIKE_TWICE")) {
-        lm_run_outcome again = {0};
-        lm_status s2 = app_run(instance, &again);
+        lm_platform_run_outcome again = {0};
+        lm_status s2 = platform_run(instance, &again);
         fprintf(stderr, "second entry status=%u (lifecycle=%u)\n", s2, LM_STATUS_LIFECYCLE_ERROR);
     }
     if (lm_destroy(instance) != LM_STATUS_OK) return 70;

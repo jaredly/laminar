@@ -18,6 +18,7 @@ import {
 import { renderDisagreements } from '../cli.ts';
 import type { HotDisagreement } from '../protocol.ts';
 import { changedDefinitions, disagreements, type HotBuild } from './agreement.ts';
+import { platformEntryFile } from '@/src/platform/manifest.ts';
 import { HotChild, signalStatus } from './child.ts';
 import { HotSignals } from './signals.ts';
 import type { CompiledHotTarget } from './target.ts';
@@ -86,7 +87,10 @@ function projectSources(project: PreparedPlatformProject): (readonly [string, st
     const { packageRoot, platform } = project;
     const units = project.checked.graph.sources.list();
     // The compiler has the text of the linked source only as a part of the entry's.
-    const others = [...project.files.map(({ path }) => path), platform.link?.source ?? []].flat();
+    const others = [
+        ...project.files.map(({ path }) => path),
+        ...(platform.entries?.length ? [platformEntryFile] : []),
+    ];
     return [
         ...units.map(({ path, text }) => [path, text] as const).filter(([p]) => existsSync(p)),
         ...others.flatMap((name) => {

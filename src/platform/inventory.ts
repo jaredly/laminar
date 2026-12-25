@@ -4,7 +4,7 @@ import type { CompileSession } from '../cache-types.ts';
 import { moduleDirectory } from '../module-path.ts';
 import type { SourceUnit } from '../sources.ts';
 import { platformModuleOptions, type PlatformModuleOptions } from './module-options.ts';
-import { fail, failAt } from './manifest.ts';
+import { fail, failAt, type BundledDefault } from './manifest.ts';
 import type { ResolvedPlatformContract } from './contract.ts';
 import { headerItems } from './link.ts';
 import type { LoadedModule, ModuleRef } from './packages.ts';
@@ -36,7 +36,7 @@ export function platformGraph(
         linkedModules?: readonly string[];
         linkStart?: number;
         session?: CompileSession;
-        bundledDefault?: { linkImports: ReadonlyMap<string, string> };
+        bundledDefault?: BundledDefault;
     },
     resolved: ResolvedPlatformContract,
 ): PlatformGraph {

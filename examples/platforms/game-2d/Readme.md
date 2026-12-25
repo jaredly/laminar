@@ -30,7 +30,7 @@ exposes [Draw, Input, Driver]
 An application supplies `type State`, the annotated value requirements `width`, `height`, `title`
 and `fps` (for example `width :: U32` above `const width = 800`; an unannotated integer literal
 infers `Int`), and `init`, `step`, `draw` and `done`. The Draw effect is spelled `Draw.Draw` because
-the module and its effect share a name. `link.imports` supplies `Draw`, `Input` and `Driver` to the
+the module and its effect share a name. `linkImports` supplies `Draw`, `Input` and `Driver` to the
 application root, so the app does not write `import pf.*` for them. `apps/pong.lm` is the complete
 annotated example; a minimal app looks like this:
 
@@ -104,9 +104,9 @@ overlay reports:
 - `FPS`: presented frames per second over the last second, and the target `fps` from the app.
 - `PERIOD`: the target frame period in milliseconds (`OFF` when `fps` is 0).
 - `P90` and `MAX`: the 90th-percentile and worst presented frame-to-frame interval in milliseconds.
-- `STEP`: the duration of the newest `app_step` (or `app_start` on frame 0) in milliseconds.
+- `STEP`: the duration of the newest `platformStep` (or `platformStart` on frame 0) in milliseconds.
 
-The overlay is drawn after `app_step` and before present, on top of the app's own draw calls. It
+The overlay is drawn after `platformStep` and before present, on top of the app's own draw calls. It
 uses the host glyph renderer directly, so it never appears in the `--headless` draw log, and
 headless runs are unaffected by the variable.
 
@@ -220,7 +220,7 @@ host init, usage or script error.
 | `platform/Input.lm` | The `Input` record and list predicates. |
 | `platform/Driver.lm` | `Config`, `Frame(s)`, lens-based `start` and `step`. |
 | `platform/entry.lm` | `platformConfig`, `platformStart`, `platformStep` wrappers. |
-| `platform/platform.json` | Inventory, entries, `link` imports, one `c-native` adapter (ABI 2, executable, repeatable, `pkgConfig: ["sdl2"]`). |
+| `platform/platform.json` | Inventory, entries, `linkImports`, one `c-native` adapter (ABI 2, executable, repeatable, `pkgConfig: ["sdl2"]`). |
 | `platform/host/c/main.c` | SDL2 host (window, events, frame loop, draw ops) and headless scripted mode. |
 | `apps/pong.lm` | The example game. |
 | `apps/empty.lm` | Minimal smoke app. |

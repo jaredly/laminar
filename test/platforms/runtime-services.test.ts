@@ -44,7 +44,9 @@ function project(
         profile?: 'c-native' | 'go-native';
     } = {},
 ) {
+    const profile = changes.profile ?? 'go-native';
     return preparePlatformProject({
+        profile,
         root: source(
             '/app/main.lm',
             `app { pf: platform "../pf" }\nimport pf.Task\nimport pf.Channel\nimport pf.Clock\n${changes.imports ?? ''}\nfn main() { ${body} }\nmain()`,
@@ -56,17 +58,12 @@ function project(
         config: source(
             '/pf/platform.json',
             JSON.stringify({
-                schemaVersion: 1,
+                schemaVersion: 2,
                 id: 'test:runtime',
-                root: '.',
                 modules: ['Task', 'Channel', 'Clock'],
                 entries: ['main'],
-                adapters: [
-                    {
-                        id: 'go',
-                        profile: changes.profile ?? 'go-native',
-                        abiVersion: 1,
-                        exports: { main: 'Main' },
+                adapters: {
+                    [profile]: {
                         runtimeServices: {
                             schemaVersion: 1,
                             operations: changes.services ?? services,
@@ -79,7 +76,7 @@ function project(
                             },
                         },
                     },
-                ],
+                },
             }),
         ),
         host: new MemoryModuleHost({
@@ -88,7 +85,7 @@ function project(
             '/pf/Clock.lm': clock,
             ...changes.files,
         }),
-        target: changes.profile === 'c-native' ? cNativeTarget : goNativeTarget,
+        target: profile === 'c-native' ? cNativeTarget : goNativeTarget,
         typeErrors: changes.typeErrors ?? 'strict',
     });
 }

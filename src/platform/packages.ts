@@ -34,7 +34,7 @@ export type PlatformPackage = {
     id: string;
     /** The canonical directory of the package. */
     root: string;
-    /** The package's `platform.json`. Only the selected package's adapters and link are used. */
+    /** The package's `platform.json`. Only the selected package's adapters and entries are used. */
     manifest: LocalPlatform;
     /** `platform.lm`; absent only for a package made from a manifest alone. */
     contract?: SourceUnit;
@@ -60,12 +60,13 @@ export type ContractHeaders = {
     uses?: Header<'uses-header'>;
 };
 
-const idSpan = (id: Id) => ({ start: id.loc, end: id.loc + Math.max(id.text.length, 1) });
+export const idSpan = (id: Id) => ({ start: id.loc, end: id.loc + Math.max(id.text.length, 1) });
 
 /**
  * How the files of package `from` name what package `owner` declares: `Db.exec` for its own, and
  * `local:sqlite/Db.exec` for another's. Ids are unique in a build and never change with an alias,
- * so this is the spelling of an adapter's tables and of messages.
+ * so this is the spelling of an adapter's `runtimeServices` table and of messages. A host's names for
+ * a dependency's operations follow the alias instead; see `hostedOperations`.
  */
 export const qualifiedName = (owner: string, name: string, from: string): string =>
     owner === from ? name : `${owner}/${name}`;

@@ -15,7 +15,7 @@ const inputs = (text: string) => ({
     contract: unit('/pf/platform.lm', text),
     config: unit(
         '/pf/platform.json',
-        JSON.stringify({ schemaVersion: 1, id: 'local:web', root: '.', adapters: [] }),
+        JSON.stringify({ schemaVersion: 2, id: 'local:web', adapters: {} }),
     ),
     modules: ['Console', 'Driver'],
     exports: ['main'],

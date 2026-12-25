@@ -32,6 +32,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { foreignName } from '@/src/platform/foreign-names.ts';
 import {
     buildArtifact,
     emitProject,
@@ -45,7 +46,8 @@ import { BackendDiagnostic, tsTarget } from '@/src/backend/target.ts';
 import { CompileError } from '@/src/frontend.ts';
 import { backendAvailable } from '../backend/backends.ts';
 import { cNativeTarget } from '../boundary/helpers.ts';
-import { openingSpelling } from './opening-spelling.ts';
+import { declaredOperations, openingSpelling } from './opening-spelling.ts';
+import { resolvedAdapters } from './resolved-manifest.ts';
 
 setDefaultTimeout(900_000);
 
@@ -178,10 +180,13 @@ handle :: (mut ~Db, String) ={Db.Error, !Sql.Read, !Sql.Write, !Log.Write}> Stri
 
 describe('the sqlite-repl platform: layout and contract', () => {
     const manifest = JSON.parse(readFileSync(join(platformDir, 'platform.json'), 'utf8'));
+    const resolved = resolvedAdapters(join(platformDir, 'platform.json'));
 
     it('advertises C and ts-node, both embedded products with a repeatable entry policy', () => {
         expect(manifest.id).toBe('local:sqlite-repl');
-        expect(manifest.adapters.map((a: any) => [a.profile, a.product, a.entryPolicy])).toEqual([
+        expect(
+            Object.entries(resolved).map(([profile, a]) => [profile, a.product, a.entryPolicy]),
+        ).toEqual([
             ['c-native', 'embedded', 'repeatable'],
             ['ts-node', 'embedded', 'repeatable'],
         ]);
@@ -189,17 +194,19 @@ describe('the sqlite-repl platform: layout and contract', () => {
     });
 
     it('binds no operation that opens or closes a database', () => {
-        for (const adapter of manifest.adapters)
-            expect(
-                Object.keys(adapter.operations).filter((name) => /\.(open|close)$/.test(name)),
-            ).toEqual([]);
-        // The part's host-side functions are exported beside the operations: none is bound, and
-        // the file with the hosted `Db.open` and `Db.close` is not part of this platform.
+        for (const adapter of Object.values(manifest.adapters))
+            expect(adapter).not.toHaveProperty('operations');
+        // The part's host-side functions are exported beside the operations: none has the name of an
+        // operation, and the file with the hosted `Db.open` and `Db.close` is not part of this
+        // platform.
         const part = readFileSync(join(platformDir, 'host/ts/sqlite_part.ts'), 'utf8');
+        const operations = declaredOperations(platformDir);
+        const symbols = operations.map((name) => foreignName(name, 'ts-node'));
         for (const symbol of ['connect', 'openDatabase', 'closeDatabase', 'destroy', 'entryEnd']) {
             expect(part).toMatch(new RegExp(`^export (function|const) ${symbol}\\b`, 'm'));
-            expect(Object.values(manifest.adapters[1].operations)).not.toContain(symbol);
+            expect(symbols).not.toContain(symbol);
         }
+        expect(operations.filter((name) => /\.(open|close)$/.test(name))).toEqual([]);
         for (const file of ['c/sqlite_open.c', 'c/sqlite_open.h', 'ts/sqlite_open.ts'])
             expect(existsSync(join(platformDir, 'host', file))).toBe(false);
         expect(readFileSync(join(platformDir, 'Db.lm'), 'utf8')).not.toMatch(
@@ -209,20 +216,19 @@ describe('the sqlite-repl platform: layout and contract', () => {
 
     it('binds every operation and entry in both adapters (stage-0 finding F5)', () => {
         const read = (path: string) => readFileSync(join(platformDir, path), 'utf8');
-        const [cAdapter, tsAdapter] = manifest.adapters;
         // `host.ts` re-exports the part, so a symbol must be defined in exactly one of the two.
         const ts = ['host/ts/host.ts', 'host/ts/sqlite_part.ts'].map(read);
         expect(ts[0]).toContain("export * from './sqlite_part.js';");
         const driver = read('host/ts/driver.ts');
-        const c: string[] = cAdapter.assembly.sources
+        const c: string[] = manifest.adapters['c-native'].assembly.sources
             .filter((path: string) => !path.endsWith('sqlite_amalgamation.c'))
             .map(read);
         expect(c.length).toBe(2);
-        const operations = Object.keys(cAdapter.operations);
-        expect(Object.keys(tsAdapter.operations)).toEqual(operations);
+        // The names come from the declarations: `Module.name` in each module file.
+        const operations = declaredOperations(platformDir);
         expect(operations.length).toBe(23);
         for (const name of operations) {
-            const tsSymbol = tsAdapter.operations[name];
+            const tsSymbol = foreignName(name, 'ts-node')!;
             const definition = new RegExp(`^export (function|const) ${tsSymbol}\\b`, 'm');
             expect([tsSymbol, ts.filter((text) => definition.test(text)).length]).toEqual([
                 tsSymbol,
@@ -230,13 +236,13 @@ describe('the sqlite-repl platform: layout and contract', () => {
             ]);
             // One source defines the C symbol, and the same source puts it in the host table (as
             // an initializer in the shell, by assignment in the part's bind function).
-            const symbol = cAdapter.operations[name];
+            const symbol = foreignName(name, 'c-native')!;
             const defining = c.filter((text) => text.includes(`static lm_status ${symbol}(`));
             expect([symbol, defining.length]).toEqual([symbol, 1]);
             expect(defining[0]).toMatch(new RegExp(`(\\.|->)${symbol} = ${symbol}\\b`));
         }
         expect(driver).toContain('platformHandle(handle, request)');
-        expect(read('host/c/main.c')).toContain('app_handle(r->instance');
+        expect(read('host/c/main.c')).toContain('platform_handle(r->instance');
     });
 
     it('rejects --target go with the adapter list, before any toolchain probe', () => {
@@ -256,8 +262,7 @@ describe('the sqlite-repl platform: layout and contract', () => {
             expect(error).toBeInstanceOf(CompileError);
             const first = (error as CompileError).diagnostics[0]!;
             expect(first.code).toBe('platform/unsupported-adapter');
-            expect(first.message).toContain('local:sqlite-repl/c-native');
-            expect(first.message).toContain('local:sqlite-repl/ts-node');
+            expect(first.message).toEndWith('; supported: c-native, ts-node');
         }
         expect(probed).toBe(false);
     });
@@ -304,7 +309,7 @@ describe('the sqlite-repl platform: layout and contract', () => {
     describe('the entry policy is validated against the product', () => {
         const edit = (change: (adapter: any) => void) =>
             workspace({
-                manifest: (json) => change(json.adapters.find((a: any) => a.profile === 'ts-node')),
+                manifest: (json) => change(json.adapters['ts-node']),
             });
         const app = (w: Workspace) =>
             w.app('main', `${HEADER}fn handle(mut ~db, request) { request }\n`);
@@ -952,7 +957,7 @@ describe.skipIf(!available.native)(
             const w = workspace({
                 vendor: true,
                 manifest: (json) => {
-                    json.adapters.find((a: any) => a.profile === 'c-native').entryPolicy = 'single';
+                    json.adapters['c-native'].entryPolicy = 'single';
                 },
             });
             const file = w.app('repl', readFileSync(join(appsDir, 'repl.lm'), 'utf8'));

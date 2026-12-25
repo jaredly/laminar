@@ -468,7 +468,7 @@ describe('reference interface planning', () => {
             kind: 'resource',
             ownerId: 'local:resources',
         });
-        const create = hostOf(resource, 'create').signature;
+        const create = hostOf(resource, 'canvasCreate').signature;
         expect(create.result).toMatchObject({ mode: 'owned', plan: { kind: 'resource' } });
         expect(resource.declarations).toEqual([]);
     });
@@ -695,24 +695,21 @@ describe('reference interface is unavailable where it cannot exist', () => {
             path: '/pf/platform.json',
             text: '{}',
         };
-        const platform = (profile: BoundaryProfile, abiVersion: number) =>
-            ({
-                id: 'local:x',
-                root: '/pf',
-                adapters: [{ id: `x/${profile}`, profile, abiVersion }],
-            }) as unknown as LocalPlatform;
-        expect(() => selectPlatformAdapter(platform('c-native', 3), source)).toThrow(
+        const select = (profile: BoundaryProfile, abiVersion: number) => {
+            const adapters = [{ id: `local:x/${profile}`, profile, abiVersion }];
+            const platform = { id: 'local:x', root: '/pf', adapters } as unknown as LocalPlatform;
+            return selectPlatformAdapter(platform, source, profile);
+        };
+        expect(() => select('c-native', 3)).toThrow(
             'only on the ts-node and ts-browser profiles, not c-native',
         );
-        expect(() => selectPlatformAdapter(platform('go-native', 3), source)).toThrow(
+        expect(() => select('go-native', 3)).toThrow(
             'only on the ts-node and ts-browser profiles, not go-native',
         );
-        expect(selectPlatformAdapter(platform('ts-node', 3), source).abiVersion).toBe(3);
-        expect(selectPlatformAdapter(platform('ts-browser', 3), source).abiVersion).toBe(3);
-        expect(selectPlatformAdapter(platform('c-native', 2), source).abiVersion).toBe(2);
-        expect(() => selectPlatformAdapter(platform('ts-node', 4), source)).toThrow(
-            'Unsupported host ABI',
-        );
+        expect(select('ts-node', 3).abiVersion).toBe(3);
+        expect(select('ts-browser', 3).abiVersion).toBe(3);
+        expect(select('c-native', 2).abiVersion).toBe(2);
+        expect(() => select('ts-node', 4)).toThrow('Unsupported host ABI');
     });
 
     it('does not plan the reference interface through the copying paths, and emits it separately', () => {
@@ -952,27 +949,18 @@ fn platformRun() { main() }
             id: `${PACKAGE}/platform.json`,
             path: `${PACKAGE}/platform.json`,
             text: JSON.stringify({
-                schemaVersion: 1,
+                schemaVersion: 2,
                 id: 'local:resources',
-                root: '.',
-                adapters: [
-                    {
-                        id: 'local:resources/ts-node',
-                        profile: 'ts-node',
+                adapters: {
+                    'ts-node': {
                         abiVersion: options.abi ?? 3,
-                        operations: {
-                            'Canvas.create': 'create',
-                            'Canvas.read': 'read',
-                            'Canvas.release': 'release',
-                        },
-                        exports: Object.fromEntries(exports.map((name) => [name, name])),
                         assembly: {
                             module: 'host/ts',
                             entry: 'driver.ts',
                             operations: 'host.ts',
                         },
                     },
-                ],
+                },
             }),
         },
         host: new MemoryModuleHost({ [`${PACKAGE}/Canvas.lm`]: CANVAS }),

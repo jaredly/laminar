@@ -41,7 +41,7 @@ export function platformModuleOptions(
         packages?: PlatformPackages;
         /**
          * Package-relative modules the linker injects into the application root. They are named by
-         * the trusted `link.imports` declaration, so that one injected import may name a private
+         * the trusted `linkImports` declaration, so that one injected import may name a private
          * module. Application submodules still use the ordinary `exposes` rule.
          */
         linkedModules?: readonly string[];

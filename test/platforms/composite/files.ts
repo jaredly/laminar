@@ -12,21 +12,12 @@ requires { main :: () => () }
 exposes [Conn, Entry, Log, Term]
 `,
     'fs/platform.json': json({
-        schemaVersion: 1,
+        schemaVersion: 2,
         id: 'local:fs',
-        root: '.',
         modules: ['Conn', 'Entry', 'Log', 'Term', 'Extra'],
         entries: [],
         // A dependency's adapters are never used, so the missing host file does not matter.
-        adapters: [
-            {
-                id: 'local:fs/c-native',
-                profile: 'c-native',
-                abiVersion: 1,
-                operations: { 'Log.line': 'never_used' },
-                assembly: { sources: ['host/missing.c'] },
-            },
-        ],
+        adapters: { 'c-native': { assembly: { sources: ['host/missing.c'] } } },
     }),
     'fs/Entry.lm': 'type Entry = {name: String}\n',
     'fs/Conn.lm': `import Entry
@@ -66,12 +57,11 @@ requires { main :: () => () }
 exposes [Conn, Entry, Log]
 `,
     'net/platform.json': json({
-        schemaVersion: 1,
+        schemaVersion: 2,
         id: 'local:net',
-        root: '.',
         modules: ['Conn', 'Entry', 'Log'],
         entries: [],
-        adapters: [],
+        adapters: {},
     }),
     'net/Entry.lm': 'type Entry = {port: Int}\n',
     'net/Conn.lm': `import Entry
@@ -93,22 +83,21 @@ impl Log {
 `,
 };
 
-/** What each hosted operation is called in a host; Go and C spell the name their own way. */
-const names: Record<string, string> = {
-    'Log.line': 'own_line',
-    'local:fs/Conn.open': 'fs_open',
-    'local:fs/Conn.entry': 'fs_entry',
-    'local:fs/Conn.close': 'fs_close',
-    'local:fs/Log.line': 'fs_line',
-    'local:net/Conn.open': 'net_open',
-    'local:net/Conn.entry': 'net_entry',
-    'local:net/Conn.close': 'net_close',
-    'local:net/Log.line': 'net_line',
-};
-const operations = (spell: (name: string) => string) =>
-    Object.fromEntries(Object.entries(names).map(([key, name]) => [key, spell(name)]));
-const pascal = (name: string) =>
-    name.replace(/(^|_)([a-z])/g, (_, _separator, letter: string) => letter.toUpperCase());
+/**
+ * What the hosts of `shop` call each operation: `Module.name` for its own, and the alias in front for a
+ * dependency's. `Term.show` is not here, because a runtime service implements it.
+ */
+export const OPERATIONS = [
+    'Log.line',
+    'fs.Conn.open',
+    'fs.Conn.entry',
+    'fs.Conn.close',
+    'fs.Log.line',
+    'net.Conn.open',
+    'net.Conn.entry',
+    'net.Conn.close',
+    'net.Log.line',
+];
 
 const services = {
     schemaVersion: 1,
@@ -137,41 +126,16 @@ exposes [
 ]
 `,
     'shop/platform.json': json({
-        schemaVersion: 1,
+        schemaVersion: 2,
         id: 'local:shop',
-        root: '.',
         modules: ['Log', 'Driver'],
         entries: ['platformRun'],
-        link: { imports: ['Driver'], source: 'entry.lm' },
-        adapters: [
-            {
-                id: 'local:shop/c-native',
-                profile: 'c-native',
-                abiVersion: 2,
-                operations: operations((name) => `host_${name}`),
-                runtimeServices: services,
-                exports: { platformRun: 'app_run' },
-                assembly: { sources: ['host/c/main.c'] },
-            },
-            {
-                id: 'local:shop/ts-node',
-                profile: 'ts-node',
-                abiVersion: 2,
-                operations: operations((name) => name),
-                runtimeServices: services,
-                exports: { platformRun: 'platformRun' },
-                assembly: { module: 'host/ts', entry: 'driver.ts', operations: 'host.ts' },
-            },
-            {
-                id: 'local:shop/go-native',
-                profile: 'go-native',
-                abiVersion: 2,
-                operations: operations(pascal),
-                runtimeServices: services,
-                exports: { platformRun: 'Run' },
-                assembly: { module: 'host/go' },
-            },
-        ],
+        linkImports: ['Driver'],
+        adapters: {
+            'c-native': { abiVersion: 2, runtimeServices: services },
+            'ts-node': { abiVersion: 2, runtimeServices: services },
+            'go-native': { abiVersion: 2, runtimeServices: services },
+        },
     }),
     'shop/Log.lm': `type Log = []
 impl Log {
@@ -208,40 +172,40 @@ impl Driver {
 #include <stdio.h>
 #include <string.h>
 
-/* A type is named after the operation that carries it, as this adapter calls the operation. */
-typedef lm_fs_line_arg0 fs_level;
-typedef lm_net_line_arg0 net_level;
-typedef __typeof__(((lm_fs_open_outcome *)0)->as.declared.error) fs_error;
-typedef __typeof__(((lm_net_open_outcome *)0)->as.declared.error) net_error;
+/* A type is named after the operation that carries it. */
+typedef lm_fs_log_line_arg0 fs_level;
+typedef lm_net_log_line_arg0 net_level;
+typedef __typeof__(((lm_fs_conn_open_outcome *)0)->as.declared.error) fs_error;
+typedef __typeof__(((lm_net_conn_open_outcome *)0)->as.declared.error) net_error;
 
 typedef struct {
     int files, sockets;
 } counts;
 
-static lm_status host_own_line(void *ctx, lm_view text, lm_own_line_outcome *out) {
+static lm_status log_line(void *ctx, lm_view text, lm_log_line_outcome *out) {
     (void)ctx;
     printf("own: %.*s\\n", (int)text.length, (const char *)text.data);
     return out->status = LM_STATUS_OK;
 }
-static lm_status host_fs_line(void *ctx, const fs_level *level, lm_view text, lm_fs_line_outcome *out) {
+static lm_status fs_log_line(void *ctx, const fs_level *level, lm_view text, lm_fs_log_line_outcome *out) {
     (void)ctx;
     int64_t loud = 0;
-    lm_fs_line_arg0__get_Loud(level, &loud);
+    lm_fs_log_line_arg0__get_Loud(level, &loud);
     printf("fs(%" PRId64 "): %.*s\\n", loud, (int)text.length, (const char *)text.data);
     return out->status = LM_STATUS_OK;
 }
-static lm_status host_net_line(void *ctx, const net_level *level, lm_view text,
-                               lm_net_line_outcome *out) {
+static lm_status net_log_line(void *ctx, const net_level *level, lm_view text,
+                              lm_net_log_line_outcome *out) {
     (void)ctx;
     lm_view loud = {(const uint8_t *)"-", 1};
-    lm_net_line_arg0__get_Loud(level, &loud);
+    lm_net_log_line_arg0__get_Loud(level, &loud);
     printf("net(%.*s): %.*s\\n", (int)loud.length, (const char *)loud.data, (int)text.length,
            (const char *)text.data);
     return out->status = LM_STATUS_OK;
 }
 
 /* Tags number a union's cases by name. */
-static lm_status host_fs_open(void *ctx, lm_view name, lm_fs_open_outcome *out) {
+static lm_status fs_conn_open(void *ctx, lm_view name, lm_fs_conn_open_outcome *out) {
     if (name.length == 1) {
         ((counts *)ctx)->files++;
         out->as.ok.value = 100;
@@ -259,18 +223,18 @@ static lm_status host_fs_open(void *ctx, lm_view name, lm_fs_open_outcome *out) 
     }
     return out->status = LM_STATUS_DECLARED_ERROR;
 }
-static lm_status host_fs_entry(void *ctx, uint64_t file, lm_fs_entry_outcome *out) {
+static lm_status fs_conn_entry(void *ctx, uint64_t file, lm_fs_conn_entry_outcome *out) {
     (void)ctx;
     if (file != 100) return out->status = LM_STATUS_FATAL;
     out->as.ok.value.f_6e616d65 = (lm_view){(const uint8_t *)"file", 4}; /* name */
     return out->status = LM_STATUS_OK;
 }
-static lm_status host_fs_close(void *ctx, uint64_t file, lm_fs_close_outcome *out) {
+static lm_status fs_conn_close(void *ctx, uint64_t file, lm_fs_conn_close_outcome *out) {
     if (file != 100) return out->status = LM_STATUS_FATAL;
     ((counts *)ctx)->files--;
     return out->status = LM_STATUS_OK;
 }
-static lm_status host_net_open(void *ctx, int64_t port, lm_net_open_outcome *out) {
+static lm_status net_conn_open(void *ctx, int64_t port, lm_net_conn_open_outcome *out) {
     if (port > 0) {
         ((counts *)ctx)->sockets++;
         out->as.ok.value = 200;
@@ -283,13 +247,13 @@ static lm_status host_net_open(void *ctx, int64_t port, lm_net_open_outcome *out
     if (port) error->as.c1.v0.as.c2.v0 = port;
     return out->status = LM_STATUS_DECLARED_ERROR;
 }
-static lm_status host_net_entry(void *ctx, uint64_t socket, lm_net_entry_outcome *out) {
+static lm_status net_conn_entry(void *ctx, uint64_t socket, lm_net_conn_entry_outcome *out) {
     (void)ctx;
     if (socket != 200) return out->status = LM_STATUS_FATAL;
     out->as.ok.value.f_706f7274 = 80; /* port */
     return out->status = LM_STATUS_OK;
 }
-static lm_status host_net_close(void *ctx, uint64_t socket, lm_net_close_outcome *out) {
+static lm_status net_conn_close(void *ctx, uint64_t socket, lm_net_conn_close_outcome *out) {
     if (socket != 200) return out->status = LM_STATUS_FATAL;
     ((counts *)ctx)->sockets--;
     return out->status = LM_STATUS_OK;
@@ -299,21 +263,21 @@ int main(void) {
     counts open = {0, 0};
     lm_host host = {
         .context = &open,
-        .host_own_line = host_own_line,
-        .host_fs_open = host_fs_open,
-        .host_fs_entry = host_fs_entry,
-        .host_fs_close = host_fs_close,
-        .host_fs_line = host_fs_line,
-        .host_net_open = host_net_open,
-        .host_net_entry = host_net_entry,
-        .host_net_close = host_net_close,
-        .host_net_line = host_net_line,
+        .log_line = log_line,
+        .fs_conn_open = fs_conn_open,
+        .fs_conn_entry = fs_conn_entry,
+        .fs_conn_close = fs_conn_close,
+        .fs_log_line = fs_log_line,
+        .net_conn_open = net_conn_open,
+        .net_conn_entry = net_conn_entry,
+        .net_conn_close = net_conn_close,
+        .net_log_line = net_log_line,
     };
     lm_instance *instance = NULL;
     lm_failure failure = {0};
     if (lm_create(&host, &instance, &failure) != LM_STATUS_OK) return 70;
-    lm_run_outcome out = {0};
-    lm_status status = app_run(instance, &out);
+    lm_platform_run_outcome out = {0};
+    lm_status status = platform_run(instance, &out);
     if (out.owner.release) out.owner.release(out.owner.context);
     if (status != LM_STATUS_OK)
         fprintf(stderr, "%s: %s\\n", out.as.failure.code, out.as.failure.message);
@@ -331,7 +295,7 @@ setHost({ stdout: (text) => process.stdout.write(text) });
 process.exitCode = platformRun();
 process.stdout.write(\`open: \${open.files} \${open.sockets}\\n\`);
 `,
-    'shop/host/ts/host.ts': `import type { LmFsLineArg0, LmNetLineArg0 } from '../../laminar_generated/bindings.js';
+    'shop/host/ts/host.ts': `import type { LmFsLogLineArg0, LmNetLogLineArg0 } from '../../laminar_generated/bindings.js';
 import { LaminarThrow } from '../../laminar_generated/errors.js';
 
 declare const process: { stdout: { write(text: string): void } };
@@ -344,38 +308,38 @@ const own = (handle: bigint, expected: bigint) => {
     if (handle !== expected) throw Error(\`not a handle of this package: \${handle}\`);
 };
 
-export const own_line = (text: string): null => print(\`own: \${text}\`);
-export const fs_line = (level: LmFsLineArg0, text: string): null =>
+export const logLine = (text: string): null => print(\`own: \${text}\`);
+export const fsLogLine = (level: LmFsLogLineArg0, text: string): null =>
     print(\`fs(\${level.tag === 'Loud' ? level.items[0] : 0}): \${text}\`);
-export const net_line = (level: LmNetLineArg0, text: string): null =>
+export const netLogLine = (level: LmNetLogLineArg0, text: string): null =>
     print(\`net(\${level.tag === 'Loud' ? level.items[0] : '-'}): \${text}\`);
 
-export function fs_open(name: string): bigint {
+export function fsConnOpen(name: string): bigint {
     if (!name) throw new LaminarThrow({ tag: 'Fs', items: [{ tag: 'NotFound' }] });
     if (name.length > 1) throw new LaminarThrow({ tag: 'Fs', items: [{ tag: 'Denied', items: [name] }] });
     open.files++;
     return 100n;
 }
-export function fs_entry(file: bigint): { name: string } {
+export function fsConnEntry(file: bigint): { name: string } {
     own(file, 100n);
     return { name: 'file' };
 }
-export function fs_close(file: bigint): null {
+export function fsConnClose(file: bigint): null {
     own(file, 100n);
     open.files--;
     return null;
 }
-export function net_open(port: number): bigint {
+export function netConnOpen(port: number): bigint {
     if (!port) throw new LaminarThrow({ tag: 'Net', items: [{ tag: 'NotFound' }] });
     if (port < 0) throw new LaminarThrow({ tag: 'Net', items: [{ tag: 'Reset', items: [port] }] });
     open.sockets++;
     return 200n;
 }
-export function net_entry(socket: bigint): { port: number } {
+export function netConnEntry(socket: bigint): { port: number } {
     own(socket, 200n);
     return { port: 80 };
 }
-export function net_close(socket: bigint): null {
+export function netConnClose(socket: bigint): null {
     own(socket, 200n);
     open.sockets--;
     return null;
@@ -394,17 +358,17 @@ import (
 
 type host struct{ files, sockets int }
 
-func (h *host) OwnLine(text string) (out bindings.LmOwnLineOutcome) {
+func (h *host) LogLine(text string) (out bindings.LmLogLineOutcome) {
 	fmt.Println("own: " + text)
 	return
 }
-func (h *host) FsLine(level bindings.LmFsLineArg0, text string) (out bindings.LmFsLineOutcome) {
-	loud, _ := bindings.LmFsLineArg0__Get_Loud(level)
+func (h *host) FsLogLine(level bindings.LmFsLogLineArg0, text string) (out bindings.LmFsLogLineOutcome) {
+	loud, _ := bindings.LmFsLogLineArg0__Get_Loud(level)
 	fmt.Printf("fs(%d): %s\\n", loud, text)
 	return
 }
-func (h *host) NetLine(level bindings.LmNetLineArg0, text string) (out bindings.LmNetLineOutcome) {
-	loud, ok := bindings.LmNetLineArg0__Get_Loud(level)
+func (h *host) NetLogLine(level bindings.LmNetLogLineArg0, text string) (out bindings.LmNetLogLineOutcome) {
+	loud, ok := bindings.LmNetLogLineArg0__Get_Loud(level)
 	if !ok {
 		loud = "-"
 	}
@@ -413,7 +377,7 @@ func (h *host) NetLine(level bindings.LmNetLineArg0, text string) (out bindings.
 }
 
 // Cases are numbered by name; an error's type is the one of the outcome that carries it.
-func (h *host) FsOpen(name string) (out bindings.LmFsOpenOutcome) {
+func (h *host) FsConnOpen(name string) (out bindings.LmFsConnOpenOutcome) {
 	if len(name) == 1 {
 		h.files++
 		out.Value = 100
@@ -429,21 +393,21 @@ func (h *host) FsOpen(name string) (out bindings.LmFsOpenOutcome) {
 	}
 	return
 }
-func (h *host) FsEntry(file uint64) (out bindings.LmFsEntryOutcome) {
+func (h *host) FsConnEntry(file uint64) (out bindings.LmFsConnEntryOutcome) {
 	if file != 100 {
 		out.Status = bindings.StatusFatal
 	}
 	out.Value.F_6e616d65 = "file" // name
 	return
 }
-func (h *host) FsClose(file uint64) (out bindings.LmFsCloseOutcome) {
+func (h *host) FsConnClose(file uint64) (out bindings.LmFsConnCloseOutcome) {
 	if file != 100 {
 		out.Status = bindings.StatusFatal
 	}
 	h.files--
 	return
 }
-func (h *host) NetOpen(port int64) (out bindings.LmNetOpenOutcome) {
+func (h *host) NetConnOpen(port int64) (out bindings.LmNetConnOpenOutcome) {
 	if port > 0 {
 		h.sockets++
 		out.Value = 200
@@ -459,14 +423,14 @@ func (h *host) NetOpen(port int64) (out bindings.LmNetOpenOutcome) {
 	}
 	return
 }
-func (h *host) NetEntry(socket uint64) (out bindings.LmNetEntryOutcome) {
+func (h *host) NetConnEntry(socket uint64) (out bindings.LmNetConnEntryOutcome) {
 	if socket != 200 {
 		out.Status = bindings.StatusFatal
 	}
 	out.Value.F_706f7274 = 80 // port
 	return
 }
-func (h *host) NetClose(socket uint64) (out bindings.LmNetCloseOutcome) {
+func (h *host) NetConnClose(socket uint64) (out bindings.LmNetConnCloseOutcome) {
 	if socket != 200 {
 		out.Status = bindings.StatusFatal
 	}
@@ -480,7 +444,7 @@ func run() int {
 	if fatal != nil {
 		return 70
 	}
-	out := instance.Run()
+	out := instance.PlatformRun()
 	if instance.Destroy() != nil || out.Status != bindings.StatusOk {
 		return 70
 	}
@@ -536,17 +500,9 @@ open: 0 0
 `;
 export const STATUS = 5;
 
-/** A second ts-node adapter for `shop`, on the reference interface (ABI 3). */
+/** Another ts-node adapter for `shop`, on the reference interface (ABI 3). */
 export const REFERENCE = {
-    adapter: {
-        id: 'local:shop/ts-reference',
-        profile: 'ts-node',
-        abiVersion: 3,
-        operations: operations((name) => name),
-        runtimeServices: services,
-        exports: { platformRun: 'platformRun' },
-        assembly: { module: 'host/ref', entry: 'driver.ts' },
-    },
+    adapter: { abiVersion: 3, runtimeServices: services, assembly: { module: 'host/ref' } },
     files: {
         'shop/host/ref/driver.ts': `import { createProgram } from '../../laminar_generated/program.js';
 import { Entry_local_fs, Entry_local_net } from '../../laminar_generated/bindings.js';
@@ -561,30 +517,30 @@ const print = (text: string): null => {
 };
 const NotFound = { tag: 'NotFound', items: [] };
 const operations: LmHostOperations = {
-    own_line: (text) => print(\`own: \${text}\`),
-    fs_line: (level, text) =>
+    logLine: (text) => print(\`own: \${text}\`),
+    fsLogLine: (level, text) =>
         print(\`fs(\${level.tag === 'Loud' ? level.items[0] : 0}): \${text}\`),
-    net_line: (level, text) =>
+    netLogLine: (level, text) =>
         print(\`net(\${level.tag === 'Loud' ? level.items[0] : '-'}): \${text}\`),
-    fs_open(name) {
+    fsConnOpen(name) {
         const why = name ? { tag: 'Denied', items: [name] } : NotFound;
         if (name.length !== 1) throw new LaminarThrow({ tag: 'Fs', items: [why] });
         open.files++;
         return 100n;
     },
-    fs_entry: () => Entry_local_fs.of({ name: 'file' }),
-    fs_close() {
+    fsConnEntry: () => Entry_local_fs.of({ name: 'file' }),
+    fsConnClose() {
         open.files--;
         return null;
     },
-    net_open(port) {
+    netConnOpen(port) {
         const why = port ? { tag: 'Reset', items: [port] } : NotFound;
         if (port <= 0) throw new LaminarThrow({ tag: 'Net', items: [why] });
         open.sockets++;
         return 200n;
     },
-    net_entry: () => Entry_local_net.of({ port: 80 }),
-    net_close() {
+    netConnEntry: () => Entry_local_net.of({ port: 80 }),
+    netConnClose() {
         open.sockets--;
         return null;
     },
@@ -610,26 +566,11 @@ requires { main :: () ={!FsLog.Write, !NetLog.Write}> () }
 exposes [fs.Log as FsLog, net.Log as NetLog]
 `,
     'logs/platform.json': json({
-        schemaVersion: 1,
+        schemaVersion: 2,
         id: 'local:logs',
-        root: '.',
         modules: [],
         entries: ['platformRun'],
-        link: { imports: [], source: 'entry.lm' },
-        adapters: [
-            {
-                id: 'local:logs/wasm',
-                profile: 'wasm-direct-node',
-                abiVersion: 1,
-                operations: { 'local:fs/Log.line': 'fs_line', 'local:net/Log.line': 'net_line' },
-                exports: { platformRun: 'platformRun' },
-                assembly: {
-                    module: 'host/wasm',
-                    entry: 'driver.mjs',
-                    operations: 'host.mjs',
-                },
-            },
-        ],
+        adapters: { 'wasm-direct-node': {} },
     }),
     'logs/entry.lm': 'fn platformRun() {\n    main()\n    0\n}\n()\n',
     'logs/host/wasm/driver.mjs': `import { readFileSync } from 'node:fs';
@@ -642,8 +583,8 @@ process.exitCode = Number(createProgram(bytes, operations).platformRun());
     process.stdout.write(\`\${text}\\n\`);
     return { status: 'ok', value: null };
 };
-export const fs_line = (level, text) => print(\`fs(\${level.items?.[0] ?? 0}): \${text}\`);
-export const net_line = (level, text) => print(\`net(\${level.items?.[0] ?? '-'}): \${text}\`);
+export const fsLogLine = (level, text) => print(\`fs(\${level.items?.[0] ?? 0}): \${text}\`);
+export const netLogLine = (level, text) => print(\`net(\${level.items?.[0] ?? '-'}): \${text}\`);
 `,
 };
 export const LOGS_APP = `app { pf: platform "../logs" }

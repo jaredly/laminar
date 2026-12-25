@@ -9,7 +9,7 @@ import {
     unionsIn,
 } from '../wire.ts';
 import { functionCode } from './instructions.ts';
-import { tableKey, type TsModule } from './module.ts';
+import { authoredDefinitionName, checksHost, tableKey, type TsModule } from './module.ts';
 import type { lowerExports } from './exports.ts';
 
 const q = JSON.stringify;
@@ -27,6 +27,7 @@ type Parts = {
     readonly declarations: string;
     readonly typeImport: string;
     readonly hostImport: string;
+    readonly hostCheck: string;
     readonly adapters: string;
     readonly libraryEntry: string;
     readonly guardState: string;
@@ -53,10 +54,9 @@ export function assembleModule(m: TsModule, lowered: Lowered): string {
                       .map((p) => `type ${m.name(p)} = unknown;`),
               )
               .join('\n')}\n`;
-    const hostImport =
-        library && !js && !options.reference && options.hostModule && options.hostOperations?.size
-            ? `import * as __laminar_host from ${q(options.hostModule)};\n`
-            : '';
+    const hostImport = checksHost(m)
+        ? `import * as __laminar_host from ${q(options.hostModule!)};\n`
+        : '';
     const typeImport = typeImportText(m);
     const adapted = library && !js ? adaptedPlans(m) : [];
     const adapters = adapted.length
@@ -78,6 +78,7 @@ export function assembleModule(m: TsModule, lowered: Lowered): string {
         declarations,
         typeImport,
         hostImport,
+        hostCheck: checksHost(m) ? hostCheckText(options) : '',
         adapters,
         libraryEntry,
         guardState,
@@ -87,6 +88,26 @@ export function assembleModule(m: TsModule, lowered: Lowered): string {
     if (options.reference) return referenceModule(m, parts, factoryExports, options.reference);
     if (hot) return hotModule(definitions, registration, entry);
     return library ? libraryModule(m, parts) : programModule(m, parts);
+}
+
+/**
+ * The function that every entry calls first. It covers every bound operation, by symbol, whether or
+ * not the program calls it: C and Go hosts must supply them all too. `in` also sees an export its
+ * module has not initialized yet.
+ */
+function hostCheckText(options: TsModule['options']): string {
+    const bound = [...(options.hostOperations ?? [])].map(([id, symbol]) => [
+        symbol,
+        authoredDefinitionName(id) ?? id,
+    ]);
+    return `let __lm_host_checked = false;
+function __lm_check_host(): void {
+    if (__lm_host_checked) return;
+    const missing = Object.entries(${q(Object.fromEntries(bound))}).filter(([symbol]) => !(symbol in __laminar_host));
+    if (missing.length) throw new TypeError(missing.map(([symbol, name]) => 'the host does not export \`' + symbol + '\` for \`' + name + '\`').join('; '));
+    __lm_host_checked = true;
+}
+`;
 }
 
 /** The error of an entry that overlaps another. Ordinary programs each declare their own. */
@@ -105,7 +126,7 @@ function programModule(m: TsModule, p: Parts): string {
 
 /** A library module: the program module, plus the host hooks and the exported host entry. */
 function libraryModule(m: TsModule, p: Parts): string {
-    return `${p.typeImport}${p.hostImport}${p.declarations}${p.adapters}${runtimeLine(m)}${p.definitions}\n${p.guardState}${p.wrappers}\n${p.entry}\n${p.libraryEntry}`;
+    return `${p.typeImport}${p.hostImport}${p.declarations}${p.adapters}${runtimeLine(m)}${p.definitions}\n${p.hostCheck}${p.guardState}${p.wrappers}\n${p.entry}\n${p.libraryEntry}`;
 }
 
 /**

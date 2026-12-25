@@ -18,8 +18,8 @@ const (
 
 type host struct{}
 
-func (h *host) Line(text string) bindings.LmLineOutcome {
-	out := bindings.LmLineOutcome{Status: bindings.StatusOk}
+func (h *host) ConsoleLine(text string) bindings.LmConsoleLineOutcome {
+	out := bindings.LmConsoleLineOutcome{Status: bindings.StatusOk}
 	if _, err := fmt.Fprintln(os.Stdout, text); err != nil {
 		out.Status = bindings.StatusDeclaredError
 		out.Error.Case = 1 // OutputFailed
@@ -27,19 +27,19 @@ func (h *host) Line(text string) bindings.LmLineOutcome {
 	return out
 }
 
-func unreadable(reason string) bindings.LmReadFileOutcome {
-	out := bindings.LmReadFileOutcome{Status: bindings.StatusDeclaredError}
+func unreadable(reason string) bindings.LmFsReadFileOutcome {
+	out := bindings.LmFsReadFileOutcome{Status: bindings.StatusDeclaredError}
 	out.Error.Case = fsUnreadable
 	out.Error.C2V0 = reason
 	return out
 }
 
 // Fs.readFile :: (String) ={Error, !Read}> String
-func (h *host) ReadFile(path string) bindings.LmReadFileOutcome {
+func (h *host) FsReadFile(path string) bindings.LmFsReadFileOutcome {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			out := bindings.LmReadFileOutcome{Status: bindings.StatusDeclaredError}
+			out := bindings.LmFsReadFileOutcome{Status: bindings.StatusDeclaredError}
 			out.Error.Case = fsNotFound
 			out.Error.C1V0 = path
 			return out
@@ -49,12 +49,12 @@ func (h *host) ReadFile(path string) bindings.LmReadFileOutcome {
 	if !utf8.Valid(data) {
 		return unreadable("content is not valid UTF-8")
 	}
-	return bindings.LmReadFileOutcome{Status: bindings.StatusOk, Value: string(data)}
+	return bindings.LmFsReadFileOutcome{Status: bindings.StatusOk, Value: string(data)}
 }
 
 // Privileged.writeFile :: (String, String) ={Error, !Write}> (): bound, never exposed.
-func (h *host) WriteFile(path string, text string) bindings.LmWriteFileOutcome {
-	out := bindings.LmWriteFileOutcome{Status: bindings.StatusOk}
+func (h *host) PrivilegedWriteFile(path string, text string) bindings.LmPrivilegedWriteFileOutcome {
+	out := bindings.LmPrivilegedWriteFileOutcome{Status: bindings.StatusOk}
 	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
 		out.Status = bindings.StatusDeclaredError
 		out.Error.Case = 1 // WriteFailed
@@ -68,7 +68,7 @@ func run() int {
 	if fatal != nil {
 		return 70
 	}
-	out := instance.Run()
+	out := instance.PlatformRun()
 	destroyed := instance.Destroy()
 	if out.Status != bindings.StatusOk || destroyed != nil {
 		return 70

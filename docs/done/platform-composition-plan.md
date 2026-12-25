@@ -109,6 +109,8 @@ The prototype did not cover renaming in `exposes`, runtime services, diamonds, n
 10. **Adapter tables name a dependency's operation by package id:** `"local:sqlite/Db.exec": "host_db_exec"`.
     The composite's own stay `"Log.line"`. Ids are unique in a build and work at any depth; aliases would not
     for nested dependencies. Step 3 will fill these entries in from the dependency.
+    *Superseded: there are no tables, and symbols are derived from the `uses` alias (`sql_db_exec`); see
+    [names in composites](platform-config-conventions-plan.md#after-the-plan-names-in-composites).*
 11. **Paths live in `platform.lm`, not `platform.json`.** `exposes` and `requires` already refer to the
     aliases there. An entry is `alias: "path"`, without the word `platform` that an `app` header has, because
     `uses` does not select a platform.

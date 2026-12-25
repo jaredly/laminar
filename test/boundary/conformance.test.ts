@@ -126,21 +126,21 @@ fn run() { Host.begin()\n let operation = Host.value\n operation() }
 #include <stdio.h>
 typedef struct { pthread_mutex_t mutex; pthread_cond_t condition; int entered, release; } Gate;
 typedef struct { lm_instance *instance, *nested; Gate *gate; int64_t id; } Context;
-static lm_status begin(void *raw, lm_0_outcome *out) {
+static lm_status begin(void *raw, lm_host_0_outcome *out) {
  Context *context=raw;
- if(context->nested) {lm_run_outcome nested={0};assert(app_run(context->nested,&nested)==LM_STATUS_OK);assert(nested.as.ok.value==99);nested.owner.release(nested.owner.context);}
+ if(context->nested) {lm_app_run_outcome nested={0};assert(app_run(context->nested,&nested)==LM_STATUS_OK);assert(nested.as.ok.value==99);nested.owner.release(nested.owner.context);}
  if(context->gate){Gate *gate=context->gate;pthread_mutex_lock(&gate->mutex);gate->entered++;pthread_cond_broadcast(&gate->condition);while(!gate->release)pthread_cond_wait(&gate->condition,&gate->mutex);pthread_mutex_unlock(&gate->mutex);}
- *out=(lm_0_outcome){0};return LM_STATUS_OK;
+ *out=(lm_host_0_outcome){0};return LM_STATUS_OK;
 }
-static lm_status value(void *raw,lm_1_outcome *out){*out=(lm_1_outcome){0};out->as.ok.value=((Context *)raw)->id;return LM_STATUS_OK;}
+static lm_status value(void *raw,lm_host_1_outcome *out){*out=(lm_host_1_outcome){0};out->as.ok.value=((Context *)raw)->id;return LM_STATUS_OK;}
 static void create(Context *context){lm_host host={0};host.context=context;host.host_0=begin;host.host_1=value;lm_failure failure={0};assert(lm_create(&host,&context->instance,&failure)==LM_STATUS_OK);}
-static void *execute(void *raw){Context *context=raw;lm_run_outcome out={0};assert(app_run(context->instance,&out)==LM_STATUS_OK);assert(out.as.ok.value==context->id);out.owner.release(out.owner.context);return NULL;}
+static void *execute(void *raw){Context *context=raw;lm_app_run_outcome out={0};assert(app_run(context->instance,&out)==LM_STATUS_OK);assert(out.as.ok.value==context->id);out.owner.release(out.owner.context);return NULL;}
 static void wait_entered(Gate *gate,int count){pthread_mutex_lock(&gate->mutex);while(gate->entered<count)pthread_cond_wait(&gate->condition,&gate->mutex);pthread_mutex_unlock(&gate->mutex);}
 int main(void){
  for(int n=0;n<30;n++){
   Gate gate={PTHREAD_MUTEX_INITIALIZER,PTHREAD_COND_INITIALIZER,0,0};Context a={NULL,NULL,&gate,11},b={NULL,NULL,&gate,22};create(&a);create(&b);
   pthread_t first,second;assert(pthread_create(&first,NULL,execute,&a)==0);wait_entered(&gate,1);
-  lm_run_outcome denied={0};assert(app_run(a.instance,&denied)==LM_STATUS_LIFECYCLE_ERROR);assert(lm_destroy(a.instance)==LM_STATUS_LIFECYCLE_ERROR);
+  lm_app_run_outcome denied={0};assert(app_run(a.instance,&denied)==LM_STATUS_LIFECYCLE_ERROR);assert(lm_destroy(a.instance)==LM_STATUS_LIFECYCLE_ERROR);
   assert(pthread_create(&second,NULL,execute,&b)==0);wait_entered(&gate,2);
   pthread_mutex_lock(&gate.mutex);gate.release=1;pthread_cond_broadcast(&gate.condition);pthread_mutex_unlock(&gate.mutex);
   pthread_join(first,NULL);pthread_join(second,NULL);assert(lm_destroy(a.instance)==LM_STATUS_OK);assert(lm_destroy(b.instance)==LM_STATUS_OK);pthread_mutex_destroy(&gate.mutex);pthread_cond_destroy(&gate.condition);
@@ -288,7 +288,7 @@ func main(){
                 if (profile === 'c-native') {
                     writeFileSync(
                         join(root, 'main.c'),
-                        `#include "bindings.h"\n#include <assert.h>\n#include <string.h>\nint main(void){for(int n=0;n<100;n++){lm_host host={0};lm_instance *i=NULL;lm_failure failure={0};assert(lm_create(&host,&i,&failure)==LM_STATUS_OK);lm_run_outcome out={0};assert(app_run(i,&out)==LM_STATUS_FATAL);assert(strcmp(out.as.failure.code,"deferred-type-error")==0);assert(lm_destroy(i)==LM_STATUS_OK);if(out.owner.release)out.owner.release(out.owner.context);}return 0;}\n`,
+                        `#include "bindings.h"\n#include <assert.h>\n#include <string.h>\nint main(void){for(int n=0;n<100;n++){lm_host host={0};lm_instance *i=NULL;lm_failure failure={0};assert(lm_create(&host,&i,&failure)==LM_STATUS_OK);lm_app_run_outcome out={0};assert(app_run(i,&out)==LM_STATUS_FATAL);assert(strcmp(out.as.failure.code,"deferred-type-error")==0);assert(lm_destroy(i)==LM_STATUS_OK);if(out.owner.release)out.owner.release(out.owner.context);}return 0;}\n`,
                     );
                     run(
                         'clang',

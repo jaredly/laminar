@@ -47,7 +47,8 @@ with null settings.
 - `sourceRoot`: directory that slash-path imports resolve against, relative to the workspace root.
 - `application`: explicit application root file path, relative to the workspace root. Overrides
   automatic application discovery.
-- `adapterId`, `profile`: select a platform adapter/profile when checking a platform application.
+- `profile`: select the platform adapter to use, by its profile, when checking a platform application.
+  Without it the server uses the C adapter, or the platform's first one if it has none for C.
 - `defaultPlatform`: check a headerless document against the bundled default platform.
 
 The workspace root comes from the client's workspace folder containing the document. If no folder

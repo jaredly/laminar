@@ -169,7 +169,7 @@ describe('emission', () => {
         const program = text(module.emitted, 'program.go')!;
         expect(program).toStartWith('package main\n');
         expect(program).toContain('\nfunc LmHotModule(instance *bindings.Instance, ');
-        expect(program).toContain('\ntype LmRunOutcome = bindings.LmRunOutcome\n');
+        expect(program).toContain('\ntype LmPlatformRunOutcome = bindings.LmPlatformRunOutcome\n');
         expect(program).toContain('\nvar hostMu = bindings.HotShared[sync.Mutex]("hostMu", nil)\n');
     });
 

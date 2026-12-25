@@ -32,6 +32,7 @@ import {
 } from '@/src/platform-project.ts';
 import { tsTarget } from '@/src/backend/target.ts';
 import { CompileError } from '@/src/frontend.ts';
+import { resolvedAdapters } from '../platforms/resolved-manifest.ts';
 
 setDefaultTimeout(600_000);
 
@@ -122,7 +123,7 @@ describe('the keeper platform assembles for the reference interface', () => {
             it('declares the program instance and the operations the host implements', () => {
                 expect(bindings).toContain('export interface LmProgram extends LmProgramExports');
                 expect(bindings).toContain('export interface LmHostOperations {');
-                expect(bindings).toMatch(/note\(a0: Reading\): number;/);
+                expect(bindings).toMatch(/hostNote\(a0: Reading\): number;/);
                 expect(bindings).toMatch(/platformStep\(a0: State, a1: number\)/);
             });
 
@@ -181,7 +182,7 @@ describe('the built keeper platform', () => {
             destination,
             optimize: true,
         });
-        const run = spawnSync('node', ['dist/host/ts-node/driver.js'], {
+        const run = spawnSync('node', ['dist/host/ts/driver.js'], {
             cwd: artifact.root,
             encoding: 'utf8',
         });
@@ -257,12 +258,12 @@ describe('authored host entry code', () => {
 
     it('fails the build when an operation breaks the generated contract', () => {
         const app = variant(
-            'ts-node',
+            'ts',
             'host.ts',
             `import type { LmHostOperations } from '../../laminar_generated/bindings.js';
 export type Seen = { texts: string[]; tags: string[][] };
 export function createOperations(scale: number, seen: Seen): LmHostOperations {
-    return { note(reading) { return reading.items[0].text; } };
+    return { hostNote(reading) { return reading.items[0].text; } };
 }
 `,
         );
@@ -278,7 +279,7 @@ export function createOperations(scale: number, seen: Seen): LmHostOperations {
     });
 
     it('imports the generated contract as a type only, and the program only in the entry', () => {
-        for (const host of ['ts-node', 'ts-browser']) {
+        for (const host of ['ts', 'ts-browser']) {
             const operations = readFileSync(
                 join(example, 'platform/host', host, 'host.ts'),
                 'utf8',
@@ -286,29 +287,32 @@ export function createOperations(scale: number, seen: Seen): LmHostOperations {
             expect(operations).toMatch(/^import type \{ LmHostOperations \}/m);
             expect(operations).not.toMatch(/laminar_generated\/program/);
         }
-        const driver = readFileSync(join(example, 'platform/host/ts-node/driver.ts'), 'utf8');
+        const driver = readFileSync(join(example, 'platform/host/ts/driver.ts'), 'utf8');
         expect(driver).toContain(
             "import { createProgram } from '../../laminar_generated/program.js'",
         );
     });
 
-    it('still requires an operations module under ABI 1', () => {
+    it('defaults the operations module under ABI 1, and names it', () => {
         const root = tmp('retained-abi1-');
         cpSync(example, root, { recursive: true });
         const manifest = join(root, 'platform/platform.json');
         const config = JSON.parse(readFileSync(manifest, 'utf8'));
-        for (const adapter of config.adapters) adapter.abiVersion = 1;
+        for (const adapter of Object.values<any>(config.adapters)) adapter.abiVersion = 1;
         writeFileSync(manifest, JSON.stringify(config, null, 2));
-        expect(() => prepareProject(request(join(root, 'apps/ledger/main.lm'), 'ts'))).toThrow(
-            /must declare its assembly "operations" module/,
-        );
+        const prepared = prepareProject(request(join(root, 'apps/ledger/main.lm'), 'ts'));
+        expect(prepared.spec.assembly?.declaration).toMatchObject({
+            module: 'host/ts',
+            operations: 'host.ts',
+        });
     });
 
-    it('needs no operations module in the manifest', () => {
-        const config = JSON.parse(readFileSync(join(example, 'platform/platform.json'), 'utf8'));
-        for (const adapter of config.adapters) {
+    it('needs no operations module under ABI 3', () => {
+        for (const adapter of Object.values(
+            resolvedAdapters(join(example, 'platform/platform.json')),
+        )) {
             expect(adapter.abiVersion).toBe(3);
-            expect(adapter.assembly.operations).toBeUndefined();
+            expect(adapter.assembly).not.toHaveProperty('operations');
         }
     });
 });
@@ -655,7 +659,7 @@ function functionWorkspace() {
     const root = tmp('retained-functions-');
     const platform = join(root, 'platform');
     const app = join(root, 'app');
-    mkdirSync(join(platform, 'host/ts-node'), { recursive: true });
+    mkdirSync(join(platform, 'host/ts'), { recursive: true });
     mkdirSync(join(platform, 'host/ts-browser'), { recursive: true });
     mkdirSync(app, { recursive: true });
     writeFileSync(
@@ -664,40 +668,20 @@ function functionWorkspace() {
     );
     writeFileSync(join(platform, 'Host.lm'), FUNCTION_HOST_MODULE);
     writeFileSync(join(platform, 'entry.lm'), '()\n');
-    const exports = Object.fromEntries(FUNCTION_ENTRIES.map((name) => [name, name]));
     writeFileSync(
         join(platform, 'platform.json'),
         JSON.stringify({
-            schemaVersion: 1,
+            schemaVersion: 2,
             id: 'local:functions',
-            root: '.',
             modules: ['Host'],
             entries: [...FUNCTION_ENTRIES],
-            link: { imports: [], source: 'entry.lm' },
-            adapters: [
-                {
-                    id: 'local:functions/ts-node',
-                    profile: 'ts-node',
-                    abiVersion: 3,
-                    operations: { 'Host.repeatBack': 'hostRepeatBack' },
-                    exports,
-                    product: 'embedded',
-                    entryPolicy: 'repeatable',
-                    assembly: { module: 'host/ts-node', entry: 'driver.ts' },
-                },
-                {
-                    id: 'local:functions/ts-browser',
-                    profile: 'ts-browser',
-                    abiVersion: 3,
-                    operations: { 'Host.repeatBack': 'hostRepeatBack' },
-                    exports,
-                    product: 'embedded',
-                    assembly: { module: 'host/ts-browser', entry: 'index.ts' },
-                },
-            ],
+            adapters: {
+                'ts-node': { abiVersion: 3, product: 'embedded', entryPolicy: 'repeatable' },
+                'ts-browser': { abiVersion: 3 },
+            },
         }),
     );
-    writeFileSync(join(platform, 'host/ts-node/driver.ts'), functionHostEntry('ts-node'));
+    writeFileSync(join(platform, 'host/ts/driver.ts'), functionHostEntry('ts-node'));
     writeFileSync(join(platform, 'host/ts-browser/index.ts'), functionHostEntry('ts-browser'));
     const file = join(app, 'main.lm');
     writeFileSync(file, FUNCTION_APP);
@@ -765,7 +749,7 @@ describe('functions across the retained-value platform', () => {
                         );
                         let report: FunctionReport;
                         if (target === 'ts') {
-                            const run = spawnSync('node', ['dist/host/ts-node/driver.js'], {
+                            const run = spawnSync('node', ['dist/host/ts/driver.js'], {
                                 cwd: artifact.root,
                                 encoding: 'utf8',
                             });
@@ -787,7 +771,7 @@ describe('functions across the retained-value platform', () => {
             const root = tmp('function-tasks-');
             const platform = join(root, 'platform');
             const app = join(root, 'app');
-            mkdirSync(join(platform, 'host/ts-node'), { recursive: true });
+            mkdirSync(join(platform, 'host/ts'), { recursive: true });
             mkdirSync(join(platform, 'host/ts-browser'), { recursive: true });
             mkdirSync(app, { recursive: true });
             writeFileSync(
@@ -806,19 +790,13 @@ impl Task {
             writeFileSync(
                 join(platform, 'platform.json'),
                 JSON.stringify({
-                    schemaVersion: 1,
+                    schemaVersion: 2,
                     id: 'local:function-tasks',
-                    root: '.',
                     modules: ['Task'],
                     entries: ['apply'],
-                    link: { imports: [], source: 'entry.lm' },
-                    adapters: [
-                        {
-                            id: `local:function-tasks/${target}`,
-                            profile: target === 'ts' ? 'ts-node' : 'ts-browser',
+                    adapters: {
+                        [target === 'ts' ? 'ts-node' : 'ts-browser']: {
                             abiVersion: 3,
-                            operations: {},
-                            exports: { apply: 'apply' },
                             product: 'embedded',
                             runtimeServices: {
                                 schemaVersion: 1,
@@ -831,16 +809,12 @@ impl Task {
                                 },
                                 slots: {},
                             },
-                            assembly: {
-                                module: target === 'ts' ? 'host/ts-node' : 'host/ts-browser',
-                                entry: target === 'ts' ? 'driver.ts' : 'index.ts',
-                            },
                         },
-                    ],
+                    },
                 }),
             );
             writeFileSync(
-                join(platform, 'host/ts-node/driver.ts'),
+                join(platform, 'host/ts/driver.ts'),
                 'export const placeholder = null;\n',
             );
             writeFileSync(

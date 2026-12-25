@@ -1,4 +1,4 @@
-// Hosted operation implementations for the ts-node adapter of `sqlite`: the manifest's
+// Hosted operation implementations for the ts-node adapter of `sqlite`: the adapter's
 // `operations` module. The SQLite operations are in sqlite_part.ts (shared with sqlite-repl) and
 // sqlite_open.ts (`Db.open` and `Db.close`, which only this platform binds). The C adapter's
 // counterparts are host/c/sqlite_part.c, host/c/sqlite_open.c and host/c/main.c.
@@ -12,7 +12,7 @@ declare const process: {
 
 // ---- Console and diagnostics ---------------------------------------------------------------
 
-export function line(text: string): null {
+export function consoleLine(text: string): null {
     process.stdout.write(`${text}\n`);
     return null;
 }

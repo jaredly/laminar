@@ -23,16 +23,20 @@ import {
     prepareProject,
     runProject,
     type PlatformProjectRequest,
+    type PreparedPlatformProject,
 } from '@/src/platform-project.ts';
+import { foreignName } from '@/src/platform/foreign-names.ts';
 import { contractCheckTarget } from '@/src/platform-target.ts';
 import { createServiceBinding, freezePlatformSelection } from '@/src/runtime-services.ts';
 import { verifyTypedProgram } from '@/src/typed-ir/verify-ir.ts';
 import { validateBoundary } from '@/src/boundary/validate.ts';
 import { backendAvailable } from '../backend/backends.ts';
+import { boundNames } from './bound-names.ts';
 import {
     APP,
     LOGS,
     LOGS_APP,
+    OPERATIONS,
     OUTPUT,
     packages,
     REFERENCE,
@@ -69,8 +73,7 @@ function workspace(files: Files = packages, app = APP) {
             ...more,
         });
     /** As `prepare`, without looking for a toolchain. */
-    const check = (target: string, adapterId?: string) =>
-        prepare(target, { adapterId, resolveTarget: contractCheckTarget });
+    const check = (target: string) => prepare(target, { resolveTarget: contractCheckTarget });
     return { root, file, write, prepare, check, at: (path: string) => join(root, path) };
 }
 /** Every file below a directory, by relative path. */
@@ -103,9 +106,9 @@ for (const [target, backend] of [
 test('the reference interface names equally named types after their packages', () => {
     const w = workspace();
     const manifest = JSON.parse(packages['shop/platform.json']!);
-    manifest.adapters.push(REFERENCE.adapter);
+    manifest.adapters['ts-node'] = REFERENCE.adapter;
     w.write({ 'shop/platform.json': JSON.stringify(manifest), ...REFERENCE.files });
-    const run = runProject(w.prepare('ts', { adapterId: REFERENCE.adapter.id }), { cache });
+    const run = runProject(w.prepare('ts'), { cache });
     expect(run).toEqual({ status: STATUS, stdout: OUTPUT, stderr: '' });
 });
 
@@ -116,17 +119,50 @@ test('direct Wasm runs a composite without resources and refuses one with them',
         stdout: 'fs(7): a\nnet(!): b\n',
         stderr: '',
     });
-    const manifest = JSON.parse(LOGS['logs/platform.json']!);
-    for (const name of ['open', 'entry', 'close'])
-        manifest.adapters[0].operations[`local:fs/Conn.${name}`] = name;
     w.write({
-        'logs/platform.json': JSON.stringify(manifest),
         'logs/platform.lm': LOGS['logs/platform.lm']!.replace(
             '"../fs" [Log]',
             '"../fs" [Log, Conn, Entry]',
         ),
     });
     expect(() => emitProject(w.check('wasm'))).toThrow('boundary/resource-abi');
+});
+
+const bound = (project: PreparedPlatformProject) => boundNames(project.spec.bindings);
+
+test('a host names a dependency operation by the alias, in the style of each language', () => {
+    const w = workspace();
+    const own = (name: string) =>
+        `local:${name.replace(/^(fs|net)\./, '$1/').replace(/^Log/, 'shop/Log')}`;
+    for (const [target, profile] of [
+        ['native', 'c-native'],
+        ['go', 'go-native'],
+        ['ts', 'ts-node'],
+    ] as const)
+        expect(bound(w.check(target))).toEqual(
+            Object.fromEntries(OPERATIONS.map((name) => [own(name), foreignName(name, profile)!])),
+        );
+    // Three modules are called `Log`, and each has a name of its own.
+    expect(bound(w.check('native'))).toMatchObject({
+        'local:shop/Log.line': 'log_line',
+        'local:fs/Log.line': 'fs_log_line',
+        'local:net/Log.line': 'net_log_line',
+    });
+    expect(bound(w.check('go'))['local:fs/Log.line']).toBe('FsLogLine');
+    expect(bound(w.check('ts'))['local:fs/Log.line']).toBe('fsLogLine');
+    expect(bound(workspace(LOGS, LOGS_APP).check('wasm'))).toEqual({
+        'local:fs/Log.line': 'fsLogLine',
+        'local:net/Log.line': 'netLogLine',
+    });
+});
+
+test('a ts-node host that lacks a dependency operation is told its name', () => {
+    const w = workspace();
+    const host = packages['shop/host/ts/host.ts']!;
+    w.write({ 'shop/host/ts/host.ts': host.replace('const fsLogLine =', 'const fsLine =') });
+    const run = runProject(w.prepare('ts'), { cache });
+    expect(run.status).not.toBe(0);
+    expect(run.stderr).toContain('the host does not export `fsLogLine` for `Log.line`');
 });
 
 test('declarations keep the owner that declares them, down to the wire', () => {
@@ -184,17 +220,12 @@ test('runtime services of a dependency are named by its package', () => {
     );
     // An operation is a service or the host's, never both or neither.
     const manifest = JSON.parse(packages['shop/platform.json']!);
-    const [c] = manifest.adapters;
-    const write = () => w.write({ 'shop/platform.json': JSON.stringify(manifest) });
-    c.operations['local:fs/Term.show'] = 'host_show';
-    write();
-    expect(() => w.check('native')).toThrow('unknown `local:fs/Term.show`');
-    c.runtimeServices.operations = {};
-    write();
-    w.check('native');
-    delete c.operations['local:fs/Term.show'];
-    write();
-    expect(() => w.check('native')).toThrow('missing `local:fs/Term.show`');
+    const show = 'local:fs/Term.show';
+    w.write({ 'shop/platform.json': JSON.stringify(manifest) });
+    expect(bound(w.check('native'))).not.toHaveProperty([show]);
+    manifest.adapters['c-native'].runtimeServices.operations = {};
+    w.write({ 'shop/platform.json': JSON.stringify(manifest) });
+    expect(bound(w.check('native'))).toHaveProperty([show], 'fs_term_show');
 });
 
 test('every file of a used package is in the build key, also through a symlink', () => {
@@ -209,7 +240,7 @@ test('every file of a used package is in the build key, also through a symlink',
     expect(key()).toBe(original);
     const edits: [string, string, string][] = [
         ['fs/platform.lm', 'exposes [Conn', '// edited\nexposes [Conn'],
-        ['fs/platform.json', 'never_used', 'still_never_used'],
+        ['fs/platform.json', 'host/missing.c', 'host/absent.c'],
         ['fs/Conn.lm', 'impl Conn', '// edited\nimpl Conn'],
         ['fs/Log.lm', 'impl Log', '// edited\nimpl Log'],
         // Nothing lists or loads this one.

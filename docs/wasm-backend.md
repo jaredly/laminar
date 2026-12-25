@@ -29,30 +29,24 @@ run on the direct backend through a manifest adapter. `--target wasm` selects th
 still emits a raw module and prints the result protocol).
 
 ```json
-{
-  "id": "local:portable-cli/wasm-direct-node",
-  "profile": "wasm-direct-node",
-  "abiVersion": 1,
-  "operations": { "Console.line": "line" },
-  "exports": { "platformRun": "platformRun" },
-  "product": "executable",
-  "assembly": { "module": "host/wasm", "entry": "driver.mjs", "operations": "host.mjs" }
-}
+"wasm-direct-node": {}
 ```
 
-`assembly.module` is the package-relative host directory. `entry` and `operations` are paths
-**inside** that module. Both are authored ESM `.mjs` files: nothing compiles the host, so adding an
-operation is a declaration, a `platform.json` and a host edit. `emit` stages the complete
+That is the whole adapter: its `assembly` defaults to `module` `host/wasm`, `entry` `driver.mjs` and
+`operations` `host.mjs`, and its product is `executable`. A stated `assembly` field overrides its
+default. The `assembly` fields are paths **inside** the module directory (`assembly.module` is
+package-relative). Both files are authored ESM `.mjs`: nothing compiles the host, so adding an
+operation is a declaration and a host edit, with no manifest change. `emit` stages the complete
 inventory without running the host; `build` adds only an executable bit and shebang; neither
 needs C, Go or `tsc`. `run` needs Node, but only to execute the authored host.
 
-The operations module exports one function per declared operation symbol. The entry reads the
-generated loader and `program.wasm` from `laminar_generated/` and owns startup and the exit
-status, exactly like the C/Go/TypeScript drivers:
+The operations module exports one function per hosted operation, named by the derived name
+(`consoleLine` for `Console.line`). The entry reads the generated loader and `program.wasm` from
+`laminar_generated/` and owns startup and the exit status, exactly like the C/Go/TypeScript drivers:
 
 ```js
 // host/wasm/host.mjs
-export function line(text) {
+export function consoleLine(text) {
     if (process.argv.includes('--fail-output'))
         return { status: 'declared-error', error: { tag: 'OutputFailed' } };
     process.stdout.write(`${text}\n`);
@@ -79,7 +73,7 @@ try {
 `createProgram(source, operations, options?)` accepts the `.wasm` bytes, an `ArrayBuffer` or a
 compiled `WebAssembly.Module`. It returns one synchronous method per exported entry and one
 `bridgeVersion` property; it never exposes the instance, memory, allocator, table indices or
-boxed values. Before instantiating an entry it checks that every declared operation symbol,
+boxed values. Before instantiating an entry it checks that every hosted operation,
 including unused ones, is an own callable property of `operations`. A successful entry returns
 its decoded value; a failure throws `Error & {status}`.
 
@@ -198,8 +192,7 @@ entry, as described under embedded products. The option is set per
 adapter in the manifest and is part of the artifact's lowering identity:
 
 ```json
-"assembly": { "module": "host/wasm", "entry": "driver.mjs", "operations": "host.mjs",
-              "maxMemoryPages": 1024 }
+"wasm-direct-node": { "assembly": { "maxMemoryPages": 1024 } }
 ```
 
 At the compiler level the same bound is `WasmOptions.maxMemoryPages`.

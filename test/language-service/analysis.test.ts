@@ -235,21 +235,12 @@ exposes [Support]
         write(
             'platform/platform.json',
             JSON.stringify({
-                schemaVersion: 1,
+                schemaVersion: 2,
                 id: 'local:editor',
-                root: '.',
                 modules: ['Support'],
                 entries: ['run'],
-                link: { imports: ['Support'], source: 'entry.lm' },
-                adapters: [
-                    {
-                        id: 'local:editor/c-native',
-                        profile: 'c-native',
-                        abiVersion: 1,
-                        exports: { run: 'run' },
-                        assembly: { sources: ['unavailable.c'] },
-                    },
-                ],
+                linkImports: ['Support'],
+                adapters: { 'c-native': { assembly: { sources: ['unavailable.c'] } } },
             }),
         );
         const config = { workspaceRoot: workspace, revision: 5 };

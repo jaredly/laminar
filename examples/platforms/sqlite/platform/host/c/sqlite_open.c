@@ -3,7 +3,7 @@
 #include "sqlite_open.h"
 #include "sqlite_part_internal.h"
 
-static lm_status host_db_open(void *ctx, lm_view name, lm_db_open_outcome *out) {
+static lm_status db_open(void *ctx, lm_view name, lm_db_open_outcome *out) {
     BEGIN(out);
     char *path = sqlite_part_text(name);
     sqlite3 *db = NULL;
@@ -20,7 +20,7 @@ static lm_status host_db_open(void *ctx, lm_view name, lm_db_open_outcome *out) 
     return OK(out);
 }
 
-static lm_status host_db_close(void *ctx, uint64_t h, lm_db_close_outcome *out) {
+static lm_status db_close(void *ctx, uint64_t h, lm_db_close_outcome *out) {
     BEGIN(out);
     long outstanding = sqlite_part_close(ctx, h);
     if (outstanding == SQLITE_PART_STALE) return MISUSE(out, "stale database handle");
@@ -32,6 +32,6 @@ static lm_status host_db_close(void *ctx, uint64_t h, lm_db_close_outcome *out) 
 /* ---- binding ------------------------------------------------------------------------------ */
 
 void sqlite_open_bind(lm_host *host) {
-    host->host_db_open = host_db_open;
-    host->host_db_close = host_db_close;
+    host->db_open = db_open;
+    host->db_close = db_close;
 }

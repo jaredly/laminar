@@ -27,7 +27,7 @@
 #define READ_BUFFER 256
 #define DEFAULT_SEED 2463534242u
 
-typedef lm_l_e16ce01651823e9900c8b4cce949b365722cbd61e4c18395b548479e31b7e807 lm_wait_list;
+typedef lm_l_e16ce01651823e9900c8b4cce949b365722cbd61e4c18395b548479e31b7e807 lm_input_wait_list;
 
 static const int TERMINAL_SIGNALS[] = {SIGINT, SIGTERM, SIGHUP};
 
@@ -494,9 +494,9 @@ static int write_all(int fd, const uint8_t *data, size_t length) {
 
 /* `Screen.show :: (String) ={!Output}> ()`: write the ANSI clear followed by the frame bytes to
  * stdout, then flush. Write failures are fatal host errors. */
-static lm_status host_show(void *context, lm_view frame, lm_show_outcome *out) {
+static lm_status screen_show(void *context, lm_view frame, lm_screen_show_outcome *out) {
     (void)context;
-    *out = (lm_show_outcome){0};
+    *out = (lm_screen_show_outcome){0};
     static const uint8_t clear[] = "\x1b[H\x1b[2J";
     if (write_all(STDOUT_FILENO, clear, sizeof clear - 1) != 0 ||
         (frame.length > 0 && write_all(STDOUT_FILENO, frame.data, (size_t)frame.length) != 0) ||
@@ -512,10 +512,10 @@ static lm_status host_show(void *context, lm_view frame, lm_show_outcome *out) {
 /* Build the returned list of String views in one owned allocation: the element array and key
  * bytes live in one block released through the outcome owner. Empty keys use a zero-length view
  * with no owner. */
-static int publish_keys(key_list *keys, lm_wait_outcome *out) {
+static int publish_keys(key_list *keys, lm_input_wait_outcome *out) {
     size_t count = keys->len;
     if (count == 0) {
-        out->as.ok.value = (lm_wait_list){NULL, 0};
+        out->as.ok.value = (lm_input_wait_list){NULL, 0};
         return 0;
     }
     size_t total = 0;
@@ -539,16 +539,16 @@ static int publish_keys(key_list *keys, lm_wait_outcome *out) {
         views[index] = (lm_view){cursor, (uint64_t)length};
         cursor += length;
     }
-    out->as.ok.value = (lm_wait_list){views, (uint64_t)count};
+    out->as.ok.value = (lm_input_wait_list){views, (uint64_t)count};
     out->owner = (lm_owner){block, free};
     return 0;
 }
 
 /* `Input.wait :: (U32) ={Error, !Read}> List(String)`: the keys received in the frame window, in
  * arrival order. End of input raises Closed; read/open failures are fatal host errors. */
-static lm_status host_wait(void *context, uint32_t fps, lm_wait_outcome *out) {
+static lm_status input_wait(void *context, uint32_t fps, lm_input_wait_outcome *out) {
     host_state *state = context;
-    *out = (lm_wait_outcome){0};
+    *out = (lm_input_wait_outcome){0};
     if (!state->input_opened) {
         if (open_timed_input(&state->input) != 0) {
             out->status = LM_STATUS_FATAL;
@@ -620,9 +620,9 @@ static uint32_t clock_seed_ms(void) {
 
 /* `Random.below :: (Int) ={Error, !Draw}> Int`: validate the bound in [1, 2^32), seed xorshift32
  * (13, 17, 5) on the first draw from LAMINAR_SEED or the clock, and return state % bound. */
-static lm_status host_below(void *context, int64_t bound, lm_below_outcome *out) {
+static lm_status random_below(void *context, int64_t bound, lm_random_below_outcome *out) {
     host_state *state = context;
-    *out = (lm_below_outcome){0};
+    *out = (lm_random_below_outcome){0};
     if (bound < 1 || bound >= ((int64_t)1 << 32)) {
         out->status = LM_STATUS_DECLARED_ERROR;
         out->as.declared.error.tag = 1; /* InvalidRandomBound */
@@ -648,9 +648,9 @@ int main(void) {
     host_state_init(&state);
     lm_host host = {
         .context = &state,
-        .host_show = host_show,
-        .host_wait = host_wait,
-        .host_below = host_below,
+        .screen_show = screen_show,
+        .input_wait = input_wait,
+        .random_below = random_below,
     };
     lm_instance *instance = NULL;
     lm_failure failure = {0};
@@ -658,8 +658,8 @@ int main(void) {
         close_input(&state);
         return 70;
     }
-    lm_run_outcome out = {0};
-    lm_status status = app_run(instance, &out);
+    lm_platform_run_outcome out = {0};
+    lm_status status = platform_run(instance, &out);
     int code = status == LM_STATUS_OK ? (int)out.as.ok.value : 70;
     if (out.owner.release) out.owner.release(out.owner.context);
     if (lm_destroy(instance) != LM_STATUS_OK) code = 70;

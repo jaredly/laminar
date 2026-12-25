@@ -174,13 +174,13 @@ function declaredTypes(header: string) {
     };
     const parameter = (operation: string, index: number): string => {
         const match = new RegExp(
-            `\\(\\*host_h_${operation}\\)\\(void \\*context, (.*?), lm_h_${operation}_outcome \\*out\\)`,
+            `\\(\\*host_h_${operation}\\)\\(void \\*context, (.*?), lm_host_h_${operation}_outcome \\*out\\)`,
         ).exec(header);
         if (!match) throw Error(`No host entry for ${operation}`);
         return match[1]!.split(', ')[index]!.replace(/ a\d+$/, '');
     };
     const exportParameter = (name: string): string => {
-        const match = new RegExp(`typedef struct lm_${name}_args \\{\\n\\s+(\\S+) a0;`).exec(
+        const match = new RegExp(`typedef struct lm_app_${name}_args \\{\\n\\s+(\\S+) a0;`).exec(
             header,
         );
         if (!match) throw Error(`No argument struct for ${name}`);
@@ -188,7 +188,7 @@ function declaredTypes(header: string) {
     };
     const result = (operation: string): string => {
         const match = new RegExp(
-            `typedef struct lm_h_${operation}_outcome \\{[\\s\\S]*?struct \\{ (\\S+) value; \\} ok;`,
+            `typedef struct lm_host_h_${operation}_outcome \\{[\\s\\S]*?struct \\{ (\\S+) value; \\} ok;`,
         ).exec(header);
         if (!match) throw Error(`No outcome for ${operation}`);
         return match[1]!;
@@ -294,10 +294,10 @@ static Row *make_rows(size_t n) {
 }
 
 /* ---- hosted operations: the host is the producer ---- */
-static lm_status h_rows(void *context, Rows a0, lm_h_rows_outcome *out) {
+static lm_status h_rows(void *context, Rows a0, lm_host_h_rows_outcome *out) {
     (void)context;
     g_calls++;
-    *out = (lm_h_rows_outcome){0};
+    *out = (lm_host_h_rows_outcome){0};
     Pool *pool = pool_new(&out->owner);
     out->status = LM_STATUS_OK;
     if (is_case("emptynull")) { out->as.ok.value = (Rows){NULL, 0}; return out->status; }
@@ -316,10 +316,10 @@ static lm_status h_rows(void *context, Rows a0, lm_h_rows_outcome *out) {
     return out->status;
 }
 
-static lm_status h_scores(void *context, Scores a0, lm_h_scores_outcome *out) {
+static lm_status h_scores(void *context, Scores a0, lm_host_h_scores_outcome *out) {
     (void)context;
     g_calls++;
-    *out = (lm_h_scores_outcome){0};
+    *out = (lm_host_h_scores_outcome){0};
     Pool *pool = pool_new(&out->owner);
     out->status = LM_STATUS_OK;
     double *data = pool_alloc(pool, (size_t)a0.length * sizeof *data);
@@ -329,10 +329,10 @@ static lm_status h_scores(void *context, Scores a0, lm_h_scores_outcome *out) {
 }
 
 /* Found(s) becomes Missing, Missing becomes Found("filled"). */
-static lm_status h_found(void *context, Founds a0, lm_h_found_outcome *out) {
+static lm_status h_found(void *context, Founds a0, lm_host_h_found_outcome *out) {
     (void)context;
     g_calls++;
-    *out = (lm_h_found_outcome){0};
+    *out = (lm_host_h_found_outcome){0};
     Pool *pool = pool_new(&out->owner);
     out->status = LM_STATUS_OK;
     Found *data = pool_alloc(pool, (size_t)a0.length * sizeof *data);
@@ -343,10 +343,10 @@ static lm_status h_found(void *context, Founds a0, lm_h_found_outcome *out) {
     return out->status;
 }
 
-static lm_status h_failing(void *context, int64_t a0, lm_h_failing_outcome *out) {
+static lm_status h_failing(void *context, int64_t a0, lm_host_h_failing_outcome *out) {
     (void)context;
     g_calls++;
-    *out = (lm_h_failing_outcome){0};
+    *out = (lm_host_h_failing_outcome){0};
     Pool *pool = pool_new(&out->owner);
     if (is_case("broken")) {
         out->status = LM_STATUS_DECLARED_ERROR;
@@ -377,10 +377,10 @@ static lm_status h_failing(void *context, int64_t a0, lm_h_failing_outcome *out)
 }
 
 /* Returns [bytes, the u8 list reinterpreted as bytes, empty]. */
-static lm_status h_mixed(void *context, lm_view a0, U8s a1, lm_h_mixed_outcome *out) {
+static lm_status h_mixed(void *context, lm_view a0, U8s a1, lm_host_h_mixed_outcome *out) {
     (void)context;
     g_calls++;
-    *out = (lm_h_mixed_outcome){0};
+    *out = (lm_host_h_mixed_outcome){0};
     Pool *pool = pool_new(&out->owner);
     out->status = LM_STATUS_OK;
     lm_view *items = pool_alloc(pool, 3 * sizeof *items);
@@ -392,30 +392,30 @@ static lm_status h_mixed(void *context, lm_view a0, U8s a1, lm_h_mixed_outcome *
 }
 
 /* Items(list) comes back reversed; Empty comes back as Items([]). */
-static lm_status h_carry(void *context, const lm_h_carry_arg0 *a0, lm_h_carry_outcome *out) {
+static lm_status h_carry(void *context, const lm_host_h_carry_arg0 *a0, lm_host_h_carry_outcome *out) {
     (void)context;
     g_calls++;
-    *out = (lm_h_carry_outcome){0};
+    *out = (lm_host_h_carry_outcome){0};
     Pool *pool = pool_new(&out->owner);
     out->status = LM_STATUS_OK;
     Strings items;
-    if (lm_h_carry_arg0__get_Items(a0, &items)) {
+    if (lm_host_h_carry_arg0__get_Items(a0, &items)) {
         lm_view *copy = pool_alloc(pool, (size_t)items.length * sizeof *copy);
         for (uint64_t i = 0; i < items.length; i++)
             copy[i] = pool_add(pool, items.data[items.length - 1 - i].data, (size_t)items.data[items.length - 1 - i].length);
-        out->as.ok.value = lm_h_carry_result_Items((Strings){copy, items.length});
+        out->as.ok.value = lm_host_h_carry_result_Items((Strings){copy, items.length});
     } else {
-        assert(lm_h_carry_arg0__is_Empty(a0));
-        out->as.ok.value = lm_h_carry_result_Items((Strings){NULL, 0});
+        assert(lm_host_h_carry_arg0__is_Empty(a0));
+        out->as.ok.value = lm_host_h_carry_result_Items((Strings){NULL, 0});
     }
     return out->status;
 }
 
 /* Reverses the outer list and adds one to every inner element. */
-static lm_status h_grid(void *context, Grid a0, lm_h_grid_outcome *out) {
+static lm_status h_grid(void *context, Grid a0, lm_host_h_grid_outcome *out) {
     (void)context;
     g_calls++;
-    *out = (lm_h_grid_outcome){0};
+    *out = (lm_host_h_grid_outcome){0};
     Pool *pool = pool_new(&out->owner);
     out->status = LM_STATUS_OK;
     Ints *rows = pool_alloc(pool, (size_t)a0.length * sizeof *rows);
@@ -429,10 +429,10 @@ static lm_status h_grid(void *context, Grid a0, lm_h_grid_outcome *out) {
     return out->status;
 }
 
-static lm_status h_ints(void *context, Ints a0, lm_h_ints_outcome *out) {
+static lm_status h_ints(void *context, Ints a0, lm_host_h_ints_outcome *out) {
     (void)context;
     g_calls++;
-    *out = (lm_h_ints_outcome){0};
+    *out = (lm_host_h_ints_outcome){0};
     Pool *pool = pool_new(&out->owner);
     out->status = LM_STATUS_OK;
     int64_t *items = pool_alloc(pool, (size_t)a0.length * sizeof *items);
@@ -441,10 +441,10 @@ static lm_status h_ints(void *context, Ints a0, lm_h_ints_outcome *out) {
     return out->status;
 }
 
-static lm_status h_vints(void *context, Ints a0, lm_h_vints_outcome *out) {
+static lm_status h_vints(void *context, Ints a0, lm_host_h_vints_outcome *out) {
     (void)context;
     g_calls++;
-    *out = (lm_h_vints_outcome){0};
+    *out = (lm_host_h_vints_outcome){0};
     Pool *pool = pool_new(&out->owner);
     out->status = LM_STATUS_OK;
     int64_t *items = pool_alloc(pool, (size_t)a0.length * sizeof *items);
@@ -493,8 +493,8 @@ int main(void) {
     for (size_t n = 0; n <= 3; n++) {
         lm_instance *instance = start();
         Row *rows = make_rows(n);
-        lm_rows_args args = {(Rows){n ? rows : NULL, (uint64_t)n}};
-        lm_rows_outcome out = {0};
+        lm_app_rows_args args = {(Rows){n ? rows : NULL, (uint64_t)n}};
+        lm_app_rows_outcome out = {0};
         g_case = ""; before = g_releases;
         assert(app_rows(instance, &args, &out) == LM_STATUS_OK);
         assert(g_releases == before + 1); /* the producer's storage was released exactly once */
@@ -507,8 +507,8 @@ int main(void) {
     for (size_t n = 1000; n <= 4000; n += 3000) {
         lm_instance *instance = start();
         Row *rows = make_rows(n);
-        lm_rows_args args = {(Rows){rows, (uint64_t)n}};
-        lm_rows_outcome out = {0};
+        lm_app_rows_args args = {(Rows){rows, (uint64_t)n}};
+        lm_app_rows_outcome out = {0};
         g_case = "";
         assert(app_rows(instance, &args, &out) == LM_STATUS_OK);
         check_rows(out.as.ok.value, n, "!");
@@ -519,8 +519,8 @@ int main(void) {
     /* The host may return NULL for an empty list. */
     {
         lm_instance *instance = start();
-        lm_rows_args args = {(Rows){NULL, 0}};
-        lm_rows_outcome out = {0};
+        lm_app_rows_args args = {(Rows){NULL, 0}};
+        lm_app_rows_outcome out = {0};
         g_case = "emptynull";
         assert(app_rows(instance, &args, &out) == LM_STATUS_OK);
         assert(out.as.ok.value.length == 0);
@@ -530,8 +530,8 @@ int main(void) {
     /* Invalid input: NULL with a length, a huge length, a bad string at element k. */
     {
         lm_instance *instance = start();
-        lm_rows_args args = {(Rows){NULL, 3}};
-        lm_rows_outcome out = {0};
+        lm_app_rows_args args = {(Rows){NULL, 3}};
+        lm_app_rows_outcome out = {0};
         g_case = ""; calls = g_calls;
         EXPECT_FATAL(app_rows(instance, &args, &out), out, "invalid-value");
         assert(g_calls == calls);
@@ -540,8 +540,8 @@ int main(void) {
     {
         lm_instance *instance = start();
         Row *rows = make_rows(2);
-        lm_rows_args args = {(Rows){rows, UINT64_MAX}};
-        lm_rows_outcome out = {0};
+        lm_app_rows_args args = {(Rows){rows, UINT64_MAX}};
+        lm_app_rows_outcome out = {0};
         calls = g_calls;
         EXPECT_FATAL(app_rows(instance, &args, &out), out, "invalid-value");
         assert(g_calls == calls);
@@ -552,8 +552,8 @@ int main(void) {
         lm_instance *instance = start();
         Row *rows = make_rows(5);
         rows[3].NAME = (lm_view){BAD, 2}; /* elements 0..2 are built before this one fails */
-        lm_rows_args args = {(Rows){rows, 5}};
-        lm_rows_outcome out = {0};
+        lm_app_rows_args args = {(Rows){rows, 5}};
+        lm_app_rows_outcome out = {0};
         calls = g_calls;
         EXPECT_FATAL(app_rows(instance, &args, &out), out, "invalid-value");
         assert(g_calls == calls);
@@ -564,8 +564,8 @@ int main(void) {
         lm_instance *instance = start();
         Row *rows = make_rows(5);
         rows[0].NAME = (lm_view){BAD, 2}; /* the first element converted from the back is fine */
-        lm_rows_args args = {(Rows){rows, 5}};
-        lm_rows_outcome out = {0};
+        lm_app_rows_args args = {(Rows){rows, 5}};
+        lm_app_rows_outcome out = {0};
         EXPECT_FATAL(app_rows(instance, &args, &out), out, "invalid-value");
         free(rows);
         finish(instance);
@@ -574,8 +574,8 @@ int main(void) {
     {
         lm_instance *instance = start();
         Row *rows = make_rows(5);
-        lm_rows_args args = {(Rows){rows, 5}};
-        lm_rows_outcome out = {0};
+        lm_app_rows_args args = {(Rows){rows, 5}};
+        lm_app_rows_outcome out = {0};
         g_case = "badrow"; before = g_releases;
         EXPECT_FATAL(app_rows(instance, &args, &out), out, "invalid-value");
         assert(g_releases == before + 1);
@@ -584,8 +584,8 @@ int main(void) {
     }
     {
         lm_instance *instance = start();
-        lm_rows_args args = {(Rows){NULL, 0}};
-        lm_rows_outcome out = {0};
+        lm_app_rows_args args = {(Rows){NULL, 0}};
+        lm_app_rows_outcome out = {0};
         g_case = "nullnonzero"; before = g_releases;
         EXPECT_FATAL(app_rows(instance, &args, &out), out, "invalid-value");
         assert(g_releases == before + 1);
@@ -596,8 +596,8 @@ int main(void) {
     {
         lm_instance *instance = start();
         Row *rows = make_rows(4);
-        lm_echo_rows_args args = {(Rows){rows, 4}};
-        lm_echo_rows_outcome out = {0};
+        lm_app_echo_rows_args args = {(Rows){rows, 4}};
+        lm_app_echo_rows_outcome out = {0};
         calls = g_calls;
         assert(app_echo_rows(instance, &args, &out) == LM_STATUS_OK);
         assert(g_calls == calls);
@@ -611,8 +611,8 @@ int main(void) {
     {
         lm_instance *instance = start();
         double input[] = {1.5, -2.0, 0.25};
-        lm_scores_args args = {(Scores){input, 3}};
-        lm_scores_outcome out = {0};
+        lm_app_scores_args args = {(Scores){input, 3}};
+        lm_app_scores_outcome out = {0};
         assert(app_scores(instance, &args, &out) == LM_STATUS_OK);
         assert(out.as.ok.value.length == 3);
         assert(out.as.ok.value.data[0] == 3.0 && out.as.ok.value.data[1] == -4.0 && out.as.ok.value.data[2] == 0.5);
@@ -621,8 +621,8 @@ int main(void) {
     }
     {
         lm_instance *instance = start();
-        lm_scores_args args = {(Scores){NULL, 0}};
-        lm_scores_outcome out = {0};
+        lm_app_scores_args args = {(Scores){NULL, 0}};
+        lm_app_scores_outcome out = {0};
         assert(app_scores(instance, &args, &out) == LM_STATUS_OK);
         assert(out.as.ok.value.length == 0);
         RELEASE(out);
@@ -631,8 +631,8 @@ int main(void) {
     {
         lm_instance *instance = start();
         double input[] = {1.0, 2.0};
-        lm_echo_scores_args args = {(Scores){input, 2}};
-        lm_echo_scores_outcome out = {0};
+        lm_app_echo_scores_args args = {(Scores){input, 2}};
+        lm_app_echo_scores_outcome out = {0};
         assert(app_echo_scores(instance, &args, &out) == LM_STATUS_OK);
         assert(out.as.ok.value.length == 2 && out.as.ok.value.data[1] == 2.0);
         RELEASE(out);
@@ -643,8 +643,8 @@ int main(void) {
     {
         lm_instance *instance = start();
         Found input[] = {FOUND_CTOR(Found)(text("a")), FOUND_CTOR(Missing)(), FOUND_CTOR(Found)(text("b"))};
-        lm_found_args args = {(Founds){input, 3}};
-        lm_found_outcome out = {0};
+        lm_app_found_args args = {(Founds){input, 3}};
+        lm_app_found_outcome out = {0};
         g_case = ""; before = g_releases;
         assert(app_found(instance, &args, &out) == LM_STATUS_OK);
         assert(g_releases == before + 1);
@@ -661,8 +661,8 @@ int main(void) {
         lm_instance *instance = start();
         Found input[] = {FOUND_CTOR(Found)(text("a")), FOUND_CTOR(Found)(text("b")), FOUND_CTOR(Found)(text("c")), FOUND_CTOR(Found)(text("d"))};
         input[1].tag = 0;
-        lm_found_args args = {(Founds){input, 4}};
-        lm_found_outcome out = {0};
+        lm_app_found_args args = {(Founds){input, 4}};
+        lm_app_found_outcome out = {0};
         calls = g_calls;
         EXPECT_FATAL(app_found(instance, &args, &out), out, "invalid-value");
         assert(g_calls == calls);
@@ -672,16 +672,16 @@ int main(void) {
         Found input[] = {FOUND_CTOR(Found)(text("a")), FOUND_CTOR(Found)(text("b")), FOUND_CTOR(Found)(text("c"))};
         input[2].tag = 99; /* the first element built from the back */
         lm_instance *instance = start();
-        lm_found_args args = {(Founds){input, 3}};
-        lm_found_outcome out = {0};
+        lm_app_found_args args = {(Founds){input, 3}};
+        lm_app_found_outcome out = {0};
         EXPECT_FATAL(app_found(instance, &args, &out), out, "invalid-value");
         finish(instance);
     }
     {
         Found input[] = {FOUND_CTOR(Missing)(), FOUND_CTOR(Missing)(), FOUND_CTOR(Missing)()};
         lm_instance *instance = start();
-        lm_found_args args = {(Founds){input, 3}};
-        lm_found_outcome out = {0};
+        lm_app_found_args args = {(Founds){input, 3}};
+        lm_app_found_outcome out = {0};
         g_case = "badtag"; before = g_releases;
         EXPECT_FATAL(app_found(instance, &args, &out), out, "invalid-value");
         assert(g_releases == before + 1);
@@ -691,8 +691,8 @@ int main(void) {
     /* A list in a checked-error payload next to a real declared error, and the ordinary result. */
     {
         lm_instance *instance = start();
-        lm_failing_args args = {4};
-        lm_failing_outcome out = {0};
+        lm_app_failing_args args = {4};
+        lm_app_failing_outcome out = {0};
         g_case = "";
         assert(app_failing(instance, &args, &out) == LM_STATUS_OK);
         assert(out.as.ok.value.length == 4 && out.as.ok.value.data[0] == 4 && out.as.ok.value.data[3] == 7);
@@ -701,8 +701,8 @@ int main(void) {
     }
     {
         lm_instance *instance = start();
-        lm_failing_args args = {0};
-        lm_failing_outcome out = {0};
+        lm_app_failing_args args = {0};
+        lm_app_failing_outcome out = {0};
         assert(app_failing(instance, &args, &out) == LM_STATUS_OK);
         assert(out.as.ok.value.length == 0);
         RELEASE(out);
@@ -710,8 +710,8 @@ int main(void) {
     }
     {
         lm_instance *instance = start();
-        lm_failing_args args = {1};
-        lm_failing_outcome out = {0};
+        lm_app_failing_args args = {1};
+        lm_app_failing_outcome out = {0};
         g_case = "broken"; before = g_releases;
         assert(app_failing(instance, &args, &out) == LM_STATUS_DECLARED_ERROR);
         assert(g_releases == before + 1);
@@ -721,8 +721,8 @@ int main(void) {
     }
     {
         lm_instance *instance = start();
-        lm_failing_args args = {1};
-        lm_failing_outcome out = {0};
+        lm_app_failing_args args = {1};
+        lm_app_failing_outcome out = {0};
         g_case = "listed"; before = g_releases;
         assert(app_failing(instance, &args, &out) == LM_STATUS_DECLARED_ERROR);
         assert(g_releases == before + 1);
@@ -734,8 +734,8 @@ int main(void) {
     }
     {
         lm_instance *instance = start();
-        lm_failing_args args = {1};
-        lm_failing_outcome out = {0};
+        lm_app_failing_args args = {1};
+        lm_app_failing_outcome out = {0};
         g_case = "listedbad"; before = g_releases;
         EXPECT_FATAL(app_failing(instance, &args, &out), out, "invalid-value");
         assert(g_releases == before + 1);
@@ -746,8 +746,8 @@ int main(void) {
     {
         lm_instance *instance = start();
         const uint8_t u8s[] = {7, 8, 9};
-        lm_mixed_args args = {text("xy"), (U8s){u8s, 3}};
-        lm_mixed_outcome out = {0};
+        lm_app_mixed_args args = {text("xy"), (U8s){u8s, 3}};
+        lm_app_mixed_outcome out = {0};
         assert(app_mixed(instance, &args, &out) == LM_STATUS_OK);
         ByteLists lists = out.as.ok.value;
         assert(lists.length == 3);
@@ -759,8 +759,8 @@ int main(void) {
     }
     {
         lm_instance *instance = start();
-        lm_mixed_args args = {text(""), (U8s){NULL, 0}};
-        lm_mixed_outcome out = {0};
+        lm_app_mixed_args args = {text(""), (U8s){NULL, 0}};
+        lm_app_mixed_outcome out = {0};
         assert(app_mixed(instance, &args, &out) == LM_STATUS_OK);
         assert(out.as.ok.value.length == 3 && out.as.ok.value.data[1].length == 0);
         RELEASE(out);
@@ -771,24 +771,24 @@ int main(void) {
     {
         lm_instance *instance = start();
         lm_view items[] = {text("a"), text("bb"), text("ccc")};
-        lm_carry_args args = {lm_carry_arg0_Items((Strings){items, 3})};
-        lm_carry_outcome out = {0};
+        lm_app_carry_args args = {lm_app_carry_arg0_Items((Strings){items, 3})};
+        lm_app_carry_outcome out = {0};
         before = g_releases;
         assert(app_carry(instance, &args, &out) == LM_STATUS_OK);
         assert(g_releases == before + 1);
         Strings back;
-        assert(lm_carry_result__get_Items(&out.as.ok.value, &back));
+        assert(lm_app_carry_result__get_Items(&out.as.ok.value, &back));
         assert(back.length == 3 && view_is(back.data[0], "ccc") && view_is(back.data[2], "a"));
         RELEASE(out);
         finish(instance);
     }
     {
         lm_instance *instance = start();
-        lm_carry_args args = {lm_carry_arg0_Empty()};
-        lm_carry_outcome out = {0};
+        lm_app_carry_args args = {lm_app_carry_arg0_Empty()};
+        lm_app_carry_outcome out = {0};
         assert(app_carry(instance, &args, &out) == LM_STATUS_OK);
         Strings back;
-        assert(lm_carry_result__get_Items(&out.as.ok.value, &back) && back.length == 0);
+        assert(lm_app_carry_result__get_Items(&out.as.ok.value, &back) && back.length == 0);
         RELEASE(out);
         finish(instance);
     }
@@ -796,8 +796,8 @@ int main(void) {
         /* The carried list has a bad element after a good one: the union payload is cleaned up. */
         lm_instance *instance = start();
         lm_view items[] = {text("fine"), (lm_view){BAD, 2}};
-        lm_carry_args args = {lm_carry_arg0_Items((Strings){items, 2})};
-        lm_carry_outcome out = {0};
+        lm_app_carry_args args = {lm_app_carry_arg0_Items((Strings){items, 2})};
+        lm_app_carry_outcome out = {0};
         calls = g_calls;
         EXPECT_FATAL(app_carry(instance, &args, &out), out, "invalid-value");
         assert(g_calls == calls);
@@ -809,8 +809,8 @@ int main(void) {
         lm_instance *instance = start();
         int64_t a[] = {1, 2, 3}, b[] = {10}, c[] = {0};
         Ints inner[] = {{a, 3}, {b, 1}, {NULL, 0}, {c, 1}};
-        lm_grid_args args = {(Grid){inner, 4}};
-        lm_grid_outcome out = {0};
+        lm_app_grid_args args = {(Grid){inner, 4}};
+        lm_app_grid_outcome out = {0};
         assert(app_grid(instance, &args, &out) == LM_STATUS_OK);
         Grid grid = out.as.ok.value;
         assert(grid.length == 4);
@@ -826,8 +826,8 @@ int main(void) {
         lm_instance *instance = start();
         int64_t a[] = {1, 2};
         Ints inner[] = {{a, 2}, {NULL, 5}};
-        lm_grid_args args = {(Grid){inner, 2}};
-        lm_grid_outcome out = {0};
+        lm_app_grid_args args = {(Grid){inner, 2}};
+        lm_app_grid_outcome out = {0};
         calls = g_calls;
         EXPECT_FATAL(app_grid(instance, &args, &out), out, "invalid-value");
         assert(g_calls == calls);
@@ -839,8 +839,8 @@ int main(void) {
         lm_view first[] = {text(words[0]), text(words[1])};
         lm_view second[] = {text("z")};
         Strings inner[] = {{first, 2}, {second, 1}, {NULL, 0}};
-        lm_echo_grid_args args = {(StrGrid){inner, 3}};
-        lm_echo_grid_outcome out = {0};
+        lm_app_echo_grid_args args = {(StrGrid){inner, 3}};
+        lm_app_echo_grid_outcome out = {0};
         assert(app_echo_grid(instance, &args, &out) == LM_STATUS_OK);
         assert(out.as.ok.value.length == 3);
         assert(out.as.ok.value.data[0].length == 2 && view_is(out.as.ok.value.data[0].data[1], "y"));
@@ -857,8 +857,8 @@ int main(void) {
         int64_t *values = malloc(n * sizeof *values);
         for (size_t i = 0; i < n; i++) values[i] = (int64_t)i;
         lm_instance *instance = start();
-        lm_ints_args args = {(Ints){values, (uint64_t)n}};
-        lm_ints_outcome out = {0};
+        lm_app_ints_args args = {(Ints){values, (uint64_t)n}};
+        lm_app_ints_outcome out = {0};
         before = g_releases;
         assert(app_ints(instance, &args, &out) == LM_STATUS_OK);
         assert(g_releases == before + 1);
@@ -874,8 +874,8 @@ int main(void) {
         int64_t *values = malloc(n * sizeof *values);
         for (size_t i = 0; i < n; i++) values[i] = (int64_t)i;
         lm_instance *instance = start();
-        lm_vints_args args = {(Ints){values, (uint64_t)n}};
-        lm_vints_outcome out = {0};
+        lm_app_vints_args args = {(Ints){values, (uint64_t)n}};
+        lm_app_vints_outcome out = {0};
         assert(app_vints(instance, &args, &out) == LM_STATUS_OK);
         assert(out.as.ok.value.length == n);
         for (size_t i = 0; i < n; i++) assert(out.as.ok.value.data[i] == -(int64_t)i);
@@ -891,8 +891,8 @@ int main(void) {
         for (size_t i = 0; i < n; i++) items[i] = text(name);
         items[0] = (lm_view){BAD, 2};
         lm_instance *instance = start();
-        lm_carry_args args = {lm_carry_arg0_Items((Strings){items, (uint64_t)n})};
-        lm_carry_outcome out = {0};
+        lm_app_carry_args args = {lm_app_carry_arg0_Items((Strings){items, (uint64_t)n})};
+        lm_app_carry_outcome out = {0};
         EXPECT_FATAL(app_carry(instance, &args, &out), out, "invalid-value");
         finish(instance);
         free(items);

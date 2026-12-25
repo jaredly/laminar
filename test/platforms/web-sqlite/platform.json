@@ -1,52 +1,12 @@
 {
-    "schemaVersion": 1,
+    "schemaVersion": 2,
     "id": "local:web-sqlite",
-    "root": ".",
     "modules": ["Driver"],
     "entries": ["platformHandle"],
-    "link": {
-        "imports": ["Driver"],
-        "source": "entry.lm"
-    },
-    "adapters": [
-        {
-            "id": "local:web-sqlite/c-native",
-            "profile": "c-native",
-            "abiVersion": 2,
-            "operations": {
-                "local:go-http/Log.line": "host_log_line",
-                "local:sqlite/Db.open": "host_db_open",
-                "local:sqlite/Db.close": "host_db_close",
-                "local:sqlite/Db.exec": "host_db_exec",
-                "local:sqlite/Db.changes": "host_db_changes",
-                "local:sqlite/Db.lastInsertId": "host_db_last_insert_id",
-                "local:sqlite/Db.inTransaction": "host_db_in_transaction",
-                "local:sqlite/Db.liveStatements": "host_db_live_statements",
-                "local:sqlite/Stmt.prepare": "host_stmt_prepare",
-                "local:sqlite/Stmt.bindNull": "host_stmt_bind_null",
-                "local:sqlite/Stmt.bindInt": "host_stmt_bind_int",
-                "local:sqlite/Stmt.bindFloat": "host_stmt_bind_float",
-                "local:sqlite/Stmt.bindText": "host_stmt_bind_text",
-                "local:sqlite/Stmt.bindBlob": "host_stmt_bind_blob",
-                "local:sqlite/Stmt.parameterCount": "host_stmt_parameter_count",
-                "local:sqlite/Stmt.step": "host_stmt_step",
-                "local:sqlite/Stmt.columnCount": "host_stmt_column_count",
-                "local:sqlite/Stmt.columnName": "host_stmt_column_name",
-                "local:sqlite/Stmt.columnType": "host_stmt_column_type",
-                "local:sqlite/Stmt.columnInt": "host_stmt_column_int",
-                "local:sqlite/Stmt.columnFloat": "host_stmt_column_float",
-                "local:sqlite/Stmt.columnText": "host_stmt_column_text",
-                "local:sqlite/Stmt.columnBlob": "host_stmt_column_blob",
-                "local:sqlite/Stmt.reset": "host_stmt_reset",
-                "local:sqlite/Stmt.finalize": "host_stmt_finalize"
-            },
-            "exports": {
-                "platformHandle": "app_handle"
-            },
-            "product": "executable",
-            "assembly": {
-                "sources": ["host/c/main.c"]
-            }
+    "linkImports": ["Driver"],
+    "adapters": {
+        "c-native": {
+            "abiVersion": 2
         }
-    ]
+    }
 }

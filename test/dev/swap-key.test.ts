@@ -286,14 +286,7 @@ describe('a changed boundary has a different key', () => {
         const start = 'fn platformStart()';
         const extra = platform(
             edited('entry.lm', [start, `fn platformExtra(): Int { 1 }\n${start}`]),
-            edited(
-                'platform.json',
-                ['["platformStart",', '["platformStart", "platformExtra",'],
-                [
-                    '"platformStart": "platformStart",',
-                    '"platformStart": "platformStart", "platformExtra": "platformExtra",',
-                ],
-            ),
+            edited('platform.json', ['["platformStart",', '["platformStart", "platformExtra",']),
         );
         const changed = platform(edited('entry.lm', ['input: Int', 'input: Int, more: String']));
         expect(new Set([before, extra, changed]).size).toBe(3);
@@ -303,10 +296,6 @@ describe('a changed boundary has a different key', () => {
         const note = 'hosted note';
         const extra = platform(
             edited('Host.lm', [note, `hosted more :: (Int) ={!Observe}> Int\n    ${note}`]),
-            edited('platform.json', [
-                '"Host.note": "note"',
-                '"Host.note": "note", "Host.more": "more"',
-            ]),
         );
         const changed = platform(
             edited('Host.lm', ['seq: Int', 'seq: Int, more: Int']),

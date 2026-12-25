@@ -66,13 +66,13 @@ static int view_equals(lm_view view, const unsigned char *data, size_t length) {
     return view.length == length && (length == 0 || memcmp(view.data, data, length) == 0);
 }
 
-static lm_status host_transform(void *raw, const Payload *a0, lm_0_2_outcome *out) {
+static lm_status host_transform(void *raw, const Payload *a0, lm_host_0_outcome *out) {
     Context *context = raw;
     context->host_calls++;
-    *out = (lm_0_2_outcome){0};
+    *out = (lm_host_0_outcome){0};
     if (view_equals(a0->f_73, REENTRY, sizeof REENTRY)) {
-        lm_0_args inner = {0};
-        lm_0_outcome ignored = {0};
+        lm_app_0_args inner = {0};
+        lm_app_0_outcome ignored = {0};
         inner.a0 = *a0;
         context->reentry_status = app_0(context->instance, &inner, &ignored);
         out->as.ok.value = echo_payload(context, a0);
@@ -167,10 +167,10 @@ static lm_status host_transform(void *raw, const Payload *a0, lm_0_2_outcome *ou
     return LM_STATUS_OK;
 }
 
-static lm_status host_fail(void *raw, uint32_t n, lm_1_2_outcome *out) {
+static lm_status host_fail(void *raw, uint32_t n, lm_host_1_outcome *out) {
     Context *context = raw;
     context->host_calls++;
-    *out = (lm_1_2_outcome){0};
+    *out = (lm_host_1_outcome){0};
     if (n == 1) {
         out->status = LM_STATUS_DECLARED_ERROR;
         out->as.declared.error.tag = 2;
@@ -198,10 +198,10 @@ static lm_status host_fail(void *raw, uint32_t n, lm_1_2_outcome *out) {
 static int noop_status = LM_STATUS_FATAL;
 static int noop_bad_fatal = 0;
 static const char BAD_FAILURE_MESSAGE[] = {(char)0xFF, (char)0xFE, 0};
-static lm_status host_noop(void *raw, lm_2_2_outcome *out) {
+static lm_status host_noop(void *raw, lm_host_2_outcome *out) {
     Context *context = raw;
     context->host_calls++;
-    *out = (lm_2_2_outcome){0};
+    *out = (lm_host_2_outcome){0};
     if (noop_status == LM_STATUS_OK) {
         out->status = LM_STATUS_OK;
         out->as.ok.value = 0;
@@ -273,8 +273,8 @@ int main(void) {
         assert(lm_create(&table, &instance, &failure) == LM_STATUS_OK);
         context.instance = instance;
         memset(&table, 0, sizeof table);
-        lm_0_args args = {boundary_payload()};
-        lm_0_outcome out = {0};
+        lm_app_0_args args = {boundary_payload()};
+        lm_app_0_outcome out = {0};
         assert(app_0(instance, &args, &out) == LM_STATUS_OK);
         assert(context.host_calls == 1);
         out.owner.release(out.owner.context);
@@ -287,8 +287,8 @@ int main(void) {
         lm_instance *instance = NULL;
         Context *context = make_instance(&instance);
         Payload input = boundary_payload();
-        lm_0_args args = {input};
-        lm_0_outcome out = {0};
+        lm_app_0_args args = {input};
+        lm_app_0_outcome out = {0};
         assert(app_0(instance, &args, &out) == LM_STATUS_OK);
         assert(out.status == LM_STATUS_OK);
         assert(context->host_calls == 1);
@@ -312,8 +312,8 @@ int main(void) {
             p.f_73 = kind == 0 ? (lm_view){ (const uint8_t *)"nan", 3 }
                      : kind == 1 ? (lm_view){ (const uint8_t *)"inf", 3 }
                                  : (lm_view){ (const uint8_t *)"ninf", 4 };
-            lm_0_args a = {p};
-            lm_0_outcome o = {0};
+            lm_app_0_args a = {p};
+            lm_app_0_outcome o = {0};
             assert(app_0(fresh, &a, &o) == LM_STATUS_OK);
             if (kind == 0) assert(isnan(o.as.ok.value.f_66));
             else if (kind == 1) assert(isinf(o.as.ok.value.f_66) && o.as.ok.value.f_66 > 0);
@@ -322,7 +322,7 @@ int main(void) {
             expect_destroy(fresh);
         }
         /* Repeated entry on a finished instance is a lifecycle error. */
-        lm_0_outcome again = {0};
+        lm_app_0_outcome again = {0};
         assert(app_0(instance, &args, &again) == LM_STATUS_LIFECYCLE_ERROR);
         assert(again.status == LM_STATUS_LIFECYCLE_ERROR);
         if (out.status == LM_STATUS_FATAL && out.owner.release) out.owner.release(out.owner.context);
@@ -333,8 +333,8 @@ int main(void) {
     {
         lm_instance *instance = NULL;
         make_instance(&instance);
-        lm_0_args args = {boundary_payload()};
-        lm_0_outcome out = {0};
+        lm_app_0_args args = {boundary_payload()};
+        lm_app_0_outcome out = {0};
         assert(app_0(instance, &args, &out) == LM_STATUS_OK);
         if (out.status == LM_STATUS_FATAL && out.owner.release) out.owner.release(out.owner.context);
         expect_destroy(instance);
@@ -347,8 +347,8 @@ int main(void) {
         Context *context = make_instance(&instance);
         Payload p = boundary_payload();
         p.f_73 = (lm_view){(const uint8_t *)"error", 5};
-        lm_0_args args = {p};
-        lm_0_outcome out = {0};
+        lm_app_0_args args = {p};
+        lm_app_0_outcome out = {0};
         assert(app_0(instance, &args, &out) == LM_STATUS_DECLARED_ERROR);
         assert(out.status == LM_STATUS_DECLARED_ERROR);
         assert(out.as.declared.error.tag == 1);
@@ -365,8 +365,8 @@ int main(void) {
         for (uint32_t arg = 1; arg <= 2; arg++) {
             lm_instance *instance = NULL;
             make_instance(&instance);
-            lm_1_args args = {arg};
-            lm_1_outcome out = {0};
+            lm_app_1_args args = {arg};
+            lm_app_1_outcome out = {0};
             assert(app_1(instance, &args, &out) == LM_STATUS_OK);
             assert(out.status == LM_STATUS_OK);
             assert(out.as.ok.value.f_6f6b == 0);
@@ -387,8 +387,8 @@ int main(void) {
     {
         lm_instance *instance = NULL;
         make_instance(&instance);
-        lm_2_args okArgs = {0};
-        lm_2_outcome okOut = {0};
+        lm_app_2_args okArgs = {0};
+        lm_app_2_outcome okOut = {0};
         assert(app_2(instance, &okArgs, &okOut) == LM_STATUS_OK);
         assert(okOut.as.ok.value == 0);
         okOut.owner.release(okOut.owner.context);
@@ -396,8 +396,8 @@ int main(void) {
 
         lm_instance *throwing = NULL;
         make_instance(&throwing);
-        lm_2_args args = {5};
-        lm_2_outcome out = {0};
+        lm_app_2_args args = {5};
+        lm_app_2_outcome out = {0};
         assert(app_2(throwing, &args, &out) == LM_STATUS_DECLARED_ERROR);
         assert(out.as.declared.error.tag == 1);
         assert(out.as.declared.error.as.c1.v0.f_636f6465 == 5);
@@ -410,8 +410,8 @@ int main(void) {
     {
         lm_instance *instance = NULL;
         make_instance(&instance);
-        lm_4_args args = {-5};
-        lm_4_outcome out = {0};
+        lm_app_4_args args = {-5};
+        lm_app_4_outcome out = {0};
         assert(app_4(instance, &args, &out) == LM_STATUS_OK);
         assert(out.as.ok.value.f_78 == 0);
         out.owner.release(out.owner.context);
@@ -437,14 +437,14 @@ int main(void) {
             p.f_62 = cases[i].b;
             p.f_73 = cases[i].s;
             p.f_656d707479.reserved = (uint8_t)cases[i].bad_empty;
-            lm_0_args args = {p};
-            lm_0_outcome out = {0};
+            lm_app_0_args args = {p};
+            lm_app_0_outcome out = {0};
             lm_status status = app_0(instance, &args, &out);
             assert(status == LM_STATUS_FATAL);
             assert(status == LM_STATUS_FATAL && out.status == LM_STATUS_FATAL);
             assert(strcmp(out.as.failure.code, "invalid-value") == 0);
             assert(context->host_calls == 0);
-            lm_0_outcome again = {0};
+            lm_app_0_outcome again = {0};
             assert(app_0(instance, &args, &again) == LM_STATUS_LIFECYCLE_ERROR);
             if (out.status == LM_STATUS_FATAL && out.owner.release) out.owner.release(out.owner.context);
             expect_destroy(instance);
@@ -455,10 +455,10 @@ int main(void) {
     {
         lm_instance *instance = NULL;
         make_instance(&instance);
-        lm_3_outcome out = {0};
+        lm_app_3_outcome out = {0};
         assert(app_3(instance, &out) == LM_STATUS_FATAL);
         assert(strcmp(out.as.failure.code, "host-fault") == 0);
-        lm_3_outcome again = {0};
+        lm_app_3_outcome again = {0};
         assert(app_3(instance, &again) == LM_STATUS_LIFECYCLE_ERROR);
         if (out.status == LM_STATUS_FATAL && out.owner.release) out.owner.release(out.owner.context);
         expect_destroy(instance);
@@ -469,7 +469,7 @@ int main(void) {
         noop_bad_fatal = 1;
         lm_instance *instance = NULL;
         make_instance(&instance);
-        lm_3_outcome out = {0};
+        lm_app_3_outcome out = {0};
         assert(app_3(instance, &out) == LM_STATUS_FATAL);
         assert(strcmp(out.as.failure.code, "host-fault") == 0);
         assert(strcmp(out.as.failure.message, "host operation failed") == 0);
@@ -483,7 +483,7 @@ int main(void) {
         noop_status = 9;
         lm_instance *instance = NULL;
         make_instance(&instance);
-        lm_3_outcome out = {0};
+        lm_app_3_outcome out = {0};
         assert(app_3(instance, &out) == LM_STATUS_FATAL);
         assert(strcmp(out.as.failure.code, "invalid-value") == 0);
         noop_status = LM_STATUS_FATAL;
@@ -497,8 +497,8 @@ int main(void) {
         Context *context = make_instance(&instance);
         Payload p = boundary_payload();
         p.f_73 = (lm_view){BAD_OUTPUT, sizeof BAD_OUTPUT};
-        lm_0_args args = {p};
-        lm_0_outcome out = {0};
+        lm_app_0_args args = {p};
+        lm_app_0_outcome out = {0};
         assert(app_0(instance, &args, &out) == LM_STATUS_FATAL);
         assert(strcmp(out.as.failure.code, "invalid-value") == 0);
         assert(context->releases == 1);
@@ -512,8 +512,8 @@ int main(void) {
         Context *context = make_instance(&instance);
         Payload p = boundary_payload();
         p.f_73 = (lm_view){(const uint8_t *)"bad-error", 9};
-        lm_0_args args = {p};
-        lm_0_outcome out = {0};
+        lm_app_0_args args = {p};
+        lm_app_0_outcome out = {0};
         assert(app_0(instance, &args, &out) == LM_STATUS_FATAL);
         assert(strcmp(out.as.failure.code, "invalid-value") == 0);
         assert(context->releases == 1);
@@ -527,8 +527,8 @@ int main(void) {
         Context *context = make_instance(&instance);
         Payload p = boundary_payload();
         p.f_73 = (lm_view){(const uint8_t *)"destroy", 7};
-        lm_0_args args = {p};
-        lm_0_outcome out = {0};
+        lm_app_0_args args = {p};
+        lm_app_0_outcome out = {0};
         assert(app_0(instance, &args, &out) == LM_STATUS_OK);
         assert(context->destroy_status == LM_STATUS_LIFECYCLE_ERROR);
         out.owner.release(out.owner.context);
@@ -542,8 +542,8 @@ int main(void) {
         Context *context = make_instance(&instance);
         Payload p = boundary_payload();
         p.f_73 = (lm_view){REENTRY, sizeof REENTRY};
-        lm_0_args args = {p};
-        lm_0_outcome out = {0};
+        lm_app_0_args args = {p};
+        lm_app_0_outcome out = {0};
         assert(app_0(instance, &args, &out) == LM_STATUS_OK);
         assert(context->reentry_status == LM_STATUS_LIFECYCLE_ERROR);
         out.owner.release(out.owner.context);
@@ -561,8 +561,8 @@ int main(void) {
         memset(large, 'x', sizeof large);
         p.f_73 = (lm_view){large, sizeof large};
         p.f_6279746573 = (lm_view){large, sizeof large};
-        lm_0_args args = {p};
-        lm_0_outcome out = {0};
+        lm_app_0_args args = {p};
+        lm_app_0_outcome out = {0};
         assert(app_0(instance, &args, &out) == LM_STATUS_OK);
         assert(view_equals(out.as.ok.value.f_73, large, sizeof large));
         assert(view_equals(out.as.ok.value.f_6279746573, large, sizeof large));
@@ -574,8 +574,8 @@ int main(void) {
         make_instance(&instance);
         Payload p = boundary_payload();
         p.f_73 = (lm_view){(const uint8_t *)"owned-fatal", 11};
-        lm_0_args args = {p};
-        lm_0_outcome out = {0};
+        lm_app_0_args args = {p};
+        lm_app_0_outcome out = {0};
         assert(app_0(instance, &args, &out) == LM_STATUS_FATAL);
         expect_destroy(instance);
         assert(strcmp(out.as.failure.code, "host-fault") == 0);

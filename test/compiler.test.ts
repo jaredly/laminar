@@ -104,7 +104,7 @@ it('checks, emits and runs from the command line', () => {
     ]);
     const output = join(directory, 'hello-emit');
     expect(cli(['emit', hello, '--target', 'native', '-o', output]).status).toBe(0);
-    expect(readFileSync(join(output, 'generated/bindings.h'), 'utf8')).toContain('app_run');
+    expect(readFileSync(join(output, 'generated/bindings.h'), 'utf8')).toContain('platform_run');
     expect(cli(['run', hello, '--target', 'reference']).stdout).toBe('hi bob\n');
     const pure = file('pure.lm', '42');
     expect(cli(['emit', pure, '--platform', testPlatformDirectory, '--concrete']).stdout).toContain(
