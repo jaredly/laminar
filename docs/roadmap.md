@@ -65,8 +65,6 @@ duplicate logs/handoffs are not separate tasks.
 
 - [x] [Direct Wasm boxing and allocation](done/wasm-boxing-and-allocation-plan.md) — Completed phases 1–7: scalars stay in Wasm locals, short-lived place/lens/tuple allocations are resolved directly, private vector storage is inline (Int pairs 16 B, AVL nodes 32 B), generated code shrank ~15%, and proven discard regions bound arena growth. Public ABI, bridge contract and loader lifecycle are unchanged; final measurements are in the [benchmark spike](spikes/ts-wasm-bench-results.md).
 
-- [x] [Borrow shared parameters](done/borrowed-shared-parameters-plan.md) — Completed phases 1–5: a shared value is borrowed where it is matched, passed on or stored, a parameter that a function keeps is handed over, and a value moves at its last use. Matching, passing and storing a shared value cost no reference in C and no copy in direct Wasm, and building a list with an accumulator is a loop. With `--optimize`, `list.lm` runs in the default stack and `hm.lm` takes 0.70× its earlier C time; the measurements are in the plan's phase 5. Covers item 7 of the [performance review](spikes/performance-architecture-review.md).
-
 ## Deferred
 
 - [ ] [Per-definition TypeScript integers](plans/ts-per-definition-integers-plan.md) — Written 2026-12-01; wait for a real program that needs default and exact integers together. Refresh its references if one appears.

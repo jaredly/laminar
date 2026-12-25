@@ -293,7 +293,7 @@ Building a list with an accumulator in direct Wasm, as MiB of its arena:
 | After | 0.05 | 0.09 | 0.18 | 0.37 | 36.6 |
 
 The C for `hm.lm`, `lex.lm`, `map.lm` and every program in `bench/algorithms` is the same, byte for byte, since nothing in
-them is handed over. So `hm.lm` still has 0.34 million retains and 0.95 million releases for input 5. The pass took 5 ms
+them is handed over. (Compare output made in one folder: generated names depend on the path of the source.) So `hm.lm` still has 0.34 million retains and 0.95 million releases for input 5. The pass took 5 ms
 for `hm.lm`, and about 70 ms for a chain of 1,000 functions.
 
 ### Phase 5: measure and document (simple) — complete
